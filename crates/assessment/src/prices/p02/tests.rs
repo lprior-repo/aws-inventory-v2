@@ -454,7 +454,8 @@ fn numeric_aliases_cannot_form_an_empty_tier() -> Result<(), Box<dyn std::error:
 }
 
 #[test]
-fn negative_tier_bounds_are_rejected_before_interval_indexing() -> Result<(), Box<dyn std::error::Error>> {
+fn negative_tier_bounds_are_rejected_before_interval_indexing()
+-> Result<(), Box<dyn std::error::Error>> {
     let region = Region::parse("us-east-1")?;
     let negative_begin = offer(("-1", "0"), ("0", "Inf"), "2026-02-01", "0.104")?;
     let negative_end = offer(("0", "-1"), ("-1", "Inf"), "2026-02-01", "0.104")?;

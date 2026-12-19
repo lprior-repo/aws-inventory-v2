@@ -89,7 +89,12 @@ fn invalid_unicode_hcl_identifier_forms_are_rejected() -> Result<(), String> {
         ("aws_bucket", "\u{301}name", "module.valid", "hashicorp/aws"),
         ("aws_bucket", "valid\nname", "module.valid", "hashicorp/aws"),
         ("aws_bucket", "valid", "module.1invalid", "hashicorp/aws"),
-        ("aws_bucket", "valid", "module.valid", "hashicorp/\u{301}äws"),
+        (
+            "aws_bucket",
+            "valid",
+            "module.valid",
+            "hashicorp/\u{301}äws",
+        ),
     ] {
         let bytes = encode_state(json!({
             "mode": "managed",

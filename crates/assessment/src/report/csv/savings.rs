@@ -3,15 +3,12 @@ use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::redaction::{SafeFindingRow, ShareSafeReport};
 
 mod decision;
-pub use decision::{
-    KNOWN_SAVINGS_COVERAGE, MAX_SAVINGS_AMOUNT_BYTES, UNKNOWN_SAVINGS_COVERAGE,
-};
+pub use decision::{KNOWN_SAVINGS_COVERAGE, MAX_SAVINGS_AMOUNT_BYTES, UNKNOWN_SAVINGS_COVERAGE};
 
 pub const MAX_SAVINGS_RECOMMENDATIONS: usize = 4096;
 pub const MAX_SAVINGS_CSV_OUTPUT_BYTES: usize = 1_048_576;
-const MAX_FINDING_SCAN: usize = crate::evidence::view::MAX_FINDINGS
-    * crate::evidence::view::MAX_SECTIONS
-    * 2;
+const MAX_FINDING_SCAN: usize =
+    crate::evidence::view::MAX_FINDINGS * crate::evidence::view::MAX_SECTIONS * 2;
 pub const SAVINGS_CSV_HEADER: &str = "account,amount,currency,period,coverage\r\n";
 const CSV_LINE_ENDING: &str = "\r\n";
 
@@ -424,7 +421,7 @@ fn encoded_row_len(row: &SavingsRow<'_, '_>) -> Result<usize, SavingsProjectionE
         length
             .checked_add(
                 crate::report::csv::field::encoded_field_len(field)
-                    .map_err(SavingsProjectionError::Field)?
+                    .map_err(SavingsProjectionError::Field)?,
             )
             .ok_or(SavingsProjectionError::OutputTooLarge)
     })
@@ -449,4 +446,3 @@ fn write_row(output: &mut String, fields: [&str; 5]) -> Result<(), SavingsProjec
     output.push_str(CSV_LINE_ENDING);
     Ok(())
 }
-

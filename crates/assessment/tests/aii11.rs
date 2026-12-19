@@ -99,7 +99,10 @@ fn parsed_sources_link_exact_repository_revision_and_path_then_fail_closed()
     for &(repository, revision, path, expected_error) in &REJECTED_SOURCE_CASES {
         let rejected = parse_source_provenance(repository, revision, path, kind);
         assert_eq!(rejected, Err(expected_error));
-        assert!(!associate_terraform_source(expected, rejected.as_ref().ok())?);
+        assert!(!associate_terraform_source(
+            expected,
+            rejected.as_ref().ok()
+        )?);
 
         let recovered = parse_valid()?;
         assert_eq!(recovered, valid);
@@ -120,17 +123,26 @@ fn sha256_association_rejects_invalid_and_mismatched_sources_then_recovers()
 
     let rejected = parse_source_provenance(REPOSITORY, &invalid_revision, PATH, kind);
     assert_eq!(rejected, Err(ProvenanceError::InvalidRevision));
-    assert!(!associate_terraform_source(expected, rejected.as_ref().ok())?);
+    assert!(!associate_terraform_source(
+        expected,
+        rejected.as_ref().ok()
+    )?);
     assert!(associate_terraform_source(expected, Some(&valid))?);
 
     let alternate_revision = format!("f{}", &revision[1..]);
     for (repository, candidate_revision, path, candidate_kind) in [
-        ("https://example.invalid/other", revision.as_str(), PATH, kind),
+        (
+            "https://example.invalid/other",
+            revision.as_str(),
+            PATH,
+            kind,
+        ),
         (REPOSITORY, alternate_revision.as_str(), PATH, kind),
         (REPOSITORY, revision.as_str(), "infra/other.tf", kind),
         (REPOSITORY, revision.as_str(), PATH, SourceKind::OpenTofu),
     ] {
-        let candidate = parse_source_provenance(repository, candidate_revision, path, candidate_kind)?;
+        let candidate =
+            parse_source_provenance(repository, candidate_revision, path, candidate_kind)?;
         assert!(!associate_terraform_source(expected, Some(&candidate))?);
         assert!(associate_terraform_source(expected, Some(&valid))?);
     }
@@ -143,11 +155,19 @@ fn sha256_association_rejects_invalid_and_mismatched_sources_then_recovers()
             ProvenanceError::InvalidRepository,
         ),
         (REPOSITORY, "", PATH, ProvenanceError::IncompleteRevision),
-        ("", revision.as_str(), PATH, ProvenanceError::IncompleteRepository),
+        (
+            "",
+            revision.as_str(),
+            PATH,
+            ProvenanceError::IncompleteRepository,
+        ),
     ] {
         let candidate = parse_source_provenance(repository, candidate_revision, path, kind);
         assert_eq!(candidate, Err(error));
-        assert!(!associate_terraform_source(expected, candidate.as_ref().ok())?);
+        assert!(!associate_terraform_source(
+            expected,
+            candidate.as_ref().ok()
+        )?);
     }
     Ok(())
 }

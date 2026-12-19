@@ -91,10 +91,7 @@ fn iac_i13_state_numbers_null_and_numeric_text_remain_unknown_for_both_callers()
                     "{property}"
                 );
             }
-            assert_eq!(
-                configuration.property("omitted"),
-                Ok(STATE_UNKNOWN)
-            );
+            assert_eq!(configuration.property("omitted"), Ok(STATE_UNKNOWN));
         }
 
         let previews = source(&oversized)?;

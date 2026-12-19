@@ -28,7 +28,6 @@ fn valid_identifier(value: &str, max_bytes: usize) -> bool {
     !value.is_empty() && value.len() <= max_bytes && !value.chars().any(char::is_control)
 }
 
-
 macro_rules! identifier_type {
     ($name:ident, $max:ident, $error:ident) => {
         #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -50,10 +49,18 @@ macro_rules! identifier_type {
     };
 }
 
-identifier_type!(ApplicationId, MAX_APPLICATION_ID_BYTES, InvalidApplicationId);
+identifier_type!(
+    ApplicationId,
+    MAX_APPLICATION_ID_BYTES,
+    InvalidApplicationId
+);
 identifier_type!(ServiceCatalogId, MAX_CATALOG_ID_BYTES, InvalidCatalogId);
 identifier_type!(ServiceId, MAX_SERVICE_ID_BYTES, InvalidServiceId);
-identifier_type!(EnvironmentId, MAX_ENVIRONMENT_ID_BYTES, InvalidEnvironmentId);
+identifier_type!(
+    EnvironmentId,
+    MAX_ENVIRONMENT_ID_BYTES,
+    InvalidEnvironmentId
+);
 identifier_type!(TeamId, MAX_TEAM_ID_BYTES, InvalidTeamId);
 identifier_type!(SourceRef, MAX_SOURCE_REF_BYTES, InvalidMappingSource);
 
@@ -70,7 +77,6 @@ impl CatalogCoverage {
         matches!(self, Self::Complete)
     }
 }
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ApplicationEvidenceSource {
@@ -289,7 +295,10 @@ impl StackRelationship {
             return Err(AppError::InvalidStackReference);
         }
         let mut unique = BTreeSet::new();
-        if resources.iter().any(|resource| !unique.insert(resource.clone())) {
+        if resources
+            .iter()
+            .any(|resource| !unique.insert(resource.clone()))
+        {
             return Err(AppError::DuplicateMember);
         }
         Ok(Self {
@@ -505,7 +514,9 @@ impl ApplicationGroup {
     }
 
     pub fn contains_resource(&self, resource: &ResourceKey) -> bool {
-        self.members.iter().any(|member| &member.resource == resource)
+        self.members
+            .iter()
+            .any(|member| &member.resource == resource)
     }
 }
 
@@ -533,7 +544,6 @@ impl ApplicationCandidateRef {
     pub fn provenance(&self) -> &ApplicationProvenance {
         &self.provenance
     }
-
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -597,8 +607,14 @@ impl ApplicationGroupingOutcome {
         left: &ResourceKey,
         right: &ResourceKey,
     ) -> ApplicationMatch<'a> {
-        let left_conflicted = self.conflicting_resources.iter().any(|resource| resource == left);
-        let right_conflicted = self.conflicting_resources.iter().any(|resource| resource == right);
+        let left_conflicted = self
+            .conflicting_resources
+            .iter()
+            .any(|resource| resource == left);
+        let right_conflicted = self
+            .conflicting_resources
+            .iter()
+            .any(|resource| resource == right);
         if left_conflicted || right_conflicted {
             return ApplicationMatch::Unresolved {
                 left: left_conflicted || self.unresolved_resource(left),
@@ -609,8 +625,14 @@ impl ApplicationGroupingOutcome {
             decision::group_contains_both(
                 group.contains_resource(left),
                 group.contains_resource(right),
-                !self.conflicting_resources.iter().any(|resource| resource == left)
-                    && !self.conflicting_resources.iter().any(|resource| resource == right),
+                !self
+                    .conflicting_resources
+                    .iter()
+                    .any(|resource| resource == left)
+                    && !self
+                        .conflicting_resources
+                        .iter()
+                        .any(|resource| resource == right),
             )
         }) {
             return ApplicationMatch::ProvenanceBackedGroup(group);
@@ -618,14 +640,19 @@ impl ApplicationGroupingOutcome {
         let left_unknown = self.unresolved_resource(left);
         let right_unknown = self.unresolved_resource(right);
         if left_unknown || right_unknown {
-            return ApplicationMatch::Unresolved { left: left_unknown, right: right_unknown };
+            return ApplicationMatch::Unresolved {
+                left: left_unknown,
+                right: right_unknown,
+            };
         }
-        if self.rejected.iter().any(|rejection| matches!(
-            rejection,
-            ApplicationRejection::SimilarNameOnly { resources, .. }
-                if (resources.first() == Some(left) && resources.get(1) == Some(right))
-                    || (resources.first() == Some(right) && resources.get(1) == Some(left))
-        )) {
+        if self.rejected.iter().any(|rejection| {
+            matches!(
+                rejection,
+                ApplicationRejection::SimilarNameOnly { resources, .. }
+                    if (resources.first() == Some(left) && resources.get(1) == Some(right))
+                        || (resources.first() == Some(right) && resources.get(1) == Some(left))
+            )
+        }) {
             ApplicationMatch::SimilarNameOnly
         } else {
             ApplicationMatch::Unrelated
@@ -633,37 +660,69 @@ impl ApplicationGroupingOutcome {
     }
 
     fn unresolved_resource(&self, resource: &ResourceKey) -> bool {
-        if !self.evaluated_resources.iter().any(|evaluated| evaluated == resource) {
+        if !self
+            .evaluated_resources
+            .iter()
+            .any(|evaluated| evaluated == resource)
+        {
             return true;
         }
         if !self.unknown.iter().any(|unknown| unknown == resource) {
             return false;
         }
-        if self.conflicting_resources.iter().any(|conflicted| conflicted == resource)
+        if self
+            .conflicting_resources
+            .iter()
+            .any(|conflicted| conflicted == resource)
             || self.rejected.iter().any(|rejection| match rejection {
-                ApplicationRejection::UnverifiedMapping { resource: rejected, .. }
-                | ApplicationRejection::UnverifiedStackRelation { resource: rejected, .. }
-                | ApplicationRejection::UndeclaredCatalogEntry { resource: rejected, .. }
-                | ApplicationRejection::ConflictingCatalogDeclaration { resource: rejected, .. }
-                | ApplicationRejection::ConflictingMembershipCandidates { resource: rejected, .. } => rejected == resource,
-                ApplicationRejection::ConflictingServiceMembership { resources, .. } =>
-                    resources.iter().any(|rejected| rejected == resource),
+                ApplicationRejection::UnverifiedMapping {
+                    resource: rejected, ..
+                }
+                | ApplicationRejection::UnverifiedStackRelation {
+                    resource: rejected, ..
+                }
+                | ApplicationRejection::UndeclaredCatalogEntry {
+                    resource: rejected, ..
+                }
+                | ApplicationRejection::ConflictingCatalogDeclaration {
+                    resource: rejected, ..
+                }
+                | ApplicationRejection::ConflictingMembershipCandidates {
+                    resource: rejected,
+                    ..
+                } => rejected == resource,
+                ApplicationRejection::ConflictingServiceMembership { resources, .. } => {
+                    resources.iter().any(|rejected| rejected == resource)
+                }
                 ApplicationRejection::SimilarNameOnly { .. } => false,
             })
         {
             return true;
         }
-        self.evidence_gaps.iter().any(|gap| &gap.resource == resource)
+        self.evidence_gaps
+            .iter()
+            .any(|gap| &gap.resource == resource)
             || self.rejected.iter().any(|rejection| match rejection {
                 ApplicationRejection::SimilarNameOnly { .. } => false,
-                ApplicationRejection::UnverifiedMapping { resource: rejected, .. }
-                | ApplicationRejection::UnverifiedStackRelation { resource: rejected, .. }
-                | ApplicationRejection::UndeclaredCatalogEntry { resource: rejected, .. }
-                | ApplicationRejection::ConflictingCatalogDeclaration { resource: rejected, .. }
-                | ApplicationRejection::ConflictingMembershipCandidates { resource: rejected, .. } =>
-                    rejected == resource,
-                ApplicationRejection::ConflictingServiceMembership { resources, .. } =>
-                    resources.iter().any(|rejected| rejected == resource),
+                ApplicationRejection::UnverifiedMapping {
+                    resource: rejected, ..
+                }
+                | ApplicationRejection::UnverifiedStackRelation {
+                    resource: rejected, ..
+                }
+                | ApplicationRejection::UndeclaredCatalogEntry {
+                    resource: rejected, ..
+                }
+                | ApplicationRejection::ConflictingCatalogDeclaration {
+                    resource: rejected, ..
+                }
+                | ApplicationRejection::ConflictingMembershipCandidates {
+                    resource: rejected,
+                    ..
+                } => rejected == resource,
+                ApplicationRejection::ConflictingServiceMembership { resources, .. } => {
+                    resources.iter().any(|rejected| rejected == resource)
+                }
             })
     }
 
@@ -727,4 +786,3 @@ pub enum AppError {
 }
 
 pub use grouping::group_applications;
-

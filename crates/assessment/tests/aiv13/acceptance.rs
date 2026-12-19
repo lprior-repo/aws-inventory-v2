@@ -34,8 +34,14 @@ fn published_scene_exposes_canonical_nodes_and_only_verified_route_destinations(
         .ok_or("published edge produced no scene route")?;
     let expected_source = endpoint("r-a")?.resource_key()?;
     assert_eq!(route.edge().from(), endpoint("r-a")?);
-    assert_eq!(route.source().map(|position| position.node().id.as_str()), Some("r-a"));
-    assert_eq!(route.source().map(|position| position.node()), Some(&expected_source));
+    assert_eq!(
+        route.source().map(|position| position.node().id.as_str()),
+        Some("r-a")
+    );
+    assert_eq!(
+        route.source().map(|position| position.node()),
+        Some(&expected_source)
+    );
     assert_eq!(route.destination(), None);
     assert_eq!(
         route.resolution(),

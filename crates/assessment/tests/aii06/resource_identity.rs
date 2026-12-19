@@ -84,15 +84,12 @@ fn sensitive_direct_and_nested_ids_must_agree_without_leaking_or_stale_recovery(
         "resources": [resource("assets", nested_secret)]
     });
     conflicting["resources"][0]["instances"][0]["id"] = json!(direct_secret);
-    conflicting["resources"][0]["instances"][0]["sensitive_attributes"] =
-        sensitive_path.clone();
+    conflicting["resources"][0]["instances"][0]["sensitive_attributes"] = sensitive_path.clone();
     let conflicting_bytes = conflicting.to_string().into_bytes();
     let rejected = classify_state_source(StateFileEvidence::Readable(&conflicting_bytes));
     assert_eq!(
         rejected,
-        TerraformCoverage::Failed(CoverageFailure::InvalidState(
-            TfStateError::InvalidIdentity
-        ))
+        TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::InvalidIdentity))
     );
     assert!(!format!("{rejected:?}").contains(direct_secret));
     assert!(!format!("{rejected:?}").contains(nested_secret));
@@ -142,9 +139,7 @@ fn sensitive_direct_and_nested_ids_must_agree_without_leaking_or_stale_recovery(
         let rejected = classify_state_source(StateFileEvidence::Readable(&malformed_bytes));
         assert_eq!(
             rejected,
-            TerraformCoverage::Failed(CoverageFailure::InvalidState(
-                TfStateError::MalformedState
-            ))
+            TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState))
         );
         for secret in [shared_secret, direct_secret, nested_secret] {
             assert!(!format!("{rejected:?}").contains(secret));
@@ -287,7 +282,10 @@ fn modern_attributes_supersede_stale_flat_identity_but_not_flat_validation() {
         classify(invalid.as_bytes()),
         TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState))
     );
-    assert_eq!(classify(valid.as_bytes()), TerraformCoverage::Complete(snapshot));
+    assert_eq!(
+        classify(valid.as_bytes()),
+        TerraformCoverage::Complete(snapshot)
+    );
 }
 
 #[test]
@@ -430,7 +428,12 @@ fn deposed_instances_without_provider_ids_remain_evidence_but_not_current() {
     };
     assert_eq!(state.state().resources().len(), 1);
     assert_eq!(state.state().resources()[0].id(), None);
-    assert_eq!(state.state().resources()[0].deposed().map(|key| key.as_str()), Some("deadbeef"));
+    assert_eq!(
+        state.state().resources()[0]
+            .deposed()
+            .map(|key| key.as_str()),
+        Some("deadbeef")
+    );
     assert!(matches!(
         state.lookup_resource("aws_s3_bucket.assets[0]"),
         inventory_assessment::iac::terraform_state::TfResourceLookup::Absent
@@ -454,7 +457,12 @@ fn deposed_instances_are_preserved_but_never_returned_as_current() {
     };
     assert_eq!(state.state().resources().len(), 2);
     assert_eq!(state.state().resources()[0].deposed(), None);
-    assert_eq!(state.state().resources()[1].deposed().map(|key| key.as_str()), Some("deadbeef"));
+    assert_eq!(
+        state.state().resources()[1]
+            .deposed()
+            .map(|key| key.as_str()),
+        Some("deadbeef")
+    );
     assert!(matches!(
         state.lookup_resource("aws_s3_bucket.assets[0]"),
         inventory_assessment::iac::terraform_state::TfResourceLookup::Managed(resource)

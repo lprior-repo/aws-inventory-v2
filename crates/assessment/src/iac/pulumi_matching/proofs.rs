@@ -93,7 +93,11 @@ fn verify_reason(export_bytes: &[u8], expected: PulumiUnresolvedReason) {
             return;
         }
     };
-    let scopes = [PulumiProviderScope { provider: &provider, account: &account, region: &region }];
+    let scopes = [PulumiProviderScope {
+        provider: &provider,
+        account: &account,
+        region: &region,
+    }];
     let handled = with_unverified_graph(|graph| {
         let matches = match super::match_pulumi_export(&export, graph, &scopes) {
             Ok(value) => value,
@@ -161,12 +165,7 @@ fn with_empty_graph(run: impl FnOnce(&CanonicalGraph<'_>)) -> bool {
     true
 }
 
-fn resource_key(
-    kind: &str,
-    id: &str,
-    account: &AccountId,
-    region: &Region,
-) -> Option<ResourceKey> {
+fn resource_key(kind: &str, id: &str, account: &AccountId, region: &Region) -> Option<ResourceKey> {
     Some(ResourceKey {
         account: account.clone(),
         region: region.clone(),

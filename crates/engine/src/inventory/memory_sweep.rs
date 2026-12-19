@@ -272,7 +272,10 @@ impl Active {
             .map_err(stage_error)?
             .iter()
             .filter_map(|item| match item {
-                WorkCommit::Page(page) | WorkCommit::PageWithExpectedChildren { item: page, .. } => Some(&page.page.observations),
+                WorkCommit::Page(page)
+                | WorkCommit::PageWithExpectedChildren { item: page, .. } => {
+                    Some(&page.page.observations)
+                }
                 WorkCommit::Finish(_) => None,
             })
             .flatten()

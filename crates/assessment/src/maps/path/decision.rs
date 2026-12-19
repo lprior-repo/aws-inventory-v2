@@ -189,7 +189,6 @@ pub(crate) fn decide_resolved_edge(input: EdgeDecisionInput) -> EdgeDecision {
     }
 }
 
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(source_matches: bool, target_matches: bool, verified: bool) -> bool[source_matches && target_matches && verified]))]
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures admitted == (source_matches && target_matches && verified)))]
@@ -242,11 +241,7 @@ pub(crate) enum SearchDecision {
         SearchDecision::Unknown
     },
 ))]
-pub(crate) fn classify_search(
-    paths: usize,
-    unresolved: usize,
-    complete: bool,
-) -> SearchDecision {
+pub(crate) fn classify_search(paths: usize, unresolved: usize, complete: bool) -> SearchDecision {
     if paths > 0 {
         SearchDecision::Paths
     } else if complete && unresolved == 0 {
@@ -318,10 +313,22 @@ mod proofs {
 
     #[kani::proof]
     fn route_edges_require_exact_continuity_and_verified_resolution() {
-        kani::cover!(route_step_admitted(true, true, true), "verified contiguous edge admitted");
-        kani::cover!(!route_step_admitted(false, true, true), "wrong source identity rejected");
-        kani::cover!(!route_step_admitted(true, false, true), "wrong target identity rejected");
-        kani::cover!(!route_step_admitted(true, true, false), "unverified edge rejected");
+        kani::cover!(
+            route_step_admitted(true, true, true),
+            "verified contiguous edge admitted"
+        );
+        kani::cover!(
+            !route_step_admitted(false, true, true),
+            "wrong source identity rejected"
+        );
+        kani::cover!(
+            !route_step_admitted(true, false, true),
+            "wrong target identity rejected"
+        );
+        kani::cover!(
+            !route_step_admitted(true, true, false),
+            "unverified edge rejected"
+        );
         assert_eq!(route_step_admitted(true, true, true), true);
         assert_eq!(route_step_admitted(false, true, true), false);
         assert_eq!(route_step_admitted(true, false, true), false);
@@ -330,10 +337,22 @@ mod proofs {
 
     #[kani::proof]
     fn result_limits_preserve_cycle_and_depth_semantics() {
-        assert_eq!(decide_resolved_edge(true, 0, 3, false, 1, 2, true, false, 1, 1), EdgeDecision::SkipCycle);
-        assert_eq!(decide_resolved_edge(false, 3, 3, false, 1, 2, false, true, 0, 1), EdgeDecision::DepthLimit);
-        assert_eq!(decide_resolved_edge(false, 3, 3, false, 1, 2, true, false, 0, 1), EdgeDecision::DepthLimit);
-        assert_eq!(decide_resolved_edge(false, 0, 0, false, 1, 2, true, false, 0, 0), EdgeDecision::DepthLimit);
+        assert_eq!(
+            decide_resolved_edge(true, 0, 3, false, 1, 2, true, false, 1, 1),
+            EdgeDecision::SkipCycle
+        );
+        assert_eq!(
+            decide_resolved_edge(false, 3, 3, false, 1, 2, false, true, 0, 1),
+            EdgeDecision::DepthLimit
+        );
+        assert_eq!(
+            decide_resolved_edge(false, 3, 3, false, 1, 2, true, false, 0, 1),
+            EdgeDecision::DepthLimit
+        );
+        assert_eq!(
+            decide_resolved_edge(false, 0, 0, false, 1, 2, true, false, 0, 0),
+            EdgeDecision::DepthLimit
+        );
     }
 
     #[kani::proof]
@@ -343,18 +362,8 @@ mod proofs {
         kani::cover!(depth == 2, "depth immediately below cap");
         kani::cover!(depth == 3, "exact depth cap");
         kani::cover!(depth == 4, "depth one beyond cap");
-        let action = decide_resolved_edge(
-            false,
-            usize::from(depth),
-            3,
-            false,
-            1,
-            2,
-            true,
-            false,
-            0,
-            1,
-        );
+        let action =
+            decide_resolved_edge(false, usize::from(depth), 3, false, 1, 2, true, false, 0, 1);
         if depth >= 3 {
             assert_eq!(action, EdgeDecision::DepthLimit);
         } else {
@@ -398,10 +407,22 @@ mod proofs {
 
     #[kani::proof]
     fn unverified_and_unresolved_claims_are_not_admitted() {
-        assert_eq!(classify_claim(true, false, false, false), ClaimDecision::Unverified);
-        assert_eq!(classify_claim(false, false, false, false), ClaimDecision::Unresolved);
-        assert_eq!(classify_claim(false, true, false, false), ClaimDecision::Unverified);
-        assert_eq!(classify_claim(false, true, false, true), ClaimDecision::Ambiguous);
+        assert_eq!(
+            classify_claim(true, false, false, false),
+            ClaimDecision::Unverified
+        );
+        assert_eq!(
+            classify_claim(false, false, false, false),
+            ClaimDecision::Unresolved
+        );
+        assert_eq!(
+            classify_claim(false, true, false, false),
+            ClaimDecision::Unverified
+        );
+        assert_eq!(
+            classify_claim(false, true, false, true),
+            ClaimDecision::Ambiguous
+        );
     }
 
     #[kani::proof]
@@ -411,7 +432,18 @@ mod proofs {
         kani::cover!(nodes == 499, "node immediately below cap");
         kani::cover!(nodes == 500, "node cap reached");
         kani::cover!(nodes == 501, "node one over cap");
-        let action = decide_resolved_edge(false, 0, 3, true, usize::from(nodes), 500, false, true, 0, 1);
+        let action = decide_resolved_edge(
+            false,
+            0,
+            3,
+            true,
+            usize::from(nodes),
+            500,
+            false,
+            true,
+            0,
+            1,
+        );
         if nodes < 500 {
             assert_eq!(action, EdgeDecision::Descend);
         } else {
@@ -423,7 +455,10 @@ mod proofs {
         kani::assume(configured <= 501);
         kani::cover!(configured == 500, "node setting at cap");
         kani::cover!(configured == 501, "node setting one over cap");
-        assert_eq!(limit_admitted(usize::from(configured), 500), configured <= 500);
+        assert_eq!(
+            limit_admitted(usize::from(configured), 500),
+            configured <= 500
+        );
     }
 
     #[kani::proof]
@@ -433,7 +468,10 @@ mod proofs {
         kani::cover!(visits == 1_999, "visit immediately below cap");
         kani::cover!(visits == 2_000, "exact visit cap");
         kani::cover!(visits == 2_001, "visit one beyond cap");
-        assert_eq!(visits_exhausted(usize::from(visits), 2_000), visits >= 2_000);
+        assert_eq!(
+            visits_exhausted(usize::from(visits), 2_000),
+            visits >= 2_000
+        );
     }
 
     #[kani::proof]

@@ -1,7 +1,7 @@
+use super::decision::output_items;
 use super::{
     BudgetError, BudgetEstimate, BudgetInput, BudgetLimits, BudgetResource, estimate_budget,
 };
-use super::decision::output_items;
 
 #[kani::proof]
 fn checked_output_sum_rejects_overflow() {
@@ -16,7 +16,11 @@ fn checked_output_sum_rejects_overflow() {
         None => {
             assert_eq!(
                 estimate_budget(
-                    BudgetInput { nodes, edges, labels },
+                    BudgetInput {
+                        nodes,
+                        edges,
+                        labels
+                    },
                     BudgetLimits {
                         max_nodes: usize::MAX,
                         max_edges: usize::MAX,
@@ -28,7 +32,11 @@ fn checked_output_sum_rejects_overflow() {
             );
             assert_eq!(
                 estimate_budget(
-                    BudgetInput { nodes: 2, edges: 3, labels: 4 },
+                    BudgetInput {
+                        nodes: 2,
+                        edges: 3,
+                        labels: 4
+                    },
                     BudgetLimits {
                         max_nodes: 2,
                         max_edges: 3,
@@ -59,7 +67,11 @@ fn zero_and_adjacent_limits_reject_or_accept() {
     };
     assert_eq!(
         estimate_budget(
-            BudgetInput { nodes: 1, edges: 0, labels: 0 },
+            BudgetInput {
+                nodes: 1,
+                edges: 0,
+                labels: 0
+            },
             zero_limits,
         ),
         Err(BudgetError::LimitExceeded {
@@ -70,7 +82,11 @@ fn zero_and_adjacent_limits_reject_or_accept() {
     );
     assert_eq!(
         estimate_budget(
-            BudgetInput { nodes: 0, edges: 1, labels: 0 },
+            BudgetInput {
+                nodes: 0,
+                edges: 1,
+                labels: 0
+            },
             zero_limits,
         ),
         Err(BudgetError::LimitExceeded {
@@ -81,7 +97,11 @@ fn zero_and_adjacent_limits_reject_or_accept() {
     );
     assert_eq!(
         estimate_budget(
-            BudgetInput { nodes: 0, edges: 0, labels: 1 },
+            BudgetInput {
+                nodes: 0,
+                edges: 0,
+                labels: 1
+            },
             zero_limits,
         ),
         Err(BudgetError::LimitExceeded {
@@ -92,7 +112,11 @@ fn zero_and_adjacent_limits_reject_or_accept() {
     );
     assert_eq!(
         estimate_budget(
-            BudgetInput { nodes: 1, edges: 0, labels: 0 },
+            BudgetInput {
+                nodes: 1,
+                edges: 0,
+                labels: 0
+            },
             BudgetLimits {
                 max_nodes: 1,
                 max_edges: 0,
@@ -126,17 +150,27 @@ fn zero_and_adjacent_limits_reject_or_accept() {
             })
         );
     } else {
-        assert_eq!(result, Ok(BudgetEstimate {
-            nodes: 0,
-            edges: 0,
-            labels: 0,
-            output_items: 0,
-        }));
+        assert_eq!(
+            result,
+            Ok(BudgetEstimate {
+                nodes: 0,
+                edges: 0,
+                labels: 0,
+                output_items: 0,
+            })
+        );
     }
-    kani::cover!(nonempty && result.is_err(), "nonempty graph with zero limits is rejected");
+    kani::cover!(
+        nonempty && result.is_err(),
+        "nonempty graph with zero limits is rejected"
+    );
     assert_eq!(
         estimate_budget(
-            BudgetInput { nodes: 1, edges: 0, labels: 0 },
+            BudgetInput {
+                nodes: 1,
+                edges: 0,
+                labels: 0
+            },
             BudgetLimits {
                 max_nodes: 1,
                 max_edges: 0,
@@ -157,7 +191,11 @@ fn zero_and_adjacent_limits_reject_or_accept() {
 fn adjacent_node_limit_values_have_exact_admission() {
     let nodes: usize = kani::any();
     let max_nodes: usize = kani::any();
-    let input = BudgetInput { nodes, edges: 0, labels: 0 };
+    let input = BudgetInput {
+        nodes,
+        edges: 0,
+        labels: 0,
+    };
     let limits = BudgetLimits {
         max_nodes,
         max_edges: 0,
@@ -166,22 +204,37 @@ fn adjacent_node_limit_values_have_exact_admission() {
     };
     let result = estimate_budget(input, limits);
     if nodes <= max_nodes {
-        assert_eq!(result, Ok(BudgetEstimate {
-            nodes,
-            edges: 0,
-            labels: 0,
-            output_items: nodes,
-        }));
+        assert_eq!(
+            result,
+            Ok(BudgetEstimate {
+                nodes,
+                edges: 0,
+                labels: 0,
+                output_items: nodes,
+            })
+        );
     } else {
-        assert_eq!(result, Err(BudgetError::LimitExceeded {
-            resource: BudgetResource::Nodes,
-            estimate: nodes,
-            limit: max_nodes,
-        }));
+        assert_eq!(
+            result,
+            Err(BudgetError::LimitExceeded {
+                resource: BudgetResource::Nodes,
+                estimate: nodes,
+                limit: max_nodes,
+            })
+        );
     }
-    kani::cover!(max_nodes == 0 && nodes == 1, "zero limit rejects adjacent nonempty value");
-    kani::cover!(max_nodes < usize::MAX && nodes == max_nodes, "exact limit accepted");
-    kani::cover!(max_nodes < usize::MAX && nodes == max_nodes + 1, "one above limit rejected");
+    kani::cover!(
+        max_nodes == 0 && nodes == 1,
+        "zero limit rejects adjacent nonempty value"
+    );
+    kani::cover!(
+        max_nodes < usize::MAX && nodes == max_nodes,
+        "exact limit accepted"
+    );
+    kani::cover!(
+        max_nodes < usize::MAX && nodes == max_nodes + 1,
+        "one above limit rejected"
+    );
 }
 
 #[kani::proof]
@@ -207,7 +260,11 @@ fn individual_limit_precedes_output_sum_overflow() {
     );
     assert_eq!(
         estimate_budget(
-            BudgetInput { nodes: 2, edges: 3, labels: 4 },
+            BudgetInput {
+                nodes: 2,
+                edges: 3,
+                labels: 4
+            },
             BudgetLimits {
                 max_nodes: 2,
                 max_edges: 3,
@@ -222,7 +279,10 @@ fn individual_limit_precedes_output_sum_overflow() {
             output_items: 9,
         })
     );
-    kani::cover!(input.nodes == usize::MAX && input.edges == 1, "overflow with node limit rejection");
+    kani::cover!(
+        input.nodes == usize::MAX && input.edges == 1,
+        "overflow with node limit rejection"
+    );
 }
 
 #[kani::proof]

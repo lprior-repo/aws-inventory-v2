@@ -54,7 +54,6 @@ pub fn accumulate_signed(charges: i128, credits: i128, amount: i128) -> Option<(
     }
 }
 
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(ordered_ids: &[(usize, &str)], index: usize) -> bool))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -87,9 +86,7 @@ pub fn adjacent_duplicate_id(ordered_ids: &[(usize, &str)], index: usize) -> boo
                 1 <= prior_index < index ==>
                     !(ordered_ids@[prior_index - 1].1@ =~= #[trigger] ordered_ids@[prior_index].1@),
 ))]
-pub fn first_adjacent_duplicate_id<'a>(
-    ordered_ids: &[(usize, &'a str)],
-) -> Option<&'a str> {
+pub fn first_adjacent_duplicate_id<'a>(ordered_ids: &[(usize, &'a str)]) -> Option<&'a str> {
     let mut index = 0usize;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant index <= ordered_ids.len(),

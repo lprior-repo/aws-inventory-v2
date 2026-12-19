@@ -69,7 +69,12 @@ fn cycles_and_distinct_sources_roundtrip() -> Result<(), Box<dyn Error>> {
             Cursor::new(snapshot, 2)?,
             edge_with_identity(
                 ("234567890123", "eu-west-1", "aws::s3::bucket", "node-b"),
-                ("345678901234", "ap-southeast-2", "aws::lambda::function", "node-c"),
+                (
+                    "345678901234",
+                    "ap-southeast-2",
+                    "aws::lambda::function",
+                    "node-c",
+                ),
                 "depends-on",
                 EdgeSource::ReviewedRule,
             )?,
@@ -77,7 +82,12 @@ fn cycles_and_distinct_sources_roundtrip() -> Result<(), Box<dyn Error>> {
         (
             Cursor::new(snapshot, 3)?,
             edge_with_identity(
-                ("345678901234", "ap-southeast-2", "aws::lambda::function", "node-c"),
+                (
+                    "345678901234",
+                    "ap-southeast-2",
+                    "aws::lambda::function",
+                    "node-c",
+                ),
                 ("123456789012", "us-east-1", "aws::ec2::instance", "node-a"),
                 "protects",
                 EdgeSource::InferredExact,
@@ -111,19 +121,40 @@ fn cycles_and_distinct_sources_roundtrip() -> Result<(), Box<dyn Error>> {
             .collect::<Vec<_>>(),
         vec![
             (
-                "123456789012", "us-east-1", "aws::ec2::instance", "node-a",
-                "234567890123", "eu-west-1", "aws::s3::bucket", "node-b",
-                "attached-to", EdgeSource::Model,
+                "123456789012",
+                "us-east-1",
+                "aws::ec2::instance",
+                "node-a",
+                "234567890123",
+                "eu-west-1",
+                "aws::s3::bucket",
+                "node-b",
+                "attached-to",
+                EdgeSource::Model,
             ),
             (
-                "234567890123", "eu-west-1", "aws::s3::bucket", "node-b",
-                "345678901234", "ap-southeast-2", "aws::lambda::function", "node-c",
-                "depends-on", EdgeSource::ReviewedRule,
+                "234567890123",
+                "eu-west-1",
+                "aws::s3::bucket",
+                "node-b",
+                "345678901234",
+                "ap-southeast-2",
+                "aws::lambda::function",
+                "node-c",
+                "depends-on",
+                EdgeSource::ReviewedRule,
             ),
             (
-                "345678901234", "ap-southeast-2", "aws::lambda::function", "node-c",
-                "123456789012", "us-east-1", "aws::ec2::instance", "node-a",
-                "protects", EdgeSource::InferredExact,
+                "345678901234",
+                "ap-southeast-2",
+                "aws::lambda::function",
+                "node-c",
+                "123456789012",
+                "us-east-1",
+                "aws::ec2::instance",
+                "node-a",
+                "protects",
+                EdgeSource::InferredExact,
             ),
         ]
     );
@@ -138,9 +169,12 @@ fn public_decoder_rejects_truncation_and_over_limit_input() -> Result<(), Box<dy
         snapshot,
         statuses,
         statuses,
-        [(Cursor::new(0x1122_3344_5566_7788, 1)?, edge("from", "to", EdgeSource::Model)?)]
-            .into_iter()
-            .map(Ok::<_, IoError>),
+        [(
+            Cursor::new(0x1122_3344_5566_7788, 1)?,
+            edge("from", "to", EdgeSource::Model)?,
+        )]
+        .into_iter()
+        .map(Ok::<_, IoError>),
     )?;
     let encoded = frame.encode_to_vec()?;
     let mut truncated = encoded.clone();
@@ -162,9 +196,12 @@ fn high_bytes_survive_snapshot_and_cursor_roundtrip() -> Result<(), Box<dyn Erro
         snapshot,
         status,
         status,
-        [(Cursor::new(source, 0x8877_6655_4433_2211)?, edge("from", "to", EdgeSource::ReviewedRule)?)]
-            .into_iter()
-            .map(Ok::<_, IoError>),
+        [(
+            Cursor::new(source, 0x8877_6655_4433_2211)?,
+            edge("from", "to", EdgeSource::ReviewedRule)?,
+        )]
+        .into_iter()
+        .map(Ok::<_, IoError>),
     )?;
     let decoded = EdgeFrame::decode(&frame.encode_to_vec()?)?;
     assert_eq!(decoded.snapshot_id(), snapshot);
@@ -195,7 +232,9 @@ fn minimum_valid_row_roundtrips_in_135_byte_frame() -> Result<(), Box<dyn Error>
         snapshot,
         statuses,
         statuses,
-        [(Cursor::new(1, 1)?, edge)].into_iter().map(Ok::<_, IoError>),
+        [(Cursor::new(1, 1)?, edge)]
+            .into_iter()
+            .map(Ok::<_, IoError>),
     )?;
     let encoded = frame.encode_to_vec()?;
     assert_eq!(encoded.len(), 135);
@@ -218,13 +257,20 @@ fn hundred_byte_resource_id_roundtrips_then_truncation_is_rejected() -> Result<(
         snapshot,
         statuses,
         statuses,
-        [(Cursor::new(13, 1)?, edge)].into_iter().map(Ok::<_, IoError>),
+        [(Cursor::new(13, 1)?, edge)]
+            .into_iter()
+            .map(Ok::<_, IoError>),
     )?;
     let encoded = frame.encode_to_vec()?;
     let decoded = EdgeFrame::decode(&encoded)?;
     assert_eq!(decoded, frame);
-    assert_eq!(decoded.edges().next().map(|edge| edge.from.id.as_str()), Some(resource_id.as_str()));
-    let truncated = encoded.get(..encoded.len().saturating_sub(1)).ok_or(FrameError::Malformed)?;
+    assert_eq!(
+        decoded.edges().next().map(|edge| edge.from.id.as_str()),
+        Some(resource_id.as_str())
+    );
+    let truncated = encoded
+        .get(..encoded.len().saturating_sub(1))
+        .ok_or(FrameError::Malformed)?;
     assert_eq!(EdgeFrame::decode(truncated), Err(FrameError::Malformed));
     Ok(())
 }
@@ -295,7 +341,10 @@ fn descending_wire_cursor_sequence_is_rejected() -> Result<(), Box<dyn Error>> {
         statuses,
         [
             (Cursor::new(10, 1)?, edge("a", "b", EdgeSource::Model)?),
-            (Cursor::new(11, 1)?, edge("b", "c", EdgeSource::ReviewedRule)?),
+            (
+                Cursor::new(11, 1)?,
+                edge("b", "c", EdgeSource::ReviewedRule)?,
+            ),
         ]
         .into_iter()
         .map(Ok::<_, IoError>),
@@ -303,13 +352,14 @@ fn descending_wire_cursor_sequence_is_rejected() -> Result<(), Box<dyn Error>> {
     let mut wire = frame.encode_to_vec()?;
     assert_eq!(EdgeFrame::decode(&wire)?, frame);
     let first_row = frame.rows().first().ok_or("frame is empty")?;
-    let first_edge_length = super::edge_wire_len(&first_row.1)
-        .map_err(|_| FrameError::Invalid)?;
+    let first_edge_length = super::edge_wire_len(&first_row.1).map_err(|_| FrameError::Invalid)?;
     let second_source_offset = 35usize
         .checked_add(16)
         .and_then(|offset| offset.checked_add(first_edge_length))
         .ok_or(FrameError::Limit)?;
-    let source_end = second_source_offset.checked_add(8).ok_or(FrameError::Limit)?;
+    let source_end = second_source_offset
+        .checked_add(8)
+        .ok_or(FrameError::Limit)?;
     wire.get_mut(second_source_offset..source_end)
         .ok_or(FrameError::Malformed)?
         .copy_from_slice(&9u64.to_be_bytes());
@@ -325,15 +375,21 @@ fn failed_stream_after_success_publishes_no_prefix() -> Result<(), Box<dyn Error
         snapshot,
         statuses,
         statuses,
-        [(Cursor::new(snapshot, 1)?, edge("a", "b", EdgeSource::Model)?)]
-            .into_iter()
-            .map(Ok::<_, IoError>),
+        [(
+            Cursor::new(snapshot, 1)?,
+            edge("a", "b", EdgeSource::Model)?,
+        )]
+        .into_iter()
+        .map(Ok::<_, IoError>),
     )?;
     let interrupted = std::iter::once(Ok((
         Cursor::new(snapshot, 1)?,
         edge("a", "b", EdgeSource::Model)?,
     )))
-    .chain(std::iter::once(Err(IoError::new(ErrorKind::Other, "broken stream"))));
+    .chain(std::iter::once(Err(IoError::new(
+        ErrorKind::Other,
+        "broken stream",
+    ))));
     assert!(matches!(
         EdgeFrame::from_stream(snapshot, statuses, statuses, interrupted),
         Err(StreamError::Stream(error)) if error.to_string() == "broken stream"

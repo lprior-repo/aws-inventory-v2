@@ -18,10 +18,8 @@ fn scope(account: &str, region: &str) -> Result<ScopeKey, Box<dyn std::error::Er
 fn given_same_count_wrong_scope_identity_then_exact_consumer_rejects_it() -> TestResult {
     let planned = scope("123456789012", "us-east-1")?;
     let replacement = scope("123456789013", "us-east-1")?;
-    let obligations = ScopeObligations::from([(
-        "ec2:DescribeVpcs".into(),
-        BTreeSet::from([planned.clone()]),
-    )]);
+    let obligations =
+        ScopeObligations::from([("ec2:DescribeVpcs".into(), BTreeSet::from([planned.clone()]))]);
     let mut evidence = Evidence::default();
     evidence.set_obligations(obligations);
     evidence.scope_probe(replacement, Probe::Complete);
@@ -36,14 +34,16 @@ fn given_same_count_wrong_scope_identity_then_exact_consumer_rejects_it() -> Tes
     Ok(())
 }
 #[test]
-fn given_same_count_replacement_by_another_account_and_region_then_consumer_rejects_it() -> TestResult {
+fn given_same_count_replacement_by_another_account_and_region_then_consumer_rejects_it()
+-> TestResult {
     let expected_first = scope("123456789012", "us-east-1")?;
     let expected_second = scope("123456789012", "us-west-2")?;
     let replacement = scope("123456789013", "us-east-2")?;
     let expected = BTreeSet::from([expected_first.clone(), expected_second]);
     let mut evidence = Evidence::default();
     evidence.set_obligations(ScopeObligations::from([(
-        "ec2:DescribeVpcs".into(), expected.clone(),
+        "ec2:DescribeVpcs".into(),
+        expected.clone(),
     )]));
     evidence.scope_probe(expected_first, Probe::Complete);
     evidence.scope_probe(replacement, Probe::Complete);
@@ -55,14 +55,16 @@ fn given_same_count_replacement_by_another_account_and_region_then_consumer_reje
     Ok(())
 }
 #[test]
-fn given_same_count_missing_zero_result_scope_identity_then_exact_consumer_rejects_it() -> TestResult {
+fn given_same_count_missing_zero_result_scope_identity_then_exact_consumer_rejects_it() -> TestResult
+{
     let first = scope("123456789012", "us-east-1")?;
     let missing = scope("123456789012", "us-west-2")?;
     let actual = scope("123456789012", "us-east-2")?;
     let expected = BTreeSet::from([first.clone(), missing.clone()]);
     let mut evidence = Evidence::default();
     evidence.set_obligations(ScopeObligations::from([(
-        "ec2:DescribeVpcs".into(), expected.clone(),
+        "ec2:DescribeVpcs".into(),
+        expected.clone(),
     )]));
     evidence.scope_probe(first, Probe::Complete);
     evidence.scope_probe(actual, Probe::Complete);
@@ -97,7 +99,8 @@ fn child_scope(
 }
 
 #[test]
-fn given_same_count_missing_zero_result_child_and_cross_account_region_replacement_then_durable_consumer_rejects_it() -> TestResult {
+fn given_same_count_missing_zero_result_child_and_cross_account_region_replacement_then_durable_consumer_rejects_it()
+-> TestResult {
     let first = child_scope("123456789012", "us-east-1", "vpc-first")?;
     let missing_zero_result = child_scope("123456789012", "us-west-2", "vpc-empty")?;
     let replacement = child_scope("123456789013", "us-east-2", "vpc-replacement")?;
@@ -108,7 +111,8 @@ fn given_same_count_missing_zero_result_child_and_cross_account_region_replaceme
 }
 
 #[test]
-fn given_no_expected_children_when_a_child_scope_is_persisted_then_durable_consumer_rejects_it() -> TestResult {
+fn given_no_expected_children_when_a_child_scope_is_persisted_then_durable_consumer_rejects_it()
+-> TestResult {
     let actual = BTreeSet::from([child_scope("123456789012", "us-east-1", "vpc-unexpected")?]);
     assert!(super::compare_child_scope_sets(&BTreeSet::new(), &actual).is_err());
     Ok(())
@@ -138,7 +142,8 @@ fn given_unsupported_unobserved_inaccessible_and_failed_scopes_keep_their_status
 }
 
 #[test]
-fn given_expected_and_actual_durable_child_scopes_match_then_consumer_accepts_exact_keys() -> TestResult {
+fn given_expected_and_actual_durable_child_scopes_match_then_consumer_accepts_exact_keys()
+-> TestResult {
     let child = child_scope("123456789012", "us-east-1", "vpc-zero-result")?;
     assert!(super::compare_child_scope_sets(
         &BTreeSet::from([child.clone()]),
@@ -147,27 +152,35 @@ fn given_expected_and_actual_durable_child_scopes_match_then_consumer_accepts_ex
     Ok(())
 }
 #[test]
-fn given_expected_child_scope_must_have_complete_terminal_outcome_and_no_pending_work() -> TestResult {
+fn given_expected_child_scope_must_have_complete_terminal_outcome_and_no_pending_work() -> TestResult
+{
     let child = child_scope("123456789012", "us-east-1", "vpc-terminal")?;
     let expected = BTreeSet::from([child.clone()]);
     let complete = BTreeMap::from([(child.clone(), "complete".to_owned())]);
-    assert!(super::validate_child_scope_terminality(
-        &expected, &complete, &BTreeSet::new(),
-    ).is_ok());
-    assert!(super::validate_child_scope_terminality(
-        &expected, &BTreeMap::new(), &BTreeSet::new(),
-    ).is_err());
-    for outcome in ["partial", "failed", "inaccessible", "unsupported", "unobserved"] {
+    assert!(
+        super::validate_child_scope_terminality(&expected, &complete, &BTreeSet::new(),).is_ok()
+    );
+    assert!(
+        super::validate_child_scope_terminality(&expected, &BTreeMap::new(), &BTreeSet::new(),)
+            .is_err()
+    );
+    for outcome in [
+        "partial",
+        "failed",
+        "inaccessible",
+        "unsupported",
+        "unobserved",
+    ] {
         let outcomes = BTreeMap::from([(child.clone(), outcome.to_owned())]);
-        assert!(super::validate_child_scope_terminality(
-            &expected, &outcomes, &BTreeSet::new(),
-        ).is_err());
+        assert!(
+            super::validate_child_scope_terminality(&expected, &outcomes, &BTreeSet::new(),)
+                .is_err()
+        );
     }
-    assert!(super::validate_child_scope_terminality(
-        &expected,
-        &complete,
-        &BTreeSet::from([child]),
-    ).is_err());
+    assert!(
+        super::validate_child_scope_terminality(&expected, &complete, &BTreeSet::from([child]),)
+            .is_err()
+    );
     Ok(())
 }
 
@@ -179,14 +192,20 @@ fn given_unexpected_child_terminal_failure_then_terminality_check_rejects_it() -
         (expected.clone(), "complete".to_owned()),
         (unexpected, "failed".to_owned()),
     ]);
-    assert!(super::validate_child_scope_terminality(
-        &BTreeSet::from([expected]), &outcomes, &BTreeSet::new(),
-    ).is_err());
+    assert!(
+        super::validate_child_scope_terminality(
+            &BTreeSet::from([expected]),
+            &outcomes,
+            &BTreeSet::new(),
+        )
+        .is_err()
+    );
     Ok(())
 }
 
 #[test]
-fn given_zero_result_planned_scope_without_terminal_probe_then_consumer_rejects_missing() -> TestResult {
+fn given_zero_result_planned_scope_without_terminal_probe_then_consumer_rejects_missing()
+-> TestResult {
     let planned = scope("123456789012", "us-east-1")?;
     let mut evidence = Evidence::default();
     evidence.set_obligations(ScopeObligations::from([(
@@ -203,4 +222,3 @@ fn given_zero_result_planned_scope_without_terminal_probe_then_consumer_rejects_
     ));
     Ok(())
 }
-

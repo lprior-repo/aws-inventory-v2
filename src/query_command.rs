@@ -58,7 +58,9 @@ fn resolve_selector<'a>(
     }
 }
 
-pub(super) async fn execute(command: QueryCommand) -> anyhow::Result<(String, std::process::ExitCode)> {
+pub(super) async fn execute(
+    command: QueryCommand,
+) -> anyhow::Result<(String, std::process::ExitCode)> {
     let local = q08::LocalQueryCatalog::bundled()?;
     let rendered = match command {
         QueryCommand::List => render_list(&local).map_err(LocalQueryCliError::from),
@@ -87,14 +89,21 @@ pub(super) async fn execute(command: QueryCommand) -> anyhow::Result<(String, st
 
 fn render_list(local: &q08::LocalQueryCatalog) -> CliResult {
     let queries = local.list()?;
-    let entries: Vec<Value> = queries.iter().map(query_summary).collect::<Result<_, _>>()?;
+    let entries: Vec<Value> = queries
+        .iter()
+        .map(query_summary)
+        .collect::<Result<_, _>>()?;
     let output = serde_json::to_string_pretty(&json!({"queries": entries}))?;
     Ok((output, std::process::ExitCode::SUCCESS))
 }
 
 fn render_query(query: &q07::ValidatedNamedQuery<'_>) -> CliResult {
     let plan_hash = hex_digest(query.plan_hash())?;
-    let relations: Vec<&str> = query.required_relations().iter().map(|relation| relation.as_str()).collect();
+    let relations: Vec<&str> = query
+        .required_relations()
+        .iter()
+        .map(|relation| relation.as_str())
+        .collect();
     let value = json!({
         "id": query.id().to_string(),
         "name": query.name(),
@@ -116,17 +125,35 @@ fn query_summary(query: &q07::ValidatedNamedQuery<'_>) -> Result<Value, std::fmt
     }))
 }
 
-fn render_outcome(
-    query: &q07::ValidatedNamedQuery<'_>,
-    outcome: q03::QueryOutcome,
-) -> CliResult {
+fn render_outcome(query: &q07::ValidatedNamedQuery<'_>, outcome: q03::QueryOutcome) -> CliResult {
     match outcome {
-        q03::QueryOutcome::Complete { columns, rows, provenance } => {
-            render_rows(query, "complete", columns, rows, provenance, None, std::process::ExitCode::SUCCESS)
-        }
-        q03::QueryOutcome::Truncated { columns, rows, reason, provenance } => {
-            render_rows(query, "truncated", columns, rows, provenance, Some(format!("{reason:?}")), std::process::ExitCode::from(2))
-        }
+        q03::QueryOutcome::Complete {
+            columns,
+            rows,
+            provenance,
+        } => render_rows(
+            query,
+            "complete",
+            columns,
+            rows,
+            provenance,
+            None,
+            std::process::ExitCode::SUCCESS,
+        ),
+        q03::QueryOutcome::Truncated {
+            columns,
+            rows,
+            reason,
+            provenance,
+        } => render_rows(
+            query,
+            "truncated",
+            columns,
+            rows,
+            provenance,
+            Some(format!("{reason:?}")),
+            std::process::ExitCode::from(2),
+        ),
         q03::QueryOutcome::Cancelled => Err(LocalQueryCliError::Cancelled),
         q03::QueryOutcome::Rejected(error) => Err(LocalQueryCliError::Rejected(error)),
         q03::QueryOutcome::Unavailable(error) => Err(LocalQueryCliError::Unavailable(error)),

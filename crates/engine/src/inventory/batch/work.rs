@@ -37,7 +37,6 @@ pub enum WorkCommit {
     Finish(ScopeFinish),
 }
 
-
 impl WorkCommit {
     pub fn lease(&self) -> &WorkLease {
         match self {
@@ -49,9 +48,10 @@ impl WorkCommit {
     pub fn payload_bytes(&self) -> Result<usize, StoreError> {
         match self {
             Self::Page(item) => item.payload_bytes(),
-            Self::PageWithExpectedChildren { item, expected_children } => {
-                item.payload_bytes_with_expected_children(&expected_children)
-            }
+            Self::PageWithExpectedChildren {
+                item,
+                expected_children,
+            } => item.payload_bytes_with_expected_children(&expected_children),
             Self::Finish(item) => item.payload_bytes(),
         }
     }

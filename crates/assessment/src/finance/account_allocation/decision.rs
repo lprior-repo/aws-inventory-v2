@@ -85,8 +85,13 @@ struct WideSum {
 #[cfg(not(inventory_verus))]
 impl WideSum {
     const ZERO: Self = Self {
-        positive_low: 0, positive_middle: 0, positive_high: 0,
-        negative_low: 0, negative_middle: 0, negative_high: 0, fast: Some(0),
+        positive_low: 0,
+        positive_middle: 0,
+        positive_high: 0,
+        negative_low: 0,
+        negative_middle: 0,
+        negative_high: 0,
+        fast: Some(0),
     };
 
     fn add(&mut self, value: i128) -> bool {
@@ -95,9 +100,17 @@ impl WideSum {
         }
         self.fast = self.fast.and_then(|total| checked_add(total, value));
         let (low, middle, high) = if value < 0 {
-            (&mut self.negative_low, &mut self.negative_middle, &mut self.negative_high)
+            (
+                &mut self.negative_low,
+                &mut self.negative_middle,
+                &mut self.negative_high,
+            )
         } else {
-            (&mut self.positive_low, &mut self.positive_middle, &mut self.positive_high)
+            (
+                &mut self.positive_low,
+                &mut self.positive_middle,
+                &mut self.positive_high,
+            )
         };
         Self::add_magnitude(low, middle, high, value.unsigned_abs())
     }
@@ -108,8 +121,10 @@ impl WideSum {
             Err(_) => return true,
         };
         let (next_low, carry_low) = low.overflowing_add(low_part);
-        let middle_sum = match u128::from(*middle).checked_add(value >> 64)
-            .and_then(|sum| sum.checked_add(u128::from(carry_low))) {
+        let middle_sum = match u128::from(*middle)
+            .checked_add(value >> 64)
+            .and_then(|sum| sum.checked_add(u128::from(carry_low)))
+        {
             Some(sum) => sum,
             None => return true,
         };
@@ -132,18 +147,27 @@ impl WideSum {
     }
 
     fn compare_magnitudes(&self) -> Ordering {
-        (self.positive_high, self.positive_middle, self.positive_low)
-            .cmp(&(self.negative_high, self.negative_middle, self.negative_low))
+        (self.positive_high, self.positive_middle, self.positive_low).cmp(&(
+            self.negative_high,
+            self.negative_middle,
+            self.negative_low,
+        ))
     }
 
     fn subtract_magnitudes(
-        left_low: u64, left_middle: u64, left_high: u64,
-        right_low: u64, right_middle: u64, right_high: u64,
+        left_low: u64,
+        left_middle: u64,
+        left_high: u64,
+        right_low: u64,
+        right_middle: u64,
+        right_high: u64,
     ) -> Option<(u64, u64, u64)> {
         let (low, borrow_low) = left_low.overflowing_sub(right_low);
         let (middle_base, borrow_middle) = left_middle.overflowing_sub(right_middle);
         let (middle, borrow_in) = middle_base.overflowing_sub(u64::from(borrow_low));
-        let high = left_high.checked_sub(right_high)?.checked_sub(u64::from(borrow_middle || borrow_in))?;
+        let high = left_high
+            .checked_sub(right_high)?
+            .checked_sub(u64::from(borrow_middle || borrow_in))?;
         Some((low, middle, high))
     }
 
@@ -155,11 +179,25 @@ impl WideSum {
         let (low, middle, high, negative) = match comparison {
             Ordering::Equal => return Some(0),
             Ordering::Greater => {
-                let (low, middle, high) = Self::subtract_magnitudes(self.positive_low, self.positive_middle, self.positive_high, self.negative_low, self.negative_middle, self.negative_high)?;
+                let (low, middle, high) = Self::subtract_magnitudes(
+                    self.positive_low,
+                    self.positive_middle,
+                    self.positive_high,
+                    self.negative_low,
+                    self.negative_middle,
+                    self.negative_high,
+                )?;
                 (low, middle, high, false)
             }
             Ordering::Less => {
-                let (low, middle, high) = Self::subtract_magnitudes(self.negative_low, self.negative_middle, self.negative_high, self.positive_low, self.positive_middle, self.positive_high)?;
+                let (low, middle, high) = Self::subtract_magnitudes(
+                    self.negative_low,
+                    self.negative_middle,
+                    self.negative_high,
+                    self.positive_low,
+                    self.positive_middle,
+                    self.positive_high,
+                )?;
                 (low, middle, high, true)
             }
         };
@@ -170,9 +208,13 @@ impl WideSum {
             .checked_shl(64)?
             .checked_add(u128::from(low))?;
         if negative {
-            if magnitude > i128::MIN.unsigned_abs() { None }
-            else if magnitude == i128::MIN.unsigned_abs() { Some(i128::MIN) }
-            else { i128::try_from(magnitude).ok().and_then(i128::checked_neg) }
+            if magnitude > i128::MIN.unsigned_abs() {
+                None
+            } else if magnitude == i128::MIN.unsigned_abs() {
+                Some(i128::MIN)
+            } else {
+                i128::try_from(magnitude).ok().and_then(i128::checked_neg)
+            }
         } else {
             i128::try_from(magnitude).ok()
         }

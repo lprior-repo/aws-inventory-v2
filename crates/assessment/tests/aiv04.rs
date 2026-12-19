@@ -1,8 +1,11 @@
 use inventory_assessment::maps::account::{
-    AccountCoverage, AccountEvidence, AccountError, AccountOutcome, AccountPublication, AccountSnapshot,
+    AccountCoverage, AccountError, AccountEvidence, AccountOutcome, AccountPublication,
+    AccountSnapshot,
 };
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
-use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome, Resolution, ResolutionStatus};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, Reference, ReferenceOutcome, Resolution, ResolutionStatus,
+};
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{
     AccountId, EdgeSource, InventoryError, Kind, OperationId, Region, ResourceId, ResourceKey,
@@ -63,7 +66,15 @@ fn reference<'a>(
     kind: &'a str,
     id: &'a str,
 ) -> Result<Reference<'a>, inventory_assessment::snapshot::s05::CodecError> {
-    Reference::new(account, region, kind, RelationTargetMode::CanonicalId, &[], id, &[kind])
+    Reference::new(
+        account,
+        region,
+        kind,
+        RelationTargetMode::CanonicalId,
+        &[],
+        id,
+        &[kind],
+    )
 }
 
 fn resolved_edge<'a>(
@@ -76,7 +87,12 @@ fn resolved_edge<'a>(
     evidence: &'a [&'a str],
 ) -> Result<ReferenceOutcome<'a>, inventory_assessment::snapshot::s05::CodecError> {
     ReferenceOutcome::resolved(
-        endpoint(source_account, source_region, "aws::ec2::instance", source_id)?,
+        endpoint(
+            source_account,
+            source_region,
+            "aws::ec2::instance",
+            source_id,
+        )?,
         "attaches",
         EdgeSource::ReviewedRule,
         reference(target_account, target_region, "aws::ec2::volume", target_id)?,

@@ -8,8 +8,7 @@ use serde_json::Value;
 use thiserror::Error;
 
 use super::cloudformation_stack::{
-    StackListPage, StackParseError, StackRecord, MAX_STACKS_PER_RESPONSE,
-    parse_stack_list_response,
+    MAX_STACKS_PER_RESPONSE, StackListPage, StackParseError, StackRecord, parse_stack_list_response,
 };
 
 mod decision;
@@ -22,8 +21,9 @@ mod tests;
 #[cfg(test)]
 mod bounded_retention_tests {
     use super::{
-        CloudFormationIngestError, CloudFormationSnapshotPageSet, PageTerminalEvidence,
-        SnapshotPageEvidence, StackParseError, MAX_CLOUDFORMATION_SNAPSHOT_STACKS,
+        CloudFormationIngestError, CloudFormationSnapshotPageSet,
+        MAX_CLOUDFORMATION_SNAPSHOT_STACKS, PageTerminalEvidence, SnapshotPageEvidence,
+        StackParseError,
     };
     use inventory_core::inventory::{Region, ScopeOutcome};
     use serde_json::{Value, json};
@@ -73,9 +73,11 @@ mod bounded_retention_tests {
     }
 
     #[test]
-    fn first_page_failure_reports_failed_coverage_without_stacks(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let evidence = [SnapshotPageEvidence::Failed { request_token: None }];
+    fn first_page_failure_reports_failed_coverage_without_stacks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let evidence = [SnapshotPageEvidence::Failed {
+            request_token: None,
+        }];
         let region = Region::parse("us-east-1")?;
         let page_set = CloudFormationSnapshotPageSet::from_evidence(region, Some(&evidence))?;
 
@@ -88,8 +90,8 @@ mod bounded_retention_tests {
     }
 
     #[test]
-    fn oversized_next_token_is_rejected_by_the_stack_parser(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn oversized_next_token_is_rejected_by_the_stack_parser()
+    -> Result<(), Box<dyn std::error::Error>> {
         let response = json!({
             "StackSummaries": [],
             "NextToken": "x".repeat(4097),
@@ -127,13 +129,17 @@ mod bounded_retention_tests {
     }
 
     #[test]
-    fn aggregate_stack_limit_accepts_its_boundary_and_rejects_one_more() -> Result<(), Box<dyn std::error::Error>> {
+    fn aggregate_stack_limit_accepts_its_boundary_and_rejects_one_more()
+    -> Result<(), Box<dyn std::error::Error>> {
         let counts = vec![1000; MAX_CLOUDFORMATION_SNAPSHOT_STACKS / 1000];
         let responses = build_responses(&counts);
         let evidence = build_evidence(&responses);
         let region = Region::parse("us-east-1")?;
         let accepted = CloudFormationSnapshotPageSet::from_evidence(region, Some(&evidence))?;
-        assert_eq!(accepted.stacks().count(), MAX_CLOUDFORMATION_SNAPSHOT_STACKS);
+        assert_eq!(
+            accepted.stacks().count(),
+            MAX_CLOUDFORMATION_SNAPSHOT_STACKS
+        );
         assert_eq!(accepted.coverage(), ScopeOutcome::Complete);
 
         let mut over_limit_counts = counts;
@@ -149,7 +155,8 @@ mod bounded_retention_tests {
     }
 
     #[test]
-    fn retained_byte_limit_rejects_large_unknown_statuses_before_parsing() -> Result<(), Box<dyn std::error::Error>> {
+    fn retained_byte_limit_rejects_large_unknown_statuses_before_parsing()
+    -> Result<(), Box<dyn std::error::Error>> {
         let counts = [1000; 5];
         let responses: Vec<Value> = counts
             .iter()
@@ -180,7 +187,8 @@ mod bounded_retention_tests {
     }
 
     #[test]
-    fn repeated_tokens_never_publish_a_complete_snapshot() -> Result<(), Box<dyn std::error::Error>> {
+    fn repeated_tokens_never_publish_a_complete_snapshot() -> Result<(), Box<dyn std::error::Error>>
+    {
         for tokens in [&["a", "a"][..], &["a", "b", "a"][..]] {
             let mut responses = tokens
                 .iter()
@@ -228,19 +236,27 @@ mod bounded_retention_tests {
     #[test]
     fn failed_page_must_be_the_last_evidence_entry() -> Result<(), Box<dyn std::error::Error>> {
         let evidence = [
-            SnapshotPageEvidence::Failed { request_token: None },
-            SnapshotPageEvidence::Failed { request_token: None },
+            SnapshotPageEvidence::Failed {
+                request_token: None,
+            },
+            SnapshotPageEvidence::Failed {
+                request_token: None,
+            },
         ];
 
         assert!(matches!(
-            CloudFormationSnapshotPageSet::from_evidence(Region::parse("us-east-1")?, Some(&evidence)),
+            CloudFormationSnapshotPageSet::from_evidence(
+                Region::parse("us-east-1")?,
+                Some(&evidence)
+            ),
             Err(CloudFormationIngestError::PageAfterFailure)
         ));
         Ok(())
     }
 
     #[test]
-    fn successful_nonterminal_page_has_partial_coverage() -> Result<(), Box<dyn std::error::Error>> {
+    fn successful_nonterminal_page_has_partial_coverage() -> Result<(), Box<dyn std::error::Error>>
+    {
         let response = json!({"StackSummaries": [], "NextToken": "next"});
         let evidence = [SnapshotPageEvidence::Succeeded {
             request_token: None,
@@ -370,7 +386,8 @@ fn preflight_page<'a>(
         .checked_add(summaries.len())
         .filter(|count| *count <= MAX_CLOUDFORMATION_SNAPSHOT_STACKS)
         .ok_or(CloudFormationIngestError::TooManyStacks)?;
-    let mut retained_bytes = add_retained_bytes(retained_bytes, std::mem::size_of::<StackListPage>())?;
+    let mut retained_bytes =
+        add_retained_bytes(retained_bytes, std::mem::size_of::<StackListPage>())?;
     let next_token = object
         .get("NextToken")
         .and_then(Value::as_str)
@@ -411,7 +428,10 @@ fn preflight_snapshot(
     let mut stack_count = 0usize;
     let mut retained_bytes = add_retained_bytes(
         page_storage,
-        add_retained_bytes(std::mem::size_of::<CloudFormationSnapshotPageSet>(), region.as_str().len())?,
+        add_retained_bytes(
+            std::mem::size_of::<CloudFormationSnapshotPageSet>(),
+            region.as_str().len(),
+        )?,
     )?;
     let mut tokens = std::collections::HashSet::new();
     for (page, item) in evidence.iter().enumerate() {
@@ -423,7 +443,8 @@ fn preflight_snapshot(
                 && evidence.len() > 1
             {
                 if tokens.is_empty() {
-                    tokens.try_reserve(evidence.len())
+                    tokens
+                        .try_reserve(evidence.len())
                         .map_err(|_| CloudFormationIngestError::RetainedDataLimitExceeded)?;
                 }
                 if !tokens.insert(token) {
@@ -509,7 +530,8 @@ impl CloudFormationSnapshotPageSet {
         evidence: &[SnapshotPageEvidence<'_>],
     ) -> Result<Self, CloudFormationIngestError> {
         let mut pages = Vec::new();
-        pages.try_reserve_exact(evidence.len())
+        pages
+            .try_reserve_exact(evidence.len())
             .map_err(|_| CloudFormationIngestError::RetainedDataLimitExceeded)?;
         let mut terminal_page = None;
         let mut failed_page = None;
@@ -549,14 +571,14 @@ impl CloudFormationSnapshotPageSet {
             }
             match item {
                 SnapshotPageEvidence::Succeeded {
-                    response,
-                    terminal,
-                    ..
+                    response, terminal, ..
                 } => {
-                    let page = parse_stack_list_response(response, region.clone())
-                        .map_err(|source| CloudFormationIngestError::InvalidPage {
-                            page: index,
-                            source,
+                    let page =
+                        parse_stack_list_response(response, region.clone()).map_err(|source| {
+                            CloudFormationIngestError::InvalidPage {
+                                page: index,
+                                source,
+                            }
                         })?;
                     let parsed_terminal = page.next_token().is_none();
                     let terminal_claim = *terminal == PageTerminalEvidence::Terminal;
@@ -598,4 +620,3 @@ impl CloudFormationSnapshotPageSet {
 fn page_count_within_limit(page_count: usize) -> bool {
     page_count <= MAX_CLOUDFORMATION_SNAPSHOT_PAGES
 }
-

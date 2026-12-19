@@ -16,7 +16,8 @@ fn node_limit_accepts_exact_boundary_and_reports_one_over() -> Result<(), Box<dy
         .map(|node| node.identity().id.as_str())
         .collect::<Vec<_>>();
     assert_eq!(published_nodes.len(), MAX_LAYOUT_NODES);
-    let mut expected_published_ids: Vec<_> = accepted_nodes.iter().map(|node| node.id.as_str()).collect();
+    let mut expected_published_ids: Vec<_> =
+        accepted_nodes.iter().map(|node| node.id.as_str()).collect();
     expected_published_ids.sort_unstable();
     assert_eq!(published_nodes, expected_published_ids);
     assert!(published.routes().next().is_none());
@@ -74,8 +75,16 @@ fn edge_limit_accepts_exact_boundary_and_reports_one_over() -> Result<(), Box<dy
     assert_eq!(published.nodes().count(), 2);
     let published_routes = published.routes().collect::<Vec<_>>();
     assert_eq!(published_routes.len(), MAX_LAYOUT_EDGES);
-    assert!(published_routes.iter().all(|route| route.source().is_some()));
-    assert!(published_routes.iter().all(|route| route.destination().is_none()));
+    assert!(
+        published_routes
+            .iter()
+            .all(|route| route.source().is_some())
+    );
+    assert!(
+        published_routes
+            .iter()
+            .all(|route| route.destination().is_none())
+    );
     assert_eq!(
         published_routes
             .iter()
@@ -106,13 +115,15 @@ fn edge_limit_accepts_exact_boundary_and_reports_one_over() -> Result<(), Box<dy
     assert!(publication.replace(&oversized_evidence).is_err());
     assert!(prepare_published_scene(&publication)?.is_none());
     publication.replace(&accepted_evidence)?;
-    let recovered_scene = prepare_published_scene(&publication)?
-        .ok_or("valid edge graph did not republish")?;
+    let recovered_scene =
+        prepare_published_scene(&publication)?.ok_or("valid edge graph did not republish")?;
     assert_eq!(recovered_scene.nodes().count(), 2);
     assert_eq!(recovered_scene.routes().count(), MAX_LAYOUT_EDGES);
-    assert!(recovered_scene
-        .routes()
-        .all(|route| route.source().is_some() && route.destination().is_none()));
+    assert!(
+        recovered_scene
+            .routes()
+            .all(|route| route.source().is_some() && route.destination().is_none())
+    );
     assert_eq!(
         positions_bytes(&layout(&accepted_evidence)?)?,
         positions_bytes(&accepted)?
@@ -176,8 +187,8 @@ fn published_layout_clears_on_overflow_and_recovers() -> Result<(), Box<dyn std:
     let expected = positions_bytes(&layout(&valid_evidence)?)?;
     let mut publication = GraphPublication::default();
     publication.replace(&valid_evidence)?;
-    let initial_layout = layout_published(&publication)?
-        .ok_or("accepted graph publication produced no layout")?;
+    let initial_layout =
+        layout_published(&publication)?.ok_or("accepted graph publication produced no layout")?;
     assert_eq!(positions_bytes(&initial_layout)?, expected);
 
     let oversized_nodes = nodes(MAX_LAYOUT_NODES + 1)?;
@@ -192,12 +203,13 @@ fn published_layout_clears_on_overflow_and_recovers() -> Result<(), Box<dyn std:
     assert_eq!(layout_published(&publication)?, None);
 
     publication.replace(&valid_evidence)?;
-    let recovered_layout = layout_published(&publication)?
-        .ok_or("recovered graph publication produced no layout")?;
+    let recovered_layout =
+        layout_published(&publication)?.ok_or("recovered graph publication produced no layout")?;
     assert_eq!(positions_bytes(&recovered_layout)?, expected);
 
     let oversized_edges = repeated_edges(MAX_LAYOUT_EDGES + 1)?;
-    let edge_overflow = snapshot_evidence(&valid_nodes, &oversized_edges, SnapshotCoverage::Complete);
+    let edge_overflow =
+        snapshot_evidence(&valid_nodes, &oversized_edges, SnapshotCoverage::Complete);
     assert_eq!(
         publication.replace(&edge_overflow),
         Err(GraphError::EdgeLimitExceeded {

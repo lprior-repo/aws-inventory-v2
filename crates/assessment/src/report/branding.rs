@@ -163,7 +163,8 @@ impl<'a> Branding<'a> {
             } else {
                 None
             },
-            logo_reference: if decision::field_visible(self.opted_in, self.logo_reference.is_some()) {
+            logo_reference: if decision::field_visible(self.opted_in, self.logo_reference.is_some())
+            {
                 self.logo_reference
             } else {
                 None

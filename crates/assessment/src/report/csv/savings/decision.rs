@@ -127,12 +127,9 @@ pub(crate) fn amount_text_is_valid(bytes: &[u8]) -> bool {
                 return false;
             };
             let leading_valid = decimal_digits_are_valid(bytes, 0, index);
-            let fraction_valid =
-                decimal_digits_are_valid(bytes, fraction_start, bytes.len());
-            let valid = index > 0
-                && fraction_start < bytes.len()
-                && leading_valid
-                && fraction_valid;
+            let fraction_valid = decimal_digits_are_valid(bytes, fraction_start, bytes.len());
+            let valid =
+                index > 0 && fraction_start < bytes.len() && leading_valid && fraction_valid;
             #[cfg(inventory_verus)]
             proof! {
                 assert(decimal_index(bytes@, index as int)) by {
@@ -378,11 +375,7 @@ pub(crate) fn savings_amount_text(value: Option<&str>) -> &str {
     result@ == savings_coverage_text_spec(known)@,
 ))]
 pub(crate) fn savings_coverage_text(known: bool) -> &'static str {
-    if known {
-        "known"
-    } else {
-        "unknown"
-    }
+    if known { "known" } else { "unknown" }
 }
 
 #[cfg_attr(flux, flux::sig(fn(recommendation_present: bool, cost_consent: bool) -> bool[recommendation_present && cost_consent]))]
@@ -396,7 +389,6 @@ pub(crate) fn recommendation_amount_is_visible(
 ) -> bool {
     recommendation_present && cost_consent
 }
-
 
 #[cfg_attr(
     flux,
@@ -428,6 +420,3 @@ pub(crate) fn recommendation_matches_finding(
         && resource_matches
         && rank_matches
 }
-
-
-

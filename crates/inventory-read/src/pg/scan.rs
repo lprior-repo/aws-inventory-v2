@@ -130,7 +130,14 @@ struct RecordVisitBudget {
 
 impl RecordVisitBudget {
     fn new(max_rows: usize, max_bytes: usize, max_record_bytes: usize) -> Self {
-        Self { rows: 0, bytes: 0, visited: 0, max_rows, max_bytes, max_record_bytes }
+        Self {
+            rows: 0,
+            bytes: 0,
+            visited: 0,
+            max_rows,
+            max_bytes,
+            max_record_bytes,
+        }
     }
 
     fn include(&mut self, kind: &str, metadata: &RecordMetadata) -> Result<(), RecordVisitLimit> {
@@ -140,13 +147,24 @@ impl RecordVisitBudget {
                 max: self.max_record_bytes,
             });
         }
-        self.rows = self.rows.checked_add(1).filter(|rows| *rows <= self.max_rows)
+        self.rows = self
+            .rows
+            .checked_add(1)
+            .filter(|rows| *rows <= self.max_rows)
             .ok_or(RecordVisitLimit::Rows { max: self.max_rows })?;
-        self.bytes = [metadata.account.len(), metadata.region.len(), kind.len(), metadata.id.len(), metadata.bytes]
-            .into_iter()
-            .try_fold(self.bytes, usize::checked_add)
-            .filter(|bytes| *bytes <= self.max_bytes)
-            .ok_or(RecordVisitLimit::Bytes { max: self.max_bytes })?;
+        self.bytes = [
+            metadata.account.len(),
+            metadata.region.len(),
+            kind.len(),
+            metadata.id.len(),
+            metadata.bytes,
+        ]
+        .into_iter()
+        .try_fold(self.bytes, usize::checked_add)
+        .filter(|bytes| *bytes <= self.max_bytes)
+        .ok_or(RecordVisitLimit::Bytes {
+            max: self.max_bytes,
+        })?;
         Ok(())
     }
 }
@@ -432,10 +450,7 @@ impl Snapshot {
         } else {
             query
         };
-        Ok(query
-            .bind(limit)
-            .fetch_all(&mut *self.tx)
-            .await?)
+        Ok(query.bind(limit).fetch_all(&mut *self.tx).await?)
     }
 
     /// Visits every stored resource record, kind by kind, in key order.
@@ -473,7 +488,8 @@ impl Snapshot {
         let mut preflight = RecordVisitBudget::new(max_rows, max_bytes, max_record_bytes);
         for kind in &kinds {
             let table = queries::table_for(self, kind).await?.clone();
-            self.preflight_bounded_kind(kind, &table, batch, &mut preflight).await?;
+            self.preflight_bounded_kind(kind, &table, batch, &mut preflight)
+                .await?;
         }
         if preflight.rows != resource_count {
             return Err(StoreError::StoredRow.into());
@@ -481,7 +497,8 @@ impl Snapshot {
         let mut visit_budget = RecordVisitBudget::new(max_rows, max_bytes, max_record_bytes);
         for kind in &kinds {
             let table = queries::table_for(self, kind).await?.clone();
-            self.visit_bounded_kind(kind, &table, batch, &mut visit_budget, &mut visit).await?;
+            self.visit_bounded_kind(kind, &table, batch, &mut visit_budget, &mut visit)
+                .await?;
         }
         if visit_budget.rows != resource_count {
             return Err(StoreError::StoredRow.into());
@@ -500,7 +517,9 @@ impl Snapshot {
         let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
         let mut after: Option<(String, String, String)> = None;
         loop {
-            let rows = self.fetch_record_metadata(&statement, after.as_ref(), limit).await?;
+            let rows = self
+                .fetch_record_metadata(&statement, after.as_ref(), limit)
+                .await?;
             if rows.is_empty() {
                 return Ok(());
             }
@@ -548,7 +567,9 @@ impl Snapshot {
         let limit = i64::try_from(batch).map_err(|_| StoreError::PageLimit)?;
         let mut after: Option<(String, String, String)> = None;
         loop {
-            let rows = self.fetch_record_metadata(&statement, after.as_ref(), limit).await?;
+            let rows = self
+                .fetch_record_metadata(&statement, after.as_ref(), limit)
+                .await?;
             if rows.is_empty() {
                 return Ok(());
             }
@@ -558,7 +579,8 @@ impl Snapshot {
                 budget.include(kind, &metadata)?;
                 keys.push(metadata);
             }
-            self.visit_record_batch(kind, table, &keys, budget, visit).await?;
+            self.visit_record_batch(kind, table, &keys, budget, visit)
+                .await?;
             let Some(last) = keys.last() else {
                 return Err(StoreError::StoredRow.into());
             };
@@ -616,8 +638,14 @@ impl Snapshot {
             {
                 return Err(StoreError::StoredRow.into());
             }
-            visit(RecordRef { account, region, kind, id, record })
-                .map_err(RecordVisitError::Callback)?;
+            visit(RecordRef {
+                account,
+                region,
+                kind,
+                id,
+                record,
+            })
+            .map_err(RecordVisitError::Callback)?;
             index = index.checked_add(1).ok_or(StoreError::StoredRow)?;
             budget.visited = budget.visited.checked_add(1).ok_or(StoreError::StoredRow)?;
         }

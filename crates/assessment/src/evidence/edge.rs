@@ -12,10 +12,10 @@ use crate::snapshot::s05::{
 };
 use crate::snapshot::s06::{AuthorityScope, AuthoritySnapshot, RecordOutcome, SweepOutcome};
 
-#[path = "edge/types.rs"]
-mod types;
 #[path = "edge/decision.rs"]
 mod decision;
+#[path = "edge/types.rs"]
+mod types;
 
 pub use types::{NeighborhoodDecision, ReferenceState, ScopeState};
 
@@ -42,7 +42,9 @@ pub enum ScopeCompleteness {
 
 impl std::fmt::Debug for NativeAuthorityEvidence<'_, '_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("NativeAuthorityEvidence").finish_non_exhaustive()
+        formatter
+            .debug_struct("NativeAuthorityEvidence")
+            .finish_non_exhaustive()
     }
 }
 
@@ -112,10 +114,18 @@ impl<'a> NeighborhoodIdentity<'a> {
         }
     }
 
-    pub fn account(&self) -> &'a str { self.account }
-    pub fn region(&self) -> &'a str { self.region }
-    pub fn kind(&self) -> &'a str { self.kind }
-    pub fn id(&self) -> &'a str { self.id }
+    pub fn account(&self) -> &'a str {
+        self.account
+    }
+    pub fn region(&self) -> &'a str {
+        self.region
+    }
+    pub fn kind(&self) -> &'a str {
+        self.kind
+    }
+    pub fn id(&self) -> &'a str {
+        self.id
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,15 +260,14 @@ impl<'scope, 'data> ScopeEvidence<'scope, 'data> {
             .get(scope_index)
             .filter(|scope| authority_scope_members_are_unique(scope))
             .ok_or(EdgeIndexError::InvalidScopeEvidence)?;
-        let linked = self.source.is_some_and(|source| {
-            source.from() == self.target
-                && matches!(
-                    source.resolution(),
-                    ResolutionStatus::VerifiedResolved | ResolutionStatus::VerifiedAmbiguous
-                )
-        }) || (self.source.is_none()
-            && self.expected_count == 0
-            && self.outcomes.is_empty());
+        let linked =
+            self.source.is_some_and(|source| {
+                source.from() == self.target
+                    && matches!(
+                        source.resolution(),
+                        ResolutionStatus::VerifiedResolved | ResolutionStatus::VerifiedAmbiguous
+                    )
+            }) || (self.source.is_none() && self.expected_count == 0 && self.outcomes.is_empty());
         let authority_complete = authority_scope_complete(authority_scope)
             && authority_scope_has_current_member(
                 native.authority,
@@ -345,7 +354,6 @@ impl<'scope, 'data> ScopeEvidence<'scope, 'data> {
     pub fn completeness(&self) -> ScopeCompleteness {
         scope_completeness(self.state)
     }
-
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -440,7 +448,10 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
         lookup(&self.reverse, &self.reverse_offsets, target)
     }
 
-    pub fn assess(&self, endpoint: Endpoint<'data>) -> NeighborhoodAssessment<'_, 'index, 'data, 'scope> {
+    pub fn assess(
+        &self,
+        endpoint: Endpoint<'data>,
+    ) -> NeighborhoodAssessment<'_, 'index, 'data, 'scope> {
         NeighborhoodAssessment::from_neighborhood(endpoint, self.neighborhood(endpoint))
     }
 

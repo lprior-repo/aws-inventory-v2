@@ -1,7 +1,7 @@
 #[cfg(inventory_verus)]
-use vstd::prelude::*;
-#[cfg(inventory_verus)]
 use self::Decision::*;
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -134,14 +134,25 @@ fn load_estate(app: &mut App, mut cx: &mut Cx, estate: Estate, error: Option<Str
 #[test]
 fn failed_estate_snapshot_keeps_excluded_count_visible_with_error() -> TestResult {
     let (mut cx, mut app) = app()?;
-    load_estate(&mut app, &mut cx, Estate { excluded: 7, ..Estate::default() }, Some("edge read failed".to_owned()));
+    load_estate(
+        &mut app,
+        &mut cx,
+        Estate {
+            excluded: 7,
+            ..Estate::default()
+        },
+        Some("edge read failed".to_owned()),
+    );
     let status = app
         .table(&mut cx)
         .borrow::<ResourceTable>()
         .map(|table| table.status_line());
     assert_eq!(status.as_deref(), Some("edge read failed · 7 excluded"));
     click(&mut app, &mut cx, ids!(estate_tab));
-    assert_eq!(label(&app, &mut cx, ids!(estate_status)), "edge read failed · 7 excluded");
+    assert_eq!(
+        label(&app, &mut cx, ids!(estate_status)),
+        "edge read failed · 7 excluded"
+    );
     Ok(())
 }
 
@@ -212,7 +223,10 @@ fn given_a_failed_connections_read_with_no_resources_then_it_shows_the_failure()
         Some("connection refused".to_owned()),
     );
     click(&mut app, &mut cx, ids!(estate_tab));
-    assert_eq!(label(&app, &mut cx, ids!(estate_status)), "Deployment unavailable");
+    assert_eq!(
+        label(&app, &mut cx, ids!(estate_status)),
+        "Deployment unavailable"
+    );
     Ok(())
 }
 
@@ -341,7 +355,8 @@ fn given_shutdown_while_a_search_is_pending_then_its_result_is_never_applied() -
 }
 
 #[test]
-fn given_deployed_resources_and_unverified_records_when_estate_opens_then_status_keeps_both_denominators() -> TestResult {
+fn given_deployed_resources_and_unverified_records_when_estate_opens_then_status_keeps_both_denominators()
+-> TestResult {
     let (mut cx, mut app) = app()?;
     let estate = Estate {
         nodes: vec![row("deployed")].into(),
@@ -359,12 +374,17 @@ fn given_deployed_resources_and_unverified_records_when_estate_opens_then_status
 }
 
 #[test]
-fn given_no_deployed_resources_and_unverified_records_when_estate_fails_then_empty_is_not_reported() -> TestResult {
+fn given_no_deployed_resources_and_unverified_records_when_estate_fails_then_empty_is_not_reported()
+-> TestResult {
     let (mut cx, mut app) = app()?;
     load_estate(
         &mut app,
         &mut cx,
-        Estate { unclassified: 2, unreadable: 1, ..Estate::default() },
+        Estate {
+            unclassified: 2,
+            unreadable: 1,
+            ..Estate::default()
+        },
         Some("edges failed".to_owned()),
     );
     click(&mut app, &mut cx, ids!(estate_tab));
@@ -375,12 +395,16 @@ fn given_no_deployed_resources_and_unverified_records_when_estate_fails_then_emp
     Ok(())
 }
 #[test]
-fn given_an_excluded_only_estate_with_an_edge_read_error_when_opened_then_the_excluded_count_remains_visible() -> TestResult {
+fn given_an_excluded_only_estate_with_an_edge_read_error_when_opened_then_the_excluded_count_remains_visible()
+-> TestResult {
     let (mut cx, mut app) = app()?;
     load_estate(
         &mut app,
         &mut cx,
-        Estate { excluded: 7, ..Estate::default() },
+        Estate {
+            excluded: 7,
+            ..Estate::default()
+        },
         Some("edges failed".to_owned()),
     );
     click(&mut app, &mut cx, ids!(estate_tab));

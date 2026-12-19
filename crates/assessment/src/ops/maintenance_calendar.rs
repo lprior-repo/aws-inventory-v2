@@ -22,10 +22,10 @@ mod health_projection;
 #[path = "maintenance_calendar/retirement_impact.rs"]
 mod retirement_impact;
 pub use retirement_impact::{
+    MAX_MAINTENANCE_RETIREMENT_NOTICES, MaintenanceCalendarRetirementAssessment,
+    MaintenanceCalendarRetirementError, MaintenanceRetirementAssessment,
+    MaintenanceRetirementCounts, MaintenanceRetirementError, MaintenanceRetirementFinding,
     assess_maintenance_retirements, build_maintenance_calendar_with_retirement_impacts,
-    MaintenanceCalendarRetirementAssessment, MaintenanceCalendarRetirementError,
-    MaintenanceRetirementAssessment, MaintenanceRetirementCounts, MaintenanceRetirementError,
-    MaintenanceRetirementFinding, MAX_MAINTENANCE_RETIREMENT_NOTICES,
 };
 
 use health_projection::{date_from_instant, normalize_change, project_health_change};
@@ -356,8 +356,14 @@ impl<'a> CalendarRows<'a> {
     ) -> Result<Self, CalendarBuildError> {
         Ok(Self {
             dated: reserve_rows(reservation_count(CalendarDestination::Dated, limits.dated))?,
-            undated: reserve_rows(reservation_count(CalendarDestination::Undated, limits.undated))?,
-            rejected: reserve_rows(reservation_count(CalendarDestination::Rejected, limits.rejected))?,
+            undated: reserve_rows(reservation_count(
+                CalendarDestination::Undated,
+                limits.undated,
+            ))?,
+            rejected: reserve_rows(reservation_count(
+                CalendarDestination::Rejected,
+                limits.rejected,
+            ))?,
             limits,
         })
     }

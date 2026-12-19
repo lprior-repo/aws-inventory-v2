@@ -1,6 +1,5 @@
 use inventory_assessment::iac::terraform_coverage::{
-    CoverageFailure, StateFileEvidence, TerraformCoverage, UnobservedReason,
-    classify_state_source,
+    CoverageFailure, StateFileEvidence, TerraformCoverage, UnobservedReason, classify_state_source,
 };
 use inventory_assessment::iac::terraform_state::{
     TfCapturedState, TfInstanceKey, TfMode, TfState, TfStateError, parse_tf_state,
@@ -97,12 +96,7 @@ fn assert_published_state(
     assert_state_metadata(capture.state(), serial, lineage, resources);
 }
 
-fn assert_state_metadata(
-    state: &TfState,
-    serial: u64,
-    lineage: &str,
-    resources: &[(&str, &str)],
-) {
+fn assert_state_metadata(state: &TfState, serial: u64, lineage: &str, resources: &[(&str, &str)]) {
     assert_eq!(state.version(), 4);
     assert_eq!(state.serial(), serial);
     assert_eq!(state.lineage(), lineage);
@@ -112,17 +106,16 @@ fn assert_state_metadata(
         assert_eq!(resource.provider(), "registry.terraform.io/hashicorp/aws");
         assert_eq!(resource.resource_type(), "aws_s3_bucket");
         assert_eq!(resource.mode(), TfMode::Managed);
-        assert!(matches!(resource.instance_key(), Some(TfInstanceKey::Index(0))));
+        assert!(matches!(
+            resource.instance_key(),
+            Some(TfInstanceKey::Index(0))
+        ));
         assert_eq!(resource.id().map(String::as_str), Some(*id));
         assert!(resource.deposed().is_none());
     }
 }
 
-fn assert_managed_lookup(
-    capture: &TfCapturedState,
-    address: &str,
-    id: &str,
-) {
+fn assert_managed_lookup(capture: &TfCapturedState, address: &str, id: &str) {
     assert!(matches!(
         capture.lookup_resource(address),
         inventory_assessment::iac::terraform_state::TfResourceLookup::Managed(resource)
@@ -136,7 +129,6 @@ fn assert_absent_lookup(capture: &TfCapturedState, address: &str) {
         inventory_assessment::iac::terraform_state::TfResourceLookup::Absent
     ));
 }
-
 
 #[test]
 fn terraform_output_primitives_and_omitted_sensitive_are_valid() {
@@ -187,7 +179,8 @@ fn large_cty_numbers_leave_provider_keys_and_resource_identity_intact() -> Resul
 }
 
 #[test]
-fn optional_object_outputs_accept_present_or_omitted_attributes_and_reject_unrepresentable_numbers() {
+fn optional_object_outputs_accept_present_or_omitted_attributes_and_reject_unrepresentable_numbers()
+{
     let accepted = json!({
         "version": 4,
         "serial": 17,
@@ -345,8 +338,7 @@ fn output_validation_replay_publishes_each_exact_nonempty_state() {
 
 #[test]
 fn file_state_loading_replays_rejects_and_recovers_without_stale_lookup()
-    -> Result<(), Box<dyn std::error::Error>>
-{
+-> Result<(), Box<dyn std::error::Error>> {
     let valid_bytes = std::fs::read(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/aii06_outputs/valid-state.json"
@@ -376,11 +368,12 @@ fn file_state_loading_replays_rejects_and_recovers_without_stale_lookup()
     );
     assert_eq!(
         classify_state_source(StateFileEvidence::Readable(&invalid_bytes)),
-        TerraformCoverage::Failed(CoverageFailure::InvalidState(
-            TfStateError::MalformedState
-        ))
+        TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState))
     );
-    assert_eq!(TfCapturedState::parse(&invalid_bytes), Err(TfStateError::MalformedState));
+    assert_eq!(
+        TfCapturedState::parse(&invalid_bytes),
+        Err(TfStateError::MalformedState)
+    );
     assert_eq!(
         classify_state_source(StateFileEvidence::Unreadable),
         TerraformCoverage::Failed(CoverageFailure::ReadFailed)
@@ -445,8 +438,7 @@ fn sensitive_malformed_id_fails_before_redaction_and_recovers() {
     assert_managed_lookup(&first, "aws_s3_bucket.alpha[0]", "bucket-alpha");
     assert_managed_lookup(&first, "aws_s3_bucket.beta[0]", "bucket-beta");
 
-    let mut malformed: Value =
-        serde_json::from_slice(&first_bytes).expect("fixture is valid JSON");
+    let mut malformed: Value = serde_json::from_slice(&first_bytes).expect("fixture is valid JSON");
     malformed["resources"][0]["instances"][0]["id"] = json!(42);
     malformed["resources"][0]["instances"][0]["sensitive_attributes"] =
         json!([[{"type": "get_attr", "value": "id"}]]);

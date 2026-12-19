@@ -1,14 +1,15 @@
 use super::*;
 
-fn assert_replay_edge_order(
-    view: &GlobalView<'_, '_>,
-) -> Result<(), Box<dyn std::error::Error>> {
+fn assert_replay_edge_order(view: &GlobalView<'_, '_>) -> Result<(), Box<dyn std::error::Error>> {
     let edges = view.edges().collect::<Vec<_>>();
     let [first, second] = edges.as_slice() else {
         return Err("permuted replay changed duplicate edge cardinality".into());
     };
     assert_eq!(first.relationship().relation(), "attaches");
-    assert_eq!(first.relationship().evidence_keys(), &["cross-region-fixture"]);
+    assert_eq!(
+        first.relationship().evidence_keys(),
+        &["cross-region-fixture"]
+    );
     assert_eq!(second.relationship().relation(), "references");
     assert_eq!(second.relationship().evidence_keys(), &["z-replay"]);
     for (edge, (expected_relation, expected_evidence)) in edges.into_iter().zip([
@@ -66,17 +67,25 @@ fn unknown_target_after_success_is_retained_and_invalid_replace_clears_publicati
     };
     let mut replayed = GraphPublication::default();
     replayed.replace(&permuted)?;
-    let permuted_graph = replayed.get().ok_or("permuted valid graph was not published")?;
+    let permuted_graph = replayed
+        .get()
+        .ok_or("permuted valid graph was not published")?;
     let permuted_view = project_global(permuted_graph);
     assert_cross_region_projection(
         &permuted_view,
-        &[("attaches", "cross-region-fixture"), ("references", "z-replay")],
+        &[
+            ("attaches", "cross-region-fixture"),
+            ("references", "z-replay"),
+        ],
     )?;
     assert_replay_edge_order(&permuted_view)?;
     let first = project_global(published);
     assert_cross_region_projection(
         &first,
-        &[("attaches", "cross-region-fixture"), ("references", "z-replay")],
+        &[
+            ("attaches", "cross-region-fixture"),
+            ("references", "z-replay"),
+        ],
     )?;
     assert_replay_edge_order(&first)?;
 
@@ -93,7 +102,10 @@ fn unknown_target_after_success_is_retained_and_invalid_replace_clears_publicati
     let current = project_global(unresolved);
     assert_eq!(current.coverage(), SnapshotCoverage::Partial);
     assert_eq!(current.nodes().count(), 1);
-    let [edge] = current.edges().collect::<Vec<_>>().try_into()
+    let [edge] = current
+        .edges()
+        .collect::<Vec<_>>()
+        .try_into()
         .map_err(|_| "unknown target edge was lost")?;
     assert_eq!(edge.topology(), EdgeTopology::Unresolved);
     assert_eq!(edge.relationship().from().account(), "123456789012");
@@ -106,7 +118,10 @@ fn unknown_target_after_success_is_retained_and_invalid_replace_clears_publicati
     assert_eq!(edge.relationship().target().value(), "missing");
     assert_eq!(edge.relationship().relation(), "attaches");
     assert_eq!(edge.relationship().provenance(), EdgeSource::Model);
-    assert_eq!(edge.relationship().evidence_keys(), &["unknown-target-fixture"]);
+    assert_eq!(
+        edge.relationship().evidence_keys(),
+        &["unknown-target-fixture"]
+    );
     assert!(edge.relationship().edge().is_none());
     assert_eq!(edge_topology(edge.relationship()), EdgeTopology::Unresolved);
 
@@ -124,7 +139,10 @@ fn unknown_target_after_success_is_retained_and_invalid_replace_clears_publicati
         edges: &[invalid_edge],
         evidence: &[],
     };
-    assert_eq!(publication.replace(&rejected), Err(GraphError::ResolvedTargetMissing));
+    assert_eq!(
+        publication.replace(&rejected),
+        Err(GraphError::ResolvedTargetMissing)
+    );
     assert!(publication.get().is_none());
 
     publication.replace(&accepted)?;
@@ -132,7 +150,10 @@ fn unknown_target_after_success_is_retained_and_invalid_replace_clears_publicati
     let after_recovery = project_global(recovered);
     assert_cross_region_projection(
         &after_recovery,
-        &[("attaches", "cross-region-fixture"), ("references", "z-replay")],
+        &[
+            ("attaches", "cross-region-fixture"),
+            ("references", "z-replay"),
+        ],
     )?;
     assert_replay_edge_order(&after_recovery)?;
     Ok(())

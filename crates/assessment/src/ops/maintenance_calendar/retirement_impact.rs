@@ -1,16 +1,16 @@
+use super::{
+    CalendarBuild, CalendarBuildError, CalendarDate, CalendarEntry, CalendarSignalKind,
+    LifecycleSignal, build_calendar_entries,
+};
 use crate::evidence::edge::ScopeEvidence;
 use crate::maps::graph::CanonicalGraph;
 use crate::ops::certificate_expiry::CertificateExpiry;
 use crate::ops::health_change::ScheduledChange;
 use crate::ops::retirement_impact::{
-    resolve_retirement_impact, RetirementImpactError, RetirementImpactReport,
-    RetirementImpactStatus, ServiceRelationKind, MAX_RETIREMENT_MAPPINGS,
+    MAX_RETIREMENT_MAPPINGS, RetirementImpactError, RetirementImpactReport, RetirementImpactStatus,
+    ServiceRelationKind, resolve_retirement_impact,
 };
 use crate::ops::service_retirement::RetirementNotice;
-use super::{
-    CalendarBuild, CalendarBuildError, CalendarDate, CalendarEntry, CalendarSignalKind,
-    LifecycleSignal, build_calendar_entries,
-};
 
 pub const MAX_MAINTENANCE_RETIREMENT_NOTICES: usize = 256;
 
@@ -52,22 +52,13 @@ impl<'notice, 'data> MaintenanceCalendarRetirementAssessment<'notice, 'data> {
             .filter(|entry| entry.kind == CalendarSignalKind::Retirement)
     }
 
-    pub fn retirement_notice_entry(
-        &self,
-        notice_id: &str,
-    ) -> Option<&CalendarEntry<'notice>> {
-        self.calendar
-            .dated()
-            .iter()
-            .find(|entry| {
-                entry.source_id == notice_id && entry.kind == CalendarSignalKind::Retirement
-            })
+    pub fn retirement_notice_entry(&self, notice_id: &str) -> Option<&CalendarEntry<'notice>> {
+        self.calendar.dated().iter().find(|entry| {
+            entry.source_id == notice_id && entry.kind == CalendarSignalKind::Retirement
+        })
     }
 
-    pub fn retirement_impact(
-        &self,
-        notice_id: &str,
-    ) -> Option<&RetirementImpactReport<'data>> {
+    pub fn retirement_impact(&self, notice_id: &str) -> Option<&RetirementImpactReport<'data>> {
         self.retirements
             .findings
             .iter()

@@ -57,13 +57,21 @@ pub(super) fn next_action_label(value: NextAction) -> &'static str {
 
 pub(super) fn hex_digit(value: u8) -> Result<char, RenderError> {
     const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
-    HEX_DIGITS.get(usize::from(value)).copied().map(char::from).ok_or(RenderError::SizeOverflow)
+    HEX_DIGITS
+        .get(usize::from(value))
+        .copied()
+        .map(char::from)
+        .ok_or(RenderError::SizeOverflow)
 }
 
 pub(super) fn escaped_bytes(output: &mut impl FmtWrite, value: &[u8]) -> Result<(), RenderError> {
     for byte in value {
-        output.write_char(hex_digit(byte >> 4)?).map_err(|_| RenderError::SizeOverflow)?;
-        output.write_char(hex_digit(byte & 0x0f)?).map_err(|_| RenderError::SizeOverflow)?;
+        output
+            .write_char(hex_digit(byte >> 4)?)
+            .map_err(|_| RenderError::SizeOverflow)?;
+        output
+            .write_char(hex_digit(byte & 0x0f)?)
+            .map_err(|_| RenderError::SizeOverflow)?;
     }
     Ok(())
 }

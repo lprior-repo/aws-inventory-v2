@@ -40,7 +40,11 @@ pub(super) async fn persist(
         .bind(members)
         .bind(&work_scope)
         .bind(lineage.as_ref().map(|(_, root)| root.as_slice()))
-        .bind(lineage.as_ref().map(|(fingerprint, _)| fingerprint.as_slice()))
+        .bind(
+            lineage
+                .as_ref()
+                .map(|(fingerprint, _)| fingerprint.as_slice()),
+        )
         .execute(&mut **tx)
         .await?;
     Ok(())

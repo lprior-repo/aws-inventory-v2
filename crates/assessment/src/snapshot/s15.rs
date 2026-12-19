@@ -45,9 +45,11 @@ impl PartialOrd for SourceObservationKey {
 
 impl Ord for SourceObservationKey {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.resource
-            .cmp(&other.resource)
-            .then_with(|| self.content_hash.as_bytes().cmp(other.content_hash.as_bytes()))
+        self.resource.cmp(&other.resource).then_with(|| {
+            self.content_hash
+                .as_bytes()
+                .cmp(other.content_hash.as_bytes())
+        })
     }
 }
 impl SourceObservationKey {
@@ -157,8 +159,7 @@ pub struct ChildPublication<'a> {
 }
 
 impl ChildPublication<'_> {
-    pub const PRIOR_ENGINE_ROWS_UNOBSERVABLE: &'static str =
-        "pre-existing engine rows after restart cannot be attributed without engine schema/API support";
+    pub const PRIOR_ENGINE_ROWS_UNOBSERVABLE: &'static str = "pre-existing engine rows after restart cannot be attributed without engine schema/API support";
 
     pub fn source(&self) -> &SourceObservationKey {
         self.source
@@ -196,9 +197,7 @@ impl ChildPublication<'_> {
         Ok(scopes)
     }
 
-    pub fn qualified_seeds(
-        &self,
-    ) -> Result<Vec<super::s13::Seed>, super::s13::SweepError> {
+    pub fn qualified_seeds(&self) -> Result<Vec<super::s13::Seed>, super::s13::SweepError> {
         let mut seeds = Vec::new();
         seeds
             .try_reserve_exact(self.children.len())

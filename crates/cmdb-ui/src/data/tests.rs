@@ -186,14 +186,33 @@ fn empty_database_status_is_distinct_from_loading_and_error() {
     assert_eq!(data.status_line(), "Loading inventory…");
     data.set_loading(false);
     data.set_counts(Counts::default());
-    assert_eq!(data.status_line(), "No deployed resources verified in this snapshot");
+    assert_eq!(
+        data.status_line(),
+        "No deployed resources verified in this snapshot"
+    );
     data.set_estate(
-        Estate { unclassified: 4, unreadable: 2, ..Estate::default() },
+        Estate {
+            unclassified: 4,
+            unreadable: 2,
+            ..Estate::default()
+        },
         None,
     );
-    assert_eq!(data.status_line(), "No deployed resources verified in this snapshot · 4 unknown · 2 unreadable");
-    data.set_estate(Estate { excluded: 3, ..Estate::default() }, None);
-    assert_eq!(data.status_line(), "No deployed resources verified in this snapshot · 3 excluded");
+    assert_eq!(
+        data.status_line(),
+        "No deployed resources verified in this snapshot · 4 unknown · 2 unreadable"
+    );
+    data.set_estate(
+        Estate {
+            excluded: 3,
+            ..Estate::default()
+        },
+        None,
+    );
+    assert_eq!(
+        data.status_line(),
+        "No deployed resources verified in this snapshot · 3 excluded"
+    );
     data.set_error(Some("schema version 13".to_owned()));
     assert!(data.status_line().contains("schema version 13"));
 }
@@ -252,9 +271,15 @@ fn given_excluded_records_when_inventory_opens_then_status_counts_only_deployed_
         },
         None,
     );
-    assert_eq!(data.status_line(), "148 deployed · 11,916 excluded · 6 unknown · 3 unreadable");
+    assert_eq!(
+        data.status_line(),
+        "148 deployed · 11,916 excluded · 6 unknown · 3 unreadable"
+    );
     deployed_page(&mut data, 148, 100);
-    assert_eq!(data.status_line(), "148 deployed · 11,916 excluded · 6 unknown · 3 unreadable · 100 shown");
+    assert_eq!(
+        data.status_line(),
+        "148 deployed · 11,916 excluded · 6 unknown · 3 unreadable · 100 shown"
+    );
 }
 
 #[test]

@@ -18,7 +18,10 @@ fn public_empty_module_matches_absent_root_evidence_exactly() -> Result<(), Stri
         "instances": [{"id": "root-id"}],
     }))?;
 
-    assert_eq!(parse_tf_state(&empty_module), parse_tf_state(&absent_module));
+    assert_eq!(
+        parse_tf_state(&empty_module),
+        parse_tf_state(&absent_module)
+    );
     let absent = classify_state_source(StateFileEvidence::Readable(&absent_module));
     let empty = classify_state_source(StateFileEvidence::Readable(&empty_module));
 
@@ -120,11 +123,26 @@ fn schema_version_and_instance_status_are_validated_without_stale_state() -> Res
         assert!(parse_tf_state(&bytes).is_ok());
     }
     for (instance, expected) in [
-        (json!({"id": "b-1", "schema_version": "0"}), TfStateError::MalformedState),
-        (json!({"id": "b-1", "schema_version": -1}), TfStateError::InvalidIdentity),
-        (json!({"id": "b-1", "status": "unknown"}), TfStateError::InvalidIdentity),
-        (json!({"id": "b-1", "status": "ready"}), TfStateError::InvalidIdentity),
-        (json!({"id": "b-1", "status": 7}), TfStateError::MalformedState),
+        (
+            json!({"id": "b-1", "schema_version": "0"}),
+            TfStateError::MalformedState,
+        ),
+        (
+            json!({"id": "b-1", "schema_version": -1}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"id": "b-1", "status": "unknown"}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"id": "b-1", "status": "ready"}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"id": "b-1", "status": 7}),
+            TfStateError::MalformedState,
+        ),
     ] {
         let bytes = encode_state(json!({
             "mode": "managed", "type": "aws_item", "name": "b",
@@ -164,21 +182,66 @@ fn malformed_versions_are_parse_failures_without_partial_state() {
 #[test]
 fn malformed_identity_boundaries_are_rejected_atomically() -> Result<(), String> {
     let mut cases = vec![
-        (json!({"version":4,"serial":7,"lineage":"","resources":[]}), TfStateError::InvalidIdentity),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"unknown","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"id":"b-1"}]}]}), TfStateError::InvalidIdentity),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"id":""}]}]}), TfStateError::InvalidIdentity),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"id":"bad\nid"}]}]}), TfStateError::InvalidIdentity),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"provider[\"registry.terraform.io/only\"]","instances":[{"id":"b-1"}]}]}), TfStateError::InvalidIdentity),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","address":"data.aws_item.b","provider":"hashicorp/aws","instances":[{"id":"b-1"}]}]}), TfStateError::InvalidIdentity),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","module":"module.net[0]..module.app","provider":"hashicorp/aws","instances":[{"id":"b-1"}]}]}), TfStateError::InvalidIdentity),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"id":"b-1"},{"id":"b-2"}]}]}), TfStateError::InvalidIdentity),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"provider[\"registry.example.com/acme/widget\"].bad-alias[x]","instances":[{"id":"b-1"}]}]}), TfStateError::InvalidIdentity),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"id":"b-1","attributes":{"id":"b-2"}}]}]}), TfStateError::InvalidIdentity),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"id":7}]}]}), TfStateError::MalformedState),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":7,"instances":[{"id":"b-1"}]}]}), TfStateError::MalformedState),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","instances":[{"id":"b-1"}]}]}), TfStateError::InvalidIdentity),
-        (json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"index_key":0,"id":"b-1"}]},{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"index_key":0,"id":"b-2"}]}]}), TfStateError::InvalidIdentity),
-        (json!({"version":-1,"serial":7,"lineage":"L","resources":[]}), TfStateError::MalformedState),
+        (
+            json!({"version":4,"serial":7,"lineage":"","resources":[]}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"unknown","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"id":"b-1"}]}]}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"id":""}]}]}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"id":"bad\nid"}]}]}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"provider[\"registry.terraform.io/only\"]","instances":[{"id":"b-1"}]}]}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","address":"data.aws_item.b","provider":"hashicorp/aws","instances":[{"id":"b-1"}]}]}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","module":"module.net[0]..module.app","provider":"hashicorp/aws","instances":[{"id":"b-1"}]}]}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"id":"b-1"},{"id":"b-2"}]}]}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"provider[\"registry.example.com/acme/widget\"].bad-alias[x]","instances":[{"id":"b-1"}]}]}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"id":"b-1","attributes":{"id":"b-2"}}]}]}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"id":7}]}]}),
+            TfStateError::MalformedState,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":7,"instances":[{"id":"b-1"}]}]}),
+            TfStateError::MalformedState,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","instances":[{"id":"b-1"}]}]}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"index_key":0,"id":"b-1"}]},{"mode":"managed","type":"aws_item","name":"b","provider":"hashicorp/aws","instances":[{"index_key":0,"id":"b-2"}]}]}),
+            TfStateError::InvalidIdentity,
+        ),
+        (
+            json!({"version":-1,"serial":7,"lineage":"L","resources":[]}),
+            TfStateError::MalformedState,
+        ),
         (json!([]), TfStateError::MalformedState),
     ];
     for (document, expected) in cases.drain(..) {

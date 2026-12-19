@@ -42,10 +42,8 @@ pub fn classify_cur_line<'row, 'data>(
 #[cfg(test)]
 mod tests {
     use super::{ChargeCategory, classify_cur_line};
-    use crate::finance::cur2_adapter::{
-        Cur2AdapterError, Cur2ExportRow, adapt_cur2_row,
-    };
     use crate::finance::cur_line::{CurField, CurParseError};
+    use crate::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow, adapt_cur2_row};
 
     #[test]
     fn normalized_usage_is_validated_and_non_authoritative_for_charge_category() {
@@ -69,7 +67,10 @@ mod tests {
         };
         let accepted = adapt_cur2_row(&base).expect("valid CUR2 row");
         assert_eq!(accepted.normalized().usage(), "BoxUsage:m7i.large");
-        assert_eq!(classify_cur_line(&accepted).category(), ChargeCategory::Usage);
+        assert_eq!(
+            classify_cur_line(&accepted).category(),
+            ChargeCategory::Usage
+        );
 
         for (line_item_type, usage, expected) in [
             ("Usage", "ReadCapacityUnit-Hrs", ChargeCategory::Usage),
@@ -108,17 +109,18 @@ mod tests {
 
         let recovered = adapt_cur2_row(&base).expect("valid CUR2 row after rejected inputs");
         assert_eq!(recovered.normalized().usage(), "BoxUsage:m7i.large");
-        assert_eq!(classify_cur_line(&recovered).category(), ChargeCategory::Usage);
+        assert_eq!(
+            classify_cur_line(&recovered).category(),
+            ChargeCategory::Usage
+        );
     }
 }
 
 #[cfg(kani)]
 mod verification {
     use super::{ChargeCategory, classify_cur_line};
-    use crate::finance::cur2_adapter::{
-        Cur2AdapterError, Cur2ExportRow, adapt_cur2_row,
-    };
     use crate::finance::cur_line::{CurField, CurParseError};
+    use crate::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow, adapt_cur2_row};
 
     macro_rules! priced_case {
         ($name:ident, $kind:literal, $usage:literal, $evidence:expr, $expected:ident) => {
@@ -140,11 +142,41 @@ mod verification {
         Some("arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-1"),
         Commitment
     );
-    priced_case!(priced_recurring_reservation, "RIFee", "RIFee", None, Commitment);
-    priced_case!(priced_usage_label_cannot_promote_fee, "Fee", "RIFee", None, Fee);
-    priced_case!(priced_subscription, "FlatRateSubscription", "RIFee", None, Fee);
-    priced_case!(priced_unknown_recurring, "RIFeeX", "RIFee", None, Unclassified);
-    priced_case!(priced_commitment, "CommitmentFee", "RIFee", None, Commitment);
+    priced_case!(
+        priced_recurring_reservation,
+        "RIFee",
+        "RIFee",
+        None,
+        Commitment
+    );
+    priced_case!(
+        priced_usage_label_cannot_promote_fee,
+        "Fee",
+        "RIFee",
+        None,
+        Fee
+    );
+    priced_case!(
+        priced_subscription,
+        "FlatRateSubscription",
+        "RIFee",
+        None,
+        Fee
+    );
+    priced_case!(
+        priced_unknown_recurring,
+        "RIFeeX",
+        "RIFee",
+        None,
+        Unclassified
+    );
+    priced_case!(
+        priced_commitment,
+        "CommitmentFee",
+        "RIFee",
+        None,
+        Commitment
+    );
     priced_case!(
         priced_unknown_commitment,
         "CommitmentFeeX",

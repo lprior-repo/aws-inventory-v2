@@ -336,10 +336,17 @@ fn source_link_only_rows_report_missing_selector_metadata() -> Result<(), Box<dy
     })?;
     let view = builder.finish();
     let filtered = ReportFilter::new(None, None, Some("ec2"), None)?.project(&view, &[])?;
-    let section = filtered.sections().first().ok_or("filtered section missing")?;
+    let section = filtered
+        .sections()
+        .first()
+        .ok_or("filtered section missing")?;
     assert_eq!(section.source_links().len(), 1);
     assert_eq!(
-        section.source_links().first().ok_or("source link missing")?.resource(),
+        section
+            .source_links()
+            .first()
+            .ok_or("source link missing")?
+            .resource(),
         &resource
     );
     let unknowns = filtered.unknown_resources();
@@ -372,7 +379,11 @@ fn scope_metadata_service_does_not_override_scope_service() -> Result<(), Box<dy
     )];
     let link: (&ResourceKey, &[u8]) = (&resource, source);
     let links = [link];
-    let metadata = [ResourceMetadata::new(&resource, None, Some(LifecycleState::new("active")?))];
+    let metadata = [ResourceMetadata::new(
+        &resource,
+        None,
+        Some(LifecycleState::new("active")?),
+    )];
     let parent_scope = scope(&resource, "s3")?;
     let parent_outcome = ScopeOutcomeEvidence::new(&parent_scope, ScopeOutcome::Unobserved, source);
     let parent_explanation = ScopeExplanation::new(
@@ -402,25 +413,34 @@ fn scope_metadata_service_does_not_override_scope_service() -> Result<(), Box<dy
     let section = ec2.sections().first().ok_or("section missing")?;
     assert_eq!(section.scope_outcomes().len(), 1);
     assert_eq!(
-        section.scope_outcomes().first().ok_or("scope missing")?.scope(),
+        section
+            .scope_outcomes()
+            .first()
+            .ok_or("scope missing")?
+            .scope(),
         &ec2_scope
     );
     assert_eq!(section.scope_explanations().len(), 1);
     assert_eq!(section.resource_coverage().len(), 1);
     assert!(ec2.unknown_scopes().is_empty());
     assert!(ec2.unknown_resources().iter().any(|unknown| {
-        unknown.resource() == &resource
-            && unknown.dimensions().contains(FilterDimension::Service)
+        unknown.resource() == &resource && unknown.dimensions().contains(FilterDimension::Service)
     }));
     let s3 = ReportFilter::new(None, None, Some("s3"), None)?.project(&view, &metadata)?;
     let section = s3.sections().first().ok_or("section missing")?;
     assert_eq!(section.scope_outcomes().len(), 1);
-    assert_eq!(section.scope_outcomes().first().ok_or("scope missing")?.scope(), &parent_scope);
+    assert_eq!(
+        section
+            .scope_outcomes()
+            .first()
+            .ok_or("scope missing")?
+            .scope(),
+        &parent_scope
+    );
     assert_eq!(section.scope_explanations().len(), 1);
     assert_eq!(section.resource_coverage().len(), 1);
     assert!(s3.unknown_resources().iter().any(|unknown| {
-        unknown.resource() == &resource
-            && unknown.dimensions().contains(FilterDimension::Service)
+        unknown.resource() == &resource && unknown.dimensions().contains(FilterDimension::Service)
     }));
     Ok(())
 }
@@ -443,7 +463,11 @@ fn empty_projection_preserves_nonpartial_source_statuses() -> Result<(), Box<dyn
             _ => "unavailable",
         };
         let complete = status == SectionStatus::Complete;
-        let eligibility = if complete { Eligibility::Eligible } else { Eligibility::Unknown };
+        let eligibility = if complete {
+            Eligibility::Eligible
+        } else {
+            Eligibility::Unknown
+        };
         let coverage = [ResourceCoverageEvidence::new(
             &resource,
             eligibility,
@@ -454,8 +478,14 @@ fn empty_projection_preserves_nonpartial_source_statuses() -> Result<(), Box<dyn
         let links = [link];
         let (eligible_resources, default_resources) = if complete {
             (
-                ResourceDenominator::Known { eligible: 1, observed: 1 },
-                ResourceDenominator::Known { eligible: 0, observed: 0 },
+                ResourceDenominator::Known {
+                    eligible: 1,
+                    observed: 1,
+                },
+                ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
             )
         } else {
             (ResourceDenominator::Unknown, ResourceDenominator::Unknown)
@@ -477,9 +507,12 @@ fn empty_projection_preserves_nonpartial_source_statuses() -> Result<(), Box<dyn
             observed_at_ms: 17,
         })?;
         let view = builder.finish();
-        let filtered = ReportFilter::new(Some("210987654321"), None, None, None)?
-            .project(&view, &[])?;
-        let section = filtered.sections().first().ok_or("status section missing")?;
+        let filtered =
+            ReportFilter::new(Some("210987654321"), None, None, None)?.project(&view, &[])?;
+        let section = filtered
+            .sections()
+            .first()
+            .ok_or("status section missing")?;
         assert_eq!(section.source_status(), status);
         assert_eq!(section.source_eligible_resources(), expected_eligible);
         assert_eq!(section.source_default_resources(), expected_defaults);
@@ -511,8 +544,16 @@ fn empty_selectors_preserve_all_rows_and_missing_metadata_remains_explicit()
         assert_eq!(section.findings().len(), source.findings().len());
         assert_eq!(section.source_links().len(), source.source_links().len());
         assert_eq!(
-            section.source_links().first().ok_or("source link missing")?.resource(),
-            source.source_links().first().ok_or("source link missing")?.resource()
+            section
+                .source_links()
+                .first()
+                .ok_or("source link missing")?
+                .resource(),
+            source
+                .source_links()
+                .first()
+                .ok_or("source link missing")?
+                .resource()
         );
         assert_eq!(
             section.source_eligible_resources(),
@@ -553,12 +594,14 @@ fn empty_selectors_preserve_all_rows_and_missing_metadata_remains_explicit()
                     .count(),
                 1
             );
-            assert!(unknowns
-                .iter()
-                .find(|unknown| unknown.resource() == resource)
-                .ok_or("unknown resource missing")?
-                .dimensions()
-                .contains(FilterDimension::Lifecycle));
+            assert!(
+                unknowns
+                    .iter()
+                    .find(|unknown| unknown.resource() == resource)
+                    .ok_or("unknown resource missing")?
+                    .dimensions()
+                    .contains(FilterDimension::Lifecycle)
+            );
         }
         assert!(unknowns.iter().any(|unknown| {
             unknown.resource() == adjacent

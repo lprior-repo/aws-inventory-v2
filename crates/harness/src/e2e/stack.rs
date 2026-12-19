@@ -65,8 +65,8 @@ impl Stack {
     }
 
     pub async fn enabled_regions(&self) -> Result<Vec<String>, HarnessError> {
-        use aws_credential_types::provider::SharedCredentialsProvider;
         use aws_config::BehaviorVersion;
+        use aws_credential_types::provider::SharedCredentialsProvider;
         use inventory_sdk_runtime::{HttpClientOptions, shared_http_client};
         use std::collections::BTreeSet;
 
@@ -89,19 +89,25 @@ impl Stack {
             .all_regions(false)
             .send()
             .await
-            .map_err(|error| HarnessError::invalid(format!("emulator region discovery failed: {error}")))?;
+            .map_err(|error| {
+                HarnessError::invalid(format!("emulator region discovery failed: {error}"))
+            })?;
         let mut regions = BTreeSet::new();
         for region in output.regions() {
-            let name = region
-                .region_name()
-                .ok_or_else(|| HarnessError::invalid("emulator returned a region without a name"))?;
+            let name = region.region_name().ok_or_else(|| {
+                HarnessError::invalid("emulator returned a region without a name")
+            })?;
             RegionId::parse(name).map_err(|error| HarnessError::invalid(error.to_string()))?;
             if !regions.insert(name.to_owned()) || regions.len() > 256 {
-                return Err(HarnessError::invalid("emulator returned duplicate or excessive regions"));
+                return Err(HarnessError::invalid(
+                    "emulator returned duplicate or excessive regions",
+                ));
             }
         }
         if regions.is_empty() {
-            return Err(HarnessError::invalid("emulator returned no enabled regions"));
+            return Err(HarnessError::invalid(
+                "emulator returned no enabled regions",
+            ));
         }
         Ok(regions.into_iter().collect())
     }

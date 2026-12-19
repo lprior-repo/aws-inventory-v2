@@ -68,7 +68,8 @@ impl InventoryStore for WriterHandle {
         expected_children: Vec<inventory_core::inventory::ScopeKey>,
         keep_ms: Option<i64>,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
-        WriterHandle::commit_page_with_expected_children(self, page, expected_children, keep_ms).await
+        WriterHandle::commit_page_with_expected_children(self, page, expected_children, keep_ms)
+            .await
     }
     async fn commit_page_keeping(
         &self,
@@ -118,7 +119,9 @@ impl InventoryStore for WriterHandle {
         account: &AccountId,
         plan: &inventory_engine::inventory::SweepPlan,
     ) -> Result<(), StoreError> {
-        self.store.create_sweep_manifest_with_plan(sweep, account, plan).await
+        self.store
+            .create_sweep_manifest_with_plan(sweep, account, plan)
+            .await
     }
 
     async fn resume_sweep(&self, sweep: &SweepId, account: &AccountId) -> Result<(), StoreError> {

@@ -91,12 +91,18 @@ fn given_failed_truncated_graph_when_inventory_recovers_then_details_and_graph_s
 }
 
 #[test]
-fn given_snapshot_refresh_fails_when_the_retained_estate_is_displayed_then_full_deployed_total_stays_stale() {
+fn given_snapshot_refresh_fails_when_the_retained_estate_is_displayed_then_full_deployed_total_stays_stale()
+ {
     let mut data = Data::default();
-    let estate_rows = (0..9).map(|index| row(&format!("estate-{index}"))).collect();
+    let estate_rows = (0..9)
+        .map(|index| row(&format!("estate-{index}")))
+        .collect();
     apply_snapshot_data(
         &mut data,
-        Counts { resources: 9, ..Counts::default() },
+        Counts {
+            resources: 9,
+            ..Counts::default()
+        },
         vec![row("page-a"), row("page-b")],
         9,
         true,
@@ -115,7 +121,10 @@ fn given_snapshot_refresh_fails_when_the_retained_estate_is_displayed_then_full_
 
     apply_snapshot_data(
         &mut data,
-        Counts { resources: 99, ..Counts::default() },
+        Counts {
+            resources: 99,
+            ..Counts::default()
+        },
         vec![row("partial")],
         99,
         true,
@@ -131,14 +140,19 @@ fn given_snapshot_refresh_fails_when_the_retained_estate_is_displayed_then_full_
 }
 
 #[test]
-fn given_unavailable_classification_when_inventory_refresh_fails_then_its_diagnostic_is_preserved() {
+fn given_unavailable_classification_when_inventory_refresh_fails_then_its_diagnostic_is_preserved()
+{
     let mut data = Data::default();
-    let no_catalog = "Can't tell which resources are deployed · This database has no AWS service catalog.";
+    let no_catalog =
+        "Can't tell which resources are deployed · This database has no AWS service catalog.";
     data.set_estate(Estate::default(), Some(no_catalog.to_owned()));
 
     apply_snapshot_data(
         &mut data,
-        Counts { resources: 99, ..Counts::default() },
+        Counts {
+            resources: 99,
+            ..Counts::default()
+        },
         vec![row("partial")],
         99,
         true,

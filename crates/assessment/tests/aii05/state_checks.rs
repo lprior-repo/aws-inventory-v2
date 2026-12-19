@@ -1,4 +1,4 @@
-use super::{parse_tf_state, TfStateError};
+use super::{TfStateError, parse_tf_state};
 use inventory_assessment::iac::terraform_state::{
     DeposedKey, TfCapturedState, TfInstanceKey, TfMode, TfResourceLookup,
 };
@@ -57,7 +57,10 @@ fn compound_sensitive_set_element_paths_preserve_unrelated_ids() {
 
     let state = parse_tf_state(&bytes).expect("compound set-element sensitivity paths parse");
     assert_eq!(state.resources()[0].address(), "aws_item.nested_set");
-    assert_eq!(state.resources()[0].id().map(String::as_str), Some("public-resource-id"));
+    assert_eq!(
+        state.resources()[0].id().map(String::as_str),
+        Some("public-resource-id")
+    );
     assert_eq!(state.resources()[1].id(), None);
     let rendered = format!("{state:?}");
     assert!(rendered.contains("public-resource-id"));
@@ -96,7 +99,10 @@ fn malformed_compound_sensitive_path_rejection_does_not_replace_captured_state()
         }
     ])));
 
-    assert_eq!(TfCapturedState::parse(&malformed), Err(TfStateError::MalformedState));
+    assert_eq!(
+        TfCapturedState::parse(&malformed),
+        Err(TfStateError::MalformedState)
+    );
     assert!(matches!(
         captured.lookup_resource("aws_item.existing"),
         TfResourceLookup::Managed(resource)
@@ -132,7 +138,10 @@ fn nested_sensitive_set_index_accepts_writer_cty_descriptor() {
     }])));
     let state = parse_tf_state(&bytes).expect("writer cty index descriptor is valid");
     assert_eq!(state.resources()[0].address(), "aws_item.nested_set");
-    assert_eq!(state.resources()[0].id().map(String::as_str), Some("public-resource-id"));
+    assert_eq!(
+        state.resources()[0].id().map(String::as_str),
+        Some("public-resource-id")
+    );
     assert!(!format!("{state:?}").contains("nested-set-secret"));
 }
 
@@ -242,7 +251,10 @@ fn sensitive_instance_ids_are_suppressed_without_hiding_unmarked_ids() {
         state
             .resources()
             .iter()
-            .map(|resource| (resource.address().as_str(), resource.id().map(String::as_str)))
+            .map(|resource| (
+                resource.address().as_str(),
+                resource.id().map(String::as_str)
+            ))
             .collect::<Vec<_>>(),
         vec![
             ("aws_item.direct", None),
@@ -253,7 +265,12 @@ fn sensitive_instance_ids_are_suppressed_without_hiding_unmarked_ids() {
         ]
     );
     let rendered = format!("{state:?}");
-    for secret in ["secret-direct", "secret-attributes", "secret-flat", "secret-whole"] {
+    for secret in [
+        "secret-direct",
+        "secret-attributes",
+        "secret-flat",
+        "secret-whole",
+    ] {
         assert!(!rendered.contains(secret));
     }
 }
@@ -275,7 +292,10 @@ fn sensitive_attribute_boolean_index_requires_a_typed_boolean() {
     ])));
     let parsed = parse_tf_state(&typed).expect("typed boolean index metadata parses");
     assert_eq!(parsed.resources()[0].address(), "aws_item.typed");
-    assert_eq!(parsed.resources()[0].id().map(String::as_str), Some("typed-id"));
+    assert_eq!(
+        parsed.resources()[0].id().map(String::as_str),
+        Some("typed-id")
+    );
 
     let bare = encode_state_check_document(empty_state_with_resources(json!([
         {
@@ -330,7 +350,12 @@ fn empty_null_and_omitted_deposed_markers_are_current_instances() {
     ])));
     let state = parse_tf_state(&bytes).expect("unset deposed markers describe current instances");
     assert_eq!(state.resources().len(), 3);
-    for (resource, expected_id) in state.resources().iter().zip(["empty-id", "null-id", "omitted-id"]) {
+    for (resource, expected_id) in
+        state
+            .resources()
+            .iter()
+            .zip(["empty-id", "null-id", "omitted-id"])
+    {
         assert_eq!(resource.id().map(String::as_str), Some(expected_id));
         assert_eq!(resource.deposed(), None);
     }
@@ -356,9 +381,18 @@ fn instance_status_and_deposed_fields_reject_boolean_values() {
         }
     ])));
     let state = parse_tf_state(&valid).expect("known status and deposed values parse");
-    assert_eq!(state.resources()[0].id().map(String::as_str), Some("empty-id"));
-    assert_eq!(state.resources()[1].id().map(String::as_str), Some("tainted-id"));
-    assert_eq!(state.resources()[2].deposed().map(DeposedKey::as_str), Some("deadbeef"));
+    assert_eq!(
+        state.resources()[0].id().map(String::as_str),
+        Some("empty-id")
+    );
+    assert_eq!(
+        state.resources()[1].id().map(String::as_str),
+        Some("tainted-id")
+    );
+    assert_eq!(
+        state.resources()[2].deposed().map(DeposedKey::as_str),
+        Some("deadbeef")
+    );
 
     for instance in [
         json!({"id": "item-id", "status": true}),
@@ -392,8 +426,14 @@ fn sensitive_root_validates_explicit_id_and_attribute_containers_before_redactio
     let bytes = document(json!("private-id"));
     let state = parse_tf_state(&bytes)?;
     assert!(matches!(state.resources(), [resource] if resource.id().is_none()));
-    assert_eq!(parse_tf_state(&document(json!(42))), Err(TfStateError::MalformedState));
-    assert_eq!(parse_tf_state(&document(json!(""))), Err(TfStateError::InvalidIdentity));
+    assert_eq!(
+        parse_tf_state(&document(json!(42))),
+        Err(TfStateError::MalformedState)
+    );
+    assert_eq!(
+        parse_tf_state(&document(json!(""))),
+        Err(TfStateError::InvalidIdentity)
+    );
 
     let malformed_container = encode_state_check_document(empty_state_with_resources(json!([{
         "mode": "managed", "type": "aws_item", "name": "root",
@@ -510,7 +550,10 @@ fn escaped_provider_instance_keys_have_equal_canonical_identity() {
         state.resources()[0].provider(),
         r#"registry.terraform.io/hashicorp/aws.west["west"]"#
     );
-    assert_eq!(state.resources()[0].provider(), state.resources()[1].provider());
+    assert_eq!(
+        state.resources()[0].provider(),
+        state.resources()[1].provider()
+    );
 }
 
 #[test]
@@ -527,7 +570,10 @@ fn oversized_sensitive_provider_attribute_id_is_suppressed_after_container_valid
 
     let state = parse_tf_state(&bytes).expect("sensitive provider attribute ID is not retained");
     assert_eq!(state.resources().len(), 1);
-    assert_eq!(state.resources()[0].address(), "aws_item.redacted_attribute");
+    assert_eq!(
+        state.resources()[0].address(),
+        "aws_item.redacted_attribute"
+    );
     assert_eq!(state.resources()[0].id(), None);
 }
 
@@ -580,11 +626,21 @@ fn hcl_id_start_katakana_sound_mark_is_valid_in_declarations_dependencies_and_ch
 
     let state = parse_tf_state(&bytes).expect("U+309B is valid throughout HCL addresses");
     assert_eq!(
-        state.resources().iter().map(|resource| resource.address()).collect::<Vec<_>>(),
+        state
+            .resources()
+            .iter()
+            .map(|resource| resource.address())
+            .collect::<Vec<_>>(),
         ["aws_item.゛bucket[0]", "aws_item.゛dependency"]
     );
-    assert_eq!(state.resources()[0].id().map(String::as_str), Some("bucket-id"));
-    assert_eq!(state.resources()[1].id().map(String::as_str), Some("dependency-id"));
+    assert_eq!(
+        state.resources()[0].id().map(String::as_str),
+        Some("bucket-id")
+    );
+    assert_eq!(
+        state.resources()[1].id().map(String::as_str),
+        Some("dependency-id")
+    );
 }
 
 #[test]

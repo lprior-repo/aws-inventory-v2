@@ -5,10 +5,11 @@ use inventory_core::inventory::page_charge::{
 use inventory_core::inventory::{ReferenceTarget, ResourceKey, ScopeKey};
 
 use super::super::s14::{
-    AdmissionError, ChargedPage, PageAdmission, PageBytes, StageBufferError, StageError, StageWriter,
+    AdmissionError, ChargedPage, PageAdmission, PageBytes, StageBufferError, StageError,
+    StageWriter,
 };
 use super::{
-    Committed, MAX_INCOMING_CHILD_BYTES, Page, QueueState, QualifiedPageParts, Seed, SweepError,
+    Committed, MAX_INCOMING_CHILD_BYTES, Page, QualifiedPageParts, QueueState, Seed, SweepError,
     add_bytes, slice_bytes, transition,
 };
 
@@ -46,9 +47,9 @@ pub struct StagedPage<'a> {
 impl<'page> PageStaging<'page> {
     pub async fn stage(self) -> Result<StagedPage<'page>, StageError<StageBufferError>> {
         let page = self.page;
-        let staged = self
-            .admission
-            .stage_typed(self.expected, |writer| write_canonical_payload(page, writer))?;
+        let staged = self.admission.stage_typed(self.expected, |writer| {
+            write_canonical_payload(page, writer)
+        })?;
         Ok(StagedPage { page, staged })
     }
 }
@@ -178,7 +179,10 @@ pub fn commit_staged_charged_page(
         return Err(PageCommitError::StagedPageMismatch);
     }
     let bytes = charge.payload_bytes_with_limit(MAX_PAGE_PAYLOAD_BYTES)?;
-    if !staged.staged.matches_admission(queue.page_admission(), bytes) {
+    if !staged
+        .staged
+        .matches_admission(queue.page_admission(), bytes)
+    {
         return Err(PageCommitError::StagedPageMismatch);
     }
     if !matches_queue_page(&page, &charge)

@@ -3,15 +3,15 @@ use decision::{PreflightRejection, admit_source, coverage_from_parser_result, re
 
 pub use action::read_state_source;
 pub use decision::{
-    MAX_STATE_BYTES, MAX_STATE_DEPTH, MAX_STATE_INSTANCES, MAX_STATE_JSON_VALUES, StateFileEvidence,
-    UnobservedReason,
+    MAX_STATE_BYTES, MAX_STATE_DEPTH, MAX_STATE_INSTANCES, MAX_STATE_JSON_VALUES,
+    StateFileEvidence, UnobservedReason,
 };
 
 mod action;
 mod decision;
+pub(super) mod preflight;
 #[cfg(kani)]
 mod proofs;
-pub(super) mod preflight;
 
 pub type CoverageFailure = decision::CoverageFailure<TfStateError>;
 pub type TerraformCoverage = decision::TerraformCoverage<TfCapturedState, TfStateError>;
@@ -25,7 +25,7 @@ pub fn classify_state_source(evidence: StateFileEvidence<'_>) -> TerraformCovera
         Ok(root) => {
             let parsed = TfCapturedState::parse_after_preflight(root);
             coverage_from_parser_result(parsed)
-        },
+        }
         Err(error) => reject_preflight(map_preflight_rejection(error)),
     }
 }
@@ -108,10 +108,22 @@ mod sparse_verification {
         } else {
             assert!(malformed);
         }
-        kani::cover!(case == 0 && exact, "omitted field retains the exact capture");
-        kani::cover!(case == 1 && exact, "explicit typed null retains the exact capture");
-        kani::cover!(case == 2 && exact, "present string retains the exact capture");
-        kani::cover!(case == 3 && malformed, "known field with wrong value type fails");
+        kani::cover!(
+            case == 0 && exact,
+            "omitted field retains the exact capture"
+        );
+        kani::cover!(
+            case == 1 && exact,
+            "explicit typed null retains the exact capture"
+        );
+        kani::cover!(
+            case == 2 && exact,
+            "present string retains the exact capture"
+        );
+        kani::cover!(
+            case == 3 && malformed,
+            "known field with wrong value type fails"
+        );
         kani::cover!(case > 3 && malformed, "unknown field fails");
     }
 
@@ -144,13 +156,22 @@ mod sparse_verification {
             );
             let recovered = public_capture_is_exact(redacted, None);
             assert!(recovered);
-            kani::cover!(case == 1 && recovered, "recovery after rejecting empty explicit ID");
-            kani::cover!(case == 2 && recovered, "recovery after rejecting numeric explicit ID");
+            kani::cover!(
+                case == 1 && recovered,
+                "recovery after rejecting empty explicit ID"
+            );
+            kani::cover!(
+                case == 2 && recovered,
+                "recovery after rejecting numeric explicit ID"
+            );
         } else {
             let exact = public_capture_is_exact(bytes, None);
             assert!(exact);
             kani::cover!(case == 0 && exact, "valid sensitive ID is redacted");
-            kani::cover!(case > 2 && exact, "provider-defined numeric attribute is not an ID");
+            kani::cover!(
+                case > 2 && exact,
+                "provider-defined numeric attribute is not an ID"
+            );
         }
     }
 

@@ -3,9 +3,9 @@ use super::{
     s07::FrameValidationError, s08,
 };
 use inventory_core::inventory::{ResourceId, ResourceKey, ScopeKey, ScopeOutcome, TagSource};
+use inventory_engine::inventory::PageCommit;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
-use inventory_engine::inventory::PageCommit;
 
 mod decision;
 #[cfg(kani)]
@@ -120,7 +120,10 @@ impl<'a> Snapshot<'a> {
         let histories = self.tag_histories()?;
         let sweep = Arc::clone(&self.sweep);
         Ok(histories.map(move |history| {
-            Ok(super::s17::SweepTagHistory::new(history?, Arc::clone(&sweep)))
+            Ok(super::s17::SweepTagHistory::new(
+                history?,
+                Arc::clone(&sweep),
+            ))
         }))
     }
 
@@ -163,7 +166,6 @@ impl<'a> Snapshot<'a> {
         Ok(super::s17::ReconciledPageCommit::new(page, evidence))
     }
 
-
     pub fn reconcile_tag_histories(
         &self,
         listing: &super::s17::SweepTagHistory<'_>,
@@ -175,9 +177,9 @@ impl<'a> Snapshot<'a> {
         if !history_scope_is_complete(listing.sweep(), listing.history().resource()) {
             return Err(super::s17::TagReconcileError::ScopeContextMismatch);
         }
-        if dedicated.is_some_and(|history| {
-            history.history().resource() != listing.history().resource()
-        }) {
+        if dedicated
+            .is_some_and(|history| history.history().resource() != listing.history().resource())
+        {
             return Err(super::s17::TagReconcileError::ResourceMismatch);
         }
         if dedicated.is_some_and(|history| {
@@ -225,7 +227,8 @@ impl<'a> Snapshot<'a> {
         let listing = super::s17::SweepTagHistory::new(listing, Arc::clone(&self.sweep));
         let dedicated = dedicated
             .map(|history| super::s17::SweepTagHistory::new(history, Arc::clone(&self.sweep)));
-        self.reconcile_tag_histories(&listing, dedicated.as_ref()).map(Some)
+        self.reconcile_tag_histories(&listing, dedicated.as_ref())
+            .map(Some)
     }
 }
 
@@ -289,10 +292,26 @@ fn history_scope_is_complete(sweep: &SweepSnapshot, resource: &ResourceKey) -> b
 }
 
 fn page_scope_is_complete(sweep: &SweepSnapshot, scope: &ScopeKey) -> bool {
-    sweep.identity().accounts().binary_search(scope.account()).is_ok()
-        && sweep.identity().regions().binary_search(scope.region()).is_ok()
-        && sweep.identity().services().binary_search(scope.service()).is_ok()
-        && sweep.identity().operations().binary_search(scope.operation()).is_ok()
+    sweep
+        .identity()
+        .accounts()
+        .binary_search(scope.account())
+        .is_ok()
+        && sweep
+            .identity()
+            .regions()
+            .binary_search(scope.region())
+            .is_ok()
+        && sweep
+            .identity()
+            .services()
+            .binary_search(scope.service())
+            .is_ok()
+        && sweep
+            .identity()
+            .operations()
+            .binary_search(scope.operation())
+            .is_ok()
         && sweep.coverage().iter().any(|coverage| {
             coverage.account() == scope.account()
                 && coverage.region() == scope.region()
@@ -322,9 +341,11 @@ fn scope_axes_are_complete(
         return false;
     };
     let mut found = 0_usize;
-    for coverage in sweep.coverage().iter().filter(|coverage| {
-        coverage.account() == account && coverage.region() == region
-    }) {
+    for coverage in sweep
+        .coverage()
+        .iter()
+        .filter(|coverage| coverage.account() == account && coverage.region() == region)
+    {
         if coverage.outcome() != ScopeOutcome::Complete {
             return false;
         }

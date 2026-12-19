@@ -8,7 +8,8 @@ use inventory_assessment::evidence::fact::{
 };
 use inventory_assessment::evidence::view::{
     AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
-    ScopeDenominator, ScopeExplanation, ScopeOutcomeEvidence, SectionInput, SectionStatus, ViewBuilder,
+    ScopeDenominator, ScopeExplanation, ScopeOutcomeEvidence, SectionInput, SectionStatus,
+    ViewBuilder,
 };
 use inventory_assessment::report::action_plan::{
     ActionPlanReport, ActionScheduleInput, ActionUrgency,
@@ -29,7 +30,6 @@ use inventory_core::inventory::{
 
 const SOURCE: &[u8] = b"synthetic://air16/report";
 const OUTPUT_FILE: &str = "air16-executive-report.pdf";
-
 
 fn resource(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
@@ -105,7 +105,11 @@ fn add_section<'a>(
 }
 
 fn scope_report_view<'a>(scope: &'a ScopeKey) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    let outcomes = [ScopeOutcomeEvidence::new(scope, ScopeOutcome::Partial, SOURCE)];
+    let outcomes = [ScopeOutcomeEvidence::new(
+        scope,
+        ScopeOutcome::Partial,
+        SOURCE,
+    )];
     let explanations = [ScopeExplanation::new(
         ScopeOutcome::Partial,
         scope,
@@ -117,8 +121,14 @@ fn scope_report_view<'a>(scope: &'a ScopeKey) -> Result<AssessmentView<'a>, Box<
         id: "inventory",
         status: SectionStatus::Partial,
         findings: &[],
-        eligible_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: &[],
         expected_scopes: ScopeDenominator::Known { expected: 1 },
         scope_outcomes: &outcomes,
@@ -162,7 +172,10 @@ fn findings_report_view<'a>(
 }
 
 fn complete_report_view<'a>(keys: &'a [ResourceKey]) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    let coverage = keys.iter().map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE)).collect::<Vec<_>>();
+    let coverage = keys
+        .iter()
+        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE))
+        .collect::<Vec<_>>();
     let links = keys.iter().map(|key| (key, SOURCE)).collect::<Vec<_>>();
     let mut builder = ViewBuilder::new();
     let count = u32::try_from(keys.len())?;
@@ -170,8 +183,14 @@ fn complete_report_view<'a>(keys: &'a [ResourceKey]) -> Result<AssessmentView<'a
         id: "inventory",
         status: SectionStatus::Complete,
         findings: &[],
-        eligible_resources: ResourceDenominator::Known { eligible: count, observed: count },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        eligible_resources: ResourceDenominator::Known {
+            eligible: count,
+            observed: count,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
@@ -207,16 +226,7 @@ fn report_view<'a>(
     let finding_refs = findings.iter().collect::<Vec<_>>();
     let mut builder = ViewBuilder::new();
     for id in ["executive", "inventory"] {
-        add_section(
-            &mut builder,
-            id,
-            keys,
-            &links,
-            &coverage,
-            &[],
-            &[],
-            status,
-        )?;
+        add_section(&mut builder, id, keys, &links, &coverage, &[], &[], status)?;
     }
     add_section(
         &mut builder,
@@ -258,7 +268,6 @@ fn published_pdf_bytes() -> Result<Vec<u8>, Box<dyn Error>> {
     Ok(bytes)
 }
 
-
 fn primary_data() -> Result<(Vec<ResourceKey>, Vec<Finding>), Box<dyn Error>> {
     let keys = vec![resource("i-private-01")?, resource("i-private-02")?];
     let findings = vec![
@@ -268,7 +277,9 @@ fn primary_data() -> Result<(Vec<ResourceKey>, Vec<Finding>), Box<dyn Error>> {
             b"aws.ec2.health",
             CoverageClass::Fresh,
             ReasonCode::None,
-            AmountBasis::Gross { usd_micros: 125_000 },
+            AmountBasis::Gross {
+                usd_micros: 125_000,
+            },
         )?,
         finding(
             b"i-private-02",
@@ -285,11 +296,14 @@ fn primary_data() -> Result<(Vec<ResourceKey>, Vec<Finding>), Box<dyn Error>> {
 fn primary_report<'a>(
     keys: &'a [ResourceKey],
     findings: &'a [Finding],
-) -> Result<(
-    AssessmentView<'a>,
-    inventory_assessment::report::compose::ReportPresentation,
-    ActionPlanReport,
-), Box<dyn Error>> {
+) -> Result<
+    (
+        AssessmentView<'a>,
+        inventory_assessment::report::compose::ReportPresentation,
+        ActionPlanReport,
+    ),
+    Box<dyn Error>,
+> {
     let view = report_view(keys, findings, SectionStatus::Partial)?;
     let metadata = keys
         .iter()
@@ -308,10 +322,18 @@ fn primary_report<'a>(
         &accounts,
         &private_resources,
     )?;
-    let first_key = keys.first().ok_or("primary report requires first resource")?;
-    let second_key = keys.get(1).ok_or("primary report requires second resource")?;
-    let first_finding = findings.first().ok_or("primary report requires first finding")?;
-    let second_finding = findings.get(1).ok_or("primary report requires second finding")?;
+    let first_key = keys
+        .first()
+        .ok_or("primary report requires first resource")?;
+    let second_key = keys
+        .get(1)
+        .ok_or("primary report requires second resource")?;
+    let first_finding = findings
+        .first()
+        .ok_or("primary report requires first finding")?;
+    let second_finding = findings
+        .get(1)
+        .ok_or("primary report requires second finding")?;
     let schedules = [
         ActionScheduleInput::new(
             first_finding.stable_id(),
@@ -340,7 +362,12 @@ fn render_unbranded_pdf(
         false,
         Some("Hidden Org"),
         None,
-        Some(ContactDetails::new(Some("Hidden Contact"), None, None, None)),
+        Some(ContactDetails::new(
+            Some("Hidden Contact"),
+            None,
+            None,
+            None,
+        )),
     );
     let unbranded_pdf = render_publish_reopen_pdf_bytes(
         view,
@@ -444,9 +471,7 @@ fn multi_section_filtered_pdf_is_published_reopened_and_parsed() -> Result<(), B
     let unprioritized_text = extract_text(&unprioritized_pdf)?;
 
     assert_primary_content(&text, &unbranded)?;
-    assert!(unprioritized_text.contains(
-        "unscheduled - Finding 0 - unknown urgency - assess"
-    ));
+    assert!(unprioritized_text.contains("unscheduled - Finding 0 - unknown urgency - assess"));
 
     let wide_name = "W".repeat(72);
     let wide_branding = Branding::new(true, Some(&wide_name), None, None);
@@ -463,7 +488,11 @@ fn multi_section_filtered_pdf_is_published_reopened_and_parsed() -> Result<(), B
     let mut wide_bytes = Vec::new();
     wide_file.read_to_end(&mut wide_bytes)?;
     let wide_text = extract_text(&wide_bytes)?;
-    assert!(wide_text.contains(&format!("Organization: {}\n{}", "W".repeat(47), "W".repeat(25))));
+    assert!(wide_text.contains(&format!(
+        "Organization: {}\n{}",
+        "W".repeat(47),
+        "W".repeat(25)
+    )));
     let wide_lowercase_name = "g".repeat(102);
     let wide_lowercase_branding = Branding::new(true, Some(&wide_lowercase_name), None, None);
     let wide_lowercase_pdf = render_and_publish_pdf(
@@ -492,7 +521,10 @@ fn multi_section_filtered_pdf_is_published_reopened_and_parsed() -> Result<(), B
         "125000",
         "50000",
     ] {
-        assert!(!text.contains(private_value), "PDF leaked {private_value:?}");
+        assert!(
+            !text.contains(private_value),
+            "PDF leaked {private_value:?}"
+        );
     }
     assert!(production_bytes.starts_with(b"%PDF-1.4"));
     assert!(production_bytes.len() <= MAX_PDF_BYTES);
@@ -512,7 +544,13 @@ fn default_render(
     report: &inventory_assessment::report::compose::ReportPresentation,
     actions: &ActionPlanReport,
 ) -> Result<Vec<u8>, Box<dyn Error>> {
-    Ok(render_pdf(view, report, actions, &Branding::default(), PdfLimits::default())?)
+    Ok(render_pdf(
+        view,
+        report,
+        actions,
+        &Branding::default(),
+        PdfLimits::default(),
+    )?)
 }
 
 fn render_publish_reopen_pdf_bytes(
@@ -544,7 +582,14 @@ fn empty_selection_pdf(
     accounts: &[AccountId],
     resources: &[ResourceId],
 ) -> Result<Vec<u8>, Box<dyn Error>> {
-    let report = presentation(view, &[], ReportFilter::default(), metadata, accounts, resources)?;
+    let report = presentation(
+        view,
+        &[],
+        ReportFilter::default(),
+        metadata,
+        accounts,
+        resources,
+    )?;
     default_pdf(view, &report)
 }
 
@@ -557,7 +602,13 @@ fn empty_filter_pdf(
     let filter = ReportFilter::new(Some("210987654321"), None, None, None)?;
     let report = presentation(view, &["inventory"], filter, metadata, accounts, resources)?;
     let actions = ActionPlanReport::from_view(view, &[])?;
-    render_publish_reopen_pdf_bytes(view, &report, &actions, &Branding::default(), "air16-filtered.pdf")
+    render_publish_reopen_pdf_bytes(
+        view,
+        &report,
+        &actions,
+        &Branding::default(),
+        "air16-filtered.pdf",
+    )
 }
 
 fn scope_report_pdf(scope: &ScopeKey) -> Result<Vec<u8>, Box<dyn Error>> {
@@ -580,15 +631,26 @@ fn rejected_unselected_section_pdf(
     accounts: &[AccountId],
     resources: &[ResourceId],
 ) -> Result<Vec<u8>, Box<dyn Error>> {
-    let evidence = [ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE)];
+    let evidence = [ResourceCoverageEvidence::new(
+        key,
+        Eligibility::Eligible,
+        true,
+        SOURCE,
+    )];
     let links = [(key, SOURCE)];
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "inventory",
         status: SectionStatus::Complete,
         findings: &[],
-        eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: &evidence,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
@@ -600,8 +662,14 @@ fn rejected_unselected_section_pdf(
         id: "findings",
         status: SectionStatus::Partial,
         findings: &[],
-        eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: &evidence,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
@@ -613,8 +681,14 @@ fn rejected_unselected_section_pdf(
         id: "findings",
         status: SectionStatus::Complete,
         findings: &[],
-        eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: &evidence,
         expected_scopes: ScopeDenominator::Unknown,
         scope_outcomes: &[],
@@ -624,7 +698,14 @@ fn rejected_unselected_section_pdf(
     });
     assert!(rejected.is_err());
     let view = builder.finish();
-    let report = presentation(&view, &["inventory"], ReportFilter::default(), metadata, accounts, resources)?;
+    let report = presentation(
+        &view,
+        &["inventory"],
+        ReportFilter::default(),
+        metadata,
+        accounts,
+        resources,
+    )?;
     let actions = ActionPlanReport::from_view(&view, &[])?;
     render_publish_reopen_pdf_bytes(
         &view,
@@ -649,21 +730,36 @@ fn assert_scope_explanation_is_preserved() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn renderer_rejects_stale_presentation_and_publishes_coherent_recovery() -> Result<(), Box<dyn Error>> {
+fn renderer_rejects_stale_presentation_and_publishes_coherent_recovery()
+-> Result<(), Box<dyn Error>> {
     let keys = [resource("i-stale-view")?];
-    let Some(key) = keys.first() else { return Err("stale-view fixture requires a resource".into()); };
+    let Some(key) = keys.first() else {
+        return Err("stale-view fixture requires a resource".into());
+    };
     let populated_view = report_view(&keys, &[], SectionStatus::Complete)?;
     let metadata = [ResourceMetadata::new(key, None, None)];
     let accounts = [AccountId::parse("123456789012")?];
     let resources = [ResourceId::parse("i-stale-view")?];
-    let stale_report = presentation(&populated_view, &["inventory"], ReportFilter::default(), &metadata, &accounts, &resources)?;
+    let stale_report = presentation(
+        &populated_view,
+        &["inventory"],
+        ReportFilter::default(),
+        &metadata,
+        &accounts,
+        &resources,
+    )?;
     let stale_actions = ActionPlanReport::from_view(&populated_view, &[])?;
     let empty_view = ViewBuilder::new().finish();
     let empty_actions = ActionPlanReport::from_view(&empty_view, &[])?;
     let directory = tempfile::tempdir()?;
     let stale_result = render_and_publish_pdf(
-        directory.path(), "stale.pdf", &empty_view, &stale_report, &stale_actions,
-        &Branding::default(), PdfLimits::default(),
+        directory.path(),
+        "stale.pdf",
+        &empty_view,
+        &stale_report,
+        &stale_actions,
+        &Branding::default(),
+        PdfLimits::default(),
     );
     assert!(matches!(
         stale_result,
@@ -677,14 +773,33 @@ fn renderer_rejects_stale_presentation_and_publishes_coherent_recovery() -> Resu
     assert_eq!(populated_view, fresh_populated_view);
     let fresh_actions = ActionPlanReport::from_view(&fresh_populated_view, &[])?;
     let cross_view_result = render_pdf(
-        &fresh_populated_view, &stale_report, &fresh_actions, &Branding::default(), PdfLimits::default(),
+        &fresh_populated_view,
+        &stale_report,
+        &fresh_actions,
+        &Branding::default(),
+        PdfLimits::default(),
     );
-    assert!(matches!(cross_view_result, Err(PdfError::ViewPresentationMismatch)));
+    assert!(matches!(
+        cross_view_result,
+        Err(PdfError::ViewPresentationMismatch)
+    ));
 
-    let fresh_report = presentation(&empty_view, &[], ReportFilter::default(), &[], &accounts, &[])?;
+    let fresh_report = presentation(
+        &empty_view,
+        &[],
+        ReportFilter::default(),
+        &[],
+        &accounts,
+        &[],
+    )?;
     let published = render_and_publish_pdf(
-        directory.path(), "recovered.pdf", &empty_view, &fresh_report, &empty_actions,
-        &Branding::default(), PdfLimits::default(),
+        directory.path(),
+        "recovered.pdf",
+        &empty_view,
+        &fresh_report,
+        &empty_actions,
+        &Branding::default(),
+        PdfLimits::default(),
     )?;
     let mut file = published.open_file()?;
     let mut bytes = Vec::new();
@@ -696,15 +811,19 @@ fn renderer_rejects_stale_presentation_and_publishes_coherent_recovery() -> Resu
 }
 
 #[test]
-fn report_status_distinguishes_empty_selection_empty_filter_and_rejected_input(
-) -> Result<(), Box<dyn Error>> {
+fn report_status_distinguishes_empty_selection_empty_filter_and_rejected_input()
+-> Result<(), Box<dyn Error>> {
     let keys = [resource("i-partial")?];
-    let Some(key) = keys.first() else { return Err("status fixture requires a resource".into()); };
+    let Some(key) = keys.first() else {
+        return Err("status fixture requires a resource".into());
+    };
     let view = report_view(&keys, &[], SectionStatus::Partial)?;
     let metadata = [ResourceMetadata::new(key, None, None)];
     let accounts = [AccountId::parse("123456789012")?];
     let resources = [ResourceId::parse("i-partial")?];
-    let empty = extract_text(&empty_selection_pdf(&view, &metadata, &accounts, &resources)?)?;
+    let empty = extract_text(&empty_selection_pdf(
+        &view, &metadata, &accounts, &resources,
+    )?)?;
     let no_data_view = ViewBuilder::new().finish();
     let no_data_report = presentation(
         &no_data_view,
@@ -730,7 +849,9 @@ fn report_status_distinguishes_empty_selection_empty_filter_and_rejected_input(
     no_data_file.read_to_end(&mut no_data_bytes)?;
     let no_data_text = extract_text(&no_data_bytes)?;
     let filtered = extract_text(&empty_filter_pdf(&view, &metadata, &accounts, &resources)?)?;
-    let failed = extract_text(&rejected_unselected_section_pdf(key, &metadata, &accounts, &resources)?)?;
+    let failed = extract_text(&rejected_unselected_section_pdf(
+        key, &metadata, &accounts, &resources,
+    )?)?;
     let unavailable_view = report_view(&keys, &[], SectionStatus::Unavailable)?;
     let unavailable_template = Template::parse(&["inventory"])?;
     let unavailable_report = compose_report(
@@ -783,7 +904,14 @@ fn assert_complete_report_statuses() -> Result<(), Box<dyn Error>> {
     )];
     let accounts = [AccountId::parse("123456789012")?];
     let resources = [ResourceId::parse("i-complete")?];
-    let report = presentation(&view, &["inventory"], ReportFilter::default(), &metadata, &accounts, &resources)?;
+    let report = presentation(
+        &view,
+        &["inventory"],
+        ReportFilter::default(),
+        &metadata,
+        &accounts,
+        &resources,
+    )?;
     let complete_text = extract_text(&default_pdf(&view, &report)?)?;
     let rejected_unselected = extract_text(&rejected_unselected_section_pdf(
         key, &metadata, &accounts, &resources,
@@ -833,11 +961,23 @@ fn pdf_omits_excess_findings_explicitly_and_enforces_page_bounds() -> Result<(),
     let actions = ActionPlanReport::from_view(&view, &[])?;
     let one_page = PdfLimits::new(MAX_PDF_BYTES, 1, 16)?;
     assert_eq!(
-        render_pdf(&view, &presentation, &actions, &Branding::default(), one_page),
+        render_pdf(
+            &view,
+            &presentation,
+            &actions,
+            &Branding::default(),
+            one_page
+        ),
         Err(PdfError::TooManyPages)
     );
     let four_pages = PdfLimits::new(MAX_PDF_BYTES, 4, 16)?;
-    let bytes = render_pdf(&view, &presentation, &actions, &Branding::default(), four_pages)?;
+    let bytes = render_pdf(
+        &view,
+        &presentation,
+        &actions,
+        &Branding::default(),
+        four_pages,
+    )?;
     let text = extract_text(&bytes)?;
     assert!(text.contains("Showing 16 of 20 findings; 4 omitted"));
     assert!(text.contains("i-test-00"));
@@ -852,7 +992,12 @@ fn pdf_omits_excess_findings_explicitly_and_enforces_page_bounds() -> Result<(),
         &Branding::default(),
         one_page,
     );
-    assert!(matches!(rejected, Err(inventory_assessment::report::pdf::PdfPublicationError::Pdf(PdfError::TooManyPages))));
+    assert!(matches!(
+        rejected,
+        Err(inventory_assessment::report::pdf::PdfPublicationError::Pdf(
+            PdfError::TooManyPages
+        ))
+    ));
     assert!(!directory.path().join("recovered.pdf").exists());
     let published = render_and_publish_pdf(
         directory.path(),
@@ -869,15 +1014,24 @@ fn pdf_omits_excess_findings_explicitly_and_enforces_page_bounds() -> Result<(),
     if !extract_text(&reopened)?.contains("Showing 16 of 20 findings; 4 omitted") {
         return Err("recovered PDF did not preserve its bounded findings content".into());
     }
-    assert!(bytes.windows(16).any(|window| window == b"/Count 2 /Kids [")
-        || bytes.windows(16).any(|window| window == b"/Count 3 /Kids [")
-        || bytes.windows(16).any(|window| window == b"/Count 4 /Kids ["));
+    assert!(
+        bytes
+            .windows(16)
+            .any(|window| window == b"/Count 2 /Kids [")
+            || bytes
+                .windows(16)
+                .any(|window| window == b"/Count 3 /Kids [")
+            || bytes
+                .windows(16)
+                .any(|window| window == b"/Count 4 /Kids [")
+    );
     assert!(bytes.len() <= MAX_PDF_BYTES);
     Ok(())
 }
 
 #[test]
-fn pdf_publication_rejects_unrendered_bytes_without_creating_output() -> Result<(), Box<dyn Error>> {
+fn pdf_publication_rejects_unrendered_bytes_without_creating_output() -> Result<(), Box<dyn Error>>
+{
     let directory = tempfile::tempdir()?;
     let result = publish_pdf(directory.path(), OUTPUT_FILE, b"not a PDF");
     assert!(matches!(

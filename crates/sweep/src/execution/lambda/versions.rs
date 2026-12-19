@@ -86,7 +86,10 @@ impl Versions {
                 .include(
                     commit.lease.bindings(),
                     commit.lease.token(),
-                    commit.observations.iter().map(|observation| observation.key()),
+                    commit
+                        .observations
+                        .iter()
+                        .map(|observation| observation.key()),
                     field,
                 )
                 .is_none()
@@ -181,22 +184,22 @@ mod tests {
         })
     }
 
-    fn selector(field: FieldId, value: &str) -> Result<Vec<u8>, inventory_core::record::RecordError> {
+    fn selector(
+        field: FieldId,
+        value: &str,
+    ) -> Result<Vec<u8>, inventory_core::record::RecordError> {
         Ok(Record::encode(&Value::Map(BTreeMap::from([(
             Key::Field(field),
             Value::Text(value.to_owned()),
-        )])))?.into_bytes())
+        )])))?
+        .into_bytes())
     }
 
     fn scoped_operation(
         parent: Option<ResourceKey>,
         operation: &str,
     ) -> Result<ScopeKey, inventory_core::inventory::InventoryError> {
-        scoped_operation_in_region(
-            parent,
-            operation,
-            RegionId::parse("us-east-1")?,
-        )
+        scoped_operation_in_region(parent, operation, RegionId::parse("us-east-1")?)
     }
 
     fn scoped_operation_in_region(
@@ -219,9 +222,12 @@ mod tests {
             "2015-03-31",
             &["ListFunctions", "ListVersionsByFunction"],
         )?;
-        let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&compiled.bytes)?;
+        let catalog =
+            inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&compiled.bytes)?;
         let field = crate::execution::lambda::version_field(
-            catalog.lookup("lambda", "ListFunctions").ok_or("ListFunctions plan absent")?,
+            catalog
+                .lookup("lambda", "ListFunctions")
+                .ok_or("ListFunctions plan absent")?,
         )?;
         let keys = [
             key("AWS::Lambda::Function", function)?,
@@ -246,7 +252,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn complete_bulk_listing_excludes_only_functions_without_published_versions() -> TestResult {
+    async fn complete_bulk_listing_excludes_only_functions_without_published_versions() -> TestResult
+    {
         let (versions, _) = listed_versions(FUNCTION)?;
         let executor = ApiExecutor::new(ExecutorConfig::default())?;
         let absent = key(
@@ -254,20 +261,24 @@ mod tests {
             "arn:aws:lambda:us-east-1:123456789012:function:absent",
         )?;
         let present = key("AWS::Lambda::Function", FUNCTION)?;
-        assert!(versions
-            .excludes_provisioned_for(
-                &scoped_operation(Some(absent), "ListProvisionedConcurrencyConfigs")?,
-                false,
-                &executor,
-            )
-            .await);
-        assert!(!versions
-            .excludes_provisioned_for(
-                &scoped_operation(Some(present), "ListProvisionedConcurrencyConfigs")?,
-                false,
-                &executor,
-            )
-            .await);
+        assert!(
+            versions
+                .excludes_provisioned_for(
+                    &scoped_operation(Some(absent), "ListProvisionedConcurrencyConfigs")?,
+                    false,
+                    &executor,
+                )
+                .await
+        );
+        assert!(
+            !versions
+                .excludes_provisioned_for(
+                    &scoped_operation(Some(present), "ListProvisionedConcurrencyConfigs")?,
+                    false,
+                    &executor,
+                )
+                .await
+        );
         Ok(())
     }
 
@@ -278,7 +289,8 @@ mod tests {
             "2015-03-31",
             &["ListFunctions", "ListVersionsByFunction"],
         )?;
-        let catalog = inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&compiled.bytes)?;
+        let catalog =
+            inventory_core::catalog::runtime::RuntimeCatalog::from_bytes(&compiled.bytes)?;
         let parent = catalog
             .lookup("lambda", "ListFunctions")
             .ok_or("ListFunctions plan absent")?;
@@ -287,7 +299,11 @@ mod tests {
         let listed = [function];
         let bindings = selector(field, "ALL")?;
         let mut listing = Listing::default();
-        assert!(listing.include(&bindings, None, listed.iter(), field).is_none());
+        assert!(
+            listing
+                .include(&bindings, None, listed.iter(), field)
+                .is_none()
+        );
         listing.ready.cancel();
         let region = Region::Regional(RegionId::parse("us-east-1")?);
         let versions = Versions::default();
@@ -306,21 +322,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn incomplete_or_unrelated_bulk_evidence_fails_open_for_provisioned_children() -> TestResult {
+    async fn incomplete_or_unrelated_bulk_evidence_fails_open_for_provisioned_children()
+    -> TestResult {
         let (versions, _) = listed_versions(FUNCTION)?;
         let executor = ApiExecutor::new(ExecutorConfig::default())?;
         let absent = key(
             "AWS::Lambda::Function",
             "arn:aws:lambda:us-east-1:123456789012:function:absent",
         )?;
-        let provisioned = scoped_operation(
-            Some(absent.clone()),
-            "ListProvisionedConcurrencyConfigs",
-        )?;
+        let provisioned =
+            scoped_operation(Some(absent.clone()), "ListProvisionedConcurrencyConfigs")?;
         for (scope, paged) in [
             (provisioned.clone(), true),
-            (scoped_operation(Some(absent.clone()), "ListAliases")?, false),
-            (scoped_operation(None, "ListProvisionedConcurrencyConfigs")?, false),
+            (
+                scoped_operation(Some(absent.clone()), "ListAliases")?,
+                false,
+            ),
+            (
+                scoped_operation(None, "ListProvisionedConcurrencyConfigs")?,
+                false,
+            ),
             (
                 scoped_operation(
                     Some(key("AWS::Lambda::LayerVersion", "layer:3")?),
@@ -362,7 +383,9 @@ mod tests {
         executor: &ApiExecutor,
     ) -> TestResult {
         assert!(
-            !versions.excludes_provisioned_for(scope, paged, executor).await,
+            !versions
+                .excludes_provisioned_for(scope, paged, executor)
+                .await,
             "unproven version absence must retain its provisioned-concurrency request"
         );
         Ok(())

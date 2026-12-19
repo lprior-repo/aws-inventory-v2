@@ -114,21 +114,24 @@ fn tiered_index_with_upper(upper_unit: &str, include_upper: bool) -> (PriceIndex
         }
         let term_key = format!("{SKU}.{code}");
         let dimension_code = format!("{term_key}.SharedRate");
-        terms.insert(term_key.clone(), json!({
-            "sku": SKU,
-            "offerTermCode": code,
-            "effectiveDate": "2026-01-01T00:00:00Z",
-            "termAttributes": {"operation": "", "purchaseOption": "Standard"},
-            "priceDimensions": {(dimension_code.clone()): {
-                "rateCode": dimension_code,
-                "description": "progressive request usage",
-                "unit": unit,
-                "beginRange": begin,
-                "endRange": end,
-                "appliesTo": [],
-                "pricePerUnit": {"USD": amount}
-            }}
-        }));
+        terms.insert(
+            term_key.clone(),
+            json!({
+                "sku": SKU,
+                "offerTermCode": code,
+                "effectiveDate": "2026-01-01T00:00:00Z",
+                "termAttributes": {"operation": "", "purchaseOption": "Standard"},
+                "priceDimensions": {(dimension_code.clone()): {
+                    "rateCode": dimension_code,
+                    "description": "progressive request usage",
+                    "unit": unit,
+                    "beginRange": begin,
+                    "endRange": end,
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": amount}
+                }}
+            }),
+        );
     }
     let source = serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
@@ -147,31 +150,52 @@ fn tiered_index_with_upper(upper_unit: &str, include_upper: bool) -> (PriceIndex
 fn tiered_cutover_index(include_early_upper: bool) -> (PriceIndex, Vec<u8>) {
     let mut terms = Map::new();
     for (code, effective, begin, end, amount) in [
-        ("TIER-EARLY-LOW", "2026-01-01T00:00:00Z", "0", "100", "0.001"),
-        ("TIER-EARLY-HIGH", "2026-01-01T00:00:00Z", "100", "Inf", "0.0005"),
+        (
+            "TIER-EARLY-LOW",
+            "2026-01-01T00:00:00Z",
+            "0",
+            "100",
+            "0.001",
+        ),
+        (
+            "TIER-EARLY-HIGH",
+            "2026-01-01T00:00:00Z",
+            "100",
+            "Inf",
+            "0.0005",
+        ),
         ("TIER-LATE-LOW", "2026-01-01T12:00:00Z", "0", "100", "0.002"),
-        ("TIER-LATE-HIGH", "2026-01-01T12:00:00Z", "100", "Inf", "0.001"),
+        (
+            "TIER-LATE-HIGH",
+            "2026-01-01T12:00:00Z",
+            "100",
+            "Inf",
+            "0.001",
+        ),
     ] {
         if code == "TIER-EARLY-HIGH" && !include_early_upper {
             continue;
         }
         let term_key = format!("{SKU}.{code}");
         let dimension_code = format!("{term_key}.SharedRate");
-        terms.insert(term_key, json!({
-            "sku": SKU,
-            "offerTermCode": code,
-            "effectiveDate": effective,
-            "termAttributes": {"operation": "", "purchaseOption": "Standard"},
-            "priceDimensions": {(dimension_code.clone()): {
-                "rateCode": dimension_code,
-                "description": "progressive request usage at date cutover",
-                "unit": "Requests",
-                "beginRange": begin,
-                "endRange": end,
-                "appliesTo": [],
-                "pricePerUnit": {"USD": amount}
-            }}
-        }));
+        terms.insert(
+            term_key,
+            json!({
+                "sku": SKU,
+                "offerTermCode": code,
+                "effectiveDate": effective,
+                "termAttributes": {"operation": "", "purchaseOption": "Standard"},
+                "priceDimensions": {(dimension_code.clone()): {
+                    "rateCode": dimension_code,
+                    "description": "progressive request usage at date cutover",
+                    "unit": "Requests",
+                    "beginRange": begin,
+                    "endRange": end,
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": amount}
+                }}
+            }),
+        );
     }
     let source = serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
@@ -187,7 +211,11 @@ fn tiered_cutover_index(include_early_upper: bool) -> (PriceIndex, Vec<u8>) {
     index_from_source(source)
 }
 
-fn observed_line(actual: &'static str, start: &'static str, end: &'static str) -> Cur2Line<'static> {
+fn observed_line(
+    actual: &'static str,
+    start: &'static str,
+    end: &'static str,
+) -> Cur2Line<'static> {
     observed_line_type("Usage", actual, start, end)
 }
 
@@ -233,7 +261,11 @@ fn observed_row(
     }
 }
 
-fn query<'a>(region: &'a Region, candidates: &'a [RateCandidate<'a>], at: PriceInstant) -> ItemRateQuery<'a> {
+fn query<'a>(
+    region: &'a Region,
+    candidates: &'a [RateCandidate<'a>],
+    at: PriceInstant,
+) -> ItemRateQuery<'a> {
     ItemRateQuery {
         partition: Partition::Aws,
         region,
@@ -283,10 +315,15 @@ fn mapping_for<'a>(
 }
 
 fn multi_sku_index() -> (PriceIndex, Vec<u8>) {
-    let mut source = serde_json::from_slice::<Value>(&offer_bytes(&[(EARLY_CODE, "2026-01-01T00:00:00Z", "0.10")]))
-        .expect("single-SKU offer fixture parses");
+    let mut source = serde_json::from_slice::<Value>(&offer_bytes(&[(
+        EARLY_CODE,
+        "2026-01-01T00:00:00Z",
+        "0.10",
+    )]))
+    .expect("single-SKU offer fixture parses");
     let original = source["terms"]["OnDemand"][SKU][&format!("{SKU}.{EARLY_CODE}")].clone();
-    let original_dimension = original["priceDimensions"][&format!("{SKU}.{EARLY_CODE}.SharedRate")].clone();
+    let original_dimension =
+        original["priceDimensions"][&format!("{SKU}.{EARLY_CODE}.SharedRate")].clone();
     let other_dimension_key = format!("{OTHER_SKU}.{EARLY_CODE}.SharedRate");
     let mut other_dimension = original_dimension;
     other_dimension["rateCode"] = json!(OTHER_DIMENSION);
@@ -307,12 +344,12 @@ fn cutover_index() -> (PriceIndex, Vec<u8>) {
         (LATE_CODE, "2026-01-01T12:00:00Z", "0.20"),
         (ALT_CODE, "2026-01-01T12:00:00Z", "0.25"),
     ];
-    let mut source = serde_json::from_slice::<Value>(&offer_bytes(&rates))
-        .expect("fixture offer bytes parse");
+    let mut source =
+        serde_json::from_slice::<Value>(&offer_bytes(&rates)).expect("fixture offer bytes parse");
     let term_key = format!("{SKU}.{ALT_CODE}");
     let dimension_key = format!("{term_key}.SharedRate");
-    source["terms"]["OnDemand"][SKU][&term_key]["priceDimensions"][&dimension_key]
-        ["appliesTo"] = json!(["Windows"]);
+    source["terms"]["OnDemand"][SKU][&term_key]["priceDimensions"][&dimension_key]["appliesTo"] =
+        json!(["Windows"]);
     let source = serde_json::to_vec(&source).expect("fixture offer serializes");
     index_from_source(source)
 }
@@ -334,9 +371,22 @@ fn cur_usage_estimate_prices_progressive_tiers_through_consumer_and_recovers_aft
     let estimate = estimate_cur2_usage_tiered(&observed, &index, query, mapping)
         .expect("compatible progressive tiers price through the CUR consumer");
     let priced = estimate.offer_estimate().priced();
-    assert_eq!(estimate.observed_actual().usage_amount().scaled_units(), 1_500_000_000_000);
-    assert_eq!(estimate.observed_actual().amount(), Money::new(1_700_000_000, Currency::USD));
-    assert_eq!(estimate.offer_estimate().selected().candidate().dimension_code, LOWER_TIER_DIMENSION);
+    assert_eq!(
+        estimate.observed_actual().usage_amount().scaled_units(),
+        1_500_000_000_000
+    );
+    assert_eq!(
+        estimate.observed_actual().amount(),
+        Money::new(1_700_000_000, Currency::USD)
+    );
+    assert_eq!(
+        estimate
+            .offer_estimate()
+            .selected()
+            .candidate()
+            .dimension_code,
+        LOWER_TIER_DIMENSION
+    );
     assert_eq!(priced.total(), Money::new(1_250_000_000, Currency::USD));
     assert_eq!(priced.charges().len(), 2);
     assert_eq!(priced.charges()[0].rate().offer_term_code(), "TERM-A");
@@ -358,13 +408,32 @@ fn cur_usage_estimate_prices_progressive_tiers_through_consumer_and_recovers_aft
 
     let replay = estimate_cur2_usage_tiered(&observed, &index, query, mapping)
         .expect("valid progressive quote recovers after unit mismatch");
-    assert_eq!(replay.observed_actual().amount(), Money::new(1_700_000_000, Currency::USD));
-    assert_eq!(replay.observed_actual().usage_amount().scaled_units(), 1_500_000_000_000);
-    assert_eq!(replay.offer_estimate().priced().total(), Money::new(1_250_000_000, Currency::USD));
+    assert_eq!(
+        replay.observed_actual().amount(),
+        Money::new(1_700_000_000, Currency::USD)
+    );
+    assert_eq!(
+        replay.observed_actual().usage_amount().scaled_units(),
+        1_500_000_000_000
+    );
+    assert_eq!(
+        replay.offer_estimate().priced().total(),
+        Money::new(1_250_000_000, Currency::USD)
+    );
     assert_eq!(replay.offer_estimate().priced().charges().len(), 2);
-    assert_eq!(replay.offer_estimate().selected().candidate().dimension_code, LOWER_TIER_DIMENSION);
+    assert_eq!(
+        replay
+            .offer_estimate()
+            .selected()
+            .candidate()
+            .dimension_code,
+        LOWER_TIER_DIMENSION
+    );
     assert!(std::ptr::eq(replay.offer_estimate().source(), &index));
-    assert!(std::ptr::eq(replay.offer_estimate().priced().source(), &index));
+    assert!(std::ptr::eq(
+        replay.offer_estimate().priced().source(),
+        &index
+    ));
     let expected_digest: [u8; 32] = Sha256::digest(&source).into();
     assert_eq!(index.source_sha256(), &expected_digest);
 }
@@ -374,51 +443,90 @@ fn cur_usage_estimate_prices_tiered_usage_across_exact_cutover_and_rejects_incom
     let (index, _) = tiered_cutover_index(true);
     let region = Region::parse(REGION).expect("region fixture is valid");
     let candidates = [
-        RateCandidate { sku: SKU, dimension_code: EARLY_LOWER_DIMENSION },
-        RateCandidate { sku: SKU, dimension_code: LATE_LOWER_DIMENSION },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: EARLY_LOWER_DIMENSION,
+        },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: LATE_LOWER_DIMENSION,
+        },
     ];
     let mapping = mapping(&candidates);
 
-    let ending_at_cutover = progressive_line(
-        "2026-01-01T11:00:00Z",
-        "2026-01-01T12:00:00Z",
-    );
+    let ending_at_cutover = progressive_line("2026-01-01T11:00:00Z", "2026-01-01T12:00:00Z");
     let before_query = query(&region, &candidates, instant("2026-01-01T11:00:00Z"));
     let before = estimate_cur2_usage_tiered(&ending_at_cutover, &index, before_query, mapping)
         .expect("usage ending at cutover uses the complete prior tier schedule");
-    assert_eq!(before.offer_estimate().priced().total(), Money::new(1_250_000_000, Currency::USD));
-    assert_eq!(before.offer_estimate().priced().charges()[0].rate().offer_term_code(), "TIER-EARLY-LOW");
-    assert_eq!(before.offer_estimate().priced().charges()[1].rate().offer_term_code(), "TIER-EARLY-HIGH");
-    assert!(before.offer_estimate().priced().charges().iter().all(|charge| {
-        charge.rate().effective_interval().ends_at() == Some(instant("2026-01-01T12:00:00Z"))
-    }));
-
-    let crossing = progressive_line(
-        "2026-01-01T11:59:59Z",
-        "2026-01-01T12:00:01Z",
+    assert_eq!(
+        before.offer_estimate().priced().total(),
+        Money::new(1_250_000_000, Currency::USD)
     );
+    assert_eq!(
+        before.offer_estimate().priced().charges()[0]
+            .rate()
+            .offer_term_code(),
+        "TIER-EARLY-LOW"
+    );
+    assert_eq!(
+        before.offer_estimate().priced().charges()[1]
+            .rate()
+            .offer_term_code(),
+        "TIER-EARLY-HIGH"
+    );
+    assert!(
+        before
+            .offer_estimate()
+            .priced()
+            .charges()
+            .iter()
+            .all(|charge| {
+                charge.rate().effective_interval().ends_at()
+                    == Some(instant("2026-01-01T12:00:00Z"))
+            })
+    );
+
+    let crossing = progressive_line("2026-01-01T11:59:59Z", "2026-01-01T12:00:01Z");
     let crossing_query = query(&region, &candidates, instant("2026-01-01T11:59:59Z"));
     assert_eq!(
         estimate_cur2_usage_tiered(&crossing, &index, crossing_query, mapping).err(),
         Some(Cur2UsageEstimateError::IntervalCrossesPriceChange),
     );
 
-    let beginning_at_cutover = progressive_line(
-        "2026-01-01T12:00:00Z",
-        "2026-01-01T13:00:00Z",
-    );
+    let beginning_at_cutover = progressive_line("2026-01-01T12:00:00Z", "2026-01-01T13:00:00Z");
     let after_query = query(&region, &candidates, instant("2026-01-01T12:00:00Z"));
     let after = estimate_cur2_usage_tiered(&beginning_at_cutover, &index, after_query, mapping)
         .expect("usage starting at cutover uses the complete new tier schedule");
-    assert_eq!(after.offer_estimate().priced().total(), Money::new(2_500_000_000, Currency::USD));
-    assert_eq!(after.offer_estimate().priced().charges()[0].rate().offer_term_code(), "TIER-LATE-LOW");
-    assert_eq!(after.offer_estimate().priced().charges()[1].rate().offer_term_code(), "TIER-LATE-HIGH");
-    assert!(after.offer_estimate().priced().charges().iter().all(|charge| {
-        charge.rate().effective_interval().starts_at() == instant("2026-01-01T12:00:00Z")
-    }));
+    assert_eq!(
+        after.offer_estimate().priced().total(),
+        Money::new(2_500_000_000, Currency::USD)
+    );
+    assert_eq!(
+        after.offer_estimate().priced().charges()[0]
+            .rate()
+            .offer_term_code(),
+        "TIER-LATE-LOW"
+    );
+    assert_eq!(
+        after.offer_estimate().priced().charges()[1]
+            .rate()
+            .offer_term_code(),
+        "TIER-LATE-HIGH"
+    );
+    assert!(
+        after
+            .offer_estimate()
+            .priced()
+            .charges()
+            .iter()
+            .all(|charge| {
+                charge.rate().effective_interval().starts_at() == instant("2026-01-01T12:00:00Z")
+            })
+    );
 
     let (partial_index, _) = tiered_cutover_index(false);
-    let partial_error = estimate_cur2_usage_tiered(&ending_at_cutover, &partial_index, before_query, mapping);
+    let partial_error =
+        estimate_cur2_usage_tiered(&ending_at_cutover, &partial_index, before_query, mapping);
     assert_eq!(
         partial_error.err(),
         Some(Cur2UsageEstimateError::Pricing(ItemPricingError::Tiered(
@@ -427,7 +535,10 @@ fn cur_usage_estimate_prices_tiered_usage_across_exact_cutover_and_rejects_incom
     );
     let recovered = estimate_cur2_usage_tiered(&ending_at_cutover, &index, before_query, mapping)
         .expect("complete schedule recovers after incomplete schedule rejection");
-    assert_eq!(recovered.offer_estimate().priced().total(), Money::new(1_250_000_000, Currency::USD));
+    assert_eq!(
+        recovered.offer_estimate().priced().total(),
+        Money::new(1_250_000_000, Currency::USD)
+    );
 }
 
 #[test]
@@ -435,26 +546,68 @@ fn cur_usage_estimate_rejects_mapping_candidate_start_currency_region_and_servic
     let (index, _) = index(&[(EARLY_CODE, "2026-01-01T00:00:00Z", "0.10")]);
     let observed = observed_line("0.17", USAGE_SOURCE, "2026-01-01T13:00:00Z");
     let region = Region::parse(REGION).expect("region fixture is valid");
-    let candidate = [RateCandidate { sku: SKU, dimension_code: EARLY_DIMENSION }];
+    let candidate = [RateCandidate {
+        sku: SKU,
+        dimension_code: EARLY_DIMENSION,
+    }];
     let valid = query(&region, &candidate, instant(USAGE_SOURCE));
-    let other_candidate = [RateCandidate { sku: SKU, dimension_code: LATE_DIMENSION }];
-    assert_eq!(estimate_cur2_usage(&observed, &index, query(&region, &other_candidate, instant(USAGE_SOURCE)), mapping(&candidate)).err(), Some(Cur2UsageEstimateError::CandidateMismatch));
-    assert_eq!(estimate_cur2_usage(&observed, &index, query(&region, &candidate, instant(BEFORE_CUTOVER)), mapping(&candidate)).err(), Some(Cur2UsageEstimateError::UsageStartMismatch));
+    let other_candidate = [RateCandidate {
+        sku: SKU,
+        dimension_code: LATE_DIMENSION,
+    }];
+    assert_eq!(
+        estimate_cur2_usage(
+            &observed,
+            &index,
+            query(&region, &other_candidate, instant(USAGE_SOURCE)),
+            mapping(&candidate)
+        )
+        .err(),
+        Some(Cur2UsageEstimateError::CandidateMismatch)
+    );
+    assert_eq!(
+        estimate_cur2_usage(
+            &observed,
+            &index,
+            query(&region, &candidate, instant(BEFORE_CUTOVER)),
+            mapping(&candidate)
+        )
+        .err(),
+        Some(Cur2UsageEstimateError::UsageStartMismatch)
+    );
     let mut wrong_currency = valid;
     wrong_currency.currency = Currency::EUR;
-    assert_eq!(estimate_cur2_usage(&observed, &index, wrong_currency, mapping(&candidate)).err(), Some(Cur2UsageEstimateError::CurrencyMismatch));
+    assert_eq!(
+        estimate_cur2_usage(&observed, &index, wrong_currency, mapping(&candidate)).err(),
+        Some(Cur2UsageEstimateError::CurrencyMismatch)
+    );
     let other_region = Region::parse("us-west-2").expect("alternate region is valid");
-    assert_eq!(estimate_cur2_usage(&observed, &index, query(&other_region, &candidate, instant(USAGE_SOURCE)), mapping(&candidate)).err(), Some(Cur2UsageEstimateError::RegionMismatch));
+    assert_eq!(
+        estimate_cur2_usage(
+            &observed,
+            &index,
+            query(&other_region, &candidate, instant(USAGE_SOURCE)),
+            mapping(&candidate)
+        )
+        .err(),
+        Some(Cur2UsageEstimateError::RegionMismatch)
+    );
     let mut wrong_service = valid;
     wrong_service.service_code = OTHER_SERVICE;
-    assert_eq!(estimate_cur2_usage(&observed, &index, wrong_service, mapping(&candidate)).err(), Some(Cur2UsageEstimateError::ServiceMismatch));
+    assert_eq!(
+        estimate_cur2_usage(&observed, &index, wrong_service, mapping(&candidate)).err(),
+        Some(Cur2UsageEstimateError::ServiceMismatch)
+    );
 }
 
 #[test]
 fn cur_usage_estimate_rejects_non_usage_and_adapter_rejects_invalid_interval_end() {
     let (index, _) = index(&[(EARLY_CODE, "2026-01-01T00:00:00Z", "0.10")]);
     let region = Region::parse(REGION).expect("region fixture is valid");
-    let candidate = [RateCandidate { sku: SKU, dimension_code: EARLY_DIMENSION }];
+    let candidate = [RateCandidate {
+        sku: SKU,
+        dimension_code: EARLY_DIMENSION,
+    }];
     let valid = query(&region, &candidate, instant(USAGE_SOURCE));
     let non_usage = observed_line_type("Credit", "0.17", USAGE_SOURCE, "2026-01-01T13:00:00Z");
     assert_eq!(
@@ -462,12 +615,7 @@ fn cur_usage_estimate_rejects_non_usage_and_adapter_rejects_invalid_interval_end
         Some(Cur2UsageEstimateError::NotUsage),
     );
 
-    let invalid_end = observed_row(
-        "Usage",
-        "0.17",
-        USAGE_SOURCE,
-        "2026-01-01T13:00:00.1+00:00",
-    );
+    let invalid_end = observed_row("Usage", "0.17", USAGE_SOURCE, "2026-01-01T13:00:00.1+00:00");
     assert_eq!(
         adapt_cur2_row(&invalid_end),
         Err(Cur2AdapterError::InvalidValue {
@@ -481,10 +629,16 @@ fn cur_usage_estimate_rejects_non_usage_and_adapter_rejects_invalid_interval_end
 fn cur_usage_estimate_rejects_fractional_cutover_end() {
     let (index, _) = cutover_index();
     let region = Region::parse(REGION).expect("region fixture is valid");
-    let candidate = [RateCandidate { sku: SKU, dimension_code: EARLY_DIMENSION }];
+    let candidate = [RateCandidate {
+        sku: SKU,
+        dimension_code: EARLY_DIMENSION,
+    }];
     let before = query(&region, &candidate, instant(BEFORE_CUTOVER));
     let fractional_end = observed_line("0.17", BEFORE_CUTOVER, "2026-01-01T12:00:00.1Z");
-    assert_eq!(estimate_cur2_usage(&fractional_end, &index, before, mapping(&candidate)).err(), Some(Cur2UsageEstimateError::IntervalCrossesPriceChange));
+    assert_eq!(
+        estimate_cur2_usage(&fractional_end, &index, before, mapping(&candidate)).err(),
+        Some(Cur2UsageEstimateError::IntervalCrossesPriceChange)
+    );
 }
 
 #[test]
@@ -493,8 +647,14 @@ fn cur_usage_estimate_rejects_distinct_sku_ambiguity_then_recovers() {
     let observed = observed_line("0.17", USAGE_SOURCE, "2026-01-01T13:00:00Z");
     let region = Region::parse(REGION).expect("region fixture is valid");
     let candidates = [
-        RateCandidate { sku: SKU, dimension_code: EARLY_DIMENSION },
-        RateCandidate { sku: OTHER_SKU, dimension_code: OTHER_DIMENSION },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: EARLY_DIMENSION,
+        },
+        RateCandidate {
+            sku: OTHER_SKU,
+            dimension_code: OTHER_DIMENSION,
+        },
     ];
     let all_candidates_query = query(&region, &candidates, instant(USAGE_SOURCE));
     assert_eq!(
@@ -503,34 +663,47 @@ fn cur_usage_estimate_rejects_distinct_sku_ambiguity_then_recovers() {
             &index,
             all_candidates_query,
             mapping(&candidates),
-        ).err(),
-        Some(Cur2UsageEstimateError::Pricing(ItemPricingError::Selection(
-            ItemRateError::Unpriced(UnpricedReason::AmbiguousSku),
-        ))),
+        )
+        .err(),
+        Some(Cur2UsageEstimateError::Pricing(
+            ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::AmbiguousSku),)
+        )),
     );
     let candidate = [candidates[0]];
     let recovered_query = query(&region, &candidate, instant(USAGE_SOURCE));
-    let recovered = estimate_cur2_usage(
-        &observed,
-        &index,
-        recovered_query,
-        mapping(&candidate),
-    ).expect("single-SKU query recovers after ambiguity");
+    let recovered = estimate_cur2_usage(&observed, &index, recovered_query, mapping(&candidate))
+        .expect("single-SKU query recovers after ambiguity");
     assert_eq!(recovered.offer_estimate().selected().candidate().sku, SKU);
-    assert_eq!(recovered.offer_estimate().priced().amount(), Money::new(2_000_000_000, Currency::USD));
+    assert_eq!(
+        recovered.offer_estimate().priced().amount(),
+        Money::new(2_000_000_000, Currency::USD)
+    );
 }
 
 #[test]
 fn cur_usage_estimate_rejects_cutover_crossing_but_prices_pre_cutover() {
     let (index, _) = cutover_index();
     let region = Region::parse(REGION).expect("region fixture is valid");
-    let candidate = [RateCandidate { sku: SKU, dimension_code: EARLY_DIMENSION }];
+    let candidate = [RateCandidate {
+        sku: SKU,
+        dimension_code: EARLY_DIMENSION,
+    }];
     let before_query = query(&region, &candidate, instant(BEFORE_CUTOVER));
     let before_line = observed_line("0.17", BEFORE_CUTOVER, USAGE_SOURCE);
     let estimate = estimate_cur2_usage(&before_line, &index, before_query, mapping(&candidate))
         .expect("usage before cutover uses the earlier rate");
-    assert_eq!(estimate.offer_estimate().selected().rate().offer_term_code(), EARLY_CODE);
-    assert_eq!(estimate.offer_estimate().priced().amount(), Money::new(2_000_000_000, Currency::USD));
+    assert_eq!(
+        estimate
+            .offer_estimate()
+            .selected()
+            .rate()
+            .offer_term_code(),
+        EARLY_CODE
+    );
+    assert_eq!(
+        estimate.offer_estimate().priced().amount(),
+        Money::new(2_000_000_000, Currency::USD)
+    );
 
     let crossing_line = observed_line("0.17", BEFORE_CUTOVER, "2026-01-01T12:00:01Z");
     assert_eq!(
@@ -545,8 +718,14 @@ fn cur_usage_estimate_preserves_actual_across_ambiguous_rejection_and_recovery()
     let observed = observed_line("0.17", USAGE_SOURCE, "2026-01-01T13:00:00Z");
     let actual = observed.amount();
     let region = Region::parse(REGION).expect("region fixture is valid");
-    let before_candidate = [RateCandidate { sku: SKU, dimension_code: EARLY_DIMENSION }];
-    let late_candidate = [RateCandidate { sku: SKU, dimension_code: LATE_DIMENSION }];
+    let before_candidate = [RateCandidate {
+        sku: SKU,
+        dimension_code: EARLY_DIMENSION,
+    }];
+    let late_candidate = [RateCandidate {
+        sku: SKU,
+        dimension_code: LATE_DIMENSION,
+    }];
     let both_candidates = [before_candidate[0], late_candidate[0]];
     let applicable_linux = ["Linux"];
     let mut valid = query(&region, &both_candidates, instant(USAGE_SOURCE));
@@ -555,37 +734,86 @@ fn cur_usage_estimate_preserves_actual_across_ambiguous_rejection_and_recovery()
     let estimate = estimate_cur2_usage(&observed, &index, valid, valid_mapping)
         .expect("mapped usage at cutover gets the later offer rate");
     assert_eq!(estimate.observed_actual().amount(), actual);
-    assert_eq!(estimate.observed_actual().usage_amount().scaled_units(), 20_000_000_000);
-    assert_eq!(estimate.observed_actual().usage_interval().start(), USAGE_SOURCE);
-    assert_eq!(estimate.observed_actual().usage_interval().end(), "2026-01-01T13:00:00Z");
-    assert_eq!(estimate.offer_estimate().priced().amount(), Money::new(4_000_000_000, Currency::USD));
-    assert_eq!(estimate.offer_estimate().selected().rate().offer_term_code(), LATE_CODE);
+    assert_eq!(
+        estimate.observed_actual().usage_amount().scaled_units(),
+        20_000_000_000
+    );
+    assert_eq!(
+        estimate.observed_actual().usage_interval().start(),
+        USAGE_SOURCE
+    );
+    assert_eq!(
+        estimate.observed_actual().usage_interval().end(),
+        "2026-01-01T13:00:00Z"
+    );
+    assert_eq!(
+        estimate.offer_estimate().priced().amount(),
+        Money::new(4_000_000_000, Currency::USD)
+    );
+    assert_eq!(
+        estimate
+            .offer_estimate()
+            .selected()
+            .rate()
+            .offer_term_code(),
+        LATE_CODE
+    );
     assert!(std::ptr::eq(estimate.offer_estimate().source(), &index));
     let expected_digest: [u8; 32] = Sha256::digest(&source).into();
-    assert_eq!(estimate.offer_estimate().source().source_sha256(), &expected_digest);
+    assert_eq!(
+        estimate.offer_estimate().source().source_sha256(),
+        &expected_digest
+    );
     assert_eq!(
         estimate.offer_estimate().source().source_date(),
         PriceDate::parse("2026-03-01").expect("publication date is valid"),
     );
-    assert_eq!(estimate.offer_estimate().source().publication_timestamp(), "2026-03-01T00:00:00Z");
+    assert_eq!(
+        estimate.offer_estimate().source().publication_timestamp(),
+        "2026-03-01T00:00:00Z"
+    );
 
     let ambiguous = [
-        RateCandidate { sku: SKU, dimension_code: LATE_DIMENSION },
-        RateCandidate { sku: SKU, dimension_code: ALT_DIMENSION },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: LATE_DIMENSION,
+        },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: ALT_DIMENSION,
+        },
     ];
     let applicable_to = ["Windows"];
     let mut adverse = query(&region, &ambiguous, instant(USAGE_SOURCE));
     adverse.applicable_to = &applicable_to;
     assert_eq!(
-        estimate_cur2_usage(&observed, &index, adverse, mapping_for(&ambiguous, &applicable_to)).err(),
-        Some(Cur2UsageEstimateError::Pricing(ItemPricingError::Selection(
-            ItemRateError::Unpriced(UnpricedReason::AmbiguousDimension),
-        ))),
+        estimate_cur2_usage(
+            &observed,
+            &index,
+            adverse,
+            mapping_for(&ambiguous, &applicable_to)
+        )
+        .err(),
+        Some(Cur2UsageEstimateError::Pricing(
+            ItemPricingError::Selection(ItemRateError::Unpriced(
+                UnpricedReason::AmbiguousDimension
+            ),)
+        )),
     );
     let recovered = estimate_cur2_usage(&observed, &index, valid, valid_mapping)
         .expect("valid quote recovers after ambiguous candidate rejection");
-    assert_eq!(recovered.offer_estimate().priced().amount(), Money::new(4_000_000_000, Currency::USD));
-    assert_eq!(recovered.offer_estimate().selected().rate().offer_term_code(), LATE_CODE);
+    assert_eq!(
+        recovered.offer_estimate().priced().amount(),
+        Money::new(4_000_000_000, Currency::USD)
+    );
+    assert_eq!(
+        recovered
+            .offer_estimate()
+            .selected()
+            .rate()
+            .offer_term_code(),
+        LATE_CODE
+    );
     assert_eq!(recovered.observed_actual().amount(), actual);
 }
 
@@ -593,22 +821,41 @@ fn cur_usage_estimate_preserves_actual_across_ambiguous_rejection_and_recovery()
 fn cur_usage_estimate_switches_rate_after_cutover_and_rejects_stale_rate() {
     let (index, _) = cutover_index();
     let region = Region::parse(REGION).expect("region fixture is valid");
-    let before_candidate = [RateCandidate { sku: SKU, dimension_code: EARLY_DIMENSION }];
-    let late_candidate = [RateCandidate { sku: SKU, dimension_code: LATE_DIMENSION }];
+    let before_candidate = [RateCandidate {
+        sku: SKU,
+        dimension_code: EARLY_DIMENSION,
+    }];
+    let late_candidate = [RateCandidate {
+        sku: SKU,
+        dimension_code: LATE_DIMENSION,
+    }];
     let after_line = observed_line("0.17", "2026-01-01T12:00:01Z", "2026-01-01T12:01:00Z");
     let after_query = query(&region, &late_candidate, instant("2026-01-01T12:00:01Z"));
-    let after_estimate = estimate_cur2_usage(&after_line, &index, after_query, mapping(&late_candidate))
-        .expect("usage after cutover keeps the later rate");
-    assert_eq!(after_estimate.offer_estimate().selected().rate().offer_term_code(), LATE_CODE);
-    assert_eq!(after_estimate.offer_estimate().priced().amount(), Money::new(4_000_000_000, Currency::USD));
+    let after_estimate =
+        estimate_cur2_usage(&after_line, &index, after_query, mapping(&late_candidate))
+            .expect("usage after cutover keeps the later rate");
+    assert_eq!(
+        after_estimate
+            .offer_estimate()
+            .selected()
+            .rate()
+            .offer_term_code(),
+        LATE_CODE
+    );
+    assert_eq!(
+        after_estimate.offer_estimate().priced().amount(),
+        Money::new(4_000_000_000, Currency::USD)
+    );
 
     let observed = observed_line("0.17", USAGE_SOURCE, "2026-01-01T13:00:00Z");
     let stale = query(&region, &before_candidate, instant(USAGE_SOURCE));
     assert_eq!(
         estimate_cur2_usage(&observed, &index, stale, mapping(&before_candidate)).err(),
-        Some(Cur2UsageEstimateError::Pricing(ItemPricingError::Selection(
-            ItemRateError::Unpriced(UnpricedReason::EffectiveDateAbsent),
-        ))),
+        Some(Cur2UsageEstimateError::Pricing(
+            ItemPricingError::Selection(ItemRateError::Unpriced(
+                UnpricedReason::EffectiveDateAbsent
+            ),)
+        )),
     );
 }
 
@@ -618,7 +865,10 @@ fn cur_usage_estimate_rejects_mismatched_mapping_without_changing_observed_actua
     let observed = observed_line("0.17", USAGE_SOURCE, "2026-01-01T13:00:00Z");
     let actual = observed.amount();
     let region = Region::parse(REGION).expect("region fixture is valid");
-    let candidate = [RateCandidate { sku: SKU, dimension_code: EARLY_DIMENSION }];
+    let candidate = [RateCandidate {
+        sku: SKU,
+        dimension_code: EARLY_DIMENSION,
+    }];
     let valid = query(&region, &candidate, instant(USAGE_SOURCE));
     assert_eq!(
         estimate_cur2_usage(
@@ -646,9 +896,9 @@ fn cur_usage_estimate_rejects_mismatched_mapping_without_changing_observed_actua
             ),
         )
         .err(),
-        Some(Cur2UsageEstimateError::Pricing(ItemPricingError::Selection(
-            ItemRateError::UnitMismatch,
-        ))),
+        Some(Cur2UsageEstimateError::Pricing(
+            ItemPricingError::Selection(ItemRateError::UnitMismatch,)
+        )),
     );
     assert_eq!(observed.amount(), actual);
 

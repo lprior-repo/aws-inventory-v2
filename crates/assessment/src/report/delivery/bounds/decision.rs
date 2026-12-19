@@ -44,8 +44,6 @@ pub(crate) fn encoded_sum_fits(total: u128, added: u128) -> bool {
     }
 }
 
-
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == (total as int + added as int <= u128::MAX as int),

@@ -118,7 +118,6 @@ struct ConfiguredComputeLink<'a> {
     target_kind: &'a str,
 }
 
-
 #[cfg(kani)]
 #[path = "compute/proofs.rs"]
 mod proofs;
@@ -269,31 +268,38 @@ impl<'a> ComputeGraph<'a> {
 fn configured_compute_links(
     plans: &[RelationshipPlan],
 ) -> Result<Vec<ConfiguredComputeLink<'_>>, ComputeError> {
-    let capacity = plans.iter().try_fold(0_usize, |count, plan| {
-        if decision::is_compute_resource_kind(plan.source_kind.as_str())
-            && decision::is_compute_relation(plan.relation.as_str())
-        {
-            count.checked_add(
-                plan.target_kinds
-                    .iter()
-                    .filter(|kind| decision::is_compute_resource_kind(kind.as_str()))
-                    .count(),
-            )
-        } else {
-            Some(count)
-        }
-    }).ok_or(ComputeError::Allocation)?;
+    let capacity = plans
+        .iter()
+        .try_fold(0_usize, |count, plan| {
+            if decision::is_compute_resource_kind(plan.source_kind.as_str())
+                && decision::is_compute_relation(plan.relation.as_str())
+            {
+                count.checked_add(
+                    plan.target_kinds
+                        .iter()
+                        .filter(|kind| decision::is_compute_resource_kind(kind.as_str()))
+                        .count(),
+                )
+            } else {
+                Some(count)
+            }
+        })
+        .ok_or(ComputeError::Allocation)?;
     let mut links = Vec::new();
-    links.try_reserve_exact(capacity).map_err(|_| ComputeError::Allocation)?;
+    links
+        .try_reserve_exact(capacity)
+        .map_err(|_| ComputeError::Allocation)?;
     for plan in plans {
         if !decision::is_compute_resource_kind(plan.source_kind.as_str())
             || !decision::is_compute_relation(plan.relation.as_str())
         {
             continue;
         }
-        for target in plan.target_kinds.iter().filter(|kind| {
-            decision::is_compute_resource_kind(kind.as_str())
-        }) {
+        for target in plan
+            .target_kinds
+            .iter()
+            .filter(|kind| decision::is_compute_resource_kind(kind.as_str()))
+        {
             links.push(ConfiguredComputeLink {
                 source_kind: catalog_compute_kind(plan.source_kind.as_str()),
                 relation: plan.relation.as_str(),
@@ -312,11 +318,13 @@ fn catalog_admits(
     relation: &str,
     target_kind: &str,
 ) -> bool {
-    links.binary_search(&ConfiguredComputeLink {
-        source_kind: catalog_compute_kind(source_kind),
-        relation,
-        target_kind: catalog_compute_kind(target_kind),
-    }).is_ok()
+    links
+        .binary_search(&ConfiguredComputeLink {
+            source_kind: catalog_compute_kind(source_kind),
+            relation,
+            target_kind: catalog_compute_kind(target_kind),
+        })
+        .is_ok()
 }
 
 fn catalog_compute_kind(kind: &str) -> &str {
@@ -358,9 +366,11 @@ fn relation_is_configured(
         Resolution::Ambiguous(candidates) => candidates.iter().any(|target| {
             catalog_admits(links, edge.from().kind(), edge.relation(), target.kind())
         }),
-        Resolution::Unresolved => edge.target().candidate_kinds().iter().any(|kind| {
-            catalog_admits(links, edge.from().kind(), edge.relation(), kind)
-        }),
+        Resolution::Unresolved => edge
+            .target()
+            .candidate_kinds()
+            .iter()
+            .any(|kind| catalog_admits(links, edge.from().kind(), edge.relation(), kind)),
     }
 }
 

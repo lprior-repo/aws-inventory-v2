@@ -16,8 +16,8 @@ use sha2::{Digest, Sha256};
 #[path = "s05/decision.rs"]
 mod decision;
 mod records;
-pub use records::{ReferenceGrantKey, ReferenceGrants, ResolutionStatus};
 pub(super) use records::validate_records;
+pub use records::{ReferenceGrantKey, ReferenceGrants, ResolutionStatus};
 use records::{ScanBudget, write_records};
 mod section;
 mod terms;
@@ -266,7 +266,10 @@ impl<'a> EndpointEvidenceSet<'a> {
         &self,
         endpoint: Endpoint<'_>,
     ) -> Option<(usize, &EndpointEvidence<'a>)> {
-        let index = self.entries.binary_search_by(|entry| entry.endpoint().cmp(&endpoint)).ok()?;
+        let index = self
+            .entries
+            .binary_search_by(|entry| entry.endpoint().cmp(&endpoint))
+            .ok()?;
         Some((index, self.entries.get(index)?))
     }
 
@@ -281,9 +284,12 @@ impl<'a> EndpointEvidenceSet<'a> {
     }
 
     pub(crate) fn live_observations(&self) -> impl Iterator<Item = &'a Observation> + '_ {
-        self.entries.iter().enumerate().filter_map(move |(index, entry)| {
-            self.retired.is_live(index).then_some(entry.observation)
-        })
+        self.entries
+            .iter()
+            .enumerate()
+            .filter_map(move |(index, entry)| {
+                self.retired.is_live(index).then_some(entry.observation)
+            })
     }
 
     pub fn encode_records<W: Write>(

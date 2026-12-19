@@ -15,4 +15,3 @@ extern crate flux_core;
 pub(crate) fn is_data_store_kind(kind: &str) -> bool {
     kinds::is_data_store_kind(kind)
 }
-

@@ -1,8 +1,8 @@
-use super::labels::hex_digit;
 use super::RenderError;
+use super::labels::hex_digit;
 use crate::evidence::fact::{EvidenceProvenance, Finding};
-use crate::snapshot::s05::{Endpoint, Resolution};
 use crate::maps::scene::SceneRoute;
+use crate::snapshot::s05::{Endpoint, Resolution};
 use inventory_core::inventory::ResourceKey;
 use sha2::{Digest, Sha256};
 
@@ -22,7 +22,11 @@ pub(crate) fn finding_identity_id(finding: &Finding) -> Result<String, RenderErr
     })
 }
 
-pub(crate) fn provenance_identity_id(finding: &Finding, source_index: usize, provenance: &EvidenceProvenance) -> Result<String, RenderError> {
+pub(crate) fn provenance_identity_id(
+    finding: &Finding,
+    source_index: usize,
+    provenance: &EvidenceProvenance,
+) -> Result<String, RenderError> {
     stable_digest_id(b"inventory-assessment/svg-provenance/v1\0", |hash| {
         let source_index = u64::try_from(source_index).map_err(|_| RenderError::SizeOverflow)?;
         hash.update(finding.stable_id().as_bytes());
@@ -80,7 +84,12 @@ pub(crate) fn edge_identity_id(route: &SceneRoute<'_, '_>) -> Result<String, Ren
 }
 
 fn update_identity(hash: &mut Sha256, key: &ResourceKey) -> Result<(), RenderError> {
-    for part in [key.account.as_str(), key.region.as_str(), key.kind.as_str(), key.id.as_str()] {
+    for part in [
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
+    ] {
         update_bytes(hash, part.as_bytes())?;
     }
     Ok(())
@@ -91,7 +100,12 @@ fn update_text(hash: &mut Sha256, value: &str) -> Result<(), RenderError> {
 }
 
 fn update_endpoint(hash: &mut Sha256, endpoint: Endpoint<'_>) -> Result<(), RenderError> {
-    for part in [endpoint.account(), endpoint.region(), endpoint.kind(), endpoint.id()] {
+    for part in [
+        endpoint.account(),
+        endpoint.region(),
+        endpoint.kind(),
+        endpoint.id(),
+    ] {
         update_text(hash, part)?;
     }
     Ok(())
@@ -130,7 +144,9 @@ fn stable_digest_id(
     update(&mut hash)?;
     let digest = hash.finalize();
     let mut output = String::new();
-    output.try_reserve_exact(64).map_err(|_| RenderError::Allocation)?;
+    output
+        .try_reserve_exact(64)
+        .map_err(|_| RenderError::Allocation)?;
     for byte in digest {
         output.push(hex_digit(byte >> 4)?);
         output.push(hex_digit(byte & 0x0f)?);

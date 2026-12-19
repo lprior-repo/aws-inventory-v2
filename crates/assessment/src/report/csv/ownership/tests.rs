@@ -8,9 +8,9 @@ use crate::evidence::view::{
     ViewBuilder,
 };
 use crate::report::csv::ownership::{
-    MAX_OWNERSHIP_CSV_BYTES, MAX_OWNERSHIP_OWNER_BYTES, OWNERSHIP_CSV_HEADER,
-    OwnershipAssignment, OwnershipCsvError,
-    PrivateExportAuthorization, PrivateExportSelection, prepare_private_ownership_export,
+    MAX_OWNERSHIP_CSV_BYTES, MAX_OWNERSHIP_OWNER_BYTES, OWNERSHIP_CSV_HEADER, OwnershipAssignment,
+    OwnershipCsvError, PrivateExportAuthorization, PrivateExportSelection,
+    prepare_private_ownership_export,
 };
 use crate::report::delivery::bounds::{BoundsError, OutputLimits};
 
@@ -23,16 +23,30 @@ fn resource_key(account: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> 
     })
 }
 
-fn view<'a>(key: &'a ResourceKey, status: SectionStatus) -> Result<crate::evidence::view::AssessmentView<'a>, Box<dyn Error>> {
-    let coverage = [ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"source")];
+fn view<'a>(
+    key: &'a ResourceKey,
+    status: SectionStatus,
+) -> Result<crate::evidence::view::AssessmentView<'a>, Box<dyn Error>> {
+    let coverage = [ResourceCoverageEvidence::new(
+        key,
+        Eligibility::Eligible,
+        true,
+        b"source",
+    )];
     let source_links = [(key, b"source".as_slice())];
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "inventory",
         status,
         findings: &[],
-        eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
@@ -54,11 +68,14 @@ fn limits(bytes: usize) -> Result<OutputLimits, Box<dyn Error>> {
 fn prepared_bytes<'a>(
     report: &'a crate::report::delivery::bounds::PreparedReport,
 ) -> Result<&'a [u8], Box<dyn Error>> {
-    report.file(0).ok_or_else(|| "missing prepared ownership CSV".into())
+    report
+        .file(0)
+        .ok_or_else(|| "missing prepared ownership CSV".into())
 }
 
 #[test]
-fn private_export_adverse_unresolved_and_recovery_use_bounded_artifact() -> Result<(), Box<dyn Error>> {
+fn private_export_adverse_unresolved_and_recovery_use_bounded_artifact()
+-> Result<(), Box<dyn Error>> {
     let key = resource_key("111111111111", "i-1")?;
     let owner = OwnershipAssignment::resolved(&key, "team-a")?;
     let complete = view(&key, SectionStatus::Complete)?;
@@ -68,21 +85,23 @@ fn private_export_adverse_unresolved_and_recovery_use_bounded_artifact() -> Resu
     let bytes = prepared_bytes(&success)?;
     assert!(std::str::from_utf8(bytes)?.contains("i-1,team-a,resolved,complete\r\n"));
     assert_eq!(success.plan().file_count(), 1);
-    assert_eq!(success.plan().expected_bytes(), u128::try_from(bytes.len())?);
+    assert_eq!(
+        success.plan().expected_bytes(),
+        u128::try_from(bytes.len())?
+    );
 
-    let adverse = prepare_private_ownership_export(&unavailable, &[owner], authorization(), maximum)?;
-    assert!(std::str::from_utf8(prepared_bytes(&adverse)?)?
-        .contains("i-1,,unverified,unavailable\r\n"));
-    let recovered = prepare_private_ownership_export(&complete, &[owner], authorization(), maximum)?;
+    let adverse =
+        prepare_private_ownership_export(&unavailable, &[owner], authorization(), maximum)?;
+    assert!(
+        std::str::from_utf8(prepared_bytes(&adverse)?)?.contains("i-1,,unverified,unavailable\r\n")
+    );
+    let recovered =
+        prepare_private_ownership_export(&complete, &[owner], authorization(), maximum)?;
     assert_eq!(prepared_bytes(&recovered)?, bytes);
 
     let unresolved = OwnershipAssignment::unresolved(&key);
-    let unresolved_csv = prepare_private_ownership_export(
-        &complete,
-        &[unresolved],
-        authorization(),
-        maximum,
-    )?;
+    let unresolved_csv =
+        prepare_private_ownership_export(&complete, &[unresolved], authorization(), maximum)?;
     assert_eq!(
         std::str::from_utf8(prepared_bytes(&unresolved_csv)?)?,
         format!("{OWNERSHIP_CSV_HEADER}i-1,,unresolved,complete\r\n"),
@@ -91,7 +110,8 @@ fn private_export_adverse_unresolved_and_recovery_use_bounded_artifact() -> Resu
 }
 
 #[test]
-fn private_export_bounds_accept_exact_bytes_and_reject_before_publication() -> Result<(), Box<dyn Error>> {
+fn private_export_bounds_accept_exact_bytes_and_reject_before_publication()
+-> Result<(), Box<dyn Error>> {
     let key = resource_key("111111111111", "i-1")?;
     let owner = OwnershipAssignment::resolved(&key, "team-a")?;
     let complete = view(&key, SectionStatus::Complete)?;
@@ -111,15 +131,12 @@ fn private_export_bounds_accept_exact_bytes_and_reject_before_publication() -> R
     assert_eq!(prepared_bytes(&exact)?, bytes);
     let too_small = bytes.len().checked_sub(1).ok_or("empty CSV")?;
     assert!(matches!(
-        prepare_private_ownership_export(
-            &complete,
-            &[owner],
-            authorization(),
-            limits(too_small)?,
+        prepare_private_ownership_export(&complete, &[owner], authorization(), limits(too_small)?,),
+        Err(
+            crate::report::csv::ownership::OwnershipDeliveryError::Bounds(
+                BoundsError::ByteLimitExceeded { .. }
+            )
         ),
-        Err(crate::report::csv::ownership::OwnershipDeliveryError::Bounds(
-            BoundsError::ByteLimitExceeded { .. }
-        )),
     ));
     Ok(())
 }
@@ -133,16 +150,20 @@ fn private_export_preflight_applies_requested_byte_and_file_limits() -> Result<(
     let too_small = limits(output_len.checked_sub(1).ok_or("empty CSV")?)?;
     assert!(matches!(
         prepare_private_ownership_export(&complete, &[owner], authorization(), too_small),
-        Err(crate::report::csv::ownership::OwnershipDeliveryError::Bounds(
-            BoundsError::ByteLimitExceeded { .. }
-        )),
+        Err(
+            crate::report::csv::ownership::OwnershipDeliveryError::Bounds(
+                BoundsError::ByteLimitExceeded { .. }
+            )
+        ),
     ));
     let no_files = OutputLimits::new(u128::try_from(MAX_OWNERSHIP_CSV_BYTES)?, 0);
     assert!(matches!(
         prepare_private_ownership_export(&complete, &[owner], authorization(), no_files),
-        Err(crate::report::csv::ownership::OwnershipDeliveryError::Bounds(
-            BoundsError::FileLimitExceeded { .. }
-        )),
+        Err(
+            crate::report::csv::ownership::OwnershipDeliveryError::Bounds(
+                BoundsError::FileLimitExceeded { .. }
+            )
+        ),
     ));
     Ok(())
 }
@@ -200,14 +221,18 @@ fn hard_bound_owner_values() -> Result<Vec<String>, Box<dyn Error>> {
         .checked_sub(prefix.len())
         .ok_or("final owner text length underflow")?;
     owners.push(format!("{prefix}{}", "x".repeat(plain_count)));
-    if owners.iter().any(|owner| owner.len() > MAX_OWNERSHIP_OWNER_BYTES) {
+    if owners
+        .iter()
+        .any(|owner| owner.len() > MAX_OWNERSHIP_OWNER_BYTES)
+    {
         return Err("owner fixture exceeds the per-field byte limit".into());
     }
     Ok(owners)
 }
 
 #[test]
-fn private_export_accepts_exact_hard_bound_and_rejects_one_byte_over() -> Result<(), Box<dyn Error>> {
+fn private_export_accepts_exact_hard_bound_and_rejects_one_byte_over() -> Result<(), Box<dyn Error>>
+{
     let key = resource_key("111111111111", "i-1")?;
     let complete = view(&key, SectionStatus::Complete)?;
     let mut owner_values = hard_bound_owner_values()?;
@@ -224,7 +249,10 @@ fn private_export_accepts_exact_hard_bound_and_rejects_one_byte_over() -> Result
     assert_eq!(prepared_bytes(&exact)?.len(), MAX_OWNERSHIP_CSV_BYTES);
     drop(exact);
     drop(assignments);
-    owner_values.last_mut().ok_or("missing final owner")?.push('x');
+    owner_values
+        .last_mut()
+        .ok_or("missing final owner")?
+        .push('x');
     let over_assignments = owner_values
         .iter()
         .map(|owner| OwnershipAssignment::resolved(&key, owner))
@@ -244,9 +272,11 @@ fn private_export_accepts_exact_hard_bound_and_rejects_one_byte_over() -> Result
             authorization(),
             limits(MAX_OWNERSHIP_CSV_BYTES)?,
         ),
-        Err(crate::report::csv::ownership::OwnershipDeliveryError::Bounds(
-            BoundsError::ByteLimitExceeded { .. }
-        )),
+        Err(
+            crate::report::csv::ownership::OwnershipDeliveryError::Bounds(
+                BoundsError::ByteLimitExceeded { .. }
+            )
+        ),
     ));
     let limit_above_cap = MAX_OWNERSHIP_CSV_BYTES
         .checked_add(1)
@@ -265,7 +295,8 @@ fn private_export_accepts_exact_hard_bound_and_rejects_one_byte_over() -> Result
     Ok(())
 }
 #[test]
-fn share_safe_export_preflight_applies_requested_limits_before_publication() -> Result<(), Box<dyn Error>> {
+fn share_safe_export_preflight_applies_requested_limits_before_publication()
+-> Result<(), Box<dyn Error>> {
     let key = resource_key("111111111111", "i-1")?;
     let complete = view(&key, SectionStatus::Complete)?;
     let owners = [(&key, Some("team-a"))];
@@ -283,16 +314,20 @@ fn share_safe_export_preflight_applies_requested_limits_before_publication() -> 
     let too_small = limits(output_len.checked_sub(1).ok_or("empty CSV output")?)?;
     assert!(matches!(
         crate::report::csv::ownership::prepare_share_safe_ownership_export(&report, too_small),
-        Err(crate::report::csv::ownership::OwnershipDeliveryError::Bounds(
-            BoundsError::ByteLimitExceeded { .. }
-        )),
+        Err(
+            crate::report::csv::ownership::OwnershipDeliveryError::Bounds(
+                BoundsError::ByteLimitExceeded { .. }
+            )
+        ),
     ));
     let no_files = OutputLimits::new(u128::try_from(MAX_OWNERSHIP_CSV_BYTES)?, 0);
     assert!(matches!(
         crate::report::csv::ownership::prepare_share_safe_ownership_export(&report, no_files),
-        Err(crate::report::csv::ownership::OwnershipDeliveryError::Bounds(
-            BoundsError::FileLimitExceeded { .. }
-        )),
+        Err(
+            crate::report::csv::ownership::OwnershipDeliveryError::Bounds(
+                BoundsError::FileLimitExceeded { .. }
+            )
+        ),
     ));
     Ok(())
 }

@@ -1,10 +1,10 @@
 use inventory_assessment::maps::graph::{
-    CanonicalGraph, SnapshotCoverage, SnapshotEvidence, MAX_GRAPH_EDGES, MAX_GRAPH_NODES,
+    CanonicalGraph, MAX_GRAPH_EDGES, MAX_GRAPH_NODES, SnapshotCoverage, SnapshotEvidence,
 };
 use inventory_assessment::maps::layout::{MAX_LAYOUT_EDGES, MAX_LAYOUT_NODES};
 use inventory_assessment::maps::mermaid::{
-    MAX_MERMAID_EDGES, MAX_MERMAID_LABEL_BYTES, MAX_MERMAID_NODES,
-    MAX_MERMAID_OUTPUT_BYTES, RenderError, RenderLimits, render_mermaid,
+    MAX_MERMAID_EDGES, MAX_MERMAID_LABEL_BYTES, MAX_MERMAID_NODES, MAX_MERMAID_OUTPUT_BYTES,
+    RenderError, RenderLimits, render_mermaid,
 };
 use inventory_assessment::maps::scene::{ExportScene, prepare_scene};
 use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
@@ -15,7 +15,7 @@ use std::error::Error;
 
 const ACCOUNT: &str = "123456789012";
 const REGION: &str = "us-east-1";
-const KIND: &str = "aws::ec2::instance";
+const KIND: &str = "AWS::EC2::Instance";
 const CANDIDATES: &[&str] = &[KIND];
 
 #[path = "ais05/support.rs"]
@@ -120,7 +120,10 @@ fn generated_fixture_is_deterministic_and_parent_parser_observes_exact_topology(
     let target = oracle::identity_id(target_node);
     assert_eq!(link.source, source);
     assert_eq!(link.target, target);
-    assert_eq!(link.label, "depends-on (reviewed-rule; verified-resolved; evidence evidence-a,evidence-b)");
+    assert_eq!(
+        link.label,
+        "depends-on (reviewed-rule; verified-resolved; evidence evidence-a,evidence-b)"
+    );
     println!("AIV22_MERMAID_BEGIN\n{output}AIV22_MERMAID_END");
     Ok(())
 }
@@ -135,14 +138,17 @@ fn hostile_identity_syntax_round_trips_without_extra_mermaid_statements()
     assert_eq!(parsed.nodes.len(), 2);
     assert!(parsed.links.is_empty());
     let hostile_node = nodes.first().ok_or("hostile node missing")?;
-    assert_eq!(parsed.labels.get(&oracle::identity_id(hostile_node)), Some(&format!("{ACCOUNT}/{REGION}/{KIND}/{hostile}")));
-    assert!(output.contains("node%3Aa%2F1%5D%7C--%3E%3Csvg%3E%26"));
+    assert_eq!(
+        parsed.labels.get(&oracle::identity_id(hostile_node)),
+        Some(&format!("{ACCOUNT}/{REGION}/{KIND}/{hostile}"))
+    );
+    assert!(output.contains("node%3Aa%2F1%5D%7C%2D%2D%3E%3Csvg%3E%26"));
     Ok(())
 }
 
 #[test]
-fn punctuation_collision_identities_remain_distinct_in_parsed_fixture()
--> Result<(), Box<dyn Error>> {
+fn punctuation_collision_identities_remain_distinct_in_parsed_fixture() -> Result<(), Box<dyn Error>>
+{
     let left = ResourceKey {
         account: AccountId::parse(ACCOUNT)?,
         region: Region::parse("us-east-1")?,
@@ -155,7 +161,10 @@ fn punctuation_collision_identities_remain_distinct_in_parsed_fixture()
         kind: Kind::parse("aws::ec2::instance")?,
         id: ResourceId::parse("a_b")?,
     };
-    let output = render_mermaid(&scene(&[left.clone(), right.clone()], &[])?, RenderLimits::default())?;
+    let output = render_mermaid(
+        &scene(&[left.clone(), right.clone()], &[])?,
+        RenderLimits::default(),
+    )?;
     let parsed = oracle::parse(&output)?;
     assert_eq!(parsed.nodes.len(), 2);
     assert_ne!(oracle::identity_id(&left), oracle::identity_id(&right));
@@ -180,10 +189,19 @@ fn unknown_claims_are_dashed_only_for_in_graph_endpoints_and_never_fabricate_nod
         Endpoint::new(ACCOUNT, REGION, KIND, "a")?,
         "references",
         EdgeSource::ReviewedRule,
-        Reference::new(ACCOUNT, REGION, KIND, RelationTargetMode::CanonicalId, &[], "missing", CANDIDATES)?,
+        Reference::new(
+            ACCOUNT,
+            REGION,
+            KIND,
+            RelationTargetMode::CanonicalId,
+            &[],
+            "missing",
+            CANDIDATES,
+        )?,
         &["unknown-evidence"],
     )?;
-    let unresolved_output = render_mermaid(&scene(&nodes, &[unresolved])?, RenderLimits::default())?;
+    let unresolved_output =
+        render_mermaid(&scene(&nodes, &[unresolved])?, RenderLimits::default())?;
     let parsed_unresolved = oracle::parse(&unresolved_output)?;
     assert_eq!(parsed_unresolved.nodes.len(), 2);
     assert!(parsed_unresolved.links.is_empty());
@@ -203,21 +221,52 @@ fn empty_graph_has_no_phantom_relationship_or_resource() -> Result<(), Box<dyn E
 }
 
 #[test]
-fn render_limits_are_exact_and_rejection_does_not_poison_recovery()
--> Result<(), Box<dyn Error>> {
+fn render_limits_are_exact_and_rejection_does_not_poison_recovery() -> Result<(), Box<dyn Error>> {
     let (nodes, edges) = fixture()?;
     let scene = scene(&nodes, &edges)?;
     let baseline = render_mermaid(&scene, RenderLimits::default())?;
-    let exact_output = RenderLimits { max_output_bytes: baseline.len(), ..RenderLimits::default() };
+    let exact_output = RenderLimits {
+        max_output_bytes: baseline.len(),
+        ..RenderLimits::default()
+    };
     assert_eq!(render_mermaid(&scene, exact_output)?, baseline);
     assert!(matches!(
         render_mermaid(&scene, RenderLimits { max_output_bytes: baseline.len() - 1, ..RenderLimits::default() }),
         Err(RenderError::OutputLimitExceeded { actual, limit }) if actual == baseline.len() && limit + 1 == actual
     ));
     assert_eq!(render_mermaid(&scene, RenderLimits::default())?, baseline);
-    let labels = nodes.iter().map(|node| node.account.as_str().len() + node.region.as_str().len() + node.kind.as_str().len() + node.id.as_str().len()).sum::<usize>()
-        + edges.iter().map(|edge| edge.relation().len() + edge.provenance().as_str().len() + "verified-resolved".len() + edge.evidence_keys().iter().map(|key| key.len()).sum::<usize>()).sum::<usize>();
-    assert!(render_mermaid(&scene, RenderLimits { max_label_bytes: labels, ..RenderLimits::default() }).is_ok());
+    let labels = nodes
+        .iter()
+        .map(|node| {
+            node.account.as_str().len()
+                + node.region.as_str().len()
+                + node.kind.as_str().len()
+                + node.id.as_str().len()
+        })
+        .sum::<usize>()
+        + edges
+            .iter()
+            .map(|edge| {
+                edge.relation().len()
+                    + edge.provenance().as_str().len()
+                    + "verified-resolved".len()
+                    + edge
+                        .evidence_keys()
+                        .iter()
+                        .map(|key| key.len())
+                        .sum::<usize>()
+            })
+            .sum::<usize>();
+    assert!(
+        render_mermaid(
+            &scene,
+            RenderLimits {
+                max_label_bytes: labels,
+                ..RenderLimits::default()
+            }
+        )
+        .is_ok()
+    );
     assert!(matches!(
         render_mermaid(&scene, RenderLimits { max_label_bytes: labels - 1, ..RenderLimits::default() }),
         Err(RenderError::LabelLimitExceeded { actual, limit }) if actual == labels && limit + 1 == actual
@@ -236,8 +285,12 @@ fn production_and_canonical_caps_are_pinned_and_adjacent_limits_reject()
     assert_eq!(MAX_MERMAID_EDGES, MAX_GRAPH_EDGES);
     assert_eq!(MAX_MERMAID_NODES, MAX_LAYOUT_NODES);
     assert_eq!(MAX_MERMAID_EDGES, MAX_LAYOUT_EDGES);
-    let nodes = (0..MAX_MERMAID_NODES).map(|index| key(&format!("n{index:04}")).map_err(|e| Box::<dyn Error>::from(e))).collect::<Result<Vec<_>, _>>()?;
-    let edges = (0..MAX_MERMAID_EDGES).map(|_| unverified_edge("n0000", "n0001", "uses")).collect::<Result<Vec<_>, _>>()?;
+    let nodes = (0..MAX_MERMAID_NODES)
+        .map(|index| key(&format!("n{index:04}")).map_err(|e| Box::<dyn Error>::from(e)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let edges = (0..MAX_MERMAID_EDGES)
+        .map(|_| unverified_edge("n0000", "n0001", "uses"))
+        .collect::<Result<Vec<_>, _>>()?;
     let scene = scene(&nodes, &edges)?;
     assert!(render_mermaid(&scene, RenderLimits::maximum()).is_ok());
     assert!(matches!(

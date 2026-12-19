@@ -75,10 +75,20 @@ fn add_coverage_section<'a>(
         .collect::<Vec<_>>();
     builder.add_section(SectionInput {
         id,
-        status: if coverage.is_empty() { SectionStatus::Unavailable } else { SectionStatus::Partial },
+        status: if coverage.is_empty() {
+            SectionStatus::Unavailable
+        } else {
+            SectionStatus::Partial
+        },
         findings: &[],
-        eligible_resources: ResourceDenominator::Known { eligible: count, observed: count },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        eligible_resources: ResourceDenominator::Known {
+            eligible: count,
+            observed: count,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: coverage,
         expected_scopes: ScopeDenominator::Unknown,
         scope_outcomes: &[],
@@ -111,7 +121,10 @@ fn report<'a>(
             eligible: 1,
             observed: 1,
         },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Unknown,
         scope_outcomes: &[],
@@ -163,22 +176,26 @@ fn assert_no_sensitive_values(
             serde_json::Value::Array(items) => {
                 if let Ok(bytes) = byte_array(value) {
                     for needle in configured {
-                        assert!(!bytes.windows(needle.len()).any(|window| window == needle.as_bytes()));
+                        assert!(
+                            !bytes
+                                .windows(needle.len())
+                                .any(|window| window == needle.as_bytes())
+                        );
                     }
                 } else {
                     pending.extend(items);
                 }
             }
             serde_json::Value::Object(fields) => pending.extend(fields.values()),
-            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {}
+            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
+            }
         }
     }
     Ok(())
 }
 
 #[test]
-fn ownership_rows_stay_aligned_after_empty_and_multirow_sections(
-) -> Result<(), Box<dyn Error>> {
+fn ownership_rows_stay_aligned_after_empty_and_multirow_sections() -> Result<(), Box<dyn Error>> {
     let prefix_a = resource("i-prefix-a")?;
     let prefix_b = resource("i-prefix-b")?;
     let inventory_a = resource("i-inventory-a")?;
@@ -196,12 +213,18 @@ fn ownership_rows_stay_aligned_after_empty_and_multirow_sections(
     add_coverage_section(&mut builder, "a-prefix", &prefix)?;
     add_coverage_section(&mut builder, "inventory", &inventory)?;
     let view = builder.finish();
-    let bindings = [(&inventory_b, Some("team-b")), (&inventory_a, Some("team-a"))];
+    let bindings = [
+        (&inventory_b, Some("team-b")),
+        (&inventory_a, Some("team-a")),
+    ];
     let safe = share_view_with_ownership(&view, &empty_policy(), &bindings)?;
     let rows = safe.resources().collect::<Vec<_>>();
     assert_eq!(rows.len(), 4);
     for row in rows {
-        let owner = row.ownership_bindings().next().and_then(|binding| binding.owner());
+        let owner = row
+            .ownership_bindings()
+            .next()
+            .and_then(|binding| binding.owner());
         match row.section_id() {
             Some("a-prefix") => assert_eq!(owner, None),
             Some("inventory") => {
@@ -219,26 +242,57 @@ fn ownership_rows_stay_aligned_after_empty_and_multirow_sections(
 }
 
 #[test]
-fn share_projection_redacts_identifiers_preserving_counts_findings_and_coverage(
-) -> Result<(), Box<dyn Error>> {
+fn share_projection_redacts_identifiers_preserving_counts_findings_and_coverage()
+-> Result<(), Box<dyn Error>> {
     let key = resource("i-private-123")?;
     let finding = finding(b"i-private-123")?;
     let view = report(&key, &finding)?;
     let baseline = encode(&view)?;
     let original: serde_json::Value = serde_json::from_str(&baseline)?;
-    assert!(original["sections"][0]["findings"][0]["subject_key"]
-        .as_array().is_some_and(|bytes| bytes.windows("i-private-123".len()).any(|window|
-            window.iter().zip(b"i-private-123").all(|(value, byte)| value.as_u64() == Some(u64::from(*byte))))));
-    assert!(original["sections"][0]["findings"][0]["evidence_source"]
-        .as_array().is_some_and(|bytes| bytes.windows("contact-private@example.test".len()).any(|window|
-            window.iter().zip(b"contact-private@example.test").all(|(value, byte)| value.as_u64() == Some(u64::from(*byte))))));
-    assert!(original["sections"][0]["source_links"]
-        .as_array().is_some_and(|links| links.get(1).is_some_and(|link| link["evidence_source"]
-            .as_array().is_some_and(|bytes| bytes.windows("source-contact@example.test".len()).any(|window|
-                window.iter().zip(b"source-contact@example.test").all(|(value, byte)| value.as_u64() == Some(u64::from(*byte))))))));
+    assert!(
+        original["sections"][0]["findings"][0]["subject_key"]
+            .as_array()
+            .is_some_and(
+                |bytes| bytes.windows("i-private-123".len()).any(|window| window
+                    .iter()
+                    .zip(b"i-private-123")
+                    .all(|(value, byte)| value.as_u64() == Some(u64::from(*byte))))
+            )
+    );
+    assert!(
+        original["sections"][0]["findings"][0]["evidence_source"]
+            .as_array()
+            .is_some_and(
+                |bytes| bytes
+                    .windows("contact-private@example.test".len())
+                    .any(|window| window
+                        .iter()
+                        .zip(b"contact-private@example.test")
+                        .all(|(value, byte)| value.as_u64() == Some(u64::from(*byte))))
+            )
+    );
+    assert!(
+        original["sections"][0]["source_links"]
+            .as_array()
+            .is_some_and(
+                |links| links.get(1).is_some_and(|link| link["evidence_source"]
+                    .as_array()
+                    .is_some_and(
+                        |bytes| bytes
+                            .windows("source-contact@example.test".len())
+                            .any(|window| window
+                                .iter()
+                                .zip(b"source-contact@example.test")
+                                .all(|(value, byte)| value.as_u64() == Some(u64::from(*byte))))
+                    ))
+            )
+    );
     let account = [AccountId::parse("123456789012")?];
     let resource_id = [ResourceId::parse("i-private-123")?];
-    let contacts = ["contact-private@example.test", "source-contact@example.test"];
+    let contacts = [
+        "contact-private@example.test",
+        "source-contact@example.test",
+    ];
     let policy = redaction_policy(&account, &resource_id, &contacts);
     let safe = share_view(&view, &policy)?;
     let (shared_json, shared_categories) = share_view_json(&view, &policy)?;
@@ -254,8 +308,14 @@ fn share_projection_redacts_identifiers_preserving_counts_findings_and_coverage(
         original["sections"][0]["coverage"]["resources"][0]["resource"]["id"],
         "i-private-123"
     );
-    assert_eq!(original["sections"][0]["findings"][0]["resource"]["account"], "123456789012");
-    assert_eq!(original["sections"][0]["findings"][0]["resource"]["id"], "i-private-123");
+    assert_eq!(
+        original["sections"][0]["findings"][0]["resource"]["account"],
+        "123456789012"
+    );
+    assert_eq!(
+        original["sections"][0]["findings"][0]["resource"]["id"],
+        "i-private-123"
+    );
     let configured = [
         "123456789012",
         "i-private-123",
@@ -265,13 +325,29 @@ fn share_projection_redacts_identifiers_preserving_counts_findings_and_coverage(
     ];
     assert_no_sensitive_values(&safe_value, &configured)?;
     let original_bytes = [
-        (&original["sections"][0]["findings"][0]["subject_key"], b"i-private-123".as_slice()),
-        (&original["sections"][0]["findings"][0]["evidence_source"], b"contact-private@example.test".as_slice()),
-        (&original["sections"][0]["source_links"][1]["evidence_source"], b"source-contact@example.test".as_slice()),
-        (        &original["sections"][0]["findings"][0]["envelope"]["context"]["scope"]["id"], b"aws/123456789012".as_slice(),),
+        (
+            &original["sections"][0]["findings"][0]["subject_key"],
+            b"i-private-123".as_slice(),
+        ),
+        (
+            &original["sections"][0]["findings"][0]["evidence_source"],
+            b"contact-private@example.test".as_slice(),
+        ),
+        (
+            &original["sections"][0]["source_links"][1]["evidence_source"],
+            b"source-contact@example.test".as_slice(),
+        ),
+        (
+            &original["sections"][0]["findings"][0]["envelope"]["context"]["scope"]["id"],
+            b"aws/123456789012".as_slice(),
+        ),
     ];
     for (encoded, needle) in original_bytes {
-        assert!(byte_array(encoded)?.windows(needle.len()).any(|window| window == needle));
+        assert!(
+            byte_array(encoded)?
+                .windows(needle.len())
+                .any(|window| window == needle)
+        );
     }
     let safe_bytes = [
         &safe_value["sections"][0]["findings"][0]["subject_key"],
@@ -283,23 +359,61 @@ fn share_projection_redacts_identifiers_preserving_counts_findings_and_coverage(
     for encoded in safe_bytes {
         let bytes = byte_array(encoded)?;
         for needle in configured {
-            assert!(!bytes.windows(needle.len()).any(|window| window == needle.as_bytes()));
+            assert!(
+                !bytes
+                    .windows(needle.len())
+                    .any(|window| window == needle.as_bytes())
+            );
         }
     }
-    assert_eq!(safe_value["sections"][0]["findings"][0]["evidence_source"], serde_json::json!({"state": "available"}));
-    assert_eq!(safe_value["sections"][0]["source_links"][0]["evidence_source"], serde_json::json!({"state": "available"}));
-    assert_eq!(value["sections"][0]["coverage"]["eligible_resources"]["eligible"], 1);
-    assert_eq!(value["sections"][0]["coverage"]["eligible_resources"]["observed"], 1);
-    assert_eq!(value["sections"][0]["findings"].as_array().map(Vec::len), Some(1));
-    assert_eq!(original["sections"][0]["findings"][0]["rank"], safe_value["sections"][0]["findings"][0]["rank"]);
-    assert_eq!(original["sections"][0]["findings"][0]["rule_id"], safe_value["sections"][0]["findings"][0]["rule_id"]);
-    assert_eq!(original["sections"][0]["findings"][0]["rule_version"], safe_value["sections"][0]["findings"][0]["rule_version"]);
+    assert_eq!(
+        safe_value["sections"][0]["findings"][0]["evidence_source"],
+        serde_json::json!({"state": "available"})
+    );
+    assert_eq!(
+        safe_value["sections"][0]["source_links"][0]["evidence_source"],
+        serde_json::json!({"state": "available"})
+    );
+    assert_eq!(
+        value["sections"][0]["coverage"]["eligible_resources"]["eligible"],
+        1
+    );
+    assert_eq!(
+        value["sections"][0]["coverage"]["eligible_resources"]["observed"],
+        1
+    );
+    assert_eq!(
+        value["sections"][0]["findings"].as_array().map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(
+        original["sections"][0]["findings"][0]["rank"],
+        safe_value["sections"][0]["findings"][0]["rank"]
+    );
+    assert_eq!(
+        original["sections"][0]["findings"][0]["rule_id"],
+        safe_value["sections"][0]["findings"][0]["rule_id"]
+    );
+    assert_eq!(
+        original["sections"][0]["findings"][0]["rule_version"],
+        safe_value["sections"][0]["findings"][0]["rule_version"]
+    );
     assert!(safe_value["sections"][0]["findings"][0]["stable_id"].is_null());
-    assert!(safe_value["sections"][0]["findings"][0]["provenance"][0]["evidence_reference"].is_null());
+    assert!(
+        safe_value["sections"][0]["findings"][0]["provenance"][0]["evidence_reference"].is_null()
+    );
     let safe_finding = safe.findings().next().ok_or("missing redacted finding")?;
-    let report_local_id = safe_finding.report_local_id().ok_or("missing local ordinal")?;
-    assert_eq!(safe_value["sections"][0]["findings"][0]["report_local_id"], report_local_id);
-    assert_eq!(safe_value["sections"][0]["findings"][0]["provenance"][0]["report_local_id"], report_local_id);
+    let report_local_id = safe_finding
+        .report_local_id()
+        .ok_or("missing local ordinal")?;
+    assert_eq!(
+        safe_value["sections"][0]["findings"][0]["report_local_id"],
+        report_local_id
+    );
+    assert_eq!(
+        safe_value["sections"][0]["findings"][0]["provenance"][0]["report_local_id"],
+        report_local_id
+    );
     let source_finding = view.findings().next().ok_or("missing source finding")?;
     assert!(safe.finding_matches(
         report_local_id,
@@ -328,18 +442,38 @@ fn share_projection_redacts_identifiers_preserving_counts_findings_and_coverage(
         .ok_or("missing public inventory row")?;
     assert_eq!(current_row.resource_id(), Some("i-private-123"));
     assert_eq!(
-        current_row.ownership_bindings().next().and_then(|binding| binding.owner()),
+        current_row
+            .ownership_bindings()
+            .next()
+            .and_then(|binding| binding.owner()),
         Some(current_owner)
     );
     assert_eq!(value["sections"][0]["coverage_complete"], false);
     assert_eq!(value["sections"][0]["status"], "partial");
-    assert!(safe.applied_redactions().includes(RedactionCategory::AccountIdentifier));
-    assert!(safe.applied_redactions().includes(RedactionCategory::ResourceIdentifier));
-    assert!(safe.applied_redactions().includes(RedactionCategory::ContactInformation));
+    assert!(
+        safe.applied_redactions()
+            .includes(RedactionCategory::AccountIdentifier)
+    );
+    assert!(
+        safe.applied_redactions()
+            .includes(RedactionCategory::ResourceIdentifier)
+    );
+    assert!(
+        safe.applied_redactions()
+            .includes(RedactionCategory::ContactInformation)
+    );
     let overlap_policy = redaction_policy(&account, &resource_id, &["345678"]);
     let overlap = share_view(&view, &overlap_policy)?;
-    assert!(overlap.applied_redactions().includes(RedactionCategory::AccountIdentifier));
-    assert!(overlap.applied_redactions().includes(RedactionCategory::ContactInformation));
+    assert!(
+        overlap
+            .applied_redactions()
+            .includes(RedactionCategory::AccountIdentifier)
+    );
+    assert!(
+        overlap
+            .applied_redactions()
+            .includes(RedactionCategory::ContactInformation)
+    );
     let mut overlap_policy = redaction_policy(&account, &resource_id, &["345678"]);
     overlap_policy = overlap_policy.with_cost_consent();
     let with_cost = share_view(&view, &overlap_policy)?;
@@ -354,15 +488,27 @@ fn share_projection_redacts_identifiers_preserving_counts_findings_and_coverage(
     let owner_contacts = [owner];
     let owner_policy = redaction_policy(&account, &resource_id, &owner_contacts);
     let ownership = share_view_with_ownership(&view, &owner_policy, &owner_bindings)?;
-    let owner_row = ownership.inventory_resources().next().ok_or("missing owner row")?;
-    let owner_binding = owner_row.ownership_bindings().next().ok_or("missing safe owner binding")?;
+    let owner_row = ownership
+        .inventory_resources()
+        .next()
+        .ok_or("missing owner row")?;
+    let owner_binding = owner_row
+        .ownership_bindings()
+        .next()
+        .ok_or("missing safe owner binding")?;
     assert!(owner_binding.resolved());
     assert_eq!(owner_binding.owner(), None);
     assert!(!ownership.json().contains(owner));
     let unresolved_bindings = [(&key, None)];
     let unresolved = share_view_with_ownership(&view, &empty_policy(), &unresolved_bindings)?;
-    let unresolved_row = unresolved.inventory_resources().next().ok_or("missing unresolved row")?;
-    let unresolved_binding = unresolved_row.ownership_bindings().next().ok_or("missing unresolved binding")?;
+    let unresolved_row = unresolved
+        .inventory_resources()
+        .next()
+        .ok_or("missing unresolved row")?;
+    let unresolved_binding = unresolved_row
+        .ownership_bindings()
+        .next()
+        .ok_or("missing unresolved binding")?;
     assert!(!unresolved_binding.resolved());
     assert_eq!(unresolved_binding.owner(), None);
     assert!(matches!(
@@ -386,8 +532,8 @@ fn share_projection_redacts_identifiers_preserving_counts_findings_and_coverage(
 }
 
 #[test]
-fn invalid_policies_are_rejected_after_valid_success_without_stale_result(
-) -> Result<(), Box<dyn Error>> {
+fn invalid_policies_are_rejected_after_valid_success_without_stale_result()
+-> Result<(), Box<dyn Error>> {
     let key = resource("i-private-123")?;
     let finding = finding(b"i-private-123")?;
     let view = report(&key, &finding)?;
@@ -397,16 +543,34 @@ fn invalid_policies_are_rejected_after_valid_success_without_stale_result(
     let policy = redaction_policy(&accounts, &no_resources, &no_contacts).with_cost_consent();
     let (valid_json, valid_categories) = share_view_json(&view, &policy)?;
     let valid_value: serde_json::Value = serde_json::from_str(&valid_json)?;
-    assert_eq!(valid_value["sections"][0]["coverage"]["eligible_resources"]["observed"], 1);
-    assert_eq!(valid_value["sections"][0]["coverage"]["resources"].as_array().map(Vec::len), Some(1));
-    assert_eq!(valid_value["sections"][0]["findings"].as_array().map(Vec::len), Some(1));
-    assert_eq!(valid_value["sections"][0]["findings"][0]["envelope"]["amount_basis"]["state"], "gross");
+    assert_eq!(
+        valid_value["sections"][0]["coverage"]["eligible_resources"]["observed"],
+        1
+    );
+    assert_eq!(
+        valid_value["sections"][0]["coverage"]["resources"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(
+        valid_value["sections"][0]["findings"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(
+        valid_value["sections"][0]["findings"][0]["envelope"]["amount_basis"]["state"],
+        "gross"
+    );
     assert_eq!(valid_value["sections"][0]["coverage_complete"], false);
     assert_eq!(valid_categories.category_mask(), 1);
     let coverage_result = share_view_json(&view, &policy.without_coverage());
     assert!(matches!(
         coverage_result,
-        Err(RedactionError::InvalidPolicy(PolicyError::CoverageRemovalForbidden))
+        Err(RedactionError::InvalidPolicy(
+            PolicyError::CoverageRemovalForbidden
+        ))
     ));
     let (recovered_json, recovered_categories) = share_view_json(&view, &policy)?;
     assert_eq!(recovered_json, valid_json);
@@ -439,8 +603,14 @@ fn repeated_exact_source_occurrences_cannot_alias_local_ordinals() -> Result<(),
         id,
         status: SectionStatus::Partial,
         findings: &findings,
-        eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
@@ -456,15 +626,18 @@ fn repeated_exact_source_occurrences_cannot_alias_local_ordinals() -> Result<(),
     let safe = share_view(&view, &redaction_policy(&accounts, &[], &[]))?;
     let source = view.findings().next().ok_or("missing source finding")?;
     assert_eq!(safe.findings().count(), 2);
-    assert_eq!(safe.findings().next().and_then(|row| row.report_local_id()), Some(0));
+    assert_eq!(
+        safe.findings().next().and_then(|row| row.report_local_id()),
+        Some(0)
+    );
     assert!(!safe.finding_matches(0, source.finding(), source.resource(), source.rank()));
     assert!(!safe.finding_matches(1, source.finding(), source.resource(), source.rank()));
     Ok(())
 }
 
 #[test]
-fn empty_identifier_policy_preserves_projection_and_cost_needs_consent(
-) -> Result<(), Box<dyn Error>> {
+fn empty_identifier_policy_preserves_projection_and_cost_needs_consent()
+-> Result<(), Box<dyn Error>> {
     let key = resource("i-private-123")?;
     let finding = finding(b"i-private-123")?;
     let view = report(&key, &finding)?;
@@ -475,7 +648,10 @@ fn empty_identifier_policy_preserves_projection_and_cost_needs_consent(
     assert!(safe.cost_consent());
     let safe_value: serde_json::Value = serde_json::from_str(safe.json())?;
     assert_eq!(safe_value, private);
-    let safe_finding = safe.findings().next().ok_or("missing empty-policy finding")?;
+    let safe_finding = safe
+        .findings()
+        .next()
+        .ok_or("missing empty-policy finding")?;
     assert_eq!(safe_finding.report_local_id(), None);
     let source_finding = view.findings().next().ok_or("missing source finding")?;
     assert!(safe.finding_matches(
@@ -492,7 +668,8 @@ fn empty_identifier_policy_preserves_projection_and_cost_needs_consent(
 }
 
 #[test]
-fn configured_identifier_colliding_with_coverage_code_preserves_observations() -> Result<(), Box<dyn Error>> {
+fn configured_identifier_colliding_with_coverage_code_preserves_observations()
+-> Result<(), Box<dyn Error>> {
     let key = resource("stale")?;
     let finding = stale_finding(b"stale")?;
     let view = report(&key, &finding)?;
@@ -504,7 +681,10 @@ fn configured_identifier_colliding_with_coverage_code_preserves_observations() -
     assert_eq!(finding["envelope"]["coverage"], "stale");
     assert_eq!(finding["provenance"][0]["observation"]["coverage"], "stale");
     assert_eq!(finding["resource"]["id"], "[redacted]");
-    assert!(safe.applied_redactions().includes(RedactionCategory::ResourceIdentifier));
+    assert!(
+        safe.applied_redactions()
+            .includes(RedactionCategory::ResourceIdentifier)
+    );
     Ok(())
 }
 #[test]
@@ -520,8 +700,14 @@ fn sharing_never_promotes_unverified_evidence() -> Result<(), Box<dyn Error>> {
     let shared: serde_json::Value = serde_json::from_str(&shared)?;
     assert_eq!(shared["is_green"], false);
     assert_eq!(shared["sections"][0]["coverage_complete"], false);
-    assert_eq!(shared["sections"][0]["findings"][0]["envelope"]["coverage"], "stale");
-    assert_eq!(shared["sections"][0]["findings"][0]["envelope"]["next_action"], "refresh");
+    assert_eq!(
+        shared["sections"][0]["findings"][0]["envelope"]["coverage"],
+        "stale"
+    );
+    assert_eq!(
+        shared["sections"][0]["findings"][0]["envelope"]["next_action"],
+        "refresh"
+    );
     Ok(())
 }
 

@@ -3,11 +3,11 @@
 //! Snapshot identity comes from the captured resource key (`SnapshotId`); the
 //! native EC2 `State` text field is projected only from its catalog field path.
 
+use super::projection::Subject;
 use super::{InventoryPack, LibraryBuildError, Question};
 use crate::query::q03::SnapshotSchema;
-use super::projection::Subject;
 
-pub use super::{Question as SnapshotQuestion, InventoryPack as SnapshotPack};
+pub use super::{InventoryPack as SnapshotPack, Question as SnapshotQuestion};
 
 /// Build the five validated, kind-bound EC2 snapshot questions.
 pub fn new(schema: &SnapshotSchema) -> Result<InventoryPack<'_>, LibraryBuildError> {

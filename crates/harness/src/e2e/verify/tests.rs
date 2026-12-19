@@ -224,9 +224,10 @@ fn assert_seed_edge_contradictions(
     .err()
     .ok_or("contradictory relation on an explicit endpoint pair passed")?;
     assert!(error.to_string().contains("contradictory edges"));
-    let missing = compare_observed_seed_edges_with_origin(expected, &BTreeSet::new(), observed, false)
-        .err()
-        .ok_or("missing explicitly seeded edge passed")?;
+    let missing =
+        compare_observed_seed_edges_with_origin(expected, &BTreeSet::new(), observed, false)
+            .err()
+            .ok_or("missing explicitly seeded edge passed")?;
     assert!(
         missing
             .to_string()
@@ -581,10 +582,12 @@ async fn observed_first_sweep_checks_current_endpoints_and_exact_relations_on_th
         let root = tempfile::tempdir()?;
         let oracle = root.path().join("oracle.tsv");
         std::fs::write(&oracle, exact_edge_oracle())?;
-        assert_rejects_foreign_pristine_token(&database, &oracle, &coverage, other_pristine).await?;
+        assert_rejects_foreign_pristine_token(&database, &oracle, &coverage, other_pristine)
+            .await?;
         assert_dirty_database_rejected(&other).await?;
         create_first_sweep_fixture(&database).await?;
-        assert_cold_edge_comparison(&database, &oracle, &coverage, pristine, extra_pristine).await?;
+        assert_cold_edge_comparison(&database, &oracle, &coverage, pristine, extra_pristine)
+            .await?;
         assert_warm_edge_comparison_is_unverified(&database, &oracle, &coverage).await
     }
     .await;
@@ -628,9 +631,7 @@ async fn assert_rejects_foreign_pristine_token(
     Ok(())
 }
 
-async fn assert_dirty_database_rejected(
-    database: &crate::postgres::TestDatabase,
-) -> TestResult {
+async fn assert_dirty_database_rejected(database: &crate::postgres::TestDatabase) -> TestResult {
     let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
     sqlx::query("CREATE TABLE public.dirty_marker(id integer)")
         .execute(&mut connection)
@@ -683,7 +684,11 @@ async fn assert_cold_edge_comparison(
         .await
         .err()
         .ok_or("missing cold seeded relation passed")?;
-    assert!(missing.to_string().contains("sweep did not persist 1 seeded edges"));
+    assert!(
+        missing
+            .to_string()
+            .contains("sweep did not persist 1 seeded edges")
+    );
     restore_seed_edge(database).await?;
     add_conflicting_edge(database).await?;
     let conflict = observed_first_sweep(database, oracle, coverage, "cold", pristine)
@@ -711,7 +716,11 @@ async fn assert_extra_sweep_rejected(
         .await
         .err()
         .ok_or("extra sweep in disposable database was accepted")?;
-    assert!(error.to_string().contains("exactly one matching completed sweep"));
+    assert!(
+        error
+            .to_string()
+            .contains("exactly one matching completed sweep")
+    );
     let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
     sqlx::query("DELETE FROM inventory.sweeps WHERE sweep_id='extra'")
         .execute(&mut connection)
@@ -741,14 +750,22 @@ async fn assert_warm_edge_comparison_is_unverified(
         .await
         .err()
         .ok_or("warm sweep accepted an unexpected resource identity")?;
-    assert!(identity_error.to_string().contains("identities/counts differ"));
+    assert!(
+        identity_error
+            .to_string()
+            .contains("identities/counts differ")
+    );
     let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
-    sqlx::query("DELETE FROM inventory.resource_scopes WHERE kind='AWS::EC2::Subnet' AND id='unexpected'")
-        .execute(&mut connection)
-        .await?;
+    sqlx::query(
+        "DELETE FROM inventory.resource_scopes WHERE kind='AWS::EC2::Subnet' AND id='unexpected'",
+    )
+    .execute(&mut connection)
+    .await?;
     connection.close().await?;
     let evidence = observed_sweep_parts(database.url(), oracle, coverage, "warm").await?;
-    assert!(matches!(evidence, EdgeEvidence::Unavailable(message) if message.contains("no sweep provenance")));
+    assert!(
+        matches!(evidence, EdgeEvidence::Unavailable(message) if message.contains("no sweep provenance"))
+    );
     let error = observed_sweep(database.url(), oracle, coverage, "warm")
         .await
         .err()

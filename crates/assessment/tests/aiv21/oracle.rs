@@ -60,24 +60,32 @@ fn stable_identity(encoded: &str) -> Result<[String; 4], ParseError> {
     let mut offset = 1usize;
     for field in &mut fields {
         let end = offset.checked_add(16).ok_or(ParseError::InvalidTopology)?;
-        let length_text = std::str::from_utf8(bytes.get(offset..end).ok_or(ParseError::InvalidTopology)?)
-            .map_err(|_| ParseError::InvalidTopology)?;
-        let length = usize::from_str_radix(length_text, 16).map_err(|_| ParseError::InvalidTopology)?;
+        let length_text =
+            std::str::from_utf8(bytes.get(offset..end).ok_or(ParseError::InvalidTopology)?)
+                .map_err(|_| ParseError::InvalidTopology)?;
+        let length =
+            usize::from_str_radix(length_text, 16).map_err(|_| ParseError::InvalidTopology)?;
         offset = end.checked_add(1).ok_or(ParseError::InvalidTopology)?;
         if bytes.get(end) != Some(&b':') {
             return Err(ParseError::InvalidTopology);
         }
         let encoded_length = length.checked_mul(2).ok_or(ParseError::InvalidTopology)?;
-        let end = offset.checked_add(encoded_length).ok_or(ParseError::InvalidTopology)?;
+        let end = offset
+            .checked_add(encoded_length)
+            .ok_or(ParseError::InvalidTopology)?;
         let hex = bytes.get(offset..end).ok_or(ParseError::InvalidTopology)?;
         let mut decoded = Vec::new();
-        decoded.try_reserve_exact(length).map_err(|_| ParseError::Allocation)?;
+        decoded
+            .try_reserve_exact(length)
+            .map_err(|_| ParseError::Allocation)?;
         for pair in hex.chunks_exact(2) {
             let digits = std::str::from_utf8(pair).map_err(|_| ParseError::InvalidTopology)?;
             decoded.push(u8::from_str_radix(digits, 16).map_err(|_| ParseError::InvalidTopology)?);
         }
         let decoded = String::from_utf8(decoded).map_err(|_| ParseError::InvalidTopology)?;
-        field.try_reserve_exact(decoded.len()).map_err(|_| ParseError::Allocation)?;
+        field
+            .try_reserve_exact(decoded.len())
+            .map_err(|_| ParseError::Allocation)?;
         field.push_str(&decoded);
         offset = end;
     }
@@ -174,7 +182,10 @@ fn decode_references(raw: &str) -> Result<String, ParseError> {
         if !plain.is_empty() {
             append_text(&mut result, plain.as_str())?;
         } else {
-            match stream.consume_reference().map_err(|_| ParseError::InvalidEntity)? {
+            match stream
+                .consume_reference()
+                .map_err(|_| ParseError::InvalidEntity)?
+            {
                 xmlparser::Reference::Char(character) => {
                     result
                         .try_reserve(character.len_utf8())
@@ -190,7 +201,6 @@ fn decode_references(raw: &str) -> Result<String, ParseError> {
     }
     Ok(result)
 }
-
 
 fn bounded_copy(value: &str) -> Result<String, ParseError> {
     if value.len() > MAX_XML_BYTES {
@@ -274,7 +284,11 @@ fn close_frame(
     if let Some(raw_geometry) = frame.geometry {
         let parent = stack.last_mut().ok_or(ParseError::Malformed)?;
         let cell = parent.cell.as_mut().ok_or(ParseError::Malformed)?;
-        if cell.geometry.replace(parse_geometry(raw_geometry)?).is_some() {
+        if cell
+            .geometry
+            .replace(parse_geometry(raw_geometry)?)
+            .is_some()
+        {
             return Err(ParseError::InvalidTopology);
         }
         return Ok(());
@@ -322,7 +336,9 @@ fn set_once(slot: &mut Option<String>, value: String) -> Result<(), ParseError> 
 
 fn store_attribute(cell: &mut Cell, name: &str, value: String) -> Result<(), ParseError> {
     if let Some(suffix) = name.strip_prefix("candidate") {
-        let index = suffix.parse::<usize>().map_err(|_| ParseError::InvalidTopology)?;
+        let index = suffix
+            .parse::<usize>()
+            .map_err(|_| ParseError::InvalidTopology)?;
         if index >= MAX_EDGE_CANDIDATES
             || index != cell.candidates.len()
             || name != format!("candidate{index}")
@@ -336,7 +352,9 @@ fn store_attribute(cell: &mut Cell, name: &str, value: String) -> Result<(), Par
         return Ok(());
     }
     if let Some(suffix) = name.strip_prefix("evidenceKey") {
-        let index = suffix.parse::<usize>().map_err(|_| ParseError::InvalidTopology)?;
+        let index = suffix
+            .parse::<usize>()
+            .map_err(|_| ParseError::InvalidTopology)?;
         if index >= MAX_EDGE_EVIDENCE_KEYS
             || index != cell.evidence_keys.len()
             || name != format!("evidenceKey{index}")
@@ -385,11 +403,13 @@ fn begin_element(
         return Err(ParseError::DepthLimit);
     }
     let mut frame = Frame::default();
-    frame.prefix
+    frame
+        .prefix
         .try_reserve(prefix.len().min(MAX_XML_BYTES))
         .map_err(|_| ParseError::Allocation)?;
     frame.prefix.push_str(prefix);
-    frame.name
+    frame
+        .name
         .try_reserve(name.len().min(MAX_XML_BYTES))
         .map_err(|_| ParseError::Allocation)?;
     frame.name.push_str(name);
@@ -419,9 +439,7 @@ fn begin_element(
             geometry: None,
         });
     }
-    stack
-        .try_reserve(1)
-        .map_err(|_| ParseError::Allocation)?;
+    stack.try_reserve(1).map_err(|_| ParseError::Allocation)?;
     stack.push(frame);
     if token_count > MAX_XML_TOKENS {
         return Err(ParseError::TokenLimit);
@@ -451,7 +469,8 @@ fn attribute(
         }
         return Ok(());
     }
-    let qualified_size = prefix.len()
+    let qualified_size = prefix
+        .len()
         .checked_add(name.len())
         .and_then(|size| size.checked_add(1))
         .ok_or(ParseError::TooLarge)?;
@@ -515,25 +534,46 @@ fn finish_document(stack: Vec<Frame>, document: Document) -> Result<Document, Pa
     let mut vertex_positions = BTreeSet::new();
     for (index, vertex) in document.vertices.iter().enumerate() {
         let identity_fields = [
-            vertex.account.as_deref().ok_or(ParseError::InvalidTopology)?,
-            vertex.region.as_deref().ok_or(ParseError::InvalidTopology)?,
+            vertex
+                .account
+                .as_deref()
+                .ok_or(ParseError::InvalidTopology)?,
+            vertex
+                .region
+                .as_deref()
+                .ok_or(ParseError::InvalidTopology)?,
             vertex.kind.as_deref().ok_or(ParseError::InvalidTopology)?,
             vertex.value.as_deref().ok_or(ParseError::InvalidTopology)?,
         ];
         if vertex.id != identity_components_id("n", identity_fields) {
             return Err(ParseError::InvalidTopology);
         }
-        let geometry = vertex.geometry.as_ref().ok_or(ParseError::InvalidTopology)?;
-        let x = geometry.x.as_deref().and_then(|value| value.parse::<usize>().ok());
-        let y = geometry.y.as_deref().and_then(|value| value.parse::<usize>().ok());
-        let expected_x = index.checked_rem(64).and_then(|column| column.checked_mul(COLUMN_PITCH));
-        let expected_y = index.checked_div(64).and_then(|row| row.checked_mul(ROW_PITCH));
+        let geometry = vertex
+            .geometry
+            .as_ref()
+            .ok_or(ParseError::InvalidTopology)?;
+        let x = geometry
+            .x
+            .as_deref()
+            .and_then(|value| value.parse::<usize>().ok());
+        let y = geometry
+            .y
+            .as_deref()
+            .and_then(|value| value.parse::<usize>().ok());
+        let expected_x = index
+            .checked_rem(64)
+            .and_then(|column| column.checked_mul(COLUMN_PITCH));
+        let expected_y = index
+            .checked_div(64)
+            .and_then(|row| row.checked_mul(ROW_PITCH));
         let expected_right = expected_x.and_then(|left| left.checked_add(NODE_WIDTH));
-        let next_expected_left = index.checked_add(1)
+        let next_expected_left = index
+            .checked_add(1)
             .filter(|next| next % 64 != 0)
             .and_then(|next| (next % 64).checked_mul(COLUMN_PITCH));
         let expected_bottom = expected_y.and_then(|top| top.checked_add(NODE_HEIGHT));
-        let next_row_top = index.checked_add(1)
+        let next_row_top = index
+            .checked_add(1)
             .filter(|next| next % 64 == 0)
             .and_then(|next| (next / 64).checked_mul(ROW_PITCH));
         let row_wraps_after = index.checked_add(1).is_some_and(|next| next % 64 == 0);
@@ -545,20 +585,24 @@ fn finish_document(stack: Vec<Frame>, document: Document) -> Result<Document, Pa
             || y.is_none()
             || x != expected_x
             || y != expected_y
-            || geometry.width.as_deref().and_then(|value| value.parse::<usize>().ok())
+            || geometry
+                .width
+                .as_deref()
+                .and_then(|value| value.parse::<usize>().ok())
                 != Some(NODE_WIDTH)
-            || geometry.height.as_deref().and_then(|value| value.parse::<usize>().ok())
+            || geometry
+                .height
+                .as_deref()
+                .and_then(|value| value.parse::<usize>().ok())
                 != Some(NODE_HEIGHT)
             || geometry.relative.is_some()
             || geometry.as_geometry.as_deref() != Some("geometry")
             || !vertex_positions.insert((x, y))
-            || expected_right.is_none_or(|right| {
-                next_expected_left.is_some_and(|next_left| right > next_left)
-            })
+            || expected_right
+                .is_none_or(|right| next_expected_left.is_some_and(|next_left| right > next_left))
             || (row_wraps_after
-                && expected_bottom.is_none_or(|bottom| {
-                    next_row_top.is_none_or(|next_top| bottom > next_top)
-                }))
+                && expected_bottom
+                    .is_none_or(|bottom| next_row_top.is_none_or(|next_top| bottom > next_top)))
         {
             return Err(ParseError::InvalidTopology);
         }
@@ -569,21 +613,31 @@ fn finish_document(stack: Vec<Frame>, document: Document) -> Result<Document, Pa
             return Err(ParseError::InvalidTopology);
         }
         if edge.evidence_keys.iter().any(|key| {
-            key.is_empty() || key.len() > 128 || !key.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
+            key.is_empty()
+                || key.len() > 128
+                || !key.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
         }) {
             return Err(ParseError::InvalidTopology);
         }
         let resolution_valid = matches!(
             edge.resolution.as_deref(),
-            Some("verified-resolved" | "unverified-resolved" | "verified-ambiguous"
-                | "unverified-ambiguous" | "unresolved")
+            Some(
+                "verified-resolved"
+                    | "unverified-resolved"
+                    | "verified-ambiguous"
+                    | "unverified-ambiguous"
+                    | "unresolved"
+            )
         );
         let target_identity_count = [
             edge.target_account.is_some(),
             edge.target_region.is_some(),
             edge.target_kind.is_some(),
             edge.target_value.is_some(),
-        ].into_iter().filter(|present| *present).count();
+        ]
+        .into_iter()
+        .filter(|present| *present)
+        .count();
         let target_evidence_valid = if edge.target.is_some() {
             target_identity_count == 0
         } else {
@@ -596,14 +650,21 @@ fn finish_document(stack: Vec<Frame>, document: Document) -> Result<Document, Pa
             || (edge.resolution.as_deref() == Some("verified-ambiguous") && edge.target.is_some())
             || (edge.resolution.as_deref() == Some("unverified-ambiguous") && edge.target.is_some())
             || (edge.resolution.as_deref() == Some("unresolved") && edge.target.is_some())
-            || edge.provenance.as_deref().is_none_or(|value| !matches!(value, "model" | "reviewed-rule" | "inferred-exact"))
+            || edge
+                .provenance
+                .as_deref()
+                .is_none_or(|value| !matches!(value, "model" | "reviewed-rule" | "inferred-exact"))
             || !target_evidence_valid
             || edge.evidence_keys.is_empty()
             || edge.evidence_keys.len() > MAX_EDGE_EVIDENCE_KEYS
-            || (matches!(edge.resolution.as_deref(), Some("verified-ambiguous" | "unverified-ambiguous"))
-                && !(2..=MAX_EDGE_CANDIDATES).contains(&edge.candidates.len()))
-            || (!matches!(edge.resolution.as_deref(), Some("verified-ambiguous" | "unverified-ambiguous"))
-                && !edge.candidates.is_empty())
+            || (matches!(
+                edge.resolution.as_deref(),
+                Some("verified-ambiguous" | "unverified-ambiguous")
+            ) && !(2..=MAX_EDGE_CANDIDATES).contains(&edge.candidates.len()))
+            || (!matches!(
+                edge.resolution.as_deref(),
+                Some("verified-ambiguous" | "unverified-ambiguous")
+            ) && !edge.candidates.is_empty())
             || !candidates_are_canonical(&edge.candidates)?
             || geometry.relative.as_deref() != Some("1")
             || geometry.as_geometry.as_deref() != Some("geometry")
@@ -623,17 +684,26 @@ fn finish_document(stack: Vec<Frame>, document: Document) -> Result<Document, Pa
             .as_ref()
             .is_some_and(|target| document.vertex_ids.contains(target));
         let unresolved_target = edge.target.is_none()
-            && matches!(edge.resolution.as_deref(), Some("verified-ambiguous" | "unresolved" | "unverified-resolved" | "unverified-ambiguous"))
+            && matches!(
+                edge.resolution.as_deref(),
+                Some(
+                    "verified-ambiguous"
+                        | "unresolved"
+                        | "unverified-resolved"
+                        | "unverified-ambiguous"
+                )
+            )
             && edge.target_account.is_some()
             && edge.target_region.is_some()
             && edge.target_kind.is_some()
             && edge.target_value.is_some();
         if !source_exists
             || !(target_exists || unresolved_target)
-            || (edge.target.is_some() && (edge.target_account.is_some()
-                || edge.target_region.is_some()
-                || edge.target_kind.is_some()
-                || edge.target_value.is_some()))
+            || (edge.target.is_some()
+                && (edge.target_account.is_some()
+                    || edge.target_region.is_some()
+                    || edge.target_kind.is_some()
+                    || edge.target_value.is_some()))
         {
             return Err(ParseError::InvalidTopology);
         }
@@ -672,12 +742,15 @@ pub(crate) fn parse(xml: &str) -> Result<Document, ParseError> {
             | Token::DtdEnd { .. } => return Err(ParseError::UnsupportedMarkup),
             Token::ElementStart { prefix, local, .. } => {
                 if stack.is_empty() {
-                    if document.model_root || local.as_str() != "mxGraphModel" || !prefix.is_empty() {
+                    if document.model_root || local.as_str() != "mxGraphModel" || !prefix.is_empty()
+                    {
                         return Err(ParseError::Malformed);
                     }
                     document.model_root = true;
                 } else if stack.len() == 1
-                    && (stack.last().is_none_or(|frame| frame.name != "mxGraphModel")
+                    && (stack
+                        .last()
+                        .is_none_or(|frame| frame.name != "mxGraphModel")
                         || local.as_str() != "root")
                 {
                     return Err(ParseError::Malformed);
@@ -697,7 +770,12 @@ pub(crate) fn parse(xml: &str) -> Result<Document, ParseError> {
                 begin_element(&mut stack, prefix.as_str(), local.as_str(), tokens)?;
                 attributes = 0;
             }
-            Token::Attribute { prefix, local, value, .. } => attribute(
+            Token::Attribute {
+                prefix,
+                local,
+                value,
+                ..
+            } => attribute(
                 &mut stack,
                 &mut document,
                 prefix.as_str(),
@@ -750,4 +828,3 @@ fn identity_components_id(prefix: &str, fields: [&str; 4]) -> String {
     }
     result
 }
-

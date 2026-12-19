@@ -8,10 +8,10 @@ use inventory_assessment::iac::terraform_state::{
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
-#[path = "aii06/coverage_metadata.rs"]
-mod coverage_metadata;
 #[path = "aii06/consumer_context.rs"]
 mod consumer_context;
+#[path = "aii06/coverage_metadata.rs"]
+mod coverage_metadata;
 #[path = "aii06/resource_identity.rs"]
 mod resource_identity;
 #[path = "aii06/wire_v4.rs"]
@@ -194,8 +194,7 @@ fn terraform_version_signed_component_bounds_preserve_prerelease_and_recover() {
     ] {
         let lineage = format!("lineage-version-bound-{serial}");
         let id = format!("version-bound-bucket-{serial}");
-        let accepted_bytes =
-            state_with_terraform_version(serial, &lineage, &id, accepted_version);
+        let accepted_bytes = state_with_terraform_version(serial, &lineage, &id, accepted_version);
         let accepted = classify_state_source(StateFileEvidence::Readable(&accepted_bytes));
         assert_exact_single_resource_state(&accepted, serial, &lineage, "assets", &id);
 
@@ -203,9 +202,7 @@ fn terraform_version_signed_component_bounds_preserve_prerelease_and_recover() {
             state_with_terraform_version(serial, &lineage, &id, overflowing_version);
         assert_eq!(
             classify_state_source(StateFileEvidence::Readable(&overflowing_bytes)),
-            TerraformCoverage::Failed(CoverageFailure::InvalidState(
-                TfStateError::MalformedState
-            ))
+            TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState))
         );
 
         let recovered_serial = serial + 100;
@@ -240,21 +237,15 @@ fn terraform_version_signed_component_bounds_preserve_prerelease_and_recover() {
     ] {
         let lineage = format!("lineage-version-sign-{serial}");
         let id = format!("version-sign-bucket-{serial}");
-        let accepted_bytes = state_with_terraform_version(
-            serial,
-            &lineage,
-            &id,
-            "1.2.3-beta.2+build.7",
-        );
+        let accepted_bytes =
+            state_with_terraform_version(serial, &lineage, &id, "1.2.3-beta.2+build.7");
         let accepted = classify_state_source(StateFileEvidence::Readable(&accepted_bytes));
         assert_exact_single_resource_state(&accepted, serial, &lineage, "assets", &id);
 
         let invalid_bytes = state_with_terraform_version(serial, &lineage, &id, invalid_version);
         assert_eq!(
             classify_state_source(StateFileEvidence::Readable(&invalid_bytes)),
-            TerraformCoverage::Failed(CoverageFailure::InvalidState(
-                TfStateError::MalformedState
-            )),
+            TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState)),
             "signed version component {invalid_version:?} must be rejected"
         );
 
@@ -285,7 +276,11 @@ fn readable_state_is_complete_for_its_exact_artifact_and_repeatable() {
     let first = classify_state_source(StateFileEvidence::Readable(&bytes));
     assert_eq!(first, TerraformCoverage::Complete(expected));
     assert_exact_single_resource_state(
-        &first, 42, "lineage-assessment-01", "assets", "assessment-assets",
+        &first,
+        42,
+        "lineage-assessment-01",
+        "assets",
+        "assessment-assets",
     );
     assert_eq!(
         classify_state_source(StateFileEvidence::Readable(&bytes)),
@@ -475,7 +470,12 @@ fn sensitive_numeric_indices_cover_cty_bounds_without_leaks_or_stale_adoption() 
             let secret_id = format!("AI06_SECRET_ACCEPTED_INDEX_{serial}");
             let lineage = format!("lineage-sensitive-index-accepted-{serial}");
             let bytes = state_with_sensitive_numeric_index(
-                typed, numeric_string, token, serial, &lineage, &secret_id,
+                typed,
+                numeric_string,
+                token,
+                serial,
+                &lineage,
+                &secret_id,
             );
             let accepted = classify_state_source(StateFileEvidence::Readable(&bytes));
             assert!(matches!(
@@ -508,9 +508,7 @@ fn sensitive_numeric_indices_cover_cty_bounds_without_leaks_or_stale_adoption() 
         let rejected = classify_state_source(StateFileEvidence::Readable(&malformed));
         assert_eq!(
             rejected,
-            TerraformCoverage::Failed(CoverageFailure::InvalidState(
-                TfStateError::MalformedState
-            ))
+            TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState))
         );
         assert!(!format!("{rejected:?}").contains(&secret_id));
         assert!(!format!("{rejected:?}").contains(token));
@@ -640,11 +638,13 @@ fn instance_expansion_limit_accepts_unique_instances_and_rejects_one_more() {
             .into_iter()
             .map(|(name, count)| {
                 let instances = (0..count)
-                    .map(|index| json!({
-                        "schema_version": 0,
-                        "index_key": index,
-                        "attributes": {"id": format!("bucket-{name}-{index}")}
-                    }))
+                    .map(|index| {
+                        json!({
+                            "schema_version": 0,
+                            "index_key": index,
+                            "attributes": {"id": format!("bucket-{name}-{index}")}
+                        })
+                    })
                     .collect::<Vec<_>>();
                 json!({
                     "mode": "managed",
@@ -673,12 +673,22 @@ fn instance_expansion_limit_accepts_unique_instances_and_rejects_one_more() {
     let resources = state.state().resources();
     assert_eq!(resources.len(), MAX_STATE_INSTANCES);
     assert_eq!(resources[0].address(), "aws_s3_bucket.first[0]");
-    assert_eq!(resources[0].id().map(String::as_str), Some("bucket-first-0"));
-    assert_eq!(resources[first_count - 1].address(), &format!("aws_s3_bucket.first[{}]", first_count - 1));
+    assert_eq!(
+        resources[0].id().map(String::as_str),
+        Some("bucket-first-0")
+    );
+    assert_eq!(
+        resources[first_count - 1].address(),
+        &format!("aws_s3_bucket.first[{}]", first_count - 1)
+    );
     assert_eq!(resources[first_count].address(), "aws_s3_bucket.second[0]");
-    assert_eq!(resources[MAX_STATE_INSTANCES - 1].address(), &format!(
-        "aws_s3_bucket.second[{}]", MAX_STATE_INSTANCES - first_count - 1
-    ));
+    assert_eq!(
+        resources[MAX_STATE_INSTANCES - 1].address(),
+        &format!(
+            "aws_s3_bucket.second[{}]",
+            MAX_STATE_INSTANCES - first_count - 1
+        )
+    );
 
     let over_limit = make_state(MAX_STATE_INSTANCES - first_count + 1);
     assert_eq!(
@@ -735,10 +745,22 @@ fn state_json_value_limit_accepts_exact_limit_and_rejects_one_more() {
         panic!("state values split across resources must complete at the exact limit");
     };
     assert_eq!(state.state().resources().len(), 2);
-    assert_eq!(state.state().resources()[0].address(), "aws_s3_bucket.padding_first[0]");
-    assert_eq!(state.state().resources()[0].id().map(String::as_str), Some("padding-first-id"));
-    assert_eq!(state.state().resources()[1].address(), "aws_s3_bucket.padding_second[0]");
-    assert_eq!(state.state().resources()[1].id().map(String::as_str), Some("padding-second-id"));
+    assert_eq!(
+        state.state().resources()[0].address(),
+        "aws_s3_bucket.padding_first[0]"
+    );
+    assert_eq!(
+        state.state().resources()[0].id().map(String::as_str),
+        Some("padding-first-id")
+    );
+    assert_eq!(
+        state.state().resources()[1].address(),
+        "aws_s3_bucket.padding_second[0]"
+    );
+    assert_eq!(
+        state.state().resources()[1].id().map(String::as_str),
+        Some("padding-second-id")
+    );
 
     let over_limit = state_with_value_count(MAX_STATE_JSON_VALUES + 1);
     assert!(over_limit.len() <= MAX_STATE_BYTES);

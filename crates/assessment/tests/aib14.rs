@@ -34,8 +34,8 @@ fn row<'a>(
         amount: Some(amount),
         currency: Some(currency),
         resource_id: None,
-    
-bedrock_model: None,
+
+        bedrock_model: None,
     }
 }
 

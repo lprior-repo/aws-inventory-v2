@@ -635,7 +635,10 @@ fn custom_oracle_displaced_release_tag_rejects_and_recovers_through_the_calendar
         rds_adapter::consume_rds_row(&team_cev, &mut published),
         Ok(())
     );
-    assert_eq!(published, [expected_standard, expected_extended, expected_cev]);
+    assert_eq!(
+        published,
+        [expected_standard, expected_extended, expected_cev]
+    );
     Ok(())
 }
 
@@ -811,7 +814,8 @@ fn synthetic_sqlserver_developer_cevs_and_published_v1_recover_through_the_calen
 }
 
 #[test]
-fn synthetic_sqlserver_cev_boundaries_use_a_50_byte_suffix_and_60_byte_total() -> Result<(), Box<dyn Error>> {
+fn synthetic_sqlserver_cev_boundaries_use_a_50_byte_suffix_and_60_byte_total()
+-> Result<(), Box<dyn Error>> {
     let date = Date::from_calendar_date(2031, Month::April, 5)?;
     for engine in ["sqlserver-dev-ee", "sqlserver-dev-se"] {
         let realistic_51_byte_version = format!("17.00.4075.5.{}", "a".repeat(38));

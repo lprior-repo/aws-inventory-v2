@@ -29,8 +29,8 @@ fn cur2_row<'a>(
         amount: Some(amount),
         currency: Some(currency),
         resource_id,
-    
-bedrock_model: None,
+
+        bedrock_model: None,
     }
 }
 
@@ -386,7 +386,10 @@ fn different_usage_intervals_do_not_receive_linked_discount() {
     let result = allocate(72, &rows).expect("matching later usage receives discount");
     assert_eq!(result.allocations().len(), 1);
     assert_eq!(result.allocations()[0].row_number(), 74);
-    assert_eq!(result.allocations()[0].amount().scaled_units(), -100_000_000_000);
+    assert_eq!(
+        result.allocations()[0].amount().scaled_units(),
+        -100_000_000_000
+    );
     assert_eq!(result.remainder().scaled_units(), 0);
 
     let zero_denominator = Cur2ExportRow {
@@ -418,7 +421,8 @@ fn different_usage_intervals_do_not_receive_linked_discount() {
         ..later_usage
     };
     let recovery_rows = [source, earlier_usage, positive_denominator];
-    let recovered = allocate(72, &recovery_rows).expect("positive denominator restores valid match");
+    let recovered =
+        allocate(72, &recovery_rows).expect("positive denominator restores valid match");
     assert_eq!(recovered.allocations().len(), 1);
     assert_eq!(recovered.allocations()[0].row_number(), 74);
     assert_eq!(recovered.remainder().scaled_units(), 0);

@@ -75,9 +75,9 @@ impl StandaloneTransport {
         config.validate()?;
         let dispatch = inventory_sdk_runtime::dispatch::Gate::new();
         let mut http_options = transport_options(&config, connect_timeout).await?;
-        http_options.upstream = dispatch.pressure().filter(|_| {
-            config.endpoint.is_none() && config.regional_emulators.is_none()
-        });
+        http_options.upstream = dispatch
+            .pressure()
+            .filter(|_| config.endpoint.is_none() && config.regional_emulators.is_none());
         let http_client = shared_http_client(http_options).map_err(SweepError::Api)?;
         Ok(Self {
             config,
@@ -159,8 +159,9 @@ impl Resources {
             None => ApiExecutor::new(settings)?.with_hedging(),
         };
         let home = match config.regional_emulators.as_ref() {
-            Some(routes) => RegionId::parse(routes.home_region())
-                .map_err(|_| SweepError::InvalidConfig("regional emulator home region is invalid"))?,
+            Some(routes) => RegionId::parse(routes.home_region()).map_err(|_| {
+                SweepError::InvalidConfig("regional emulator home region is invalid")
+            })?,
             None => RegionId::parse(credentials.region())
                 .map_err(|_| SweepError::InvalidConfig("profile region is invalid"))?,
         };
@@ -392,10 +393,13 @@ async fn seed_and_drain(
 ) -> Result<SweepSummary, SweepError> {
     let started = Instant::now();
     let regions = discover.await?;
-    let enabled_regions = regions.iter().filter_map(|region| match region {
-        Region::Global => None,
-        Region::Regional(region) => Some(region.as_str().to_owned()),
-    }).collect::<std::collections::BTreeSet<_>>();
+    let enabled_regions = regions
+        .iter()
+        .filter_map(|region| match region {
+            Region::Global => None,
+            Region::Regional(region) => Some(region.as_str().to_owned()),
+        })
+        .collect::<std::collections::BTreeSet<_>>();
     let roots = seed_enumerations(context, sweep, &regions, |hosts| {
         drop(inventory_sdk_runtime::prefetch_dns(hosts));
     })

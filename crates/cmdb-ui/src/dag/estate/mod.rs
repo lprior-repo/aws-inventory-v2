@@ -52,9 +52,16 @@ script_mod! {
 pub enum EstateState<'a> {
     Loading,
     Failed(&'a str),
-    FailedWithUnverified { error: &'a str, unknown: u64, unreadable: u64 },
+    FailedWithUnverified {
+        error: &'a str,
+        unknown: u64,
+        unreadable: u64,
+    },
     Ready,
-    ReadyWithUnverified { unknown: u64, unreadable: u64 },
+    ReadyWithUnverified {
+        unknown: u64,
+        unreadable: u64,
+    },
 }
 
 /// Emitted when a dot is clicked (`open: false`) or double-clicked
@@ -199,7 +206,11 @@ fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
             append_excluded(&mut message, estate.excluded);
             message
         }
-        EstateState::FailedWithUnverified { error, unknown, unreadable } => {
+        EstateState::FailedWithUnverified {
+            error,
+            unknown,
+            unreadable,
+        } => {
             let mut message = format!("{error} · {unknown} unknown · {unreadable} unreadable");
             append_excluded(&mut message, estate.excluded);
             message
@@ -209,12 +220,20 @@ fn estate_message(state: EstateState<'_>, estate: &Estate) -> String {
             append_excluded(&mut message, estate.excluded);
             message
         }
-        EstateState::ReadyWithUnverified { unknown, unreadable } if estate.nodes.is_empty() => {
-            let mut message = format!("No deployed resources verified in this snapshot · {unknown} unknown · {unreadable} unreadable");
+        EstateState::ReadyWithUnverified {
+            unknown,
+            unreadable,
+        } if estate.nodes.is_empty() => {
+            let mut message = format!(
+                "No deployed resources verified in this snapshot · {unknown} unknown · {unreadable} unreadable"
+            );
             append_excluded(&mut message, estate.excluded);
             message
         }
-        EstateState::ReadyWithUnverified { unknown, unreadable } => {
+        EstateState::ReadyWithUnverified {
+            unknown,
+            unreadable,
+        } => {
             let mut message = format!("{unknown} unknown · {unreadable} unreadable");
             append_excluded(&mut message, estate.excluded);
             message

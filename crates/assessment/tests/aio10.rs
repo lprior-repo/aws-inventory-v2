@@ -1052,7 +1052,6 @@ fn offset_rollover_beyond_year_9999_is_known_but_undated_in_calendar() {
     assert_eq!(recovered_calendar, calendar);
 }
 
-
 #[test]
 fn undated_shifted_certificate_ties_have_permutation_independent_order() {
     let expiry = |certificate_id: &str, source: &str, not_after: Option<&str>| {
@@ -1206,13 +1205,19 @@ fn assert_shifted_calendar(expiries: &[certificate_expiry::CertificateExpiry]) {
             inventory_assessment::ops::maintenance_calendar::UndatedCause::UnrepresentableInstant,
         ),
     ];
-    let cause_ordered_first = forward.undated().first().expect("unknown expiry sorts first");
+    let cause_ordered_first = forward
+        .undated()
+        .first()
+        .expect("unknown expiry sorts first");
     assert_eq!(cause_ordered_first.cause, UndatedCause::UnknownExpiry);
     assert_eq!(
         cause_ordered_first.target,
         CalendarTarget::Certificate("cert-z")
     );
-    let target_ordered_first = forward.undated().get(1).expect("shifted expiry sorts second");
+    let target_ordered_first = forward
+        .undated()
+        .get(1)
+        .expect("shifted expiry sorts second");
     assert_eq!(
         target_ordered_first.cause,
         UndatedCause::UnrepresentableInstant
@@ -1221,8 +1226,7 @@ fn assert_shifted_calendar(expiries: &[certificate_expiry::CertificateExpiry]) {
         target_ordered_first.target,
         CalendarTarget::Certificate("cert-a")
     );
-    for (signal, (certificate_id, instant, cause)) in
-        forward.undated().iter().zip(expected_undated)
+    for (signal, (certificate_id, instant, cause)) in forward.undated().iter().zip(expected_undated)
     {
         assert_eq!(signal.source_id, "acm:certificate:shifted");
         assert_eq!(signal.instant, instant);

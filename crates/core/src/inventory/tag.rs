@@ -170,7 +170,6 @@ impl TagObservation {
     pub fn observed_sweep(&self) -> Option<&ResourceId> {
         self.observed_sweep.as_ref()
     }
-
 }
 
 #[cfg(test)]
@@ -190,7 +189,10 @@ mod tests {
     fn observed_event_time_is_validated_and_survives_cloning() -> Result<(), InventoryError> {
         let observation = TagObservation::new(key()?, TagCoverage::Complete, Vec::new())?;
         assert_eq!(observation.observed_at_ms(), None);
-        assert!(matches!(observation.clone().with_observed_at_ms(-1), Err(InventoryError::Time)));
+        assert!(matches!(
+            observation.clone().with_observed_at_ms(-1),
+            Err(InventoryError::Time)
+        ));
         let observed = observation.with_observed_at_ms(99)?;
         assert_eq!(observed.observed_at_ms(), Some(99));
         assert_eq!(observed.clone().observed_at_ms(), Some(99));

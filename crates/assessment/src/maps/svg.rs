@@ -1,4 +1,6 @@
-use super::graph::{CanonicalGraph, MAX_GRAPH_EDGES, MAX_GRAPH_EVIDENCE, MAX_GRAPH_NODES, SnapshotCoverage};
+use super::graph::{
+    CanonicalGraph, MAX_GRAPH_EDGES, MAX_GRAPH_EVIDENCE, MAX_GRAPH_NODES, SnapshotCoverage,
+};
 use super::layout::LayoutError;
 use super::scene::{ExportScene, SceneRoute, prepare_scene};
 use crate::evidence::fact::{AmountBasis, Eligibility, Finding, ResourceScope};
@@ -10,14 +12,18 @@ pub(crate) mod identity;
 mod labels;
 mod metrics;
 use identity::{edge_identity_id, finding_identity_id, node_identity_id, provenance_identity_id};
-use metrics::{canvas_size, finding_height, finding_text_width, finding_width, reference_y, text_display_width};
-use labels::{coverage_label, escaped_bytes, hex_digit, next_action_label, reason_label, status_class, status_label, write_hex};
+use labels::{
+    coverage_label, escaped_bytes, hex_digit, next_action_label, reason_label, status_class,
+    status_label, write_hex,
+};
+use metrics::{
+    canvas_size, finding_height, finding_text_width, finding_width, reference_y, text_display_width,
+};
 pub const MAX_SVG_NODES: usize = MAX_GRAPH_NODES;
 pub const MAX_SVG_EDGES: usize = MAX_GRAPH_EDGES;
 pub const MAX_SVG_FINDINGS: usize = MAX_GRAPH_EVIDENCE;
 pub const MAX_SVG_LABEL_BYTES: usize = 1_048_576;
 pub const MAX_SVG_OUTPUT_BYTES: usize = 8_388_608;
-
 
 const NODE_WIDTH: usize = 360;
 const NODE_X_STEP: usize = 440;
@@ -101,20 +107,34 @@ pub enum RenderError {
     Layout(#[from] LayoutError),
 }
 
-pub fn render_svg(
-    graph: &CanonicalGraph<'_>,
-    limits: RenderLimits,
-) -> Result<String, RenderError> {
+pub fn render_svg(graph: &CanonicalGraph<'_>, limits: RenderLimits) -> Result<String, RenderError> {
     let limits = limits.bounded();
     let (scene, dimensions) = prepare_svg(graph, limits)?;
     let mut counter = ByteCounter::default();
-    render_document(&mut counter, &scene, graph.evidence(), graph.coverage(), dimensions)?;
+    render_document(
+        &mut counter,
+        &scene,
+        graph.evidence(),
+        graph.coverage(),
+        dimensions,
+    )?;
     if !decision::within_limit(counter.0, limits.max_output_bytes) {
-        return Err(RenderError::OutputLimitExceeded { actual: counter.0, limit: limits.max_output_bytes });
+        return Err(RenderError::OutputLimitExceeded {
+            actual: counter.0,
+            limit: limits.max_output_bytes,
+        });
     }
     let mut output = String::new();
-    output.try_reserve_exact(counter.0).map_err(|_| RenderError::Allocation)?;
-    render_document(&mut output, &scene, graph.evidence(), graph.coverage(), dimensions)?;
+    output
+        .try_reserve_exact(counter.0)
+        .map_err(|_| RenderError::Allocation)?;
+    render_document(
+        &mut output,
+        &scene,
+        graph.evidence(),
+        graph.coverage(),
+        dimensions,
+    )?;
     if output.len() != counter.0 {
         return Err(RenderError::SizeOverflow);
     }
@@ -133,11 +153,34 @@ pub fn preflight_svg_dimensions(
     limits: RenderLimits,
 ) -> Result<(usize, usize), RenderError> {
     let limits = limits.bounded();
-    check_count(graph.nodes().len(), limits.max_nodes, RenderError::NodeLimitExceeded { actual: graph.nodes().len(), limit: limits.max_nodes })?;
-    check_count(graph.edges().len(), limits.max_edges, RenderError::EdgeLimitExceeded { actual: graph.edges().len(), limit: limits.max_edges })?;
-    check_count(graph.evidence().len(), limits.max_findings, RenderError::FindingLimitExceeded { actual: graph.evidence().len(), limit: limits.max_findings })?;
+    check_count(
+        graph.nodes().len(),
+        limits.max_nodes,
+        RenderError::NodeLimitExceeded {
+            actual: graph.nodes().len(),
+            limit: limits.max_nodes,
+        },
+    )?;
+    check_count(
+        graph.edges().len(),
+        limits.max_edges,
+        RenderError::EdgeLimitExceeded {
+            actual: graph.edges().len(),
+            limit: limits.max_edges,
+        },
+    )?;
+    check_count(
+        graph.evidence().len(),
+        limits.max_findings,
+        RenderError::FindingLimitExceeded {
+            actual: graph.evidence().len(),
+            limit: limits.max_findings,
+        },
+    )?;
     if graph.coverage() != SnapshotCoverage::Complete {
-        return Err(RenderError::Layout(LayoutError::CoverageUnavailable(graph.coverage())));
+        return Err(RenderError::Layout(LayoutError::CoverageUnavailable(
+            graph.coverage(),
+        )));
     }
     metrics::preflight_canvas_size(graph, graph.evidence())
 }
@@ -149,9 +192,18 @@ pub fn measure_svg(
     let limits = limits.bounded();
     let (scene, dimensions) = prepare_svg(graph, limits)?;
     let mut counter = ByteCounter::default();
-    render_document(&mut counter, &scene, graph.evidence(), graph.coverage(), dimensions)?;
+    render_document(
+        &mut counter,
+        &scene,
+        graph.evidence(),
+        graph.coverage(),
+        dimensions,
+    )?;
     if !decision::within_limit(counter.0, limits.max_output_bytes) {
-        return Err(RenderError::OutputLimitExceeded { actual: counter.0, limit: limits.max_output_bytes });
+        return Err(RenderError::OutputLimitExceeded {
+            actual: counter.0,
+            limit: limits.max_output_bytes,
+        });
     }
     Ok((dimensions.0, dimensions.1))
 }
@@ -160,14 +212,38 @@ fn prepare_svg<'g>(
     graph: &CanonicalGraph<'g>,
     limits: RenderLimits,
 ) -> Result<(ExportScene<'g>, CanvasDimensions), RenderError> {
-    check_count(graph.nodes().len(), limits.max_nodes, RenderError::NodeLimitExceeded { actual: graph.nodes().len(), limit: limits.max_nodes })?;
-    check_count(graph.edges().len(), limits.max_edges, RenderError::EdgeLimitExceeded { actual: graph.edges().len(), limit: limits.max_edges })?;
-    check_count(graph.evidence().len(), limits.max_findings, RenderError::FindingLimitExceeded { actual: graph.evidence().len(), limit: limits.max_findings })?;
+    check_count(
+        graph.nodes().len(),
+        limits.max_nodes,
+        RenderError::NodeLimitExceeded {
+            actual: graph.nodes().len(),
+            limit: limits.max_nodes,
+        },
+    )?;
+    check_count(
+        graph.edges().len(),
+        limits.max_edges,
+        RenderError::EdgeLimitExceeded {
+            actual: graph.edges().len(),
+            limit: limits.max_edges,
+        },
+    )?;
+    check_count(
+        graph.evidence().len(),
+        limits.max_findings,
+        RenderError::FindingLimitExceeded {
+            actual: graph.evidence().len(),
+            limit: limits.max_findings,
+        },
+    )?;
     let scene = prepare_scene(graph)?;
     validate_scene(&scene)?;
     let labels = label_bytes(&scene, graph.evidence())?;
     if !decision::within_limit(labels, limits.max_label_bytes) {
-        return Err(RenderError::LabelLimitExceeded { actual: labels, limit: limits.max_label_bytes });
+        return Err(RenderError::LabelLimitExceeded {
+            actual: labels,
+            limit: limits.max_label_bytes,
+        });
     }
     let dimensions = scene_canvas_size(&scene, graph.evidence())?;
     Ok((scene, dimensions))
@@ -183,7 +259,11 @@ fn snapshot_coverage_label(coverage: SnapshotCoverage) -> &'static str {
 }
 
 fn check_count(actual: usize, limit: usize, error: RenderError) -> Result<(), RenderError> {
-    if !decision::within_limit(actual, limit) { Err(error) } else { Ok(()) }
+    if !decision::within_limit(actual, limit) {
+        Err(error)
+    } else {
+        Ok(())
+    }
 }
 
 fn validate_scene(scene: &ExportScene<'_>) -> Result<(), RenderError> {
@@ -197,9 +277,17 @@ fn validate_scene(scene: &ExportScene<'_>) -> Result<(), RenderError> {
             let Resolution::Resolved(claimed) = route.edge().claimed_resolution() else {
                 return Err(RenderError::InvalidScene);
             };
-            if (claimed.account(), claimed.region(), claimed.kind(), claimed.id())
-                != (target.node().account.as_str(), target.node().region.as_str(), target.node().kind.as_str(), target.node().id.as_str())
-            {
+            if (
+                claimed.account(),
+                claimed.region(),
+                claimed.kind(),
+                claimed.id(),
+            ) != (
+                target.node().account.as_str(),
+                target.node().region.as_str(),
+                target.node().kind.as_str(),
+                target.node().id.as_str(),
+            ) {
                 return Err(RenderError::InvalidScene);
             }
         }
@@ -250,21 +338,35 @@ fn label_bytes(scene: &ExportScene<'_>, findings: &[&Finding]) -> Result<usize, 
 }
 
 fn validate_identity_characters(key: &ResourceKey) -> Result<(), RenderError> {
-    for value in [key.account.as_str(), key.region.as_str(), key.kind.as_str(), key.id.as_str()] {
+    for value in [
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
+    ] {
         validate_xml_text(value)?;
     }
     Ok(())
 }
 
 fn validate_endpoint_characters(endpoint: Endpoint<'_>) -> Result<(), RenderError> {
-    for value in [endpoint.account(), endpoint.region(), endpoint.kind(), endpoint.id()] {
+    for value in [
+        endpoint.account(),
+        endpoint.region(),
+        endpoint.kind(),
+        endpoint.id(),
+    ] {
         validate_xml_text(value)?;
     }
     Ok(())
 }
 
 fn validate_xml_text(value: &str) -> Result<(), RenderError> {
-    if value.chars().all(xml_10_character) { Ok(()) } else { Err(RenderError::InvalidXmlCharacter) }
+    if value.chars().all(xml_10_character) {
+        Ok(())
+    } else {
+        Err(RenderError::InvalidXmlCharacter)
+    }
 }
 
 fn validate_xml_bytes(value: &[u8]) -> Result<(), RenderError> {
@@ -277,7 +379,14 @@ fn validate_xml_bytes(value: &[u8]) -> Result<(), RenderError> {
 
 fn add_reference_labels(total: &mut usize, edge: &ReferenceOutcome<'_>) -> Result<(), RenderError> {
     let target = edge.target();
-    for value in [edge.relation(), edge.provenance().as_str(), target.account(), target.region(), target.kind(), target.value()] {
+    for value in [
+        edge.relation(),
+        edge.provenance().as_str(),
+        target.account(),
+        target.region(),
+        target.kind(),
+        target.value(),
+    ] {
         validate_xml_text(value)?;
         add_label(total, value.len())?;
     }
@@ -286,7 +395,12 @@ fn add_reference_labels(total: &mut usize, edge: &ReferenceOutcome<'_>) -> Resul
         add_label(total, kind.len())?;
     }
     for (mode, path, value) in std::iter::once((target.mode(), target.path(), target.value()))
-        .chain(target.components().iter().map(|term| (term.mode(), term.path(), term.value())))
+        .chain(
+            target
+                .components()
+                .iter()
+                .map(|term| (term.mode(), term.path(), term.value())),
+        )
     {
         add_label(total, mode_label(mode).len())?;
         validate_xml_text(value)?;
@@ -305,50 +419,100 @@ fn add_label(total: &mut usize, amount: usize) -> Result<(), RenderError> {
 
 fn identity_bytes(key: &ResourceKey) -> Result<usize, RenderError> {
     let mut total = 9usize;
-    for value in [key.account.as_str(), key.region.as_str(), key.kind.as_str(), key.id.as_str()] {
-        total = total.checked_add(value.len()).ok_or(RenderError::SizeOverflow)?;
+    for value in [
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
+    ] {
+        total = total
+            .checked_add(value.len())
+            .ok_or(RenderError::SizeOverflow)?;
     }
     Ok(total)
 }
 
 fn endpoint_bytes(endpoint: Endpoint<'_>) -> Result<usize, RenderError> {
     let mut total = 9usize;
-    for value in [endpoint.account(), endpoint.region(), endpoint.kind(), endpoint.id()] {
-        total = total.checked_add(value.len()).ok_or(RenderError::SizeOverflow)?;
+    for value in [
+        endpoint.account(),
+        endpoint.region(),
+        endpoint.kind(),
+        endpoint.id(),
+    ] {
+        total = total
+            .checked_add(value.len())
+            .ok_or(RenderError::SizeOverflow)?;
     }
     Ok(total)
 }
-
 
 fn render_document(
     output: &mut impl FmtWrite,
     scene: &ExportScene<'_>,
     findings: &[&Finding],
     coverage: SnapshotCoverage,
-    (width, height, node_height, row_step, graph_bottom, finding_start): (usize, usize, usize, usize, usize, usize),
+    (width, height, node_height, row_step, graph_bottom, finding_start): (
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+    ),
 ) -> Result<(), RenderError> {
-    output.write_str(SVG_START).map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str(SVG_START)
+        .map_err(|_| RenderError::SizeOverflow)?;
     write!(output, "{width}\" height=\"{height}\" data-snapshot-coverage=\"{}\" viewBox=\"0 0 {width} {height}", snapshot_coverage_label(coverage)).map_err(|_| RenderError::SizeOverflow)?;
-    output.write_str(SVG_STYLE).map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str(SVG_STYLE)
+        .map_err(|_| RenderError::SizeOverflow)?;
     render_edges(output, scene, node_height, row_step)?;
-    write!(output, "<text class=\"meta\" x=\"24\" y=\"18\">Snapshot coverage: {}</text>", snapshot_coverage_label(coverage)).map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "<text class=\"meta\" x=\"24\" y=\"18\">Snapshot coverage: {}</text>",
+        snapshot_coverage_label(coverage)
+    )
+    .map_err(|_| RenderError::SizeOverflow)?;
     if scene.nodes().next().is_none() && scene.routes().next().is_none() {
         output.write_str("<text id=\"empty-map\" class=\"meta\" x=\"24\" y=\"48\">Snapshot map with 0 resources and 0 relationships</text>").map_err(|_| RenderError::SizeOverflow)?;
     }
     for (node_index, node) in scene.nodes().enumerate() {
-        render_node(output, node.identity(), decision::element_ordinal(node_index), node.x(), node.y(), node_height, row_step)?;
+        render_node(
+            output,
+            node.identity(),
+            decision::element_ordinal(node_index),
+            node.x(),
+            node.y(),
+            node_height,
+            row_step,
+        )?;
     }
-    output.write_str(TOPOLOGY_END).map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str(TOPOLOGY_END)
+        .map_err(|_| RenderError::SizeOverflow)?;
     render_relationship_evidence(output, scene, graph_bottom)?;
     if !findings.is_empty() {
         render_evidence_header(output, finding_start)?;
     }
-    let mut finding_y = finding_start.checked_add(32).ok_or(RenderError::SizeOverflow)?;
+    let mut finding_y = finding_start
+        .checked_add(32)
+        .ok_or(RenderError::SizeOverflow)?;
     for (finding_index, finding) in findings.iter().enumerate() {
-        let rendered_height = render_finding(output, finding, decision::element_ordinal(finding_index), finding_y)?;
-        finding_y = finding_y.checked_add(rendered_height).ok_or(RenderError::SizeOverflow)?;
+        let rendered_height = render_finding(
+            output,
+            finding,
+            decision::element_ordinal(finding_index),
+            finding_y,
+        )?;
+        finding_y = finding_y
+            .checked_add(rendered_height)
+            .ok_or(RenderError::SizeOverflow)?;
     }
-    output.write_str(DOCUMENT_END).map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str(DOCUMENT_END)
+        .map_err(|_| RenderError::SizeOverflow)?;
     Ok(())
 }
 
@@ -359,7 +523,13 @@ fn render_edges(
     row_step: usize,
 ) -> Result<(), RenderError> {
     for (index, route) in scene.routes().enumerate() {
-        render_edge(output, &route, decision::element_ordinal(index), node_height, row_step)?;
+        render_edge(
+            output,
+            &route,
+            decision::element_ordinal(index),
+            node_height,
+            row_step,
+        )?;
     }
     Ok(())
 }
@@ -377,18 +547,29 @@ fn render_edge(
     render_edge_geometry(output, route, index, node_height, row_step)?;
     if route.destination().is_some() {
         escaped(output, route.edge().relation())?;
-        output.write_str("</text>").map_err(|_| RenderError::SizeOverflow)?;
+        output
+            .write_str("</text>")
+            .map_err(|_| RenderError::SizeOverflow)?;
     }
-    output.write_str("</g>").map_err(|_| RenderError::SizeOverflow)
+    output
+        .write_str("</g>")
+        .map_err(|_| RenderError::SizeOverflow)
 }
 
-fn render_edge_record(output: &mut impl FmtWrite, route: &SceneRoute<'_, '_>) -> Result<(), RenderError> {
+fn render_edge_record(
+    output: &mut impl FmtWrite,
+    route: &SceneRoute<'_, '_>,
+) -> Result<(), RenderError> {
     let source = route.source().ok_or(RenderError::InvalidScene)?.node();
     let edge = route.edge();
     escaped(output, edge.provenance().as_str())?;
-    output.write_str("\" data-relation=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-relation=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, edge.relation())?;
-    output.write_str("\" data-source=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-source=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped_identity(output, source)?;
     for (name, value) in [
         ("account", source.account.as_str()),
@@ -399,82 +580,163 @@ fn render_edge_record(output: &mut impl FmtWrite, route: &SceneRoute<'_, '_>) ->
         write!(output, "\" data-source-{name}=\"").map_err(|_| RenderError::SizeOverflow)?;
         escaped(output, value)?;
     }
-    write!(output, "\" data-target-kind=\"{}\" data-target-account=\"", if route.destination().is_some() { "resource" } else { "reference" }).map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "\" data-target-kind=\"{}\" data-target-account=\"",
+        if route.destination().is_some() {
+            "resource"
+        } else {
+            "reference"
+        }
+    )
+    .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, edge.target().account())?;
-    output.write_str("\" data-target-region=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-target-region=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, edge.target().region())?;
-    output.write_str("\" data-target-resource-kind=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-target-resource-kind=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, edge.target().kind())?;
-    output.write_str("\" data-target-value=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-target-value=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, edge.target().value())?;
-    output.write_str("\" data-claim-kind=\"").map_err(|_| RenderError::SizeOverflow)?;
-    output.write_str(claim_kind(edge.claimed_resolution())).map_err(|_| RenderError::SizeOverflow)?;
-    output.write_str("\"><title>").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-claim-kind=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str(claim_kind(edge.claimed_resolution()))
+        .map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\"><title>")
+        .map_err(|_| RenderError::SizeOverflow)?;
     render_edge_title(output, route)?;
     render_reference_metadata(output, edge)?;
     render_claim_metadata(output, edge.claimed_resolution())
 }
 
-fn render_reference_metadata(output: &mut impl FmtWrite, edge: &ReferenceOutcome<'_>) -> Result<(), RenderError> {
+fn render_reference_metadata(
+    output: &mut impl FmtWrite,
+    edge: &ReferenceOutcome<'_>,
+) -> Result<(), RenderError> {
     let target = edge.target();
-    output.write_str("</title><metadata data-reference-value=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("</title><metadata data-reference-value=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, target.value())?;
-    output.write_str("\"><reference-value>").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\"><reference-value>")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, target.value())?;
-    output.write_str("</reference-value><reference-scope account=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("</reference-value><reference-scope account=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, target.account())?;
-    output.write_str("\" region=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" region=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, target.region())?;
-    output.write_str("\" kind=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" kind=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, target.kind())?;
-    output.write_str("\" mode=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" mode=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, mode_label(target.mode()))?;
-    output.write_str("\" path=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" path=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     for (index, field) in target.path().iter().enumerate() {
-        if index > 0 { output.write_char('.').map_err(|_| RenderError::SizeOverflow)?; }
+        if index > 0 {
+            output
+                .write_char('.')
+                .map_err(|_| RenderError::SizeOverflow)?;
+        }
         write!(output, "{field}").map_err(|_| RenderError::SizeOverflow)?;
     }
-    output.write_str("\">").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\">")
+        .map_err(|_| RenderError::SizeOverflow)?;
     render_reference_components(output, edge)?;
-    output.write_str("</reference-scope></metadata>").map_err(|_| RenderError::SizeOverflow)
+    output
+        .write_str("</reference-scope></metadata>")
+        .map_err(|_| RenderError::SizeOverflow)
 }
 
-fn render_reference_components(output: &mut impl FmtWrite, edge: &ReferenceOutcome<'_>) -> Result<(), RenderError> {
+fn render_reference_components(
+    output: &mut impl FmtWrite,
+    edge: &ReferenceOutcome<'_>,
+) -> Result<(), RenderError> {
     for (index, component) in edge.target().components().iter().enumerate() {
-            write!(output, "<component index=\"{index}\" mode=\"{}\" path=\"", mode_label(component.mode())).map_err(|_| RenderError::SizeOverflow)?;
-            for (path_index, field) in component.path().iter().enumerate() {
-                if path_index > 0 { output.write_char('.').map_err(|_| RenderError::SizeOverflow)?; }
-                write!(output, "{field}").map_err(|_| RenderError::SizeOverflow)?;
+        write!(
+            output,
+            "<component index=\"{index}\" mode=\"{}\" path=\"",
+            mode_label(component.mode())
+        )
+        .map_err(|_| RenderError::SizeOverflow)?;
+        for (path_index, field) in component.path().iter().enumerate() {
+            if path_index > 0 {
+                output
+                    .write_char('.')
+                    .map_err(|_| RenderError::SizeOverflow)?;
             }
-            output.write_str("\" value=\"").map_err(|_| RenderError::SizeOverflow)?;
+            write!(output, "{field}").map_err(|_| RenderError::SizeOverflow)?;
+        }
+        output
+            .write_str("\" value=\"")
+            .map_err(|_| RenderError::SizeOverflow)?;
         escaped(output, component.value())?;
-        output.write_str("\"/>").map_err(|_| RenderError::SizeOverflow)?;
+        output
+            .write_str("\"/>")
+            .map_err(|_| RenderError::SizeOverflow)?;
     }
     for (index, kind) in edge.target().candidate_kinds().iter().enumerate() {
-        write!(output, "<candidate-kind index=\"{index}\">").map_err(|_| RenderError::SizeOverflow)?;
+        write!(output, "<candidate-kind index=\"{index}\">")
+            .map_err(|_| RenderError::SizeOverflow)?;
         escaped(output, kind)?;
-        output.write_str("</candidate-kind>").map_err(|_| RenderError::SizeOverflow)?;
+        output
+            .write_str("</candidate-kind>")
+            .map_err(|_| RenderError::SizeOverflow)?;
     }
     Ok(())
 }
 
-fn render_claim_metadata(output: &mut impl FmtWrite, resolution: &Resolution<'_>) -> Result<(), RenderError> {
+fn render_claim_metadata(
+    output: &mut impl FmtWrite,
+    resolution: &Resolution<'_>,
+) -> Result<(), RenderError> {
     match resolution {
         Resolution::Resolved(endpoint) => {
-            output.write_str("<metadata data-claim-kind=\"resolved\" data-claimed-endpoint=\"").map_err(|_| RenderError::SizeOverflow)?;
+            output
+                .write_str("<metadata data-claim-kind=\"resolved\" data-claimed-endpoint=\"")
+                .map_err(|_| RenderError::SizeOverflow)?;
             escaped_endpoint(output, *endpoint)?;
-            output.write_str("\"/>").map_err(|_| RenderError::SizeOverflow)
+            output
+                .write_str("\"/>")
+                .map_err(|_| RenderError::SizeOverflow)
         }
         Resolution::Ambiguous(candidates) => {
-            output.write_str("<metadata data-claim-kind=\"ambiguous\">").map_err(|_| RenderError::SizeOverflow)?;
+            output
+                .write_str("<metadata data-claim-kind=\"ambiguous\">")
+                .map_err(|_| RenderError::SizeOverflow)?;
             for (index, endpoint) in candidates.iter().enumerate() {
-                write!(output, "<candidate index=\"{index}\" endpoint=\"").map_err(|_| RenderError::SizeOverflow)?;
+                write!(output, "<candidate index=\"{index}\" endpoint=\"")
+                    .map_err(|_| RenderError::SizeOverflow)?;
                 escaped_endpoint(output, *endpoint)?;
-                output.write_str("\"/>").map_err(|_| RenderError::SizeOverflow)?;
+                output
+                    .write_str("\"/>")
+                    .map_err(|_| RenderError::SizeOverflow)?;
             }
-            output.write_str("</metadata>").map_err(|_| RenderError::SizeOverflow)
+            output
+                .write_str("</metadata>")
+                .map_err(|_| RenderError::SizeOverflow)
         }
-        Resolution::Unresolved => output.write_str("<metadata data-claim-kind=\"unresolved\"/>").map_err(|_| RenderError::SizeOverflow),
+        Resolution::Unresolved => output
+            .write_str("<metadata data-claim-kind=\"unresolved\"/>")
+            .map_err(|_| RenderError::SizeOverflow),
     }
 }
 
@@ -486,11 +748,32 @@ fn render_edge_geometry(
     row_step: usize,
 ) -> Result<(), RenderError> {
     let source = route.source().ok_or(RenderError::InvalidScene)?;
-    let source_x = source.x().checked_mul(NODE_X_STEP).and_then(|value| value.checked_add(24)).ok_or(RenderError::SizeOverflow)?;
-    let source_y = source.y().checked_mul(row_step).and_then(|value| value.checked_add(24)).and_then(|value| value.checked_add(node_height / 2)).ok_or(RenderError::SizeOverflow)?;
-    let from_x = source_x.checked_add(NODE_WIDTH).ok_or(RenderError::SizeOverflow)?;
+    let source_x = source
+        .x()
+        .checked_mul(NODE_X_STEP)
+        .and_then(|value| value.checked_add(24))
+        .ok_or(RenderError::SizeOverflow)?;
+    let source_y = source
+        .y()
+        .checked_mul(row_step)
+        .and_then(|value| value.checked_add(24))
+        .and_then(|value| value.checked_add(node_height / 2))
+        .ok_or(RenderError::SizeOverflow)?;
+    let from_x = source_x
+        .checked_add(NODE_WIDTH)
+        .ok_or(RenderError::SizeOverflow)?;
     if let Some(destination) = route.destination() {
-        render_resolved_geometry(output, route, destination, EdgeGeometry { source_x, source_y, from_x, row_step })
+        render_resolved_geometry(
+            output,
+            route,
+            destination,
+            EdgeGeometry {
+                source_x,
+                source_y,
+                from_x,
+                row_step,
+            },
+        )
     } else {
         render_reference_geometry(output, route, index, source_y, from_x, row_step)
     }
@@ -510,21 +793,56 @@ fn render_resolved_geometry(
     destination: &super::layout::Position<'_>,
     geometry: EdgeGeometry,
 ) -> Result<(), RenderError> {
-    let EdgeGeometry { source_x, source_y, from_x, row_step } = geometry;
+    let EdgeGeometry {
+        source_x,
+        source_y,
+        from_x,
+        row_step,
+    } = geometry;
     render_endpoint_metadata(output, destination.node())?;
-    let target_x = destination.x().checked_mul(NODE_X_STEP).and_then(|value| value.checked_add(24)).ok_or(RenderError::SizeOverflow)?;
-    let target_y = destination.y().checked_mul(row_step)
+    let target_x = destination
+        .x()
+        .checked_mul(NODE_X_STEP)
+        .and_then(|value| value.checked_add(24))
+        .ok_or(RenderError::SizeOverflow)?;
+    let target_y = destination
+        .y()
+        .checked_mul(row_step)
         .and_then(|value| value.checked_add(24))
         .and_then(|value| value.checked_add(row_step.checked_sub(NODE_ROW_GAP)? / 2))
         .ok_or(RenderError::SizeOverflow)?;
-    let (start_x, end_x) = if target_x > source_x { (from_x, target_x) } else { (source_x, target_x.checked_add(NODE_WIDTH).ok_or(RenderError::SizeOverflow)?) };
+    let (start_x, end_x) = if target_x > source_x {
+        (from_x, target_x)
+    } else {
+        (
+            source_x,
+            target_x
+                .checked_add(NODE_WIDTH)
+                .ok_or(RenderError::SizeOverflow)?,
+        )
+    };
     let control_start = start_x.checked_add(36).ok_or(RenderError::SizeOverflow)?;
     let control_end = end_x.checked_sub(36).ok_or(RenderError::SizeOverflow)?;
     let label_x = start_x.checked_add(8).ok_or(RenderError::SizeOverflow)?;
-    write!(output, "<path class=\"relationship {}\" data-target-kind=\"resource\" data-target=\"", status_class(route.resolution())).map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "<path class=\"relationship {}\" data-target-kind=\"resource\" data-target=\"",
+        status_class(route.resolution())
+    )
+    .map_err(|_| RenderError::SizeOverflow)?;
     escaped_identity(output, destination.node())?;
-    write!(output, "\" d=\"M {} {} C {} {}, {} {}, {} {}\" marker-end=\"url(#arrowhead)\"/>", start_x, source_y, control_start, source_y, control_end, target_y, end_x, target_y).map_err(|_| RenderError::SizeOverflow)?;
-    write!(output, "<text class=\"relation-label\" x=\"{label_x}\" y=\"{}\">", source_y.checked_sub(10).ok_or(RenderError::SizeOverflow)?).map_err(|_| RenderError::SizeOverflow)
+    write!(
+        output,
+        "\" d=\"M {} {} C {} {}, {} {}, {} {}\" marker-end=\"url(#arrowhead)\"/>",
+        start_x, source_y, control_start, source_y, control_end, target_y, end_x, target_y
+    )
+    .map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "<text class=\"relation-label\" x=\"{label_x}\" y=\"{}\">",
+        source_y.checked_sub(10).ok_or(RenderError::SizeOverflow)?
+    )
+    .map_err(|_| RenderError::SizeOverflow)
 }
 
 fn render_reference_geometry(
@@ -542,31 +860,55 @@ fn render_reference_geometry(
     let label_y = ref_y.checked_add(4).ok_or(RenderError::SizeOverflow)?;
     write!(output, "<path class=\"relationship {}\" data-target-kind=\"reference\" d=\"M {} {} L {} {}\" marker-end=\"url(#arrowhead)\"/><circle class=\"reference-marker\" cx=\"{marker_x}\" cy=\"{ref_y}\" r=\"8\"/><text class=\"claim-label\" x=\"{label_x}\" y=\"{label_y}\">", status_class(route.resolution()), from_x, source_y, marker_x, ref_y).map_err(|_| RenderError::SizeOverflow)?;
     render_reference(output, route.edge())?;
-    output.write_str("</text>").map_err(|_| RenderError::SizeOverflow)
+    output
+        .write_str("</text>")
+        .map_err(|_| RenderError::SizeOverflow)
 }
 
-
-fn render_endpoint_metadata(output: &mut impl FmtWrite, key: &ResourceKey) -> Result<(), RenderError> {
-    output.write_str("<metadata data-target-kind=\"resource\" data-target-account=\"").map_err(|_| RenderError::SizeOverflow)?;
+fn render_endpoint_metadata(
+    output: &mut impl FmtWrite,
+    key: &ResourceKey,
+) -> Result<(), RenderError> {
+    output
+        .write_str("<metadata data-target-kind=\"resource\" data-target-account=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, key.account.as_str())?;
-    output.write_str("\" data-target-region=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-target-region=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, key.region.as_str())?;
-    output.write_str("\" data-target-resource-kind=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-target-resource-kind=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, key.kind.as_str())?;
-    output.write_str("\" data-target-id=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-target-id=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, key.id.as_str())?;
-    output.write_str("\"/>").map_err(|_| RenderError::SizeOverflow)
+    output
+        .write_str("\"/>")
+        .map_err(|_| RenderError::SizeOverflow)
 }
 
-fn render_edge_title(output: &mut impl FmtWrite, route: &SceneRoute<'_, '_>) -> Result<(), RenderError> {
-    escaped_identity(output, route.source().ok_or(RenderError::InvalidScene)?.node())?;
-    output.write_str(" → ").map_err(|_| RenderError::SizeOverflow)?;
+fn render_edge_title(
+    output: &mut impl FmtWrite,
+    route: &SceneRoute<'_, '_>,
+) -> Result<(), RenderError> {
+    escaped_identity(
+        output,
+        route.source().ok_or(RenderError::InvalidScene)?.node(),
+    )?;
+    output
+        .write_str(" → ")
+        .map_err(|_| RenderError::SizeOverflow)?;
     if let Some(destination) = route.destination() {
         escaped_identity(output, destination.node())?;
     } else {
         render_reference(output, route.edge())?;
     }
-    output.write_str("; ").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("; ")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, status_label(route.resolution()))
 }
 
@@ -575,7 +917,9 @@ fn render_relationship_evidence(
     scene: &ExportScene<'_>,
     graph_bottom: usize,
 ) -> Result<(), RenderError> {
-    let has_evidence = scene.routes().any(|route| !route.edge().evidence_keys().is_empty());
+    let has_evidence = scene
+        .routes()
+        .any(|route| !route.edge().evidence_keys().is_empty());
     if !has_evidence {
         return Ok(());
     }
@@ -585,28 +929,54 @@ fn render_relationship_evidence(
         for (key_index, key) in route.edge().evidence_keys().iter().enumerate() {
             let edge_digits = decimal_digits(edge_index)?;
             let key_digits = decimal_digits(key_index)?;
-            let prefix = 21usize.checked_add(edge_digits)
+            let prefix = 21usize
+                .checked_add(edge_digits)
                 .and_then(|value| value.checked_add(key_digits))
                 .ok_or(RenderError::SizeOverflow)?;
-            let lines = prefix.checked_add(text_display_width(key)?)
+            let lines = prefix
+                .checked_add(text_display_width(key)?)
                 .and_then(|width| width.checked_add(EVIDENCE_CHARS_PER_LINE - 1))
-                .ok_or(RenderError::SizeOverflow)? / EVIDENCE_CHARS_PER_LINE;
-            let y = graph_bottom.checked_add(32)
+                .ok_or(RenderError::SizeOverflow)?
+                / EVIDENCE_CHARS_PER_LINE;
+            let y = graph_bottom
+                .checked_add(32)
                 .and_then(|value| value.checked_add(row.checked_mul(EVIDENCE_ROW_HEIGHT)?))
                 .ok_or(RenderError::SizeOverflow)?;
-            let text_x = 24usize.checked_add(prefix.checked_mul(EVIDENCE_FONT_PIXELS).ok_or(RenderError::SizeOverflow)?)
+            let text_x = 24usize
+                .checked_add(
+                    prefix
+                        .checked_mul(EVIDENCE_FONT_PIXELS)
+                        .ok_or(RenderError::SizeOverflow)?,
+                )
                 .ok_or(RenderError::SizeOverflow)?;
-            let available_width = EVIDENCE_CHARS_PER_LINE.checked_sub(prefix)
-                .ok_or(RenderError::SizeOverflow)?.max(1);
+            let available_width = EVIDENCE_CHARS_PER_LINE
+                .checked_sub(prefix)
+                .ok_or(RenderError::SizeOverflow)?
+                .max(1);
             write!(output, "<text class=\"evidence-key\" id=\"relationship-evidence-{edge_index}-{key_index}\" x=\"24\" y=\"{y}\">edge {edge_index}, evidence {key_index}: ").map_err(|_| RenderError::SizeOverflow)?;
-            let mut wrapped = TextWrap { output, x: text_x, y, column: 0, line: 0, open: false, max_width: available_width, line_height: EVIDENCE_ROW_HEIGHT };
+            let mut wrapped = TextWrap {
+                output,
+                x: text_x,
+                y,
+                column: 0,
+                line: 0,
+                open: false,
+                max_width: available_width,
+                line_height: EVIDENCE_ROW_HEIGHT,
+            };
             wrapped.push(key)?;
             wrapped.finish()?;
-            output.write_str("</text>").map_err(|_| RenderError::SizeOverflow)?;
-            row = row.checked_add(lines.max(1)).ok_or(RenderError::SizeOverflow)?;
+            output
+                .write_str("</text>")
+                .map_err(|_| RenderError::SizeOverflow)?;
+            row = row
+                .checked_add(lines.max(1))
+                .ok_or(RenderError::SizeOverflow)?;
         }
     }
-    output.write_str("</g>").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("</g>")
+        .map_err(|_| RenderError::SizeOverflow)?;
     Ok(())
 }
 
@@ -619,27 +989,56 @@ fn render_node(
     node_height: usize,
     row_step: usize,
 ) -> Result<(), RenderError> {
-    let x = column.checked_mul(NODE_X_STEP).and_then(|value| value.checked_add(24)).ok_or(RenderError::SizeOverflow)?;
-    let y = row.checked_mul(row_step).and_then(|value| value.checked_add(24)).ok_or(RenderError::SizeOverflow)?;
+    let x = column
+        .checked_mul(NODE_X_STEP)
+        .and_then(|value| value.checked_add(24))
+        .ok_or(RenderError::SizeOverflow)?;
+    let y = row
+        .checked_mul(row_step)
+        .and_then(|value| value.checked_add(24))
+        .ok_or(RenderError::SizeOverflow)?;
     write!(output, "<g id=\"resource-{}-{node_index}\" class=\"node change-unknown\" data-change=\"unknown\" data-account=\"", node_identity_id(key)?).map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, key.account.as_str())?;
-    output.write_str("\" data-region=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-region=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, key.region.as_str())?;
-    output.write_str("\" data-kind=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-kind=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, key.kind.as_str())?;
-    output.write_str("\" data-resource-id=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-resource-id=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, key.id.as_str())?;
     let text_x = x.checked_add(16).ok_or(RenderError::SizeOverflow)?;
     let text_y = y.checked_add(24).ok_or(RenderError::SizeOverflow)?;
-    let coordinate_y = y.checked_add(node_height).and_then(|value| value.checked_sub(12)).ok_or(RenderError::SizeOverflow)?;
+    let coordinate_y = y
+        .checked_add(node_height)
+        .and_then(|value| value.checked_sub(12))
+        .ok_or(RenderError::SizeOverflow)?;
     write!(output, "\"><rect x=\"{x}\" y=\"{y}\" width=\"{NODE_WIDTH}\" height=\"{node_height}\" rx=\"8\"/><text class=\"identity\" x=\"{text_x}\" y=\"{text_y}\">").map_err(|_| RenderError::SizeOverflow)?;
     render_wrapped_identity(output, key, text_x, text_y)?;
     write!(output, "</text><text class=\"coordinate\" x=\"{text_x}\" y=\"{coordinate_y}\">layout column {column}, row {row}</text></g>").map_err(|_| RenderError::SizeOverflow)?;
     Ok(())
 }
 
-fn render_wrapped_identity(output: &mut impl FmtWrite, key: &ResourceKey, x: usize, y: usize) -> Result<(), RenderError> {
-    let mut state = TextWrap { output, x, y, column: 0, line: 0, open: false, max_width: NODE_TEXT_WIDTH, line_height: LINE_HEIGHT };
+fn render_wrapped_identity(
+    output: &mut impl FmtWrite,
+    key: &ResourceKey,
+    x: usize,
+    y: usize,
+) -> Result<(), RenderError> {
+    let mut state = TextWrap {
+        output,
+        x,
+        y,
+        column: 0,
+        line: 0,
+        open: false,
+        max_width: NODE_TEXT_WIDTH,
+        line_height: LINE_HEIGHT,
+    };
     state.push(key.account.as_str())?;
     state.push(" / ")?;
     state.push(key.region.as_str())?;
@@ -677,20 +1076,40 @@ impl TextWrap<'_> {
 
     fn push_character(&mut self, character: char) -> Result<(), RenderError> {
         let width = unicode_width::UnicodeWidthChar::width(character).unwrap_or(1);
-        if self.open && self.column > 0 && self.column.checked_add(width).ok_or(RenderError::SizeOverflow)? > self.max_width {
-            self.output.write_str("</tspan>").map_err(|_| RenderError::SizeOverflow)?;
+        if self.open
+            && self.column > 0
+            && self
+                .column
+                .checked_add(width)
+                .ok_or(RenderError::SizeOverflow)?
+                > self.max_width
+        {
+            self.output
+                .write_str("</tspan>")
+                .map_err(|_| RenderError::SizeOverflow)?;
             self.open = false;
             self.column = 0;
             self.line = self.line.checked_add(1).ok_or(RenderError::SizeOverflow)?;
         }
         if !self.open {
-            let y = self.y.checked_add(self.line.checked_mul(self.line_height).ok_or(RenderError::SizeOverflow)?).ok_or(RenderError::SizeOverflow)?;
-            write!(self.output, "<tspan x=\"{}\" y=\"{y}\">", self.x).map_err(|_| RenderError::SizeOverflow)?;
+            let y = self
+                .y
+                .checked_add(
+                    self.line
+                        .checked_mul(self.line_height)
+                        .ok_or(RenderError::SizeOverflow)?,
+                )
+                .ok_or(RenderError::SizeOverflow)?;
+            write!(self.output, "<tspan x=\"{}\" y=\"{y}\">", self.x)
+                .map_err(|_| RenderError::SizeOverflow)?;
             self.open = true;
         }
         let mut encoded = [0; 4];
         escaped(self.output, character.encode_utf8(&mut encoded))?;
-        self.column = self.column.checked_add(width).ok_or(RenderError::SizeOverflow)?;
+        self.column = self
+            .column
+            .checked_add(width)
+            .ok_or(RenderError::SizeOverflow)?;
         Ok(())
     }
 
@@ -704,8 +1123,13 @@ impl TextWrap<'_> {
         let mut length = 0usize;
         loop {
             let digit = u8::try_from(value % 10).map_err(|_| RenderError::SizeOverflow)?;
-            let Some(slot) = digits.get_mut(length) else { return Err(RenderError::SizeOverflow); };
-            *slot = b"0123456789".get(usize::from(digit)).copied().ok_or(RenderError::SizeOverflow)?;
+            let Some(slot) = digits.get_mut(length) else {
+                return Err(RenderError::SizeOverflow);
+            };
+            *slot = b"0123456789"
+                .get(usize::from(digit))
+                .copied()
+                .ok_or(RenderError::SizeOverflow)?;
             length = length.checked_add(1).ok_or(RenderError::SizeOverflow)?;
             value /= 10;
             if value == 0 {
@@ -730,28 +1154,57 @@ impl TextWrap<'_> {
 
     fn finish(&mut self) -> Result<(), RenderError> {
         if self.open {
-            self.output.write_str("</tspan>").map_err(|_| RenderError::SizeOverflow)?;
+            self.output
+                .write_str("</tspan>")
+                .map_err(|_| RenderError::SizeOverflow)?;
         }
         Ok(())
     }
 }
 
-fn render_reference(output: &mut impl FmtWrite, edge: &ReferenceOutcome<'_>) -> Result<(), RenderError> {
+fn render_reference(
+    output: &mut impl FmtWrite,
+    edge: &ReferenceOutcome<'_>,
+) -> Result<(), RenderError> {
     let reference = edge.target();
     escaped(output, reference.account())?;
-    output.write_str(" / ").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str(" / ")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, reference.region())?;
-    output.write_str(" / ").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str(" / ")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, reference.kind())?;
-    output.write_str("; ").map_err(|_| RenderError::SizeOverflow)?;
-    render_term(output, reference.mode(), reference.path(), reference.value())?;
+    output
+        .write_str("; ")
+        .map_err(|_| RenderError::SizeOverflow)?;
+    render_term(
+        output,
+        reference.mode(),
+        reference.path(),
+        reference.value(),
+    )?;
     for component in reference.components() {
-        output.write_str("; ").map_err(|_| RenderError::SizeOverflow)?;
-        render_term(output, component.mode(), component.path(), component.value())?;
+        output
+            .write_str("; ")
+            .map_err(|_| RenderError::SizeOverflow)?;
+        render_term(
+            output,
+            component.mode(),
+            component.path(),
+            component.value(),
+        )?;
     }
-    output.write_str("; candidates: ").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("; candidates: ")
+        .map_err(|_| RenderError::SizeOverflow)?;
     for (index, kind) in reference.candidate_kinds().iter().enumerate() {
-        if index != 0 { output.write_str(", ").map_err(|_| RenderError::SizeOverflow)?; }
+        if index != 0 {
+            output
+                .write_str(", ")
+                .map_err(|_| RenderError::SizeOverflow)?;
+        }
         escaped(output, kind)?;
     }
     Ok(())
@@ -763,16 +1216,28 @@ fn render_term(
     path: &[u32],
     value: &str,
 ) -> Result<(), RenderError> {
-    output.write_str(mode_label(mode)).map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str(mode_label(mode))
+        .map_err(|_| RenderError::SizeOverflow)?;
     if !path.is_empty() {
-        output.write_char('[').map_err(|_| RenderError::SizeOverflow)?;
+        output
+            .write_char('[')
+            .map_err(|_| RenderError::SizeOverflow)?;
         for (index, field) in path.iter().enumerate() {
-            if index != 0 { output.write_char('.').map_err(|_| RenderError::SizeOverflow)?; }
+            if index != 0 {
+                output
+                    .write_char('.')
+                    .map_err(|_| RenderError::SizeOverflow)?;
+            }
             write!(output, "{field}").map_err(|_| RenderError::SizeOverflow)?;
         }
-        output.write_char(']').map_err(|_| RenderError::SizeOverflow)?;
+        output
+            .write_char(']')
+            .map_err(|_| RenderError::SizeOverflow)?;
     }
-    output.write_str(" = ").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str(" = ")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped(output, value)
 }
 
@@ -787,20 +1252,46 @@ fn mode_label(mode: inventory_core::catalog::runtime::RelationTargetMode) -> &'s
     }
 }
 
-fn render_finding(output: &mut impl FmtWrite, finding: &Finding, finding_index: usize, block_y: usize) -> Result<usize, RenderError> {
+fn render_finding(
+    output: &mut impl FmtWrite,
+    finding: &Finding,
+    finding_index: usize,
+    block_y: usize,
+) -> Result<usize, RenderError> {
     let block_height = finding_height(finding)?;
     let card_width = finding_width(finding)?;
     let text_y = block_y.checked_add(20).ok_or(RenderError::SizeOverflow)?;
-    write!(output, "<g id=\"finding-{}-{finding_index}\" class=\"finding\" data-period=\"{}\" data-rule=\"", finding_identity_id(finding)?, finding.period()).map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "<g id=\"finding-{}-{finding_index}\" class=\"finding\" data-period=\"{}\" data-rule=\"",
+        finding_identity_id(finding)?,
+        finding.period()
+    )
+    .map_err(|_| RenderError::SizeOverflow)?;
     escaped_bytes(output, finding.rule_id())?;
-    output.write_str("\" data-version=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-version=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped_bytes(output, finding.rule_version())?;
-    output.write_str("\" data-subject=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-subject=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     escaped_bytes(output, finding.subject_key())?;
-    output.write_str("\" data-stable-id=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-stable-id=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     write_hex(output, finding.stable_id().as_bytes())?;
     write!(output, "\"><rect x=\"{FINDING_X}\" y=\"{block_y}\" width=\"{card_width}\" height=\"{block_height}\" rx=\"4\"/><text class=\"field\" x=\"{FINDING_TEXT_X}\" y=\"{text_y}\">").map_err(|_| RenderError::SizeOverflow)?;
-    let mut text = TextWrap { output, x: FINDING_TEXT_X, y: text_y, column: 0, line: 0, open: false, max_width: finding_text_width(finding)?.max(1), line_height: FINDING_LINE_HEIGHT };
+    let mut text = TextWrap {
+        output,
+        x: FINDING_TEXT_X,
+        y: text_y,
+        column: 0,
+        line: 0,
+        open: false,
+        max_width: finding_text_width(finding)?.max(1),
+        line_height: FINDING_LINE_HEIGHT,
+    };
     text.push("period ")?;
     text.push_u64(finding.period())?;
     text.push(" · rule ")?;
@@ -812,13 +1303,21 @@ fn render_finding(output: &mut impl FmtWrite, finding: &Finding, finding_index: 
     text.push(" · stable-id ")?;
     text.push_hex(finding.stable_id().as_bytes())?;
     text.finish()?;
-    output.write_str("</text>").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("</text>")
+        .map_err(|_| RenderError::SizeOverflow)?;
     render_finding_provenance(output, finding, finding_index)?;
-    output.write_str("</g>").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("</g>")
+        .map_err(|_| RenderError::SizeOverflow)?;
     Ok(block_height)
 }
 
-fn render_finding_provenance(output: &mut impl FmtWrite, finding: &Finding, finding_index: usize) -> Result<(), RenderError> {
+fn render_finding_provenance(
+    output: &mut impl FmtWrite,
+    finding: &Finding,
+    finding_index: usize,
+) -> Result<(), RenderError> {
     for (index, provenance) in finding.provenance().iter().enumerate() {
         render_provenance(output, finding, finding_index, index, provenance)?;
     }
@@ -832,9 +1331,17 @@ fn render_provenance(
     index: usize,
     provenance: &crate::evidence::fact::EvidenceProvenance,
 ) -> Result<(), RenderError> {
-    write!(output, "<g id=\"finding-{}-{finding_index}-provenance-{}-{index}\" data-source=\"", finding_identity_id(finding)?, provenance_identity_id(finding, index, provenance)?).map_err(|_| RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "<g id=\"finding-{}-{finding_index}-provenance-{}-{index}\" data-source=\"",
+        finding_identity_id(finding)?,
+        provenance_identity_id(finding, index, provenance)?
+    )
+    .map_err(|_| RenderError::SizeOverflow)?;
     escaped_bytes(output, provenance.source())?;
-    output.write_str("\" data-evidence-reference=\"").map_err(|_| RenderError::SizeOverflow)?;
+    output
+        .write_str("\" data-evidence-reference=\"")
+        .map_err(|_| RenderError::SizeOverflow)?;
     write_hex(output, provenance.evidence_reference().as_bytes())?;
     let observation = provenance.observation();
     let eligibility_label = match provenance.context().eligibility() {
@@ -849,7 +1356,6 @@ fn render_provenance(
     }
     write!(output, "\" data-confidence-permille=\"{}\" data-amount-basis=\"{}\" data-amount-micros=\"{}\" data-estimate-absent=\"{}\" data-estimate-known-zero=\"{}\"/>", observation.confidence_permille(), observation.amount_basis_code(), amount_micros(observation.amount_basis()), observation.estimate_is_absent(), observation.estimate_is_known_zero()).map_err(|_| RenderError::SizeOverflow)
 }
-
 
 fn amount_micros(basis: AmountBasis) -> u64 {
     match basis {
@@ -868,23 +1374,55 @@ fn claim_kind(resolution: &Resolution<'_>) -> &'static str {
     }
 }
 
-fn render_evidence_header(output: &mut impl FmtWrite, finding_start: usize) -> Result<(), RenderError> {
-    let y = finding_start.checked_add(20).ok_or(RenderError::SizeOverflow)?;
-    write!(output, "<text class=\"section-title\" x=\"24\" y=\"{y}\">Snapshot evidence</text>").map_err(|_| RenderError::SizeOverflow)
+fn render_evidence_header(
+    output: &mut impl FmtWrite,
+    finding_start: usize,
+) -> Result<(), RenderError> {
+    let y = finding_start
+        .checked_add(20)
+        .ok_or(RenderError::SizeOverflow)?;
+    write!(
+        output,
+        "<text class=\"section-title\" x=\"24\" y=\"{y}\">Snapshot evidence</text>"
+    )
+    .map_err(|_| RenderError::SizeOverflow)
 }
 
-
 fn escaped_identity(output: &mut impl FmtWrite, key: &ResourceKey) -> Result<(), RenderError> {
-    for (index, value) in [key.account.as_str(), key.region.as_str(), key.kind.as_str(), key.id.as_str()].iter().enumerate() {
-        if index != 0 { output.write_str(" / ").map_err(|_| RenderError::SizeOverflow)?; }
+    for (index, value) in [
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        if index != 0 {
+            output
+                .write_str(" / ")
+                .map_err(|_| RenderError::SizeOverflow)?;
+        }
         escaped(output, value)?;
     }
     Ok(())
 }
 
 fn escaped_endpoint(output: &mut impl FmtWrite, endpoint: Endpoint<'_>) -> Result<(), RenderError> {
-    for (index, value) in [endpoint.account(), endpoint.region(), endpoint.kind(), endpoint.id()].iter().enumerate() {
-        if index != 0 { output.write_str(" / ").map_err(|_| RenderError::SizeOverflow)?; }
+    for (index, value) in [
+        endpoint.account(),
+        endpoint.region(),
+        endpoint.kind(),
+        endpoint.id(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        if index != 0 {
+            output
+                .write_str(" / ")
+                .map_err(|_| RenderError::SizeOverflow)?;
+        }
         escaped(output, value)?;
     }
     Ok(())
@@ -895,7 +1433,7 @@ fn escaped(output: &mut (impl FmtWrite + ?Sized), value: &str) -> Result<(), Ren
         if !xml_10_character(character) {
             return Err(RenderError::InvalidXmlCharacter);
         }
-        let replacement = match  decision::markup_escape_action(u32::from(character)) {
+        let replacement = match decision::markup_escape_action(u32::from(character)) {
             1 => Some("&amp;"),
             2 => Some("&lt;"),
             3 => Some("&gt;"),
@@ -904,9 +1442,13 @@ fn escaped(output: &mut (impl FmtWrite + ?Sized), value: &str) -> Result<(), Ren
             _ => None,
         };
         if let Some(replacement) = replacement {
-            output.write_str(replacement).map_err(|_| RenderError::SizeOverflow)?;
+            output
+                .write_str(replacement)
+                .map_err(|_| RenderError::SizeOverflow)?;
         } else {
-            output.write_char(character).map_err(|_| RenderError::SizeOverflow)?;
+            output
+                .write_char(character)
+                .map_err(|_| RenderError::SizeOverflow)?;
         }
     }
     Ok(())
@@ -933,8 +1475,6 @@ fn decimal_digits(mut value: usize) -> Result<usize, RenderError> {
     }
     Ok(digits)
 }
-
-
 
 #[derive(Default)]
 struct ByteCounter(usize);

@@ -249,7 +249,10 @@ impl Call<'_, '_> {
         mut inputs: AttemptInputs<'_>,
         schedule: Schedule,
     ) -> Result<DecodedResponse, SweepError> {
-        let endpoint_url = match self.context.regional_endpoint(&self.endpoint.signing_region) {
+        let endpoint_url = match self
+            .context
+            .regional_endpoint(&self.endpoint.signing_region)
+        {
             Some(endpoint) => endpoint,
             None if self.context.requires_regional_scope() => {
                 return Err(SweepError::InvalidConfig(
@@ -262,7 +265,11 @@ impl Call<'_, '_> {
                 &self.endpoint.url,
             ),
         };
-        let scoped = if self.context.for_signing_region(&self.endpoint.signing_region).is_some() {
+        let scoped = if self
+            .context
+            .for_signing_region(&self.endpoint.signing_region)
+            .is_some()
+        {
             self.context.with_required_call_scope(
                 &self.endpoint.signing_region,
                 endpoint_url,
@@ -277,10 +284,7 @@ impl Call<'_, '_> {
                 max_body_bytes,
             )?
         };
-        let scoped = scoped.with_timing_scope(
-            self.plan.service_name(),
-            self.scope.as_str(),
-        );
+        let scoped = scoped.with_timing_scope(self.plan.service_name(), self.scope.as_str());
         let scoped = &scoped;
         let Schedule {
             bucket,

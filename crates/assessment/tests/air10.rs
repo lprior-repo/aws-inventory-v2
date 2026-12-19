@@ -1,24 +1,24 @@
 use std::error::Error;
 
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-use proptest::prelude::*;
 use inventory_assessment::evidence::fact::Eligibility;
 use inventory_assessment::evidence::view::{
-    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    SectionInput, SectionStatus, ViewBuilder, ViewError,
+    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
+    SectionStatus, ViewBuilder, ViewError,
 };
 use inventory_assessment::report::csv::field::{append_field, encoded_field_len};
 use inventory_assessment::report::csv::ownership::{
     MAX_OWNERSHIP_ASSIGNMENTS, MAX_OWNERSHIP_CSV_BYTES, MAX_OWNERSHIP_OWNER_BYTES,
-    OWNERSHIP_CSV_HEADER,
-    OwnershipAssignment, OwnershipCsvError, PrivateExportAuthorization, PrivateExportSelection,
-    encode_private_ownership_csv, encode_share_safe_ownership_csv,
-    prepare_private_ownership_export, prepare_share_safe_ownership_export, OwnershipDeliveryError,
+    OWNERSHIP_CSV_HEADER, OwnershipAssignment, OwnershipCsvError, OwnershipDeliveryError,
+    PrivateExportAuthorization, PrivateExportSelection, encode_private_ownership_csv,
+    encode_share_safe_ownership_csv, prepare_private_ownership_export,
+    prepare_share_safe_ownership_export,
 };
 use inventory_assessment::report::delivery::bounds::{BoundsError, OutputLimits};
 use inventory_assessment::report::redaction::{
     RedactionError, RedactionPolicy, ShareSafeReport, share_view_with_ownership,
 };
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use proptest::prelude::*;
 
 fn resource_key(account: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     typed_resource_key(account, "us-east-1", "AWS::EC2::Instance", id)
@@ -72,9 +72,7 @@ fn add_section<'a>(
         .count();
     let eligible_observed = entries
         .iter()
-        .filter(|(_, eligibility, observed, _)| {
-            *eligibility == Eligibility::Eligible && *observed
-        })
+        .filter(|(_, eligibility, observed, _)| *eligibility == Eligibility::Eligible && *observed)
         .count();
     let default_total = entries
         .iter()
@@ -91,12 +89,16 @@ fn add_section<'a>(
     } else {
         (
             ResourceDenominator::Known {
-                eligible: u32::try_from(eligible_total).map_err(|_| ViewError::InvalidDenominator)?,
-                observed: u32::try_from(eligible_observed).map_err(|_| ViewError::InvalidDenominator)?,
+                eligible: u32::try_from(eligible_total)
+                    .map_err(|_| ViewError::InvalidDenominator)?,
+                observed: u32::try_from(eligible_observed)
+                    .map_err(|_| ViewError::InvalidDenominator)?,
             },
             ResourceDenominator::Known {
-                eligible: u32::try_from(default_total).map_err(|_| ViewError::InvalidDenominator)?,
-                observed: u32::try_from(default_observed).map_err(|_| ViewError::InvalidDenominator)?,
+                eligible: u32::try_from(default_total)
+                    .map_err(|_| ViewError::InvalidDenominator)?,
+                observed: u32::try_from(default_observed)
+                    .map_err(|_| ViewError::InvalidDenominator)?,
             },
         )
     };
@@ -120,19 +122,37 @@ fn view_fixture_accepts_success_then_adverse_input_and_recovers() -> Result<(), 
     let key = resource_key("111111111111", "i-1")?;
     let entries = [(&key, Eligibility::Eligible, true, b"source".as_slice())];
     let successful = view_with_resources(&entries, SectionStatus::Complete)?;
-    assert_eq!(successful.section("inventory").map(|section| section.status()), Some(SectionStatus::Complete));
+    assert_eq!(
+        successful
+            .section("inventory")
+            .map(|section| section.status()),
+        Some(SectionStatus::Complete)
+    );
 
     let missing_observation = [(&key, Eligibility::Eligible, false, b"source".as_slice())];
     let mut invalid_builder = ViewBuilder::new();
     assert_eq!(
-        add_section(&mut invalid_builder, "inventory", &missing_observation, SectionStatus::Complete),
+        add_section(
+            &mut invalid_builder,
+            "inventory",
+            &missing_observation,
+            SectionStatus::Complete
+        ),
         Err(ViewError::InvalidStatus),
     );
     let adverse = view_with_resources(&missing_observation, SectionStatus::Partial)?;
-    assert_eq!(adverse.section("inventory").map(|section| section.status()), Some(SectionStatus::Partial));
+    assert_eq!(
+        adverse.section("inventory").map(|section| section.status()),
+        Some(SectionStatus::Partial)
+    );
 
     let recovered = view_with_resources(&entries, SectionStatus::Complete)?;
-    assert_eq!(recovered.section("inventory").map(|section| section.status()), Some(SectionStatus::Complete));
+    assert_eq!(
+        recovered
+            .section("inventory")
+            .map(|section| section.status()),
+        Some(SectionStatus::Complete)
+    );
     Ok(())
 }
 
@@ -211,7 +231,6 @@ fn expected_formula_protected(value: &str) -> String {
 
 #[test]
 fn resolved_owner_survives_adverse_input_and_recovers() -> Result<(), Box<dyn Error>> {
-
     let key = resource_key("111111111111", "i-1")?;
     let entries = [(&key, Eligibility::Eligible, true, b"source".as_slice())];
     let complete = view_with_resources(&entries, SectionStatus::Complete)?;
@@ -241,8 +260,10 @@ fn resolved_owner_survives_adverse_input_and_recovers() -> Result<(), Box<dyn Er
         authorization,
         OutputLimits::new(limit, 1),
     )?;
-    assert!(std::str::from_utf8(adverse_delivery.file(0).ok_or("missing adverse output")?)?
-        .contains("i-1,,unverified,unavailable\r\n"));
+    assert!(
+        std::str::from_utf8(adverse_delivery.file(0).ok_or("missing adverse output")?)?
+            .contains("i-1,,unverified,unavailable\r\n")
+    );
     let recovered_delivery = prepare_private_ownership_export(
         &complete,
         &[owner],
@@ -264,7 +285,8 @@ fn resolved_owner_survives_adverse_input_and_recovers() -> Result<(), Box<dyn Er
 }
 
 #[test]
-fn bounded_ownership_export_publishes_complete_adverse_and_recovered_csv() -> Result<(), Box<dyn Error>> {
+fn bounded_ownership_export_publishes_complete_adverse_and_recovered_csv()
+-> Result<(), Box<dyn Error>> {
     let key = resource_key("111111111111", "i-1")?;
     let entries = [(&key, Eligibility::Eligible, true, b"source".as_slice())];
     let complete = view_with_resources(&entries, SectionStatus::Complete)?;
@@ -279,8 +301,10 @@ fn bounded_ownership_export_publishes_complete_adverse_and_recovered_csv() -> Re
     assert!(std::str::from_utf8(&bytes)?.contains("i-1,team-a,resolved,complete\r\n"));
 
     let adverse = prepare_private_ownership_export(&unavailable, &[owner], authorization, limits)?;
-    assert!(std::str::from_utf8(adverse.file(0).ok_or("missing adverse output")?)?
-        .contains("i-1,,unverified,unavailable\r\n"));
+    assert!(
+        std::str::from_utf8(adverse.file(0).ok_or("missing adverse output")?)?
+            .contains("i-1,,unverified,unavailable\r\n")
+    );
 
     let recovered = prepare_private_ownership_export(&complete, &[owner], authorization, limits)?;
     assert_eq!(recovered.file(0), Some(bytes.as_slice()));
@@ -301,13 +325,17 @@ fn bounded_ownership_export_publishes_complete_adverse_and_recovered_csv() -> Re
     );
     assert!(matches!(
         rejected,
-        Err(OwnershipDeliveryError::Bounds(BoundsError::ByteLimitExceeded { .. })),
+        Err(OwnershipDeliveryError::Bounds(
+            BoundsError::ByteLimitExceeded { .. }
+        )),
     ));
 
     let unresolved = OwnershipAssignment::unresolved(&key);
     let unresolved_export =
         prepare_private_ownership_export(&complete, &[unresolved], authorization, limits)?;
-    let unresolved_bytes = unresolved_export.file(0).ok_or("missing unresolved export")?;
+    let unresolved_bytes = unresolved_export
+        .file(0)
+        .ok_or("missing unresolved export")?;
     assert!(std::str::from_utf8(unresolved_bytes)?.contains("i-1,,unresolved,complete\r\n"));
 
     let rejected = prepare_private_ownership_export(
@@ -318,7 +346,9 @@ fn bounded_ownership_export_publishes_complete_adverse_and_recovered_csv() -> Re
     );
     assert!(matches!(
         rejected,
-        Err(OwnershipDeliveryError::Bounds(BoundsError::ByteLimitExceeded { .. })),
+        Err(OwnershipDeliveryError::Bounds(
+            BoundsError::ByteLimitExceeded { .. }
+        )),
     ));
     let no_files = prepare_private_ownership_export(
         &complete,
@@ -328,7 +358,9 @@ fn bounded_ownership_export_publishes_complete_adverse_and_recovered_csv() -> Re
     );
     assert!(matches!(
         no_files,
-        Err(OwnershipDeliveryError::Bounds(BoundsError::FileLimitExceeded { .. })),
+        Err(OwnershipDeliveryError::Bounds(
+            BoundsError::FileLimitExceeded { .. }
+        )),
     ));
     Ok(())
 }
@@ -422,18 +454,13 @@ fn redacted_resource_identity_withholds_owners_until_recovery() -> Result<(), Bo
     assert_eq!(prepared_withheld.file(0), Some(withheld.as_bytes()));
     assert_eq!(
         withheld,
-        format!(
-            "{OWNERSHIP_CSV_HEADER},,withheld,complete\r\n,,withheld,complete\r\n"
-        ),
+        format!("{OWNERSHIP_CSV_HEADER},,withheld,complete\r\n,,withheld,complete\r\n"),
     );
     assert!(!withheld.contains("team-alpha"));
     assert!(!withheld.contains("team-beta"));
 
-    let recovered = share_view_with_ownership(
-        &view,
-        &RedactionPolicy::new(&[], &[], &[]),
-        &owners,
-    )?;
+    let recovered =
+        share_view_with_ownership(&view, &RedactionPolicy::new(&[], &[], &[]), &owners)?;
     let visible = encode_share_safe_ownership_csv(&recovered)?;
     let prepared_visible = prepare_share_safe_ownership_export(
         &recovered,
@@ -475,7 +502,10 @@ fn colliding_resource_ids_are_rejected_before_publication() -> Result<(), Box<dy
         (&key_b, Eligibility::Eligible, true, b"source".as_slice()),
     ];
     let view = view_with_resources(&entries, SectionStatus::Complete)?;
-    assert_eq!(encode_private(&view, &[]), Err(OwnershipCsvError::AmbiguousResourceId));
+    assert_eq!(
+        encode_private(&view, &[]),
+        Err(OwnershipCsvError::AmbiguousResourceId)
+    );
     Ok(())
 }
 
@@ -486,27 +516,30 @@ fn assignment_joins_all_resource_identity_components() -> Result<(), Box<dyn Err
     let entries = [(&actual, Eligibility::Eligible, true, b"source".as_slice())];
     let view = view_with_resources(&entries, SectionStatus::Complete)?;
     let assignment = OwnershipAssignment::resolved(&mismatched, "team-a")?;
-    assert_eq!(encode_private(&view, &[assignment]), Err(OwnershipCsvError::UnmatchedAssignment));
-    let mismatched_region = typed_resource_key(
-        "111111111111",
-        "us-west-2",
-        "AWS::EC2::Instance",
-        "i-1",
-    )?;
-    let mismatched_kind = typed_resource_key(
-        "111111111111",
-        "us-east-1",
-        "AWS::EC2::Volume",
-        "i-1",
-    )?;
+    assert_eq!(
+        encode_private(&view, &[assignment]),
+        Err(OwnershipCsvError::UnmatchedAssignment)
+    );
+    let mismatched_region =
+        typed_resource_key("111111111111", "us-west-2", "AWS::EC2::Instance", "i-1")?;
+    let mismatched_kind =
+        typed_resource_key("111111111111", "us-east-1", "AWS::EC2::Volume", "i-1")?;
     for foreign in [&mismatched_region, &mismatched_kind] {
         let assignment = OwnershipAssignment::resolved(foreign, "team-a")?;
-        assert_eq!(encode_private(&view, &[assignment]), Err(OwnershipCsvError::UnmatchedAssignment));
+        assert_eq!(
+            encode_private(&view, &[assignment]),
+            Err(OwnershipCsvError::UnmatchedAssignment)
+        );
     }
     let colliding = resource_key("222222222222", "i-1")?;
     let collision_entries = [
         (&actual, Eligibility::Eligible, true, b"source".as_slice()),
-        (&colliding, Eligibility::Eligible, true, b"source".as_slice()),
+        (
+            &colliding,
+            Eligibility::Eligible,
+            true,
+            b"source".as_slice(),
+        ),
     ];
     let collision_view = view_with_resources(&collision_entries, SectionStatus::Complete)?;
     assert_eq!(
@@ -519,15 +552,15 @@ fn assignment_joins_all_resource_identity_components() -> Result<(), Box<dyn Err
 #[test]
 fn owner_field_limit_is_checked_at_the_inclusive_boundary() -> Result<(), Box<dyn Error>> {
     let at_limit = "x".repeat(MAX_OWNERSHIP_OWNER_BYTES);
-    assert!(OwnershipAssignment::resolved(
-        &resource_key("111111111111", "i-1")?,
-        &at_limit,
-    )
-    .is_ok());
+    assert!(
+        OwnershipAssignment::resolved(&resource_key("111111111111", "i-1")?, &at_limit,).is_ok()
+    );
     let above_limit = format!("{at_limit}x");
     assert!(matches!(
         OwnershipAssignment::resolved(&resource_key("111111111111", "i-1")?, &above_limit),
-        Err(OwnershipCsvError::Field(inventory_assessment::report::csv::field::FieldError::InputTooLarge)),
+        Err(OwnershipCsvError::Field(
+            inventory_assessment::report::csv::field::FieldError::InputTooLarge
+        )),
     ));
     Ok(())
 }
@@ -538,7 +571,10 @@ fn assignment_bound_rejects_before_publication() -> Result<(), Box<dyn Error>> {
     let entries = [(&key, Eligibility::Eligible, true, b"source".as_slice())];
     let view = view_with_resources(&entries, SectionStatus::Complete)?;
     let too_many = vec![OwnershipAssignment::unresolved(&key); MAX_OWNERSHIP_ASSIGNMENTS + 1];
-    assert_eq!(encode_private(&view, &too_many), Err(OwnershipCsvError::TooManyAssignments));
+    assert_eq!(
+        encode_private(&view, &too_many),
+        Err(OwnershipCsvError::TooManyAssignments)
+    );
     Ok(())
 }
 
@@ -622,27 +658,67 @@ fn share_safe_report_with_status<'a>(
 }
 
 #[test]
-fn safe_ownership_bindings_follow_inventory_section_after_zero_and_multiple_resource_sections() -> Result<(), Box<dyn Error>> {
-    let inventory_a = typed_resource_key("111111111111", "us-east-1", "AWS::EC2::Instance", "same-id")?;
+fn safe_ownership_bindings_follow_inventory_section_after_zero_and_multiple_resource_sections()
+-> Result<(), Box<dyn Error>> {
+    let inventory_a =
+        typed_resource_key("111111111111", "us-east-1", "AWS::EC2::Instance", "same-id")?;
     let inventory_b = typed_resource_key("222222222222", "us-west-2", "AWS::EC2::Volume", "vol-2")?;
-    let prefix_a = typed_resource_key("333333333333", "eu-west-1", "AWS::EC2::Instance", "prefix-a")?;
-    let prefix_b = typed_resource_key("333333333333", "eu-west-1", "AWS::EC2::Instance", "prefix-b")?;
+    let prefix_a = typed_resource_key(
+        "333333333333",
+        "eu-west-1",
+        "AWS::EC2::Instance",
+        "prefix-a",
+    )?;
+    let prefix_b = typed_resource_key(
+        "333333333333",
+        "eu-west-1",
+        "AWS::EC2::Instance",
+        "prefix-b",
+    )?;
     let empty_prefix: [(&ResourceKey, Eligibility, bool, &[u8]); 0] = [];
     let prefix_entries = [
         (&prefix_a, Eligibility::Eligible, true, b"source".as_slice()),
         (&prefix_b, Eligibility::Eligible, true, b"source".as_slice()),
     ];
     let inventory_entries = [
-        (&inventory_a, Eligibility::Eligible, true, b"source".as_slice()),
-        (&inventory_b, Eligibility::Eligible, true, b"source".as_slice()),
+        (
+            &inventory_a,
+            Eligibility::Eligible,
+            true,
+            b"source".as_slice(),
+        ),
+        (
+            &inventory_b,
+            Eligibility::Eligible,
+            true,
+            b"source".as_slice(),
+        ),
     ];
     let mut builder = ViewBuilder::new();
-    add_section(&mut builder, "a-empty", &empty_prefix, SectionStatus::Partial)?;
-    add_section(&mut builder, "b-prefix", &prefix_entries, SectionStatus::Complete)?;
-    add_section(&mut builder, "inventory", &inventory_entries, SectionStatus::Complete)?;
+    add_section(
+        &mut builder,
+        "a-empty",
+        &empty_prefix,
+        SectionStatus::Partial,
+    )?;
+    add_section(
+        &mut builder,
+        "b-prefix",
+        &prefix_entries,
+        SectionStatus::Complete,
+    )?;
+    add_section(
+        &mut builder,
+        "inventory",
+        &inventory_entries,
+        SectionStatus::Complete,
+    )?;
     let view = builder.finish();
     let owner_a = "team-private@example.test";
-    let owners = [(&inventory_a, Some(owner_a)), (&inventory_b, Some("team-b"))];
+    let owners = [
+        (&inventory_a, Some(owner_a)),
+        (&inventory_b, Some("team-b")),
+    ];
     let accounts = [AccountId::parse("111111111111")?];
     let resources = [ResourceId::parse("same-id")?];
     let contacts = [owner_a];
@@ -664,7 +740,8 @@ fn safe_ownership_bindings_follow_inventory_section_after_zero_and_multiple_reso
 }
 
 #[test]
-fn share_safe_owners_are_bound_to_producer_rows_without_raw_resource_keys() -> Result<(), Box<dyn Error>> {
+fn share_safe_owners_are_bound_to_producer_rows_without_raw_resource_keys()
+-> Result<(), Box<dyn Error>> {
     let key_a = resource_key("111111111111", "same-id")?;
     let key_b = resource_key("222222222222", "different-id")?;
     let entries = [
@@ -684,7 +761,9 @@ fn share_safe_owners_are_bound_to_producer_rows_without_raw_resource_keys() -> R
         .ok_or("empty CSV output")?;
     assert!(matches!(
         prepare_share_safe_ownership_export(&report, OutputLimits::new(below_limit, 1)),
-        Err(OwnershipDeliveryError::Bounds(BoundsError::ByteLimitExceeded { .. })),
+        Err(OwnershipDeliveryError::Bounds(
+            BoundsError::ByteLimitExceeded { .. }
+        )),
     ));
     let exact = prepare_share_safe_ownership_export(
         &report,
@@ -692,8 +771,13 @@ fn share_safe_owners_are_bound_to_producer_rows_without_raw_resource_keys() -> R
     )?;
     assert_eq!(exact.file(0), Some(output.as_bytes()));
     assert!(matches!(
-        prepare_share_safe_ownership_export(&report, OutputLimits::new(u128::try_from(output.len())?, 0)),
-        Err(OwnershipDeliveryError::Bounds(BoundsError::FileLimitExceeded { .. })),
+        prepare_share_safe_ownership_export(
+            &report,
+            OutputLimits::new(u128::try_from(output.len())?, 0)
+        ),
+        Err(OwnershipDeliveryError::Bounds(
+            BoundsError::FileLimitExceeded { .. }
+        )),
     ));
     assert!(output.contains("same-id,team-a,resolved,complete\r\n"));
     assert!(output.contains("different-id,team-b,resolved,complete\r\n"));
@@ -703,7 +787,8 @@ fn share_safe_owners_are_bound_to_producer_rows_without_raw_resource_keys() -> R
 }
 
 #[test]
-fn share_safe_redaction_withholds_owner_text_without_changing_resolution() -> Result<(), Box<dyn Error>> {
+fn share_safe_redaction_withholds_owner_text_without_changing_resolution()
+-> Result<(), Box<dyn Error>> {
     let key = resource_key("111111111111", "i-1")?;
     let entries = [(&key, Eligibility::Eligible, true, b"source".as_slice())];
     let owner = "sensitive-team";
@@ -719,7 +804,8 @@ fn share_safe_redaction_withholds_owner_text_without_changing_resolution() -> Re
 }
 
 #[test]
-fn share_safe_unknown_coverage_is_unverified_and_owner_text_is_blank() -> Result<(), Box<dyn Error>> {
+fn share_safe_unknown_coverage_is_unverified_and_owner_text_is_blank() -> Result<(), Box<dyn Error>>
+{
     let key = resource_key("111111111111", "i-1")?;
     let entries = [(&key, Eligibility::Eligible, false, b"source".as_slice())];
     let owners = [(&key, Some("team-a"))];
@@ -741,8 +827,14 @@ fn safe_binding_preserves_multiple_distinct_owners_per_resource() -> Result<(), 
     assert_eq!(rows[0].ownership_bindings().count(), 3);
     let output = encode_share_safe_ownership_csv(&report)?;
     assert_eq!(output.matches("i-1,").count(), 3);
-    assert!(output.find("i-1,,unresolved,complete\r\n") < output.find("i-1,team-a,resolved,complete\r\n"));
-    assert!(output.find("i-1,team-a,resolved,complete\r\n") < output.find("i-1,team-b,resolved,complete\r\n"));
+    assert!(
+        output.find("i-1,,unresolved,complete\r\n")
+            < output.find("i-1,team-a,resolved,complete\r\n")
+    );
+    assert!(
+        output.find("i-1,team-a,resolved,complete\r\n")
+            < output.find("i-1,team-b,resolved,complete\r\n")
+    );
     assert!(output.contains("i-1,,unresolved,complete\r\n"));
     assert!(output.contains("i-1,team-a,resolved,complete\r\n"));
     assert!(output.contains("i-1,team-b,resolved,complete\r\n"));
@@ -750,7 +842,8 @@ fn safe_binding_preserves_multiple_distinct_owners_per_resource() -> Result<(), 
 }
 
 #[test]
-fn share_safe_visible_hostile_owner_is_escaped_and_formula_protected() -> Result<(), Box<dyn Error>> {
+fn share_safe_visible_hostile_owner_is_escaped_and_formula_protected() -> Result<(), Box<dyn Error>>
+{
     let key = resource_key("111111111111", "i-hostile")?;
     let entries = [(&key, Eligibility::Eligible, true, b"source".as_slice())];
     let owner = "=safe,\"team\"";
@@ -785,7 +878,8 @@ fn safe_binding_rejects_missing_unmatched_and_duplicate_resources() -> Result<()
         share_view_with_ownership(&view, &policy, &[(&key, Some("a")), (&key, Some("a"))]),
         Err(RedactionError::OwnerBindingDuplicate),
     ));
-    let too_many_per_resource = (0..=inventory_assessment::report::redaction::MAX_OWNER_BINDINGS_PER_RESOURCE)
+    let too_many_per_resource = (0
+        ..=inventory_assessment::report::redaction::MAX_OWNER_BINDINGS_PER_RESOURCE)
         .map(|index| (&key, Some(format!("team-{index:02}"))))
         .collect::<Vec<_>>();
     let owner_references = too_many_per_resource
@@ -843,18 +937,22 @@ fn share_safe_owner_bindings<'a>(
     base_owners: &'a [String],
     final_owner: &'a str,
 ) -> Result<Vec<(&'a ResourceKey, Option<&'a str>)>, Box<dyn Error>> {
-    let owner_count = keys.len().checked_mul(base_owners.len()).ok_or("owner count overflow")?;
+    let owner_count = keys
+        .len()
+        .checked_mul(base_owners.len())
+        .ok_or("owner count overflow")?;
     let mut bindings = Vec::new();
     bindings
         .try_reserve_exact(owner_count)
         .map_err(|_| "owner binding allocation failed")?;
     for (resource_index, key) in keys.iter().enumerate() {
         for (owner_index, owner) in base_owners.iter().enumerate() {
-            let visible_owner = if resource_index + 1 == keys.len() && owner_index + 1 == base_owners.len() {
-                final_owner
-            } else {
-                owner.as_str()
-            };
+            let visible_owner =
+                if resource_index + 1 == keys.len() && owner_index + 1 == base_owners.len() {
+                    final_owner
+                } else {
+                    owner.as_str()
+                };
             bindings.push((key, Some(visible_owner)));
         }
     }
@@ -893,11 +991,8 @@ fn share_safe_hard_bound_report(
     let final_owner = format!("{prefix}{}", "x".repeat(plain_count));
     let owner_bindings = share_safe_owner_bindings(&keys, &base_owners, &final_owner)?;
     let view = view_with_resources(&entries, SectionStatus::Complete)?;
-    let report = share_view_with_ownership(
-        &view,
-        &RedactionPolicy::new(&[], &[], &[]),
-        &owner_bindings,
-    )?;
+    let report =
+        share_view_with_ownership(&view, &RedactionPolicy::new(&[], &[], &[]), &owner_bindings)?;
     assert_share_safe_hard_bound_delivery(&report, exceeds_limit)
 }
 
@@ -923,7 +1018,9 @@ fn assert_share_safe_hard_bound_delivery(
     }
     let max_bytes = u128::try_from(MAX_OWNERSHIP_CSV_BYTES)?;
     let hard_bound_error = u128::try_from(
-        MAX_OWNERSHIP_CSV_BYTES.checked_add(1).ok_or("hard bound overflow")?,
+        MAX_OWNERSHIP_CSV_BYTES
+            .checked_add(1)
+            .ok_or("hard bound overflow")?,
     )?;
     for limit in [max_bytes, hard_bound_error] {
         let result = prepare_share_safe_ownership_export(report, OutputLimits::new(limit, 1));
@@ -949,7 +1046,9 @@ fn share_safe_export_enforces_exact_csv_hard_bound() -> Result<(), Box<dyn Error
     const ROWS: usize = RESOURCE_ROWS * OWNERS_PER_RESOURCE;
     const OWNER_ENCODED_BYTES: usize = 997;
     const FIXED_ROW_BYTES: usize = 6 + 8 + 8 + 3 + 2;
-    let fixed_rows = ROWS.checked_mul(FIXED_ROW_BYTES).ok_or("fixed byte total overflow")?;
+    let fixed_rows = ROWS
+        .checked_mul(FIXED_ROW_BYTES)
+        .ok_or("fixed byte total overflow")?;
     let preceding_owner_rows = ROWS
         .checked_sub(1)
         .and_then(|rows| rows.checked_mul(OWNER_ENCODED_BYTES))
@@ -971,7 +1070,10 @@ fn safe_bindings_accept_the_producer_total_limit() -> Result<(), Box<dyn Error>>
     const RESOURCE_ROWS: usize = 2_048;
     const OWNERS_PER_RESOURCE: usize = 32;
     const BINDINGS: usize = RESOURCE_ROWS * OWNERS_PER_RESOURCE;
-    assert_eq!(BINDINGS, inventory_assessment::report::redaction::MAX_OWNER_BINDING_ROWS);
+    assert_eq!(
+        BINDINGS,
+        inventory_assessment::report::redaction::MAX_OWNER_BINDING_ROWS
+    );
     let keys = (0..RESOURCE_ROWS)
         .map(|index| resource_key("111111111111", &format!("i-{index:03}")))
         .collect::<Result<Vec<_>, _>>()?;
@@ -984,7 +1086,11 @@ fn safe_bindings_accept_the_producer_total_limit() -> Result<(), Box<dyn Error>>
         .collect::<Vec<_>>();
     let owners = keys
         .iter()
-        .flat_map(|key| owner_values.iter().map(move |owner| (key, Some(owner.as_str()))))
+        .flat_map(|key| {
+            owner_values
+                .iter()
+                .map(move |owner| (key, Some(owner.as_str())))
+        })
         .collect::<Vec<_>>();
     assert_eq!(owners.len(), BINDINGS);
     let view = view_with_resources(&entries, SectionStatus::Complete)?;

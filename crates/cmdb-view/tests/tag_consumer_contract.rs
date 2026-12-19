@@ -40,7 +40,9 @@ fn status(
         observed_at_ms,
         last_complete_at_ms,
         sweep_id: sweep_id.into(),
-        scope_key: Some(inventory_core::inventory::page_charge::encode_scope_key(&scope)?),
+        scope_key: Some(inventory_core::inventory::page_charge::encode_scope_key(
+            &scope,
+        )?),
     }))
 }
 
@@ -75,10 +77,34 @@ async fn given_account_only_and_global_identity_collisions_when_reading_tags_the
         }
         let database = Database::open(fixture.url()).await?;
         for (account, region, expected, foreign, sweep) in [
-            (ACCOUNT, REGION, "own-region", "foreign-region", "own-regional"),
-            (FOREIGN, REGION, "foreign-region", "own-region", "foreign-regional"),
-            (ACCOUNT, "global", "own-global", "foreign-global", "own-global"),
-            (FOREIGN, "global", "foreign-global", "own-global", "foreign-global"),
+            (
+                ACCOUNT,
+                REGION,
+                "own-region",
+                "foreign-region",
+                "own-regional",
+            ),
+            (
+                FOREIGN,
+                REGION,
+                "foreign-region",
+                "own-region",
+                "foreign-regional",
+            ),
+            (
+                ACCOUNT,
+                "global",
+                "own-global",
+                "foreign-global",
+                "own-global",
+            ),
+            (
+                FOREIGN,
+                "global",
+                "foreign-global",
+                "own-global",
+                "foreign-global",
+            ),
         ] {
             let selected = database
                 .page(&filter(account, region, "owner", Some(expected)), page(1))
@@ -97,7 +123,14 @@ async fn given_account_only_and_global_identity_collisions_when_reading_tags_the
             );
             assert_eq!(
                 resource.tag_observation,
-                status(TagCoverage::Complete, 100, Some(100), sweep, account, region)?
+                status(
+                    TagCoverage::Complete,
+                    100,
+                    Some(100),
+                    sweep,
+                    account,
+                    region
+                )?
             );
             assert_eq!(
                 database.detail(&node(account, region, "shared")).await?,
@@ -183,7 +216,14 @@ async fn given_complete_then_every_degraded_and_absent_observation_when_reading_
             .ok_or("baseline detail missing")?;
         assert_eq!(
             original.tag_observation,
-            status(TagCoverage::Complete, 100, Some(100), "complete", ACCOUNT, REGION)?
+            status(
+                TagCoverage::Complete,
+                100,
+                Some(100),
+                "complete",
+                ACCOUNT,
+                REGION
+            )?
         );
         assert_eq!(
             original.tags,
@@ -259,7 +299,14 @@ async fn given_complete_then_every_degraded_and_absent_observation_when_reading_
         assert_eq!(final_row.tags, original.tags);
         assert_eq!(
             final_row.tag_observation,
-            status(TagCoverage::Unobserved, 400, Some(100), "unobserved", ACCOUNT, REGION)?
+            status(
+                TagCoverage::Unobserved,
+                400,
+                Some(100),
+                "unobserved",
+                ACCOUNT,
+                REGION
+            )?
         );
         assert_eq!(retained.detail(&selected).await?, Some(original));
         retained.finish().await?;
@@ -353,7 +400,14 @@ async fn given_legacy_metadata_without_tag_status_when_writer_records_complete_e
         assert!(empty.tags.is_empty());
         assert_eq!(
             empty.tag_observation,
-            status(TagCoverage::Complete, 200, Some(200), "complete-empty", ACCOUNT, REGION)?
+            status(
+                TagCoverage::Complete,
+                200,
+                Some(200),
+                "complete-empty",
+                ACCOUNT,
+                REGION
+            )?
         );
         let absent = database
             .page(&filter(ACCOUNT, REGION, "legacy", None), page(1))
@@ -439,7 +493,14 @@ async fn given_schema_version_other_than_fourteen_when_reader_or_writer_opens_th
         );
         assert_eq!(
             row.tag_observation,
-            status(TagCoverage::Complete, 100, Some(100), "versioned", ACCOUNT, REGION)?
+            status(
+                TagCoverage::Complete,
+                100,
+                Some(100),
+                "versioned",
+                ACCOUNT,
+                REGION
+            )?
         );
         drop(database);
         fixture.finish().await?;
@@ -536,7 +597,14 @@ async fn given_over_one_thousand_literal_tag_matches_when_paging_at_both_limits_
                     );
                     assert_eq!(
                         row.tag_observation,
-                        status(TagCoverage::Complete, 100, Some(100), "large", ACCOUNT, REGION)?
+                        status(
+                            TagCoverage::Complete,
+                            100,
+                            Some(100),
+                            "large",
+                            ACCOUNT,
+                            REGION
+                        )?
                     );
                     actual.push(id.to_owned());
                 }

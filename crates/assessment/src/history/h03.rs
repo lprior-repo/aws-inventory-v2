@@ -1,19 +1,21 @@
 use super::h01::{
-    compare_snapshots, Change, Comparability, Completeness, HistoryComparison, IdentityMismatch,
-    Snapshot, MAX_FIELDS_PER_SNAPSHOT, MAX_HISTORY_OBSERVATIONS, MAX_SCOPES_PER_SNAPSHOT,
+    Change, Comparability, Completeness, HistoryComparison, IdentityMismatch,
+    MAX_FIELDS_PER_SNAPSHOT, MAX_HISTORY_OBSERVATIONS, MAX_SCOPES_PER_SNAPSHOT, Snapshot,
+    compare_snapshots,
 };
 use inventory_core::{
     catalog::runtime::{Emission, RuntimeCatalog},
-    inventory::{EpochMillis, Observation, ResourceKey, ScopeKey, Tag, TagCoverage, TagObservation},
-    record::{selected_content_hash, FieldId, Key, Record, RecordError, Value},
+    inventory::{
+        EpochMillis, Observation, ResourceKey, ScopeKey, Tag, TagCoverage, TagObservation,
+    },
+    record::{FieldId, Key, Record, RecordError, Value, selected_content_hash},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 mod decision;
 
 const MAX_COVERED_FIELD_COMPARISONS: usize = 262_144;
-const MAX_COVERED_FIELD_IDS: usize =
-    MAX_FIELDS_PER_SNAPSHOT * MAX_SCOPES_PER_SNAPSHOT * 2;
+const MAX_COVERED_FIELD_IDS: usize = MAX_FIELDS_PER_SNAPSHOT * MAX_SCOPES_PER_SNAPSHOT * 2;
 const MAX_COVERED_FIELD_RESULTS: usize = 1_048_576;
 const MAX_COVERED_TAG_RESULTS: usize = 1_048_576;
 
@@ -100,10 +102,11 @@ pub fn compare_configuration_snapshots(
     if current.captured_at < prior.captured_at {
         return Err(ConfigurationComparisonError::CaptureTimeOrder);
     }
-    if prior_tags.len() > MAX_HISTORY_OBSERVATIONS
-        || current_tags.len() > MAX_HISTORY_OBSERVATIONS
+    if prior_tags.len() > MAX_HISTORY_OBSERVATIONS || current_tags.len() > MAX_HISTORY_OBSERVATIONS
     {
-        return Err(ConfigurationComparisonError::Incompatible(IdentityMismatch::Limit));
+        return Err(ConfigurationComparisonError::Incompatible(
+            IdentityMismatch::Limit,
+        ));
     }
     let tag_result_bound = prior_tags
         .iter()
@@ -112,7 +115,9 @@ pub fn compare_configuration_snapshots(
             count.checked_add(observation.tags().len())
         });
     if tag_result_bound.is_none_or(|count| count > MAX_COVERED_TAG_RESULTS) {
-        return Err(ConfigurationComparisonError::Incompatible(IdentityMismatch::Limit));
+        return Err(ConfigurationComparisonError::Incompatible(
+            IdentityMismatch::Limit,
+        ));
     }
     let comparison = compare_covered_fields(
         prior.snapshot,
@@ -121,14 +126,15 @@ pub fn compare_configuration_snapshots(
         current_catalog,
     )?;
     let comparable = matches!(comparison.history.comparability, Comparability::Comparable);
-    let required_complete = required_fields_complete(
-        required_fields,
-        &prior.snapshot.field_completeness,
-        &current.snapshot.field_completeness,
-    ) && required_fields_observed(required_fields, prior.snapshot.observations)
-        .map_err(FieldComparisonError::from)?
-        && required_fields_observed(required_fields, current.snapshot.observations)
-        .map_err(FieldComparisonError::from)?;
+    let required_complete =
+        required_fields_complete(
+            required_fields,
+            &prior.snapshot.field_completeness,
+            &current.snapshot.field_completeness,
+        ) && required_fields_observed(required_fields, prior.snapshot.observations)
+            .map_err(FieldComparisonError::from)?
+            && required_fields_observed(required_fields, current.snapshot.observations)
+                .map_err(FieldComparisonError::from)?;
     if comparable && !decision::comparison_publication_admitted(comparable, required_complete) {
         return Ok(ConfigurationComparison {
             history: incompatible_fields(
@@ -174,7 +180,8 @@ fn compare_configuration_tags(
     if let Some(reason) = reason {
         return TagComparison::Incompatible(reason);
     }
-    if prior_tags.is_empty() || current_tags.is_empty()
+    if prior_tags.is_empty()
+        || current_tags.is_empty()
         || prior_tags
             .iter()
             .chain(current_tags.iter())
@@ -227,19 +234,26 @@ fn compare_tags(
         .chain(current_by_resource.keys())
         .copied()
         .collect();
-    resources.into_iter().try_fold(Vec::new(), |mut changes, resource| {
-        match (prior_by_resource.get(resource), current_by_resource.get(resource)) {
-            (Some(before), Some(after)) => changes.extend(compare_tag_pair(resource, before, after)),
-            (Some(before), None) if tag_observed(before.coverage()) => {
-                changes.extend(before.tags().iter().cloned().map(|tag| TagChange {
-                    resource: resource.clone(),
-                    change: Change::UncertainRemoval(tag),
-                }));
+    resources
+        .into_iter()
+        .try_fold(Vec::new(), |mut changes, resource| {
+            match (
+                prior_by_resource.get(resource),
+                current_by_resource.get(resource),
+            ) {
+                (Some(before), Some(after)) => {
+                    changes.extend(compare_tag_pair(resource, before, after))
+                }
+                (Some(before), None) if tag_observed(before.coverage()) => {
+                    changes.extend(before.tags().iter().cloned().map(|tag| TagChange {
+                        resource: resource.clone(),
+                        change: Change::UncertainRemoval(tag),
+                    }));
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        Ok(changes)
-    })
+            Ok(changes)
+        })
 }
 
 fn compare_tag_pair(
@@ -251,34 +265,44 @@ fn compare_tag_pair(
         return Vec::new();
     }
     if !tag_observed(current.coverage()) {
-        return prior.tags().iter().cloned().map(|tag| TagChange {
-            resource: resource.clone(),
-            change: Change::UncertainRemoval(tag),
-        }).collect();
+        return prior
+            .tags()
+            .iter()
+            .cloned()
+            .map(|tag| TagChange {
+                resource: resource.clone(),
+                change: Change::UncertainRemoval(tag),
+            })
+            .collect();
     }
     let before: BTreeMap<&str, &Tag> = prior.tags().iter().map(|tag| (tag.key(), tag)).collect();
     let after: BTreeMap<&str, &Tag> = current.tags().iter().map(|tag| (tag.key(), tag)).collect();
     let keys: BTreeSet<&str> = before.keys().chain(after.keys()).copied().collect();
-    keys.into_iter().filter_map(|key| {
-        let before_tag = before.get(key).copied();
-        let after_tag = after.get(key).copied();
-        let change = match (before_tag, after_tag) {
-            (Some(before_tag), Some(after_tag)) if before_tag.value() != after_tag.value() => {
-                Some(Change::Changed(before_tag.clone(), after_tag.clone()))
-            }
-            (Some(before_tag), None) if tag_complete(current.coverage()) => {
-                Some(Change::Removed(before_tag.clone()))
-            }
-            (Some(before_tag), None) => Some(Change::UncertainRemoval(before_tag.clone())),
-            (None, Some(after_tag))
-                if tag_complete(prior.coverage()) && tag_observed(current.coverage()) =>
-            {
-                Some(Change::Added(after_tag.clone()))
-            }
-            _ => None,
-        }?;
-        Some(TagChange { resource: resource.clone(), change })
-    }).collect()
+    keys.into_iter()
+        .filter_map(|key| {
+            let before_tag = before.get(key).copied();
+            let after_tag = after.get(key).copied();
+            let change = match (before_tag, after_tag) {
+                (Some(before_tag), Some(after_tag)) if before_tag.value() != after_tag.value() => {
+                    Some(Change::Changed(before_tag.clone(), after_tag.clone()))
+                }
+                (Some(before_tag), None) if tag_complete(current.coverage()) => {
+                    Some(Change::Removed(before_tag.clone()))
+                }
+                (Some(before_tag), None) => Some(Change::UncertainRemoval(before_tag.clone())),
+                (None, Some(after_tag))
+                    if tag_complete(prior.coverage()) && tag_observed(current.coverage()) =>
+                {
+                    Some(Change::Added(after_tag.clone()))
+                }
+                _ => None,
+            }?;
+            Some(TagChange {
+                resource: resource.clone(),
+                change,
+            })
+        })
+        .collect()
 }
 
 fn tag_observations_in_scope(
@@ -331,9 +355,9 @@ pub fn compare_covered_fields(
     let before = observation_index(prior.observations);
     let after = observation_index(current.observations);
     let candidates = candidate_field_index(prior, current);
-    let field_count = candidates.values().try_fold(0usize, |total, fields| {
-        total.checked_add(fields.len())
-    });
+    let field_count = candidates
+        .values()
+        .try_fold(0usize, |total, fields| total.checked_add(fields.len()));
     let work = field_count.and_then(|count| {
         count.checked_mul(prior.observations.len().max(current.observations.len()))
     });
@@ -405,10 +429,12 @@ fn required_fields_observed(
     observations: &[Observation],
 ) -> Result<bool, RecordError> {
     observations.iter().try_fold(true, |complete, observation| {
-        required_fields.iter().try_fold(complete, |complete, field| {
-            let present = observation.record().root().get_field(*field)?.is_some();
-            Ok(complete && present)
-        })
+        required_fields
+            .iter()
+            .try_fold(complete, |complete, field| {
+                let present = observation.record().root().get_field(*field)?.is_some();
+                Ok(complete && present)
+            })
     })
 }
 
@@ -425,12 +451,15 @@ fn compare_subject_fields(
         .filter_map(|scope| candidates.get(*scope))
         .flat_map(|fields| fields.iter().copied())
         .collect::<BTreeSet<_>>();
-    fields.into_iter().try_fold(Vec::new(), |mut changes, field| {
-        if let Some(change) = compare_field(subject, prior, current, scopes, comparable, field)? {
-            changes.push(change);
-        }
-        Ok(changes)
-    })
+    fields
+        .into_iter()
+        .try_fold(Vec::new(), |mut changes, field| {
+            if let Some(change) = compare_field(subject, prior, current, scopes, comparable, field)?
+            {
+                changes.push(change);
+            }
+            Ok(changes)
+        })
 }
 
 fn compare_field(
@@ -457,8 +486,7 @@ fn compare_field(
     let after = current.record().root().get_field(field)?;
     let changed = match (before, after) {
         (Some(before), Some(after)) => {
-            field_content_hash(prior, field, before)?
-                != field_content_hash(current, field, after)?
+            field_content_hash(prior, field, before)? != field_content_hash(current, field, after)?
         }
         (Some(_), None) | (None, Some(_)) | (None, None) => false,
     };
@@ -469,12 +497,7 @@ fn compare_field(
             field,
         }));
     }
-    let decision = decision::field_decision(
-        covered,
-        before.is_some(),
-        after.is_some(),
-        changed,
-    );
+    let decision = decision::field_decision(covered, before.is_some(), after.is_some(), changed);
     match decision {
         decision::FieldDecision::NoChange => Ok(None),
         decision::FieldDecision::Unknown => Ok(Some(CoveredFieldChange::Unknown {
@@ -568,17 +591,18 @@ fn field_exclusions_match(prior: &Observation, current: &Observation, field: Fie
         .paths()
         .iter()
         .filter(|path| path.first() == Some(&field))
-        .eq(after.paths().iter().filter(|path| path.first() == Some(&field)))
+        .eq(after
+            .paths()
+            .iter()
+            .filter(|path| path.first() == Some(&field)))
         && before
             .map_keys()
             .iter()
             .filter(|entry| entry.path().first() == Some(&field))
-            .eq(
-                after
-                    .map_keys()
-                    .iter()
-                    .filter(|entry| entry.path().first() == Some(&field)),
-            )
+            .eq(after
+                .map_keys()
+                .iter()
+                .filter(|entry| entry.path().first() == Some(&field)))
 }
 
 fn field_content_hash(

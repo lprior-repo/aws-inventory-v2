@@ -1,4 +1,6 @@
-use super::bounds::{BoundsError, OutputLimits, PreparedReport, plan_delivery, prepare_view_summary};
+use super::bounds::{
+    BoundsError, OutputLimits, PreparedReport, plan_delivery, prepare_view_summary,
+};
 pub mod decision;
 use super::path::decision::{PathDecision, classify_path_facts};
 use crate::evidence::view::AssessmentView;
@@ -140,8 +142,8 @@ fn classify_path(requested: &str) -> PathDecision {
     let parent_traversal = requested
         .split(['/', '\\'])
         .any(|component| component == "..");
-    let components_valid = !requested.is_empty()
-        && requested.split('/').all(is_platform_safe_component);
+    let components_valid =
+        !requested.is_empty() && requested.split('/').all(is_platform_safe_component);
     let filename = requested
         .rsplit(['/', '\\'])
         .next()
@@ -163,8 +165,14 @@ fn classify_path(requested: &str) -> PathDecision {
 fn is_absolute_path(requested: &str) -> bool {
     requested.starts_with('/')
         || requested.starts_with('\\')
-        || (requested.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-            && requested.as_bytes().get(1).is_some_and(|byte| *byte == b':'))
+        || (requested
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphabetic)
+            && requested
+                .as_bytes()
+                .get(1)
+                .is_some_and(|byte| *byte == b':'))
 }
 
 fn is_platform_safe_component(component: &str) -> bool {
@@ -188,8 +196,12 @@ fn is_platform_safe_component(component: &str) -> bool {
 }
 
 fn has_reserved_numeric_suffix(device: &str, prefix: &str) -> bool {
-    device.get(..prefix.len()).is_some_and(|value| value.eq_ignore_ascii_case(prefix))
-        && device.get(prefix.len()..).is_some_and(is_ascii_device_digit)
+    device
+        .get(..prefix.len())
+        .is_some_and(|value| value.eq_ignore_ascii_case(prefix))
+        && device
+            .get(prefix.len()..)
+            .is_some_and(is_ascii_device_digit)
 }
 
 fn is_ascii_device_digit(suffix: &str) -> bool {
@@ -229,15 +241,18 @@ fn open_requested_parent(root: &File, requested: &str) -> Result<(File, String),
         openat(root, ".", DIRECTORY_FLAGS, rustix::fs::Mode::empty())
             .map_err(|error| PathError::Io(error.into()))?,
     );
-    let mut components = requested
-        .split(['/', '\\'])
-        .peekable();
+    let mut components = requested.split(['/', '\\']).peekable();
     while let Some(component) = components.next() {
         if components.peek().is_some() {
             inspect_parent_component(&parent, component)?;
             parent = File::from(
-                openat(&parent, component, DIRECTORY_FLAGS, rustix::fs::Mode::empty())
-                    .map_err(|error| PathError::Io(error.into()))?,
+                openat(
+                    &parent,
+                    component,
+                    DIRECTORY_FLAGS,
+                    rustix::fs::Mode::empty(),
+                )
+                .map_err(|error| PathError::Io(error.into()))?,
             );
         } else {
             inspect_target(&parent, component)?;
@@ -309,10 +324,7 @@ pub fn resolve_output_path(
     }
 }
 
-fn validate_report(
-    report: &PreparedReport,
-    limits: OutputLimits,
-) -> Result<&[u8], DeliveryError> {
+fn validate_report(report: &PreparedReport, limits: OutputLimits) -> Result<&[u8], DeliveryError> {
     if report.plan().file_count() != 1 {
         return Err(DeliveryError::ExpectedSingleFile);
     }
@@ -377,25 +389,18 @@ fn publish_handle_relative(
 ) -> Result<FileIdentity, DeliveryError> {
     ensure_approved_parent_current(parent_path, parent)?;
     let staged = create_staged_file(parent, bytes)?;
-    let publication = publish_staged_file(
-        parent_path,
-        parent,
-        &staged.name,
-        target,
-        staged.identity,
-    );
+    let publication =
+        publish_staged_file(parent_path, parent, &staged.name, target, staged.identity);
     match publication {
         Ok(()) => Ok(staged.identity),
-        Err(publication_error) => match rustix::fs::unlinkat(
-            parent,
-            staged.name.as_str(),
-            rustix::fs::AtFlags::empty(),
-        ) {
-            Ok(()) | Err(rustix::io::Errno::NOENT) => Err(publication_error),
-            Err(cleanup_error) => Err(DeliveryError::Io(io::Error::other(format!(
-                "{publication_error}; report staging cleanup failed: {cleanup_error}"
-            )))),
-        },
+        Err(publication_error) => {
+            match rustix::fs::unlinkat(parent, staged.name.as_str(), rustix::fs::AtFlags::empty()) {
+                Ok(()) | Err(rustix::io::Errno::NOENT) => Err(publication_error),
+                Err(cleanup_error) => Err(DeliveryError::Io(io::Error::other(format!(
+                    "{publication_error}; report staging cleanup failed: {cleanup_error}"
+                )))),
+            }
+        }
     }
 }
 
@@ -410,7 +415,9 @@ fn create_staged_file(parent: &File, bytes: &[u8]) -> Result<StagedFile, Deliver
     use rustix::fs::{Mode, OFlags, openat, unlinkat};
 
     let nonce = NEXT_TEMPORARY_ID
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| current.checked_add(1))
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            current.checked_add(1)
+        })
         .map_err(|_| DeliveryError::Io(io::Error::other("report staging identity exhausted")))?;
     let staged_name = format!(".inventory-report-{}-{nonce}.tmp", std::process::id());
     let flags = OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::WRONLY | OFlags::CLOEXEC;
@@ -442,7 +449,10 @@ fn create_staged_file(parent: &File, bytes: &[u8]) -> Result<StagedFile, Deliver
             };
         }
     };
-    Ok(StagedFile { name: staged_name, identity })
+    Ok(StagedFile {
+        name: staged_name,
+        identity,
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -467,8 +477,7 @@ fn publish_staged_file(
         Err(error) => return Err(DeliveryError::Io(error.into())),
     }
     ensure_approved_parent_current(parent_path, parent)?;
-    renameat(parent, staged, parent, target)
-        .map_err(|error| DeliveryError::Io(error.into()))?;
+    renameat(parent, staged, parent, target).map_err(|error| DeliveryError::Io(error.into()))?;
     ensure_approved_parent_current(parent_path, parent).map_err(|_| {
         DeliveryError::PublicationIndeterminate(io::Error::other(
             "approved report parent path changed after publication",
@@ -486,7 +495,8 @@ fn publish_staged_file(
         DeliveryError::PublicationIndeterminate(io::Error::other(
             "published report target could not be confirmed",
         ))
-    })? != staged_identity {
+    })? != staged_identity
+    {
         return Err(DeliveryError::PublicationIndeterminate(io::Error::other(
             "published report target no longer has the staged file identity",
         )));
@@ -504,7 +514,10 @@ fn file_identity(file: &File) -> Result<FileIdentity, DeliveryError> {
     use std::os::unix::fs::MetadataExt;
 
     let metadata = file.metadata().map_err(DeliveryError::Io)?;
-    Ok(FileIdentity { device: metadata.dev(), inode: metadata.ino() })
+    Ok(FileIdentity {
+        device: metadata.dev(),
+        inode: metadata.ino(),
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -544,7 +557,10 @@ fn target_identity(parent: &File, target: &str) -> Result<FileIdentity, Delivery
     if rustix::fs::FileType::from_raw_mode(metadata.st_mode) != rustix::fs::FileType::RegularFile {
         return Err(DeliveryError::Path(PathError::NonFileTarget));
     }
-    Ok(FileIdentity { device: metadata.st_dev, inode: metadata.st_ino })
+    Ok(FileIdentity {
+        device: metadata.st_dev,
+        inode: metadata.st_ino,
+    })
 }
 
 #[cfg(target_os = "linux")]

@@ -1,11 +1,11 @@
 use super::*;
 use inventory_assessment::maps::layout::Position;
 use inventory_assessment::maps::scene::ExportScene;
+use inventory_assessment::snapshot::s01::SectionDirectory;
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, EvidenceEdge, Reference, ReferenceSection,
     ReferenceTerm, Resolution, ResolutionStatus,
 };
-use inventory_assessment::snapshot::s01::SectionDirectory;
 use inventory_core::inventory::EdgeSource;
 
 type PositionSignature<'a> = ((&'a str, &'a str, &'a str, &'a str), usize, usize);
@@ -62,9 +62,7 @@ fn fixture_error(stage: &str, error: impl std::fmt::Debug) -> std::io::Error {
     std::io::Error::other(format!("{stage}: {error:?}"))
 }
 
-fn published_route_signature<'s, 'g>(
-    scene: &'s ExportScene<'g>,
-) -> Vec<RouteSignature<'s, 'g>> {
+fn published_route_signature<'s, 'g>(scene: &'s ExportScene<'g>) -> Vec<RouteSignature<'s, 'g>> {
     scene
         .routes()
         .map(|route| {
@@ -93,19 +91,39 @@ fn mixed_verified_wires() -> Result<(Vec<u8>, Vec<u8>), Box<dyn std::error::Erro
     let from = endpoint("r-a")?;
     let to = endpoint("r-b")?;
     let target = Reference::new(
-        "123456789012", "us-east-1", "aws::ec2::instance",
+        "123456789012",
+        "us-east-1",
+        "aws::ec2::instance",
         inventory_core::catalog::runtime::RelationTargetMode::CanonicalId,
-        &[], "r-b", &["aws::ec2::instance"],
+        &[],
+        "r-b",
+        &["aws::ec2::instance"],
     )?;
     let standalone_wire = ReferenceOutcome::resolved(
-        from, RELATION, EdgeSource::ReviewedRule, target.clone(), to, EVIDENCE_KEYS,
-    )?.encode_to_vec()?;
+        from,
+        RELATION,
+        EdgeSource::ReviewedRule,
+        target.clone(),
+        to,
+        EVIDENCE_KEYS,
+    )?
+    .encode_to_vec()?;
     let mut claims = vec![
         ReferenceOutcome::resolved(
-            from, RELATION, EdgeSource::ReviewedRule, target.clone(), to, EVIDENCE_KEYS,
+            from,
+            RELATION,
+            EdgeSource::ReviewedRule,
+            target.clone(),
+            to,
+            EVIDENCE_KEYS,
         )?,
         ReferenceOutcome::resolved(
-            from, OTHER_RELATION, EdgeSource::ReviewedRule, target, to, EVIDENCE_KEYS,
+            from,
+            OTHER_RELATION,
+            EdgeSource::ReviewedRule,
+            target,
+            to,
+            EVIDENCE_KEYS,
         )?,
     ];
     claims.sort_unstable_by(|left, right| left.relation().cmp(right.relation()));
@@ -139,7 +157,10 @@ fn assert_mixed_route_identity<'a, 'b, 'g>(
     assert_eq!(standalone_route.components, grant_route.components);
     assert_eq!(standalone_route.status, ResolutionStatus::VerifiedResolved);
     assert_eq!(grant_route.status, ResolutionStatus::VerifiedResolved);
-    assert_eq!(standalone_route.claimed_resolution, grant_route.claimed_resolution);
+    assert_eq!(
+        standalone_route.claimed_resolution,
+        grant_route.claimed_resolution
+    );
     assert_eq!(standalone_route.destination, grant_route.destination);
     let edge = standalone_route
         .standalone_edge
@@ -192,25 +213,33 @@ fn assert_mixed_route_results(
         .revalidate(granted)
         .map_err(|error| fixture_error("revalidating reversed grant claim batch", error))?;
     let standalone_edges = std::slice::from_ref(&standalone);
-    let standalone_evidence = snapshot_evidence(nodes, standalone_edges, SnapshotCoverage::Complete);
+    let standalone_evidence =
+        snapshot_evidence(nodes, standalone_edges, SnapshotCoverage::Complete);
     let batch_evidence = snapshot_evidence(nodes, batch.entries(), SnapshotCoverage::Complete);
     let permuted_evidence =
         snapshot_evidence(nodes, permuted_batch.entries(), SnapshotCoverage::Complete);
     let standalone_graph =
         inventory_assessment::maps::graph::CanonicalGraph::from_snapshot(&standalone_evidence)
-            .map_err(|error| std::io::Error::other(format!("building standalone graph: {error:?}")))?;
-    let batch_graph =
-        inventory_assessment::maps::graph::CanonicalGraph::from_snapshot(&batch_evidence)
-            .map_err(|error| std::io::Error::other(format!("building canonical grant graph: {error:?}")))?;
+            .map_err(|error| {
+                std::io::Error::other(format!("building standalone graph: {error:?}"))
+            })?;
+    let batch_graph = inventory_assessment::maps::graph::CanonicalGraph::from_snapshot(
+        &batch_evidence,
+    )
+    .map_err(|error| std::io::Error::other(format!("building canonical grant graph: {error:?}")))?;
     let permuted_graph =
         inventory_assessment::maps::graph::CanonicalGraph::from_snapshot(&permuted_evidence)
-            .map_err(|error| std::io::Error::other(format!("building reversed grant graph: {error:?}")))?;
+            .map_err(|error| {
+                std::io::Error::other(format!("building reversed grant graph: {error:?}"))
+            })?;
     let standalone_scene = prepare_scene(&standalone_graph)
         .map_err(|error| std::io::Error::other(format!("preparing standalone scene: {error:?}")))?;
-    let batch_scene = prepare_scene(&batch_graph)
-        .map_err(|error| std::io::Error::other(format!("preparing grant-backed scene: {error:?}")))?;
-    let permuted_scene = prepare_scene(&permuted_graph)
-        .map_err(|error| std::io::Error::other(format!("preparing reversed grant scene: {error:?}")))?;
+    let batch_scene = prepare_scene(&batch_graph).map_err(|error| {
+        std::io::Error::other(format!("preparing grant-backed scene: {error:?}"))
+    })?;
+    let permuted_scene = prepare_scene(&permuted_graph).map_err(|error| {
+        std::io::Error::other(format!("preparing reversed grant scene: {error:?}"))
+    })?;
     let standalone_routes = published_route_signature(&standalone_scene);
     let batch_routes = published_route_signature(&batch_scene);
     assert_eq!(standalone_routes.len(), 1);
@@ -226,25 +255,34 @@ fn standalone_edge_projection_stays_associated_across_mixed_route_permutations()
     let from = endpoint("r-a")?;
     let to = endpoint("r-b")?;
     let target = Reference::new(
-        "123456789012", "us-east-1", "aws::ec2::instance",
+        "123456789012",
+        "us-east-1",
+        "aws::ec2::instance",
         inventory_core::catalog::runtime::RelationTargetMode::CanonicalId,
-        &[], "r-b", &["aws::ec2::instance"],
+        &[],
+        "r-b",
+        &["aws::ec2::instance"],
     )?;
     let observations = [
         edge_verification_fixtures::observation_for_endpoint(from, &target)?,
         edge_verification_fixtures::observation_for_endpoint(to, &target)?,
     ];
-    let evidence_rows = observations.each_ref().map(|observation| {
-        edge_verification_fixtures::endpoint_evidence(observation, &[])
-    });
-    let (directory, file) =
-        edge_verification_fixtures::legacy_snapshot(&evidence_rows, 0, &[])?;
+    let evidence_rows = observations
+        .each_ref()
+        .map(|observation| edge_verification_fixtures::endpoint_evidence(observation, &[]));
+    let (directory, file) = edge_verification_fixtures::legacy_snapshot(&evidence_rows, 0, &[])?;
     let mut grants = [
         edge_verification_fixtures::wildcard_grant(
-            from, "same-relation", EdgeSource::ReviewedRule, &target,
+            from,
+            "same-relation",
+            EdgeSource::ReviewedRule,
+            &target,
         )?,
         edge_verification_fixtures::wildcard_grant(
-            from, "same-relation-independent", EdgeSource::ReviewedRule, &target,
+            from,
+            "same-relation-independent",
+            EdgeSource::ReviewedRule,
+            &target,
         )?,
     ];
     grants.sort_unstable_by_key(|grant| grant.key);
@@ -272,7 +310,6 @@ fn standalone_edge_projection_stays_associated_across_mixed_route_permutations()
 #[test]
 fn unresolved_routes_keep_distinct_targets_across_permuted_published_scenes()
 -> Result<(), Box<dyn std::error::Error>> {
-
     let nodes = [key("r-c")?, key("r-b")?, key("r-a")?];
     let permuted_nodes = [nodes[2].clone(), nodes[0].clone(), nodes[1].clone()];
     let base_target = Reference::new(
@@ -284,11 +321,13 @@ fn unresolved_routes_keep_distinct_targets_across_permuted_published_scenes()
         "same-target",
         &["aws::ec2::instance"],
     )?;
-    let target_b = base_target.clone().with_components(vec![ReferenceTerm::new(
-        inventory_core::catalog::runtime::RelationTargetMode::BoundContextFields,
-        &[4],
-        "namespace-b",
-    )?])?;
+    let target_b = base_target
+        .clone()
+        .with_components(vec![ReferenceTerm::new(
+            inventory_core::catalog::runtime::RelationTargetMode::BoundContextFields,
+            &[4],
+            "namespace-b",
+        )?])?;
     let target_a = base_target.with_components(vec![ReferenceTerm::new(
         inventory_core::catalog::runtime::RelationTargetMode::BoundContextFields,
         &[4],
@@ -296,10 +335,18 @@ fn unresolved_routes_keep_distinct_targets_across_permuted_published_scenes()
     )?])?;
     let first_edges = [
         ReferenceOutcome::unresolved(
-            endpoint("r-a")?, "links", EdgeSource::Model, target_b, &["instance-id"],
+            endpoint("r-a")?,
+            "links",
+            EdgeSource::Model,
+            target_b,
+            &["instance-id"],
         )?,
         ReferenceOutcome::unresolved(
-            endpoint("r-a")?, "links", EdgeSource::Model, target_a, &["instance-id"],
+            endpoint("r-a")?,
+            "links",
+            EdgeSource::Model,
+            target_a,
+            &["instance-id"],
         )?,
     ];
     let edges = [first_edges[0].clone(), first_edges[1].clone()];
@@ -318,9 +365,11 @@ fn unresolved_routes_keep_distinct_targets_across_permuted_published_scenes()
     let first = published_route_signature(&first_scene);
     assert_eq!(first, published_route_signature(&second_scene));
     assert_eq!(first.len(), 2);
-    assert!(first
-        .iter()
-        .all(|route| route.status == ResolutionStatus::Unresolved));
+    assert!(
+        first
+            .iter()
+            .all(|route| route.status == ResolutionStatus::Unresolved)
+    );
     assert!(first.iter().all(|route| route.destination.is_none()));
     let first_route = first.first().ok_or("missing first compound route")?;
     let second_route = first.get(1).ok_or("missing second compound route")?;
@@ -334,7 +383,10 @@ fn unresolved_routes_keep_distinct_targets_across_permuted_published_scenes()
     assert_eq!(first_route.target.mode(), second_route.target.mode());
     assert_eq!(first_route.target.path(), second_route.target.path());
     assert_eq!(first_route.target.value(), second_route.target.value());
-    assert_eq!(first_route.target.candidate_kinds(), second_route.target.candidate_kinds());
+    assert_eq!(
+        first_route.target.candidate_kinds(),
+        second_route.target.candidate_kinds()
+    );
     assert_ne!(first_route.components, second_route.components);
     Ok(())
 }

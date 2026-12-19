@@ -253,7 +253,8 @@ fn resource_type_and_segment_characters_reject_adjacent_invalid_values() -> Resu
 }
 
 #[test]
-fn nested_custom_type_requires_matching_parent_type_independent_of_row_order() -> Result<(), String> {
+fn nested_custom_type_requires_matching_parent_type_independent_of_row_order() -> Result<(), String>
+{
     let parent_urn = "urn:pulumi:dev::proj::Group::logs::p";
     let child_urn = "urn:pulumi:dev::proj::Group::logs$aws:sns/topic:Topic::b";
     let legitimate_parent = resource_object(
@@ -382,7 +383,9 @@ fn declared_component_preserves_punctuated_logical_name() -> Result<(), String> 
             .collect::<Vec<_>>(),
         vec![urn],
     )?;
-    let preview = previews.first().ok_or("missing punctuated component preview")?;
+    let preview = previews
+        .first()
+        .ok_or("missing punctuated component preview")?;
     check_equal(preview.configuration().resource_type(), "app")?;
     check_true(
         matches!(
@@ -438,7 +441,10 @@ fn single_colon_component_parent_has_constructor_export_and_preview_parity() -> 
         .iter()
         .find(|preview| preview.declaration_id() == child_urn)
         .ok_or("missing preview under single-colon component")?;
-    check_equal(preview.configuration().resource_type(), "aws:sns/topic:Topic")?;
+    check_equal(
+        preview.configuration().resource_type(),
+        "aws:sns/topic:Topic",
+    )?;
     check_true(
         matches!(
             preview.configuration().property("value"),
@@ -742,7 +748,13 @@ fn check_provider_id_conflict_and_replay(
     let conflict = format!("{provider_urn}::provider-ID");
     for reverse in [false, true] {
         let fixture = |reference| {
-            provider_binding_bytes(provider_urn, consumer_urn, component_urn, reference, reverse)
+            provider_binding_bytes(
+                provider_urn,
+                consumer_urn,
+                component_urn,
+                reference,
+                reverse,
+            )
         };
         let valid = fixture(&correct);
         let export = parse_pulumi_export(&valid).map_err(|error| error.to_string())?;
@@ -758,7 +770,8 @@ fn check_provider_id_conflict_and_replay(
             Some(correct.as_str()),
         )?;
 
-        let preview = || preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&valid));
+        let preview =
+            || preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&valid));
         let previews = preview().map_err(|error| error.to_string())?;
         let expected_count = if component_urn.is_some() { 3 } else { 2 };
         check_equal(export.resources().len(), expected_count)?;
@@ -777,7 +790,10 @@ fn check_provider_id_conflict_and_replay(
 
         check_invalid_provider(&fixture(&conflict))
             .map_err(|error| format!("{provider_urn}, reverse={reverse}: {error}"))?;
-        check_equal((parse_pulumi_export(&valid), preview()), (Ok(export), Ok(previews)))?;
+        check_equal(
+            (parse_pulumi_export(&valid), preview()),
+            (Ok(export), Ok(previews)),
+        )?;
     }
     Ok(())
 }
@@ -824,13 +840,16 @@ fn check_invalid_provider(bytes: &[u8]) -> Result<(), String> {
         ),
         (
             Err(PulumiError::InvalidProvider),
-            Err(DeclaredConfigPreviewError::Pulumi(PulumiError::InvalidProvider)),
+            Err(DeclaredConfigPreviewError::Pulumi(
+                PulumiError::InvalidProvider,
+            )),
         ),
     )
 }
 
 #[test]
-fn provider_reference_cycles_reject_and_corrective_replay_accepts_legal_chains() -> Result<(), String> {
+fn provider_reference_cycles_reject_and_corrective_replay_accepts_legal_chains()
+-> Result<(), String> {
     const PROVIDER_A: &str = "urn:pulumi:dev::proj::pulumi:providers:aws::provider-a";
     const PROVIDER_B: &str = "urn:pulumi:dev::proj::pulumi:providers:aws::provider-b";
     const CONSUMER: &str = "urn:pulumi:dev::proj::aws:s3/bucket:Bucket::consumer";
@@ -889,23 +908,34 @@ fn provider_reference_cycles_reject_and_corrective_replay_accepts_legal_chains()
         };
         let export = parse_pulumi_export(&legal).map_err(|error| error.to_string())?;
         check_true(
-            export.declarations().map(|resource| resource.urn().key()).eq(expected_urns),
+            export
+                .declarations()
+                .map(|resource| resource.urn().key())
+                .eq(expected_urns),
             "provider chain changed declaration order",
         )?;
         check_equal(export.resources().len(), 3)?;
-        for (urn, reference) in [(PROVIDER_A, &provider_b_reference), (CONSUMER, &provider_a_reference)] {
+        for (urn, reference) in [
+            (PROVIDER_A, &provider_b_reference),
+            (CONSUMER, &provider_a_reference),
+        ] {
             check_equal(
-                export.by_urn(urn).and_then(|row| row.provider()).map(PulumiProviderReference::as_str),
+                export
+                    .by_urn(urn)
+                    .and_then(|row| row.provider())
+                    .map(PulumiProviderReference::as_str),
                 Some(reference.as_str()),
             )?;
         }
 
-        let preview = || {
-            preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&legal))
-        };
+        let preview =
+            || preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&legal));
         let previews = preview().map_err(|error| error.to_string())?;
         check_true(
-            previews.iter().map(|row| row.declaration_id()).eq(expected_urns),
+            previews
+                .iter()
+                .map(|row| row.declaration_id())
+                .eq(expected_urns),
             "provider chain changed preview order",
         )?;
         for (row, expected_value) in previews.iter().zip(expected_values) {
@@ -928,7 +958,9 @@ fn provider_reference_cycles_reject_and_corrective_replay_accepts_legal_chains()
             ),
             (
                 Err(PulumiError::InvalidProvider),
-                Err(DeclaredConfigPreviewError::Pulumi(PulumiError::InvalidProvider)),
+                Err(DeclaredConfigPreviewError::Pulumi(
+                    PulumiError::InvalidProvider,
+                )),
             ),
         )?;
         check_equal(parse_pulumi_export(&legal), Ok(export))?;
@@ -964,7 +996,9 @@ fn component_urn_at_308_bytes_has_constructor_export_and_preview_parity() -> Res
     let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&bytes))
         .map_err(|error| error.to_string())?;
     check_equal(previews.len(), 1)?;
-    let preview = previews.first().ok_or("missing 308-byte component preview")?;
+    let preview = previews
+        .first()
+        .ok_or("missing 308-byte component preview")?;
     check_equal(preview.declaration_id(), urn.as_str())?;
     check_equal(preview.configuration().resource_type(), component_type)?;
     check_true(
@@ -983,12 +1017,8 @@ fn ambiguous_component_boundaries_preserve_constructor_and_export_parity() -> Re
     let ambiguous_name = "urn:pulumi:dev::proj::Group::logs$$blue::daily";
     let parsed = PulumiUrn::parse(ambiguous_name).map_err(|error| error.to_string())?;
     check_equal(parsed.key(), ambiguous_name)?;
-    let export = parse_resource_fields(
-        ambiguous_name,
-        "Group",
-        vec![("custom", json!(false))],
-    )
-    .map_err(|error| error.to_string())?;
+    let export = parse_resource_fields(ambiguous_name, "Group", vec![("custom", json!(false))])
+        .map_err(|error| error.to_string())?;
     let resource = export
         .by_urn(ambiguous_name)
         .ok_or("missing ambiguous component resource")?;
@@ -1004,15 +1034,15 @@ fn ambiguous_component_boundaries_preserve_constructor_and_export_parity() -> Re
             ("inputs", json!({"value": "original"})),
         ],
     )]);
-    let original_export = parse_pulumi_export(&original_bytes).map_err(|error| error.to_string())?;
+    let original_export =
+        parse_pulumi_export(&original_bytes).map_err(|error| error.to_string())?;
     let original_resource = original_export
         .by_urn(ambiguous_boundary)
         .ok_or("missing original-boundary component resource")?;
     check_equal(original_resource.resource_type(), "Group")?;
-    let original_previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(
-        &original_bytes,
-    ))
-    .map_err(|error| error.to_string())?;
+    let original_previews =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&original_bytes))
+            .map_err(|error| error.to_string())?;
     check_equal(original_previews.len(), 1)?;
     let original_preview = original_previews
         .first()
@@ -1067,10 +1097,9 @@ fn ambiguous_component_boundaries_preserve_constructor_and_export_parity() -> Re
         .by_urn(ambiguous_boundary)
         .ok_or("missing resolved-parent component resource")?;
     check_equal(resolved_resource.resource_type(), "Other")?;
-    let resolved_previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(
-        &resolved_parent_bytes,
-    ))
-    .map_err(|error| error.to_string())?;
+    let resolved_previews =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&resolved_parent_bytes))
+            .map_err(|error| error.to_string())?;
     let resolved_preview = resolved_previews
         .iter()
         .find(|preview| preview.declaration_id() == ambiguous_boundary)
@@ -1088,12 +1117,9 @@ fn ambiguous_component_boundaries_preserve_constructor_and_export_parity() -> Re
     let earlier_split = "urn:pulumi:dev::proj::Group::x$aws:m:T::";
     let parsed_earlier_split =
         PulumiUrn::parse(earlier_split).map_err(|error| error.to_string())?;
-    let earlier_split_export = parse_resource_fields(
-        earlier_split,
-        "Group",
-        vec![("custom", json!(false))],
-    )
-    .map_err(|error| error.to_string())?;
+    let earlier_split_export =
+        parse_resource_fields(earlier_split, "Group", vec![("custom", json!(false))])
+            .map_err(|error| error.to_string())?;
     let earlier_split_resource = earlier_split_export
         .by_urn(earlier_split)
         .ok_or("missing earlier-split component resource")?;

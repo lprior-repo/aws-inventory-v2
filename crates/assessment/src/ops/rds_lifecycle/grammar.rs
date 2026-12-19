@@ -525,9 +525,7 @@ fn has_oracle_release_tail(name: &[u8]) -> bool {
     reserved == spec_oracle_release_tag_at(bytes@, index as int),
 ))]
 fn oracle_release_tag_at(bytes: &[u8], index: usize) -> bool {
-    if index >= bytes.len()
-        || (index != 0 && bytes.get(index.saturating_sub(1)) != Some(&b'.'))
-    {
+    if index >= bytes.len() || (index != 0 && bytes.get(index.saturating_sub(1)) != Some(&b'.')) {
         return false;
     }
     let Some(tail) = bytes.get(index..) else {

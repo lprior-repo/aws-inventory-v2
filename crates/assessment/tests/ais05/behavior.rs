@@ -50,7 +50,10 @@ fn graph_retains_verification_state_independently_of_claim_order()
             return Err("graph lost an edge outcome".into());
         };
         assert_eq!(first.resolution(), ResolutionStatus::VerifiedResolved);
-        assert_eq!(first.edge().ok_or("missing verified edge")?.to().id(), "i-target");
+        assert_eq!(
+            first.edge().ok_or("missing verified edge")?.to().id(),
+            "i-target"
+        );
         assert_eq!(second.resolution(), ResolutionStatus::UnverifiedClaim);
         assert!(second.edge().is_none());
         edges.reverse();

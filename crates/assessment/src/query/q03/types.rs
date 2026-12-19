@@ -1,4 +1,7 @@
-use super::{QueryReject, MAX_ELAPSED_MS, MAX_OUTPUT_BYTES, MAX_OUTPUT_CELLS, MAX_OUTPUT_COLUMNS, MAX_OUTPUT_ROWS};
+use super::{
+    MAX_ELAPSED_MS, MAX_OUTPUT_BYTES, MAX_OUTPUT_CELLS, MAX_OUTPUT_COLUMNS, MAX_OUTPUT_ROWS,
+    QueryReject,
+};
 use std::{collections::BTreeSet, sync::Arc};
 
 pub const MAX_TABLES: usize = 64;
@@ -26,7 +29,11 @@ pub struct ColumnSchema {
 
 impl ColumnSchema {
     pub fn new(name: impl Into<String>, scalar_type: ScalarType, nullable: bool) -> Self {
-        Self { name: name.into(), scalar_type, nullable }
+        Self {
+            name: name.into(),
+            scalar_type,
+            nullable,
+        }
     }
 }
 
@@ -38,7 +45,10 @@ pub struct RelationSchema {
 
 impl RelationSchema {
     pub fn new(name: impl Into<String>, columns: Vec<ColumnSchema>) -> Self {
-        Self { name: name.into(), columns }
+        Self {
+            name: name.into(),
+            columns,
+        }
     }
 }
 
@@ -59,7 +69,9 @@ pub enum SchemaError {
 
 impl SnapshotSchema {
     pub fn empty() -> Self {
-        Self { relations: Vec::new() }
+        Self {
+            relations: Vec::new(),
+        }
     }
     pub fn new(relations: Vec<RelationSchema>) -> Result<Self, SchemaError> {
         if relations.len() > MAX_TABLES {
@@ -67,7 +79,9 @@ impl SnapshotSchema {
         }
         let mut relation_names = BTreeSet::new();
         for relation in &relations {
-            if !valid_identifier(&relation.name) || !relation_names.insert(relation.name.to_ascii_lowercase()) {
+            if !valid_identifier(&relation.name)
+                || !relation_names.insert(relation.name.to_ascii_lowercase())
+            {
                 return Err(SchemaError::RelationName);
             }
             if relation.columns.len() > MAX_OUTPUT_COLUMNS {
@@ -75,7 +89,9 @@ impl SnapshotSchema {
             }
             let mut column_names = BTreeSet::new();
             for column in &relation.columns {
-                if !valid_identifier(&column.name) || !column_names.insert(column.name.to_ascii_lowercase()) {
+                if !valid_identifier(&column.name)
+                    || !column_names.insert(column.name.to_ascii_lowercase())
+                {
                     return Err(SchemaError::ColumnName);
                 }
             }
@@ -88,12 +104,16 @@ impl SnapshotSchema {
     }
 
     pub fn relation(&self, name: &str) -> Option<&RelationSchema> {
-        self.relations.iter().find(|relation| relation.name.eq_ignore_ascii_case(name))
+        self.relations
+            .iter()
+            .find(|relation| relation.name.eq_ignore_ascii_case(name))
     }
 }
 
 pub(super) fn valid_identifier(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 128 && name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
+    !name.is_empty()
+        && name.len() <= 128
+        && name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -134,7 +154,10 @@ pub struct SnapshotTable {
 
 impl SnapshotTable {
     pub fn new(name: impl Into<String>, rows: Vec<Vec<Scalar>>) -> Self {
-        Self { name: name.into(), rows }
+        Self {
+            name: name.into(),
+            rows,
+        }
     }
 
     pub fn name(&self) -> &str {
@@ -154,8 +177,16 @@ pub struct QueryProvenance {
 }
 
 impl QueryProvenance {
-    pub fn new(revision_id: impl Into<String>, revision_time_ms: i64, catalog_digest: [u8; 32]) -> Self {
-        Self { revision_id: revision_id.into(), revision_time_ms, catalog_digest }
+    pub fn new(
+        revision_id: impl Into<String>,
+        revision_time_ms: i64,
+        catalog_digest: [u8; 32],
+    ) -> Self {
+        Self {
+            revision_id: revision_id.into(),
+            revision_time_ms,
+            catalog_digest,
+        }
     }
 }
 
@@ -185,7 +216,10 @@ impl SnapshotTables {
         tables: Vec<SnapshotTable>,
         provenance: QueryProvenance,
     ) -> Result<Self, SnapshotError> {
-        if tables.len() > MAX_TABLES || provenance.revision_id.is_empty() || provenance.revision_id.len() > 128 {
+        if tables.len() > MAX_TABLES
+            || provenance.revision_id.is_empty()
+            || provenance.revision_id.len() > 128
+        {
             return Err(SnapshotError::Limit);
         }
         let mut names = BTreeSet::new();
@@ -195,37 +229,72 @@ impl SnapshotTables {
             if !names.insert(table.name.to_ascii_lowercase()) {
                 return Err(SnapshotError::DuplicateTable);
             }
-            let relation = schema.relation(&table.name).ok_or(SnapshotError::SchemaMismatch)?;
-            input_rows = input_rows.checked_add(table.rows.len()).filter(|count| *count <= MAX_INPUT_ROWS).ok_or(SnapshotError::Limit)?;
+            let relation = schema
+                .relation(&table.name)
+                .ok_or(SnapshotError::SchemaMismatch)?;
+            input_rows = input_rows
+                .checked_add(table.rows.len())
+                .filter(|count| *count <= MAX_INPUT_ROWS)
+                .ok_or(SnapshotError::Limit)?;
             for row in &table.rows {
                 if row.len() != relation.columns.len() {
                     return Err(SnapshotError::SchemaMismatch);
                 }
-                input_cells = input_cells.checked_add(row.len()).filter(|count| *count <= MAX_INPUT_CELLS).ok_or(SnapshotError::Limit)?;
+                input_cells = input_cells
+                    .checked_add(row.len())
+                    .filter(|count| *count <= MAX_INPUT_CELLS)
+                    .ok_or(SnapshotError::Limit)?;
                 for (cell, column) in row.iter().zip(&relation.columns) {
                     if matches!(cell, Scalar::Null) {
-                        if !column.nullable { return Err(SnapshotError::SchemaMismatch); }
+                        if !column.nullable {
+                            return Err(SnapshotError::SchemaMismatch);
+                        }
                     } else if cell.scalar_type() != Some(column.scalar_type) {
                         return Err(SnapshotError::SchemaMismatch);
                     }
-                    if cell.encoded_bytes().filter(|bytes| *bytes <= MAX_VALUE_BYTES).is_none() {
+                    if cell
+                        .encoded_bytes()
+                        .filter(|bytes| *bytes <= MAX_VALUE_BYTES)
+                        .is_none()
+                    {
                         return Err(SnapshotError::Limit);
                     }
                 }
             }
         }
-        Ok(Self { schema: Arc::new(schema), tables: tables.into(), provenance, identity: Arc::new(0), input_rows, input_cells })
+        Ok(Self {
+            schema: Arc::new(schema),
+            tables: tables.into(),
+            provenance,
+            identity: Arc::new(0),
+            input_rows,
+            input_cells,
+        })
     }
 
-    pub fn schema(&self) -> &SnapshotSchema { self.schema.as_ref() }
-    pub fn tables(&self) -> &[SnapshotTable] { self.tables.as_ref() }
-    pub fn provenance(&self) -> &QueryProvenance { &self.provenance }
-    pub fn input_rows(&self) -> usize { self.input_rows }
-    pub fn input_cells(&self) -> usize { self.input_cells }
-    pub(super) fn identity_token(&self) -> &Arc<u8> { &self.identity }
+    pub fn schema(&self) -> &SnapshotSchema {
+        self.schema.as_ref()
+    }
+    pub fn tables(&self) -> &[SnapshotTable] {
+        self.tables.as_ref()
+    }
+    pub fn provenance(&self) -> &QueryProvenance {
+        &self.provenance
+    }
+    pub fn input_rows(&self) -> usize {
+        self.input_rows
+    }
+    pub fn input_cells(&self) -> usize {
+        self.input_cells
+    }
+    pub(super) fn identity_token(&self) -> &Arc<u8> {
+        &self.identity
+    }
 
     pub(super) fn table(&self, name: &str) -> Option<&SnapshotTable> {
-        self.tables.iter().find(|table| table.name.eq_ignore_ascii_case(name))
+        self.tables
+            .iter()
+            .find(|table| table.name.eq_ignore_ascii_case(name))
     }
 }
 
@@ -254,12 +323,19 @@ impl Default for QueryBudget {
 
 impl QueryBudget {
     pub fn validate(&self) -> Result<(), QueryReject> {
-        if self.max_rows == 0 || self.max_rows > MAX_OUTPUT_ROWS
-            || self.max_bytes == 0 || self.max_bytes > MAX_OUTPUT_BYTES
-            || self.max_columns == 0 || self.max_columns > MAX_OUTPUT_COLUMNS
-            || self.max_cells == 0 || self.max_cells > MAX_OUTPUT_CELLS
-            || self.elapsed_ms == 0 || self.elapsed_ms > MAX_ELAPSED_MS
-            || self.max_work_rows == 0 || self.max_work_rows > MAX_WORK_ROWS {
+        if self.max_rows == 0
+            || self.max_rows > MAX_OUTPUT_ROWS
+            || self.max_bytes == 0
+            || self.max_bytes > MAX_OUTPUT_BYTES
+            || self.max_columns == 0
+            || self.max_columns > MAX_OUTPUT_COLUMNS
+            || self.max_cells == 0
+            || self.max_cells > MAX_OUTPUT_CELLS
+            || self.elapsed_ms == 0
+            || self.elapsed_ms > MAX_ELAPSED_MS
+            || self.max_work_rows == 0
+            || self.max_work_rows > MAX_WORK_ROWS
+        {
             return Err(QueryReject::InvalidBudget);
         }
         Ok(())
@@ -280,8 +356,17 @@ pub struct EvalRow(pub Vec<Scalar>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum QueryOutcome {
-    Complete { columns: Vec<ColumnSchema>, rows: Vec<EvalRow>, provenance: QueryProvenance },
-    Truncated { columns: Vec<ColumnSchema>, rows: Vec<EvalRow>, reason: TruncationReason, provenance: QueryProvenance },
+    Complete {
+        columns: Vec<ColumnSchema>,
+        rows: Vec<EvalRow>,
+        provenance: QueryProvenance,
+    },
+    Truncated {
+        columns: Vec<ColumnSchema>,
+        rows: Vec<EvalRow>,
+        reason: TruncationReason,
+        provenance: QueryProvenance,
+    },
     Cancelled,
     Rejected(QueryReject),
     Unavailable(AsOfError),
@@ -318,7 +403,10 @@ impl SnapshotArchive {
         let mut archived = Vec::new();
         for tables in revisions {
             let provenance = tables.provenance();
-            if archived.iter().any(|revision: &ArchivedRevision| revision.revision_id == provenance.revision_id) {
+            if archived
+                .iter()
+                .any(|revision: &ArchivedRevision| revision.revision_id == provenance.revision_id)
+            {
                 return Err(ArchiveError::DuplicateRevision);
             }
             archived.push(ArchivedRevision {
@@ -327,14 +415,20 @@ impl SnapshotArchive {
                 tables,
             });
         }
-        Ok(Self { revisions: archived })
+        Ok(Self {
+            revisions: archived,
+        })
     }
 
     pub fn select_as_of(&self, as_of_ms: i64) -> Result<&SnapshotTables, AsOfError> {
-        self.revisions.iter()
+        self.revisions
+            .iter()
             .filter(|revision| revision.revision_time_ms <= as_of_ms)
-            .max_by(|left, right| left.revision_time_ms.cmp(&right.revision_time_ms)
-                .then_with(|| left.revision_id.cmp(&right.revision_id)))
+            .max_by(|left, right| {
+                left.revision_time_ms
+                    .cmp(&right.revision_time_ms)
+                    .then_with(|| left.revision_id.cmp(&right.revision_id))
+            })
             .map(|revision| &revision.tables)
             .ok_or(AsOfError::NoRevisionAtOrBefore)
     }

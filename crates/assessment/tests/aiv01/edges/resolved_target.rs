@@ -54,7 +54,10 @@ fn resolved_target_membership_requires_full_identity_and_duplicate_nodes_are_rej
     assert!(graph.nodes().contains(&&wrong_region_key));
     assert!(graph.nodes().contains(&&target_key));
     assert_eq!(graph.edges().len(), 1);
-    assert_eq!(graph.edges()[0].claimed_resolution(), &Resolution::Resolved(target));
+    assert_eq!(
+        graph.edges()[0].claimed_resolution(),
+        &Resolution::Resolved(target)
+    );
 
     let mut publication = GraphPublication::default();
     publication.replace(&corrected_input)?;

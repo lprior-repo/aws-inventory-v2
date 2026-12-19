@@ -50,23 +50,19 @@ verus! {
 pub(crate) mod identity_proofs;
 #[cfg(inventory_verus)]
 use self::identity_proofs::{
-    admitted_keys, admitted_project, admitted_refs, admitted_source,
-    borrowed_refs, borrowed_source,
-    byte_less, duplicate_is_first, first_duplicate,
-        functional_projection, identity_irreflexive, identity_less, identity_less_total, identity_order_at,
-        identity_order_deterministic, identity_order_matches, identity_order_matches_is_greater,
-        order_matches_relation, identity_orders_opposite,
-        identity_orders_transitive, identity_transitive, identity_less_unequal, identity_view,
-        identity_order_matches_relation,
-    identity_absent, identity_absent_implies_forall,
-        lex_less, lex_witness, lex_witness_implies_less,
-    node_identities, node_identities_view, nondecreasing, nondecreasing_from_pairwise,
-    identity_nondecreasing_transitive, ordered_prefix, ordered_prefix_empty, ordered_prefix_pairs,
-    ordered_prefix_from_pairs, ordered_prefix_restrict, ordered_prefix_complete,
-    admitted_nodes_views, preserves_rows_by_index, nondecreasing_pair, payloads_ref_permutation,
-    payloads, preserves_rows,
-    projected_identity, projection_matches, projection_requires, search_left_partition,
-    search_partition_excludes, search_right_partition, ordered_rows_admitted,
+    admitted_keys, admitted_nodes_views, admitted_project, admitted_refs, admitted_source,
+    borrowed_refs, borrowed_source, byte_less, duplicate_is_first, first_duplicate,
+    functional_projection, identity_absent, identity_absent_implies_forall, identity_irreflexive,
+    identity_less, identity_less_total, identity_less_unequal, identity_nondecreasing_transitive,
+    identity_order_at, identity_order_deterministic, identity_order_matches,
+    identity_order_matches_is_greater, identity_order_matches_relation, identity_orders_opposite,
+    identity_orders_transitive, identity_transitive, identity_view, lex_less, lex_witness,
+    lex_witness_implies_less, node_identities, node_identities_view, nondecreasing,
+    nondecreasing_from_pairwise, nondecreasing_pair, order_matches_relation, ordered_prefix,
+    ordered_prefix_complete, ordered_prefix_empty, ordered_prefix_from_pairs, ordered_prefix_pairs,
+    ordered_prefix_restrict, ordered_rows_admitted, payloads, payloads_ref_permutation,
+    preserves_rows, preserves_rows_by_index, projected_identity, projection_matches,
+    projection_requires, search_left_partition, search_partition_excludes, search_right_partition,
 };
 
 graph_limits! {
@@ -483,7 +479,9 @@ pub(crate) fn compare_node_identity(
     }
 }
 
-identity_search!(lower, upper, middle, rows, target, project, row, row_key, order,);
+identity_search!(
+    lower, upper, middle, rows, target, project, row, row_key, order,
+);
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(index =>
@@ -573,7 +571,6 @@ pub(crate) fn route_indices<'a, N, F: Copy + Fn(&'a N) -> ResourceIdentity<'a>>(
     }
     Some((source_index, target_index))
 }
-
 
 #[cfg(inventory_verus)]
 checked_rows! {
@@ -952,14 +949,14 @@ where
     match duplicate {
         Some(key) => Err(key),
         None => {
-                let graph = Projection {
-                    coverage,
-                    nodes: nodes.0.rows.refs,
-                    edges: edges.refs,
-                    evidence: evidence.refs,
-                };
-                #[cfg(inventory_verus)]
-                proof! {
+            let graph = Projection {
+                coverage,
+                nodes: nodes.0.rows.refs,
+                edges: edges.refs,
+                evidence: evidence.refs,
+            };
+            #[cfg(inventory_verus)]
+            proof! {
                     admitted_nodes_views(&nodes);
                     assert(graph.nodes@ == admitted_refs(nodes));
                 assert(graph.edges@ == borrowed_refs(edges));

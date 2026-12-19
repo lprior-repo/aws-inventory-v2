@@ -29,8 +29,14 @@ fn explicitly_empty_cloudformation_evidence_is_rejected() {
     assert!(region.is_ok());
     let Ok(region) = region else { return };
     let result = CloudFormationSnapshotPageSet::from_evidence(region, Some(&[]));
-    assert!(matches!(result, Err(CloudFormationIngestError::EmptyPageSet)));
-    kani::cover!(matches!(result, Err(CloudFormationIngestError::EmptyPageSet)));
+    assert!(matches!(
+        result,
+        Err(CloudFormationIngestError::EmptyPageSet)
+    ));
+    kani::cover!(matches!(
+        result,
+        Err(CloudFormationIngestError::EmptyPageSet)
+    ));
 }
 
 #[kani::proof]
@@ -88,7 +94,10 @@ fn parsed_stack_is_retained_when_the_next_page_fails() {
     assert_eq!(page_set.evidence_count(), 2);
     assert_eq!(page_set.stacks().count(), 1);
     assert_eq!(
-        page_set.stacks().next().map(|stack| stack.stack_id().as_str()),
+        page_set
+            .stacks()
+            .next()
+            .map(|stack| stack.stack_id().as_str()),
         Some(STACK_ID)
     );
     kani::cover!(page_set.coverage() == ScopeOutcome::Failed && page_set.stacks().count() == 1);
@@ -119,7 +128,10 @@ fn terminal_stack_page_yields_complete_coverage_and_parsed_records() {
     assert_eq!(page_set.terminal_page(), Some(0));
     assert_eq!(page_set.stacks().count(), 1);
     assert_eq!(
-        page_set.stacks().next().map(|stack| stack.stack_id().as_str()),
+        page_set
+            .stacks()
+            .next()
+            .map(|stack| stack.stack_id().as_str()),
         Some(STACK_ID)
     );
     kani::cover!(page_set.coverage() == ScopeOutcome::Complete);

@@ -29,7 +29,8 @@ pub fn renew_source(
     lease_until_ms: i64,
 ) -> Result<(), SweepError> {
     let lease_identity = lease.lease();
-    let (state, until_ms) = leased_scope_from(queue, Some(lease.source()), lease.scope(), &lease_identity)?;
+    let (state, until_ms) =
+        leased_scope_from(queue, Some(lease.source()), lease.scope(), &lease_identity)?;
     if now_ms >= until_ms {
         return Err(SweepError::Stale);
     }
@@ -44,7 +45,8 @@ pub fn release_source(
 ) -> Result<(), SweepError> {
     let lease_identity = lease.lease();
     let generation = next_generation(lease_identity.generation).ok_or(SweepError::Generation)?;
-    let (state, _) = leased_scope_from(queue, Some(lease.source()), lease.scope(), &lease_identity)?;
+    let (state, _) =
+        leased_scope_from(queue, Some(lease.source()), lease.scope(), &lease_identity)?;
     state.generation = generation;
     state.claimed_at_ms = None;
     state.until_ms = None;

@@ -280,8 +280,15 @@ fn take_exchanges(seen: &Arc<Mutex<Exchanges>>) -> TestResult<Exchanges> {
 
 fn assert_list_tables(page: &Page, expected_name: &str) -> TestResult {
     let output = root("dynamodb", "ListTables", true)?;
-    let expected = record([(key(output, "TableNames")?, Value::List(vec![text(expected_name)]))]);
-    same(&page.record, &Record::encode(&expected)?, "regional endpoint response")
+    let expected = record([(
+        key(output, "TableNames")?,
+        Value::List(vec![text(expected_name)]),
+    )]);
+    same(
+        &page.record,
+        &Record::encode(&expected)?,
+        "regional endpoint response",
+    )
 }
 
 async fn unscoped_dispatch_context(
@@ -349,18 +356,20 @@ async fn regional_dispatch_context(
     Ok(Context::new(options, config).await?)
 }
 
-fn assert_regional_signatures(
-    exchanges: &Exchanges,
-    expected: &[(&str, &str)],
-) -> TestResult {
-    same(&exchanges.len(), &expected.len(), "regional wire request count")?;
+fn assert_regional_signatures(exchanges: &Exchanges, expected: &[(&str, &str)]) -> TestResult {
+    same(
+        &exchanges.len(),
+        &expected.len(),
+        "regional wire request count",
+    )?;
     for (index, (issuer, region)) in expected.iter().enumerate() {
         let (head, _) = exchanges.get(index).ok_or("regional request absent")?;
         ensure(
             head.to_ascii_lowercase().contains("x-amz-date:"),
             "request was independently signed",
         )?;
-        let authorization = head.lines()
+        let authorization = head
+            .lines()
             .filter_map(|line| line.split_once(':'))
             .find(|(name, _)| name.eq_ignore_ascii_case("authorization"))
             .map(|(_, value)| value)
@@ -382,15 +391,18 @@ async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> T
     let (home_address, home_seen) = replay(ok(
         "content-type: application/x-amz-json-1.0\r\n",
         br#"{"TableNames":["home"]}"#,
-    )).await?;
+    ))
+    .await?;
     let (west_address, west_seen) = replay(ok(
         "content-type: application/x-amz-json-1.0\r\n",
         br#"{"TableNames":["west"]}"#,
-    )).await?;
+    ))
+    .await?;
     let (europe_address, europe_seen) = replay(ok(
         "content-type: application/x-amz-json-1.0\r\n",
         br#"{"TableNames":["europe"]}"#,
-    )).await?;
+    ))
+    .await?;
     let home_endpoint = format!("http://{home_address}");
     let west_endpoint = format!("http://{west_address}");
     let europe_endpoint = format!("http://{europe_address}");
@@ -398,49 +410,112 @@ async fn regional_wire_dispatch_uses_each_bound_issuer_and_signing_region() -> T
         &west_endpoint,
         &europe_endpoint,
         SharedCredentialsProvider::new(Credentials::new(
-            "home-issuer", "home-secret", None, None, "home-fixture",
+            "home-issuer",
+            "home-secret",
+            None,
+            None,
+            "home-fixture",
         )),
         SharedCredentialsProvider::new(Credentials::new(
-            "regional-issuer", "regional-secret", None, None, "regional-fixture",
+            "regional-issuer",
+            "regional-secret",
+            None,
+            None,
+            "regional-fixture",
         )),
         SharedCredentialsProvider::new(Credentials::new(
-            "cross-region-issuer", "cross-region-secret", None, None, "cross-region-fixture",
+            "cross-region-issuer",
+            "cross-region-secret",
+            None,
+            None,
+            "cross-region-fixture",
         )),
-    ).await?;
+    )
+    .await?;
     let scoped = context.with_call_scope(
-        "us-west-2", "https://ignored.example", MemberExclusions::default(), MAX_BODY,
+        "us-west-2",
+        "https://ignored.example",
+        MemberExclusions::default(),
+        MAX_BODY,
     )?;
-    let west_page = invoke(services()?, &scoped, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
+    let west_page = invoke(
+        services()?,
+        &scoped,
+        "dynamodb",
+        "ListTables",
+        limited_list_tables_input()?,
+    )
+    .await?;
     assert_list_tables(&west_page, "west")?;
     let alternate = SharedCredentialsProvider::new(Credentials::new(
-        "alternate-regional-issuer", "alternate-secret", None, None, "alternate-fixture",
+        "alternate-regional-issuer",
+        "alternate-secret",
+        None,
+        None,
+        "alternate-fixture",
     ));
     let alternate_scope = context.with_call_scope_and_credentials(
-        "us-west-2", &west_endpoint, MemberExclusions::default(), MAX_BODY, alternate,
+        "us-west-2",
+        &west_endpoint,
+        MemberExclusions::default(),
+        MAX_BODY,
+        alternate,
     )?;
-    let alternate_page = invoke(services()?, &alternate_scope, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
+    let alternate_page = invoke(
+        services()?,
+        &alternate_scope,
+        "dynamodb",
+        "ListTables",
+        limited_list_tables_input()?,
+    )
+    .await?;
     assert_list_tables(&alternate_page, "west")?;
     let cross_region = context.with_call_scope(
-        "eu-west-1", "https://ignored.example", MemberExclusions::default(), MAX_BODY,
+        "eu-west-1",
+        "https://ignored.example",
+        MemberExclusions::default(),
+        MAX_BODY,
     )?;
-    let europe_page = invoke(services()?, &cross_region, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
+    let europe_page = invoke(
+        services()?,
+        &cross_region,
+        "dynamodb",
+        "ListTables",
+        limited_list_tables_input()?,
+    )
+    .await?;
     assert_list_tables(&europe_page, "europe")?;
     let home_context = unscoped_dispatch_context(
         &home_endpoint,
         SharedCredentialsProvider::new(Credentials::new(
-            "home-issuer", "home-secret", None, None, "home-fixture",
+            "home-issuer",
+            "home-secret",
+            None,
+            None,
+            "home-fixture",
         )),
-    ).await?;
-    let home_page = invoke(services()?, &home_context, "dynamodb", "ListTables", limited_list_tables_input()?).await?;
+    )
+    .await?;
+    let home_page = invoke(
+        services()?,
+        &home_context,
+        "dynamodb",
+        "ListTables",
+        limited_list_tables_input()?,
+    )
+    .await?;
     assert_list_tables(&home_page, "home")?;
     let home_exchanges = take_exchanges(&home_seen)?;
     let west_exchanges = take_exchanges(&west_seen)?;
     let europe_exchanges = take_exchanges(&europe_seen)?;
     assert_regional_signatures(&home_exchanges, &[("home-issuer", "us-east-1")])?;
-    assert_regional_signatures(&west_exchanges, &[
-        ("regional-issuer", "us-west-2"),
-        ("alternate-regional-issuer", "us-west-2"),
-    ])?;
+    assert_regional_signatures(
+        &west_exchanges,
+        &[
+            ("regional-issuer", "us-west-2"),
+            ("alternate-regional-issuer", "us-west-2"),
+        ],
+    )?;
     assert_regional_signatures(&europe_exchanges, &[("cross-region-issuer", "eu-west-1")])
 }
 

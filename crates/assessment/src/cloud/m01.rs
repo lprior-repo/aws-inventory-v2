@@ -283,9 +283,18 @@ impl Ord for CloudResourceKeyKind {
             Ordering::Equal => match (self, other) {
                 (Self::Aws(left), Self::Aws(right)) => left.cmp(right),
                 (
-                    Self::AwsPartitioned { partition: left_partition, key: left },
-                    Self::AwsPartitioned { partition: right_partition, key: right },
-                ) => left_partition.as_str().cmp(right_partition.as_str()).then_with(|| left.cmp(right)),
+                    Self::AwsPartitioned {
+                        partition: left_partition,
+                        key: left,
+                    },
+                    Self::AwsPartitioned {
+                        partition: right_partition,
+                        key: right,
+                    },
+                ) => left_partition
+                    .as_str()
+                    .cmp(right_partition.as_str())
+                    .then_with(|| left.cmp(right)),
                 (Self::Azure(left), Self::Azure(right)) => left.cmp(right),
                 (Self::Gcp(left), Self::Gcp(right)) => left.cmp(right),
                 _ => Ordering::Equal,
@@ -385,7 +394,9 @@ impl CloudResourceKey {
 
     pub fn provider(&self) -> CloudProvider {
         match &self.0 {
-            CloudResourceKeyKind::Aws(_) | CloudResourceKeyKind::AwsPartitioned { .. } => CloudProvider::Aws,
+            CloudResourceKeyKind::Aws(_) | CloudResourceKeyKind::AwsPartitioned { .. } => {
+                CloudProvider::Aws
+            }
             CloudResourceKeyKind::Azure(_) => CloudProvider::Azure,
             CloudResourceKeyKind::Gcp(_) => CloudProvider::Gcp,
         }
@@ -393,7 +404,9 @@ impl CloudResourceKey {
 
     pub fn scope(&self) -> &str {
         match &self.0 {
-            CloudResourceKeyKind::Aws(key) | CloudResourceKeyKind::AwsPartitioned { key, .. } => key.account.as_str(),
+            CloudResourceKeyKind::Aws(key) | CloudResourceKeyKind::AwsPartitioned { key, .. } => {
+                key.account.as_str()
+            }
             CloudResourceKeyKind::Azure(key) => key.scope.as_str(),
             CloudResourceKeyKind::Gcp(key) => key.scope.as_str(),
         }
@@ -401,7 +414,9 @@ impl CloudResourceKey {
 
     pub fn location(&self) -> &str {
         match &self.0 {
-            CloudResourceKeyKind::Aws(key) | CloudResourceKeyKind::AwsPartitioned { key, .. } => key.region.as_str(),
+            CloudResourceKeyKind::Aws(key) | CloudResourceKeyKind::AwsPartitioned { key, .. } => {
+                key.region.as_str()
+            }
             CloudResourceKeyKind::Azure(key) => key.location.as_str(),
             CloudResourceKeyKind::Gcp(key) => key.location.as_str(),
         }
@@ -409,7 +424,9 @@ impl CloudResourceKey {
 
     pub fn kind(&self) -> &str {
         match &self.0 {
-            CloudResourceKeyKind::Aws(key) | CloudResourceKeyKind::AwsPartitioned { key, .. } => key.kind.as_str(),
+            CloudResourceKeyKind::Aws(key) | CloudResourceKeyKind::AwsPartitioned { key, .. } => {
+                key.kind.as_str()
+            }
             CloudResourceKeyKind::Azure(key) => key.kind.as_str(),
             CloudResourceKeyKind::Gcp(key) => key.kind.as_str(),
         }
@@ -417,7 +434,9 @@ impl CloudResourceKey {
 
     pub fn id(&self) -> &str {
         match &self.0 {
-            CloudResourceKeyKind::Aws(key) | CloudResourceKeyKind::AwsPartitioned { key, .. } => key.id.as_str(),
+            CloudResourceKeyKind::Aws(key) | CloudResourceKeyKind::AwsPartitioned { key, .. } => {
+                key.id.as_str()
+            }
             CloudResourceKeyKind::Azure(key) => key.id.as_str(),
             CloudResourceKeyKind::Gcp(key) => key.id.as_str(),
         }
@@ -475,8 +494,6 @@ fn digest_parts(
     *hasher.finalize().as_bytes()
 }
 
-
-
 pub fn key_from_parts(
     provider: Option<&str>,
     scope: &str,
@@ -484,9 +501,7 @@ pub fn key_from_parts(
     kind: &str,
     id: &str,
 ) -> Result<CloudResourceKey, CloudKeyError> {
-    CloudResourceKey::from_parts_in_partition(
-        provider, Partition::Aws, scope, location, kind, id,
-    )
+    CloudResourceKey::from_parts_in_partition(provider, Partition::Aws, scope, location, kind, id)
 }
 
 fn admit_typed_key(
@@ -521,7 +536,12 @@ fn aws_key_in_partition(
     let region = Region::parse(location).map_err(|_| CloudKeyError::Location)?;
     let kind = Kind::parse(kind).map_err(|_| CloudKeyError::Kind)?;
     let id = ResourceId::parse(id).map_err(|_| CloudKeyError::Id)?;
-    let key = ResourceKey { account, region, kind, id };
+    let key = ResourceKey {
+        account,
+        region,
+        kind,
+        id,
+    };
     if location == "global" {
         Ok(CloudResourceKey::aws_partitioned(partition, key))
     } else {
@@ -547,12 +567,14 @@ fn azure_key(
     if !decision::id_valid(id) {
         return Err(CloudKeyError::Id);
     }
-    Ok(CloudResourceKey(CloudResourceKeyKind::Azure(AzureResourceKey {
-        scope: CloudPart::new(scope),
-        location: CloudPart::new(location),
-        kind: CloudPart::new(kind),
-        id: CloudPart::new(id),
-    })))
+    Ok(CloudResourceKey(CloudResourceKeyKind::Azure(
+        AzureResourceKey {
+            scope: CloudPart::new(scope),
+            location: CloudPart::new(location),
+            kind: CloudPart::new(kind),
+            id: CloudPart::new(id),
+        },
+    )))
 }
 
 fn gcp_key(
@@ -573,14 +595,15 @@ fn gcp_key(
     if !decision::id_valid(id) {
         return Err(CloudKeyError::Id);
     }
-    Ok(CloudResourceKey(CloudResourceKeyKind::Gcp(GcpResourceKey {
-        scope: CloudPart::new(scope),
-        location: CloudPart::new(location),
-        kind: CloudPart::new(kind),
-        id: CloudPart::new(id),
-    })))
+    Ok(CloudResourceKey(CloudResourceKeyKind::Gcp(
+        GcpResourceKey {
+            scope: CloudPart::new(scope),
+            location: CloudPart::new(location),
+            kind: CloudPart::new(kind),
+            id: CloudPart::new(id),
+        },
+    )))
 }
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CloudResourceParts<'a> {
@@ -647,12 +670,7 @@ impl<V> CloudResourceIndex<V> {
         Ok(self.entries.get(&key))
     }
 
-
-    pub fn insert(
-        &mut self,
-        key: CloudResourceKey,
-        value: V,
-    ) -> Option<V> {
+    pub fn insert(&mut self, key: CloudResourceKey, value: V) -> Option<V> {
         self.entries.insert(key, value)
     }
 
@@ -675,11 +693,7 @@ impl<V> CloudResourceIndex<V> {
         Ok(self.entries.insert(key, value))
     }
 
-    pub fn insert_legacy_aws(
-        &mut self,
-        key: ResourceKey,
-        value: V,
-    ) -> Option<V> {
+    pub fn insert_legacy_aws(&mut self, key: ResourceKey, value: V) -> Option<V> {
         self.insert(CloudResourceKey::from_legacy_aws(key), value)
     }
 

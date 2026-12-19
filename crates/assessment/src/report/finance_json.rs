@@ -1,9 +1,7 @@
 use serde_json::{Map, Value, json};
 use std::io::{self, Write};
 
-use super::finance::{
-    FinanceAttributionKey, FinanceAttributionReport, FinanceAttributionSource,
-};
+use super::finance::{FinanceAttributionKey, FinanceAttributionReport, FinanceAttributionSource};
 use super::json::JsonError;
 use crate::finance::attribution_coverage::AttributionCoverageState;
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification};
@@ -84,7 +82,13 @@ fn validate_keys(keys: &[Value]) -> Result<(usize, usize, usize), JsonError> {
 }
 
 fn validate_key_fields(key: &Map<String, Value>) -> Result<(), JsonError> {
-    for field in ["payer_account", "usage_account", "region", "service", "usage"] {
+    for field in [
+        "payer_account",
+        "usage_account",
+        "region",
+        "service",
+        "usage",
+    ] {
         required_string(key, field)?;
     }
     let year = key
@@ -169,20 +173,24 @@ fn validate_reconciled_source(
         .ok_or(JsonError::InvalidField("finance_attribution.source.files"))?;
     let mut row_count = 0usize;
     for file in files {
-        let file = file
-            .as_object()
-            .ok_or(JsonError::InvalidField("finance_attribution.source.files[]"))?;
+        let file = file.as_object().ok_or(JsonError::InvalidField(
+            "finance_attribution.source.files[]",
+        ))?;
         validate_checksum(file.get("checksum"))?;
         let rows = file
             .get("source_rows")
             .and_then(Value::as_array)
             .filter(|rows| rows.len() <= crate::finance::bill::MAX_BILL_LINES)
-            .ok_or(JsonError::InvalidField("finance_attribution.source.source_rows"))?;
+            .ok_or(JsonError::InvalidField(
+                "finance_attribution.source.source_rows",
+            ))?;
         validate_source_rows(rows)?;
         row_count = checked_count_sum(row_count, rows.len())?;
     }
     if row_count != observed {
-        return Err(JsonError::InvalidField("finance_attribution.source.source_rows"));
+        return Err(JsonError::InvalidField(
+            "finance_attribution.source.source_rows",
+        ));
     }
     Ok(())
 }
@@ -194,9 +202,14 @@ fn validate_empty_source(
 ) -> Result<(), JsonError> {
     if observed != 0
         || state != "unknown"
-        || source.get("file_id").and_then(Value::as_str).is_none_or(str::is_empty)
+        || source
+            .get("file_id")
+            .and_then(Value::as_str)
+            .is_none_or(str::is_empty)
     {
-        return Err(JsonError::InvalidField("finance_attribution.source.file_id"));
+        return Err(JsonError::InvalidField(
+            "finance_attribution.source.file_id",
+        ));
     }
     validate_checksum(source.get("checksum"))
 }
@@ -207,9 +220,13 @@ fn validate_source_rows(rows: &[Value]) -> Result<(), JsonError> {
         let number = row
             .as_u64()
             .and_then(|number| usize::try_from(number).ok())
-            .ok_or(JsonError::InvalidField("finance_attribution.source.source_rows"))?;
+            .ok_or(JsonError::InvalidField(
+                "finance_attribution.source.source_rows",
+            ))?;
         if previous.is_some_and(|previous| number <= previous) {
-            return Err(JsonError::InvalidField("finance_attribution.source.source_rows"));
+            return Err(JsonError::InvalidField(
+                "finance_attribution.source.source_rows",
+            ));
         }
         previous = Some(number);
     }
@@ -217,13 +234,17 @@ fn validate_source_rows(rows: &[Value]) -> Result<(), JsonError> {
 }
 
 fn validate_checksum(value: Option<&Value>) -> Result<(), JsonError> {
-    if value
-        .and_then(Value::as_array)
-        .is_some_and(|bytes| bytes.len() == 32 && bytes.iter().all(|byte| byte.as_u64().is_some_and(|value| value <= 255)))
-    {
+    if value.and_then(Value::as_array).is_some_and(|bytes| {
+        bytes.len() == 32
+            && bytes
+                .iter()
+                .all(|byte| byte.as_u64().is_some_and(|value| value <= 255))
+    }) {
         Ok(())
     } else {
-        Err(JsonError::InvalidField("finance_attribution.source.checksum"))
+        Err(JsonError::InvalidField(
+            "finance_attribution.source.checksum",
+        ))
     }
 }
 
@@ -231,7 +252,9 @@ fn validate_graph_coverage(value: Option<&Value>) -> Result<Option<&str>, JsonEr
     match value {
         Some(Value::Null) => Ok(None),
         Some(Value::String(status)) if known_graph_status(status) => Ok(Some(status)),
-        _ => Err(JsonError::InvalidField("finance_attribution.graph_coverage")),
+        _ => Err(JsonError::InvalidField(
+            "finance_attribution.graph_coverage",
+        )),
     }
 }
 
@@ -242,9 +265,13 @@ fn validate_complete_attribution(
 ) -> Result<(), JsonError> {
     match (observed, value) {
         (0, Some(Value::Null)) => Ok(()),
-        (0, _) => Err(JsonError::InvalidField("finance_attribution.complete_attribution")),
+        (0, _) => Err(JsonError::InvalidField(
+            "finance_attribution.complete_attribution",
+        )),
         (_, Some(Value::Bool(complete))) if *complete == (unresolved == 0) => Ok(()),
-        _ => Err(JsonError::InvalidField("finance_attribution.complete_attribution")),
+        _ => Err(JsonError::InvalidField(
+            "finance_attribution.complete_attribution",
+        )),
     }
 }
 
@@ -392,13 +419,28 @@ fn write_report(
     report: &FinanceAttributionReport<'_>,
 ) -> Result<(), JsonError> {
     write_bytes(writer, b"{")?;
-    write_field(writer, "complete_attribution", &json!(report.complete_attribution()), false)?;
-    write_field(writer, "evidence", &json!({
-        "observed_lines": report.observed_lines(),
-        "matched_lines": report.matched_lines(),
-        "unresolved_lines": report.unresolved_lines(),
-    }), true)?;
-    write_field(writer, "graph_coverage", &json!(report.graph_coverage().map(graph_coverage)), true)?;
+    write_field(
+        writer,
+        "complete_attribution",
+        &json!(report.complete_attribution()),
+        false,
+    )?;
+    write_field(
+        writer,
+        "evidence",
+        &json!({
+            "observed_lines": report.observed_lines(),
+            "matched_lines": report.matched_lines(),
+            "unresolved_lines": report.unresolved_lines(),
+        }),
+        true,
+    )?;
+    write_field(
+        writer,
+        "graph_coverage",
+        &json!(report.graph_coverage().map(graph_coverage)),
+        true,
+    )?;
     write_keys(writer, report.keys())?;
     write_field(writer, "source", &source_json(report.source()), true)?;
     write_field(writer, "state", &json!(coverage_state(report.state)), true)?;

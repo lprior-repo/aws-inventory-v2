@@ -267,14 +267,20 @@ fn opentofu_depends_on_rejects_late_wrong_shape_and_recovers_on_both_consumers()
     };
     let valid_bytes = document.to_string().into_bytes();
     let valid = classify_state_source(StateFileEvidence::Readable(&valid_bytes));
-    assert_complete(&valid, 80, "depends-on-valid", ["first-depends-on-id", "later-depends-on-id"]);
+    assert_complete(
+        &valid,
+        80,
+        "depends-on-valid",
+        ["first-depends-on-id", "later-depends-on-id"],
+    );
     assert_eq!(document["terraform_version"], "1.10.0");
     assert_eq!(document["outputs"], outputs);
     assert_eq!(document["check_results"], check_results);
 
     document["resources"][0]["instances"][1]["depends_on"] = json!(42);
     let invalid_bytes = document.to_string().into_bytes();
-    let invalid = TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState));
+    let invalid =
+        TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState));
     assert_eq!(
         classify_state_source(StateFileEvidence::Readable(&invalid_bytes)),
         invalid
@@ -294,7 +300,10 @@ fn opentofu_depends_on_rejects_late_wrong_shape_and_recovers_on_both_consumers()
         &recovered,
         81,
         "depends-on-recovered",
-        ["recovered-first-depends-on-id", "recovered-later-depends-on-id"],
+        [
+            "recovered-first-depends-on-id",
+            "recovered-later-depends-on-id",
+        ],
     );
     assert_eq!(document["terraform_version"], "1.10.0");
     assert_eq!(document["outputs"], outputs);
@@ -302,10 +311,18 @@ fn opentofu_depends_on_rejects_late_wrong_shape_and_recovers_on_both_consumers()
 
     fs::write(&path, &valid_bytes)?;
     let file_valid = read_state_source(Some(&path));
-    assert_complete(&file_valid, 80, "depends-on-valid", ["first-depends-on-id", "later-depends-on-id"]);
+    assert_complete(
+        &file_valid,
+        80,
+        "depends-on-valid",
+        ["first-depends-on-id", "later-depends-on-id"],
+    );
     fs::remove_file(&path)?;
     fs::create_dir(&path)?;
-    assert_eq!(read_state_source(Some(&path)), TerraformCoverage::Failed(CoverageFailure::ReadFailed));
+    assert_eq!(
+        read_state_source(Some(&path)),
+        TerraformCoverage::Failed(CoverageFailure::ReadFailed)
+    );
 
     fs::remove_dir(&path)?;
     fs::write(&path, &invalid_bytes)?;
@@ -316,15 +333,17 @@ fn opentofu_depends_on_rejects_late_wrong_shape_and_recovers_on_both_consumers()
         &file_recovered,
         81,
         "depends-on-recovered",
-        ["recovered-first-depends-on-id", "recovered-later-depends-on-id"],
+        [
+            "recovered-first-depends-on-id",
+            "recovered-later-depends-on-id",
+        ],
     );
     assert_eq!(file_recovered, recovered);
 
     document["resources"][0]["instances"][1]["dependencies"] =
         json!(["module.net[0].aws_s3_bucket.source[0]"]);
-    document["resources"][0]["instances"][1]["depends_on"] = json!([
-        "module.net[0].aws_s3_bucket.source[9223372036854775807]"
-    ]);
+    document["resources"][0]["instances"][1]["depends_on"] =
+        json!(["module.net[0].aws_s3_bucket.source[9223372036854775807]"]);
     fs::write(&path, document.to_string())?;
     assert_eq!(
         read_state_source(Some(&path)),
@@ -344,7 +363,10 @@ fn opentofu_depends_on_rejects_late_wrong_shape_and_recovers_on_both_consumers()
         &signed_max,
         82,
         "depends-on-range-recovered",
-        ["recovered-first-depends-on-id", "recovered-later-depends-on-id"],
+        [
+            "recovered-first-depends-on-id",
+            "recovered-later-depends-on-id",
+        ],
     );
 
     document["serial"] = json!(83);
@@ -362,7 +384,8 @@ fn opentofu_depends_on_rejects_late_wrong_shape_and_recovers_on_both_consumers()
 }
 
 #[test]
-fn file_consumer_preserves_root_module_parity_and_rejects_invalid_version_after_success() -> io::Result<()> {
+fn file_consumer_preserves_root_module_parity_and_rejects_invalid_version_after_success()
+-> io::Result<()> {
     let fixture = FileFixture::new()?;
     let path = fixture.0.join("state.tfstate");
     let mut document = json!({
@@ -758,12 +781,11 @@ fn replay_dynamic_collection_case(
     value: Value,
 ) -> io::Result<()> {
     let lineage = format!("dynamic-{name}-mixed");
-    let outputs = Value::Object([(
-        name.to_owned(),
-        json!({"type": descriptor, "value": value}),
-    )]
-    .into_iter()
-    .collect());
+    let outputs = Value::Object(
+        [(name.to_owned(), json!({"type": descriptor, "value": value}))]
+            .into_iter()
+            .collect(),
+    );
     let invalid_bytes = consumer_state_with_outputs(serial, &lineage, outputs);
     assert_dynamic_collection_invalid(path, &invalid_bytes)?;
 
@@ -774,16 +796,12 @@ fn replay_dynamic_collection_case(
         &recovery_lineage,
         homogeneous_dynamic_collection_outputs(),
     );
-    assert_dynamic_collection_complete(
-        path,
-        &recovered_bytes,
-        recovery_serial,
-        &recovery_lineage,
-    )
+    assert_dynamic_collection_complete(path, &recovered_bytes, recovery_serial, &recovery_lineage)
 }
 
 #[test]
-fn dynamic_collections_require_homogeneous_elements_and_recover_at_file_boundary() -> io::Result<()> {
+fn dynamic_collections_require_homogeneous_elements_and_recover_at_file_boundary() -> io::Result<()>
+{
     let fixture = FileFixture::new()?;
     let path = fixture.0.join("state.tfstate");
     let initial_bytes = consumer_state_with_outputs(
@@ -791,12 +809,7 @@ fn dynamic_collections_require_homogeneous_elements_and_recover_at_file_boundary
         "dynamic-collections-initial",
         homogeneous_dynamic_collection_outputs(),
     );
-    assert_dynamic_collection_complete(
-        &path,
-        &initial_bytes,
-        90,
-        "dynamic-collections-initial",
-    )?;
+    assert_dynamic_collection_complete(&path, &initial_bytes, 90, "dynamic-collections-initial")?;
 
     let mixed_values = [
         (

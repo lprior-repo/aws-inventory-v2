@@ -87,9 +87,12 @@ pub fn fingerprint(estate: &Estate) -> u64 {
         .iter()
         .map(|edge| fnv(edge.from.as_bytes()) ^ fnv(edge.to.as_bytes()).rotate_left(17));
     let records = estate.records.iter().map(record_fingerprint);
-    nodes.chain(edges).chain(records).fold(fnv(&[]), |hash, item| {
-        (hash ^ item).wrapping_mul(0x0100_0000_01b3)
-    })
+    nodes
+        .chain(edges)
+        .chain(records)
+        .fold(fnv(&[]), |hash, item| {
+            (hash ^ item).wrapping_mul(0x0100_0000_01b3)
+        })
 }
 
 impl EstateModel {
@@ -272,12 +275,19 @@ fn record_fingerprint(record: &inventory_assessment::evidence::estate::EstateRec
         inventory_assessment::evidence::estate::EstateReason::IdentityMismatch => 16,
         inventory_assessment::evidence::estate::EstateReason::RuleExcluded => 15,
     };
-    let sources = record.evidence.sources.iter().map(|source| {
-        fnv(source.account.as_bytes())
-            ^ fnv(source.region.as_bytes()).rotate_left(11)
-            ^ fnv(source.kind.as_bytes()).rotate_left(23)
-            ^ fnv(source.id.as_bytes()).rotate_left(37)
-    }).fold(0_u64, |hash, source| hash.wrapping_mul(0x0100_0000_01b3) ^ source);
+    let sources = record
+        .evidence
+        .sources
+        .iter()
+        .map(|source| {
+            fnv(source.account.as_bytes())
+                ^ fnv(source.region.as_bytes()).rotate_left(11)
+                ^ fnv(source.kind.as_bytes()).rotate_left(23)
+                ^ fnv(source.id.as_bytes()).rotate_left(37)
+        })
+        .fold(0_u64, |hash, source| {
+            hash.wrapping_mul(0x0100_0000_01b3) ^ source
+        });
     fnv(record.account.as_bytes())
         ^ fnv(record.region.as_bytes()).rotate_left(11)
         ^ fnv(record.kind.as_bytes()).rotate_left(23)
@@ -285,14 +295,42 @@ fn record_fingerprint(record: &inventory_assessment::evidence::estate::EstateRec
         ^ disposition
         ^ (reason << 8)
         ^ sources
-        ^ if record.evidence.ambiguous { 1 << 41 } else { 0 }
+        ^ if record.evidence.ambiguous {
+            1 << 41
+        } else {
+            0
+        }
         ^ if record.evidence.missing { 1 << 42 } else { 0 }
-        ^ if record.evidence.default_vpc { 1 << 43 } else { 0 }
-        ^ if record.evidence.owner_created_vpc { 1 << 44 } else { 0 }
-        ^ if record.evidence.main_route_table { 1 << 45 } else { 0 }
-        ^ if record.evidence.incomplete_resource { 1 << 46 } else { 0 }
-        ^ if record.evidence.incomplete_vpc { 1 << 47 } else { 0 }
-        ^ if record.evidence.unresolved_field { 1 << 48 } else { 0 }
+        ^ if record.evidence.default_vpc {
+            1 << 43
+        } else {
+            0
+        }
+        ^ if record.evidence.owner_created_vpc {
+            1 << 44
+        } else {
+            0
+        }
+        ^ if record.evidence.main_route_table {
+            1 << 45
+        } else {
+            0
+        }
+        ^ if record.evidence.incomplete_resource {
+            1 << 46
+        } else {
+            0
+        }
+        ^ if record.evidence.incomplete_vpc {
+            1 << 47
+        } else {
+            0
+        }
+        ^ if record.evidence.unresolved_field {
+            1 << 48
+        } else {
+            0
+        }
 }
 
 fn color_of(rank: usize) -> u32 {
@@ -342,19 +380,26 @@ fn rank_services<'a>(
         .collect();
     known.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     known.dedup();
-    let services: Vec<&str> = rows.iter().map(|row| service_names(&row.kind, &known)).collect();
+    let services: Vec<&str> = rows
+        .iter()
+        .map(|row| service_names(&row.kind, &known))
+        .collect();
     let mut totals: HashMap<&str, ServiceTotals> = HashMap::new();
     for service in &services {
         let service = totals.entry(service).or_default();
         service.deployed = service.deployed.saturating_add(1);
     }
     for record in records {
-        let service = totals.entry(service_names(&record.kind, &known)).or_default();
+        let service = totals
+            .entry(service_names(&record.kind, &known))
+            .or_default();
         match record.disposition {
             EstateDisposition::Deployed => {}
             EstateDisposition::Excluded => service.excluded = service.excluded.saturating_add(1),
             EstateDisposition::Unknown => service.unknown = service.unknown.saturating_add(1),
-            EstateDisposition::Unreadable => service.unreadable = service.unreadable.saturating_add(1),
+            EstateDisposition::Unreadable => {
+                service.unreadable = service.unreadable.saturating_add(1)
+            }
         }
         if record.disposition != EstateDisposition::Deployed && service.explanations.len() < 5 {
             service.explanations.push(record_explanation(record));
@@ -388,26 +433,60 @@ fn record_explanation(record: &inventory_assessment::evidence::estate::EstateRec
         inventory_assessment::evidence::estate::EstateReason::OwnerCreated => "owner-created",
         inventory_assessment::evidence::estate::EstateReason::DefaultVpc => "default VPC",
         inventory_assessment::evidence::estate::EstateReason::MainRouteTable => "main route table",
-        inventory_assessment::evidence::estate::EstateReason::MissingVpcEvidence => "missing VPC evidence",
-        inventory_assessment::evidence::estate::EstateReason::MissingSecurityGroupEvidence => "missing security-group evidence",
-        inventory_assessment::evidence::estate::EstateReason::MissingRoleEvidence => "missing role evidence",
-        inventory_assessment::evidence::estate::EstateReason::MissingKmsAliasEvidence => "missing KMS alias evidence",
-        inventory_assessment::evidence::estate::EstateReason::AmbiguousVpcEvidence => "ambiguous VPC evidence",
-        inventory_assessment::evidence::estate::EstateReason::IncompleteVpcEvidence => "incomplete VPC evidence",
-        inventory_assessment::evidence::estate::EstateReason::IncompleteResource => "incomplete resource",
+        inventory_assessment::evidence::estate::EstateReason::MissingVpcEvidence => {
+            "missing VPC evidence"
+        }
+        inventory_assessment::evidence::estate::EstateReason::MissingSecurityGroupEvidence => {
+            "missing security-group evidence"
+        }
+        inventory_assessment::evidence::estate::EstateReason::MissingRoleEvidence => {
+            "missing role evidence"
+        }
+        inventory_assessment::evidence::estate::EstateReason::MissingKmsAliasEvidence => {
+            "missing KMS alias evidence"
+        }
+        inventory_assessment::evidence::estate::EstateReason::AmbiguousVpcEvidence => {
+            "ambiguous VPC evidence"
+        }
+        inventory_assessment::evidence::estate::EstateReason::IncompleteVpcEvidence => {
+            "incomplete VPC evidence"
+        }
+        inventory_assessment::evidence::estate::EstateReason::IncompleteResource => {
+            "incomplete resource"
+        }
         inventory_assessment::evidence::estate::EstateReason::UnresolvedField => "unresolved field",
-        inventory_assessment::evidence::estate::EstateReason::NoDeploymentRule => "no deployment rule",
+        inventory_assessment::evidence::estate::EstateReason::NoDeploymentRule => {
+            "no deployment rule"
+        }
         inventory_assessment::evidence::estate::EstateReason::InvalidRecord => "invalid record",
-        inventory_assessment::evidence::estate::EstateReason::IncompleteEvidence => "incomplete evidence",
-        inventory_assessment::evidence::estate::EstateReason::IdentityMismatch => "linked identity mismatch",
-        inventory_assessment::evidence::estate::EstateReason::RuleExcluded => "deployment rule excluded it",
+        inventory_assessment::evidence::estate::EstateReason::IncompleteEvidence => {
+            "incomplete evidence"
+        }
+        inventory_assessment::evidence::estate::EstateReason::IdentityMismatch => {
+            "linked identity mismatch"
+        }
+        inventory_assessment::evidence::estate::EstateReason::RuleExcluded => {
+            "deployment rule excluded it"
+        }
     };
-    let sources = record.evidence.sources.iter().map(|source| {
-        format!("{} {} ({}/{})", source.kind, source.id, source.account, source.region)
-    }).collect::<Vec<_>>().join(", ");
+    let sources = record
+        .evidence
+        .sources
+        .iter()
+        .map(|source| {
+            format!(
+                "{} {} ({}/{})",
+                source.kind, source.id, source.account, source.region
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     if sources.is_empty() {
         format!("{} {}: {} ({reason})", record.kind, record.id, disposition)
     } else {
-        format!("{} {}: {} ({reason}) · evidence: {sources}", record.kind, record.id, disposition)
+        format!(
+            "{} {}: {} ({reason}) · evidence: {sources}",
+            record.kind, record.id, disposition
+        )
     }
 }

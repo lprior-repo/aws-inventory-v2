@@ -186,11 +186,19 @@ fn complete_queue_rejects_distinct_seed_but_accepts_unchanged_retry() -> TestRes
     let mut available = QueueState::new(SWEEP, 3, 1)?;
     available.seed_scope(identity(SCOPE)?)?;
     claim(&mut available, SCOPE, 0, 100)?.ok_or("expected claim")?;
-    commit(&mut available, SCOPE, page(1, None, 1, None, None, true, None))?;
+    commit(
+        &mut available,
+        SCOPE,
+        page(1, None, 1, None, None, true, None),
+    )?;
     let before_retry = available.checkpoint_digest();
     let bytes = available.logical_bytes();
     available.seed(
-        Seed { identity: identity(SCOPE)?, token: Some(b"retry-token".to_vec()) }.unavailable(),
+        Seed {
+            identity: identity(SCOPE)?,
+            token: Some(b"retry-token".to_vec()),
+        }
+        .unavailable(),
     )?;
     assert_eq!(available.checkpoint_digest(), before_retry);
     assert_eq!(available.logical_bytes(), bytes);
@@ -198,7 +206,13 @@ fn complete_queue_rejects_distinct_seed_but_accepts_unchanged_retry() -> TestRes
     assert_eq!(state(&available, SCOPE)?.outcome(), Some(Outcome::Complete));
 
     let mut unavailable = QueueState::new(SWEEP, 1, 0)?;
-    unavailable.seed(Seed { identity: identity(SCOPE)?, token: None }.unavailable())?;
+    unavailable.seed(
+        Seed {
+            identity: identity(SCOPE)?,
+            token: None,
+        }
+        .unavailable(),
+    )?;
     let before_retry = unavailable.checkpoint_digest();
     let bytes = unavailable.logical_bytes();
     unavailable.seed_with_token(identity(SCOPE)?, Some(b"retry-token".to_vec()))?;

@@ -1,6 +1,8 @@
 use super::{QuotaUtilizationValue, assess_quota_utilization};
 use crate::evidence::fact::CoverageClass;
-use crate::ops::quota_value::{QuotaInputError, QuotaSnapshotRecord, QuotaUsage, parse_quota_value};
+use crate::ops::quota_value::{
+    QuotaInputError, QuotaSnapshotRecord, QuotaUsage, parse_quota_value,
+};
 
 #[kani::proof]
 fn production_classifier_covers_unknown_undefined_and_known_partition() {
@@ -16,10 +18,22 @@ fn production_classifier_covers_unknown_undefined_and_known_partition() {
         super::decision::Decision::Known
     };
     assert_eq!(decision, expected);
-    kani::cover!(!usage_known && fresh && limit == 0, "unknown usage at zero limit");
-    kani::cover!(usage_known && fresh && limit == 0, "known usage at zero limit");
-    kani::cover!(usage_known && fresh && limit > 0, "known usage at positive limit");
-    kani::cover!(usage_known && !fresh && limit == 0, "nonfresh coverage at zero limit");
+    kani::cover!(
+        !usage_known && fresh && limit == 0,
+        "unknown usage at zero limit"
+    );
+    kani::cover!(
+        usage_known && fresh && limit == 0,
+        "known usage at zero limit"
+    );
+    kani::cover!(
+        usage_known && fresh && limit > 0,
+        "known usage at positive limit"
+    );
+    kani::cover!(
+        usage_known && !fresh && limit == 0,
+        "nonfresh coverage at zero limit"
+    );
 }
 
 fn snapshot<'a>(limit: &'a str, usage: Option<&'a str>) -> QuotaSnapshotRecord<'a> {
@@ -257,10 +271,7 @@ fn invalid_neighboring_inputs_are_rejected_at_the_real_public_boundary() {
                     return;
                 }
             };
-            assert_eq!(
-                quota.limit.coefficient(),
-                10_u128.pow(38) - 1,
-            );
+            assert_eq!(quota.limit.coefficient(), 10_u128.pow(38) - 1,);
             assert_eq!(quota.limit.scale(), 0);
             assert!(matches!(quota.usage, QuotaUsage::Known(_)));
             let assessment = assess_quota_utilization(Some(&quota), CoverageClass::Fresh);

@@ -55,10 +55,8 @@ pub(super) fn candidate_conflict(
     input: &ApplicationMembershipInput,
     candidates: &[Candidate],
 ) -> ApplicationRejection {
-    let mut references: Vec<ApplicationCandidateRef> = candidates
-        .iter()
-        .map(Candidate::reference)
-        .collect();
+    let mut references: Vec<ApplicationCandidateRef> =
+        candidates.iter().map(Candidate::reference).collect();
     references.sort();
     references.dedup();
     ApplicationRejection::ConflictingMembershipCandidates {
@@ -66,5 +64,3 @@ pub(super) fn candidate_conflict(
         candidates: references.into_boxed_slice(),
     }
 }
-
-

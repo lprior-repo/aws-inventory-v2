@@ -28,9 +28,11 @@ fn pdf_escapes_pdf_literal_delimiters() {
     let content = page_content(&lines);
     let content = content.as_ref().ok();
     let literal = b"(Quarter \\(final\\)\\\\analysis) Tj";
-    assert!(content
-        .as_deref()
-        .is_some_and(|value| value.windows(literal.len()).any(|part| part == literal)));
+    assert!(
+        content
+            .as_deref()
+            .is_some_and(|value| value.windows(literal.len()).any(|part| part == literal))
+    );
 }
 
 #[test]
@@ -39,12 +41,17 @@ fn pdf_text_marks_control_and_non_ascii_characters_explicitly() {
         pdf_text("private\ncontact", "field").as_deref(),
         Ok("private\\u{000A}contact")
     );
-    assert_eq!(pdf_text("東京", "field").as_deref(), Ok("\\u{6771}\\u{4EAC}"));
+    assert_eq!(
+        pdf_text("東京", "field").as_deref(),
+        Ok("\\u{6771}\\u{4EAC}")
+    );
 }
 
 #[test]
 fn pdf_pages_and_encoded_bytes_fail_closed_at_their_limits() {
-    let lines = (0..49).map(|index| format!("line {index}")).collect::<Vec<_>>();
+    let lines = (0..49)
+        .map(|index| format!("line {index}"))
+        .collect::<Vec<_>>();
     let pages = paginate(&lines).ok();
     assert!(pages.as_ref().is_some_and(|pages| pages.len() == 2));
     if let Some(pages) = pages {
@@ -55,9 +62,12 @@ fn pdf_pages_and_encoded_bytes_fail_closed_at_their_limits() {
 }
 
 #[test]
-fn publisher_rejects_clipped_writer_shaped_streams_without_publishing() -> Result<(), Box<dyn std::error::Error>> {
+fn publisher_rejects_clipped_writer_shaped_streams_without_publishing()
+-> Result<(), Box<dyn std::error::Error>> {
     let directory = tempfile::tempdir()?;
-    let too_many_lines = (0..49).map(|index| format!("line {index}")).collect::<Vec<_>>();
+    let too_many_lines = (0..49)
+        .map(|index| format!("line {index}"))
+        .collect::<Vec<_>>();
     let one_page = [too_many_lines.as_slice()];
     let clipped_vertical = encode_document(&one_page, MAX_PDF_BYTES)?;
     assert!(matches!(
@@ -86,7 +96,9 @@ fn pdf_page_stream_is_one_based_searchable_pdf_with_balanced_text_operators() {
     assert!(output.is_some_and(|bytes| {
         bytes.starts_with(b"%PDF-1.4")
             && bytes.ends_with(b"%%EOF\n")
-            && bytes.windows(24).any(|part| part == b"Coverage status: PARTIAL")
+            && bytes
+                .windows(24)
+                .any(|part| part == b"Coverage status: PARTIAL")
             && bytes.windows(16).any(|part| part == b"/Count 1 /Kids [")
             && bytes.windows(3).any(|part| part == b"ET\n")
     }));

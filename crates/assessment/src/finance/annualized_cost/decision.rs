@@ -100,9 +100,11 @@ pub(super) fn window_months(
     if zero_duration || !(1..=12).contains(&start_month) || !(1..=12).contains(&end_month) {
         return None;
     }
-    let start = u32::from(start_year).checked_mul(12)?
+    let start = u32::from(start_year)
+        .checked_mul(12)?
         .checked_add(u32::from(start_month.checked_sub(1)?))?;
-    let end = u32::from(end_year).checked_mul(12)?
+    let end = u32::from(end_year)
+        .checked_mul(12)?
         .checked_add(u32::from(end_month.checked_sub(1)?))?;
     let span = end.checked_sub(start)?.checked_add(1)?;
     if span > 12 {
@@ -115,11 +117,7 @@ pub(super) fn window_months(
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(accept_month_spec))]
 #[cfg_attr(flux, flux::sig(fn(coverage_complete: bool, has_value: bool, period_matches: bool) -> bool[coverage_complete && has_value && period_matches]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == accept_month_spec(coverage_complete, has_value, period_matches),))]
-pub(super) fn accept_month(
-    coverage_complete: bool,
-    has_value: bool,
-    period_matches: bool,
-) -> bool {
+pub(super) fn accept_month(coverage_complete: bool, has_value: bool, period_matches: bool) -> bool {
     coverage_complete && has_value && period_matches
 }
 
@@ -132,16 +130,21 @@ pub(super) fn rate_is_positive(rate_factor: i128) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(period_count_matches_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(period_count_matches_spec)
+)]
 #[cfg_attr(flux, flux::sig(fn(length: usize, months: u8) -> bool[length == months as int && 1 <= months && months <= 12]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == period_count_matches_spec(length, months),))]
 pub(super) fn period_count_matches(length: usize, months: u8) -> bool {
     months > 0 && months <= 12 && length == usize::from(months)
 }
 
-
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(publication_candidate_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(publication_candidate_spec)
+)]
 #[cfg_attr(flux, flux::sig(fn(complete_months: usize, expected_months: u8, annualized_units: Option<i128>) -> Option<i128))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == publication_candidate_spec(complete_months, expected_months, annualized_units),

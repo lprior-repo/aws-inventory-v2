@@ -14,7 +14,16 @@ fn parsed_local_query_ids_are_canonical_and_bounded() -> TestResult {
     for (text, expected) in [("Q1", 1), ("Q42", 42), ("Q4294967295", u32::MAX)] {
         check_eq!(q08::parse_query_id(text)?.get(), expected);
     }
-    for text in ["", "1", "q1", "Q0", "Q01", "Q+1", "Q4294967296", "Q12345678901"] {
+    for text in [
+        "",
+        "1",
+        "q1",
+        "Q0",
+        "Q01",
+        "Q+1",
+        "Q4294967296",
+        "Q12345678901",
+    ] {
         check!(q08::parse_query_id(text).is_err());
     }
     Ok(())
@@ -33,25 +42,37 @@ async fn local_catalog_resolves_and_executes_by_exact_name() -> TestResult {
     let unknown = local.resolve_name("missing_sample");
     check!(matches!(unknown, Err(q08::CatalogLookupError::UnknownName)));
 
-    let outcome = local.execute_name(
-        "sample_resources",
-        q03::QueryBudget::default(),
-        &CancellationToken::new(),
-    ).await?;
-    let unknown_execution = local.execute_name(
-        "missing_sample",
-        q03::QueryBudget::default(),
-        &CancellationToken::new(),
-    ).await;
-    check!(matches!(unknown_execution, Err(q08::NamedQueryExecuteError::Lookup(
-        q08::CatalogLookupError::UnknownName
-    ))));
+    let outcome = local
+        .execute_name(
+            "sample_resources",
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
+    let unknown_execution = local
+        .execute_name(
+            "missing_sample",
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+    check!(matches!(
+        unknown_execution,
+        Err(q08::NamedQueryExecuteError::Lookup(
+            q08::CatalogLookupError::UnknownName
+        ))
+    ));
     match outcome {
-        q03::QueryOutcome::Complete { rows, provenance, .. } => {
-            let ids: Vec<Option<&str>> = rows.iter().map(|row| match row.0.as_slice() {
-                [q03::Scalar::Text(id)] => Some(id.as_ref()),
-                _ => None,
-            }).collect();
+        q03::QueryOutcome::Complete {
+            rows, provenance, ..
+        } => {
+            let ids: Vec<Option<&str>> = rows
+                .iter()
+                .map(|row| match row.0.as_slice() {
+                    [q03::Scalar::Text(id)] => Some(id.as_ref()),
+                    _ => None,
+                })
+                .collect();
             check_eq!(ids, [Some("i-1"), Some("i-2")]);
             check_eq!(provenance.revision_id, "sample-revision-1");
         }
@@ -72,21 +93,46 @@ async fn local_catalog_lists_shows_executes_and_rejects_unknown_after_valid_use(
     check_eq!(second.id(), q07::QueryId::new(2)?);
     check_eq!(second.name(), "sample_resource_locations");
     check_eq!(first.required_relations().len(), 1);
-    check_eq!(first.required_relations().first().ok_or("required relation missing")?.as_str(), "resources");
+    check_eq!(
+        first
+            .required_relations()
+            .first()
+            .ok_or("required relation missing")?
+            .as_str(),
+        "resources"
+    );
 
     let shown = local.resolve(q07::QueryId::new(1)?)?;
     check!(shown.plan_hash() != [0; 32]);
     let locations = local.resolve(q07::QueryId::new(2)?)?;
     check_eq!(locations.name(), "sample_resource_locations");
-    check_eq!(locations.required_relations().first().ok_or("required relation missing")?.as_str(), "resources");
+    check_eq!(
+        locations
+            .required_relations()
+            .first()
+            .ok_or("required relation missing")?
+            .as_str(),
+        "resources"
+    );
 
-    let outcome = local.execute(q07::QueryId::new(1)?, q03::QueryBudget::default(), &CancellationToken::new()).await?;
+    let outcome = local
+        .execute(
+            q07::QueryId::new(1)?,
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
     match outcome {
-        q03::QueryOutcome::Complete { rows, provenance, .. } => {
-            let actual: Vec<Option<&str>> = rows.iter().map(|row| match row.0.as_slice() {
-                [q03::Scalar::Text(id)] => Some(id.as_ref()),
-                _ => None,
-            }).collect();
+        q03::QueryOutcome::Complete {
+            rows, provenance, ..
+        } => {
+            let actual: Vec<Option<&str>> = rows
+                .iter()
+                .map(|row| match row.0.as_slice() {
+                    [q03::Scalar::Text(id)] => Some(id.as_ref()),
+                    _ => None,
+                })
+                .collect();
             check_eq!(actual, [Some("i-1"), Some("i-2")]);
             check_eq!(provenance.revision_id, "sample-revision-1");
             check_eq!(provenance.revision_time_ms, 1);
@@ -97,22 +143,35 @@ async fn local_catalog_lists_shows_executes_and_rejects_unknown_after_valid_use(
 
     let rejected = local.resolve(q07::QueryId::new(9)?);
     check!(matches!(rejected, Err(q08::CatalogLookupError::UnknownId(id)) if id.get() == 9));
-    let recovered = local.execute(q07::QueryId::new(1)?, q03::QueryBudget::default(), &CancellationToken::new()).await?;
+    let recovered = local
+        .execute(
+            q07::QueryId::new(1)?,
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
     match recovered {
-        q03::QueryOutcome::Complete { rows, provenance, .. } => {
-            let ids: Vec<Option<&str>> = rows.iter().map(|row| match row.0.as_slice() {
-                [q03::Scalar::Text(id)] => Some(id.as_ref()),
-                _ => None,
-            }).collect();
+        q03::QueryOutcome::Complete {
+            rows, provenance, ..
+        } => {
+            let ids: Vec<Option<&str>> = rows
+                .iter()
+                .map(|row| match row.0.as_slice() {
+                    [q03::Scalar::Text(id)] => Some(id.as_ref()),
+                    _ => None,
+                })
+                .collect();
             check_eq!(ids, [Some("i-1"), Some("i-2")]);
             check_eq!(provenance.revision_id, "sample-revision-1");
             check_eq!(provenance.revision_time_ms, 1);
-            check_eq!(provenance.catalog_digest, <[u8; 32]>::from(Sha256::digest(
-                b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1",
-            )));
+            check_eq!(
+                provenance.catalog_digest,
+                <[u8; 32]>::from(Sha256::digest(
+                    b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1",
+                ))
+            );
         }
         other => return Err(format!("unexpected recovered local sample result: {other:?}").into()),
     }
     Ok(())
 }
-

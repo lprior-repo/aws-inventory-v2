@@ -9,9 +9,9 @@ use vstd::prelude::*;
 #[cfg(flux)]
 extern crate flux_core;
 
+mod decision;
 #[cfg(test)]
 mod tests;
-mod decision;
 
 pub const MAX_CERTIFICATE_HORIZON_RECORDS: usize = MAX_CALENDAR_ENTRIES;
 

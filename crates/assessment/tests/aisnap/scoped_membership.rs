@@ -17,11 +17,33 @@ pub(crate) fn catalog_scope_sweep_bytes_for_regions(
     kind: &Kind,
     regions: &[Region],
 ) -> TestResult<Vec<u8>> {
+    catalog_scope_sweep_bytes_with_completion(
+        end,
+        SweepCompletion::Complete,
+        catalog,
+        kind,
+        regions,
+    )
+}
+
+pub(crate) fn catalog_scope_sweep_bytes_with_completion(
+    end: i64,
+    completion: SweepCompletion,
+    catalog: &RuntimeCatalog<'_>,
+    kind: &Kind,
+    regions: &[Region],
+) -> TestResult<Vec<u8>> {
     let sources = catalog_enumeration_sources(catalog, kind)?;
-    let mut services = sources.iter().map(|source| source.0.clone()).collect::<Vec<_>>();
+    let mut services = sources
+        .iter()
+        .map(|source| source.0.clone())
+        .collect::<Vec<_>>();
     services.sort_unstable();
     services.dedup();
-    let mut operations = sources.iter().map(|source| source.1.clone()).collect::<Vec<_>>();
+    let mut operations = sources
+        .iter()
+        .map(|source| source.1.clone())
+        .collect::<Vec<_>>();
     operations.sort_unstable();
     operations.dedup();
     let regions = canonical_regions(regions)?;
@@ -56,7 +78,7 @@ pub(crate) fn catalog_scope_sweep_bytes_for_regions(
         mode: SweepMode::Full,
         started_at: EpochMillis::new(0)?,
         finished_at: EpochMillis::new(end)?,
-        completion: SweepCompletion::Complete,
+        completion,
         sweep_id: ResourceId::parse("miss2")?,
     })?;
     Ok(SweepSnapshot::new(identity, coverage)?.to_bytes()?)
@@ -73,10 +95,14 @@ fn catalog_enumeration_sources(
         if !matches!(plan.purpose(), PlanPurpose::Enumeration)
             || plan.scope() != PlanScope::Region
             || plan.effective_emission(None) != Emission::EmitMetadata
-            || plan.branches().iter().any(|branch| {
-                plan.effective_emission(Some(branch)) != Emission::EmitMetadata
-            })
-            || !plan.resource_emissions().iter().any(|emission| emission.emits_kind(kind))
+            || plan
+                .branches()
+                .iter()
+                .any(|branch| plan.effective_emission(Some(branch)) != Emission::EmitMetadata)
+            || !plan
+                .resource_emissions()
+                .iter()
+                .any(|emission| emission.emits_kind(kind))
         {
             continue;
         }
@@ -96,8 +122,7 @@ fn catalog_enumeration_sources(
 }
 
 fn canonical_regions(regions: &[Region]) -> TestResult<Vec<Region>> {
-    if regions.is_empty()
-        || regions.len() > inventory_assessment::snapshot::s02::MAX_SWEEP_REGIONS
+    if regions.is_empty() || regions.len() > inventory_assessment::snapshot::s02::MAX_SWEEP_REGIONS
     {
         return Err("catalog sweep region fixture is empty or exceeds its bound".into());
     }
@@ -155,14 +180,15 @@ fn complete_catalog_scope_proves_absence_only_for_its_account_and_region() -> Te
     ))?;
     let runtime_catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime_catalog);
-    let source = observation("i-source")?;
-    let target = observation("i-target")?;
+    let source = catalog_observation_in_region("i-source", "us-east-1")?;
+    let target = catalog_observation_in_region("i-target", "us-east-1")?;
     let evidence = [
         EndpointEvidence::unknown_context(&source),
         EndpointEvidence::unknown_context(&target),
     ];
     let exact_scope = catalog_instance_key("i-missing", "123456789012", "us-east-1")?;
-    let mut payloads = typed_payloads(runtime_catalog.source_digest(), 205)?;
+    let mut payloads =
+        catalog_typed_payloads(&runtime_catalog, 205, SweepCompletion::Complete, None)?;
     *payloads.get_mut(1).ok_or("missing sweep payload")? =
         catalog_scope_sweep_bytes(205, &runtime_catalog, &exact_scope.kind)?;
     let (file, _) = seal_payloads(payloads)?;
@@ -173,21 +199,36 @@ fn complete_catalog_scope_proves_absence_only_for_its_account_and_region() -> Te
         &exact_scope.kind,
     ));
     assert_eq!(inventory.sweep_finished_at(), EpochMillis::new(205)?);
-    assert_eq!(inventory.membership(&exact_scope), InventoryMembership::Absent);
+    assert_eq!(
+        inventory.membership(&exact_scope),
+        InventoryMembership::Absent
+    );
 
     let other_account = catalog_instance_key("i-missing", "210987654321", "us-east-1")?;
-    assert_eq!(inventory.membership(&other_account), InventoryMembership::Unobserved);
+    assert_eq!(
+        inventory.membership(&other_account),
+        InventoryMembership::Unobserved
+    );
     let other_region = catalog_instance_key("i-missing", "123456789012", "us-west-2")?;
-    assert_eq!(inventory.membership(&other_region), InventoryMembership::Unobserved);
+    assert_eq!(
+        inventory.membership(&other_region),
+        InventoryMembership::Unobserved
+    );
     let unrelated_kind = fixture_key("i-missing")?;
-    assert_eq!(inventory.membership(&unrelated_kind), InventoryMembership::Unobserved);
+    assert_eq!(
+        inventory.membership(&unrelated_kind),
+        InventoryMembership::Unobserved
+    );
     let subnet = ResourceKey {
         account: AccountId::parse("123456789012")?,
         region: Region::parse("us-east-1")?,
         kind: Kind::parse("AWS::EC2::Subnet")?,
         id: ResourceId::parse("subnet-0123456789abcdef0")?,
     };
-    assert_eq!(inventory.membership(&subnet), InventoryMembership::Unobserved);
+    assert_eq!(
+        inventory.membership(&subnet),
+        InventoryMembership::Unobserved
+    );
     Ok(())
 }
 
@@ -199,8 +240,8 @@ fn selected_failed_or_other_enumeration_keeps_absence_unobserved() -> TestResult
     ))?;
     let runtime_catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &runtime_catalog);
-    let source = observation("i-source")?;
-    let target = observation("i-target")?;
+    let source = catalog_observation_in_region("i-source", "us-east-1")?;
+    let target = catalog_observation_in_region("i-target", "us-east-1")?;
     let evidence = [
         EndpointEvidence::unknown_context(&source),
         EndpointEvidence::unknown_context(&target),
@@ -208,13 +249,33 @@ fn selected_failed_or_other_enumeration_keeps_absence_unobserved() -> TestResult
     let exact_scope = catalog_instance_key("i-missing", "123456789012", "us-east-1")?;
 
     for (end, completion, mode, operation, outcome) in [
-        (206, SweepCompletion::Complete, SweepMode::Selected, "DescribeInstances", ScopeOutcome::Complete),
-        (207, SweepCompletion::Complete, SweepMode::Full, "DescribeSubnets", ScopeOutcome::Complete),
-        (208, SweepCompletion::Incomplete, SweepMode::Full, "DescribeInstances", ScopeOutcome::Failed),
+        (
+            206,
+            SweepCompletion::Complete,
+            SweepMode::Selected,
+            "DescribeInstances",
+            ScopeOutcome::Complete,
+        ),
+        (
+            207,
+            SweepCompletion::Complete,
+            SweepMode::Full,
+            "DescribeSubnets",
+            ScopeOutcome::Complete,
+        ),
+        (
+            208,
+            SweepCompletion::Incomplete,
+            SweepMode::Full,
+            "DescribeInstances",
+            ScopeOutcome::Failed,
+        ),
     ] {
-        let mut payloads = typed_payloads(runtime_catalog.source_digest(), end)?;
-        *payloads.get_mut(1).ok_or("missing sweep payload")? =
-            scoped_sweep_bytes(end, completion, mode, operation, outcome)?;
+        let mut payloads = catalog_typed_payloads(&runtime_catalog, end, completion, None)?;
+        if completion == SweepCompletion::Complete {
+            *payloads.get_mut(1).ok_or("missing sweep payload")? =
+                scoped_sweep_bytes(end, completion, mode, operation, outcome)?;
+        }
         let (file, _) = seal_payloads(payloads)?;
         let inventory = CompleteInventory::open(&identity, &runtime_catalog, &file, &evidence)?;
         assert!(!inventory.has_complete_enumeration(
@@ -222,7 +283,10 @@ fn selected_failed_or_other_enumeration_keeps_absence_unobserved() -> TestResult
             &exact_scope.region,
             &exact_scope.kind,
         ));
-        assert_eq!(inventory.membership(&exact_scope), InventoryMembership::Unobserved);
+        assert_eq!(
+            inventory.membership(&exact_scope),
+            InventoryMembership::Unobserved
+        );
     }
     Ok(())
 }

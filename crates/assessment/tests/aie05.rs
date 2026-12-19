@@ -130,7 +130,10 @@ fn alternatives_are_counted_once_repeatably_and_mixed_currency_does_not_publish(
     let expected = deduplicate(&accepted, &scopes)?;
     assert_eq!(expected.amounts().len(), 1);
     assert_eq!(expected.amounts()[0].amount.scaled_units(), 50);
-    assert_eq!(expected.checked_total()?, Some(Money::new(50, Currency::USD)));
+    assert_eq!(
+        expected.checked_total()?,
+        Some(Money::new(50, Currency::USD))
+    );
     assert_eq!(
         expected.amounts()[0].incremental,
         Some(Money::new(50, Currency::USD))
@@ -231,7 +234,10 @@ fn alternatives_are_counted_once_repeatably_and_mixed_currency_does_not_publish(
     );
     let recovered = deduplicate(&accepted, &scopes)?;
     assert_eq!(recovered, expected);
-    assert_eq!(recovered.checked_total()?, Some(Money::new(50, Currency::USD)));
+    assert_eq!(
+        recovered.checked_total()?,
+        Some(Money::new(50, Currency::USD))
+    );
     Ok(())
 }
 
@@ -373,7 +379,10 @@ fn independent_components_add_and_partial_scope_keeps_verification_typed()
     assert_eq!(result.checked_total(), Err(AssessmentError::MixedBasis));
     let basis_totals = result.checked_basis_totals()?;
     assert_eq!(basis_totals.gross, Some(Money::new(40, Currency::USD)));
-    assert_eq!(basis_totals.incremental, Some(Money::new(25, Currency::USD)));
+    assert_eq!(
+        basis_totals.incremental,
+        Some(Money::new(25, Currency::USD))
+    );
     assert_eq!(basis_totals.uncertain, None);
     assert_eq!(
         basis_totals.verified_gross,
@@ -400,7 +409,10 @@ fn independent_components_add_and_partial_scope_keeps_verification_typed()
         recommendations[1],
     ];
     let recovered = deduplicate(&same_basis, &complete)?;
-    assert_eq!(recovered.checked_total()?, Some(Money::new(65, Currency::USD)));
+    assert_eq!(
+        recovered.checked_total()?,
+        Some(Money::new(65, Currency::USD))
+    );
 
     let unverified = [Recommendation {
         verified: None,
@@ -498,18 +510,12 @@ fn checked_total_rejects_mixed_basis_and_keeps_basis_totals_independent()
     assert_eq!(totals.gross, Some(Money::new(130, Currency::USD)));
     assert_eq!(totals.incremental, Some(Money::new(60, Currency::USD)));
     assert_eq!(totals.uncertain, Some(Money::new(10, Currency::USD)));
-    assert_eq!(
-        totals.verified_gross,
-        Some(VerifiedTotal::Incomplete)
-    );
+    assert_eq!(totals.verified_gross, Some(VerifiedTotal::Incomplete));
     assert_eq!(
         totals.verified_incremental,
         Some(VerifiedTotal::Complete(Money::new(60, Currency::USD)))
     );
-    assert_eq!(
-        totals.verified_uncertain,
-        Some(VerifiedTotal::Incomplete)
-    );
+    assert_eq!(totals.verified_uncertain, Some(VerifiedTotal::Incomplete));
     Ok(())
 }
 
@@ -1246,21 +1252,28 @@ fn eligibility_precedes_amount_for_verified_candidates_but_amount_still_breaks_e
         VerifiedTotal::Complete(Money::new(50, Currency::USD))
     );
     assert_eq!(
-        selected.alternatives
+        selected
+            .alternatives
             .iter()
             .find(|alternative| alternative.source_evidence == "default-high")
             .map(|alternative| alternative.disposition),
-        Some(CandidateDisposition::Suppressed(SuppressionReason::Ineligible))
+        Some(CandidateDisposition::Suppressed(
+            SuppressionReason::Ineligible
+        ))
     );
     assert_eq!(
-        selected.alternatives
+        selected
+            .alternatives
             .iter()
             .find(|alternative| alternative.source_evidence == "eligible-low")
             .map(|alternative| alternative.disposition),
-        Some(CandidateDisposition::Suppressed(SuppressionReason::LowerAmount))
+        Some(CandidateDisposition::Suppressed(
+            SuppressionReason::LowerAmount
+        ))
     );
     assert_eq!(
-        selected.alternatives
+        selected
+            .alternatives
             .iter()
             .find(|alternative| alternative.source_evidence == "eligible-high")
             .map(|alternative| alternative.disposition),

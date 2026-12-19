@@ -114,7 +114,9 @@ pub(super) fn lambda_function_identity<'a>(
         if !valid_lambda_partition(partition)
             || !fields.next().is_some_and(|service| service == "lambda")
             || !fields.next().is_some_and(|arn_region| arn_region == region)
-            || !fields.next().is_some_and(|arn_account| arn_account == account)
+            || !fields
+                .next()
+                .is_some_and(|arn_account| arn_account == account)
             || !lambda_partition_matches_region(partition, region)
         {
             return None;
@@ -321,7 +323,6 @@ pub(super) fn exposure_for_milestone<'a>(
         milestone_source_id: milestone.source_id(),
     }
 }
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(

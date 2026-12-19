@@ -80,11 +80,17 @@ pub enum AggregateKind {
         else { None }),
 ))]
 pub(super) fn authorize_aggregate_function(name: &str) -> Option<AggregateKind> {
-    if name == "count" { Some(AggregateKind::Count) }
-    else if name == "sum" { Some(AggregateKind::Sum) }
-    else if name == "min" { Some(AggregateKind::Min) }
-    else if name == "max" { Some(AggregateKind::Max) }
-    else { None }
+    if name == "count" {
+        Some(AggregateKind::Count)
+    } else if name == "sum" {
+        Some(AggregateKind::Sum)
+    } else if name == "min" {
+        Some(AggregateKind::Min)
+    } else if name == "max" {
+        Some(AggregateKind::Max)
+    } else {
+        None
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -113,8 +119,14 @@ pub(super) fn work_within_limit(next: usize, limit: usize) -> bool {
     },
 ))]
 pub(super) fn aggregate_count_step(count: i64, present: bool) -> Result<i64, ()> {
-    if !aggregate_count_can_increment(count, present) { return Err(()); }
-    if present { count.checked_add(1).ok_or(()) } else { Ok(count) }
+    if !aggregate_count_can_increment(count, present) {
+        return Err(());
+    }
+    if present {
+        count.checked_add(1).ok_or(())
+    } else {
+        Ok(count)
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -123,8 +135,12 @@ pub(super) fn aggregate_count_step(count: i64, present: bool) -> Result<i64, ()>
     result == (i64::MIN as int <= value as int && value as int <= i64::MAX as int),
 ))]
 pub(super) fn value_fits_i64(value: i128) -> bool {
-    if value < -9_223_372_036_854_775_808i128 { return false; }
-    if value > 9_223_372_036_854_775_807i128 { return false; }
+    if value < -9_223_372_036_854_775_808i128 {
+        return false;
+    }
+    if value > 9_223_372_036_854_775_807i128 {
+        return false;
+    }
     true
 }
 
@@ -137,5 +153,9 @@ pub(super) fn value_fits_i64(value: i128) -> bool {
     },
 ))]
 pub(super) fn checked_i64_result(value: i128) -> Option<i64> {
-    if value_fits_i64(value) { i64::try_from(value).ok() } else { None }
+    if value_fits_i64(value) {
+        i64::try_from(value).ok()
+    } else {
+        None
+    }
 }

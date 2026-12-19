@@ -1,7 +1,7 @@
-#[cfg(inventory_verus)]
-use vstd::prelude::*;
 use super::RetirementImpactStatus;
 use crate::evidence::edge::{ReferenceState, ScopeState};
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
 
 #[cfg_attr(flux, flux::sig(fn(kind_matches: bool, selector_present: bool, id_matches: bool) -> bool[
     kind_matches && (!selector_present || id_matches)
@@ -17,7 +17,6 @@ pub(super) fn endpoint_matches_facts(
 ) -> bool {
     kind_matches && (!selector_present || id_matches)
 }
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,7 +56,6 @@ pub(super) fn scope_reference_evidence_for_state(
         }
     }
 }
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(complete => ensures

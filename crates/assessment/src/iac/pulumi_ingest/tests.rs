@@ -55,7 +55,8 @@ fn evidence<'a>(
 }
 
 #[test]
-fn valid_export_projects_redacted_declarations_and_exact_source_associations() -> Result<(), Box<dyn Error>> {
+fn valid_export_projects_redacted_declarations_and_exact_source_associations()
+-> Result<(), Box<dyn Error>> {
     let provenance = provenance()?;
     let source = provenance.key();
     let graph = complete_graph()?;
@@ -71,12 +72,29 @@ fn valid_export_projects_redacted_declarations_and_exact_source_associations() -
     assert!(std::str::from_utf8(EXPORT).is_ok_and(|text| text.contains(SECRET)));
     assert_eq!(import.export().resources().len(), 2);
     assert_eq!(import.matches().len(), 2);
-    assert!(matches!(import.matches().first(), Some(PulumiImportMatch::Unresolved { declaration_index: 0, .. })));
-    assert!(matches!(import.matches().get(1), Some(PulumiImportMatch::NonCloud { declaration_index: 1 })));
+    assert!(matches!(
+        import.matches().first(),
+        Some(PulumiImportMatch::Unresolved {
+            declaration_index: 0,
+            ..
+        })
+    ));
+    assert!(matches!(
+        import.matches().get(1),
+        Some(PulumiImportMatch::NonCloud {
+            declaration_index: 1
+        })
+    ));
     let bucket = import.declaration(0).ok_or("missing first declaration")?;
-    assert_eq!(bucket.urn().as_str(), "urn:pulumi:dev::proj::aws:s3/bucket:Bucket::bucket");
+    assert_eq!(
+        bucket.urn().as_str(),
+        "urn:pulumi:dev::proj::aws:s3/bucket:Bucket::bucket"
+    );
     assert_eq!(bucket.id(), Some("bucket-1"));
-    assert_eq!(bucket.provider().map(|provider| provider.as_str()), Some("urn:pulumi:dev::proj::pulumi:providers:aws::west::provider-id"));
+    assert_eq!(
+        bucket.provider().map(|provider| provider.as_str()),
+        Some("urn:pulumi:dev::proj::pulumi:providers:aws::west::provider-id")
+    );
     assert!(!format!("{:?}", import.export()).contains(SECRET));
 
     let mut linked = 0;
@@ -121,7 +139,11 @@ fn complete_inventory_matching_does_not_promote_unverified_edges() -> Result<(),
     )?;
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
-    let scope = PulumiProviderScope { provider: &provider, account: &account, region: &region };
+    let scope = PulumiProviderScope {
+        provider: &provider,
+        account: &account,
+        region: &region,
+    };
     let outcome = super::ingest_pulumi_export(
         evidence(EXPORT, provenance.key(), Some(&provenance)),
         &graph,
@@ -130,11 +152,19 @@ fn complete_inventory_matching_does_not_promote_unverified_edges() -> Result<(),
     let PulumiImportOutcome::Complete(import) = outcome else {
         return Err("valid Pulumi export did not retain complete artifact coverage".into());
     };
-    assert!(matches!(import.matches().first(), Some(PulumiImportMatch::Unresolved {
-        declaration_index: 0,
-        reason: super::PulumiUnresolvedReason::UnverifiedEvidence,
-    })));
-    assert!(matches!(import.matches().get(1), Some(PulumiImportMatch::NonCloud { declaration_index: 1 })));
+    assert!(matches!(
+        import.matches().first(),
+        Some(PulumiImportMatch::Unresolved {
+            declaration_index: 0,
+            reason: super::PulumiUnresolvedReason::UnverifiedEvidence,
+        })
+    ));
+    assert!(matches!(
+        import.matches().get(1),
+        Some(PulumiImportMatch::NonCloud {
+            declaration_index: 1
+        })
+    ));
     Ok(())
 }
 
@@ -147,7 +177,11 @@ fn partial_inventory_keeps_unmatched_resources_nondefinitive() -> Result<(), Box
     )?;
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
-    let scope = PulumiProviderScope { provider: &provider, account: &account, region: &region };
+    let scope = PulumiProviderScope {
+        provider: &provider,
+        account: &account,
+        region: &region,
+    };
     let result = super::ingest_pulumi_export(
         evidence(EXPORT, provenance.key(), Some(&provenance)),
         &graph,
@@ -157,16 +191,25 @@ fn partial_inventory_keeps_unmatched_resources_nondefinitive() -> Result<(), Box
         return Err("partial inventory was not retained as partial source coverage".into());
     };
     assert_eq!(import.coverage(), ScopeOutcome::Partial);
-    assert!(matches!(import.matches().first(), Some(PulumiImportMatch::Unresolved {
-        declaration_index: 0,
-        reason: PulumiUnresolvedReason::IncompleteInventory,
-    })));
-    assert!(matches!(import.matches().get(1), Some(PulumiImportMatch::NonCloud { declaration_index: 1 })));
+    assert!(matches!(
+        import.matches().first(),
+        Some(PulumiImportMatch::Unresolved {
+            declaration_index: 0,
+            reason: PulumiUnresolvedReason::IncompleteInventory,
+        })
+    ));
+    assert!(matches!(
+        import.matches().get(1),
+        Some(PulumiImportMatch::NonCloud {
+            declaration_index: 1
+        })
+    ));
     Ok(())
 }
 
 #[test]
-fn malformed_replacement_clears_valid_publication_and_valid_input_recovers() -> Result<(), Box<dyn Error>> {
+fn malformed_replacement_clears_valid_publication_and_valid_input_recovers()
+-> Result<(), Box<dyn Error>> {
     let provenance = provenance()?;
     let source = provenance.key();
     let graph = complete_graph()?;
@@ -177,7 +220,10 @@ fn malformed_replacement_clears_valid_publication_and_valid_input_recovers() -> 
 
     publication.replace(evidence(MALFORMED, source, Some(&provenance)), &graph, &[]);
     assert_eq!(publication.outcome().coverage(), ScopeOutcome::Failed);
-    assert!(matches!(publication.outcome(), PulumiImportOutcome::Failed(PulumiIngestError::Export(PulumiError::MalformedExport))));
+    assert!(matches!(
+        publication.outcome(),
+        PulumiImportOutcome::Failed(PulumiIngestError::Export(PulumiError::MalformedExport))
+    ));
 
     publication.replace(evidence(EXPORT, source, Some(&provenance)), &graph, &[]);
     let PulumiImportOutcome::Complete(import) = publication.outcome() else {
@@ -197,7 +243,10 @@ fn absent_and_failed_read_are_neither_successful_nor_empty_exports() -> Result<(
     let mut publication = PulumiImportPublication::default();
     publication.replace(PulumiExportEvidence::ReadFailed, &graph, &[]);
     assert_eq!(publication.outcome().coverage(), ScopeOutcome::Failed);
-    assert!(matches!(publication.outcome(), PulumiImportOutcome::Failed(PulumiIngestError::ReadFailed)));
+    assert!(matches!(
+        publication.outcome(),
+        PulumiImportOutcome::Failed(PulumiIngestError::ReadFailed)
+    ));
     Ok(())
 }
 
@@ -212,36 +261,52 @@ fn mismatched_artifact_path_or_provenance_is_rejected() -> Result<(), Box<dyn Er
     };
     let path_mismatch = super::ingest_pulumi_export(
         PulumiExportEvidence::Supplied(PulumiArtifactEvidence {
-            file: ArtifactFile { path: PATH, bytes: EXPORT },
+            file: ArtifactFile {
+                path: PATH,
+                bytes: EXPORT,
+            },
             source: other_path,
             provenance: Some(&pulumi),
         }),
         &graph,
         &[],
     );
-    assert!(matches!(path_mismatch, PulumiImportOutcome::Failed(PulumiIngestError::ArtifactIdentityMismatch)));
+    assert!(matches!(
+        path_mismatch,
+        PulumiImportOutcome::Failed(PulumiIngestError::ArtifactIdentityMismatch)
+    ));
 
     let terraform = parse_source_provenance(REPOSITORY, REVISION, PATH, SourceKind::Terraform)?;
     let provenance_mismatch = super::ingest_pulumi_export(
         PulumiExportEvidence::Supplied(PulumiArtifactEvidence {
-            file: ArtifactFile { path: PATH, bytes: EXPORT },
+            file: ArtifactFile {
+                path: PATH,
+                bytes: EXPORT,
+            },
             source: pulumi.key(),
             provenance: Some(&terraform),
         }),
         &graph,
         &[],
     );
-    assert!(matches!(provenance_mismatch, PulumiImportOutcome::Failed(PulumiIngestError::ArtifactIdentityMismatch)));
+    assert!(matches!(
+        provenance_mismatch,
+        PulumiImportOutcome::Failed(PulumiIngestError::ArtifactIdentityMismatch)
+    ));
     Ok(())
 }
 
 #[test]
-fn existing_source_association_caller_rejects_malformed_input_after_valid_delivery() -> Result<(), Box<dyn Error>> {
+fn existing_source_association_caller_rejects_malformed_input_after_valid_delivery()
+-> Result<(), Box<dyn Error>> {
     let provenance = provenance()?;
     let mut associated = 0;
     let mut all_linked = true;
     visit_pulumi_associations(
-        ArtifactFile { path: PATH, bytes: EXPORT },
+        ArtifactFile {
+            path: PATH,
+            bytes: EXPORT,
+        },
         REPOSITORY,
         REVISION,
         Some(&provenance),
@@ -258,13 +323,19 @@ fn existing_source_association_caller_rejects_malformed_input_after_valid_delive
     assert!(all_linked);
 
     let mut stale_rows = 0;
-    assert!(visit_pulumi_associations(
-        ArtifactFile { path: PATH, bytes: MALFORMED },
-        REPOSITORY,
-        REVISION,
-        Some(&provenance),
-        |_| stale_rows += 1,
-    ).is_err());
+    assert!(
+        visit_pulumi_associations(
+            ArtifactFile {
+                path: PATH,
+                bytes: MALFORMED
+            },
+            REPOSITORY,
+            REVISION,
+            Some(&provenance),
+            |_| stale_rows += 1,
+        )
+        .is_err()
+    );
     assert_eq!(stale_rows, 0);
     Ok(())
 }

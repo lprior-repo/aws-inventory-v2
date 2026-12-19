@@ -13,10 +13,10 @@ use tokio_util::sync::CancellationToken;
 
 #[path = "aiq01/fixture.rs"]
 mod fixture;
-#[path = "aiq01/fixture_q01.rs"]
-mod q01_fixture;
 #[path = "aiq01/page.rs"]
 mod page_tests;
+#[path = "aiq01/fixture_q01.rs"]
+mod q01_fixture;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -235,7 +235,10 @@ fn same_name_rows_keep_distinct_identities_and_future_evidence_is_not_current() 
     assert_eq!(first.display_name, Some("shared-name"));
     assert_eq!(first.identity.account, "123456789012");
     assert_eq!(first.identity.region, "global");
-    assert_eq!(first.identity.kind, KindState::Known(q01_fixture::KNOWN_KIND));
+    assert_eq!(
+        first.identity.kind,
+        KindState::Known(q01_fixture::KNOWN_KIND)
+    );
     assert_eq!(first.identity.id, "i-a");
     assert_eq!(first.confidence, Confidence::Verified);
     assert_eq!(second.scope.partition, "aws");
@@ -244,7 +247,10 @@ fn same_name_rows_keep_distinct_identities_and_future_evidence_is_not_current() 
     assert_eq!(second.display_name, Some("shared-name"));
     assert_eq!(second.identity.account, "123456789012");
     assert_eq!(second.identity.region, "global");
-    assert_eq!(second.identity.kind, KindState::Known(q01_fixture::KNOWN_KIND));
+    assert_eq!(
+        second.identity.kind,
+        KindState::Known(q01_fixture::KNOWN_KIND)
+    );
     assert_eq!(second.identity.id, "i-b");
     assert_ne!(first.identity, second.identity);
     assert_eq!(
@@ -337,7 +343,8 @@ fn same_name_rows_keep_distinct_identities_and_future_evidence_is_not_current() 
 #[test]
 fn unknown_kind_after_a_valid_query_keeps_provenance_without_invented_fields() -> TestResult {
     let catalog = catalog()?;
-    let known_record = q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
+    let known_record =
+        q01_fixture::record_with_name(&catalog, q01_fixture::KNOWN_KIND, "shared-name")?;
     let valid_rows = [fixture::InventoryRow {
         kind: q01_fixture::KNOWN_KIND,
         id: "i-valid",
@@ -767,7 +774,10 @@ fn pagination_cursor_distinguishes_resources_with_identical_names() -> TestResul
         .first()
         .ok_or("first page resource missing")?;
     assert_eq!(first.identity.id, "i-a");
-    assert_eq!(first.key.provider(), inventory_assessment::cloud::CloudProvider::Aws);
+    assert_eq!(
+        first.key.provider(),
+        inventory_assessment::cloud::CloudProvider::Aws
+    );
     assert_eq!(first.key.partition(), Partition::Aws);
     let typed_key = inventory_assessment::cloud::key_from_parts(
         Some("aws"),
@@ -782,7 +792,10 @@ fn pagination_cursor_distinguishes_resources_with_identical_names() -> TestResul
     assert_eq!(first.key.location(), typed_key.location());
     assert_eq!(first.key.kind(), typed_key.kind());
     assert_eq!(first.key.id(), typed_key.id());
-    assert_eq!(typed_key.provider(), inventory_assessment::cloud::CloudProvider::Aws);
+    assert_eq!(
+        typed_key.provider(),
+        inventory_assessment::cloud::CloudProvider::Aws
+    );
     assert_eq!(typed_key.partition(), Some(Partition::Aws));
     assert_eq!(first.key.location(), first.identity.region);
     assert_eq!(first.key.id(), first.identity.id);

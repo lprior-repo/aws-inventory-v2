@@ -1,7 +1,7 @@
-#[cfg(inventory_verus)]
-use vstd::prelude::*;
 use super::{DecodeError, PulumiError};
 use serde_json::Value;
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
 
 #[cfg_attr(flux, flux::sig(fn(source: &str) -> &str))]
 #[cfg_attr(inventory_verus, verus_spec(key => ensures

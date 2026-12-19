@@ -2,7 +2,9 @@ use super::cdk_declarations::AssemblyDeclarations;
 use super::cloudformation_resources::{CfnDeclaration, ResourceType, TemplateError};
 use super::cloudformation_stack::{StackId, StackRecord};
 use crate::evidence::edge::{ScopeEvidence, ScopeState};
-use crate::maps::graph::{CanonicalGraph, GraphError, NeighborhoodAssessmentIndex, SnapshotCoverage};
+use crate::maps::graph::{
+    CanonicalGraph, GraphError, NeighborhoodAssessmentIndex, SnapshotCoverage,
+};
 use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use thiserror::Error;
@@ -116,8 +118,7 @@ impl<'graph, 'data, 'scope> CfnInventoryIndex<'graph, 'data, 'scope> {
             return false;
         };
         let forward = assessment.forward.iter().any(|outcome| {
-            verified_target_match(outcome, key)
-                && self.source_scope_supports_reference(outcome)
+            verified_target_match(outcome, key) && self.source_scope_supports_reference(outcome)
         });
         let reverse = assessment.reverse.iter().any(|reference| {
             verified_target_match(reference.outcome(), key)
@@ -191,14 +192,7 @@ impl<'graph, 'data, 'scope> CfnInventoryIndex<'graph, 'data, 'scope> {
         if &region != stack.region() {
             return Err(MatchError::StackRegionMismatch);
         }
-        let matched = match_declarations(
-            self,
-            &account,
-            &region,
-            declarations,
-            mappings,
-            None,
-        )?;
+        let matched = match_declarations(self, &account, &region, declarations, mappings, None)?;
         Ok(MatchedCfnStack {
             stack_id,
             declarations: matched,
@@ -249,7 +243,9 @@ fn match_cdk_artifact(
         .iter()
         .find(|row| row.artifact_id() == artifact_id)
         .ok_or(MatchError::MissingCdkArtifact)?;
-    let resources = artifact.resources().map_err(|_| MatchError::CdkArtifactFailed)?;
+    let resources = artifact
+        .resources()
+        .map_err(|_| MatchError::CdkArtifactFailed)?;
     if resources.len() > MAX_MATCH_DECLARATIONS {
         return Err(MatchError::CdkDeclarationLimitExceeded);
     }
@@ -380,13 +376,16 @@ fn missing_physical_declaration(
     declaration: &CfnDeclaration,
     source: Option<(&str, &str)>,
 ) -> Option<MatchedCfnDeclaration> {
-    declaration.physical_id.is_none().then(|| MatchedCfnDeclaration {
-        declaration: declaration.clone(),
-        identity: unresolved(UnresolvedReason::MissingPhysicalId),
-        relationship: RelationshipEvidence::NotVerified,
-        source_artifact: source.map(|(artifact, _)| artifact.to_owned()),
-        template_path: source.map(|(_, path)| path.to_owned()),
-    })
+    declaration
+        .physical_id
+        .is_none()
+        .then(|| MatchedCfnDeclaration {
+            declaration: declaration.clone(),
+            identity: unresolved(UnresolvedReason::MissingPhysicalId),
+            relationship: RelationshipEvidence::NotVerified,
+            source_artifact: source.map(|(artifact, _)| artifact.to_owned()),
+            template_path: source.map(|(_, path)| path.to_owned()),
+        })
 }
 
 fn resolve_declaration(
@@ -412,7 +411,12 @@ fn resolve_core(
     let physical_id = declaration.physical_id.as_ref();
     let (candidate, candidate_count) = match physical_id {
         Some(id) if supported && !mapping_ambiguous => indexed_candidates(
-            inventory, account, region, declaration, mappings, id.as_str(),
+            inventory,
+            account,
+            region,
+            declaration,
+            mappings,
+            id.as_str(),
         ),
         _ => (None, 0),
     };
@@ -427,16 +431,19 @@ fn resolve_core(
             || unresolved(UnresolvedReason::NoExactIdentity),
             DeclarationIdentity::Linked,
         ),
-        decision::Decision::Ambiguous => {
-            unresolved(UnresolvedReason::Ambiguous { count: candidate_count })
-        }
-        decision::Decision::AmbiguousMapping => {
-            unresolved(UnresolvedReason::AmbiguousTypeMapping)
-        }
+        decision::Decision::Ambiguous => unresolved(UnresolvedReason::Ambiguous {
+            count: candidate_count,
+        }),
+        decision::Decision::AmbiguousMapping => unresolved(UnresolvedReason::AmbiguousTypeMapping),
         decision::Decision::Incomplete => unresolved(UnresolvedReason::IncompleteInventory),
         decision::Decision::NoMatch => match physical_id {
             Some(id) => resolve_no_match(
-                inventory, account, region, declaration, mappings, id.as_str(),
+                inventory,
+                account,
+                region,
+                declaration,
+                mappings,
+                id.as_str(),
             ),
             None => unresolved(UnresolvedReason::NoExactIdentity),
         },
@@ -455,9 +462,11 @@ fn indexed_candidates<'data>(
 ) -> (Option<ResourceKey>, usize) {
     let mut candidate = None;
     let mut count = 0_usize;
-    for (position, mapping) in mappings.iter().enumerate().filter(|(_, mapping)| {
-        mapping.resource_type.as_str() == declaration.resource_type.as_str()
-    }) {
+    for (position, mapping) in mappings
+        .iter()
+        .enumerate()
+        .filter(|(_, mapping)| mapping.resource_type.as_str() == declaration.resource_type.as_str())
+    {
         if mappings.get(..position).is_some_and(|prior| {
             prior.iter().any(|known| {
                 known.resource_type == mapping.resource_type && known.kind == mapping.kind
@@ -484,10 +493,19 @@ fn resolve_no_match(
     match mapped_kinds(declaration, mappings) {
         MappedKinds::None => unresolved(UnresolvedReason::UnsupportedResourceType),
         MappedKinds::One(kind) => classify_scope_mismatch(
-            inventory.inventory.nodes(), account, region, kind, physical_id,
+            inventory.inventory.nodes(),
+            account,
+            region,
+            kind,
+            physical_id,
         ),
         MappedKinds::Two(first, second) => classify_two_mapping_mismatch(
-            inventory.inventory.nodes(), account, region, first, second, physical_id,
+            inventory.inventory.nodes(),
+            account,
+            region,
+            first,
+            second,
+            physical_id,
         ),
         MappedKinds::Ambiguous => unresolved(UnresolvedReason::AmbiguousTypeMapping),
     }
@@ -532,7 +550,6 @@ fn mapped_kinds<'a>(
     }
 }
 
-
 fn classify_scope_mismatch(
     nodes: &[&ResourceKey],
     account: &AccountId,
@@ -541,9 +558,11 @@ fn classify_scope_mismatch(
     physical_id: &str,
 ) -> DeclarationIdentity {
     let (mut account_only, mut region_only, mut both) = (false, false, false);
-    for key in nodes.iter().copied().filter(|key| {
-        key.id.as_str() == physical_id && key.kind == *kind
-    }) {
+    for key in nodes
+        .iter()
+        .copied()
+        .filter(|key| key.id.as_str() == physical_id && key.kind == *kind)
+    {
         let account_differs = key.account != *account;
         let region_differs = key.region != *region;
         both |= account_differs && region_differs;
@@ -562,9 +581,11 @@ fn classify_two_mapping_mismatch(
     physical_id: &str,
 ) -> DeclarationIdentity {
     let (mut both, mut account_only, mut region_only) = (false, false, false);
-    for key in nodes.iter().copied().filter(|key| {
-        key.id.as_str() == physical_id && (key.kind == *first || key.kind == *second)
-    }) {
+    for key in nodes
+        .iter()
+        .copied()
+        .filter(|key| key.id.as_str() == physical_id && (key.kind == *first || key.kind == *second))
+    {
         let account_differs = key.account != *account;
         let region_differs = key.region != *region;
         both |= account_differs && region_differs;
@@ -574,11 +595,7 @@ fn classify_two_mapping_mismatch(
     mismatch_reason(both, account_only, region_only)
 }
 
-fn mismatch_reason(
-    both: bool,
-    account_only: bool,
-    region_only: bool,
-) -> DeclarationIdentity {
+fn mismatch_reason(both: bool, account_only: bool, region_only: bool) -> DeclarationIdentity {
     let reason = if both {
         UnresolvedReason::AccountAndRegionMismatch
     } else if account_only && !region_only {
@@ -614,8 +631,6 @@ fn stack_scope(stack_id: &StackId) -> Result<(AccountId, Region), MatchError> {
 fn unresolved(reason: UnresolvedReason) -> DeclarationIdentity {
     DeclarationIdentity::Unresolved(reason)
 }
-
-
 
 fn verified_target_match(outcome: &ReferenceOutcome<'_>, key: &ResourceKey) -> bool {
     outcome.resolution() == ResolutionStatus::VerifiedResolved

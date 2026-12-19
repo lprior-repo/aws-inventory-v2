@@ -1,7 +1,7 @@
 use std::fmt::Write;
 
-use super::{FilterControls, SelectionState};
 use super::super::filter::{FilteredReport, FilteredSection};
+use super::{FilterControls, SelectionState};
 
 const MAX_CONTROL_HTML_BYTES: usize = 1_048_576;
 
@@ -18,10 +18,19 @@ pub(super) fn render_html_drilldown(
     report: Option<&FilteredReport<'_, '_>>,
 ) -> Result<String, FilterControlsHtmlError> {
     let mut html = String::new();
-    append(&mut html, "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Assessment report</title></head><body>")?;
-    append(&mut html, "<form method=\"get\" data-report-filter-controls>")?;
+    append(
+        &mut html,
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Assessment report</title></head><body>",
+    )?;
+    append(
+        &mut html,
+        "<form method=\"get\" data-report-filter-controls>",
+    )?;
     write_controls(&mut html, controls)?;
-    append(&mut html, "<button type=\"submit\">Apply filters</button></form>")?;
+    append(
+        &mut html,
+        "<button type=\"submit\">Apply filters</button></form>",
+    )?;
     if let Some(report) = report {
         append(&mut html, "<main data-filtered-report=\"true\">")?;
         for section in report.sections().iter().chain(report.historical_sections()) {
@@ -29,7 +38,10 @@ pub(super) fn render_html_drilldown(
         }
         append(&mut html, "</main>")?;
     } else {
-        append(&mut html, "<p data-filter-result=\"unavailable\">No results: selected filter value is unavailable.</p>")?;
+        append(
+            &mut html,
+            "<p data-filter-result=\"unavailable\">No results: selected filter value is unavailable.</p>",
+        )?;
     }
     append(&mut html, "</body></html>")?;
     Ok(html)
@@ -83,7 +95,12 @@ fn write_controls(
     write_control(html, "account", controls.accounts(), controls.account())?;
     write_control(html, "region", controls.regions(), controls.region())?;
     write_control(html, "service", controls.services(), controls.service())?;
-    write_control(html, "lifecycle", controls.lifecycles(), controls.lifecycle())
+    write_control(
+        html,
+        "lifecycle",
+        controls.lifecycles(),
+        controls.lifecycle(),
+    )
 }
 
 fn write_control(
@@ -145,10 +162,7 @@ fn write_option(
     Ok(())
 }
 
-fn append_escaped(
-    output: &mut String,
-    value: &str,
-) -> Result<(), FilterControlsHtmlError> {
+fn append_escaped(output: &mut String, value: &str) -> Result<(), FilterControlsHtmlError> {
     for character in value.chars() {
         match character {
             '&' => append(output, "&amp;")?,
@@ -174,5 +188,7 @@ fn append(output: &mut String, value: &str) -> Result<(), FilterControlsHtmlErro
     output
         .try_reserve(value.len())
         .map_err(|_| FilterControlsHtmlError::Allocation)?;
-    output.write_str(value).map_err(|_| FilterControlsHtmlError::Allocation)
+    output
+        .write_str(value)
+        .map_err(|_| FilterControlsHtmlError::Allocation)
 }

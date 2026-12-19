@@ -212,10 +212,7 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
         "concurrent scopes did not reuse the same cold HTTP/2 connection",
     )?;
     ensure(
-        accepted_tcp == 1
-            && successful_tls == 1
-            && h2_connections == 1
-            && cold_connections == 1,
+        accepted_tcp == 1 && successful_tls == 1 && h2_connections == 1 && cold_connections == 1,
         "concurrent scopes did not share one TLS HTTP/2 connection",
     )?;
     ensure(
@@ -257,7 +254,6 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
     )
 }
 
-
 async fn send_burst(
     connector: &Arc<CappedConnector>,
     address: std::net::SocketAddr,
@@ -268,9 +264,9 @@ async fn send_burst(
     for index in 0..REQUESTS {
         let connector = Arc::clone(connector);
         let scope = scope.clone();
-        jobs.spawn(async move {
-            send(&connector, address, offset.saturating_add(index), scope).await
-        });
+        jobs.spawn(
+            async move { send(&connector, address, offset.saturating_add(index), scope).await },
+        );
     }
     let mut connection_ids = std::collections::BTreeSet::new();
     while let Some(result) = jobs.join_next().await {

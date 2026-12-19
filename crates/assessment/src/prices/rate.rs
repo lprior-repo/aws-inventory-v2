@@ -89,10 +89,7 @@ fn offer_is_owned(source: &PriceIndex, offer: &SkuOffer) -> bool {
         .is_some_and(|candidate| std::ptr::eq(candidate, offer))
 }
 
-pub(crate) fn classify_unpriced(
-    index: &PriceIndex,
-    query: RateQuery<'_>,
-) -> RateUnpricedReason {
+pub(crate) fn classify_unpriced(index: &PriceIndex, query: RateQuery<'_>) -> RateUnpricedReason {
     let Some(offer) = index.sku(query.sku, query.dimensions) else {
         return if index
             .products()
@@ -216,7 +213,8 @@ pub fn resolve_rate<'a>(
         let Some(rate) = rates.get(position) else {
             return Err(RateResolveError::Unpriced);
         };
-        let matches = decision::local_tier_admitted(local_region_matches, rate_matches(rate, query));
+        let matches =
+            decision::local_tier_admitted(local_region_matches, rate_matches(rate, query));
         if candidate_conflicts(selected.is_some(), matches) {
             return Err(RateResolveError::Ambiguous);
         }

@@ -81,7 +81,10 @@ async fn native_snapshot_scope_authority_uses_its_pinned_database_view() -> Test
     )?;
     let mut pinned = reader.snapshot().await?;
     assert!(pinned.scope_observation(&missing_scope).await?.is_none());
-    let initial = pinned.scope_observation(&scope).await?.ok_or("initial scope")?;
+    let initial = pinned
+        .scope_observation(&scope)
+        .await?
+        .ok_or("initial scope")?;
     assert_eq!(initial.outcome, ScopeOutcome::Complete);
     assert_eq!(initial.observed_at_ms, 10);
     assert_eq!(initial.last_complete_at_ms, Some(10));
@@ -100,12 +103,18 @@ async fn native_snapshot_scope_authority_uses_its_pinned_database_view() -> Test
     .execute(&fixture.pool)
     .await?;
 
-    let still_pinned = pinned.scope_observation(&scope).await?.ok_or("pinned scope")?;
+    let still_pinned = pinned
+        .scope_observation(&scope)
+        .await?
+        .ok_or("pinned scope")?;
     assert_eq!(still_pinned, initial);
     pinned.finish().await?;
 
     let mut latest = reader.snapshot().await?;
-    let current = latest.scope_observation(&scope).await?.ok_or("latest scope")?;
+    let current = latest
+        .scope_observation(&scope)
+        .await?
+        .ok_or("latest scope")?;
     assert_eq!(current.outcome, ScopeOutcome::Failed);
     assert_eq!(current.observed_at_ms, 20);
     assert_eq!(current.last_complete_at_ms, Some(10));
@@ -144,7 +153,10 @@ async fn native_scope_observation_uses_sweep_start_for_unobserved_coverage() -> 
     .execute(&fixture.pool)
     .await?;
     let mut snapshot = reader.snapshot().await?;
-    let observation = snapshot.scope_observation(&scope).await?.ok_or("scope observation")?;
+    let observation = snapshot
+        .scope_observation(&scope)
+        .await?
+        .ok_or("scope observation")?;
     assert_eq!(observation.outcome, ScopeOutcome::Unobserved);
     assert_eq!(observation.observed_at_ms, 20);
     assert_eq!(observation.last_complete_at_ms, Some(10));

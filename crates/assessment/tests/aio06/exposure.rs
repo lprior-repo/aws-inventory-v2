@@ -1,14 +1,14 @@
 use inventory_assessment::ops::calendar::{CalendarDate, LifecycleInputError, MilestoneKind};
+use inventory_assessment::ops::maintenance_calendar::{
+    CalendarBuild, CalendarBuildError, CalendarEntry, CalendarSignalKind, CalendarTarget,
+    LifecycleSignal, build_calendar_entries,
+};
 use inventory_assessment::ops::rds_exposure::{
     RdsDeployment, RdsDeploymentError, RdsExposureReport, RdsExposureReportIssue,
     RdsExposureStatus, RdsExposureUnknownReason, assess_rds_exposure,
 };
 use inventory_assessment::ops::rds_lifecycle::{
     EngineId, EngineVersion, RdsCalendarRow, RdsMilestone, parse_rds_milestone,
-};
-use inventory_assessment::ops::maintenance_calendar::{
-    CalendarBuild, CalendarBuildError, CalendarEntry, CalendarSignalKind, CalendarTarget,
-    LifecycleSignal, build_calendar_entries,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey, ScopeOutcome};
 use time::Month;
@@ -50,10 +50,7 @@ fn milestone_matches(left: &RdsMilestone, right: &RdsMilestone) -> bool {
         && left.source_id() == right.source_id()
 }
 
-fn calendar_entry_matches_milestone(
-    entry: &CalendarEntry<'_>,
-    milestone: &RdsMilestone,
-) -> bool {
+fn calendar_entry_matches_milestone(entry: &CalendarEntry<'_>, milestone: &RdsMilestone) -> bool {
     entry.date == milestone.date()
         && entry.source_id == milestone.source_id()
         && entry.kind == CalendarSignalKind::RdsLifecycle(milestone.kind())
@@ -230,7 +227,10 @@ fn matching_instance_and_cluster_exposures_preserve_identity_and_replay_exactly(
         let (milestone, expected_date) = expected;
         assert_eq!(entry.date, expected_date);
         assert_eq!(entry.source_id, milestone.source_id());
-        assert_eq!(entry.kind, CalendarSignalKind::RdsLifecycle(milestone.kind()));
+        assert_eq!(
+            entry.kind,
+            CalendarSignalKind::RdsLifecycle(milestone.kind())
+        );
         assert_eq!(
             entry.target,
             CalendarTarget::RdsEngine {
@@ -283,8 +283,14 @@ fn unmatched_calendar_after_success_is_unknown_without_stale_exposure()
     assert_eq!(accepted.status, RdsExposureStatus::Complete);
     assert_eq!(accepted.exposures.len(), 1);
     assert_eq!(accepted.exposures[0].resource, &instance);
-    assert_eq!(accepted.exposures[0].milestone_date, date(2026, Month::December, 17));
-    assert_eq!(accepted.exposures[0].milestone_source_id, "rds:postgres:17.2:standard");
+    assert_eq!(
+        accepted.exposures[0].milestone_date,
+        date(2026, Month::December, 17)
+    );
+    assert_eq!(
+        accepted.exposures[0].milestone_source_id,
+        "rds:postgres:17.2:standard"
+    );
 
     let standard_only = assess_through_calendar_consumer(
         &deployments,
@@ -511,7 +517,10 @@ fn missing_or_untrusted_lifecycle_evidence_takes_precedence_and_recovers()
         365,
         ScopeOutcome::Complete,
     )?;
-    assert_eq!(recovered_publication.dated().len(), recovered_calendar.len());
+    assert_eq!(
+        recovered_publication.dated().len(),
+        recovered_calendar.len()
+    );
     assert!(recovered_publication.undated().is_empty());
     assert!(recovered_publication.rejected().is_empty());
     assert_eq!(recovered.status, RdsExposureStatus::Complete);
@@ -519,17 +528,44 @@ fn missing_or_untrusted_lifecycle_evidence_takes_precedence_and_recovers()
     assert!(recovered.unknowns.is_empty());
     assert_eq!(recovered.exposures.len(), 3);
     assert_eq!(recovered.exposures[0].resource, &known_resource);
-    assert_eq!(recovered.exposures[0].milestone_kind, MilestoneKind::StandardSupportEnd);
-    assert_eq!(recovered.exposures[0].milestone_date, date(2026, Month::December, 17));
-    assert_eq!(recovered.exposures[0].milestone_source_id, "rds:postgres:17.2:standard");
+    assert_eq!(
+        recovered.exposures[0].milestone_kind,
+        MilestoneKind::StandardSupportEnd
+    );
+    assert_eq!(
+        recovered.exposures[0].milestone_date,
+        date(2026, Month::December, 17)
+    );
+    assert_eq!(
+        recovered.exposures[0].milestone_source_id,
+        "rds:postgres:17.2:standard"
+    );
     assert_eq!(recovered.exposures[1].resource, &known_resource);
-    assert_eq!(recovered.exposures[1].milestone_kind, MilestoneKind::ExtendedSupportEnd);
-    assert_eq!(recovered.exposures[1].milestone_date, date(2027, Month::June, 30));
-    assert_eq!(recovered.exposures[1].milestone_source_id, "rds:postgres:17.2:extended");
+    assert_eq!(
+        recovered.exposures[1].milestone_kind,
+        MilestoneKind::ExtendedSupportEnd
+    );
+    assert_eq!(
+        recovered.exposures[1].milestone_date,
+        date(2027, Month::June, 30)
+    );
+    assert_eq!(
+        recovered.exposures[1].milestone_source_id,
+        "rds:postgres:17.2:extended"
+    );
     assert_eq!(recovered.exposures[2].resource, &unknown_resource);
-    assert_eq!(recovered.exposures[2].milestone_kind, MilestoneKind::ExtendedSupportEnd);
-    assert_eq!(recovered.exposures[2].milestone_date, date(2027, Month::December, 17));
-    assert_eq!(recovered.exposures[2].milestone_source_id, "rds:aurora-postgresql:16.4:extended");
+    assert_eq!(
+        recovered.exposures[2].milestone_kind,
+        MilestoneKind::ExtendedSupportEnd
+    );
+    assert_eq!(
+        recovered.exposures[2].milestone_date,
+        date(2027, Month::December, 17)
+    );
+    assert_eq!(
+        recovered.exposures[2].milestone_source_id,
+        "rds:aurora-postgresql:16.4:extended"
+    );
     assert_eq!(recovered.issue, None);
     assert!(!recovered.absence_asserted);
     Ok(())
@@ -626,17 +662,41 @@ fn horizon_includes_as_of_and_end_dates_but_excludes_the_next_day()
     assert_eq!(report.status, RdsExposureStatus::Complete);
     assert_eq!(report.exposures.len(), 3);
     assert_eq!(report.exposures[0].resource, &as_of_resource);
-    assert_eq!(report.exposures[0].milestone_kind, MilestoneKind::StandardSupportEnd);
-    assert_eq!(report.exposures[0].milestone_date, date(2031, Month::January, 1));
+    assert_eq!(
+        report.exposures[0].milestone_kind,
+        MilestoneKind::StandardSupportEnd
+    );
+    assert_eq!(
+        report.exposures[0].milestone_date,
+        date(2031, Month::January, 1)
+    );
     assert_eq!(report.exposures[0].milestone_source_id, "calendar/as-of");
     assert_eq!(report.exposures[1].resource, &end_resource);
-    assert_eq!(report.exposures[1].milestone_kind, MilestoneKind::ExtendedSupportEnd);
-    assert_eq!(report.exposures[1].milestone_date, date(2031, Month::January, 12));
-    assert_eq!(report.exposures[1].milestone_source_id, "calendar/horizon-end");
+    assert_eq!(
+        report.exposures[1].milestone_kind,
+        MilestoneKind::ExtendedSupportEnd
+    );
+    assert_eq!(
+        report.exposures[1].milestone_date,
+        date(2031, Month::January, 12)
+    );
+    assert_eq!(
+        report.exposures[1].milestone_source_id,
+        "calendar/horizon-end"
+    );
     assert_eq!(report.exposures[2].resource, &extended_as_of_resource);
-    assert_eq!(report.exposures[2].milestone_kind, MilestoneKind::ExtendedSupportEnd);
-    assert_eq!(report.exposures[2].milestone_date, date(2031, Month::January, 1));
-    assert_eq!(report.exposures[2].milestone_source_id, "calendar/extended-as-of");
+    assert_eq!(
+        report.exposures[2].milestone_kind,
+        MilestoneKind::ExtendedSupportEnd
+    );
+    assert_eq!(
+        report.exposures[2].milestone_date,
+        date(2031, Month::January, 1)
+    );
+    assert_eq!(
+        report.exposures[2].milestone_source_id,
+        "calendar/extended-as-of"
+    );
     assert!(report.unknowns.is_empty());
     assert!(!report.absence_asserted);
     let replay = assess_rds_exposure(
@@ -724,13 +784,31 @@ fn incomplete_coverage_never_asserts_a_fleet_wide_clear_result()
         assert_eq!(report.coverage, coverage);
         assert_eq!(report.exposures.len(), 2);
         assert_eq!(report.exposures[0].resource, &instance);
-        assert_eq!(report.exposures[0].milestone_kind, MilestoneKind::ExtendedSupportEnd);
-        assert_eq!(report.exposures[0].milestone_date, date(2027, Month::June, 30));
-        assert_eq!(report.exposures[0].milestone_source_id, "rds:postgres:17.2:extended");
+        assert_eq!(
+            report.exposures[0].milestone_kind,
+            MilestoneKind::ExtendedSupportEnd
+        );
+        assert_eq!(
+            report.exposures[0].milestone_date,
+            date(2027, Month::June, 30)
+        );
+        assert_eq!(
+            report.exposures[0].milestone_source_id,
+            "rds:postgres:17.2:extended"
+        );
         assert_eq!(report.exposures[1].resource, &extended_instance);
-        assert_eq!(report.exposures[1].milestone_kind, MilestoneKind::ExtendedSupportEnd);
-        assert_eq!(report.exposures[1].milestone_date, date(2027, Month::December, 17));
-        assert_eq!(report.exposures[1].milestone_source_id, "rds:aurora-postgresql:16.4:extended");
+        assert_eq!(
+            report.exposures[1].milestone_kind,
+            MilestoneKind::ExtendedSupportEnd
+        );
+        assert_eq!(
+            report.exposures[1].milestone_date,
+            date(2027, Month::December, 17)
+        );
+        assert_eq!(
+            report.exposures[1].milestone_source_id,
+            "rds:aurora-postgresql:16.4:extended"
+        );
         assert!(report.unknowns.is_empty());
         assert_eq!(report.issue, None);
         assert!(!report.absence_asserted);
@@ -801,13 +879,31 @@ fn incomplete_coverage_never_asserts_a_fleet_wide_clear_result()
     assert_eq!(recovered.1.coverage, ScopeOutcome::Complete);
     assert_eq!(recovered.1.exposures.len(), 2);
     assert_eq!(recovered.1.exposures[0].resource, &instance);
-    assert_eq!(recovered.1.exposures[0].milestone_kind, MilestoneKind::ExtendedSupportEnd);
-    assert_eq!(recovered.1.exposures[0].milestone_date, date(2027, Month::June, 30));
-    assert_eq!(recovered.1.exposures[0].milestone_source_id, "rds:postgres:17.2:extended");
+    assert_eq!(
+        recovered.1.exposures[0].milestone_kind,
+        MilestoneKind::ExtendedSupportEnd
+    );
+    assert_eq!(
+        recovered.1.exposures[0].milestone_date,
+        date(2027, Month::June, 30)
+    );
+    assert_eq!(
+        recovered.1.exposures[0].milestone_source_id,
+        "rds:postgres:17.2:extended"
+    );
     assert_eq!(recovered.1.exposures[1].resource, &extended_instance);
-    assert_eq!(recovered.1.exposures[1].milestone_kind, MilestoneKind::ExtendedSupportEnd);
-    assert_eq!(recovered.1.exposures[1].milestone_date, date(2027, Month::December, 17));
-    assert_eq!(recovered.1.exposures[1].milestone_source_id, "rds:aurora-postgresql:16.4:extended");
+    assert_eq!(
+        recovered.1.exposures[1].milestone_kind,
+        MilestoneKind::ExtendedSupportEnd
+    );
+    assert_eq!(
+        recovered.1.exposures[1].milestone_date,
+        date(2027, Month::December, 17)
+    );
+    assert_eq!(
+        recovered.1.exposures[1].milestone_source_id,
+        "rds:aurora-postgresql:16.4:extended"
+    );
     assert!(recovered.1.unknowns.is_empty());
     assert_eq!(recovered.1.issue, None);
     assert!(!recovered.1.absence_asserted);
@@ -815,7 +911,8 @@ fn incomplete_coverage_never_asserts_a_fleet_wide_clear_result()
 }
 
 #[test]
-fn unsupported_resource_kind_is_rejected_before_assessment() -> Result<(), Box<dyn std::error::Error>> {
+fn unsupported_resource_kind_is_rejected_before_assessment()
+-> Result<(), Box<dyn std::error::Error>> {
     let ec2_instance = resource("AWS::EC2::Instance", "not-an-rds-resource");
     let engine = EngineId::parse("postgres")?;
     let version = EngineVersion::parse("postgres", "17.2")?;
@@ -858,7 +955,10 @@ fn input_over_limit_does_not_publish_a_partial_result() -> Result<(), Box<dyn st
     assert_eq!(report.coverage, ScopeOutcome::Complete);
     assert!(report.exposures.is_empty());
     assert!(report.unknowns.is_empty());
-    assert_eq!(report.issue, Some(RdsExposureReportIssue::InputLimitExceeded));
+    assert_eq!(
+        report.issue,
+        Some(RdsExposureReportIssue::InputLimitExceeded)
+    );
     assert!(!report.absence_asserted);
 
     let oversized_deployments = vec![deployments[0]; MAX_CALENDAR_ENTRIES + 1];
@@ -873,7 +973,10 @@ fn input_over_limit_does_not_publish_a_partial_result() -> Result<(), Box<dyn st
     assert_eq!(report.coverage, ScopeOutcome::Complete);
     assert!(report.exposures.is_empty());
     assert!(report.unknowns.is_empty());
-    assert_eq!(report.issue, Some(RdsExposureReportIssue::InputLimitExceeded));
+    assert_eq!(
+        report.issue,
+        Some(RdsExposureReportIssue::InputLimitExceeded)
+    );
     assert!(!report.absence_asserted);
     Ok(())
 }

@@ -43,10 +43,19 @@ fn assert_malformed_json_is_rejected() -> Result<(), Box<dyn std::error::Error>>
 fn assert_zero_hours_before_first_rate_is_unpriced(
     region: &Region,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let future_index = stage(index(false, Some(EC2_FAMILY), false), "ingest future-dated offer")?;
+    let future_index = stage(
+        index(false, Some(EC2_FAMILY), false),
+        "ingest future-dated offer",
+    )?;
     let query = stage(
-        query_quantity(region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired,
-            Tenancy::Shared, 0, "2025-12-15T00:00:00Z"),
+        query_quantity(
+            region,
+            OperatingSystem::Linux,
+            LicenseModel::NoLicenseRequired,
+            Tenancy::Shared,
+            0,
+            "2025-12-15T00:00:00Z",
+        ),
         "build before-effective-date zero-hour query",
     )?;
     assert!(matches!(
@@ -83,10 +92,19 @@ fn product(sku: &str, os: &str, license: &str, family: Option<&str>) -> Value {
 
 fn document(ambiguous: bool, family: Option<&str>, conflicting: bool) -> Value {
     let mut products = serde_json::Map::new();
-    products.insert(SKU_LINUX.into(), product(SKU_LINUX, "Linux", "No License required", family));
-    products.insert(SKU_WINDOWS.into(), product(SKU_WINDOWS, "Windows", "License included", family));
+    products.insert(
+        SKU_LINUX.into(),
+        product(SKU_LINUX, "Linux", "No License required", family),
+    );
+    products.insert(
+        SKU_WINDOWS.into(),
+        product(SKU_WINDOWS, "Windows", "License included", family),
+    );
     if ambiguous {
-        products.insert("SYNEC2LINUXALT".into(), product("SYNEC2LINUXALT", "Linux", "No License required", family));
+        products.insert(
+            "SYNEC2LINUXALT".into(),
+            product("SYNEC2LINUXALT", "Linux", "No License required", family),
+        );
     }
     if conflicting {
         let conflict = product("SYNEC2LICENSECONFLICT", "Linux", "License included", family);
@@ -100,10 +118,13 @@ fn document(ambiguous: bool, family: Option<&str>, conflicting: bool) -> Value {
         ("SYNEC2LICENSECONFLICT", "0.1200000000", "0.1700000000"),
     ] {
         if products.contains_key(sku) {
-            terms.insert(sku.into(), json!({
-                format!("{sku}.EARLY"): term(sku, "EARLY", EARLY, early),
-                format!("{sku}.LATE"): term(sku, "LATE", LATE, late)
-            }));
+            terms.insert(
+                sku.into(),
+                json!({
+                    format!("{sku}.EARLY"): term(sku, "EARLY", EARLY, early),
+                    format!("{sku}.LATE"): term(sku, "LATE", LATE, late)
+                }),
+            );
         }
     }
     json!({"formatVersion":"v1.0", "publicationDate":PUBLICATION,
@@ -116,10 +137,16 @@ fn index(
     conflicting: bool,
 ) -> Result<inventory_assessment::prices::p02::PriceIndex, Box<dyn std::error::Error>> {
     let bytes = serde_json::to_vec(&document(ambiguous, family, conflicting))?;
-    Ok(ingest_offer_file(Partition::Aws, parse_region("us-east-1")?, &bytes)?)
+    Ok(ingest_offer_file(
+        Partition::Aws,
+        parse_region("us-east-1")?,
+        &bytes,
+    )?)
 }
 
-fn numeric_tier_index_with_zero_spelling(begin: &str) -> Result<PriceIndex, Box<dyn std::error::Error>> {
+fn numeric_tier_index_with_zero_spelling(
+    begin: &str,
+) -> Result<PriceIndex, Box<dyn std::error::Error>> {
     numeric_tier_index_with_schedule(begin, true, "0.1000000000")
 }
 
@@ -139,21 +166,24 @@ fn numeric_tier_index_with_schedule(
         }
         let term_key = format!("{SKU_LINUX}.{term_code}");
         let dimension = format!("{term_key}.hourly");
-        tiers.insert(term_key.clone(), json!({
-            "sku": SKU_LINUX,
-            "offerTermCode": term_code,
-            "effectiveDate": EARLY,
-            "termAttributes": {},
-            "priceDimensions": {(dimension.clone()): {
-                "rateCode": dimension.clone(),
-                "description": "EC2 progressive hourly rate",
-                "unit": "Hrs",
-                "beginRange": tier_begin,
-                "endRange": end,
-                "appliesTo": [],
-                "pricePerUnit": {"USD": price}
-            }}
-        }));
+        tiers.insert(
+            term_key.clone(),
+            json!({
+                "sku": SKU_LINUX,
+                "offerTermCode": term_code,
+                "effectiveDate": EARLY,
+                "termAttributes": {},
+                "priceDimensions": {(dimension.clone()): {
+                    "rateCode": dimension.clone(),
+                    "description": "EC2 progressive hourly rate",
+                    "unit": "Hrs",
+                    "beginRange": tier_begin,
+                    "endRange": end,
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": price}
+                }}
+            }),
+        );
     }
     let document = json!({
         "formatVersion": "v1.0",
@@ -197,12 +227,13 @@ fn quote_tier_total(
         &dimensions,
         PriceInstant::parse("2026-01-15T00:00:00Z")?,
     );
-    let scaled_hours = hours.checked_mul(10_000_000_000).ok_or(PriceError::Overflow)?;
-    let quantity = UsageQuantity::new(
-        Unit::Hours,
-        DecimalScaled::from_scaled(scaled_hours),
-    )?;
-    Ok(price_item_tiered_quantity(index, query, quantity)?.priced().total())
+    let scaled_hours = hours
+        .checked_mul(10_000_000_000)
+        .ok_or(PriceError::Overflow)?;
+    let quantity = UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(scaled_hours))?;
+    Ok(price_item_tiered_quantity(index, query, quantity)?
+        .priced()
+        .total())
 }
 
 fn item_tier_query<'a>(
@@ -234,15 +265,29 @@ fn query_quantity<'a>(
     hours: i128,
     at: &str,
 ) -> Result<Ec2Query<'a>, Box<dyn std::error::Error>> {
-    let amount = hours.checked_mul(10_000_000_000).ok_or(PriceError::Overflow)?;
-    query_scaled(region, os, license, tenancy, DecimalScaled::from_scaled(amount), at)
+    let amount = hours
+        .checked_mul(10_000_000_000)
+        .ok_or(PriceError::Overflow)?;
+    query_scaled(
+        region,
+        os,
+        license,
+        tenancy,
+        DecimalScaled::from_scaled(amount),
+        at,
+    )
 }
 
 fn assert_wrong_unit_is_rejected(region: &Region) -> Result<(), Box<dyn std::error::Error>> {
     let query = stage(
-        query_scaled(region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired,
-            Tenancy::Shared, DecimalScaled::from_scaled(1_000_000_000),
-            "2026-01-15T00:00:00Z"),
+        query_scaled(
+            region,
+            OperatingSystem::Linux,
+            LicenseModel::NoLicenseRequired,
+            Tenancy::Shared,
+            DecimalScaled::from_scaled(1_000_000_000),
+            "2026-01-15T00:00:00Z",
+        ),
         "build wrong-unit query",
     )?;
     let index = wrong_unit_offer(region)?;
@@ -268,9 +313,12 @@ fn wrong_unit_offer(region: &Region) -> Result<PriceIndex, Box<dyn std::error::E
     let dimension = dimensions
         .get_mut(&dimension_code)
         .ok_or("valid offer is missing Linux early hourly dimension")?;
-    *dimension.get_mut("unit").ok_or("hourly dimension has no unit")? = json!("GB-Mo");
-    *dimension.get_mut("description").ok_or("hourly dimension has no description")? =
-        json!("bad unit");
+    *dimension
+        .get_mut("unit")
+        .ok_or("hourly dimension has no unit")? = json!("GB-Mo");
+    *dimension
+        .get_mut("description")
+        .ok_or("hourly dimension has no description")? = json!("bad unit");
     let offer_bytes = stage(serde_json::to_vec(&offer), "serialize wrong-unit offer")?;
     let ingest_region = stage(parse_region(region.as_str()), "parse wrong-unit region")?;
     stage(
@@ -304,9 +352,9 @@ fn query_scaled<'a>(
     })
 }
 
-
 #[test]
-fn ingested_linux_and_windows_prices_differ_then_ambiguous_license_fails_and_recovers() -> Result<(), Box<dyn std::error::Error>> {
+fn ingested_linux_and_windows_prices_differ_then_ambiguous_license_fails_and_recovers()
+-> Result<(), Box<dyn std::error::Error>> {
     let region = parse_region("us-east-1")?;
     let valid = index(false, Some(EC2_FAMILY), false)?;
     let mut wrong_platform_query = query_scaled(
@@ -319,14 +367,31 @@ fn ingested_linux_and_windows_prices_differ_then_ambiguous_license_fails_and_rec
     )?;
     wrong_platform_query.platform = Platform::Windows;
     let wrong_platform = price_ec2_hours(&valid, wrong_platform_query);
-    assert!(matches!(wrong_platform, Err(Ec2PriceError::MissingOperatingSystem)));
+    assert!(matches!(
+        wrong_platform,
+        Err(Ec2PriceError::MissingOperatingSystem)
+    ));
     let linux = price_ec2_hours(
         &valid,
-        query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Shared, 24, "2026-01-15T00:00:00Z")?,
+        query_quantity(
+            &region,
+            OperatingSystem::Linux,
+            LicenseModel::NoLicenseRequired,
+            Tenancy::Shared,
+            24,
+            "2026-01-15T00:00:00Z",
+        )?,
     )?;
     let windows = price_ec2_hours(
         &valid,
-        query_quantity(&region, OperatingSystem::Windows, LicenseModel::LicenseIncluded, Tenancy::Shared, 24, "2026-01-15T00:00:00Z")?,
+        query_quantity(
+            &region,
+            OperatingSystem::Windows,
+            LicenseModel::LicenseIncluded,
+            Tenancy::Shared,
+            24,
+            "2026-01-15T00:00:00Z",
+        )?,
     )?;
     assert_eq!(linux.amount(), Money::new(24_000_000_000, Currency::USD));
     assert_eq!(windows.amount(), Money::new(48_000_000_000, Currency::USD));
@@ -335,31 +400,76 @@ fn ingested_linux_and_windows_prices_differ_then_ambiguous_license_fails_and_rec
 
     let conflicting_license = index(false, Some(EC2_FAMILY), true)?;
     assert!(matches!(
-        price_ec2_hours(&conflicting_license, query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Shared, 24, "2026-01-15T00:00:00Z")?),
+        price_ec2_hours(
+            &conflicting_license,
+            query_quantity(
+                &region,
+                OperatingSystem::Linux,
+                LicenseModel::NoLicenseRequired,
+                Tenancy::Shared,
+                24,
+                "2026-01-15T00:00:00Z"
+            )?
+        ),
         Err(Ec2PriceError::AmbiguousLicensing),
     ));
     let license_recovery = price_ec2_hours(
         &valid,
-        query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Shared, 24, "2026-01-15T00:00:00Z")?,
+        query_quantity(
+            &region,
+            OperatingSystem::Linux,
+            LicenseModel::NoLicenseRequired,
+            Tenancy::Shared,
+            24,
+            "2026-01-15T00:00:00Z",
+        )?,
     )?;
     assert_eq!(license_recovery.amount(), linux.amount());
 
     let ambiguous = index(true, Some(EC2_FAMILY), false)?;
     assert!(matches!(
-        price_ec2_hours(&ambiguous, query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Shared, 24, "2026-01-15T00:00:00Z")?),
+        price_ec2_hours(
+            &ambiguous,
+            query_quantity(
+                &region,
+                OperatingSystem::Linux,
+                LicenseModel::NoLicenseRequired,
+                Tenancy::Shared,
+                24,
+                "2026-01-15T00:00:00Z"
+            )?
+        ),
         Err(Ec2PriceError::AmbiguousProduct),
     ));
-    let recovered = price_ec2_hours(&valid, query_quantity(&region, OperatingSystem::Windows, LicenseModel::LicenseIncluded, Tenancy::Shared, 24, "2026-01-15T00:00:00Z")?)?;
+    let recovered = price_ec2_hours(
+        &valid,
+        query_quantity(
+            &region,
+            OperatingSystem::Windows,
+            LicenseModel::LicenseIncluded,
+            Tenancy::Shared,
+            24,
+            "2026-01-15T00:00:00Z",
+        )?,
+    )?;
     assert_eq!(recovered.amount(), windows.amount());
     Ok(())
 }
 
 #[test]
-fn missing_family_conflicting_license_and_tenancy_are_not_priced() -> Result<(), Box<dyn std::error::Error>> {
+fn missing_family_conflicting_license_and_tenancy_are_not_priced()
+-> Result<(), Box<dyn std::error::Error>> {
     let region = parse_region("us-east-1")?;
     let wrong_partition = Ec2Query {
         partition: inventory_fleet_core::Partition::AwsCn,
-        ..query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Shared, 1, "2026-01-15T00:00:00Z")?
+        ..query_quantity(
+            &region,
+            OperatingSystem::Linux,
+            LicenseModel::NoLicenseRequired,
+            Tenancy::Shared,
+            1,
+            "2026-01-15T00:00:00Z",
+        )?
     };
     assert!(matches!(
         price_ec2_hours(&index(false, Some(EC2_FAMILY), false)?, wrong_partition),
@@ -367,37 +477,90 @@ fn missing_family_conflicting_license_and_tenancy_are_not_priced() -> Result<(),
     ));
     let absent_family = index(false, None, false)?;
     assert!(matches!(
-        price_ec2_hours(&absent_family, query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Shared, 1, "2026-01-15T00:00:00Z")?),
+        price_ec2_hours(
+            &absent_family,
+            query_quantity(
+                &region,
+                OperatingSystem::Linux,
+                LicenseModel::NoLicenseRequired,
+                Tenancy::Shared,
+                1,
+                "2026-01-15T00:00:00Z"
+            )?
+        ),
         Err(Ec2PriceError::MissingFamily),
     ));
     let contradictory = index(false, Some(EC2_FAMILY), true)?;
     assert!(matches!(
-        price_ec2_hours(&contradictory, query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Shared, 1, "2026-01-15T00:00:00Z")?),
+        price_ec2_hours(
+            &contradictory,
+            query_quantity(
+                &region,
+                OperatingSystem::Linux,
+                LicenseModel::NoLicenseRequired,
+                Tenancy::Shared,
+                1,
+                "2026-01-15T00:00:00Z"
+            )?
+        ),
         Err(Ec2PriceError::AmbiguousLicensing),
     ));
     assert!(matches!(
-        price_ec2_hours(&index(false, Some(EC2_FAMILY), false)?, query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Dedicated, 1, "2026-01-15T00:00:00Z")?),
+        price_ec2_hours(
+            &index(false, Some(EC2_FAMILY), false)?,
+            query_quantity(
+                &region,
+                OperatingSystem::Linux,
+                LicenseModel::NoLicenseRequired,
+                Tenancy::Dedicated,
+                1,
+                "2026-01-15T00:00:00Z"
+            )?
+        ),
         Err(Ec2PriceError::UnsupportedTenancy),
     ));
     let wrong_region = parse_region("us-west-2")?;
     assert!(matches!(
-        price_ec2_hours(&index(false, Some(EC2_FAMILY), false)?, query_quantity(&wrong_region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Shared, 1, "2026-01-15T00:00:00Z")?),
+        price_ec2_hours(
+            &index(false, Some(EC2_FAMILY), false)?,
+            query_quantity(
+                &wrong_region,
+                OperatingSystem::Linux,
+                LicenseModel::NoLicenseRequired,
+                Tenancy::Shared,
+                1,
+                "2026-01-15T00:00:00Z"
+            )?
+        ),
         Err(Ec2PriceError::ScopeMismatch),
     ));
     Ok(())
 }
 
 #[test]
-fn progressive_tiers_sort_numeric_bounds_and_price_real_ec2_usage() -> Result<(), Box<dyn std::error::Error>> {
+fn progressive_tiers_sort_numeric_bounds_and_price_real_ec2_usage()
+-> Result<(), Box<dyn std::error::Error>> {
     let region = parse_region("us-east-1")?;
     let index = numeric_tier_index()?;
-    assert_eq!(quote_tier_total(&index, &region, 0)?, Money::new(0, Currency::USD));
-    assert_eq!(quote_tier_total(&index, &region, 2)?, Money::new(2_000_000_000, Currency::USD));
-    assert_eq!(quote_tier_total(&index, &region, 10)?, Money::new(18_000_000_000, Currency::USD));
+    assert_eq!(
+        quote_tier_total(&index, &region, 0)?,
+        Money::new(0, Currency::USD)
+    );
+    assert_eq!(
+        quote_tier_total(&index, &region, 2)?,
+        Money::new(2_000_000_000, Currency::USD)
+    );
+    assert_eq!(
+        quote_tier_total(&index, &region, 10)?,
+        Money::new(18_000_000_000, Currency::USD)
+    );
     let total_twelve = quote_tier_total(&index, &region, 12)?;
     assert_eq!(total_twelve, Money::new(24_000_000_000, Currency::USD));
     let decimal_zero_index = numeric_tier_index_with_zero_spelling("0.0")?;
-    assert_eq!(quote_tier_total(&decimal_zero_index, &region, 12)?, total_twelve);
+    assert_eq!(
+        quote_tier_total(&decimal_zero_index, &region, 12)?,
+        total_twelve
+    );
     let decimal_anchor = price_ec2_hours(
         &decimal_zero_index,
         query_quantity(
@@ -428,7 +591,8 @@ fn progressive_tiers_sort_numeric_bounds_and_price_real_ec2_usage() -> Result<()
 }
 
 #[test]
-fn ec2_price_caller_observes_progressive_tier_boundaries() -> Result<(), Box<dyn std::error::Error>> {
+fn ec2_price_caller_observes_progressive_tier_boundaries() -> Result<(), Box<dyn std::error::Error>>
+{
     let region = parse_region("us-east-1")?;
     let index = numeric_tier_index()?;
     for (hours, expected) in [(0, 0), (2, 2_000_000_000), (10, 18_000_000_000)] {
@@ -447,11 +611,8 @@ fn ec2_price_caller_observes_progressive_tier_boundaries() -> Result<(), Box<dyn
         assert_eq!(result.offer().sku(), SKU_LINUX);
     }
 
-    let overflow_index = numeric_tier_index_with_schedule(
-        "0",
-        true,
-        "17014118346046923173168730371.5884105727",
-    )?;
+    let overflow_index =
+        numeric_tier_index_with_schedule("0", true, "17014118346046923173168730371.5884105727")?;
     let overflow_result = price_ec2_hours(
         &overflow_index,
         query_quantity(
@@ -463,10 +624,15 @@ fn ec2_price_caller_observes_progressive_tier_boundaries() -> Result<(), Box<dyn
             "2026-01-15T00:00:00Z",
         )?,
     );
-    assert!(matches!(
-        overflow_result,
-        Err(Ec2PriceError::Tier(TieredPriceError::Price(PriceError::Overflow))),
-    ), "tier multiplication overflow should be reported by the public EC2 caller; got {overflow_result:?}");
+    assert!(
+        matches!(
+            overflow_result,
+            Err(Ec2PriceError::Tier(TieredPriceError::Price(
+                PriceError::Overflow
+            ))),
+        ),
+        "tier multiplication overflow should be reported by the public EC2 caller; got {overflow_result:?}"
+    );
 
     let uncovered_index = numeric_tier_index_with_schedule("0", false, "0.1000000000")?;
     let uncovered_result = price_ec2_hours(
@@ -480,10 +646,13 @@ fn ec2_price_caller_observes_progressive_tier_boundaries() -> Result<(), Box<dyn
             "2026-01-15T00:00:00Z",
         )?,
     );
-    assert!(matches!(
-        uncovered_result,
-        Err(Ec2PriceError::Tier(TieredPriceError::NoApplicableTier)),
-    ), "incomplete tier schedule should be rejected with exact public error; got {uncovered_result:?}");
+    assert!(
+        matches!(
+            uncovered_result,
+            Err(Ec2PriceError::Tier(TieredPriceError::NoApplicableTier)),
+        ),
+        "incomplete tier schedule should be rejected with exact public error; got {uncovered_result:?}"
+    );
 
     let recovered_price = price_ec2_hours(
         &index,
@@ -496,9 +665,18 @@ fn ec2_price_caller_observes_progressive_tier_boundaries() -> Result<(), Box<dyn
             "2026-01-15T00:00:00Z",
         )?,
     )?;
-    assert_eq!(recovered_price.amount(), Money::new(24_000_000_000, Currency::USD));
-    assert_eq!(recovered_price.rate().dimension_code(), format!("{SKU_LINUX}.ZERO.hourly"));
-    assert_eq!(recovered_price.rate().amount(), Money::new(1_000_000_000, Currency::USD));
+    assert_eq!(
+        recovered_price.amount(),
+        Money::new(24_000_000_000, Currency::USD)
+    );
+    assert_eq!(
+        recovered_price.rate().dimension_code(),
+        format!("{SKU_LINUX}.ZERO.hourly")
+    );
+    assert_eq!(
+        recovered_price.rate().amount(),
+        Money::new(1_000_000_000, Currency::USD)
+    );
     assert_eq!(recovered_price.offer().sku(), SKU_LINUX);
     assert_eq!(recovered_price.source(), &index);
     Ok(())
@@ -537,33 +715,68 @@ proptest! {
 }
 
 #[test]
-fn zero_hours_requires_a_known_dated_rate_and_preserves_provenance() -> Result<(), Box<dyn std::error::Error>> {
+fn zero_hours_requires_a_known_dated_rate_and_preserves_provenance()
+-> Result<(), Box<dyn std::error::Error>> {
     let region = stage(parse_region("us-east-1"), "parse region")?;
-    let book = stage(index(false, Some(EC2_FAMILY), false), "ingest baseline offer")?;
+    let book = stage(
+        index(false, Some(EC2_FAMILY), false),
+        "ingest baseline offer",
+    )?;
     let zero_query = stage(
-        query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired,
-            Tenancy::Shared, 0, "2026-01-15T00:00:00Z"),
+        query_quantity(
+            &region,
+            OperatingSystem::Linux,
+            LicenseModel::NoLicenseRequired,
+            Tenancy::Shared,
+            0,
+            "2026-01-15T00:00:00Z",
+        ),
         "build valid zero-hour query",
     )?;
-    let zero = stage(price_ec2_hours(&book, zero_query), "price valid zero-hour query")?;
+    let zero = stage(
+        price_ec2_hours(&book, zero_query),
+        "price valid zero-hour query",
+    )?;
     assert_eq!(zero.amount(), Money::new(0, Currency::USD));
     assert_eq!(zero.hourly_rate(), Money::new(1_000_000_000, Currency::USD));
     assert_eq!(zero.source().region(), &region);
-    assert_eq!((zero.rate_date().year(), zero.rate_date().month(), zero.rate_date().day()), (2026, 1, 1));
+    assert_eq!(
+        (
+            zero.rate_date().year(),
+            zero.rate_date().month(),
+            zero.rate_date().day()
+        ),
+        (2026, 1, 1)
+    );
     let late_query = stage(
-        query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired,
-            Tenancy::Shared, 24, LATE),
+        query_quantity(
+            &region,
+            OperatingSystem::Linux,
+            LicenseModel::NoLicenseRequired,
+            Tenancy::Shared,
+            24,
+            LATE,
+        ),
         "build late-date query",
     )?;
     let late = stage(price_ec2_hours(&book, late_query), "price late-date query")?;
     assert_eq!(late.amount(), Money::new(36_000_000_000, Currency::USD));
-    assert_eq!((late.rate_date().year(), late.rate_date().month(), late.rate_date().day()), (2026, 2, 1));
+    assert_eq!(
+        (
+            late.rate_date().year(),
+            late.rate_date().month(),
+            late.rate_date().day()
+        ),
+        (2026, 2, 1)
+    );
     assert_malformed_json_is_rejected()?;
     assert_zero_hours_before_first_rate_is_unpriced(&region)?;
     assert_wrong_unit_is_rejected(&region)?;
     let negative_hours = UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(-1));
-    assert!(matches!(negative_hours, Err(PriceError::NegativeQuantity)),
-        "negative hours must be rejected; got {negative_hours:?}");
+    assert!(
+        matches!(negative_hours, Err(PriceError::NegativeQuantity)),
+        "negative hours must be rejected; got {negative_hours:?}"
+    );
     Ok(())
 }
 
@@ -583,39 +796,74 @@ proptest! {
 }
 
 #[test]
-fn missing_and_mismatched_families_reject_then_recover_through_ingestion() -> Result<(), Box<dyn std::error::Error>> {
+fn missing_and_mismatched_families_reject_then_recover_through_ingestion()
+-> Result<(), Box<dyn std::error::Error>> {
     let region = parse_region("us-east-1")?;
     let missing = index(false, None, false)?;
     assert_eq!(
-        missing.products().first().and_then(|offer| offer.product_family()),
+        missing
+            .products()
+            .first()
+            .and_then(|offer| offer.product_family()),
         None,
     );
     assert!(matches!(
-        price_ec2_hours(&missing, query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Shared, 24, "2026-01-15T00:00:00Z")?),
+        price_ec2_hours(
+            &missing,
+            query_quantity(
+                &region,
+                OperatingSystem::Linux,
+                LicenseModel::NoLicenseRequired,
+                Tenancy::Shared,
+                24,
+                "2026-01-15T00:00:00Z"
+            )?
+        ),
         Err(Ec2PriceError::MissingFamily),
     ));
-    let missing_offer_family = missing
-        .products()
-        .first()
-        .ok_or("missing parsed product")?;
+    let missing_offer_family = missing.products().first().ok_or("missing parsed product")?;
     assert_eq!(missing_offer_family.product_family(), None);
     let mismatched = index(false, Some("Database Instance"), false)?;
     assert_eq!(
-        mismatched.products().first().and_then(|offer| offer.product_family()),
+        mismatched
+            .products()
+            .first()
+            .and_then(|offer| offer.product_family()),
         Some("Database Instance"),
     );
     assert!(matches!(
-        price_ec2_hours(&mismatched, query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Shared, 24, "2026-01-15T00:00:00Z")?),
+        price_ec2_hours(
+            &mismatched,
+            query_quantity(
+                &region,
+                OperatingSystem::Linux,
+                LicenseModel::NoLicenseRequired,
+                Tenancy::Shared,
+                24,
+                "2026-01-15T00:00:00Z"
+            )?
+        ),
         Err(Ec2PriceError::MissingFamily),
     ));
     let restored = index(false, Some(EC2_FAMILY), false)?;
-    let priced = price_ec2_hours(&restored, query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Shared, 24, "2026-01-15T00:00:00Z")?)?;
+    let priced = price_ec2_hours(
+        &restored,
+        query_quantity(
+            &region,
+            OperatingSystem::Linux,
+            LicenseModel::NoLicenseRequired,
+            Tenancy::Shared,
+            24,
+            "2026-01-15T00:00:00Z",
+        )?,
+    )?;
     assert_eq!(priced.amount(), Money::new(24_000_000_000, Currency::USD));
     Ok(())
 }
 
 #[test]
-fn caller_quantity_types_reject_negative_usage_and_keep_hours_distinct() -> Result<(), Box<dyn std::error::Error>> {
+fn caller_quantity_types_reject_negative_usage_and_keep_hours_distinct()
+-> Result<(), Box<dyn std::error::Error>> {
     assert!(matches!(
         UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(-1)),
         Err(PriceError::NegativeQuantity),
@@ -624,9 +872,19 @@ fn caller_quantity_types_reject_negative_usage_and_keep_hours_distinct() -> Resu
     let region = parse_region("us-east-1")?;
     let bytes = Ec2Query {
         hours: UsageQuantity::new(Unit::Bytes, DecimalScaled::from_scaled(10_000_000_000))?,
-        ..query_quantity(&region, OperatingSystem::Linux, LicenseModel::NoLicenseRequired, Tenancy::Shared, 1, "2026-01-15T00:00:00Z")?
+        ..query_quantity(
+            &region,
+            OperatingSystem::Linux,
+            LicenseModel::NoLicenseRequired,
+            Tenancy::Shared,
+            1,
+            "2026-01-15T00:00:00Z",
+        )?
     };
-    assert!(matches!(price_ec2_hours(&index, bytes), Err(Ec2PriceError::UnitMismatch)));
+    assert!(matches!(
+        price_ec2_hours(&index, bytes),
+        Err(Ec2PriceError::UnitMismatch)
+    ));
     assert_eq!(
         UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(10_000_000_000))?.unit(),
         Unit::Hours,

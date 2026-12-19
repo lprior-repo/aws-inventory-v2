@@ -14,7 +14,9 @@ mod evidence;
 mod network;
 mod rules;
 
-pub use evidence::{Evidence, EvidenceFamily, EvidenceProvenance, EvidenceSource, VpcEvidenceState, needs_evidence};
+pub use evidence::{
+    Evidence, EvidenceFamily, EvidenceProvenance, EvidenceSource, VpcEvidenceState, needs_evidence,
+};
 
 use inventory_core::{
     catalog::{Catalog, CatalogError},

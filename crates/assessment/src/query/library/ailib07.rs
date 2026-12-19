@@ -3,8 +3,8 @@
 //! NAT gateway identity comes from the captured resource key; the native
 //! `State` field is projected from its catalog-derived path.
 
-use super::{InventoryPack, LibraryBuildError, Question};
 use super::projection::Subject;
+use super::{InventoryPack, LibraryBuildError, Question};
 use crate::query::q03::SnapshotSchema;
 
 pub use super::{InventoryPack as NatGatewayPack, Question as NatGatewayQuestion};

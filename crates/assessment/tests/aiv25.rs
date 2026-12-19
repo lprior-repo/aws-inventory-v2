@@ -54,10 +54,7 @@ fn each_limit_boundary_is_accepted_at_zero_and_rejected_one_above() {
     });
     let cases = [
         (
-            BudgetInput {
-                nodes: 1,
-                ..empty
-            },
+            BudgetInput { nodes: 1, ..empty },
             BudgetLimits {
                 max_nodes: 0,
                 max_edges: 1,
@@ -67,10 +64,7 @@ fn each_limit_boundary_is_accepted_at_zero_and_rejected_one_above() {
             BudgetResource::Nodes,
         ),
         (
-            BudgetInput {
-                edges: 1,
-                ..empty
-            },
+            BudgetInput { edges: 1, ..empty },
             BudgetLimits {
                 max_nodes: 1,
                 max_edges: 0,
@@ -80,10 +74,7 @@ fn each_limit_boundary_is_accepted_at_zero_and_rejected_one_above() {
             BudgetResource::Edges,
         ),
         (
-            BudgetInput {
-                labels: 1,
-                ..empty
-            },
+            BudgetInput { labels: 1, ..empty },
             BudgetLimits {
                 max_nodes: 1,
                 max_edges: 1,
@@ -93,10 +84,7 @@ fn each_limit_boundary_is_accepted_at_zero_and_rejected_one_above() {
             BudgetResource::Labels,
         ),
         (
-            BudgetInput {
-                nodes: 1,
-                ..empty
-            },
+            BudgetInput { nodes: 1, ..empty },
             BudgetLimits {
                 max_nodes: 1,
                 max_edges: 0,

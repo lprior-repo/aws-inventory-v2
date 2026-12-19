@@ -1,7 +1,6 @@
 use inventory_assessment::evidence::view::AssessmentView;
 use inventory_assessment::report::delivery::bounds::{
-    BoundedReport, BoundsError, OutputLimits, RenderError, prepare_view_summary,
-    render_bounded,
+    BoundedReport, BoundsError, OutputLimits, RenderError, prepare_view_summary, render_bounded,
 };
 use proptest::prelude::*;
 
@@ -37,8 +36,7 @@ fn bounded_consumer_approves_report_chunks_at_both_exact_limits() {
         Some((17, 1, Some(b"report sections=0".as_slice())))
     );
     assert_eq!(
-        result
-            .map(|report| (report.plan().expected_bytes(), report.plan().file_count())),
+        result.map(|report| (report.plan().expected_bytes(), report.plan().file_count())),
         Ok((17, 1))
     );
 }

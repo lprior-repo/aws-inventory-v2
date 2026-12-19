@@ -360,7 +360,10 @@ async fn postgres_filtered_keyset_hydrates_only_matching_rows_from_the_pinned_sn
             value: "before".into()
         }]
     );
-    let observation = row.tag_observation.as_ref().ok_or("expected pinned observation")?;
+    let observation = row
+        .tag_observation
+        .as_ref()
+        .ok_or("expected pinned observation")?;
     assert_eq!(observation.last_complete_at_ms, Some(7));
     snapshot.finish().await?;
 
@@ -476,11 +479,7 @@ async fn postgres_given_relationships_and_links_when_visiting_then_each_edge_arr
     expected.sort();
     expected.dedup();
     assert_eq!(seen, expected, "key order with no repeats");
-    assert_eq!(
-        probes::query_count(),
-        5,
-        "five bounded edge pages"
-    );
+    assert_eq!(probes::query_count(), 5, "five bounded edge pages");
     assert!(matches!(
         snapshot.visit_edges(0, |_| true).await,
         Err(StoreError::PageLimit)

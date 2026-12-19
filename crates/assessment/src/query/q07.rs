@@ -20,10 +20,16 @@ pub struct QueryId(u32);
 
 impl QueryId {
     pub fn new(value: u32) -> Result<Self, QueryIdError> {
-        if decision::query_id_is_valid(value) { Ok(Self(value)) } else { Err(QueryIdError::Invalid) }
+        if decision::query_id_is_valid(value) {
+            Ok(Self(value))
+        } else {
+            Err(QueryIdError::Invalid)
+        }
     }
 
-    pub const fn get(self) -> u32 { self.0 }
+    pub const fn get(self) -> u32 {
+        self.0
+    }
 }
 
 impl fmt::Display for QueryId {
@@ -42,8 +48,12 @@ pub enum QueryIdError {
 pub struct RelationId(String);
 
 impl RelationId {
-    pub fn new(value: impl Into<String>) -> Self { Self(value.into()) }
-    pub fn as_str(&self) -> &str { &self.0 }
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -59,7 +69,9 @@ impl Region {
         }
     }
 
-    pub fn as_str(&self) -> &str { &self.0 }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -72,8 +84,12 @@ pub enum RegionError {
 pub struct ParameterName(String);
 
 impl ParameterName {
-    pub fn new(value: impl Into<String>) -> Self { Self(value.into()) }
-    pub fn as_str(&self) -> &str { &self.0 }
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,7 +130,10 @@ pub struct ParameterDefinition {
 
 impl ParameterDefinition {
     pub fn new(name: impl Into<String>, value_type: NamedParameterType) -> Self {
-        Self { name: ParameterName::new(name), value_type }
+        Self {
+            name: ParameterName::new(name),
+            value_type,
+        }
     }
 }
 
@@ -131,10 +150,16 @@ impl NamedQueryExample {
         description: impl Into<String>,
         bindings: Vec<NamedValue>,
     ) -> Self {
-        Self { label: label.into(), description: description.into(), bindings }
+        Self {
+            label: label.into(),
+            description: description.into(),
+            bindings,
+        }
     }
 
-    pub fn bindings(&self) -> &[NamedValue] { &self.bindings }
+    pub fn bindings(&self) -> &[NamedValue] {
+        &self.bindings
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,7 +229,8 @@ pub struct NamedQueryDefinition {
 
 impl fmt::Debug for NamedQueryDefinition {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("NamedQueryDefinition")
+        formatter
+            .debug_struct("NamedQueryDefinition")
             .field("id", &self.id)
             .field("name", &self.name)
             .field("version", &self.version)
@@ -219,7 +245,10 @@ impl fmt::Debug for NamedQueryDefinition {
 }
 
 impl NamedQueryDefinition {
-    pub fn new(input: NamedQueryInput, schema: &SnapshotSchema) -> Result<Self, DefinitionBuildError> {
+    pub fn new(
+        input: NamedQueryInput,
+        schema: &SnapshotSchema,
+    ) -> Result<Self, DefinitionBuildError> {
         let ast = q03::parse_read_ast(&input.sql, q03::AstLimits::default())?;
         let template = q03::compile_read_plan_template(ast, schema)?;
         Ok(Self {
@@ -235,15 +264,33 @@ impl NamedQueryDefinition {
         })
     }
 
-    pub fn id(&self) -> QueryId { self.id }
-    pub fn name(&self) -> &str { &self.name }
-    pub fn version(&self) -> u16 { self.version }
-    pub fn action(&self) -> &QueryAction { &self.action }
-    pub fn parameters(&self) -> &[ParameterDefinition] { &self.parameters }
-    pub fn required_relations(&self) -> &[RelationId] { &self.required_relations }
-    pub fn examples(&self) -> &[NamedQueryExample] { &self.examples }
-    pub fn sql(&self) -> &str { &self.sql }
-    pub fn plan_hash(&self) -> [u8; 32] { self.template.fingerprint() }
+    pub fn id(&self) -> QueryId {
+        self.id
+    }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    pub fn version(&self) -> u16 {
+        self.version
+    }
+    pub fn action(&self) -> &QueryAction {
+        &self.action
+    }
+    pub fn parameters(&self) -> &[ParameterDefinition] {
+        &self.parameters
+    }
+    pub fn required_relations(&self) -> &[RelationId] {
+        &self.required_relations
+    }
+    pub fn examples(&self) -> &[NamedQueryExample] {
+        &self.examples
+    }
+    pub fn sql(&self) -> &str {
+        &self.sql
+    }
+    pub fn plan_hash(&self) -> [u8; 32] {
+        self.template.fingerprint()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -259,10 +306,15 @@ pub struct QueryCatalog<'a> {
 
 impl<'a> QueryCatalog<'a> {
     pub fn new(definitions: &'a [NamedQueryDefinition], schema: &'a SnapshotSchema) -> Self {
-        Self { definitions, schema }
+        Self {
+            definitions,
+            schema,
+        }
     }
 
-    pub fn definitions(&self) -> &[NamedQueryDefinition] { self.definitions }
+    pub fn definitions(&self) -> &[NamedQueryDefinition] {
+        self.definitions
+    }
 }
 
 pub struct ValidatedQueryCatalog<'a> {
@@ -276,16 +328,24 @@ impl<'a> ValidatedQueryCatalog<'a> {
         schema: &'a SnapshotSchema,
     ) -> Result<Self, NamedQueryError> {
         let definitions = admit_catalog_definitions(definitions, schema)?;
-        Ok(Self { definitions, schema })
+        Ok(Self {
+            definitions,
+            schema,
+        })
     }
 
-    pub fn replace(&mut self, definitions: Vec<NamedQueryDefinition>) -> Result<(), NamedQueryError> {
+    pub fn replace(
+        &mut self,
+        definitions: Vec<NamedQueryDefinition>,
+    ) -> Result<(), NamedQueryError> {
         let definitions = admit_catalog_definitions(definitions, self.schema)?;
         self.definitions = definitions;
         Ok(())
     }
 
-    pub fn definitions(&self) -> &[NamedQueryDefinition] { &self.definitions }
+    pub fn definitions(&self) -> &[NamedQueryDefinition] {
+        &self.definitions
+    }
 
     pub fn open_session<'catalog, 'snapshot>(
         &'catalog self,
@@ -294,7 +354,10 @@ impl<'a> ValidatedQueryCatalog<'a> {
         if tables.schema() != self.schema {
             return Err(NamedQueryRunError::SnapshotSchemaMismatch);
         }
-        Ok(NamedQuerySession { catalog: self, tables })
+        Ok(NamedQuerySession {
+            catalog: self,
+            tables,
+        })
     }
 
     pub async fn run(
@@ -308,11 +371,19 @@ impl<'a> ValidatedQueryCatalog<'a> {
         if tables.schema() != self.schema {
             return Err(NamedQueryRunError::SnapshotSchemaMismatch);
         }
-        let definition = self.definitions.iter().find(|definition| definition.id() == id)
+        let definition = self
+            .definitions
+            .iter()
+            .find(|definition| definition.id() == id)
             .ok_or(NamedQueryRunError::UnknownId(id))?;
         run_validated_named_query(
-            &ValidatedNamedQuery { definition }, supplied, tables, budget, cancel,
-        ).await
+            &ValidatedNamedQuery { definition },
+            supplied,
+            tables,
+            budget,
+            cancel,
+        )
+        .await
     }
 }
 
@@ -329,9 +400,10 @@ impl NamedQuerySession<'_, '_, '_> {
         budget: QueryBudget,
         cancel: &CancellationToken,
     ) -> Result<QueryOutcome, NamedQueryRunError> {
-        self.catalog.run(id, supplied, self.tables, budget, cancel).await
+        self.catalog
+            .run(id, supplied, self.tables, budget, cancel)
+            .await
     }
-
 }
 
 #[derive(Clone, Debug)]
@@ -340,12 +412,24 @@ pub struct ValidatedNamedQuery<'a> {
 }
 
 impl ValidatedNamedQuery<'_> {
-    pub fn id(&self) -> QueryId { self.definition.id }
-    pub fn version(&self) -> u16 { self.definition.version }
-    pub fn name(&self) -> &str { &self.definition.name }
-    pub fn plan_hash(&self) -> [u8; 32] { self.definition.plan_hash() }
-    pub fn required_relations(&self) -> &[RelationId] { &self.definition.required_relations }
-    pub fn sql(&self) -> &str { self.definition.sql() }
+    pub fn id(&self) -> QueryId {
+        self.definition.id
+    }
+    pub fn version(&self) -> u16 {
+        self.definition.version
+    }
+    pub fn name(&self) -> &str {
+        &self.definition.name
+    }
+    pub fn plan_hash(&self) -> [u8; 32] {
+        self.definition.plan_hash()
+    }
+    pub fn required_relations(&self) -> &[RelationId] {
+        &self.definition.required_relations
+    }
+    pub fn sql(&self) -> &str {
+        self.definition.sql()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -391,29 +475,47 @@ pub enum NamedValue {
 
 impl NamedValue {
     pub fn region(name: impl Into<String>, value: Region) -> Self {
-        Self::Region { name: ParameterName::new(name), value }
+        Self::Region {
+            name: ParameterName::new(name),
+            value,
+        }
     }
 
     pub fn text(name: impl Into<String>, value: impl Into<String>) -> Self {
-        Self::Text { name: ParameterName::new(name), value: value.into() }
+        Self::Text {
+            name: ParameterName::new(name),
+            value: value.into(),
+        }
     }
 
     pub fn integer(name: impl Into<String>, value: i64) -> Self {
-        Self::Integer { name: ParameterName::new(name), value }
+        Self::Integer {
+            name: ParameterName::new(name),
+            value,
+        }
     }
 
     pub fn boolean(name: impl Into<String>, value: bool) -> Self {
-        Self::Boolean { name: ParameterName::new(name), value }
+        Self::Boolean {
+            name: ParameterName::new(name),
+            value,
+        }
     }
 
     pub fn timestamp_millis(name: impl Into<String>, value: i64) -> Self {
-        Self::TimestampMillis { name: ParameterName::new(name), value }
+        Self::TimestampMillis {
+            name: ParameterName::new(name),
+            value,
+        }
     }
 
     fn name(&self) -> &ParameterName {
         match self {
-            Self::Region { name, .. } | Self::Text { name, .. } | Self::Integer { name, .. }
-            | Self::Boolean { name, .. } | Self::TimestampMillis { name, .. } => name,
+            Self::Region { name, .. }
+            | Self::Text { name, .. }
+            | Self::Integer { name, .. }
+            | Self::Boolean { name, .. }
+            | Self::TimestampMillis { name, .. } => name,
         }
     }
 
@@ -455,9 +557,15 @@ pub struct BoundReadPlan {
 }
 
 impl BoundReadPlan {
-    pub fn id(&self) -> QueryId { self.id }
-    pub fn version(&self) -> u16 { self.version }
-    pub fn plan_hash(&self) -> [u8; 32] { self.plan_hash }
+    pub fn id(&self) -> QueryId {
+        self.id
+    }
+    pub fn version(&self) -> u16 {
+        self.version
+    }
+    pub fn plan_hash(&self) -> [u8; 32] {
+        self.plan_hash
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -483,7 +591,11 @@ pub fn validate_named_query<'definition, 'catalog>(
     catalog: &QueryCatalog<'catalog>,
 ) -> Result<ValidatedNamedQuery<'definition>, NamedQueryError> {
     validate_catalog_definitions(catalog.definitions, catalog.schema)?;
-    if !catalog.definitions.iter().any(|entry| ptr::eq(entry, definition)) {
+    if !catalog
+        .definitions
+        .iter()
+        .any(|entry| ptr::eq(entry, definition))
+    {
         return Err(NamedQueryError::NotRegistered);
     }
     Ok(ValidatedNamedQuery { definition })
@@ -501,9 +613,15 @@ fn validate_catalog_definitions(
     definitions: &[NamedQueryDefinition],
     schema: &SnapshotSchema,
 ) -> Result<(), NamedQueryError> {
-    if definitions.len() > MAX_DEFINITIONS { return Err(NamedQueryError::CatalogLimit); }
+    if definitions.len() > MAX_DEFINITIONS {
+        return Err(NamedQueryError::CatalogLimit);
+    }
     for (index, definition) in definitions.iter().enumerate() {
-        if definitions.iter().skip(index.saturating_add(1)).any(|later| later.id() == definition.id()) {
+        if definitions
+            .iter()
+            .skip(index.saturating_add(1))
+            .any(|later| later.id() == definition.id())
+        {
             return Err(NamedQueryError::DuplicateId(definition.id()));
         }
         validate_definition(definition, schema)?;
@@ -515,16 +633,25 @@ fn validate_definition(
     definition: &NamedQueryDefinition,
     schema: &SnapshotSchema,
 ) -> Result<(), NamedQueryError> {
-    if !matches!(&definition.action, QueryAction::ReadOnly) { return Err(NamedQueryError::UnsupportedAction); }
-    if !decision::version_is_supported(definition.version) { return Err(NamedQueryError::UnsupportedVersion(definition.version)); }
+    if !matches!(&definition.action, QueryAction::ReadOnly) {
+        return Err(NamedQueryError::UnsupportedAction);
+    }
+    if !decision::version_is_supported(definition.version) {
+        return Err(NamedQueryError::UnsupportedVersion(definition.version));
+    }
     if definition.name.is_empty() || definition.name.len() > 128 || !definition.name.is_ascii() {
         return Err(NamedQueryError::InvalidName);
     }
     validate_parameter_schema(definition)?;
     validate_relation_declarations(definition, schema)?;
     if definition.template.parameter_types().len() != definition.parameters.len()
-        || !definition.template.parameter_types().iter().zip(&definition.parameters)
-            .all(|(actual, declared)| *actual == declared.value_type.scalar_type()) {
+        || !definition
+            .template
+            .parameter_types()
+            .iter()
+            .zip(&definition.parameters)
+            .all(|(actual, declared)| *actual == declared.value_type.scalar_type())
+    {
         return Err(NamedQueryError::ParameterSchemaMismatch);
     }
     validate_examples(definition)?;
@@ -537,13 +664,20 @@ fn validate_definition(
 }
 
 fn validate_parameter_schema(definition: &NamedQueryDefinition) -> Result<(), NamedQueryError> {
-    if definition.parameters.len() > MAX_PARAMETERS { return Err(NamedQueryError::ParameterLimit); }
+    if definition.parameters.len() > MAX_PARAMETERS {
+        return Err(NamedQueryError::ParameterLimit);
+    }
     for (index, parameter) in definition.parameters.iter().enumerate() {
         let name = parameter.name.as_str();
         if !decision::identifier_is_valid(name.as_bytes(), MAX_PARAMETER_NAME_BYTES) {
             return Err(NamedQueryError::InvalidParameterName);
         }
-        if definition.parameters.iter().skip(index.saturating_add(1)).any(|next| next.name == parameter.name) {
+        if definition
+            .parameters
+            .iter()
+            .skip(index.saturating_add(1))
+            .any(|next| next.name == parameter.name)
+        {
             return Err(NamedQueryError::DuplicateParameter(name.to_owned()));
         }
     }
@@ -560,8 +694,12 @@ fn validate_relation_declarations(
     for (index, relation) in definition.required_relations.iter().enumerate() {
         if !decision::identifier_is_valid(relation.as_str().as_bytes(), 128)
             || schema.relation(relation.as_str()).is_none()
-            || definition.required_relations.iter().skip(index.saturating_add(1))
-                .any(|later| later.as_str().eq_ignore_ascii_case(relation.as_str())) {
+            || definition
+                .required_relations
+                .iter()
+                .skip(index.saturating_add(1))
+                .any(|later| later.as_str().eq_ignore_ascii_case(relation.as_str()))
+        {
             return Err(NamedQueryError::InvalidRelations);
         }
     }
@@ -570,16 +708,28 @@ fn validate_relation_declarations(
         return Err(NamedQueryError::InvalidRelations);
     }
     if dependencies.iter().any(|dependency| {
-        !schema.relation(&dependency.relation).is_some_and(|relation| {
-            dependency.columns.iter().all(|column| relation.columns.iter().any(|known| known.name.eq_ignore_ascii_case(column)))
-        })
+        !schema
+            .relation(&dependency.relation)
+            .is_some_and(|relation| {
+                dependency.columns.iter().all(|column| {
+                    relation
+                        .columns
+                        .iter()
+                        .any(|known| known.name.eq_ignore_ascii_case(column))
+                })
+            })
     }) {
         return Err(NamedQueryError::InvalidRelations);
     }
     if definition.required_relations.iter().any(|relation| {
-        !dependencies.iter().any(|dependency| dependency.relation.eq_ignore_ascii_case(relation.as_str()))
+        !dependencies
+            .iter()
+            .any(|dependency| dependency.relation.eq_ignore_ascii_case(relation.as_str()))
     }) || dependencies.iter().any(|dependency| {
-        !definition.required_relations.iter().any(|relation| dependency.relation.eq_ignore_ascii_case(relation.as_str()))
+        !definition
+            .required_relations
+            .iter()
+            .any(|relation| dependency.relation.eq_ignore_ascii_case(relation.as_str()))
     }) {
         return Err(NamedQueryError::DependencyMismatch);
     }
@@ -587,17 +737,27 @@ fn validate_relation_declarations(
 }
 
 fn validate_examples(definition: &NamedQueryDefinition) -> Result<(), NamedQueryError> {
-    if definition.examples.len() > MAX_EXAMPLES { return Err(NamedQueryError::ExampleLimit); }
+    if definition.examples.len() > MAX_EXAMPLES {
+        return Err(NamedQueryError::ExampleLimit);
+    }
     let mut total = 0usize;
     for example in &definition.examples {
         if example.bindings().len() > MAX_PARAMETERS {
-            return Err(NamedQueryError::InvalidExampleBindings(BindError::ValueLimit));
+            return Err(NamedQueryError::InvalidExampleBindings(
+                BindError::ValueLimit,
+            ));
         }
-        if example.label.is_empty() || example.label.len() > 128 || example.description.len() > MAX_EXAMPLE_BYTES {
+        if example.label.is_empty()
+            || example.label.len() > 128
+            || example.description.len() > MAX_EXAMPLE_BYTES
+        {
             return Err(NamedQueryError::ExampleLimit);
         }
-        total = total.checked_add(example.label.len()).and_then(|n| n.checked_add(example.description.len()))
-            .filter(|n| *n <= MAX_EXAMPLES * MAX_EXAMPLE_BYTES).ok_or(NamedQueryError::ExampleLimit)?;
+        total = total
+            .checked_add(example.label.len())
+            .and_then(|n| n.checked_add(example.description.len()))
+            .filter(|n| *n <= MAX_EXAMPLES * MAX_EXAMPLE_BYTES)
+            .ok_or(NamedQueryError::ExampleLimit)?;
     }
     Ok(())
 }
@@ -606,28 +766,48 @@ fn validate_supplied_bindings(
     expected: &[ParameterDefinition],
     supplied: &[NamedValue],
 ) -> Result<(), BindError> {
-    if supplied.len() > MAX_PARAMETERS { return Err(BindError::ValueLimit); }
+    if supplied.len() > MAX_PARAMETERS {
+        return Err(BindError::ValueLimit);
+    }
     for (index, value) in supplied.iter().enumerate() {
-        if !decision::identifier_is_valid(value.name().as_str().as_bytes(), MAX_PARAMETER_NAME_BYTES)
-            || value.text_len() > MAX_VALUE_BYTES {
+        if !decision::identifier_is_valid(
+            value.name().as_str().as_bytes(),
+            MAX_PARAMETER_NAME_BYTES,
+        ) || value.text_len() > MAX_VALUE_BYTES
+        {
             return Err(BindError::ValueLimit);
         }
-        if supplied.iter().skip(index.saturating_add(1)).any(|next| next.name() == value.name()) {
-            return Err(BindError::DuplicateParameter(value.name().as_str().to_owned()));
+        if supplied
+            .iter()
+            .skip(index.saturating_add(1))
+            .any(|next| next.name() == value.name())
+        {
+            return Err(BindError::DuplicateParameter(
+                value.name().as_str().to_owned(),
+            ));
         }
-        let binding_decision = expected.iter().find(|parameter| parameter.name == *value.name())
-            .map_or(decision::ParameterBindingDecision::Unexpected, |parameter| {
-                decision::decide_parameter_binding(
-                    true, true,
-                    decision::parameter_names_match(
-                        parameter.name.as_str().as_bytes(), value.name().as_str().as_bytes(),
-                    ),
-                    parameter.value_type.binding_kind() == value.binding_kind(),
-                )
-            });
+        let binding_decision = expected
+            .iter()
+            .find(|parameter| parameter.name == *value.name())
+            .map_or(
+                decision::ParameterBindingDecision::Unexpected,
+                |parameter| {
+                    decision::decide_parameter_binding(
+                        true,
+                        true,
+                        decision::parameter_names_match(
+                            parameter.name.as_str().as_bytes(),
+                            value.name().as_str().as_bytes(),
+                        ),
+                        parameter.value_type.binding_kind() == value.binding_kind(),
+                    )
+                },
+            );
         match binding_decision {
             decision::ParameterBindingDecision::Unexpected => {
-                return Err(BindError::UnexpectedParameter(value.name().as_str().to_owned()));
+                return Err(BindError::UnexpectedParameter(
+                    value.name().as_str().to_owned(),
+                ));
             }
             decision::ParameterBindingDecision::WrongType => {
                 return Err(BindError::WrongType(value.name().as_str().to_owned()));
@@ -645,33 +825,52 @@ pub fn bind_named_query(
     let expected = &query.definition.parameters;
     validate_supplied_bindings(expected, supplied)?;
     let mut scalars = Vec::new();
-    scalars.try_reserve_exact(expected.len()).map_err(|_| BindError::Allocation)?;
+    scalars
+        .try_reserve_exact(expected.len())
+        .map_err(|_| BindError::Allocation)?;
     for parameter in expected {
-        let mut matching = supplied.iter().filter(|value| value.name() == &parameter.name);
+        let mut matching = supplied
+            .iter()
+            .filter(|value| value.name() == &parameter.name);
         let first = matching.next();
-        if matching.next().is_some() { return Err(BindError::DuplicateParameter(parameter.name.as_str().to_owned())); }
+        if matching.next().is_some() {
+            return Err(BindError::DuplicateParameter(
+                parameter.name.as_str().to_owned(),
+            ));
+        }
         let (supplied_name, supplied_kind, supplied_value) = match first {
-            Some(value) => (value.name().as_str().as_bytes(), value.binding_kind(), Some(value)),
+            Some(value) => (
+                value.name().as_str().as_bytes(),
+                value.binding_kind(),
+                Some(value),
+            ),
             None => (&[][..], decision::ParameterValueKind::Text, None),
         };
-        let names_match = decision::parameter_names_match(
-            parameter.name.as_str().as_bytes(), supplied_name,
-        );
+        let names_match =
+            decision::parameter_names_match(parameter.name.as_str().as_bytes(), supplied_name);
         match decision::decide_parameter_binding(
-            true, supplied_value.is_some(), names_match,
+            true,
+            supplied_value.is_some(),
+            names_match,
             parameter.value_type.binding_kind() == supplied_kind,
         ) {
             decision::ParameterBindingDecision::Missing => {
-                return Err(BindError::MissingParameter(parameter.name.as_str().to_owned()));
+                return Err(BindError::MissingParameter(
+                    parameter.name.as_str().to_owned(),
+                ));
             }
             decision::ParameterBindingDecision::Unexpected => {
-                return Err(BindError::UnexpectedParameter(parameter.name.as_str().to_owned()));
+                return Err(BindError::UnexpectedParameter(
+                    parameter.name.as_str().to_owned(),
+                ));
             }
             decision::ParameterBindingDecision::WrongType => {
                 return Err(BindError::WrongType(parameter.name.as_str().to_owned()));
             }
             decision::ParameterBindingDecision::Bound => {
-                if let Some(value) = supplied_value { scalars.push(value.to_scalar()); }
+                if let Some(value) = supplied_value {
+                    scalars.push(value.to_scalar());
+                }
             }
         }
     }
@@ -721,7 +920,10 @@ pub async fn run_named_query(
 ) -> Result<QueryOutcome, NamedQueryRunError> {
     validate_catalog_definitions(catalog.definitions, catalog.schema)
         .map_err(NamedQueryRunError::Validation)?;
-    let definition = catalog.definitions.iter().find(|definition| definition.id() == id)
+    let definition = catalog
+        .definitions
+        .iter()
+        .find(|definition| definition.id() == id)
         .ok_or(NamedQueryRunError::UnknownId(id))?;
     let validated = ValidatedNamedQuery { definition };
     run_validated_named_query(&validated, supplied, tables, budget, cancel).await

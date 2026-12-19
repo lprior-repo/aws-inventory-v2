@@ -37,10 +37,7 @@ pub enum ConversionError {
 #[cfg_attr(flux, flux::sig(fn(requested: CapacityDimension, indexed: CapacityDimension) -> bool[requested == indexed]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures matches == (requested == indexed),))]
-pub(super) fn dimension_matches(
-    requested: CapacityDimension,
-    indexed: CapacityDimension,
-) -> bool {
+pub(super) fn dimension_matches(requested: CapacityDimension, indexed: CapacityDimension) -> bool {
     requested == indexed
 }
 
@@ -280,7 +277,9 @@ pub(super) fn capacity_quantity(
         && right as int % result->Ok_0 as int == 0,
 ))]
 pub(super) fn greatest_common_divisor(left: i128, right: i128) -> Result<i128, ConversionError> {
-    if left == 0 { return Ok(right); }
+    if left == 0 {
+        return Ok(right);
+    }
     let mut candidate_left = left;
     let mut candidate_right = right;
     #[cfg_attr(inventory_verus, verus_spec(
@@ -320,7 +319,10 @@ mod tests {
             ("Concurrency", Some(CapacityDimension::Concurrency)),
             ("Cache", Some(CapacityDimension::Cache)),
             ("Inference", Some(CapacityDimension::Inference)),
-            ("DatabaseThroughput", Some(CapacityDimension::DatabaseThroughput)),
+            (
+                "DatabaseThroughput",
+                Some(CapacityDimension::DatabaseThroughput),
+            ),
             ("Requests", None),
             ("Quantum", None),
         ];
@@ -329,22 +331,46 @@ mod tests {
         }
         assert_eq!(classify_indexed_unit("Requests"), IndexedUnit::Requests);
         assert_eq!(classify_indexed_unit("Quantum"), IndexedUnit::Other);
-        assert!(!dimension_matches(CapacityDimension::Concurrency, CapacityDimension::Cache));
+        assert!(!dimension_matches(
+            CapacityDimension::Concurrency,
+            CapacityDimension::Cache
+        ));
     }
 
     #[test]
     fn capacity_conversion_uses_checked_exact_integer_arithmetic() {
-        assert_eq!(capacity_quantity(10_000_000_000, 3_600, 1, 1), Ok(10_000_000_000));
-        assert_eq!(capacity_quantity(10_000_000_000, 1_800, 2, 1), Ok(10_000_000_000));
-        assert_eq!(capacity_quantity(10_000_000_000, 1, 3_600, 1), Ok(10_000_000_000));
+        assert_eq!(
+            capacity_quantity(10_000_000_000, 3_600, 1, 1),
+            Ok(10_000_000_000)
+        );
+        assert_eq!(
+            capacity_quantity(10_000_000_000, 1_800, 2, 1),
+            Ok(10_000_000_000)
+        );
+        assert_eq!(
+            capacity_quantity(10_000_000_000, 1, 3_600, 1),
+            Ok(10_000_000_000)
+        );
         assert_eq!(
             capacity_quantity(10_000_000_000, 3_600, u64::MAX, u64::MAX),
             Ok(10_000_000_000),
         );
-        assert_eq!(capacity_quantity(1, 1, 1, 1), Err(super::ConversionError::Inexact));
-        assert_eq!(capacity_quantity(-1, 3_600, 1, 1), Err(super::ConversionError::NegativeCapacity));
-        assert_eq!(capacity_quantity(1, 0, 1, 1), Err(super::ConversionError::InvalidDuration));
-        assert_eq!(capacity_quantity(1, 3_600, 0, 1), Err(super::ConversionError::InvalidFactor));
+        assert_eq!(
+            capacity_quantity(1, 1, 1, 1),
+            Err(super::ConversionError::Inexact)
+        );
+        assert_eq!(
+            capacity_quantity(-1, 3_600, 1, 1),
+            Err(super::ConversionError::NegativeCapacity)
+        );
+        assert_eq!(
+            capacity_quantity(1, 0, 1, 1),
+            Err(super::ConversionError::InvalidDuration)
+        );
+        assert_eq!(
+            capacity_quantity(1, 3_600, 0, 1),
+            Err(super::ConversionError::InvalidFactor)
+        );
         assert_eq!(
             capacity_quantity(i128::MAX, i64::MAX, u64::MAX, 1),
             Err(super::ConversionError::Overflow)

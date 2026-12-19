@@ -1,8 +1,8 @@
-use super::{
-    CloudFormationIngestError, CloudFormationSnapshotPageSet, PageTerminalEvidence,
-    SnapshotPageEvidence, MAX_CLOUDFORMATION_SNAPSHOT_PAGES,
-};
 use super::super::cloudformation_stack::StackStatus;
+use super::{
+    CloudFormationIngestError, CloudFormationSnapshotPageSet, MAX_CLOUDFORMATION_SNAPSHOT_PAGES,
+    PageTerminalEvidence, SnapshotPageEvidence,
+};
 use inventory_core::inventory::{Region, ScopeOutcome};
 use serde_json::{Value, json};
 
@@ -44,8 +44,8 @@ fn absent_snapshot_evidence_is_unobserved() -> Result<(), Box<dyn std::error::Er
 }
 
 #[test]
-fn terminal_snapshot_page_is_parsed_as_complete_coverage(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn terminal_snapshot_page_is_parsed_as_complete_coverage() -> Result<(), Box<dyn std::error::Error>>
+{
     let response = response(FIRST_STACK_ID, None);
     let evidence = [SnapshotPageEvidence::Succeeded {
         request_token: None,
@@ -62,15 +62,18 @@ fn terminal_snapshot_page_is_parsed_as_complete_coverage(
     assert_eq!(page_set.pages()[0].next_token(), None);
     assert_eq!(page_set.stacks().count(), 1);
     assert_eq!(
-        page_set.stacks().next().map(|stack| stack.stack_id().as_str()),
+        page_set
+            .stacks()
+            .next()
+            .map(|stack| stack.stack_id().as_str()),
         Some(FIRST_STACK_ID)
     );
     Ok(())
 }
 
 #[test]
-fn failed_followup_retains_successful_stacks_without_reusing_complete_coverage(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn failed_followup_retains_successful_stacks_without_reusing_complete_coverage()
+-> Result<(), Box<dyn std::error::Error>> {
     let complete_response = response_with_status(FIRST_STACK_ID, "CREATE_COMPLETE", None);
     let complete_evidence = [SnapshotPageEvidence::Succeeded {
         request_token: None,
@@ -96,11 +99,7 @@ fn failed_followup_retains_successful_stacks_without_reusing_complete_coverage(
                 stack.status().clone(),
             )
         }),
-        Some((
-            FIRST_STACK_ID,
-            Some("first"),
-            StackStatus::CreateComplete
-        ))
+        Some((FIRST_STACK_ID, Some("first"), StackStatus::CreateComplete))
     );
 
     let first_response = response_with_status(FIRST_STACK_ID, "UPDATE_IN_PROGRESS", Some("page-2"));
@@ -120,8 +119,7 @@ fn failed_followup_retains_successful_stacks_without_reusing_complete_coverage(
             request_token: Some("page-3"),
         },
     ];
-    let failed =
-        CloudFormationSnapshotPageSet::from_evidence(region()?, Some(&failed_evidence))?;
+    let failed = CloudFormationSnapshotPageSet::from_evidence(region()?, Some(&failed_evidence))?;
 
     assert_eq!(failed.coverage(), ScopeOutcome::Failed);
     assert_eq!(failed.evidence_count(), 3);
@@ -137,11 +135,7 @@ fn failed_followup_retains_successful_stacks_without_reusing_complete_coverage(
                 stack.status().clone(),
             )
         }),
-        Some((
-            FIRST_STACK_ID,
-            Some("first"),
-            StackStatus::UpdateInProgress
-        ))
+        Some((FIRST_STACK_ID, Some("first"), StackStatus::UpdateInProgress))
     );
     assert_eq!(
         failed_stacks.next().map(|stack| {
@@ -151,11 +145,7 @@ fn failed_followup_retains_successful_stacks_without_reusing_complete_coverage(
                 stack.status().clone(),
             )
         }),
-        Some((
-            SECOND_STACK_ID,
-            Some("second"),
-            StackStatus::DeleteFailed
-        ))
+        Some((SECOND_STACK_ID, Some("second"), StackStatus::DeleteFailed))
     );
     assert_eq!(failed_stacks.next(), None);
     assert_eq!(complete.coverage(), ScopeOutcome::Complete);
@@ -168,18 +158,14 @@ fn failed_followup_retains_successful_stacks_without_reusing_complete_coverage(
                 stack.status().clone(),
             )
         }),
-        Some((
-            FIRST_STACK_ID,
-            Some("first"),
-            StackStatus::CreateComplete
-        ))
+        Some((FIRST_STACK_ID, Some("first"), StackStatus::CreateComplete))
     );
     Ok(())
 }
 
 #[test]
-fn successful_pages_follow_tokens_and_preserve_record_order(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn successful_pages_follow_tokens_and_preserve_record_order()
+-> Result<(), Box<dyn std::error::Error>> {
     let first_response = response(FIRST_STACK_ID, Some("page-2"));
     let second_response = response(SECOND_STACK_ID, None);
     let evidence = [
@@ -203,15 +189,21 @@ fn successful_pages_follow_tokens_and_preserve_record_order(
     assert_eq!(page_set.pages().len(), 2);
     assert_eq!(page_set.pages()[0].next_token(), Some("page-2"));
     assert_eq!(page_set.pages()[1].next_token(), None);
-    assert_eq!(stacks.next().map(|stack| stack.stack_id().as_str()), Some(FIRST_STACK_ID));
-    assert_eq!(stacks.next().map(|stack| stack.stack_id().as_str()), Some(SECOND_STACK_ID));
+    assert_eq!(
+        stacks.next().map(|stack| stack.stack_id().as_str()),
+        Some(FIRST_STACK_ID)
+    );
+    assert_eq!(
+        stacks.next().map(|stack| stack.stack_id().as_str()),
+        Some(SECOND_STACK_ID)
+    );
     assert_eq!(stacks.next(), None);
     Ok(())
 }
 
 #[test]
-fn successful_nonterminal_page_reports_partial_coverage(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn successful_nonterminal_page_reports_partial_coverage() -> Result<(), Box<dyn std::error::Error>>
+{
     let response = response(FIRST_STACK_ID, Some("page-2"));
     let evidence = [SnapshotPageEvidence::Succeeded {
         request_token: None,
@@ -227,15 +219,18 @@ fn successful_nonterminal_page_reports_partial_coverage(
     assert_eq!(page_set.pages().len(), 1);
     assert_eq!(page_set.pages()[0].next_token(), Some("page-2"));
     assert_eq!(
-        page_set.stacks().next().map(|stack| stack.stack_id().as_str()),
+        page_set
+            .stacks()
+            .next()
+            .map(|stack| stack.stack_id().as_str()),
         Some(FIRST_STACK_ID)
     );
     Ok(())
 }
 
 #[test]
-fn second_successful_page_must_use_the_previous_response_token(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn second_successful_page_must_use_the_previous_response_token()
+-> Result<(), Box<dyn std::error::Error>> {
     let first_response = response(FIRST_STACK_ID, Some("page-2"));
     let second_response = response(SECOND_STACK_ID, None);
     let evidence = [
@@ -259,8 +254,8 @@ fn second_successful_page_must_use_the_previous_response_token(
 }
 
 #[test]
-fn caller_terminal_claim_must_match_the_parsed_next_token(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn caller_terminal_claim_must_match_the_parsed_next_token() -> Result<(), Box<dyn std::error::Error>>
+{
     let response = response(FIRST_STACK_ID, Some("page-2"));
     let evidence = [SnapshotPageEvidence::Succeeded {
         request_token: None,
@@ -276,8 +271,8 @@ fn caller_terminal_claim_must_match_the_parsed_next_token(
 }
 
 #[test]
-fn page_limit_accepts_1024_valid_pages_and_rejects_1025_evidence_entries(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn page_limit_accepts_1024_valid_pages_and_rejects_1025_evidence_entries()
+-> Result<(), Box<dyn std::error::Error>> {
     let tokens: Vec<String> = (0..MAX_CLOUDFORMATION_SNAPSHOT_PAGES - 1)
         .map(|index| format!("page-{index}"))
         .collect();
@@ -309,7 +304,10 @@ fn page_limit_accepts_1024_valid_pages_and_rejects_1025_evidence_entries(
 
     assert_eq!(page_set.evidence_count(), MAX_CLOUDFORMATION_SNAPSHOT_PAGES);
     assert_eq!(page_set.pages().len(), MAX_CLOUDFORMATION_SNAPSHOT_PAGES);
-    assert_eq!(page_set.terminal_page(), Some(MAX_CLOUDFORMATION_SNAPSHOT_PAGES - 1));
+    assert_eq!(
+        page_set.terminal_page(),
+        Some(MAX_CLOUDFORMATION_SNAPSHOT_PAGES - 1)
+    );
     assert_eq!(page_set.coverage(), ScopeOutcome::Complete);
 
     let oversized: Vec<SnapshotPageEvidence<'_>> = (0..=MAX_CLOUDFORMATION_SNAPSHOT_PAGES)

@@ -115,7 +115,10 @@ impl<'a, 'g> AggregatedView<'a, 'g> {
         AggregationProjection::new(self)
     }
 
-    pub fn publish(&self, publication: &mut AggregationPublication<'a, 'g>) -> Result<(), AggregateError> {
+    pub fn publish(
+        &self,
+        publication: &mut AggregationPublication<'a, 'g>,
+    ) -> Result<(), AggregateError> {
         publication.publish(self)
     }
 }
@@ -258,8 +261,10 @@ impl<'v, 'a, 'g> AggregationProjection<'v, 'a, 'g> {
                 crate::snapshot::s05::Resolution::Resolved(target)
                     if edge.resolution() == ResolutionStatus::VerifiedResolved =>
                 {
-                    Some(projection_index(view.items(), endpoint_identity(*target))
-                        .ok_or(AggregateError::GraphRejected)?)
+                    Some(
+                        projection_index(view.items(), endpoint_identity(*target))
+                            .ok_or(AggregateError::GraphRejected)?,
+                    )
                 }
                 _ => None,
             };
@@ -277,7 +282,6 @@ impl<'v, 'a, 'g> AggregationProjection<'v, 'a, 'g> {
         })
     }
 }
-
 
 fn endpoint_identity(
     endpoint: crate::snapshot::s05::Endpoint<'_>,
@@ -383,12 +387,13 @@ pub fn aggregate_view<'a, 'g>(
         let member_count = end
             .checked_sub(cursor)
             .ok_or(AggregateError::GraphRejected)?;
-        let unresolved_sources = if decision::threshold_admitted(member_count, policy.member_threshold) {
-            unresolved_for_scope(view.edges(), nodes, cursor, end)
-                .ok_or(AggregateError::GraphRejected)?
-        } else {
-            0
-        };
+        let unresolved_sources =
+            if decision::threshold_admitted(member_count, policy.member_threshold) {
+                unresolved_for_scope(view.edges(), nodes, cursor, end)
+                    .ok_or(AggregateError::GraphRejected)?
+            } else {
+                0
+            };
         let incomplete_coverage = view.coverage() != SnapshotCoverage::Complete;
         let Some(step) = decision::production_projection_step(
             cursor,
@@ -458,13 +463,9 @@ fn validate_budget(
     let mut output_nodes = 0usize;
     while cursor < nodes.len() {
         let end = scope_end(nodes, cursor);
-        let Some(step) = decision::production_projection_step(
-            cursor,
-            end,
-            policy.member_threshold,
-            0,
-            false,
-        ) else {
+        let Some(step) =
+            decision::production_projection_step(cursor, end, policy.member_threshold, 0, false)
+        else {
             return Err(AggregateError::GraphRejected);
         };
         output_nodes = output_nodes
@@ -520,10 +521,7 @@ fn unresolved_for_scope(
     Some(unresolved_for_group(edges, members))
 }
 
-fn unresolved_for_group(
-    edges: &[&ReferenceOutcome<'_>],
-    members: &[&ResourceKey],
-) -> usize {
+fn unresolved_for_group(edges: &[&ReferenceOutcome<'_>], members: &[&ResourceKey]) -> usize {
     edges
         .iter()
         .filter(|edge| {
@@ -554,4 +552,3 @@ fn endpoint_in_group(
         })
         .is_ok()
 }
-

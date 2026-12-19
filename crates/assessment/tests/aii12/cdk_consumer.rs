@@ -1,9 +1,10 @@
 use std::{error::Error, fmt::Write as _};
 
+use super::{REPOSITORY, source};
 use inventory_assessment::iac::cdk_assembly::{ArtifactFile, declared_stacks};
 use inventory_assessment::iac::cdk_declarations::{
-    AssemblyCoverage::{self, Complete, Partial}, AssemblyDeclarations, DeclarationError,
-    extract_declarations,
+    AssemblyCoverage::{self, Complete, Partial},
+    AssemblyDeclarations, DeclarationError, extract_declarations,
 };
 use inventory_assessment::iac::cloudformation_resources::{PhysicalId, TemplateError};
 use inventory_assessment::iac::declared_config::{
@@ -14,7 +15,6 @@ use inventory_assessment::iac::git_source::{SourceKey, SourceKind, SourceProvena
 use inventory_assessment::iac::source_association::{
     DeclarationAssociation, visit_cdk_associations, visit_cloudformation_associations,
 };
-use super::{REPOSITORY, source};
 static MALFORMED: DeclarationError = DeclarationError::Template(TemplateError::MalformedJson);
 static TEMPLATE_LIMIT: DeclarationError = DeclarationError::Template(TemplateError::LimitExceeded);
 
@@ -92,7 +92,13 @@ fn cdk_public_preview_uses_the_manifest_artifact_and_recovers_after_substitution
     assert_eq!(stack.artifact.template_path.as_str(), path);
     assert_eq!(stack.resources.len(), 1);
     assert_eq!(stack.resources[0].logical_id.as_str(), "Data");
-    assert_eq!(stack.resources[0].physical_id.as_ref().map(PhysicalId::as_str), Some("old-data"));
+    assert_eq!(
+        stack.resources[0]
+            .physical_id
+            .as_ref()
+            .map(PhysicalId::as_str),
+        Some("old-data")
+    );
 
     let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Cdk {
         manifest,
@@ -119,7 +125,10 @@ fn cdk_public_preview_uses_the_manifest_artifact_and_recovers_after_substitution
     let [substituted_stack] = substituted_stacks.as_ref() else {
         return Err("expected one substituted CDK stack".into());
     };
-    assert_eq!(substituted_stack.artifact.template_path.as_str(), substituted_path);
+    assert_eq!(
+        substituted_stack.artifact.template_path.as_str(),
+        substituted_path
+    );
     let substituted_previews = preview_declared_configurations(DeclaredConfigPreviewInput::Cdk {
         manifest: substituted_manifest,
         files: &substituted_files,
@@ -175,12 +184,7 @@ fn cdk_tagged_declaration_rejects_unrelated_source_substitution_and_recovers()
         storage_path,
         SourceKind::CloudFormation,
     )?;
-    let exact = source(
-        REPOSITORY,
-        revision,
-        other_path,
-        SourceKind::CloudFormation,
-    )?;
+    let exact = source(REPOSITORY, revision, other_path, SourceKind::CloudFormation)?;
     assert_template_association(
         files[0].bytes,
         artifact_key,
@@ -188,13 +192,7 @@ fn cdk_tagged_declaration_rejects_unrelated_source_substitution_and_recovers()
         &expected,
         false,
     )?;
-    assert_template_association(
-        files[0].bytes,
-        artifact_key,
-        Some(&exact),
-        &expected,
-        true,
-    )?;
+    assert_template_association(files[0].bytes, artifact_key, Some(&exact), &expected, true)?;
 
     Ok(())
 }
@@ -209,12 +207,17 @@ fn parsed_cdk_declaration_links_only_matching_cdk_provenance() -> Result<(), Box
     }];
     let report = extract_declarations(manifest, &files)?;
     let mut declarations = report.declarations();
-    let declaration = declarations.next().ok_or("missing parsed CDK declaration")?;
+    let declaration = declarations
+        .next()
+        .ok_or("missing parsed CDK declaration")?;
     assert!(declarations.next().is_none());
     assert_eq!(declaration.artifact_id, "App");
     assert_eq!(declaration.template_path, path);
     assert_eq!(declaration.resource.logical_id.as_str(), "Events");
-    assert_eq!(declaration.resource.resource_type.as_str(), "AWS::SQS::Queue");
+    assert_eq!(
+        declaration.resource.resource_type.as_str(),
+        "AWS::SQS::Queue"
+    );
 
     let revision = "0123456789abcdef0123456789abcdef01234567";
     let exact_cdk_source = source(REPOSITORY, revision, path, SourceKind::Cdk)?;
@@ -230,7 +233,10 @@ fn parsed_cdk_declaration_links_only_matching_cdk_provenance() -> Result<(), Box
             };
             assert_eq!(linked.declaration(), declaration.resource);
             assert_eq!(linked.declaration().logical_id.as_str(), "Events");
-            assert_eq!(linked.declaration().resource_type.as_str(), "AWS::SQS::Queue");
+            assert_eq!(
+                linked.declaration().resource_type.as_str(),
+                "AWS::SQS::Queue"
+            );
             assert_eq!(linked.source().path, declaration.template_path);
             assert_eq!(linked.source().repository, REPOSITORY);
             assert_eq!(linked.source().revision, revision);
@@ -351,8 +357,8 @@ fn parsed_cdk_declaration_links_only_matching_cdk_provenance() -> Result<(), Box
 }
 
 #[test]
-fn cdk_associations_bind_each_stack_template_to_its_exact_provenance()
--> Result<(), Box<dyn Error>> {
+fn cdk_associations_bind_each_stack_template_to_its_exact_provenance() -> Result<(), Box<dyn Error>>
+{
     let manifest = br#"{"artifacts":{"App":{"type":"aws:cloudformation:stack","properties":{"templateFile":"templates/app.json"}},"Db":{"type":"aws:cloudformation:stack","properties":{"templateFile":"templates/db.json"}}}}"#;
     let app_path = "templates/app.json";
     let db_path = "templates/db.json";
@@ -404,7 +410,12 @@ fn cdk_associations_bind_each_stack_template_to_its_exact_provenance()
     )?;
     assert!(app_seen && db_seen);
 
-    let unrelated_db = source(REPOSITORY, revision, "templates/other.json", SourceKind::Cdk)?;
+    let unrelated_db = source(
+        REPOSITORY,
+        revision,
+        "templates/other.json",
+        SourceKind::Cdk,
+    )?;
     app_seen = false;
     db_seen = false;
     visit_cdk_associations(
@@ -440,17 +451,19 @@ fn cdk_associations_bind_each_stack_template_to_its_exact_provenance()
         revision,
         &[app_source, db_source],
         |association| match association {
-            DeclarationAssociation::SourceLinked(linked) => match linked.declaration().logical_id.as_str() {
-                "Bucket" => {
-                    assert_eq!(linked.source().path, app_path);
-                    app_seen = true;
+            DeclarationAssociation::SourceLinked(linked) => {
+                match linked.declaration().logical_id.as_str() {
+                    "Bucket" => {
+                        assert_eq!(linked.source().path, app_path);
+                        app_seen = true;
+                    }
+                    "Queue" => {
+                        assert_eq!(linked.source().path, db_path);
+                        db_seen = true;
+                    }
+                    other => panic!("unexpected CDK declaration {other}"),
                 }
-                "Queue" => {
-                    assert_eq!(linked.source().path, db_path);
-                    db_seen = true;
-                }
-                other => panic!("unexpected CDK declaration {other}"),
-            },
+            }
             DeclarationAssociation::SourceUnknown { .. } => {
                 panic!("exact CDK provenance did not recover after a rejected artifact");
             }
@@ -602,7 +615,10 @@ fn assert_template_association(
             let Some(index) = expected.iter().position(|expected| *expected == identity) else {
                 panic!("CDK manifest association had an unexpected declaration");
             };
-            assert!(!matched[index], "CDK manifest association duplicated a declaration");
+            assert!(
+                !matched[index],
+                "CDK manifest association duplicated a declaration"
+            );
             matched[index] = true;
             callback_count += 1;
         },
@@ -640,10 +656,7 @@ fn assert_manifest_template_association(
         provenance_path,
         SourceKind::CloudFormation,
     )?;
-    let expected = [
-        ("Data", "AWS::S3::Bucket"),
-        ("Events", "AWS::SQS::Queue"),
-    ];
+    let expected = [("Data", "AWS::S3::Bucket"), ("Events", "AWS::SQS::Queue")];
     assert_eq!(stack.resources.len(), expected.len());
     assert_template_association(
         template.bytes,
@@ -705,8 +718,8 @@ fn cdk_source_report_preserves_healthy_stacks_at_aggregate_limit_and_recovers()
 -> Result<(), Box<dyn Error>> {
     const TEMPLATE_BYTES: usize = 1_048_576;
     let ids = [
-        "S00", "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10",
-        "S11", "S12", "S13", "S14", "S15", "S16",
+        "S00", "S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10", "S11", "S12",
+        "S13", "S14", "S15", "S16",
     ];
     let [healthy @ .., limited] = ids;
     let path = "templates/shared.json";

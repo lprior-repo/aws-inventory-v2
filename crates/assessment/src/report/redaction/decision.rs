@@ -129,7 +129,9 @@ pub struct AppliedRedactions {
 
 impl AppliedRedactions {
     pub(crate) const fn from_mask(mask: u8) -> Self {
-        Self { mask: mask & ALL_CATEGORIES }
+        Self {
+            mask: mask & ALL_CATEGORIES,
+        }
     }
 
     pub const fn category_mask(self) -> u8 {

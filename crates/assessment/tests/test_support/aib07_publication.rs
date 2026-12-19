@@ -1,11 +1,11 @@
 use inventory_assessment::evidence::view::ViewBuilder;
-use inventory_assessment::report::json::{
-    JsonError, decode as decode_assessment_json, encode as encode_assessment_json,
-};
 use inventory_assessment::finance::attribution_coverage::{
     AttributionCoverage, AttributionCoverageState,
 };
 use inventory_assessment::maps::graph::SnapshotCoverage;
+use inventory_assessment::report::json::{
+    JsonError, decode as decode_assessment_json, encode as encode_assessment_json,
+};
 use serde_json::Value;
 use std::error::Error;
 
@@ -24,7 +24,9 @@ pub(super) fn assert_published_coverage(
     builder.publish_finance_attribution(coverage)?;
     let encoded = encode_assessment_json(&builder.finish())?;
     let decoded = decode_assessment_json(&encoded)?;
-    let report = decoded.finance_attribution().ok_or("published finance coverage missing")?;
+    let report = decoded
+        .finance_attribution()
+        .ok_or("published finance coverage missing")?;
     assert_published_report(report, coverage, expected)?;
     assert_extensions_round_trip(&decoded)?;
     Ok(())
@@ -37,16 +39,24 @@ pub(super) fn assert_published_report(
 ) -> Result<(), Box<dyn Error>> {
     assert_summary(report, coverage, expected)?;
     assert_source(report, coverage, expected)?;
-    let keys = report.get("keys").and_then(Value::as_array).ok_or("published key totals missing")?;
+    let keys = report
+        .get("keys")
+        .and_then(Value::as_array)
+        .ok_or("published key totals missing")?;
     assert_keys(report, keys, coverage, expected)
 }
 
 fn sum_coverage(
     coverage: &AttributionCoverage<'_, '_, '_>,
-    select: impl Fn(&inventory_assessment::finance::attribution_coverage::BillKeyCoverage<'_>) -> inventory_assessment::prices::p01::Money,
+    select: impl Fn(
+        &inventory_assessment::finance::attribution_coverage::BillKeyCoverage<'_>,
+    ) -> inventory_assessment::prices::p01::Money,
 ) -> Result<inventory_assessment::prices::p01::Money, Box<dyn Error>> {
     coverage.key_totals().iter().try_fold(
-        inventory_assessment::prices::p01::Money::new(0, inventory_assessment::prices::p01::Currency::USD),
+        inventory_assessment::prices::p01::Money::new(
+            0,
+            inventory_assessment::prices::p01::Currency::USD,
+        ),
         |total, key| Ok(total.checked_add(select(key))?),
     )
 }
@@ -76,7 +86,10 @@ pub(super) fn assert_extensions_round_trip(
     })?;
     assert_invalid_finance_field(&document, "finance_attribution.graph_coverage", |report| {
         if let Some(object) = report.as_object_mut() {
-            object.insert("graph_coverage".to_owned(), Value::String("nonsense".to_owned()));
+            object.insert(
+                "graph_coverage".to_owned(),
+                Value::String("nonsense".to_owned()),
+            );
         }
     })?;
     if document
@@ -93,7 +106,10 @@ pub(super) fn assert_extensions_round_trip(
         })?;
         assert_invalid_finance_field(&document, "finance_attribution.source", |report| {
             if let Some(source) = report.get_mut("source").and_then(Value::as_object_mut) {
-                source.insert("graph_coverage".to_owned(), Value::String("nonsense".to_owned()));
+                source.insert(
+                    "graph_coverage".to_owned(),
+                    Value::String("nonsense".to_owned()),
+                );
             }
         })?;
     }
@@ -113,7 +129,10 @@ pub(super) fn assert_extensions_round_trip(
                 _ => "complete",
             };
             if let Some(source) = report.get_mut("source").and_then(Value::as_object_mut) {
-                source.insert("graph_coverage".to_owned(), Value::String(nested.to_owned()));
+                source.insert(
+                    "graph_coverage".to_owned(),
+                    Value::String(nested.to_owned()),
+                );
             }
         })?;
     }
@@ -130,7 +149,10 @@ pub(super) fn assert_extensions_round_trip(
         .ok_or("published matched count is not an integer")?;
     evidence.insert(
         "matched_lines".to_owned(),
-        matched.checked_add(1).ok_or("published matched count overflowed")?.into(),
+        matched
+            .checked_add(1)
+            .ok_or("published matched count overflowed")?
+            .into(),
     );
     assert!(matches!(
         decode_assessment_json(&inconsistent.to_string()),
@@ -168,19 +190,31 @@ fn assert_summary(
         _ => return Err("unknown attribution coverage state".into()),
     };
     assert_eq!(report.get("state").and_then(Value::as_str), Some(state));
-    let evidence = report.get("evidence").and_then(Value::as_object).ok_or("published evidence missing")?;
+    let evidence = report
+        .get("evidence")
+        .and_then(Value::as_object)
+        .ok_or("published evidence missing")?;
     let counts = coverage.evidence();
-    let expected_lines = expected.1.checked_add(expected.2).ok_or("expected line count overflowed")?;
+    let expected_lines = expected
+        .1
+        .checked_add(expected.2)
+        .ok_or("expected line count overflowed")?;
     assert_eq!(counts.observed_lines(), expected_lines);
     for (field, count) in [
         ("observed_lines", counts.observed_lines()),
         ("matched_lines", expected.1),
         ("unresolved_lines", expected.2),
     ] {
-        assert_eq!(evidence.get(field).and_then(Value::as_u64), Some(u64::try_from(count)?));
+        assert_eq!(
+            evidence.get(field).and_then(Value::as_u64),
+            Some(u64::try_from(count)?)
+        );
     }
     let complete = (counts.observed_lines() > 0).then_some(expected.2 == 0);
-    assert_eq!(report.get("complete_attribution").and_then(Value::as_bool), complete);
+    assert_eq!(
+        report.get("complete_attribution").and_then(Value::as_bool),
+        complete
+    );
     Ok(())
 }
 
@@ -190,7 +224,10 @@ fn assert_source(
     expected: (AttributionCoverageState, usize, usize, i128, i128, i128),
 ) -> Result<(), Box<dyn Error>> {
     let graph_coverage = coverage.graph_coverage();
-    let source = report.get("source").and_then(Value::as_object).ok_or("published source missing")?;
+    let source = report
+        .get("source")
+        .and_then(Value::as_object)
+        .ok_or("published source missing")?;
     if coverage.evidence().observed_lines() == 0 {
         return assert_empty_source(report, source, coverage);
     }
@@ -202,9 +239,17 @@ fn assert_empty_source(
     source: &serde_json::Map<String, Value>,
     coverage: &AttributionCoverage<'_, '_, '_>,
 ) -> Result<(), Box<dyn Error>> {
-    assert_eq!(source.get("kind").and_then(Value::as_str), Some("observed_empty"));
-    assert_eq!(source.get("file_id").and_then(Value::as_str), coverage.observed_empty_file_id());
-    let checksum = coverage.observed_empty_checksum().ok_or("observed-empty checksum missing")?;
+    assert_eq!(
+        source.get("kind").and_then(Value::as_str),
+        Some("observed_empty")
+    );
+    assert_eq!(
+        source.get("file_id").and_then(Value::as_str),
+        coverage.observed_empty_file_id()
+    );
+    let checksum = coverage
+        .observed_empty_checksum()
+        .ok_or("observed-empty checksum missing")?;
     assert_eq!(source.get("checksum"), Some(&serde_json::json!(checksum)));
     assert_eq!(report.get("graph_coverage"), Some(&Value::Null));
     Ok(())
@@ -217,22 +262,45 @@ fn assert_reconciled_source(
     graph_coverage: Option<SnapshotCoverage>,
     expected: (AttributionCoverageState, usize, usize, i128, i128, i128),
 ) -> Result<(), Box<dyn Error>> {
-    assert_eq!(source.get("kind").and_then(Value::as_str), Some("reconciled"));
-    assert_eq!(source.get("status").and_then(Value::as_str), Some("provisional_unverified"));
-    assert_eq!(source.get("qualification").and_then(Value::as_str), Some("validated_cur_rows_without_authenticated_source"));
-    assert_eq!(source.get("provisional").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        source.get("kind").and_then(Value::as_str),
+        Some("reconciled")
+    );
+    assert_eq!(
+        source.get("status").and_then(Value::as_str),
+        Some("provisional_unverified")
+    );
+    assert_eq!(
+        source.get("qualification").and_then(Value::as_str),
+        Some("validated_cur_rows_without_authenticated_source")
+    );
+    assert_eq!(
+        source.get("provisional").and_then(Value::as_bool),
+        Some(true)
+    );
     let expected_graph = match graph_coverage {
         Some(SnapshotCoverage::Complete) => "complete",
         Some(SnapshotCoverage::Partial) => "partial",
         _ => return Err("reconciled coverage is missing a supported graph status".into()),
     };
-    assert_eq!(report.get("graph_coverage").and_then(Value::as_str), Some(expected_graph));
-    let files = source.get("files").and_then(Value::as_array).ok_or("published source files missing")?;
+    assert_eq!(
+        report.get("graph_coverage").and_then(Value::as_str),
+        Some(expected_graph)
+    );
+    let files = source
+        .get("files")
+        .and_then(Value::as_array)
+        .ok_or("published source files missing")?;
     assert_eq!(files.len(), 1);
     let file = files.first().ok_or("published source file missing")?;
-    assert_eq!(file.get("checksum").and_then(Value::as_array).map(Vec::len), Some(32));
+    assert_eq!(
+        file.get("checksum").and_then(Value::as_array).map(Vec::len),
+        Some(32)
+    );
     assert_expected_source_rows(file, expected)?;
-    let source_bill = coverage.source_bill().ok_or("reconciled source bill missing")?;
+    let source_bill = coverage
+        .source_bill()
+        .ok_or("reconciled source bill missing")?;
     assert_source_files(files, source_bill)?;
     assert_inconsistent_evidence_rejected(report)
 }
@@ -241,7 +309,10 @@ fn assert_expected_source_rows(
     file: &Value,
     expected: (AttributionCoverageState, usize, usize, i128, i128, i128),
 ) -> Result<(), Box<dyn Error>> {
-    let expected_rows = expected.1.checked_add(expected.2).ok_or("expected row count overflowed")?;
+    let expected_rows = expected
+        .1
+        .checked_add(expected.2)
+        .ok_or("expected row count overflowed")?;
     assert_source_rows(file, expected_rows)
 }
 
@@ -251,9 +322,17 @@ fn assert_source_files(
 ) -> Result<(), Box<dyn Error>> {
     assert_eq!(files.len(), bill.source_evidence().len());
     for (index, file) in files.iter().enumerate() {
-        let (evidence, source_rows) = bill.source_rows(index).ok_or("source file evidence missing")?;
-        assert_eq!(file.get("checksum"), Some(&serde_json::json!(evidence.content_checksum())));
-        assert_eq!(file.get("source_rows"), Some(&serde_json::json!(source_rows)));
+        let (evidence, source_rows) = bill
+            .source_rows(index)
+            .ok_or("source file evidence missing")?;
+        assert_eq!(
+            file.get("checksum"),
+            Some(&serde_json::json!(evidence.content_checksum()))
+        );
+        assert_eq!(
+            file.get("source_rows"),
+            Some(&serde_json::json!(source_rows))
+        );
     }
     Ok(())
 }
@@ -270,7 +349,10 @@ fn assert_inconsistent_evidence_rejected(report: &Value) -> Result<(), Box<dyn E
         .ok_or("published matched count is not an integer")?;
     evidence.insert(
         "matched_lines".to_owned(),
-        matched.checked_add(1).ok_or("published matched count overflowed")?.into(),
+        matched
+            .checked_add(1)
+            .ok_or("published matched count overflowed")?
+            .into(),
     );
     assert!(matches!(
         decode_assessment_json(&finance_test_document(inconsistent)?),
@@ -291,11 +373,16 @@ fn finance_test_document(report: Value) -> Result<String, Box<dyn Error>> {
 }
 
 fn assert_source_rows(file: &Value, expected_count: usize) -> Result<(), Box<dyn Error>> {
-    let rows = file.get("source_rows").and_then(Value::as_array).ok_or("published source rows missing")?;
+    let rows = file
+        .get("source_rows")
+        .and_then(Value::as_array)
+        .ok_or("published source rows missing")?;
     assert_eq!(rows.len(), expected_count);
     let mut previous = None;
     for row in rows {
-        let number = row.as_u64().ok_or("published source row is not an integer")?;
+        let number = row
+            .as_u64()
+            .ok_or("published source row is not an integer")?;
         assert!(previous.is_none_or(|prior| prior < number));
         previous = Some(number);
     }
@@ -333,7 +420,10 @@ fn assert_keys(
             .ok_or("published observed key total is missing")?
             .parse::<i128>()?;
         let changed = observed.checked_add(1).ok_or("key total overflowed")?;
-        first_key.insert("observed_scaled_units".to_owned(), Value::String(changed.to_string()));
+        first_key.insert(
+            "observed_scaled_units".to_owned(),
+            Value::String(changed.to_string()),
+        );
         assert!(matches!(
             decode_assessment_json(&finance_test_document(inconsistent)?),
             Err(JsonError::InvalidField("finance_attribution.key.amounts")),
@@ -344,8 +434,13 @@ fn assert_keys(
 
 fn sum_published_amounts(keys: &[Value], field: &'static str) -> Result<i128, Box<dyn Error>> {
     keys.iter().try_fold(0_i128, |sum, key| {
-        let amount = key.get(field).and_then(Value::as_str).ok_or("published amount missing")?.parse::<i128>()?;
-        sum.checked_add(amount).ok_or_else(|| "published total overflowed".into())
+        let amount = key
+            .get(field)
+            .and_then(Value::as_str)
+            .ok_or("published amount missing")?
+            .parse::<i128>()?;
+        sum.checked_add(amount)
+            .ok_or_else(|| "published total overflowed".into())
     })
 }
 
@@ -363,34 +458,61 @@ fn assert_key(
     ] {
         assert_eq!(published.get(field).and_then(Value::as_str), Some(value));
     }
-    assert_eq!(published.get("usage_account").and_then(Value::as_str), key.usage_account());
+    assert_eq!(
+        published.get("usage_account").and_then(Value::as_str),
+        key.usage_account()
+    );
     let currency = key.currency().code();
-    assert_eq!(published.get("currency").and_then(Value::as_str), Some(std::str::from_utf8(&currency)?));
-    assert_eq!(published.get("period_year").and_then(Value::as_u64), Some(u64::from(period.year())));
-    assert_eq!(published.get("period_month").and_then(Value::as_u64), Some(u64::from(period.month())));
-    assert_eq!(published.get("resource_id").and_then(Value::as_str), key.resource_id());
+    assert_eq!(
+        published.get("currency").and_then(Value::as_str),
+        Some(std::str::from_utf8(&currency)?)
+    );
+    assert_eq!(
+        published.get("period_year").and_then(Value::as_u64),
+        Some(u64::from(period.year()))
+    );
+    assert_eq!(
+        published.get("period_month").and_then(Value::as_u64),
+        Some(u64::from(period.month()))
+    );
+    assert_eq!(
+        published.get("resource_id").and_then(Value::as_str),
+        key.resource_id()
+    );
     let key_state = match expected.state() {
         AttributionCoverageState::Unknown => "unknown",
         AttributionCoverageState::Partial => "partial",
         AttributionCoverageState::Complete => "complete",
         _ => return Err("unknown attribution key coverage state".into()),
     };
-    assert_eq!(published.get("state").and_then(Value::as_str), Some(key_state));
+    assert_eq!(
+        published.get("state").and_then(Value::as_str),
+        Some(key_state)
+    );
     let evidence = expected.evidence();
     for (field, count) in [
         ("observed_lines", evidence.observed_lines()),
         ("matched_lines", evidence.matched_lines()),
         ("unresolved_lines", evidence.unresolved_lines()),
     ] {
-        assert_eq!(published.get(field).and_then(Value::as_u64), Some(u64::try_from(count)?));
+        assert_eq!(
+            published.get(field).and_then(Value::as_u64),
+            Some(u64::try_from(count)?)
+        );
     }
     for (field, amount) in [
         ("observed_scaled_units", expected.observed().scaled_units()),
         ("matched_scaled_units", expected.matched().scaled_units()),
-        ("unresolved_scaled_units", expected.unresolved().scaled_units()),
+        (
+            "unresolved_scaled_units",
+            expected.unresolved().scaled_units(),
+        ),
     ] {
         let amount_text = amount.to_string();
-        assert_eq!(published.get(field).and_then(Value::as_str), Some(amount_text.as_str()));
+        assert_eq!(
+            published.get(field).and_then(Value::as_str),
+            Some(amount_text.as_str())
+        );
     }
     Ok(())
 }

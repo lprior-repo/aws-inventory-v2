@@ -2,8 +2,8 @@ use super::{
     CanonicalGraph, GraphError, GraphPublication, MAX_GRAPH_EDGES, MAX_GRAPH_EVIDENCE,
     MAX_GRAPH_NODES, SnapshotCoverage, SnapshotEvidence, check_limits,
     decision::{
-        admit_nodes, bounds_admitted, collect_borrowed, compare_node_identity, coverage_admitted,
-        ResourceIdentity,
+        ResourceIdentity, admit_nodes, bounds_admitted, collect_borrowed, compare_node_identity,
+        coverage_admitted,
     },
     node_identity,
 };
@@ -154,7 +154,10 @@ fn empty_snapshot_accepts_only_observed_coverage() {
         "failed empty snapshot projects to its typed coverage error"
     );
     kani::cover!(
-        graph == Err(GraphError::CoverageUnavailable(SnapshotCoverage::Unobserved)),
+        graph
+            == Err(GraphError::CoverageUnavailable(
+                SnapshotCoverage::Unobserved
+            )),
         "unobserved empty snapshot projects to its typed coverage error"
     );
     if admitted {

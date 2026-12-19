@@ -100,20 +100,40 @@ fn production_parser_accepts_stack_child_and_replays_deletion() {
     let Ok(accepted) = accepted else {
         return;
     };
-    assert_eq!(accepted.stack().map(StackIdentity::as_str), Some("dev::proj"));
-    assert!(accepted.declarations().map(|row| (row.urn().key(), row.resource_type(), row.id()))
-        .eq([(ROOT, "pulumi:pulumi:Stack", None), (CHILD, "Group", None)]));
-    kani::cover!(accepted.by_urn(CHILD).is_some(), "child of actual stack root accepted");
+    assert_eq!(
+        accepted.stack().map(StackIdentity::as_str),
+        Some("dev::proj")
+    );
+    assert!(
+        accepted
+            .declarations()
+            .map(|row| (row.urn().key(), row.resource_type(), row.id()))
+            .eq([(ROOT, "pulumi:pulumi:Stack", None), (CHILD, "Group", None)])
+    );
+    kani::cover!(
+        accepted.by_urn(CHILD).is_some(),
+        "child of actual stack root accepted"
+    );
 
     let deleted = parse_pulumi_export(DELETED);
     assert!(deleted.is_ok());
     let Ok(deleted) = deleted else {
         return;
     };
-    assert_eq!(deleted.stack().map(StackIdentity::as_str), Some("dev::proj"));
+    assert_eq!(
+        deleted.stack().map(StackIdentity::as_str),
+        Some("dev::proj")
+    );
     assert_eq!(deleted.resources().len(), 2);
-    assert!(deleted.declarations().map(|row| (row.urn().key(), row.resource_type(), row.id()))
-        .eq([(ROOT, "pulumi:pulumi:Stack", None), (CHILD, "Group", Some("new"))]));
+    assert!(
+        deleted
+            .declarations()
+            .map(|row| (row.urn().key(), row.resource_type(), row.id()))
+            .eq([
+                (ROOT, "pulumi:pulumi:Stack", None),
+                (CHILD, "Group", Some("new"))
+            ])
+    );
     kani::cover!(
         deleted.by_urn(CHILD).and_then(|row| row.id()) == Some("new"),
         "deleted duplicate omitted and live replacement retained"
@@ -123,12 +143,17 @@ fn production_parser_accepts_stack_child_and_replays_deletion() {
         br#"{"version":3,"deployment":{"resources":[{"urn":"urn:pulumi:dev::proj::pulumi:pulumi:Stack::proj-dev","type":"pulumi:pulumi:Stack","custom":false},{"urn":"invalid-urn","type":"Group","custom":false,"parent":"urn:pulumi:dev::proj::pulumi:pulumi:Stack::proj-dev"}]}}"#,
     );
     assert_eq!(malformed, Err(PulumiError::InvalidUrn));
-    kani::cover!(malformed == Err(PulumiError::InvalidUrn), "malformed row rejected after acceptance");
+    kani::cover!(
+        malformed == Err(PulumiError::InvalidUrn),
+        "malformed row rejected after acceptance"
+    );
 
     let replayed = parse_pulumi_export(DELETED);
     assert_eq!(replayed, Ok(deleted));
     kani::cover!(
-        replayed.as_ref().is_ok_and(|export| export.by_urn(CHILD).and_then(|row| row.id()) == Some("new")),
+        replayed
+            .as_ref()
+            .is_ok_and(|export| export.by_urn(CHILD).and_then(|row| row.id()) == Some("new")),
         "deletion export replay preserves the live replacement"
     );
 }
@@ -251,7 +276,11 @@ fn production_parser_rejects_mixed_dependency_cycles_in_both_orders() {
         kani::cover!(!reverse && parsed == Err(PulumiError::InvalidResource));
         kani::cover!(reverse && parsed == Err(PulumiError::InvalidResource));
     } else {
-        let expected = if reverse { [SECOND, FIRST] } else { [FIRST, SECOND] };
+        let expected = if reverse {
+            [SECOND, FIRST]
+        } else {
+            [FIRST, SECOND]
+        };
         let published = parsed.is_ok_and(|export| {
             export
                 .declarations()
@@ -703,10 +732,22 @@ fn production_parser_rejects_wrong_live_provider_id_and_recovers() {
     let completed = binding == Some(("aws::Topic", Some(reference)))
         && rejected == Err(PulumiError::InvalidProvider)
         && recovered.as_ref() == Ok(&accepted);
-    kani::cover!(completed && !nested && provider_first, "root provider first");
-    kani::cover!(completed && !nested && !provider_first, "root consumer first");
-    kani::cover!(completed && nested && provider_first, "nested provider first");
-    kani::cover!(completed && nested && !provider_first, "nested consumer first");
+    kani::cover!(
+        completed && !nested && provider_first,
+        "root provider first"
+    );
+    kani::cover!(
+        completed && !nested && !provider_first,
+        "root consumer first"
+    );
+    kani::cover!(
+        completed && nested && provider_first,
+        "nested provider first"
+    );
+    kani::cover!(
+        completed && nested && !provider_first,
+        "nested consumer first"
+    );
 }
 
 #[kani::proof]

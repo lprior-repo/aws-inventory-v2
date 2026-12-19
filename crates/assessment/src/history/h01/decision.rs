@@ -161,10 +161,7 @@ pub(super) fn scope_region_admitted(global: bool, region_matches_partition: bool
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
     matches == partition_identities_match_spec(base, head),
 ))]
-pub(super) fn partition_identities_match(
-    base: PartitionIdentity,
-    head: PartitionIdentity,
-) -> bool {
+pub(super) fn partition_identities_match(base: PartitionIdentity, head: PartitionIdentity) -> bool {
     matches!(
         (base, head),
         (PartitionIdentity::Aws, PartitionIdentity::Aws)
@@ -190,7 +187,9 @@ pub(super) fn partition_identities_match(
     },
     (rejection == None) == comparison_publication_admitted_spec(facts),
 ))]
-pub(super) fn comparison_rejection_code(facts: ComparisonIdentityFacts) -> Option<IdentityMismatch> {
+pub(super) fn comparison_rejection_code(
+    facts: ComparisonIdentityFacts,
+) -> Option<IdentityMismatch> {
     if !partition_identities_match(facts.base_partition, facts.head_partition) {
         return Some(IdentityMismatch::Partition);
     }

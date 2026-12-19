@@ -1,9 +1,9 @@
 use super::super::barrier_proxy::BarrierProxy;
+use super::super::process::RunningCli;
 use super::*;
 use inventory_engine::sql::{Bounds, ReaderUrl, SqlValue, run as run_sql};
 use sqlx::{Connection, PgConnection};
 use std::time::Duration;
-use super::super::process::RunningCli;
 
 const WRITER_PAUSE_KEY: i64 = 73_148_592;
 const COMPLETION_PAUSE_KEY: i64 = 73_148_593;
@@ -144,9 +144,11 @@ async fn finish_completion_gate(
             Ok(sweep) => sweep,
             Err(error) => {
                 let diagnostic = diagnostics
-                    .map(|result| result.unwrap_or_else(|failure| {
-                        format!("diagnostic collection failed: {failure:#}")
-                    }))
+                    .map(|result| {
+                        result.unwrap_or_else(|failure| {
+                            format!("diagnostic collection failed: {failure:#}")
+                        })
+                    })
                     .unwrap_or_else(|| "diagnostic unavailable".to_owned());
                 return Err(error.context(format!(
                     "final durable acknowledgement diagnostics: {diagnostic}"
@@ -207,7 +209,9 @@ async fn completion_gate_diagnostic(
     )
     .fetch_one(&mut *owner)
     .await?;
-    Ok(format!("{child}\nPostgreSQL sweeps:\n{sweeps}\nPostgreSQL activity and locks:\n{activity}"))
+    Ok(format!(
+        "{child}\nPostgreSQL sweeps:\n{sweeps}\nPostgreSQL activity and locks:\n{activity}"
+    ))
 }
 
 async fn wait_for_completion_block(
@@ -217,7 +221,7 @@ async fn wait_for_completion_block(
     let sweep = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let blocked: Option<String> = sqlx::query_scalar(
-                 "SELECT s.sweep_id FROM inventory.sweeps s \
+                "SELECT s.sweep_id FROM inventory.sweeps s \
                  WHERE s.completed=0 AND EXISTS (SELECT 1 FROM inventory.work_queue q \
                    WHERE q.sweep_id=s.sweep_id AND q.generation>0) \
                  AND EXISTS(SELECT 1 FROM pg_stat_activity a \
@@ -320,18 +324,19 @@ async fn completion_was_durable(url: &str, sweep: &str) -> Result<()> {
             .bind(sweep)
             .fetch_one(&pool)
             .await?;
-    let (queued, unfinished_all, terminal, outcomes, complete): (i64, i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE q.generation>0), \
+    let (queued, unfinished_all, terminal, outcomes, complete): (i64, i64, i64, i64, i64) =
+        sqlx::query_as(
+            "SELECT count(*) FILTER (WHERE q.generation>0), \
          count(*) FILTER (WHERE q.state<>2), \
          count(*) FILTER (WHERE q.generation>0 AND q.state=2), \
          count(o.scope_key) FILTER (WHERE q.generation>0), \
          count(o.scope_key) FILTER (WHERE q.generation>0 AND o.outcome='complete') \
          FROM inventory.work_queue q LEFT JOIN inventory.scope_outcomes o \
          USING (sweep_id,scope_key) WHERE q.sweep_id=$1",
-    )
-    .bind(sweep)
-    .fetch_one(&pool)
-    .await?;
+        )
+        .bind(sweep)
+        .fetch_one(&pool)
+        .await?;
     pool.close().await;
     ensure!(
         completed

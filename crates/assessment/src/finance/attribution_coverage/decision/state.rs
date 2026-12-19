@@ -40,10 +40,7 @@ pub enum AttributionCoverageState {
     observed_lines > 0 && unresolved_lines == 0
         ==> state == AttributionCoverageState::Complete,
 ))]
-pub fn coverage_state(
-    observed_lines: usize,
-    unresolved_lines: usize,
-) -> AttributionCoverageState {
+pub fn coverage_state(observed_lines: usize, unresolved_lines: usize) -> AttributionCoverageState {
     if observed_lines == 0 {
         AttributionCoverageState::Unknown
     } else if unresolved_lines > 0 {

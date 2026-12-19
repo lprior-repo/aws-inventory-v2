@@ -6,8 +6,8 @@ use inventory_assessment::evidence::view::{
     SectionStatus, ViewBuilder, ViewError,
 };
 use inventory_assessment::report::csv::lifecycle::{
-    LIFECYCLE_CSV_HEADER, LifecycleCoverage, LifecycleCoverageAssertion, LifecycleCsvError, LifecycleObservation,
-    LifecycleState, LifecycleStateError, MAX_LIFECYCLE_STATE_BYTES,
+    LIFECYCLE_CSV_HEADER, LifecycleCoverage, LifecycleCoverageAssertion, LifecycleCsvError,
+    LifecycleObservation, LifecycleState, LifecycleStateError, MAX_LIFECYCLE_STATE_BYTES,
     encode_lifecycle_csv as encode_lifecycle_csv_with_safe,
     project_lifecycle as project_lifecycle_with_safe,
 };
@@ -15,7 +15,12 @@ use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, 
 use inventory_core::inventory::{AccountId, EpochMillis, Kind, Region, ResourceId, ResourceKey};
 use proptest::prelude::*;
 
-fn resource(account: &str, region: &str, kind: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
+fn resource(
+    account: &str,
+    region: &str,
+    kind: &str,
+    id: &str,
+) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
         account: AccountId::parse(account)?,
         region: Region::parse(region)?,
@@ -46,15 +51,16 @@ fn project_lifecycle(
     let rows = project_lifecycle_with_safe(view, observations, &safe)?;
     Ok(rows
         .iter()
-        .map(|row| (
-            row.resource_id().to_owned(),
-            row.state().map(LifecycleState::as_str).map(str::to_owned),
-            row.observed_at().map(EpochMillis::value),
-            row.coverage(),
-        ))
+        .map(|row| {
+            (
+                row.resource_id().to_owned(),
+                row.state().map(LifecycleState::as_str).map(str::to_owned),
+                row.observed_at().map(EpochMillis::value),
+                row.coverage(),
+            )
+        })
         .collect())
 }
-
 
 fn complete_view<'a>(resources: &'a [ResourceKey]) -> Result<AssessmentView<'a>, Box<dyn Error>> {
     let coverage: Vec<_> = resources
@@ -192,7 +198,9 @@ fn csv_safe(value: &str) -> String {
         .chars()
         .take_while(|character| character.is_whitespace())
         .any(|character| matches!(character, '\t' | '\r'));
-    if unsafe_leading_control || marker.is_some_and(|character| matches!(character, '=' | '+' | '-' | '@')) {
+    if unsafe_leading_control
+        || marker.is_some_and(|character| matches!(character, '=' | '+' | '-' | '@'))
+    {
         safe.push('\'');
     }
     safe.push_str(value);
@@ -200,13 +208,28 @@ fn csv_safe(value: &str) -> String {
 }
 
 #[test]
-fn state_survives_success_adverse_and_recovery_with_partial_time_evidence(
-) -> Result<(), Box<dyn Error>> {
+fn state_survives_success_adverse_and_recovery_with_partial_time_evidence()
+-> Result<(), Box<dyn Error>> {
     let resource = resource("123456789012", "us-east-1", "AWS::EC2::Instance", "i-1")?;
     let view = complete_view(std::slice::from_ref(&resource))?;
-    let success = [observation(&resource, "running", Some(100), LifecycleCoverageAssertion::Complete)?];
-    let adverse = [observation(&resource, "stopped", None, LifecycleCoverageAssertion::Partial)?];
-    let recovery = [observation(&resource, "running", Some(120), LifecycleCoverageAssertion::Complete)?];
+    let success = [observation(
+        &resource,
+        "running",
+        Some(100),
+        LifecycleCoverageAssertion::Complete,
+    )?];
+    let adverse = [observation(
+        &resource,
+        "stopped",
+        None,
+        LifecycleCoverageAssertion::Partial,
+    )?];
+    let recovery = [observation(
+        &resource,
+        "running",
+        Some(120),
+        LifecycleCoverageAssertion::Complete,
+    )?];
 
     assert_eq!(
         encode_lifecycle_csv(&view, &success)?,
@@ -243,7 +266,9 @@ fn missing_timestamp_preserves_explicit_lifecycle_coverage() -> Result<(), Box<d
         LifecycleCoverageAssertion::Complete,
     )?];
     let rows = project_lifecycle(&view, &observation)?;
-    let row = rows.first().ok_or("known lifecycle observation was omitted")?;
+    let row = rows
+        .first()
+        .ok_or("known lifecycle observation was omitted")?;
     assert_eq!(row.1.as_deref(), Some("stopped"));
     assert_eq!(row.2, None);
     assert_eq!(row.3, LifecycleCoverage::Complete);
@@ -302,7 +327,9 @@ fn explicit_unknown_observation_is_accepted_without_state_or_time() -> Result<()
         LifecycleCoverageAssertion::Unknown,
     )?;
     let rows = project_lifecycle(&view, &[observation])?;
-    let row = rows.first().ok_or("explicit unknown observation was omitted")?;
+    let row = rows
+        .first()
+        .ok_or("explicit unknown observation was omitted")?;
     assert!(row.1.is_none());
     assert!(row.2.is_none());
     assert_eq!(row.3, LifecycleCoverage::Unknown);
@@ -337,8 +364,8 @@ fn lifecycle_observation_requires_source_linked_lifecycle_coverage() -> Result<(
 }
 
 #[test]
-fn absent_observation_is_unknown_without_inventing_a_terminal_state(
-) -> Result<(), Box<dyn Error>> {
+fn absent_observation_is_unknown_without_inventing_a_terminal_state() -> Result<(), Box<dyn Error>>
+{
     let resource = resource("123456789012", "us-east-1", "AWS::EC2::Instance", "i-1")?;
     let view = complete_view(std::slice::from_ref(&resource))?;
     let last_success = [observation(
@@ -434,12 +461,21 @@ fn matching_requires_the_entire_resource_key() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn exact_duplicate_observations_are_rejected_deterministically(
-) -> Result<(), Box<dyn Error>> {
+fn exact_duplicate_observations_are_rejected_deterministically() -> Result<(), Box<dyn Error>> {
     let resource = resource("123456789012", "us-east-1", "AWS::EC2::Instance", "i-1")?;
     let view = complete_view(std::slice::from_ref(&resource))?;
-    let first = observation(&resource, "running", Some(1), LifecycleCoverageAssertion::Complete)?;
-    let second = observation(&resource, "stopped", Some(2), LifecycleCoverageAssertion::Partial)?;
+    let first = observation(
+        &resource,
+        "running",
+        Some(1),
+        LifecycleCoverageAssertion::Complete,
+    )?;
+    let second = observation(
+        &resource,
+        "stopped",
+        Some(2),
+        LifecycleCoverageAssertion::Partial,
+    )?;
     let safe = safe_view(&view)?;
     assert!(matches!(
         project_lifecycle_with_safe(&view, &[first, second], &safe),
@@ -449,8 +485,7 @@ fn exact_duplicate_observations_are_rejected_deterministically(
 }
 
 #[test]
-fn state_validation_enforces_empty_control_and_byte_boundaries(
-) -> Result<(), Box<dyn Error>> {
+fn state_validation_enforces_empty_control_and_byte_boundaries() -> Result<(), Box<dyn Error>> {
     assert_eq!(LifecycleState::new(""), Err(LifecycleStateError::Empty));
     assert_eq!(
         LifecycleState::new("\nactive"),
@@ -504,22 +539,28 @@ fn distinct_resources_with_the_same_csv_id_are_rejected() -> Result<(), Box<dyn 
 fn observation_state_and_coverage_must_agree() -> Result<(), Box<dyn Error>> {
     let resource = resource("123456789012", "us-east-1", "AWS::EC2::Instance", "i-1")?;
     let state = LifecycleState::new("running")?;
-    assert!(LifecycleObservation::new(
-        &resource,
-        b"lifecycle",
-        200,
-        Some(state),
-        None,
-        LifecycleCoverageAssertion::Unknown,
-    ).is_err());
-    assert!(LifecycleObservation::new(
-        &resource,
-        b"lifecycle",
-        200,
-        None,
-        None,
-        LifecycleCoverageAssertion::Complete,
-    ).is_err());
+    assert!(
+        LifecycleObservation::new(
+            &resource,
+            b"lifecycle",
+            200,
+            Some(state),
+            None,
+            LifecycleCoverageAssertion::Unknown,
+        )
+        .is_err()
+    );
+    assert!(
+        LifecycleObservation::new(
+            &resource,
+            b"lifecycle",
+            200,
+            None,
+            None,
+            LifecycleCoverageAssertion::Complete,
+        )
+        .is_err()
+    );
     Ok(())
 }
 
@@ -527,21 +568,23 @@ fn observation_state_and_coverage_must_agree() -> Result<(), Box<dyn Error>> {
 fn empty_inventory_rejects_unsubstantiated_complete_status() -> Result<(), Box<dyn Error>> {
     let complete = complete_view(&[]);
     assert!(matches!(
-        complete.as_ref().err().and_then(|error| error.downcast_ref::<ViewError>()),
+        complete
+            .as_ref()
+            .err()
+            .and_then(|error| error.downcast_ref::<ViewError>()),
         Some(ViewError::InvalidStatus),
     ));
     let partial = view(&[])?;
-    assert_eq!(
-        encode_lifecycle_csv(&partial, &[])?,
-        LIFECYCLE_CSV_HEADER,
-    );
+    assert_eq!(encode_lifecycle_csv(&partial, &[])?, LIFECYCLE_CSV_HEADER,);
     Ok(())
 }
 
 #[test]
-fn csv_uses_the_fixed_header_and_escapes_free_form_state(
-) -> Result<(), Box<dyn Error>> {
-    assert_eq!(LIFECYCLE_CSV_HEADER, "resource_id,state,observed_at,coverage\r\n");
+fn csv_uses_the_fixed_header_and_escapes_free_form_state() -> Result<(), Box<dyn Error>> {
+    assert_eq!(
+        LIFECYCLE_CSV_HEADER,
+        "resource_id,state,observed_at,coverage\r\n"
+    );
     let resource = resource("123456789012", "us-east-1", "AWS::EC2::Instance", "i-1")?;
     let view = view(std::slice::from_ref(&resource))?;
     let observation = [observation(
@@ -561,16 +604,23 @@ fn csv_uses_the_fixed_header_and_escapes_free_form_state(
 }
 
 #[test]
-fn over_limit_observation_batches_are_rejected_before_joining(
-) -> Result<(), Box<dyn Error>> {
+fn over_limit_observation_batches_are_rejected_before_joining() -> Result<(), Box<dyn Error>> {
     let resource = resource("123456789012", "us-east-1", "AWS::EC2::Instance", "i-1")?;
     let view = view(std::slice::from_ref(&resource))?;
-    let observation = observation(&resource, "running", None, LifecycleCoverageAssertion::Complete)?;
+    let observation = observation(
+        &resource,
+        "running",
+        None,
+        LifecycleCoverageAssertion::Complete,
+    )?;
     let observations = vec![observation; 4097];
     let safe = safe_view(&view)?;
     assert!(matches!(
         project_lifecycle_with_safe(&view, &observations, &safe),
-        Err(LifecycleCsvError::TooManyObservations { actual: 4097, max: 4096 }),
+        Err(LifecycleCsvError::TooManyObservations {
+            actual: 4097,
+            max: 4096
+        }),
     ));
     Ok(())
 }

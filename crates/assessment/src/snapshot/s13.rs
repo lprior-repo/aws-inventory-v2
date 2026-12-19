@@ -6,8 +6,8 @@ mod manifest;
 mod proofs;
 mod transition;
 
-use std::collections::{BTreeMap, BTreeSet};
 use inventory_core::inventory::ScopeKey;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub use child_budget::{
     PageCommitError, PageStaging, StagedPage, commit, commit_charged_page,
@@ -69,7 +69,6 @@ impl ScopeAddress {
         self.source.as_ref() == source && self.scope == scope
     }
 
-
     pub fn source(&self) -> Option<&super::s15::SourceObservationKey> {
         self.source.as_ref()
     }
@@ -77,7 +76,6 @@ impl ScopeAddress {
     pub fn scope_bytes(&self) -> &[u8] {
         &self.scope
     }
-
 
     pub(super) fn source_bytes(&self) -> Result<usize, SweepError> {
         let Some(source) = &self.source else {
@@ -174,7 +172,10 @@ impl QualifiedRestoreManifest<'_> {
 
 impl ScopeAddress {
     pub fn legacy(scope: Vec<u8>) -> Self {
-        Self { source: None, scope }
+        Self {
+            source: None,
+            scope,
+        }
     }
 
     pub fn qualified(source: super::s15::SourceObservationKey, scope: Vec<u8>) -> Self {
@@ -186,11 +187,7 @@ impl ScopeAddress {
 }
 
 impl<'a> QualifiedScopeQueue<'a> {
-    pub fn new(
-        sweep: &'a [u8],
-        max_scopes: usize,
-        max_tokens: usize,
-    ) -> Result<Self, SweepError> {
+    pub fn new(sweep: &'a [u8], max_scopes: usize, max_tokens: usize) -> Result<Self, SweepError> {
         Ok(Self {
             queue: QueueState::new(sweep, max_scopes, max_tokens)?,
         })
@@ -241,7 +238,10 @@ impl<'a> QualifiedScopeQueue<'a> {
         child: &ScopeKey,
     ) -> Result<Option<Outcome>, SweepError> {
         let scope = publication_scope_bytes(child)?;
-        Ok(self.queue.source_scope(source, &scope).and_then(ScopeState::outcome))
+        Ok(self
+            .queue
+            .source_scope(source, &scope)
+            .and_then(ScopeState::outcome))
     }
 
     pub fn scope_count(&self) -> usize {
@@ -386,10 +386,14 @@ impl<'a> QueueState<'a> {
             if !manifest.addresses.contains(&address) {
                 return Err(SweepError::CheckpointMismatch);
             }
-            queue.restore_scope(checkpoint).map_err(|error| match error {
-                SweepError::HistoryLimit | SweepError::ByteLimit => SweepError::CheckpointMismatch,
-                other => other,
-            })?;
+            queue
+                .restore_scope(checkpoint)
+                .map_err(|error| match error {
+                    SweepError::HistoryLimit | SweepError::ByteLimit => {
+                        SweepError::CheckpointMismatch
+                    }
+                    other => other,
+                })?;
         }
         if queue.tokens != manifest.history_len
             || queue.bytes != manifest.logical_bytes
@@ -546,9 +550,9 @@ impl<'a> QueueState<'a> {
         if !staged.is_empty() && !self.scopes.is_empty() && self.inactive == self.scopes.len() {
             return Err(SweepError::Drained);
         }
-        self.inactive = self.inactive.saturating_add(
-            staged.values().filter(|state| state.unavailable).count(),
-        );
+        self.inactive = self
+            .inactive
+            .saturating_add(staged.values().filter(|state| state.unavailable).count());
         self.scopes.append(&mut staged);
         self.bytes = bytes;
         Ok(())
@@ -575,10 +579,16 @@ impl<'a> QueueState<'a> {
     }
 
     fn has_scope(&self, source: Option<&super::s15::SourceObservationKey>, scope: &[u8]) -> bool {
-        self.scopes.keys().any(|address| address.matches(source, scope))
+        self.scopes
+            .keys()
+            .any(|address| address.matches(source, scope))
     }
 
-    fn insert_scope(&mut self, address: ScopeAddress, mut state: ScopeState) -> Result<(), SweepError> {
+    fn insert_scope(
+        &mut self,
+        address: ScopeAddress,
+        mut state: ScopeState,
+    ) -> Result<(), SweepError> {
         if self.has_scope(address.source.as_ref(), &address.scope) {
             return Err(SweepError::DuplicateScope);
         }
@@ -809,11 +819,16 @@ impl Seed {
         if !source.children().contains(&child) {
             return Err(SweepError::InvalidCheckpoint);
         }
-        let context = child.context().map_or_else(Vec::new, |hash| hash.as_bytes().to_vec());
+        let context = child
+            .context()
+            .map_or_else(Vec::new, |hash| hash.as_bytes().to_vec());
         let scope = publication_scope_bytes(child)?;
         let identity = ScopeIdentity::new(scope, Vec::new(), context)?
             .for_source(source.source().to_owned())?;
-        Ok(Self { identity, token: None })
+        Ok(Self {
+            identity,
+            token: None,
+        })
     }
 }
 
@@ -903,7 +918,6 @@ impl ScopeIdentity {
     pub fn scope(&self) -> &[u8] {
         &self.scope
     }
-
 
     pub fn source(&self) -> Option<&super::s15::SourceObservationKey> {
         self.source.as_ref()
@@ -1188,7 +1202,12 @@ impl ScopeState {
         Ok(())
     }
 
-    fn charge_bytes(&self, address_bytes: usize, total: usize, limit: usize) -> Result<usize, SweepError> {
+    fn charge_bytes(
+        &self,
+        address_bytes: usize,
+        total: usize,
+        limit: usize,
+    ) -> Result<usize, SweepError> {
         let history_bytes = self
             .history
             .len()
@@ -1315,7 +1334,8 @@ mod tests {
         bytes
     }
     #[test]
-    fn duplicate_seed_preserves_first_metadata_and_token_through_restore() -> Result<(), SweepError> {
+    fn duplicate_seed_preserves_first_metadata_and_token_through_restore() -> Result<(), SweepError>
+    {
         let mut queue = QueueState::new_with_byte_limit(b"sweep", 1, 0, 32)?;
         let identity = |bindings: Vec<u8>, context: Vec<u8>| {
             ScopeIdentity::new(b"scope".to_vec(), bindings, context)
@@ -1344,14 +1364,8 @@ mod tests {
             logical_bytes: queue.logical_bytes(),
             digest: queue.checkpoint_digest(),
         };
-        let restored = QueueState::restore_checked(
-            b"sweep",
-            1,
-            0,
-            32,
-            manifest,
-            queue.into_scopes(),
-        )?;
+        let restored =
+            QueueState::restore_checked(b"sweep", 1, 0, 32, manifest, queue.into_scopes())?;
         let retained = restored.scope(b"scope").ok_or(SweepError::Stale)?;
         assert_eq!(retained.bindings(), &[1]);
         assert_eq!(retained.context(), &[2]);
@@ -1389,7 +1403,11 @@ mod tests {
         assert!(!retained.is_unavailable());
         assert_eq!(retained.bindings(), b"first");
         assert_eq!(retained.token(), Some(b"first-token".as_slice()));
-        queue.seed_scope(ScopeIdentity::new(b"next".to_vec(), b"valid".to_vec(), Vec::new())?)?;
+        queue.seed_scope(ScopeIdentity::new(
+            b"next".to_vec(),
+            b"valid".to_vec(),
+            Vec::new(),
+        )?)?;
         assert!(claim(&mut queue, b"scope", 0, 10)?.is_some());
         Ok(())
     }
@@ -1412,7 +1430,11 @@ mod tests {
         assert_eq!(retained.token(), Some(b"first-token".as_slice()));
         assert!(claim(&mut queue, b"scope", 0, 10)?.is_none());
         assert_eq!(
-            queue.seed_scope(ScopeIdentity::new(b"next".to_vec(), b"valid".to_vec(), Vec::new())?),
+            queue.seed_scope(ScopeIdentity::new(
+                b"next".to_vec(),
+                b"valid".to_vec(),
+                Vec::new()
+            )?),
             Err(SweepError::Drained)
         );
         let manifest = RestoreManifest {
@@ -1421,18 +1443,28 @@ mod tests {
             logical_bytes: queue.logical_bytes(),
             digest: queue.checkpoint_digest(),
         };
-        let restored = QueueState::restore_checked(
-            b"sweep", 1, 0, 64, manifest, queue.into_scopes(),
-        )?;
-        assert!(restored.scope(b"scope").ok_or(SweepError::Stale)?.is_unavailable());
+        let restored =
+            QueueState::restore_checked(b"sweep", 1, 0, 64, manifest, queue.into_scopes())?;
+        assert!(
+            restored
+                .scope(b"scope")
+                .ok_or(SweepError::Stale)?
+                .is_unavailable()
+        );
         Ok(())
     }
 
     #[test]
     fn restore_rejects_opposite_availability_for_duplicate_scope() -> Result<(), SweepError> {
         let checkpoints = [
-            [availability_checkpoint(false)?, availability_checkpoint(true)?],
-            [availability_checkpoint(true)?, availability_checkpoint(false)?],
+            [
+                availability_checkpoint(false)?,
+                availability_checkpoint(true)?,
+            ],
+            [
+                availability_checkpoint(true)?,
+                availability_checkpoint(false)?,
+            ],
         ];
         let scopes = BTreeSet::from([&b"scope"[..]]);
         for checkpoints in checkpoints {
@@ -1459,7 +1491,12 @@ mod tests {
     fn availability_checkpoint(unavailable: bool) -> Result<ScopeCheckpoint<'static>, SweepError> {
         let identity = ScopeIdentity::new(b"scope".to_vec(), b"first".to_vec(), Vec::new())?;
         let identity = if unavailable {
-            Seed { identity, token: Some(b"first-token".to_vec()) }.unavailable().identity
+            Seed {
+                identity,
+                token: Some(b"first-token".to_vec()),
+            }
+            .unavailable()
+            .identity
         } else {
             identity
         };

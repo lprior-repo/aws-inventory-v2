@@ -364,13 +364,30 @@ fn reconciliation_separates_each_billing_key_axis_with_signed_totals() {
     let result = reconcile_bill(&[file]).expect("each key dimension reconciles independently");
 
     assert_eq!(result.totals().len(), 10);
-    assert_total_for(&result, |key| key.payer_account() == "123456789012"
-        && key.usage_account() == Some("210987654321") && key.service() == "AmazonEC2"
-        && key.usage() == "BaseUsage" && key.period().month() == 1
-        && key.currency() == Currency::USD && key.region() == "us-east-1"
-        && key.resource_id().is_none(), 1_000_000_000_000);
-    assert_total_for(&result, |key| key.payer_account() == "111111111112", -200_000_000_000);
-    assert_total_for(&result, |key| key.usage_account() == Some("222222222223"), 70_000_000_000);
+    assert_total_for(
+        &result,
+        |key| {
+            key.payer_account() == "123456789012"
+                && key.usage_account() == Some("210987654321")
+                && key.service() == "AmazonEC2"
+                && key.usage() == "BaseUsage"
+                && key.period().month() == 1
+                && key.currency() == Currency::USD
+                && key.region() == "us-east-1"
+                && key.resource_id().is_none()
+        },
+        1_000_000_000_000,
+    );
+    assert_total_for(
+        &result,
+        |key| key.payer_account() == "111111111112",
+        -200_000_000_000,
+    );
+    assert_total_for(
+        &result,
+        |key| key.usage_account() == Some("222222222223"),
+        70_000_000_000,
+    );
     assert_total_for(&result, |key| key.region() == "eu-west-1", -40_000_000_000);
     assert_total_for(&result, |key| key.service() == "AmazonS3", 110_000_000_000);
     assert_total_for(&result, |key| key.usage() == "OtherUsage", -30_000_000_000);
@@ -399,9 +416,13 @@ fn duplicate_delivery_rejects_and_replays_exactly_at_the_export_consumer() {
     let unallocated = row(3, "Usage", "APICall", "3.0000000000", "USD");
     let delivered_rows = [charge, credit, unallocated];
     let original = [BillExport::new("cur-export", &delivered_rows)];
-    let accepted = reconcile_bill_exports(&original).expect("valid delivery reconciles provisionally");
+    let accepted =
+        reconcile_bill_exports(&original).expect("valid delivery reconciles provisionally");
 
-    assert_eq!(accepted.status(), BillCalculationStatus::ProvisionalUnverified);
+    assert_eq!(
+        accepted.status(),
+        BillCalculationStatus::ProvisionalUnverified
+    );
     assert_eq!(accepted.line_count(), 3);
     assert_eq!(accepted.source_evidence().len(), 1);
     assert!(accepted.totals().iter().any(|total| {
@@ -433,7 +454,10 @@ fn duplicate_delivery_rejects_and_replays_exactly_at_the_export_consumer() {
         changed_result.source_evidence()[0].content_checksum(),
     );
     assert_ne!(changed_result, accepted);
-    assert_eq!(changed_result.status(), BillCalculationStatus::ProvisionalUnverified);
+    assert_eq!(
+        changed_result.status(),
+        BillCalculationStatus::ProvisionalUnverified
+    );
     assert!(changed_result.totals().iter().any(|total| {
         total.key().usage() == "Compute" && total.net().scaled_units() == 110_000_000_000
     }));

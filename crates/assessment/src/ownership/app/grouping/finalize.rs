@@ -1,5 +1,5 @@
-use super::*;
 use super::super::{ApplicationGroup, MAX_SIMILAR_NAME_REJECTIONS};
+use super::*;
 use inventory_core::inventory::ResourceKey;
 
 pub(super) fn append_similar_name_rejections(
@@ -13,9 +13,7 @@ pub(super) fn append_similar_name_rejections(
         let Some(left) = inputs.get(left_index) else {
             continue;
         };
-        if !unknown_resources.contains(&left.resource)
-            || !name_only_input(left, catalog_coverage)
-        {
+        if !unknown_resources.contains(&left.resource) || !name_only_input(left, catalog_coverage) {
             continue;
         }
         for right in inputs.iter().skip(left_index.saturating_add(1)) {
@@ -73,7 +71,11 @@ fn normalized_names_match(left: &str, right: &str) -> bool {
 
 pub(super) fn finish_groups(
     groups: BTreeMap<
-        (super::super::ApplicationId, Option<EnvironmentId>, ServiceId),
+        (
+            super::super::ApplicationId,
+            Option<EnvironmentId>,
+            ServiceId,
+        ),
         GroupAccumulator,
     >,
     mut rejected: Vec<ApplicationRejection>,
@@ -107,29 +109,37 @@ pub(super) fn finish_groups(
 
 fn finalize_groups(
     groups: BTreeMap<
-        (super::super::ApplicationId, Option<EnvironmentId>, ServiceId),
+        (
+            super::super::ApplicationId,
+            Option<EnvironmentId>,
+            ServiceId,
+        ),
         GroupAccumulator,
     >,
 ) -> Vec<ApplicationGroup> {
     groups
         .into_iter()
-        .map(|((application_id, environment_id, service_id), mut accumulator)| {
-            accumulator.members.sort_by(|left, right| left.resource.cmp(&right.resource));
-            let mut provenance = accumulator
-                .provenance
-                .into_iter()
-                .map(|(_, provenance)| provenance)
-                .collect::<Vec<_>>();
-            provenance.sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
-            provenance.dedup();
-            ApplicationGroup {
-                application_id,
-                environment_id,
-                service_id,
-                members: accumulator.members.into_boxed_slice(),
-                provenance: provenance.into_boxed_slice(),
-            }
-        })
+        .map(
+            |((application_id, environment_id, service_id), mut accumulator)| {
+                accumulator
+                    .members
+                    .sort_by(|left, right| left.resource.cmp(&right.resource));
+                let mut provenance = accumulator
+                    .provenance
+                    .into_iter()
+                    .map(|(_, provenance)| provenance)
+                    .collect::<Vec<_>>();
+                provenance.sort_by(|left, right| left.sort_key().cmp(&right.sort_key()));
+                provenance.dedup();
+                ApplicationGroup {
+                    application_id,
+                    environment_id,
+                    service_id,
+                    members: accumulator.members.into_boxed_slice(),
+                    provenance: provenance.into_boxed_slice(),
+                }
+            },
+        )
         .collect()
 }
 
@@ -140,9 +150,11 @@ fn normalize_unknown(unknown: &mut Vec<ResourceKey>) {
 
 fn normalize_evidence_gaps(evidence_gaps: &mut Vec<ApplicationEvidenceGap>) {
     evidence_gaps.sort_by(|left, right| {
-        (&left.resource, left.source, left.coverage)
-            .cmp(&(&right.resource, right.source, right.coverage))
+        (&left.resource, left.source, left.coverage).cmp(&(
+            &right.resource,
+            right.source,
+            right.coverage,
+        ))
     });
     evidence_gaps.dedup();
 }
-

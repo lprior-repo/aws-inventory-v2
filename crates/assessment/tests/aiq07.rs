@@ -10,7 +10,9 @@ mod checks;
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 fn first<T>(values: &[T]) -> TestResult<&T> {
-    values.first().ok_or_else(|| std::io::Error::other("expected test fixture value").into())
+    values
+        .first()
+        .ok_or_else(|| std::io::Error::other("expected test fixture value").into())
 }
 
 fn schema() -> TestResult<q03::SnapshotSchema> {
@@ -36,9 +38,18 @@ fn snapshot() -> TestResult<q03::SnapshotTables> {
         vec![q03::SnapshotTable::new(
             "resources",
             vec![
-                vec![q03::Scalar::Text("i-1".into()), q03::Scalar::Text("us-east-1".into())],
-                vec![q03::Scalar::Text("i-2".into()), q03::Scalar::Text("us-east-1".into())],
-                vec![q03::Scalar::Text("i-3".into()), q03::Scalar::Text("us-west-2".into())],
+                vec![
+                    q03::Scalar::Text("i-1".into()),
+                    q03::Scalar::Text("us-east-1".into()),
+                ],
+                vec![
+                    q03::Scalar::Text("i-2".into()),
+                    q03::Scalar::Text("us-east-1".into()),
+                ],
+                vec![
+                    q03::Scalar::Text("i-3".into()),
+                    q03::Scalar::Text("us-west-2".into()),
+                ],
             ],
         )],
         q03::QueryProvenance::new("revision-1", 100, [7; 32]),
@@ -53,7 +64,10 @@ fn resources_by_region(schema: &q03::SnapshotSchema) -> TestResult<q07::NamedQue
         q07::QueryAction::ReadOnly,
         "SELECT id FROM resources WHERE region = $1 ORDER BY id",
     )
-    .with_parameters(vec![q07::ParameterDefinition::new("region", q07::NamedParameterType::Region)])
+    .with_parameters(vec![q07::ParameterDefinition::new(
+        "region",
+        q07::NamedParameterType::Region,
+    )])
     .with_required_relations(vec![q07::RelationId::new("resources")])
     .with_examples(vec![q07::NamedQueryExample::new(
         "east",
@@ -64,15 +78,26 @@ fn resources_by_region(schema: &q03::SnapshotSchema) -> TestResult<q07::NamedQue
 }
 
 fn region(name: &str, value: &str) -> TestResult<Vec<q07::NamedValue>> {
-    Ok(vec![q07::NamedValue::region(name, q07::Region::new(value)?)])
+    Ok(vec![q07::NamedValue::region(
+        name,
+        q07::Region::new(value)?,
+    )])
 }
 
 fn replacement_query(schema: &q03::SnapshotSchema) -> TestResult<q07::NamedQueryDefinition> {
     Ok(q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(1)?, "resources_by_region", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1 AND id = 'i-3' ORDER BY id")
-            .with_parameters(vec![q07::ParameterDefinition::new("region", q07::NamedParameterType::Region)])
-            .with_required_relations(vec![q07::RelationId::new("resources")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(1)?,
+            "resources_by_region",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1 AND id = 'i-3' ORDER BY id",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "region",
+            q07::NamedParameterType::Region,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")]),
         schema,
     )?)
 }
@@ -83,59 +108,98 @@ async fn consumer_filters_region_and_preserves_recovery_after_missing_binding() 
     let definition = resources_by_region(snapshot.schema())?;
     let definitions = [definition];
     let registered_example = first(first(&definitions)?.examples())?.bindings();
-    let admitted = q07::ValidatedQueryCatalog::new(vec![resources_by_region(snapshot.schema())?], snapshot.schema())?;
+    let admitted = q07::ValidatedQueryCatalog::new(
+        vec![resources_by_region(snapshot.schema())?],
+        snapshot.schema(),
+    )?;
     let session = admitted.open_session(&snapshot)?;
 
-    let output = session.run(
-        q07::QueryId::new(1)?,
-        registered_example,
-        q03::QueryBudget::default(),
-        &CancellationToken::new(),
-    ).await?;
+    let output = session
+        .run(
+            q07::QueryId::new(1)?,
+            registered_example,
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
     match output {
-        q03::QueryOutcome::Complete { columns, rows, provenance } => {
-            check_eq!(columns, vec![q03::ColumnSchema::new("id", q03::ScalarType::Text, true)]);
-            check_eq!(rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(), vec![
-                vec![q03::Scalar::Text("i-1".into())],
-                vec![q03::Scalar::Text("i-2".into())],
-            ]);
+        q03::QueryOutcome::Complete {
+            columns,
+            rows,
+            provenance,
+        } => {
+            check_eq!(
+                columns,
+                vec![q03::ColumnSchema::new("id", q03::ScalarType::Text, true)]
+            );
+            check_eq!(
+                rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(),
+                vec![
+                    vec![q03::Scalar::Text("i-1".into())],
+                    vec![q03::Scalar::Text("i-2".into())],
+                ]
+            );
             check_eq!(provenance.revision_id, "revision-1");
             check_eq!(provenance.catalog_digest, [7; 32]);
         }
         other => return Err(format!("unexpected named query result: {other:?}").into()),
     }
 
-    let wrong_type = session.run(
-        q07::QueryId::new(1)?,
-        &[q07::NamedValue::text("region", "us-east-1")],
-        q03::QueryBudget::default(),
-        &CancellationToken::new(),
-    ).await;
-    check!(matches!(wrong_type, Err(q07::NamedQueryRunError::Binding(q07::BindError::WrongType(name))) if name == "region"));
+    let wrong_type = session
+        .run(
+            q07::QueryId::new(1)?,
+            &[q07::NamedValue::text("region", "us-east-1")],
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+    check!(
+        matches!(wrong_type, Err(q07::NamedQueryRunError::Binding(q07::BindError::WrongType(name))) if name == "region")
+    );
 
-    let missing = session.run(
-        q07::QueryId::new(1)?, &[], q03::QueryBudget::default(), &CancellationToken::new(),
-    ).await;
-    check!(matches!(missing, Err(q07::NamedQueryRunError::Binding(q07::BindError::MissingParameter(name))) if name == "region"));
+    let missing = session
+        .run(
+            q07::QueryId::new(1)?,
+            &[],
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+    check!(
+        matches!(missing, Err(q07::NamedQueryRunError::Binding(q07::BindError::MissingParameter(name))) if name == "region")
+    );
 
-    let recovered = session.run(
-        q07::QueryId::new(1)?,
-        &region("region", "us-west-2")?,
-        q03::QueryBudget::default(),
-        &CancellationToken::new(),
-    ).await?;
+    let recovered = session
+        .run(
+            q07::QueryId::new(1)?,
+            &region("region", "us-west-2")?,
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
     match recovered {
-        q03::QueryOutcome::Complete { rows, .. } => check_eq!(rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(), vec![vec![q03::Scalar::Text("i-3".into())]]),
+        q03::QueryOutcome::Complete { rows, .. } => check_eq!(
+            rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(),
+            vec![vec![q03::Scalar::Text("i-3".into())]]
+        ),
         other => return Err(format!("unexpected recovery result: {other:?}").into()),
     }
-    let final_recovery = session.run(
-        q07::QueryId::new(1)?, registered_example, q03::QueryBudget::default(), &CancellationToken::new(),
-    ).await?;
+    let final_recovery = session
+        .run(
+            q07::QueryId::new(1)?,
+            registered_example,
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
     match final_recovery {
-        q03::QueryOutcome::Complete { rows, .. } => check_eq!(rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(), vec![
-            vec![q03::Scalar::Text("i-1".into())],
-            vec![q03::Scalar::Text("i-2".into())],
-        ]),
+        q03::QueryOutcome::Complete { rows, .. } => check_eq!(
+            rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(),
+            vec![
+                vec![q03::Scalar::Text("i-1".into())],
+                vec![q03::Scalar::Text("i-2".into())],
+            ]
+        ),
         other => return Err(format!("unexpected final recovery result: {other:?}").into()),
     }
     Ok(())
@@ -169,7 +233,10 @@ async fn incompatible_snapshot_rejects_and_registered_example_recovers() -> Test
         mismatched_schema,
         vec![q03::SnapshotTable::new(
             "resources",
-            vec![vec![q03::Scalar::Text("i-1".into()), q03::Scalar::Integer(1)]],
+            vec![vec![
+                q03::Scalar::Text("i-1".into()),
+                q03::Scalar::Integer(1),
+            ]],
         )],
         q03::QueryProvenance::new("revision-2", 200, [8; 32]),
     )?;
@@ -178,7 +245,15 @@ async fn incompatible_snapshot_rejects_and_registered_example_recovers() -> Test
         Err(q07::NamedQueryRunError::SnapshotSchemaMismatch)
     ));
     check!(matches!(
-        admitted.run(q07::QueryId::new(1)?, example, &mismatched, q03::QueryBudget::default(), &CancellationToken::new()).await,
+        admitted
+            .run(
+                q07::QueryId::new(1)?,
+                example,
+                &mismatched,
+                q03::QueryBudget::default(),
+                &CancellationToken::new()
+            )
+            .await,
         Err(q07::NamedQueryRunError::SnapshotSchemaMismatch)
     ));
     let rejected = q07::run_named_query(
@@ -188,18 +263,33 @@ async fn incompatible_snapshot_rejects_and_registered_example_recovers() -> Test
         &mismatched,
         q03::QueryBudget::default(),
         &CancellationToken::new(),
-    ).await?;
-    check!(matches!(rejected, q03::QueryOutcome::Rejected(q03::QueryReject::Evaluation(q03::EvalError::SchemaMismatch))));
+    )
+    .await?;
+    check!(matches!(
+        rejected,
+        q03::QueryOutcome::Rejected(q03::QueryReject::Evaluation(q03::EvalError::SchemaMismatch))
+    ));
 
-    let recovered = admitted.open_session(&compatible)?.run(
-        q07::QueryId::new(1)?, example, q03::QueryBudget::default(), &CancellationToken::new(),
-    ).await?;
+    let recovered = admitted
+        .open_session(&compatible)?
+        .run(
+            q07::QueryId::new(1)?,
+            example,
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
     match recovered {
-        q03::QueryOutcome::Complete { rows, provenance, .. } => {
-            check_eq!(rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(), vec![
-                vec![q03::Scalar::Text("i-1".into())],
-                vec![q03::Scalar::Text("i-2".into())],
-            ]);
+        q03::QueryOutcome::Complete {
+            rows, provenance, ..
+        } => {
+            check_eq!(
+                rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(),
+                vec![
+                    vec![q03::Scalar::Text("i-1".into())],
+                    vec![q03::Scalar::Text("i-2".into())],
+                ]
+            );
             check_eq!(provenance.revision_id, "revision-1");
         }
         other => return Err(format!("unexpected recovered result: {other:?}").into()),
@@ -225,52 +315,96 @@ async fn unregistered_definition_is_rejected_by_public_catalog_boundary() -> Tes
         &snapshot,
         q03::QueryBudget::default(),
         &CancellationToken::new(),
-    ).await;
-    check!(matches!(run, Err(q07::NamedQueryRunError::UnknownId(id)) if id == q07::QueryId::new(2)?));
+    )
+    .await;
+    check!(
+        matches!(run, Err(q07::NamedQueryRunError::UnknownId(id)) if id == q07::QueryId::new(2)?)
+    );
     Ok(())
 }
 
 #[tokio::test]
-async fn rejected_catalog_candidate_preserves_old_query_then_valid_replacement_runs() -> TestResult {
+async fn rejected_catalog_candidate_preserves_old_query_then_valid_replacement_runs() -> TestResult
+{
     let snapshot = snapshot()?;
     let registered = resources_by_region(snapshot.schema())?;
     let mut catalog = q07::ValidatedQueryCatalog::new(vec![registered], snapshot.schema())?;
     let east = region("region", "us-east-1")?;
-    let original_rows = match catalog.open_session(&snapshot)?.run(
-        q07::QueryId::new(1)?, &east, q03::QueryBudget::default(), &CancellationToken::new(),
-    ).await? {
-        q03::QueryOutcome::Complete { rows, .. } => rows.into_iter().map(|row| row.0).collect::<Vec<_>>(),
+    let original_rows = match catalog
+        .open_session(&snapshot)?
+        .run(
+            q07::QueryId::new(1)?,
+            &east,
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?
+    {
+        q03::QueryOutcome::Complete { rows, .. } => {
+            rows.into_iter().map(|row| row.0).collect::<Vec<_>>()
+        }
         other => return Err(format!("unexpected original catalog result: {other:?}").into()),
     };
-    check_eq!(original_rows, vec![
-        vec![q03::Scalar::Text("i-1".into())],
-        vec![q03::Scalar::Text("i-2".into())],
-    ]);
+    check_eq!(
+        original_rows,
+        vec![
+            vec![q03::Scalar::Text("i-1".into())],
+            vec![q03::Scalar::Text("i-2".into())],
+        ]
+    );
 
     let invalid_replacement = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(1)?, "replacement", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1")
-            .with_parameters(vec![q07::ParameterDefinition::new("region", q07::NamedParameterType::Integer)])
-            .with_required_relations(vec![q07::RelationId::new("resources")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(1)?,
+            "replacement",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "region",
+            q07::NamedParameterType::Integer,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")]),
         snapshot.schema(),
     )?;
     check!(matches!(
         catalog.replace(vec![invalid_replacement]),
         Err(q07::NamedQueryError::ParameterSchemaMismatch)
     ));
-    let old_after_rejection = match catalog.open_session(&snapshot)?.run(
-        q07::QueryId::new(1)?, &east, q03::QueryBudget::default(), &CancellationToken::new(),
-    ).await? {
-        q03::QueryOutcome::Complete { rows, .. } => rows.into_iter().map(|row| row.0).collect::<Vec<_>>(),
-        other => return Err(format!("unexpected catalog after rejected replacement: {other:?}").into()),
+    let old_after_rejection = match catalog
+        .open_session(&snapshot)?
+        .run(
+            q07::QueryId::new(1)?,
+            &east,
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?
+    {
+        q03::QueryOutcome::Complete { rows, .. } => {
+            rows.into_iter().map(|row| row.0).collect::<Vec<_>>()
+        }
+        other => {
+            return Err(format!("unexpected catalog after rejected replacement: {other:?}").into());
+        }
     };
     check_eq!(old_after_rejection, original_rows);
 
     catalog.replace(vec![replacement_query(snapshot.schema())?])?;
-    let replacement_rows = match catalog.open_session(&snapshot)?.run(
-        q07::QueryId::new(1)?, &east, q03::QueryBudget::default(), &CancellationToken::new(),
-    ).await? {
-        q03::QueryOutcome::Complete { rows, .. } => rows.into_iter().map(|row| row.0).collect::<Vec<_>>(),
+    let replacement_rows = match catalog
+        .open_session(&snapshot)?
+        .run(
+            q07::QueryId::new(1)?,
+            &east,
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?
+    {
+        q03::QueryOutcome::Complete { rows, .. } => {
+            rows.into_iter().map(|row| row.0).collect::<Vec<_>>()
+        }
         other => return Err(format!("unexpected successful replacement result: {other:?}").into()),
     };
     check_eq!(replacement_rows, Vec::<Vec<q03::Scalar>>::new());
@@ -290,12 +424,16 @@ async fn unknown_and_malformed_calls_fail_before_any_success_envelope() -> TestR
         &snapshot,
         q03::QueryBudget::default(),
         &CancellationToken::new(),
-    ).await;
+    )
+    .await;
     check!(matches!(unknown, Err(q07::NamedQueryRunError::UnknownId(id)) if id.get() == 9));
 
     let validated = q07::validate_named_query(first(&definitions)?, &catalog)?;
     let region_value = q07::Region::new("us-east-1")?;
-    let bound = q07::bind_named_query(&validated, &[q07::NamedValue::region("region", region_value)])?;
+    let bound = q07::bind_named_query(
+        &validated,
+        &[q07::NamedValue::region("region", region_value)],
+    )?;
     check_eq!(bound.id(), q07::QueryId::new(1)?);
     check_eq!(bound.version(), 1);
     check_eq!(bound.plan_hash(), first(&definitions)?.plan_hash());
@@ -310,8 +448,11 @@ async fn unknown_and_malformed_calls_fail_before_any_success_envelope() -> TestR
         &snapshot,
         q03::QueryBudget::default(),
         &CancellationToken::new(),
-    ).await;
-    check!(matches!(wrong_type_outcome, Err(q07::NamedQueryRunError::Binding(q07::BindError::WrongType(name))) if name == "region"));
+    )
+    .await;
+    check!(
+        matches!(wrong_type_outcome, Err(q07::NamedQueryRunError::Binding(q07::BindError::WrongType(name))) if name == "region")
+    );
     check!(matches!(
         q07::bind_named_query(&validated, &[q07::NamedValue::region("region", q07::Region::new("us-east-1")?), q07::NamedValue::region("region", q07::Region::new("us-west-2")?)]),
         Err(q07::BindError::DuplicateParameter(name)) if name == "region"
@@ -323,21 +464,33 @@ async fn unknown_and_malformed_calls_fail_before_any_success_envelope() -> TestR
     let duplicate_outcome = q07::run_named_query(
         &catalog,
         q07::QueryId::new(1)?,
-        &[q07::NamedValue::region("region", q07::Region::new("us-east-1")?), q07::NamedValue::region("region", q07::Region::new("us-west-2")?)],
+        &[
+            q07::NamedValue::region("region", q07::Region::new("us-east-1")?),
+            q07::NamedValue::region("region", q07::Region::new("us-west-2")?),
+        ],
         &snapshot,
         q03::QueryBudget::default(),
         &CancellationToken::new(),
-    ).await;
-    check!(matches!(duplicate_outcome, Err(q07::NamedQueryRunError::Binding(q07::BindError::DuplicateParameter(name))) if name == "region"));
+    )
+    .await;
+    check!(
+        matches!(duplicate_outcome, Err(q07::NamedQueryRunError::Binding(q07::BindError::DuplicateParameter(name))) if name == "region")
+    );
     let unexpected_outcome = q07::run_named_query(
         &catalog,
         q07::QueryId::new(1)?,
-        &[q07::NamedValue::region("other", q07::Region::new("us-east-1")?)],
+        &[q07::NamedValue::region(
+            "other",
+            q07::Region::new("us-east-1")?,
+        )],
         &snapshot,
         q03::QueryBudget::default(),
         &CancellationToken::new(),
-    ).await;
-    check!(matches!(unexpected_outcome, Err(q07::NamedQueryRunError::Binding(q07::BindError::UnexpectedParameter(name))) if name == "other"));
+    )
+    .await;
+    check!(
+        matches!(unexpected_outcome, Err(q07::NamedQueryRunError::Binding(q07::BindError::UnexpectedParameter(name))) if name == "other")
+    );
     check!(q07::Region::new("UPPER/INVALID").is_err());
     check_eq!(q07::Region::new("a".repeat(64))?.as_str().len(), 64);
     check!(q07::Region::new("a".repeat(65)).is_err());
@@ -346,11 +499,19 @@ async fn unknown_and_malformed_calls_fail_before_any_success_envelope() -> TestR
     Ok(())
 }
 
-fn simple_definition(schema: &q03::SnapshotSchema, id: u32) -> TestResult<q07::NamedQueryDefinition> {
+fn simple_definition(
+    schema: &q03::SnapshotSchema,
+    id: u32,
+) -> TestResult<q07::NamedQueryDefinition> {
     Ok(q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(id)?, format!("query_{id}"), 1,
-            q07::QueryAction::ReadOnly, "SELECT id FROM accounts")
-            .with_required_relations(vec![q07::RelationId::new("accounts")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(id)?,
+            format!("query_{id}"),
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM accounts",
+        )
+        .with_required_relations(vec![q07::RelationId::new("accounts")]),
         schema,
     )?)
 }
@@ -360,17 +521,25 @@ fn parameterized_definition(
     id: u32,
     names: &[String],
 ) -> TestResult<q07::NamedQueryDefinition> {
-    let conditions = (1..=names.len()).map(|index| format!("id = ${index}"))
-        .collect::<Vec<_>>().join(" OR ");
-    let parameters = names.iter().map(|name| {
-        q07::ParameterDefinition::new(name.clone(), q07::NamedParameterType::Text)
-    }).collect();
+    let conditions = (1..=names.len())
+        .map(|index| format!("id = ${index}"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    let parameters = names
+        .iter()
+        .map(|name| q07::ParameterDefinition::new(name.clone(), q07::NamedParameterType::Text))
+        .collect();
     let sql = format!("SELECT id FROM accounts WHERE {conditions}");
     Ok(q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(id)?, format!("query_{id}"), 1,
-            q07::QueryAction::ReadOnly, sql)
-            .with_parameters(parameters)
-            .with_required_relations(vec![q07::RelationId::new("accounts")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(id)?,
+            format!("query_{id}"),
+            1,
+            q07::QueryAction::ReadOnly,
+            sql,
+        )
+        .with_parameters(parameters)
+        .with_required_relations(vec![q07::RelationId::new("accounts")]),
         schema,
     )?)
 }
@@ -378,7 +547,10 @@ fn parameterized_definition(
 fn accounts_snapshot(schema: q03::SnapshotSchema) -> TestResult<q03::SnapshotTables> {
     Ok(q03::SnapshotTables::new(
         schema,
-        vec![q03::SnapshotTable::new("accounts", vec![vec![q03::Scalar::Text("account-1".into())]])],
+        vec![q03::SnapshotTable::new(
+            "accounts",
+            vec![vec![q03::Scalar::Text("account-1".into())]],
+        )],
         q03::QueryProvenance::new("revision-caps", 500, [11; 32]),
     )?)
 }
@@ -392,10 +564,14 @@ async fn catalog_definition_cap_is_enforced_at_and_above_boundary() -> TestResul
     let catalog = q07::ValidatedQueryCatalog::new(exact, &schema)?;
     let snapshot = accounts_snapshot(schema.clone())?;
     let session = catalog.open_session(&snapshot)?;
-    let result = session.run(
-        q07::QueryId::new(q07::MAX_DEFINITIONS as u32)?, &[],
-        q03::QueryBudget::default(), &CancellationToken::new(),
-    ).await?;
+    let result = session
+        .run(
+            q07::QueryId::new(q07::MAX_DEFINITIONS as u32)?,
+            &[],
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
     check!(matches!(result, q03::QueryOutcome::Complete { ref rows, .. } if rows.len() == 1));
 
     let over = (1..=q07::MAX_DEFINITIONS + 1)
@@ -412,19 +588,45 @@ async fn catalog_definition_cap_is_enforced_at_and_above_boundary() -> TestResul
 async fn parameter_caps_and_name_byte_bounds_apply_through_snapshot_session() -> TestResult {
     let schema = schema()?;
     let names = (1..=q07::MAX_PARAMETERS)
-        .map(|index| if index == 1 { "p".repeat(q07::MAX_PARAMETER_NAME_BYTES) } else { format!("p{index}") })
+        .map(|index| {
+            if index == 1 {
+                "p".repeat(q07::MAX_PARAMETER_NAME_BYTES)
+            } else {
+                format!("p{index}")
+            }
+        })
         .collect::<Vec<_>>();
     let definition = parameterized_definition(&schema, 40, &names)?;
     let catalog = q07::ValidatedQueryCatalog::new(vec![definition], &schema)?;
     let snapshot = accounts_snapshot(schema.clone())?;
     let session = catalog.open_session(&snapshot)?;
-    let missing = session.run(q07::QueryId::new(40)?, &[], q03::QueryBudget::default(), &CancellationToken::new()).await;
-    check!(matches!(missing, Err(q07::NamedQueryRunError::Binding(q07::BindError::MissingParameter(name))) if name.len() == q07::MAX_PARAMETER_NAME_BYTES));
+    let missing = session
+        .run(
+            q07::QueryId::new(40)?,
+            &[],
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+    check!(
+        matches!(missing, Err(q07::NamedQueryRunError::Binding(q07::BindError::MissingParameter(name))) if name.len() == q07::MAX_PARAMETER_NAME_BYTES)
+    );
 
-    let values = names.iter().enumerate().map(|(index, name)| {
-        q07::NamedValue::text(name.clone(), if index == 0 { "account-1" } else { "other" })
-    }).collect::<Vec<_>>();
-    let outcome = session.run(q07::QueryId::new(40)?, &values, q03::QueryBudget::default(), &CancellationToken::new()).await?;
+    let values = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            q07::NamedValue::text(name.clone(), if index == 0 { "account-1" } else { "other" })
+        })
+        .collect::<Vec<_>>();
+    let outcome = session
+        .run(
+            q07::QueryId::new(40)?,
+            &values,
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
     match outcome {
         q03::QueryOutcome::Complete { rows, .. } => check_eq!(
             rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(),
@@ -433,12 +635,20 @@ async fn parameter_caps_and_name_byte_bounds_apply_through_snapshot_session() ->
         other => return Err(format!("unexpected cap-boundary result: {other:?}").into()),
     }
 
-    let over_parameters = (1..=q07::MAX_PARAMETERS + 1).map(|index| format!("p{index}")).collect::<Vec<_>>();
+    let over_parameters = (1..=q07::MAX_PARAMETERS + 1)
+        .map(|index| format!("p{index}"))
+        .collect::<Vec<_>>();
     let over = parameterized_definition(&schema, 41, &over_parameters)?;
-    check!(matches!(q07::ValidatedQueryCatalog::new(vec![over], &schema), Err(q07::NamedQueryError::ParameterLimit)));
+    check!(matches!(
+        q07::ValidatedQueryCatalog::new(vec![over], &schema),
+        Err(q07::NamedQueryError::ParameterLimit)
+    ));
     let over_name = vec!["p".repeat(q07::MAX_PARAMETER_NAME_BYTES + 1)];
     let invalid_name = parameterized_definition(&schema, 42, &over_name)?;
-    check!(matches!(q07::ValidatedQueryCatalog::new(vec![invalid_name], &schema), Err(q07::NamedQueryError::InvalidParameterName)));
+    check!(matches!(
+        q07::ValidatedQueryCatalog::new(vec![invalid_name], &schema),
+        Err(q07::NamedQueryError::InvalidParameterName)
+    ));
     Ok(())
 }
 
@@ -446,107 +656,205 @@ async fn parameter_caps_and_name_byte_bounds_apply_through_snapshot_session() ->
 fn parameter_schema_rejects_invalid_names_duplicates_and_type_drift() -> TestResult {
     let schema = schema()?;
     let invalid_name = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(10)?, "invalid_name", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1")
-            .with_parameters(vec![q07::ParameterDefinition::new("bad-name", q07::NamedParameterType::Region)])
-            .with_required_relations(vec![q07::RelationId::new("resources")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(10)?,
+            "invalid_name",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "bad-name",
+            q07::NamedParameterType::Region,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")]),
         &schema,
     )?;
     let catalog = [invalid_name];
     let catalog = q07::QueryCatalog::new(&catalog, &schema);
-    check!(matches!(q07::validate_named_query(first(catalog.definitions())?, &catalog), Err(q07::NamedQueryError::InvalidParameterName)));
+    check!(matches!(
+        q07::validate_named_query(first(catalog.definitions())?, &catalog),
+        Err(q07::NamedQueryError::InvalidParameterName)
+    ));
 
     let control_name = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(14)?, "control_name", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1")
-            .with_parameters(vec![q07::ParameterDefinition::new("bad\u{0001}name", q07::NamedParameterType::Region)])
-            .with_required_relations(vec![q07::RelationId::new("resources")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(14)?,
+            "control_name",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "bad\u{0001}name",
+            q07::NamedParameterType::Region,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")]),
         &schema,
     )?;
     let catalog = [control_name];
     let catalog = q07::QueryCatalog::new(&catalog, &schema);
-    check!(matches!(q07::validate_named_query(first(catalog.definitions())?, &catalog), Err(q07::NamedQueryError::InvalidParameterName)));
+    check!(matches!(
+        q07::validate_named_query(first(catalog.definitions())?, &catalog),
+        Err(q07::NamedQueryError::InvalidParameterName)
+    ));
 
     let duplicate_parameters = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(11)?, "duplicate_parameters", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1")
-            .with_parameters(vec![
-                q07::ParameterDefinition::new("region", q07::NamedParameterType::Region),
-                q07::ParameterDefinition::new("region", q07::NamedParameterType::Region),
-            ])
-            .with_required_relations(vec![q07::RelationId::new("resources")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(11)?,
+            "duplicate_parameters",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1",
+        )
+        .with_parameters(vec![
+            q07::ParameterDefinition::new("region", q07::NamedParameterType::Region),
+            q07::ParameterDefinition::new("region", q07::NamedParameterType::Region),
+        ])
+        .with_required_relations(vec![q07::RelationId::new("resources")]),
         &schema,
     )?;
     let catalog = [duplicate_parameters];
     let catalog = q07::QueryCatalog::new(&catalog, &schema);
-    check!(matches!(q07::validate_named_query(first(catalog.definitions())?, &catalog), Err(q07::NamedQueryError::DuplicateParameter(name)) if name == "region"));
+    check!(
+        matches!(q07::validate_named_query(first(catalog.definitions())?, &catalog), Err(q07::NamedQueryError::DuplicateParameter(name)) if name == "region")
+    );
 
     let wrong_type = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(12)?, "wrong_parameter_type", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1")
-            .with_parameters(vec![q07::ParameterDefinition::new("region", q07::NamedParameterType::Integer)])
-            .with_required_relations(vec![q07::RelationId::new("resources")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(12)?,
+            "wrong_parameter_type",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "region",
+            q07::NamedParameterType::Integer,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")]),
         &schema,
     )?;
     let catalog = [wrong_type];
     let catalog = q07::QueryCatalog::new(&catalog, &schema);
-    check!(matches!(q07::validate_named_query(first(catalog.definitions())?, &catalog), Err(q07::NamedQueryError::ParameterSchemaMismatch)));
+    check!(matches!(
+        q07::validate_named_query(first(catalog.definitions())?, &catalog),
+        Err(q07::NamedQueryError::ParameterSchemaMismatch)
+    ));
 
     let boundary = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(15)?, "bounded_examples", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1")
-            .with_parameters(vec![q07::ParameterDefinition::new("region", q07::NamedParameterType::Region)])
-            .with_required_relations(vec![q07::RelationId::new("resources")])
-            .with_examples(vec![q07::NamedQueryExample::new("e", "d".repeat(q07::MAX_EXAMPLE_BYTES - 1), region("region", "us-east-1")?); q07::MAX_EXAMPLES]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(15)?,
+            "bounded_examples",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "region",
+            q07::NamedParameterType::Region,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")])
+        .with_examples(vec![
+            q07::NamedQueryExample::new(
+                "e",
+                "d".repeat(q07::MAX_EXAMPLE_BYTES - 1),
+                region("region", "us-east-1")?
+            );
+            q07::MAX_EXAMPLES
+        ]),
         &schema,
     )?;
     let catalog = [boundary];
     let catalog = q07::QueryCatalog::new(&catalog, &schema);
     check!(q07::validate_named_query(first(catalog.definitions())?, &catalog).is_ok());
     let missing_example = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(17)?, "missing_example", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1")
-            .with_parameters(vec![q07::ParameterDefinition::new("region", q07::NamedParameterType::Region)])
-            .with_required_relations(vec![q07::RelationId::new("resources")])
-            .with_examples(vec![q07::NamedQueryExample::new("missing", "no values", Vec::new())]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(17)?,
+            "missing_example",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "region",
+            q07::NamedParameterType::Region,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")])
+        .with_examples(vec![q07::NamedQueryExample::new(
+            "missing",
+            "no values",
+            Vec::new(),
+        )]),
         &schema,
     )?;
     let missing_example_catalog = [missing_example];
     let catalog = q07::QueryCatalog::new(&missing_example_catalog, &schema);
-    check!(matches!(q07::validate_named_query(first(&missing_example_catalog)?, &catalog),
-        Err(q07::NamedQueryError::InvalidExampleBindings(q07::BindError::MissingParameter(name))) if name == "region"));
+    check!(
+        matches!(q07::validate_named_query(first(&missing_example_catalog)?, &catalog),
+        Err(q07::NamedQueryError::InvalidExampleBindings(q07::BindError::MissingParameter(name))) if name == "region")
+    );
 
     let wrong_type_example = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(18)?, "wrong_type_example", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1")
-            .with_parameters(vec![q07::ParameterDefinition::new("region", q07::NamedParameterType::Region)])
-            .with_required_relations(vec![q07::RelationId::new("resources")])
-            .with_examples(vec![q07::NamedQueryExample::new("wrong", "wrong type", vec![q07::NamedValue::text("region", "us-east-1")])]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(18)?,
+            "wrong_type_example",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "region",
+            q07::NamedParameterType::Region,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")])
+        .with_examples(vec![q07::NamedQueryExample::new(
+            "wrong",
+            "wrong type",
+            vec![q07::NamedValue::text("region", "us-east-1")],
+        )]),
         &schema,
     )?;
     let wrong_type_example_catalog = [wrong_type_example];
     let catalog = q07::QueryCatalog::new(&wrong_type_example_catalog, &schema);
-    check!(matches!(q07::validate_named_query(first(&wrong_type_example_catalog)?, &catalog),
-        Err(q07::NamedQueryError::InvalidExampleBindings(q07::BindError::WrongType(name))) if name == "region"));
+    check!(
+        matches!(q07::validate_named_query(first(&wrong_type_example_catalog)?, &catalog),
+        Err(q07::NamedQueryError::InvalidExampleBindings(q07::BindError::WrongType(name))) if name == "region")
+    );
 
     let mut over_examples = vec![
-        q07::NamedQueryExample::new("e", "d".repeat(q07::MAX_EXAMPLE_BYTES - 1), region("region", "us-east-1")?);
+        q07::NamedQueryExample::new(
+            "e",
+            "d".repeat(q07::MAX_EXAMPLE_BYTES - 1),
+            region("region", "us-east-1")?
+        );
         q07::MAX_EXAMPLES
     ];
     if let Some(last) = over_examples.last_mut() {
         last.description.push('d');
     }
     let oversized = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(16)?, "oversized_example", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1")
-            .with_parameters(vec![q07::ParameterDefinition::new("region", q07::NamedParameterType::Region)])
-            .with_required_relations(vec![q07::RelationId::new("resources")])
-            .with_examples(over_examples),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(16)?,
+            "oversized_example",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "region",
+            q07::NamedParameterType::Region,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")])
+        .with_examples(over_examples),
         &schema,
     )?;
     let catalog = [oversized];
     let catalog = q07::QueryCatalog::new(&catalog, &schema);
-    check!(matches!(q07::validate_named_query(first(catalog.definitions())?, &catalog), Err(q07::NamedQueryError::ExampleLimit)));
+    check!(matches!(
+        q07::validate_named_query(first(catalog.definitions())?, &catalog),
+        Err(q07::NamedQueryError::ExampleLimit)
+    ));
     Ok(())
 }
 
@@ -556,7 +864,9 @@ async fn catalog_validation_rejects_duplicates_actions_and_dependency_drift() ->
     let definition = resources_by_region(&schema)?;
     let duplicates = [definition, resources_by_region(&schema)?];
     let catalog = q07::QueryCatalog::new(&duplicates, &schema);
-    check!(matches!(q07::validate_named_query(first(&duplicates)?, &catalog), Err(q07::NamedQueryError::DuplicateId(id)) if id == q07::QueryId::new(1)?));
+    check!(
+        matches!(q07::validate_named_query(first(&duplicates)?, &catalog), Err(q07::NamedQueryError::DuplicateId(id)) if id == q07::QueryId::new(1)?)
+    );
     let duplicate_outcome = q07::run_named_query(
         &catalog,
         q07::QueryId::new(1)?,
@@ -564,19 +874,33 @@ async fn catalog_validation_rejects_duplicates_actions_and_dependency_drift() ->
         &snapshot()?,
         q03::QueryBudget::default(),
         &CancellationToken::new(),
-    ).await;
-    check!(matches!(duplicate_outcome, Err(q07::NamedQueryRunError::Validation(q07::NamedQueryError::DuplicateId(id))) if id == q07::QueryId::new(1)?));
+    )
+    .await;
+    check!(
+        matches!(duplicate_outcome, Err(q07::NamedQueryRunError::Validation(q07::NamedQueryError::DuplicateId(id))) if id == q07::QueryId::new(1)?)
+    );
 
     let unsupported = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(2)?, "unsupported_action", 1,
-            q07::QueryAction::Unsupported("write".to_owned()), "SELECT id FROM resources WHERE region = $1")
-            .with_parameters(vec![q07::ParameterDefinition::new("region", q07::NamedParameterType::Region)])
-            .with_required_relations(vec![q07::RelationId::new("resources")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(2)?,
+            "unsupported_action",
+            1,
+            q07::QueryAction::Unsupported("write".to_owned()),
+            "SELECT id FROM resources WHERE region = $1",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "region",
+            q07::NamedParameterType::Region,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")]),
         &schema,
     )?;
     let unsupported_catalog = [unsupported];
     let catalog = q07::QueryCatalog::new(&unsupported_catalog, &schema);
-    check!(matches!(q07::validate_named_query(first(&unsupported_catalog)?, &catalog), Err(q07::NamedQueryError::UnsupportedAction)));
+    check!(matches!(
+        q07::validate_named_query(first(&unsupported_catalog)?, &catalog),
+        Err(q07::NamedQueryError::UnsupportedAction)
+    ));
     let unsupported_outcome = q07::run_named_query(
         &catalog,
         q07::QueryId::new(2)?,
@@ -584,19 +908,36 @@ async fn catalog_validation_rejects_duplicates_actions_and_dependency_drift() ->
         &snapshot()?,
         q03::QueryBudget::default(),
         &CancellationToken::new(),
-    ).await;
-    check!(matches!(unsupported_outcome, Err(q07::NamedQueryRunError::Validation(q07::NamedQueryError::UnsupportedAction))));
+    )
+    .await;
+    check!(matches!(
+        unsupported_outcome,
+        Err(q07::NamedQueryRunError::Validation(
+            q07::NamedQueryError::UnsupportedAction
+        ))
+    ));
 
     let wrong_version = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(4)?, "wrong_version", 2, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1")
-            .with_parameters(vec![q07::ParameterDefinition::new("region", q07::NamedParameterType::Region)])
-            .with_required_relations(vec![q07::RelationId::new("resources")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(4)?,
+            "wrong_version",
+            2,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "region",
+            q07::NamedParameterType::Region,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")]),
         &schema,
     )?;
     let wrong_version_catalog = [wrong_version];
     let catalog = q07::QueryCatalog::new(&wrong_version_catalog, &schema);
-    check!(matches!(q07::validate_named_query(first(&wrong_version_catalog)?, &catalog), Err(q07::NamedQueryError::UnsupportedVersion(2))));
+    check!(matches!(
+        q07::validate_named_query(first(&wrong_version_catalog)?, &catalog),
+        Err(q07::NamedQueryError::UnsupportedVersion(2))
+    ));
     let unsupported_version_outcome = q07::run_named_query(
         &catalog,
         q07::QueryId::new(4)?,
@@ -604,20 +945,37 @@ async fn catalog_validation_rejects_duplicates_actions_and_dependency_drift() ->
         &snapshot()?,
         q03::QueryBudget::default(),
         &CancellationToken::new(),
-    ).await;
-    check!(matches!(unsupported_version_outcome, Err(q07::NamedQueryRunError::Validation(q07::NamedQueryError::UnsupportedVersion(2)))));
+    )
+    .await;
+    check!(matches!(
+        unsupported_version_outcome,
+        Err(q07::NamedQueryRunError::Validation(
+            q07::NamedQueryError::UnsupportedVersion(2)
+        ))
+    ));
 
     let mismatched = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(3)?, "wrong_dependency", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1")
-            .with_parameters(vec![q07::ParameterDefinition::new("region", q07::NamedParameterType::Region)])
-            .with_required_relations(vec![q07::RelationId::new("accounts")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(3)?,
+            "wrong_dependency",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "region",
+            q07::NamedParameterType::Region,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("accounts")]),
         &schema,
     )?;
 
     let mismatched_catalog = [mismatched];
     let catalog = q07::QueryCatalog::new(&mismatched_catalog, &schema);
-    check!(matches!(q07::validate_named_query(first(&mismatched_catalog)?, &catalog), Err(q07::NamedQueryError::DependencyMismatch)));
+    check!(matches!(
+        q07::validate_named_query(first(&mismatched_catalog)?, &catalog),
+        Err(q07::NamedQueryError::DependencyMismatch)
+    ));
     Ok(())
 }
 
@@ -644,10 +1002,18 @@ proptest! {
 async fn text_binding_accepts_exact_byte_limit_and_rejects_adjacent_value() -> TestResult {
     let schema = schema()?;
     let definition = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(20)?, "resource_by_id", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE id = $1")
-            .with_parameters(vec![q07::ParameterDefinition::new("id", q07::NamedParameterType::Text)])
-            .with_required_relations(vec![q07::RelationId::new("resources")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(20)?,
+            "resource_by_id",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE id = $1",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "id",
+            q07::NamedParameterType::Text,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")]),
         &schema,
     )?;
     let exact_value = "x".repeat(q07::MAX_VALUE_BYTES);
@@ -655,22 +1021,34 @@ async fn text_binding_accepts_exact_byte_limit_and_rejects_adjacent_value() -> T
         schema.clone(),
         vec![q03::SnapshotTable::new(
             "resources",
-            vec![vec![q03::Scalar::Text(exact_value.clone().into()), q03::Scalar::Text("us-east-1".into())]],
+            vec![vec![
+                q03::Scalar::Text(exact_value.clone().into()),
+                q03::Scalar::Text("us-east-1".into()),
+            ]],
         )],
         q03::QueryProvenance::new("revision-exact-limit", 300, [9; 32]),
     )?;
     let admitted = q07::ValidatedQueryCatalog::new(vec![definition], &schema)?;
     let session = admitted.open_session(&exact_snapshot)?;
-    let missing = session.run(
-        q07::QueryId::new(20)?, &[], q03::QueryBudget::default(), &CancellationToken::new(),
-    ).await;
-    check!(matches!(missing, Err(q07::NamedQueryRunError::Binding(q07::BindError::MissingParameter(name))) if name == "id"));
-    let exact = session.run(
-        q07::QueryId::new(20)?,
-        &[q07::NamedValue::text("id", exact_value.clone())],
-        q03::QueryBudget::default(),
-        &CancellationToken::new(),
-    ).await?;
+    let missing = session
+        .run(
+            q07::QueryId::new(20)?,
+            &[],
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+    check!(
+        matches!(missing, Err(q07::NamedQueryRunError::Binding(q07::BindError::MissingParameter(name))) if name == "id")
+    );
+    let exact = session
+        .run(
+            q07::QueryId::new(20)?,
+            &[q07::NamedValue::text("id", exact_value.clone())],
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
     match exact {
         q03::QueryOutcome::Complete { rows, .. } => check_eq!(
             rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(),
@@ -678,13 +1056,21 @@ async fn text_binding_accepts_exact_byte_limit_and_rejects_adjacent_value() -> T
         ),
         other => return Err(format!("unexpected exact-limit result: {other:?}").into()),
     }
-    let over = session.run(
-        q07::QueryId::new(20)?,
-        &[q07::NamedValue::text("id", "x".repeat(q07::MAX_VALUE_BYTES + 1))],
-        q03::QueryBudget::default(),
-        &CancellationToken::new(),
-    ).await;
-    check!(matches!(over, Err(q07::NamedQueryRunError::Binding(q07::BindError::ValueLimit))));
+    let over = session
+        .run(
+            q07::QueryId::new(20)?,
+            &[q07::NamedValue::text(
+                "id",
+                "x".repeat(q07::MAX_VALUE_BYTES + 1),
+            )],
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+    check!(matches!(
+        over,
+        Err(q07::NamedQueryRunError::Binding(q07::BindError::ValueLimit))
+    ));
     Ok(())
 }
 
@@ -697,27 +1083,44 @@ async fn sql_looking_text_binding_is_treated_as_literal_data() -> TestResult {
         vec![q03::SnapshotTable::new(
             "resources",
             vec![
-                vec![q03::Scalar::Text("literal-row".into()), q03::Scalar::Text(injection_literal.into())],
-                vec![q03::Scalar::Text("ordinary-id".into()), q03::Scalar::Text("us-east-1".into())],
+                vec![
+                    q03::Scalar::Text("literal-row".into()),
+                    q03::Scalar::Text(injection_literal.into()),
+                ],
+                vec![
+                    q03::Scalar::Text("ordinary-id".into()),
+                    q03::Scalar::Text("us-east-1".into()),
+                ],
             ],
         )],
         q03::QueryProvenance::new("revision-literal-binding", 400, [10; 32]),
     )?;
     let literal_definition = q07::NamedQueryDefinition::new(
-        q07::NamedQueryInput::new(q07::QueryId::new(21)?, "resource_by_region_text", 1, q07::QueryAction::ReadOnly,
-            "SELECT id FROM resources WHERE region = $1 ORDER BY id")
-            .with_parameters(vec![q07::ParameterDefinition::new("region", q07::NamedParameterType::Text)])
-            .with_required_relations(vec![q07::RelationId::new("resources")]),
+        q07::NamedQueryInput::new(
+            q07::QueryId::new(21)?,
+            "resource_by_region_text",
+            1,
+            q07::QueryAction::ReadOnly,
+            "SELECT id FROM resources WHERE region = $1 ORDER BY id",
+        )
+        .with_parameters(vec![q07::ParameterDefinition::new(
+            "region",
+            q07::NamedParameterType::Text,
+        )])
+        .with_required_relations(vec![q07::RelationId::new("resources")]),
         injection_snapshot.schema(),
     )?;
-    let literal_catalog = q07::ValidatedQueryCatalog::new(vec![literal_definition], injection_snapshot.schema())?;
+    let literal_catalog =
+        q07::ValidatedQueryCatalog::new(vec![literal_definition], injection_snapshot.schema())?;
     let literal_session = literal_catalog.open_session(&injection_snapshot)?;
-    let literal_result = literal_session.run(
-        q07::QueryId::new(21)?,
-        &[q07::NamedValue::text("region", injection_literal)],
-        q03::QueryBudget::default(),
-        &CancellationToken::new(),
-    ).await?;
+    let literal_result = literal_session
+        .run(
+            q07::QueryId::new(21)?,
+            &[q07::NamedValue::text("region", injection_literal)],
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await?;
     match literal_result {
         q03::QueryOutcome::Complete { rows, .. } => check_eq!(
             rows.iter().map(|row| row.0.clone()).collect::<Vec<_>>(),
@@ -739,9 +1142,13 @@ async fn exact_row_limit_is_complete_and_one_over_is_truncated() -> TestResult {
         q07::QueryId::new(1)?,
         &region("region", "us-east-1")?,
         &snapshot,
-        q03::QueryBudget { max_rows: 2, ..q03::QueryBudget::default() },
+        q03::QueryBudget {
+            max_rows: 2,
+            ..q03::QueryBudget::default()
+        },
         &CancellationToken::new(),
-    ).await?;
+    )
+    .await?;
     check!(matches!(exact, q03::QueryOutcome::Complete { ref rows, .. } if rows.len() == 2));
 
     let under = q07::run_named_query(
@@ -749,9 +1156,13 @@ async fn exact_row_limit_is_complete_and_one_over_is_truncated() -> TestResult {
         q07::QueryId::new(1)?,
         &region("region", "us-east-1")?,
         &snapshot,
-        q03::QueryBudget { max_rows: 3, ..q03::QueryBudget::default() },
+        q03::QueryBudget {
+            max_rows: 3,
+            ..q03::QueryBudget::default()
+        },
         &CancellationToken::new(),
-    ).await?;
+    )
+    .await?;
     check!(matches!(under, q03::QueryOutcome::Complete { ref rows, .. } if rows.len() == 2));
 
     let over = q07::run_named_query(
@@ -759,9 +1170,15 @@ async fn exact_row_limit_is_complete_and_one_over_is_truncated() -> TestResult {
         q07::QueryId::new(1)?,
         &region("region", "us-east-1")?,
         &snapshot,
-        q03::QueryBudget { max_rows: 1, ..q03::QueryBudget::default() },
+        q03::QueryBudget {
+            max_rows: 1,
+            ..q03::QueryBudget::default()
+        },
         &CancellationToken::new(),
-    ).await?;
-    check!(matches!(over, q03::QueryOutcome::Truncated { ref rows, reason: q03::TruncationReason::RowLimit, .. } if rows.len() == 1));
+    )
+    .await?;
+    check!(
+        matches!(over, q03::QueryOutcome::Truncated { ref rows, reason: q03::TruncationReason::RowLimit, .. } if rows.len() == 1)
+    );
     Ok(())
 }

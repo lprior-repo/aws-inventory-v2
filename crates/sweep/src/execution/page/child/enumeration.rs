@@ -22,7 +22,10 @@ pub(super) fn expected_scope_for_row(
         context.home,
         branch.map(|branch| branch.discriminator.as_str()),
     )?;
-    if !matches!(fields(&bindings, child, &binding_row, branch, &request_region)?, FieldResolution::Ready(_)) {
+    if !matches!(
+        fields(&bindings, child, &binding_row, branch, &request_region)?,
+        FieldResolution::Ready(_)
+    ) {
         return Ok(None);
     }
     let region = child_region(scope_kind, row.scope.region(), context.home);

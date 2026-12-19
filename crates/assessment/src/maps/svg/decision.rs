@@ -77,5 +77,9 @@ pub(super) const fn element_ordinal(index: usize) -> usize {
     verus_spec(value => ensures value <= maximum && value == if requested < maximum { requested } else { maximum })
 )]
 pub(super) const fn bounded_limit(requested: usize, maximum: usize) -> usize {
-    if requested < maximum { requested } else { maximum }
+    if requested < maximum {
+        requested
+    } else {
+        maximum
+    }
 }

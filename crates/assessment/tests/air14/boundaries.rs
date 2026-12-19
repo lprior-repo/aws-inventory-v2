@@ -63,10 +63,19 @@ fn add_partial_scope_section<'a>(
     source: &'a [u8],
     scope: &'a ScopeKey,
 ) -> Result<(), Box<dyn Error>> {
-    let coverage = [ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, source)];
+    let coverage = [ResourceCoverageEvidence::new(
+        key,
+        Eligibility::Eligible,
+        true,
+        source,
+    )];
     let links = [(key, source)];
     let findings = [finding];
-    let outcomes = [ScopeOutcomeEvidence::new(scope, ScopeOutcome::Partial, source)];
+    let outcomes = [ScopeOutcomeEvidence::new(
+        scope,
+        ScopeOutcome::Partial,
+        source,
+    )];
     let explanations = [ScopeExplanation::new(
         ScopeOutcome::Partial,
         scope,
@@ -77,8 +86,14 @@ fn add_partial_scope_section<'a>(
         id: "partial",
         status: SectionStatus::Partial,
         findings: &findings,
-        eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 1 },
         scope_outcomes: &outcomes,
@@ -95,7 +110,11 @@ fn add_unavailable_scope_section<'a>(
     scope: &'a ScopeKey,
     unknown_resource: &'a ResourceKey,
 ) -> Result<(), Box<dyn Error>> {
-    let outcomes = [ScopeOutcomeEvidence::new(scope, ScopeOutcome::Inaccessible, source)];
+    let outcomes = [ScopeOutcomeEvidence::new(
+        scope,
+        ScopeOutcome::Inaccessible,
+        source,
+    )];
     let coverage = [ResourceCoverageEvidence::new(
         unknown_resource,
         Eligibility::Unknown,
@@ -140,7 +159,8 @@ fn partial_and_unavailable_view<'a>(
 }
 
 #[test]
-fn public_projection_accepts_exact_batch_limit_and_rejects_one_over() -> Result<(), Box<dyn Error>> {
+fn public_projection_accepts_exact_batch_limit_and_rejects_one_over() -> Result<(), Box<dyn Error>>
+{
     let exact_keys = resource_keys(MAX_PARQUET_BATCH_ROWS)?;
     let exact_view = bounded_resource_view(&exact_keys)?;
     let exact_batch = project_private_rows(&exact_view)?;
@@ -161,7 +181,8 @@ fn public_projection_accepts_exact_batch_limit_and_rejects_one_over() -> Result<
 }
 
 #[test]
-fn partial_and_unavailable_coverage_survives_consumer_parquet_roundtrip() -> Result<(), Box<dyn Error>> {
+fn partial_and_unavailable_coverage_survives_consumer_parquet_roundtrip()
+-> Result<(), Box<dyn Error>> {
     let key = resource_key("i-partial")?;
     let source = b"cur://aws/account-a/2026-12";
     let finding = finding(source, b"i-partial")?;
@@ -198,7 +219,10 @@ fn partial_and_unavailable_coverage_survives_consumer_parquet_roundtrip() -> Res
         .find(|row| row.section_id() == "unavailable")
         .ok_or("missing unavailable resource row")?;
     assert_eq!(
-        (unavailable_resource.eligibility(), unavailable_resource.observed()),
+        (
+            unavailable_resource.eligibility(),
+            unavailable_resource.observed()
+        ),
         (None, false)
     );
     let unavailable = batch

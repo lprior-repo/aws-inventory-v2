@@ -1,5 +1,5 @@
 use inventory_assessment::maps::graph::{GraphError, SnapshotCoverage, SnapshotEvidence};
-use inventory_assessment::maps::layout::{layout, MAX_LAYOUT_COLUMNS};
+use inventory_assessment::maps::layout::{MAX_LAYOUT_COLUMNS, layout};
 use inventory_assessment::maps::png::{
     MAX_PNG_BYTES, MAX_PNG_HEIGHT, MAX_PNG_MEMORY_BYTES, MAX_PNG_PIXELS, MAX_PNG_WIDTH,
     PngDimensions, PngError, PngPublication, render_png, render_png_with_dimensions,
@@ -117,7 +117,9 @@ fn decode_png(bytes: &[u8]) -> Result<DecodedPng, &'static str> {
             .map_err(|_| "chunk type")?;
         let data_end = kind_end.checked_add(length).ok_or("chunk data")?;
         let crc_end = data_end.checked_add(4).ok_or("chunk CRC")?;
-        let data = bytes.get(kind_end..data_end).ok_or("truncated chunk data")?;
+        let data = bytes
+            .get(kind_end..data_end)
+            .ok_or("truncated chunk data")?;
         let actual_crc = u32::from_be_bytes(
             bytes
                 .get(data_end..crc_end)
@@ -287,7 +289,8 @@ fn pixel(data: &[u8], width: u32, x: u32, y: u32) -> Result<[u8; 4], &'static st
 }
 
 #[test]
-fn canonical_graph_render_decodes_to_bounded_png_with_visible_scene() -> Result<(), Box<dyn std::error::Error>> {
+fn canonical_graph_render_decodes_to_bounded_png_with_visible_scene()
+-> Result<(), Box<dyn std::error::Error>> {
     let nodes = [key("source")?, key("target")?];
     let edges = [edge("source", "target", "connects")?];
     let input = snapshot_evidence(&nodes, &edges, SnapshotCoverage::Complete);
@@ -304,16 +307,37 @@ fn canonical_graph_render_decodes_to_bounded_png_with_visible_scene() -> Result<
     publication.replace(&graph, &layout)?;
     assert_eq!(publication.get(), Some(bytes.as_slice()));
     assert_eq!(publication.dimensions().map(PngDimensions::width), Some(80));
-    assert_eq!(publication.dimensions().map(PngDimensions::height), Some(28));
+    assert_eq!(
+        publication.dimensions().map(PngDimensions::height),
+        Some(28)
+    );
 
     assert_eq!((decoded.width, decoded.height), (80, 28));
     assert!(decoded.data.len() > 80 * 28 * 4);
-    assert_eq!(pixel(&decoded.data, decoded.width, 0, 0)?, [248, 250, 252, 255]);
-    assert_eq!(pixel(&decoded.data, decoded.width, 20, 14)?, [42, 110, 180, 255]);
-    assert_eq!(pixel(&decoded.data, decoded.width, 60, 14)?, [42, 110, 180, 255]);
-    assert_eq!(pixel(&decoded.data, decoded.width, 29, 14)?, [124, 58, 237, 255]);
-    assert_eq!(pixel(&decoded.data, decoded.width, 40, 14)?, [248, 250, 252, 255]);
-    assert_eq!(pixel(&decoded.data, decoded.width, 10, 21)?, [15, 23, 42, 255]);
+    assert_eq!(
+        pixel(&decoded.data, decoded.width, 0, 0)?,
+        [248, 250, 252, 255]
+    );
+    assert_eq!(
+        pixel(&decoded.data, decoded.width, 20, 14)?,
+        [42, 110, 180, 255]
+    );
+    assert_eq!(
+        pixel(&decoded.data, decoded.width, 60, 14)?,
+        [42, 110, 180, 255]
+    );
+    assert_eq!(
+        pixel(&decoded.data, decoded.width, 29, 14)?,
+        [124, 58, 237, 255]
+    );
+    assert_eq!(
+        pixel(&decoded.data, decoded.width, 40, 14)?,
+        [248, 250, 252, 255]
+    );
+    assert_eq!(
+        pixel(&decoded.data, decoded.width, 10, 21)?,
+        [15, 23, 42, 255]
+    );
     assert_eq!(decoded.data.len(), (80 * 4 + 1) * 28);
     assert!(bytes.len() <= MAX_PNG_BYTES);
     assert!(usize::try_from(decoded.width)? <= MAX_PNG_WIDTH);
@@ -361,9 +385,7 @@ fn multiple_deflate_blocks_preserve_all_raster_rows() -> Result<(), Box<dyn std:
     assert_eq!(decoded.data.len(), (MAX_LAYOUT_COLUMNS * 40 * 4 + 1) * 56);
     assert!(usize::try_from(decoded.width)? <= MAX_PNG_WIDTH);
     assert!(usize::try_from(decoded.height)? <= MAX_PNG_HEIGHT);
-    assert!(
-        usize::try_from(decoded.width)? * usize::try_from(decoded.height)? <= MAX_PNG_PIXELS
-    );
+    assert!(usize::try_from(decoded.width)? * usize::try_from(decoded.height)? <= MAX_PNG_PIXELS);
     assert!(decoded.data.len() > u16::MAX as usize);
     assert!(bytes.len() <= MAX_PNG_BYTES);
     for position in layout.positions() {
@@ -398,7 +420,8 @@ fn oversized_valid_raster_is_rejected_without_output_buffer_construction() {
 }
 
 #[test]
-fn unresolved_edges_and_partial_coverage_remain_visibly_distinct() -> Result<(), Box<dyn std::error::Error>> {
+fn unresolved_edges_and_partial_coverage_remain_visibly_distinct()
+-> Result<(), Box<dyn std::error::Error>> {
     let nodes = [key("source")?];
     let edges = [unresolved_edge("source", "outside")?];
     let input = snapshot_evidence(&nodes, &edges, SnapshotCoverage::Partial);
@@ -406,14 +429,24 @@ fn unresolved_edges_and_partial_coverage_remain_visibly_distinct() -> Result<(),
     let decoded = decode_png(&bytes)?;
 
     assert_eq!((decoded.width, decoded.height), (40, 28));
-    assert_eq!(pixel(&decoded.data, decoded.width, 0, 0)?, [217, 119, 6, 255]);
-    assert_eq!(pixel(&decoded.data, decoded.width, 29, 14)?, [185, 28, 28, 255]);
-    assert_eq!(pixel(&decoded.data, decoded.width, 20, 14)?, [42, 110, 180, 255]);
+    assert_eq!(
+        pixel(&decoded.data, decoded.width, 0, 0)?,
+        [217, 119, 6, 255]
+    );
+    assert_eq!(
+        pixel(&decoded.data, decoded.width, 29, 14)?,
+        [185, 28, 28, 255]
+    );
+    assert_eq!(
+        pixel(&decoded.data, decoded.width, 20, 14)?,
+        [42, 110, 180, 255]
+    );
     Ok(())
 }
 
 #[test]
-fn empty_graph_png_is_decodable_and_contains_only_the_background() -> Result<(), Box<dyn std::error::Error>> {
+fn empty_graph_png_is_decodable_and_contains_only_the_background()
+-> Result<(), Box<dyn std::error::Error>> {
     let input = snapshot_evidence(&[], &[], SnapshotCoverage::Complete);
     let bytes = render_snapshot_png(&input)?;
     let decoded = decode_png(&bytes)?;
@@ -421,14 +454,18 @@ fn empty_graph_png_is_decodable_and_contains_only_the_background() -> Result<(),
     assert_eq!((decoded.width, decoded.height), (40, 28));
     for y in 0..decoded.height {
         for x in 0..decoded.width {
-            assert_eq!(pixel(&decoded.data, decoded.width, x, y)?, [248, 250, 252, 255]);
+            assert_eq!(
+                pixel(&decoded.data, decoded.width, x, y)?,
+                [248, 250, 252, 255]
+            );
         }
     }
     Ok(())
 }
 
 #[test]
-fn oversized_dimensions_are_rejected_before_any_publication() -> Result<(), Box<dyn std::error::Error>> {
+fn oversized_dimensions_are_rejected_before_any_publication()
+-> Result<(), Box<dyn std::error::Error>> {
     let nodes = [key("valid")?];
     let input = snapshot_evidence(&nodes, &[], SnapshotCoverage::Complete);
     let graph = inventory_assessment::maps::graph::CanonicalGraph::from_snapshot(&input)?;
@@ -437,12 +474,7 @@ fn oversized_dimensions_are_rejected_before_any_publication() -> Result<(), Box<
     publication.replace(&graph, &layout)?;
     assert!(publication.get().is_some());
 
-    let rejected = publication.replace_with_dimensions(
-        &graph,
-        &layout,
-        MAX_PNG_WIDTH + 1,
-        28,
-    );
+    let rejected = publication.replace_with_dimensions(&graph, &layout, MAX_PNG_WIDTH + 1, 28);
     assert!(matches!(
         rejected,
         Err(PngError::DimensionsExceeded { width, height: 28, .. })
@@ -452,7 +484,10 @@ fn oversized_dimensions_are_rejected_before_any_publication() -> Result<(), Box<
     assert_eq!(publication.dimensions(), None);
     assert!(matches!(
         PngDimensions::new(0, 1),
-        Err(PngError::InvalidDimensions { width: 0, height: 1 })
+        Err(PngError::InvalidDimensions {
+            width: 0,
+            height: 1
+        })
     ));
     assert!(matches!(
         PngDimensions::new(MAX_PNG_PIXELS + 1, 1),
@@ -466,7 +501,10 @@ fn oversized_dimensions_are_rejected_before_any_publication() -> Result<(), Box<
         Err(PngError::DimensionsExceeded { .. })
     ));
     assert_eq!(PngDimensions::new(MAX_PNG_WIDTH, 1)?.width(), MAX_PNG_WIDTH);
-    assert_eq!(PngDimensions::new(1, MAX_PNG_HEIGHT)?.height(), MAX_PNG_HEIGHT);
+    assert_eq!(
+        PngDimensions::new(1, MAX_PNG_HEIGHT)?.height(),
+        MAX_PNG_HEIGHT
+    );
     assert!(matches!(
         PngDimensions::new(1, MAX_PNG_HEIGHT + 1),
         Err(PngError::DimensionsExceeded { .. })
@@ -492,13 +530,16 @@ fn specified_canvas_must_contain_the_real_layout() -> Result<(), Box<dyn std::er
     ));
     assert!(matches!(
         render_png_with_dimensions(&graph, &layout, 4_096, 1_024),
-        Err(PngError::MemoryLimitExceeded { limit: MAX_PNG_MEMORY_BYTES })
+        Err(PngError::MemoryLimitExceeded {
+            limit: MAX_PNG_MEMORY_BYTES
+        })
     ));
     Ok(())
 }
 
 #[test]
-fn publication_clears_old_output_on_graph_and_layout_failures() -> Result<(), Box<dyn std::error::Error>> {
+fn publication_clears_old_output_on_graph_and_layout_failures()
+-> Result<(), Box<dyn std::error::Error>> {
     let nodes = [key("accepted")?];
     let accepted = snapshot_evidence(&nodes, &[], SnapshotCoverage::Complete);
     let mut publication = PngPublication::default();
@@ -510,7 +551,9 @@ fn publication_clears_old_output_on_graph_and_layout_failures() -> Result<(), Bo
     let unavailable = snapshot_evidence(&[], &[], SnapshotCoverage::Failed);
     assert!(matches!(
         publication.replace_snapshot(&unavailable),
-        Err(PngError::Graph(GraphError::CoverageUnavailable(SnapshotCoverage::Failed)))
+        Err(PngError::Graph(GraphError::CoverageUnavailable(
+            SnapshotCoverage::Failed
+        )))
     ));
     assert_eq!(publication.get(), None);
 

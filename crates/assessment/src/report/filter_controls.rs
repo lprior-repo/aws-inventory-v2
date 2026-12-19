@@ -3,8 +3,8 @@ use inventory_core::inventory::{ResourceKey, ScopeKey};
 use crate::evidence::view::{AssessmentView, SectionView};
 
 use super::filter::{
-    order_and_validate_metadata, project_report_with_ordered_metadata, FilterError,
-    FilteredReport, LifecycleState, ReportFilter, ResourceMetadata,
+    FilterError, FilteredReport, LifecycleState, ReportFilter, ResourceMetadata,
+    order_and_validate_metadata, project_report_with_ordered_metadata,
 };
 
 #[path = "filter_controls/decision.rs"]
@@ -284,7 +284,10 @@ fn canonicalize(options: &mut Vec<&str>) {
 
 fn selected_state<'a>(selected: Option<&'a str>, options: &[&str]) -> SelectionState<'a> {
     let found = selected.is_some_and(|value| options.binary_search(&value).is_ok());
-    match (decision::selection_state(selected.is_some(), found), selected) {
+    match (
+        decision::selection_state(selected.is_some(), found),
+        selected,
+    ) {
         (0, _) => SelectionState::Unfiltered,
         (1, Some(value)) => SelectionState::Selected(value),
         (_, Some(value)) => SelectionState::SelectedUnavailable(value),
@@ -301,4 +304,3 @@ fn selected_lifecycle_state<'a>(
         Some(value) => selected_state(Some(value.as_str()), options),
     }
 }
-

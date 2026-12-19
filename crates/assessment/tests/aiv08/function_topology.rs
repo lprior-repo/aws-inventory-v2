@@ -24,7 +24,10 @@ fn unresolved_trigger_for_second_function_does_not_contaminate_first() -> TestRe
         &input(SnapshotCoverage::Complete, &nodes, &no_triggers),
         &coverage,
     )?;
-    assert_eq!(empty.function_topology(&nodes[0])?.trigger_state, TriggerState::CompleteNone);
+    assert_eq!(
+        empty.function_topology(&nodes[0])?.trigger_state,
+        TriggerState::CompleteNone
+    );
 
     let observed = relationship(queue, first, "TRIGGERS", &["first-trigger"])?;
     let success_edges = [observed.clone(), first_write.clone(), second_write.clone()];
@@ -124,11 +127,20 @@ fn event_source_mapping_projects_its_real_function_and_event_source_arn_edges() 
         "AWS::Lambda::EventSourceMapping",
         "arn:aws:lambda:us-east-1:123456789012:event-source-mapping:12345678-1234-1234-1234-123456789012",
     )?;
-    let nodes = [alias.resource_key()?, stream.resource_key()?, mapping.resource_key()?];
+    let nodes = [
+        alias.resource_key()?,
+        stream.resource_key()?,
+        mapping.resource_key()?,
+    ];
     let edges = [
-        verified_relationship(mapping, alias, "TRIGGERS", &["mapping-function-arn"] )?,
-        verified_relationship(mapping, stream, "CONSUMES_FROM", &["mapping-event-source-arn"] )?,
-        verified_relationship(mapping, stream, "ASSOCIATED_WITH", &["unrelated-relation"] )?,
+        verified_relationship(mapping, alias, "TRIGGERS", &["mapping-function-arn"])?,
+        verified_relationship(
+            mapping,
+            stream,
+            "CONSUMES_FROM",
+            &["mapping-event-source-arn"],
+        )?,
+        verified_relationship(mapping, stream, "ASSOCIATED_WITH", &["unrelated-relation"])?,
     ];
     let view = ServerlessView::from_snapshot(&input(SnapshotCoverage::Complete, &nodes, &edges))?;
     let topology = view.function_topology(&nodes[0])?;
@@ -147,15 +159,23 @@ fn event_source_mapping_projects_its_real_function_and_event_source_arn_edges() 
         .find(|edge| edge.relation() == "CONSUMES_FROM")
         .ok_or("event source edge was not retained")?;
     assert_eq!(event_source.target().value(), stream.id());
-    assert!(matches!(event_source.claimed_resolution(), Resolution::Resolved(target) if *target == stream));
-    assert_eq!(topology.event_source_evidence().collect::<Vec<_>>(), vec![&edges[1]]);
+    assert!(
+        matches!(event_source.claimed_resolution(), Resolution::Resolved(target) if *target == stream)
+    );
+    assert_eq!(
+        topology.event_source_evidence().collect::<Vec<_>>(),
+        vec![&edges[1]]
+    );
     assert_eq!(topology.downstream_evidence().count(), 0);
     let event_sources = topology.resolved_event_sources().collect::<Vec<_>>();
     assert_eq!(event_sources.len(), 1);
     assert_eq!(event_sources[0].from(), mapping);
     assert_eq!(event_sources[0].to(), stream);
     assert_eq!(event_sources[0].relation(), "CONSUMES_FROM");
-    assert_eq!(event_sources[0].evidence_keys(), &["mapping-event-source-arn"]);
+    assert_eq!(
+        event_sources[0].evidence_keys(),
+        &["mapping-event-source-arn"]
+    );
     assert_eq!(
         topology.topology_evidence().collect::<Vec<_>>(),
         vec![&edges[0], &edges[1]]
@@ -208,13 +228,43 @@ fn event_source_evidence_is_joined_only_to_the_mapping_for_the_queried_function(
         unrelated_mapping.resource_key()?,
     ];
     let edges = [
-        verified_relationship(alias_mapping, alias, "TRIGGERS", &["alias-mapping-trigger"] )?,
-        verified_relationship(alias_mapping, alias_source, "CONSUMES_FROM", &["alias-event-source"] )?,
-        verified_relationship(function_mapping, function, "TRIGGERS", &["function-mapping-trigger"] )?,
-        verified_relationship(function_mapping, function_source, "CONSUMES_FROM", &["function-event-source"] )?,
-        verified_relationship(version_mapping, version, "TRIGGERS", &["version-mapping-trigger"] )?,
-        verified_relationship(version_mapping, version_source, "CONSUMES_FROM", &["version-event-source"] )?,
-        verified_relationship(unrelated_mapping, alias_source, "CONSUMES_FROM", &["unrelated-event-source"] )?,
+        verified_relationship(alias_mapping, alias, "TRIGGERS", &["alias-mapping-trigger"])?,
+        verified_relationship(
+            alias_mapping,
+            alias_source,
+            "CONSUMES_FROM",
+            &["alias-event-source"],
+        )?,
+        verified_relationship(
+            function_mapping,
+            function,
+            "TRIGGERS",
+            &["function-mapping-trigger"],
+        )?,
+        verified_relationship(
+            function_mapping,
+            function_source,
+            "CONSUMES_FROM",
+            &["function-event-source"],
+        )?,
+        verified_relationship(
+            version_mapping,
+            version,
+            "TRIGGERS",
+            &["version-mapping-trigger"],
+        )?,
+        verified_relationship(
+            version_mapping,
+            version_source,
+            "CONSUMES_FROM",
+            &["version-event-source"],
+        )?,
+        verified_relationship(
+            unrelated_mapping,
+            alias_source,
+            "CONSUMES_FROM",
+            &["unrelated-event-source"],
+        )?,
     ];
     let view = ServerlessView::from_snapshot(&input(SnapshotCoverage::Complete, &nodes, &edges))?;
     let alias_topology = view.function_topology(&nodes[0])?;
@@ -228,26 +278,39 @@ fn event_source_evidence_is_joined_only_to_the_mapping_for_the_queried_function(
         vec![&edges[1]]
     );
     let function_topology = view.function_topology(&nodes[1])?;
-    let function_sources = function_topology.resolved_event_sources().collect::<Vec<_>>();
+    let function_sources = function_topology
+        .resolved_event_sources()
+        .collect::<Vec<_>>();
     assert_eq!(function_sources.len(), 1);
     assert_eq!(function_sources[0].from(), function_mapping);
     assert_eq!(function_sources[0].to(), function_source);
-    assert_eq!(function_sources[0].evidence_keys(), &["function-event-source"]);
     assert_eq!(
-        function_topology.event_source_evidence().collect::<Vec<_>>(),
+        function_sources[0].evidence_keys(),
+        &["function-event-source"]
+    );
+    assert_eq!(
+        function_topology
+            .event_source_evidence()
+            .collect::<Vec<_>>(),
         vec![&edges[3]]
     );
     let version_topology = view.function_topology(&nodes[2])?;
-    let version_sources = version_topology.resolved_event_sources().collect::<Vec<_>>();
+    let version_sources = version_topology
+        .resolved_event_sources()
+        .collect::<Vec<_>>();
     assert_eq!(version_sources.len(), 1);
     assert_eq!(version_sources[0].from(), version_mapping);
     assert_eq!(version_sources[0].to(), version_source);
-    assert_eq!(version_sources[0].evidence_keys(), &["version-event-source"]);
+    assert_eq!(
+        version_sources[0].evidence_keys(),
+        &["version-event-source"]
+    );
     Ok(())
 }
 
 #[test]
-fn event_source_is_not_a_resolved_path_without_verified_mapping_trigger_and_recovers() -> TestResult {
+fn event_source_is_not_a_resolved_path_without_verified_mapping_trigger_and_recovers() -> TestResult
+{
     let alias = endpoint(ACCOUNT, REGION, ALIAS_KIND, "function-a:prod")?;
     let queue = endpoint(ACCOUNT, REGION, QUEUE_KIND, "queue-a")?;
     let mapping = endpoint(
@@ -256,7 +319,11 @@ fn event_source_is_not_a_resolved_path_without_verified_mapping_trigger_and_reco
         "AWS::Lambda::EventSourceMapping",
         "mapping-alias",
     )?;
-    let nodes = [alias.resource_key()?, queue.resource_key()?, mapping.resource_key()?];
+    let nodes = [
+        alias.resource_key()?,
+        queue.resource_key()?,
+        mapping.resource_key()?,
+    ];
     let trigger_keys = ["mapping-trigger"];
     let source_keys = ["mapping-source"];
     let trigger = verified_relationship(mapping, alias, "TRIGGERS", &trigger_keys)?;
@@ -274,7 +341,9 @@ fn event_source_is_not_a_resolved_path_without_verified_mapping_trigger_and_reco
     let mut publication = ServerlessPublication::default();
 
     publication.replace(&accepted)?;
-    let before = publication.get().ok_or("accepted mapping topology missing")?;
+    let before = publication
+        .get()
+        .ok_or("accepted mapping topology missing")?;
     assert_eq!(
         before
             .function_topology(&nodes[0])?
@@ -283,15 +352,22 @@ fn event_source_is_not_a_resolved_path_without_verified_mapping_trigger_and_reco
         1
     );
     publication.replace(&adverse)?;
-    let current = publication.get().ok_or("uncertain mapping evidence missing")?;
+    let current = publication
+        .get()
+        .ok_or("uncertain mapping evidence missing")?;
     let topology = current.function_topology(&nodes[0])?;
     assert_eq!(topology.trigger_state, TriggerState::Unknown);
-    assert_eq!(topology.event_source_evidence().collect::<Vec<_>>(), vec![&adverse_edges[1]]);
+    assert_eq!(
+        topology.event_source_evidence().collect::<Vec<_>>(),
+        vec![&adverse_edges[1]]
+    );
     assert_eq!(topology.resolved_event_sources().count(), 0);
     assert_eq!(topology.resolved_triggers().count(), 0);
 
     publication.replace(&accepted)?;
-    let recovered = publication.get().ok_or("recovered mapping topology missing")?;
+    let recovered = publication
+        .get()
+        .ok_or("recovered mapping topology missing")?;
     let sources = recovered
         .function_topology(&nodes[0])?
         .resolved_event_sources()
@@ -313,19 +389,26 @@ fn unresolved_event_source_keeps_evidence_without_a_resolved_path() -> TestResul
         "AWS::Lambda::EventSourceMapping",
         "mapping-alias",
     )?;
-    let nodes = [alias.resource_key()?, queue.resource_key()?, mapping.resource_key()?];
+    let nodes = [
+        alias.resource_key()?,
+        queue.resource_key()?,
+        mapping.resource_key()?,
+    ];
     let trigger = unresolved_relationship(
         mapping,
         qualified_reference(ACCOUNT, REGION, ALIAS_KIND, alias.id())?,
         "TRIGGERS",
         &["mapping-trigger"],
     )?;
-    let source = verified_relationship(mapping, queue, "CONSUMES_FROM", &["mapping-source"] )?;
+    let source = verified_relationship(mapping, queue, "CONSUMES_FROM", &["mapping-source"])?;
     let edges = [trigger, source];
     let view = ServerlessView::from_snapshot(&input(SnapshotCoverage::Partial, &nodes, &edges))?;
     let topology = view.function_topology(&nodes[0])?;
     assert_eq!(topology.trigger_state, TriggerState::Unknown);
-    assert_eq!(topology.event_source_evidence().collect::<Vec<_>>(), vec![&edges[1]]);
+    assert_eq!(
+        topology.event_source_evidence().collect::<Vec<_>>(),
+        vec![&edges[1]]
+    );
     assert_eq!(topology.resolved_event_sources().count(), 0);
     assert_eq!(topology.resolved_triggers().count(), 0);
     Ok(())
@@ -336,7 +419,11 @@ fn explicit_trigger_with_missing_target_kinds_stays_uncertain_evidence() -> Test
     let first = endpoint(ACCOUNT, REGION, FUNCTION_KIND, "function-a")?;
     let alias = endpoint(ACCOUNT, REGION, ALIAS_KIND, "function-a:prod")?;
     let queue = endpoint(ACCOUNT, REGION, QUEUE_KIND, "queue-a")?;
-    let nodes = [first.resource_key()?, alias.resource_key()?, queue.resource_key()?];
+    let nodes = [
+        first.resource_key()?,
+        alias.resource_key()?,
+        queue.resource_key()?,
+    ];
     let unknown_target = Reference::new(
         ACCOUNT,
         REGION,
@@ -364,8 +451,14 @@ fn explicit_trigger_with_missing_target_kinds_stays_uncertain_evidence() -> Test
     assert_eq!(view.trigger_evidence().collect::<Vec<_>>(), vec![&edges[0]]);
     assert_eq!(view.resolved_triggers().count(), 0);
     assert_eq!(view.incoming_function_relationships().count(), 1);
-    assert_eq!(view.function_topology(&nodes[0])?.trigger_state, TriggerState::Unknown);
-    assert_eq!(view.function_topology(&nodes[1])?.trigger_state, TriggerState::Unknown);
+    assert_eq!(
+        view.function_topology(&nodes[0])?.trigger_state,
+        TriggerState::Unknown
+    );
+    assert_eq!(
+        view.function_topology(&nodes[1])?.trigger_state,
+        TriggerState::Unknown
+    );
     Ok(())
 }
 
@@ -390,16 +483,17 @@ fn incoming_relationship_projection_matches_proof_decision() -> TestResult {
     )?;
     let nodes = [function.resource_key()?, queue.resource_key()?];
     let edges = [edge];
-    let view = ServerlessView::from_snapshot(
-        &input(SnapshotCoverage::Partial, &nodes, &edges),
-    )?;
+    let view = ServerlessView::from_snapshot(&input(SnapshotCoverage::Partial, &nodes, &edges))?;
     let expected = incoming_reference_admitted(
         edges[0].relation(),
         edges[0].target().kind(),
         edges[0].target().candidate_kinds(),
     );
     assert!(expected);
-    assert_eq!(view.incoming_function_relationships().collect::<Vec<_>>(), vec![&edges[0]]);
+    assert_eq!(
+        view.incoming_function_relationships().collect::<Vec<_>>(),
+        vec![&edges[0]]
+    );
 
     let unrelated = unresolved_relationship(
         queue,
@@ -416,15 +510,19 @@ fn incoming_relationship_projection_matches_proof_decision() -> TestResult {
         &["non-lambda-target"],
     )?;
     let unrelated_edges = [unrelated];
-    let unrelated_view = ServerlessView::from_snapshot(
-        &input(SnapshotCoverage::Partial, &nodes, &unrelated_edges),
-    )?;
+    let unrelated_view =
+        ServerlessView::from_snapshot(&input(SnapshotCoverage::Partial, &nodes, &unrelated_edges))?;
     let excluded = incoming_reference_admitted(
         unrelated_edges[0].relation(),
         unrelated_edges[0].target().kind(),
         unrelated_edges[0].target().candidate_kinds(),
     );
     assert!(!excluded);
-    assert!(unrelated_view.incoming_function_relationships().next().is_none());
+    assert!(
+        unrelated_view
+            .incoming_function_relationships()
+            .next()
+            .is_none()
+    );
     Ok(())
 }

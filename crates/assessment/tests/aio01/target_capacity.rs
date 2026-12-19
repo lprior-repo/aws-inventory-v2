@@ -78,10 +78,14 @@ fn capacity_batch(over_limit: bool) -> [health_change::HealthEventRecord; 2] {
         metadata_bytes + first_bytes + second_bytes,
         health_change::MAX_HEALTH_BATCH_EVIDENCE_BYTES + usize::from(over_limit)
     );
-    assert!(fixture_metadata_bytes(&fixtures[0]) + first_bytes
-        <= health_change::MAX_HEALTH_EVENT_EVIDENCE_BYTES);
-    assert!(fixture_metadata_bytes(&fixtures[1]) + second_bytes
-        <= health_change::MAX_HEALTH_EVENT_EVIDENCE_BYTES);
+    assert!(
+        fixture_metadata_bytes(&fixtures[0]) + first_bytes
+            <= health_change::MAX_HEALTH_EVENT_EVIDENCE_BYTES
+    );
+    assert!(
+        fixture_metadata_bytes(&fixtures[1]) + second_bytes
+            <= health_change::MAX_HEALTH_EVENT_EVIDENCE_BYTES
+    );
 
     let [first_fixture, second_fixture] = fixtures;
     let first = first_fixture
@@ -121,13 +125,16 @@ fn assert_calendar_targets(
                 let targets = resources.expect("affected target evidence remains present");
                 assert_eq!(targets.len(), target_count);
                 assert!(targets.iter().enumerate().all(|(offset, target)| {
-                    let ordinal = health_change::MAX_HEALTH_BATCH_TARGETS - 1 - first_target_index - offset;
+                    let ordinal =
+                        health_change::MAX_HEALTH_BATCH_TARGETS - 1 - first_target_index - offset;
                     let expected_prefix = format!("target-{ordinal:04}-");
                     target.id.as_str().starts_with(&expected_prefix)
                 }));
-                assert!(targets
-                    .windows(2)
-                    .all(|pair| pair[0].id.as_str() > pair[1].id.as_str()));
+                assert!(
+                    targets
+                        .windows(2)
+                        .all(|pair| pair[0].id.as_str() > pair[1].id.as_str())
+                );
             }
             _ => assert!(false, "calendar changed the health target kind"),
         }
@@ -192,16 +199,22 @@ fn batch_exact_byte_limit_retains_2049_ordered_targets_and_recovers_after_one_ov
         .replace(&recovered, &[], &[], &[])
         .expect("recovery replaces previously published evidence");
     assert_eq!(calendar.dated().len(), 1);
-    assert!(calendar
-        .dated()
-        .iter()
-        .all(|entry| entry.source_id == "health:capacity:recovery"));
+    assert!(
+        calendar
+            .dated()
+            .iter()
+            .all(|entry| entry.source_id == "health:capacity:recovery")
+    );
     let entry = &calendar.dated()[0];
     match &entry.target {
         CalendarTarget::HealthChange { resources, .. } => {
             assert_eq!(
                 resources.expect("recovered targets remain visible"),
-                [resource_key_named("recovery-1"), resource_key_named("recovery-2")].as_slice()
+                [
+                    resource_key_named("recovery-1"),
+                    resource_key_named("recovery-2")
+                ]
+                .as_slice()
             );
         }
         _ => assert!(false, "recovered calendar row is not a health change"),

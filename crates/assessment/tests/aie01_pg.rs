@@ -18,8 +18,8 @@ use inventory_core::record::Exclusions;
 use inventory_engine::inventory::{
     PageCommit, SweepId, SweepPartition, SweepPlan, SweepSelection, SweepSelectionMode, WorkSpec,
 };
+use inventory_read::model::{StoredResource, StoredTagObservation};
 use inventory_read::native::{NativeFilter, NativeReadOptions, NativeReader, NativeSnapshot};
-use inventory_read::model::{StoredTagObservation, StoredResource};
 
 const ACCOUNT: &str = "111111111111";
 const REGION: &str = "us-east-1";
@@ -56,8 +56,8 @@ fn consume<'a>(
     field: &'a StoredTagObservation,
     scope_source: &'a ScopeCoverageSource<'a>,
 ) -> TestResult<(FindingStatus, Option<AbsenceReason>)> {
-    let field_source = SubjectFieldSource::from_stored(key, scope, observation, field)
-        .map_err(source_error)?;
+    let field_source =
+        SubjectFieldSource::from_stored(key, scope, observation, field).map_err(source_error)?;
     let field_sources = [field_source];
     let deployment = deployed(key);
     let absence = AbsenceEvidence {
@@ -91,10 +91,7 @@ fn consume<'a>(
     Ok((finding.status, reason))
 }
 
-fn assert_unknown(
-    actual: (FindingStatus, Option<AbsenceReason>),
-    reason: AbsenceReason,
-) {
+fn assert_unknown(actual: (FindingStatus, Option<AbsenceReason>), reason: AbsenceReason) {
     assert_eq!(actual, (FindingStatus::Unknown, Some(reason)));
 }
 
@@ -124,11 +121,23 @@ async fn observe(
     snapshot: &mut NativeSnapshot,
     key: &inventory_core::inventory::ResourceKey,
     scope: &ScopeKey,
-) -> TestResult<(StoredResource, TagObservation, inventory_read::pg::LatestScopeObservation)> {
+) -> TestResult<(
+    StoredResource,
+    TagObservation,
+    inventory_read::pg::LatestScopeObservation,
+)> {
     let rows = snapshot
-        .details(&NativeFilter::default(), &[key.clone()], 1_048_576, 1_048_576)
+        .details(
+            &NativeFilter::default(),
+            &[key.clone()],
+            1_048_576,
+            1_048_576,
+        )
         .await?;
-    let row = rows.into_iter().next().ok_or("missing committed resource")?;
+    let row = rows
+        .into_iter()
+        .next()
+        .ok_or("missing committed resource")?;
     let observation = complete_observation(&row)?;
     let latest = snapshot
         .scope_observation(scope)
@@ -161,7 +170,12 @@ async fn commit_planned_scope(
         .await?;
     fixture
         .store
-        .seed_works(&[WorkSpec::new(sweep.clone(), scope.clone(), None, Vec::new())?])
+        .seed_works(&[WorkSpec::new(
+            sweep.clone(),
+            scope.clone(),
+            None,
+            Vec::new(),
+        )?])
         .await?;
     let lease = fixture
         .store
@@ -231,7 +245,10 @@ async fn seed_unobserved_scope(
     )?;
     let plan = SweepPlan::new(selection, *registry.digest(), [scope])?;
     let sweep = SweepId::new(sweep_name.to_owned())?;
-    fixture.store.create_sweep_manifest_with_plan(&sweep, account, &plan).await?;
+    fixture
+        .store
+        .create_sweep_manifest_with_plan(&sweep, account, &plan)
+        .await?;
     let mut work = WorkSpec::new(sweep.clone(), scope.clone(), None, Vec::new())?;
     work.mark_region_unavailable();
     fixture.store.seed_works(&[work]).await?;
@@ -270,10 +287,28 @@ async fn fail_planned_scope(
     )?;
     let plan = SweepPlan::new(selection, *registry.digest(), [scope])?;
     let sweep = SweepId::new(sweep_name.to_owned())?;
-    fixture.store.create_sweep_manifest_with_plan(&sweep, account, &plan).await?;
-    fixture.store.seed_works(&[WorkSpec::new(sweep.clone(), scope.clone(), None, Vec::new())?]).await?;
-    let lease = fixture.store.claim(&sweep, at, 10_000).await?.ok_or("missing planned-scope lease")?;
-    fixture.store.finish_scope(lease, ScopeOutcome::Failed, at, Some("fixture failure")).await?;
+    fixture
+        .store
+        .create_sweep_manifest_with_plan(&sweep, account, &plan)
+        .await?;
+    fixture
+        .store
+        .seed_works(&[WorkSpec::new(
+            sweep.clone(),
+            scope.clone(),
+            None,
+            Vec::new(),
+        )?])
+        .await?;
+    let lease = fixture
+        .store
+        .claim(&sweep, at, 10_000)
+        .await?
+        .ok_or("missing planned-scope lease")?;
+    fixture
+        .store
+        .finish_scope(lease, ScopeOutcome::Failed, at, Some("fixture failure"))
+        .await?;
     assert_planned_lineage(fixture, &sweep, scope, plan.authority_fingerprint()).await
 }
 
@@ -285,7 +320,10 @@ async fn assert_failed_scope_unknown(
     let mut snapshot = reader.snapshot().await?;
     let (row, observation, latest) = observe(&mut snapshot, key, scope).await?;
     assert_eq!(latest.outcome, ScopeOutcome::Failed);
-    let stored = row.tag_observation.as_ref().ok_or("missing retained tag evidence")?;
+    let stored = row
+        .tag_observation
+        .as_ref()
+        .ok_or("missing retained tag evidence")?;
     assert_failed_scope_result(key, scope, &observation, stored, &latest)?;
     snapshot.finish().await?;
     Ok(())
@@ -297,8 +335,23 @@ async fn assert_same_time_pending_sweep_wins(
     key: &inventory_core::inventory::ResourceKey,
     scope: &ScopeKey,
 ) -> TestResult {
-    commit_planned_scope(fixture, "z-prior-complete", key, scope, Some(TagCoverage::Complete), OBSERVED_AT).await?;
-    seed_unobserved_scope(fixture, "a-pending-unobserved", &key.account, scope, OBSERVED_AT).await?;
+    commit_planned_scope(
+        fixture,
+        "z-prior-complete",
+        key,
+        scope,
+        Some(TagCoverage::Complete),
+        OBSERVED_AT,
+    )
+    .await?;
+    seed_unobserved_scope(
+        fixture,
+        "a-pending-unobserved",
+        &key.account,
+        scope,
+        OBSERVED_AT,
+    )
+    .await?;
     let lineage: (i64, i64, bool) = sqlx::query_as(
         "SELECT older.sequence,newer.sequence,lineage.history_trusted \
          FROM inventory.retained_sweeps older \
@@ -312,12 +365,18 @@ async fn assert_same_time_pending_sweep_wins(
     assert!(lineage.2);
     let mut snapshot = reader.snapshot().await?;
     let (row, observation, latest) = observe(&mut snapshot, key, scope).await?;
-    let stored = row.tag_observation.as_ref().ok_or("missing prior complete tag evidence")?;
+    let stored = row
+        .tag_observation
+        .as_ref()
+        .ok_or("missing prior complete tag evidence")?;
     assert_eq!(stored.sweep_id, "z-prior-complete");
     assert_eq!(latest.sweep_id, "a-pending-unobserved");
     assert_eq!(latest.outcome, ScopeOutcome::Unobserved);
     let authority = ScopeCoverageSource::from_latest(scope, &latest).map_err(source_error)?;
-    assert_eq!(consume(key, scope, &observation, stored, &authority)?, (FindingStatus::Unknown, None));
+    assert_eq!(
+        consume(key, scope, &observation, stored, &authority)?,
+        (FindingStatus::Unknown, None)
+    );
     assert_eq!(latest.last_complete_at_ms, Some(OBSERVED_AT));
     snapshot.finish().await?;
     assert_ambiguous_complete_tie_fails_closed(fixture, reader, key, scope).await
@@ -369,9 +428,15 @@ async fn assert_ambiguous_complete_tie_fails_closed(
     assert_eq!(latest.sweep_id, "z-prior-complete");
     assert_eq!(latest.outcome, ScopeOutcome::Unobserved);
     assert_eq!(latest.last_complete_at_ms, Some(OBSERVED_AT));
-    let stored = row.tag_observation.as_ref().ok_or("missing prior complete tag evidence")?;
+    let stored = row
+        .tag_observation
+        .as_ref()
+        .ok_or("missing prior complete tag evidence")?;
     let authority = ScopeCoverageSource::from_latest(scope, &latest).map_err(source_error)?;
-    assert_eq!(consume(key, scope, &observation, stored, &authority)?, (FindingStatus::Unknown, None));
+    assert_eq!(
+        consume(key, scope, &observation, stored, &authority)?,
+        (FindingStatus::Unknown, None)
+    );
     snapshot.finish().await?;
     Ok(())
 }
@@ -384,7 +449,15 @@ async fn exercise_field_lineage_recovery(
     encoded_scope: &[u8],
 ) -> TestResult {
     assert_same_time_pending_sweep_wins(fixture, reader, key, scope).await?;
-    commit_planned_scope(fixture, "sweep-valid", key, scope, Some(TagCoverage::Complete), OBSERVED_AT + 1).await?;
+    commit_planned_scope(
+        fixture,
+        "sweep-valid",
+        key,
+        scope,
+        Some(TagCoverage::Complete),
+        OBSERVED_AT + 1,
+    )
+    .await?;
     assert_initial_sweep_permits(reader, key, scope, encoded_scope).await?;
     exercise_adverse_scopes(fixture, reader, key, scope, encoded_scope).await?;
     exercise_recovery_and_failure(fixture, reader, key, scope, encoded_scope).await
@@ -397,7 +470,15 @@ async fn exercise_adverse_scopes(
     scope: &ScopeKey,
     encoded_scope: &[u8],
 ) -> TestResult {
-    commit_planned_scope(fixture, "sweep-partial", key, scope, Some(TagCoverage::Partial), OBSERVED_AT + 2).await?;
+    commit_planned_scope(
+        fixture,
+        "sweep-partial",
+        key,
+        scope,
+        Some(TagCoverage::Partial),
+        OBSERVED_AT + 2,
+    )
+    .await?;
     assert_partial_field_denied(reader, key, scope).await?;
     commit_planned_scope(fixture, "scope-only", key, scope, None, OBSERVED_AT + 3).await?;
     assert_mismatch_and_unbound_denied(fixture, reader, key, scope, encoded_scope).await
@@ -410,9 +491,24 @@ async fn exercise_recovery_and_failure(
     scope: &ScopeKey,
     encoded_scope: &[u8],
 ) -> TestResult {
-    commit_planned_scope(fixture, "sweep-recovery", key, scope, Some(TagCoverage::Complete), OBSERVED_AT + 4).await?;
+    commit_planned_scope(
+        fixture,
+        "sweep-recovery",
+        key,
+        scope,
+        Some(TagCoverage::Complete),
+        OBSERVED_AT + 4,
+    )
+    .await?;
     assert_recovered_sweep_permits(reader, key, scope, encoded_scope).await?;
-    fail_planned_scope(fixture, "scope-failed", &key.account, scope, OBSERVED_AT + 5).await?;
+    fail_planned_scope(
+        fixture,
+        "scope-failed",
+        &key.account,
+        scope,
+        OBSERVED_AT + 5,
+    )
+    .await?;
     assert_failed_scope_unknown(reader, key, scope).await
 }
 
@@ -424,20 +520,37 @@ fn assert_failed_scope_result(
     latest: &inventory_read::pg::LatestScopeObservation,
 ) -> TestResult {
     let source = ScopeCoverageSource::from_latest(scope, latest).map_err(source_error)?;
-    let field = SubjectFieldSource::from_stored(key, scope, observation, stored).map_err(source_error)?;
+    let field =
+        SubjectFieldSource::from_stored(key, scope, observation, stored).map_err(source_error)?;
     let fields = [field];
     let deployment = deployed(key);
-    let absence = AbsenceEvidence { resource: key, deployment: Some(&deployment), field_sources: &fields, scope_source: Some(&source) };
+    let absence = AbsenceEvidence {
+        resource: key,
+        deployment: Some(&deployment),
+        field_sources: &fields,
+        scope_source: Some(&source),
+    };
     let resources = [ResourceInput {
-        key, eligibility: ResourceEligibility::Eligible,
-        age: AgeEvidence { created_at_ms: Some(1), evaluated_at_ms: EVALUATED_AT },
-        source_scope: scope, tags: TagEvidence::Observed(observation), absence: Some(&absence),
+        key,
+        eligibility: ResourceEligibility::Eligible,
+        age: AgeEvidence {
+            created_at_ms: Some(1),
+            evaluated_at_ms: EVALUATED_AT,
+        },
+        source_scope: scope,
+        tags: TagEvidence::Observed(observation),
+        absence: Some(&absence),
         maximum_field_age_ms: 500,
     }];
-    let scopes = [ScopeEvidence { scope, outcome: latest.outcome }];
+    let scopes = [ScopeEvidence {
+        scope,
+        outcome: latest.outcome,
+    }];
     let plan = compile_intake(AgePolicy::new(0)?, &resources, &[], &[], &scopes)?;
     let finding = plan.finding_for(key).ok_or("intake omitted failed scope")?;
-    if finding.status != FindingStatus::Unknown || finding.reason != FindingReason::Scope(ScopeOutcome::Failed) {
+    if finding.status != FindingStatus::Unknown
+        || finding.reason != FindingReason::Scope(ScopeOutcome::Failed)
+    {
         return Err("failed scope was not surfaced as unknown".into());
     }
     Ok(())
@@ -451,11 +564,18 @@ async fn assert_initial_sweep_permits(
 ) -> TestResult {
     let mut snapshot = reader.snapshot().await?;
     let (row, observation, initial_scope) = observe(&mut snapshot, key, scope).await?;
-    let stored = row.tag_observation.as_ref().ok_or("missing stored tag evidence")?;
+    let stored = row
+        .tag_observation
+        .as_ref()
+        .ok_or("missing stored tag evidence")?;
     assert_eq!(initial_scope.sweep_id, stored.sweep_id);
     assert_eq!(stored.scope_key.as_deref(), Some(encoded_scope));
-    let authority = ScopeCoverageSource::from_latest(scope, &initial_scope).map_err(source_error)?;
-    assert_eq!(consume(key, scope, &observation, stored, &authority)?, (FindingStatus::SelectedEligible, None));
+    let authority =
+        ScopeCoverageSource::from_latest(scope, &initial_scope).map_err(source_error)?;
+    assert_eq!(
+        consume(key, scope, &observation, stored, &authority)?,
+        (FindingStatus::SelectedEligible, None)
+    );
     snapshot.finish().await?;
     Ok(())
 }
@@ -467,13 +587,18 @@ async fn assert_partial_field_denied(
 ) -> TestResult {
     let mut snapshot = reader.snapshot().await?;
     let (row, observation, latest_scope) = observe(&mut snapshot, key, scope).await?;
-    let stored = row.tag_observation.as_ref().ok_or("missing partial tag evidence")?;
+    let stored = row
+        .tag_observation
+        .as_ref()
+        .ok_or("missing partial tag evidence")?;
     let authority = ScopeCoverageSource::from_latest(scope, &latest_scope).map_err(source_error)?;
-    assert_unknown(consume(key, scope, &observation, stored, &authority)?, AbsenceReason::PartialField);
+    assert_unknown(
+        consume(key, scope, &observation, stored, &authority)?,
+        AbsenceReason::PartialField,
+    );
     snapshot.finish().await?;
     Ok(())
 }
-
 
 async fn assert_mismatch_and_unbound_denied(
     fixture: &Fixture,
@@ -484,12 +609,18 @@ async fn assert_mismatch_and_unbound_denied(
 ) -> TestResult {
     let mut snapshot = reader.snapshot().await?;
     let (row, observation, latest_scope) = observe(&mut snapshot, key, scope).await?;
-    let stored = row.tag_observation.as_ref().ok_or("missing retained tag evidence")?;
+    let stored = row
+        .tag_observation
+        .as_ref()
+        .ok_or("missing retained tag evidence")?;
     let authority = ScopeCoverageSource::from_latest(scope, &latest_scope).map_err(source_error)?;
     assert_eq!(stored.sweep_id, "sweep-partial");
     assert_eq!(stored.scope_key.as_deref(), Some(encoded_scope));
     assert_eq!(latest_scope.sweep_id, "scope-only");
-    assert_unknown(consume(key, scope, &observation, stored, &authority)?, AbsenceReason::SweepMismatch);
+    assert_unknown(
+        consume(key, scope, &observation, stored, &authority)?,
+        AbsenceReason::SweepMismatch,
+    );
     snapshot.finish().await?;
 
     sqlx::query(
@@ -504,11 +635,17 @@ async fn assert_mismatch_and_unbound_denied(
     .await?;
     let mut snapshot = reader.snapshot().await?;
     let (row, observation, latest_scope) = observe(&mut snapshot, key, scope).await?;
-    let stored = row.tag_observation.as_ref().ok_or("missing legacy tag evidence")?;
+    let stored = row
+        .tag_observation
+        .as_ref()
+        .ok_or("missing legacy tag evidence")?;
     assert_eq!(stored.sweep_id, "");
     assert!(stored.scope_key.is_none());
     let authority = ScopeCoverageSource::from_latest(scope, &latest_scope).map_err(source_error)?;
-    assert_unknown(consume(key, scope, &observation, stored, &authority)?, AbsenceReason::UnboundObservation);
+    assert_unknown(
+        consume(key, scope, &observation, stored, &authority)?,
+        AbsenceReason::UnboundObservation,
+    );
     snapshot.finish().await?;
     Ok(())
 }
@@ -521,12 +658,19 @@ async fn assert_recovered_sweep_permits(
 ) -> TestResult {
     let mut snapshot = reader.snapshot().await?;
     let (row, observation, recovered_scope) = observe(&mut snapshot, key, scope).await?;
-    let stored = row.tag_observation.as_ref().ok_or("missing recovered tag evidence")?;
-    let authority = ScopeCoverageSource::from_latest(scope, &recovered_scope).map_err(source_error)?;
+    let stored = row
+        .tag_observation
+        .as_ref()
+        .ok_or("missing recovered tag evidence")?;
+    let authority =
+        ScopeCoverageSource::from_latest(scope, &recovered_scope).map_err(source_error)?;
     assert_eq!(stored.sweep_id, "sweep-recovery");
     assert_eq!(stored.sweep_id, recovered_scope.sweep_id);
     assert_eq!(stored.scope_key.as_deref(), Some(encoded_scope));
-    assert_eq!(consume(key, scope, &observation, stored, &authority)?, (FindingStatus::SelectedEligible, None));
+    assert_eq!(
+        consume(key, scope, &observation, stored, &authority)?,
+        (FindingStatus::SelectedEligible, None)
+    );
     snapshot.finish().await?;
     Ok(())
 }

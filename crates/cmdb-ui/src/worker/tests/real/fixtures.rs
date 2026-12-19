@@ -168,7 +168,12 @@ impl Fixture {
         let encoded_scope = inventory_core::inventory::page_charge::encode_scope_key(&scope)?;
         let sweep_id = SweepId::new(sweep.to_owned())?;
         self.store
-            .seed_works(&[WorkSpec::new(sweep_id.clone(), scope.clone(), None, Vec::new())?])
+            .seed_works(&[WorkSpec::new(
+                sweep_id.clone(),
+                scope.clone(),
+                None,
+                Vec::new(),
+            )?])
             .await?;
         let lease = self
             .store

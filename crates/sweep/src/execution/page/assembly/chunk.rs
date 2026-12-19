@@ -1,8 +1,8 @@
 use super::*;
+use inventory_core::inventory::ScopeKey;
 use inventory_core::inventory::{ResourceKey, TagCoverage, UnresolvedReference};
 use inventory_core::record::RecordView;
 use inventory_engine::inventory::WorkSpec;
-use inventory_core::inventory::ScopeKey;
 
 #[cfg(test)]
 mod index_tags;
@@ -89,9 +89,7 @@ impl page::Page<'_, '_> {
             budget,
             |_, _, _| Ok(()),
         )?;
-        drop_redundant_index_tag_read(
-            self.plan, &tags, &mut children, &mut expected_children,
-        );
+        drop_redundant_index_tag_read(self.plan, &tags, &mut children, &mut expected_children);
         child::reconcile_scopes(&expected_children, &children)?;
         let observations = rows::observations(
             items,

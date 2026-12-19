@@ -149,7 +149,8 @@ fn shared_field_is_requested_once_and_bulk_result_suppresses_targeted_read() {
 }
 
 #[test]
-fn runtime_catalog_accepts_api_gateway_bulk_evidence_for_its_emitted_kind() -> Result<(), Box<dyn std::error::Error>> {
+fn runtime_catalog_accepts_api_gateway_bulk_evidence_for_its_emitted_kind()
+-> Result<(), Box<dyn std::error::Error>> {
     use inventory_core::catalog::runtime::RuntimeCatalog;
 
     let bytes = std::fs::read(concat!(
@@ -1069,17 +1070,23 @@ fn complete_policy_read_resolves_the_listing_without_repeating_it() {
     ];
     let pending = compile_requests(&Catalog, &rules, &selected, &scopes[..1], &rows[..1]).unwrap();
     assert_eq!(pending.operations, [&list]);
-    assert!(pending.scopes.iter().any(|item| {
-        item.scope == &policy && item.state == ScopeState::Pending
-    }));
+    assert!(
+        pending
+            .scopes
+            .iter()
+            .any(|item| { item.scope == &policy && item.state == ScopeState::Pending })
+    );
     assert_eq!(pending.targeted.len(), 1);
     assert_eq!(pending.targeted[0].operation, &policy);
     assert_eq!(pending.publication, PublicationState::Pending);
     let resolved = compile_requests(&Catalog, &rules, &selected, &scopes, &rows).unwrap();
     assert_eq!(resolved.operations, [&list]);
-    assert!(resolved.scopes.iter().any(|item| {
-        item.scope == &policy && item.state == ScopeState::Verified
-    }));
+    assert!(
+        resolved
+            .scopes
+            .iter()
+            .any(|item| { item.scope == &policy && item.state == ScopeState::Verified })
+    );
     assert!(resolved.targeted.is_empty());
     assert_eq!(
         resolved.field_coverage[0].state,

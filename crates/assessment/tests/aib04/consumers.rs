@@ -55,7 +55,13 @@ fn rds_snapshot_charge_identity_join_recovers_to_a_distinct_resource() {
     assert_eq!(malformed.2, Money::new(25_000_000_000, Currency::USD));
 
     assert_eq!(distinct.0, ChargeCategory::Usage);
-    assert_matched_identity(&distinct.1, distinct_arn, "210987654321", "us-east-1", "rds");
+    assert_matched_identity(
+        &distinct.1,
+        distinct_arn,
+        "210987654321",
+        "us-east-1",
+        "rds",
+    );
     assert_ne!(first.1, distinct.1);
     assert_eq!(distinct.2, Money::new(37_500_000_000, Currency::USD));
 }
@@ -75,7 +81,13 @@ fn recovery_replays_charge_and_identity_observations_after_row_rejection() {
             panic!("expected the matched and unmatched usage observations");
         };
         assert_eq!(first.0, ChargeCategory::Usage);
-        assert_matched_identity(&first.1, "i-0123456789abcdef0", "210987654321", "us-east-1", "ec2");
+        assert_matched_identity(
+            &first.1,
+            "i-0123456789abcdef0",
+            "210987654321",
+            "us-east-1",
+            "ec2",
+        );
         assert_eq!(first.2, Money::new(12_500_000_000, Currency::USD));
         assert_eq!(
             *second,
@@ -93,10 +105,20 @@ fn recovery_replays_charge_and_identity_observations_after_row_rejection() {
         ("1e3", PriceError::InvalidDecimal),
         ("0.00000000001", PriceError::TooPrecise),
     ] {
-        let invalid = Cur2ExportRow { row_number: 308, usage_amount: Some(usage_amount), ..accepted };
-        let rejection = Cur2AdapterError::InvalidUsageAmount { row_number: 308, source };
+        let invalid = Cur2ExportRow {
+            row_number: 308,
+            usage_amount: Some(usage_amount),
+            ..accepted
+        };
+        let rejection = Cur2AdapterError::InvalidUsageAmount {
+            row_number: 308,
+            source,
+        };
         assert_eq!(observe_cur2_charge_and_identity(&invalid), Err(rejection));
-        assert_eq!(observe_cur2_rows(&[accepted, invalid, tail]), Err(rejection));
+        assert_eq!(
+            observe_cur2_rows(&[accepted, invalid, tail]),
+            Err(rejection)
+        );
         assert_observations();
     }
 
@@ -229,15 +251,28 @@ fn billed_resource_limit_rejects_one_byte_over_and_recovers_row_identity_and_cha
     );
     assert_eq!(amount, Money::new(172_500_000_000, Currency::USD));
     assert_eq!(adapt_cur2_row(&invalid), Err(rejection));
-    assert_eq!(adapt_cur2_rows(&[retained, invalid, recovered]), Err(rejection));
-    assert_eq!(observe_cur2_rows(&[retained, invalid, recovered]), Err(rejection));
+    assert_eq!(
+        adapt_cur2_rows(&[retained, invalid, recovered]),
+        Err(rejection)
+    );
+    assert_eq!(
+        observe_cur2_rows(&[retained, invalid, recovered]),
+        Err(rejection)
+    );
 
-    let replay = adapt_cur2_rows(&[retained, recovered]).expect("valid rows replay after rejection");
+    let replay =
+        adapt_cur2_rows(&[retained, recovered]).expect("valid rows replay after rejection");
     let [retained_line, recovered_line]: &[_; 2] =
         replay.as_slice().try_into().expect("two replayed rows");
     assert_eq!(retained_line.row_number(), 401);
-    assert_eq!(retained_line.resource_id(), Some(retained_resource.as_str()));
-    assert_eq!(retained_line.amount(), Money::new(172_500_000_000, Currency::USD));
+    assert_eq!(
+        retained_line.resource_id(),
+        Some(retained_resource.as_str())
+    );
+    assert_eq!(
+        retained_line.amount(),
+        Money::new(172_500_000_000, Currency::USD)
+    );
     let (category, identity, amount) = observe_cur2_line(recovered_line);
     assert_eq!(category, ChargeCategory::Usage);
     assert_matched_identity(
@@ -385,11 +420,8 @@ fn negative_eur_exchange_consumer_replays_after_precision_and_overflow_rejection
     };
     let rows = [usd, exchange];
     let accepted = adapt_cur2_rows(&rows).expect("valid USD and EUR exchange rows");
-    let [usd_line, _exchange_line]: &[_; 2] =
-        accepted.as_slice().try_into().expect("two rows");
-    assert_negative_eur_exchange_consumers(
-        accepted.as_slice().try_into().expect("two rows"),
-    );
+    let [usd_line, _exchange_line]: &[_; 2] = accepted.as_slice().try_into().expect("two rows");
+    assert_negative_eur_exchange_consumers(accepted.as_slice().try_into().expect("two rows"));
     assert_eq!(usd_line.resource_id(), Some("res-alpha"));
 
     let maximum_usage = Cur2ExportRow {
@@ -472,7 +504,10 @@ fn assert_negative_eur_exchange_consumers([usd, exchange]: &[Cur2Line<'_>; 2]) {
     assert_eq!(usd.category(), ChargeCategory::Usage);
     assert_eq!(usd.line().row_number(), 30);
     assert_eq!(usd.line().normalized().payer_account(), "123456789012");
-    assert_eq!(usd.line().normalized().usage_account(), Some("210987654321"));
+    assert_eq!(
+        usd.line().normalized().usage_account(),
+        Some("210987654321")
+    );
     assert_eq!(usd.line().resource_id(), Some("res-alpha"));
     assert_matched_identity(
         &normalize_cur_line(usd.line().normalized()),
@@ -488,7 +523,10 @@ fn assert_negative_eur_exchange_consumers([usd, exchange]: &[Cur2Line<'_>; 2]) {
     assert_eq!(usd.line().usage_interval().start(), "2026-01-31T23:00:00Z");
     assert_eq!(usd.line().usage_interval().end(), "2026-02-01T00:00:00Z");
     assert_eq!(usd.line().usage_amount().scaled_units(), 10_000_000_000);
-    assert_eq!(usd.line().amount(), Money::new(123_400_000_000, Currency::USD));
+    assert_eq!(
+        usd.line().amount(),
+        Money::new(123_400_000_000, Currency::USD)
+    );
 
     let exchange = classify_cur_line(exchange);
     assert_eq!(exchange.category(), ChargeCategory::Commitment);
@@ -501,7 +539,10 @@ fn assert_negative_eur_exchange_consumers([usd, exchange]: &[Cur2Line<'_>; 2]) {
         )
     );
     assert_eq!(exchange.line().normalized().payer_account(), "123456789012");
-    assert_eq!(exchange.line().normalized().usage_account(), Some("210987654321"));
+    assert_eq!(
+        exchange.line().normalized().usage_account(),
+        Some("210987654321")
+    );
     assert_eq!(exchange.line().normalized().region(), "eu-west-1");
     assert_eq!(
         exchange.line().normalized().service(),
@@ -509,9 +550,18 @@ fn assert_negative_eur_exchange_consumers([usd, exchange]: &[Cur2Line<'_>; 2]) {
     );
     assert_eq!(exchange.line().normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(exchange.line().normalized().period(), "2026-02");
-    assert_eq!(exchange.line().usage_interval().start(), "2026-02-01T00:00:00Z");
-    assert_eq!(exchange.line().usage_interval().end(), "2026-02-01T00:00:00Z");
-    assert_eq!(exchange.line().usage_amount().scaled_units(), 10_000_000_000);
+    assert_eq!(
+        exchange.line().usage_interval().start(),
+        "2026-02-01T00:00:00Z"
+    );
+    assert_eq!(
+        exchange.line().usage_interval().end(),
+        "2026-02-01T00:00:00Z"
+    );
+    assert_eq!(
+        exchange.line().usage_amount().scaled_units(),
+        10_000_000_000
+    );
     assert_eq!(
         exchange.line().amount(),
         Money::new(-75_000_000_000, Currency::EUR)
@@ -600,8 +650,7 @@ fn mixed_fee_batch_recovers_after_malformed_last_reservation_without_stale_captu
     assert_eq!(adapt_cur2_rows(&rejected_rows), Err(rejection));
     assert_eq!(observe_cur2_rows(&rejected_rows), Err(rejection));
 
-    let search_arn =
-        "arn:aws:es:eu-central-1:123456789012:reservedInstance/438012d3-4052-4cc7-b2e3-8d3372e0e706";
+    let search_arn = "arn:aws:es:eu-central-1:123456789012:reservedInstance/438012d3-4052-4cc7-b2e3-8d3372e0e706";
     let search_fee = Cur2ExportRow {
         line_item_type: Some("Fee"),
         region: Some("eu-central-1"),
@@ -618,14 +667,22 @@ fn mixed_fee_batch_recovers_after_malformed_last_reservation_without_stale_captu
     let recovered_rows = [search_fee, exchange_fee];
     let recovered = adapt_cur2_rows(&recovered_rows).expect("different mixed fee batch recovers");
     assert_ne!(recovered, captured);
-    let [search_line, exchange_line]: &[_; 2] =
-        recovered.as_slice().try_into().expect("two recovered fee rows");
-    assert_eq!([search_line.row_number(), exchange_line.row_number()], [94, 95]);
+    let [search_line, exchange_line]: &[_; 2] = recovered
+        .as_slice()
+        .try_into()
+        .expect("two recovered fee rows");
+    assert_eq!(
+        [search_line.row_number(), exchange_line.row_number()],
+        [94, 95]
+    );
     assert_eq!(search_line.line_item_type(), "Fee");
     assert_eq!(search_line.reservation_arn(), Some(search_arn));
     assert_eq!(search_line.resource_id(), None);
     assert_eq!(search_line.currency(), Currency::EUR);
-    assert_eq!(search_line.amount(), Money::new(27_500_000_000, Currency::EUR));
+    assert_eq!(
+        search_line.amount(),
+        Money::new(27_500_000_000, Currency::EUR)
+    );
     assert_eq!(exchange_line.line_item_type(), "Fee");
     assert_eq!(
         exchange_line.reservation_arn(),
@@ -633,7 +690,10 @@ fn mixed_fee_batch_recovers_after_malformed_last_reservation_without_stale_captu
     );
     assert_eq!(exchange_line.resource_id(), Some("i-0123456789abcdef0"));
     assert_eq!(exchange_line.currency(), Currency::USD);
-    assert_eq!(exchange_line.amount(), Money::new(-95_000_000_000, Currency::USD));
+    assert_eq!(
+        exchange_line.amount(),
+        Money::new(-95_000_000_000, Currency::USD)
+    );
 
     let (category, identity, amount) = observe_cur2_line(search_line);
     assert_eq!(category, ChargeCategory::Commitment);
@@ -769,23 +829,39 @@ fn reservation_evidence_must_match_row_service() -> Result<(), Cur2AdapterError>
         }
         let recovered = adapt_cur2_rows(&fees).expect("valid fee batch recovers");
         assert_eq!(recovered, lines);
-        let [recovered_rds, recovered_true_up]: &[_; 2] =
-            recovered.as_slice().try_into().expect("two recovered fee lines");
-        assert_eq!(observe_cur2_line(recovered_rds).0, ChargeCategory::Commitment);
-        assert_eq!(observe_cur2_line(recovered_rds).1, CurResourceIdentity::Unmatched(UnmatchedReason::MissingResourceId));
-        assert_eq!(observe_cur2_line(recovered_rds).2, Money::new(10_000_000_000, Currency::USD));
+        let [recovered_rds, recovered_true_up]: &[_; 2] = recovered
+            .as_slice()
+            .try_into()
+            .expect("two recovered fee lines");
+        assert_eq!(
+            observe_cur2_line(recovered_rds).0,
+            ChargeCategory::Commitment
+        );
+        assert_eq!(
+            observe_cur2_line(recovered_rds).1,
+            CurResourceIdentity::Unmatched(UnmatchedReason::MissingResourceId)
+        );
+        assert_eq!(
+            observe_cur2_line(recovered_rds).2,
+            Money::new(10_000_000_000, Currency::USD)
+        );
         let (category, identity, amount) = observe_cur2_line(recovered_true_up);
         assert_eq!(category, ChargeCategory::Commitment);
         assert_eq!(amount, Money::new(425_000_000_000, Currency::USD));
-        assert_matched_identity(&identity, "i-0123456789abcdef0", "012345678901", "eu-west-1", "ec2");
+        assert_matched_identity(
+            &identity,
+            "i-0123456789abcdef0",
+            "012345678901",
+            "eu-west-1",
+            "ec2",
+        );
     }
     Ok(())
 }
 
 #[test]
 fn opensearch_fee_aliases_classify_and_replay_with_reservation_evidence() {
-    let reservation_arn =
-        "arn:aws:es:eu-central-1:123456789012:reservedInstance/438012d3-4052-4cc7-b2e3-8d3372e0e706";
+    let reservation_arn = "arn:aws:es:eu-central-1:123456789012:reservedInstance/438012d3-4052-4cc7-b2e3-8d3372e0e706";
     for (row_number, service) in [(41, "opensearch"), (42, "AmazonES")] {
         let accepted = Cur2ExportRow {
             line_item_type: Some("Fee"),
@@ -802,9 +878,15 @@ fn opensearch_fee_aliases_classify_and_replay_with_reservation_evidence() {
             accepted_observation.1,
             CurResourceIdentity::Unmatched(UnmatchedReason::MissingResourceId)
         );
-        assert_eq!(accepted_observation.2, Money::new(10_000_000_000, Currency::USD));
+        assert_eq!(
+            accepted_observation.2,
+            Money::new(10_000_000_000, Currency::USD)
+        );
         assert_eq!(accepted_line.reservation_arn(), Some(reservation_arn));
-        assert_eq!(classify_cur_line(&accepted_line).category(), ChargeCategory::Commitment);
+        assert_eq!(
+            classify_cur_line(&accepted_line).category(),
+            ChargeCategory::Commitment
+        );
 
         let invalid = Cur2ExportRow {
             row_number: 43,
@@ -823,6 +905,9 @@ fn opensearch_fee_aliases_classify_and_replay_with_reservation_evidence() {
             observe_cur2_charge_and_identity(&accepted),
             Ok(accepted_observation)
         );
-        assert_eq!(classify_cur_line(&recovered).category(), ChargeCategory::Commitment);
+        assert_eq!(
+            classify_cur_line(&recovered).category(),
+            ChargeCategory::Commitment
+        );
     }
 }

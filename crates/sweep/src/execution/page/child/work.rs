@@ -79,16 +79,23 @@ pub(in crate::execution::page) fn reconcile_scopes(
         .windows(2)
         .any(|pair| matches!(pair, [first, second] if first == second))
     {
-        return Err(SweepError::Operation("planned child scope identities are not unique"));
+        return Err(SweepError::Operation(
+            "planned child scope identities are not unique",
+        ));
     }
-    let mut actual = children.iter().map(|child| child.scope().clone()).collect::<Vec<_>>();
+    let mut actual = children
+        .iter()
+        .map(|child| child.scope().clone())
+        .collect::<Vec<_>>();
     actual.sort();
     if actual
         .windows(2)
         .any(|pair| matches!(pair, [first, second] if first == second))
         || actual != expected
     {
-        return Err(SweepError::Operation("planned child scopes differ from emitted child scopes"));
+        return Err(SweepError::Operation(
+            "planned child scopes differ from emitted child scopes",
+        ));
     }
     Ok(())
 }
@@ -163,7 +170,9 @@ fn append_candidate(
         return Ok(());
     }
     match child.purpose() {
-        PlanPurpose::Enumeration => append_enumeration(context, child, row, budget, children, expected),
+        PlanPurpose::Enumeration => {
+            append_enumeration(context, child, row, budget, children, expected)
+        }
         PlanPurpose::TagEndpoint(_) => append_tags(context, child, row, budget, children, expected),
         _ => Ok(()),
     }
@@ -200,7 +209,9 @@ fn append_enumeration(
             budget,
         )?;
         if expected_scope.as_ref() != work.as_ref().map(WorkSpec::scope) {
-            return Err(SweepError::Operation("independent child expectation differs from emitted child"));
+            return Err(SweepError::Operation(
+                "independent child expectation differs from emitted child",
+            ));
         }
         if let Some(scope) = expected_scope {
             expected.push(scope);

@@ -551,7 +551,10 @@ fn iac_i13_pulumi_canonical_secret_envelopes_preserve_null_and_reject_opaque_or_
         configuration.property("nested_secret"),
         Ok(DeclaredPropertyValue::Known(&DeclaredValue::Sensitive))
     );
-    assert_eq!(configuration.property("omitted"), Ok(DeclaredPropertyValue::Absent));
+    assert_eq!(
+        configuration.property("omitted"),
+        Ok(DeclaredPropertyValue::Absent)
+    );
     assert!(!format!("{accepted:?}").contains(SECRET_SENTINEL));
 
     let unresolved = pulumi_export(json!({
@@ -610,7 +613,9 @@ fn iac_i13_pulumi_canonical_secret_envelopes_preserve_null_and_reject_opaque_or_
     let repeated_field = br#"{"version":3,"deployment":{"resources":[{"urn":"urn:pulumi:dev::project::aws:s3/bucket:Bucket::bucket","type":"aws:s3/bucket:Bucket","inputs":{"secret":{"4dabf18193072939515e22adb298388d":"1b47061264138c4ac30d75fd1eb44270","plaintext":"null","plaintext":"\"duplicate\""}}}]}}"#;
     assert_eq!(
         preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(repeated_field)),
-        Err(DeclaredConfigPreviewError::Pulumi(PulumiError::DuplicateField))
+        Err(DeclaredConfigPreviewError::Pulumi(
+            PulumiError::DuplicateField
+        ))
     );
     assert_eq!(inspect(&valid)?, accepted);
     Ok(())
@@ -1004,7 +1009,9 @@ fn iac_i13_terraform_preview_sensitive_metadata_shape_is_validated() -> Result<(
     let invalid = br#"{"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_s3_bucket","name":"bucket","provider":"hashicorp/aws","instances":[{"index_key":0,"schema_version":0,"id":"bucket-1","attributes":{"secret":"hidden"},"sensitive_attributes":["secret"]}]}]}"#;
     assert_eq!(
         preview_declared_configurations(DeclaredConfigPreviewInput::Terraform(invalid)),
-        Err(DeclaredConfigPreviewError::Terraform(TfStateError::MalformedState))
+        Err(DeclaredConfigPreviewError::Terraform(
+            TfStateError::MalformedState
+        ))
     );
     Ok(())
 }
@@ -1026,11 +1033,15 @@ fn iac_i13_terraform_missing_or_null_attributes_reject_and_recover() -> Result<(
     }
     assert_eq!(
         preview_declared_configurations(DeclaredConfigPreviewInput::Terraform(null)),
-        Err(DeclaredConfigPreviewError::Terraform(TfStateError::MalformedState))
+        Err(DeclaredConfigPreviewError::Terraform(
+            TfStateError::MalformedState
+        ))
     );
     assert_eq!(
         preview_declared_configurations(DeclaredConfigPreviewInput::OpenTofu(null)),
-        Err(DeclaredConfigPreviewError::OpenTofu(TfStateError::MalformedState))
+        Err(DeclaredConfigPreviewError::OpenTofu(
+            TfStateError::MalformedState
+        ))
     );
     for source in [
         DeclaredConfigPreviewInput::Terraform(&valid),
@@ -1052,7 +1063,9 @@ fn iac_i13_invalid_preview_after_success_does_not_publish_partial_or_stale_data(
     let malformed = br#"{"version":4,"serial":7,"lineage":"L","resources":[{"mode":"managed","type":"aws_s3_bucket","name":"bucket","provider":"hashicorp/aws","instances":[{"index_key":0,"schema_version":0,"id":"bucket-1","attributes":{"enabled":true}},{"index_key":1,"schema_version":0,"id":"bucket-2","attributes":[]}]}]}"#;
     assert_eq!(
         preview_declared_configurations(DeclaredConfigPreviewInput::Terraform(malformed)),
-        Err(DeclaredConfigPreviewError::Terraform(TfStateError::MalformedState))
+        Err(DeclaredConfigPreviewError::Terraform(
+            TfStateError::MalformedState
+        ))
     );
     assert_eq!(
         preview_declared_configurations(DeclaredConfigPreviewInput::Terraform(&accepted)),
@@ -1096,7 +1109,8 @@ fn iac_i13_terraform_preview_rejects_missing_sensitive_attribute_path() -> Resul
 }
 
 #[test]
-fn typed_sensitive_indices_resolve_against_the_selected_state_value() -> Result<(), Box<dyn Error>> {
+fn typed_sensitive_indices_resolve_against_the_selected_state_value() -> Result<(), Box<dyn Error>>
+{
     for (key, valid) in [
         (json!({"type":"number","value":"0"}), true),
         (json!({"type":"number","value":0}), true),
@@ -1123,7 +1137,9 @@ fn typed_sensitive_indices_resolve_against_the_selected_state_value() -> Result<
             };
             assert_eq!(
                 row.configuration().property("items"),
-                Ok(DeclaredPropertyValue::Unknown(&UnknownReason::UnsupportedExpression))
+                Ok(DeclaredPropertyValue::Unknown(
+                    &UnknownReason::UnsupportedExpression
+                ))
             );
             assert!(!format!("{previews:?}").contains(SECRET_SENTINEL));
         }
@@ -1132,8 +1148,12 @@ fn typed_sensitive_indices_resolve_against_the_selected_state_value() -> Result<
 }
 
 #[test]
-fn terraform_root_sensitive_state_keeps_identity_without_publishing_values() -> Result<(), Box<dyn Error>> {
-    let state = terraform_state(json!({"secret": SECRET_SENTINEL, "enabled": true}), json!([[]]))?;
+fn terraform_root_sensitive_state_keeps_identity_without_publishing_values()
+-> Result<(), Box<dyn Error>> {
+    let state = terraform_state(
+        json!({"secret": SECRET_SENTINEL, "enabled": true}),
+        json!([[]]),
+    )?;
     for input in [
         DeclaredConfigPreviewInput::Terraform(&state),
         DeclaredConfigPreviewInput::OpenTofu(&state),
@@ -1146,7 +1166,9 @@ fn terraform_root_sensitive_state_keeps_identity_without_publishing_values() -> 
         for property in ["secret", "enabled"] {
             assert_eq!(
                 preview.configuration().property(property),
-                Ok(DeclaredPropertyValue::Unknown(&UnknownReason::UnsupportedExpression))
+                Ok(DeclaredPropertyValue::Unknown(
+                    &UnknownReason::UnsupportedExpression
+                ))
             );
         }
         assert!(!format!("{previews:?}").contains(SECRET_SENTINEL));

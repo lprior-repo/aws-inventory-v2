@@ -6,12 +6,10 @@ use crate::evidence::view::{AssessmentView, FindingView, SectionStatus};
 pub mod decision;
 pub use crate::evidence::fact::EvidenceReference;
 
-
 pub const MAX_REPORT_RENDER_BYTES: usize = 1024 * 1024 * 16;
 pub const MAX_REPORT_FINDINGS: usize =
     crate::evidence::view::MAX_SECTIONS * crate::evidence::view::MAX_FINDINGS;
 pub const MAX_REPORT_EVIDENCE_LINKS: usize = MAX_REPORT_FINDINGS * MAX_PROVENANCE_SOURCES;
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EvidenceRenderScope {
@@ -60,8 +58,8 @@ impl EvidenceLink {
 }
 
 use decision::{
-    evidence_availability, evidence_availability_has_evidence,
-    evidence_link_components_if_present, within_limit,
+    evidence_availability, evidence_availability_has_evidence, evidence_link_components_if_present,
+    within_limit,
 };
 
 #[cfg(inventory_verus)]
@@ -380,7 +378,6 @@ impl EvidenceCoverage {
     pub const fn scope(&self) -> EvidenceCoverageScope {
         self.scope
     }
-
 }
 
 #[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
@@ -496,7 +493,9 @@ impl EvidenceReport {
                 anchors.push(link.anchor());
             }
             let availability = match render_scope {
-                EvidenceRenderScope::Withheld if reference.is_some() => EvidenceAvailability::Withheld,
+                EvidenceRenderScope::Withheld if reference.is_some() => {
+                    EvidenceAvailability::Withheld
+                }
                 EvidenceRenderScope::Withheld => EvidenceAvailability::Missing,
                 EvidenceRenderScope::Private => evidence_availability(reference.is_some()),
             };
@@ -666,7 +665,11 @@ fn write_coverage(writer: &mut impl fmt::Write, coverage: &EvidenceCoverage) -> 
         EvidenceRenderScope::Withheld => writer.write_str("withheld")?,
     }
     writer.write_str("\n")?;
-    writeln!(writer, "historical-sections-omitted={}", coverage.historical_sections_omitted())?;
+    writeln!(
+        writer,
+        "historical-sections-omitted={}",
+        coverage.historical_sections_omitted()
+    )?;
     for (present, status) in [
         (coverage.is_complete(), "complete"),
         (coverage.partial, "partial"),
@@ -690,9 +693,15 @@ fn write_coverage(writer: &mut impl fmt::Write, coverage: &EvidenceCoverage) -> 
         writeln!(
             writer,
             " findings={} eligible-known={} defaults-known={} scopes-known={} coverage-complete={} unknown-resources={} partial-scopes={} unavailable-scopes={} unknown-scopes={}",
-            section.finding_count(), section.eligible_known(), section.defaults_known(),
-            section.scopes_known(), section.is_complete(), section.unknown_resources(),
-            section.partial_scopes(), section.unavailable_scopes(), section.unknown_scopes(),
+            section.finding_count(),
+            section.eligible_known(),
+            section.defaults_known(),
+            section.scopes_known(),
+            section.is_complete(),
+            section.unknown_resources(),
+            section.partial_scopes(),
+            section.unavailable_scopes(),
+            section.unknown_scopes(),
         )?;
     }
     Ok(())
@@ -797,4 +806,3 @@ fn append_finding(
     });
     Ok(())
 }
-

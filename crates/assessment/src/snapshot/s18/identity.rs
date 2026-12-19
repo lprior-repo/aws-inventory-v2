@@ -125,13 +125,16 @@ pub(super) fn candidate_identity_from_parts<'a>(
     match lambda_identity {
         Some((name, qualifier))
             if (kind == "AWS::Lambda::Function" || kind == "aws:lambda:function")
-                && region != "global" => IdentityKey {
-                    account,
-                    region,
-                    kind,
-                    name,
-                    qualifier,
-                },
+                && region != "global" =>
+        {
+            IdentityKey {
+                account,
+                region,
+                kind,
+                name,
+                qualifier,
+            }
+        }
         _ => IdentityKey {
             account,
             region,

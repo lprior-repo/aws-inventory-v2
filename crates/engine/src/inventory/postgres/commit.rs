@@ -303,7 +303,10 @@ async fn persist_batch(
     if matches!(mode, TerminalMode::Durable)
         && (empty_terminal
             || matches!(prepared.inputs.as_slice(), [input] if input.can_group_terminal()))
-        && !prepared.inputs.iter().any(|input| input.child_scope_evidence)
+        && !prepared
+            .inputs
+            .iter()
+            .any(|input| input.child_scope_evidence)
         && prepared
             .inputs
             .iter()

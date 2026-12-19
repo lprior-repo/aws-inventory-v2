@@ -139,7 +139,10 @@ fn duplicate_identity_with_distinct_targets_rejects_and_allows_good_replay()
     assert_eq!(replayed.edges().len(), 1);
     assert_eq!(replayed.edges()[0].target(), &reference("prior-target")?);
     assert_eq!(replayed.edges()[0].evidence_keys(), &prior_keys);
-    assert_eq!(replayed.evidence()[0].stable_id(), prior_evidence[0].stable_id());
+    assert_eq!(
+        replayed.evidence()[0].stable_id(),
+        prior_evidence[0].stable_id()
+    );
     Ok(())
 }
 

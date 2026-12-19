@@ -11,7 +11,9 @@ mod sweep_evidence;
 #[cfg(test)]
 mod tests;
 
-pub use scan::{ParentLink, RecordRef, RecordVisitError, RecordVisitLimit, Revision, SnapshotGeneration};
+pub use scan::{
+    ParentLink, RecordRef, RecordVisitError, RecordVisitLimit, Revision, SnapshotGeneration,
+};
 pub use sweep_evidence::{LatestScopeObservation, ScopedObservation, SweepMetadata};
 
 use crate::error::StoreError;

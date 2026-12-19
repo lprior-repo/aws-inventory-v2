@@ -26,7 +26,9 @@ fn init_errors_refuse_parse_and_preview_then_recover() -> Result<(), String> {
     let parsed = parse_pulumi_export(&valid).map_err(|error| error.to_string())?;
     check_equal(parsed.resources().len(), 1)?;
     check_equal(
-        parsed.by_urn(COMPONENT_URN).map(|resource| resource.resource_type()),
+        parsed
+            .by_urn(COMPONENT_URN)
+            .map(|resource| resource.resource_type()),
         Some("Group"),
     )?;
     let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&valid))
@@ -48,7 +50,9 @@ fn init_errors_refuse_parse_and_preview_then_recover() -> Result<(), String> {
     )?;
     check_equal(
         preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&incomplete)),
-        Err(DeclaredConfigPreviewError::Pulumi(PulumiError::IncompleteExport)),
+        Err(DeclaredConfigPreviewError::Pulumi(
+            PulumiError::IncompleteExport,
+        )),
     )?;
 
     let recovered = export_bytes_for(None);
@@ -60,10 +64,9 @@ fn init_errors_refuse_parse_and_preview_then_recover() -> Result<(), String> {
             .map(|resource| resource.resource_type()),
         Some("Group"),
     )?;
-    let recovered_previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(
-        &recovered,
-    ))
-    .map_err(|error| error.to_string())?;
+    let recovered_previews =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&recovered))
+            .map_err(|error| error.to_string())?;
     check_equal(recovered_previews.len(), 1)?;
     check_true(
         matches!(
@@ -83,7 +86,8 @@ fn check_qualified_urn_roundtrip(
     check_equal(export.resources().len(), expected.len())?;
     for (urn, resource_type, _) in expected {
         let resource = export.by_urn(urn).ok_or("missing qualified resource")?;
-        let parsed = PulumiUrn::from_exported_key(urn, resource).map_err(|error| error.to_string())?;
+        let parsed =
+            PulumiUrn::from_exported_key(urn, resource).map_err(|error| error.to_string())?;
         check_equal(parsed.key(), *urn)?;
         check_equal(
             (resource.urn().key(), resource.resource_type()),
@@ -98,10 +102,7 @@ fn check_qualified_urn_roundtrip(
             .iter()
             .map(|preview| preview.declaration_id())
             .collect::<Vec<_>>(),
-        expected
-            .iter()
-            .map(|(urn, _, _)| *urn)
-            .collect::<Vec<_>>(),
+        expected.iter().map(|(urn, _, _)| *urn).collect::<Vec<_>>(),
     )?;
     for preview in &previews {
         let (_, _, value) = expected
@@ -210,7 +211,10 @@ fn malformed_urn_rejects_after_success_and_recovers_distinctly() -> Result<(), S
             ("inputs", json!({"value": "before-malformed"})),
         ],
     )]);
-    check_qualified_urn_roundtrip(&valid, &[(COMPONENT_URN, COMPONENT_TYPE, "before-malformed")])?;
+    check_qualified_urn_roundtrip(
+        &valid,
+        &[(COMPONENT_URN, COMPONENT_TYPE, "before-malformed")],
+    )?;
 
     check_equal(
         PulumiUrn::parse(MALFORMED_URN),
@@ -262,10 +266,7 @@ fn component_dependency_type_resolves_from_export_rows() -> Result<(), String> {
 
     for (dependency_field, dependency_value) in [
         ("dependencies", json!([COMPONENT_URN])),
-        (
-            "propertyDependencies",
-            json!({"value": [COMPONENT_URN]}),
-        ),
+        ("propertyDependencies", json!({"value": [COMPONENT_URN]})),
     ] {
         let child = resource_object(
             CHILD_URN,
@@ -281,7 +282,10 @@ fn component_dependency_type_resolves_from_export_rows() -> Result<(), String> {
                 vec![component.clone(), child.clone()],
                 [COMPONENT_URN, CHILD_URN],
             ),
-            (vec![child.clone(), component.clone()], [CHILD_URN, COMPONENT_URN]),
+            (
+                vec![child.clone(), component.clone()],
+                [CHILD_URN, COMPONENT_URN],
+            ),
         ] {
             let bytes = export_bytes(rows);
             let export = parse_pulumi_export(&bytes).map_err(|error| error.to_string())?;
@@ -333,8 +337,7 @@ fn component_dependency_type_resolves_from_export_rows() -> Result<(), String> {
 #[test]
 fn unresolved_invalid_and_cross_stack_dependencies_reject() -> Result<(), String> {
     const CHILD_URN: &str = "urn:pulumi:dev::proj::aws:s3/bucket:Bucket::child";
-    const UNRESOLVED_COMPONENT_URN: &str =
-        "urn:pulumi:dev::proj::Group:sub:part:Alias::missing";
+    const UNRESOLVED_COMPONENT_URN: &str = "urn:pulumi:dev::proj::Group:sub:part:Alias::missing";
     const CROSS_STACK_URN: &str = "urn:pulumi:other::proj::aws:s3/bucket:Bucket::external";
 
     for (dependency, expected) in [
@@ -369,7 +372,8 @@ fn late_invalid_inputs_reject_at_the_public_boundary_then_recover() -> Result<()
         RESOURCE_TYPE,
         vec![("inputs", json!({"bucket": "before-failure"}))],
     );
-    let invalid_late_row = resource_object(INVALID_URN, RESOURCE_TYPE, vec![("inputs", json!(true))]);
+    let invalid_late_row =
+        resource_object(INVALID_URN, RESOURCE_TYPE, vec![("inputs", json!(true))]);
     let malformed = export_bytes(vec![valid_prefix, invalid_late_row]);
 
     check_equal(
@@ -378,7 +382,9 @@ fn late_invalid_inputs_reject_at_the_public_boundary_then_recover() -> Result<()
     )?;
     check_equal(
         preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&malformed)),
-        Err(DeclaredConfigPreviewError::Pulumi(PulumiError::InvalidResource)),
+        Err(DeclaredConfigPreviewError::Pulumi(
+            PulumiError::InvalidResource,
+        )),
     )?;
 
     let recovered = export_bytes(vec![resource_object(
@@ -388,13 +394,19 @@ fn late_invalid_inputs_reject_at_the_public_boundary_then_recover() -> Result<()
     )]);
     let parsed = parse_pulumi_export(&recovered).map_err(|error| error.to_string())?;
     check_equal(
-        parsed.declarations().map(|row| row.urn().key()).collect::<Vec<_>>(),
+        parsed
+            .declarations()
+            .map(|row| row.urn().key())
+            .collect::<Vec<_>>(),
         vec![RECOVERED_URN],
     )?;
     let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&recovered))
         .map_err(|error| error.to_string())?;
     check_equal(
-        previews.iter().map(|row| row.declaration_id()).collect::<Vec<_>>(),
+        previews
+            .iter()
+            .map(|row| row.declaration_id())
+            .collect::<Vec<_>>(),
         vec![RECOVERED_URN],
     )?;
     let preview = previews.first().ok_or("missing recovered preview")?;
@@ -450,13 +462,19 @@ fn dependency_cycles_reject_in_either_order_while_dags_succeed() -> Result<(), S
         let bytes = export_bytes(rows);
         let parsed = parse_pulumi_export(&bytes).map_err(|error| error.to_string())?;
         check_true(
-            parsed.declarations().map(|row| row.urn().key()).eq(expected_order),
+            parsed
+                .declarations()
+                .map(|row| row.urn().key())
+                .eq(expected_order),
             "valid dependency DAG changed declaration order",
         )?;
         let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&bytes))
             .map_err(|error| error.to_string())?;
         check_true(
-            previews.iter().map(|row| row.declaration_id()).eq(expected_order),
+            previews
+                .iter()
+                .map(|row| row.declaration_id())
+                .eq(expected_order),
             "valid dependency DAG changed preview order",
         )?;
         for (preview, expected_value) in previews.iter().zip(expected_values) {
@@ -519,7 +537,9 @@ fn dependency_cycles_reject_in_either_order_while_dags_succeed() -> Result<(), S
             )?;
             check_equal(
                 preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&bytes)),
-                Err(DeclaredConfigPreviewError::Pulumi(PulumiError::InvalidResource)),
+                Err(DeclaredConfigPreviewError::Pulumi(
+                    PulumiError::InvalidResource,
+                )),
             )?;
         }
     }
@@ -530,11 +550,20 @@ fn dependency_cycles_reject_in_either_order_while_dags_succeed() -> Result<(), S
         vec![("inputs", json!({"bucket": "recovered-dag"}))],
     )]);
     let parsed = parse_pulumi_export(&recovered).map_err(|error| error.to_string())?;
-    check_equal(parsed.declarations().map(|row| row.urn().key()).collect::<Vec<_>>(), vec![THIRD])?;
+    check_equal(
+        parsed
+            .declarations()
+            .map(|row| row.urn().key())
+            .collect::<Vec<_>>(),
+        vec![THIRD],
+    )?;
     let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&recovered))
         .map_err(|error| error.to_string())?;
     check_equal(
-        previews.iter().map(|row| row.declaration_id()).collect::<Vec<_>>(),
+        previews
+            .iter()
+            .map(|row| row.declaration_id())
+            .collect::<Vec<_>>(),
         vec![THIRD],
     )?;
     check_true(
@@ -881,7 +910,9 @@ fn retired_provider_replacement_resolves_only_live_consumer_in_both_orders() -> 
         let export = parse_pulumi_export(&bytes).map_err(|error| error.to_string())?;
         check_equal(export.resources().len(), 2)?;
         check_equal(
-            export.by_urn(PROVIDER_URN).and_then(|provider| provider.id()),
+            export
+                .by_urn(PROVIDER_URN)
+                .and_then(|provider| provider.id()),
             Some("live-provider-id"),
         )?;
         let consumer = export
@@ -900,9 +931,8 @@ fn retired_provider_replacement_resolves_only_live_consumer_in_both_orders() -> 
             "retired provider or consumer row leaked into parsed resources",
         )?;
 
-        let previews =
-            preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&bytes))
-                .map_err(|error| error.to_string())?;
+        let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&bytes))
+            .map_err(|error| error.to_string())?;
         check_equal(
             previews
                 .iter()
@@ -945,7 +975,8 @@ fn retired_provider_replacement_resolves_only_live_consumer_in_both_orders() -> 
 }
 
 #[test]
-fn retired_provider_lookup_rejects_mismatched_id_or_type_for_deleted_and_live_consumers() -> Result<(), String> {
+fn retired_provider_lookup_rejects_mismatched_id_or_type_for_deleted_and_live_consumers()
+-> Result<(), String> {
     const PROVIDER_URN: &str = "urn:pulumi:dev::proj::pulumi:providers:aws::default";
     const RETIRED_PROVIDER_REFERENCE: &str =
         "urn:pulumi:dev::proj::pulumi:providers:aws::default::retired-provider-id";
@@ -974,9 +1005,13 @@ fn retired_provider_lookup_rejects_mismatched_id_or_type_for_deleted_and_live_co
             .by_urn(CONSUMER_URN)
             .ok_or("missing accepted replay consumer")?;
         check_equal(export.resources().len(), 2)?;
-        check_equal(consumer.provider().map(|provider| provider.as_str()), Some(LIVE_PROVIDER_REFERENCE))?;
-        let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&accepted))
-            .map_err(|error| error.to_string())?;
+        check_equal(
+            consumer.provider().map(|provider| provider.as_str()),
+            Some(LIVE_PROVIDER_REFERENCE),
+        )?;
+        let previews =
+            preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&accepted))
+                .map_err(|error| error.to_string())?;
         let consumer_preview = previews
             .iter()
             .find(|preview| preview.declaration_id() == CONSUMER_URN)
@@ -1033,10 +1068,7 @@ fn retired_provider_lookup_rejects_mismatched_id_or_type_for_deleted_and_live_co
                     ],
                 ));
             }
-            for ordered_rows in [
-                rows.clone(),
-                rows.iter().rev().cloned().collect::<Vec<_>>(),
-            ] {
+            for ordered_rows in [rows.clone(), rows.iter().rev().cloned().collect::<Vec<_>>()] {
                 let rejected = export_bytes(ordered_rows);
                 check_equal(
                     parse_pulumi_export(&rejected),
@@ -1044,7 +1076,9 @@ fn retired_provider_lookup_rejects_mismatched_id_or_type_for_deleted_and_live_co
                 )?;
                 check_equal(
                     preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&rejected)),
-                    Err(DeclaredConfigPreviewError::Pulumi(PulumiError::InvalidProvider)),
+                    Err(DeclaredConfigPreviewError::Pulumi(
+                        PulumiError::InvalidProvider,
+                    )),
                 )?;
                 verify_accepted_replay()?;
             }

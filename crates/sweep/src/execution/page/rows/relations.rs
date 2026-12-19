@@ -298,9 +298,7 @@ fn visit_nested_path<'a>(
                 let next_index = index.checked_add(1).ok_or(SweepError::Operation(
                     "relationship source path cursor is invalid",
                 ))?;
-                current = map
-                    .get_field(field)?
-                    .map(|child| (child, next_index));
+                current = map.get_field(field)?.map(|child| (child, next_index));
             }
             ValueRef::List(values) => {
                 append_nested_members(values, index, &mut pending, &mut traversed)?;

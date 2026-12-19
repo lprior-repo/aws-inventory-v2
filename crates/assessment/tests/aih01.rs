@@ -18,8 +18,8 @@ use inventory_fleet_core::Partition;
 use minicbor::Decoder;
 use std::collections::{BTreeMap, BTreeSet};
 use support::{
-    branch_scope, catalog, key, key_in, observation, observation_with_key, scope, scope_for_operation,
-    scope_with_service, snapshot,
+    branch_scope, catalog, key, key_in, observation, observation_with_key, scope,
+    scope_for_operation, scope_with_service, snapshot,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -154,12 +154,7 @@ fn assert_history_comparison_results(
             .first()
             .and_then(|comparison| comparison.fields.first()),
         Some(&FieldChange {
-            resource: key_in(
-                "123456789012",
-                "us-east-1",
-                "AWS::EC2::Instance",
-                "stable",
-            )?,
+            resource: key_in("123456789012", "us-east-1", "AWS::EC2::Instance", "stable",)?,
             field: common_field,
             change: Change::Changed(semantic_text("first")?, semantic_text("second")?),
         })
@@ -291,12 +286,16 @@ fn aggregate_field_comparison_limit_accepts_boundary_and_rejects_overflow() -> T
         sixteen_fields,
         Completeness::Complete,
     )?;
-    base.scope_field_completeness.values_mut().for_each(|fields| {
-        fields.remove(&absent_field);
-    });
-    head.scope_field_completeness.values_mut().for_each(|fields| {
-        fields.remove(&absent_field);
-    });
+    base.scope_field_completeness
+        .values_mut()
+        .for_each(|fields| {
+            fields.remove(&absent_field);
+        });
+    head.scope_field_completeness
+        .values_mut()
+        .for_each(|fields| {
+            fields.remove(&absent_field);
+        });
     let over_limit_base = snapshot(
         Partition::Aws,
         &catalog,
@@ -1373,7 +1372,10 @@ fn assert_emitter_scoped_comparison(
     assert_eq!(comparison.fields[0].field, field);
     assert_eq!(
         comparison.fields[0].change,
-        Change::Changed(semantic_text("instance-before")?, semantic_text("instance-after")?)
+        Change::Changed(
+            semantic_text("instance-before")?,
+            semantic_text("instance-after")?
+        )
     );
     assert_eq!(comparison.fields_compared, BTreeSet::from([field]));
     assert_eq!(
@@ -1383,9 +1385,12 @@ fn assert_emitter_scoped_comparison(
             (interfaces_scope.clone(), BTreeSet::new()),
         ])
     );
-    assert!(!comparison.fields.iter().any(|change| {
-        change.resource == *interface.key() && change.field == field
-    }));
+    assert!(
+        !comparison
+            .fields
+            .iter()
+            .any(|change| { change.resource == *interface.key() && change.field == field })
+    );
     Ok(())
 }
 
@@ -1393,17 +1398,26 @@ fn assert_emitter_scoped_comparison(
 fn same_region_resource_fields_require_their_actual_emitting_scope_coverage() -> TestResult {
     let catalog = catalog()?;
     let instances_scope = scope_for_operation("ec2", "DescribeInstances", "us-east-1")?;
-    let interfaces_scope =
-        scope_for_operation("ec2", "DescribeNetworkInterfaces", "us-east-1")?;
+    let interfaces_scope = scope_for_operation("ec2", "DescribeNetworkInterfaces", "us-east-1")?;
     let selected = BTreeSet::from([instances_scope.clone(), interfaces_scope.clone()]);
     let before = same_region_emitter_observations("instance-before", "interface-before")?;
     let after = same_region_emitter_observations("instance-after", "interface-after")?;
     let field = FieldId::new(2)?;
     let base = snapshot_with_emitter_coverage(
-        &catalog, &selected, &before, &instances_scope, &interfaces_scope, field,
+        &catalog,
+        &selected,
+        &before,
+        &instances_scope,
+        &interfaces_scope,
+        field,
     )?;
     let head = snapshot_with_emitter_coverage(
-        &catalog, &selected, &after, &instances_scope, &interfaces_scope, field,
+        &catalog,
+        &selected,
+        &after,
+        &instances_scope,
+        &interfaces_scope,
+        field,
     )?;
     let comparison = compare_snapshots(&base, &head, &catalog, &catalog);
     assert_emitter_scoped_comparison(
@@ -1417,14 +1431,27 @@ fn same_region_resource_fields_require_their_actual_emitting_scope_coverage() ->
 
     let reverse_selected = BTreeSet::from([interfaces_scope.clone(), instances_scope.clone()]);
     let reverse_base = snapshot_with_emitter_coverage(
-        &catalog, &reverse_selected, &before, &instances_scope, &interfaces_scope, field,
+        &catalog,
+        &reverse_selected,
+        &before,
+        &instances_scope,
+        &interfaces_scope,
+        field,
     )?;
     let reverse_head = snapshot_with_emitter_coverage(
-        &catalog, &reverse_selected, &after, &instances_scope, &interfaces_scope, field,
+        &catalog,
+        &reverse_selected,
+        &after,
+        &instances_scope,
+        &interfaces_scope,
+        field,
     )?;
     let reversed = compare_snapshots(&reverse_base, &reverse_head, &catalog, &catalog);
     assert_eq!(reversed.fields, comparison.fields);
-    assert_eq!(reversed.scope_fields_compared, comparison.scope_fields_compared);
+    assert_eq!(
+        reversed.scope_fields_compared,
+        comparison.scope_fields_compared
+    );
     Ok(())
 }
 
@@ -1479,14 +1506,22 @@ fn per_scope_field_coverage_excludes_incomplete_scope_field_delta() -> TestResul
         complete_fields,
         Completeness::Complete,
     )?;
-    base.scope_field_completeness
-        .insert(east.clone(), BTreeMap::from([(field, Completeness::Complete)]));
-    head.scope_field_completeness
-        .insert(east.clone(), BTreeMap::from([(field, Completeness::Complete)]));
-    base.scope_field_completeness
-        .insert(west.clone(), BTreeMap::from([(field, Completeness::Complete)]));
-    head.scope_field_completeness
-        .insert(west.clone(), BTreeMap::from([(field, Completeness::Partial)]));
+    base.scope_field_completeness.insert(
+        east.clone(),
+        BTreeMap::from([(field, Completeness::Complete)]),
+    );
+    head.scope_field_completeness.insert(
+        east.clone(),
+        BTreeMap::from([(field, Completeness::Complete)]),
+    );
+    base.scope_field_completeness.insert(
+        west.clone(),
+        BTreeMap::from([(field, Completeness::Complete)]),
+    );
+    head.scope_field_completeness.insert(
+        west.clone(),
+        BTreeMap::from([(field, Completeness::Partial)]),
+    );
 
     let comparison = compare_snapshots(&base, &head, &catalog, &catalog);
     assert_eq!(comparison.comparability, Comparability::Comparable);
@@ -1499,7 +1534,10 @@ fn per_scope_field_coverage_excludes_incomplete_scope_field_delta() -> TestResul
             (west.clone(), BTreeSet::new()),
         ])
     );
-    assert_eq!(comparison.fields[0].resource, observations_before[0].key().clone());
+    assert_eq!(
+        comparison.fields[0].resource,
+        observations_before[0].key().clone()
+    );
     assert_eq!(comparison.fields[0].field, field);
     assert_eq!(
         comparison.fields[0].change,
@@ -1511,12 +1549,19 @@ fn per_scope_field_coverage_excludes_incomplete_scope_field_delta() -> TestResul
     let history = compare_snapshot_history(&[base.clone(), head.clone()], &catalog)?;
     let recovered_pair = history.first().ok_or("missing adjacent comparison")?;
     assert_eq!(recovered_pair.fields, comparison.fields);
-    assert_eq!(recovered_pair.scope_fields_compared, comparison.scope_fields_compared);
+    assert_eq!(
+        recovered_pair.scope_fields_compared,
+        comparison.scope_fields_compared
+    );
 
-    head.scope_field_completeness
-        .insert(east.clone(), BTreeMap::from([(field, Completeness::Partial)]));
-    head.scope_field_completeness
-        .insert(west.clone(), BTreeMap::from([(field, Completeness::Complete)]));
+    head.scope_field_completeness.insert(
+        east.clone(),
+        BTreeMap::from([(field, Completeness::Partial)]),
+    );
+    head.scope_field_completeness.insert(
+        west.clone(),
+        BTreeMap::from([(field, Completeness::Complete)]),
+    );
     let reversed = compare_snapshots(&base, &head, &catalog, &catalog);
     assert_eq!(reversed.fields_compared, BTreeSet::from([field]));
     assert_eq!(
@@ -1527,7 +1572,10 @@ fn per_scope_field_coverage_excludes_incomplete_scope_field_delta() -> TestResul
         ])
     );
     assert_eq!(reversed.fields.len(), 1);
-    assert_eq!(reversed.fields[0].resource, observations_before[1].key().clone());
+    assert_eq!(
+        reversed.fields[0].resource,
+        observations_before[1].key().clone()
+    );
     assert_eq!(
         reversed.fields[0].change,
         Change::Changed(semantic_text("west-before")?, semantic_text("west-after")?)
@@ -2043,11 +2091,14 @@ fn identity_selection_catalog_and_unavailable_evidence_are_not_comparable() -> T
     let mut partition_publication = Some(vec![accepted.clone()]);
     let mut different_partition = head.clone();
     different_partition.partition = Partition::AwsUsGov;
-    assert!(publish_snapshot_history(
-        &[base.clone(), different_partition],
-        &catalog,
-        &mut partition_publication,
-    ).is_err());
+    assert!(
+        publish_snapshot_history(
+            &[base.clone(), different_partition],
+            &catalog,
+            &mut partition_publication,
+        )
+        .is_err()
+    );
     assert_eq!(partition_publication, None);
     assert!(accepted.resources.is_empty());
     assert!(accepted.fields.is_empty());
@@ -2057,11 +2108,14 @@ fn identity_selection_catalog_and_unavailable_evidence_are_not_comparable() -> T
     let mut different_identity_fields = head.clone();
     different_identity_fields.identity_schema.identity_fields = BTreeSet::from([FieldId::new(2)?]);
     let mut identity_fields_publication = Some(vec![accepted.clone()]);
-    assert!(publish_snapshot_history(
-        &[base.clone(), different_identity_fields.clone()],
-        &catalog,
-        &mut identity_fields_publication,
-    ).is_err());
+    assert!(
+        publish_snapshot_history(
+            &[base.clone(), different_identity_fields.clone()],
+            &catalog,
+            &mut identity_fields_publication,
+        )
+        .is_err()
+    );
     assert_eq!(identity_fields_publication, None);
     assert_eq!(
         different_identity_fields.identity_schema.version,
@@ -2085,11 +2139,14 @@ fn identity_selection_catalog_and_unavailable_evidence_are_not_comparable() -> T
         empty_comparison(IdentityMismatch::IdentitySchema)
     );
     let mut schema_publication = Some(vec![accepted.clone()]);
-    assert!(publish_snapshot_history(
-        &[base.clone(), different_schema.clone()],
-        &catalog,
-        &mut schema_publication,
-    ).is_err());
+    assert!(
+        publish_snapshot_history(
+            &[base.clone(), different_schema.clone()],
+            &catalog,
+            &mut schema_publication,
+        )
+        .is_err()
+    );
     assert_eq!(schema_publication, None);
 
     let accepted_with_identity_fields = compare_snapshots(&base, &head, &catalog, &catalog);
@@ -2108,11 +2165,14 @@ fn identity_selection_catalog_and_unavailable_evidence_are_not_comparable() -> T
         empty_comparison(IdentityMismatch::ScopeSelection)
     );
     let mut scope_publication = Some(vec![accepted.clone()]);
-    assert!(publish_snapshot_history(
-        &[base.clone(), different_selection.clone()],
-        &catalog,
-        &mut scope_publication,
-    ).is_err());
+    assert!(
+        publish_snapshot_history(
+            &[base.clone(), different_selection.clone()],
+            &catalog,
+            &mut scope_publication,
+        )
+        .is_err()
+    );
     assert_eq!(scope_publication, None);
     assert_eq!(
         compare_snapshot_history(&[base.clone(), different_selection.clone()], &catalog),
@@ -2129,11 +2189,14 @@ fn identity_selection_catalog_and_unavailable_evidence_are_not_comparable() -> T
         empty_comparison(IdentityMismatch::Catalog)
     );
     let mut catalog_publication = Some(vec![accepted.clone()]);
-    assert!(publish_snapshot_history(
-        &[base.clone(), different_catalog.clone()],
-        &catalog,
-        &mut catalog_publication,
-    ).is_err());
+    assert!(
+        publish_snapshot_history(
+            &[base.clone(), different_catalog.clone()],
+            &catalog,
+            &mut catalog_publication,
+        )
+        .is_err()
+    );
     assert_eq!(catalog_publication, None);
     let mut stale_base = base.clone();
     let mut stale_head = head.clone();
@@ -2166,11 +2229,14 @@ fn identity_selection_catalog_and_unavailable_evidence_are_not_comparable() -> T
     let mut unavailable = head;
     unavailable.snapshot_complete = Completeness::Unavailable;
     let mut unavailable_publication = Some(vec![accepted.clone()]);
-    assert!(publish_snapshot_history(
-        &[base.clone(), unavailable.clone()],
-        &catalog,
-        &mut unavailable_publication,
-    ).is_err());
+    assert!(
+        publish_snapshot_history(
+            &[base.clone(), unavailable.clone()],
+            &catalog,
+            &mut unavailable_publication,
+        )
+        .is_err()
+    );
     assert_eq!(unavailable_publication, None);
     assert_eq!(
         compare_snapshots(&base, &unavailable, &catalog, &catalog),
@@ -2183,7 +2249,9 @@ fn identity_selection_catalog_and_unavailable_evidence_are_not_comparable() -> T
             reason: IdentityMismatch::SnapshotCompleteness,
         })
     );
-    assert!(publish_snapshot_history(&[base.clone(), unavailable], &catalog, &mut published).is_err());
+    assert!(
+        publish_snapshot_history(&[base.clone(), unavailable], &catalog, &mut published).is_err()
+    );
     assert_eq!(published, None);
     assert!(publish_snapshot_history(&[], &catalog, &mut published).is_ok());
     assert_eq!(published, Some(Vec::new()));
@@ -2317,7 +2385,8 @@ fn ordered_history_rejects_middle_partition_mismatch_without_partial_results() -
         &expected_first,
         &expected_recovery,
     )?;
-    let actual_publication = publish_snapshot_history(&[first.clone(), second.clone()], &catalog, &mut published);
+    let actual_publication =
+        publish_snapshot_history(&[first.clone(), second.clone()], &catalog, &mut published);
     assert_eq!(actual_publication, Ok(()));
     assert_eq!(published, Some(vec![expected_first.clone()]));
     assert_history_comparison_results(

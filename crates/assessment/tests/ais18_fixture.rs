@@ -1,8 +1,10 @@
-use inventory_assessment::snapshot::s01::{SectionCodec, SectionDirectory, SectionFrame, SectionKind};
+use inventory_assessment::ops::lambda_exposure::LAMBDA_RUNTIME_FIELD;
+use inventory_assessment::snapshot::s01::{
+    SectionCodec, SectionDirectory, SectionFrame, SectionKind,
+};
 use inventory_assessment::snapshot::s02::{
     ScopeCoverage, SweepCompletion, SweepIdentity, SweepIdentityInput, SweepMode, SweepSnapshot,
 };
-use inventory_assessment::ops::lambda_exposure::LAMBDA_RUNTIME_FIELD;
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, Reference, ReferenceSection,
 };
@@ -24,8 +26,15 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 pub(crate) const ACCOUNT: &str = "123456789012";
 pub(crate) const REGION: &str = "us-east-1";
 pub(crate) const KIND: &str = "AWS::Lambda::Function";
+const LAMBDA_FUNCTION_OPERATIONS: [&str; 3] = [
+    "GetFunctionConfiguration",
+    "ListFunctions",
+    "ListFunctionsByCodeSigningConfig",
+];
 
-pub(crate) fn endpoint(id: &str) -> Result<Endpoint<'_>, inventory_assessment::snapshot::s05::CodecError> {
+pub(crate) fn endpoint(
+    id: &str,
+) -> Result<Endpoint<'_>, inventory_assessment::snapshot::s05::CodecError> {
     Endpoint::new(ACCOUNT, REGION, KIND, id)
 }
 
@@ -45,7 +54,11 @@ pub(crate) fn observations_for_reference(
 ) -> TestResult<Vec<Observation>> {
     endpoints
         .iter()
-        .map(|endpoint| Ok(reference_records::observation_for_endpoint(*endpoint, reference)?))
+        .map(|endpoint| {
+            Ok(reference_records::observation_for_endpoint(
+                *endpoint, reference,
+            )?)
+        })
         .collect()
 }
 
@@ -66,7 +79,9 @@ fn observations_with_runtime(
                     runtime,
                     &[KIND],
                 )?;
-                Ok(reference_records::observation_for_endpoint(*endpoint, &reference)?)
+                Ok(reference_records::observation_for_endpoint(
+                    *endpoint, &reference,
+                )?)
             } else {
                 let mut builder = RecordBuilder::new(64, 4, 2)?;
                 builder.begin_map(None)?;
@@ -99,10 +114,7 @@ fn sweep_bytes_with_outcome(outcome: ScopeOutcome) -> TestResult<Vec<u8>> {
     sweep_bytes_with_completion(outcome, outcome == ScopeOutcome::Complete)
 }
 
-fn sweep_bytes_with_completion(
-    outcome: ScopeOutcome,
-    complete: bool,
-) -> TestResult<Vec<u8>> {
+fn sweep_bytes_with_completion(outcome: ScopeOutcome, complete: bool) -> TestResult<Vec<u8>> {
     let completion = if complete {
         SweepCompletion::Complete
     } else {
@@ -113,21 +125,29 @@ fn sweep_bytes_with_completion(
         accounts: vec![AccountId::parse(ACCOUNT)?],
         regions: vec![Region::parse(REGION)?],
         services: vec![ServiceId::parse("lambda")?],
-        operations: vec![OperationId::parse("ListFunctions")?],
+        operations: LAMBDA_FUNCTION_OPERATIONS
+            .iter()
+            .map(|operation| OperationId::parse(operation))
+            .collect::<Result<Vec<_>, _>>()?,
         mode: SweepMode::Full,
         started_at: EpochMillis::new(0)?,
         finished_at: EpochMillis::new(1)?,
         completion,
         sweep_id: ResourceId::parse("miss2")?,
     })?;
-    let coverage = ScopeCoverage::new(
-        AccountId::parse(ACCOUNT)?,
-        Region::parse(REGION)?,
-        ServiceId::parse("lambda")?,
-        OperationId::parse("ListFunctions")?,
-        outcome,
-    );
-    Ok(SweepSnapshot::new(identity, vec![coverage])?.to_bytes()?)
+    let coverage = LAMBDA_FUNCTION_OPERATIONS
+        .iter()
+        .map(|operation| {
+            Ok(ScopeCoverage::new(
+                AccountId::parse(ACCOUNT)?,
+                Region::parse(REGION)?,
+                ServiceId::parse("lambda")?,
+                OperationId::parse(operation)?,
+                outcome,
+            ))
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    Ok(SweepSnapshot::new(identity, coverage)?.to_bytes()?)
 }
 
 fn empty_record_list() -> TestResult<Vec<u8>> {
@@ -173,7 +193,13 @@ pub(crate) fn committed_snapshot_with_outcome(
     edges: &ReferenceSection<'_>,
     outcome: ScopeOutcome,
 ) -> TestResult<Vec<u8>> {
-    committed_snapshot_with_sweep(entries, digest, edges, outcome, outcome == ScopeOutcome::Complete)
+    committed_snapshot_with_sweep(
+        entries,
+        digest,
+        edges,
+        outcome,
+        outcome == ScopeOutcome::Complete,
+    )
 }
 
 pub(crate) fn committed_snapshot_with_completion(
@@ -203,8 +229,14 @@ fn committed_snapshot_with_sweep(
         Some((edge_count, &edge_bytes)),
         Some(&authority),
     )?;
-    let records = source_directory.verify(SectionKind::Records, &source_file)?.bytes.to_vec();
-    let authority = source_directory.verify(SectionKind::Authority, &source_file)?.bytes.to_vec();
+    let records = source_directory
+        .verify(SectionKind::Records, &source_file)?
+        .bytes
+        .to_vec();
+    let authority = source_directory
+        .verify(SectionKind::Authority, &source_file)?
+        .bytes
+        .to_vec();
     let mut identity = Vec::new();
     minicbor::Encoder::new(&mut identity)
         .array(3)?
@@ -213,7 +245,10 @@ fn committed_snapshot_with_sweep(
         .bytes(digest)?;
     let sweep = sweep_bytes_with_completion(outcome, complete)?;
     let authority_count = u32::try_from(
-        source_directory.verify(SectionKind::Authority, &source_file)?.frame.count,
+        source_directory
+            .verify(SectionKind::Authority, &source_file)?
+            .frame
+            .count,
     )?;
     let record_count = u32::try_from(entries.len())?;
     let payloads = vec![
@@ -225,7 +260,15 @@ fn committed_snapshot_with_sweep(
         authority,
         records,
     ];
-    let counts = [1, 1, 0, 0, edge_count, authority_count, record_count];
+    let counts = [
+        1,
+        LAMBDA_FUNCTION_OPERATIONS.len() as u32,
+        0,
+        0,
+        edge_count,
+        authority_count,
+        record_count,
+    ];
     seal_snapshot(&payloads, &counts)
 }
 
@@ -248,8 +291,14 @@ fn committed_snapshot_with_references_and_state(
         Some((edge_count, &edge_bytes)),
         Some(&authority),
     )?;
-    let records = source_directory.verify(SectionKind::Records, &source_file)?.bytes.to_vec();
-    let authority = source_directory.verify(SectionKind::Authority, &source_file)?.bytes.to_vec();
+    let records = source_directory
+        .verify(SectionKind::Records, &source_file)?
+        .bytes
+        .to_vec();
+    let authority = source_directory
+        .verify(SectionKind::Authority, &source_file)?
+        .bytes
+        .to_vec();
     let mut identity = Vec::new();
     minicbor::Encoder::new(&mut identity)
         .array(3)?
@@ -266,10 +315,21 @@ fn committed_snapshot_with_references_and_state(
         records,
     ];
     let authority_count = u32::try_from(
-        source_directory.verify(SectionKind::Authority, &source_file)?.frame.count,
+        source_directory
+            .verify(SectionKind::Authority, &source_file)?
+            .frame
+            .count,
     )?;
     let record_count = u32::try_from(entries.len())?;
-    let counts = [1, 1, 0, 0, edge_count, authority_count, record_count];
+    let counts = [
+        1,
+        LAMBDA_FUNCTION_OPERATIONS.len() as u32,
+        0,
+        0,
+        edge_count,
+        authority_count,
+        record_count,
+    ];
     seal_snapshot(&payloads, &counts)
 }
 
@@ -282,10 +342,7 @@ fn set_authority_generation(authority: &mut AuthoritySnapshot<'_>, generation: u
     }
 }
 
-fn retire_resource(
-    authority: &mut AuthoritySnapshot<'_>,
-    resource: Option<u32>,
-) -> TestResult {
+fn retire_resource(authority: &mut AuthoritySnapshot<'_>, resource: Option<u32>) -> TestResult {
     let Some(resource) = resource else {
         return Ok(());
     };
@@ -350,6 +407,8 @@ pub(crate) fn catalog_bytes() -> TestResult<Vec<u8>> {
     ))?)
 }
 
-pub(crate) fn runtime_catalog<'a>(bytes: &'a [u8]) -> Result<RuntimeCatalog<'a>, inventory_core::catalog::runtime::RuntimeCatalogError> {
+pub(crate) fn runtime_catalog<'a>(
+    bytes: &'a [u8],
+) -> Result<RuntimeCatalog<'a>, inventory_core::catalog::runtime::RuntimeCatalogError> {
     RuntimeCatalog::from_bytes(bytes)
 }

@@ -71,7 +71,6 @@ pub(super) struct Evidence {
 }
 
 impl Evidence {
-
     pub(super) fn probe(&mut self, operation: String, probe: Probe<'_>) {
         let outcomes = self.operations.entry(operation).or_default();
         match probe {
@@ -81,7 +80,11 @@ impl Evidence {
             Probe::Unobserved => outcomes.unobserved = true,
             Probe::Unsupported => outcomes.unsupported = true,
             Probe::Failed(code) => {
-                if outcomes.failed.as_deref().is_none_or(|previous| code < previous) {
+                if outcomes
+                    .failed
+                    .as_deref()
+                    .is_none_or(|previous| code < previous)
+                {
                     outcomes.failed = Some(code.into());
                 }
             }
@@ -120,15 +123,27 @@ impl Evidence {
         let expected: BTreeSet<_> = self.obligations.values().flatten().cloned().collect();
         let operations: BTreeSet<_> = self.obligations.keys().cloned().collect();
         if self.obligations.iter().any(|(planned_operation, scopes)| {
-            scopes.iter().any(|scope| &operation(scope) != planned_operation)
+            scopes
+                .iter()
+                .any(|scope| &operation(scope) != planned_operation)
         }) {
-            return Err(HarnessError::invalid("planned scope operation key mismatch"));
+            return Err(HarnessError::invalid(
+                "planned scope operation key mismatch",
+            ));
         }
-        if self.pending.iter().any(|scope| operations.contains(&operation(scope))) {
-            return Err(HarnessError::invalid("collector left pending planned scopes"));
+        if self
+            .pending
+            .iter()
+            .any(|scope| operations.contains(&operation(scope)))
+        {
+            return Err(HarnessError::invalid(
+                "collector left pending planned scopes",
+            ));
         }
         self.require_complete(&self.obligations)?;
-        let actual: BTreeSet<_> = self.scopes.keys()
+        let actual: BTreeSet<_> = self
+            .scopes
+            .keys()
             .filter(|scope| scope.parent().is_none())
             .cloned()
             .collect();
@@ -140,8 +155,10 @@ impl Evidence {
         Ok(())
     }
 
-
-    pub(super) fn require_complete(&self, obligations: &ScopeObligations) -> Result<(), HarnessError> {
+    pub(super) fn require_complete(
+        &self,
+        obligations: &ScopeObligations,
+    ) -> Result<(), HarnessError> {
         if obligations.is_empty() || obligations.values().any(BTreeSet::is_empty) {
             return Err(HarnessError::invalid("planned coverage contains no scopes"));
         }
@@ -153,8 +170,10 @@ impl Evidence {
             } else {
                 Err(HarnessError::invalid(format!(
                     "planned scope is not complete: {}:{} {}/{}",
-                    scope.account().as_str(), scope.region().as_str(),
-                    scope.service().as_str(), scope.operation().as_str()
+                    scope.account().as_str(),
+                    scope.region().as_str(),
+                    scope.service().as_str(),
+                    scope.operation().as_str()
                 )))
             }
         })
@@ -165,16 +184,26 @@ impl Evidence {
         expected: &BTreeSet<ScopeKey>,
         operations: &BTreeSet<String>,
     ) -> Option<Status<'_>> {
-        let actual: BTreeSet<_> = self.scopes.keys().chain(self.pending.iter())
+        let actual: BTreeSet<_> = self
+            .scopes
+            .keys()
+            .chain(self.pending.iter())
             .filter(|scope| operations.contains(&operation(scope)))
-            .cloned().collect();
-        let mut statuses: Vec<_> = expected.iter().filter_map(|scope| {
-            if self.pending.contains(scope) {
-                return Some(Status::Pending);
-            }
-            scope_result_status(self.scopes.get(scope), false)
-        }).collect();
-        if actual.difference(expected).any(|scope| self.pending.contains(scope)) {
+            .cloned()
+            .collect();
+        let mut statuses: Vec<_> = expected
+            .iter()
+            .filter_map(|scope| {
+                if self.pending.contains(scope) {
+                    return Some(Status::Pending);
+                }
+                scope_result_status(self.scopes.get(scope), false)
+            })
+            .collect();
+        if actual
+            .difference(expected)
+            .any(|scope| self.pending.contains(scope))
+        {
             return Some(Status::Pending);
         }
         if expected.is_empty() {
@@ -196,12 +225,20 @@ impl Evidence {
             StatusRank::Mismatch,
             StatusRank::Missing,
         ]
-            .into_iter()
-            .find_map(|rank| statuses.iter().find(|status| status.rank() == rank).copied())
+        .into_iter()
+        .find_map(|rank| {
+            statuses
+                .iter()
+                .find(|status| status.rank() == rank)
+                .copied()
+        })
     }
 
     pub(super) fn observe(&mut self, kind: impl Into<String>, operation: impl Into<String>) {
-        self.observed.entry(kind.into()).or_default().insert(operation.into());
+        self.observed
+            .entry(kind.into())
+            .or_default()
+            .insert(operation.into());
     }
 
     pub(super) fn reject(&mut self, kind: &str, code: &str) {
@@ -217,8 +254,12 @@ impl Evidence {
         operations: &BTreeSet<String>,
         selection: Selection<'_>,
     ) -> Status<'_> {
-        let scoped = operations.iter().filter_map(|operation| self.obligations.get(operation));
-        let has_scoped = operations.iter().any(|operation| self.obligations.contains_key(operation));
+        let scoped = operations
+            .iter()
+            .filter_map(|operation| self.obligations.get(operation));
+        let has_scoped = operations
+            .iter()
+            .any(|operation| self.obligations.contains_key(operation));
         let has_unscoped = operations.iter().any(|operation| {
             !self.obligations.contains_key(operation) && selection.includes(operation)
         });
@@ -227,9 +268,11 @@ impl Evidence {
             if expected.is_empty() {
                 return Status::Missing;
             }
-            let scoped_operations: BTreeSet<_> = operations.iter()
+            let scoped_operations: BTreeSet<_> = operations
+                .iter()
                 .filter(|operation| self.obligations.contains_key(*operation))
-                .cloned().collect();
+                .cloned()
+                .collect();
             if let Some(status) = self.scope_status(&expected, &scoped_operations) {
                 return status;
             }
@@ -244,18 +287,39 @@ impl Evidence {
                     if let Some(code) = probes.failed.as_deref() {
                         return Status::Failed(code);
                     }
-                    if probes.inaccessible { return Status::Inaccessible; }
-                    if probes.partial { return Status::Partial; }
-                    if probes.unobserved { return Status::Unobserved; }
-                    if probes.unsupported { return Status::Unsupported; }
-                    if !probes.complete { return Status::Missing; }
+                    if probes.inaccessible {
+                        return Status::Inaccessible;
+                    }
+                    if probes.partial {
+                        return Status::Partial;
+                    }
+                    if probes.unobserved {
+                        return Status::Unobserved;
+                    }
+                    if probes.unsupported {
+                        return Status::Unsupported;
+                    }
+                    if !probes.complete {
+                        return Status::Missing;
+                    }
                 }
             }
-            return self.observed.get(kind).and_then(|found| {
-                found.iter().find(|operation| operations.contains(*operation))
-            }).map_or_else(|| {
-                self.rejected.get(kind).map_or(Status::Empty, |code| Status::Rejected(code))
-            }, |operation| Status::Verified(operation));
+            return self
+                .observed
+                .get(kind)
+                .and_then(|found| {
+                    found
+                        .iter()
+                        .find(|operation| operations.contains(*operation))
+                })
+                .map_or_else(
+                    || {
+                        self.rejected
+                            .get(kind)
+                            .map_or(Status::Empty, |code| Status::Rejected(code))
+                    },
+                    |operation| Status::Verified(operation),
+                );
         }
         self.unscoped_status(kind, operations, selection)
     }
@@ -266,30 +330,48 @@ impl Evidence {
         operations: &BTreeSet<String>,
         selection: Selection<'_>,
     ) -> Status<'_> {
-        let probes = || operations.iter().filter_map(|operation| self.operations.get(operation));
+        let probes = || {
+            operations
+                .iter()
+                .filter_map(|operation| self.operations.get(operation))
+        };
         if probes().next().is_none() && !operations.iter().any(|op| selection.includes(op)) {
             return Status::NotRun;
         }
         if let Some(operation) = self.observed.get(kind).and_then(|found| {
-            found.iter().find(|operation| operations.contains(*operation))
+            found
+                .iter()
+                .find(|operation| operations.contains(*operation))
         }) {
-            return self.operations.get(operation)
+            return self
+                .operations
+                .get(operation)
                 .and_then(probe_status)
                 .unwrap_or(Status::Verified(operation));
         }
         if let Some(code) = probes().filter_map(|probe| probe.failed.as_deref()).min() {
             return Status::Failed(code);
         }
-        if probes().any(|probe| probe.inaccessible) { return Status::Inaccessible; }
-        if probes().any(|probe| probe.partial) { return Status::Partial; }
-        if probes().any(|probe| probe.unobserved) { return Status::Unobserved; }
+        if probes().any(|probe| probe.inaccessible) {
+            return Status::Inaccessible;
+        }
+        if probes().any(|probe| probe.partial) {
+            return Status::Partial;
+        }
+        if probes().any(|probe| probe.unobserved) {
+            return Status::Unobserved;
+        }
         if let Some(code) = self.rejected.get(kind) {
             return Status::Rejected(code);
         }
         if !probes().any(|probe| probe.complete) && probes().any(|probe| probe.unsupported) {
             return Status::Unsupported;
         }
-        if probes().any(|probe| probe.complete) || operations.iter().any(|operation| selection.includes(operation)) {
+        if probes().any(|probe| probe.complete)
+            || operations
+                .iter()
+                .any(|operation| selection.includes(operation))
+        {
             return Status::Empty;
         }
         Status::NotRun
@@ -297,11 +379,21 @@ impl Evidence {
 }
 
 fn probe_status(probes: &Probes) -> Option<Status<'_>> {
-    if let Some(code) = probes.failed.as_deref() { return Some(Status::Failed(code)); }
-    if probes.inaccessible { return Some(Status::Inaccessible); }
-    if probes.partial { return Some(Status::Partial); }
-    if probes.unobserved { return Some(Status::Unobserved); }
-    if probes.unsupported { return Some(Status::Unsupported); }
+    if let Some(code) = probes.failed.as_deref() {
+        return Some(Status::Failed(code));
+    }
+    if probes.inaccessible {
+        return Some(Status::Inaccessible);
+    }
+    if probes.partial {
+        return Some(Status::Partial);
+    }
+    if probes.unobserved {
+        return Some(Status::Unobserved);
+    }
+    if probes.unsupported {
+        return Some(Status::Unsupported);
+    }
     None
 }
 
@@ -320,7 +412,11 @@ fn scope_result_status(result: Option<&ScopeResult>, unexpected: bool) -> Option
 }
 
 fn operation(scope: &ScopeKey) -> String {
-    format!("{}:{}", scope.service().as_str(), scope.operation().as_str())
+    format!(
+        "{}:{}",
+        scope.service().as_str(),
+        scope.operation().as_str()
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

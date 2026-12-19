@@ -234,7 +234,10 @@ fn public_intake_selects_adjacent_rates_and_rejects_unoffered_region() {
 fn assert_offered_day(day: u8, selected: Option<&IndexedRate>) {
     if day == 31 {
         assert!(selected.is_none());
-        kani::cover!(selected.is_none(), "offered SKU has no rate the day before start");
+        kani::cover!(
+            selected.is_none(),
+            "offered SKU has no rate the day before start"
+        );
         return;
     }
 
@@ -259,14 +262,38 @@ fn assert_offered_day(day: u8, selected: Option<&IndexedRate>) {
 fn assert_unoffered_day(neighboring: bool, day: u8, selected: Option<&IndexedRate>) {
     let unpriced = selected.is_none();
     assert!(unpriced);
-    kani::cover!(neighboring && day == 31 && unpriced, "neighbor unpriced before start");
-    kani::cover!(neighboring && day == 1 && unpriced, "neighbor unpriced on day one");
-    kani::cover!(neighboring && day == 2 && unpriced, "neighbor unpriced at cutover");
-    kani::cover!(neighboring && day == 3 && unpriced, "neighbor unpriced after cutover");
-    kani::cover!(!neighboring && day == 31 && unpriced, "west unpriced before start");
-    kani::cover!(!neighboring && day == 1 && unpriced, "west unpriced on day one");
-    kani::cover!(!neighboring && day == 2 && unpriced, "west unpriced at cutover");
-    kani::cover!(!neighboring && day == 3 && unpriced, "west unpriced after cutover");
+    kani::cover!(
+        neighboring && day == 31 && unpriced,
+        "neighbor unpriced before start"
+    );
+    kani::cover!(
+        neighboring && day == 1 && unpriced,
+        "neighbor unpriced on day one"
+    );
+    kani::cover!(
+        neighboring && day == 2 && unpriced,
+        "neighbor unpriced at cutover"
+    );
+    kani::cover!(
+        neighboring && day == 3 && unpriced,
+        "neighbor unpriced after cutover"
+    );
+    kani::cover!(
+        !neighboring && day == 31 && unpriced,
+        "west unpriced before start"
+    );
+    kani::cover!(
+        !neighboring && day == 1 && unpriced,
+        "west unpriced on day one"
+    );
+    kani::cover!(
+        !neighboring && day == 2 && unpriced,
+        "west unpriced at cutover"
+    );
+    kani::cover!(
+        !neighboring && day == 3 && unpriced,
+        "west unpriced after cutover"
+    );
 }
 
 #[kani::proof]
@@ -309,8 +336,14 @@ fn public_intake_projects_only_the_exact_reserved_term_as_a_scalar_rate() {
         unknown.term_type() == "Reserved ",
         "adjacent unsupported term spelling is retained exactly"
     );
-    kani::cover!(reserved.as_rate().is_some(), "exact Reserved term projects to a rate");
-    kani::cover!(unknown.as_rate().is_none(), "unknown term does not project to a rate");
+    kani::cover!(
+        reserved.as_rate().is_some(),
+        "exact Reserved term projects to a rate"
+    );
+    kani::cover!(
+        unknown.as_rate().is_none(),
+        "unknown term does not project to a rate"
+    );
 }
 
 #[kani::proof]
@@ -338,7 +371,10 @@ fn public_intake_rejects_competing_compound_owners() {
     );
     let rejected = matches!(result, Err(OfferListError::InconsistentSku));
     assert!(rejected);
-    kani::cover!(rejected, "competing t1 and t1.X owners return InconsistentSku");
+    kani::cover!(
+        rejected,
+        "competing t1 and t1.X owners return InconsistentSku"
+    );
 }
 
 #[kani::proof]
@@ -499,15 +535,16 @@ fn public_activation_rejects_malformed_compound_and_retries_valid_candidate() {
     );
     let initial = active.as_ref().unwrap();
     assert_eq!(initial.rate_count(), 1);
-    let initial_offer = initial
-        .sku("S", &[("regionCode", "us-east-1")])
-        .unwrap();
+    let initial_offer = initial.sku("S", &[("regionCode", "us-east-1")]).unwrap();
     let initial_date = PriceDate::parse("2026-01-01").unwrap();
     let mut initial_rates = initial_offer.rates_at(initial_date);
     let initial_rate = initial_rates.next().unwrap();
     assert!(initial_rates.next().is_none());
     assert_eq!(initial_rate.rate_code(), "S.VALID.hourly");
-    assert_eq!(initial_rate.amount(), Money::new(100_000_000, Currency::USD));
+    assert_eq!(
+        initial_rate.amount(),
+        Money::new(100_000_000, Currency::USD)
+    );
     assert_eq!(initial_rate.effective_interval().starts_on(), initial_date);
 
     let retained = active.clone();
@@ -542,7 +579,10 @@ fn public_activation_rejects_malformed_compound_and_retries_valid_candidate() {
     let replacement_rate = replacement_rates.next().unwrap();
     assert!(replacement_rates.next().is_none());
     assert_eq!(replacement_rate.rate_code(), "S.RETRY.hourly");
-    assert_eq!(replacement_rate.amount(), Money::new(200_000_000, Currency::USD));
+    assert_eq!(
+        replacement_rate.amount(),
+        Money::new(200_000_000, Currency::USD)
+    );
     assert_eq!(
         replacement_rate.effective_interval().starts_on(),
         replacement_date

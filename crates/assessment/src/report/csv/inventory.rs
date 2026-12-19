@@ -70,8 +70,7 @@ fn checked_output(
     expected_bytes: usize,
     output_limit: usize,
 ) -> Result<String, InventoryCsvError> {
-    let within_limit = decision::admitted_output_length(output.len(), 0, output_limit)
-        .is_some();
+    let within_limit = decision::admitted_output_length(output.len(), 0, output_limit).is_some();
     if !within_limit {
         return Err(InventoryCsvError::OutputTooLarge);
     }
@@ -90,12 +89,8 @@ fn output_capacity(
     let mut row_count = 0usize;
     let mut records = 0usize;
     for resource in &mut resources {
-        row_count = decision::admitted_output_length(
-            row_count,
-            1,
-            MAX_INVENTORY_CSV_RESOURCES,
-        )
-        .ok_or(InventoryCsvError::OutputTooLarge)?;
+        row_count = decision::admitted_output_length(row_count, 1, MAX_INVENTORY_CSV_RESOURCES)
+            .ok_or(InventoryCsvError::OutputTooLarge)?;
         records = decision::admitted_output_length(
             records,
             record_len(&resource_fields(&resource))?,
@@ -111,12 +106,9 @@ fn output_capacity(
         )
         .ok_or(InventoryCsvError::OutputTooLarge)?;
     }
-    let capacity = decision::admitted_output_length(
-        INVENTORY_CSV_HEADER.len(),
-        records,
-        output_limit,
-    )
-    .ok_or(InventoryCsvError::OutputTooLarge)?;
+    let capacity =
+        decision::admitted_output_length(INVENTORY_CSV_HEADER.len(), records, output_limit)
+            .ok_or(InventoryCsvError::OutputTooLarge)?;
     Ok((capacity, row_count))
 }
 
@@ -186,8 +178,7 @@ fn append_record(
     output_limit: usize,
 ) -> Result<(), InventoryCsvError> {
     let measured_bytes = record_len(fields)?;
-    if decision::admitted_output_length(output.len(), measured_bytes, output_limit).is_none()
-    {
+    if decision::admitted_output_length(output.len(), measured_bytes, output_limit).is_none() {
         return Err(InventoryCsvError::OutputTooLarge);
     }
     let start = output.len();
@@ -203,8 +194,7 @@ fn append_record(
         .checked_sub(start)
         .ok_or(InventoryCsvError::EncodedLengthMismatch)?;
     if appended_bytes != measured_bytes
-        || decision::admitted_output_length(output.len(), 0, output_limit)
-        .is_none()
+        || decision::admitted_output_length(output.len(), 0, output_limit).is_none()
     {
         return Err(InventoryCsvError::EncodedLengthMismatch);
     }
@@ -237,8 +227,8 @@ fn resource_coverage_text(eligibility: Option<&str>, observed: Option<bool>) -> 
 mod tests {
     use super::{
         CsvField, INVENTORY_CSV_COLUMNS, INVENTORY_CSV_HEADER, InventoryCsvError,
-        MAX_INVENTORY_CSV_OUTPUT_BYTES, MAX_INVENTORY_CSV_RESOURCES, append_record,
-        coverage_code, coverage_text, record_len,
+        MAX_INVENTORY_CSV_OUTPUT_BYTES, MAX_INVENTORY_CSV_RESOURCES, append_record, coverage_code,
+        coverage_text, record_len,
     };
     use proptest::prelude::*;
 
@@ -263,8 +253,8 @@ mod tests {
     }
 
     #[test]
-    fn production_resource_count_admission_accepts_exact_bound_and_rejects_one_over(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn production_resource_count_admission_accepts_exact_bound_and_rejects_one_over()
+    -> Result<(), Box<dyn std::error::Error>> {
         let count_before_max = MAX_INVENTORY_CSV_RESOURCES
             .checked_sub(1)
             .ok_or_else(|| std::io::Error::other("resource count bound must be positive"))?;
@@ -276,18 +266,20 @@ mod tests {
             ),
             Some(MAX_INVENTORY_CSV_RESOURCES)
         );
-        assert!(super::decision::admitted_output_length(
-            MAX_INVENTORY_CSV_RESOURCES,
-            1,
-            MAX_INVENTORY_CSV_RESOURCES,
-        )
-        .is_none());
+        assert!(
+            super::decision::admitted_output_length(
+                MAX_INVENTORY_CSV_RESOURCES,
+                1,
+                MAX_INVENTORY_CSV_RESOURCES,
+            )
+            .is_none()
+        );
         Ok(())
     }
 
     #[test]
-    fn production_output_budget_arithmetic_accepts_exact_64_mib_and_rejects_one_over(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn production_output_budget_arithmetic_accepts_exact_64_mib_and_rejects_one_over()
+    -> Result<(), Box<dyn std::error::Error>> {
         let fields = [CsvField::Text("x"); INVENTORY_CSV_COLUMNS];
         let record_bytes = record_len(&fields)?;
         let existing_bytes = MAX_INVENTORY_CSV_OUTPUT_BYTES
@@ -304,18 +296,20 @@ mod tests {
         let one_byte_over = existing_bytes
             .checked_add(1)
             .ok_or_else(|| std::io::Error::other("test boundary is not representable"))?;
-        assert!(super::decision::admitted_output_length(
-            one_byte_over,
-            record_bytes,
-            MAX_INVENTORY_CSV_OUTPUT_BYTES,
-        )
-        .is_none());
+        assert!(
+            super::decision::admitted_output_length(
+                one_byte_over,
+                record_bytes,
+                MAX_INVENTORY_CSV_OUTPUT_BYTES,
+            )
+            .is_none()
+        );
         Ok(())
     }
 
     #[test]
-    fn maximum_resource_identity_and_row_bounds_fit_global_output_budget(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn maximum_resource_identity_and_row_bounds_fit_global_output_budget()
+    -> Result<(), Box<dyn std::error::Error>> {
         let identity_bytes = 12usize
             .checked_add(64)
             .and_then(|bytes| bytes.checked_add(256))
@@ -342,8 +336,8 @@ mod tests {
     }
 
     #[test]
-    fn record_admission_accepts_exact_cap_and_rejects_one_over_without_mutation(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn record_admission_accepts_exact_cap_and_rejects_one_over_without_mutation()
+    -> Result<(), Box<dyn std::error::Error>> {
         let fits = [CsvField::Text("x"); INVENTORY_CSV_COLUMNS];
         let fitting_len = record_len(&fits)?;
         let output_limit = fitting_len
@@ -355,10 +349,7 @@ mod tests {
         let mut fitting = String::new();
         fitting.try_reserve_exact(fit_prefix_bytes)?;
         fitting.push_str(&"x".repeat(fit_prefix_bytes));
-        assert_eq!(
-            append_record(&mut fitting, &fits, output_limit),
-            Ok(())
-        );
+        assert_eq!(append_record(&mut fitting, &fits, output_limit), Ok(()));
         assert_eq!(fitting.len(), output_limit);
 
         let rejected_prefix_bytes = fit_prefix_bytes

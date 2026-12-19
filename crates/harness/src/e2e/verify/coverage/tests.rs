@@ -93,19 +93,27 @@ fn scope_plan(service: &str, operation: &str) -> ScopePlan {
     }
 }
 
-
 fn scope_coverage() -> Coverage {
     Coverage {
         callable: Plans::from([
-            ("AWS::EC2::VPC".into(), BTreeSet::from(["ec2:DescribeVpcs".into()])),
-            ("AWS::S3::Bucket".into(), BTreeSet::from(["s3:ListBuckets".into()])),
+            (
+                "AWS::EC2::VPC".into(),
+                BTreeSet::from(["ec2:DescribeVpcs".into()]),
+            ),
+            (
+                "AWS::S3::Bucket".into(),
+                BTreeSet::from(["s3:ListBuckets".into()]),
+            ),
         ]),
         scope_plans: BTreeMap::from([
             (
                 "ec2:DescribeVpcs".into(),
                 vec![scope_plan("ec2", "DescribeVpcs")],
             ),
-            ("s3:ListBuckets".into(), vec![scope_plan("s3", "ListBuckets")]),
+            (
+                "s3:ListBuckets".into(),
+                vec![scope_plan("s3", "ListBuckets")],
+            ),
         ]),
         deferred: BTreeMap::new(),
         steps: BTreeMap::new(),
@@ -116,9 +124,7 @@ fn scope_coverage() -> Coverage {
 fn given_unseeded_catalog_operation_when_strict_coverage_is_checked_then_its_missing_scope_rejects_the_report()
 -> TestResult {
     let coverage = scope_coverage();
-    let expected = oracle_keys(
-        "resource\tAWS::EC2::VPC\t123456789012\tus-east-1\teast\n",
-    )?;
+    let expected = oracle_keys("resource\tAWS::EC2::VPC\t123456789012\tus-east-1\teast\n")?;
     let selection = super::super::coverage_status::Selection::default();
     let contexts = BTreeSet::from([
         ("123456789012".into(), "global".into()),
@@ -126,37 +132,55 @@ fn given_unseeded_catalog_operation_when_strict_coverage_is_checked_then_its_mis
     ]);
     let enabled_regions = BTreeSet::from(["us-east-1".into(), "us-west-2".into()]);
     let account_coverage = Coverage {
-        callable: Plans::from([("AWS::Test::Global".into(), BTreeSet::from(["ec2:ListVpcs".into()]))]),
-        scope_plans: BTreeMap::from([("ec2:ListVpcs".into(), vec![ScopePlan {
-            service: "ec2".into(),
-            operation: "ListVpcs".into(),
-            scope: PlanScope::Account,
-            branch: None,
-        }])]),
+        callable: Plans::from([(
+            "AWS::Test::Global".into(),
+            BTreeSet::from(["ec2:ListVpcs".into()]),
+        )]),
+        scope_plans: BTreeMap::from([(
+            "ec2:ListVpcs".into(),
+            vec![ScopePlan {
+                service: "ec2".into(),
+                operation: "ListVpcs".into(),
+                scope: PlanScope::Account,
+                branch: None,
+            }],
+        )]),
         deferred: BTreeMap::new(),
         steps: BTreeMap::new(),
     };
     let account_enabled = BTreeSet::new();
-    let account_expected = oracle_keys(
-        "resource\tAWS::Test::Global\t123456789012\tglobal\tresource\n",
-    )?;
+    let account_expected =
+        oracle_keys("resource\tAWS::Test::Global\t123456789012\tglobal\tresource\n")?;
     let account_obligations = account_coverage.scope_obligations(
-        &account_expected, selection, "us-east-1", &contexts, &account_enabled,
+        &account_expected,
+        selection,
+        "us-east-1",
+        &contexts,
+        &account_enabled,
     )?;
     let global_scopes = account_obligations
         .get("ec2:ListVpcs")
         .ok_or("account operation has no obligations")?;
     assert_eq!(global_scopes.len(), 1);
     assert_eq!(
-        global_scopes.iter().next().map(ScopeKey::region).map(Region::as_str),
+        global_scopes
+            .iter()
+            .next()
+            .map(ScopeKey::region)
+            .map(Region::as_str),
         Some("global")
     );
-    let obligations = coverage.scope_obligations(&expected, selection, "us-east-1", &contexts, &enabled_regions)?;
+    let obligations = coverage.scope_obligations(
+        &expected,
+        selection,
+        "us-east-1",
+        &contexts,
+        &enabled_regions,
+    )?;
     assert_eq!(obligations["s3:ListBuckets"].len(), 2);
     let observed_only = BTreeSet::from(["us-east-1".into()]);
-    let observed_obligations = coverage.scope_obligations(
-        &expected, selection, "us-east-1", &contexts, &observed_only,
-    )?;
+    let observed_obligations =
+        coverage.scope_obligations(&expected, selection, "us-east-1", &contexts, &observed_only)?;
     assert_eq!(observed_obligations["s3:ListBuckets"].len(), 1);
     let mut evidence = super::super::coverage_status::Evidence::default();
     evidence.set_obligations(obligations.clone());
@@ -218,7 +242,8 @@ fn given_unseeded_catalog_operation_when_strict_coverage_is_checked_then_its_mis
     ]);
     let mut replaced = super::super::coverage_status::Evidence::default();
     replaced.set_obligations(super::super::coverage_status::ScopeObligations::from([(
-        "s3:ListBuckets".into(), expected_unseeded,
+        "s3:ListBuckets".into(),
+        expected_unseeded,
     )]));
     replaced.scope_probe(
         first_unseeded,
@@ -246,13 +271,14 @@ fn given_unseeded_catalog_operation_when_strict_coverage_is_checked_then_its_mis
 
     let work = tempfile::tempdir()?;
     let report = work.path().join("strict.report");
-    super::super::coverage_status::publish(
-        &report, &coverage.callable, &evidence, selection,
-    )?;
+    super::super::coverage_status::publish(&report, &coverage.callable, &evidence, selection)?;
     let rendered = std::fs::read_to_string(&report)?;
     assert!(rendered.contains("AWS::S3::Bucket\timplemented\tmissing scope"));
     let error = super::super::coverage_status::publish_strict(
-        &report, &coverage.callable, &evidence, selection,
+        &report,
+        &coverage.callable,
+        &evidence,
+        selection,
     )
     .err()
     .ok_or("strict report accepted an unseeded missing catalog scope")?;
@@ -266,9 +292,7 @@ fn given_complete_and_partial_regions_for_one_operation_then_report_and_strict_c
     let mut coverage = scope_coverage();
     coverage.callable.remove("AWS::S3::Bucket");
     coverage.scope_plans.remove("s3:ListBuckets");
-    let expected = oracle_keys(
-        "resource\tAWS::EC2::VPC\t123456789012\tus-east-1\teast\n",
-    )?;
+    let expected = oracle_keys("resource\tAWS::EC2::VPC\t123456789012\tus-east-1\teast\n")?;
     let selection = super::super::coverage_status::Selection::default();
     let contexts = BTreeSet::from([
         ("123456789012".into(), "us-east-1".into()),
@@ -276,18 +300,30 @@ fn given_complete_and_partial_regions_for_one_operation_then_report_and_strict_c
     ]);
     let enabled_regions = BTreeSet::from(["us-east-1".into(), "us-west-2".into()]);
     let obligations = coverage.scope_obligations(
-        &expected, selection, "us-east-1", &contexts, &enabled_regions,
+        &expected,
+        selection,
+        "us-east-1",
+        &contexts,
+        &enabled_regions,
     )?;
     let mut evidence = super::super::coverage_status::Evidence::default();
     evidence.set_obligations(obligations.clone());
-    let scopes = obligations.get("ec2:DescribeVpcs").ok_or("missing VPC obligations")?;
+    let scopes = obligations
+        .get("ec2:DescribeVpcs")
+        .ok_or("missing VPC obligations")?;
     let mut scopes = scopes.iter();
     evidence.scope_probe(
-        scopes.next().cloned().ok_or("missing first region obligation")?,
+        scopes
+            .next()
+            .cloned()
+            .ok_or("missing first region obligation")?,
         super::super::coverage_status::Probe::Complete,
     );
     evidence.scope_probe(
-        scopes.next().cloned().ok_or("missing second region obligation")?,
+        scopes
+            .next()
+            .cloned()
+            .ok_or("missing second region obligation")?,
         super::super::coverage_status::Probe::Partial,
     );
     evidence.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
@@ -303,13 +339,18 @@ fn given_complete_and_partial_regions_for_one_operation_then_report_and_strict_c
         ),
     );
     let error = super::super::coverage_status::publish_strict(
-        &report, &coverage.callable, &evidence, selection,
+        &report,
+        &coverage.callable,
+        &evidence,
+        selection,
     )
     .err()
     .ok_or("strict report accepted a partial regional scope")?;
     assert!(error.to_string().contains("planned scope is not complete"));
 
-    let scopes = obligations.get("ec2:DescribeVpcs").ok_or("missing VPC obligations")?;
+    let scopes = obligations
+        .get("ec2:DescribeVpcs")
+        .ok_or("missing VPC obligations")?;
     let mut complete_evidence = super::super::coverage_status::Evidence::default();
     complete_evidence.set_obligations(obligations.clone());
     for scope in scopes {
@@ -320,7 +361,10 @@ fn given_complete_and_partial_regions_for_one_operation_then_report_and_strict_c
     }
     complete_evidence.observe("AWS::EC2::VPC", "ec2:DescribeVpcs");
     super::super::coverage_status::publish_strict(
-        &report, &coverage.callable, &complete_evidence, selection,
+        &report,
+        &coverage.callable,
+        &complete_evidence,
+        selection,
     )?;
     Ok(())
 }

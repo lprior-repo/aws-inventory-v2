@@ -35,23 +35,30 @@ fn public_api_preserves_aws_digest_and_lookup() -> Result<(), CloudKeyError> {
 }
 
 #[test]
-fn missing_provider_after_success_keeps_the_published_entry_unchanged() -> Result<(), CloudKeyError> {
+fn missing_provider_after_success_keeps_the_published_entry_unchanged() -> Result<(), CloudKeyError>
+{
     let mut index = CloudResourceIndex::default();
     index
         .insert_parts(
             CloudResourceParts {
-                provider: Some("aws"), partition: Partition::Aws,
-                scope: "123456789012", location: "us-east-1",
-                kind: "AWS::EC2::VPC", id: "vpc-0123456789abcdef0",
+                provider: Some("aws"),
+                partition: Partition::Aws,
+                scope: "123456789012",
+                location: "us-east-1",
+                kind: "AWS::EC2::VPC",
+                id: "vpc-0123456789abcdef0",
             },
             7_u8,
         )
         .map_err(|failure| failure.error())?;
     let rejected = index.insert_parts(
         CloudResourceParts {
-            provider: None, partition: Partition::Aws,
-            scope: "123456789012", location: "us-east-1",
-            kind: "AWS::EC2::VPC", id: "different-id",
+            provider: None,
+            partition: Partition::Aws,
+            scope: "123456789012",
+            location: "us-east-1",
+            kind: "AWS::EC2::VPC",
+            id: "different-id",
         },
         9_u8,
     );
@@ -62,14 +69,28 @@ fn missing_provider_after_success_keeps_the_published_entry_unchanged() -> Resul
     assert_eq!(error, CloudKeyError::MissingProvider);
     assert_eq!(unpublished, 9);
     assert_eq!(index.len(), 1);
-    assert_eq!(index.get_parts(
-        Some("aws"), Partition::Aws, "123456789012", "us-east-1",
-        "AWS::EC2::VPC", "vpc-0123456789abcdef0",
-    ), Ok(Some(&7_u8)));
-    assert_eq!(index.get_parts(
-        Some("aws"), Partition::Aws, "123456789012", "us-east-1",
-        "AWS::EC2::VPC", "different-id",
-    ), Ok(None));
+    assert_eq!(
+        index.get_parts(
+            Some("aws"),
+            Partition::Aws,
+            "123456789012",
+            "us-east-1",
+            "AWS::EC2::VPC",
+            "vpc-0123456789abcdef0",
+        ),
+        Ok(Some(&7_u8))
+    );
+    assert_eq!(
+        index.get_parts(
+            Some("aws"),
+            Partition::Aws,
+            "123456789012",
+            "us-east-1",
+            "AWS::EC2::VPC",
+            "different-id",
+        ),
+        Ok(None)
+    );
     assert_recovered_insert_keeps_previous_value(&mut index)?;
     Ok(())
 }
@@ -77,23 +98,43 @@ fn missing_provider_after_success_keeps_the_published_entry_unchanged() -> Resul
 fn assert_recovered_insert_keeps_previous_value(
     index: &mut CloudResourceIndex<u8>,
 ) -> Result<(), CloudKeyError> {
-    assert_eq!(index.insert_parts(
-        CloudResourceParts {
-            provider: Some("aws"), partition: Partition::Aws,
-            scope: "123456789012", location: "us-east-1",
-            kind: "AWS::EC2::VPC", id: "different-id",
-        },
-        11_u8,
-    ), Ok(None));
+    assert_eq!(
+        index.insert_parts(
+            CloudResourceParts {
+                provider: Some("aws"),
+                partition: Partition::Aws,
+                scope: "123456789012",
+                location: "us-east-1",
+                kind: "AWS::EC2::VPC",
+                id: "different-id",
+            },
+            11_u8,
+        ),
+        Ok(None)
+    );
     assert_eq!(index.len(), 2);
-    assert_eq!(index.get_parts(
-        Some("aws"), Partition::Aws, "123456789012", "us-east-1",
-        "AWS::EC2::VPC", "vpc-0123456789abcdef0",
-    ), Ok(Some(&7_u8)));
-    assert_eq!(index.get_parts(
-        Some("aws"), Partition::Aws, "123456789012", "us-east-1",
-        "AWS::EC2::VPC", "different-id",
-    ), Ok(Some(&11_u8)));
+    assert_eq!(
+        index.get_parts(
+            Some("aws"),
+            Partition::Aws,
+            "123456789012",
+            "us-east-1",
+            "AWS::EC2::VPC",
+            "vpc-0123456789abcdef0",
+        ),
+        Ok(Some(&7_u8))
+    );
+    assert_eq!(
+        index.get_parts(
+            Some("aws"),
+            Partition::Aws,
+            "123456789012",
+            "us-east-1",
+            "AWS::EC2::VPC",
+            "different-id",
+        ),
+        Ok(Some(&11_u8))
+    );
     Ok(())
 }
 
@@ -103,8 +144,18 @@ fn id_limits_apply_to_aws_azure_and_gcp_key_construction() {
     let over = "x".repeat(MAX_RESOURCE_ID_BYTES + 1);
     let cases = [
         ("aws", "123456789012", "us-east-1", "AWS::EC2::VPC"),
-        ("azure", AZURE_SCOPE, "eastus", "Microsoft.Compute/virtualMachines"),
-        ("gcp", "123456789012", "us-central1", "compute.googleapis.com/Instance"),
+        (
+            "azure",
+            AZURE_SCOPE,
+            "eastus",
+            "Microsoft.Compute/virtualMachines",
+        ),
+        (
+            "gcp",
+            "123456789012",
+            "us-central1",
+            "compute.googleapis.com/Instance",
+        ),
     ];
     for (provider, scope, location, kind) in cases {
         assert!(key_from_parts(Some(provider), scope, location, kind, &max).is_ok());
@@ -119,13 +170,25 @@ fn id_limits_apply_to_aws_azure_and_gcp_key_construction() {
 fn explicit_provider_schema_rejects_malformed_provider_values() {
     assert_eq!(decide_provider(None), Err(CloudKeyError::MissingProvider));
     assert_eq!("aws".parse::<CloudProvider>(), Ok(CloudProvider::Aws));
-    assert_eq!(CloudKeyError::MissingProvider.to_string(), "MissingProvider");
-    assert_eq!(CloudKeyError::UnknownProvider.to_string(), "UnknownProvider");
+    assert_eq!(
+        CloudKeyError::MissingProvider.to_string(),
+        "MissingProvider"
+    );
+    assert_eq!(
+        CloudKeyError::UnknownProvider.to_string(),
+        "UnknownProvider"
+    );
     assert_eq!("azure".parse::<CloudProvider>(), Ok(CloudProvider::Azure));
     assert_eq!("gcp".parse::<CloudProvider>(), Ok(CloudProvider::Gcp));
-    assert_eq!("AWS".parse::<CloudProvider>(), Err(CloudKeyError::UnknownProvider));
+    assert_eq!(
+        "AWS".parse::<CloudProvider>(),
+        Err(CloudKeyError::UnknownProvider)
+    );
     for provider in ["AWS", "", "unknown", " aws"] {
-        assert_eq!(decide_provider(Some(provider)), Err(CloudKeyError::UnknownProvider));
+        assert_eq!(
+            decide_provider(Some(provider)),
+            Err(CloudKeyError::UnknownProvider)
+        );
         assert_eq!(
             key_from_parts(
                 Some(provider),
@@ -141,9 +204,7 @@ fn explicit_provider_schema_rejects_malformed_provider_values() {
 
 #[test]
 fn all_identity_dimensions_are_retained_by_provider_keys() -> Result<(), CloudKeyError> {
-    let aws_global = key_from_parts(
-        Some("aws"), "123456789012", "global", "AWS::EC2::VPC", "id",
-    )?;
+    let aws_global = key_from_parts(Some("aws"), "123456789012", "global", "AWS::EC2::VPC", "id")?;
     assert_eq!(aws_global.provider(), CloudProvider::Aws);
     assert_eq!(aws_global.location(), "global");
     let aws = key_from_parts(
@@ -153,9 +214,8 @@ fn all_identity_dimensions_are_retained_by_provider_keys() -> Result<(), CloudKe
         "AWS::EC2::VPC",
         SHARED_ID,
     )?;
-    let global = ResourceIdentity::new(
-        "123456789012", "global", "AWS::EC2::VPC", SHARED_ID,
-    ).map_err(|_| CloudKeyError::Scope)?;
+    let global = ResourceIdentity::new("123456789012", "global", "AWS::EC2::VPC", SHARED_ID)
+        .map_err(|_| CloudKeyError::Scope)?;
     let global_aws = CloudResourceKey::from_legacy_snapshot(Partition::Aws, &global)?;
     assert_eq!(global_aws.partition(), Some(Partition::Aws));
     let azure = key_from_parts(
@@ -247,14 +307,16 @@ fn independent_digest_oracles_cover_aws_gcp_and_legacy_domain() -> Result<(), Cl
 fn id_byte_limits_and_adjacent_invalid_inputs_are_rejected() -> Result<(), CloudKeyError> {
     let max_id = "x".repeat(MAX_RESOURCE_ID_BYTES);
     let over_id = "x".repeat(MAX_RESOURCE_ID_BYTES + 1);
-    assert!(key_from_parts(
-        Some("aws"),
-        "123456789012",
-        "us-east-1",
-        "AWS::EC2::VPC",
-        &max_id,
-    )
-    .is_ok());
+    assert!(
+        key_from_parts(
+            Some("aws"),
+            "123456789012",
+            "us-east-1",
+            "AWS::EC2::VPC",
+            &max_id,
+        )
+        .is_ok()
+    );
     assert_eq!(
         key_from_parts(
             Some("aws"),
@@ -275,23 +337,61 @@ fn id_byte_limits_and_adjacent_invalid_inputs_are_rejected() -> Result<(), Cloud
         ),
         Err(CloudKeyError::Id)
     );
-    assert_eq!(key_from_parts(Some("aws"), "12345678901", "us-east-1", "AWS::EC2::VPC", "id"), Err(CloudKeyError::Scope));
-    assert_eq!(key_from_parts(Some("azure"), "6f1c2a3e-0000-4000-8000-00000000001", "eastus", "Microsoft.Compute/virtualMachines", "id"), Err(CloudKeyError::Scope));
-    assert_eq!(key_from_parts(Some("gcp"), "my-project-1", "us-central1", "compute.googleapis.com/Instance", "id"), Err(CloudKeyError::Scope));
+    assert_eq!(
+        key_from_parts(
+            Some("aws"),
+            "12345678901",
+            "us-east-1",
+            "AWS::EC2::VPC",
+            "id"
+        ),
+        Err(CloudKeyError::Scope)
+    );
+    assert_eq!(
+        key_from_parts(
+            Some("azure"),
+            "6f1c2a3e-0000-4000-8000-00000000001",
+            "eastus",
+            "Microsoft.Compute/virtualMachines",
+            "id"
+        ),
+        Err(CloudKeyError::Scope)
+    );
+    assert_eq!(
+        key_from_parts(
+            Some("gcp"),
+            "my-project-1",
+            "us-central1",
+            "compute.googleapis.com/Instance",
+            "id"
+        ),
+        Err(CloudKeyError::Scope)
+    );
     Ok(())
 }
 
 #[test]
-fn aws_snapshot_consumer_migrates_partitioned_identity_and_keeps_global_rule() -> Result<(), CloudKeyError> {
+fn aws_snapshot_consumer_migrates_partitioned_identity_and_keeps_global_rule()
+-> Result<(), CloudKeyError> {
     assert_eq!(
         CloudResourceKey::from_parts_in_partition(
-            Some("aws"), Partition::Aws, "123456789012", "cn-north-1", "AWS::EC2::VPC", "x",
+            Some("aws"),
+            Partition::Aws,
+            "123456789012",
+            "cn-north-1",
+            "AWS::EC2::VPC",
+            "x",
         ),
         Err(CloudKeyError::Location)
     );
     assert_eq!(
         CloudResourceKey::from_parts_in_partition(
-            Some("aws"), Partition::AwsCn, "123456789012", "us-east-1", "AWS::EC2::VPC", "x",
+            Some("aws"),
+            Partition::AwsCn,
+            "123456789012",
+            "us-east-1",
+            "AWS::EC2::VPC",
+            "x",
         ),
         Err(CloudKeyError::Location)
     );
@@ -360,7 +460,10 @@ fn assert_global_partition_snapshots(
     for (partition, key, value) in expected {
         assert_eq!(key.partition(), Some(partition));
         assert_eq!(index.get(key), Some(&value));
-        assert_eq!(index.get_legacy_snapshot(partition, identity)?, Some(&value));
+        assert_eq!(
+            index.get_legacy_snapshot(partition, identity)?,
+            Some(&value)
+        );
         assert_eq!(
             index.get_parts(
                 Some("aws"),
@@ -452,17 +555,19 @@ fn aws_global_parts_lookup_requires_and_uses_partition_evidence() -> Result<(), 
         (Partition::AwsCn, "aws-cn"),
         (Partition::AwsUsGov, "aws-us-gov"),
     ] {
-        index.insert_parts(
-            CloudResourceParts {
-                provider: Some("aws"),
-                partition,
-                scope: "123456789012",
-                location: "global",
-                kind: "AWS::EC2::VPC",
-                id: "id",
-            },
-            value,
-        ).map_err(|failure| failure.error())?;
+        index
+            .insert_parts(
+                CloudResourceParts {
+                    provider: Some("aws"),
+                    partition,
+                    scope: "123456789012",
+                    location: "global",
+                    kind: "AWS::EC2::VPC",
+                    id: "id",
+                },
+                value,
+            )
+            .map_err(|failure| failure.error())?;
     }
     for (partition, expected) in [
         (Partition::Aws, "aws"),
@@ -471,36 +576,49 @@ fn aws_global_parts_lookup_requires_and_uses_partition_evidence() -> Result<(), 
     ] {
         assert_eq!(
             index.get_parts(
-                Some("aws"), partition, "123456789012", "global", "AWS::EC2::VPC", "id",
+                Some("aws"),
+                partition,
+                "123456789012",
+                "global",
+                "AWS::EC2::VPC",
+                "id",
             )?,
             Some(&expected)
         );
     }
     assert_eq!(
         index.get_parts(
-            Some("aws"), Partition::AwsCn, "123456789012", "us-east-1", "AWS::EC2::VPC", "id",
+            Some("aws"),
+            Partition::AwsCn,
+            "123456789012",
+            "us-east-1",
+            "AWS::EC2::VPC",
+            "id",
         ),
         Err(CloudKeyError::Location)
     );
     assert_eq!(
-        index.insert_parts(
-            CloudResourceParts {
-                provider: Some("aws"),
-                partition: Partition::Aws,
-                scope: "123456789012",
-                location: "global",
-                kind: "AWS::EC2::VPC",
-                id: "id",
-            },
-            "overwritten",
-        ).map_err(|failure| failure.error())?,
+        index
+            .insert_parts(
+                CloudResourceParts {
+                    provider: Some("aws"),
+                    partition: Partition::Aws,
+                    scope: "123456789012",
+                    location: "global",
+                    kind: "AWS::EC2::VPC",
+                    id: "id",
+                },
+                "overwritten",
+            )
+            .map_err(|failure| failure.error())?,
         Some("aws")
     );
     Ok(())
 }
 
 #[test]
-fn aws_legacy_key_and_snapshot_key_have_stable_legacy_and_partitioned_digests() -> Result<(), CloudKeyError> {
+fn aws_legacy_key_and_snapshot_key_have_stable_legacy_and_partitioned_digests()
+-> Result<(), CloudKeyError> {
     let global_key = ResourceKey {
         account: AccountId::parse("123456789012").map_err(|_| CloudKeyError::Scope)?,
         region: Region::parse("global").map_err(|_| CloudKeyError::Location)?,
@@ -514,7 +632,11 @@ fn aws_legacy_key_and_snapshot_key_have_stable_legacy_and_partitioned_digests() 
     legacy_index.insert_legacy_aws(global_key, "legacy global");
     assert_eq!(
         legacy_index.get_parts(
-            Some("aws"), Partition::Aws, "123456789012", "global", "AWS::EC2::VPC",
+            Some("aws"),
+            Partition::Aws,
+            "123456789012",
+            "global",
+            "AWS::EC2::VPC",
             "vpc-0123456789abcdef0",
         )?,
         Some(&"legacy global")
@@ -533,7 +655,10 @@ fn aws_legacy_key_and_snapshot_key_have_stable_legacy_and_partitioned_digests() 
         kind: Kind::parse(snapshot_identity.kind()).map_err(|_| CloudKeyError::Kind)?,
         id: ResourceId::parse(snapshot_identity.id()).map_err(|_| CloudKeyError::Id)?,
     };
-    assert_eq!(snapshot_key.digest(), *snapshot_legacy_key.digest().as_bytes());
+    assert_eq!(
+        snapshot_key.digest(),
+        *snapshot_legacy_key.digest().as_bytes()
+    );
     assert_eq!(
         snapshot_key.digest(),
         hex32("89132cc01f708de54ac66e0e708c46b3c8b39f728e973666a475c90ab0284ad3")

@@ -45,7 +45,9 @@ fn bulk_listfunctions_suppresses_only_an_unconsumed_per_function_versions_child(
         OperationId::parse("ListFunctions")?,
         None,
     )?;
-    verify_lambda_discovery(&compiled, parent, &consumers, &account, &home, &sweep, &scope)
+    verify_lambda_discovery(
+        &compiled, parent, &consumers, &account, &home, &sweep, &scope,
+    )
 }
 
 fn verify_lambda_discovery(
@@ -59,12 +61,16 @@ fn verify_lambda_discovery(
 ) -> TestResult {
     let request = bulk_request(parent, sweep, scope)?;
     assert!(crate::execution::lambda::is_bulk(parent, &request)?);
-    let ordinary = lambda_children(compiled, parent, consumers, account, home, sweep, scope, false)?;
+    let ordinary = lambda_children(
+        compiled, parent, consumers, account, home, sweep, scope, false,
+    )?;
     let mut expected = lambda_child_names();
     assert_eq!(ordinary.len(), expected.len());
     assert_eq!(child_operations(&ordinary), expected);
     assert_lambda_children_bound_to_function(compiled, &ordinary)?;
-    let optimized = lambda_children(compiled, parent, consumers, account, home, sweep, scope, true)?;
+    let optimized = lambda_children(
+        compiled, parent, consumers, account, home, sweep, scope, true,
+    )?;
     assert_eq!(optimized.len(), expected.len() - 1);
     assert_bulk_version_child(&optimized, false)?;
     expected.remove("ListVersionsByFunction");
@@ -103,11 +109,13 @@ fn assert_lambda_children_bound_to_function(
             .id("FunctionName")
             .ok_or("FunctionName field absent")?;
         let bindings = Record::from_bytes(child.bindings().to_vec())?;
-        assert!(matches!(
-            bindings.root().get_field(field)?,
-            Some(ValueRef::Text("example"))
-        ),
-        "{operation} child must be bound to the selected function name");
+        assert!(
+            matches!(
+                bindings.root().get_field(field)?,
+                Some(ValueRef::Text("example"))
+            ),
+            "{operation} child must be bound to the selected function name"
+        );
     }
     Ok(())
 }
@@ -146,11 +154,9 @@ fn lambda_children(
     listed: bool,
 ) -> Result<Vec<WorkSpec>, Box<dyn std::error::Error>> {
     let field = |name| {
-        compiled
-            .fields
-            .id(name)
-            .map(Key::Field)
-            .ok_or_else(|| Box::<dyn std::error::Error>::from(format!("missing Lambda field {name}")))
+        compiled.fields.id(name).map(Key::Field).ok_or_else(|| {
+            Box::<dyn std::error::Error>::from(format!("missing Lambda field {name}"))
+        })
     };
     let row = Record::encode(&Value::Map(BTreeMap::from([
         (field("FunctionArn")?, Value::Text(FUNCTION_ARN.to_owned())),
@@ -182,7 +188,8 @@ fn lambda_children(
     } else {
         crate::input::empty_record()?
     };
-    let context = Context::new(parent, sweep, account, home, consumers).with_listed_versions(listed);
+    let context =
+        Context::new(parent, sweep, account, home, consumers).with_listed_versions(listed);
     let mut budget = PageContextBudget::new(&ancestry, 1)?;
     let (children, _) = work_with_row_children(
         &context,
@@ -230,14 +237,7 @@ fn bulk_inventory_keeps_versions_with_downstream_consumers() -> TestResult {
         None,
     )?;
     let children = lambda_children(
-        &compiled,
-        parent,
-        &consumers,
-        &account,
-        &home,
-        &sweep,
-        &scope,
-        true,
+        &compiled, parent, &consumers, &account, &home, &sweep, &scope, true,
     )?;
     assert_bulk_version_child(&children, true)?;
     assert_eq!(children.len(), 1);
@@ -249,10 +249,7 @@ fn bulk_inventory_keeps_versions_with_downstream_consumers() -> TestResult {
     Ok(())
 }
 
-fn assert_version_child_input(
-    compiled: &fixture::Compiled,
-    children: &[WorkSpec],
-) -> TestResult {
+fn assert_version_child_input(compiled: &fixture::Compiled, children: &[WorkSpec]) -> TestResult {
     let child = children
         .iter()
         .find(|child| child.scope().operation().as_str() == "ListVersionsByFunction")
@@ -295,6 +292,7 @@ fn with_lambda_version_consumer(
             Ok((name.as_str(), operation))
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error>>>()?;
-    Ok(catalog_tool::overlay::ServiceOverlay::new(service, operations)?)
+    Ok(catalog_tool::overlay::ServiceOverlay::new(
+        service, operations,
+    )?)
 }
-

@@ -9,7 +9,9 @@ use crate::inventory::{
     BatchCommit, ChangeStats, CommitResult, FleetLease, PageCommit, SchemaRegistry, StoreError,
     WorkCommit, WorkCommitResult, WorkLease,
 };
-use inventory_core::inventory::{AccountId, ResourceId, ResourceKey, TagCoverage, UnresolvedReference};
+use inventory_core::inventory::{
+    AccountId, ResourceId, ResourceKey, TagCoverage, UnresolvedReference,
+};
 use sqlx::{Postgres, Transaction};
 use std::collections::BTreeMap;
 
@@ -28,7 +30,9 @@ impl Input<'_> {
         match self.item {
             Item::Page(item, expected_children) => {
                 let page = &item.page;
-                !self.child_scope_evidence && expected_children.is_none() && is_empty_terminal_page(page)
+                !self.child_scope_evidence
+                    && expected_children.is_none()
+                    && is_empty_terminal_page(page)
                     && self.direct.is_empty()
                     && page.continuation_digest.is_none()
                     && page.next_token.is_none()
@@ -44,7 +48,9 @@ impl Input<'_> {
         match self.item {
             Item::Page(item, expected_children) => {
                 let page = &item.page;
-                !self.child_scope_evidence && expected_children.is_none() && page.edges.is_empty()
+                !self.child_scope_evidence
+                    && expected_children.is_none()
+                    && page.edges.is_empty()
                     && page.unresolved.is_empty()
                     && page.tags.is_empty()
                     && page.children.is_empty()
@@ -77,10 +83,7 @@ impl<'a> Prepared<'a> {
         item: &'a BatchCommit,
         expected: Option<&'a [inventory_core::inventory::ScopeKey]>,
     ) -> Result<Self, StoreError> {
-        Self::prepare(
-            registry,
-            std::iter::once(Item::Page(item, expected)),
-        )
+        Self::prepare(registry, std::iter::once(Item::Page(item, expected)))
     }
 
     pub fn work(registry: &SchemaRegistry, batch: &'a [WorkCommit]) -> Result<Self, StoreError> {
@@ -88,9 +91,10 @@ impl<'a> Prepared<'a> {
             registry,
             batch.iter().map(|item| match item {
                 WorkCommit::Page(item) => Item::Page(item, None),
-                WorkCommit::PageWithExpectedChildren { item, expected_children } => {
-                    Item::Page(item, Some(expected_children))
-                }
+                WorkCommit::PageWithExpectedChildren {
+                    item,
+                    expected_children,
+                } => Item::Page(item, Some(expected_children)),
                 WorkCommit::Finish(item) => Item::Finish(item),
             }),
         )
@@ -175,7 +179,6 @@ impl<'a> Prepared<'a> {
     pub fn empty_terminal(&self) -> bool {
         self.inputs.len() > 1 && self.inputs.iter().all(Input::can_group_terminal)
     }
-
 }
 
 pub(super) fn is_empty_terminal_page(page: &PageCommit) -> bool {

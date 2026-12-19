@@ -38,11 +38,13 @@ fn read_state_bytes(mut file: File) -> io::Result<Vec<u8>> {
     }
     let limit = MAX_STATE_BYTES.saturating_add(1);
     let mut bytes = Vec::new();
-    let mut target = usize::try_from(metadata.len())
-        .map_or(limit, |len| len.saturating_add(1).min(limit));
+    let mut target =
+        usize::try_from(metadata.len()).map_or(limit, |len| len.saturating_add(1).min(limit));
     while bytes.len() < limit {
         let remaining = target.saturating_sub(bytes.len());
-        bytes.try_reserve_exact(remaining).map_err(io::Error::other)?;
+        bytes
+            .try_reserve_exact(remaining)
+            .map_err(io::Error::other)?;
         let count = u64::try_from(remaining).map_err(io::Error::other)?;
         if file.by_ref().take(count).read_to_end(&mut bytes)? < remaining {
             break;
@@ -91,7 +93,12 @@ mod tests {
     fn writerless_fifo_is_not_state_evidence() -> io::Result<()> {
         let fixture = Fixture::new("fifo")?;
         let path = fixture.0.join("state.tfstate");
-        assert!(std::process::Command::new("mkfifo").arg(&path).status()?.success());
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&path)
+                .status()?
+                .success()
+        );
         assert_eq!(
             read_state_source(Some(&path)),
             TerraformCoverage::Failed(CoverageFailure::ReadFailed)

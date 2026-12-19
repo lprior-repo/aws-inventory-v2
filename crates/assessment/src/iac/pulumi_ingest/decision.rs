@@ -15,7 +15,6 @@ pub enum DeliveryDecision {
     Complete,
 }
 
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(
     supplied: bool,
@@ -85,6 +84,8 @@ pub fn publishes_export(decision: DeliveryDecision) -> bool {
 pub fn has_complete_coverage(decision: DeliveryDecision) -> bool {
     match decision {
         DeliveryDecision::Complete => true,
-        DeliveryDecision::Unobserved | DeliveryDecision::Failed | DeliveryDecision::Partial => false,
+        DeliveryDecision::Unobserved | DeliveryDecision::Failed | DeliveryDecision::Partial => {
+            false
+        }
     }
 }

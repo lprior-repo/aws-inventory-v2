@@ -192,7 +192,11 @@ fn offline_json_publication_rejects_adverse_input_without_stale_success_and_reco
         source,
     )];
     let scope = scope_key("us-east-1", "DescribeInstances", Some(key.clone()))?;
-    let partial_scope = [ScopeOutcomeEvidence::new(&scope, ScopeOutcome::Partial, source)];
+    let partial_scope = [ScopeOutcomeEvidence::new(
+        &scope,
+        ScopeOutcome::Partial,
+        source,
+    )];
     let explanation = [ScopeExplanation::new(
         ScopeOutcome::Partial,
         &scope,
@@ -227,8 +231,13 @@ fn offline_json_publication_rejects_adverse_input_without_stale_success_and_reco
     assert!(publication.published().is_some());
     assert!(publication.published_json().is_some());
     publication.republish(&accepted_wire)?;
-    let accepted = publication.published().ok_or("missing published assessment")?;
-    let section = accepted.sections().first().ok_or("missing published section")?;
+    let accepted = publication
+        .published()
+        .ok_or("missing published assessment")?;
+    let section = accepted
+        .sections()
+        .first()
+        .ok_or("missing published section")?;
     assert_eq!(section["id"], "unknown-coverage");
     assert_eq!(section["status"], "partial");
     assert_eq!(section["coverage"]["unknown_resources"], 1);
@@ -264,7 +273,9 @@ fn offline_json_publication_rejects_adverse_input_without_stale_success_and_reco
 
     publication.republish(&accepted_wire)?;
     assert_eq!(
-        publication.published().and_then(|report| report.sections().first())
+        publication
+            .published()
+            .and_then(|report| report.sections().first())
             .map(|section| &section["coverage"]["unknown_resources"]),
         Some(&serde_json::json!(1)),
     );
@@ -680,7 +691,9 @@ fn json_decoder_rejects_forged_finding_priority_and_tie_break_order() -> Result<
     };
     let accepted_extension = decode(&extension_wire)?;
     assert_eq!(
-        accepted_extension.sections()[0]["findings"].as_array().map(Vec::len),
+        accepted_extension.sections()[0]["findings"]
+            .as_array()
+            .map(Vec::len),
         Some(2),
     );
     let extension_pair = |first: &str, second: &str| {
@@ -691,29 +704,37 @@ fn json_decoder_rejects_forged_finding_priority_and_tie_break_order() -> Result<
         );
         first_wire
             .rsplit_once(r#""period":17"#)
-            .map(|(prefix, suffix)| {
-                format!(r#"{prefix}"future":{second},"period":17{suffix}"#)
-            })
+            .map(|(prefix, suffix)| format!(r#"{prefix}"future":{second},"period":17{suffix}"#))
     };
     let precise_a = r#"{"nested":["same",1],"precise":0.123456789012345678901234567890123456789}"#;
     let precise_b = r#"{"nested":["same",1],"precise":0.123456789012345678901234567890123456790}"#;
-    let canonical_extension = extension_pair(precise_a, precise_b)
-        .ok_or("missing second finding period")?;
+    let canonical_extension =
+        extension_pair(precise_a, precise_b).ok_or("missing second finding period")?;
     let mut extension_publication = AssessmentJsonPublication::new();
-    assert!(extension_publication.republish(&canonical_extension).is_ok());
+    assert!(
+        extension_publication
+            .republish(&canonical_extension)
+            .is_ok()
+    );
     assert!(extension_publication.published_json().is_some_and(|wire| {
         wire.contains(r#""precise":0.123456789012345678901234567890123456789"#)
             && wire.contains(r#""precise":0.123456789012345678901234567890123456790"#)
     }));
-    let reversed_extension = extension_pair(precise_b, precise_a)
-        .ok_or("missing second finding period")?;
+    let reversed_extension =
+        extension_pair(precise_b, precise_a).ok_or("missing second finding period")?;
     assert_eq!(
-        extension_publication.republish(&reversed_extension).map(|_| ()),
+        extension_publication
+            .republish(&reversed_extension)
+            .map(|_| ()),
         Err(JsonError::InvalidField("findings")),
     );
     assert!(extension_publication.published().is_none());
     assert!(extension_publication.published_json().is_none());
-    assert!(extension_publication.republish(&canonical_extension).is_ok());
+    assert!(
+        extension_publication
+            .republish(&canonical_extension)
+            .is_ok()
+    );
     assert!(decode(&extension_wire)?.sections()[0]["findings"].is_array());
     Ok(())
 }
@@ -3731,11 +3752,16 @@ fn publication_preserves_arbitrary_precision_extension_numbers_and_quoted_digits
 -> Result<(), Box<dyn Error>> {
     let input = r#"{"schema_version":1,"coverage_state":"empty","is_green":false,"sections":[],"historical_sections":[],"future":{"decimal":0.123456789012345678901234567890123456789, "nested":[{"big":18446744073709551617},2.5000e-06], "numeric_text":"18446744073709551617 and 0.12345678901234567890"},"escaped\u004bey":{"value":-9.876543210987654321e-20}}"#;
     let decoded = decode(input)?;
-    let future = decoded.extensions().get("future").ok_or("future extension missing")?;
+    let future = decoded
+        .extensions()
+        .get("future")
+        .ok_or("future extension missing")?;
     assert_eq!(future["decimal"], serde_json::Value::Null);
     assert_eq!(
         decoded.raw_extension("future").map(RawValue::get),
-        Some(r#"{"decimal":0.123456789012345678901234567890123456789, "nested":[{"big":18446744073709551617},2.5000e-06], "numeric_text":"18446744073709551617 and 0.12345678901234567890"}"#),
+        Some(
+            r#"{"decimal":0.123456789012345678901234567890123456789, "nested":[{"big":18446744073709551617},2.5000e-06], "numeric_text":"18446744073709551617 and 0.12345678901234567890"}"#
+        ),
     );
     assert_eq!(decoded.raw_extensions().count(), 2);
     let mut lexemes: Vec<&str> = decoded
@@ -3761,9 +3787,13 @@ fn publication_preserves_arbitrary_precision_extension_numbers_and_quoted_digits
         ]),
         Some("18446744073709551617"),
     );
-    assert!(decoded.raw_extension_number(&[
-        inventory_assessment::report::json::JsonPathSegment::Key("schema_version".to_owned()),
-    ]).is_none());
+    assert!(
+        decoded
+            .raw_extension_number(&[inventory_assessment::report::json::JsonPathSegment::Key(
+                "schema_version".to_owned()
+            ),])
+            .is_none()
+    );
 
     let roundtrip = decoded.clone().into_json_string()?;
     assert!(roundtrip.contains(r#""decimal":0.123456789012345678901234567890123456789"#));
@@ -3771,7 +3801,9 @@ fn publication_preserves_arbitrary_precision_extension_numbers_and_quoted_digits
     assert!(roundtrip.contains(r#""big":18446744073709551617"#));
     assert!(roundtrip.contains(r#""nested":[{"big":18446744073709551617},2.5000e-06]"#));
     assert!(roundtrip.contains(r#""escapedKey":{"value":-9.876543210987654321e-20}"#));
-    assert!(roundtrip.contains(r#""numeric_text":"18446744073709551617 and 0.12345678901234567890""#));
+    assert!(
+        roundtrip.contains(r#""numeric_text":"18446744073709551617 and 0.12345678901234567890""#)
+    );
 
     let mut publication = AssessmentJsonPublication::new();
     publication.republish(&roundtrip)?;
@@ -3798,7 +3830,11 @@ fn publication_preserves_arbitrary_precision_extension_numbers_and_quoted_digits
     let decoded_known_number = decode(known_number)?;
     assert_eq!(decoded_known_number.raw_extension_numbers().count(), 1);
     assert!(decoded_known_number.extensions().get("extension").is_some());
-    assert!(decoded_known_number.into_json_string()?.contains("18446744073709551617"));
+    assert!(
+        decoded_known_number
+            .into_json_string()?
+            .contains("18446744073709551617")
+    );
     Ok(())
 }
 
@@ -3844,7 +3880,8 @@ fn publication_rejects_reserved_number_object_without_stale_success() {
 }
 
 #[test]
-fn publication_canonicalizes_nested_keys_and_unknowns_independently_of_input_order() -> Result<(), Box<dyn Error>> {
+fn publication_canonicalizes_nested_keys_and_unknowns_independently_of_input_order()
+-> Result<(), Box<dyn Error>> {
     let inputs = [
         r#"{"future":{"z":1,"a":2,"decimal":0.123456789012345678901234567890123456789,"exponent":2.5000e-06,"large":18446744073709551617},"sections":[],"is_green":false,"schema_version":1,"coverage_state":"empty","historical_sections":[]}"#,
         r#"{ "historical_sections" : [ ], "coverage_state" : "empty", "schema_version" : 1, "is_green" : false, "sections" : [ ], "future" : { "large" : 18446744073709551617, "exponent" : 2.5000e-06, "a" : 2, "decimal" : 0.123456789012345678901234567890123456789, "z" : 1 } }"#,
@@ -3858,23 +3895,43 @@ fn publication_canonicalizes_nested_keys_and_unknowns_independently_of_input_ord
     for (input, expected_raw) in inputs.into_iter().zip(raw_future_values) {
         assert!(publication.republish(input).is_ok());
         assert_eq!(publication.published_json(), Some(expected));
-        assert_eq!(publication.published().map(|report| report.coverage_state()), Some(&CoverageState::Empty));
+        assert_eq!(
+            publication
+                .published()
+                .map(|report| report.coverage_state()),
+            Some(&CoverageState::Empty)
+        );
         let report = publication.published().ok_or("publication missing")?;
-        let future = report.extensions().get("future").ok_or("future extension missing")?;
+        let future = report
+            .extensions()
+            .get("future")
+            .ok_or("future extension missing")?;
         assert_eq!(future["a"], 2);
-        assert_eq!(report.raw_extension("future").map(RawValue::get), Some(expected_raw));
-        assert_eq!(report.raw_extension_number(&[
-            inventory_assessment::report::json::JsonPathSegment::Key("future".to_owned()),
-            inventory_assessment::report::json::JsonPathSegment::Key("decimal".to_owned()),
-        ]), Some("0.123456789012345678901234567890123456789"));
-        assert_eq!(report.raw_extension_number(&[
-            inventory_assessment::report::json::JsonPathSegment::Key("future".to_owned()),
-            inventory_assessment::report::json::JsonPathSegment::Key("exponent".to_owned()),
-        ]), Some("2.5000e-06"));
-        assert_eq!(report.raw_extension_number(&[
-            inventory_assessment::report::json::JsonPathSegment::Key("future".to_owned()),
-            inventory_assessment::report::json::JsonPathSegment::Key("large".to_owned()),
-        ]), Some("18446744073709551617"));
+        assert_eq!(
+            report.raw_extension("future").map(RawValue::get),
+            Some(expected_raw)
+        );
+        assert_eq!(
+            report.raw_extension_number(&[
+                inventory_assessment::report::json::JsonPathSegment::Key("future".to_owned()),
+                inventory_assessment::report::json::JsonPathSegment::Key("decimal".to_owned()),
+            ]),
+            Some("0.123456789012345678901234567890123456789")
+        );
+        assert_eq!(
+            report.raw_extension_number(&[
+                inventory_assessment::report::json::JsonPathSegment::Key("future".to_owned()),
+                inventory_assessment::report::json::JsonPathSegment::Key("exponent".to_owned()),
+            ]),
+            Some("2.5000e-06")
+        );
+        assert_eq!(
+            report.raw_extension_number(&[
+                inventory_assessment::report::json::JsonPathSegment::Key("future".to_owned()),
+                inventory_assessment::report::json::JsonPathSegment::Key("large".to_owned()),
+            ]),
+            Some("18446744073709551617")
+        );
     }
     Ok(())
 }

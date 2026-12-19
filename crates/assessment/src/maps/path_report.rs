@@ -4,7 +4,7 @@ use inventory_core::inventory::ResourceKey;
 
 #[path = "path_report/render.rs"]
 mod render;
-pub use render::{PathReportRenderError, MAX_PATH_REPORT_BYTES};
+pub use render::{MAX_PATH_REPORT_BYTES, PathReportRenderError};
 
 #[derive(Clone, Copy, Debug)]
 pub struct SelectedPathEndpoints<'a> {

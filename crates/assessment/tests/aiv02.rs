@@ -1,9 +1,11 @@
 use inventory_assessment::maps::graph::{SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::maps::organization::{
-    OrganizationProjection, OrganizationPublication, MAX_ORGANIZATION_EDGES,
-    ORGANIZATION_ACCOUNT_KIND, ORGANIZATION_KIND, ORGANIZATION_MEMBERSHIP_RELATION,
+    MAX_ORGANIZATION_EDGES, ORGANIZATION_ACCOUNT_KIND, ORGANIZATION_KIND,
+    ORGANIZATION_MEMBERSHIP_RELATION, OrganizationProjection, OrganizationPublication,
 };
-use inventory_assessment::snapshot::s01::{SectionCodec, SectionDirectory, SectionFrame, SectionKind};
+use inventory_assessment::snapshot::s01::{
+    SectionCodec, SectionDirectory, SectionFrame, SectionKind,
+};
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
 };
@@ -99,11 +101,8 @@ fn membership_evidence_snapshot(
             &authority_bytes,
         )?,
     ];
-    let directory = SectionDirectory::build(
-        (1 << 6) | (1 << 5),
-        frames,
-        u64::try_from(file.len())?,
-    )?;
+    let directory =
+        SectionDirectory::build((1 << 6) | (1 << 5), frames, u64::try_from(file.len())?)?;
     let header = directory.encode()?;
     file.get_mut(..header.len())
         .ok_or("section directory exceeds fixture header")?
@@ -221,8 +220,8 @@ fn snapshot<'a>(
 }
 
 #[test]
-fn resolved_accounts_are_each_projected_once_under_their_organization(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn resolved_accounts_are_each_projected_once_under_their_organization()
+-> Result<(), Box<dyn std::error::Error>> {
     let organizations = [
         key(ORGANIZATION_KIND, "o-first")?,
         key(ORGANIZATION_KIND, "o-second")?,
@@ -280,8 +279,8 @@ fn resolved_accounts_are_each_projected_once_under_their_organization(
 }
 
 #[test]
-fn organization_edge_bound_is_enforced_at_the_publication_boundary(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn organization_edge_bound_is_enforced_at_the_publication_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let organization = key(ORGANIZATION_KIND, "o-known")?;
     let account = key(ORGANIZATION_ACCOUNT_KIND, "222222222222")?;
     let nodes = [organization, account];
@@ -318,8 +317,8 @@ fn organization_edge_bound_is_enforced_at_the_publication_boundary(
 }
 
 #[test]
-fn unresolved_owner_after_success_remains_visible_and_does_not_retain_stale_assignment(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn unresolved_owner_after_success_remains_visible_and_does_not_retain_stale_assignment()
+-> Result<(), Box<dyn std::error::Error>> {
     let organization = key(ORGANIZATION_KIND, "o-known")?;
     let account = key(ORGANIZATION_ACCOUNT_KIND, "222222222222")?;
     let nodes = [organization.clone(), account.clone()];
@@ -348,8 +347,8 @@ fn unresolved_owner_after_success_remains_visible_and_does_not_retain_stale_assi
 }
 
 #[test]
-fn resolved_owner_absent_from_snapshot_is_rejected_without_stale_publication(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn resolved_owner_absent_from_snapshot_is_rejected_without_stale_publication()
+-> Result<(), Box<dyn std::error::Error>> {
     let account = key(ORGANIZATION_ACCOUNT_KIND, "222222222222")?;
     let nodes = [account.clone()];
     let unresolved_edges = [unresolved_membership("222222222222", "o-missing")?];
@@ -371,24 +370,23 @@ fn resolved_owner_absent_from_snapshot_is_rejected_without_stale_publication(
             &nodes,
             &resolved_missing,
         )),
-        Err(inventory_assessment::maps::organization::OrganizationError::Graph(
-            inventory_assessment::maps::graph::GraphError::ResolvedTargetMissing
-        ))
+        Err(
+            inventory_assessment::maps::organization::OrganizationError::Graph(
+                inventory_assessment::maps::graph::GraphError::ResolvedTargetMissing
+            )
+        )
     ));
     assert!(publication.get().is_none());
     Ok(())
 }
 
 #[test]
-fn failed_or_unobserved_graph_coverage_is_not_projected_as_organization_absence(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn failed_or_unobserved_graph_coverage_is_not_projected_as_organization_absence()
+-> Result<(), Box<dyn std::error::Error>> {
     let organization = key(ORGANIZATION_KIND, "o-partial")?;
     let rows = [organization.clone()];
-    let partial = OrganizationProjection::from_snapshot(&snapshot(
-        SnapshotCoverage::Partial,
-        &rows,
-        &[],
-    ))?;
+    let partial =
+        OrganizationProjection::from_snapshot(&snapshot(SnapshotCoverage::Partial, &rows, &[]))?;
     assert_eq!(partial.coverage(), SnapshotCoverage::Partial);
     assert_eq!(partial.organizations().len(), 1);
     assert_eq!(partial.organizations()[0].key(), &organization);
@@ -396,17 +394,19 @@ fn failed_or_unobserved_graph_coverage_is_not_projected_as_organization_absence(
     for coverage in [SnapshotCoverage::Failed, SnapshotCoverage::Unobserved] {
         assert!(matches!(
             OrganizationProjection::from_snapshot(&snapshot(coverage, &rows, &[])),
-            Err(inventory_assessment::maps::organization::OrganizationError::Graph(
-                inventory_assessment::maps::graph::GraphError::CoverageUnavailable(_)
-            ))
+            Err(
+                inventory_assessment::maps::organization::OrganizationError::Graph(
+                    inventory_assessment::maps::graph::GraphError::CoverageUnavailable(_)
+                )
+            )
         ));
     }
     Ok(())
 }
 
 #[test]
-fn organization_without_accounts_is_retained_only_when_present_in_snapshot(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn organization_without_accounts_is_retained_only_when_present_in_snapshot()
+-> Result<(), Box<dyn std::error::Error>> {
     let organization = key(ORGANIZATION_KIND, "o-empty")?;
     let present_nodes = [organization.clone()];
     let present = OrganizationProjection::from_snapshot(&snapshot(
@@ -419,25 +419,26 @@ fn organization_without_accounts_is_retained_only_when_present_in_snapshot(
     assert!(present.organizations()[0].accounts().is_empty());
     assert_eq!(present.owner_coverage(), SnapshotCoverage::Unobserved);
 
-    let absent = OrganizationProjection::from_snapshot(&snapshot(
-        SnapshotCoverage::Complete,
-        &[],
-        &[],
-    ))?;
+    let absent =
+        OrganizationProjection::from_snapshot(&snapshot(SnapshotCoverage::Complete, &[], &[]))?;
     assert!(absent.organizations().is_empty());
     assert!(absent.unassigned().is_empty());
     Ok(())
 }
 
 #[test]
-fn conflicting_resolved_owners_do_not_choose_an_arbitrary_organization(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn conflicting_resolved_owners_do_not_choose_an_arbitrary_organization()
+-> Result<(), Box<dyn std::error::Error>> {
     let organizations = [
         key(ORGANIZATION_KIND, "o-first")?,
         key(ORGANIZATION_KIND, "o-second")?,
     ];
     let account = key(ORGANIZATION_ACCOUNT_KIND, "222222222222")?;
-    let nodes = [account.clone(), organizations[0].clone(), organizations[1].clone()];
+    let nodes = [
+        account.clone(),
+        organizations[0].clone(),
+        organizations[1].clone(),
+    ];
     let edges = [
         membership("222222222222", "o-first")?,
         membership("222222222222", "o-second")?,
@@ -448,18 +449,20 @@ fn conflicting_resolved_owners_do_not_choose_an_arbitrary_organization(
         &edges,
     ))?;
 
-    assert!(projection
-        .organizations()
-        .iter()
-        .all(|organization| organization.accounts().is_empty()));
+    assert!(
+        projection
+            .organizations()
+            .iter()
+            .all(|organization| organization.accounts().is_empty())
+    );
     assert_eq!(projection.unassigned(), &[&account]);
     assert_eq!(projection.owner_coverage(), SnapshotCoverage::Partial);
     Ok(())
 }
 
 #[test]
-fn untraceable_owner_evidence_after_success_does_not_retain_assignment(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn untraceable_owner_evidence_after_success_does_not_retain_assignment()
+-> Result<(), Box<dyn std::error::Error>> {
     let organization = key(ORGANIZATION_KIND, "o-known")?;
     let account = key(ORGANIZATION_ACCOUNT_KIND, "222222222222")?;
     let nodes = [organization.clone(), account.clone()];
@@ -494,8 +497,8 @@ fn untraceable_owner_evidence_after_success_does_not_retain_assignment(
 }
 
 #[test]
-fn model_resolved_owners_are_not_admitted_as_verified_memberships(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn model_resolved_owners_are_not_admitted_as_verified_memberships()
+-> Result<(), Box<dyn std::error::Error>> {
     let organization = key(ORGANIZATION_KIND, "o-known")?;
     let account = key(ORGANIZATION_ACCOUNT_KIND, "222222222222")?;
     let nodes = [organization, account.clone()];

@@ -1,6 +1,4 @@
-use super::{
-    CertificateHorizonConclusion, CertificateHorizonError, assess_certificate_horizon,
-};
+use super::{CertificateHorizonConclusion, CertificateHorizonError, assess_certificate_horizon};
 use crate::ops::certificate_expiry::{
     CertificateEvidence, CertificateExpiry, CertificateExpirySource, parse_certificate_expiry,
 };
@@ -12,8 +10,7 @@ fn certificate(not_after: Option<&str>) -> CertificateExpiry {
     parse_certificate_expiry(CertificateEvidence {
         certificate_id: String::from("cert-1"),
         not_after: not_after.map(String::from),
-        source: CertificateExpirySource::new(String::from(SOURCE))
-            .expect("test source is valid"),
+        source: CertificateExpirySource::new(String::from(SOURCE)).expect("test source is valid"),
     })
     .expect("test certificate evidence is valid")
 }
@@ -34,7 +31,10 @@ fn known_expiry_inside_horizon_reports_remaining_milliseconds() {
     )
     .expect("valid horizon assessment");
 
-    assert_eq!(assessment.conclusion(), CertificateHorizonConclusion::Findings);
+    assert_eq!(
+        assessment.conclusion(),
+        CertificateHorizonConclusion::Findings
+    );
     assert_eq!(assessment.coverage(), ScopeOutcome::Complete);
     assert_eq!(assessment.flagged().len(), 1);
     let flag = assessment.flagged().first().expect("one expiry is flagged");
@@ -55,7 +55,10 @@ fn unknown_expiry_after_known_assessment_remains_unknown_without_stale_flags() {
         ScopeOutcome::Complete,
     )
     .expect("known expiry assessment");
-    assert_eq!(accepted.conclusion(), CertificateHorizonConclusion::Findings);
+    assert_eq!(
+        accepted.conclusion(),
+        CertificateHorizonConclusion::Findings
+    );
 
     let adverse = assess_certificate_horizon(
         std::slice::from_ref(&unknown),
@@ -67,7 +70,10 @@ fn unknown_expiry_after_known_assessment_remains_unknown_without_stale_flags() {
 
     assert_eq!(adverse.conclusion(), CertificateHorizonConclusion::Unknown);
     assert!(adverse.flagged().is_empty());
-    let unknown = adverse.unknown().first().expect("unknown expiry is retained");
+    let unknown = adverse
+        .unknown()
+        .first()
+        .expect("unknown expiry is retained");
     assert_eq!(unknown.certificate_id(), "cert-1");
 }
 
@@ -84,7 +90,10 @@ fn incomplete_coverage_with_no_flags_cannot_conclude_clear() {
 
     assert!(assessment.flagged().is_empty());
     assert_eq!(assessment.coverage(), ScopeOutcome::Partial);
-    assert_eq!(assessment.conclusion(), CertificateHorizonConclusion::Unknown);
+    assert_eq!(
+        assessment.conclusion(),
+        CertificateHorizonConclusion::Unknown
+    );
 }
 
 #[test]
@@ -108,7 +117,10 @@ fn horizon_includes_expiry_exactly_at_boundary_and_rejects_negative_horizons() {
 
     assert_eq!(at_boundary.flagged().len(), 1);
     assert!(before_boundary.flagged().is_empty());
-    assert_eq!(before_boundary.conclusion(), CertificateHorizonConclusion::Clear);
+    assert_eq!(
+        before_boundary.conclusion(),
+        CertificateHorizonConclusion::Clear
+    );
     assert_eq!(
         assess_certificate_horizon(&[], as_of, -1, ScopeOutcome::Complete),
         Err(CertificateHorizonError::InvalidHorizon),

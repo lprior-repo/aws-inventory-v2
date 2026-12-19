@@ -25,7 +25,10 @@ struct BoundedText {
 
 impl BoundedText {
     fn new() -> Self {
-        Self { text: String::new(), failure: None }
+        Self {
+            text: String::new(),
+            failure: None,
+        }
     }
 
     fn append_fmt(&mut self, args: fmt::Arguments<'_>) -> Result<(), PathReportRenderError> {
@@ -43,11 +46,15 @@ impl BoundedText {
 impl Write for BoundedText {
     fn write_str(&mut self, value: &str) -> fmt::Result {
         let Some(next_len) = self.text.len().checked_add(value.len()) else {
-            self.failure = Some(PathReportRenderError::OutputLimit { limit: MAX_PATH_REPORT_BYTES });
+            self.failure = Some(PathReportRenderError::OutputLimit {
+                limit: MAX_PATH_REPORT_BYTES,
+            });
             return Err(fmt::Error);
         };
         if next_len > MAX_PATH_REPORT_BYTES {
-            self.failure = Some(PathReportRenderError::OutputLimit { limit: MAX_PATH_REPORT_BYTES });
+            self.failure = Some(PathReportRenderError::OutputLimit {
+                limit: MAX_PATH_REPORT_BYTES,
+            });
             return Err(fmt::Error);
         }
         if self.text.try_reserve(value.len()).is_err() {
@@ -61,20 +68,32 @@ impl Write for BoundedText {
 
 pub(super) fn render_report(report: &PathReport<'_>) -> Result<String, PathReportRenderError> {
     let mut output = BoundedText::new();
-    output.append_fmt(format_args!("coverage={}\n", coverage_name(report.coverage())))?;
+    output.append_fmt(format_args!(
+        "coverage={}\n",
+        coverage_name(report.coverage())
+    ))?;
     match report.result() {
         PathSearch::Paths { paths, .. } => {
-            output.append_fmt(format_args!("result=paths\ncomplete={}\n", report.is_complete()))?;
+            output.append_fmt(format_args!(
+                "result=paths\ncomplete={}\n",
+                report.is_complete()
+            ))?;
             write_paths(&mut output, paths)?;
         }
         PathSearch::NoKnownPath { .. } => {
-            output.append_fmt(format_args!("result=no-known-path\ncomplete={}\n", report.is_complete()))?;
+            output.append_fmt(format_args!(
+                "result=no-known-path\ncomplete={}\n",
+                report.is_complete()
+            ))?;
         }
         PathSearch::Unknown { .. } => {
             output.append_fmt(format_args!("result=unknown\ncomplete=false\n"))?;
         }
         PathSearch::Truncated { bound, paths, .. } => {
-            output.append_fmt(format_args!("result=truncated\nbound={}\ncomplete=false\n", bound_name(*bound)))?;
+            output.append_fmt(format_args!(
+                "result=truncated\nbound={}\ncomplete=false\n",
+                bound_name(*bound)
+            ))?;
             write_paths(&mut output, paths)?;
         }
     }
@@ -87,18 +106,31 @@ fn write_paths(output: &mut BoundedText, paths: &[Path<'_>]) -> Result<(), PathR
     for (path_index, path) in paths.iter().enumerate() {
         output.append_fmt(format_args!("path[{path_index}]\n"))?;
         for (node_index, node) in path.nodes().iter().enumerate() {
-            output.append_fmt(format_args!("node[{node_index}]=") )?;
+            output.append_fmt(format_args!("node[{node_index}]="))?;
             write_resource(output, node)?;
             output.append_fmt(format_args!("\n"))?;
         }
         for (edge_index, edge) in path.edges().iter().enumerate() {
-            let source = path.nodes().get(edge_index).ok_or(PathReportRenderError::InconsistentPath)?;
-            let target_index = edge_index.checked_add(1).ok_or(PathReportRenderError::InconsistentPath)?;
-            let target = path.nodes().get(target_index).ok_or(PathReportRenderError::InconsistentPath)?;
+            let source = path
+                .nodes()
+                .get(edge_index)
+                .ok_or(PathReportRenderError::InconsistentPath)?;
+            let target_index = edge_index
+                .checked_add(1)
+                .ok_or(PathReportRenderError::InconsistentPath)?;
+            let target = path
+                .nodes()
+                .get(target_index)
+                .ok_or(PathReportRenderError::InconsistentPath)?;
             if !edge_matches(source, target, edge) {
                 return Err(PathReportRenderError::InconsistentPath);
             }
-            output.append_fmt(format_args!("edge[{edge_index}]=relation:{:?} provenance:{} status:{} evidence=", edge.relation(), edge.provenance().as_str(), status_name(edge.resolution())))?;
+            output.append_fmt(format_args!(
+                "edge[{edge_index}]=relation:{:?} provenance:{} status:{} evidence=",
+                edge.relation(),
+                edge.provenance().as_str(),
+                status_name(edge.resolution())
+            ))?;
             write_evidence(output, edge)?;
             output.append_fmt(format_args!("\n"))?;
         }
@@ -112,11 +144,19 @@ fn write_unresolved(
 ) -> Result<(), PathReportRenderError> {
     output.append_fmt(format_args!("unresolved={}\n", unresolved.len()))?;
     for (index, step) in unresolved.iter().enumerate() {
-        output.append_fmt(format_args!("unresolved[{index}]=reason:{} source=", reason_name(step.reason())))?;
+        output.append_fmt(format_args!(
+            "unresolved[{index}]=reason:{} source=",
+            reason_name(step.reason())
+        ))?;
         write_resource(output, step.source())?;
         output.append_fmt(format_args!(" prefix="))?;
         write_prefix(output, step.known_prefix())?;
-        output.append_fmt(format_args!(" relation:{:?} provenance:{} status:{} target=", step.edge().relation(), step.edge().provenance().as_str(), status_name(step.edge().resolution())))?;
+        output.append_fmt(format_args!(
+            " relation:{:?} provenance:{} status:{} target=",
+            step.edge().relation(),
+            step.edge().provenance().as_str(),
+            status_name(step.edge().resolution())
+        ))?;
         write_claimed_target(output, step.edge())?;
         output.append_fmt(format_args!(" evidence="))?;
         write_evidence(output, step.edge())?;
@@ -136,29 +176,62 @@ fn write_prefix(output: &mut BoundedText, path: &Path<'_>) -> Result<(), PathRep
         write_resource(output, node)?;
     }
     for (index, edge) in path.edges().iter().enumerate() {
-        let source = path.nodes().get(index).ok_or(PathReportRenderError::InconsistentPath)?;
-        let target_index = index.checked_add(1).ok_or(PathReportRenderError::InconsistentPath)?;
-        let target = path.nodes().get(target_index).ok_or(PathReportRenderError::InconsistentPath)?;
+        let source = path
+            .nodes()
+            .get(index)
+            .ok_or(PathReportRenderError::InconsistentPath)?;
+        let target_index = index
+            .checked_add(1)
+            .ok_or(PathReportRenderError::InconsistentPath)?;
+        let target = path
+            .nodes()
+            .get(target_index)
+            .ok_or(PathReportRenderError::InconsistentPath)?;
         if !edge_matches(source, target, edge) {
             return Err(PathReportRenderError::InconsistentPath);
         }
-        output.append_fmt(format_args!(" [relation:{:?}, provenance:{}, evidence=", edge.relation(), edge.provenance().as_str()))?;
+        output.append_fmt(format_args!(
+            " [relation:{:?}, provenance:{}, evidence=",
+            edge.relation(),
+            edge.provenance().as_str()
+        ))?;
         write_evidence(output, edge)?;
         output.append_fmt(format_args!("]"))?;
     }
     Ok(())
 }
 
-fn write_resource(output: &mut BoundedText, node: &ResourceKey) -> Result<(), PathReportRenderError> {
-    output.append_fmt(format_args!("{:?}/{:?}/{:?}/{:?}", node.account.as_str(), node.region.as_str(), node.kind.as_str(), node.id.as_str()))
+fn write_resource(
+    output: &mut BoundedText,
+    node: &ResourceKey,
+) -> Result<(), PathReportRenderError> {
+    output.append_fmt(format_args!(
+        "{:?}/{:?}/{:?}/{:?}",
+        node.account.as_str(),
+        node.region.as_str(),
+        node.kind.as_str(),
+        node.id.as_str()
+    ))
 }
 
-fn write_claimed_target(output: &mut BoundedText, edge: &ReferenceOutcome<'_>) -> Result<(), PathReportRenderError> {
+fn write_claimed_target(
+    output: &mut BoundedText,
+    edge: &ReferenceOutcome<'_>,
+) -> Result<(), PathReportRenderError> {
     let target = edge.target();
-    output.append_fmt(format_args!("{:?}/{:?}/{:?}/{:?}", target.account(), target.region(), target.kind(), target.value()))
+    output.append_fmt(format_args!(
+        "{:?}/{:?}/{:?}/{:?}",
+        target.account(),
+        target.region(),
+        target.kind(),
+        target.value()
+    ))
 }
 
-fn write_evidence(output: &mut BoundedText, edge: &ReferenceOutcome<'_>) -> Result<(), PathReportRenderError> {
+fn write_evidence(
+    output: &mut BoundedText,
+    edge: &ReferenceOutcome<'_>,
+) -> Result<(), PathReportRenderError> {
     output.append_fmt(format_args!("["))?;
     for (index, key) in edge.evidence_keys().iter().enumerate() {
         if index > 0 {
@@ -172,11 +245,26 @@ fn write_evidence(output: &mut BoundedText, edge: &ReferenceOutcome<'_>) -> Resu
 fn edge_matches(source: &ResourceKey, target: &ResourceKey, edge: &ReferenceOutcome<'_>) -> bool {
     let from = edge.from();
     let from_matches = (from.account(), from.region(), from.kind(), from.id())
-        == (source.account.as_str(), source.region.as_str(), source.kind.as_str(), source.id.as_str());
+        == (
+            source.account.as_str(),
+            source.region.as_str(),
+            source.kind.as_str(),
+            source.id.as_str(),
+        );
     let target_matches = match edge.claimed_resolution() {
-        Resolution::Resolved(endpoint) => (
-            endpoint.account(), endpoint.region(), endpoint.kind(), endpoint.id(),
-        ) == (target.account.as_str(), target.region.as_str(), target.kind.as_str(), target.id.as_str()),
+        Resolution::Resolved(endpoint) => {
+            (
+                endpoint.account(),
+                endpoint.region(),
+                endpoint.kind(),
+                endpoint.id(),
+            ) == (
+                target.account.as_str(),
+                target.region.as_str(),
+                target.kind.as_str(),
+                target.id.as_str(),
+            )
+        }
         Resolution::Ambiguous(_) | Resolution::Unresolved => false,
     };
     from_matches && target_matches && edge.resolution() == ResolutionStatus::VerifiedResolved

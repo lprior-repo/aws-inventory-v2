@@ -16,7 +16,10 @@ pub struct FieldRef {
 }
 
 impl FieldRef {
-    pub fn new(relation: impl Into<String>, column: impl Into<String>) -> Result<Self, MappingError> {
+    pub fn new(
+        relation: impl Into<String>,
+        column: impl Into<String>,
+    ) -> Result<Self, MappingError> {
         let relation = relation.into();
         let column = column.into();
         if !valid_identifier(&relation) || !valid_identifier(&column) {
@@ -25,12 +28,18 @@ impl FieldRef {
         Ok(Self { relation, column })
     }
 
-    pub fn relation(&self) -> &str { &self.relation }
-    pub fn column(&self) -> &str { &self.column }
+    pub fn relation(&self) -> &str {
+        &self.relation
+    }
+    pub fn column(&self) -> &str {
+        &self.column
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResourceKind { Rds }
+pub enum ResourceKind {
+    Rds,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RdsMapping {
@@ -40,12 +49,25 @@ pub struct RdsMapping {
 }
 
 impl RdsMapping {
-    pub fn new(kind: FieldRef, kind_value: impl Into<String>, resource_key: FieldRef) -> Result<Self, MappingError> {
+    pub fn new(
+        kind: FieldRef,
+        kind_value: impl Into<String>,
+        resource_key: FieldRef,
+    ) -> Result<Self, MappingError> {
         let kind_value = kind_value.into();
-        if kind_value.is_empty() || kind_value.len() > 64 || !kind_value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b':' | b'-' | b'.')) {
+        if kind_value.is_empty()
+            || kind_value.len() > 64
+            || !kind_value.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b':' | b'-' | b'.')
+            })
+        {
             return Err(MappingError::InvalidKindValue);
         }
-        Ok(Self { kind, kind_value, resource_key })
+        Ok(Self {
+            kind,
+            kind_value,
+            resource_key,
+        })
     }
 }
 
@@ -57,8 +79,16 @@ pub struct OwnershipMapping {
 }
 
 impl OwnershipMapping {
-    pub fn new(resource_key: FieldRef, owner_absent: FieldRef, evidence_complete: FieldRef) -> Self {
-        Self { resource_key, owner_absent, evidence_complete }
+    pub fn new(
+        resource_key: FieldRef,
+        owner_absent: FieldRef,
+        evidence_complete: FieldRef,
+    ) -> Self {
+        Self {
+            resource_key,
+            owner_absent,
+            evidence_complete,
+        }
     }
 }
 
@@ -71,8 +101,18 @@ pub struct BillingMapping {
 }
 
 impl BillingMapping {
-    pub fn new(resource_key: FieldRef, amount_minor: FieldRef, currency: FieldRef, period: FieldRef) -> Self {
-        Self { resource_key, amount_minor, currency, period }
+    pub fn new(
+        resource_key: FieldRef,
+        amount_minor: FieldRef,
+        currency: FieldRef,
+        period: FieldRef,
+    ) -> Self {
+        Self {
+            resource_key,
+            amount_minor,
+            currency,
+            period,
+        }
     }
 }
 
@@ -123,20 +163,29 @@ impl SourceCatalog {
             require_field(schema, &mapping.currency, ScalarType::Text)?;
             require_field(schema, &mapping.period, ScalarType::Text)?;
         }
-        Ok(Self { rds, ownership, billing })
+        Ok(Self {
+            rds,
+            ownership,
+            billing,
+        })
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::reflect)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CurrencyCode { Usd }
+pub enum CurrencyCode {
+    Usd,
+}
 
 impl CurrencyCode {
     pub const USD: Self = Self::Usd;
 
     pub fn new(value: [u8; 3]) -> Result<Self, CurrencyError> {
-        if !value.iter().all(|byte| byte.is_ascii_uppercase() && byte.is_ascii_alphabetic()) {
+        if !value
+            .iter()
+            .all(|byte| byte.is_ascii_uppercase() && byte.is_ascii_alphabetic())
+        {
             return Err(CurrencyError::Invalid);
         }
         let currency_code = if value == *b"USD" { 1u8 } else { 0u8 };
@@ -149,15 +198,21 @@ impl CurrencyCode {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == 1,))]
     #[cfg_attr(flux, flux::sig(fn(self: CurrencyCode) -> u8[1]))]
-    pub const fn code(self) -> u8 { 1 }
+    pub const fn code(self) -> u8 {
+        1
+    }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result,))]
     #[cfg_attr(flux, flux::sig(fn(self: CurrencyCode) -> bool[true]))]
-    pub const fn is_usd(self) -> bool { true }
+    pub const fn is_usd(self) -> bool {
+        true
+    }
 
     #[cfg_attr(inventory_verus, verus_verify)]
-    pub const fn as_bytes(self) -> [u8; 3] { *b"USD" }
+    pub const fn as_bytes(self) -> [u8; 3] {
+        *b"USD"
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -171,33 +226,52 @@ pub enum CurrencyError {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::reflect)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BillingPeriod { year: u16, month: u8 }
+pub struct BillingPeriod {
+    year: u16,
+    month: u8,
+}
 
 impl BillingPeriod {
     pub fn parse(value: &str) -> Result<Self, PeriodError> {
         let bytes = value.as_bytes();
-        if bytes.len() != 7 || bytes.get(4) != Some(&b'-') { return Err(PeriodError::Invalid); }
+        if bytes.len() != 7 || bytes.get(4) != Some(&b'-') {
+            return Err(PeriodError::Invalid);
+        }
         let year = parse_digits(bytes.get(..4).ok_or(PeriodError::Invalid)?)?;
         let month = parse_digits(bytes.get(5..7).ok_or(PeriodError::Invalid)?)?;
-        Self::new(u16::try_from(year).map_err(|_| PeriodError::Invalid)?, u8::try_from(month).map_err(|_| PeriodError::Invalid)?)
+        Self::new(
+            u16::try_from(year).map_err(|_| PeriodError::Invalid)?,
+            u8::try_from(month).map_err(|_| PeriodError::Invalid)?,
+        )
     }
 
     pub fn new(year: u16, month: u8) -> Result<Self, PeriodError> {
-        if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) { return Err(PeriodError::Invalid); }
+        if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) {
+            return Err(PeriodError::Invalid);
+        }
         Ok(Self { year, month })
     }
 
-    pub const fn year(self) -> u16 { self.year }
-    pub const fn month(self) -> u8 { self.month }
+    pub const fn year(self) -> u16 {
+        self.year
+    }
+    pub const fn month(self) -> u8 {
+        self.month
+    }
 }
 
 fn parse_digits(bytes: &[u8]) -> Result<u32, PeriodError> {
     bytes.iter().try_fold(0u32, |value, byte| {
-        if !byte.is_ascii_digit() { return Err(PeriodError::Invalid); }
+        if !byte.is_ascii_digit() {
+            return Err(PeriodError::Invalid);
+        }
         let digit = u32::from(*byte)
             .checked_sub(u32::from(b'0'))
             .ok_or(PeriodError::Invalid)?;
-        value.checked_mul(10).and_then(|value| value.checked_add(digit)).ok_or(PeriodError::Invalid)
+        value
+            .checked_mul(10)
+            .and_then(|value| value.checked_add(digit))
+            .ok_or(PeriodError::Invalid)
     })
 }
 
@@ -222,18 +296,23 @@ impl QuestionContext {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.currency,))]
-    pub const fn currency(self) -> Option<CurrencyCode> { self.currency }
+    pub const fn currency(self) -> Option<CurrencyCode> {
+        self.currency
+    }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.period,))]
-    pub const fn period(self) -> Option<BillingPeriod> { self.period }
-
+    pub const fn period(self) -> Option<BillingPeriod> {
+        self.period
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::reflect)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Operation { UnownedRdsAboveMonthlyThreshold }
+pub enum Operation {
+    UnownedRdsAboveMonthlyThreshold,
+}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(threshold: i64))]
@@ -249,28 +328,43 @@ impl MoneyThreshold {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.amount_minor,))]
     #[cfg_attr(flux, flux::sig(fn(self: MoneyThreshold) -> i64[ self.amount_minor ]))]
-    pub const fn amount_minor(self) -> i64 { self.amount_minor }
+    pub const fn amount_minor(self) -> i64 {
+        self.amount_minor
+    }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.currency,))]
-    pub const fn currency(self) -> CurrencyCode { self.currency }
+    pub const fn currency(self) -> CurrencyCode {
+        self.currency
+    }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (self.currency.code() == 1),))]
     #[cfg_attr(flux, flux::sig(fn(self: MoneyThreshold) -> bool[self.currency.code() == 1]))]
-    pub const fn is_usd(self) -> bool { self.currency.code() == 1 }
+    pub const fn is_usd(self) -> bool {
+        self.currency.code() == 1
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::reflect)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Clarification { Period, Currency }
+pub enum Clarification {
+    Period,
+    Currency,
+}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::reflect)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnsupportedReason { UnrecognizedIntent, MissingRdsSource, MissingOwnershipSource }
+pub enum UnsupportedReason {
+    UnrecognizedIntent,
+    MissingRdsSource,
+    MissingOwnershipSource,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BillingUnknownReason { SourceUnavailable }
+pub enum BillingUnknownReason {
+    SourceUnavailable,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OwnershipPredicate {
@@ -340,21 +434,39 @@ pub struct VisiblePlan {
 impl VisiblePlan {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.operation,))]
-    pub const fn operation(&self) -> Operation { self.operation }
-    pub const fn resource_kind(&self) -> ResourceKind { self.resource_kind }
-    pub fn rds_kind(&self) -> &FieldRef { &self.rds_kind }
-    pub fn rds_kind_value(&self) -> &str { &self.rds_kind_value }
-    pub fn rds_resource_key(&self) -> &FieldRef { &self.rds_resource_key }
-    pub fn ownership(&self) -> &OwnershipPredicate { &self.ownership }
+    pub const fn operation(&self) -> Operation {
+        self.operation
+    }
+    pub const fn resource_kind(&self) -> ResourceKind {
+        self.resource_kind
+    }
+    pub fn rds_kind(&self) -> &FieldRef {
+        &self.rds_kind
+    }
+    pub fn rds_kind_value(&self) -> &str {
+        &self.rds_kind_value
+    }
+    pub fn rds_resource_key(&self) -> &FieldRef {
+        &self.rds_resource_key
+    }
+    pub fn ownership(&self) -> &OwnershipPredicate {
+        &self.ownership
+    }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.threshold,))]
-    pub const fn threshold(&self) -> MoneyThreshold { self.threshold }
+    pub const fn threshold(&self) -> MoneyThreshold {
+        self.threshold
+    }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.period,))]
-    pub const fn period(&self) -> BillingPeriod { self.period }
+    pub const fn period(&self) -> BillingPeriod {
+        self.period
+    }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == self.billing,))]
-    pub fn billing(&self) -> &BillingConstraint { &self.billing }
+    pub fn billing(&self) -> &BillingConstraint {
+        &self.billing
+    }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures
         match (&self.billing, result) {
@@ -371,30 +483,50 @@ impl VisiblePlan {
 }
 
 impl OwnershipPredicate {
-    pub fn resource_key(&self) -> &FieldRef { &self.resource_key }
-    pub fn owner_absent(&self) -> &FieldRef { &self.owner_absent }
-    pub fn evidence_complete(&self) -> &FieldRef { &self.evidence_complete }
+    pub fn resource_key(&self) -> &FieldRef {
+        &self.resource_key
+    }
+    pub fn owner_absent(&self) -> &FieldRef {
+        &self.owner_absent
+    }
+    pub fn evidence_complete(&self) -> &FieldRef {
+        &self.evidence_complete
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl AmountPredicate {
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == self.field,))]
-    pub fn field(&self) -> &FieldRef { &self.field }
+    pub fn field(&self) -> &FieldRef {
+        &self.field
+    }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.comparison,))]
-    pub const fn comparison(&self) -> ComparisonOperator { self.comparison }
+    pub const fn comparison(&self) -> ComparisonOperator {
+        self.comparison
+    }
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.threshold,))]
-    pub const fn threshold(&self) -> MoneyThreshold { self.threshold }
+    pub const fn threshold(&self) -> MoneyThreshold {
+        self.threshold
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 impl BillingPredicate {
-    pub fn resource_key(&self) -> &FieldRef { &self.resource_key }
-    pub fn amount(&self) -> &AmountPredicate { &self.amount }
-    pub fn currency(&self) -> &FieldRef { &self.currency }
-    pub fn period(&self) -> &FieldRef { &self.period }
+    pub fn resource_key(&self) -> &FieldRef {
+        &self.resource_key
+    }
+    pub fn amount(&self) -> &AmountPredicate {
+        &self.amount
+    }
+    pub fn currency(&self) -> &FieldRef {
+        &self.currency
+    }
+    pub fn period(&self) -> &FieldRef {
+        &self.period
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -408,7 +540,10 @@ pub enum PlanOutcome {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DisplayOutcome {
-    Ready { plan: Box<VisiblePlan>, display: String },
+    Ready {
+        plan: Box<VisiblePlan>,
+        display: String,
+    },
     Clarify(Clarification),
     Unsupported(UnsupportedReason),
 }
@@ -489,7 +624,11 @@ pub enum MappingError {
         PlanOutcome::Unsupported(UnsupportedReason::UnrecognizedIntent) => parse_intent(question) == IntentClass::Unsupported,
     },
 ))]
-pub fn plan_question(question: &str, context: &QuestionContext, sources: &SourceCatalog) -> PlanOutcome {
+pub fn plan_question(
+    question: &str,
+    context: &QuestionContext,
+    sources: &SourceCatalog,
+) -> PlanOutcome {
     let intent = parse_intent(question);
     let state = decision::plan_outcome_state(
         intent,
@@ -504,7 +643,9 @@ pub fn plan_question(question: &str, context: &QuestionContext, sources: &Source
         PlanState::ClarifyPeriod => PlanOutcome::Clarify(Clarification::Period),
         PlanState::ClarifyCurrency => PlanOutcome::Clarify(Clarification::Currency),
         PlanState::MissingSource => PlanOutcome::Unsupported(missing_source_reason(sources)),
-        PlanState::ReadyWithBilling | PlanState::ReadyWithoutBilling => build_visible_plan(context, sources),
+        PlanState::ReadyWithBilling | PlanState::ReadyWithoutBilling => {
+            build_visible_plan(context, sources)
+        }
     }
 }
 
@@ -541,7 +682,9 @@ fn format_visible_plan_parts(
     currency_c: char,
 ) -> Result<String, DisplayError> {
     let mut output = String::new();
-    output.try_reserve_exact(MAX_OUTPUT_BYTES).map_err(|_| DisplayError::Allocation)?;
+    output
+        .try_reserve_exact(MAX_OUTPUT_BYTES)
+        .map_err(|_| DisplayError::Allocation)?;
     let period = plan.period;
     let kind = &plan.rds_kind;
     let owner = &plan.ownership;
@@ -552,12 +695,18 @@ fn format_visible_plan_parts(
         BillingConstraint::Filter(billing) => write!(output, " Monthly cost must exceed {threshold}.{fraction:02} {currency_a}{currency_b}{currency_c} for {:04}-{:02}; filter billing {}.{} {} {} ({}.{:02} {currency_a}{currency_b}{currency_c}), {}.{} = {currency_a}{currency_b}{currency_c}, and {}.{} = {:04}-{:02}, joined on resource keys {}.{} = {}.{}.", period.year, period.month, billing.amount.field.relation, billing.amount.field.column, billing.amount.comparison.symbol(), billing.amount.threshold.amount_minor, threshold, fraction, billing.currency.relation, billing.currency.column, billing.period.relation, billing.period.column, period.year, period.month, billing.resource_key.relation, billing.resource_key.column, plan.rds_resource_key.relation, plan.rds_resource_key.column).map_err(|_| DisplayError::Format)?,
         BillingConstraint::Unknown(BillingUnknownReason::SourceUnavailable) => write!(output, " Requested monthly-cost threshold is {threshold}.{fraction:02} {currency_a}{currency_b}{currency_c} for {:04}-{:02}, but billing scope is unknown because no monthly billing source is available; do not infer zero cost or an empty result.", period.year, period.month).map_err(|_| DisplayError::Format)?,
     }
-    if output.len() > MAX_OUTPUT_BYTES { return Err(DisplayError::OutputLimit); }
+    if output.len() > MAX_OUTPUT_BYTES {
+        return Err(DisplayError::OutputLimit);
+    }
     Ok(output)
 }
 
 fn missing_source_reason(sources: &SourceCatalog) -> UnsupportedReason {
-    if sources.rds.is_none() { UnsupportedReason::MissingRdsSource } else { UnsupportedReason::MissingOwnershipSource }
+    if sources.rds.is_none() {
+        UnsupportedReason::MissingRdsSource
+    } else {
+        UnsupportedReason::MissingOwnershipSource
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -616,16 +765,28 @@ fn missing_source_reason(sources: &SourceCatalog) -> UnsupportedReason {
     }
 }))]
 fn build_visible_plan(context: &QuestionContext, sources: &SourceCatalog) -> PlanOutcome {
-    let Some(currency) = context.currency else { return PlanOutcome::Clarify(Clarification::Currency); };
-    let Some(period) = context.period else { return PlanOutcome::Clarify(Clarification::Period); };
-    let Some(rds) = sources.rds.as_ref() else { return PlanOutcome::Unsupported(UnsupportedReason::MissingRdsSource); };
-    let Some(ownership) = sources.ownership.as_ref() else { return PlanOutcome::Unsupported(UnsupportedReason::MissingOwnershipSource); };
-    let threshold = MoneyThreshold { amount_minor: MONTHLY_THRESHOLD_MINOR, currency };
+    let Some(currency) = context.currency else {
+        return PlanOutcome::Clarify(Clarification::Currency);
+    };
+    let Some(period) = context.period else {
+        return PlanOutcome::Clarify(Clarification::Period);
+    };
+    let Some(rds) = sources.rds.as_ref() else {
+        return PlanOutcome::Unsupported(UnsupportedReason::MissingRdsSource);
+    };
+    let Some(ownership) = sources.ownership.as_ref() else {
+        return PlanOutcome::Unsupported(UnsupportedReason::MissingOwnershipSource);
+    };
+    let threshold = MoneyThreshold {
+        amount_minor: MONTHLY_THRESHOLD_MINOR,
+        currency,
+    };
     let billing = build_billing_constraint(sources.billing.as_ref(), threshold);
     PlanOutcome::Ready(Box::new(VisiblePlan {
         operation: Operation::UnownedRdsAboveMonthlyThreshold,
         resource_kind: ResourceKind::Rds,
-        rds_kind: rds.kind.clone(), rds_kind_value: rds.kind_value.clone(),
+        rds_kind: rds.kind.clone(),
+        rds_kind_value: rds.kind_value.clone(),
         rds_resource_key: rds.resource_key.clone(),
         ownership: OwnershipPredicate {
             resource_key: ownership.resource_key.clone(),
@@ -633,12 +794,15 @@ fn build_visible_plan(context: &QuestionContext, sources: &SourceCatalog) -> Pla
             evidence_complete: ownership.evidence_complete.clone(),
         },
         threshold,
-        period, billing,
+        period,
+        billing,
     }))
 }
 
-
-fn build_billing_constraint(source: Option<&BillingMapping>, threshold: MoneyThreshold) -> BillingConstraint {
+fn build_billing_constraint(
+    source: Option<&BillingMapping>,
+    threshold: MoneyThreshold,
+) -> BillingConstraint {
     match source {
         Some(source) => BillingConstraint::Filter(Box::new(BillingPredicate {
             resource_key: source.resource_key.clone(),
@@ -684,11 +848,17 @@ fn is_for_delimiter(window: &[u8]) -> bool {
 }
 
 fn ambiguous_period_phrase(question: &str) -> bool {
-    let Some((intent, period)) = split_period_clause(question) else { return false; };
-    if !intent.eq_ignore_ascii_case("unowned RDS above 500 monthly") { return false; }
+    let Some((intent, period)) = split_period_clause(question) else {
+        return false;
+    };
+    if !intent.eq_ignore_ascii_case("unowned RDS above 500 monthly") {
+        return false;
+    }
     let period = period.trim().trim_end_matches(['.', '!', '?']);
     if is_month_name(period)
-        || ["last month", "this month", "next month"].iter().any(|phrase| period.eq_ignore_ascii_case(phrase))
+        || ["last month", "this month", "next month"]
+            .iter()
+            .any(|phrase| period.eq_ignore_ascii_case(phrase))
     {
         return true;
     }
@@ -697,7 +867,9 @@ fn ambiguous_period_phrase(question: &str) -> bool {
 
 fn is_month_disjunction(period: &str) -> bool {
     let mut parts = period.split_ascii_whitespace();
-    if !parts.next().is_some_and(is_month_name) { return false; }
+    if !parts.next().is_some_and(is_month_name) {
+        return false;
+    }
     let mut found_separator = false;
     while let Some(operator) = parts.next() {
         if !operator.eq_ignore_ascii_case("or") || !parts.next().is_some_and(is_month_name) {
@@ -710,25 +882,50 @@ fn is_month_disjunction(period: &str) -> bool {
 
 fn is_month_name(value: &str) -> bool {
     [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December",
-    ].iter().any(|month| value.eq_ignore_ascii_case(month))
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ]
+    .iter()
+    .any(|month| value.eq_ignore_ascii_case(month))
 }
 
 fn valid_identifier(value: &str) -> bool {
-    if value.is_empty() || value.len() > 64 { return false; }
+    if value.is_empty() || value.len() > 64 {
+        return false;
+    }
     let mut bytes = value.bytes();
-    let Some(first) = bytes.next() else { return false; };
+    let Some(first) = bytes.next() else {
+        return false;
+    };
     (first.is_ascii_alphabetic() || first == b'_')
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
-fn require_field(schema: &SnapshotSchema, field: &FieldRef, expected: ScalarType) -> Result<(), MappingError> {
-    let relation = schema.relation(&field.relation).ok_or(MappingError::UnknownRelation)?;
-    let column: &ColumnSchema = relation.columns.iter()
+fn require_field(
+    schema: &SnapshotSchema,
+    field: &FieldRef,
+    expected: ScalarType,
+) -> Result<(), MappingError> {
+    let relation = schema
+        .relation(&field.relation)
+        .ok_or(MappingError::UnknownRelation)?;
+    let column: &ColumnSchema = relation
+        .columns
+        .iter()
         .find(|column| column.name.eq_ignore_ascii_case(&field.column))
         .ok_or(MappingError::UnknownColumn)?;
-    if column.scalar_type != expected { return Err(MappingError::WrongType); }
+    if column.scalar_type != expected {
+        return Err(MappingError::WrongType);
+    }
     Ok(())
 }
-

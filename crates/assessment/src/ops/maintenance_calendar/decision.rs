@@ -677,8 +677,7 @@ mod verification {
             Vec::new()
         } else {
             vec![CalendarEntry {
-                date: Date::from_calendar_date(2031, Month::April, 5)
-                    .expect("valid fixture date"),
+                date: Date::from_calendar_date(2031, Month::April, 5).expect("valid fixture date"),
                 instant: None,
                 end_instant: None,
                 kind: CalendarSignalKind::CertificateExpiry,

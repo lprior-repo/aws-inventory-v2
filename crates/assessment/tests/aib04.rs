@@ -52,7 +52,10 @@ fn valid_cur2_row_normalizes_cost_and_preserves_resource_usage_and_interval() {
     assert_eq!(normalized.usage_interval().end(), "2026-01-05T13:30:00Z");
     assert_eq!(normalized.usage_amount().scaled_units(), 15_000_000_000);
     assert_eq!(normalized.normalized().payer_account(), "123456789012");
-    assert_eq!(normalized.normalized().usage_account(), Some("210987654321"));
+    assert_eq!(
+        normalized.normalized().usage_account(),
+        Some("210987654321")
+    );
     assert_eq!(normalized.normalized().region(), "us-east-1");
     assert_eq!(normalized.normalized().service(), "AmazonEC2");
     assert_eq!(normalized.normalized().usage(), "BoxUsage:m7i.large");
@@ -665,8 +668,14 @@ fn assert_leap_day_batch(lines: &[Cur2Line<'_>]) {
     assert_eq!(unallocated_tail.row_number(), 94);
     assert_eq!(unallocated_tail.line_item_type(), "SavingsPlanNegation");
     assert_eq!(unallocated_tail.reservation_arn(), None);
-    assert_eq!(unallocated_tail.normalized().payer_account(), "123456789012");
-    assert_eq!(unallocated_tail.normalized().usage_account(), Some("210987654321"));
+    assert_eq!(
+        unallocated_tail.normalized().payer_account(),
+        "123456789012"
+    );
+    assert_eq!(
+        unallocated_tail.normalized().usage_account(),
+        Some("210987654321")
+    );
     assert_eq!(unallocated_tail.normalized().region(), "us-east-1");
     assert_eq!(unallocated_tail.normalized().service(), "AmazonEC2");
     assert_eq!(unallocated_tail.normalized().usage(), "BoxUsage:m7i.large");
@@ -895,7 +904,10 @@ fn negative_usage_amount_is_preserved_for_signed_adjustment_rows() {
     };
     let normalized = adapt_cur2_row(&input).expect("signed adjustment values are valid");
     assert_eq!(normalized.normalized().payer_account(), "123456789012");
-    assert_eq!(normalized.normalized().usage_account(), Some("210987654321"));
+    assert_eq!(
+        normalized.normalized().usage_account(),
+        Some("210987654321")
+    );
     assert_eq!(normalized.resource_id(), None);
     assert_eq!(normalized.usage_amount().scaled_units(), -12_500_000_000);
     assert_eq!(normalized.amount().scaled_units(), -5_000_000_000);
@@ -1143,7 +1155,10 @@ fn exact_field_byte_limits_are_accepted() {
     };
     let normalized = adapt_cur2_row(&input).expect("each exact byte limit is accepted");
     assert_eq!(normalized.normalized().payer_account(), "123456789012");
-    assert_eq!(normalized.normalized().usage_account(), Some("210987654321"));
+    assert_eq!(
+        normalized.normalized().usage_account(),
+        Some("210987654321")
+    );
     assert_eq!(normalized.line_item_type(), max_identity);
     assert_eq!(normalized.normalized().region(), max_identity);
     assert_eq!(normalized.normalized().service(), max_identity);
@@ -1183,7 +1198,10 @@ fn exact_row_count_limit_is_accepted_and_one_above_is_rejected() {
     assert_eq!(normalized[0].row_number(), 1);
     assert_eq!(normalized[0].line_item_type(), "Usage");
     assert_eq!(normalized[0].normalized().payer_account(), "123456789012");
-    assert_eq!(normalized[0].normalized().usage_account(), Some("210987654321"));
+    assert_eq!(
+        normalized[0].normalized().usage_account(),
+        Some("210987654321")
+    );
     assert_eq!(normalized[0].normalized().region(), "us-east-1");
     assert_eq!(normalized[0].normalized().service(), "AmazonEC2");
     assert_eq!(normalized[0].normalized().usage(), "BoxUsage:m7i.large");

@@ -16,11 +16,11 @@ use enumeration::child_for_row;
 pub(crate) use enumeration::{FieldResolution, child_region, eligible, fields};
 pub(super) use work::{WorkBatch, reconcile_scopes, work_with_row_children};
 #[cfg(test)]
+mod lambda_tests;
+#[cfg(test)]
 pub(crate) mod policy_dfgk_tests;
 #[cfg(test)]
 mod scalar_tests;
-#[cfg(test)]
-mod lambda_tests;
 pub(super) use context_budget::PageContextBudget;
 #[cfg(test)]
 pub(super) use context_budget::Rows;

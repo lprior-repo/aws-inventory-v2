@@ -6,10 +6,7 @@ pub(in crate::inventory) fn encode_scope(scope: &ScopeKey) -> Result<Vec<u8>, St
         .map_err(|_| StoreError::Invalid("scope key exceeds bounds"))
 }
 
-pub fn ownership_scope_bytes(
-    scope: &ScopeKey,
-    bindings: &[u8],
-) -> Result<Vec<u8>, StoreError> {
+pub fn ownership_scope_bytes(scope: &ScopeKey, bindings: &[u8]) -> Result<Vec<u8>, StoreError> {
     use sha2::Digest;
     let context = if scope.context().is_some() || scope.parent().is_some() {
         let mut hash = sha2::Sha256::new();

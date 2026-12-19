@@ -19,7 +19,12 @@ pub(crate) async fn commit<B: Backend>(
     let pages = batch
         .items
         .iter()
-        .filter(|item| matches!(item, WorkCommit::Page(_) | WorkCommit::PageWithExpectedChildren { .. }))
+        .filter(|item| {
+            matches!(
+                item,
+                WorkCommit::Page(_) | WorkCommit::PageWithExpectedChildren { .. }
+            )
+        })
         .count();
     stats::maximum(&shared.counters.max_pages, pages);
     stats::maximum(&shared.counters.max_items, batch.items.len());

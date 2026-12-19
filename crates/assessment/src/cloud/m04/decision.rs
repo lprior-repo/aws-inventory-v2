@@ -1,7 +1,7 @@
-#[cfg(inventory_verus)]
-use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 #[cfg(flux)]
 use super::super::{CloudProvider, ResourceCategory};
+#[cfg(inventory_verus)]
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == native_fields_absent_spec(fields_present),))]
 #[cfg_attr(flux, flux::sig(fn(fields_present: bool) -> bool{v: v == !fields_present}))]
@@ -14,7 +14,11 @@ pub fn native_fields_absent(fields_present: bool) -> bool {
     result == grouping_admitted_spec(scope_complete, tags_complete, native_fields_absent),
 ))]
 #[cfg_attr(flux, flux::sig(fn(scope_complete: bool, tags_complete: bool, native_fields_absent: bool) -> bool{v: v == (scope_complete && tags_complete && native_fields_absent)}))]
-pub fn grouping_admitted(scope_complete: bool, tags_complete: bool, native_fields_absent: bool) -> bool {
+pub fn grouping_admitted(
+    scope_complete: bool,
+    tags_complete: bool,
+    native_fields_absent: bool,
+) -> bool {
     scope_complete && tags_complete && native_fields_absent
 }
 
@@ -108,134 +112,134 @@ fn category_from_code(code: i32) -> Option<super::super::ResourceCategory> {
 fn category_code(provider: super::super::CloudProvider, kind: &str) -> i32 {
     match provider {
         super::super::CloudProvider::Aws => {
-        if application_tag_matches(kind, "AWS::EC2::Instance") {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(provider == super::super::CloudProvider::Aws);
-                assert(kind@ == "AWS::EC2::Instance"@) by { reveal(application_tag_matches_spec); }
-                assert(application_tag_matches_spec("AWS::EC2::Instance"@, kind@)) by { reveal(application_tag_matches_spec); }
-                exact_category_code(provider, kind, 1);
+            if application_tag_matches(kind, "AWS::EC2::Instance") {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(provider == super::super::CloudProvider::Aws);
+                    assert(kind@ == "AWS::EC2::Instance"@) by { reveal(application_tag_matches_spec); }
+                    assert(application_tag_matches_spec("AWS::EC2::Instance"@, kind@)) by { reveal(application_tag_matches_spec); }
+                    exact_category_code(provider, kind, 1);
+                }
+                1
+            } else if application_tag_matches(kind, "AWS::EC2::VPC") {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(provider == super::super::CloudProvider::Aws);
+                    assert(kind@ != "AWS::EC2::Instance"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ == "AWS::EC2::VPC"@) by { reveal(application_tag_matches_spec); }
+                    assert(application_tag_matches_spec("AWS::EC2::VPC"@, kind@)) by { reveal(application_tag_matches_spec); }
+                    exact_category_code(provider, kind, 2);
+                }
+                2
+            } else if application_tag_matches(kind, "AWS::S3::Bucket") {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(provider == super::super::CloudProvider::Aws);
+                    assert(kind@ != "AWS::EC2::Instance"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ != "AWS::EC2::VPC"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ == "AWS::S3::Bucket"@) by { reveal(application_tag_matches_spec); }
+                    assert(application_tag_matches_spec("AWS::S3::Bucket"@, kind@)) by { reveal(application_tag_matches_spec); }
+                    exact_category_code(provider, kind, 3);
+                }
+                3
+            } else {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(provider == super::super::CloudProvider::Aws);
+                    assert(kind@ != "AWS::EC2::Instance"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ != "AWS::EC2::VPC"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ != "AWS::S3::Bucket"@) by { reveal(application_tag_matches_spec); }
+                    unsupported_category_code(provider, kind);
+                }
+                0
             }
-            1
-        } else if application_tag_matches(kind, "AWS::EC2::VPC") {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(provider == super::super::CloudProvider::Aws);
-                assert(kind@ != "AWS::EC2::Instance"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ == "AWS::EC2::VPC"@) by { reveal(application_tag_matches_spec); }
-                assert(application_tag_matches_spec("AWS::EC2::VPC"@, kind@)) by { reveal(application_tag_matches_spec); }
-                exact_category_code(provider, kind, 2);
-            }
-            2
-        } else if application_tag_matches(kind, "AWS::S3::Bucket") {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(provider == super::super::CloudProvider::Aws);
-                assert(kind@ != "AWS::EC2::Instance"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ != "AWS::EC2::VPC"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ == "AWS::S3::Bucket"@) by { reveal(application_tag_matches_spec); }
-                assert(application_tag_matches_spec("AWS::S3::Bucket"@, kind@)) by { reveal(application_tag_matches_spec); }
-                exact_category_code(provider, kind, 3);
-            }
-            3
-        } else {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(provider == super::super::CloudProvider::Aws);
-                assert(kind@ != "AWS::EC2::Instance"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ != "AWS::EC2::VPC"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ != "AWS::S3::Bucket"@) by { reveal(application_tag_matches_spec); }
-                unsupported_category_code(provider, kind);
-            }
-            0
         }
-        },
         super::super::CloudProvider::Azure => {
-        if application_tag_matches(kind, "Microsoft.Compute/virtualMachines") {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(provider == super::super::CloudProvider::Azure);
-                assert(kind@ == "Microsoft.Compute/virtualMachines"@) by { reveal(application_tag_matches_spec); }
-                assert(application_tag_matches_spec("Microsoft.Compute/virtualMachines"@, kind@)) by { reveal(application_tag_matches_spec); }
-                exact_category_code(provider, kind, 1);
+            if application_tag_matches(kind, "Microsoft.Compute/virtualMachines") {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(provider == super::super::CloudProvider::Azure);
+                    assert(kind@ == "Microsoft.Compute/virtualMachines"@) by { reveal(application_tag_matches_spec); }
+                    assert(application_tag_matches_spec("Microsoft.Compute/virtualMachines"@, kind@)) by { reveal(application_tag_matches_spec); }
+                    exact_category_code(provider, kind, 1);
+                }
+                1
+            } else if application_tag_matches(kind, "Microsoft.Network/virtualNetworks") {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(provider == super::super::CloudProvider::Azure);
+                    assert(kind@ != "Microsoft.Compute/virtualMachines"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ == "Microsoft.Network/virtualNetworks"@) by { reveal(application_tag_matches_spec); }
+                    assert(application_tag_matches_spec("Microsoft.Network/virtualNetworks"@, kind@)) by { reveal(application_tag_matches_spec); }
+                    exact_category_code(provider, kind, 2);
+                }
+                2
+            } else if application_tag_matches(kind, "Microsoft.Storage/storageAccounts") {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(provider == super::super::CloudProvider::Azure);
+                    assert(kind@ != "Microsoft.Compute/virtualMachines"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ != "Microsoft.Network/virtualNetworks"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ == "Microsoft.Storage/storageAccounts"@) by { reveal(application_tag_matches_spec); }
+                    assert(application_tag_matches_spec("Microsoft.Storage/storageAccounts"@, kind@)) by { reveal(application_tag_matches_spec); }
+                    exact_category_code(provider, kind, 3);
+                }
+                3
+            } else {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(provider == super::super::CloudProvider::Azure);
+                    assert(kind@ != "Microsoft.Compute/virtualMachines"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ != "Microsoft.Network/virtualNetworks"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ != "Microsoft.Storage/storageAccounts"@) by { reveal(application_tag_matches_spec); }
+                    unsupported_category_code(provider, kind);
+                }
+                0
             }
-            1
-        } else if application_tag_matches(kind, "Microsoft.Network/virtualNetworks") {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(provider == super::super::CloudProvider::Azure);
-                assert(kind@ != "Microsoft.Compute/virtualMachines"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ == "Microsoft.Network/virtualNetworks"@) by { reveal(application_tag_matches_spec); }
-                assert(application_tag_matches_spec("Microsoft.Network/virtualNetworks"@, kind@)) by { reveal(application_tag_matches_spec); }
-                exact_category_code(provider, kind, 2);
-            }
-            2
-        } else if application_tag_matches(kind, "Microsoft.Storage/storageAccounts") {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(provider == super::super::CloudProvider::Azure);
-                assert(kind@ != "Microsoft.Compute/virtualMachines"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ != "Microsoft.Network/virtualNetworks"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ == "Microsoft.Storage/storageAccounts"@) by { reveal(application_tag_matches_spec); }
-                assert(application_tag_matches_spec("Microsoft.Storage/storageAccounts"@, kind@)) by { reveal(application_tag_matches_spec); }
-                exact_category_code(provider, kind, 3);
-            }
-            3
-        } else {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(provider == super::super::CloudProvider::Azure);
-                assert(kind@ != "Microsoft.Compute/virtualMachines"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ != "Microsoft.Network/virtualNetworks"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ != "Microsoft.Storage/storageAccounts"@) by { reveal(application_tag_matches_spec); }
-                unsupported_category_code(provider, kind);
-            }
-            0
         }
-        },
         super::super::CloudProvider::Gcp => {
-        if application_tag_matches(kind, "compute.googleapis.com/Instance") {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(provider == super::super::CloudProvider::Gcp);
-                assert(kind@ == "compute.googleapis.com/Instance"@) by { reveal(application_tag_matches_spec); }
-                assert(application_tag_matches_spec("compute.googleapis.com/Instance"@, kind@)) by { reveal(application_tag_matches_spec); }
-                exact_category_code(provider, kind, 1);
+            if application_tag_matches(kind, "compute.googleapis.com/Instance") {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(provider == super::super::CloudProvider::Gcp);
+                    assert(kind@ == "compute.googleapis.com/Instance"@) by { reveal(application_tag_matches_spec); }
+                    assert(application_tag_matches_spec("compute.googleapis.com/Instance"@, kind@)) by { reveal(application_tag_matches_spec); }
+                    exact_category_code(provider, kind, 1);
+                }
+                1
+            } else if application_tag_matches(kind, "compute.googleapis.com/Network") {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(provider == super::super::CloudProvider::Gcp);
+                    assert(kind@ != "compute.googleapis.com/Instance"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ == "compute.googleapis.com/Network"@) by { reveal(application_tag_matches_spec); }
+                    assert(application_tag_matches_spec("compute.googleapis.com/Network"@, kind@)) by { reveal(application_tag_matches_spec); }
+                    exact_category_code(provider, kind, 2);
+                }
+                2
+            } else if application_tag_matches(kind, "storage.googleapis.com/Bucket") {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(provider == super::super::CloudProvider::Gcp);
+                    assert(kind@ != "compute.googleapis.com/Instance"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ != "compute.googleapis.com/Network"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ == "storage.googleapis.com/Bucket"@) by { reveal(application_tag_matches_spec); }
+                    assert(application_tag_matches_spec("storage.googleapis.com/Bucket"@, kind@)) by { reveal(application_tag_matches_spec); }
+                    exact_category_code(provider, kind, 3);
+                }
+                3
+            } else {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(provider == super::super::CloudProvider::Gcp);
+                    assert(kind@ != "compute.googleapis.com/Instance"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ != "compute.googleapis.com/Network"@) by { reveal(application_tag_matches_spec); }
+                    assert(kind@ != "storage.googleapis.com/Bucket"@) by { reveal(application_tag_matches_spec); }
+                    unsupported_category_code(provider, kind);
+                }
+                0
             }
-            1
-        } else if application_tag_matches(kind, "compute.googleapis.com/Network") {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(provider == super::super::CloudProvider::Gcp);
-                assert(kind@ != "compute.googleapis.com/Instance"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ == "compute.googleapis.com/Network"@) by { reveal(application_tag_matches_spec); }
-                assert(application_tag_matches_spec("compute.googleapis.com/Network"@, kind@)) by { reveal(application_tag_matches_spec); }
-                exact_category_code(provider, kind, 2);
-            }
-            2
-        } else if application_tag_matches(kind, "storage.googleapis.com/Bucket") {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(provider == super::super::CloudProvider::Gcp);
-                assert(kind@ != "compute.googleapis.com/Instance"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ != "compute.googleapis.com/Network"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ == "storage.googleapis.com/Bucket"@) by { reveal(application_tag_matches_spec); }
-                assert(application_tag_matches_spec("storage.googleapis.com/Bucket"@, kind@)) by { reveal(application_tag_matches_spec); }
-                exact_category_code(provider, kind, 3);
-            }
-            3
-        } else {
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(provider == super::super::CloudProvider::Gcp);
-                assert(kind@ != "compute.googleapis.com/Instance"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ != "compute.googleapis.com/Network"@) by { reveal(application_tag_matches_spec); }
-                assert(kind@ != "storage.googleapis.com/Bucket"@) by { reveal(application_tag_matches_spec); }
-                unsupported_category_code(provider, kind);
-            }
-            0
         }
-        },
     }
 }
 
@@ -379,4 +383,3 @@ verus! {
         category_from_code_spec(category_code_spec(provider, kind))
     }
 }
-

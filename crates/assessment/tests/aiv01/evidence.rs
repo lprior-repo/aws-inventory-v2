@@ -55,7 +55,10 @@ fn duplicate_observation_is_rejected_even_when_envelopes_differ()
         )?,
     ];
     assert_eq!(duplicate[0].stable_id(), duplicate[1].stable_id());
-    assert_eq!(duplicate[0].observation_key(), duplicate[1].observation_key());
+    assert_eq!(
+        duplicate[0].observation_key(),
+        duplicate[1].observation_key()
+    );
     assert_ne!(duplicate[0].envelope(), duplicate[1].envelope());
     let observation = duplicate[0].observation_key();
     assert_eq!(

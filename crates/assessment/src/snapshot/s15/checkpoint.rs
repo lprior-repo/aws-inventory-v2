@@ -102,7 +102,6 @@ impl SnapshotCheckpoint {
     }
 }
 
-
 fn codec_validation_error(error: SnapshotError) -> SnapshotCheckpointCodecError {
     match error {
         SnapshotError::Allocation => SnapshotCheckpointCodecError::Allocation,
@@ -259,9 +258,7 @@ fn encode_request_tokens(
             .array(array_len(token.path_len)?)
             .map_err(encode_error)?;
         for field in token.path.iter().flatten() {
-            encoder
-                .u32(field.value())
-                .map_err(encode_error)?;
+            encoder.u32(field.value()).map_err(encode_error)?;
         }
         encoder
             .u8(token_type_code(token.value_type))
@@ -299,9 +296,7 @@ fn decode_source(
     })
 }
 
-fn decode_resource(
-    decoder: &mut Decoder<'_>,
-) -> Result<ResourceKey, SnapshotCheckpointCodecError> {
+fn decode_resource(decoder: &mut Decoder<'_>) -> Result<ResourceKey, SnapshotCheckpointCodecError> {
     read_array(decoder, RESOURCE_FIELDS)?;
     let account = AccountId::parse(decoder.str().map_err(|_| invalid())?).map_err(|_| invalid())?;
     let region = Region::parse(decoder.str().map_err(|_| invalid())?).map_err(|_| invalid())?;
@@ -342,8 +337,8 @@ fn decode_scope(decoder: &mut Decoder<'_>) -> Result<ScopeKey, SnapshotCheckpoin
     let parent = decode_optional_resource(decoder)?;
     let branch = decode_optional_text(decoder)?;
     let context = decode_optional_digest(decoder)?;
-    let mut scope = ScopeKey::new(account, region, service, operation, parent)
-        .map_err(|_| invalid())?;
+    let mut scope =
+        ScopeKey::new(account, region, service, operation, parent).map_err(|_| invalid())?;
     if let Some(branch) = branch {
         scope = scope.with_branch(branch).map_err(|_| invalid())?;
     }
@@ -412,7 +407,10 @@ fn decode_request_tokens(
             optional,
         });
     }
-    let tokens = RequestTokenPlans { entries, len: count };
+    let tokens = RequestTokenPlans {
+        entries,
+        len: count,
+    };
     let plans = tokens.entries.iter().flatten();
     if (count > 0 && plans.clone().all(|token| token.optional))
         || plans.clone().enumerate().any(|(index, token)| {
@@ -427,9 +425,7 @@ fn decode_request_tokens(
     Ok(Some(tokens))
 }
 
-fn decode_cursor(
-    decoder: &mut Decoder<'_>,
-) -> Result<Vec<u8>, SnapshotCheckpointCodecError> {
+fn decode_cursor(decoder: &mut Decoder<'_>) -> Result<Vec<u8>, SnapshotCheckpointCodecError> {
     let cursor = decoder.bytes().map_err(|_| invalid())?;
     if cursor.len() > MAX_CONTINUATION_BYTES {
         return Err(invalid());
@@ -452,9 +448,7 @@ fn decode_optional_digest(
     decode_digest(decoder).map(Some)
 }
 
-fn decode_digest(
-    decoder: &mut Decoder<'_>,
-) -> Result<[u8; 32], SnapshotCheckpointCodecError> {
+fn decode_digest(decoder: &mut Decoder<'_>) -> Result<[u8; 32], SnapshotCheckpointCodecError> {
     decoder
         .bytes()
         .map_err(|_| invalid())?
@@ -476,12 +470,10 @@ fn decode_history(
     Ok(history)
 }
 
-fn decode_progress(
-    decoder: &mut Decoder<'_>,
-) -> Result<Progress, SnapshotCheckpointCodecError> {
+fn decode_progress(decoder: &mut Decoder<'_>) -> Result<Progress, SnapshotCheckpointCodecError> {
     read_array(decoder, PROGRESS_FIELDS)?;
-    let accepted_pages = usize::try_from(decoder.u64().map_err(|_| invalid())?)
-        .map_err(|_| invalid())?;
+    let accepted_pages =
+        usize::try_from(decoder.u64().map_err(|_| invalid())?).map_err(|_| invalid())?;
     let retries_remaining = decoder.u8().map_err(|_| invalid())?;
     let terminal = decoder.bool().map_err(|_| invalid())?;
     let blocked = decoder.bool().map_err(|_| invalid())?;
@@ -609,4 +601,3 @@ fn encoded_size_upper_bound(
     }
     Ok(bound)
 }
-

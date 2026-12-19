@@ -53,7 +53,9 @@ pub struct PristineDatabase<'a>(&'a str);
 
 const PRISTINE_DATABASE: &str = "SELECT current_database()=$1 AND NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public','information_schema') AND left(nspname,3)<>'pg_') AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ('information_schema') AND left(n.nspname,3)<>'pg_') AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public') AND NOT EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='public' AND t.typrelid=0)";
 
-pub async fn pristine_database(database: &TestDatabase) -> Result<PristineDatabase<'_>, HarnessError> {
+pub async fn pristine_database(
+    database: &TestDatabase,
+) -> Result<PristineDatabase<'_>, HarnessError> {
     let mut connection = sqlx::postgres::PgConnection::connect(database.url()).await?;
     let result = sqlx::query_scalar(PRISTINE_DATABASE)
         .bind(database.name())
@@ -317,13 +319,17 @@ async fn verify_observed_edges(
         return Ok(EdgeEvidence::Verified);
     }
     let actual = observed_seed_edges(connection, expected).await?;
-    let comparison = compare_observed_seed_edges_with_origin(expected, &actual, observed, first_sweep);
+    let comparison =
+        compare_observed_seed_edges_with_origin(expected, &actual, observed, first_sweep);
     if first_sweep {
         comparison?;
         return Ok(EdgeEvidence::Verified);
     }
     if let Err(error) = comparison {
-        if error.to_string().contains("seeded edge endpoint was not observed in this sweep") {
+        if error
+            .to_string()
+            .contains("seeded edge endpoint was not observed in this sweep")
+        {
             return Err(error);
         }
         return Ok(EdgeEvidence::Unavailable(error.to_string()));
@@ -409,14 +415,38 @@ async fn query_seed_edge_pairs(
     let pairs = endpoint_pairs.iter().copied().collect::<Vec<_>>();
     let mut rows = Vec::new();
     for batch in pairs.chunks(PAIR_BATCH) {
-        let from_accounts = batch.iter().map(|(from, _)| from.account.as_str()).collect::<Vec<_>>();
-        let from_regions = batch.iter().map(|(from, _)| from.region.as_str()).collect::<Vec<_>>();
-        let from_kinds = batch.iter().map(|(from, _)| from.kind.as_str()).collect::<Vec<_>>();
-        let from_ids = batch.iter().map(|(from, _)| from.id.as_str()).collect::<Vec<_>>();
-        let to_accounts = batch.iter().map(|(_, to)| to.account.as_str()).collect::<Vec<_>>();
-        let to_regions = batch.iter().map(|(_, to)| to.region.as_str()).collect::<Vec<_>>();
-        let to_kinds = batch.iter().map(|(_, to)| to.kind.as_str()).collect::<Vec<_>>();
-        let to_ids = batch.iter().map(|(_, to)| to.id.as_str()).collect::<Vec<_>>();
+        let from_accounts = batch
+            .iter()
+            .map(|(from, _)| from.account.as_str())
+            .collect::<Vec<_>>();
+        let from_regions = batch
+            .iter()
+            .map(|(from, _)| from.region.as_str())
+            .collect::<Vec<_>>();
+        let from_kinds = batch
+            .iter()
+            .map(|(from, _)| from.kind.as_str())
+            .collect::<Vec<_>>();
+        let from_ids = batch
+            .iter()
+            .map(|(from, _)| from.id.as_str())
+            .collect::<Vec<_>>();
+        let to_accounts = batch
+            .iter()
+            .map(|(_, to)| to.account.as_str())
+            .collect::<Vec<_>>();
+        let to_regions = batch
+            .iter()
+            .map(|(_, to)| to.region.as_str())
+            .collect::<Vec<_>>();
+        let to_kinds = batch
+            .iter()
+            .map(|(_, to)| to.kind.as_str())
+            .collect::<Vec<_>>();
+        let to_ids = batch
+            .iter()
+            .map(|(_, to)| to.id.as_str())
+            .collect::<Vec<_>>();
         let remaining = 100_001usize
             .checked_sub(rows.len())
             .ok_or_else(|| HarnessError::invalid("seeded edge evidence exceeds 100000 rows"))?;
@@ -445,11 +475,31 @@ async fn query_seed_edge_pairs(
 }
 
 fn seed_edge_from_row(row: StoredEdgeRow) -> SeedEdge {
-    let (from_account, from_region, from_kind, from_id, to_account, to_region, to_kind, to_id, relation) = row;
-    SeedEdge {
-        from: EdgeEndpoint { account: from_account, region: from_region, kind: from_kind, id: from_id },
+    let (
+        from_account,
+        from_region,
+        from_kind,
+        from_id,
+        to_account,
+        to_region,
+        to_kind,
+        to_id,
         relation,
-        to: EdgeEndpoint { account: to_account, region: to_region, kind: to_kind, id: to_id },
+    ) = row;
+    SeedEdge {
+        from: EdgeEndpoint {
+            account: from_account,
+            region: from_region,
+            kind: from_kind,
+            id: from_id,
+        },
+        relation,
+        to: EdgeEndpoint {
+            account: to_account,
+            region: to_region,
+            kind: to_kind,
+            id: to_id,
+        },
     }
 }
 
