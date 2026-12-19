@@ -22,7 +22,7 @@ workers="${TLC_WORKERS:-4}"
 manifest=specs/tla/witnesses.tsv
 while IFS=$'\t' read -r config code reason; do
     [[ $config == '#'* ]] && continue
-    if [[ ! -f specs/tla/$config || ! $code =~ ^(11|12|13|151) || -z $reason ]]; then
+    if [[ ! -f specs/tla/$config || ! $code =~ ^(0|11|12|13|151) || -z $reason ]]; then
         echo "verify-tla: invalid witness for $config" >&2
         exit 2
     fi

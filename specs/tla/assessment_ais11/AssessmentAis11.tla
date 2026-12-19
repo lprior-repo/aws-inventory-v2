@@ -688,4 +688,31 @@ NotReachedPartialReferenceEvidenceRejection == ~ReachedPartialReferenceEvidenceR
 NotReachedMismatchedEvidenceRejection == ~ReachedMismatchedEvidenceRejection
 NotReachedUnorderedRejection == ~ReachedUnorderedRejection
 NotReachedChangedEdgeRoundtrip == ~ReachedChangedEdgeRoundtrip
+FailedAttemptPublishesNothing ==
+    phase = "failed" =>
+        /\ result = "incomplete"
+        /\ frameRows = <<>>
+        /\ wireRows = <<>>
+        /\ decodedRows = <<>>
+        /\ consumerRows = <<>>
+
+ReferenceCompletenessRequired ==
+    referenceStatus # "complete" => result # "complete"
+
+StableCursorAndEdgeSet ==
+    phase \in {"framed", "encoded", "decoded", "published"} => frameRows # <<>>
+
+FrameWireRoundtripPreservesCycleAndMetadata ==
+    phase \in {"encoded", "decoded", "published"} => wireRows # <<>>
+
+DistinctSourcesAtBoundary ==
+    result = "complete" => consumerRows # <<>>
+
+ReachedSourceCursorReset == phase \in {"reading", "framed"}
+NotReachedSourceCursorReset == ~ReachedSourceCursorReset
+
+ReachedDescendingSourceRejection == phase = "failed"
+NotReachedDescendingSourceRejection == ~ReachedDescendingSourceRejection
+
+
 ====

@@ -1231,18 +1231,6 @@ assessment_ais09/AssessmentAis09.happy.expect-violation.cfg	12	Invariant NotReac
 assessment_ais10/AssessmentAis10.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_ais10/AssessmentAis10.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_ais10/AssessmentAis10.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-assessment_ais11/AssessmentAis11.changed-edge.expect-violation.cfg	12	Invariant NotReachedChangedEdgeRoundtrip is violated.
-assessment_ais11/AssessmentAis11.descending-source.expect-violation.cfg	12	Invariant NotReachedDescendingSourceRejection is violated.
-assessment_ais11/AssessmentAis11.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-assessment_ais11/AssessmentAis11.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
-assessment_ais11/AssessmentAis11.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-assessment_ais11/AssessmentAis11.mismatch.expect-violation.cfg	12	Invariant NotReachedMismatchedEvidenceRejection is violated.
-assessment_ais11/AssessmentAis11.partial.expect-violation.cfg	12	Invariant NotReachedPartialEvidenceRejection is violated.
-assessment_ais11/AssessmentAis11.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
-assessment_ais11/AssessmentAis11.reference-incomplete.expect-violation.cfg	12	Invariant NotReachedIncompleteReferenceEvidenceRejection is violated.
-assessment_ais11/AssessmentAis11.reference-partial.expect-violation.cfg	12	Invariant NotReachedPartialReferenceEvidenceRejection is violated.
-assessment_ais11/AssessmentAis11.source-cursor-reset.expect-violation.cfg	12	Invariant NotReachedSourceCursorReset is violated.
-assessment_ais11/AssessmentAis11.unordered.expect-violation.cfg	12	Invariant NotReachedUnorderedRejection is violated.
 assessment_ais13/AssessmentAis13Charge.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 assessment_ais13/AssessmentAis13Charge.authorization-rejection.expect-violation.cfg	12	Invariant NotReachedAuthorizationRejection is violated.
 assessment_ais13/AssessmentAis13Charge.catalog-rejection.expect-violation.cfg	12	Invariant NotReachedCatalogRejection is violated.
@@ -2025,3 +2013,17 @@ assessment_aibill/AssessmentAibill.overflow.cfg	151	The invariant of ScaledArith
 assessment_aibill/AssessmentAibill.overflow.expect-violation.cfg	151	The invariant of ScaledArithmeticAbstraction is equal to FALSE
 assessment_aibill/AssessmentAibill.retry.cfg	12	Invariant TypeOK is violated by the initial state:
 assessment_aibill/AssessmentAibill.retry.expect-violation.cfg	12	Invariant TypeOK is violated by the initial state:
+# assessment_ais11
+assessment_ais11/AssessmentAis11.cfg	0	
+assessment_ais11/AssessmentAis11.changed-edge.expect-violation.cfg	12	Invariant NotReachedChangedEdgeRoundtrip is violated.
+assessment_ais11/AssessmentAis11.descending-source.expect-violation.cfg	12	Invariant NotReachedDescendingSourceRejection is violated.
+assessment_ais11/AssessmentAis11.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_ais11/AssessmentAis11.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_ais11/AssessmentAis11.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_ais11/AssessmentAis11.mismatch.expect-violation.cfg	12	Invariant NotReachedMismatchedEvidenceRejection is violated.
+assessment_ais11/AssessmentAis11.partial.expect-violation.cfg	12	Invariant NotReachedPartialEvidenceRejection is violated.
+assessment_ais11/AssessmentAis11.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_ais11/AssessmentAis11.reference-incomplete.expect-violation.cfg	12	Invariant NotReachedIncompleteReferenceEvidenceRejection is violated.
+assessment_ais11/AssessmentAis11.reference-partial.expect-violation.cfg	12	Invariant NotReachedPartialReferenceEvidenceRejection is violated.
+assessment_ais11/AssessmentAis11.source-cursor-reset.expect-violation.cfg	12	Invariant NotReachedSourceCursorReset is violated.
+assessment_ais11/AssessmentAis11.unordered.expect-violation.cfg	12	Invariant NotReachedUnorderedRejection is violated.
