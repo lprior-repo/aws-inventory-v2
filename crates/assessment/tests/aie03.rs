@@ -28,6 +28,7 @@ enum FixtureMode {
     DenyAfterFirst,
     RepeatedToken,
     MixedStatuses,
+    MixedStatusesReversed,
 }
 
 impl PageReader<&'static str> for FixtureReader {
@@ -50,16 +51,21 @@ impl PageReader<&'static str> for FixtureReader {
             return Err(SourceFailure::Denied);
         }
         let page = if next_token.is_some() { 1 } else { 0 };
-        let queries = needs
+        let mut queries: Vec<_> = needs
             .iter()
             .enumerate()
             .map(|(query_index, _)| {
                 let status = match (self.mode, query_index) {
-                    (FixtureMode::Partial, _) | (FixtureMode::MixedStatuses, 0) => {
+                    (FixtureMode::Partial, _)
+                    | (FixtureMode::MixedStatuses | FixtureMode::MixedStatusesReversed, 0) => {
                         PageQueryStatus::Partial
                     }
-                    (FixtureMode::MixedStatuses, 1) => PageQueryStatus::Throttled,
-                    (FixtureMode::MixedStatuses, 2) => PageQueryStatus::Denied,
+                    (FixtureMode::MixedStatuses | FixtureMode::MixedStatusesReversed, 1) => {
+                        PageQueryStatus::Throttled
+                    }
+                    (FixtureMode::MixedStatuses | FixtureMode::MixedStatusesReversed, 2) => {
+                        PageQueryStatus::Denied
+                    }
                     _ => PageQueryStatus::Complete,
                 };
                 PageQuery {
@@ -79,6 +85,9 @@ impl PageReader<&'static str> for FixtureReader {
                 }
             })
             .collect();
+        if matches!(self.mode, FixtureMode::MixedStatusesReversed) {
+            queries.reverse();
+        }
         Ok(SourcePage {
             queries,
             next_token: match self.mode {
@@ -356,29 +365,54 @@ async fn mixed_page_failures_preserve_each_query_status_and_recover_cleanly() {
         ReadNeed::new("metric-b", vec![RuleNeed::new(String::from("rule-b"))]),
         ReadNeed::new("metric-c", vec![RuleNeed::new(String::from("rule-c"))]),
     ];
-    let mixed_request = EnrichmentRequest::new(
-        vec![ReadBatch::new(needs, 2)],
-        ReadConsent::Granted,
-        budget(1, 8, 2),
-    );
-    let mut reader = FixtureReader {
-        mode: FixtureMode::MixedStatuses,
-        calls: 0,
-    };
-    let mixed = execute(&mut reader, mixed_request, &CancellationToken::new()).await;
-    let [batch] = mixed.batches.as_slice() else {
-        assert!(false, "expected one failed batch");
-        return;
-    };
-    assert_eq!(
-        batch.completion,
-        BatchCompletion::Unavailable(UnavailableReason::Throttled)
-    );
-    assert!(batch.queries.iter().map(|query| query.status).eq([
-        QueryCompletion::Unavailable(UnavailableReason::Partial),
-        QueryCompletion::Unavailable(UnavailableReason::Throttled),
-        QueryCompletion::Unavailable(UnavailableReason::Denied),
-    ]));
+    for mode in [
+        FixtureMode::MixedStatuses,
+        FixtureMode::MixedStatusesReversed,
+    ] {
+        let mixed_request = EnrichmentRequest::new(
+            vec![
+                ReadBatch::new(needs.clone(), 2),
+                ReadBatch::new(needs.clone(), 2),
+            ],
+            ReadConsent::Granted,
+            budget(2, 16, 4),
+        );
+        let mut reader = FixtureReader { mode, calls: 0 };
+        let mixed = execute(&mut reader, mixed_request, &CancellationToken::new()).await;
+        assert_eq!(mixed.stop, Some(StopReason::SourceThrottled));
+        assert_eq!(reader.calls, 1);
+        let [batch, skipped] = mixed.batches.as_slice() else {
+            assert!(false, "expected failed batch and skipped batch");
+            return;
+        };
+        assert_eq!(
+            skipped.completion,
+            BatchCompletion::Unavailable(UnavailableReason::Throttled)
+        );
+        assert!(skipped.pages.is_empty());
+        assert_eq!(
+            batch.completion,
+            BatchCompletion::Unavailable(UnavailableReason::Throttled)
+        );
+        assert!(batch.queries.iter().map(|query| query.status).eq([
+            QueryCompletion::Unavailable(UnavailableReason::Partial),
+            QueryCompletion::Unavailable(UnavailableReason::Throttled),
+            QueryCompletion::Unavailable(UnavailableReason::Denied),
+        ]));
+        let [page] = batch.pages.as_slice() else {
+            assert!(false, "expected one failed source page");
+            return;
+        };
+        assert!(page
+            .queries
+            .iter()
+            .map(|query| (query.query_index, query.status))
+            .eq([
+                (0, PageQueryStatus::Partial),
+                (1, PageQueryStatus::Throttled),
+                (2, PageQueryStatus::Denied),
+            ]));
+    }
 
     let (mut recovered_reader, recovered_request) =
         request(ReadConsent::Granted, FixtureMode::Complete, budget(1, 8, 2));
