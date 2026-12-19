@@ -400,7 +400,6 @@ fn duplicate_delivery_rejects_and_replays_exactly_at_the_export_consumer() {
     let original = [BillExport::new("cur-export", &delivered_rows)];
     let accepted = reconcile_bill_exports(&original).expect("valid delivery reconciles provisionally");
 
-<<<<<<< ours
     assert_eq!(accepted.status(), BillCalculationStatus::ProvisionalUnverified);
     assert_eq!(accepted.line_count(), 3);
     assert_eq!(accepted.source_evidence().len(), 1);
@@ -437,33 +436,6 @@ fn duplicate_delivery_rejects_and_replays_exactly_at_the_export_consumer() {
     assert!(changed_result.totals().iter().any(|total| {
         total.key().usage() == "Compute" && total.net().scaled_units() == 110_000_000_000
     }));
-=======
-    assert_eq!(
-        accepted.status(),
-        BillCalculationStatus::ProvisionalUnverified
-    );
-    assert_eq!(accepted.totals()[0].net().scaled_units(), 120_000_000_000);
-    let duplicate_exports = [first.clone(), renamed_delivery];
-    assert_eq!(
-        reconcile_bill(&duplicate_exports),
-        Err(
-            inventory_assessment::finance::bill::BillError::DuplicateSourceChecksum {
-                file_id: "retry-cur-export",
-            }
-        )
-    );
-    assert_eq!(accepted.totals()[0].net().scaled_units(), 120_000_000_000);
-
-    let fresh = row(2, "Usage", "Recovery", "3.0000000000", "USD");
-    let fresh_file = BillFile::ingest("fresh-recovery", &[fresh]).expect("fresh source adapts");
-    let recovered = reconcile_bill(&[fresh_file]).expect("fresh call is independent");
-    assert_eq!(
-        recovered.status(),
-        BillCalculationStatus::ProvisionalUnverified
-    );
-    assert_eq!(recovered.totals().len(), 1);
-    assert_eq!(recovered.totals()[0].net().scaled_units(), 30_000_000_000);
->>>>>>> theirs
 }
 
 #[test]
