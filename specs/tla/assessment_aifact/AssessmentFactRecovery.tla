@@ -1,5 +1,5 @@
 ---- MODULE AssessmentFactRecovery ----
-EXTENDS Integers, FiniteSets
+EXTENDS Integers, FiniteSets, Sequences
 
 Keys == {"primary", "occupied", "overflow"}
 Primary == "primary"
@@ -56,7 +56,7 @@ VARIABLES log, selected, provenance, published, watermark, replay, stage, outcom
 
 StoredKeys == {key \in Keys : log[key] # "empty" \/ watermark[key] # NoWatermark}
 StoredCount == Cardinality(StoredKeys)
-ReplayEntryCount == Cardinality({<<key, pair>> : key \in Keys, pair \in replay[key]})
+ReplayEntryCount == Cardinality(UNION { {<<key, pair>> : pair \in replay[key]} : key \in Keys })
 NoReplay == [key \in Keys |-> {}]
 
 vars == <<log, selected, provenance, published, watermark, replay, stage, outcome, step,
@@ -67,6 +67,27 @@ PreferredRecoveryObservation(candidate, incumbent) ==
     \/ candidate[2] > incumbent[2]
     \/ /\ candidate[2] = incumbent[2]
        /\ SourceRank(candidate[1]) < SourceRank(incumbent[1])
+
+AdmissionResult(key, pair) ==
+    IF watermark[key] # NoWatermark /\ pair[2] <= watermark[key] THEN "stale-rejected"
+    ELSE IF pair \in provenance[key] THEN "deduplicated"
+    ELSE IF log[key] # "empty"
+         THEN IF PreferredRecoveryObservation(pair, selected[key]) THEN "reselected" ELSE "provenance-retained"
+    ELSE IF key \notin StoredKeys /\ StoredCount >= LogCapacity THEN "capacity-rejected"
+    ELSE "added"
+
+RecordEvidence(key, pair, result) ==
+    /\ IF result = "added"
+       THEN /\ log' = [log EXCEPT ![key] = "gross"]
+            /\ published' = [published EXCEPT ![key] = TRUE]
+       ELSE UNCHANGED <<log, published>>
+    /\ selected' = IF result \in {"added", "reselected"}
+                   THEN [selected EXCEPT ![key] = pair]
+                   ELSE selected
+    /\ provenance' = IF result \in {"added", "provenance-retained", "reselected"}
+                     THEN [provenance EXCEPT ![key] = @ \cup {pair}]
+                     ELSE provenance
+    /\ UNCHANGED <<watermark, replay>>
 
 logTime == [key \in Keys |-> selected[key][2]]
 EvidenceTimes(pairs) == {pair[2] : pair \in pairs}
@@ -175,27 +196,6 @@ RejectPrimaryAfterOccupiedAtInvalidTime ==
     /\ outcome' = result
     /\ step' = 2
     /\ UNCHANGED <<rejectedAt, capacityAt, recoveryAt, attempted, replayAt, unrelatedAdmission>>
-
-AdmissionResult(key, pair) ==
-    IF watermark[key] # NoWatermark /\ pair[2] <= watermark[key] THEN "stale-rejected"
-    ELSE IF pair \in provenance[key] THEN "deduplicated"
-    ELSE IF log[key] # "empty"
-         THEN IF PreferredRecoveryObservation(pair, selected[key]) THEN "reselected" ELSE "provenance-retained"
-    ELSE IF key \notin StoredKeys /\ StoredCount >= LogCapacity THEN "capacity-rejected"
-    ELSE "added"
-
-RecordEvidence(key, pair, result) ==
-    /\ IF result = "added"
-       THEN /\ log' = [log EXCEPT ![key] = "gross"]
-            /\ published' = [published EXCEPT ![key] = TRUE]
-       ELSE UNCHANGED <<log, published>>
-    /\ selected' = IF result \in {"added", "reselected"}
-                   THEN [selected EXCEPT ![key] = pair]
-                   ELSE selected
-    /\ provenance' = IF result \in {"added", "provenance-retained", "reselected"}
-                     THEN [provenance EXCEPT ![key] = @ \cup {pair}]
-                     ELSE provenance
-    /\ UNCHANGED <<watermark, replay>>
 
 RecoverOccupiedFinding(from, to) ==
     /\ stage = from
@@ -406,7 +406,9 @@ AbsenceRejectionRevokesPublication ==
 CapacityBounded == StoredCount <= LogCapacity
 
 InvalidTimeUsesOnlyPriorValidTime ==
-    MalformedReplay \in replay[Primary] => watermark[Primary] = MaxTimeIn(InitialProvenanceTimes[Primary])
+    MalformedReplay \in replay[Primary] =>
+        /\ watermark[Primary] \in ValidTimes
+        /\ watermark[Primary] >= MaxTimeIn(InitialProvenanceTimes[Primary])
 
 OccupiedInvalidTimeUsesOnlyPriorValidTime ==
     stage \in {"occupied-rejected", "both-rejected"} =>
