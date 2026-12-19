@@ -1,8 +1,9 @@
 //! Offline inventory questions for native Amazon ECS clusters.
 //!
-//! Cluster state is the catalog-backed `status` text returned by DescribeClusters.
-//! Queries apply only to complete captured ECS-cluster scopes admitted by the shared
-//! coverage predicate; status evidence that is unavailable is not grouped.
+//! ECS cluster status is the catalog-backed native `Status` text from DescribeClusters.
+//! Questions are admitted only for complete captured ECS-cluster scopes. Complete detail
+//! with absent `Status` forms an observed NULL group; absent `Status` with incomplete
+//! detail is unobserved and excluded. Unavailable detail evidence is reported as missing.
 
 use super::projection::Subject;
 use super::{InventoryPack, LibraryBuildError, Question};
