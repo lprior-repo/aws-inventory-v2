@@ -142,7 +142,6 @@ pub mod report {
     pub mod parquet;
     pub mod pdf;
     pub mod redaction;
-    pub mod compose;
     pub mod sections;
     pub mod share_manifest;
     pub mod template;

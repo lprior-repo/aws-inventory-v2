@@ -280,7 +280,7 @@ impl PresentationSection {
     pub fn safe_value(&self) -> &Value { &self.safe_value }
 
     fn owns(&self, owner: u32, reference: &OpaqueId) -> bool {
-        super::compose::decision::row_owned_by_section(owner, self.local_id, reference.belongs_to(&self.identity))
+        decision::row_owned_by_section(owner, self.local_id, reference.belongs_to(&self.identity))
     }
 
     fn identity_matches(&self, identity: &Arc<()>) -> bool {
@@ -674,7 +674,7 @@ fn compose_sections(context: &CompositionContext<'_, '_, '_>) -> Result<Vec<Pres
                 .ok_or(ComposeError::ProjectionMismatch)?;
             let safe_value = filtered_safe_section(source, filtered, safe_section.clone())?;
             let source_base = finding_offset(context.view, source.id())?;
-            if !super::compose::decision::stable_projection_matches(
+            if !decision::stable_projection_matches(
                 selection_index.checked_add(1).ok_or(ComposeError::ReferenceLimit)?,
                 output.len().checked_add(1).ok_or(ComposeError::ReferenceLimit)?,
                 context.selected.sections().get(selection_index).is_some_and(|row| row.id() == source.id()),
@@ -709,7 +709,7 @@ fn compose_section(context: &CompositionContext<'_, '_, '_>, section: SectionPro
         eligible_resources: filtered.source_eligible_resources(), default_resources: filtered.source_default_resources(),
         expected_scopes: filtered.source_expected_scopes(), unknown_resources: filtered.source_unknown_resources(),
         scope_counts, observed_at_ms: filtered.observed_at_ms() };
-    if !super::compose::decision::coverage_is_preserved(source_coverage_complete, coverage.coverage_complete()) {
+    if !decision::coverage_is_preserved(source_coverage_complete, coverage.coverage_complete()) {
         return Err(ComposeError::ProjectionMismatch);
     }
     let safe_object = safe_value.as_object().ok_or(ComposeError::ProjectionMismatch)?;
@@ -886,7 +886,7 @@ fn row_positions<T, U>(source: &[T], selected: &[U], mut same: impl FnMut(&T, &U
             let tail = source.get(cursor..).ok_or(ComposeError::ProjectionMismatch)?;
             let offset = tail.iter().position(|candidate| same(candidate, row)).ok_or(ComposeError::ProjectionMismatch)?;
             let position = cursor.checked_add(offset).ok_or(ComposeError::ProjectionMismatch)?;
-            if !super::compose::decision::projection_position_valid(cursor, position, source.len()) {
+            if !decision::projection_position_valid(cursor, position, source.len()) {
                 return Err(ComposeError::ProjectionMismatch);
             }
             cursor = position.checked_add(1).ok_or(ComposeError::ProjectionMismatch)?;
@@ -906,7 +906,7 @@ fn validate_safe_finding(safe: &Value, finding: &FindingView<'_>, local_id: usiz
             && bytes.iter().zip(finding.stable_id().as_bytes()).all(|(value, byte)| value.as_u64() == Some(u64::from(*byte)))
     });
     let local_redacted_match = expected_local == Some(local_id_value);
-    let identity_valid = super::compose::decision::safe_identifier_matches(
+    let identity_valid = decision::safe_identifier_matches(
         expected_local.is_some() || identity_matches,
         identity_matches,
         redacted && local_redacted_match,
@@ -940,7 +940,7 @@ fn bytes_match(value: Option<&Value>, expected: &[u8]) -> bool {
 }
 
 fn validate_positions(positions: &[usize], safe: &[Value]) -> Result<(), ComposeError> {
-    if !super::compose::decision::parallel_rows_match(positions.len(), safe.len()) {
+    if !decision::parallel_rows_match(positions.len(), safe.len()) {
         Err(ComposeError::ProjectionMismatch)
     } else {
         Ok(())
