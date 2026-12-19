@@ -8,12 +8,12 @@ fi
 commit=$(git rev-parse --verify --end-of-options "${1-HEAD}^{commit}")
 rustup run 1.100.0 rustfmt --version >&2
 
-git ls-tree --full-tree --name-only -z "$commit" |
+git ls-tree -r --full-tree --name-only -z "$commit" |
   (
     checked=0
     failed=0
     while IFS= read -r -d '' path; do
-      [[ "$path" == proof*.rs ]] || continue
+      [[ "$path" == proof*.rs || "$path" == specs/verus/proof*.rs ]] || continue
       checked=$((checked + 1))
       if ! git cat-file blob "$commit:$path" |
           rustup run 1.100.0 rustfmt --edition 2024 --config skip_children=true --emit stdout >/dev/null; then

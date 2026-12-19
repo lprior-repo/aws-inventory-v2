@@ -88,8 +88,6 @@ mod pdf_decision;
 #[cfg(inventory_verus)]
 use evidence::status::SectionStatus;
 
-
-
 #[cfg(inventory_verus)]
 verus! {
     fn valid_limits_are_accepted(bytes: usize, pages: usize, findings: usize) -> (valid: bool)
@@ -236,7 +234,6 @@ verus! {
 #[path = "crates/assessment/src/maps/aggregation/decision.rs"]
 mod aggregation_decision;
 
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result))]
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
@@ -323,16 +320,30 @@ fn verify_production_projection_cases() -> bool {
     let Some(at) = aggregation_decision::production_projection_step(0, 320, 320, 7, true) else {
         return false;
     };
-    let Some(above) = aggregation_decision::production_projection_step(0, 321, 320, 7, false) else {
+    let Some(above) = aggregation_decision::production_projection_step(0, 321, 320, 7, false)
+    else {
         return false;
     };
-    below.source_start == 0 && below.source_end == 1 && below.next_cursor == 1
-        && below.scope_start == 0 && below.scope_end == 319 && !below.aggregate
-        && below.unresolved_summary == 0 && below.incomplete_coverage
-        && at.source_start == 0 && at.source_end == 320 && at.next_cursor == 320
-        && at.aggregate && at.unresolved_summary == 7 && at.incomplete_coverage
-        && above.source_start == 0 && above.source_end == 321 && above.next_cursor == 321
-        && above.aggregate && above.unresolved_summary == 7 && !above.incomplete_coverage
+    below.source_start == 0
+        && below.source_end == 1
+        && below.next_cursor == 1
+        && below.scope_start == 0
+        && below.scope_end == 319
+        && !below.aggregate
+        && below.unresolved_summary == 0
+        && below.incomplete_coverage
+        && at.source_start == 0
+        && at.source_end == 320
+        && at.next_cursor == 320
+        && at.aggregate
+        && at.unresolved_summary == 7
+        && at.incomplete_coverage
+        && above.source_start == 0
+        && above.source_end == 321
+        && above.next_cursor == 321
+        && above.aggregate
+        && above.unresolved_summary == 7
+        && !above.incomplete_coverage
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
@@ -343,4 +354,3 @@ fn verify_flux_threshold_boundaries() -> bool {
         && verify_production_projection_kernel()
         && verify_production_projection_cases()
 }
-

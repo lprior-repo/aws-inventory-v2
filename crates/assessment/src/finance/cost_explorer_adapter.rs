@@ -575,6 +575,9 @@ fn append_period_points<'a>(
     dimensions: &'a [CeDimension<'a>],
     metric: CeMetric,
 ) -> Result<(), CeError<'a>> {
+    let mut seen = std::collections::HashSet::new();
+    seen.try_reserve(result.groups.len())
+        .map_err(|_| CeError::AllocationFailure { source_id })?;
     for (group_index, group) in result.groups.iter().enumerate() {
         validate_group(
             source_id,
@@ -583,11 +586,7 @@ fn append_period_points<'a>(
             group,
             dimensions.len(),
         )?;
-        if result
-            .groups
-            .get(..group_index)
-            .is_some_and(|earlier| earlier.iter().any(|candidate| candidate.keys == group.keys))
-        {
+        if !seen.insert(group.keys) {
             return Err(CeError::DuplicateGroup {
                 source_id,
                 period_index,

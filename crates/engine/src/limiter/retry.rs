@@ -58,7 +58,7 @@ impl ApiExecutor {
 
         self.feedback(bucket, &result, policy, epoch, service_epoch)?;
         if let Some(primary_error) = primary_error {
-            if matches!(primary_error, ApiError::Throttled(_)) {
+            if matches!(retry_kind(&primary_error), Some(RetryKind::Throttled)) {
                 let primary_result: Result<(), ApiError> = Err(primary_error);
                 self.feedback(bucket, &primary_result, policy, epoch, service_epoch)?;
             }

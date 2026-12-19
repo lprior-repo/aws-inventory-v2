@@ -31,7 +31,9 @@ pub enum Resolution {
     Unresolved,
     Resolved(ResourceKey),
     #[cfg_attr(flux, flux::variant((usize[@count]) -> Resolution[3, count]))]
-    Ambiguous { matches: usize },
+    Ambiguous {
+        matches: usize,
+    },
 }
 
 impl Resolution {
@@ -41,7 +43,7 @@ impl Resolution {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(pending => ensures pending == (*resolution is Pending),))]
+#[cfg_attr(inventory_verus, verus_spec(pending => ensures pending == (*resolution is Pending),))]
 #[cfg_attr(flux, flux::sig(fn(resolution: &Resolution[@code, @matches]) -> bool[code == 0]))]
 fn resolution_is_pending(resolution: &Resolution) -> bool {
     matches!(resolution, Resolution::Pending)
@@ -80,14 +82,12 @@ fn publish_pending_resolution(
     *resolution = match decision::classify_resolution(true, candidate_count) {
         decision::ResolutionDecision::Pending => Resolution::Pending,
         decision::ResolutionDecision::Unresolved => Resolution::Unresolved,
-        decision::ResolutionDecision::Resolved(_) => {
-            Resolution::Resolved(
-                candidate
-                    .ok_or(SnapshotError::Incomplete)?
-                    .resource_key()
-                    .map_err(|_| SnapshotError::Incomplete)?,
-            )
-        }
+        decision::ResolutionDecision::Resolved(_) => Resolution::Resolved(
+            candidate
+                .ok_or(SnapshotError::Incomplete)?
+                .resource_key()
+                .map_err(|_| SnapshotError::Incomplete)?,
+        ),
         decision::ResolutionDecision::Ambiguous { matches } => Resolution::Ambiguous { matches },
     };
     Ok(())
@@ -142,7 +142,9 @@ fn insert_enumeration_kind(kinds: &mut Vec<Kind>, kind: &Kind) -> Result<bool, S
     if kinds.len() >= MAX_ENUMERATION_KINDS {
         return Ok(false);
     }
-    kinds.try_reserve(1).map_err(|_| SnapshotError::Allocation)?;
+    kinds
+        .try_reserve(1)
+        .map_err(|_| SnapshotError::Allocation)?;
     kinds.push(kind.clone());
     Ok(true)
 }
@@ -172,7 +174,9 @@ fn validate_endpoint_liveness(
     endpoint: Endpoint<'_>,
     evidence: &EndpointEvidenceSet<'_>,
 ) -> Result<(), SnapshotError> {
-    let key = endpoint.resource_key().map_err(|_| SnapshotError::Incomplete)?;
+    let key = endpoint
+        .resource_key()
+        .map_err(|_| SnapshotError::Incomplete)?;
     if evidence.resource_presence(&key) == ResourcePresence::Live {
         Ok(())
     } else {
@@ -231,10 +235,10 @@ fn validate_active_reference_sweep(
         return Ok(());
     }
     for outcome in references.entries() {
-        let account = AccountId::parse(outcome.target().account())
-            .map_err(|_| SnapshotError::Incomplete)?;
-        let region = Region::parse(outcome.target().region())
-            .map_err(|_| SnapshotError::Incomplete)?;
+        let account =
+            AccountId::parse(outcome.target().account()).map_err(|_| SnapshotError::Incomplete)?;
+        let region =
+            Region::parse(outcome.target().region()).map_err(|_| SnapshotError::Incomplete)?;
         for name in outcome.target().candidate_kinds() {
             let kind = Kind::parse(name).map_err(|_| SnapshotError::Incomplete)?;
             if !enumeration_complete(sweep, sources, index_complete, &account, &region, &kind) {
@@ -244,7 +248,6 @@ fn validate_active_reference_sweep(
     }
     Ok(())
 }
-
 
 fn inventory_resource_keys(
     entries: &[EndpointEvidence<'_>],
@@ -265,7 +268,10 @@ fn inventory_resource_keys(
                 .map_err(|_| SnapshotError::Incomplete)?,
         );
     }
-    if resources.windows(2).any(|pair| matches!(pair, [left, right] if left >= right)) {
+    if resources
+        .windows(2)
+        .any(|pair| matches!(pair, [left, right] if left >= right))
+    {
         return Err(SnapshotError::Incomplete);
     }
     Ok(resources)
@@ -305,15 +311,18 @@ fn find_scope_coverage<'a>(
     service: &ServiceId,
     operation: &OperationId,
 ) -> Option<&'a super::s02::ScopeCoverage> {
-    let index = sweep.coverage().binary_search_by(|coverage| {
-        (
-            coverage.account(),
-            coverage.region(),
-            coverage.service(),
-            coverage.operation(),
-        )
-            .cmp(&(account, region, service, operation))
-    }).ok()?;
+    let index = sweep
+        .coverage()
+        .binary_search_by(|coverage| {
+            (
+                coverage.account(),
+                coverage.region(),
+                coverage.service(),
+                coverage.operation(),
+            )
+                .cmp(&(account, region, service, operation))
+        })
+        .ok()?;
     sweep.coverage().get(index)
 }
 
@@ -348,7 +357,9 @@ fn catalog_enumeration_sources(
         if total_kinds > MAX_ENUMERATION_KINDS {
             return Ok((sources, false));
         }
-        sources.try_reserve(1).map_err(|_| SnapshotError::Allocation)?;
+        sources
+            .try_reserve(1)
+            .map_err(|_| SnapshotError::Allocation)?;
         sources.push(EnumerationSource {
             service: ServiceId::parse(plan.service_name()).ok(),
             operation: OperationId::parse(plan.operation_name()).ok(),
@@ -357,9 +368,10 @@ fn catalog_enumeration_sources(
                 && OperationId::is_valid(plan.operation_name())
                 && plan.scope() == PlanScope::Region
                 && plan.effective_emission(None) == Emission::EmitMetadata
-                && plan.branches().iter().all(|branch| {
-                    plan.effective_emission(Some(branch)) == Emission::EmitMetadata
-                }),
+                && plan
+                    .branches()
+                    .iter()
+                    .all(|branch| plan.effective_emission(Some(branch)) == Emission::EmitMetadata),
         });
     }
     Ok((sources, true))
@@ -373,7 +385,6 @@ pub(crate) enum ResourcePresence {
 }
 
 pub struct CompleteInventory<'a> {
-    endpoints: Vec<Endpoint<'a>>,
     live_resource_keys: Vec<ResourceKey>,
     generation: [u8; 32],
     sweep: SweepSnapshot,
@@ -425,12 +436,9 @@ impl<'a> CompleteInventory<'a> {
                 super::s05::CodecError::Bound => SnapshotError::Bound,
                 _ => SnapshotError::Incomplete,
             })?;
-        let active_references = ReferenceSection::decode_from_snapshot_with_evidence(
-            &directory,
-            file,
-            &evidence,
-        )
-        .map_err(|_| SnapshotError::Incomplete)?;
+        let active_references =
+            ReferenceSection::decode_from_snapshot_with_evidence(&directory, file, &evidence)
+                .map_err(|_| SnapshotError::Incomplete)?;
         validate_active_reference_liveness(&active_references, &evidence)?;
         let authority = evidence
             .native_authority()
@@ -448,16 +456,6 @@ impl<'a> CompleteInventory<'a> {
             &enumerators,
             enumeration_index_complete,
         )?;
-        let mut endpoints = Vec::new();
-        endpoints
-            .try_reserve_exact(entries.len())
-            .map_err(|_| SnapshotError::Allocation)?;
-        endpoints.extend(
-            entries
-                .iter()
-                .enumerate()
-                .filter_map(|(index, entry)| evidence.is_live(index).then_some(entry.endpoint())),
-        );
         let generation = snapshot.generation();
         resources.retain(|key| evidence.live_observation(key).is_some());
         let live_resource_keys = resources;
@@ -465,7 +463,6 @@ impl<'a> CompleteInventory<'a> {
             return Err(SnapshotError::Incomplete);
         }
         Ok(Self {
-            endpoints,
             live_resource_keys,
             generation,
             sweep,
@@ -514,9 +511,7 @@ impl<'a> CompleteInventory<'a> {
         &self.live_resource_keys
     }
 
-    pub fn active_reference_section(
-        &self,
-    ) -> Result<&ReferenceSection<'a>, SnapshotError> {
+    pub fn active_reference_section(&self) -> Result<&ReferenceSection<'a>, SnapshotError> {
         Ok(&self.active_references)
     }
 
@@ -568,12 +563,18 @@ impl<'a> CompleteInventory<'a> {
         let mut found_relation = false;
         for relation in catalog.relationships().iter().filter(|relation| {
             relation.relation.as_str() == "TRIGGERS"
-                && relation.target_kinds.iter().any(|kind| kind == &target.kind)
+                && relation
+                    .target_kinds
+                    .iter()
+                    .any(|kind| kind == &target.kind)
         }) {
             found_relation = true;
             let mut found_enumerator = false;
             for source in self.enumerators.iter().filter(|source| {
-                source.kinds.iter().any(|kind| kind == &relation.source_kind)
+                source
+                    .kinds
+                    .iter()
+                    .any(|kind| kind == &relation.source_kind)
             }) {
                 found_enumerator = true;
                 let (Some(service), Some(operation)) = (&source.service, &source.operation) else {
@@ -626,9 +627,11 @@ impl<'a> CompleteInventory<'a> {
             return false;
         }
         let mut found_source = false;
-        for source in self.enumerators.iter().filter(|source| {
-            source.kinds.iter().any(|candidate| candidate == kind)
-        }) {
+        for source in self
+            .enumerators
+            .iter()
+            .filter(|source| source.kinds.iter().any(|candidate| candidate == kind))
+        {
             let (Some(service), Some(operation)) = (&source.service, &source.operation) else {
                 return false;
             };
@@ -638,13 +641,9 @@ impl<'a> CompleteInventory<'a> {
             {
                 return false;
             }
-            let Some(coverage) = find_scope_coverage(
-                &self.sweep,
-                account,
-                region,
-                service,
-                operation,
-            ) else {
+            let Some(coverage) =
+                find_scope_coverage(&self.sweep, account, region, service, operation)
+            else {
                 return false;
             };
             found_source = true;
@@ -667,12 +666,17 @@ impl<'a> ReferenceIndex<'a> {
             return Err(SnapshotError::Bound);
         }
         let mut results = Vec::new();
-        results.try_reserve_exact(references.len()).map_err(|_| SnapshotError::Allocation)?;
+        results
+            .try_reserve_exact(references.len())
+            .map_err(|_| SnapshotError::Allocation)?;
         results.extend(references.iter().copied().map(|reference| ReferenceResult {
             reference,
             resolution: Resolution::Pending,
         }));
-        Ok(Self { results, generation: None })
+        Ok(Self {
+            results,
+            generation: None,
+        })
     }
 
     pub fn results(&self) -> &[ReferenceResult<'a>] {
@@ -684,7 +688,10 @@ impl<'a> ReferenceIndex<'a> {
     }
 
     pub fn pending_count(&self) -> usize {
-        self.results.iter().filter(|result| resolution_is_pending(&result.resolution)).count()
+        self.results
+            .iter()
+            .filter(|result| resolution_is_pending(&result.resolution))
+            .count()
     }
 
     pub fn reset(&mut self) {
@@ -695,7 +702,10 @@ impl<'a> ReferenceIndex<'a> {
     }
 
     pub fn replay(&mut self, inventory: &CompleteInventory<'_>) -> Result<(), SnapshotError> {
-        if self.generation.is_some_and(|generation| generation != inventory.generation) {
+        if self
+            .generation
+            .is_some_and(|generation| generation != inventory.generation)
+        {
             return Err(SnapshotError::GenerationMismatch);
         }
         self.replay_candidates(&inventory.live_resource_keys)?;
@@ -704,7 +714,10 @@ impl<'a> ReferenceIndex<'a> {
     }
 
     fn validate_candidate_records(candidates: &[ResourceKey]) -> Result<(), SnapshotError> {
-        if candidates.windows(2).any(|pair| matches!(pair, [left, right] if left >= right)) {
+        if candidates
+            .windows(2)
+            .any(|pair| matches!(pair, [left, right] if left >= right))
+        {
             return Err(SnapshotError::Incomplete);
         }
         Ok(())
@@ -720,7 +733,9 @@ impl<'a> ReferenceIndex<'a> {
             return Ok(());
         }
         let mut counts = Vec::new();
-        counts.try_reserve_exact(pending).map_err(|_| SnapshotError::Allocation)?;
+        counts
+            .try_reserve_exact(pending)
+            .map_err(|_| SnapshotError::Allocation)?;
         for result in &self.results {
             if resolution_is_pending(&result.resolution) {
                 counts.push((endpoint_identity(result.reference), 0_usize, None));
@@ -733,20 +748,38 @@ impl<'a> ReferenceIndex<'a> {
             let candidate_identity = endpoint_identity(endpoint);
             if let Ok(index) = counts.binary_search_by(|(key, _, _)| {
                 let ordering = key.cmp(&candidate_identity);
-                if decision::identity_matches(*key, candidate_identity) { std::cmp::Ordering::Equal } else { ordering }
-            }) && let Some((identity, count, matched)) = counts.get_mut(index) {
-                *count = identity::matching_count(*identity, candidate_identity, *count).ok_or(SnapshotError::Bound)?;
-                if *count == 1 { *matched = Some(endpoint); } else { *matched = None; }
+                if decision::identity_matches(*key, candidate_identity) {
+                    std::cmp::Ordering::Equal
+                } else {
+                    ordering
+                }
+            }) && let Some((identity, count, matched)) = counts.get_mut(index)
+            {
+                *count = identity::matching_count(*identity, candidate_identity, *count)
+                    .ok_or(SnapshotError::Bound)?;
+                if *count == 1 {
+                    *matched = Some(endpoint);
+                } else {
+                    *matched = None;
+                }
             }
         }
         for result in &mut self.results {
-            if !resolution_is_pending(&result.resolution) { continue; }
+            if !resolution_is_pending(&result.resolution) {
+                continue;
+            }
             let key = endpoint_identity(result.reference);
             let (count, candidate) = match counts.binary_search_by(|(indexed, _, _)| {
                 let ordering = indexed.cmp(&key);
-                if decision::identity_matches(*indexed, key) { std::cmp::Ordering::Equal } else { ordering }
+                if decision::identity_matches(*indexed, key) {
+                    std::cmp::Ordering::Equal
+                } else {
+                    ordering
+                }
             }) {
-                Ok(index) => counts.get(index).map_or((0, None), |(_, count, candidate)| (*count, *candidate)),
+                Ok(index) => counts
+                    .get(index)
+                    .map_or((0, None), |(_, count, candidate)| (*count, *candidate)),
                 Err(_) => (0, None),
             };
             publish_pending_resolution(&mut result.resolution, count, candidate)?;
@@ -756,13 +789,26 @@ impl<'a> ReferenceIndex<'a> {
 }
 
 fn endpoint_identity(endpoint: Endpoint<'_>) -> identity::IdentityKey<'_> {
-    let parsed = if (endpoint.kind() == "AWS::Lambda::Function" || endpoint.kind() == "aws:lambda:function")
+    let parsed = if (endpoint.kind() == "AWS::Lambda::Function"
+        || endpoint.kind() == "aws:lambda:function")
         && endpoint.region() != "global"
     {
-        crate::ops::lambda_exposure::lambda_function_identity_parts(endpoint.id(), endpoint.account(), endpoint.region())
-            .map(|identity| (identity.name, identity.qualifier))
-    } else { None };
-    identity::candidate_identity_from_parts(endpoint.account(), endpoint.region(), endpoint.kind(), endpoint.id(), parsed)
+        crate::ops::lambda_exposure::lambda_function_identity_parts(
+            endpoint.id(),
+            endpoint.account(),
+            endpoint.region(),
+        )
+        .map(|identity| (identity.name, identity.qualifier))
+    } else {
+        None
+    };
+    identity::candidate_identity_from_parts(
+        endpoint.account(),
+        endpoint.region(),
+        endpoint.kind(),
+        endpoint.id(),
+        parsed,
+    )
 }
 
 pub fn replay_verified_snapshot<'index, 'snapshot>(

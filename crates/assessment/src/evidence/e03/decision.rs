@@ -15,16 +15,16 @@ pub fn cost_admitted(spent: u64, next: u64, limit: u64) -> bool {
     }
 }
 
-/// A page may only be published after every preceding page completed and
-/// its own provenance marker is absent (a present provenance marker means
-/// the page carried unapproved metadata).
+/// A query may only be published after the batch succeeded, every prior
+/// page completed, the current page completed, and no continuation token
+/// remains.
 pub fn published_after_page(
-    page_complete: bool,
+    batch_succeeded: bool,
     previous_pages_complete: bool,
-    token_valid: bool,
-    provenance_present: bool,
+    current_page_complete: bool,
+    has_next_token: bool,
 ) -> bool {
-    page_complete && previous_pages_complete && token_valid && !provenance_present
+    batch_succeeded && previous_pages_complete && current_page_complete && !has_next_token
 }
 
 /// A page response is valid only within the response-byte limit, with the

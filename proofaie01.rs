@@ -190,42 +190,48 @@ fn verified_absence_gate(gate: production_decision::AbsenceGate) -> bool {
 
 #[cfg(not(any(inventory_verus, flux)))]
 fn main() {
-    assert!(production_decision::absence_is_permitted(production_decision::AbsenceGate {
-        eligible: true,
-        deployed: true,
-        identity_matches: true,
-        source_matches: true,
-        scope_complete: true,
-        field_complete: true,
-        fresh: true,
-        empty: true,
-        sweep_matches: true,
-        bound: true,
-    }));
-    assert!(!production_decision::absence_is_permitted(production_decision::AbsenceGate {
-        eligible: true,
-        deployed: true,
-        identity_matches: true,
-        source_matches: true,
-        scope_complete: false,
-        field_complete: true,
-        fresh: true,
-        empty: true,
-        sweep_matches: true,
-        bound: true,
-    }));
-    assert!(!production_decision::absence_is_permitted(production_decision::AbsenceGate {
-        eligible: true,
-        deployed: true,
-        identity_matches: true,
-        source_matches: true,
-        scope_complete: true,
-        field_complete: true,
-        fresh: true,
-        empty: true,
-        sweep_matches: false,
-        bound: true,
-    }));
+    assert!(production_decision::absence_is_permitted(
+        production_decision::AbsenceGate {
+            eligible: true,
+            deployed: true,
+            identity_matches: true,
+            source_matches: true,
+            scope_complete: true,
+            field_complete: true,
+            fresh: true,
+            empty: true,
+            sweep_matches: true,
+            bound: true,
+        }
+    ));
+    assert!(!production_decision::absence_is_permitted(
+        production_decision::AbsenceGate {
+            eligible: true,
+            deployed: true,
+            identity_matches: true,
+            source_matches: true,
+            scope_complete: false,
+            field_complete: true,
+            fresh: true,
+            empty: true,
+            sweep_matches: true,
+            bound: true,
+        }
+    ));
+    assert!(!production_decision::absence_is_permitted(
+        production_decision::AbsenceGate {
+            eligible: true,
+            deployed: true,
+            identity_matches: true,
+            source_matches: true,
+            scope_complete: true,
+            field_complete: true,
+            fresh: true,
+            empty: true,
+            sweep_matches: false,
+            bound: true,
+        }
+    ));
     assert!(!production_decision::same_sweep_is_bound(false, true));
     assert!(!production_decision::same_sweep_is_bound(true, false));
     assert!(production_decision::same_sweep_is_bound(true, true));

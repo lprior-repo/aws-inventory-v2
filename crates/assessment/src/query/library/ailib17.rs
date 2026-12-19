@@ -1,7 +1,8 @@
 //! Offline inventory questions for native AWS Backup vaults.
 //!
-//! The state question groups the captured native `VaultState` lifecycle value;
-//! it does not infer state from backup jobs or vault configuration. Questions
+//! The state question groups the captured native `vaultType` classification
+//! (vault kind, not lifecycle state); it does not infer state from backup jobs
+//! or vault configuration. Questions
 //! are admitted only for completely covered account/Region vault scopes.
 
 use super::projection::Subject;

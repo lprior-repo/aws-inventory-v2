@@ -372,7 +372,7 @@ async fn mixed_page_failures_preserve_each_query_status_and_recover_cleanly() {
     };
     assert_eq!(
         batch.completion,
-        BatchCompletion::Unavailable(UnavailableReason::Partial)
+        BatchCompletion::Unavailable(UnavailableReason::Throttled)
     );
     assert!(batch.queries.iter().map(|query| query.status).eq([
         QueryCompletion::Unavailable(UnavailableReason::Partial),

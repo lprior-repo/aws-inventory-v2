@@ -1,9 +1,9 @@
-#[cfg(inventory_verus)]
-use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
-#[cfg(inventory_verus)]
-use crate::finance::charge_category::decision::Category as ChargeCategory;
 #[cfg(not(inventory_verus))]
 use crate::finance::charge_category::ChargeCategory;
+#[cfg(inventory_verus)]
+use crate::finance::charge_category::decision::Category as ChargeCategory;
+#[cfg(inventory_verus)]
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,9 +122,18 @@ mod tests {
             usage_end: "end",
             resource_id: Some("resource"),
         };
-        let missing_source = LinkageIdentity { usage_account: None, ..source };
-        let missing_target = LinkageIdentity { usage_account: None, ..source };
-        let different_target = LinkageIdentity { usage_account: Some("other"), ..source };
+        let missing_source = LinkageIdentity {
+            usage_account: None,
+            ..source
+        };
+        let missing_target = LinkageIdentity {
+            usage_account: None,
+            ..source
+        };
+        let different_target = LinkageIdentity {
+            usage_account: Some("other"),
+            ..source
+        };
 
         assert!(linkage_matches(source, source));
         assert!(!linkage_matches(missing_source, missing_target));
@@ -182,15 +191,11 @@ pub(super) const fn has_remaining_eligible_capacity(
     eligible.is_some() && remaining_capacity > 0
 }
 
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() ==> result.unwrap() as int == remaining as int - allocated as int,
 ))]
-pub(super) const fn remaining_after_allocation(
-    remaining: i128,
-    allocated: i128,
-) -> Option<i128> {
+pub(super) const fn remaining_after_allocation(remaining: i128, allocated: i128) -> Option<i128> {
     remaining.checked_sub(allocated)
 }
 
@@ -368,13 +373,7 @@ mod kani_proofs {
             usage_end: "end",
             resource_id: Some("resource"),
         };
-        let eligible = qualify_linked_usage(
-            source,
-            source,
-            ChargeCategory::Usage,
-            1,
-            1,
-        );
+        let eligible = qualify_linked_usage(source, source, ChargeCategory::Usage, 1, 1);
         let allocated = allocate_for_target(remaining, capacity, eligible);
         let remainder = remaining.checked_sub(allocated);
         if eligible.is_some() && capacity > 0 {

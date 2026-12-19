@@ -167,7 +167,8 @@ mod tests {
             ["--regional-emulators", "routes.tsv", "--profile", "example"],
             ["--profile", "example", "--regional-emulators", "routes.tsv"],
         ] {
-            let parsed = Cli::try_parse_from(["test", "--database", "unused"].into_iter().chain(opts));
+            let parsed =
+                Cli::try_parse_from(["test", "--database", "unused"].into_iter().chain(opts));
             assert!(matches!(parsed, Err(error) if error.kind() == ErrorKind::ArgumentConflict));
         }
     }

@@ -1,6 +1,6 @@
-use super::{snapshot, state, support};
 use super::fixture_source;
-use inventory_core::inventory::{ResourceKey, ResourceId, Tag, TagCoverage, TagObservation};
+use super::{snapshot, state, support};
+use inventory_core::inventory::{ResourceId, ResourceKey, Tag, TagCoverage, TagObservation};
 use inventory_engine::inventory::{
     PgStore, SweepId, SweepPartition, SweepPlan, SweepSelection, SweepSelectionMode, WorkLease,
 };
@@ -108,7 +108,11 @@ async fn sweep(
     };
 
     let inline_first = matches!(order, Order::InlineFirst);
-    let root_tags = if inline_first { inline.clone() } else { Vec::new() };
+    let root_tags = if inline_first {
+        inline.clone()
+    } else {
+        Vec::new()
+    };
     let (root, child) = planned_root_and_child(
         store,
         name,
@@ -481,7 +485,11 @@ async fn unplanned_dedicated_is_ignored_and_later_verified_sweep_recovers() -> T
         &store,
         "manual",
         vec![support::observation("one", "manual")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "manual-inline")])?],
+        vec![snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "manual-inline")],
+        )?],
         100,
     )
     .await?;
@@ -492,7 +500,11 @@ async fn unplanned_dedicated_is_ignored_and_later_verified_sweep_recovers() -> T
     )
     .await?;
     let mut page = support::page(manual, Vec::new(), true, None, 102);
-    page.tags = vec![dedicated("one", TagCoverage::Complete, &[("owner", "unplanned")])?];
+    page.tags = vec![dedicated(
+        "one",
+        TagCoverage::Complete,
+        &[("owner", "unplanned")],
+    )?];
     store.commit_page(page).await?;
     assert_eq!(
         seen(&pool).await?,
@@ -502,14 +514,27 @@ async fn unplanned_dedicated_is_ignored_and_later_verified_sweep_recovers() -> T
         &store,
         "planned-recovery",
         Order::InlineFirst,
-        Some(dedicated("one", TagCoverage::Complete, &[("owner", "planned")])?),
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "new-inline")])?],
+        Some(dedicated(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "planned")],
+        )?),
+        vec![snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "new-inline")],
+        )?],
         200,
     )
     .await?;
     assert_eq!(
         seen(&pool).await?,
-        expected("complete", "complete", "planned-recovery", &[("owner", "planned")]),
+        expected(
+            "complete",
+            "complete",
+            "planned-recovery",
+            &[("owner", "planned")]
+        ),
     );
     Ok(())
 }
@@ -517,22 +542,34 @@ async fn unplanned_dedicated_is_ignored_and_later_verified_sweep_recovers() -> T
 async fn seed_mismatched_roots(
     store: &PgStore,
     at: i64,
-) -> TestResult<(SweepId, inventory_core::inventory::ScopeKey, inventory_core::inventory::ScopeKey, Vec<WorkLease>)> {
+) -> TestResult<(
+    SweepId,
+    inventory_core::inventory::ScopeKey,
+    inventory_core::inventory::ScopeKey,
+    Vec<WorkLease>,
+)> {
     let sweep = SweepId::new("root-mismatch".to_owned())?;
     let root = fixture_source::scope("us-east-1")?;
     let other = fixture_source::scope("us-west-2")?;
     let account = root.account().clone();
     let selection = SweepSelection::from_dimensions(
-        SweepSelectionMode::Full, account.clone(), SweepPartition::Aws, Vec::new(), &[],
+        SweepSelectionMode::Full,
+        account.clone(),
+        SweepPartition::Aws,
+        Vec::new(),
+        &[],
     )?;
     let plan = SweepPlan::new(selection, *store.registry().digest(), [&root, &other])?;
-    store.create_sweep_manifest_with_plan(&sweep, &account, &plan).await?;
-    let other_work = inventory_engine::inventory::WorkSpec::new(
-        sweep.clone(), other.clone(), None, Vec::new(),
-    )?;
+    store
+        .create_sweep_manifest_with_plan(&sweep, &account, &plan)
+        .await?;
+    let other_work =
+        inventory_engine::inventory::WorkSpec::new(sweep.clone(), other.clone(), None, Vec::new())?;
     let works = [support::work(sweep.as_str(), "us-east-1")?, other_work];
     store.seed_works(&works).await?;
-    let roots = store.claim_batch(&sweep, at.saturating_sub(1), 60_000, 2).await?;
+    let roots = store
+        .claim_batch(&sweep, at.saturating_sub(1), 60_000, 2)
+        .await?;
     Ok((sweep, root, other, roots))
 }
 
@@ -542,18 +579,26 @@ async fn mismatched_root_child(
     at: i64,
 ) -> TestResult<(Vec<u8>, Vec<u8>, WorkLease)> {
     let (sweep, root, other, mut roots) = seed_mismatched_roots(store, at).await?;
-    let root_lease = roots.iter().position(|lease| lease.scope() == &root)
-        .map(|index| roots.remove(index)).ok_or("planned root lease missing")?;
+    let root_lease = roots
+        .iter()
+        .position(|lease| lease.scope() == &root)
+        .map(|index| roots.remove(index))
+        .ok_or("planned root lease missing")?;
     let root_source = inventory_engine::inventory::ownership_scope_bytes(
-        root_lease.scope(), root_lease.bindings(),
+        root_lease.scope(),
+        root_lease.bindings(),
     )?;
     let other_lease = roots.pop().ok_or("other root lease missing")?;
     let other_source = inventory_engine::inventory::ownership_scope_bytes(
-        other_lease.scope(), other_lease.bindings(),
+        other_lease.scope(),
+        other_lease.bindings(),
     )?;
     persist_mismatched_root_pages(store, &sweep, root_lease, other_lease, at).await?;
-    let child = store.claim_batch(&sweep, at.saturating_sub(1), 60_000, 1).await?
-        .pop().ok_or("unrelated root child lease missing")?;
+    let child = store
+        .claim_batch(&sweep, at.saturating_sub(1), 60_000, 1)
+        .await?
+        .pop()
+        .ok_or("unrelated root child lease missing")?;
     verify_other_root_lineage(pool, &sweep, &other, &child).await?;
     Ok((root_source, other_source, child))
 }
@@ -566,9 +611,17 @@ async fn persist_mismatched_root_pages(
     at: i64,
 ) -> TestResult {
     let mut inline = support::page(
-        root, vec![support::observation("one", "root-mismatch")?], true, None, at,
+        root,
+        vec![support::observation("one", "root-mismatch")?],
+        true,
+        None,
+        at,
     );
-    inline.tags = vec![snapshot("one", TagCoverage::Complete, &[("owner", "inline")])?];
+    inline.tags = vec![snapshot(
+        "one",
+        TagCoverage::Complete,
+        &[("owner", "inline")],
+    )?];
     store.commit_page(inline).await?;
     let owner = support::resource("one")?;
     let mut child = support::child_work(sweep.as_str(), &owner)?;
@@ -603,9 +656,8 @@ async fn dedicated_from_a_different_planned_root_cannot_claim_inline_source() ->
     let pool = state::pool(&database).await?;
     baseline(&store).await?;
     let (root_source, other_source, child) = mismatched_root_child(&store, &pool, 100).await?;
-    let child_source = inventory_engine::inventory::ownership_scope_bytes(
-        child.scope(), child.bindings(),
-    )?;
+    let child_source =
+        inventory_engine::inventory::ownership_scope_bytes(child.scope(), child.bindings())?;
     let member: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM inventory.scope_members WHERE account=$1 AND region=$2 AND scope_key=$3 AND child_scope=$4 AND member_id=$5 AND observed_sweep=$6 AND missing_complete<2)",
     ).bind("123456789012").bind("us-west-2").bind(&other_source)
@@ -614,7 +666,11 @@ async fn dedicated_from_a_different_planned_root_cannot_claim_inline_source() ->
     assert!(member);
     assert_ne!(root_source, other_source);
     let mut page = support::page(child, Vec::new(), true, None, 102);
-    page.tags = vec![dedicated("one", TagCoverage::Complete, &[("owner", "wrong-root")])?];
+    page.tags = vec![dedicated(
+        "one",
+        TagCoverage::Complete,
+        &[("owner", "wrong-root")],
+    )?];
     store.commit_page(page).await?;
     let (observation_scope, dedicated_scope, dedicated_sweep):
         (Vec<u8>, Option<Vec<u8>>, String) = sqlx::query_as(
@@ -623,16 +679,36 @@ async fn dedicated_from_a_different_planned_root_cannot_claim_inline_source() ->
     assert_eq!(observation_scope, root_source);
     assert_eq!(dedicated_scope, None);
     assert_eq!(dedicated_sweep, "");
-    assert_eq!(seen(&pool).await?, expected("complete", "", "", &[("owner", "inline")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "", "", &[("owner", "inline")])
+    );
     sweep(
-        &store, "verified-recovery", Order::InlineFirst,
-        Some(dedicated("one", TagCoverage::Complete, &[("owner", "recovered")])?),
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "later-inline")])?],
+        &store,
+        "verified-recovery",
+        Order::InlineFirst,
+        Some(dedicated(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "recovered")],
+        )?),
+        vec![snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "later-inline")],
+        )?],
         200,
-    ).await?;
-    assert_eq!(seen(&pool).await?, expected(
-        "complete", "complete", "verified-recovery", &[("owner", "recovered")],
-    ));
+    )
+    .await?;
+    assert_eq!(
+        seen(&pool).await?,
+        expected(
+            "complete",
+            "complete",
+            "verified-recovery",
+            &[("owner", "recovered")],
+        )
+    );
     Ok(())
 }
 
@@ -706,7 +782,17 @@ async fn given_prior_shape_database_with_legacy_tags_when_reopened_then_only_tag
 async fn provenance_full(
     pool: &PgPool,
     id: &str,
-) -> TestResult<(String, String, String, String, String, String, Option<i64>, i64, Option<i64>)> {
+) -> TestResult<(
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    Option<i64>,
+    i64,
+    Option<i64>,
+)> {
     Ok(sqlx::query_as(
         "SELECT selected_source,inline_sweep,dedicated_sweep,payload_source,payload_sweep,coverage,selected_observed_at,observed_at,last_complete_at FROM inventory.tag_observations WHERE id=$1",
     )
@@ -722,13 +808,17 @@ async fn seen_for(pool: &PgPool, id: &str) -> TestResult<Seen> {
         .bind(id)
         .fetch_one(pool)
         .await?;
-    let pairs = sqlx::query_as(
-        "SELECT tag_key,tag_value FROM inventory.tags WHERE id=$1 ORDER BY tag_key",
-    )
-    .bind(id)
-    .fetch_all(pool)
-    .await?;
-    Ok(Seen { coverage, dedicated_coverage, dedicated_sweep, pairs })
+    let pairs =
+        sqlx::query_as("SELECT tag_key,tag_value FROM inventory.tags WHERE id=$1 ORDER BY tag_key")
+            .bind(id)
+            .fetch_all(pool)
+            .await?;
+    Ok(Seen {
+        coverage,
+        dedicated_coverage,
+        dedicated_sweep,
+        pairs,
+    })
 }
 
 async fn commit_tag_page(
@@ -740,10 +830,14 @@ async fn commit_tag_page(
     state::commit_resources(
         store,
         sweep,
-        vec![support::observation("one", "value-one")?, support::observation("two", "value-two")?],
+        vec![
+            support::observation("one", "value-one")?,
+            support::observation("two", "value-two")?,
+        ],
         tags,
         at,
-    ).await?;
+    )
+    .await?;
     Ok(())
 }
 
@@ -756,12 +850,10 @@ async fn observation_times(pool: &PgPool, id: &str) -> TestResult<(i64, i64)> {
     .await?)
 }
 
-
-
-
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn equal_page_watermark_persists_authenticated_selected_sweep_and_rejects_older_page() -> TestResult {
+async fn equal_page_watermark_persists_authenticated_selected_sweep_and_rejects_older_page()
+-> TestResult {
     let (database, store) = support::fixture().await?;
     let pool = state::pool(&database).await?;
     baseline(&store).await?;
@@ -769,42 +861,89 @@ async fn equal_page_watermark_persists_authenticated_selected_sweep_and_rejects_
         &store,
         "listing-page",
         vec![support::observation("one", "listing")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "inline-100")])?
-            .with_observed_at_ms(100)?],
+        vec![
+            snapshot("one", TagCoverage::Complete, &[("owner", "inline-100")])?
+                .with_observed_at_ms(100)?,
+        ],
         100,
     )
     .await?;
     state::commit_tags(
         &store,
         "different-page",
-        vec![dedicated("one", TagCoverage::Complete, &[("owner", "detail-101")])?
-            .with_observed_at_ms(101)?
-            .with_observed_sweep(ResourceId::parse("authenticated-detail-sweep")?)],
+        vec![
+            dedicated("one", TagCoverage::Complete, &[("owner", "detail-101")])?
+                .with_observed_at_ms(101)?
+                .with_observed_sweep(ResourceId::parse("authenticated-detail-sweep")?),
+        ],
         100,
     )
     .await?;
-    let (selected_sweep,): (String,) = sqlx::query_as(
-        "SELECT selected_sweep FROM inventory.tag_observations WHERE id='one'",
-    ).fetch_one(&pool).await?;
+    let (selected_sweep,): (String,) =
+        sqlx::query_as("SELECT selected_sweep FROM inventory.tag_observations WHERE id='one'")
+            .fetch_one(&pool)
+            .await?;
     assert_eq!(selected_sweep, "authenticated-detail-sweep");
-    assert_eq!(seen(&pool).await?, expected("complete", "complete", "authenticated-detail-sweep", &[("owner", "detail-101")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected(
+            "complete",
+            "complete",
+            "authenticated-detail-sweep",
+            &[("owner", "detail-101")]
+        )
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("dedicated".into(), "listing-page".into(), "authenticated-detail-sweep".into(), "dedicated".into(), "authenticated-detail-sweep".into(), "complete".into(), Some(101), 100, Some(101)),
+        (
+            "dedicated".into(),
+            "listing-page".into(),
+            "authenticated-detail-sweep".into(),
+            "dedicated".into(),
+            "authenticated-detail-sweep".into(),
+            "complete".into(),
+            Some(101),
+            100,
+            Some(101)
+        ),
     );
     state::commit_resources(
         &store,
         "old-replay",
         vec![support::observation("one", "stale-page")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "old-page-event-102")])?
-            .with_observed_at_ms(102)?],
+        vec![
+            snapshot(
+                "one",
+                TagCoverage::Complete,
+                &[("owner", "old-page-event-102")],
+            )?
+            .with_observed_at_ms(102)?,
+        ],
         99,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "complete", "authenticated-detail-sweep", &[("owner", "detail-101")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected(
+            "complete",
+            "complete",
+            "authenticated-detail-sweep",
+            &[("owner", "detail-101")]
+        )
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("dedicated".into(), "listing-page".into(), "authenticated-detail-sweep".into(), "dedicated".into(), "authenticated-detail-sweep".into(), "complete".into(), Some(101), 100, Some(101)),
+        (
+            "dedicated".into(),
+            "listing-page".into(),
+            "authenticated-detail-sweep".into(),
+            "dedicated".into(),
+            "authenticated-detail-sweep".into(),
+            "complete".into(),
+            Some(101),
+            100,
+            Some(101)
+        ),
     );
     pool.close().await;
     store.close().await;
@@ -814,7 +953,8 @@ async fn equal_page_watermark_persists_authenticated_selected_sweep_and_rejects_
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn same_sweep_earlier_dedicated_keeps_high_water_and_rejects_equal_time_stale_sweep() -> TestResult {
+async fn same_sweep_earlier_dedicated_keeps_high_water_and_rejects_equal_time_stale_sweep()
+-> TestResult {
     let (database, store) = support::fixture().await?;
     let pool = state::pool(&database).await?;
     baseline(&store).await?;
@@ -822,130 +962,263 @@ async fn same_sweep_earlier_dedicated_keeps_high_water_and_rejects_equal_time_st
         &store,
         "s1",
         vec![support::observation("one", "v1")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "inline-100")])?],
+        vec![snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "inline-100")],
+        )?],
         100,
     )
     .await?;
     state::commit_tags(
         &store,
         "s1",
-        vec![dedicated("one", TagCoverage::Complete, &[ ("owner", "dedicated-99")])?
-            .with_observed_at_ms(99)?],
+        vec![
+            dedicated("one", TagCoverage::Complete, &[("owner", "dedicated-99")])?
+                .with_observed_at_ms(99)?,
+        ],
         99,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "complete", "s1", &[ ("owner", "dedicated-99") ]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "complete", "s1", &[("owner", "dedicated-99")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("dedicated".into(), "s1".into(), "s1".into(), "dedicated".into(), "s1".into(), "complete".into(), Some(99), 100, Some(99)),
+        (
+            "dedicated".into(),
+            "s1".into(),
+            "s1".into(),
+            "dedicated".into(),
+            "s1".into(),
+            "complete".into(),
+            Some(99),
+            100,
+            Some(99)
+        ),
     );
     state::commit_resources(
         &store,
         "s1",
         vec![support::observation("one", "same-sweep-newer-event")?],
-        vec![snapshot("one", TagCoverage::Complete, &[ ("owner", "event-101")])?
-            .with_observed_at_ms(101)?],
+        vec![
+            snapshot("one", TagCoverage::Complete, &[("owner", "event-101")])?
+                .with_observed_at_ms(101)?,
+        ],
         100,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "", "s1", &[ ("owner", "event-101") ]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "", "s1", &[("owner", "event-101")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("inline".into(), "s1".into(), "s1".into(), "inline".into(), "s1".into(), "complete".into(), Some(101), 100, Some(101)),
+        (
+            "inline".into(),
+            "s1".into(),
+            "s1".into(),
+            "inline".into(),
+            "s1".into(),
+            "complete".into(),
+            Some(101),
+            100,
+            Some(101)
+        ),
     );
     state::commit_resources(
         &store,
         "old-sweep",
         vec![support::observation("one", "stale-inline")?],
-        vec![snapshot("one", TagCoverage::Complete, &[ ("owner", "stale-inline-100")])?],
+        vec![snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "stale-inline-100")],
+        )?],
         100,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "complete", "s1", &[("owner", "dedicated-99")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "complete", "s1", &[("owner", "dedicated-99")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("dedicated".into(), "s1".into(), "s1".into(), "dedicated".into(), "s1".into(), "complete".into(), Some(99), 100, Some(99)),
+        (
+            "dedicated".into(),
+            "s1".into(),
+            "s1".into(),
+            "dedicated".into(),
+            "s1".into(),
+            "complete".into(),
+            Some(99),
+            100,
+            Some(99)
+        ),
     );
     state::commit_resources(
         &store,
         "old-sweep",
         vec![support::observation("one", "event-101-old-page")?],
-        vec![snapshot("one", TagCoverage::Complete, &[ ("owner", "stale-event-101")])?
-            .with_observed_at_ms(101)?],
+        vec![
+            snapshot(
+                "one",
+                TagCoverage::Complete,
+                &[("owner", "stale-event-101")],
+            )?
+            .with_observed_at_ms(101)?,
+        ],
         100,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "complete", "s1", &[ ("owner", "dedicated-99") ]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "complete", "s1", &[("owner", "dedicated-99")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("dedicated".into(), "s1".into(), "s1".into(), "dedicated".into(), "s1".into(), "complete".into(), Some(99), 100, Some(99)),
+        (
+            "dedicated".into(),
+            "s1".into(),
+            "s1".into(),
+            "dedicated".into(),
+            "s1".into(),
+            "complete".into(),
+            Some(99),
+            100,
+            Some(99)
+        ),
     );
     state::commit_resources(
         &store,
         "s2",
         vec![support::observation("one", "v-new-event")?],
-        vec![snapshot("one", TagCoverage::Complete, &[ ("owner", "event-101")])?
-            .with_observed_at_ms(101)?],
+        vec![
+            snapshot("one", TagCoverage::Complete, &[("owner", "event-101")])?
+                .with_observed_at_ms(101)?,
+        ],
         101,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "", "s1", &[("owner", "event-101")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "", "s1", &[("owner", "event-101")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("inline".into(), "s2".into(), "s1".into(), "inline".into(), "s2".into(), "complete".into(), Some(101), 101, Some(101)),
+        (
+            "inline".into(),
+            "s2".into(),
+            "s1".into(),
+            "inline".into(),
+            "s2".into(),
+            "complete".into(),
+            Some(101),
+            101,
+            Some(101)
+        ),
     );
     state::commit_tags(
         &store,
         "old-sweep",
-        vec![dedicated("one", TagCoverage::Complete, &[("owner", "stale-equal-101")])?],
+        vec![dedicated(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "stale-equal-101")],
+        )?],
         101,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "", "s1", &[("owner", "event-101")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "", "s1", &[("owner", "event-101")])
+    );
     state::commit_resources(
         &store,
         "old-sweep",
         vec![support::observation("one", "stale-inline")?],
-        vec![snapshot("one", TagCoverage::Complete, &[ ("owner", "stale-inline-100")])?],
+        vec![snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "stale-inline-100")],
+        )?],
         101,
     )
     .await?;
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("inline".into(), "s2".into(), "s1".into(), "inline".into(), "s2".into(), "complete".into(), Some(101), 101, Some(101)),
+        (
+            "inline".into(),
+            "s2".into(),
+            "s1".into(),
+            "inline".into(),
+            "s2".into(),
+            "complete".into(),
+            Some(101),
+            101,
+            Some(101)
+        ),
     );
     state::commit_resources(
         &store,
         "s2",
         vec![support::observation("one", "event-highwater")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "later-event-99")])?
-            .with_observed_at_ms(99)?],
+        vec![
+            snapshot("one", TagCoverage::Complete, &[("owner", "later-event-99")])?
+                .with_observed_at_ms(99)?,
+        ],
         101,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "", "s1", &[("owner", "event-101")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "", "s1", &[("owner", "event-101")])
+    );
     state::commit_resources(
         &store,
         "s3",
         vec![support::observation("one", "later-selected-event")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "event-102")])?
-            .with_observed_at_ms(102)?],
+        vec![
+            snapshot("one", TagCoverage::Complete, &[("owner", "event-102")])?
+                .with_observed_at_ms(102)?,
+        ],
         101,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "", "s1", &[("owner", "event-102")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "", "s1", &[("owner", "event-102")])
+    );
 
     state::commit_tags(
         &store,
         "s2",
-        vec![dedicated("one", TagCoverage::Complete, &[("owner", "newer-101")])?],
+        vec![dedicated(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "newer-101")],
+        )?],
         101,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "complete", "s2", &[("owner", "newer-101")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "complete", "s2", &[("owner", "newer-101")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("dedicated".into(), "s2".into(), "s2".into(), "inline".into(), "s2".into(), "complete".into(), Some(101), 101, Some(101)),
+        (
+            "dedicated".into(),
+            "s2".into(),
+            "s2".into(),
+            "inline".into(),
+            "s2".into(),
+            "complete".into(),
+            Some(101),
+            101,
+            Some(101)
+        ),
     );
     pool.close().await;
     store.close().await;
@@ -953,10 +1226,10 @@ async fn same_sweep_earlier_dedicated_keeps_high_water_and_rejects_equal_time_st
     Ok(())
 }
 
-
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn failed_later_sweep_retains_prior_payload_identity_until_successful_recovery() -> TestResult {
+async fn failed_later_sweep_retains_prior_payload_identity_until_successful_recovery() -> TestResult
+{
     let (database, store) = support::fixture().await?;
     let pool = state::pool(&database).await?;
     baseline(&store).await?;
@@ -964,14 +1237,22 @@ async fn failed_later_sweep_retains_prior_payload_identity_until_successful_reco
         &store,
         "s1",
         vec![support::observation("one", "v1")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "payload-s1")])?],
+        vec![snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "payload-s1")],
+        )?],
         100,
     )
     .await?;
     state::commit_tags(
         &store,
         "s1",
-        vec![dedicated("one", TagCoverage::Complete, &[("owner", "payload-s1")])?],
+        vec![dedicated(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "payload-s1")],
+        )?],
         100,
     )
     .await?;
@@ -982,22 +1263,52 @@ async fn failed_later_sweep_retains_prior_payload_identity_until_successful_reco
         200,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("failed", "failed", "s2", &[("owner", "payload-s1")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("failed", "failed", "s2", &[("owner", "payload-s1")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("dedicated".into(), "s1".into(), "s2".into(), "dedicated".into(), "s1".into(), "failed".into(), Some(200), 200, Some(100)),
+        (
+            "dedicated".into(),
+            "s1".into(),
+            "s2".into(),
+            "dedicated".into(),
+            "s1".into(),
+            "failed".into(),
+            Some(200),
+            200,
+            Some(100)
+        ),
     );
     state::commit_tags(
         &store,
         "s3",
-        vec![dedicated("one", TagCoverage::Complete, &[("owner", "payload-s3")])?],
+        vec![dedicated(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "payload-s3")],
+        )?],
         300,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "complete", "s3", &[("owner", "payload-s3")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "complete", "s3", &[("owner", "payload-s3")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("dedicated".into(), "s1".into(), "s3".into(), "dedicated".into(), "s3".into(), "complete".into(), Some(300), 300, Some(300)),
+        (
+            "dedicated".into(),
+            "s1".into(),
+            "s3".into(),
+            "dedicated".into(),
+            "s3".into(),
+            "complete".into(),
+            Some(300),
+            300,
+            Some(300)
+        ),
     );
     pool.close().await;
     store.close().await;
@@ -1015,23 +1326,50 @@ async fn late_inline_after_failed_dedicated_cannot_replace_newer_complete_payloa
         &store,
         "s1",
         vec![support::observation("one", "v1")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "fresh-250")])?],
+        vec![snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "fresh-250")],
+        )?],
         250,
     )
     .await?;
-    state::commit_tags(&store, "s2", vec![dedicated("one", TagCoverage::Failed, &[])?], 300).await?;
+    state::commit_tags(
+        &store,
+        "s2",
+        vec![dedicated("one", TagCoverage::Failed, &[])?],
+        300,
+    )
+    .await?;
     state::commit_resources(
         &store,
         "s2",
         vec![support::observation("one", "late-resource")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "stale-240")])?],
+        vec![snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "stale-240")],
+        )?],
         240,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("failed", "failed", "s2", &[("owner", "fresh-250")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("failed", "failed", "s2", &[("owner", "fresh-250")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("dedicated".into(), "".into(), "s2".into(), "inline".into(), "s1".into(), "failed".into(), Some(300), 300, Some(250)),
+        (
+            "dedicated".into(),
+            "".into(),
+            "s2".into(),
+            "inline".into(),
+            "s1".into(),
+            "failed".into(),
+            Some(300),
+            300,
+            Some(250)
+        ),
     );
     pool.close().await;
     store.close().await;
@@ -1041,7 +1379,8 @@ async fn late_inline_after_failed_dedicated_cannot_replace_newer_complete_payloa
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn failed_dedicated_then_older_inline_keeps_payload_but_newer_inline_recovers() -> TestResult {
+async fn failed_dedicated_then_older_inline_keeps_payload_but_newer_inline_recovers() -> TestResult
+{
     let (database, store) = support::fixture().await?;
     let pool = state::pool(&database).await?;
     baseline(&store).await?;
@@ -1049,7 +1388,11 @@ async fn failed_dedicated_then_older_inline_keeps_payload_but_newer_inline_recov
         &store,
         "s1",
         vec![support::observation("one", "v1")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "fresh-250")])?],
+        vec![snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "fresh-250")],
+        )?],
         250,
     )
     .await?;
@@ -1064,29 +1407,59 @@ async fn failed_dedicated_then_older_inline_keeps_payload_but_newer_inline_recov
         &store,
         "s2",
         vec![support::observation("one", "stale-resource")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "stale-240")])?
-            .with_observed_at_ms(240)?],
+        vec![
+            snapshot("one", TagCoverage::Complete, &[("owner", "stale-240")])?
+                .with_observed_at_ms(240)?,
+        ],
         310,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("failed", "failed", "s2", &[("owner", "fresh-250")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("failed", "failed", "s2", &[("owner", "fresh-250")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("dedicated".into(), "".into(), "s2".into(), "inline".into(), "s1".into(), "failed".into(), Some(300), 310, Some(250)),
+        (
+            "dedicated".into(),
+            "".into(),
+            "s2".into(),
+            "inline".into(),
+            "s1".into(),
+            "failed".into(),
+            Some(300),
+            310,
+            Some(250)
+        ),
     );
     state::commit_resources(
         &store,
         "s3",
         vec![support::observation("one", "recovered-resource")?],
-        vec![snapshot("one", TagCoverage::Complete, &[ ("owner", "recovered-320")])?
-            .with_observed_at_ms(320)?],
+        vec![
+            snapshot("one", TagCoverage::Complete, &[("owner", "recovered-320")])?
+                .with_observed_at_ms(320)?,
+        ],
         320,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "failed", "s3", &[("owner", "recovered-320")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "failed", "s3", &[("owner", "recovered-320")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("inline".into(), "s3".into(), "s2".into(), "inline".into(), "s3".into(), "complete".into(), Some(320), 320, Some(320)),
+        (
+            "inline".into(),
+            "s3".into(),
+            "s2".into(),
+            "inline".into(),
+            "s3".into(),
+            "complete".into(),
+            Some(320),
+            320,
+            Some(320)
+        ),
     );
     pool.close().await;
     store.close().await;
@@ -1104,7 +1477,11 @@ async fn equal_time_across_sweeps_stays_stale_and_newer_event_time_can_advance()
         &store,
         "s1",
         vec![support::observation("one", "v1")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "first")])?],
+        vec![snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "first")],
+        )?],
         200,
     )
     .await?;
@@ -1112,8 +1489,14 @@ async fn equal_time_across_sweeps_stays_stale_and_newer_event_time_can_advance()
         &store,
         "s1",
         vec![support::observation("one", "same-sweep")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "same-sweep-conflict")])?
-            .with_observed_at_ms(200)?],
+        vec![
+            snapshot(
+                "one",
+                TagCoverage::Complete,
+                &[("owner", "same-sweep-conflict")],
+            )?
+            .with_observed_at_ms(200)?,
+        ],
         200,
     )
     .await?;
@@ -1121,8 +1504,14 @@ async fn equal_time_across_sweeps_stays_stale_and_newer_event_time_can_advance()
         &store,
         "s2",
         vec![support::observation("one", "v2")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "same-time-conflict")])?
-            .with_observed_at_ms(200)?],
+        vec![
+            snapshot(
+                "one",
+                TagCoverage::Complete,
+                &[("owner", "same-time-conflict")],
+            )?
+            .with_observed_at_ms(200)?,
+        ],
         200,
     )
     .await?;
@@ -1130,32 +1519,70 @@ async fn equal_time_across_sweeps_stays_stale_and_newer_event_time_can_advance()
         &store,
         "s2",
         vec![support::observation("one", "v2-later-event")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "older-selected-time")])?
-            .with_observed_at_ms(199)?],
+        vec![
+            snapshot(
+                "one",
+                TagCoverage::Complete,
+                &[("owner", "older-selected-time")],
+            )?
+            .with_observed_at_ms(199)?,
+        ],
         200,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "", "", &[("owner", "first")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "", "", &[("owner", "first")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("inline".into(), "s1".into(), "".into(), "inline".into(), "s1".into(), "complete".into(), Some(200), 200, Some(200)),
+        (
+            "inline".into(),
+            "s1".into(),
+            "".into(),
+            "inline".into(),
+            "s1".into(),
+            "complete".into(),
+            Some(200),
+            200,
+            Some(200)
+        ),
     );
     state::commit_resources(
         &store,
         "s3",
         vec![support::observation("one", "v3")?],
-        vec![snapshot("one", TagCoverage::Complete, &[("owner", "later-event")])?],
+        vec![snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "later-event")],
+        )?],
         203,
     )
     .await?;
-    assert_eq!(seen(&pool).await?, expected("complete", "", "s1", &[("owner", "later-event")]));
+    assert_eq!(
+        seen(&pool).await?,
+        expected("complete", "", "s1", &[("owner", "later-event")])
+    );
     assert_eq!(
         provenance_full(&pool, "one").await?,
-        ("inline".into(), "s3".into(), "".into(), "inline".into(), "s3".into(), "complete".into(), Some(203), 203, Some(203)),
+        (
+            "inline".into(),
+            "s3".into(),
+            "".into(),
+            "inline".into(),
+            "s3".into(),
+            "complete".into(),
+            Some(203),
+            203,
+            Some(203)
+        ),
     );
     let (selected_sweep, payload_sweep): (String, String) = sqlx::query_as(
         "SELECT selected_sweep,payload_sweep FROM inventory.tag_observations WHERE id='one'",
-    ).fetch_one(&pool).await?;
+    )
+    .fetch_one(&pool)
+    .await?;
     assert_eq!((selected_sweep, payload_sweep), ("s3".into(), "s3".into()));
     pool.close().await;
     store.close().await;
@@ -1165,22 +1592,38 @@ async fn equal_time_across_sweeps_stays_stale_and_newer_event_time_can_advance()
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
-async fn stale_page_cannot_replace_newer_tags_and_recovery_is_key_local_after_reopen() -> TestResult {
+async fn stale_page_cannot_replace_newer_tags_and_recovery_is_key_local_after_reopen() -> TestResult
+{
     let (database, store) = support::fixture().await?;
     let pool = state::pool(&database).await?;
     baseline(&store).await?;
     commit_tag_page(
-        &store, "seed-tags", 150,
+        &store,
+        "seed-tags",
+        150,
         vec![
             snapshot("one", TagCoverage::Complete, &[("owner", "older-one")])?,
             snapshot("two", TagCoverage::Complete, &[("owner", "stable-two")])?,
         ],
-    ).await?;
+    )
+    .await?;
     commit_tag_page(
-        &store, "latest-one", 200,
-        vec![dedicated("one", TagCoverage::Complete, &[("owner", "latest-one")])?],
-    ).await?;
-    let latest_one = expected("complete", "complete", "latest-one", &[("owner", "latest-one")]);
+        &store,
+        "latest-one",
+        200,
+        vec![dedicated(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "latest-one")],
+        )?],
+    )
+    .await?;
+    let latest_one = expected(
+        "complete",
+        "complete",
+        "latest-one",
+        &[("owner", "latest-one")],
+    );
     let stable_two = expected("complete", "", "", &[("owner", "stable-two")]);
     assert_eq!(seen_for(&pool, "one").await?, latest_one);
     assert_eq!(seen_for(&pool, "two").await?, stable_two);
@@ -1188,29 +1631,43 @@ async fn stale_page_cannot_replace_newer_tags_and_recovery_is_key_local_after_re
     assert_eq!(observation_times(&pool, "two").await?, (150, 150));
 
     commit_tag_page(
-        &store, "mixed-late", 175,
+        &store,
+        "mixed-late",
+        175,
         vec![
             dedicated("one", TagCoverage::Complete, &[("owner", "stale-one")])?,
             snapshot("two", TagCoverage::Complete, &[("owner", "fresh-two")])?,
         ],
-    ).await?;
+    )
+    .await?;
     assert_eq!(seen_for(&pool, "one").await?, latest_one);
-    assert_eq!(seen_for(&pool, "two").await?, expected("complete", "", "", &[("owner", "fresh-two")]));
+    assert_eq!(
+        seen_for(&pool, "two").await?,
+        expected("complete", "", "", &[("owner", "fresh-two")])
+    );
     assert_eq!(observation_times(&pool, "one").await?, (200, 200));
     assert_eq!(observation_times(&pool, "two").await?, (175, 175));
 
     commit_tag_page(
-        &store, "recovery", 250,
+        &store,
+        "recovery",
+        250,
         vec![
             dedicated("one", TagCoverage::Complete, &[("owner", "recovered-one")])?,
             snapshot("two", TagCoverage::Complete, &[("owner", "recovered-two")])?,
         ],
-    ).await?;
+    )
+    .await?;
     store.close().await;
     let reopened = support::reopen(&database).await?;
     assert_eq!(
         seen_for(&pool, "one").await?,
-        expected("complete", "complete", "recovery", &[("owner", "recovered-one")]),
+        expected(
+            "complete",
+            "complete",
+            "recovery",
+            &[("owner", "recovered-one")]
+        ),
     );
     assert_eq!(
         seen_for(&pool, "two").await?,
@@ -1223,4 +1680,3 @@ async fn stale_page_cannot_replace_newer_tags_and_recovery_is_key_local_after_re
     database.finish().await?;
     Ok(())
 }
-

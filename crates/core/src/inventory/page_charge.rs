@@ -436,7 +436,9 @@ pub fn encode_scope_key(scope: &ScopeKey) -> Result<Vec<u8>, PageChargeError> {
         }
     }
     let mut encoded = Vec::new();
-    encoded.try_reserve_exact(size.bytes).map_err(|_| PageChargeError::Identity)?;
+    encoded
+        .try_reserve_exact(size.bytes)
+        .map_err(|_| PageChargeError::Identity)?;
     for part in scope_parts(scope) {
         put_scope_text(&mut encoded, part)?;
     }

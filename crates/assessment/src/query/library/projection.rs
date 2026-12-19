@@ -149,8 +149,21 @@ pub struct SubjectFieldPath {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum StateExtractor {
     Text,
-    StringLabel { path: Box<[FieldId]>, true_value: &'static str, true_label: &'static str, false_value: &'static str, false_label: &'static str },
-    NamedStringLabel { parent_map_path: Box<[FieldId]>, field_name: &'static str, true_value: &'static str, true_label: &'static str, false_value: &'static str, false_label: &'static str },
+    StringLabel {
+        path: Box<[FieldId]>,
+        true_value: &'static str,
+        true_label: &'static str,
+        false_value: &'static str,
+        false_label: &'static str,
+    },
+    NamedStringLabel {
+        parent_map_path: Box<[FieldId]>,
+        field_name: &'static str,
+        true_value: &'static str,
+        true_label: &'static str,
+        false_value: &'static str,
+        false_label: &'static str,
+    },
     EipAssociation {
         association_id: Box<[FieldId]>,
         instance_id: Box<[FieldId]>,
@@ -162,9 +175,12 @@ impl SubjectFieldPath {
     /// The path must identify a catalog-typed field in the selected subject's
     /// native schema. The capture validates its type before projection.
     pub fn new(subject: Subject, path: Vec<FieldId>) -> Self {
-        Self { subject, path: path.into_boxed_slice(), extractor: StateExtractor::Text }
+        Self {
+            subject,
+            path: path.into_boxed_slice(),
+            extractor: StateExtractor::Text,
+        }
     }
-
 
     pub fn queue_fifo(path: Vec<FieldId>) -> Self {
         Self::string_label(Subject::Queues, path, "true", "fifo", "false", "standard")
@@ -177,8 +193,10 @@ impl SubjectFieldPath {
             extractor: StateExtractor::NamedStringLabel {
                 parent_map_path: parent_map_path.into_boxed_slice(),
                 field_name: "FifoTopic",
-                true_value: "true", true_label: "fifo",
-                false_value: "false", false_label: "standard",
+                true_value: "true",
+                true_label: "fifo",
+                false_value: "false",
+                false_label: "standard",
             },
         }
     }
@@ -195,11 +213,14 @@ impl SubjectFieldPath {
             subject,
             path: Box::new([]),
             extractor: StateExtractor::StringLabel {
-                path: path.into_boxed_slice(), true_value, true_label, false_value, false_label,
+                path: path.into_boxed_slice(),
+                true_value,
+                true_label,
+                false_value,
+                false_label,
             },
         }
     }
-
 
     pub fn eip_association(
         association_id: Vec<FieldId>,
@@ -217,8 +238,12 @@ impl SubjectFieldPath {
         }
     }
 
-    pub const fn subject(&self) -> Subject { self.subject }
-    pub fn path(&self) -> &[FieldId] { &self.path }
+    pub const fn subject(&self) -> Subject {
+        self.subject
+    }
+    pub fn path(&self) -> &[FieldId] {
+        &self.path
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,13 +284,26 @@ pub struct CapturedScope {
 
 impl CapturedScope {
     pub fn new(account: AccountId, region: Region, kind: Kind, coverage: CapturedCoverage) -> Self {
-        Self { account, region, kind, coverage }
+        Self {
+            account,
+            region,
+            kind,
+            coverage,
+        }
     }
 
-    pub fn account(&self) -> &AccountId { &self.account }
-    pub fn region(&self) -> &Region { &self.region }
-    pub fn kind(&self) -> &Kind { &self.kind }
-    pub const fn coverage(&self) -> CapturedCoverage { self.coverage }
+    pub fn account(&self) -> &AccountId {
+        &self.account
+    }
+    pub fn region(&self) -> &Region {
+        &self.region
+    }
+    pub fn kind(&self) -> &Kind {
+        &self.kind
+    }
+    pub const fn coverage(&self) -> CapturedCoverage {
+        self.coverage
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -277,12 +315,22 @@ pub struct CapturedResource {
 
 impl CapturedResource {
     pub fn new(key: ResourceKey, record: Record, detail: CapturedDetail) -> Self {
-        Self { key, record, detail }
+        Self {
+            key,
+            record,
+            detail,
+        }
     }
 
-    pub fn key(&self) -> &ResourceKey { &self.key }
-    pub fn record(&self) -> &Record { &self.record }
-    pub const fn detail(&self) -> CapturedDetail { self.detail }
+    pub fn key(&self) -> &ResourceKey {
+        &self.key
+    }
+    pub fn record(&self) -> &Record {
+        &self.record
+    }
+    pub const fn detail(&self) -> CapturedDetail {
+        self.detail
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -309,14 +357,30 @@ impl CapturedInventory {
         validate_subject_fields(&schemas, &subject_fields)?;
         let scopes = canonical_scopes(scopes)?;
         validate_resources(&schemas, &scopes, &resources)?;
-        Ok(Self { contract, schemas, subject_fields, scopes, resources })
+        Ok(Self {
+            contract,
+            schemas,
+            subject_fields,
+            scopes,
+            resources,
+        })
     }
 
-    pub fn contract(&self) -> &NativeReadContract { &self.contract }
-    pub fn schemas(&self) -> &[Arc<KindSchema>] { &self.schemas }
-    pub fn subject_fields(&self) -> &[SubjectFieldPath] { &self.subject_fields }
-    pub fn scopes(&self) -> &[CapturedScope] { &self.scopes }
-    pub fn resources(&self) -> &[CapturedResource] { &self.resources }
+    pub fn contract(&self) -> &NativeReadContract {
+        &self.contract
+    }
+    pub fn schemas(&self) -> &[Arc<KindSchema>] {
+        &self.schemas
+    }
+    pub fn subject_fields(&self) -> &[SubjectFieldPath] {
+        &self.subject_fields
+    }
+    pub fn scopes(&self) -> &[CapturedScope] {
+        &self.scopes
+    }
+    pub fn resources(&self) -> &[CapturedResource] {
+        &self.resources
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -335,13 +399,26 @@ pub struct ScopeCoverage {
 
 impl ScopeCoverage {
     pub fn new(account: AccountId, region: Region, kind: Kind, status: ScopeStatus) -> Self {
-        Self { account, region, kind, status }
+        Self {
+            account,
+            region,
+            kind,
+            status,
+        }
     }
 
-    pub fn account(&self) -> &AccountId { &self.account }
-    pub fn region(&self) -> &Region { &self.region }
-    pub fn kind(&self) -> &Kind { &self.kind }
-    pub const fn status(&self) -> ScopeStatus { self.status }
+    pub fn account(&self) -> &AccountId {
+        &self.account
+    }
+    pub fn region(&self) -> &Region {
+        &self.region
+    }
+    pub fn kind(&self) -> &Kind {
+        &self.kind
+    }
+    pub const fn status(&self) -> ScopeStatus {
+        self.status
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -358,7 +435,9 @@ impl CoverageReport {
         Ok(Self { scopes })
     }
 
-    pub fn scopes(&self) -> &[ScopeCoverage] { &self.scopes }
+    pub fn scopes(&self) -> &[ScopeCoverage] {
+        &self.scopes
+    }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(flux, flux::reflect)]
@@ -379,15 +458,24 @@ pub struct Projection {
 }
 
 impl Projection {
-    pub fn tables(&self) -> &SnapshotTables { &self.tables }
-    pub fn coverage(&self) -> &CoverageReport { &self.coverage }
-    pub fn into_parts(self) -> (SnapshotTables, CoverageReport) { (self.tables, self.coverage) }
+    pub fn tables(&self) -> &SnapshotTables {
+        &self.tables
+    }
+    pub fn coverage(&self) -> &CoverageReport {
+        &self.coverage
+    }
+    pub fn into_parts(self) -> (SnapshotTables, CoverageReport) {
+        (self.tables, self.coverage)
+    }
 }
 
 pub struct CapturedProjection;
 
 impl CapturedProjection {
-    pub fn project(capture: &CapturedInventory, subject: Subject) -> Result<Projection, ProjectionError> {
+    pub fn project(
+        capture: &CapturedInventory,
+        subject: Subject,
+    ) -> Result<Projection, ProjectionError> {
         let state_field = subject_path(capture, subject)?;
         reject_unsupported_details(capture, subject)?;
         let coverage = coverage_report(capture, subject)?;
@@ -401,12 +489,19 @@ impl CapturedProjection {
     }
 }
 
-fn reject_unsupported_details(capture: &CapturedInventory, subject: Subject) -> Result<(), ProjectionError> {
+fn reject_unsupported_details(
+    capture: &CapturedInventory,
+    subject: Subject,
+) -> Result<(), ProjectionError> {
     let unsupported = capture.resources.iter().any(|resource| {
         decision::subject_kind_matches(subject, &resource.key.kind)
             && matches!(resource.detail, CapturedDetail::Unsupported)
     });
-    if unsupported { Err(ProjectionError::UnsupportedDetail) } else { Ok(()) }
+    if unsupported {
+        Err(ProjectionError::UnsupportedDetail)
+    } else {
+        Ok(())
+    }
 }
 
 fn canonical_resources(
@@ -414,17 +509,26 @@ fn canonical_resources(
     subject: Subject,
 ) -> Result<Vec<&CapturedResource>, ProjectionError> {
     let mut ordered = Vec::new();
-    ordered.try_reserve(capture.resources.len()).map_err(|_| ProjectionError::Allocation)?;
-    ordered.extend(capture.resources.iter().filter(|resource| {
-        decision::subject_kind_matches(subject, &resource.key.kind)
-    }));
+    ordered
+        .try_reserve(capture.resources.len())
+        .map_err(|_| ProjectionError::Allocation)?;
+    ordered.extend(
+        capture
+            .resources
+            .iter()
+            .filter(|resource| decision::subject_kind_matches(subject, &resource.key.kind)),
+    );
     ordered.sort_unstable_by(|left, right| left.key.cmp(&right.key));
     let mut unique: Vec<&CapturedResource> = Vec::new();
-    unique.try_reserve(ordered.len()).map_err(|_| ProjectionError::Allocation)?;
+    unique
+        .try_reserve(ordered.len())
+        .map_err(|_| ProjectionError::Allocation)?;
     for resource in ordered {
         let prior = unique.last().copied();
         let same_identity = prior.is_some_and(|value| value.key == resource.key);
-        let same_payload = prior.is_some_and(|value| value.record == resource.record && value.detail == resource.detail);
+        let same_payload = prior.is_some_and(|value| {
+            value.record == resource.record && value.detail == resource.detail
+        });
         if !decision::identity_repeat_is_consistent(same_identity, same_payload) {
             return Err(ProjectionError::ConflictingIdentity);
         }
@@ -443,16 +547,41 @@ fn project_rows(
     resources: &[&CapturedResource],
 ) -> Result<Vec<Vec<Scalar>>, ProjectionError> {
     let mut rows = Vec::new();
-    rows.try_reserve(resources.len()).map_err(|_| ProjectionError::Allocation)?;
-    let contract_valid = validate_contract(&capture.contract).is_ok();
+    rows.try_reserve(resources.len())
+        .map_err(|_| ProjectionError::Allocation)?;
+    let contract_valid = validate_contract(&capture.contract).map(|()| true)?;
     let identity_consistent = true;
+    let mut scope_cache: Vec<Option<bool>> = Vec::new();
+    scope_cache
+        .try_reserve_exact(capture.scopes.len())
+        .map_err(|_| ProjectionError::Allocation)?;
+    scope_cache.resize(capture.scopes.len(), None);
     for resource in resources.iter().copied() {
         let key = &resource.key;
         let subject_match = decision::subject_kind_matches(subject, &key.kind);
-        let _scope = find_scope(&capture.scopes, key).ok_or(ProjectionError::MissingScope)?;
-        let scope_complete = coverage.is_complete_for(subject, Some(key.account.as_str()), Some(key.region.as_str()));
-        let detail_supported = matches!(resource.detail, CapturedDetail::Complete | CapturedDetail::Missing(_));
-        let safe = decision::projection_is_safe(subject_match, contract_valid, scope_complete, identity_consistent, detail_supported);
+        let scope_index =
+            find_scope_index(&capture.scopes, key).ok_or(ProjectionError::MissingScope)?;
+        let cached = scope_cache
+            .get_mut(scope_index)
+            .ok_or(ProjectionError::MissingScope)?;
+        let scope_complete = *cached.get_or_insert_with(|| {
+            coverage.is_complete_for(
+                subject,
+                Some(key.account.as_str()),
+                Some(key.region.as_str()),
+            )
+        });
+        let detail_supported = matches!(
+            resource.detail,
+            CapturedDetail::Complete | CapturedDetail::Missing(_)
+        );
+        let safe = decision::projection_is_safe(
+            subject_match,
+            contract_valid,
+            scope_complete,
+            identity_consistent,
+            detail_supported,
+        );
         if safe {
             rows.push(project_row(resource, state_field)?);
         }
@@ -518,25 +647,40 @@ fn validate_capture_bytes(
 ) -> Result<(), ProjectionError> {
     let schema_bytes = schemas.iter().try_fold(0usize, |total, schema| {
         let columns = schema.columns().iter().try_fold(0usize, |bytes, column| {
-            bytes.checked_add(column.name().len()).ok_or(ProjectionError::Limit)
+            let path_bytes = column
+                .path()
+                .len()
+                .checked_mul(std::mem::size_of::<FieldId>())
+                .ok_or(ProjectionError::Limit)?;
+            bytes
+                .checked_add(column.name().len())
+                .and_then(|bytes| bytes.checked_add(path_bytes))
+                .ok_or(ProjectionError::Limit)
         })?;
-        total.checked_add(columns).ok_or(ProjectionError::Limit)
+        total
+            .checked_add(schema.kind().as_str().len())
+            .and_then(|total| total.checked_add(columns))
+            .ok_or(ProjectionError::Limit)
     })?;
     let scope_bytes = scopes.iter().try_fold(0usize, |total, scope| {
-        total.checked_add(scope.account.as_str().len())
+        total
+            .checked_add(scope.account.as_str().len())
             .and_then(|bytes| bytes.checked_add(scope.region.as_str().len()))
             .and_then(|bytes| bytes.checked_add(scope.kind.as_str().len()))
             .ok_or(ProjectionError::Limit)
     })?;
     let field_bytes = subject_fields.iter().try_fold(0usize, |total, field| {
-        total.checked_add(extractor_path_bytes(field)?).ok_or(ProjectionError::Limit)
+        total
+            .checked_add(extractor_path_bytes(field)?)
+            .ok_or(ProjectionError::Limit)
     })?;
     let bytes = resources.iter().try_fold(schema_bytes, |total, resource| {
         let record_bytes = resource.record.as_bytes().len();
         if record_bytes > inventory_core::record::MAX_RECORD_BYTES {
             return Err(ProjectionError::Limit);
         }
-        total.checked_add(resource.key.account.as_str().len())
+        total
+            .checked_add(resource.key.account.as_str().len())
             .and_then(|value| value.checked_add(resource.key.region.as_str().len()))
             .and_then(|value| value.checked_add(resource.key.kind.as_str().len()))
             .and_then(|value| value.checked_add(resource.key.id.as_str().len()))
@@ -544,7 +688,8 @@ fn validate_capture_bytes(
             .filter(|value| *value <= MAX_CAPTURED_BYTES)
             .ok_or(ProjectionError::Limit)
     })?;
-    bytes.checked_add(scope_bytes)
+    bytes
+        .checked_add(scope_bytes)
         .and_then(|value| value.checked_add(field_bytes))
         .filter(|value| *value <= MAX_CAPTURED_BYTES)
         .map(|_| ())
@@ -557,9 +702,18 @@ fn validate_contract(contract: &NativeReadContract) -> Result<(), ProjectionErro
         && contract.database_name.len() <= 128
         && contract.collation.len() <= 256
         && contract.collation_provider.len() <= 64
-        && contract.locale.as_ref().is_none_or(|value| value.len() <= 256)
-        && contract.collation_version.as_ref().is_none_or(|value| value.len() <= 256)
-        && contract.actual_collation_version.as_ref().is_none_or(|value| value.len() <= 256);
+        && contract
+            .locale
+            .as_ref()
+            .is_none_or(|value| value.len() <= 256)
+        && contract
+            .collation_version
+            .as_ref()
+            .is_none_or(|value| value.len() <= 256)
+        && contract
+            .actual_collation_version
+            .as_ref()
+            .is_none_or(|value| value.len() <= 256);
     if !strings_bounded
         || contract.endpoint_host.is_empty()
         || contract.endpoint_port == 0
@@ -577,7 +731,11 @@ fn validate_contract(contract: &NativeReadContract) -> Result<(), ProjectionErro
 
 fn validate_schemas(schemas: &[Arc<KindSchema>]) -> Result<(), ProjectionError> {
     for (index, schema) in schemas.iter().enumerate() {
-        if schemas.iter().skip(index.saturating_add(1)).any(|other| other.kind() == schema.kind()) {
+        if schemas
+            .iter()
+            .skip(index.saturating_add(1))
+            .any(|other| other.kind() == schema.kind())
+        {
             return Err(ProjectionError::DuplicateSchema);
         }
     }
@@ -589,27 +747,63 @@ fn validate_subject_fields(
     fields: &[SubjectFieldPath],
 ) -> Result<(), ProjectionError> {
     for (index, field) in fields.iter().enumerate() {
-        if fields.iter().skip(index.saturating_add(1)).any(|other| other.subject == field.subject) {
+        if fields
+            .iter()
+            .skip(index.saturating_add(1))
+            .any(|other| other.subject == field.subject)
+        {
             return Err(ProjectionError::InvalidSubjectField);
         }
-        let schema = schemas.iter().find(|schema| schema.kind().as_str() == field.subject.catalog_kind())
+        let schema = schemas
+            .iter()
+            .find(|schema| schema.kind().as_str() == field.subject.catalog_kind())
             .ok_or(ProjectionError::UnsupportedSchema)?;
         match &field.extractor {
-            StateExtractor::Text => validate_field_path(schema, &field.path, inventory_core::inventory::ScalarType::Text)?,
-            StateExtractor::StringLabel { path, .. } => validate_field_path(schema, path, inventory_core::inventory::ScalarType::Text)?,
-            StateExtractor::NamedStringLabel { parent_map_path, .. } => {
-                if field.subject != Subject::Topics || parent_map_path.as_ref() != [FieldId::new(2_003)?] {
+            StateExtractor::Text => validate_field_path(
+                schema,
+                &field.path,
+                inventory_core::inventory::ScalarType::Text,
+            )?,
+            StateExtractor::StringLabel { path, .. } => {
+                validate_field_path(schema, path, inventory_core::inventory::ScalarType::Text)?
+            }
+            StateExtractor::NamedStringLabel {
+                parent_map_path, ..
+            } => {
+                if field.subject != Subject::Topics
+                    || parent_map_path.as_ref() != [FieldId::new(2_003)?]
+                {
                     return Err(ProjectionError::InvalidSubjectField);
                 }
-                validate_field_path(schema, parent_map_path, inventory_core::inventory::ScalarType::Blob)?;
+                validate_field_path(
+                    schema,
+                    parent_map_path,
+                    inventory_core::inventory::ScalarType::Blob,
+                )?;
             }
-            StateExtractor::EipAssociation { association_id, instance_id, network_interface_id } => {
+            StateExtractor::EipAssociation {
+                association_id,
+                instance_id,
+                network_interface_id,
+            } => {
                 if field.subject != Subject::Addresses {
                     return Err(ProjectionError::InvalidSubjectField);
                 }
-                validate_field_path(schema, association_id, inventory_core::inventory::ScalarType::Text)?;
-                validate_field_path(schema, instance_id, inventory_core::inventory::ScalarType::Text)?;
-                validate_field_path(schema, network_interface_id, inventory_core::inventory::ScalarType::Text)?;
+                validate_field_path(
+                    schema,
+                    association_id,
+                    inventory_core::inventory::ScalarType::Text,
+                )?;
+                validate_field_path(
+                    schema,
+                    instance_id,
+                    inventory_core::inventory::ScalarType::Text,
+                )?;
+                validate_field_path(
+                    schema,
+                    network_interface_id,
+                    inventory_core::inventory::ScalarType::Text,
+                )?;
             }
         }
     }
@@ -619,19 +813,28 @@ fn validate_subject_fields(
 fn extractor_path_bytes(field: &SubjectFieldPath) -> Result<usize, ProjectionError> {
     let mut total = 0usize;
     let mut add = |path: &[FieldId]| -> Result<(), ProjectionError> {
-        let bytes = path.len().checked_mul(std::mem::size_of::<FieldId>()).ok_or(ProjectionError::Limit)?;
+        let bytes = path
+            .len()
+            .checked_mul(std::mem::size_of::<FieldId>())
+            .ok_or(ProjectionError::Limit)?;
         total = total.checked_add(bytes).ok_or(ProjectionError::Limit)?;
         Ok(())
     };
     match &field.extractor {
         StateExtractor::Text => add(&field.path)?,
         StateExtractor::StringLabel { path, .. } => add(path)?,
-        StateExtractor::EipAssociation { association_id, instance_id, network_interface_id } => {
+        StateExtractor::EipAssociation {
+            association_id,
+            instance_id,
+            network_interface_id,
+        } => {
             add(association_id)?;
             add(instance_id)?;
             add(network_interface_id)?;
         }
-        StateExtractor::NamedStringLabel { parent_map_path, .. } => add(parent_map_path)?,
+        StateExtractor::NamedStringLabel {
+            parent_map_path, ..
+        } => add(parent_map_path)?,
     }
     Ok(total)
 }
@@ -644,7 +847,11 @@ fn validate_field_path(
     if path.is_empty() || path.len() > MAX_STATE_PATH_DEPTH {
         return Err(ProjectionError::InvalidSubjectField);
     }
-    if !schema.columns().iter().any(|column| column.path() == path && column.scalar() == scalar) {
+    if !schema
+        .columns()
+        .iter()
+        .any(|column| column.path() == path && column.scalar() == scalar)
+    {
         return Err(ProjectionError::UnsupportedSchema);
     }
     Ok(())
@@ -655,10 +862,15 @@ fn canonical_scopes(mut scopes: Vec<CapturedScope>) -> Result<Vec<CapturedScope>
         (&left.account, &left.region, &left.kind).cmp(&(&right.account, &right.region, &right.kind))
     });
     let mut unique: Vec<CapturedScope> = Vec::new();
-    unique.try_reserve(scopes.len()).map_err(|_| ProjectionError::Allocation)?;
+    unique
+        .try_reserve(scopes.len())
+        .map_err(|_| ProjectionError::Allocation)?;
     for scope in scopes {
         if let Some(prior) = unique.last() {
-            if prior.account == scope.account && prior.region == scope.region && prior.kind == scope.kind {
+            if prior.account == scope.account
+                && prior.region == scope.region
+                && prior.kind == scope.kind
+            {
                 if prior.coverage != scope.coverage {
                     return Err(ProjectionError::ConflictingScope);
                 }
@@ -670,15 +882,22 @@ fn canonical_scopes(mut scopes: Vec<CapturedScope>) -> Result<Vec<CapturedScope>
     Ok(unique)
 }
 
-fn canonical_coverage_scopes(mut scopes: Vec<ScopeCoverage>) -> Result<Vec<ScopeCoverage>, ProjectionError> {
+fn canonical_coverage_scopes(
+    mut scopes: Vec<ScopeCoverage>,
+) -> Result<Vec<ScopeCoverage>, ProjectionError> {
     scopes.sort_unstable_by(|left, right| {
         (&left.account, &left.region, &left.kind).cmp(&(&right.account, &right.region, &right.kind))
     });
     let mut unique: Vec<ScopeCoverage> = Vec::new();
-    unique.try_reserve(scopes.len()).map_err(|_| ProjectionError::Allocation)?;
+    unique
+        .try_reserve(scopes.len())
+        .map_err(|_| ProjectionError::Allocation)?;
     for scope in scopes {
         if let Some(prior) = unique.last() {
-            if prior.account == scope.account && prior.region == scope.region && prior.kind == scope.kind {
+            if prior.account == scope.account
+                && prior.region == scope.region
+                && prior.kind == scope.kind
+            {
                 if prior.status != scope.status {
                     return Err(ProjectionError::ConflictingScope);
                 }
@@ -696,29 +915,39 @@ fn validate_resources(
     resources: &[CapturedResource],
 ) -> Result<(), ProjectionError> {
     for resource in resources {
-        if !scopes.iter().any(|scope| {
-            scope.account == resource.key.account
-                && scope.region == resource.key.region
-                && scope.kind == resource.key.kind
-        }) {
+        if find_scope_index(scopes, &resource.key).is_none() {
             return Err(ProjectionError::MissingScope);
         }
-        if !schemas.iter().any(|schema| schema.kind() == &resource.key.kind) {
+        if !schemas
+            .iter()
+            .any(|schema| schema.kind() == &resource.key.kind)
+        {
             return Err(ProjectionError::UnsupportedSchema);
         }
     }
     Ok(())
 }
 
-fn subject_path(capture: &CapturedInventory, subject: Subject) -> Result<&SubjectFieldPath, ProjectionError> {
-    let field = capture.subject_fields.iter().find(|field| field.subject == subject)
+fn subject_path(
+    capture: &CapturedInventory,
+    subject: Subject,
+) -> Result<&SubjectFieldPath, ProjectionError> {
+    let field = capture
+        .subject_fields
+        .iter()
+        .find(|field| field.subject == subject)
         .ok_or(ProjectionError::UnsupportedSchema)?;
     Ok(field)
 }
 
-fn coverage_report(capture: &CapturedInventory, subject: Subject) -> Result<CoverageReport, ProjectionError> {
+fn coverage_report(
+    capture: &CapturedInventory,
+    subject: Subject,
+) -> Result<CoverageReport, ProjectionError> {
     let mut scopes = Vec::new();
-    scopes.try_reserve(capture.scopes.len()).map_err(|_| ProjectionError::Allocation)?;
+    scopes
+        .try_reserve(capture.scopes.len())
+        .map_err(|_| ProjectionError::Allocation)?;
     for scope in &capture.scopes {
         if !decision::subject_kind_matches(subject, &scope.kind) {
             continue;
@@ -736,13 +965,22 @@ fn coverage_report(capture: &CapturedInventory, subject: Subject) -> Result<Cove
     CoverageReport::from_scopes(scopes)
 }
 
-fn find_scope<'a>(scopes: &'a [CapturedScope], key: &ResourceKey) -> Option<&'a CapturedScope> {
-    scopes.iter().find(|scope| {
-        scope.account == key.account && scope.region == key.region && scope.kind == key.kind
-    })
+fn find_scope_index(scopes: &[CapturedScope], key: &ResourceKey) -> Option<usize> {
+    scopes
+        .binary_search_by(|scope| {
+            (&scope.account, &scope.region, &scope.kind).cmp(&(
+                &key.account,
+                &key.region,
+                &key.kind,
+            ))
+        })
+        .ok()
 }
 
-fn project_row(resource: &CapturedResource, state_field: &SubjectFieldPath) -> Result<Vec<Scalar>, ProjectionError> {
+fn project_row(
+    resource: &CapturedResource,
+    state_field: &SubjectFieldPath,
+) -> Result<Vec<Scalar>, ProjectionError> {
     let key = &resource.key;
     let state = read_state(resource.record.root(), state_field, resource.detail)?;
     let (details_complete, detail_missing_reason) = match resource.detail {
@@ -751,7 +989,8 @@ fn project_row(resource: &CapturedResource, state_field: &SubjectFieldPath) -> R
         CapturedDetail::Unsupported => (false, Scalar::Text("unsupported".into())),
     };
     let mut row = Vec::new();
-    row.try_reserve(8).map_err(|_| ProjectionError::Allocation)?;
+    row.try_reserve(8)
+        .map_err(|_| ProjectionError::Allocation)?;
     row.push(Scalar::Text(key.account.as_str().into()));
     row.push(Scalar::Text(key.region.as_str().into()));
     row.push(Scalar::Text(key.kind.as_str().into()));
@@ -778,28 +1017,62 @@ fn read_state(
     let (result, observed) = match &field.extractor {
         StateExtractor::Text => {
             let value = read_text_path(root, &field.path)?;
-            (value.map(|text| Scalar::Text(text.into())), value.is_some() || complete)
+            let absent_groupable = complete
+                && !matches!(
+                    field.subject,
+                    Subject::Backups
+                        | Subject::Certificates
+                        | Subject::Endpoints
+                        | Subject::LogGroups
+                );
+            (
+                value.map(|text| Scalar::Text(text.into())),
+                value.is_some() || absent_groupable,
+            )
         }
-        StateExtractor::StringLabel { path, true_value, true_label, false_value, false_label } => {
+        StateExtractor::StringLabel {
+            path,
+            true_value,
+            true_label,
+            false_value,
+            false_label,
+        } => {
             let value = read_text_path(root, path)?;
             let mapped = match value {
-                Some(text) if text.eq_ignore_ascii_case(true_value) => Some(Scalar::Text((*true_label).into())),
-                Some(text) if text.eq_ignore_ascii_case(false_value) => Some(Scalar::Text((*false_label).into())),
+                Some(text) if text.eq_ignore_ascii_case(true_value) => {
+                    Some(Scalar::Text((*true_label).into()))
+                }
+                Some(text) if text.eq_ignore_ascii_case(false_value) => {
+                    Some(Scalar::Text((*false_label).into()))
+                }
                 Some(_) | None => None,
             };
             let observed = mapped.as_ref().is_some() || (value.is_none() && complete);
             (mapped, observed)
         }
-        StateExtractor::NamedStringLabel { parent_map_path, field_name, true_value, true_label, false_value, false_label } => {
+        StateExtractor::NamedStringLabel {
+            parent_map_path,
+            field_name,
+            true_value,
+            true_label,
+            false_value,
+            false_label,
+        } => {
             let value = read_named_text_path(root, parent_map_path, field_name)?;
             let mapped = map_string_label(value, true_value, true_label, false_value, false_label);
             let observed = mapped.is_some() || (value.is_none() && complete);
             (mapped.map(|text| Scalar::Text(text.into())), observed)
         }
-        StateExtractor::EipAssociation { association_id, instance_id, network_interface_id } => {
-            let associated = read_text_path(root, association_id)?.is_some_and(|value| !value.is_empty())
+        StateExtractor::EipAssociation {
+            association_id,
+            instance_id,
+            network_interface_id,
+        } => {
+            let associated = read_text_path(root, association_id)?
+                .is_some_and(|value| !value.is_empty())
                 || read_text_path(root, instance_id)?.is_some_and(|value| !value.is_empty())
-                || read_text_path(root, network_interface_id)?.is_some_and(|value| !value.is_empty());
+                || read_text_path(root, network_interface_id)?
+                    .is_some_and(|value| !value.is_empty());
             if associated {
                 (Some(Scalar::Text("associated".into())), true)
             } else if complete {
@@ -809,7 +1082,10 @@ fn read_state(
             }
         }
     };
-    Ok(ProjectedState { value: result, observed })
+    Ok(ProjectedState {
+        value: result,
+        observed,
+    })
 }
 
 fn map_string_label(
@@ -835,21 +1111,32 @@ fn read_named_text_path<'a>(
     path: &[FieldId],
     field_name: &str,
 ) -> Result<Option<&'a str>, ProjectionError> {
-    let (last, parents) = path.split_last().ok_or(ProjectionError::UnsupportedSchema)?;
+    let (last, parents) = path
+        .split_last()
+        .ok_or(ProjectionError::UnsupportedSchema)?;
     let mut map = root;
     for field in parents {
-        match map.get_field(*field).map_err(|_| ProjectionError::MalformedRecord)? {
+        match map
+            .get_field(*field)
+            .map_err(|_| ProjectionError::MalformedRecord)?
+        {
             Some(ValueRef::Map(nested)) => map = nested,
             Some(ValueRef::Null) | None => return Ok(None),
             Some(_) => return Err(ProjectionError::RecordFieldType),
         }
     }
-    let attributes = match map.get_field(*last).map_err(|_| ProjectionError::MalformedRecord)? {
+    let attributes = match map
+        .get_field(*last)
+        .map_err(|_| ProjectionError::MalformedRecord)?
+    {
         Some(ValueRef::Map(attributes)) => attributes,
         Some(ValueRef::Null) | None => return Ok(None),
         Some(_) => return Err(ProjectionError::RecordFieldType),
     };
-    match attributes.get_name(field_name).map_err(|_| ProjectionError::MalformedRecord)? {
+    match attributes
+        .get_name(field_name)
+        .map_err(|_| ProjectionError::MalformedRecord)?
+    {
         Some(ValueRef::Text(value)) if value.len() <= q03::MAX_VALUE_BYTES => Ok(Some(value)),
         Some(ValueRef::Text(_)) => Err(ProjectionError::Limit),
         Some(ValueRef::Null) | None => Ok(None),
@@ -857,18 +1144,28 @@ fn read_named_text_path<'a>(
     }
 }
 
-
-fn read_text_path<'a>(root: MapRef<'a>, path: &[FieldId]) -> Result<Option<&'a str>, ProjectionError> {
-    let (last, parents) = path.split_last().ok_or(ProjectionError::UnsupportedSchema)?;
+fn read_text_path<'a>(
+    root: MapRef<'a>,
+    path: &[FieldId],
+) -> Result<Option<&'a str>, ProjectionError> {
+    let (last, parents) = path
+        .split_last()
+        .ok_or(ProjectionError::UnsupportedSchema)?;
     let mut map = root;
     for field in parents {
-        match map.get_field(*field).map_err(|_| ProjectionError::MalformedRecord)? {
+        match map
+            .get_field(*field)
+            .map_err(|_| ProjectionError::MalformedRecord)?
+        {
             Some(ValueRef::Map(nested)) => map = nested,
             Some(ValueRef::Null) | None => return Ok(None),
             Some(_) => return Err(ProjectionError::RecordFieldType),
         }
     }
-    match map.get_field(*last).map_err(|_| ProjectionError::MalformedRecord)? {
+    match map
+        .get_field(*last)
+        .map_err(|_| ProjectionError::MalformedRecord)?
+    {
         Some(ValueRef::Text(value)) if value.len() <= q03::MAX_VALUE_BYTES => Ok(Some(value)),
         Some(ValueRef::Text(_)) => Err(ProjectionError::Limit),
         Some(ValueRef::Null) | None => Ok(None),
@@ -885,16 +1182,19 @@ fn detail_reason(reason: DetailMissingReason) -> &'static str {
 }
 
 fn inventory_schema() -> Result<SnapshotSchema, ProjectionError> {
-    SnapshotSchema::new(vec![RelationSchema::new("inventory_resources", vec![
-        ColumnSchema::new("account_id", ScalarType::Text, false),
-        ColumnSchema::new("region", ScalarType::Text, false),
-        ColumnSchema::new("kind", ScalarType::Text, false),
-        ColumnSchema::new("resource_id", ScalarType::Text, false),
-        ColumnSchema::new("state", ScalarType::Text, true),
-        ColumnSchema::new("state_observed", ScalarType::Boolean, false),
-        ColumnSchema::new("details_complete", ScalarType::Boolean, false),
-        ColumnSchema::new("detail_missing_reason", ScalarType::Text, true),
-    ])])
+    SnapshotSchema::new(vec![RelationSchema::new(
+        "inventory_resources",
+        vec![
+            ColumnSchema::new("account_id", ScalarType::Text, false),
+            ColumnSchema::new("region", ScalarType::Text, false),
+            ColumnSchema::new("kind", ScalarType::Text, false),
+            ColumnSchema::new("resource_id", ScalarType::Text, false),
+            ColumnSchema::new("state", ScalarType::Text, true),
+            ColumnSchema::new("state_observed", ScalarType::Boolean, false),
+            ColumnSchema::new("details_complete", ScalarType::Boolean, false),
+            ColumnSchema::new("detail_missing_reason", ScalarType::Text, true),
+        ],
+    )])
     .map_err(ProjectionError::from)
 }
 
@@ -908,7 +1208,11 @@ fn provenance(
     hash.update(&capture.contract.catalog_digest);
     hash.update(&capture.contract.database_oid.to_be_bytes());
     hash.update(&[subject.pack_number()]);
-    if let Some(field) = capture.subject_fields.iter().find(|field| field.subject == subject) {
+    if let Some(field) = capture
+        .subject_fields
+        .iter()
+        .find(|field| field.subject == subject)
+    {
         hash_extractor(&mut hash, field);
     }
     for scope in &coverage.scopes {
@@ -936,7 +1240,13 @@ fn hash_extractor(hash: &mut blake3::Hasher, field: &SubjectFieldPath) {
             hash.update(&[0]);
             hash_path(hash, &field.path);
         }
-        StateExtractor::StringLabel { path, true_value, true_label, false_value, false_label } => {
+        StateExtractor::StringLabel {
+            path,
+            true_value,
+            true_label,
+            false_value,
+            false_label,
+        } => {
             hash.update(&[3]);
             hash_path(hash, path);
             hash_text(hash, true_value);
@@ -944,7 +1254,14 @@ fn hash_extractor(hash: &mut blake3::Hasher, field: &SubjectFieldPath) {
             hash_text(hash, false_value);
             hash_text(hash, false_label);
         }
-        StateExtractor::NamedStringLabel { parent_map_path, field_name, true_value, true_label, false_value, false_label } => {
+        StateExtractor::NamedStringLabel {
+            parent_map_path,
+            field_name,
+            true_value,
+            true_label,
+            false_value,
+            false_label,
+        } => {
             hash.update(&[4]);
             hash_path(hash, parent_map_path);
             hash_text(hash, field_name);
@@ -953,7 +1270,11 @@ fn hash_extractor(hash: &mut blake3::Hasher, field: &SubjectFieldPath) {
             hash_text(hash, false_value);
             hash_text(hash, false_label);
         }
-        StateExtractor::EipAssociation { association_id, instance_id, network_interface_id } => {
+        StateExtractor::EipAssociation {
+            association_id,
+            instance_id,
+            network_interface_id,
+        } => {
             hash.update(&[2]);
             hash_path(hash, association_id);
             hash_path(hash, instance_id);

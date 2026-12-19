@@ -28,10 +28,10 @@ pub fn project_rows_for_audience<'data>(
     audience: ParquetRowsAudience,
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
     match audience {
-        ParquetRowsAudience::Private if decision::private_projection_admitted(false) => {
+        ParquetRowsAudience::Private if decision::private_projection_admitted(true) => {
             project_private_rows(view)
         }
-        ParquetRowsAudience::ShareSafe if !decision::private_projection_admitted(true) => {
+        ParquetRowsAudience::ShareSafe if !decision::private_projection_admitted(false) => {
             Err(ParquetRowsError::ShareProjectionUnavailable)
         }
         ParquetRowsAudience::Private | ParquetRowsAudience::ShareSafe => {
@@ -46,10 +46,10 @@ pub fn project_rows_for_audience_with_resource_metadata<'data>(
     audience: ParquetRowsAudience,
 ) -> Result<ParquetPrivateRowsBatch<'data>, ParquetRowsError> {
     match audience {
-        ParquetRowsAudience::Private if decision::private_projection_admitted(false) => {
+        ParquetRowsAudience::Private if decision::private_projection_admitted(true) => {
             project_private_rows_with_resource_metadata(view, resource_metadata)
         }
-        ParquetRowsAudience::ShareSafe if !decision::private_projection_admitted(true) => {
+        ParquetRowsAudience::ShareSafe if !decision::private_projection_admitted(false) => {
             Err(ParquetRowsError::ShareProjectionUnavailable)
         }
         ParquetRowsAudience::Private | ParquetRowsAudience::ShareSafe => {

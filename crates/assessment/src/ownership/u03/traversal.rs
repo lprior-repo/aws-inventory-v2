@@ -9,7 +9,9 @@ pub(super) fn process_edge(
     result: &mut WalkResult,
     work: &mut usize,
 ) -> Result<(), InheritanceError> {
-    let Some(relation) = relation_meaning(query, edge, result)? else { return Ok(()); };
+    let Some(relation) = relation_meaning(query, edge, result)? else {
+        return Ok(());
+    };
     let application_match = relation != AllowedRelation::ApplicationParent
         || application_members_match(query, &edge.from, &edge.to);
     let transition = decision::walk_transition_code(
@@ -28,7 +30,16 @@ pub(super) fn process_edge(
     }
     match transition {
         decision::TRANSITION_CYCLE => record_cycle(state, edge, result),
-        decision::TRANSITION_FOLLOW => follow_edge(query, state, edge, relation, directory_index, queue, result, work),
+        decision::TRANSITION_FOLLOW => follow_edge(
+            query,
+            state,
+            edge,
+            relation,
+            directory_index,
+            queue,
+            result,
+            work,
+        ),
         _ => Err(InheritanceError::InvalidQuery),
     }
 }
@@ -39,24 +50,43 @@ fn relation_meaning(
     result: &mut WalkResult,
 ) -> Result<Option<AllowedRelation>, InheritanceError> {
     match &edge.relation {
-        InheritanceRelation::Allowed(value) if query.allowed_relations.contains(value) => Ok(Some(*value)),
+        InheritanceRelation::Allowed(value) if query.allowed_relations.contains(value) => {
+            Ok(Some(*value))
+        }
         InheritanceRelation::Unsupported(value) => {
             push_unsupported(result, value.clone())?;
-            push_relation_unknown(result, &edge.from, InheritanceUnknownReason::UnsupportedRelation,
-                Some(value.clone()), edge.coverage)?;
+            push_relation_unknown(
+                result,
+                &edge.from,
+                InheritanceUnknownReason::UnsupportedRelation,
+                Some(value.clone()),
+                edge.coverage,
+            )?;
             Ok(None)
         }
         InheritanceRelation::Allowed(_) => {
-            push_relation_unknown(result, &edge.from, InheritanceUnknownReason::RelationNotAllowed,
-                None, edge.coverage)?;
+            push_relation_unknown(
+                result,
+                &edge.from,
+                InheritanceUnknownReason::RelationNotAllowed,
+                None,
+                edge.coverage,
+            )?;
             Ok(None)
         }
     }
 }
 
-fn application_members_match(query: &InheritanceQuery<'_>, from: &ResourceKey, to: &ResourceKey) -> bool {
+fn application_members_match(
+    query: &InheritanceQuery<'_>,
+    from: &ResourceKey,
+    to: &ResourceKey,
+) -> bool {
     query.application_groups.is_some_and(|groups| {
-        matches!(groups.classify_members(from, to), ApplicationMatch::ProvenanceBackedGroup(_))
+        matches!(
+            groups.classify_members(from, to),
+            ApplicationMatch::ProvenanceBackedGroup(_)
+        )
     })
 }
 
@@ -70,7 +100,9 @@ fn follow_edge(
     result: &mut WalkResult,
     work: &mut usize,
 ) -> Result<(), InheritanceError> {
-    let Some(depth) = next_depth(state, query.max_hops, result, edge)? else { return Ok(()); };
+    let Some(depth) = next_depth(state, query.max_hops, result, edge)? else {
+        return Ok(());
+    };
     if relation == AllowedRelation::ServiceOwner {
         super::collect_directory(query, state, edge, depth, directory_index, result, work)
     } else {
@@ -84,13 +116,22 @@ fn next_depth(
     result: &mut WalkResult,
     edge: &InheritanceEdge,
 ) -> Result<Option<u8>, InheritanceError> {
-    let current = u8::try_from(state.hops.len())
-        .map_err(|_| InheritanceError::TooManyHops { requested: max_hops })?;
-    let depth = current.checked_add(1)
-        .ok_or(InheritanceError::TooManyHops { requested: max_hops })?;
+    let current = u8::try_from(state.hops.len()).map_err(|_| InheritanceError::TooManyHops {
+        requested: max_hops,
+    })?;
+    let depth = current
+        .checked_add(1)
+        .ok_or(InheritanceError::TooManyHops {
+            requested: max_hops,
+        })?;
     if depth > max_hops {
-        push_relation_unknown(result, &edge.from, InheritanceUnknownReason::HopLimitReached,
-            None, edge.coverage)?;
+        push_relation_unknown(
+            result,
+            &edge.from,
+            InheritanceUnknownReason::HopLimitReached,
+            None,
+            edge.coverage,
+        )?;
         Ok(None)
     } else {
         Ok(Some(depth))
@@ -104,18 +145,32 @@ fn enqueue_target(
     depth: u8,
     queue: &mut VecDeque<WalkState>,
 ) -> Result<(), InheritanceError> {
-    if queue.len() >= MAX_INHERITANCE_STATES { return Err(InheritanceError::WorkLimit); }
-    queue.try_reserve(1).map_err(|_| InheritanceError::Allocation)?;
+    if queue.len() >= MAX_INHERITANCE_STATES {
+        return Err(InheritanceError::WorkLimit);
+    }
+    queue
+        .try_reserve(1)
+        .map_err(|_| InheritanceError::Allocation)?;
     let mut path = state.path.clone();
-    path.try_reserve(1).map_err(|_| InheritanceError::Allocation)?;
+    path.try_reserve(1)
+        .map_err(|_| InheritanceError::Allocation)?;
     path.push(edge.to.clone());
     let mut hops = state.hops.clone();
-    hops.try_reserve(1).map_err(|_| InheritanceError::Allocation)?;
+    hops.try_reserve(1)
+        .map_err(|_| InheritanceError::Allocation)?;
     hops.push(InheritanceHop {
-        depth, from: edge.from.clone(), to: edge.to.clone(), relation,
-        source: edge.source, evidence_coverage: edge.coverage,
+        depth,
+        from: edge.from.clone(),
+        to: edge.to.clone(),
+        relation,
+        source: edge.source,
+        evidence_coverage: edge.coverage,
     });
-    queue.push_back(WalkState { resource: edge.to.clone(), path, hops });
+    queue.push_back(WalkState {
+        resource: edge.to.clone(),
+        path,
+        hops,
+    });
     Ok(())
 }
 
@@ -125,7 +180,8 @@ fn record_cycle(
     result: &mut WalkResult,
 ) -> Result<(), InheritanceError> {
     let mut path = state.path.clone();
-    path.try_reserve(1).map_err(|_| InheritanceError::Allocation)?;
+    path.try_reserve(1)
+        .map_err(|_| InheritanceError::Allocation)?;
     path.push(edge.to.clone());
     result.cycle = Some(path);
     Ok(())
@@ -138,18 +194,35 @@ pub(super) fn push_relation_unknown(
     relation: Option<Relation>,
     coverage: ScopeOutcome,
 ) -> Result<(), InheritanceError> {
-    if result.evidence.len() >= MAX_INHERITANCE_OUTPUT_ITEMS { return Err(InheritanceError::WorkLimit); }
-    result.evidence.try_reserve(1).map_err(|_| InheritanceError::Allocation)?;
+    if result.evidence.len() >= MAX_INHERITANCE_OUTPUT_ITEMS {
+        return Err(InheritanceError::WorkLimit);
+    }
+    result
+        .evidence
+        .try_reserve(1)
+        .map_err(|_| InheritanceError::Allocation)?;
     result.evidence.push(UnknownEvidence {
         resource: resource.clone(),
-        kind: UnknownEvidenceKind::Relation { reason, relation, coverage },
+        kind: UnknownEvidenceKind::Relation {
+            reason,
+            relation,
+            coverage,
+        },
     });
     Ok(())
 }
 
-pub(super) fn push_unsupported(result: &mut WalkResult, relation: Relation) -> Result<(), InheritanceError> {
-    if result.unsupported_relations.len() >= MAX_INHERITANCE_OUTPUT_ITEMS { return Err(InheritanceError::WorkLimit); }
-    result.unsupported_relations.try_reserve(1).map_err(|_| InheritanceError::Allocation)?;
+pub(super) fn push_unsupported(
+    result: &mut WalkResult,
+    relation: Relation,
+) -> Result<(), InheritanceError> {
+    if result.unsupported_relations.len() >= MAX_INHERITANCE_OUTPUT_ITEMS {
+        return Err(InheritanceError::WorkLimit);
+    }
+    result
+        .unsupported_relations
+        .try_reserve(1)
+        .map_err(|_| InheritanceError::Allocation)?;
     result.unsupported_relations.push(relation);
     Ok(())
 }
@@ -171,7 +244,9 @@ pub(super) fn follow_edges(
     for edge in outgoing {
         charge_work(work)?;
         process_edge(query, state, edge, directory_index, queue, result, work)?;
-        if result.cycle.is_some() { break; }
+        if result.cycle.is_some() {
+            break;
+        }
     }
     Ok(())
 }
@@ -181,13 +256,18 @@ pub(super) fn edge_order(left: &InheritanceEdge, right: &InheritanceEdge) -> std
         (InheritanceRelation::Allowed(left), InheritanceRelation::Allowed(right)) => {
             allowed_relation_key(*left).cmp(allowed_relation_key(*right))
         }
-        (InheritanceRelation::Allowed(_), InheritanceRelation::Unsupported(_)) => std::cmp::Ordering::Less,
-        (InheritanceRelation::Unsupported(_), InheritanceRelation::Allowed(_)) => std::cmp::Ordering::Greater,
+        (InheritanceRelation::Allowed(_), InheritanceRelation::Unsupported(_)) => {
+            std::cmp::Ordering::Less
+        }
+        (InheritanceRelation::Unsupported(_), InheritanceRelation::Allowed(_)) => {
+            std::cmp::Ordering::Greater
+        }
         (InheritanceRelation::Unsupported(left), InheritanceRelation::Unsupported(right)) => {
             left.as_str().cmp(right.as_str())
         }
     };
-    left.from.cmp(&right.from)
+    left.from
+        .cmp(&right.from)
         .then_with(|| left.to.cmp(&right.to))
         .then(relation_order)
         .then_with(|| left.coverage.as_str().cmp(right.coverage.as_str()))

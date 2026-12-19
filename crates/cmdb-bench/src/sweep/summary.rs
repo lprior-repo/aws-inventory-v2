@@ -173,36 +173,50 @@ pub(crate) fn parse(output: &str) -> Result<SweepLines, String> {
 }
 
 fn enabled_regions(output: &str) -> Result<BTreeSet<String>, String> {
-    let mut lines = output.lines().filter_map(|line| line.strip_prefix("enabled_regions="));
+    let mut lines = output
+        .lines()
+        .filter_map(|line| line.strip_prefix("enabled_regions="));
     let value = lines.next().ok_or("enabled-region report missing")?;
     if lines.next().is_some() {
         return Err("enabled-region report repeated".into());
     }
-    value.split(',').filter(|region| !region.is_empty()).try_fold(
-        BTreeSet::new(),
-        |mut regions, region| {
+    value
+        .split(',')
+        .filter(|region| !region.is_empty())
+        .try_fold(BTreeSet::new(), |mut regions, region| {
             inventory_core::inventory::RegionId::parse(region)
                 .map_err(|_| format!("invalid enabled region: {region}"))?;
             if !regions.insert(region.to_owned()) {
                 return Err(format!("repeated enabled region: {region}"));
             }
             Ok(regions)
-        },
-    )
+        })
 }
 
 fn child_scope_census(output: &str) -> Result<(u64, [u8; 32], [u8; 32]), String> {
-    let mut lines = output.lines().filter_map(|line| line.strip_prefix("child_scope_census="));
+    let mut lines = output
+        .lines()
+        .filter_map(|line| line.strip_prefix("child_scope_census="));
     let value = lines.next().ok_or("child scope census report missing")?;
-    if lines.next().is_some() { return Err("child scope census report repeated".into()); }
+    if lines.next().is_some() {
+        return Err("child scope census report repeated".into());
+    }
     let fields = value.split_whitespace().collect::<Vec<_>>();
-    if fields.len() != 3 { return Err("child scope census report malformed".into()); }
-    let count = fields[0].parse::<u64>().map_err(|_| "invalid child scope census count")?;
-    let xor_text = fields[1].strip_prefix("xor=").ok_or("child scope census XOR missing")?;
-    let sum_text = fields[2].strip_prefix("sum=").ok_or("child scope census sum missing")?;
+    if fields.len() != 3 {
+        return Err("child scope census report malformed".into());
+    }
+    let count = fields[0]
+        .parse::<u64>()
+        .map_err(|_| "invalid child scope census count")?;
+    let xor_text = fields[1]
+        .strip_prefix("xor=")
+        .ok_or("child scope census XOR missing")?;
+    let sum_text = fields[2]
+        .strip_prefix("sum=")
+        .ok_or("child scope census sum missing")?;
     let decode = |text: &str| -> Result<[u8; 32], String> {
-        let decoded = base16ct::lower::decode_vec(text)
-            .map_err(|_| "invalid child scope census digest")?;
+        let decoded =
+            base16ct::lower::decode_vec(text).map_err(|_| "invalid child scope census digest")?;
         <[u8; 32]>::try_from(decoded.as_slice())
             .map_err(|_| "invalid child scope census digest".into())
     };
@@ -310,7 +324,8 @@ pub(super) mod tests {
         )
     }
     #[test]
-    fn parses_service_region_transport_phases_without_merging_asymmetric_samples() -> Result<(), String> {
+    fn parses_service_region_transport_phases_without_merging_asymmetric_samples()
+    -> Result<(), String> {
         let text = format!(
             "{}endpoint_phase_histograms service region phase samples p50_ns p99_ns max_ns\n  s3 us-east-1 dns 2 5 7 8\n  s3 us-east-1 tcp 3 11 15 16\n  s3 us-east-1 tls 4 21 31 32\n",
             valid()
@@ -355,7 +370,10 @@ pub(super) mod tests {
     fn every_required_key_is_checked() -> Result<(), String> {
         let output = valid();
         assert_eq!(parse(&output)?.get("rows")?, 1);
-        assert_eq!(parse(&output)?.enabled_regions, BTreeSet::from(["us-east-1".into(), "us-west-2".into()]));
+        assert_eq!(
+            parse(&output)?.enabled_regions,
+            BTreeSet::from(["us-east-1".into(), "us-west-2".into()])
+        );
         OUTCOME
             .iter()
             .chain(METRICS)
@@ -368,8 +386,20 @@ pub(super) mod tests {
     #[test]
     fn malformed_or_repeated_lines_and_keys_are_rejected() {
         let text = valid();
-        assert!(parse(&text.replace("enabled_regions=us-east-1,us-west-2", "enabled_regions=us-east-1,us-east-1")).is_err());
-        assert!(parse(&text.replace("enabled_regions=us-east-1,us-west-2", "enabled_regions=us-east-1,bad region")).is_err());
+        assert!(
+            parse(&text.replace(
+                "enabled_regions=us-east-1,us-west-2",
+                "enabled_regions=us-east-1,us-east-1"
+            ))
+            .is_err()
+        );
+        assert!(
+            parse(&text.replace(
+                "enabled_regions=us-east-1,us-west-2",
+                "enabled_regions=us-east-1,bad region"
+            ))
+            .is_err()
+        );
         assert!(parse(&text.replace("enabled_regions=us-east-1,us-west-2\n", "")).is_err());
         assert!(parse(&format!("{text}{text}")).is_err());
         assert!(parse(&text.replace(" rows=1", " rows=no")).is_err());

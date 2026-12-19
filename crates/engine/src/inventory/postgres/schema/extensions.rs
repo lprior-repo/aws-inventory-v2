@@ -101,8 +101,6 @@ const READY: &str = "SELECT \
      AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
       AND a.attname='selected_sweep' AND NOT a.attisdropped) \
     AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
-    AND a.attname='selected_sweep' AND NOT a.attisdropped) \
-    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
     AND a.attname='payload_source' AND NOT a.attisdropped) \
     AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
     AND a.attname='payload_sweep' AND NOT a.attisdropped) \
@@ -167,8 +165,19 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         authority_ready,
         miss_authority_ready,
         batch_accounting_ready,
-    ): (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) =
-        sqlx::query_as(READY).fetch_one(pool).await?;
+    ): (
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+        bool,
+    ) = sqlx::query_as(READY).fetch_one(pool).await?;
     // A definition without its physical table may represent lost inventory.
     // Never silently replace it with an empty table or publish this schema.
     if !kinds_ready {
@@ -387,7 +396,9 @@ async fn ensure_tag_source(pool: &PgPool) -> Result<(), StoreError> {
 
 async fn ensure_miss_authority(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
-    sqlx::raw_sql(MISS_AUTHORITY_COLUMNS).execute(&mut *tx).await?;
+    sqlx::raw_sql(MISS_AUTHORITY_COLUMNS)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(())
 }

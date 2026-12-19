@@ -1,11 +1,14 @@
 use inventory_assessment::query::{
     library::{
-        self, ailib19, projection::{
+        self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib19,
+        projection::{
             CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
         },
-        InventoryLibrary, InventoryPack, LibraryRunError, Question,
     },
-    q03::{EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema, SnapshotTables},
+    q03::{
+        EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
+        SnapshotTables,
+    },
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -46,18 +49,31 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
         )?],
     )?);
     if schema.kind().as_str() != Subject::Endpoints.catalog_kind() {
-        return Err(std::io::Error::other("catalog VPC endpoint kind differs from the production subject kind").into());
+        return Err(std::io::Error::other(
+            "catalog VPC endpoint kind differs from the production subject kind",
+        )
+        .into());
     }
-    let state_path = schema.columns().iter().find_map(|column| {
-        let [field] = column.path() else { return None; };
-        let is_native_state = catalog.catalog().field_name(*field).ok() == Some(ailib19::STATE_FIELD_NAME);
-        (is_native_state && column.scalar() == ScalarType::Text).then_some(vec![*field])
-    }).ok_or_else(|| std::io::Error::other("catalog has no direct text VPC endpoint State field"))?;
+    let state_path = schema
+        .columns()
+        .iter()
+        .find_map(|column| {
+            let [field] = column.path() else {
+                return None;
+            };
+            let is_native_state =
+                catalog.catalog().field_name(*field).ok() == Some(ailib19::STATE_FIELD_NAME);
+            (is_native_state && column.scalar() == ScalarType::Text).then_some(vec![*field])
+        })
+        .ok_or_else(|| {
+            std::io::Error::other("catalog has no direct text VPC endpoint State field")
+        })?;
     Ok((schema, state_path))
 }
 
 fn endpoint_record(state: Option<&str>, state_path: &[FieldId]) -> TestResult<Record> {
-    let state_field = state_path.first()
+    let state_field = state_path
+        .first()
         .ok_or_else(|| std::io::Error::other("VPC endpoint State path is empty"))?;
     let mut builder = RecordBuilder::new(1024, 8, 2)?;
     builder.begin_map(None)?;
@@ -83,21 +99,62 @@ fn resource(
         kind: kind.clone(),
         id: ResourceId::parse(id)?,
     };
-    Ok(CapturedResource::new(key, endpoint_record(state, state_path)?, detail))
+    Ok(CapturedResource::new(
+        key,
+        endpoint_record(state, state_path)?,
+        detail,
+    ))
 }
 
 fn fixture() -> FixtureResult<CapturedQuestionFixture> {
     let (schema, state_path) = native_schema()?;
     let kind = schema.kind();
     let rows = vec![
-        resource(ACCOUNT_A, EAST, ENDPOINT_A1, Some("available"), kind, &state_path, CapturedDetail::Complete)?,
-        resource(ACCOUNT_A, EAST, ENDPOINT_A2, Some("pending"), kind, &state_path,
-            CapturedDetail::Missing(DetailMissingReason::Truncated))?,
-        resource(ACCOUNT_A, EAST, ENDPOINT_A3, None, kind, &state_path,
-            CapturedDetail::Missing(DetailMissingReason::NotCaptured))?,
-        resource(ACCOUNT_B, EAST, ENDPOINT_B1, Some("available"), kind, &state_path,
-            CapturedDetail::Missing(DetailMissingReason::DecodeFailed))?,
-        resource(ACCOUNT_B, WEST, ENDPOINT_B2, Some("rejected"), kind, &state_path, CapturedDetail::Complete)?,
+        resource(
+            ACCOUNT_A,
+            EAST,
+            ENDPOINT_A1,
+            Some("available"),
+            kind,
+            &state_path,
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_A,
+            EAST,
+            ENDPOINT_A2,
+            Some("pending"),
+            kind,
+            &state_path,
+            CapturedDetail::Missing(DetailMissingReason::Truncated),
+        )?,
+        resource(
+            ACCOUNT_A,
+            EAST,
+            ENDPOINT_A3,
+            None,
+            kind,
+            &state_path,
+            CapturedDetail::Missing(DetailMissingReason::NotCaptured),
+        )?,
+        resource(
+            ACCOUNT_B,
+            EAST,
+            ENDPOINT_B1,
+            Some("available"),
+            kind,
+            &state_path,
+            CapturedDetail::Missing(DetailMissingReason::DecodeFailed),
+        )?,
+        resource(
+            ACCOUNT_B,
+            WEST,
+            ENDPOINT_B2,
+            Some("rejected"),
+            kind,
+            &state_path,
+            CapturedDetail::Complete,
+        )?,
     ];
     Ok(CapturedQuestionFixture::two_account(
         Subject::Endpoints,
@@ -112,9 +169,15 @@ fn snapshot_schema() -> TestResult<SnapshotSchema> {
     Ok(library::inventory_snapshot_schema()?)
 }
 
-fn text(value: &str) -> Scalar { Scalar::Text(value.into()) }
-fn integer(value: i64) -> Scalar { Scalar::Integer(value) }
-fn row(values: Vec<Scalar>) -> EvalRow { EvalRow(values) }
+fn text(value: &str) -> Scalar {
+    Scalar::Text(value.into())
+}
+fn integer(value: i64) -> Scalar {
+    Scalar::Integer(value)
+}
+fn row(values: Vec<Scalar>) -> EvalRow {
+    EvalRow(values)
+}
 
 fn expected(question: Question) -> Vec<EvalRow> {
     match question {
@@ -126,21 +189,58 @@ fn expected(question: Question) -> Vec<EvalRow> {
             row(vec![text(ACCOUNT_B), text(WEST), text(ENDPOINT_B2)]),
         ],
         Question::CountByAccount => vec![
-            row(vec![text(ACCOUNT_A), integer(3)]), row(vec![text(ACCOUNT_B), integer(2)]),
+            row(vec![text(ACCOUNT_A), integer(3)]),
+            row(vec![text(ACCOUNT_B), integer(2)]),
         ],
         Question::CountByRegion => vec![
-            row(vec![text(EAST), integer(4)]), row(vec![text(WEST), integer(1)]),
+            row(vec![text(EAST), integer(4)]),
+            row(vec![text(WEST), integer(1)]),
         ],
         Question::ByState => vec![
-            row(vec![text(ACCOUNT_A), text(EAST), text("available"), integer(1)]),
-            row(vec![text(ACCOUNT_A), text(EAST), text("pending"), integer(1)]),
-            row(vec![text(ACCOUNT_B), text(EAST), text("available"), integer(1)]),
-            row(vec![text(ACCOUNT_B), text(WEST), text("rejected"), integer(1)]),
+            row(vec![
+                text(ACCOUNT_A),
+                text(EAST),
+                text("available"),
+                integer(1),
+            ]),
+            row(vec![
+                text(ACCOUNT_A),
+                text(EAST),
+                text("pending"),
+                integer(1),
+            ]),
+            row(vec![
+                text(ACCOUNT_B),
+                text(EAST),
+                text("available"),
+                integer(1),
+            ]),
+            row(vec![
+                text(ACCOUNT_B),
+                text(WEST),
+                text("rejected"),
+                integer(1),
+            ]),
         ],
         Question::MissingDetails => vec![
-            row(vec![text(ACCOUNT_A), text(EAST), text(ENDPOINT_A2), text("truncated")]),
-            row(vec![text(ACCOUNT_A), text(EAST), text(ENDPOINT_A3), text("not_captured")]),
-            row(vec![text(ACCOUNT_B), text(EAST), text(ENDPOINT_B1), text("decode_failed")]),
+            row(vec![
+                text(ACCOUNT_A),
+                text(EAST),
+                text(ENDPOINT_A2),
+                text("truncated"),
+            ]),
+            row(vec![
+                text(ACCOUNT_A),
+                text(EAST),
+                text(ENDPOINT_A3),
+                text("not_captured"),
+            ]),
+            row(vec![
+                text(ACCOUNT_B),
+                text(EAST),
+                text(ENDPOINT_B1),
+                text("decode_failed"),
+            ]),
         ],
     }
 }
@@ -148,49 +248,101 @@ fn expected(question: Question) -> Vec<EvalRow> {
 fn expected_schema(question: Question) -> Vec<(&'static str, Q03ScalarType, bool)> {
     match question {
         Question::Identifiers => vec![
-            ("account_id", Q03ScalarType::Text, false), ("region", Q03ScalarType::Text, false), ("resource_id", Q03ScalarType::Text, false),
+            ("account_id", Q03ScalarType::Text, false),
+            ("region", Q03ScalarType::Text, false),
+            ("resource_id", Q03ScalarType::Text, false),
         ],
-        Question::CountByAccount => vec![("account_id", Q03ScalarType::Text, false), ("resource_count", Q03ScalarType::Integer, false)],
-        Question::CountByRegion => vec![("region", Q03ScalarType::Text, false), ("resource_count", Q03ScalarType::Integer, false)],
+        Question::CountByAccount => vec![
+            ("account_id", Q03ScalarType::Text, false),
+            ("resource_count", Q03ScalarType::Integer, false),
+        ],
+        Question::CountByRegion => vec![
+            ("region", Q03ScalarType::Text, false),
+            ("resource_count", Q03ScalarType::Integer, false),
+        ],
         Question::ByState => vec![
-            ("account_id", Q03ScalarType::Text, false), ("region", Q03ScalarType::Text, false),
-            ("state", Q03ScalarType::Text, true), ("resource_count", Q03ScalarType::Integer, false),
+            ("account_id", Q03ScalarType::Text, false),
+            ("region", Q03ScalarType::Text, false),
+            ("state", Q03ScalarType::Text, true),
+            ("resource_count", Q03ScalarType::Integer, false),
         ],
         Question::MissingDetails => vec![
-            ("account_id", Q03ScalarType::Text, false), ("region", Q03ScalarType::Text, false),
-            ("resource_id", Q03ScalarType::Text, false), ("detail_missing_reason", Q03ScalarType::Text, true),
+            ("account_id", Q03ScalarType::Text, false),
+            ("region", Q03ScalarType::Text, false),
+            ("resource_id", Q03ScalarType::Text, false),
+            ("detail_missing_reason", Q03ScalarType::Text, true),
         ],
     }
 }
 
-fn assert_rows(outcome: QueryOutcome, question: Question, expected_rows: Vec<EvalRow>) -> TestResult {
+fn assert_rows(
+    outcome: QueryOutcome,
+    question: Question,
+    expected_rows: Vec<EvalRow>,
+) -> TestResult {
     match outcome {
         QueryOutcome::Complete { columns, rows, .. } => {
-            let actual_schema = columns.iter()
-                .map(|column| (column.name.as_str(), column.scalar_type)).collect::<Vec<_>>();
-            assert_eq!(actual_schema, expected_schema(question).iter().map(|(name, scalar, _)| (*name, *scalar)).collect::<Vec<_>>());
+            let actual_schema = columns
+                .iter()
+                .map(|column| (column.name.as_str(), column.scalar_type))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                actual_schema,
+                expected_schema(question)
+                    .iter()
+                    .map(|(name, scalar, _)| (*name, *scalar))
+                    .collect::<Vec<_>>()
+            );
             assert_eq!(rows, expected_rows);
             Ok(())
         }
-        other => Err(std::io::Error::other(format!("expected complete {question:?} result, received {other:?}")).into()),
+        other => Err(std::io::Error::other(format!(
+            "expected complete {question:?} result, received {other:?}"
+        ))
+        .into()),
     }
 }
 
 async fn run_pack(
-    pack: &InventoryPack<'_>, question: Question, tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport, account: Option<&str>, region: Option<&str>,
+    pack: &InventoryPack<'_>,
+    question: Question,
+    tables: &SnapshotTables,
+    coverage: &library::projection::CoverageReport,
+    account: Option<&str>,
+    region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
-    pack.run(question, tables, coverage, account, region, QueryBudget::default(), &CancellationToken::new()).await
+    pack.run(
+        question,
+        tables,
+        coverage,
+        account,
+        region,
+        QueryBudget::default(),
+        &CancellationToken::new(),
+    )
+    .await
 }
 
 async fn run_consumer(
-    consumer: &InventoryLibrary<'_>, question: Question, tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport, account: Option<&str>, region: Option<&str>,
+    consumer: &InventoryLibrary<'_>,
+    question: Question,
+    tables: &SnapshotTables,
+    coverage: &library::projection::CoverageReport,
+    account: Option<&str>,
+    region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
-    consumer.run(
-        Subject::Endpoints, question, tables, coverage, account, region,
-        QueryBudget::default(), &CancellationToken::new(),
-    ).await
+    consumer
+        .run(
+            Subject::Endpoints,
+            question,
+            tables,
+            coverage,
+            account,
+            region,
+            QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await
 }
 
 fn expected_name(question: Question) -> &'static str {
@@ -208,17 +360,48 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
     assert_eq!(pack.definitions().len(), Question::ALL.len());
     assert_eq!(ailib19::SUBJECT, Subject::Endpoints);
     assert_eq!(ailib19::QUESTIONS, Question::ALL);
-    assert_eq!(pack.definitions().iter().map(|definition| definition.name()).collect::<Vec<_>>(), vec![
-        "ailib19.identifiers", "ailib19.count_by_account", "ailib19.count_by_region",
-        "ailib19.by_state", "ailib19.missing_details",
-    ]);
-    assert_eq!(pack.definitions().iter().map(|definition| definition.id().get()).collect::<Vec<_>>(), [191, 192, 193, 194, 195]);
+    assert_eq!(
+        pack.definitions()
+            .iter()
+            .map(|definition| definition.name())
+            .collect::<Vec<_>>(),
+        vec![
+            "ailib19.identifiers",
+            "ailib19.count_by_account",
+            "ailib19.count_by_region",
+            "ailib19.by_state",
+            "ailib19.missing_details",
+        ]
+    );
+    assert_eq!(
+        pack.definitions()
+            .iter()
+            .map(|definition| definition.id().get())
+            .collect::<Vec<_>>(),
+        [191, 192, 193, 194, 195]
+    );
     for (definition, question) in pack.definitions().iter().zip(Question::ALL) {
-        assert_eq!(definition.parameters().iter().map(|parameter| parameter.name.as_str()).collect::<Vec<_>>(),
-            vec!["account_id", "region", "kind"]);
-        assert!(definition.parameters().iter().all(|parameter|
-            parameter.value_type == inventory_assessment::query::q07::NamedParameterType::Text));
-        assert!(definition.required_relations().iter().any(|relation| relation.as_str() == library::INVENTORY_RELATION));
+        assert_eq!(
+            definition
+                .parameters()
+                .iter()
+                .map(|parameter| parameter.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["account_id", "region", "kind"]
+        );
+        assert!(
+            definition
+                .parameters()
+                .iter()
+                .all(|parameter| parameter.value_type
+                    == inventory_assessment::query::q07::NamedParameterType::Text)
+        );
+        assert!(
+            definition
+                .required_relations()
+                .iter()
+                .any(|relation| relation.as_str() == library::INVENTORY_RELATION)
+        );
         assert!(definition.sql().contains("inventory_resources"));
         assert!(definition.sql().contains("account_id = $1"));
         assert!(definition.sql().contains("region = $2"));
@@ -228,11 +411,20 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
         }
         let documentation = pack.documentation(question);
         assert_eq!(documentation.stable_name, expected_name(question));
-        let documented_schema = documentation.result_schema.iter()
-            .map(|column| (column.name, match column.scalar_type {
-                "integer" => Q03ScalarType::Integer,
-                _ => Q03ScalarType::Text,
-            }, column.nullable)).collect::<Vec<_>>();
+        let documented_schema = documentation
+            .result_schema
+            .iter()
+            .map(|column| {
+                (
+                    column.name,
+                    match column.scalar_type {
+                        "integer" => Q03ScalarType::Integer,
+                        _ => Q03ScalarType::Text,
+                    },
+                    column.nullable,
+                )
+            })
+            .collect::<Vec<_>>();
         assert_eq!(documented_schema, expected_schema(question));
         assert!(documentation.input_units.contains("UTF-8"));
         assert!(!documentation.eligibility.is_empty());
@@ -240,27 +432,61 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
             assert!(documentation.eligibility.contains("State"));
             assert!(documentation.eligibility.contains("absent or unavailable"));
         }
-        let schema = documentation.result_schema.iter().map(|column| {
-            format!("{} {} {}", column.name, column.scalar_type.to_ascii_uppercase(),
-                if column.nullable { "NULL" } else { "NOT NULL" })
-        }).collect::<Vec<_>>().join(", ");
-        let example = definition.examples().first()
+        let schema = documentation
+            .result_schema
+            .iter()
+            .map(|column| {
+                format!(
+                    "{} {} {}",
+                    column.name,
+                    column.scalar_type.to_ascii_uppercase(),
+                    if column.nullable { "NULL" } else { "NOT NULL" }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let example = definition
+            .examples()
+            .first()
             .ok_or_else(|| std::io::Error::other("endpoint query has no catalog example"))?;
-        assert!(example.description.contains("Native kind: aws::ec2::vpc_endpoint"));
-        assert!(example.description.contains(&format!("Input units: {}", documentation.input_units)));
-        assert!(example.description.contains(&format!("Eligibility: {}", documentation.eligibility)));
-        assert!(example.description.contains(&format!("SQL result schema: {schema}.")));
+        assert!(
+            example
+                .description
+                .contains("Native kind: aws::ec2::vpc_endpoint")
+        );
+        assert!(
+            example
+                .description
+                .contains(&format!("Input units: {}", documentation.input_units))
+        );
+        assert!(
+            example
+                .description
+                .contains(&format!("Eligibility: {}", documentation.eligibility))
+        );
+        assert!(
+            example
+                .description
+                .contains(&format!("SQL result schema: {schema}."))
+        );
     }
     Ok(())
 }
 
 fn assert_state_projection(tables: &SnapshotTables) -> TestResult {
-    let relation = tables.tables().iter().find(|table| table.name() == library::INVENTORY_RELATION)
+    let relation = tables
+        .tables()
+        .iter()
+        .find(|table| table.name() == library::INVENTORY_RELATION)
         .ok_or_else(|| std::io::Error::other("endpoint projection has no inventory relation"))?;
     assert_eq!(relation.rows().len(), 5);
-    let missing_state = relation.rows().iter().find(|row|
-        row.get(3) == Some(&text(ENDPOINT_A3)))
-        .ok_or_else(|| std::io::Error::other("not-captured endpoint is absent from the native projection"))?;
+    let missing_state = relation
+        .rows()
+        .iter()
+        .find(|row| row.get(3) == Some(&text(ENDPOINT_A3)))
+        .ok_or_else(|| {
+            std::io::Error::other("not-captured endpoint is absent from the native projection")
+        })?;
     assert_eq!(missing_state.get(4), Some(&Scalar::Null));
     assert_eq!(missing_state.get(5), Some(&Scalar::Boolean(false)));
     Ok(())
@@ -274,7 +500,8 @@ async fn all_five_endpoint_questions_match_independent_native_fixture_answers() 
     let direct = ailib19::new(&schema)?;
     let registered = ailib19::register(&schema)?;
     let library = InventoryLibrary::new(&schema)?;
-    let consumer = library.pack(Subject::Endpoints)
+    let consumer = library
+        .pack(Subject::Endpoints)
         .ok_or_else(|| std::io::Error::other("endpoint pack not registered"))?;
     assert_state_projection(&tables)?;
     assert_registration(&direct)?;
@@ -282,45 +509,136 @@ async fn all_five_endpoint_questions_match_independent_native_fixture_answers() 
     assert_eq!(registered.definitions().len(), Question::ALL.len());
     for question in Question::ALL {
         let rows = expected(question);
-        assert_rows(run_pack(&direct, question, &tables, &coverage, None, None).await?, question, rows.clone())?;
-        assert_rows(run_consumer(&library, question, &tables, &coverage, None, None).await?, question, rows)?;
+        assert_rows(
+            run_pack(&direct, question, &tables, &coverage, None, None).await?,
+            question,
+            rows.clone(),
+        )?;
+        assert_rows(
+            run_consumer(&library, question, &tables, &coverage, None, None).await?,
+            question,
+            rows,
+        )?;
     }
     Ok(())
 }
 
 #[tokio::test]
-async fn missing_endpoint_scope_is_unknown_then_recovers_without_cross_account_matches() -> TestResult {
+async fn missing_endpoint_scope_is_unknown_then_recovers_without_cross_account_matches()
+-> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
     let direct = ailib19::new(&schema)?;
     let library = InventoryLibrary::new(&schema)?;
     let baseline = fixture.project(Subject::Endpoints)?.into_parts();
-    assert_rows(run_consumer(&library, Question::CountByAccount, &baseline.0, &baseline.1, Some(ACCOUNT_A), None).await?,
-        Question::CountByAccount, vec![row(vec![text(ACCOUNT_A), integer(3)])])?;
+    assert_rows(
+        run_consumer(
+            &library,
+            Question::CountByAccount,
+            &baseline.0,
+            &baseline.1,
+            Some(ACCOUNT_A),
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![row(vec![text(ACCOUNT_A), integer(3)])],
+    )?;
 
-    let adverse = fixture.without_coverage(ACCOUNT_A)?.project(Subject::Endpoints)?.into_parts();
+    let adverse = fixture
+        .without_coverage(ACCOUNT_A)?
+        .project(Subject::Endpoints)?
+        .into_parts();
     for question in Question::ALL {
-        assert!(matches!(run_consumer(&library, question, &adverse.0, &adverse.1, None, None).await,
-            Err(LibraryRunError::CoverageIncomplete)));
-        assert!(matches!(run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
-            Err(LibraryRunError::CoverageIncomplete)));
+        assert!(matches!(
+            run_consumer(&library, question, &adverse.0, &adverse.1, None, None).await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
+        assert!(matches!(
+            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
     }
-    assert!(matches!(run_consumer(&library, Question::CountByAccount, &adverse.0, &adverse.1, Some(ACCOUNT_A), None).await,
-        Err(LibraryRunError::CoverageIncomplete)));
-    assert!(matches!(run_consumer(&library, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_A), Some(WEST)).await,
-        Err(LibraryRunError::CoverageIncomplete)));
-    assert_rows(run_consumer(&library, Question::CountByAccount, &adverse.0, &adverse.1, Some(ACCOUNT_B), None).await?,
-        Question::CountByAccount, vec![row(vec![text(ACCOUNT_B), integer(2)])])?;
-    assert_rows(run_consumer(&library, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_B), Some(EAST)).await?,
-        Question::Identifiers, vec![row(vec![text(ACCOUNT_B), text(EAST), text(ENDPOINT_B1)])])?;
-    assert_rows(run_consumer(&library, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_B), Some(WEST)).await?,
-        Question::Identifiers, vec![row(vec![text(ACCOUNT_B), text(WEST), text(ENDPOINT_B2)])])?;
+    assert!(matches!(
+        run_consumer(
+            &library,
+            Question::CountByAccount,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_A),
+            None
+        )
+        .await,
+        Err(LibraryRunError::CoverageIncomplete)
+    ));
+    assert!(matches!(
+        run_consumer(
+            &library,
+            Question::Identifiers,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_A),
+            Some(WEST)
+        )
+        .await,
+        Err(LibraryRunError::CoverageIncomplete)
+    ));
+    assert_rows(
+        run_consumer(
+            &library,
+            Question::CountByAccount,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_B),
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![row(vec![text(ACCOUNT_B), integer(2)])],
+    )?;
+    assert_rows(
+        run_consumer(
+            &library,
+            Question::Identifiers,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_B),
+            Some(EAST),
+        )
+        .await?,
+        Question::Identifiers,
+        vec![row(vec![text(ACCOUNT_B), text(EAST), text(ENDPOINT_B1)])],
+    )?;
+    assert_rows(
+        run_consumer(
+            &library,
+            Question::Identifiers,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_B),
+            Some(WEST),
+        )
+        .await?,
+        Question::Identifiers,
+        vec![row(vec![text(ACCOUNT_B), text(WEST), text(ENDPOINT_B2)])],
+    )?;
 
-    let recovered = fixture.recovered().project(Subject::Endpoints)?.into_parts();
+    let recovered = fixture
+        .recovered()
+        .project(Subject::Endpoints)?
+        .into_parts();
     for question in Question::ALL {
         let rows = expected(question);
-        assert_rows(run_consumer(&library, question, &recovered.0, &recovered.1, None, None).await?, question, rows.clone())?;
-        assert_rows(run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?, question, rows)?;
+        assert_rows(
+            run_consumer(&library, question, &recovered.0, &recovered.1, None, None).await?,
+            question,
+            rows.clone(),
+        )?;
+        assert_rows(
+            run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?,
+            question,
+            rows,
+        )?;
     }
     Ok(())
 }
@@ -359,4 +677,67 @@ proptest! {
                     Ok::<(), TestCaseError>(())
         })?;
     }
+}
+
+#[tokio::test]
+async fn complete_endpoint_without_state_is_excluded_from_state_groups() -> TestResult {
+    let (native, state_path) = native_schema()?;
+    let kind = native.kind();
+    let rows = vec![
+        resource(
+            ACCOUNT_A,
+            EAST,
+            ENDPOINT_A1,
+            Some("available"),
+            kind,
+            &state_path,
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_A,
+            EAST,
+            ENDPOINT_A2,
+            None,
+            kind,
+            &state_path,
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_B,
+            EAST,
+            ENDPOINT_B1,
+            Some("pending"),
+            kind,
+            &state_path,
+            CapturedDetail::Complete,
+        )?,
+    ];
+    let fixture = CapturedQuestionFixture::two_account(
+        Subject::Endpoints,
+        vec![Arc::clone(&native)],
+        vec![SubjectFieldPath::new(Subject::Endpoints, state_path)],
+        rows,
+        0xA11B_1920,
+    )?;
+    let (tables, coverage) = fixture.project(Subject::Endpoints)?.into_parts();
+    let schema = snapshot_schema()?;
+    let direct = ailib19::new(&schema)?;
+    assert_rows(
+        run_pack(&direct, Question::ByState, &tables, &coverage, None, None).await?,
+        Question::ByState,
+        vec![
+            row(vec![
+                text(ACCOUNT_A),
+                text(EAST),
+                text("available"),
+                integer(1),
+            ]),
+            row(vec![
+                text(ACCOUNT_B),
+                text(EAST),
+                text("pending"),
+                integer(1),
+            ]),
+        ],
+    )
 }

@@ -276,9 +276,6 @@ fn validate_rate_identity(
         return Err(TieredPriceError::MixedSources);
     }
     if !std::ptr::eq(first.offer(), resolved.offer()) {
-        if rate.rate_code() != first_rate.rate_code() {
-            return Err(TieredPriceError::MixedRateIdentities);
-        }
         return Err(TieredPriceError::MixedOffers);
     }
     if rate.identity() != first_rate.identity() {

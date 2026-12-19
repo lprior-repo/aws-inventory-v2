@@ -591,6 +591,7 @@ fn price_dimension<'a>(
         .filter(|(position, rate)| {
             rate.term_type() == first.term_type()
                 && rate.tier_identity() == first.tier_identity()
+                && rate.unit() == first.unit()
                 && rate.amount().currency() == first.amount().currency()
                 && rate.effective_interval() == first.effective_interval()
                 && anchor
@@ -611,13 +612,14 @@ fn price_dimension<'a>(
     for (position, rate) in anchor.offer().rates().iter().enumerate() {
         if rate.term_type() != first.term_type()
             || rate.tier_identity() != first.tier_identity()
+            || rate.unit() != first.unit()
             || rate.amount().currency() != first.amount().currency()
             || rate.effective_interval() != first.effective_interval()
         {
             continue;
         }
         let Some(candidate) = anchor.offer().rate_metadata(position) else {
-            return Err(StoragePricingError::Pricing(TieredPriceError::MixedOffers));
+            continue;
         };
         if candidate.term_attributes() != metadata.term_attributes()
             || candidate.applies_to() != metadata.applies_to()

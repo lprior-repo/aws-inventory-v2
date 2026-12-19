@@ -1,12 +1,10 @@
 use crate::evidence::edge::{ReferenceState, ScopeState};
 use crate::finance::bill::{
-    BillCalculationStatus, BillContribution, BillEvidenceQualification, BillKey, BillReconciliation,
-    BillSourceEvidence, BillTotal,
+    BillCalculationStatus, BillContribution, BillEvidenceQualification, BillKey,
+    BillReconciliation, BillSourceEvidence, BillTotal,
 };
 use crate::finance::cur2_adapter::Cur2Line;
-use crate::finance::resource_identity::{
-    CurResourceIdentity, UnmatchedReason, normalize_cur_line,
-};
+use crate::finance::resource_identity::{CurResourceIdentity, UnmatchedReason, normalize_cur_line};
 use crate::maps::graph::{
     CanonicalGraph, GraphError, NeighborhoodAssessmentIndex, SnapshotCoverage,
 };
@@ -281,12 +279,16 @@ fn attribute_one<'data, 'scope>(
         return Ok(attribution);
     };
     let (Some(inventory), Some(freshness)) = (inventory, freshness) else {
-        return Ok(Attribution::Unresolved(UnresolvedReason::IncompleteNeighborhood));
+        return Ok(Attribution::Unresolved(
+            UnresolvedReason::IncompleteNeighborhood,
+        ));
     };
     if inventory_proves_complete_absence(inventory, &key, service_kinds, contribution, freshness)? {
         return Ok(Attribution::Unresolved(UnresolvedReason::NoResourceMatch));
     }
-    Ok(Attribution::Unresolved(UnresolvedReason::IncompleteNeighborhood))
+    Ok(Attribution::Unresolved(
+        UnresolvedReason::IncompleteNeighborhood,
+    ))
 }
 
 fn inventory_proves_complete_absence(
@@ -333,7 +335,10 @@ pub struct InventoryFreshness {
 
 impl InventoryFreshness {
     pub const fn new(report_as_of: EpochMillis, max_age_ms: u64) -> Self {
-        Self { report_as_of, max_age_ms }
+        Self {
+            report_as_of,
+            max_age_ms,
+        }
     }
 
     pub const fn report_as_of(&self) -> EpochMillis {
@@ -354,9 +359,9 @@ fn inventory_scope_is_current(
     contribution: &BillContribution<'_, '_>,
     freshness: InventoryFreshness,
 ) -> bool {
-    let Ok(usage_end) = crate::ops::instant::parse_utc(
-        contribution.source_line().usage_interval().end(),
-    ) else {
+    let Ok(usage_end) =
+        crate::ops::instant::parse_utc(contribution.source_line().usage_interval().end())
+    else {
         return false;
     };
     decision::inventory_is_current_for_usage(
@@ -391,7 +396,12 @@ impl<'catalog> CatalogServiceKindIndex<'catalog> {
             if !plan_emits_resource(plan) {
                 continue;
             }
-            add_service_alias(&mut mappings, plan.service_name(), plan.service_name(), plan)?;
+            add_service_alias(
+                &mut mappings,
+                plan.service_name(),
+                plan.service_name(),
+                plan,
+            )?;
             let service = plan.service();
             for alias in [
                 service.name().ok(),
@@ -404,16 +414,18 @@ impl<'catalog> CatalogServiceKindIndex<'catalog> {
             {
                 add_service_alias(&mut mappings, alias, plan.service_name(), plan)?;
             }
-            if let Some(aliases) =
-                crate::finance::resource_identity::canonical_cur_service_aliases(plan.service_name())
-            {
+            if let Some(aliases) = crate::finance::resource_identity::canonical_cur_service_aliases(
+                plan.service_name(),
+            ) {
                 for alias in aliases {
                     add_service_alias(&mut mappings, alias, plan.service_name(), plan)?;
                 }
             }
         }
         for mapping in mappings.values_mut() {
-            mapping.kinds.sort_unstable_by(|left, right| left.as_str().cmp(right.as_str()));
+            mapping
+                .kinds
+                .sort_unstable_by(|left, right| left.as_str().cmp(right.as_str()));
         }
         Ok(Self { mappings })
     }
@@ -423,13 +435,19 @@ impl<'catalog> CatalogServiceKindIndex<'catalog> {
         key: &crate::finance::resource_identity::CurResourceKey,
     ) -> Result<&ServiceKindMapping<'catalog>, AttributionError> {
         let Some(mapping) = self.mappings.get(key.service().as_str()) else {
-            return Err(AttributionError::ServiceMapping(UnresolvedReason::ServiceMappingMissing));
+            return Err(AttributionError::ServiceMapping(
+                UnresolvedReason::ServiceMappingMissing,
+            ));
         };
         if mapping.conflicting {
-            return Err(AttributionError::ServiceMapping(UnresolvedReason::ServiceMappingConflict));
+            return Err(AttributionError::ServiceMapping(
+                UnresolvedReason::ServiceMappingConflict,
+            ));
         }
         if mapping.kinds.is_empty() {
-            return Err(AttributionError::ServiceMapping(UnresolvedReason::UnsupportedCatalogPlan));
+            return Err(AttributionError::ServiceMapping(
+                UnresolvedReason::UnsupportedCatalogPlan,
+            ));
         }
         Ok(mapping)
     }
@@ -442,7 +460,9 @@ fn add_service_alias<'catalog>(
     plan: &'catalog inventory_core::catalog::runtime::CallablePlan<'_>,
 ) -> Result<(), AttributionError> {
     if !mappings.contains_key(alias) {
-        mappings.try_reserve(1).map_err(|_| AttributionError::AllocationFailure)?;
+        mappings
+            .try_reserve(1)
+            .map_err(|_| AttributionError::AllocationFailure)?;
     }
     let mapping = mappings.entry(alias).or_insert_with(|| ServiceKindMapping {
         service_name,
@@ -453,16 +473,8 @@ fn add_service_alias<'catalog>(
         mapping.conflicting = true;
         return Ok(());
     }
-    if plan.branches().is_empty() {
-        if plan.effective_emission(None) == Emission::EmitMetadata {
-            add_plan_emissions(mapping, plan.resource_emissions().iter())?;
-        }
-    } else {
-        for branch in plan.branches() {
-            if plan.effective_emission(Some(branch)) == Emission::EmitMetadata {
-                add_plan_emissions(mapping, plan.resource_emissions().iter())?;
-            }
-        }
+    if plan_emission_enabled(plan) {
+        add_plan_emissions(mapping, plan.resource_emissions().iter())?;
     }
     Ok(())
 }
@@ -490,7 +502,10 @@ fn add_candidate_kind<'catalog>(
         return Ok(());
     }
     reserve_candidate_kind(mapping.kinds.len())?;
-    mapping.kinds.try_reserve(1).map_err(|_| AttributionError::AllocationFailure)?;
+    mapping
+        .kinds
+        .try_reserve(1)
+        .map_err(|_| AttributionError::AllocationFailure)?;
     mapping.kinds.push(kind);
     Ok(())
 }
@@ -518,10 +533,7 @@ fn resolve_unique_node<'data, 'scope>(
         }
         Err(error) => return Err(error),
     };
-    if !decision::candidate_scan_is_bounded(
-        mapping.kinds.len(),
-        MAX_CANDIDATE_RESOURCE_KINDS,
-    ) {
+    if !decision::candidate_scan_is_bounded(mapping.kinds.len(), MAX_CANDIDATE_RESOURCE_KINDS) {
         return Err(AttributionError::CandidateLimitExceeded {
             actual: mapping.kinds.len(),
             limit: MAX_CANDIDATE_RESOURCE_KINDS,
@@ -530,7 +542,9 @@ fn resolve_unique_node<'data, 'scope>(
     let mut matched = None;
     for kind in &mapping.kinds {
         let candidate = graph.nodes().binary_search_by(|node| {
-            node.account.as_str().cmp(key.account().as_str())
+            node.account
+                .as_str()
+                .cmp(key.account().as_str())
                 .then_with(|| node.region.as_str().cmp(key.region().as_str()))
                 .then_with(|| node.kind.as_str().cmp(kind.as_str()))
                 .then_with(|| node.id.as_str().cmp(key.resource_id().as_str()))
@@ -550,7 +564,9 @@ fn resolve_unique_node<'data, 'scope>(
             continue;
         }
         if decision::candidate_match_is_ambiguous(matched.is_some()) {
-            return Ok(Attribution::Unresolved(UnresolvedReason::AmbiguousResourceMatch));
+            return Ok(Attribution::Unresolved(
+                UnresolvedReason::AmbiguousResourceMatch,
+            ));
         }
         matched = Some(*node);
     }
@@ -561,14 +577,23 @@ fn resolve_unique_node<'data, 'scope>(
 }
 
 fn plan_emits_resource(plan: &inventory_core::catalog::runtime::CallablePlan<'_>) -> bool {
-    if matches!(plan.purpose(), PlanPurpose::TagEndpoint(_) | PlanPurpose::EndpointDiscovery) {
+    if matches!(
+        plan.purpose(),
+        PlanPurpose::TagEndpoint(_) | PlanPurpose::EndpointDiscovery
+    ) {
         return false;
     }
-    plan.effective_emission(None) == Emission::EmitMetadata
-        || plan
-            .branches()
+    plan_emission_enabled(plan)
+}
+
+fn plan_emission_enabled(plan: &inventory_core::catalog::runtime::CallablePlan<'_>) -> bool {
+    if plan.branches().is_empty() {
+        plan.effective_emission(None) == Emission::EmitMetadata
+    } else {
+        plan.branches()
             .iter()
             .any(|branch| plan.effective_emission(Some(branch)) == Emission::EmitMetadata)
+    }
 }
 
 fn validate_neighborhood<'data, 'scope>(

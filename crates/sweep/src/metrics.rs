@@ -586,11 +586,11 @@ pub(crate) fn endpoint_phase_delta(
             old.service == phase.service && old.region == phase.region && old.phase == phase.phase
         });
         let buckets = std::array::from_fn(|index| {
-            phase.buckets[index].saturating_sub(
-                previous.map_or(0, |old| old.buckets[index]),
-            )
+            phase.buckets[index].saturating_sub(previous.map_or(0, |old| old.buckets[index]))
         });
-        let samples = buckets.iter().fold(0_u64, |sum, count| sum.saturating_add(*count));
+        let samples = buckets
+            .iter()
+            .fold(0_u64, |sum, count| sum.saturating_add(*count));
         if samples == 0 {
             return;
         }
