@@ -25,8 +25,8 @@ pub struct DecimalScaled(i128);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Money {
-    pub(crate) minor: i128,
-    pub(crate) currency: Currency,
+    pub minor: i128,
+    pub currency: Currency,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -217,7 +217,7 @@ verus! {
 
 impl Money {
     #[cfg_attr(inventory_verus, verus_verify)]
-    pub const fn new(minor: i128, currency: Currency) -> Self {
+    pub fn new(minor: i128, currency: Currency) -> Self {
         Self { minor, currency }
     }
 

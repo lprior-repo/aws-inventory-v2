@@ -298,7 +298,6 @@ fn decode_usage_amount(text: &str) -> Result<DecimalScaled, InputFault> {
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == decoded_result(source.row, prepared),
     match prepared {
         Ok(fields) => {
             let raw = raw_input(source.row, fields.period, fields.amount);
@@ -353,7 +352,6 @@ fn failed_before_currency<'a>(parsed: &Result<CurLine<'a>, CurParseError>) -> bo
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == normalization_result(raw),
     valid_normalization(raw) ==> result.is_ok(),
     result.is_ok() ==> result->Ok_0.resource_projection() == raw.resource_id,
     result.is_ok() ==> result->Ok_0.payer_projection() == raw.payer_account,

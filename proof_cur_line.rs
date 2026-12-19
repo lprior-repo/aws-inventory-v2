@@ -16,15 +16,15 @@ pub use decision::{MAX_CUR_BATCH_ROWS, RawCurLine};
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CurLine<'a>(decision::Row<'a, BillingPeriod<'a>, Currency>);
+pub struct CurLine<'a>(pub decision::Row<'a, BillingPeriod<'a>, Currency>);
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct BillingPeriod<'a> {
-    pub(crate) raw: &'a str,
-    year: u16,
-    month: u8,
+    pub raw: &'a str,
+    pub year: u16,
+    pub month: u8,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -103,7 +103,7 @@ verus! {
             self.0.period
         }
         pub closed spec fn amount_projection(&self) -> Money {
-            Money::from_parts(self.0.units, self.0.currency)
+            Money { minor: self.0.units, currency: self.0.currency }
         }
     }
 
@@ -258,6 +258,7 @@ impl<'a> CurLine<'a> {
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.amount_projection()))]
     pub const fn amount(&self) -> Money {
         Money { minor: self.0.units, currency: self.0.currency }
     }

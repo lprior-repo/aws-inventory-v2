@@ -15,15 +15,15 @@ pub use decision::{MAX_CUR_BATCH_ROWS, RawCurLine};
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CurLine<'a>(decision::Row<'a, BillingPeriod<'a>, Currency>);
+pub struct CurLine<'a>(pub decision::Row<'a, BillingPeriod<'a>, Currency>);
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct BillingPeriod<'a> {
-    pub(crate) raw: &'a str,
-    year: u16,
-    month: u8,
+    pub raw: &'a str,
+    pub year: u16,
+    pub month: u8,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -82,7 +82,7 @@ verus! {
             self.0.period
         }
         pub closed spec fn amount_projection(&self) -> Money {
-            Money::from_parts(self.0.units, self.0.currency)
+            Money { minor: self.0.units, currency: self.0.currency }
         }
     }
 
@@ -201,30 +201,35 @@ impl<'a> CurLine<'a> {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payer_projection(),))]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.payer_projection()))]
     pub const fn payer_account(&self) -> &'a str {
         self.0.payer_account
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.usage_account_projection(),))]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.usage_account_projection()))]
     pub const fn usage_account(&self) -> &'a str {
         self.0.usage_account
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.region_projection(),))]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.region_projection()))]
     pub const fn region(&self) -> &'a str {
         self.0.region
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.service_projection(),))]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.service_projection()))]
     pub const fn service(&self) -> &'a str {
         self.0.service
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.usage_projection(),))]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.usage_projection()))]
     pub const fn usage(&self) -> &'a str {
         self.0.usage
     }
@@ -243,6 +248,7 @@ impl<'a> CurLine<'a> {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.resource_projection(),))]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.resource_projection()))]
     pub const fn resource_id(&self) -> Option<&'a str> {
         self.0.resource_id
     }

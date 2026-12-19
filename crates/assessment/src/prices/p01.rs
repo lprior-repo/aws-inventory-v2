@@ -231,6 +231,8 @@ impl Money {
         Self { minor, currency }
     }
 
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.minor,))]
     pub const fn scaled_units(self) -> i128 {
         self.minor
     }

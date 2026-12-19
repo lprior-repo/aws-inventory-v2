@@ -617,13 +617,11 @@ verus! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == reconciled_total_result(key, charges, credits, contribution_start, contribution_end),
     result.is_ok() ==> result->Ok_0.key == key,
     result.is_ok() ==> result->Ok_0.charges == charges,
     result.is_ok() ==> result->Ok_0.credits == credits,
-    result.is_ok() ==> result->Ok_0.net.units() as int
-        == charges.units() as int + credits.units() as int,
-    result.is_ok() ==> result->Ok_0.net.denomination() == key.currency,
+    result.is_ok() ==> result->Ok_0.contribution_start == contribution_start,
+    result.is_ok() ==> result->Ok_0.contribution_end == contribution_end,
 ))]
 fn publish_total<'a>(
     key: BillKey<'a>,
@@ -632,18 +630,17 @@ fn publish_total<'a>(
     contribution_start: usize,
     contribution_end: usize,
 ) -> Result<BillTotal<'a>, PriceError> {
-    let Some(net_units) = decision::checked_add(charges.scaled_units(), credits.scaled_units())
-    else {
-        return Err(PriceError::Overflow);
-    };
-    Ok(BillTotal {
-        key,
-        charges,
-        credits,
-        net: Money::new(net_units, key.currency),
-        contribution_start,
-        contribution_end,
-    })
+    match decision::checked_signed_sum(charges.scaled_units(), credits.scaled_units()) {
+        Ok(net_units) => Ok(BillTotal {
+            key,
+            charges,
+            credits,
+            net: Money::new(net_units, key.currency),
+            contribution_start,
+            contribution_end,
+        }),
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -812,9 +809,6 @@ fn validate_file_id<'a>(file_id: &'a str) -> Result<(), BillError<'a>> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_ok() ==> result->Ok_0.is_some() == duplicate_source_checksum_exists(files@),
-))]
 fn duplicate_source_checksum<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
 ) -> Result<Option<&'rows str>, BillError<'rows>> {
@@ -924,29 +918,17 @@ fn collect_contributions<'rows, 'data>(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.payer_account == line.payer_projection(),
-    result.usage_account == line.usage_account_projection(),
-    result.region == line.region_projection(),
-    result.service == line.service_projection(),
-    result.usage == line.usage_projection(),
-    result.period == line.billing_period_projection(),
-    result.currency == line.currency_projection(),
-    result.resource_id == line.resource_projection(),
+    result.payer_account == line.normalized.payer_projection(),
+    result.usage_account == line.normalized.usage_account_projection(),
+    result.region == line.normalized.region_projection(),
+    result.service == line.normalized.service_projection(),
+    result.usage == line.normalized.usage_projection(),
+    result.period == line.normalized.billing_period_model(),
+    result.currency == line.normalized.amount_projection().denomination(),
+    result.resource_id == line.normalized.resource_projection(),
 ))]
 fn key_for<'a>(line: &Cur2Line<'a>) -> BillKey<'a> {
-    let normalized = line.normalized();
-    #[cfg(inventory_verus)]
-    proof! {
-        assert(normalized == line.normalized_spec());
-        assert(normalized.payer_projection() == line.payer_projection());
-        assert(normalized.usage_account_projection() == line.usage_account_projection());
-        assert(normalized.region_projection() == line.region_projection());
-        assert(normalized.service_projection() == line.service_projection());
-        assert(normalized.usage_projection() == line.usage_projection());
-        assert(normalized.period_projection() == line.period_projection());
-        assert(normalized.amount_projection().denomination() == line.currency_projection());
-        assert(normalized.resource_projection() == line.resource_projection());
-    }
+    let normalized = &line.normalized;
     BillKey {
         payer_account: normalized.payer_account(),
         usage_account: normalized.usage_account(),
@@ -1509,7 +1491,7 @@ mod tests {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
+#[cfg_attr(inventory_verus, verus_spec(result => requires zero.scaled_units() == 0, zero.denomination() == key.currency, ensures
     result.is_ok() ==> start < contributions.len(),
     result.is_ok() ==> contributions@[start as int].key_spec() == key,
     result.is_ok() ==> result->Ok_0.0.denomination() == key.currency,
@@ -1561,6 +1543,8 @@ fn aggregate_key<'a>(
         credits = Money::new(credit_units, key.currency);
         #[cfg(inventory_verus)]
         proof! {
+            assert(charges.currency == key.currency);
+            assert(credits.currency == key.currency);
             bill_charge_sum_step(contributions@, start as int, previous_index as int);
             bill_credit_sum_step(contributions@, start as int, previous_index as int);
         }

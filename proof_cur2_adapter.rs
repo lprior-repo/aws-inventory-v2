@@ -40,12 +40,12 @@ impl<'a> UsageInterval<'a> {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cur2Line<'a> {
-    row_number: usize,
-    line_item_type: &'a str,
-    reservation_arn: Option<ReservationArn<'a>>,
-    interval: UsageInterval<'a>,
-    usage_amount: DecimalScaled,
-    normalized: CurLine<'a>,
+    pub row_number: usize,
+    pub line_item_type: &'a str,
+    pub reservation_arn: Option<ReservationArn<'a>>,
+    pub interval: UsageInterval<'a>,
+    pub usage_amount: DecimalScaled,
+    pub normalized: CurLine<'a>,
 }
 
 impl<'a> Cur2Line<'a> {

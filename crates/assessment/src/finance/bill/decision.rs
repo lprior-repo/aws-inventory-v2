@@ -14,6 +14,18 @@ pub fn checked_add(left: i128, right: i128) -> Option<i128> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_ok() ==> result->Ok_0 as int == left as int + right as int,
+    result.is_err() ==> (left as int + right as int) < i128::MIN as int || (left as int + right as int) > i128::MAX as int,
+))]
+pub fn checked_signed_sum(left: i128, right: i128) -> Result<i128, super::PriceError> {
+    match left.checked_add(right) {
+        Some(sum) => Ok(sum),
+        None => Err(super::PriceError::Overflow),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(charges: i128, credits: i128, amount: i128) -> Option<(
     i128{v: if amount > 0 { true } else { v == charges }},
