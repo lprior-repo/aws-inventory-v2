@@ -213,6 +213,7 @@ fn price_selected_tiers<'index>(
         .map_err(|_| TieredPriceError::AllocationFailed)?;
     for (position, rate) in selected.offer().rates().iter().enumerate() {
         if rate.tier_identity() != first.tier_identity()
+            || !item_rate_unit_matches(rate.unit(), quantity.unit())
             || rate.term_type() != first.term_type()
             || rate.amount().currency() != first.amount().currency()
             || rate.effective_interval() != first.effective_interval()
