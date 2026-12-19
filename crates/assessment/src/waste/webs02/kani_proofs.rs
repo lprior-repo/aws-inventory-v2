@@ -5,7 +5,8 @@ use super::{
     VolumeType, classify, threshold_classification,
 };
 
-/// The threshold decision is exact on both sides: `Priced` iff `delta >= threshold`.
+/// The threshold decision is exact on both sides: `Priced` iff
+/// `delta > 0 && delta >= threshold`, so no threshold yields a zero or negative claim.
 #[kani::proof]
 #[kani::unwind(8)]
 fn threshold_is_exact_either_side() {
@@ -19,11 +20,12 @@ fn threshold_is_exact_either_side() {
     match c {
         Classification::Priced { monthly_savings } => {
             assert!(monthly_savings == delta);
+            assert!(delta > 0);
             assert!(delta >= threshold);
         }
         Classification::BelowThreshold { delta: d } => {
             assert!(d == delta);
-            assert!(delta < threshold);
+            assert!(delta <= 0 || delta < threshold);
         }
         _ => unreachable!(),
     }

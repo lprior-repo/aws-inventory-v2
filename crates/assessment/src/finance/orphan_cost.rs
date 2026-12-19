@@ -1,8 +1,8 @@
 pub mod decision;
 
 pub use decision::{
-    Classification, EvidenceScope, OrphanRow, RowAssessment, SnapshotCompletion, SnapshotEvidence,
-    SnapshotOutcome, assess, classify, complete_for, deleted_cost,
+    Classification, EvidenceScope, OrphanCostError, OrphanRow, RowAssessment, SnapshotCompletion,
+    SnapshotEvidence, SnapshotOutcome, assess, classify, complete_for, deleted_cost,
 };
 
 #[cfg(test)]
@@ -91,14 +91,15 @@ mod tests {
                 HISTORICAL_IDS,
                 COMPLETE_EVIDENCE
             ),
-            Some(300)
+            Ok(Some(300))
         );
         let assessments = assess(
             &WITNESS_ROWS,
             WITNESS_SCOPE,
             HISTORICAL_IDS,
             COMPLETE_EVIDENCE,
-        );
+        )
+        .unwrap_or_default();
         assert_eq!(
             assessments.first().map(|a| a.classification),
             Some(Classification::Deleted)
@@ -130,14 +131,15 @@ mod tests {
                 HISTORICAL_IDS,
                 FAILED_EVIDENCE
             ),
-            None
+            Ok(None)
         );
         let assessments = assess(
             &WITNESS_ROWS,
             WITNESS_SCOPE,
             HISTORICAL_IDS,
             FAILED_EVIDENCE,
-        );
+        )
+        .unwrap_or_default();
         assert!(
             assessments
                 .iter()
@@ -159,7 +161,7 @@ mod tests {
                 HISTORICAL_IDS,
                 UNSERVED_EVIDENCE
             ),
-            None
+            Ok(None)
         );
     }
 
@@ -199,7 +201,7 @@ mod tests {
         );
         assert_eq!(
             deleted_cost(&WITNESS_ROWS, WITNESS_SCOPE, HISTORICAL_IDS, wrong_region),
-            None
+            Ok(None)
         );
     }
 
@@ -224,7 +226,7 @@ mod tests {
         let historical = &["i-123", "i-100"];
         assert_eq!(
             deleted_cost(&rows, WITNESS_SCOPE, historical, COMPLETE_EVIDENCE),
-            Some(450)
+            Ok(Some(450))
         );
     }
 
@@ -233,7 +235,7 @@ mod tests {
         let rows = [row("i-789", 100)];
         assert_eq!(
             deleted_cost(&rows, WITNESS_SCOPE, HISTORICAL_IDS, COMPLETE_EVIDENCE),
-            Some(0)
+            Ok(Some(0))
         );
     }
 
@@ -244,7 +246,97 @@ mod tests {
         // checked_add overflows => None, never a panic.
         assert_eq!(
             deleted_cost(&rows, WITNESS_SCOPE, historical, COMPLETE_EVIDENCE),
-            None
+            Ok(None)
+        );
+    }
+    #[test]
+    fn unverified_deleted_scope_is_all_unknown_even_when_row_scope_is_complete() {
+        // The deleted candidate's scope is not covered, but the rows' own scope
+        // is: Assess must still yield unknown classifications and no cost.
+        let other_scope = EvidenceScope {
+            account: "210987654321",
+            region: "eu-west-1",
+            service: "AmazonEC2",
+        };
+        let assessments = assess(
+            &WITNESS_ROWS,
+            other_scope,
+            HISTORICAL_IDS,
+            COMPLETE_EVIDENCE,
+        )
+        .unwrap_or_default();
+        assert_eq!(assessments.len(), WITNESS_ROWS.len());
+        assert!(
+            assessments
+                .iter()
+                .all(|a| a.classification == Classification::Unknown)
+        );
+        assert!(assessments.iter().all(|a| a.deleted_cost_scaled.is_none()));
+    }
+
+    #[test]
+    fn unknown_row_never_carries_a_cost_in_a_verified_snapshot() {
+        let off_scope_row = OrphanRow {
+            resource_id: "i-123",
+            scope: EvidenceScope {
+                account: "210987654321",
+                region: "us-west-2",
+                service: "AmazonEC2",
+            },
+            amount_scaled: 50,
+        };
+        let rows = [row("i-123", 300), off_scope_row];
+        let assessments =
+            assess(&rows, WITNESS_SCOPE, HISTORICAL_IDS, COMPLETE_EVIDENCE).unwrap_or_default();
+        assert_eq!(
+            assessments
+                .first()
+                .map(|a| (a.classification, a.deleted_cost_scaled)),
+            Some((Classification::Deleted, Some(300)))
+        );
+        assert_eq!(
+            assessments
+                .get(1)
+                .map(|a| (a.classification, a.deleted_cost_scaled)),
+            Some((Classification::Unknown, None))
+        );
+    }
+
+    #[test]
+    fn assess_agrees_with_classify_and_deleted_cost() {
+        let rows = [
+            row("i-123", 300),
+            row("i-456", 200),
+            row("i-789", 100),
+            row("i-100", 7),
+        ];
+        let historical = &["i-123", "i-100"];
+        for ev in [COMPLETE_EVIDENCE, FAILED_EVIDENCE, UNSERVED_EVIDENCE] {
+            let assessments = assess(&rows, WITNESS_SCOPE, historical, ev).unwrap_or_default();
+            assert_eq!(assessments.len(), rows.len());
+            let cost = deleted_cost(&rows, WITNESS_SCOPE, historical, ev);
+            for (r, a) in rows.iter().zip(&assessments) {
+                assert_eq!(a.classification, classify(*r, historical, ev));
+                let expected_cost = if a.classification == Classification::Unknown {
+                    None
+                } else {
+                    cost.unwrap_or(None)
+                };
+                assert_eq!(a.deleted_cost_scaled, expected_cost);
+            }
+        }
+    }
+
+    #[test]
+    fn duplicate_ids_do_not_double_count() {
+        let historical = &["i-123", "i-123"];
+        let ev = SnapshotEvidence {
+            members: &["i-789", "i-789"],
+            ..COMPLETE_EVIDENCE
+        };
+        assert_eq!(
+            deleted_cost(&WITNESS_ROWS, WITNESS_SCOPE, historical, ev),
+            Ok(Some(300))
         );
     }
 }

@@ -539,6 +539,41 @@ fn canonical_resources(
     Ok(unique)
 }
 
+/// `CoverageReport::is_complete_for` for one subject, folded once over the
+/// coverage scopes into an `(account, region)` index so each lookup is O(1)
+/// instead of a linear scan per distinct scope.
+struct ScopeCompleteness<'a> {
+    by_scope: std::collections::HashMap<(&'a str, &'a str), (bool, bool)>,
+}
+
+impl<'a> ScopeCompleteness<'a> {
+    fn index(coverage: &'a CoverageReport, subject: Subject) -> Result<Self, ProjectionError> {
+        let mut by_scope = std::collections::HashMap::new();
+        by_scope
+            .try_reserve(coverage.scopes().len())
+            .map_err(|_| ProjectionError::Allocation)?;
+        for scope in coverage.scopes() {
+            if !decision::subject_kind_matches(subject, scope.kind()) {
+                continue;
+            }
+            let entry = by_scope
+                .entry((scope.account().as_str(), scope.region().as_str()))
+                .or_insert((false, true));
+            *entry = (true, entry.1 && scope.status() == ScopeStatus::Complete);
+        }
+        Ok(Self { by_scope })
+    }
+
+    fn is_complete_for(&self, account: &str, region: &str) -> bool {
+        let (has_matching_scope, all_matching_complete) = self
+            .by_scope
+            .get(&(account, region))
+            .copied()
+            .unwrap_or((false, true));
+        decision::coverage_scope_result(has_matching_scope, all_matching_complete)
+    }
+}
+
 fn project_rows(
     capture: &CapturedInventory,
     subject: Subject,
@@ -551,26 +586,13 @@ fn project_rows(
         .map_err(|_| ProjectionError::Allocation)?;
     let contract_valid = validate_contract(&capture.contract).map(|()| true)?;
     let identity_consistent = true;
-    let mut scope_cache: Vec<Option<bool>> = Vec::new();
-    scope_cache
-        .try_reserve_exact(capture.scopes.len())
-        .map_err(|_| ProjectionError::Allocation)?;
-    scope_cache.resize(capture.scopes.len(), None);
+    let completeness = ScopeCompleteness::index(coverage, subject)?;
     for resource in resources.iter().copied() {
         let key = &resource.key;
         let subject_match = decision::subject_kind_matches(subject, &key.kind);
-        let scope_index =
-            find_scope_index(&capture.scopes, key).ok_or(ProjectionError::MissingScope)?;
-        let cached = scope_cache
-            .get_mut(scope_index)
-            .ok_or(ProjectionError::MissingScope)?;
-        let scope_complete = *cached.get_or_insert_with(|| {
-            coverage.is_complete_for(
-                subject,
-                Some(key.account.as_str()),
-                Some(key.region.as_str()),
-            )
-        });
+        find_scope_index(&capture.scopes, key).ok_or(ProjectionError::MissingScope)?;
+        let scope_complete =
+            completeness.is_complete_for(key.account.as_str(), key.region.as_str());
         let detail_supported = matches!(
             resource.detail,
             CapturedDetail::Complete | CapturedDetail::Missing(_)
@@ -1320,5 +1342,71 @@ fn detail_code(detail: CapturedDetail) -> u8 {
         CapturedDetail::Missing(DetailMissingReason::Truncated) => 3,
         CapturedDetail::Missing(DetailMissingReason::DecodeFailed) => 4,
         CapturedDetail::Unsupported => 5,
+    }
+}
+
+#[cfg(test)]
+mod scope_completeness_tests {
+    use super::*;
+
+    const STACK: &str = "AWS::CloudFormation::Stack";
+
+    fn scope(
+        account: &str,
+        region: &str,
+        kind: &str,
+        status: ScopeStatus,
+    ) -> Option<ScopeCoverage> {
+        Some(ScopeCoverage::new(
+            AccountId::parse(account).ok()?,
+            Region::parse(region).ok()?,
+            Kind::parse(kind).ok()?,
+            status,
+        ))
+    }
+
+    /// The precomputed index must answer exactly as the linear
+    /// `CoverageReport::is_complete_for` fold for every (account, region),
+    /// including absent scopes, mixed statuses and other kinds.
+    #[test]
+    fn index_matches_linear_fold() {
+        let partial = ScopeStatus::Unknown(CoverageFailure::Partial);
+        let scopes: Option<Vec<ScopeCoverage>> = [
+            scope("111111111111", "us-east-1", STACK, ScopeStatus::Complete),
+            scope("111111111111", "us-west-2", STACK, partial),
+            scope("222222222222", "us-east-1", STACK, ScopeStatus::Complete),
+            scope("222222222222", "us-west-2", "AWS::S3::Bucket", partial),
+            scope(
+                "333333333333",
+                "us-east-1",
+                "AWS::S3::Bucket",
+                ScopeStatus::Complete,
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let report = scopes.and_then(|scopes| CoverageReport::from_scopes(scopes).ok());
+        assert!(report.is_some());
+        let Some(report) = report else { return };
+        let index = ScopeCompleteness::index(&report, Subject::Stacks);
+        assert!(index.is_ok());
+        let Ok(index) = index else { return };
+        for account in [
+            "111111111111",
+            "222222222222",
+            "333333333333",
+            "444444444444",
+        ] {
+            for region in ["us-east-1", "us-west-2", "eu-west-1"] {
+                assert_eq!(
+                    index.is_complete_for(account, region),
+                    report.is_complete_for(Subject::Stacks, Some(account), Some(region)),
+                    "{account} {region}"
+                );
+            }
+        }
+        assert!(index.is_complete_for("111111111111", "us-east-1"));
+        assert!(!index.is_complete_for("111111111111", "us-west-2"));
+        assert!(!index.is_complete_for("333333333333", "us-east-1"));
     }
 }

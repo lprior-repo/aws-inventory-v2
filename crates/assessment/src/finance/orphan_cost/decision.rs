@@ -238,44 +238,119 @@ pub fn classify(
 // Trusted rollups over the verified `classify` core (both configs).
 // =====================================================================
 
+/// Why a rollup could not be computed. Cost overflow is not an error: it is
+/// reported as an unknown cost (`None`), matching `AssessmentAib06.DeletedCost`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum OrphanCostError {
+    #[error("allocation failed while indexing orphan-cost evidence")]
+    AllocationFailure,
+}
+
+/// Hashed view of the snapshot members and the historical id set, so each row
+/// is classified in O(1) instead of scanning both slices.
+struct MemberIndex<'a> {
+    members: std::collections::HashSet<&'a str>,
+    historical: std::collections::HashSet<&'a str>,
+}
+
+impl<'a> MemberIndex<'a> {
+    fn build(members: &[&'a str], historical_ids: &[&'a str]) -> Result<Self, OrphanCostError> {
+        Ok(Self {
+            members: index_ids(members)?,
+            historical: index_ids(historical_ids)?,
+        })
+    }
+
+    /// Same decision order as [`classify`] once the scope is known complete:
+    /// present if listed, deleted if historical, otherwise never-seen.
+    fn classify(&self, row: OrphanRow<'_>, ev: SnapshotEvidence<'_>) -> Classification {
+        if !complete_for(row.scope, ev) {
+            Classification::Unknown
+        } else if self.members.contains(row.resource_id) {
+            Classification::Present
+        } else if self.historical.contains(row.resource_id) {
+            Classification::Deleted
+        } else {
+            Classification::NeverSeen
+        }
+    }
+}
+
+fn index_ids<'a>(ids: &[&'a str]) -> Result<std::collections::HashSet<&'a str>, OrphanCostError> {
+    let mut set = std::collections::HashSet::new();
+    set.try_reserve(ids.len())
+        .map_err(|_| OrphanCostError::AllocationFailure)?;
+    set.extend(ids.iter().copied());
+    Ok(set)
+}
+
 /// Sum of the scaled amounts of rows classified `Deleted`, gated on the deleted
 /// candidate's scope being a complete verified read. Mirrors
-/// `AssessmentAib06.DeletedCost`: `None` means the cost is unknown (snapshot not
-/// a complete scope-matching read), `Some(0)` means no deleted spend. The body is
-/// a trusted rollup over the verified `classify` core, so Verus skips it.
+/// `AssessmentAib06.DeletedCost`: `Ok(None)` means the cost is unknown (snapshot
+/// not a complete scope-matching read, or the sum overflowed), `Ok(Some(0))`
+/// means no deleted spend. The body is a trusted rollup over the verified
+/// `classify` core, so Verus skips it.
 #[cfg_attr(inventory_verus, verifier::external_body)]
-pub fn deleted_cost(
+pub fn deleted_cost<'a>(
     rows: &[OrphanRow<'_>],
     deleted_scope: EvidenceScope<'_>,
-    historical_ids: &[&str],
-    ev: SnapshotEvidence<'_>,
-) -> Option<u64> {
+    historical_ids: &[&'a str],
+    ev: SnapshotEvidence<'a>,
+) -> Result<Option<u64>, OrphanCostError> {
     if !complete_for(deleted_scope, ev) {
-        return None;
+        return Ok(None);
     }
-    rows.iter()
+    let index = MemberIndex::build(ev.members, historical_ids)?;
+    Ok(rows
+        .iter()
         .copied()
-        .filter(|row| classify(*row, historical_ids, ev) == Classification::Deleted)
-        .try_fold(0u64, |acc, row| acc.checked_add(row.amount_scaled))
+        .filter(|row| index.classify(*row, ev) == Classification::Deleted)
+        .try_fold(0u64, |acc, row| acc.checked_add(row.amount_scaled)))
 }
 
 /// Classifies every row and attaches the deleted-cost rollup. Mirrors
 /// `AssessmentAib06.Assess`: a complete scope-matching snapshot yields classified
 /// rows and a numeric deleted cost; anything else yields unknown classifications
-/// and an unknown cost. Trusted rollup over the verified `classify` core.
+/// and an unknown cost. A row whose own scope is not covered by the snapshot is
+/// `Unknown` and never carries a cost. One classification pass; the output is
+/// preallocated with `try_reserve_exact`. Trusted rollup over the verified
+/// `classify` core.
 #[cfg_attr(inventory_verus, verifier::external_body)]
-pub fn assess(
+pub fn assess<'a>(
     rows: &[OrphanRow<'_>],
     deleted_scope: EvidenceScope<'_>,
-    historical_ids: &[&str],
-    ev: SnapshotEvidence<'_>,
-) -> Vec<RowAssessment> {
-    let verified = complete_for(deleted_scope, ev);
-    let cost = deleted_cost(rows, deleted_scope, historical_ids, ev);
-    rows.iter()
-        .map(|row| RowAssessment {
-            classification: classify(*row, historical_ids, ev),
-            deleted_cost_scaled: if verified { cost } else { None },
-        })
-        .collect()
+    historical_ids: &[&'a str],
+    ev: SnapshotEvidence<'a>,
+) -> Result<Vec<RowAssessment>, OrphanCostError> {
+    let mut out = Vec::new();
+    out.try_reserve_exact(rows.len())
+        .map_err(|_| OrphanCostError::AllocationFailure)?;
+    if !complete_for(deleted_scope, ev) {
+        out.resize(
+            rows.len(),
+            RowAssessment {
+                classification: Classification::Unknown,
+                deleted_cost_scaled: None,
+            },
+        );
+        return Ok(out);
+    }
+    let index = MemberIndex::build(ev.members, historical_ids)?;
+    let mut cost = Some(0u64);
+    for row in rows.iter().copied() {
+        let classification = index.classify(row, ev);
+        if classification == Classification::Deleted {
+            cost = cost.and_then(|sum| sum.checked_add(row.amount_scaled));
+        }
+        out.push(RowAssessment {
+            classification,
+            deleted_cost_scaled: None,
+        });
+    }
+    for assessment in &mut out {
+        if assessment.classification != Classification::Unknown {
+            assessment.deleted_cost_scaled = cost;
+        }
+    }
+    Ok(out)
 }
