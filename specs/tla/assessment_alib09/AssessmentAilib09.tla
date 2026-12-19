@@ -22,14 +22,14 @@ RegionEast == "us-east-1"
 RegionWest == "us-west-2"
 
 RowById == [id \in {"db-a1", "db-a2", "db-b1", "db-b2"} |->
-    CASE id = "db-a1" -> [account |-> AccountA, region |-> RegionEast, kind |-> NativeKind,
-                          state |-> "available", detail |-> "complete"]
-     [] id = "db-a2" -> [account |-> AccountA, region |-> RegionEast, kind |-> NativeKind,
-                          state |-> "modifying", detail |-> "truncated"]
-     [] id = "db-b1" -> [account |-> AccountB, region |-> RegionWest, kind |-> NativeKind,
-                          state |-> "available", detail |-> "decode_failed"]
-     [] id = "db-b2" -> [account |-> AccountB, region |-> RegionWest, kind |-> NativeKind,
-                          state |-> "backing-up", detail |-> "complete"]]
+    CASE id = "db-a1" -> [id |-> "db-a1", account |-> AccountA, region |-> RegionEast,
+                          kind |-> NativeKind, state |-> "available", detail |-> "complete"]
+     [] id = "db-a2" -> [id |-> "db-a2", account |-> AccountA, region |-> RegionEast,
+                          kind |-> NativeKind, state |-> "modifying", detail |-> "truncated"]
+     [] id = "db-b1" -> [id |-> "db-b1", account |-> AccountB, region |-> RegionWest,
+                          kind |-> NativeKind, state |-> "available", detail |-> "decode_failed"]
+     [] id = "db-b2" -> [id |-> "db-b2", account |-> AccountB, region |-> RegionWest,
+                          kind |-> NativeKind, state |-> "backing-up", detail |-> "complete"]]
 
 FixtureOrder == <<"db-a1", "db-a2", "db-b1", "db-b2">>
 ReversedOrder == <<"db-b2", "db-b1", "db-a2", "db-a1">>
@@ -103,7 +103,7 @@ BuiltResults ==
                           /\ other.region = row.region /\ other.state = row.state})>>
                     : row \in Projected},
      missing_details |-> {<<row.account, row.region, row.id, row.detail>>
-                           : row \in Projected : row.detail # "complete"}]
+                           : row \in {r \in Projected : r.detail # "complete"}]]
 
 IdentifiersExpected == {<<AccountA, RegionEast, "db-a1">>, <<AccountA, RegionEast, "db-a2">>,
                         <<AccountB, RegionWest, "db-b1">>, <<AccountB, RegionWest, "db-b2">>}

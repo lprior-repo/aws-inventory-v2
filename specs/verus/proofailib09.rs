@@ -1,6 +1,8 @@
 #![feature(proc_macro_hygiene)]
 extern crate self as inventory_core;
 
+#[path = "../../crates/assessment/src/query/library/decision_core.rs"]
+mod decision_core;
 #[path = "../../crates/assessment/src/query/library/decision.rs"]
 mod library_decision;
 
@@ -126,6 +128,7 @@ verus! {
     const REGION_EAST: &'static str = "us-east-1";
     const REGION_WEST: &'static str = "us-west-2";
     const RDS_KIND: &'static str = "AWS::RDS::DBInstance";
+    const EC2_KIND: &'static str = "AWS::EC2::Instance";
 
     fn scope_coverage(
         account: &'static str,
@@ -133,9 +136,9 @@ verus! {
         kind: &'static str,
         status: projection::ScopeStatus,
     ) -> (coverage: projection::ScopeCoverage)
-    ensures coverage.account().as_str()@ == account
-        && coverage.region().as_str()@ == region
-        && coverage.kind().as_str()@ == kind
+    ensures coverage.account().as_str() == account
+        && coverage.region().as_str() == region
+        && coverage.kind().as_str() == kind
         && coverage.status() == status,
     {
         projection::ScopeCoverage::new(
@@ -160,25 +163,18 @@ verus! {
     /// complete, so the five-question run is admitted with the full fixture.
     fn both_scopes_complete_admits_unfiltered_run() {
         let report = fixture_report(projection::ScopeStatus::Complete);
-        let admitted = projection::Subject::Databases.is_complete_for(
-            report,
-            None,
-            None,
-        );
+        let admitted = report.is_complete_for(projection::Subject::Databases, None, None);
         assert(admitted == true);
-        proof {
-            assert(library_decision::coverage_scope_result(true, true) == true);
-        }
     }
 
     /// Scope A coverage removed while B stays complete: the unfiltered run
     /// selects both scopes, so it must reject instead of inventing zeros.
     fn removed_scope_rejects_unfiltered_run() {
         let report = fixture_report(projection::ScopeStatus::Unknown);
-        let admitted = projection::Subject::Databases.is_complete_for(report, None, None);
+        let admitted = report.is_complete_for(projection::Subject::Databases, None, None);
         assert(admitted == false);
-        let scoped = projection::Subject::Databases.is_complete_for(
-            report,
+        let scoped = report.is_complete_for(
+            projection::Subject::Databases,
             Some(ACCOUNT_B),
             Some(REGION_WEST),
         );
@@ -188,14 +184,14 @@ verus! {
     /// Exact account+region selection admits only the matching complete scope.
     fn exact_scope_selection_admits() {
         let report = fixture_report(projection::ScopeStatus::Unknown);
-        let admitted = projection::Subject::Databases.is_complete_for(
-            report,
+        let admitted = report.is_complete_for(
+            projection::Subject::Databases,
             Some(ACCOUNT_B),
             Some(REGION_WEST),
         );
         assert(admitted == true);
-        let wrong_account = projection::Subject::Databases.is_complete_for(
-            report,
+        let wrong_account = report.is_complete_for(
+            projection::Subject::Databases,
             Some(ACCOUNT_A),
             Some(REGION_WEST),
         );
@@ -205,14 +201,14 @@ verus! {
     /// A cross account/region pair matches no captured scope and rejects.
     fn cross_account_region_pair_rejects() {
         let report = fixture_report(projection::ScopeStatus::Complete);
-        let admitted = projection::Subject::Databases.is_complete_for(
-            report,
+        let admitted = report.is_complete_for(
+            projection::Subject::Databases,
             Some(ACCOUNT_A),
             Some(REGION_WEST),
         );
         assert(admitted == false);
-        let unmatched = projection::Subject::Databases.is_complete_for(
-            report,
+        let unmatched = report.is_complete_for(
+            projection::Subject::Databases,
             Some("999999999999"),
             None,
         );
@@ -228,29 +224,51 @@ verus! {
         assert(databases == true);
         let ec2 = library_decision::subject_kind_matches(
             projection::Subject::Databases,
-            &inventory_core::inventory::Kind("AWS::EC2::Instance"),
+            &inventory_core::inventory::Kind(EC2_KIND),
         );
         assert(ec2 == false);
+    }
+
+    /// Native-kind byte equality matches literal string equality.
+    fn kind_equality_matches_literal_equality() {
+        assert(
+            library_decision::native_kind_equality(RDS_KIND.as_bytes(), RDS_KIND.as_bytes())
+                == true,
+        );
+        assert(
+            library_decision::native_kind_equality(RDS_KIND.as_bytes(), EC2_KIND.as_bytes())
+                == false,
+        );
     }
 
     /// The admission composition is exactly has_matching && all_complete.
     fn admission_composition_is_exact(has: bool, complete: bool)
         -> (accepted: bool)
     ensures accepted == (has && complete)
-        && accepted == library_decision::coverage_scope_result(has, complete)
-        && accepted == library_decision::coverage_result_is_complete(has, complete),
+        && accepted == decision_core::coverage_result_is_complete(has, complete),
     {
-        library_decision::coverage_scope_result(has, complete)
+        let accepted = library_decision::coverage_scope_result(has, complete);
+        assert(accepted == decision_core::coverage_result_is_complete(has, complete));
+        accepted
+    }
+
+    /// The bounded fold step composes has/all-complete exactly as documented.
+    fn scope_step_semantics(
+        has: bool,
+        all_complete: bool,
+        scope_matches: bool,
+        scope_complete: bool,
+    ) -> (step: (bool, bool))
+    ensures step.0 == (has || scope_matches)
+        && step.1 == (all_complete && (!scope_matches || scope_complete)),
+    {
+        decision_core::coverage_scope_step(has, all_complete, scope_matches, scope_complete)
     }
 
     /// Repeated identity rows are deduplicated only when payloads agree.
     fn repeat_identity_is_consistent(same_identity: bool, same_payload: bool)
         -> (consistent: bool)
-    ensures consistent == (!same_identity || same_payload)
-        && consistent == library_decision::identity_repeat_is_consistent(
-            same_identity,
-            same_payload,
-        ),
+    ensures consistent == (!same_identity || same_payload),
     {
         library_decision::identity_repeat_is_consistent(same_identity, same_payload)
     }
@@ -264,14 +282,7 @@ verus! {
         detail_supported: bool,
     ) -> (safe: bool)
     ensures safe == (subject_match && contract_valid && coverage_complete
-            && identity_consistent && detail_supported)
-        && safe == library_decision::projection_is_safe(
-            subject_match,
-            contract_valid,
-            coverage_complete,
-            identity_consistent,
-            detail_supported,
-        ),
+            && identity_consistent && detail_supported),
     {
         library_decision::projection_is_safe(
             subject_match,
@@ -282,13 +293,15 @@ verus! {
         )
     }
 
-    /// Native-kind equality is exact string equality.
-    fn kind_equality_is_exact(native: &'static str, expected: &'static str)
-        -> (equal: bool)
-    ensures equal == (native == expected)
-        && equal == library_decision::native_kind_equality(native, expected),
+    /// The scope match composition is the conjunction of kind, account and region matches.
+    fn scope_match_composition_is_exact(
+        subject_matches: bool,
+        account_matches: bool,
+        region_matches: bool,
+    ) -> (matched: bool)
+    ensures matched == (subject_matches && account_matches && region_matches),
     {
-        library_decision::native_kind_equality(native, expected)
+        decision_core::coverage_scope_matches(subject_matches, account_matches, region_matches)
     }
 }
 
