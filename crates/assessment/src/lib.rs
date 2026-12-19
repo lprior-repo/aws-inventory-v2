@@ -90,6 +90,7 @@ pub mod maps {
     pub mod mermaid;
     pub mod organization;
     pub mod ownership;
+    pub mod vpc;
     pub mod path;
     pub mod path_report;
     pub mod png;
