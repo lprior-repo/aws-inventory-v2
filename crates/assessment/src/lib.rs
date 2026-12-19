@@ -85,6 +85,9 @@ pub mod maps {
     pub mod layout;
     pub mod scene;
     pub mod svg;
+    pub mod png;
+    pub mod organization;
+    pub mod ownership;
 }
 pub mod ops {
     pub mod calendar;
