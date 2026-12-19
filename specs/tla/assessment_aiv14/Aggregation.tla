@@ -41,7 +41,7 @@ SingleScope(output) ==
         \A j \in 1..Len(output[i]) : Scope(output[i][j]) = Scope(output[i][1])
 ExactGrouping(output) ==
     \A i \in 1..Len(output) :
-        IF Len(output[i]) >= Threshold
+        IF Cardinality(ScopeMembers(output[i][1])) >= Threshold
         THEN RangeSet(output[i]) = ScopeMembers(output[i][1])
         ELSE Len(output[i]) = 1
 UnresolvedFor(selected) == Cardinality(
