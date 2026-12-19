@@ -1,0 +1,63 @@
+TLC2 Version 2026.12.06.053005 (rev: ee917f6)
+Warning: Please run the Java VM, which executes TLC with a throughput optimized garbage collector, by passing the "-XX:+UseParallelGC" property.
+(Use the -nowarning option to disable this warning.)
+Running breadth-first search Model-Checking with fp 59 and seed 7022389025585293709 with 1 worker on 2 cores with 192MB heap and 64MB offheap memory [pid: 3148537] (Linux 7.3.6-17-omarchy amd64, Eclipse Adoptium 27.0.1.1 64bit, MSBDiskFPSet, DiskStateQueue).
+Parsing file /home/lewis/src/isoloated/aws-inventory-v2-aiwcontainers01/specs/tla/assessment_wcontainers01/AssessmentWcontainers01.tla
+Parsing file /tmp/tlc-6108669438494472204/Integers.tla (jar:file:/home/lewis/.local/share/mise/installs/github-tlaplus-tlaplus/1.8.0/tla2tools.jar!/tla2sany/StandardModules/Integers.tla)
+Parsing file /tmp/tlc-6108669438494472204/Sequences.tla (jar:file:/home/lewis/.local/share/mise/installs/github-tlaplus-tlaplus/1.8.0/tla2tools.jar!/tla2sany/StandardModules/Sequences.tla)
+Parsing file /tmp/tlc-6108669438494472204/FiniteSets.tla (jar:file:/home/lewis/.local/share/mise/installs/github-tlaplus-tlaplus/1.8.0/tla2tools.jar!/tla2sany/StandardModules/FiniteSets.tla)
+Parsing file /tmp/tlc-6108669438494472204/_TLCTrace.tla (jar:file:/home/lewis/.local/share/mise/installs/github-tlaplus-tlaplus/1.8.0/tla2tools.jar!/tla2sany/StandardModules/_TLCTrace.tla)
+Parsing file /tmp/tlc-6108669438494472204/Naturals.tla (jar:file:/home/lewis/.local/share/mise/installs/github-tlaplus-tlaplus/1.8.0/tla2tools.jar!/tla2sany/StandardModules/Naturals.tla)
+Parsing file /tmp/tlc-6108669438494472204/TLC.tla (jar:file:/home/lewis/.local/share/mise/installs/github-tlaplus-tlaplus/1.8.0/tla2tools.jar!/tla2sany/StandardModules/TLC.tla)
+Parsing file /tmp/tlc-6108669438494472204/TLCExt.tla (jar:file:/home/lewis/.local/share/mise/installs/github-tlaplus-tlaplus/1.8.0/tla2tools.jar!/tla2sany/StandardModules/TLCExt.tla)
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module TLCExt
+Semantic processing of module _TLCTrace
+Semantic processing of module AssessmentWcontainers01
+Linting of module TLCExt
+Linting of module _TLCTrace
+Linting of module AssessmentWcontainers01
+Starting... (2026-12-19 14:40:34)
+Warning: The invariant EvidenceTypes is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+Warning: The invariant EligibilityIsolatesCheck is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+Warning: The invariant ThresholdEitherSide is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+Warning: The invariant NoWasteHasNoSavings is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+Warning: The invariant NotAssessedHasNoSavings is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+Warning: The invariant PricedSavingsEqualsComputed is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+Warning: The invariant ProtectedBlocksCleanupGuidance is a constant-level formula (i.e., it contains no variables, primes, or temporal operators) and evaluates to TRUE. To assert constant-level formulas in your spec, use ASSUME ConstInv. If you optionally want to give the assumption a name, write ASSUME YourAssumption == ConstInv instead. See https://explain.tlapl.us/assumptions-and-invariants for additional details.
+Computing initial states...
+Finished computing initial states: 1 distinct state generated at 2026-12-19 14:40:34.
+Error: Invariant NotReachedEdge is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ phase = "ready"
+/\ publication = <<>>
+/\ public_result = [input |-> [check |-> "", nodes |-> -1, util |-> -1, blocked |-> FALSE, threshold |-> 0, lookback |-> -1, kind |-> "workload-pod", node_rate |-> -1, req |-> -1, obs |-> -1, cpu_rate |-> -1], classification |-> "not-eligible", savings |-> 0]
+/\ history = <<>>
+/\ consumer_result = [input |-> [check |-> "", nodes |-> -1, util |-> -1, blocked |-> FALSE, threshold |-> 0, lookback |-> -1, kind |-> "workload-pod", node_rate |-> -1, req |-> -1, obs |-> -1, cpu_rate |-> -1], classification |-> "not-eligible", savings |-> 0]
+/\ call = 1
+
+State 2: <Evaluate line 133, col 5 to line 146, col 27 of module AssessmentWcontainers01>
+/\ phase = "ready"
+/\ publication = <<3000>>
+/\ public_result = [input |-> [check |-> "low-requested-cpu", nodes |-> -1, util |-> -1, blocked |-> FALSE, threshold |-> 3000, lookback |-> 24, kind |-> "workload-pod", node_rate |-> -1, req |-> 4000, obs |-> 1000, cpu_rate |-> 1], classification |-> "priced", savings |-> 3000]
+/\ history = <<[input |-> [check |-> "low-requested-cpu", nodes |-> -1, util |-> -1, blocked |-> FALSE, threshold |-> 3000, lookback |-> 24, kind |-> "workload-pod", node_rate |-> -1, req |-> 4000, obs |-> 1000, cpu_rate |-> 1], classification |-> "priced", savings |-> 3000]>>
+/\ consumer_result = [input |-> [check |-> "low-requested-cpu", nodes |-> -1, util |-> -1, blocked |-> FALSE, threshold |-> 3000, lookback |-> 24, kind |-> "workload-pod", node_rate |-> -1, req |-> 4000, obs |-> 1000, cpu_rate |-> 1], classification |-> "priced", savings |-> 3000]
+/\ call = 2
+
+State 3: <Evaluate line 133, col 5 to line 146, col 27 of module AssessmentWcontainers01>
+/\ phase = "done"
+/\ publication = <<>>
+/\ public_result = [input |-> [check |-> "low-requested-cpu", nodes |-> -1, util |-> -1, blocked |-> FALSE, threshold |-> 3001, lookback |-> 24, kind |-> "workload-pod", node_rate |-> -1, req |-> 4000, obs |-> 1000, cpu_rate |-> 1], classification |-> "below-threshold", savings |-> 0]
+/\ history = <<[input |-> [check |-> "low-requested-cpu", nodes |-> -1, util |-> -1, blocked |-> FALSE, threshold |-> 3000, lookback |-> 24, kind |-> "workload-pod", node_rate |-> -1, req |-> 4000, obs |-> 1000, cpu_rate |-> 1], classification |-> "priced", savings |-> 3000], [input |-> [check |-> "low-requested-cpu", nodes |-> -1, util |-> -1, blocked |-> FALSE, threshold |-> 3001, lookback |-> 24, kind |-> "workload-pod", node_rate |-> -1, req |-> 4000, obs |-> 1000, cpu_rate |-> 1], classification |-> "below-threshold", savings |-> 0]>>
+/\ consumer_result = [input |-> [check |-> "low-requested-cpu", nodes |-> -1, util |-> -1, blocked |-> FALSE, threshold |-> 3001, lookback |-> 24, kind |-> "workload-pod", node_rate |-> -1, req |-> 4000, obs |-> 1000, cpu_rate |-> 1], classification |-> "below-threshold", savings |-> 0]
+/\ call = 2
+
+3 states generated, 3 distinct states found, 0 states left on queue.
+The depth of the complete state graph search is 3.
+Finished in 00s at (2026-12-19 14:40:34)
+Trace exploration spec path: ./AssessmentWcontainers01_TTrace_1797712834.tla
