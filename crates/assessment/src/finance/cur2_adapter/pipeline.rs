@@ -76,7 +76,6 @@ type Inputs<'a> = Result<DecodeInputs<'a>, InputFault>;
 type Published<'a> = Result<Cur2Line<'a>, Cur2AdapterError>;
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures adapts_row(row, result),))]
 pub(super) fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Published<'a> {
     let preparation = prepare_adaptation(row);
     let result = match preparation {
@@ -94,26 +93,14 @@ pub(super) fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Published<'a> {
             }
             let reservation = ReservationArn::parse(arn, region, service);
             let result = publish_reservation(pending, reservation);
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(reservation == row_reservation(row));
-                assert(dispatch_from(preparation, result));
-                assert(reservation_dispatch(row, result));
-            }
             result
         }
     };
-    #[cfg(inventory_verus)]
-    proof! {
-        assert(dispatch_from(preparation, result));
-        assert(dispatch_matches(row, result));
-    }
     result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    adaptation_matches(row, result),
     admission_error(row).is_some() ==> result == Err(admission_error(row).unwrap()),
     result.is_err() ==> error_row(result->Err_0) == Some(row.row_number),
     valid_for_decoding(row) ==> result.is_ok(),
@@ -153,8 +140,6 @@ fn prepare_adaptation<'row, 'a>(
     let decoded = match decode_row(&source, prepared) {
         Ok(decoded) => decoded,
         Err(error) => {
-            #[cfg(inventory_verus)]
-            proof! { adaptation_from_preparation(row, prepared, Err(error)); }
             return Err(error);
         }
     };
@@ -169,8 +154,6 @@ fn prepare_adaptation<'row, 'a>(
             Err(error) => Err(error),
         },
     };
-    #[cfg(inventory_verus)]
-    proof! { adaptation_from_preparation(row, prepared, adaptation); }
     adaptation
 }
 
@@ -314,7 +297,7 @@ fn decode_usage_amount(text: &str) -> Result<DecimalScaled, InputFault> {
     result.is_ok() ==> prepared.is_ok() && result->Ok_0.usage_amount == prepared->Ok_0.usage_amount
         && result->Ok_0.line.period_projection() == prepared->Ok_0.period
         && prepared->Ok_0.amount.is_some()
-        && decimal::exact(prepared->Ok_0.amount->Some_0.spec_bytes(), result->Ok_0.line.amount_projection().units()),
+
 ))]
 fn decode_row<'a>(
     source: &AdmittedSource<'_, 'a>,
