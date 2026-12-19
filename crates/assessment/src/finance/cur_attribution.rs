@@ -298,7 +298,9 @@ fn inventory_proves_complete_absence(
     contribution: &BillContribution<'_, '_>,
     freshness: InventoryFreshness,
 ) -> Result<bool, AttributionError> {
-    if !inventory_scope_is_current(inventory.sweep_finished_at(), contribution, freshness) {
+    let inventory_current =
+        inventory_scope_is_current(inventory.sweep_finished_at(), contribution, freshness);
+    if !inventory_current {
         return Ok(false);
     }
     let Ok(mapping) = service_kinds.mapping_for(identity) else {
@@ -310,9 +312,11 @@ fn inventory_proves_complete_absence(
             limit: MAX_CANDIDATE_RESOURCE_KINDS,
         });
     }
-    for kind in &mapping.kinds {
-        if !inventory.has_complete_enumeration(identity.account(), identity.region(), kind) {
-            return Ok(false);
+    let all_candidates_absent = mapping.kinds.iter().all(|kind| {
+        let enumeration_complete =
+            inventory.has_complete_enumeration(identity.account(), identity.region(), kind);
+        if !enumeration_complete {
+            return false;
         }
         let candidate = ResourceKey {
             account: identity.account().clone(),
@@ -320,11 +324,17 @@ fn inventory_proves_complete_absence(
             kind: (*kind).clone(),
             id: identity.resource_id().clone(),
         };
-        if inventory.membership(&candidate) != InventoryMembership::Absent {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+        decision::catalog_candidate_proves_absence(
+            enumeration_complete,
+            inventory.membership(&candidate) == InventoryMembership::Absent,
+        )
+    });
+    Ok(decision::inventory_proves_complete_absence(
+        inventory_current,
+        mapping.kinds.len(),
+        MAX_CANDIDATE_RESOURCE_KINDS,
+        all_candidates_absent,
+    ))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -579,7 +589,9 @@ fn resolve_unique_node<'data, 'scope>(
 fn plan_emits_resource(plan: &inventory_core::catalog::runtime::CallablePlan<'_>) -> bool {
     if matches!(
         plan.purpose(),
-        PlanPurpose::TagEndpoint(_) | PlanPurpose::EndpointDiscovery
+        PlanPurpose::RegionDiscovery { .. }
+            | PlanPurpose::TagEndpoint(_)
+            | PlanPurpose::EndpointDiscovery
     ) {
         return false;
     }

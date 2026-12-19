@@ -11,12 +11,230 @@ use inventory_assessment::snapshot::s05::{
 use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
 use inventory_core::inventory::{
-    AccountId, EpochMillis, Observation, OperationId, Region, ResourceId, ScopeOutcome, ServiceId,
+    AccountId, EpochMillis, Kind, Observation, OperationId, Region, ResourceId, ScopeOutcome,
+    ServiceId,
 };
 use inventory_core::record::{Exclusions, RecordBuilder};
 use inventory_fleet_core::Partition;
 use sha2::{Digest, Sha256};
 use std::error::Error;
+
+pub(crate) fn committed_snapshot_with_catalog_sweep(
+    entries: &[EndpointEvidence<'_>],
+    catalog: &RuntimeCatalog<'_>,
+    digest: &[u8; 32],
+    finished_at_ms: i64,
+    completion: SweepCompletion,
+    outcome: ScopeOutcome,
+) -> TestResult<Vec<u8>> {
+    let edge_bytes = ReferenceSection::new(Vec::new())?.encode_to_vec()?;
+    let authority = reference_records::authority_for(entries)?;
+    let (source_directory, source_file) = reference_records::committed_file(
+        entries,
+        RecordOutcome::Complete,
+        None,
+        Some((0, &edge_bytes)),
+        Some(&authority),
+    )?;
+    let records = source_directory
+        .verify(SectionKind::Records, &source_file)?
+        .bytes
+        .to_vec();
+    let authority = source_directory
+        .verify(SectionKind::Authority, &source_file)?
+        .bytes
+        .to_vec();
+    let identity = identity_bytes(digest)?;
+    let (sweep, sweep_count) =
+        catalog_ec2_service_sweep_bytes(catalog, finished_at_ms, completion, outcome)?;
+    let authority_count = u32::try_from(
+        source_directory
+            .verify(SectionKind::Authority, &source_file)?
+            .frame
+            .count,
+    )?;
+    let record_count = u32::try_from(entries.len())?;
+    seal_snapshot(
+        &[
+            identity,
+            sweep,
+            empty_record_list()?,
+            empty_record_list()?,
+            edge_bytes,
+            authority,
+            records,
+        ],
+        &[1, sweep_count, 0, 0, 0, authority_count, record_count],
+    )
+}
+
+fn identity_bytes(digest: &[u8; 32]) -> TestResult<Vec<u8>> {
+    let mut identity = Vec::new();
+    minicbor::Encoder::new(&mut identity)
+        .array(3)?
+        .u8(1)?
+        .u8(0)?
+        .bytes(digest)?;
+    Ok(identity)
+}
+
+fn catalog_ec2_service_sweep_bytes(
+    catalog: &RuntimeCatalog<'_>,
+    finished_at_ms: i64,
+    completion: SweepCompletion,
+    outcome: ScopeOutcome,
+) -> TestResult<(Vec<u8>, u32)> {
+    let kinds = catalog_ec2_service_resource_kinds(catalog)?;
+    let sources = catalog_enumeration_sources(catalog, &kinds)?;
+    let mut services = sources
+        .iter()
+        .map(|source| source.0.clone())
+        .collect::<Vec<_>>();
+    let mut operations = sources
+        .iter()
+        .map(|source| source.1.clone())
+        .collect::<Vec<_>>();
+    services.sort_unstable();
+    services.dedup();
+    operations.sort_unstable();
+    operations.dedup();
+    let coverage_count = services
+        .len()
+        .checked_mul(operations.len())
+        .filter(|count| *count <= inventory_assessment::snapshot::s02::MAX_SWEEP_COVERAGE)
+        .ok_or("catalog sweep exceeds its bounded coverage fixture")?;
+    let account = AccountId::parse(ACCOUNT)?;
+    let region = Region::parse(REGION)?;
+    let mut coverage = Vec::new();
+    coverage.try_reserve_exact(coverage_count)?;
+    for service in &services {
+        for operation in &operations {
+            coverage.push(ScopeCoverage::new(
+                account.clone(),
+                region.clone(),
+                service.clone(),
+                operation.clone(),
+                outcome,
+            ));
+        }
+    }
+    let identity = SweepIdentity::new(SweepIdentityInput {
+        partition: Partition::Aws,
+        accounts: vec![account],
+        regions: vec![region],
+        services,
+        operations,
+        mode: SweepMode::Full,
+        started_at: EpochMillis::new(0)?,
+        finished_at: EpochMillis::new(finished_at_ms)?,
+        completion,
+        sweep_id: ResourceId::parse("miss2")?,
+    })?;
+    let coverage_count = u32::try_from(coverage_count)?;
+    Ok((
+        SweepSnapshot::new(identity, coverage)?.to_bytes()?,
+        coverage_count,
+    ))
+}
+
+fn catalog_ec2_service_resource_kinds(catalog: &RuntimeCatalog<'_>) -> TestResult<Vec<Kind>> {
+    use inventory_core::catalog::runtime::{Emission, PlanPurpose};
+
+    let mut kinds = Vec::new();
+    for plan in catalog.plans().iter().filter(|plan| {
+        let service = plan.service();
+        [
+            Some(plan.service_name()),
+            service.name().ok(),
+            service.sdk_id().ok().flatten(),
+            service.endpoint_prefix().ok().flatten(),
+            service.arn_namespace().ok().flatten(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|alias| AMAZON_EC2_ALIASES.contains(&alias))
+            && !matches!(
+                plan.purpose(),
+                PlanPurpose::RegionDiscovery { .. }
+                    | PlanPurpose::TagEndpoint(_)
+                    | PlanPurpose::EndpointDiscovery
+            )
+            && (if plan.branches().is_empty() {
+                plan.effective_emission(None) == Emission::EmitMetadata
+            } else {
+                plan.branches()
+                    .iter()
+                    .any(|branch| plan.effective_emission(Some(branch)) == Emission::EmitMetadata)
+            })
+    }) {
+        for emission in plan.resource_emissions().iter() {
+            insert_fixture_kind(&mut kinds, emission.kind())?;
+            if let Some(classification) = emission.classification() {
+                for (_, kind) in classification.variants.iter() {
+                    insert_fixture_kind(&mut kinds, kind)?;
+                }
+            }
+        }
+    }
+    if kinds.is_empty() {
+        return Err("catalog has no resource kinds for AmazonEC2".into());
+    }
+    kinds.sort_unstable_by(|left, right| left.as_str().cmp(right.as_str()));
+    Ok(kinds)
+}
+
+const AMAZON_EC2_ALIASES: &[&str] = &[
+    "ec2",
+    "EC2",
+    "AmazonEC2",
+    "Amazon Elastic Compute Cloud",
+    "Amazon Elastic Compute Cloud - Compute",
+    "ebs",
+    "EBS",
+    "volume",
+    "Amazon Elastic Block Store",
+];
+
+fn insert_fixture_kind(kinds: &mut Vec<Kind>, kind: &Kind) -> TestResult {
+    if kinds.iter().any(|candidate| candidate == kind) {
+        return Ok(());
+    }
+    kinds.try_reserve(1)?;
+    kinds.push(kind.clone());
+    Ok(())
+}
+
+fn catalog_enumeration_sources(
+    catalog: &RuntimeCatalog<'_>,
+    kinds: &[Kind],
+) -> TestResult<Vec<(ServiceId, OperationId)>> {
+    use inventory_core::catalog::runtime::PlanPurpose;
+
+    let mut sources = Vec::new();
+    for plan in catalog.plans() {
+        if !matches!(plan.purpose(), PlanPurpose::Enumeration)
+            || !plan
+                .resource_emissions()
+                .iter()
+                .any(|emission| kinds.iter().any(|kind| emission.emits_kind(kind)))
+        {
+            continue;
+        }
+        let source = (
+            ServiceId::parse(plan.service_name())?,
+            OperationId::parse(plan.operation_name())?,
+        );
+        if !sources.contains(&source) {
+            sources.try_reserve(1)?;
+            sources.push(source);
+        }
+    }
+    if sources.is_empty() {
+        return Err("catalog has no supported enumerator for EC2 resource kinds".into());
+    }
+    sources.sort_unstable();
+    Ok(sources)
+}
 
 #[path = "../test_support/reference_records.rs"]
 mod reference_records;
@@ -237,12 +455,7 @@ fn committed_snapshot_with_sweep(
         .verify(SectionKind::Authority, &source_file)?
         .bytes
         .to_vec();
-    let mut identity = Vec::new();
-    minicbor::Encoder::new(&mut identity)
-        .array(3)?
-        .u8(1)?
-        .u8(0)?
-        .bytes(digest)?;
+    let identity = identity_bytes(digest)?;
     let sweep = sweep_bytes_with_completion(outcome, complete)?;
     let authority_count = u32::try_from(
         source_directory
@@ -299,12 +512,7 @@ fn committed_snapshot_with_references_and_state(
         .verify(SectionKind::Authority, &source_file)?
         .bytes
         .to_vec();
-    let mut identity = Vec::new();
-    minicbor::Encoder::new(&mut identity)
-        .array(3)?
-        .u8(1)?
-        .u8(0)?
-        .bytes(digest)?;
+    let identity = identity_bytes(digest)?;
     let payloads = vec![
         identity,
         sweep_bytes()?,

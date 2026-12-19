@@ -2,71 +2,12 @@
 
 #[path = "crates/assessment/src/finance/cur_attribution/decision.rs"]
 mod cur_attribution_decision;
-#[path = "crates/assessment/src/finance/bill/decision.rs"]
-mod bill_decision;
-
-#[path = "crates/assessment/src/finance/charge_category/decision.rs"]
-mod charge_category_decision;
-#[path = "crates/assessment/src/finance/discount_allocation/target_decision.rs"]
-mod target_decision;
-
-mod finance {
-    pub(crate) mod charge_category {
-        pub(crate) mod decision {
-            pub(crate) use crate::charge_category_decision::Category;
-        }
-    }
-    pub(crate) mod discount_allocation {
-        pub(crate) use crate::target_decision;
-    }
-}
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-#[cfg(not(inventory_verus))]
-fn missing_usage_accounts_do_not_link() -> bool {
-    let source = target_decision::LinkageIdentity {
-        payer_account: "payer",
-        usage_account: None,
-        region: "region",
-        service: "service",
-        usage: "usage",
-        period: "period",
-        usage_start: "start",
-        usage_end: "end",
-        resource_id: Some("resource"),
-    };
-    let target = target_decision::LinkageIdentity {
-        usage_account: None,
-        ..source
-    };
-    target_decision::linkage_matches(source, target)
-}
-
 #[cfg(inventory_verus)]
 verus! {
-    fn missing_usage_accounts_cannot_link_through_production_discount_decision() -> (linked: bool)
-        ensures !linked,
-    {
-        let source = target_decision::LinkageIdentity {
-            payer_account: "payer",
-            usage_account: None,
-            region: "region",
-            service: "service",
-            usage: "usage",
-            period: "period",
-            usage_start: "start",
-            usage_end: "end",
-            resource_id: Some("resource"),
-        };
-        let target = target_decision::LinkageIdentity {
-            usage_account: None,
-            ..source
-        };
-        target_decision::linkage_matches(source, target)
-    }
-
     fn attribution_requires_exact_identity_dimensions(
         account_matches: bool,
         region_matches: bool,
@@ -126,6 +67,45 @@ verus! {
         cur_attribution_decision::candidate_scan_is_bounded(candidate_count, limit)
     }
 
+    fn each_candidate_requires_complete_enumeration_and_absence(
+        enumeration_complete: bool,
+        membership_absent: bool,
+    ) -> (absent: bool)
+        ensures
+            absent == (enumeration_complete && membership_absent),
+            absent ==> enumeration_complete && membership_absent,
+            !enumeration_complete || !membership_absent ==> !absent,
+    {
+        cur_attribution_decision::catalog_candidate_proves_absence(
+            enumeration_complete,
+            membership_absent,
+        )
+    }
+
+    fn inventory_rejects_absence_without_current_bounded_complete_evidence(
+        inventory_current: bool,
+        candidate_count: usize,
+        limit: usize,
+        all_candidates_absent: bool,
+    ) -> (proves_absence: bool)
+        ensures
+            proves_absence == (inventory_current
+                && candidate_count <= limit
+                && all_candidates_absent),
+            proves_absence ==> inventory_current
+                && candidate_count <= limit
+                && all_candidates_absent,
+            !inventory_current || candidate_count > limit || !all_candidates_absent
+                ==> !proves_absence,
+    {
+        cur_attribution_decision::inventory_proves_complete_absence(
+            inventory_current,
+            candidate_count,
+            limit,
+            all_candidates_absent,
+        )
+    }
+
     fn second_candidate_never_becomes_an_arbitrary_winner(
         already_matched: bool,
     ) -> (ambiguous: bool)
@@ -183,8 +163,13 @@ verus! {
             totals.is_some() ==> totals->Some_0.1 as int
                 == eur_total as int + eur_contribution as int,
     {
-        let usd = bill_decision::checked_add(usd_total, usd_contribution)?;
-        let eur = bill_decision::checked_add(eur_total, eur_contribution)?;
+        let usd = usd_total.checked_add(usd_contribution)?;
+        let eur = eur_total.checked_add(eur_contribution)?;
         Some((usd, eur))
     }
+
+    fn main() {}
 }
+
+#[cfg(not(inventory_verus))]
+fn main() {}

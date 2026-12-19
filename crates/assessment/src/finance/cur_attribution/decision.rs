@@ -84,6 +84,40 @@ pub(super) fn candidate_scan_is_bounded(candidate_count: usize, limit: usize) ->
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(enumeration_complete: bool, membership_absent: bool) -> bool{result: result == (enumeration_complete && membership_absent)}))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (enumeration_complete && membership_absent),
+    result ==> enumeration_complete && membership_absent,
+    !enumeration_complete || !membership_absent ==> !result,
+))]
+pub(super) fn catalog_candidate_proves_absence(
+    enumeration_complete: bool,
+    membership_absent: bool,
+) -> bool {
+    enumeration_complete && membership_absent
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(inventory_current: bool, candidate_count: usize, limit: usize, all_candidates_absent: bool) -> bool{result: result == (inventory_current && candidate_count <= limit && all_candidates_absent)}))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (inventory_current
+        && candidate_count <= limit
+        && all_candidates_absent),
+    result ==> inventory_current
+        && candidate_count <= limit
+        && all_candidates_absent,
+    !inventory_current || candidate_count > limit || !all_candidates_absent ==> !result,
+))]
+pub(super) fn inventory_proves_complete_absence(
+    inventory_current: bool,
+    candidate_count: usize,
+    limit: usize,
+    all_candidates_absent: bool,
+) -> bool {
+    inventory_current && candidate_scan_is_bounded(candidate_count, limit) && all_candidates_absent
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(already_matched: bool) -> bool{result: result == already_matched}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == already_matched,))]
 pub(super) fn candidate_match_is_ambiguous(already_matched: bool) -> bool {

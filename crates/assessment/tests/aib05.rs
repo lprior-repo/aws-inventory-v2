@@ -6,6 +6,9 @@ use inventory_assessment::finance::cur_attribution::{
 };
 use inventory_assessment::finance::cur_line::{CurField, CurParseError};
 use inventory_assessment::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow};
+use inventory_assessment::finance::gpu_sagemaker_spend::{
+    ComputeSpendAttribution, aggregate_attributed_gpu_sagemaker,
+};
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::snapshot::SnapshotIdentity;
@@ -369,6 +372,9 @@ fn regional_census_preserves_unmatched_signed_spend_without_exact_catalog_author
     assert!(!report.is_complete_attribution());
     Ok(())
 }
+
+#[path = "test_support/aib05_absence.rs"]
+mod aib05_absence;
 
 #[test]
 fn verified_ambiguous_relationship_never_arbitrarily_attributes() -> Result<(), Box<dyn Error>> {
