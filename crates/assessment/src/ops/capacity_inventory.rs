@@ -387,7 +387,7 @@ pub fn derive_capacity_inventory(
     edge_scopes: &[ScopeEvidence<'_, '_>],
     snapshot: &SweepSnapshot,
 ) -> Result<CapacityInventory, CapacityInventoryError> {
-    derive_capacity_inventory_bound(observations, relationships, edge_scopes, None, snapshot)
+    derive_capacity_inventory_bound(observations.iter(), relationships, edge_scopes, None, snapshot)
 }
 
 pub fn derive_capacity_inventory_for_inventory(
@@ -397,22 +397,12 @@ pub fn derive_capacity_inventory_for_inventory(
         .active_reference_section()
         .map_err(|_| CapacityInventoryError::IncompleteInventory)?
         .entries();
-    let mut observations = Vec::new();
-    for observation in inventory.live_observations() {
-        if !matches!(observation.key().kind.as_str(), EC2_KIND | ATHENA_KIND) {
-            continue;
-        }
-        if observations.len() >= MAX_CAPACITY_RESOURCES {
-            return Err(CapacityInventoryError::InputLimitExceeded);
-        }
-        observations.try_reserve(1).map_err(|_| CapacityInventoryError::Allocation)?;
-        observations.push(observation);
-    }
-    derive_capacity_inventory_with_census(
-        &observations,
+    let observations = inventory.live_observations();
+    derive_capacity_inventory_bound(
+        observations,
         relationships,
         &[],
-        inventory.endpoint_evidence(),
+        Some(inventory.endpoint_evidence()),
         inventory.verified_sweep(),
     )
 }
@@ -424,17 +414,17 @@ pub fn derive_capacity_inventory_with_census(
     census: &EndpointEvidenceSet<'_>,
     snapshot: &SweepSnapshot,
 ) -> Result<CapacityInventory, CapacityInventoryError> {
-    derive_capacity_inventory_bound(observations, relationships, edge_scopes, Some(census), snapshot)
+    derive_capacity_inventory_bound(observations.iter(), relationships, edge_scopes, Some(census), snapshot)
 }
 
-fn derive_capacity_inventory_bound(
-    observations: &[Observation],
+fn derive_capacity_inventory_bound<'observation>(
+    observations: impl Iterator<Item = &'observation Observation> + Clone,
     relationships: &[ReferenceOutcome<'_>],
     edge_scopes: &[ScopeEvidence<'_, '_>],
     census: Option<&EndpointEvidenceSet<'_>>,
     snapshot: &SweepSnapshot,
 ) -> Result<CapacityInventory, CapacityInventoryError> {
-    if observations.len() > MAX_CAPACITY_RESOURCES
+    if observations.clone().take(MAX_CAPACITY_RESOURCES + 1).count() > MAX_CAPACITY_RESOURCES
         || relationships.len() > MAX_CAPACITY_RELATIONSHIPS
     {
         return Err(CapacityInventoryError::InputLimitExceeded);
@@ -443,7 +433,7 @@ fn derive_capacity_inventory_bound(
     let mut coverage = build_coverage(snapshot)?;
     let census_unresolved = if let Some(census) = census {
         let authority = NativeAuthorityEvidence::new(census)?;
-        census::bind_capacity_census(&authority, observations, snapshot, &mut coverage)?
+        census::bind_capacity_census(&authority, observations.clone(), snapshot, &mut coverage)?
     } else {
         mark_capacity_census_unavailable(snapshot, &mut coverage);
         Vec::new()
@@ -608,8 +598,8 @@ fn service_operation(unit: CapacityUnit) -> (&'static str, &'static str) {
     }
 }
 
-fn unique_capacity_resources(
-    observations: &[Observation],
+fn unique_capacity_resources<'observation>(
+    observations: impl Iterator<Item = &'observation Observation> + Clone,
     fields: [MeasureFields; 2],
     snapshot: &SweepSnapshot,
     coverage: &mut [CapacityScopeCoverage],
@@ -617,9 +607,10 @@ fn unique_capacity_resources(
     let mut candidates = Vec::new();
     let mut unresolved = Vec::new();
     let mut issues = Vec::new();
-    reserve(&mut candidates, observations.len())?;
-    reserve(&mut unresolved, observations.len())?;
-    reserve(&mut issues, observations.len().checked_mul(2).ok_or(CapacityInventoryError::InputLimitExceeded)?)?;
+    let capacity = observations.clone().count();
+    reserve(&mut candidates, capacity)?;
+    reserve(&mut unresolved, capacity)?;
+    reserve(&mut issues, capacity.checked_mul(2).ok_or(CapacityInventoryError::InputLimitExceeded)?)?;
     for observation in observations {
         let unit = match observation.key().kind.as_str() {
             EC2_KIND => CapacityUnit::Instances,

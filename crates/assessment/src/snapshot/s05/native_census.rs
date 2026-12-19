@@ -8,7 +8,7 @@ impl<'a> EndpointEvidenceSet<'a> {
         service: &'query str,
         operation: &'query str,
         sweep_id: &'query str,
-    ) -> Option<impl Iterator<Item = &'a Observation> + 'query> {
+    ) -> Option<impl Iterator<Item = &'a Observation> + Clone + 'query> {
         let authority = self.native_authority.as_ref()?;
         if !operation_scopes_complete(
             authority, self, account, region, service, operation, sweep_id,
@@ -41,10 +41,10 @@ impl<'a> EndpointEvidenceSet<'a> {
             (operation_sweep_is_complete(latest, sweep_id)
                 && member.evidence.missing_complete == 0
                 && member.evidence.observed_sweep == latest.sweep_id
-                && entry.observation().key().account.as_str() == account
-                && entry.observation().key().region.as_str() == region
+                && entry.observation.key().account.as_str() == account
+                && entry.observation.key().region.as_str() == region
                 && self.native_member_index(entry.endpoint()) == Some(member.resource))
-                .then_some(entry.observation())
+                .then_some(entry.observation)
         }))
     }
 
@@ -140,7 +140,7 @@ fn operation_member_is_current(
     };
     member.evidence.observed_sweep == sweep_id
         && member.evidence.missing_complete == 0
-        && entry.observation().key().account.as_str() == account
-        && entry.observation().key().region.as_str() == region
+        && entry.observation.key().account.as_str() == account
+        && entry.observation.key().region.as_str() == region
         && evidence.native_member_index(entry.endpoint()) == Some(member.resource)
 }

@@ -500,7 +500,7 @@ impl<'a> CompleteInventory<'a> {
 
     pub fn live_observations<'inventory>(
         &'inventory self,
-    ) -> impl Iterator<Item = &'a Observation> + 'inventory
+    ) ->         impl Iterator<Item = &'a Observation> + Clone + 'inventory
     where
         'a: 'inventory,
     {

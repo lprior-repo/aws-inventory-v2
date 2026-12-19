@@ -2,14 +2,14 @@ use std::cmp::Ordering;
 
 use super::*;
 
-pub(super) fn bind_capacity_census(
+pub(super) fn bind_capacity_census<'observation>(
     census: &NativeAuthorityEvidence<'_, '_>,
-    observations: &[Observation],
+    observations: impl Iterator<Item = &'observation Observation> + Clone,
     snapshot: &SweepSnapshot,
     coverage: &mut [CapacityScopeCoverage],
 ) -> Result<Vec<UnresolvedCapacity>, CapacityInventoryError> {
     let mut candidates = Vec::new();
-    reserve(&mut candidates, observations.len())?;
+    reserve(&mut candidates, observations.clone().count())?;
     for observation in observations {
         if observation.key().kind.as_str() == EC2_KIND {
             candidates.push(observation);

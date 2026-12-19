@@ -87,6 +87,28 @@ impl<'scope, 'data> NativeAuthorityEvidence<'scope, 'data> {
             })
     }
 
+    pub(crate) fn operation_census<'query>(
+        &'query self,
+        account: &'query str,
+        region: &'query str,
+        service: &'query str,
+        operation: &'query str,
+        sweep_id: &'query str,
+    ) -> Option<impl Iterator<Item = &'data inventory_core::inventory::Observation> + 'query> {
+        self.evidence.operation_census(account, region, service, operation, sweep_id)
+    }
+
+    pub(crate) fn operation_scope_is_complete(
+        &self,
+        account: &str,
+        region: &str,
+        service: &str,
+        operation: &str,
+        sweep_id: &str,
+    ) -> bool {
+        self.evidence.operation_scope_is_complete(account, region, service, operation, sweep_id)
+    }
+
     fn admits_empty_target_scope(&self, scope: &ScopeEvidence<'scope, 'data>) -> bool {
         self.matches_scope(scope)
             && scope.source.is_none()

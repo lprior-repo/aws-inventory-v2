@@ -314,6 +314,47 @@ fn ambiguous_target_reference<'a>(
 }
 
 #[test]
+fn complete_inventory_boundary_uses_live_evidence_for_capacity_totals() -> Result<(), Box<dyn Error>> {
+    let observations = [capacity_observation("cr-boundary", 3, 1)?];
+    let entries = [EndpointEvidence::new(observations.first().ok_or("missing capacity observation")?, &[])];
+    let scope_bytes = scope_key("ec2", "DescribeCapacityReservations")?;
+    let authority = native_authority(
+        &[(scope_bytes.as_slice(), vec![key(EC2_KIND, "cr-boundary")?])],
+        &entries,
+    )?;
+    let references = ReferenceSection::new(Vec::new())?;
+    let sweep = sweep_snapshot(SweepCompletion::Complete, ScopeOutcome::Complete)?;
+    let catalog_bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    ))?;
+    let catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
+    let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
+    let file = inventory_file(
+        &entries,
+        &authority,
+        &references,
+        &sweep,
+        catalog.source_digest(),
+    )?;
+    let complete = CompleteInventory::open(&identity, &catalog, &file, &entries)?;
+    let inventory = derive_capacity_inventory_for_inventory(&complete)?;
+    let account = AccountId::parse(ACCOUNT)?;
+    let region = Region::parse(REGION)?;
+    let total = inventory
+        .total(&account, &region, CapacityUnit::Instances, CapacityMeasure::TotalInstances)
+        .ok_or("missing inventory-bound EC2 total")?;
+    assert_eq!(inventory.resources().len(), 1);
+    assert_eq!(inventory.resources().first().map(|resource| resource.key()), Some(&key(EC2_KIND, "cr-boundary")?));
+    assert_eq!(total.observed(), Some(3));
+    assert_eq!(total.known_resources(), 1);
+    assert_eq!(total.state(), CapacityTotalState::Complete);
+    assert!(inventory.is_capacity_complete());
+    assert_eq!(inventory.unresolved().len(), 0);
+    Ok(())
+}
+
+#[test]
 fn ec2_native_census_deduplicates_supported_capacity_and_ignores_other_kinds() -> Result<(), Box<dyn Error>> {
     let instances = capacity_observation("cr-1", 3, 1)?;
     assert_eq!(instances.key().kind.as_str(), EC2_KIND);
