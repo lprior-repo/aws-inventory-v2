@@ -12,8 +12,7 @@ mod sweep_evidence;
 mod tests;
 
 pub use scan::{ParentLink, RecordRef, RecordVisitError, RecordVisitLimit, Revision, SnapshotGeneration};
-
-pub use sweep_evidence::{ScopedObservation, SweepMetadata};
+pub use sweep_evidence::{LatestScopeObservation, ScopedObservation, SweepMetadata};
 
 use crate::error::StoreError;
 use crate::model::*;
@@ -212,6 +211,8 @@ fn row_tags(
                 coverage,
                 observed_at_ms: row.try_get("observed_at")?,
                 last_complete_at_ms: row.try_get("last_complete_at")?,
+                sweep_id: row.try_get("tag_sweep")?,
+                scope_key: row.try_get("tag_scope")?,
             })
         })
         .transpose()?;

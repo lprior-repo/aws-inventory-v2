@@ -126,7 +126,7 @@ impl<'a> Endpoint<'a> {
         self.id
     }
 
-    fn from_key(key: &'a ResourceKey) -> Self {
+    pub fn from_key(key: &'a ResourceKey) -> Self {
         Self::from_parts(decision::EndpointKey(
             key.account.as_str(),
             key.region.as_str(),
@@ -225,6 +225,14 @@ impl<'a> EndpointEvidenceSet<'a> {
 
     pub(crate) fn native_member_index(&self, endpoint: Endpoint<'_>) -> Option<u32> {
         records::native_member_index(self, endpoint)
+    }
+
+    pub(crate) fn census_entry(
+        &self,
+        endpoint: Endpoint<'_>,
+    ) -> Option<(usize, &EndpointEvidence<'a>)> {
+        let index = self.entries.binary_search_by(|entry| entry.endpoint().cmp(&endpoint)).ok()?;
+        Some((index, self.entries.get(index)?))
     }
 
     pub(crate) fn native_authority(&self) -> Option<&AuthoritySnapshot<'a>> {

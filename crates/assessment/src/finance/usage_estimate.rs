@@ -1,6 +1,7 @@
 use super::cur2_adapter::Cur2Line;
 use crate::prices::p01::{PriceError, Unit, UsageQuantity};
 use crate::prices::p02::{PriceIndex, PriceInstant};
+use crate::prices::p05::{StoragePricingError, StoragePrice, StorageQuery, price_storage};
 use crate::prices::quote::{
     ItemPricingError, ItemRateQuery, PricedItemRate, PricedItemTiers, RateCandidate,
     price_item_quantity, price_item_tiered_quantity,
@@ -38,6 +39,8 @@ pub enum Cur2UsageEstimateError {
     Usage(#[from] PriceError),
     #[error("offer-derived price estimate failed: {0}")]
     Pricing(#[from] ItemPricingError),
+    #[error("storage price estimate failed: {0}")]
+    StoragePricing(#[from] StoragePricingError),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +64,46 @@ pub struct RateSelection<'a> {
     pub applicable_to: &'a [&'a str],
     pub term_type: &'a str,
     pub tier: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StorageRateMapping<'a> {
+    pub partition: Partition,
+    pub cur_service: &'a str,
+    pub price_service_code: &'a str,
+    pub capacity_sku: &'a str,
+    pub iops_sku: &'a str,
+    pub throughput_sku: &'a str,
+    pub term_type: &'a str,
+    pub capacity_dimension: &'a str,
+    pub capacity_usage_type: &'a str,
+    pub iops_dimension: &'a str,
+    pub iops_usage_type: &'a str,
+    pub throughput_dimension: &'a str,
+    pub throughput_usage_type: &'a str,
+    pub cur_usage: &'a str,
+    pub capacity_unit: Unit,
+    pub capacity_dimensions: &'a [(&'a str, &'a str)],
+    pub iops_dimensions: &'a [(&'a str, &'a str)],
+    pub throughput_dimensions: &'a [(&'a str, &'a str)],
+    pub inclusions: Option<&'a crate::prices::p05::StorageInclusionEvidence<'a>>,
+    pub currency: crate::prices::p01::Currency,
+}
+
+#[derive(Clone, Debug)]
+pub struct Cur2StorageEstimate<'line, 'data, 'index> {
+    observed: &'line Cur2Line<'data>,
+    estimate: StoragePrice<'index>,
+}
+
+impl<'line, 'data, 'index> Cur2StorageEstimate<'line, 'data, 'index> {
+    pub const fn observed_actual(&self) -> &'line Cur2Line<'data> {
+        self.observed
+    }
+
+    pub const fn estimate(&self) -> &StoragePrice<'index> {
+        &self.estimate
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,6 +289,100 @@ fn exact_dimension(dimensions: &[(&str, &str)], key: &str, expected: &str) -> bo
     matching
         .next()
         .is_some_and(|(_, value)| *value == expected && matching.next().is_none())
+}
+
+fn validate_storage_mapping(
+    observed: &Cur2Line<'_>,
+    index: &PriceIndex,
+    query: StorageQuery<'_>,
+    mapping: StorageRateMapping<'_>,
+) -> Result<(), Cur2UsageEstimateError> {
+    if observed.line_item_type() != "Usage" {
+        return Err(Cur2UsageEstimateError::NotUsage);
+    }
+    let region = Region::parse(observed.normalized().region())
+        .map_err(|_| Cur2UsageEstimateError::InvalidRegion)?;
+    if query.region != &region {
+        return Err(Cur2UsageEstimateError::RegionMismatch);
+    }
+    if query.partition != mapping.partition || index.partition() != mapping.partition {
+        return Err(Cur2UsageEstimateError::PartitionMismatch);
+    }
+    if query.service_code != mapping.price_service_code
+        || mapping.cur_service != observed.normalized().service()
+        || mapping.capacity_sku != query.capacity_sku
+        || mapping.iops_sku != query.iops_sku
+        || mapping.throughput_sku != query.throughput_sku
+        || query.term_type != mapping.term_type
+        || query.capacity_dimension != mapping.capacity_dimension
+        || query.capacity_usage_type != mapping.capacity_usage_type
+        || query.iops_dimension != mapping.iops_dimension
+        || query.iops_usage_type != mapping.iops_usage_type
+        || query.throughput_dimension != mapping.throughput_dimension
+        || query.throughput_usage_type != mapping.throughput_usage_type
+        || observed.normalized().usage() != mapping.cur_usage
+        || mapping.capacity_unit != Unit::GBMonth
+        || query.capacity_dimensions != mapping.capacity_dimensions
+        || query.iops_dimensions != mapping.iops_dimensions
+        || query.throughput_dimensions != mapping.throughput_dimensions
+        || query.inclusions != mapping.inclusions
+        || query.currency != mapping.currency
+    {
+        return Err(Cur2UsageEstimateError::CandidateMismatch);
+    }
+    let dimension_sets = [
+        query.capacity_dimensions,
+        query.iops_dimensions,
+        query.throughput_dimensions,
+    ];
+    if !dimension_sets.into_iter().all(|dimensions| {
+        exact_dimension(dimensions, "regionCode", observed.normalized().region())
+            && exact_dimension(dimensions, "servicecode", query.service_code)
+    }) {
+        return Err(Cur2UsageEstimateError::ServiceMismatch);
+    }
+    Ok(())
+}
+
+pub fn estimate_cur2_storage<'line, 'data, 'index, 'mapping>(
+    observed: &'line Cur2Line<'data>,
+    index: &'index PriceIndex,
+    query: StorageQuery<'mapping>,
+    mapping: StorageRateMapping<'mapping>,
+) -> Result<Cur2StorageEstimate<'line, 'data, 'index>, Cur2UsageEstimateError> {
+    validate_storage_mapping(observed, index, query, mapping)?;
+    let start = usage_timestamp(
+        observed.usage_interval().start(),
+        Cur2UsageEstimateError::InvalidUsageStart,
+    )?;
+    if start.has_fractional_second {
+        return Err(Cur2UsageEstimateError::InvalidUsageStart);
+    }
+    let end = usage_timestamp(
+        observed.usage_interval().end(),
+        Cur2UsageEstimateError::InvalidUsageEnd,
+    )?;
+    if end.instant <= start.instant {
+        return Err(Cur2UsageEstimateError::InvalidUsageEnd);
+    }
+    if query.at != start.instant {
+        return Err(Cur2UsageEstimateError::UsageStartMismatch);
+    }
+    if observed.currency() != mapping.currency || query.currency != mapping.currency {
+        return Err(Cur2UsageEstimateError::CurrencyMismatch);
+    }
+    let capacity = UsageQuantity::new(mapping.capacity_unit, observed.usage_amount())?;
+    let storage_query = StorageQuery {
+        capacity: Some(capacity),
+        ..query
+    };
+    let estimate = price_storage(index, storage_query)?;
+    if !estimate.matches_meter(observed.normalized().usage(), query.service_code) {
+        return Err(Cur2UsageEstimateError::CandidateMismatch);
+    }
+    let (effective_start, effective_end) = estimate.effective_interval();
+    interval_is_priced_by_one_rate(observed, start.instant, effective_start, effective_end)?;
+    Ok(Cur2StorageEstimate { observed, estimate })
 }
 
 pub fn estimate_cur2_usage<'line, 'data, 'index, 'query>(

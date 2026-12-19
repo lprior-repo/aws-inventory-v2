@@ -4,11 +4,15 @@
 
 pub mod cloud;
 pub use cloud::*;
+pub mod evidence_types;
 
 pub mod evidence {
+    pub mod e01;
     pub mod e02;
+    pub mod e03;
     pub mod e04;
     pub mod e05;
+    pub mod e06;
     pub mod edge;
     pub mod estate;
     pub mod fact;
@@ -16,10 +20,14 @@ pub mod evidence {
     pub mod view;
 }
 pub mod finance {
+    pub mod bill;
     pub mod charge_category;
     pub mod commitment_charge;
     pub mod commitment_utilization;
     pub mod cur2_adapter;
+    pub mod cost_explorer_adapter;
+    pub mod cost_explorer_query;
+    pub mod cost_reconciliation;
     pub mod cur_line;
     pub mod discount_allocation;
     pub mod resource_identity;
@@ -28,6 +36,7 @@ pub mod finance {
 pub mod history {
     pub mod h01;
     pub mod h03;
+    pub mod h04;
 }
 pub mod iac {
     pub mod cdk_assembly;
@@ -35,29 +44,42 @@ pub mod iac {
     pub mod cdk_ingest;
     pub mod cloudformation_coverage;
     pub mod cloudformation_ingest;
+    pub mod cloudformation_matching;
     pub mod cloudformation_resources;
     pub mod cloudformation_stack;
     pub mod declared_config;
     mod evidence_json;
     pub mod git_source;
     pub mod pulumi_export;
+    pub mod pulumi_ingest;
+    pub mod pulumi_matching;
     pub mod source_association;
     pub mod terraform_coverage;
     pub mod terraform_state;
 }
 pub mod maps {
+    pub mod account;
     pub mod budget;
     pub mod data;
+    pub mod application;
+    pub mod compute;
+    pub mod drawio;
     pub mod global;
     pub mod graph;
+    pub mod aggregation;
+    pub mod html;
+    pub mod html_path;
     pub mod path;
     pub mod path_report;
+    pub mod layout;
+    pub mod scene;
 }
 pub mod ops {
     pub mod calendar;
     pub mod certificate_expiry;
     pub mod certificate_horizon;
     pub mod eks_exposure;
+    pub mod eks_extended_cost;
     pub mod eks_lifecycle;
     pub mod health_change;
     pub mod health_coverage;
@@ -72,22 +94,32 @@ pub mod ops {
     pub mod quota_value;
     pub mod rds_exposure;
     pub mod rds_lifecycle;
+    pub mod retirement_impact;
     pub mod service_retirement;
 }
 pub mod ownership {
+    pub mod app;
     pub mod u01;
     pub mod u02;
+    pub mod u03;
 }
 pub mod prices {
     pub mod p01;
     pub mod p02;
     pub mod p03;
+    pub mod p05;
+    pub mod p04;
+    pub mod p08;
     pub mod quote;
     pub mod rate;
 }
 pub mod query {
     pub mod q01;
     pub mod q02;
+    pub mod q03;
+    pub mod q07;
+    pub mod q10;
+    pub mod q05;
 }
 pub mod release {
     pub mod z01;
@@ -95,6 +127,7 @@ pub mod release {
 pub mod report {
     pub mod action_plan;
     pub mod branding;
+    pub mod compose;
     pub mod csv;
     pub mod evidence;
     pub mod delivery {

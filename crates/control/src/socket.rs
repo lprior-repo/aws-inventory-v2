@@ -41,6 +41,7 @@ pub(super) async fn bind(path: &Path) -> Result<(UnixListener, SocketGuard, u32)
             "socket directory must be a private directory (mode 0700)",
         ));
     }
+    require_socket_directory_owner(parent_meta.uid(), rustix::process::geteuid().as_raw())?;
     match std::fs::symlink_metadata(path) {
         Ok(metadata) => remove_stale(path, &metadata, parent_meta.uid()).await?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -58,6 +59,13 @@ pub(super) async fn bind(path: &Path) -> Result<(UnixListener, SocketGuard, u32)
     }
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     Ok((listener, guard, metadata.uid()))
+}
+
+fn require_socket_directory_owner(owner: u32, effective_uid: u32) -> Result<()> {
+    if owner != effective_uid {
+        return Err(Error::Invalid("socket directory owner"));
+    }
+    Ok(())
 }
 
 async fn remove_stale(path: &Path, metadata: &std::fs::Metadata, uid: u32) -> Result<()> {
@@ -79,4 +87,18 @@ async fn remove_stale(path: &Path, metadata: &std::fs::Metadata, uid: u32) -> Re
     }
     std::fs::remove_file(path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Error, require_socket_directory_owner};
+
+    #[test]
+    fn private_directory_must_belong_to_the_effective_uid() {
+        assert!(require_socket_directory_owner(1_000, 1_000).is_ok());
+        assert!(matches!(
+            require_socket_directory_owner(1_000, 1_001),
+            Err(Error::Invalid("socket directory owner"))
+        ));
+    }
 }

@@ -259,6 +259,11 @@ impl SweepSnapshot {
     pub fn identity(&self) -> &SweepIdentity {
         &self.identity
     }
+
+    pub fn completion(&self) -> SweepCompletion {
+        self.identity.completion()
+    }
+
     pub fn coverage(&self) -> &[ScopeCoverage] {
         &self.coverage
     }

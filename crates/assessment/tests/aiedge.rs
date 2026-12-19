@@ -27,6 +27,8 @@ const KEYS: &[&str] = &["evidence-a"];
 
 #[path = "../test_support/census.rs"]
 mod census;
+#[path = "../test_support/reference_records.rs"]
+mod reference_records;
 
 fn endpoint(id: &str) -> Result<Endpoint<'_>, CodecError> {
     Endpoint::new(ACCOUNT, REGION, KIND, id)
@@ -226,6 +228,53 @@ fn verified_self_reference(source: Endpoint<'_>) -> Result<ReferenceOutcome<'_>,
     )?)
 }
 
+fn verified_relationship<'a>(
+    source: Endpoint<'a>,
+    target_endpoint: Endpoint<'a>,
+) -> Result<ReferenceOutcome<'a>, Box<dyn Error>> {
+    let target = Reference::new(
+        target_endpoint.account(),
+        target_endpoint.region(),
+        target_endpoint.kind(),
+        RelationTargetMode::CanonicalId,
+        &[],
+        target_endpoint.id(),
+        &[target_endpoint.kind()],
+    )?;
+    let source_observation = reference_records::observation_for_endpoint(source, &target)?;
+    let target_observation = reference_records::observation_for_endpoint(target_endpoint, &target)?;
+    let mut entries = [
+        reference_records::endpoint_evidence(&source_observation, &[]),
+        reference_records::endpoint_evidence(&target_observation, &[]),
+    ];
+    entries.sort_unstable_by_key(|entry| entry.endpoint());
+    let grants = [reference_records::wildcard_grant(
+        source,
+        "attached-to",
+        EdgeSource::ReviewedRule,
+        &target,
+    )?];
+    let authority = reference_records::authority_for(&entries)?;
+    let (directory, file) = reference_records::committed_file(
+        &entries,
+        RecordOutcome::Complete,
+        Some(&grants),
+        None,
+        Some(&authority),
+    )?;
+    let pins = reference_records::census_digests(&directory)?;
+    let evidence = EndpointEvidenceSet::new_with_grants(&entries, &directory, &file, &pins)?;
+    Ok(ReferenceOutcome::resolved_with_evidence(
+        source,
+        "attached-to",
+        EdgeSource::ReviewedRule,
+        target,
+        target_endpoint,
+        &evidence,
+        KEYS,
+    )?)
+}
+
 #[test]
 fn canonical_graph_requires_reference_completeness_for_isolation() -> Result<(), Box<dyn Error>> {
     let target_endpoint = endpoint("i-empty-target")?;
@@ -272,7 +321,8 @@ fn canonical_graph_requires_reference_completeness_for_isolation() -> Result<(),
     assert!(assessment.forward.is_empty());
     assert!(assessment.reverse.is_empty());
     assert_eq!(assessment.scope_state, ScopeState::Complete);
-    assert_eq!(assessment.decision, NeighborhoodDecision::Indeterminate);
+    assert_eq!(assessment.reference_state, ReferenceState::Complete);
+    assert_eq!(assessment.decision, NeighborhoodDecision::Isolated);
     assert!(matches!(index.assess(endpoint("i-not-in-graph")?), Err(GraphError::InvalidEndpoint)));
 
     let recovered_graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
@@ -309,13 +359,17 @@ fn canonical_graph_partial_and_missing_scopes_remain_indeterminate() -> Result<(
     assert!(missing_assessment.missing_scope);
     assert_eq!(missing_assessment.reference_state, ReferenceState::UnverifiedClaim);
     assert_eq!(missing_assessment.decision, NeighborhoodDecision::Indeterminate);
+
     let partial_outcomes = [ScopeOutcome::Partial];
     let partial = ScopeEvidence::for_target(target, 1, &partial_outcomes)?;
-    assert_eq!(partial.state(), ScopeState::Incomplete);
-    let index = graph.neighborhood_index(std::slice::from_ref(&partial))?;
+    let partial_native = partial.with_native_authority(&native, 0)?;
+    assert_eq!(partial_native.state(), ScopeState::Incomplete);
+    let index = graph.neighborhood_index(std::slice::from_ref(&partial_native))?;
     let assessment = index.assess(target)?;
     assert_eq!(assessment.scope_state, ScopeState::Incomplete);
+    assert_eq!(assessment.reference_state, ReferenceState::UnverifiedClaim);
     assert_eq!(assessment.decision, NeighborhoodDecision::Indeterminate);
+
     let complete = ScopeEvidence::for_empty_target_from_native_census(target, &native, 0)?;
     let partial_graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
         coverage: SnapshotCoverage::Partial,
@@ -324,7 +378,9 @@ fn canonical_graph_partial_and_missing_scopes_remain_indeterminate() -> Result<(
         evidence: &no_findings,
     })?;
     let index = partial_graph.neighborhood_index(std::slice::from_ref(&complete))?;
+    assert_eq!(index.assess(target)?.reference_state, ReferenceState::Complete);
     assert_eq!(index.assess(target)?.decision, NeighborhoodDecision::Indeterminate);
+
     let recovered_graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
         coverage: SnapshotCoverage::Complete,
         nodes: &nodes,
@@ -332,7 +388,51 @@ fn canonical_graph_partial_and_missing_scopes_remain_indeterminate() -> Result<(
         evidence: &no_findings,
     })?;
     let index = recovered_graph.neighborhood_index(std::slice::from_ref(&complete))?;
-    assert_eq!(index.assess(target)?.decision, NeighborhoodDecision::Indeterminate);
+    assert_eq!(index.assess(target)?.decision, NeighborhoodDecision::Isolated);
+    Ok(())
+}
+
+#[test]
+fn canonical_graph_directional_states_preserve_verified_and_unverified_incidence() -> Result<(), Box<dyn Error>> {
+    let outbound_source = endpoint("i-outbound-source")?;
+    let outbound_target = endpoint("i-outbound-target")?;
+    let inbound_source = endpoint("i-inbound-source")?;
+    let inbound_target = endpoint("i-inbound-target")?;
+    let mixed_source = endpoint("i-mixed-source")?;
+    let mixed_target = endpoint("i-mixed-target")?;
+    let mixed_other = endpoint("i-mixed-other")?;
+    let outbound = verified_relationship(outbound_source, outbound_target)?;
+    let inbound = verified_relationship(inbound_source, inbound_target)?;
+    let verified = verified_relationship(mixed_source, mixed_target)?;
+    let explicit_unverified = ReferenceOutcome::resolved(
+        mixed_target,
+        "attached-to",
+        EdgeSource::ReviewedRule,
+        target_for(mixed_other)?,
+        mixed_other,
+        KEYS,
+    )?;
+    let edges = [outbound, inbound, verified, explicit_unverified];
+    let nodes = [
+        outbound_source.resource_key()?, outbound_target.resource_key()?,
+        inbound_source.resource_key()?, inbound_target.resource_key()?,
+        mixed_source.resource_key()?, mixed_target.resource_key()?,
+        mixed_other.resource_key()?,
+    ];
+    let no_findings = [];
+    let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+        coverage: SnapshotCoverage::Complete,
+        nodes: &nodes,
+        edges: &edges,
+        evidence: &no_findings,
+    })?;
+    let index = graph.neighborhood_index(&[])?;
+    assert_eq!(index.assess(outbound_source)?.reference_state, ReferenceState::Complete);
+    assert_eq!(index.assess(outbound_target)?.reference_state, ReferenceState::Complete);
+    assert_eq!(index.assess(inbound_source)?.reference_state, ReferenceState::Complete);
+    assert_eq!(index.assess(inbound_target)?.reference_state, ReferenceState::Complete);
+    assert_eq!(index.assess(mixed_source)?.reference_state, ReferenceState::Complete);
+    assert_eq!(index.assess(mixed_target)?.reference_state, ReferenceState::UnverifiedClaim);
     Ok(())
 }
 
@@ -354,6 +454,7 @@ fn canonical_graph_preserves_native_verified_neighbors_directionally() -> Result
         &census,
         KEYS,
     )?;
+    assert_eq!(outcome.resolution(), ResolutionStatus::VerifiedResolved);
     let outcomes = [outcome];
     let nodes = [target_endpoint.resource_key()?];
     let no_findings = [];
@@ -368,7 +469,6 @@ fn canonical_graph_preserves_native_verified_neighbors_directionally() -> Result
         .with_native_authority(&native, 0)?;
     let index = graph.neighborhood_index(std::slice::from_ref(&scope))?;
     let assessment = index.assess(target_endpoint)?;
-    assert_eq!(outcomes[0].resolution(), ResolutionStatus::VerifiedResolved);
     assert_eq!(assessment.reference_state, ReferenceState::Complete);
     assert_eq!(assessment.ambiguous_claims, 0);
     assert_eq!(assessment.forward.len(), 1);
@@ -380,8 +480,7 @@ fn canonical_graph_preserves_native_verified_neighbors_directionally() -> Result
 }
 
 #[test]
-fn canonical_graph_preserves_ambiguous_incidence_without_inventing_candidates(
-) -> Result<(), Box<dyn Error>> {
+fn canonical_graph_preserves_ambiguous_incidence_without_inventing_candidates() -> Result<(), Box<dyn Error>> {
     let source = endpoint("i-0-source")?;
     let first = endpoint("i-candidate-a")?;
     let omitted = endpoint("i-candidate-b")?;
@@ -424,7 +523,7 @@ fn canonical_graph_preserves_ambiguous_incidence_without_inventing_candidates(
     let source_assessment = index.assess(source)?;
     let source_claim = source_assessment.forward.first().ok_or("missing source claim")?;
     assert_eq!(source_assessment.ambiguous_claims, 1);
-    assert_eq!(source_assessment.reference_state, ReferenceState::UnverifiedClaim);
+    assert_eq!(source_assessment.reference_state, ReferenceState::Ambiguous);
     assert_eq!(source_assessment.decision, NeighborhoodDecision::ReferenceClaimsObserved);
     assert_complete_native_scope(&source_assessment, &observed);
     assert!(matches!(
@@ -501,26 +600,16 @@ fn unbound_scope_preserves_observed_self_reference() -> Result<(), Box<dyn Error
         neighborhood
             .scope_source()
             .map(|outcome| outcome.resolution()),
-        Some(inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved)
+        Some(ResolutionStatus::VerifiedResolved)
     );
     assert_eq!(neighborhood.forward().len(), 1);
     assert_eq!(neighborhood.reverse().len(), 1);
     assert!(std::ptr::eq(
-        *neighborhood
-            .forward()
-            .first()
-            .ok_or("missing forward self-reference")?,
-        neighborhood
-            .reverse()
-            .first()
-            .ok_or("missing reverse self-reference")?
-            .outcome(),
+        *neighborhood.forward().first().ok_or("missing forward self-reference")?,
+        neighborhood.reverse().first().ok_or("missing reverse self-reference")?.outcome(),
     ));
     assert_eq!(neighborhood.scope_state(), ScopeState::Incomplete);
-    assert_eq!(
-        neighborhood.decision(),
-        NeighborhoodDecision::ReferenceClaimsObserved,
-    );
+    assert_eq!(neighborhood.decision(), NeighborhoodDecision::ReferenceClaimsObserved);
     Ok(())
 }
 
@@ -548,14 +637,8 @@ fn unverified_claim_is_observed_not_isolated() -> Result<(), Box<dyn Error>> {
     )?;
     let index = EdgeIndex::build(std::slice::from_ref(&claim))?;
     let neighborhood = index.neighborhood(target_endpoint);
-    assert_eq!(
-        index.reference_state(target_endpoint),
-        ReferenceState::UnverifiedClaim
-    );
-    assert_eq!(
-        neighborhood.decision(),
-        NeighborhoodDecision::ReferenceClaimsObserved
-    );
+    assert_eq!(index.reference_state(target_endpoint), ReferenceState::UnverifiedClaim);
+    assert_eq!(neighborhood.decision(), NeighborhoodDecision::ReferenceClaimsObserved);
     Ok(())
 }
 
@@ -569,10 +652,7 @@ fn partial_scope_after_complete_scope_is_not_isolated() -> Result<(), Box<dyn Er
         std::slice::from_ref(&source),
         std::slice::from_ref(&complete_scope),
     )?;
-    assert_eq!(
-        accepted_index.neighborhood(target).decision(),
-        NeighborhoodDecision::ReferenceClaimsObserved,
-    );
+    assert_eq!(accepted_index.neighborhood(target).decision(), NeighborhoodDecision::ReferenceClaimsObserved);
 
     let partial_outcomes = [ScopeOutcome::Complete, ScopeOutcome::Partial];
     let partial_scope = ScopeEvidence::new(target, 2, &partial_outcomes, &source)?;
@@ -583,10 +663,7 @@ fn partial_scope_after_complete_scope_is_not_isolated() -> Result<(), Box<dyn Er
     let rejected = rejected_index.neighborhood(target);
     assert_eq!(rejected.scope_state(), ScopeState::Incomplete);
     assert_eq!(rejected.scope_outcomes(), Some(partial_outcomes.as_slice()));
-    assert_eq!(
-        rejected.decision(),
-        NeighborhoodDecision::ReferenceClaimsObserved
-    );
+    assert_eq!(rejected.decision(), NeighborhoodDecision::ReferenceClaimsObserved);
     assert_ne!(rejected.decision(), NeighborhoodDecision::Isolated);
     Ok(())
 }

@@ -449,3 +449,25 @@ fn rds_subnet_group_vpc_link_matches_only_the_scoped_vpc_id() -> TestResult {
     assert!(links.next().is_none());
     Ok(())
 }
+
+#[test]
+fn ec2_instance_volume_attachment_uses_the_exact_nested_output_path() -> TestResult {
+    let map = embedded(include_bytes!(
+        "../../../../../../catalog/cloudcontrol-universal.json"
+    ))?;
+    let mut links = map.relations().iter().filter(|row| {
+        row.source_kind == "AWS::EC2::Instance"
+            && row.target_kinds.primary() == "AWS::EC2::Volume"
+            && row.relation == "attached-to"
+    });
+    let row = links.next().ok_or("missing EC2 instance volume attachment")?;
+    assert!(matches!(
+        row.source,
+        ReviewedRelationSource::SelectedOutput(_)
+    ));
+    assert_eq!(source_fields(row), Some("BlockDeviceMappings.Ebs.VolumeId"));
+    assert_eq!(target_fields(row), Some("VolumeId"));
+    assert_eq!(row.scope, "account_region");
+    assert!(links.next().is_none());
+    Ok(())
+}

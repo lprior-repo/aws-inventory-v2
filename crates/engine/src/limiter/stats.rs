@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
 pub struct ExecutorStats {
     pub attempts: u64,
+    pub hedges: u64,
     pub retries: u64,
     pub throttles: u64,
     pub server_delays: u64,
@@ -21,6 +22,7 @@ pub struct ExecutorStats {
 #[derive(Debug, Default)]
 pub(super) struct Counters {
     pub(super) attempts: AtomicU64,
+    pub(super) hedges: AtomicU64,
     pub(super) retries: AtomicU64,
     pub(super) throttles: AtomicU64,
     pub(super) server_delays: AtomicU64,
@@ -40,6 +42,7 @@ impl Counters {
     pub(super) fn snapshot(&self) -> ExecutorStats {
         ExecutorStats {
             attempts: self.attempts.load(Ordering::Relaxed),
+            hedges: self.hedges.load(Ordering::Relaxed),
             retries: self.retries.load(Ordering::Relaxed),
             throttles: self.throttles.load(Ordering::Relaxed),
             server_delays: self.server_delays.load(Ordering::Relaxed),

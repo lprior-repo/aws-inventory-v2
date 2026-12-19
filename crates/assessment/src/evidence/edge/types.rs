@@ -26,6 +26,15 @@ edge_type! {
 
 edge_type! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ReferenceState {
+        Complete,
+        Ambiguous,
+        Unresolved,
+        UnverifiedClaim,
+    }
+}
+edge_type! {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     #[cfg_attr(flux, flux::refined_by(code: int))]
     pub enum NeighborhoodDecision {
         #[cfg_attr(flux, flux::variant(NeighborhoodDecision[0]))]

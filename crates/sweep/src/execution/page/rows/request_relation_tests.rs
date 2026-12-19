@@ -7,6 +7,8 @@ mod declared;
 mod elbv2;
 #[path = "request_relation_tests/lambda.rs"]
 mod lambda;
+#[path = "request_relation_tests/nested.rs"]
+mod nested;
 #[path = "request_relation_tests/typed.rs"]
 mod typed;
 use crate::execution::page::consumer_index::ConsumerIndex;

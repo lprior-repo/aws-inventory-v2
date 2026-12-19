@@ -53,7 +53,9 @@ fn primary_matches(
     value: &str,
 ) -> Result<bool, StoreError> {
     if rule.source != RelationSource::Parent {
-        if (rule.source_path_mode == RelationPathMode::RootText) != rule.source_path.is_empty() {
+        if (rule.source_path_mode == RelationPathMode::RootText) != rule.source_path.is_empty()
+            || rule.source_path.len() > 8
+        {
             return Ok(false);
         }
         let root = match rule.source {
@@ -61,24 +63,23 @@ fn primary_matches(
             RelationSource::Request => request_root(lease.bindings())?,
             RelationSource::Parent => return Ok(false),
         };
-        if let Some(ValueRef::List(values)) = scalar(root, &rule.source_path)? {
-            if !rule.components.is_empty() {
-                return Ok(false);
-            }
-            let mut found = false;
-            for member in values.iter()? {
-                match member? {
-                    ValueRef::Null => {}
-                    ValueRef::Text(text) => found |= !text.is_empty() && text == value,
-                    _ => {
-                        return Err(StoreError::Invalid(
-                            "relationship source list element is not modeled text",
-                        ));
-                    }
-                }
-            }
-            return Ok(found);
+        if rule.source_path.is_empty() {
+            return Ok(source_value(
+                rule.source,
+                rule.source_path_mode,
+                &rule.source_path,
+                lease,
+                source,
+            )?
+            .is_some_and(|actual| actual == value));
         }
+        return nested_path_matches(
+            root,
+            &rule.source_path,
+            value,
+            rule.source == RelationSource::SelectedOutput,
+            rule.components.is_empty(),
+        );
     }
     Ok(source_value(
         rule.source,
@@ -88,6 +89,109 @@ fn primary_matches(
         source,
     )?
     .is_some_and(|actual| actual == value))
+}
+
+fn nested_path_matches(
+    root: MapRef<'_>,
+    path: &[FieldId],
+    expected: &str,
+    allow_integer: bool,
+    allow_text_list: bool,
+) -> Result<bool, StoreError> {
+    nested_value_matches(
+        ValueRef::Map(root),
+        path,
+        0,
+        expected,
+        allow_integer,
+        allow_text_list,
+    )
+}
+
+fn nested_value_matches(
+    current: ValueRef<'_>,
+    path: &[FieldId],
+    index: usize,
+    expected: &str,
+    allow_integer: bool,
+    allow_text_list: bool,
+) -> Result<bool, StoreError> {
+    if index == path.len() {
+        return match current {
+            ValueRef::Text(value) => Ok(value == expected),
+            ValueRef::Int(value) if allow_integer => Ok(value.to_string() == expected),
+            ValueRef::List(values) if allow_text_list => text_list_matches(values, expected),
+            ValueRef::List(_) => Ok(false),
+            _ => Ok(false),
+        };
+    }
+    let Some(field) = path.get(index).copied() else {
+        return Ok(false);
+    };
+    let Some(next_index) = index.checked_add(1) else {
+        return Ok(false);
+    };
+    match current {
+        ValueRef::Map(map) => match map.get_field(field)? {
+            Some(value) => nested_value_matches(
+                value,
+                path,
+                next_index,
+                expected,
+                allow_integer,
+                allow_text_list,
+            ),
+            None => Ok(false),
+        },
+        ValueRef::List(values) => {
+            let mut found = false;
+            for member in values.iter()? {
+                let member = member?;
+                match member {
+                    ValueRef::Null => {}
+                    ValueRef::Map(_) => {
+                        found |= nested_value_matches(
+                            member,
+                            path,
+                            index,
+                            expected,
+                            allow_integer,
+                            allow_text_list,
+                        )?;
+                    }
+                    _ => {
+                        return Err(StoreError::Invalid(
+                            "relationship source list element is not modeled structure",
+                        ));
+                    }
+                }
+            }
+            Ok(found)
+        }
+        ValueRef::Null => Ok(false),
+        _ => Err(StoreError::Invalid(
+            "relationship source path intermediate is not modeled structure",
+        )),
+    }
+}
+
+fn text_list_matches(
+    values: inventory_core::record::ListRef<'_>,
+    expected: &str,
+) -> Result<bool, StoreError> {
+    let mut found = false;
+    for member in values.iter()? {
+        match member? {
+            ValueRef::Null => {}
+            ValueRef::Text(value) => found |= !value.is_empty() && value == expected,
+            _ => {
+                return Err(StoreError::Invalid(
+                    "relationship source list element is not modeled text",
+                ));
+            }
+        }
+    }
+    Ok(found)
 }
 
 pub(super) fn source_matches(
@@ -265,3 +369,7 @@ pub(super) fn reference_matches_observation(
                 .is_some_and(|text| text == value.as_str()))
         })
 }
+
+#[cfg(test)]
+#[path = "typed_tests.rs"]
+mod typed_tests;

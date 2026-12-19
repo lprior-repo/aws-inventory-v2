@@ -3,6 +3,7 @@
 use super::{Bookmark, EMPTY_NAME_REASON, SaveOutcome, SavedView, Workspace, compare};
 use crate::data::{Filter, Row};
 use cmdb_ui::investigate::remember_slot;
+use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
 use makepad_widgets::*;
 
 /// Height of one saved-filter or bookmark row, and of a list's empty-state row.
@@ -889,6 +890,15 @@ fn filter_summary(f: &Filter) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn ui_fixture_scope() -> Result<ScopeKey, Box<dyn std::error::Error>> {
+        Ok(ScopeKey::new(
+            AccountId::parse("123456789012")?,
+            Region::parse("us-east-1")?,
+            ServiceId::parse("s3")?,
+            OperationId::parse("ListBuckets")?,
+            None,
+        )?)
+    }
 
     #[test]
     fn deleting_a_middle_match_selects_the_next_match_at_its_shifted_index() {
@@ -1006,7 +1016,8 @@ mod tests {
     }
 
     #[test]
-    fn comparison_text_says_when_tags_could_not_be_compared_or_show_no_change() {
+    fn comparison_text_says_when_tags_could_not_be_compared_or_show_no_change(
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let row = row_with_id("bucket/a");
         // Tags were never observed, so nothing can be claimed about them.
         let unobserved = comparison_text(Some(&Bookmark::from(&row)), Some(&row));
@@ -1017,10 +1028,17 @@ mod tests {
 
         // With every tag observed on both sides, an unchanged resource says so.
         let observed = Row {
+            account: "123456789012".into(),
             tag_observation: Some(inventory_read::model::StoredTagObservation {
                 coverage: inventory_core::inventory::TagCoverage::Complete,
                 observed_at_ms: 0,
-                last_complete_at_ms: None,
+                last_complete_at_ms: Some(0),
+                sweep_id: "ui-fixture".into(),
+                scope_key: Some(
+                    inventory_core::inventory::page_charge::encode_scope_key(
+                        &ui_fixture_scope()?,
+                    )?,
+                ),
             }),
             ..row.clone()
         };
@@ -1032,6 +1050,7 @@ mod tests {
         assert!(mismatch.starts_with("Select the same bookmarked resource"));
         let nothing = comparison_text(None, None);
         assert!(nothing.starts_with("Select a bookmarked identity"));
+        Ok(())
     }
 
     #[test]

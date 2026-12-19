@@ -5,7 +5,9 @@ mod codec;
 mod extensions;
 mod kinds;
 mod provenance;
+mod retained_history;
 mod shared;
+mod sweep_plans;
 
 use crate::inventory::{SchemaRegistry, StoreError};
 use codec::decode_schema;
@@ -113,7 +115,9 @@ pub async fn create_fresh(pool: &PgPool, registry: &SchemaRegistry) -> Result<()
 }
 
 pub(super) async fn ensure_extensions(pool: &PgPool) -> Result<(), StoreError> {
-    extensions::ensure(pool).await
+    extensions::ensure(pool).await?;
+    sweep_plans::ensure(pool).await?;
+    retained_history::ensure(pool).await
 }
 
 async fn populate(pool: &PgPool, registry: &SchemaRegistry) -> Result<(), StoreError> {
@@ -346,12 +350,11 @@ mod tests {
         Ok(definition)
     }
 
-    async fn cursor_edge_drain_pending_definitions(pool: &PgPool) -> TestResult<[String; 4]> {
+    async fn cursor_edge_drain_definitions(pool: &PgPool) -> TestResult<[String; 3]> {
         Ok([
             index_definition(pool, "inventory.resources_cursor_order").await?,
             index_definition(pool, "inventory.edges_to_ordered_endpoint").await?,
             index_definition(pool, "inventory.projection_drain_order").await?,
-            index_definition(pool, "inventory.unresolved_refs_pending").await?,
         ])
     }
 
@@ -367,18 +370,17 @@ mod tests {
         let result = async {
             let registry = startup_registry()?;
             create_fresh(&pool, &registry).await?;
-            let fresh_definitions = cursor_edge_drain_pending_definitions(&pool).await?;
+            let fresh_definitions = cursor_edge_drain_definitions(&pool).await?;
 
             sqlx::raw_sql(
                 "DROP INDEX inventory.resources_cursor_order; \
                  DROP INDEX inventory.edges_to_ordered_endpoint; \
-                 DROP INDEX inventory.projection_drain_order; \
-                 DROP INDEX inventory.unresolved_refs_pending",
+                 DROP INDEX inventory.projection_drain_order",
             )
             .execute(&pool)
             .await?;
             ensure_extensions(&pool).await?;
-            let concurrent_definitions = cursor_edge_drain_pending_definitions(&pool).await?;
+            let concurrent_definitions = cursor_edge_drain_definitions(&pool).await?;
             if fresh_definitions != concurrent_definitions {
                 return Err("fresh and concurrent index definitions differ".into());
             }

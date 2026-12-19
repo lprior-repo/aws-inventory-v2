@@ -311,7 +311,6 @@ fn item_rate_unit_matches(rate_unit: &str, quantity_unit: Unit) -> bool {
         Unit::Hours => matches!(rate_unit, "Hrs" | "Hours"),
         Unit::GBMonth => rate_unit == "GB-Mo",
         Unit::Requests => rate_unit == "Requests",
-        Unit::Bytes => rate_unit == "Bytes",
         Unit::ProvisionedConcurrency => rate_unit == "Concurrency",
         Unit::CacheUnits => rate_unit == "Cache",
         Unit::InferenceUnits => rate_unit == "Inference",
@@ -320,6 +319,7 @@ fn item_rate_unit_matches(rate_unit: &str, quantity_unit: Unit) -> bool {
         Unit::MonthlyIOPS => rate_unit == "IOPS-Mo",
         Unit::Throughput => rate_unit == "Throughput",
         Unit::MonthlyThroughput => rate_unit == "MBps-Mo",
+        Unit::Bytes => rate_unit == "Bytes",
         Unit::FixedFee => false,
     }
 }

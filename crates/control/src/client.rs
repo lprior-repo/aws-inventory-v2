@@ -1,11 +1,9 @@
 use sha2::{Digest, Sha256};
-use std::{path::Path, time::Duration};
-use tokio::io::{AsyncWrite, AsyncWriteExt};
+use std::{future::Future, path::Path, time::Duration};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    Endpoint, Error, Id, Job, Request, Response, Result, endpoint::Stream, model, protocol,
-};
+use crate::{Endpoint, Error, Id, Job, Request, Response, Result, model, protocol};
 
 #[derive(Clone, Copy, Debug)]
 pub struct ClientOptions {
@@ -37,6 +35,7 @@ impl Client {
     pub fn with_endpoint(endpoint: Endpoint, options: ClientOptions) -> Result<Self> {
         if options.timeout < Duration::from_millis(10)
             || options.timeout > Duration::from_secs(3600)
+            || options.maximum_report_bytes == 0
             || options.maximum_report_bytes > 134_217_728
             || options.poll_interval < Duration::from_millis(10)
             || options.poll_interval > Duration::from_secs(60)
@@ -97,16 +96,22 @@ impl Client {
 
     /// Caller owns publication: on any failure the destination may contain a
     /// prefix and must not be exposed as a complete report. No whole-report Vec.
+    /// The timeout applies separately to handshake, frames, and sink operations.
     pub async fn report_to(
         &self,
         id: &Id,
         writer: &mut (impl AsyncWrite + Unpin),
         cancel: &CancellationToken,
     ) -> Result<(u32, String)> {
+        let deadline = self.options.timeout;
         let work = async {
-            let mut stream = self.endpoint.connect().await?;
-            protocol::write_json(&mut stream, &Request::Report { id: id.clone() }).await?;
-            let response: Response = protocol::read_json(&mut stream).await?;
+            let (mut stream, response) = report_step(deadline, async {
+                let mut stream = self.endpoint.connect().await?;
+                protocol::write_json(&mut stream, &Request::Report { id: id.clone() }).await?;
+                let response: Response = protocol::read_json(&mut stream).await?;
+                Ok((stream, response))
+            })
+            .await?;
             let (bytes, hash) = match response {
                 Response::Report { bytes, sha256 } => (bytes, sha256),
                 Response::Error { code } => return Err(Error::Remote(code)),
@@ -115,27 +120,34 @@ impl Client {
             if bytes == 0 || bytes > self.options.maximum_report_bytes || hash.len() != 64 {
                 return Err(Error::ReportLimit);
             }
-            receive_report(&mut stream, writer, bytes, &hash).await?;
+            receive_report(&mut stream, writer, bytes, &hash, deadline).await?;
             Ok((bytes, hash))
         };
         tokio::select! {
             biased;
             ()=cancel.cancelled()=>Err(Error::Cancelled),
-            result=tokio::time::timeout(self.options.timeout,work)=>result.map_err(|_|Error::Deadline)?,
+            result=work=>result,
         }
     }
 }
 
+async fn report_step<T>(deadline: Duration, work: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::time::timeout(deadline, work)
+        .await
+        .map_err(|_| Error::Deadline)?
+}
+
 async fn receive_report(
-    stream: &mut Stream,
+    stream: &mut (impl AsyncRead + Unpin),
     writer: &mut (impl AsyncWrite + Unpin),
     bytes: u32,
     hash: &str,
+    deadline: Duration,
 ) -> Result<()> {
     let mut actual = 0_u32;
     let mut digest = Sha256::new();
     while actual < bytes {
-        let frame = protocol::read(stream).await?;
+        let frame = report_step(deadline, protocol::read(stream)).await?;
         if frame.kind != protocol::Kind::Data || frame.body.is_empty() {
             return Err(Error::Protocol("report data"));
         }
@@ -145,15 +157,65 @@ async fn receive_report(
             return Err(Error::Protocol("report exceeds header length"));
         }
         digest.update(&frame.body);
-        writer.write_all(&frame.body).await?;
+        report_step(deadline, async { Ok(writer.write_all(&frame.body).await?) }).await?;
     }
-    let end = protocol::read(stream).await?;
+    let end = report_step(deadline, protocol::read(stream)).await?;
     if end.kind != protocol::Kind::End
         || !end.body.is_empty()
         || model::hex(&digest.finalize()) != hash
     {
         return Err(Error::Protocol("report digest or terminator"));
     }
-    writer.flush().await?;
+    report_step(deadline, async { Ok(writer.flush().await?) }).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Duration, Error, Result, model, protocol, receive_report};
+    use sha2::{Digest, Sha256};
+
+    #[tokio::test(start_paused = true)]
+    async fn progressing_report_can_exceed_one_operation_timeout() -> Result<()> {
+        let (mut sender, mut receiver) = tokio::io::duplex(128);
+        let mut output = Vec::new();
+        let digest = model::hex(&Sha256::digest(b"abcd"));
+        let send = async {
+            tokio::time::sleep(Duration::from_millis(6)).await;
+            protocol::write(&mut sender, protocol::Kind::Data, b"ab").await?;
+            tokio::time::sleep(Duration::from_millis(6)).await;
+            protocol::write(&mut sender, protocol::Kind::Data, b"cd").await?;
+            protocol::write(&mut sender, protocol::Kind::End, b"").await
+        };
+        let (sent, received) = tokio::join!(
+            send,
+            receive_report(
+                &mut receiver,
+                &mut output,
+                4,
+                &digest,
+                Duration::from_millis(10)
+            )
+        );
+        sent?;
+        received?;
+        assert_eq!(output, b"abcd");
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stalled_report_frame_obeys_operation_timeout() {
+        let (_sender, mut receiver) = tokio::io::duplex(128);
+        assert!(matches!(
+            receive_report(
+                &mut receiver,
+                &mut tokio::io::sink(),
+                4,
+                "",
+                Duration::from_millis(10),
+            )
+            .await,
+            Err(Error::Deadline)
+        ));
+    }
 }

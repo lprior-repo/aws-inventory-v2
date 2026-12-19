@@ -24,7 +24,7 @@ pub(super) fn row_from_resource(resource: &StoredResource) -> Result<Row, String
         last_changed_ms: Some(resource.last_changed_ms),
         tags: resource.tags.clone(),
         tags_truncated: resource.tags_truncated,
-        tag_observation: resource.tag_observation,
+        tag_observation: resource.tag_observation.clone(),
     })
 }
 

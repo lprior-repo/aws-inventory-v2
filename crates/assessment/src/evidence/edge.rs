@@ -17,7 +17,7 @@ mod types;
 #[path = "edge/decision.rs"]
 mod decision;
 
-pub use types::{NeighborhoodDecision, ScopeState};
+pub use types::{NeighborhoodDecision, ReferenceState, ScopeState};
 
 pub const MAX_REVERSE_REFERENCES: usize = 16_384;
 pub const MAX_SCOPE_OUTCOMES: usize = crate::snapshot::s06::MAX_SCOPES;
@@ -92,14 +92,6 @@ impl<'scope, 'data> NativeAuthorityEvidence<'scope, 'data> {
             && scope.outcomes.is_empty()
             && scope.state == ScopeState::Complete
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReferenceState {
-    Complete,
-    Ambiguous,
-    Unresolved,
-    UnverifiedClaim,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -453,7 +445,7 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
     }
 
     pub fn reference_state(&self, endpoint: Endpoint<'_>) -> ReferenceState {
-        merge_reference_state(
+        merge_endpoint_reference_states(
             offset_state(&self.forward_offsets, endpoint),
             offset_state(&self.reverse_offsets, endpoint),
         )
@@ -480,13 +472,30 @@ impl<'index, 'data, 'scope> EdgeIndex<'index, 'data, 'scope> {
         Neighborhood {
             forward,
             reverse: self.reverse(endpoint),
-            reference_state: self.reference_state(endpoint),
+            reference_state: self.reference_state_for_neighborhood(endpoint, scope),
             scope_outcomes: scope.map(|scope| scope.outcomes),
             scope_source: scope.and_then(|scope| scope.source),
             authority: scope.and_then(|scope| scope.authority),
             expected_scope_count: scope.map(|scope| scope.expected_count),
             scope_state: scope.map_or(ScopeState::Missing, |scope| scope.state),
             index_storage_bytes: self.storage_bytes,
+        }
+    }
+
+    fn reference_state_for_neighborhood(
+        &self,
+        endpoint: Endpoint<'_>,
+        scope: Option<&IndexedScope<'scope, 'data>>,
+    ) -> ReferenceState {
+        let forward = offset_state(&self.forward_offsets, endpoint);
+        let reverse = offset_state(&self.reverse_offsets, endpoint);
+        if forward.is_none()
+            && reverse.is_none()
+            && scope.is_some_and(|row| row.state == ScopeState::Complete)
+        {
+            ReferenceState::Complete
+        } else {
+            merge_endpoint_reference_states(forward, reverse)
         }
     }
 }
@@ -1016,12 +1025,21 @@ fn merge_reference_state(left: ReferenceState, right: ReferenceState) -> Referen
     }
 }
 
-fn offset_state(offsets: &[EndpointOffset<'_>], endpoint: Endpoint<'_>) -> ReferenceState {
-    match offsets.binary_search_by(|(key, _, _)| endpoint_order(*key, endpoint)) {
-        Ok(index) => offsets
-            .get(index)
-            .map_or(ReferenceState::UnverifiedClaim, |(_, _, state)| *state),
-        Err(_) => ReferenceState::UnverifiedClaim,
+fn offset_state(offsets: &[EndpointOffset<'_>], endpoint: Endpoint<'_>) -> Option<ReferenceState> {
+    offsets
+        .binary_search_by(|(key, _, _)| endpoint_order(*key, endpoint))
+        .ok()
+        .and_then(|index| offsets.get(index).map(|(_, _, state)| *state))
+}
+
+fn merge_endpoint_reference_states(
+    forward: Option<ReferenceState>,
+    reverse: Option<ReferenceState>,
+) -> ReferenceState {
+    match (forward, reverse) {
+        (Some(left), Some(right)) => merge_reference_state(left, right),
+        (Some(state), None) | (None, Some(state)) => state,
+        (None, None) => ReferenceState::UnverifiedClaim,
     }
 }
 

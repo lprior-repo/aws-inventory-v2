@@ -86,3 +86,101 @@ fn given_nontext_target_when_path_validates_then_kind_and_reason_are_reported() 
         Ok(())
     })
 }
+
+#[test]
+fn given_describe_instances_nested_list_relation_path_when_validated_then_text_terminal_is_accepted()
+-> TestResult {
+    with_context(true, |context| {
+        validate_kind_origin_path(
+            context,
+            "AWS::EC2::Instance",
+            "BlockDeviceMappings.Ebs.VolumeId",
+            Origin::SelectedOutput,
+            Terminal::TextOrList,
+        )?;
+        validate_kind_origin_path(
+            context,
+            "AWS::EC2::Instance",
+            "InstanceId",
+            Origin::SelectedOutput,
+            Terminal::Text,
+        )?;
+        validate_kind_origin_path(
+            context,
+            "AWS::EC2::Instance",
+            "InstanceIds",
+            Origin::Request,
+            Terminal::TextOrList,
+        )?;
+        let structure_terminal = validate_kind_origin_path(
+            context,
+            "AWS::EC2::Instance",
+            "BlockDeviceMappings.Ebs",
+            Origin::SelectedOutput,
+            Terminal::TextOrList,
+        );
+        assert!(matches!(
+            structure_terminal,
+            Err(RuntimeCatalogCompileError::KindContext { kind, path, reason })
+                if kind == "AWS::EC2::Instance"
+                    && path == "BlockDeviceMappings.Ebs"
+                    && reason == "path does not end in a string"
+        ));
+        Ok(())
+    })
+}
+
+#[test]
+fn given_invalid_or_scalar_nested_relation_paths_when_validated_then_they_are_rejected()
+-> TestResult {
+    with_context(true, |context| {
+        let missing = validate_kind_origin_path(
+            context,
+            "AWS::EC2::Instance",
+            "BlockDeviceMappings.MissingField",
+            Origin::SelectedOutput,
+            Terminal::TextOrList,
+        );
+        assert!(matches!(
+            missing,
+            Err(RuntimeCatalogCompileError::CapabilityContext { path, .. })
+                if path == "BlockDeviceMappings.MissingField"
+        ));
+
+        let scalar = validate_kind_origin_path(
+            context,
+            "AWS::EC2::Instance",
+            "InstanceId.MissingField",
+            Origin::SelectedOutput,
+            Terminal::TextOrList,
+        );
+        assert!(matches!(
+            scalar,
+            Err(RuntimeCatalogCompileError::CapabilityContext { path, .. })
+                if path == "InstanceId.MissingField"
+        ));
+        Ok(())
+    })
+}
+
+#[test]
+fn given_list_of_scalars_at_intermediate_when_relation_path_validates_then_unsupported_shape_is_rejected()
+-> TestResult {
+    with_context(true, |context| {
+        let result = validate_kind_origin_path(
+            context,
+            "AWS::EC2::Instance",
+            "InstanceIds.MissingField",
+            Origin::Request,
+            Terminal::TextOrList,
+        );
+        assert!(matches!(
+            result,
+            Err(RuntimeCatalogCompileError::KindContext { kind, path, reason })
+                if kind == "AWS::EC2::Instance"
+                    && path == "InstanceIds.MissingField"
+                    && reason == "path does not end in a string"
+        ));
+        Ok(())
+    })
+}

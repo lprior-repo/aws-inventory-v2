@@ -364,7 +364,7 @@ fn scope_is_registered(scope: &ScopeKey, catalog: &RuntimeCatalog<'_>) -> bool {
     }
 }
 
-fn scope_emits_kind(
+pub(super) fn scope_emits_kind(
     scope: &ScopeKey,
     catalog: &RuntimeCatalog<'_>,
     kind: &inventory_core::inventory::Kind,

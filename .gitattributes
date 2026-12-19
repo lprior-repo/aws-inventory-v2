@@ -4,3 +4,8 @@ catalog/field-ids.txt filter=lfs diff=lfs merge=lfs -text
 catalog/cloudcontrol-capabilities.toml filter=lfs diff=lfs merge=lfs -text
 catalog/cloudcontrol-resources.toml filter=lfs diff=lfs merge=lfs -text
 catalog/upstream/*.zip filter=lfs diff=lfs merge=lfs -text
+
+# Append-only registries that every bead adds lines to. Keep both sides
+# instead of conflicting, so parallel candidates rebase without hand merges.
+specs/tla/witnesses.tsv merge=union
+crates/assessment/src/lib.rs merge=union

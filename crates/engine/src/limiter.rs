@@ -21,6 +21,9 @@ pub const MAX_BUCKETS: usize = 65_536;
 pub(crate) const MAX_BUCKET_KEY_BYTES: usize = 512;
 const BASE_BACKOFF_MS: u64 = 100;
 const MAX_ERROR_CHARS: usize = 1_024;
+const HEDGE_P99_START_MS: u64 = 2_000;
+const HEDGE_P99_FLOOR_MS: u64 = 200;
+const HEDGE_P99_SCALE: u64 = 6_400;
 
 #[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
 pub enum RetryKind {
@@ -98,6 +101,8 @@ pub struct ApiExecutor {
     jitter_seed: u64,
     nonce: AtomicU64,
     retained: Option<Arc<retained::State>>,
+    hedging: bool,
+    p99_ms: AtomicU64,
 }
 
 mod policy;

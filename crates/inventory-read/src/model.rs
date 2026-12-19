@@ -31,11 +31,13 @@ pub struct ResourceTag {
     pub value: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredTagObservation {
     pub coverage: TagCoverage,
     pub observed_at_ms: i64,
     pub last_complete_at_ms: Option<i64>,
+    pub sweep_id: String,
+    pub scope_key: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

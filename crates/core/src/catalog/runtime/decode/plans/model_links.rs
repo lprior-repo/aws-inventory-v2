@@ -15,6 +15,10 @@ use std::{
     sync::Arc,
 };
 
+#[cfg(test)]
+#[path = "../../../../../tests/support/base_catalog.rs"]
+mod base_catalog;
+
 type Sources<'p, 'a> = BTreeMap<&'p Kind, Vec<(&'p CallablePlan<'a>, &'p ResourceEmissionPlan)>>;
 
 impl CallablePlan<'_> {
@@ -346,16 +350,31 @@ fn optional_target(
     mut target: Target,
     path: &[FieldId],
 ) -> Result<Option<Target>, RuntimeCatalogError> {
-    for id in path {
+    if path.len() > 8 {
+        return Err(RuntimeCatalogError::Bounds);
+    }
+    let mut remaining = path.iter().peekable();
+    while remaining.peek().is_some() {
         match tags::target_kind(service, target)? {
             "string" | "enum" | "intEnum" | "boolean" | "byte" | "short" | "integer" | "long"
             | "float" | "double" | "bigInteger" | "bigDecimal" | "timestamp" | "blob" => {
                 return Ok(None);
             }
             "structure" | "union" => {}
+            "list" => {
+                let element = tags::shape(service, target)?
+                    .element()?
+                    .ok_or(RuntimeCatalogError::Capability)?;
+                if tags::target_kind(service, element)? != "structure" {
+                    return Err(RuntimeCatalogError::Capability);
+                }
+                target = element;
+                continue;
+            }
             _ => return Err(RuntimeCatalogError::Capability),
         }
         let shape = tags::shape(service, target)?;
+        let id = remaining.next().ok_or(RuntimeCatalogError::Bounds)?;
         let mut member = None;
         for candidate in shape.members()? {
             let candidate = candidate?;
@@ -369,6 +388,224 @@ fn optional_target(
         target = next;
     }
     Ok(Some(target))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        catalog::{Target, runtime::{RelationSource, RuntimeCatalog}},
+        inventory::Kind,
+        record::FieldId,
+    };
+    use super::base_catalog;
+    use std::error::Error;
+
+    fn named_path(
+        service: Service<'_>,
+        mut target: Target,
+        names: &[&str],
+    ) -> Result<Vec<FieldId>, Box<dyn Error>> {
+        let mut path = Vec::with_capacity(names.len());
+        for name in names {
+            if path.len() >= 8 {
+                return Err(RuntimeCatalogError::Bounds.into());
+            }
+            if tags::target_kind(service, target)? == "list" {
+                let element = tags::shape(service, target)?
+                    .element()?
+                    .ok_or(RuntimeCatalogError::Capability)?;
+                if tags::target_kind(service, element)? != "structure" {
+                    return Err(RuntimeCatalogError::Capability.into());
+                }
+                target = element;
+            }
+            let shape = tags::shape(service, target)?;
+            let member = shape
+                .members()?
+                .try_fold(None, |found, candidate| {
+                    let candidate = candidate?;
+                    if candidate.name()? != *name {
+                        return Ok::<_, crate::catalog::CatalogError>(found);
+                    }
+                    if found.is_some() {
+                        return Err(crate::catalog::CatalogError::Reference);
+                    }
+                    Ok(Some(candidate))
+                })?
+                .ok_or(RuntimeCatalogError::Capability)?;
+            path.push(member.id);
+            target = member.target;
+        }
+        Ok(path)
+    }
+
+    fn describe_instances() -> Result<(RuntimeCatalog<'static>, Kind, Vec<FieldId>), Box<dyn Error>> {
+        let catalog = RuntimeCatalog::from_bytes(base_catalog::base()?)?;
+        let plan = catalog
+            .lookup("ec2", "DescribeInstances")
+            .ok_or("missing EC2 DescribeInstances plan")?;
+        let kind = Kind::parse("AWS::EC2::Instance")?;
+        let emission = plan
+            .resource_emissions()
+            .iter()
+            .find(|emission| emission.kind() == &kind)
+            .ok_or("missing EC2 instance emission")?;
+        let item = tags::selected_item(plan.service(), plan.operation(), emission.items())?;
+        let path = named_path(
+            plan.service(),
+            item,
+            &["BlockDeviceMappings", "Ebs", "VolumeId"],
+        )?;
+        assert_eq!(path.len(), 3);
+        Ok((catalog, kind, path))
+    }
+
+    fn emitted_item(plan: &CallablePlan<'_>, kind: &Kind) -> Result<Target, Box<dyn Error>> {
+        let emission = plan
+            .resource_emissions()
+            .iter()
+            .find(|emission| emission.kind() == kind)
+            .ok_or("missing EC2 instance emission")?;
+        Ok(tags::selected_item(
+            plan.service(),
+            plan.operation(),
+            emission.items(),
+        )?)
+    }
+
+    fn field_named(
+        service: Service<'_>,
+        target: Target,
+        name: &str,
+    ) -> Result<FieldId, Box<dyn Error>> {
+        named_path(service, target, &[name])?
+            .into_iter()
+            .next()
+            .ok_or_else(|| RuntimeCatalogError::Capability.into())
+    }
+
+    fn relation_for(
+        catalog: &RuntimeCatalog<'_>,
+        kind: &Kind,
+        source: RelationSource,
+        path: Vec<FieldId>,
+    ) -> Result<crate::catalog::runtime::RelationshipPlan, Box<dyn Error>> {
+        let mut relation = catalog
+            .relationships()
+            .first()
+            .cloned()
+            .ok_or("catalog has no relationships")?;
+        relation.source_kind = kind.clone();
+        relation.source = source;
+        relation.source_path = path.into_boxed_slice();
+        relation.guard = None;
+        relation.components = Box::new([]);
+        Ok(relation)
+    }
+
+    #[test]
+    fn describe_instances_accepts_nested_structure_list_relation_source()
+    -> Result<(), Box<dyn Error>> {
+        let (catalog, kind, path) = describe_instances()?;
+        let plan = catalog
+            .lookup("ec2", "DescribeInstances")
+            .ok_or("missing EC2 DescribeInstances plan")?;
+        assert!(validate_path(catalog.plans(), &kind, &path, ScalarType::Text).is_ok());
+        assert!(matches!(
+            validate_path(catalog.plans(), &kind, &path, ScalarType::Integer),
+            Err(RuntimeCatalogError::Capability)
+        ));
+        assert!(plan.supports_relationship(&relation_for(
+            &catalog,
+            &kind,
+            RelationSource::SelectedOutput,
+            path,
+        )?)?);
+        Ok(())
+    }
+
+    #[test]
+    fn describe_instances_rejects_invalid_nested_scalar_and_unsupported_intermediates()
+    -> Result<(), Box<dyn Error>> {
+        let (catalog, kind, mut valid_path) = describe_instances()?;
+        let plan = catalog
+            .lookup("ec2", "DescribeInstances")
+            .ok_or("missing EC2 DescribeInstances plan")?;
+        let missing = FieldId::new(u32::MAX)?;
+        let mut missing_path = named_path(
+            plan.service(),
+            emitted_item(plan, &kind)?,
+            &["BlockDeviceMappings"],
+        )?;
+        missing_path.push(missing);
+        assert!(!plan.supports_relationship(&relation_for(
+            &catalog,
+            &kind,
+            RelationSource::SelectedOutput,
+            missing_path,
+        )?)?);
+        valid_path.push(missing);
+        assert!(!plan.supports_relationship(&relation_for(
+            &catalog,
+            &kind,
+            RelationSource::SelectedOutput,
+            valid_path,
+        )?)?);
+
+        let item = emitted_item(plan, &kind)?;
+        let scalar = field_named(plan.service(), item, "InstanceId")?;
+        assert!(!plan.supports_relationship(&relation_for(
+            &catalog,
+            &kind,
+            RelationSource::SelectedOutput,
+            vec![scalar, missing],
+        )?)?);
+
+        let request = plan.operation().input()?;
+        let scalar_list = field_named(plan.service(), request, "InstanceIds")?;
+        assert!(matches!(
+            plan.supports_relationship(&relation_for(
+                &catalog,
+                &kind,
+                RelationSource::Request,
+                vec![scalar_list, missing],
+            )?),
+            Err(RuntimeCatalogError::Capability)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn relationship_text_keeps_scalar_and_text_list_terminals() -> Result<(), Box<dyn Error>> {
+        let (catalog, kind, _) = describe_instances()?;
+        let plan = catalog
+            .lookup("ec2", "DescribeInstances")
+            .ok_or("missing EC2 DescribeInstances plan")?;
+        let request = plan.operation().input()?;
+        let ids = field_named(plan.service(), request, "InstanceIds")?;
+        let target = optional_target(plan.service(), request, &[ids])?
+            .ok_or(RuntimeCatalogError::Capability)?;
+        assert!(relationship_text(plan.service(), target)?);
+        assert!(plan.supports_relationship(&relation_for(
+            &catalog,
+            &kind,
+            RelationSource::Request,
+            vec![ids],
+        )?)?);
+        let item = emitted_item(plan, &kind)?;
+        let volume_id = field_named(plan.service(), item, "InstanceId")?;
+        let target = optional_target(plan.service(), item, &[volume_id])?
+            .ok_or(RuntimeCatalogError::Capability)?;
+        assert!(relationship_text(plan.service(), target)?);
+        assert!(plan.supports_relationship(&relation_for(
+            &catalog,
+            &kind,
+            RelationSource::SelectedOutput,
+            vec![volume_id],
+        )?)?);
+        Ok(())
+    }
 }
 
 fn scalar_matches(kind: &str, scalar: ScalarType) -> bool {

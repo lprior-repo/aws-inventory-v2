@@ -189,6 +189,15 @@ fn given_complete_tags_when_later_observation_fails_then_real_worker_exposes_ret
 -> TestResult {
     supervised_async(|| async {
         let fixture = Fixture::new().await?;
+        let expected_scope = inventory_core::inventory::page_charge::encode_scope_key(
+            &inventory_core::inventory::ScopeKey::new(
+                inventory_core::inventory::AccountId::parse(ACCOUNT)?,
+                inventory_core::inventory::Region::parse(REGION)?,
+                inventory_core::inventory::ServiceId::parse("example")?,
+                inventory_core::inventory::OperationId::parse("ListThings")?,
+                None,
+            )?,
+        )?;
         fixture
             .commit_tagged(
                 "complete",
@@ -210,6 +219,8 @@ fn given_complete_tags_when_later_observation_fails_then_real_worker_exposes_ret
                 coverage: TagCoverage::Complete,
                 observed_at_ms: 1,
                 last_complete_at_ms: Some(1),
+                sweep_id: "complete".into(),
+                scope_key: Some(expected_scope.clone()),
             })
         );
         fixture
@@ -239,6 +250,8 @@ fn given_complete_tags_when_later_observation_fails_then_real_worker_exposes_ret
                 coverage: TagCoverage::Failed,
                 observed_at_ms: 2,
                 last_complete_at_ms: Some(1),
+                sweep_id: "failed".into(),
+                scope_key: Some(expected_scope),
             })
         );
         assert!(!retained.tags_truncated);

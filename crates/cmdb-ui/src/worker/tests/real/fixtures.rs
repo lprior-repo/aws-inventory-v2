@@ -165,9 +165,10 @@ impl Fixture {
             OperationId::parse("ListThings")?,
             None,
         )?;
+        let encoded_scope = inventory_core::inventory::page_charge::encode_scope_key(&scope)?;
         let sweep_id = SweepId::new(sweep.to_owned())?;
         self.store
-            .seed_works(&[WorkSpec::new(sweep_id.clone(), scope, None, Vec::new())?])
+            .seed_works(&[WorkSpec::new(sweep_id.clone(), scope.clone(), None, Vec::new())?])
             .await?;
         let lease = self
             .store
@@ -239,6 +240,8 @@ impl Fixture {
                             last_complete_at_ms: (snapshot.coverage()
                                 == inventory_core::inventory::TagCoverage::Complete)
                                 .then_some(at),
+                            sweep_id: sweep.to_owned(),
+                            scope_key: Some(encoded_scope.clone()),
                         },
                     ),
                 })
