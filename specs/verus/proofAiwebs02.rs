@@ -103,7 +103,7 @@ verus! {
     fn witness_negative_iops_invalid() {
         assert(classify(
             CheckId::Io1ToIo2Delta,
-            io1_vol(100, Some(-1000)),
+            io1_vol(100, Some(-1000i128)),
             rates_all(),
             baseline_default(),
             100,

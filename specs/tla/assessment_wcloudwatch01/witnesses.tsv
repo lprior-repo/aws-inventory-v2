@@ -1,0 +1,3 @@
+AssessmentWcloudwatch01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWcloudwatch01.failure.expect-violation.cfg	14	Invariant NotReachedFailure is violated; a stale rate period yields not-assessed/no savings, then a current-period rate recovers the priced result for the same subject, stable check ID, evidence, period, and policy. RecoverySubjectBinding is also checked in failure.safety.cfg.
+AssessmentWcloudwatch01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
