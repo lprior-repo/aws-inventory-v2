@@ -236,7 +236,6 @@ verus! {
 #[path = "crates/assessment/src/maps/aggregation/decision.rs"]
 mod aggregation_decision;
 
-use vstd::prelude::*;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result))]
