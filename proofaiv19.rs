@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![allow(dead_code)]
 
 #[path = "crates/assessment/src/maps/svg/decision.rs"]
 mod svg_decision;
