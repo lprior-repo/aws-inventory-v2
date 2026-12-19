@@ -240,10 +240,10 @@ EvidenceGatesClassification ==
             /\ Assess(evidence).deleted_cost_scaled = "cost:unknown")
 
 CompleteEvidenceClassifiesIds ==
-    /\ Classify(DeletedRow, CompleteEvidence) = "present"
+    /\ Classify(DeletedRow, CompleteEvidence) = "deleted"
     /\ Classify(NeverSeenRow, CompleteEvidence) = "never-seen"
     /\ Classify(PresentRow, CompleteEvidence) = "present"
-    /\ DeletedCost(CompleteEvidence) = "cost:0"
+    /\ DeletedCost(CompleteEvidence) = "cost:300"
     /\ DeletedRow.amount_scaled + NeverSeenRow.amount_scaled + PresentRow.amount_scaled =
          FinancialContext.cur_reconciled_amount
 
@@ -311,7 +311,7 @@ HappyWitness ==
     /\ history[1].financial_context = FinancialContext
     /\ public_result = history[2]
     /\ consumer_result = history[2]
-    /\ publication = 300
+    /\ publication = "classified"
 
 FailureWitness ==
     /\ Scenario = "failure"
