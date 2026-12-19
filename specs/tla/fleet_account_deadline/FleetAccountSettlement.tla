@@ -32,4 +32,17 @@ DeadlineWinsWithoutCaller ==
     result # <<-1,-1>> /\ ~input[2] /\ input[3] => result[1] = 5
 UninterruptedIsIdentity ==
     result # <<-1,-1>> /\ ~input[2] /\ ~input[3] => result = input[1]
+MatchingInterruptKeepsReceipt ==
+    LET expected == Interrupt(input[2], input[3]) IN
+    (result # <<-1,-1>> /\ expected[1] # 0 /\ input[1][1] = expected[1])
+    => result = input[1]
+MismatchedInterruptUsesCanonicalReceipt ==
+    LET expected == Interrupt(input[2], input[3]) IN
+    (result # <<-1,-1>> /\ expected[1] # 0 /\ input[1][1] # expected[1]
+        /\ input[1][2] # 3)
+    => result = expected
+NotReachedMatchingReceipt ==
+    ~(input = <<<<4,4>>, TRUE, FALSE>> /\ result = <<4,4>>)
+NotReachedCanonicalReceipt ==
+    ~(input = <<<<5,4>>, TRUE, FALSE>> /\ result = <<4,1>>)
 ====
