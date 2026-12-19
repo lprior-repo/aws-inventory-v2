@@ -1,0 +1,330 @@
+---- MODULE AssessmentWebs01 ----
+EXTENDS Integers, Sequences, FiniteSets
+
+CONSTANT Scenario
+Scenarios == {"happy", "failure", "edge"}
+ASSUME Scenario \in Scenarios
+
+AssessmentID == "aws-inventory-v2-aiwebs01"
+ConsumerID == "aws-inventory-v2-aitsavings"
+
+Checks == {"unattached-volume", "detached-stale-iops"}
+VolumeTypes == {"gp2", "gp3", "io1", "io2", "standard", "sc1", "st1"}
+VolumeStates == {"available", "in-use", "unknown"}
+Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
+Remediations == {"delete-volume", "reduce-iops-to-baseline", "none"}
+MissingRate == -1
+MissingDays == -1
+MissingIops == -1
+RateDomain == {MissingRate, 0, 1, 8}
+DaysDomain == {MissingDays} \cup 0..60
+IopsDomain == {MissingIops} \cup 0..10000
+
+UnattachedThreshold == 7
+StaleIopsThreshold == 14
+Gp3BaselineIops == 3000
+
+Vol(state, vtype, gib, iops, days, locked) ==
+    [state |-> state, vtype |-> vtype, gib |-> gib,
+     iops |-> iops, days |-> days, locked |-> locked]
+
+Rates(storage, iops) == [storage |-> storage, iops |-> iops]
+FullRates == Rates(8, 1)
+NoStorageRates == Rates(MissingRate, 1)
+NoIopsRates == Rates(8, MissingRate)
+
+Input(check, vol, rates) ==
+    [check |-> check, vol |-> vol, rates |-> rates]
+
+UnattachedPricedInput ==
+    Input("unattached-volume", Vol("available", "gp3", 100, 0, 7, FALSE), FullRates)
+StaleIopsPricedInput ==
+    Input("detached-stale-iops", Vol("available", "io2", 100, 5000, 14, FALSE), FullRates)
+MissingObservationInput ==
+    Input("unattached-volume", Vol("available", "gp3", 100, 0, MissingDays, FALSE), FullRates)
+BelowWindowInput ==
+    Input("unattached-volume", Vol("available", "gp3", 100, 0, 6, FALSE), FullRates)
+ExactWindowInput ==
+    Input("unattached-volume", Vol("available", "gp3", 100, 0, 7, FALSE), FullRates)
+UnknownStateInput ==
+    Input("detached-stale-iops", Vol("unknown", "io2", 100, 5000, 20, FALSE), FullRates)
+InUseInput ==
+    Input("unattached-volume", Vol("in-use", "gp3", 100, 0, 20, FALSE), FullRates)
+Gp3AtBaselineInput ==
+    Input("detached-stale-iops", Vol("available", "gp3", 100, 3000, 20, FALSE), FullRates)
+LockedInput ==
+    Input("unattached-volume", Vol("available", "gp3", 100, 0, 7, TRUE), FullRates)
+
+AllInputs == {UnattachedPricedInput, StaleIopsPricedInput, MissingObservationInput,
+              BelowWindowInput, UnknownStateInput, InUseInput, Gp3AtBaselineInput, LockedInput}
+
+BaselineIops(vol) == IF vol.vtype = "gp3" THEN Gp3BaselineIops ELSE 0
+StaleThreshold(check) ==
+    IF check = "unattached-volume" THEN UnattachedThreshold ELSE StaleIopsThreshold
+
+StateKnown(input) == input.vol.state # "unknown"
+ObservationKnown(input) == input.vol.days # MissingDays
+Eligible(input) == input.vol.state = "available"
+
+ClassifyUnattached(input) ==
+    IF input.rates.storage = MissingRate
+    THEN "not-assessed"
+    ELSE IF input.rates.storage < 0
+         THEN "not-assessed"
+         ELSE IF input.vol.days < UnattachedThreshold
+              THEN "below-threshold"
+              ELSE IF input.vol.gib * input.rates.storage <= 0
+                   THEN "below-threshold"
+                   ELSE "priced"
+
+ClassifyStaleIops(input) ==
+    IF input.vol.iops = MissingIops
+    THEN "not-assessed"
+    ELSE IF (input.vol.iops - BaselineIops(input.vol)) <= 0
+         THEN "below-threshold"
+         ELSE IF input.rates.iops = MissingRate
+              THEN "not-assessed"
+              ELSE IF input.rates.iops < 0
+                   THEN "not-assessed"
+                   ELSE IF input.vol.days < StaleIopsThreshold
+                        THEN "below-threshold"
+                        ELSE IF (input.vol.iops - BaselineIops(input.vol)) * input.rates.iops <= 0
+                             THEN "below-threshold"
+                             ELSE "priced"
+
+Classify(input) ==
+    IF ~StateKnown(input)
+    THEN "not-assessed"
+    ELSE IF input.vol.state = "in-use"
+         THEN "not-eligible"
+         ELSE IF ~ObservationKnown(input)
+              THEN "not-assessed"
+                   ELSE IF (input.vol.days < 0) \/ (input.vol.gib < 0)
+                   THEN "not-assessed"
+                   ELSE IF input.check = "unattached-volume"
+                        THEN ClassifyUnattached(input)
+                        ELSE ClassifyStaleIops(input)
+
+ComponentUnattached(input) == input.vol.gib * input.rates.storage
+ComponentStaleIops(input) ==
+    (input.vol.iops - BaselineIops(input.vol)) * input.rates.iops
+
+Savings(input) ==
+    IF Classify(input) = "priced"
+    THEN IF input.check = "unattached-volume"
+         THEN ComponentUnattached(input)
+         ELSE ComponentStaleIops(input)
+    ELSE 0
+
+Remediation(input) ==
+    IF Classify(input) # "priced"
+    THEN "none"
+    ELSE IF input.vol.locked
+         THEN "none"
+         ELSE IF input.check = "unattached-volume"
+              THEN "delete-volume"
+              ELSE "reduce-iops-to-baseline"
+
+Result(input) ==
+    [classification |-> Classify(input),
+     savings |-> Savings(input),
+     remediation |-> Remediation(input),
+     input |-> input]
+
+NoResult ==
+    [classification |-> "not-eligible",
+     savings |-> 0,
+     remediation |-> "none",
+     input |-> Input("", Vol("available", "standard", 0, MissingIops, MissingDays, FALSE),
+                      Rates(MissingRate, MissingRate))]
+
+Calls ==
+    CASE Scenario = "happy" -> <<UnattachedPricedInput, StaleIopsPricedInput>>
+      [] Scenario = "failure" -> <<UnattachedPricedInput, MissingObservationInput>>
+      [] Scenario = "edge" -> <<BelowWindowInput, ExactWindowInput>>
+CallLimit == Len(Calls)
+ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+
+VARIABLES phase, call, public_result, consumer_result, history, publication
+vars == <<phase, call, public_result, consumer_result, history, publication>>
+
+Init ==
+    /\ Scenario \in Scenarios
+    /\ phase = "ready"
+    /\ call = 1
+    /\ public_result = NoResult
+    /\ consumer_result = NoResult
+    /\ history = <<>>
+    /\ publication = <<>>
+
+Evaluate ==
+    /\ phase = "ready"
+    /\ call \in 1..CallLimit
+    /\ LET result == Result(Calls[call])
+       IN /\ public_result' = result
+          /\ consumer_result' = result
+          /\ history' = Append(history, result)
+          /\ publication' = IF result.classification = "priced"
+                            THEN <<result.savings>>
+                            ELSE <<>>
+    /\ IF call < CallLimit
+       THEN /\ phase' = "ready"
+            /\ call' = call + 1
+       ELSE /\ phase' = "done"
+            /\ call' = call
+
+Terminal ==
+    /\ phase = "done"
+    /\ UNCHANGED vars
+
+Next == Evaluate \/ Terminal
+Spec == Init /\ [][Next]_vars
+
+TypeOK ==
+    /\ Scenario \in Scenarios
+    /\ phase \in {"ready", "done"}
+    /\ call \in 1..CallLimit
+    /\ Calls \in Seq(AllInputs)
+    /\ Len(Calls) = CallLimit
+    /\ public_result \in ResultDomain
+    /\ consumer_result \in ResultDomain
+    /\ history \in Seq(ResultDomain)
+    /\ Len(history) <= CallLimit
+    /\ publication \in {<<n>> : n \in 0..10000} \cup {<<>>}
+
+EvidenceTypes ==
+    /\ \A input \in AllInputs :
+         /\ input.check \in Checks
+         /\ input.vol.state \in VolumeStates
+         /\ input.vol.vtype \in VolumeTypes
+         /\ input.vol.gib \in 0..1000
+         /\ input.vol.iops \in IopsDomain
+         /\ input.vol.days \in DaysDomain
+         /\ input.rates.storage \in RateDomain
+         /\ input.rates.iops \in RateDomain
+    /\ \A vol \in {Vol("available", "gp3", 100, 0, 7, FALSE),
+                    Vol("available", "io2", 100, 5000, 14, FALSE)} :
+         /\ vol.gib \in 0..1000
+
+EligibilityIsolatesCheck ==
+    \A input \in AllInputs :
+        (input.vol.state = "unknown" => Classify(input) = "not-assessed")
+    /\ (\A v \in AllInputs : v.vol.state = "in-use" => Classify(v) = "not-eligible")
+    /\ Classify(InUseInput) = "not-eligible"
+    /\ Classify(UnknownStateInput) = "not-assessed"
+    /\ Classify(UnattachedPricedInput) = "priced"
+    /\ Classify(StaleIopsPricedInput) = "priced"
+
+ComponentOf(input) ==
+    IF input.check = "unattached-volume"
+    THEN input.vol.gib * input.rates.storage
+    ELSE (input.vol.iops - BaselineIops(input.vol)) * input.rates.iops
+
+ThresholdEitherSide ==
+    \A input \in AllInputs :
+        ((Eligible(input) /\ ObservationKnown(input) /\ (input.vol.days >= 0)) =>
+            ((Classify(input) = "priced") => (input.vol.days >= StaleThreshold(input.check)))
+            /\ ((Classify(input) = "below-threshold") =>
+                ((input.vol.days < StaleThreshold(input.check))
+                 \/ (ComponentOf(input) <= 0)
+                 \/ (input.rates.iops = MissingRate))))
+    /\ UnattachedPricedInput.vol.days = UnattachedThreshold
+    /\ BelowWindowInput.vol.days = UnattachedThreshold - 1
+    /\ Classify(UnattachedPricedInput) = "priced"
+    /\ Classify(BelowWindowInput) = "below-threshold"
+    /\ Classify(ExactWindowInput) = "priced"
+
+NotAssessedHasNoSavings ==
+    \A input \in AllInputs :
+        Classify(input) = "not-assessed" => Savings(input) = 0
+    /\ Classify(MissingObservationInput) = "not-assessed"
+    /\ Savings(MissingObservationInput) = 0
+
+PricedSavingsEqualsComponent ==
+    \A input \in AllInputs :
+        Classify(input) = "priced" =>
+            Savings(input) = (IF input.check = "unattached-volume"
+                              THEN ComponentUnattached(input)
+                              ELSE ComponentStaleIops(input))
+    /\ Savings(UnattachedPricedInput) = 800
+    /\ Savings(StaleIopsPricedInput) = 5000
+    /\ Savings(Gp3AtBaselineInput) = 0
+
+RetentionBlocksGuidance ==
+    \A input \in AllInputs :
+        Classify(input) = "priced" =>
+            (input.vol.locked => Remediation(input) = "none")
+    /\ Remediation(LockedInput) = "none"
+    /\ Savings(LockedInput) = 800
+
+HistoryMatchesCalls ==
+    /\ (phase = "ready" => Len(history) = call - 1)
+    /\ (phase = "done" => Len(history) = call)
+    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ (Len(history) = 0 => public_result = NoResult)
+    /\ (Len(history) > 0 => public_result = history[Len(history)])
+
+ConsumerBoundaryMatchesPublic ==
+    /\ consumer_result = public_result
+    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+
+NoUnverifiedPublication ==
+    /\ (public_result.classification = "not-assessed" => publication = <<>>)
+    /\ (public_result.classification = "not-eligible" => publication = <<>>)
+    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
+    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+
+HappyWitness ==
+    /\ Scenario = "happy"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(UnattachedPricedInput)
+    /\ history[2] = Result(StaleIopsPricedInput)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 800
+    /\ history[1].remediation = "delete-volume"
+    /\ history[2].classification = "priced"
+    /\ history[2].savings = 5000
+    /\ history[2].remediation = "reduce-iops-to-baseline"
+    /\ history[1].input.check # history[2].input.check
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication = <<5000>>
+
+FailureWitness ==
+    /\ Scenario = "failure"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(UnattachedPricedInput)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 800
+    /\ history[2] = Result(MissingObservationInput)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication = <<>>
+
+EdgeWitness ==
+    /\ Scenario = "edge"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(BelowWindowInput)
+    /\ history[1].classification = "below-threshold"
+    /\ history[1].savings = 0
+    /\ history[2] = Result(ExactWindowInput)
+    /\ history[2].classification = "priced"
+    /\ history[2].savings = 800
+    /\ ExactWindowInput.vol.days = UnattachedThreshold
+    /\ BelowWindowInput.vol.days = UnattachedThreshold - 1
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication = <<800>>
+
+NotReachedHappy == ~HappyWitness
+NotReachedFailure == ~FailureWitness
+NotReachedEdge == ~EdgeWitness
+====
