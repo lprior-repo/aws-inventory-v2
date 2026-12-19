@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod mock_startup;
 mod sweep;
 
 use serde_json::Value;
@@ -665,6 +666,11 @@ fn render(dir: &Path, ci: bool) -> Result<String> {
 fn entry() -> Result<()> {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
+    if let Some(mode @ ("mock-cache-counts" | "mock-setup-row")) =
+        mode.as_deref().and_then(std::ffi::OsStr::to_str)
+    {
+        return mock_startup::entry(mode, args);
+    }
     if mode.as_deref().is_some_and(|mode| mode == "sweep") {
         return sweep::entry(args);
     }

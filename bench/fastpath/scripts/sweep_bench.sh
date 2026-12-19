@@ -82,6 +82,11 @@ MOCK_SETUP="$OUT/mock_setup.jsonl"
 printf '{"mode":"%s","response_cache":"%s","database_cache":"same PostgreSQL cluster and inventory state are reused across runs; OS page cache is not reset","client_cache":"a fresh sweep process is used for each invocation; kernel connection and TLS caches may persist","timer_scope":"per-run JSON timeline excludes mock startup; cold response generation is included in sweep requests; warm prebuild happens before listening"}\n' \
   "$MOCK_MODE" "$([[ "$MOCK_MODE" == cold ]] && echo empty-before-each-measured-sweep || echo prebuilt-before-listen)" \
   > "$OUT/mock_mode.json"
+TARGET_DIR=${CARGO_TARGET_DIR:-target}
+cargo build --quiet --locked --offline --manifest-path scripts/summary/Cargo.toml \
+  --target-dir "$TARGET_DIR" --bin fastpath-summary
+SUMMARY=$TARGET_DIR/debug/fastpath-summary
+
 # The PostgreSQL cluster lives under BENCH_TMP (default /tmp). A deep sweep writes gigabytes of
 # WAL in one transaction: keep that filesystem big enough, or point BENCH_TMP at one that is.
 WORK=$(mktemp -d "${BENCH_TMP:-/tmp}/fastsweep-bench.XXXXXX")
@@ -92,7 +97,6 @@ PIN=()
 if [ -n "$MOCK_CPU" ] && command -v taskset >/dev/null; then PIN=(taskset -c "$MOCK_CPU"); fi
 
 cargo build --release -q -p sweep -p mockserver
-TARGET_DIR=${CARGO_TARGET_DIR:-target}
 SWEEP=${SWEEP_BIN:-$TARGET_DIR/release/fastsweep}
 MOCK=$TARGET_DIR/release/mockserver
 
@@ -140,7 +144,7 @@ mock_stop() {
 }
 mock_start() {
   local name=$1 start_ms end_ms startup_ms entries misses prebuild warm_arg=()
-  local stdout="$OUT/mock_${name}.out" stderr="$OUT/mock_${name}.err" stats
+  local stdout="$OUT/mock_${name}.out" stderr="$OUT/mock_${name}.err" stats cache_counts setup_row
   if [ "$MOCK_MODE" = warm ]; then warm_arg=(--warm); fi
   start_ms=$(date +%s%3N)
   "${PIN[@]}" "$MOCK" "${MOCK_ARGS[@]}" "${warm_arg[@]}" >"$stdout" 2>"$stderr" &
@@ -158,7 +162,8 @@ mock_start() {
     cmp "$WORK/expected.json" "$OUT/expected.json"
   fi
   stats=$(curl -fsS --max-time 10 --cacert "$WORK/ca.pem" "https://127.0.0.1:$MOCK_PORT/__stats")
-  read -r entries misses < <(python3 -c 'import json,sys; c=json.load(sys.stdin)["cache"]; print(c["entries"], c["misses"])' <<<"$stats")
+  cache_counts=$("$SUMMARY" mock-cache-counts <<<"$stats") || return $?
+  IFS=" " read -r entries misses <<<"$cache_counts" || return $?
   if [ "$MOCK_MODE" = cold ] && { [ "$entries" != 0 ] || [ "$misses" != 0 ]; }; then
     echo "cold mock $name started with populated response cache ($entries entries, $misses misses)" >&2
     exit 1
@@ -170,20 +175,8 @@ mock_start() {
   prebuild=$(grep '^warm:' "$stderr" | tail -n 1 || true)
   cat "$stdout" >> "$OUT/mock.out"
   cat "$stderr" >> "$OUT/mock.err"
-  python3 - "$MOCK_SETUP" "$name" "$MOCK_MODE" "$startup_ms" "$entries" "$misses" "$prebuild" <<'PY'
-import json, sys
-path, instance, mode, startup, entries, misses, prebuild = sys.argv[1:]
-row = {
-    "instance": instance,
-    "mode": mode,
-    "startup_ms": int(startup),
-    "cache_entries_before": int(entries),
-    "cache_misses_before": int(misses),
-    "prebuild": prebuild or "none",
-}
-with open(path, "a", encoding="utf-8") as out:
-    out.write(json.dumps(row, separators=(",", ":")) + "\n")
-PY
+  setup_row=$("$SUMMARY" mock-setup-row "$name" "$MOCK_MODE" "$startup_ms" "$entries" "$misses" "$prebuild") || return $?
+  printf '%s\n' "$setup_row" >> "$MOCK_SETUP"
 }
 
 # Mock CPU ticks (utime + stime from /proc/<pid>/stat), read around each sweep.
@@ -268,7 +261,7 @@ if [ "$no_db_rc" = 3 ] && [ "$PARTIAL_POLICY" = fail ]; then
 fi
 [ "$no_db_rc" = 0 ] || [ "$no_db_rc" = 3 ] || exit "$no_db_rc"
 
-cargo run --quiet --locked --offline --manifest-path scripts/summary/Cargo.toml -- sweep \
+"$SUMMARY" sweep \
   "$OUT" "$RUNS" "$RESOURCES" "$REGIONS" "$LATENCY_MS" "$JITTER_MS" "$SCENARIO" "$PAGE_CAP" \
   "$(getconf CLK_TCK)" "$ACCEPT_DELAY_MS" "$PARTIAL_POLICY" "$PG_VERSION"
 echo "results: $OUT" >&2
