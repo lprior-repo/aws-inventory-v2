@@ -123,6 +123,18 @@ verus! {
                 Err(PriceError::InvalidCurrency)
             }
         }
+
+        #[cfg_attr(inventory_verus, verus_verify)]
+        #[cfg_attr(inventory_verus, verifier::when_used_as_spec(parsed_text))]
+        pub fn parse(value: &str) -> Result<Self, PriceError> {
+            let bytes = value.as_bytes();
+            match bytes {
+                &[first @ b'A'..=b'Z', second @ b'A'..=b'Z', third @ b'A'..=b'Z'] => {
+                    Ok(Self([first, second, third]))
+                }
+                _ => Err(PriceError::InvalidCurrency),
+            }
+        }
     }
 
     impl DecimalScaled {
@@ -156,23 +168,6 @@ verus! {
 }
 
 impl Currency {
-    #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
-        result == Self::parsed_text(value),
-        result.is_ok() == Self::valid_text(value),
-    ))]
-    pub fn parse(value: &str) -> Result<Self, PriceError> {
-        let bytes = value.as_bytes();
-        match bytes {
-            &[
-                first @ b'A'..=b'Z',
-                second @ b'A'..=b'Z',
-                third @ b'A'..=b'Z',
-            ] => Ok(Self([first, second, third])),
-            _ => Err(PriceError::InvalidCurrency),
-        }
-    }
-
     pub const USD: Self = Self(*b"USD");
     pub const EUR: Self = Self(*b"EUR");
 
@@ -198,6 +193,16 @@ impl Currency {
             }
         }
         equal
+    }
+
+    pub fn parse(value: &str) -> Result<Self, PriceError> {
+        let bytes = value.as_bytes();
+        match bytes {
+            &[first @ b'A'..=b'Z', second @ b'A'..=b'Z', third @ b'A'..=b'Z'] => {
+                Ok(Currency([first, second, third]))
+            }
+            _ => Err(PriceError::InvalidCurrency),
+        }
     }
 }
 
@@ -247,7 +252,7 @@ impl Money {
     }
 
     #[cfg_attr(inventory_verus, verus_verify)]
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.units(),))]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.minor,))]
     pub const fn scaled_units(self) -> i128 {
         self.minor
     }

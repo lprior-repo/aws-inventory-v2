@@ -1,4 +1,4 @@
-use crate::finance::cur_line::{CurField, CurLine, CurParseError};
+use crate::finance::cur_line::{BillingPeriod, CurField, CurLine, CurParseError};
 use crate::prices::p01::{Currency, DecimalScaled, Money, PriceError};
 use thiserror::Error;
 #[cfg(inventory_verus)]
@@ -43,15 +43,21 @@ impl<'a> UsageInterval<'a> {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cur2Line<'a> {
-    row_number: usize,
-    line_item_type: &'a str,
-    reservation_arn: Option<ReservationArn<'a>>,
-    interval: UsageInterval<'a>,
-    usage_amount: DecimalScaled,
-    normalized: CurLine<'a>,
+    pub row_number: usize,
+    pub line_item_type: &'a str,
+    pub reservation_arn: Option<ReservationArn<'a>>,
+    pub interval: UsageInterval<'a>,
+    pub usage_amount: DecimalScaled,
+    pub normalized: CurLine<'a>,
 }
 
 impl<'a> Cur2Line<'a> {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.normalized_spec(),))]
+    pub const fn normalized(&self) -> &CurLine<'a> {
+        &self.normalized
+    }
+
     pub const fn row_number(self) -> usize {
         self.row_number
     }
@@ -83,10 +89,6 @@ impl<'a> Cur2Line<'a> {
         self.usage_amount
     }
 
-    pub const fn normalized(&self) -> &CurLine<'a> {
-        &self.normalized
-    }
-
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(id => ensures id == self.resource_projection(),))]
     pub const fn resource_id(&self) -> Option<&'a str> {
@@ -105,8 +107,52 @@ impl<'a> Cur2Line<'a> {
 #[cfg(inventory_verus)]
 verus! {
     impl<'a> Cur2Line<'a> {
+        pub closed spec fn normalized_spec(&self) -> &CurLine<'a> {
+            &self.normalized
+        }
+
         pub closed spec fn resource_projection(&self) -> Option<&'a str> {
             self.normalized.resource_projection()
+        }
+
+        pub closed spec fn payer_projection(&self) -> &'a str {
+            self.normalized.payer_projection()
+        }
+
+        pub closed spec fn usage_account_projection(&self) -> &'a str {
+            self.normalized.usage_account_projection()
+        }
+
+        pub closed spec fn region_projection(&self) -> &'a str {
+            self.normalized.region_projection()
+        }
+
+        pub closed spec fn service_projection(&self) -> &'a str {
+            self.normalized.service_projection()
+        }
+
+        pub closed spec fn usage_projection(&self) -> &'a str {
+            self.normalized.usage_projection()
+        }
+
+        pub closed spec fn period_raw_projection(&self) -> &'a str {
+            self.normalized.period_projection()
+        }
+
+        pub closed spec fn amount_projection(&self) -> Money {
+            self.normalized.amount_projection()
+        }
+
+        pub closed spec fn currency_projection(&self) -> Currency {
+            self.normalized.amount_projection().denomination()
+        }
+
+        pub closed spec fn billing_period_projection(&self) -> BillingPeriod<'a> {
+            self.normalized.billing_period()
+        }
+
+        pub closed spec fn period_projection(&self) -> &'a str {
+            self.normalized.period_projection()
         }
 
         proof fn resource_projection_matches(&self)
@@ -158,19 +204,56 @@ pub fn adapt_cur2_row<'a>(row: &Cur2ExportRow<'a>) -> Result<Cur2Line<'a>, Cur2A
     pipeline::adapt(row)
 }
 
-mod reservation {
+pub mod reservation {
     use super::{MAX_CUR2_IDENTITY_BYTES, valid_account_id};
     use inventory_core::inventory::RegionId;
     #[cfg(inventory_verus)]
     use vstd::prelude::*;
 
-    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg(inventory_verus)]
+    verus! {
+        #[repr(transparent)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct ReservationArn<'a>(&'a str);
+
+        impl<'a> ReservationArn<'a> {
+            pub open spec fn parse_model(arn: &str, region: &str, service: &str) -> Option<ReservationArn<'a>>;
+            #[cfg_attr(inventory_verus, verifier::when_used_as_spec(parse_model))]
+            #[cfg_attr(inventory_verus, verifier::external_body)]
+            pub fn parse(arn: &'a str, row_region: &str, row_service: &str) -> Option<Self> {
+                if arn.len() > MAX_CUR2_IDENTITY_BYTES {
+                    return None;
+                }
+                let mut parts = arn.strip_prefix("arn:")?.splitn(5, ':');
+                let partition = parts.next()?;
+                let service = parts.next()?;
+                let region = parts.next()?;
+                let account = parts.next()?;
+                let resource = parts.next()?;
+                if (!row_region.is_empty() && region != row_region)
+                    || partition_for_region(region) != Some(partition)
+                    || !valid_account_id(account)
+                    || !valid_resource(service, row_service, resource)
+                {
+                    return None;
+                }
+                Some(Self(arn))
+            }
+
+            pub const fn as_str(self) -> &'a str {
+                self.0
+            }
+        }
+    }
+
+    #[cfg(not(inventory_verus))]
     #[repr(transparent)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub(super) struct ReservationArn<'a>(&'a str);
+    pub struct ReservationArn<'a>(&'a str);
 
+    #[cfg(not(inventory_verus))]
     impl<'a> ReservationArn<'a> {
-        pub(super) fn parse(arn: &'a str, row_region: &str, row_service: &str) -> Option<Self> {
+        pub fn parse(arn: &'a str, row_region: &str, row_service: &str) -> Option<Self> {
             if arn.len() > MAX_CUR2_IDENTITY_BYTES {
                 return None;
             }
@@ -180,7 +263,7 @@ mod reservation {
             let region = parts.next()?;
             let account = parts.next()?;
             let resource = parts.next()?;
-            if region != row_region
+            if (!row_region.is_empty() && region != row_region)
                 || partition_for_region(region) != Some(partition)
                 || !valid_account_id(account)
                 || !valid_resource(service, row_service, resource)
@@ -190,7 +273,7 @@ mod reservation {
             Some(Self(arn))
         }
 
-        pub(super) const fn as_str(self) -> &'a str {
+        pub const fn as_str(self) -> &'a str {
             self.0
         }
     }
@@ -422,18 +505,27 @@ mod reservation {
                     "{arn}"
                 );
             }
+            assert_eq!(
+                ReservationArn::parse(
+                    "arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-123",
+                    "",
+                    "AmazonEC2",
+                )
+                .map(ReservationArn::as_str),
+                Some("arn:aws:ec2:us-east-1:123456789012:reserved-instances/ri-123"),
+            );
         }
     }
 }
 
 #[cfg(inventory_verus)]
 verus! {
-    open spec fn account_id_valid(account: &str) -> bool {
+    pub open spec fn account_id_valid(account: &str) -> bool {
         let bytes = account.spec_bytes();
         bytes.len() == 12 && (forall|i: int| 0 <= i < 12 ==> 48 <= #[trigger] bytes[i] <= 57)
     }
 
-    open spec fn normalized_account_fault(line: &CurLine<'_>) -> Option<CurField> {
+    pub open spec fn normalized_account_fault(line: &CurLine<'_>) -> Option<CurField> {
         if !account_id_valid(line.payer_projection()) {
             Some(CurField::PayerAccount)
         } else if !account_id_valid(line.usage_account_projection()) {

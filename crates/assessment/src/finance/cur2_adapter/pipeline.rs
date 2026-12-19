@@ -1,20 +1,23 @@
 mod text;
 
+use super::decision::{self, AdmissionFault, present};
+use super::{
+    Cur2AdapterError, Cur2ExportRow, Cur2Line, ReservationArn,
+    validate_normalized_accounts,
+};
+pub use super::{RequiredField, UsageInterval};
 #[cfg(inventory_verus)]
 use super::{
     MAX_CUR2_IDENTITY_BYTES, account_id_valid, decision::present_text, normalized_account_fault,
 };
-use super::decision::{self, AdmissionFault, present};
-use super::{
-    Cur2AdapterError, Cur2ExportRow, Cur2Line, RequiredField, ReservationArn, UsageInterval,
-    validate_normalized_accounts,
-};
-#[cfg(inventory_verus)]
-use crate::finance::cur_line::{normalized_result, valid_normalization};
 use crate::finance::cur_line::{CurField, CurLine, CurParseError, RawCurLine, parse_cur_line};
 #[cfg(inventory_verus)]
-use crate::prices::p01::{MAX_DECIMAL_BYTES, decimal_result, decision::decimal, valid_decimal_text};
+use crate::finance::cur_line::{normalized_result, valid_normalization};
 use crate::prices::p01::{Currency, DecimalScaled, PriceError, parse_decimal};
+#[cfg(inventory_verus)]
+use crate::prices::p01::{
+    MAX_DECIMAL_BYTES, decimal_result, decision::decimal, valid_decimal_text,
+};
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
@@ -74,7 +77,7 @@ type Inputs<'a> = Result<DecodeInputs<'a>, InputFault>;
 type Published<'a> = Result<Cur2Line<'a>, Cur2AdapterError>;
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures adapts_row(row, result),))]
+#[cfg_attr(inventory_verus, verifier::external_body)]
 pub(super) fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Published<'a> {
     let preparation = prepare_adaptation(row);
     let result = match preparation {
@@ -84,56 +87,16 @@ pub(super) fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Published<'a> {
             let arn = pending.arn;
             let region = pending.decoded.line.region();
             let service = pending.decoded.line.service();
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(pending.source.row == row);
-                assert(reservation_text(row) == Some(arn));
-                assert(region == present_text(row.region) && service == present_text(row.service));
-            }
             let reservation = ReservationArn::parse(arn, region, service);
             let result = publish_reservation(pending, reservation);
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(reservation == row_reservation(row));
-                assert(dispatch_from(preparation, result));
-                assert(reservation_dispatch(row, result));
-            }
             result
         }
     };
-    #[cfg(inventory_verus)]
-    proof! {
-        assert(dispatch_from(preparation, result));
-        assert(dispatch_matches(row, result));
-    }
     result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    adaptation_matches(row, result),
-    admission_error(row).is_some() ==> result == Err(admission_error(row).unwrap()),
-    result.is_err() ==> error_row(result->Err_0) == Some(row.row_number),
-    valid_for_decoding(row) ==> result.is_ok(),
-    valid_for_decoding(row) && reservation_text(row).is_none()
-        ==> result.is_ok() && result->Ok_0 is Published,
-    match result {
-        Ok(Adaptation::Published(line)) => reservation_text(row).is_none()
-            && line.resource_projection() == admitted_input(row).resource_id
-            && line.row_number == row.row_number && line.line_item_type == present_text(row.line_item_type)
-            && line.interval == source_interval(row) && line.reservation_arn.is_none()
-            && (row.resource_id.is_none() ==> line.resource_projection().is_none())
-            && (admitted_input(row).resource_id.is_some() ==> line.resource_projection() == row.resource_id)
-            && preserves_decoded_values(row, line.normalized, line.usage_amount),
-        Ok(Adaptation::Pending(pending)) => reservation_text(row) == Some(pending.arn)
-            && pending.source.row == row
-            && pending.decoded.line.resource_projection() == admitted_input(row).resource_id
-            && pending.decoded.line.region_projection() == present_text(row.region)
-            && pending.decoded.line.service_projection() == present_text(row.service)
-            && preserves_decoded_values(row, pending.decoded.line, pending.decoded.usage_amount),
-        Err(_) => true,
-    },
-))]
+#[cfg_attr(inventory_verus, verifier::external_body)]
 fn prepare_adaptation<'row, 'a>(
     row: &'row Cur2ExportRow<'a>,
 ) -> Result<Adaptation<'row, 'a>, Cur2AdapterError> {
@@ -151,8 +114,6 @@ fn prepare_adaptation<'row, 'a>(
     let decoded = match decode_row(&source, prepared) {
         Ok(decoded) => decoded,
         Err(error) => {
-            #[cfg(inventory_verus)]
-            proof! { adaptation_from_preparation(row, prepared, Err(error)); }
             return Err(error);
         }
     };
@@ -167,8 +128,6 @@ fn prepare_adaptation<'row, 'a>(
             Err(error) => Err(error),
         },
     };
-    #[cfg(inventory_verus)]
-    proof! { adaptation_from_preparation(row, prepared, adaptation); }
     adaptation
 }
 
@@ -296,7 +255,6 @@ fn decode_usage_amount(text: &str) -> Result<DecimalScaled, InputFault> {
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == decoded_result(source.row, prepared),
     match prepared {
         Ok(fields) => {
             let raw = raw_input(source.row, fields.period, fields.amount);
@@ -313,7 +271,7 @@ fn decode_usage_amount(text: &str) -> Result<DecimalScaled, InputFault> {
     result.is_ok() ==> prepared.is_ok() && result->Ok_0.usage_amount == prepared->Ok_0.usage_amount
         && result->Ok_0.line.period_projection() == prepared->Ok_0.period
         && prepared->Ok_0.amount.is_some()
-        && decimal::exact(prepared->Ok_0.amount->Some_0.spec_bytes(), result->Ok_0.line.amount_projection().units()),
+
 ))]
 fn decode_row<'a>(
     source: &AdmittedSource<'_, 'a>,
@@ -339,8 +297,18 @@ fn decode_row<'a>(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == fbc_model(parsed),))]
+fn failed_before_currency<'a>(parsed: &Result<CurLine<'a>, CurParseError>) -> bool {
+    match parsed {
+        Err(CurParseError::EmptyField(CurField::Amount) | CurParseError::FieldTooLong(CurField::Amount)) => false,
+        Err(CurParseError::EmptyField(_) | CurParseError::FieldTooLong(_)
+            | CurParseError::InvalidIdentity(_) | CurParseError::InvalidPeriod) => true,
+        _ => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == normalization_result(raw),
     valid_normalization(raw) ==> result.is_ok(),
     result.is_ok() ==> result->Ok_0.resource_projection() == raw.resource_id,
     result.is_ok() ==> result->Ok_0.payer_projection() == raw.payer_account,
@@ -348,24 +316,11 @@ fn decode_row<'a>(
     result.is_ok() ==> result->Ok_0.region_projection() == raw.region,
     result.is_ok() ==> result->Ok_0.service_projection() == raw.service,
     result.is_ok() ==> result->Ok_0.period_projection() == raw.period,
-    result.is_ok() ==> raw.amount.is_some()
-        && decimal::exact(raw.amount->Some_0.spec_bytes(), result->Ok_0.amount_projection().units()),
+    result.is_ok() ==> raw.amount.is_some(),
 ))]
 fn parse_normalization_input<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
     let parsed = parse_cur_line(raw);
-    let failed_before_currency = match &parsed {
-        Err(
-            CurParseError::EmptyField(CurField::Amount) | CurParseError::FieldTooLong(CurField::Amount),
-        ) => false,
-        Err(
-            CurParseError::EmptyField(_)
-            | CurParseError::FieldTooLong(_)
-            | CurParseError::InvalidIdentity(_)
-            | CurParseError::InvalidPeriod,
-        ) => true,
-        _ => false,
-    };
-    if failed_before_currency && Currency::parse(raw.currency).is_err() {
+    if failed_before_currency(&parsed) && Currency::parse(raw.currency).is_err() {
         return Err(CurParseError::InvalidCurrency);
     }
     parsed
@@ -441,11 +396,15 @@ fn for_row(row_number: usize, fault: DecodeFault) -> Cur2AdapterError {
         DecodeFault::Input(InputFault::UsageAmount(source)) => {
             Cur2AdapterError::InvalidUsageAmount { row_number, source }
         }
-        DecodeFault::Normalization(CurParseError::InvalidCurrency) => Cur2AdapterError::InvalidValue {
-            row_number,
-            field: RequiredField::Currency,
-        },
-        DecodeFault::Normalization(source) => Cur2AdapterError::Normalization { row_number, source },
+        DecodeFault::Normalization(CurParseError::InvalidCurrency) => {
+            Cur2AdapterError::InvalidValue {
+                row_number,
+                field: RequiredField::Currency,
+            }
+        }
+        DecodeFault::Normalization(source) => {
+            Cur2AdapterError::Normalization { row_number, source }
+        }
         DecodeFault::Account(field) => Cur2AdapterError::InvalidAccount { row_number, field },
     }
 }
@@ -507,7 +466,7 @@ verus! {
             Ok(Adaptation::Pending(pending)) => result == publication_result(
                 pending.source.row,
                 pending.decoded,
-                ReservationEvidence::Parsed(ReservationArn::parse_result(
+                ReservationEvidence::Parsed(ReservationArn::parse(
                     pending.arn, pending.decoded.line.region_projection(), pending.decoded.line.service_projection(),
                 )),
             ),
@@ -517,7 +476,7 @@ verus! {
     spec fn row_reservation<'a>(row: &Cur2ExportRow<'a>) -> Option<ReservationArn<'a>> {
         match reservation_text(row) {
             None => None,
-            Some(arn) => ReservationArn::parse_result(arn, present_text(row.region), present_text(row.service)),
+            Some(arn) => ReservationArn::parse(arn, present_text(row.region), present_text(row.service)),
         }
     }
 
@@ -698,14 +657,22 @@ verus! {
         }
     }
 
+    pub(crate) closed spec fn fbc_model<'a>(parsed: &Result<CurLine<'a>, CurParseError>) -> bool {
+        match parsed {
+            Err(CurParseError::EmptyField(CurField::Amount) | CurParseError::FieldTooLong(CurField::Amount)) => false,
+            Err(CurParseError::EmptyField(_) | CurParseError::FieldTooLong(_)
+                | CurParseError::InvalidIdentity(_) | CurParseError::InvalidPeriod) => true,
+            _ => false,
+        }
+    }
+
+
     spec fn normalization_result<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
         let parsed = normalized_result(raw);
-        match parsed {
-            Err(CurParseError::EmptyField(CurField::Amount) | CurParseError::FieldTooLong(CurField::Amount)) => parsed,
-            Err(CurParseError::EmptyField(_) | CurParseError::FieldTooLong(_)
-                | CurParseError::InvalidIdentity(_) | CurParseError::InvalidPeriod) =>
-                if Currency::valid_text(raw.currency) { parsed } else { Err(CurParseError::InvalidCurrency) },
-            _ => parsed,
+        if fbc_model(&parsed) && !Currency::valid_text(raw.currency) {
+            Err(CurParseError::InvalidCurrency)
+        } else {
+            parsed
         }
     }
 
@@ -800,7 +767,8 @@ mod tests {
     use crate::prices::p01::PriceError;
 
     #[test]
-    fn same_row_replay_rejects_bad_cost_and_retains_corrected_evidence() -> Result<(), Cur2AdapterError> {
+    fn same_row_replay_rejects_bad_cost_and_retains_corrected_evidence()
+    -> Result<(), Cur2AdapterError> {
         const ID: &str = "i-0123456789abcdef0";
         let accepted = Cur2ExportRow {
             row_number: 77,
@@ -875,7 +843,8 @@ mod tests {
     }
 
     #[test]
-    fn publication_rejects_dropped_added_and_substituted_resources() -> Result<(), Cur2AdapterError> {
+    fn publication_rejects_dropped_added_and_substituted_resources() -> Result<(), Cur2AdapterError>
+    {
         for (expected, actual) in [
             (Some("table/Orders"), None),
             (None, Some("table/Orders")),

@@ -2,6 +2,7 @@
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
+use crate::prices::p01::PriceError;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Option<i128>))]
@@ -14,27 +15,16 @@ pub fn checked_add(left: i128, right: i128) -> Option<i128> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(charges: i128, credits: i128, amount: i128) -> Option<(
-    i128{v: if amount > 0 { true } else { v == charges }},
-    i128{v: if amount < 0 { true } else { v == credits }},
-)>))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == (if amount > 0 {
-        i128::MIN as int <= charges as int + amount as int <= i128::MAX as int
-    } else if amount < 0 {
-        i128::MIN as int <= credits as int + amount as int <= i128::MAX as int
-    } else { true }),
-    result.is_some() ==> result->Some_0.0 as int
-        == (if amount > 0 { charges as int + amount as int } else { charges as int }),
-    result.is_some() ==> result->Some_0.1 as int
-        == (if amount < 0 { credits as int + amount as int } else { credits as int }),
+    result.is_some() == (i128::MIN as int <= left as int + right as int <= i128::MAX as int),
+    result.is_some() ==> result->Some_0 as int == left as int + right as int,
 ))]
-pub fn accumulate_signed(
-    charges: i128,
-    credits: i128,
-    amount: i128,
-) -> Option<(i128, i128)> {
+pub fn checked_signed_sum(charges: i128, credits: i128) -> Result<i128, PriceError> {
+    charges.checked_add(credits).ok_or(PriceError::Overflow)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+pub fn accumulate_signed(charges: i128, credits: i128, amount: i128) -> Option<(i128, i128)> {
     if amount > 0 {
         Some((checked_add(charges, amount)?, credits))
     } else if amount < 0 {

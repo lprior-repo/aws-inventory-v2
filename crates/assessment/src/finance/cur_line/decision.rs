@@ -28,21 +28,21 @@ pub struct RawCurLine<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Row<'a, P, C> {
-    pub(crate) payer_account: &'a str,
-    pub(crate) usage_account: &'a str,
-    pub(crate) region: &'a str,
-    pub(crate) service: &'a str,
-    pub(crate) usage: &'a str,
-    pub(crate) period: P,
-    pub(crate) units: i128,
-    pub(crate) currency: C,
-    pub(crate) resource_id: Option<&'a str>,
+pub struct Row<'a, P, C> {
+    pub payer_account: &'a str,
+    pub usage_account: &'a str,
+    pub region: &'a str,
+    pub service: &'a str,
+    pub usage: &'a str,
+    pub period: P,
+    pub units: i128,
+    pub currency: C,
+    pub resource_id: Option<&'a str>,
 }
 
 #[cfg(inventory_verus)]
 verus! {
-    pub(super) closed spec fn projected_row<'a, P, C>(
+    pub(crate) closed spec fn projected_row<'a, P, C>(
         raw: &RawCurLine<'a>, period: P, currency: C, maximum: usize,
     ) -> Result<Row<'a, P, C>, AmountError> {
         match required_amount_result(raw.amount, maximum) {
@@ -64,7 +64,7 @@ verus! {
         }
     }
 
-    spec fn required_amount_result(text: Option<&str>, maximum: usize) -> Result<&str, AmountError> {
+    pub(crate) closed spec fn required_amount_result(text: Option<&str>, maximum: usize) -> Result<&str, AmountError> {
         match text {
             None => Err(AmountError::Missing),
             Some(value) if value.len() == 0 => Err(AmountError::Empty),

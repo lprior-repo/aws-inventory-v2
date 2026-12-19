@@ -42,7 +42,7 @@ verus! {
         }
     }
 
-    pub(super) closed spec fn visible_identity(text: &str) -> bool {
+    pub closed spec fn visible_identity(text: &str) -> bool {
         visible_suffix(text.spec_bytes(), 0, false)
     }
 }
