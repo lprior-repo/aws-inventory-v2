@@ -138,13 +138,15 @@ Assess(evidence) ==
     THEN ClassifiedResult(evidence)
     ELSE UnknownResult(evidence)
 
+NoEvidence == [completion |-> "none", outcome |-> "none", account |-> "none", region |-> "none", service |-> "none", members |-> {}]
+
 NoResult ==
     [status |-> "none",
-     evidence |-> "none",
-     classifications |-> "none",
+     evidence |-> NoEvidence,
+     classifications |-> [deleted_id |-> "none", never_seen_id |-> "none", present_id |-> "none"],
      deleted_cost_scaled |-> "cost:none",
-     financial_context |-> "none",
-     sources |-> "none"]
+     financial_context |-> FinancialContext,
+     sources |-> SourceIDs]
 
 Calls ==
     CASE Scenario = "happy" -> <<CompleteEvidence, CompleteEvidence>>
@@ -242,8 +244,7 @@ CompleteEvidenceClassifiesIds ==
     /\ Classify(NeverSeenRow, CompleteEvidence) = "never-seen"
     /\ Classify(PresentRow, CompleteEvidence) = "present"
     /\ DeletedCost(CompleteEvidence) = "cost:300"
-    /\ DeletedCost(CompleteEvidence) +
-         NeverSeenRow.amount_scaled + PresentRow.amount_scaled =
+    /\ DeletedRow.amount_scaled + NeverSeenRow.amount_scaled + PresentRow.amount_scaled =
          FinancialContext.cur_reconciled_amount
 
 NonCompleteEvidenceIsUnknown ==
@@ -253,7 +254,7 @@ NonCompleteEvidenceIsUnknown ==
          /\ Assess(evidence).classifications = UnknownClassifications
     /\ Assess(PresentEvidence).status = "classified"
     /\ Assess(PresentEvidence).classifications.deleted_id = "present"
-    /\ Assess(PresentEvidence).deleted_cost_scaled = 0
+    /\ Assess(PresentEvidence).deleted_cost_scaled = "cost:0"
 
 FinanceInputsAndSourcesPreserved ==
     \A result \in {public_result, consumer_result} \ {NoResult} :
@@ -290,7 +291,7 @@ NoStaleSuccessAfterFailedSnapshot ==
         /\ public_result = history[2]
         /\ consumer_result = history[2]
         /\ public_result.status = "unknown"
-        /\ public_result.deleted_cost_scaled = "unknown"
+        /\ public_result.deleted_cost_scaled = "cost:unknown"
         /\ public_result.classifications = UnknownClassifications
         /\ publication = "none"
 
@@ -335,7 +336,7 @@ EdgeWitness ==
     /\ history[1] = Assess(UnobservedEvidence)
     /\ history[1].evidence.outcome = "unobserved"
     /\ history[1].status = "unknown"
-    /\ history[1].deleted_cost_scaled = "unknown"
+    /\ history[1].deleted_cost_scaled = "cost:unknown"
     /\ history[1].classifications = UnknownClassifications
     /\ public_result = history[1]
     /\ consumer_result = history[1]
