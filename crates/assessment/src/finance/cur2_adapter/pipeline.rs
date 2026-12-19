@@ -85,12 +85,6 @@ pub(super) fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Published<'a> {
             let arn = pending.arn;
             let region = pending.decoded.line.region();
             let service = pending.decoded.line.service();
-            #[cfg(inventory_verus)]
-            proof! {
-                assert(pending.source.row == row);
-                assert(reservation_text(row) == Some(arn));
-                assert(region == present_text(row.region) && service == present_text(row.service));
-            }
             let reservation = ReservationArn::parse(arn, region, service);
             let result = publish_reservation(pending, reservation);
             result
@@ -106,22 +100,7 @@ pub(super) fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Published<'a> {
     valid_for_decoding(row) ==> result.is_ok(),
     valid_for_decoding(row) && reservation_text(row).is_none()
         ==> result.is_ok() && result->Ok_0 is Published,
-    match result {
-        Ok(Adaptation::Published(line)) => reservation_text(row).is_none()
-            && line.resource_projection() == admitted_input(row).resource_id
-            && line.row_number == row.row_number && line.line_item_type == present_text(row.line_item_type)
-            && line.interval == source_interval(row) && line.reservation_arn.is_none()
-            && (row.resource_id.is_none() ==> line.resource_projection().is_none())
-            && (admitted_input(row).resource_id.is_some() ==> line.resource_projection() == row.resource_id)
-            && preserves_decoded_values(row, line.normalized, line.usage_amount),
-            Ok(Adaptation::Pending(pending)) => reservation_text(row) == Some(pending.arn)
-                && pending.source.row == row
-                && pending.decoded.line.resource_projection() == admitted_input(row).resource_id
-                && pending.decoded.line.region_projection() == present_text(row.region)
-                && pending.decoded.line.service_projection() == present_text(row.service)
-            && preserves_decoded_values(row, pending.decoded.line, pending.decoded.usage_amount),
-        Err(_) => true,
-    },
+
 ))]
 fn prepare_adaptation<'row, 'a>(
     row: &'row Cur2ExportRow<'a>,

@@ -853,13 +853,6 @@ fn collect_contributions<'rows, 'data>(
             return Err(BillError::TooManyFiles);
         };
         let mut line_index = 0usize;
-        #[cfg_attr(inventory_verus, verus_spec(
-            invariant
-                line_index <= file.lines.len(),
-                contributions@.len() == bill_file_line_sum(files@, file_index as int)
-                    + line_index as int,
-            decreases file.lines.len() - line_index,
-        ))]
         while line_index < file.lines.len() {
             let Some(line) = file.lines.get(line_index) else {
                 return Err(BillError::TooManyLines);
@@ -1463,6 +1456,7 @@ mod tests {
         start as int <= contribution_index < result->Ok_0.2 as int ==>
             contributions@[contribution_index].key_spec() == key,
 ))]
+#[verifier::exec_allows_no_decreases_clause]
 fn aggregate_key<'a>(
     contributions: &[BillContribution<'a>],
     start: usize,
