@@ -204,7 +204,7 @@ StatusIntegrity ==
                                 /\ gaps = {"metric-2"}
        [] phase = "rejected" -> metricStatus = FirstPageStatuses
                                  /\ gaps = {"metric-2"}
-    /\ (pageStatus = "not-started") <=> (phase = "ready" \/ phase = "fetching" /\ pages = 0)
+    /\ (pageStatus = "not-started") <=> (phase = "ready" \/ (phase = "fetching" /\ pages = 0))
     /\ (phase \in {"succeeded", "partial"} => pageStatus = "complete")
 
 PublicationIntegrity ==
