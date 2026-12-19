@@ -222,27 +222,28 @@ HasCurrencyMismatch(requestValue) ==
 
 Allocation(rowNumber, units) == [row_number |-> rowNumber, amount |-> units]
 RECURSIVE AllocateRows(_, _, _, _, _)
+Abs(value) == IF value < 0 THEN -value ELSE value
 AllocateRows(discount, rows, index, remaining, available) ==
     IF index > Len(rows) THEN [allocations |-> <<>>, remainder |-> remaining]
     ELSE
         LET usageLine == rows[index]
             eligible == usageLine.kind \in UsageKinds
             linked == SameLinkage(discount, usageLine)
-            capacity ==
+            rowCapacity ==
                 IF Scenario = "consumer-capacity" THEN
                     IF available < usageLine.units THEN available ELSE usageLine.units
                 ELSE usageLine.units
             allocated ==
-                IF linked /\ eligible /\ capacity > 0 THEN
+                IF linked /\ eligible /\ rowCapacity > 0 THEN
                     IF remaining < 0 THEN
-                        IF remaining >= -capacity THEN remaining ELSE -capacity
-                    ELSE IF remaining < capacity THEN remaining ELSE capacity
+                        IF remaining >= -rowCapacity THEN remaining ELSE -rowCapacity
+                    ELSE IF remaining < rowCapacity THEN remaining ELSE rowCapacity
                 ELSE 0
             nextAvailable == available - Abs(allocated)
             tail == AllocateRows(discount, rows, index + 1, remaining - allocated, nextAvailable)
         IN [allocations |->
                 IF allocated = 0 THEN tail.allocations
-                ELSE <<Allocation(usageLine.row_number, allocated)>> \\o tail.allocations,
+                ELSE <<Allocation(usageLine.row_number, allocated)>> \o tail.allocations,
             remainder |-> tail.remainder]
 
 Result(statusValue, reasonValue, sourceNumber, allocationsValue, unallocatedValue, totalValue) ==
@@ -316,9 +317,9 @@ Publish ==
 Consume ==
     /\ phase = "published"
     /\ history' = Append(history, visible)
-    /\ consumed' = visible
     /\ IF call < CallLimit THEN
         /\ phase' = "ready"
+        /\ consumed' = NoResult
         /\ call' = call + 1
         /\ request' = NoResult
         /\ fresh' = NoResult
@@ -329,6 +330,7 @@ Consume ==
             ELSE capacity
        ELSE
         /\ phase' = "done"
+        /\ consumed' = visible
         /\ call' = call
         /\ request' = request
         /\ fresh' = fresh
