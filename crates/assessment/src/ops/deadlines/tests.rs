@@ -396,6 +396,24 @@ fn signal_limit_is_enforced() {
 }
 
 #[test]
+fn pre_epoch_deadline_days_match_civil_arithmetic() {
+    let signals = [
+        signal("pre-epoch-1", SignalState::Pending, Some(date_after_as_of(-12)), SOURCE),
+        signal("pre-epoch-2", SignalState::Pending, Some(date_after_as_of(-1)), SOURCE),
+    ];
+    let report = assemble(&signals);
+
+    assert_eq!(report.pending.len(), 2);
+    for entry in &report.pending {
+        let expected = civil_days(entry.date) - civil_days(as_of());
+        assert_eq!(entry.days_remaining, expected);
+        assert_eq!(entry.bucket, DeadlineBucket::Overdue);
+    }
+    assert_eq!(report.bucket_counts.overdue, 2);
+    assert_eq!(report.unknown.len(), 0);
+}
+
+#[test]
 fn empty_input_produces_empty_report() {
     let report = assemble(&[]);
     assert!(report.pending.is_empty());

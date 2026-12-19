@@ -25,11 +25,19 @@ pub enum SignalState {
 #[cfg_attr(inventory_verus, verus_verify)]
 pub enum DeadlineClass {
     Pending {
+        date: crate::ops::calendar::CalendarDate,
         days_remaining: i64,
         bucket: DeadlineBucket,
     },
     Resolved,
-    Unknown,
+    Unknown(UnknownDeadlineReason),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, verus_verify)]
+pub enum UnknownDeadlineReason {
+    MissingDeadlineDate,
+    UnknownSignalState,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -71,26 +79,23 @@ verus! {
 
     pub open spec fn classify_deadline_spec(
         state: SignalState,
-        remaining_days: Option<i64>,
+        remaining_days: Option<(crate::ops::calendar::CalendarDate, i64)>,
     ) -> DeadlineClass {
         match state {
             SignalState::Resolved => DeadlineClass::Resolved,
-            SignalState::Unknown => DeadlineClass::Unknown,
+            SignalState::Unknown => DeadlineClass::Unknown(UnknownDeadlineReason::UnknownSignalState),
             SignalState::Pending => match remaining_days {
-                Some(days) => DeadlineClass::Pending {
+                Some((date, days)) => DeadlineClass::Pending {
+                    date,
                     days_remaining: days,
                     bucket: bucket_from_days(days as int),
                 },
-                None => DeadlineClass::Unknown,
+                None => DeadlineClass::Unknown(UnknownDeadlineReason::MissingDeadlineDate),
             },
         }
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(days: int) -> DeadlineBucket[
-    if days < 0 { 0 } else if days == 0 { 1 } else if days <= 30 { 2 }
-    else if days <= 60 { 3 } else if days <= 90 { 4 } else if days <= 180 { 5 } else { 6 }
-]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == bucket_from_days(days as int)))]
 pub fn classify_bucket(days: i64) -> DeadlineBucket {
@@ -115,17 +120,23 @@ pub fn classify_bucket(days: i64) -> DeadlineBucket {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_deadline_spec(state, remaining_days),
 ))]
-#[cfg_attr(flux, flux::sig(fn(state: SignalState, remaining_days: Option<i64>) -> DeadlineClass))]
-pub fn classify_deadline(state: SignalState, remaining_days: Option<i64>) -> DeadlineClass {
-    match state {
-        SignalState::Resolved => DeadlineClass::Resolved,
-        SignalState::Unknown => DeadlineClass::Unknown,
-        SignalState::Pending => match remaining_days {
-            Some(days_remaining) => DeadlineClass::Pending {
-                days_remaining,
-                bucket: classify_bucket(days_remaining),
-            },
-            None => DeadlineClass::Unknown,
+#[cfg_attr(flux, flux::sig(fn(state: SignalState, remaining_days: Option<(crate::ops::calendar::CalendarDate, i64)>) -> DeadlineClass))]
+pub fn classify_deadline(
+    state: SignalState,
+    remaining_days: Option<(crate::ops::calendar::CalendarDate, i64)>,
+) -> DeadlineClass {
+    match (state, remaining_days) {
+        (SignalState::Resolved, _) => DeadlineClass::Resolved,
+        (SignalState::Unknown, _) => {
+            DeadlineClass::Unknown(UnknownDeadlineReason::UnknownSignalState)
+        }
+        (SignalState::Pending, Some((date, days_remaining))) => DeadlineClass::Pending {
+            date,
+            days_remaining,
+            bucket: classify_bucket(days_remaining),
         },
+        (SignalState::Pending, None) => {
+            DeadlineClass::Unknown(UnknownDeadlineReason::MissingDeadlineDate)
+        }
     }
 }

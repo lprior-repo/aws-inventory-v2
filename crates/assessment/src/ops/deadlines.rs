@@ -10,7 +10,7 @@ use super::maintenance_calendar::MAX_CALENDAR_ENTRIES;
 #[path = "deadlines/decision.rs"]
 mod decision;
 
-pub use decision::{DeadlineBucket, DeadlineClass, SignalState};
+pub use decision::{DeadlineBucket, DeadlineClass, SignalState, UnknownDeadlineReason};
 
 #[cfg(kani)]
 mod proofs;
@@ -57,13 +57,6 @@ pub struct UnknownDeadline<'a> {
     pub reason: UnknownDeadlineReason,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnknownDeadlineReason {
-    MissingDeadlineDate,
-    UnknownSignalState,
-    UnrepresentableDateDifference,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DeadlineBucketCounts {
     pub overdue: usize,
@@ -89,8 +82,6 @@ pub enum DeadlineError {
     InputLimitExceeded { actual: usize, limit: usize },
     #[error("deadline report allocation failed")]
     Allocation,
-    #[error("deadline report count overflow")]
-    CountOverflow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,11 +104,11 @@ struct DeadlineCounts {
 }
 
 impl DeadlineCounts {
-    fn record(&mut self, classified: ClassifiedSignal) -> Result<(), DeadlineError> {
+    fn record(&mut self, classified: ClassifiedSignal) {
         match classified {
             ClassifiedSignal::Pending { bucket, .. } => {
-                increment_count(&mut self.pending)?;
-                self.buckets.record(bucket)
+                increment_count(&mut self.pending);
+                self.buckets.record(bucket);
             }
             ClassifiedSignal::Resolved => increment_count(&mut self.resolved),
             ClassifiedSignal::Unknown(_) => increment_count(&mut self.unknown),
@@ -126,7 +117,7 @@ impl DeadlineCounts {
 }
 
 impl DeadlineBucketCounts {
-    fn record(&mut self, bucket: DeadlineBucket) -> Result<(), DeadlineError> {
+    fn record(&mut self, bucket: DeadlineBucket) {
         let count = match bucket {
             DeadlineBucket::Overdue => &mut self.overdue,
             DeadlineBucket::DueToday => &mut self.due_today,
@@ -136,13 +127,12 @@ impl DeadlineBucketCounts {
             DeadlineBucket::Days91To180 => &mut self.days_91_to_180,
             DeadlineBucket::Beyond180Days => &mut self.beyond_180_days,
         };
-        increment_count(count)
+        increment_count(count);
     }
 }
 
-fn increment_count(count: &mut usize) -> Result<(), DeadlineError> {
-    *count = count.checked_add(1).ok_or(DeadlineError::CountOverflow)?;
-    Ok(())
+fn increment_count(count: &mut usize) {
+    *count += 1;
 }
 
 fn compare_pending(left: &PendingDeadline<'_>, right: &PendingDeadline<'_>) -> Ordering {
@@ -168,31 +158,22 @@ fn compare_unknown(left: &UnknownDeadline<'_>, right: &UnknownDeadline<'_>) -> O
 }
 
 fn classify_signal(signal: &OperationalSignal<'_>, as_of_day: i64) -> ClassifiedSignal {
-    let remaining_days = signal
+    let remaining = signal
         .date
-        .map(epoch_day)
-        .and_then(|date| decision::days_remaining(as_of_day, date));
-    match decision::classify_deadline(signal.state, remaining_days) {
+        .map(|date| (date, epoch_day(date)))
+        .and_then(|(date, day)| decision::days_remaining(as_of_day, day).map(|days| (date, days)));
+    match decision::classify_deadline(signal.state, remaining) {
         DeadlineClass::Pending {
+            date,
             days_remaining,
             bucket,
-        } => match signal.date {
-            Some(date) => ClassifiedSignal::Pending {
-                date,
-                days_remaining,
-                bucket,
-            },
-            None => ClassifiedSignal::Unknown(UnknownDeadlineReason::MissingDeadlineDate),
+        } => ClassifiedSignal::Pending {
+            date,
+            days_remaining,
+            bucket,
         },
         DeadlineClass::Resolved => ClassifiedSignal::Resolved,
-        DeadlineClass::Unknown => {
-            let reason = match (signal.state, signal.date) {
-                (SignalState::Unknown, _) => UnknownDeadlineReason::UnknownSignalState,
-                (_, None) => UnknownDeadlineReason::MissingDeadlineDate,
-                (_, Some(_)) => UnknownDeadlineReason::UnrepresentableDateDifference,
-            };
-            ClassifiedSignal::Unknown(reason)
-        }
+        DeadlineClass::Unknown(reason) => ClassifiedSignal::Unknown(reason),
     }
 }
 
@@ -230,7 +211,7 @@ pub fn assemble_deadlines<'a>(
     let as_of_day = epoch_day(as_of);
     let mut counts = DeadlineCounts::default();
     for signal in signals {
-        counts.record(classify_signal(signal, as_of_day))?;
+        counts.record(classify_signal(signal, as_of_day));
     }
 
     let mut report = DeadlineReport::default();
