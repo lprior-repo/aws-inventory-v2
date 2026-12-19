@@ -1,0 +1,215 @@
+#![cfg(inventory_verus)]
+
+use vstd::prelude::*;
+
+use super::{
+    classification_view, classify, threshold_classification, CheckId, ClassificationView,
+    DependencyScope, Exclusion, NotAssessedReason, ObservationEvidence, ResourceKind, Wec204Config,
+    Wec204Evidence,
+};
+
+verus! {
+
+fn proof_cfg() -> Wec204Config {
+    Wec204Config {
+        expiry_horizon_days: 30,
+        savings_threshold_cents: 250,
+        required_lookback_days: 14,
+        idle_utilization_threshold_percent: 5,
+    }
+}
+
+fn proof_observation() -> ObservationEvidence {
+    ObservationEvidence {
+        lookback_days: Some(14),
+        dependency_scope: Some(DependencyScope::AccountRegion),
+    }
+}
+
+fn reserved_witness_evidence() -> Wec204Evidence {
+    Wec204Evidence {
+        resource_kind: ResourceKind::ReservedCapacityReservation,
+        end_days_away: Some(10),
+        instance_count: 2,
+        reserved_monthly_cents: Some(100),
+        on_demand_monthly_cents: Some(300),
+        hours_used_over_lookback: None,
+        utilization_percent: None,
+        utilization_lookback_days: None,
+        host_monthly_cents: None,
+        observation: proof_observation(),
+        exclusion: None,
+    }
+}
+
+fn host_witness_evidence() -> Wec204Evidence {
+    Wec204Evidence {
+        resource_kind: ResourceKind::DedicatedHost,
+        end_days_away: None,
+        instance_count: 1,
+        reserved_monthly_cents: None,
+        on_demand_monthly_cents: None,
+        hours_used_over_lookback: Some(0),
+        utilization_percent: Some(0),
+        utilization_lookback_days: Some(14),
+        host_monthly_cents: Some(500),
+        observation: proof_observation(),
+        exclusion: None,
+    }
+}
+
+/// Calls the production executable, not a test-only classifier.
+fn reserved_capacity_witness_isolated_and_priced() {
+    let ev = reserved_witness_evidence();
+    let cfg = proof_cfg();
+    let accepted = classify(CheckId::ExpiringReservedCapacity, ev, cfg);
+    assert(classification_view(accepted) == ClassificationView::Priced { monthly_savings: 400 });
+    let wrong_id = classify(CheckId::IdleDedicatedHost, ev, cfg);
+    assert(classification_view(wrong_id) == ClassificationView::NotEligible);
+}
+
+/// Calls the production executable, not a test-only classifier.
+fn idle_host_witness_isolated_and_priced() {
+    let ev = host_witness_evidence();
+    let cfg = proof_cfg();
+    let accepted = classify(CheckId::IdleDedicatedHost, ev, cfg);
+    assert(classification_view(accepted) == ClassificationView::Priced { monthly_savings: 500 });
+    let wrong_id = classify(CheckId::ExpiringReservedCapacity, ev, cfg);
+    assert(classification_view(wrong_id) == ClassificationView::NotEligible);
+}
+
+fn missing_required_inputs_are_unknown_not_zero() {
+    let cfg = proof_cfg();
+    let reserved = reserved_witness_evidence();
+    let missing_lookback = Wec204Evidence {
+        observation: ObservationEvidence {
+            lookback_days: None,
+            dependency_scope: Some(DependencyScope::AccountRegion),
+        },
+        ..reserved
+    };
+    let missing_scope = Wec204Evidence {
+        observation: ObservationEvidence { lookback_days: Some(14), dependency_scope: None },
+        ..reserved
+    };
+    let missing_signal = Wec204Evidence { end_days_away: None, ..reserved };
+    let host = host_witness_evidence();
+    let missing_price = Wec204Evidence { host_monthly_cents: None, ..host };
+    let host_missing_lookback = Wec204Evidence {
+        observation: ObservationEvidence {
+            lookback_days: None,
+            dependency_scope: Some(DependencyScope::AccountRegion),
+        },
+        ..host
+    };
+    let host_missing_scope = Wec204Evidence {
+        observation: ObservationEvidence { lookback_days: Some(14), dependency_scope: None },
+        ..host
+    };
+    let host_missing_utilization = Wec204Evidence { utilization_percent: None, ..host };
+    let host_mismatched_window = Wec204Evidence { utilization_lookback_days: Some(13), ..host };
+
+    let missing_lookback_result = classify(
+        CheckId::ExpiringReservedCapacity,
+        missing_lookback,
+        cfg,
+    );
+    assert(classification_view(missing_lookback_result) == ClassificationView::NotAssessed(
+        NotAssessedReason::MissingObservation,
+    ));
+    let missing_scope_result = classify(CheckId::ExpiringReservedCapacity, missing_scope, cfg);
+    assert(classification_view(missing_scope_result) == ClassificationView::NotAssessed(
+        NotAssessedReason::MissingDependencyScope,
+    ));
+    let missing_signal_result = classify(CheckId::ExpiringReservedCapacity, missing_signal, cfg);
+    assert(classification_view(missing_signal_result) == ClassificationView::NotAssessed(
+        NotAssessedReason::MissingSignal,
+    ));
+    let missing_price_result = classify(CheckId::IdleDedicatedHost, missing_price, cfg);
+    assert(classification_view(missing_price_result) == ClassificationView::NotAssessed(
+        NotAssessedReason::MissingHostCost,
+    ));
+    let host_missing_lookback_result = classify(
+        CheckId::IdleDedicatedHost,
+        host_missing_lookback,
+        cfg,
+    );
+    assert(classification_view(host_missing_lookback_result) == ClassificationView::NotAssessed(
+        NotAssessedReason::MissingObservation,
+    ));
+    let host_missing_scope_result = classify(CheckId::IdleDedicatedHost, host_missing_scope, cfg);
+    assert(classification_view(host_missing_scope_result) == ClassificationView::NotAssessed(
+        NotAssessedReason::MissingDependencyScope,
+    ));
+    let host_missing_utilization_result = classify(
+        CheckId::IdleDedicatedHost,
+        host_missing_utilization,
+        cfg,
+    );
+    assert(classification_view(host_missing_utilization_result) == ClassificationView::NotAssessed(
+        NotAssessedReason::MissingSignal,
+    ));
+    let host_mismatched_window_result = classify(
+        CheckId::IdleDedicatedHost,
+        host_mismatched_window,
+        cfg,
+    );
+    assert(classification_view(host_mismatched_window_result) == ClassificationView::NotAssessed(
+        NotAssessedReason::MismatchedObservationWindow,
+    ));
+}
+
+fn active_counterexamples_do_not_match() {
+    let cfg = proof_cfg();
+    let active_host = Wec204Evidence {
+        hours_used_over_lookback: Some(1),
+        ..host_witness_evidence()
+    };
+    let active_utilization = Wec204Evidence {
+        utilization_percent: Some(6),
+        ..host_witness_evidence()
+    };
+    let unexpired = Wec204Evidence { end_days_away: Some(31), ..reserved_witness_evidence() };
+    let invalid_count = Wec204Evidence { instance_count: -1, ..reserved_witness_evidence() };
+    let active_host_result = classify(CheckId::IdleDedicatedHost, active_host, cfg);
+    assert(classification_view(active_host_result) == ClassificationView::NotEligible);
+    let active_utilization_result = classify(CheckId::IdleDedicatedHost, active_utilization, cfg);
+    assert(classification_view(active_utilization_result) == ClassificationView::NotEligible);
+    let unexpired_result = classify(CheckId::ExpiringReservedCapacity, unexpired, cfg);
+    assert(classification_view(unexpired_result) == ClassificationView::NotEligible);
+    let invalid_count_result = classify(CheckId::ExpiringReservedCapacity, invalid_count, cfg);
+    assert(classification_view(invalid_count_result) == ClassificationView::NotAssessed(
+        NotAssessedReason::InvalidQuantity,
+    ));
+}
+
+fn protection_and_retention_block_publication() {
+    let cfg = proof_cfg();
+    let protected = Wec204Evidence {
+        exclusion: Some(Exclusion::Protection),
+        ..reserved_witness_evidence()
+    };
+    let retained = Wec204Evidence {
+        exclusion: Some(Exclusion::Retention),
+        ..host_witness_evidence()
+    };
+    let protected_result = classify(CheckId::ExpiringReservedCapacity, protected, cfg);
+    assert(classification_view(protected_result) == ClassificationView::Excluded(
+        Exclusion::Protection,
+    ));
+    let retained_result = classify(CheckId::IdleDedicatedHost, retained, cfg);
+    assert(classification_view(retained_result) == ClassificationView::Excluded(
+        Exclusion::Retention,
+    ));
+}
+
+fn production_threshold_has_exact_boundary() {
+    let at = threshold_classification(250, 250);
+    let below = threshold_classification(249, 250);
+    let above = threshold_classification(251, 250);
+    assert(classification_view(at) == ClassificationView::Priced { monthly_savings: 250 });
+    assert(classification_view(below) == ClassificationView::BelowThreshold { delta: 249 });
+    assert(classification_view(above) == ClassificationView::Priced { monthly_savings: 251 });
+}
+
+} // verus!
