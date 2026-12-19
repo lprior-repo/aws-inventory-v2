@@ -1,0 +1,489 @@
+use super::*;
+
+fn policy() -> CloudWatchPolicy {
+    CloudWatchPolicy::default_policy()
+}
+
+fn rates(rate: i128) -> StreamRates {
+    StreamRates::resolved_for_test(rate)
+}
+
+fn dashboard(days_ago: Option<i128>) -> CloudWatchResourceEvidence {
+    CloudWatchResourceEvidence {
+        resource_kind: ResourceKind::Dashboard,
+        last_update_days_ago: days_ago,
+        last_delivery_days_ago: Some(0),
+        monthly_metric_records: Some(0),
+        cleanup_protected_or_retained: Some(false),
+    }
+}
+
+fn stream(days_ago: Option<i128>, records: i128) -> CloudWatchResourceEvidence {
+    CloudWatchResourceEvidence {
+        resource_kind: ResourceKind::MetricStream,
+        last_update_days_ago: Some(0),
+        last_delivery_days_ago: days_ago,
+        monthly_metric_records: Some(records),
+        cleanup_protected_or_retained: Some(false),
+    }
+}
+
+#[test]
+fn dormant_dashboard_flags_with_explicit_unpriced_reason() {
+    assert_eq!(
+        classify(
+            CheckId::DormantDashboard,
+            dashboard(Some(91)),
+            policy(),
+            rates(3),
+        ),
+        Classification::UnpricedHygiene
+    );
+}
+
+#[cfg(not(inventory_verus))]
+#[test]
+fn caller_supplied_scalar_rate_cannot_publish_savings() {
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+    let resource = ResourceKey {
+        account: AccountId::parse("123456789012").unwrap(),
+        region: Region::parse("us-east-1").unwrap(),
+        kind: Kind::parse("AWS::CloudWatch::MetricStream").unwrap(),
+        id: ResourceId::parse("stream-prod").unwrap(),
+    };
+    let arbitrary = StreamRates::resolved_for_test(3_000_000);
+    assert!(arbitrary.trusted_resolution);
+    assert!(!arbitrary.is_bound_to(&resource, 1_735_689_600_000));
+    assert_eq!(
+        arbitrary.offer_binding,
+        None,
+        "a test-only scalar has no offer provenance"
+    );
+    let assessment = assess_cloudwatch_resource(CloudWatchAssessmentInput {
+        check: CheckId::UnusedMetricStream,
+        resource: &resource,
+        evidence: stream(Some(8), 1_000_000),
+        policy: policy(),
+        rates: arbitrary,
+        evidence_source: b"cw://arbitrary-scalar-rate",
+        evidence_reference: EvidenceReference::from_bytes([17; 32]),
+        dependency_scope: Some(b"aws/123456789012"),
+        observed_at_ms: 1_735_689_600_000,
+        observation_period: 17,
+    })
+    .unwrap();
+    assert_eq!(
+        assessment.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(assessment.amount(), None);
+}
+
+#[cfg(not(inventory_verus))]
+#[test]
+fn stream_rate_resolver_binds_product_currency_unit_and_date() {
+    use crate::prices::p02::ingest_offer_file;
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    use inventory_fleet_core::Partition;
+
+    let resource = ResourceKey {
+        account: AccountId::parse("123456789012").unwrap(),
+        region: Region::parse("us-east-1").unwrap(),
+        kind: Kind::parse("AWS::CloudWatch::MetricStream").unwrap(),
+        id: ResourceId::parse("stream-prod").unwrap(),
+    };
+    let offer = br#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","productFamily":"Metric Streams","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"Metric Update","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
+    let index = ingest_offer_file(
+        Partition::Aws,
+        resource.region.clone(),
+        offer,
+    )
+    .unwrap();
+    let dimensions = [
+        ("regionCode", "us-east-1"),
+        ("servicecode", "AmazonCloudWatch"),
+    ];
+    let non_stream_offer = std::str::from_utf8(offer)
+        .unwrap()
+        .replace("\"productFamily\":\"Metric Streams\"", "\"productFamily\":\"Alarm\"");
+    let non_stream_index = ingest_offer_file(
+        Partition::Aws,
+        resource.region.clone(),
+        non_stream_offer.as_bytes(),
+    )
+    .unwrap();
+    assert_eq!(
+        StreamRates::resolve(
+            &non_stream_index,
+            &resource,
+            "CW-STREAM-SKU",
+            "CW-STREAM-SKU.T1.Update",
+            &dimensions,
+            1_735_689_600_000,
+        ),
+        StreamRates::unresolved(),
+    );
+
+    let duplicate_region_dimension = [
+        ("regionCode", "us-east-1"),
+        ("regionCode", "us-east-1"),
+        ("servicecode", "AmazonCloudWatch"),
+    ];
+    assert_eq!(
+        StreamRates::resolve(
+            &index,
+            &resource,
+            "CW-STREAM-SKU",
+            "CW-STREAM-SKU.T1.Update",
+            &duplicate_region_dimension,
+            1_735_689_600_000,
+        ),
+        StreamRates::unresolved(),
+    );
+
+    let wrong_service_dimension = [
+        ("regionCode", "us-east-1"),
+        ("servicecode", "AmazonEC2"),
+    ];
+    assert_eq!(
+        StreamRates::resolve(
+            &index,
+            &resource,
+            "CW-STREAM-SKU",
+            "CW-STREAM-SKU.T1.Update",
+            &wrong_service_dimension,
+            1_735_689_600_000,
+        ),
+        StreamRates::unresolved(),
+    );
+
+    let missing_service_dimension = [("regionCode", "us-east-1")];
+    assert_eq!(
+        StreamRates::resolve(
+            &index,
+            &resource,
+            "CW-STREAM-SKU",
+            "CW-STREAM-SKU.T1.Update",
+            &missing_service_dimension,
+            1_735_689_600_000,
+        ),
+        StreamRates::unresolved(),
+    );
+
+    let stale_index = ingest_offer_file(
+        Partition::Aws,
+        resource.region.clone(),
+        br#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","productFamily":"Metric Streams","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"Metric Update","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"EUR":"0.003"}}}}}}}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        StreamRates::resolve(
+            &stale_index,
+            &resource,
+            "CW-STREAM-SKU",
+            "CW-STREAM-SKU.T1.Update",
+            &dimensions,
+            1_735_689_600_000,
+        ),
+        StreamRates::unresolved(),
+    );
+    let resolved = StreamRates::resolve(
+        &index,
+        &resource,
+        "CW-STREAM-SKU",
+        "CW-STREAM-SKU.T1.Update",
+        &dimensions,
+        1_735_689_600_000,
+    );
+    assert!(resolved.is_bound_to(&resource, 1_735_689_600_000));
+
+    let publication_at_observation = br#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","productFamily":"Metric Streams","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"Metric Update","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
+    let boundary_index = ingest_offer_file(Partition::Aws, resource.region.clone(), publication_at_observation).unwrap();
+    assert!(StreamRates::resolve(&boundary_index, &resource, "CW-STREAM-SKU", "CW-STREAM-SKU.T1.Update", &dimensions, 1_735_689_600_000)
+        .is_bound_to(&resource, 1_735_689_600_000));
+    let future_publication = publication_at_observation
+        .windows(b"2025-01-01T00:00:00Z".len())
+        .position(|window| window == b"2025-01-01T00:00:00Z");
+    let mut future_bytes = publication_at_observation.to_vec();
+    if let Some(start) = future_publication {
+        future_bytes.splice(start..start + b"2025-01-01T00:00:00Z".len(), b"2025-01-02T00:00:00Z".iter().copied());
+    }
+    let future_index = ingest_offer_file(Partition::Aws, resource.region.clone(), &future_bytes).unwrap();
+    assert_eq!(StreamRates::resolve(&future_index, &resource, "CW-STREAM-SKU", "CW-STREAM-SKU.T1.Update", &dimensions, 1_735_689_600_000), StreamRates::unresolved());
+
+    for (sku, dimension, product_dimensions, time) in [
+        ("caller-invented-sku", "CW-STREAM-SKU.T1.Update", &dimensions[..], 1_735_689_600_000),
+        ("CW-STREAM-SKU", "caller-invented-dimension", &dimensions[..], 1_735_689_600_000),
+        ("CW-STREAM-SKU", "CW-STREAM-SKU.T1.Update", &[("regionCode", "eu-west-1"), ("servicecode", "AmazonCloudWatch")][..], 1_735_689_600_000),
+        ("CW-STREAM-SKU", "CW-STREAM-SKU.T1.Update", &dimensions[..], 1_735_776_000_000),
+    ] {
+        assert_eq!(
+            StreamRates::resolve(&index, &resource, sku, dimension, product_dimensions, time),
+            StreamRates::unresolved()
+        );
+    }
+}
+
+#[test]
+fn unused_stream_priced_on_proven_records() {
+    assert_eq!(
+        classify(
+            CheckId::UnusedMetricStream,
+            stream(Some(8), 1_000_000),
+            policy(),
+            rates(3_000_000),
+        ),
+        Classification::Priced {
+            monthly_savings: 3_000_000_000
+        }
+    );
+}
+
+#[test]
+fn stream_threshold_one_below_does_not_flag() {
+    assert_eq!(
+        classify(
+            CheckId::UnusedMetricStream,
+            stream(Some(8), 33_000),
+            policy(),
+            rates(3_000_000),
+        ),
+        Classification::BelowThreshold {
+            monthly_cost: 99_000_000
+        }
+    );
+}
+
+#[test]
+fn partial_thousand_rounds_up() {
+    assert_eq!(
+        classify(
+            CheckId::UnusedMetricStream,
+            stream(Some(8), 33_400),
+            policy(),
+            rates(3_000_000),
+        ),
+        Classification::Priced {
+            monthly_savings: 102_000_000
+        }
+    );
+}
+
+#[test]
+fn exact_lookbacks_are_active() {
+    assert_eq!(
+        classify(
+            CheckId::DormantDashboard,
+            dashboard(Some(90)),
+            policy(),
+            rates(3),
+        ),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        classify(
+            CheckId::UnusedMetricStream,
+            stream(Some(7), 1_000_000),
+            policy(),
+            rates(3_000_000),
+        ),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn protection_and_retention_block_cleanup_guidance() {
+    let protected = CloudWatchResourceEvidence {
+        cleanup_protected_or_retained: Some(true),
+        ..stream(Some(30), 1_000_000)
+    };
+    assert_eq!(
+        classify(CheckId::UnusedMetricStream, protected, policy(), rates(3)),
+        Classification::NotEligible
+    );
+    let retained = CloudWatchResourceEvidence {
+        cleanup_protected_or_retained: Some(true),
+        ..dashboard(Some(200))
+    };
+    assert_eq!(
+        classify(CheckId::DormantDashboard, retained, policy(), rates(3)),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn missing_observations_are_not_assessed() {
+    assert_eq!(
+        classify(
+            CheckId::DormantDashboard,
+            dashboard(None),
+            policy(),
+            rates(3),
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    assert_eq!(
+        classify(
+            CheckId::UnusedMetricStream,
+            stream(None, 1_000_000),
+            policy(),
+            rates(3),
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+}
+
+#[test]
+fn missing_protection_status_is_not_assessed() {
+    let unknown = CloudWatchResourceEvidence {
+        cleanup_protected_or_retained: None,
+        ..stream(Some(30), 1_000_000)
+    };
+    assert_eq!(
+        classify(CheckId::UnusedMetricStream, unknown, policy(), rates(3)),
+        Classification::NotAssessed(NotAssessedReason::MissingProtectionStatus)
+    );
+}
+
+#[test]
+fn missing_stream_record_quantity_is_not_assessed() {
+    let missing = CloudWatchResourceEvidence {
+        monthly_metric_records: None,
+        ..stream(Some(8), 1_000_000)
+    };
+    assert_eq!(
+        classify(
+            CheckId::UnusedMetricStream,
+            missing,
+            policy(),
+            rates(3_000_000),
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingRecordQuantity)
+    );
+}
+
+#[test]
+fn missing_rate_is_not_assessed_for_stream() {
+    assert_eq!(
+        classify(
+            CheckId::UnusedMetricStream,
+            stream(Some(8), 1_000_000),
+            policy(),
+            StreamRates::unresolved(),
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+}
+
+#[test]
+fn missing_rate_does_not_block_dashboard_hygiene() {
+    assert_eq!(
+        classify(
+            CheckId::DormantDashboard,
+            dashboard(Some(200)),
+            policy(),
+            StreamRates::unresolved(),
+        ),
+        Classification::UnpricedHygiene
+    );
+}
+
+#[test]
+fn negative_quantities_and_rates_are_not_assessed() {
+    for (evidence, rates, expected) in [
+        (
+            dashboard(Some(-1)),
+            rates(3),
+            NotAssessedReason::InvalidQuantity,
+        ),
+        (
+            stream(Some(-1), 1_000_000),
+            rates(3),
+            NotAssessedReason::InvalidQuantity,
+        ),
+        (
+            stream(Some(8), -1),
+            rates(3),
+            NotAssessedReason::InvalidQuantity,
+        ),
+        (
+            stream(Some(8), 1_000_000),
+            rates(-3),
+            NotAssessedReason::InvalidRate,
+        ),
+    ] {
+        let check = if evidence.resource_kind == ResourceKind::Dashboard {
+            CheckId::DormantDashboard
+        } else {
+            CheckId::UnusedMetricStream
+        };
+        assert_eq!(
+            classify(check, evidence, policy(), rates),
+            Classification::NotAssessed(expected)
+        );
+    }
+}
+
+#[test]
+fn invalid_policy_is_not_assessed() {
+    let p = CloudWatchPolicy {
+        dashboard_lookback_days: 0,
+        stream_lookback_days: 0,
+        stream_flag_threshold: 0,
+    };
+    assert_eq!(
+        classify(CheckId::DormantDashboard, dashboard(Some(200)), p, rates(3)),
+        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    );
+    assert_eq!(
+        classify(
+            CheckId::UnusedMetricStream,
+            stream(Some(8), 1_000_000),
+            p,
+            rates(3_000_000),
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    );
+}
+
+#[test]
+fn overflow_is_not_assessed_not_panicked() {
+    assert_eq!(
+        classify(
+            CheckId::UnusedMetricStream,
+            stream(Some(8), i128::MAX),
+            policy(),
+            rates(i128::MAX),
+        ),
+        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    );
+}
+
+#[test]
+fn dormant_dashboard_never_produces_a_priced_claim() {
+    for days in [Some(91), Some(1_000), Some(100_000)] {
+        assert_eq!(
+            classify(
+                CheckId::DormantDashboard,
+                dashboard(days),
+                policy(),
+                rates(3),
+            ),
+            Classification::UnpricedHygiene
+        );
+    }
+}
+
+#[test]
+fn zero_records_are_below_threshold_not_priced() {
+    assert_eq!(
+        classify(
+            CheckId::UnusedMetricStream,
+            stream(Some(8), 0),
+            policy(),
+            rates(3),
+        ),
+        Classification::BelowThreshold { monthly_cost: 0 }
+    );
+}
