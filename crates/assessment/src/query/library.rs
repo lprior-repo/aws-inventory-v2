@@ -255,6 +255,9 @@ impl Question {
             (Subject::Endpoints, Self::ByState) => {
                 "Groups observed text values from the catalog-backed native EC2 VPC endpoint State field; absent or unavailable state evidence is excluded."
             }
+            (Subject::NatGateways, Self::ByState) => {
+                "Groups observed native EC2 NAT gateway State values projected from the catalog-validated State field (for example available, pending, failed); unavailable state evidence is excluded, while an observed absent field may produce a NULL state group."
+            }
             (Subject::LogGroups, Self::ByState) => {
                 "Groups observed CloudWatch Logs logGroupClass storage classification (STANDARD, INFREQUENT_ACCESS, DELIVERY), not lifecycle or status; absent or unavailable values are excluded."
             }

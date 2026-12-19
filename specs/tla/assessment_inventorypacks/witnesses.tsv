@@ -1,2 +1,7 @@
+InventoryPacks.AILIB07.adverse-witness.expect-violation.cfg	12	Invariant NotReachedAdverseWitness is violated.
+InventoryPacks.AILIB07.all-scenarios.expect-violation.cfg	12	Invariant NotReachedAllScenarios is violated.
+InventoryPacks.AILIB07.boundary-witness.expect-violation.cfg	12	Invariant NotReachedBoundaryWitness is violated.
+InventoryPacks.AILIB07.happy-witness.expect-violation.cfg	12	Invariant NotReachedHappyWitness is violated.
+InventoryPacks.AILIB07.no-scope.expect-violation.cfg	12	Invariant NotReachedEmptyScopeRejection is violated.
 InventoryPacks.all-scenarios.expect-violation.cfg	12	Invariant NotReachedAllScenarios is violated.
 InventoryPacks.no-scope.expect-violation.cfg	12	Invariant NotReachedEmptyScopeRejection is violated.

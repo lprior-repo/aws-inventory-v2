@@ -281,6 +281,9 @@ ModelPackRegistrationIsConsistent == Subject = Subjects[Pack] /\ NativeKind = Na
 AllScenariosReached == happySeen /\ adverseRejectedSeen /\ reorderResultSeen /\ repeatResultSeen
     /\ emptyScopeRejectedSeen /\ recoverySeen /\ identityConflictRejectedSeen
     /\ identityRecoverySeen
+NotReachedHappyWitness == ~happySeen
+NotReachedAdverseWitness == ~adverseRejectedSeen
+NotReachedBoundaryWitness == ~(reorderResultSeen /\ repeatResultSeen)
 NotReachedAllScenarios == ~AllScenariosReached
 NotReachedEmptyScopeRejection == ~emptyScopeRejectedSeen
 
