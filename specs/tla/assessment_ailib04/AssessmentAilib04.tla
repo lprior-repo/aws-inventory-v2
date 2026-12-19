@@ -30,6 +30,7 @@ RowsOf(f) == UNION {VpcRows[a] : a \in Matching(f)}
 
 RunQuery(f) ==
   /\ f \in Filters
+  /\ status' = status
   /\ IF Admitted(f)
      THEN /\ published' = RowsOf(f)
           /\ rejected' = rejected
