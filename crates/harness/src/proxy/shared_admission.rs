@@ -21,7 +21,11 @@ impl SharedAdmission {
         Self::default()
     }
 
-    pub(super) fn configure(&self, rate: std::num::NonZeroU32, now: Instant) -> Result<(), ProxyError> {
+    pub(super) fn configure(
+        &self,
+        rate: std::num::NonZeroU32,
+        now: Instant,
+    ) -> Result<(), ProxyError> {
         self.state.configure(rate, now)
     }
 

@@ -36,11 +36,32 @@ fn write_summary(
         summary.work_remaining
     )?;
     write_metrics(output, &summary.metrics)?;
-    writeln!(output, "enabled_regions={}", summary.enabled_regions.iter().cloned().collect::<Vec<_>>().join(","))?;
-    writeln!(output, "child_scope_census={} xor={} sum={}",
+    writeln!(
+        output,
+        "enabled_regions={}",
+        summary
+            .enabled_regions
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(",")
+    )?;
+    writeln!(
+        output,
+        "child_scope_census={} xor={} sum={}",
         summary.child_scope_census.count,
-        summary.child_scope_census.xor.iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
-        summary.child_scope_census.sum.iter().map(|byte| format!("{byte:02x}")).collect::<String>(),
+        summary
+            .child_scope_census
+            .xor
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>(),
+        summary
+            .child_scope_census
+            .sum
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>(),
     )?;
     if summary.metrics.unavailable_root_scopes != 0 {
         writeln!(
@@ -208,7 +229,10 @@ fn write_endpoint_phase_histograms(
     if phases.is_empty() {
         return Ok(());
     }
-    writeln!(output, "endpoint_phase_histograms service region phase samples p50_ns p99_ns max_ns")?;
+    writeln!(
+        output,
+        "endpoint_phase_histograms service region phase samples p50_ns p99_ns max_ns"
+    )?;
     for phase in phases {
         writeln!(
             output,

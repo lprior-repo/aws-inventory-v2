@@ -1,5 +1,7 @@
 use inventory_assessment::prices::p01::{Currency, PriceDate};
-use inventory_assessment::prices::p02::{OfferListError, PriceIndex, PriceInstant, activate_offer_file, ingest_offer_file};
+use inventory_assessment::prices::p02::{
+    OfferListError, PriceIndex, PriceInstant, activate_offer_file, ingest_offer_file,
+};
 use inventory_assessment::prices::rate::{RateQuery, RateResolveError, ResolvedRate, resolve_rate};
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;

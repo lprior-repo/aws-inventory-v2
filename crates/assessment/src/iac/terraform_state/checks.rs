@@ -112,7 +112,10 @@ fn valid_go_version(version: &str) -> bool {
     let Some((core, suffix)) = version.split_at_checked(core_end) else {
         return false;
     };
-    if !core.split('.').all(|segment| segment.parse::<i64>().is_ok()) {
+    if !core
+        .split('.')
+        .all(|segment| segment.parse::<i64>().is_ok())
+    {
         return false;
     }
     match suffix.as_bytes().first() {
@@ -123,9 +126,13 @@ fn valid_go_version(version: &str) -> bool {
             };
             let (prerelease, build) = prerelease
                 .split_once('+')
-                .map_or((prerelease, None), |(prerelease, build)| (prerelease, Some(build)));
+                .map_or((prerelease, None), |(prerelease, build)| {
+                    (prerelease, Some(build))
+                });
             (valid_version_identifiers(prerelease)
-                || prerelease.strip_prefix('.').is_some_and(valid_version_identifiers))
+                || prerelease
+                    .strip_prefix('.')
+                    .is_some_and(valid_version_identifiers))
                 && build.is_none_or(valid_version_identifiers)
         }
         Some(b'+') => suffix
@@ -538,7 +545,8 @@ mod tests {
     }
 
     #[test]
-    fn terraform_version_grammar_and_signed_bounds_replay_through_state_sources() -> io::Result<()> {
+    fn terraform_version_grammar_and_signed_bounds_replay_through_state_sources() -> io::Result<()>
+    {
         let directory = StateReplayDir::new("terraform-version")?;
         let path = directory.0.join("state.tfstate");
         for (version, valid) in [
@@ -560,7 +568,10 @@ mod tests {
             ("1.10.0-rc+build+extra", false),
             ("1.10.0-rc+build", true),
             ("1.10.0\\n", false),
-            ("9223372036854775807.9223372036854775807.9223372036854775807-rc.1+build.7", true),
+            (
+                "9223372036854775807.9223372036854775807.9223372036854775807-rc.1+build.7",
+                true,
+            ),
             ("9223372036854775808.0.0", false),
             ("1.9223372036854775808.0", false),
             ("1.2.9223372036854775808-rc.1+build.7", false),
@@ -701,10 +712,8 @@ mod tests {
                 .duration_since(UNIX_EPOCH)
                 .map_err(io::Error::other)?
                 .as_nanos();
-            let directory = std::env::temp_dir().join(format!(
-                "assessment-{label}-{}-{stamp}",
-                std::process::id()
-            ));
+            let directory = std::env::temp_dir()
+                .join(format!("assessment-{label}-{}-{stamp}", std::process::id()));
             fs::create_dir(&directory)?;
             Ok(Self(directory))
         }

@@ -2,8 +2,8 @@ use super::p01::{Currency, DecimalScaled, Money, PriceDate, PriceError, Unit, Us
 use super::p02::{IndexedRate, PriceIndex, PriceInstant, SkuOffer};
 use super::p03::TieredPriceError;
 use super::quote::{
-    ItemPricingError, ItemRateError, ItemRateQuery, RateCandidate,
-    UnpricedReason, price_item_tiered_quantity,
+    ItemPricingError, ItemRateError, ItemRateQuery, RateCandidate, UnpricedReason,
+    price_item_tiered_quantity,
 };
 use super::rate::ResolvedRate;
 use inventory_core::inventory::Region;
@@ -13,7 +13,7 @@ use thiserror::Error;
 use vstd::prelude::*;
 
 mod decision;
-use self::decision::{candidate_decision, CandidateDecision};
+use self::decision::{CandidateDecision, candidate_decision};
 
 pub const EC2_FAMILY: &str = "Compute Instance";
 pub const EC2_SERVICE_CODE: &str = "AmazonEC2";
@@ -137,13 +137,27 @@ pub struct Ec2Price<'a> {
 }
 
 impl<'a> Ec2Price<'a> {
-    pub const fn amount(self) -> Money { self.amount }
-    pub const fn rate(self) -> &'a IndexedRate { self.rate.rate() }
-    pub const fn offer(self) -> &'a SkuOffer { self.rate.offer() }
-    pub const fn source(self) -> &'a PriceIndex { self.rate.source() }
-    pub const fn hourly_rate(self) -> Money { self.priced_rate }
-    pub const fn rate_date(self) -> PriceDate { self.rate_date }
-    pub const fn hours(self) -> UsageQuantity { self.hours }
+    pub const fn amount(self) -> Money {
+        self.amount
+    }
+    pub const fn rate(self) -> &'a IndexedRate {
+        self.rate.rate()
+    }
+    pub const fn offer(self) -> &'a SkuOffer {
+        self.rate.offer()
+    }
+    pub const fn source(self) -> &'a PriceIndex {
+        self.rate.source()
+    }
+    pub const fn hourly_rate(self) -> Money {
+        self.priced_rate
+    }
+    pub const fn rate_date(self) -> PriceDate {
+        self.rate_date
+    }
+    pub const fn hours(self) -> UsageQuantity {
+        self.hours
+    }
 }
 
 #[cfg_attr(flux, flux::sig(fn(index: &PriceIndex, query: Ec2Query) -> Result<Ec2Price, Ec2PriceError>))]
@@ -315,7 +329,11 @@ fn infer_missing_dimension(index: &PriceIndex, query: &Ec2Query<'_>) -> Ec2Price
     for offer in index.products() {
         let dimensions = offer.dimensions();
         has_type |= has_value(dimensions, "instanceType", query.instance_type);
-        has_os |= has_value(dimensions, "operatingSystem", query.operating_system.indexed());
+        has_os |= has_value(
+            dimensions,
+            "operatingSystem",
+            query.operating_system.indexed(),
+        );
         has_tenancy |= has_value(dimensions, "tenancy", query.tenancy.indexed());
         has_license |= has_value(dimensions, "licenseModel", query.license_model.indexed());
     }
@@ -336,7 +354,8 @@ fn reject_ambiguous_license(index: &PriceIndex, query: &Ec2Query<'_>) -> Result<
     let mut licenses: [Option<&str>; 2] = [None, None];
     for offer in index.products() {
         let dimensions = offer.dimensions();
-        if offer.product_family() != Some(query.family) || !same_base_dimensions(dimensions, query) {
+        if offer.product_family() != Some(query.family) || !same_base_dimensions(dimensions, query)
+        {
             continue;
         }
         let Some(license) = dimension_value(dimensions, "licenseModel") else {
@@ -360,7 +379,11 @@ fn reject_ambiguous_license(index: &PriceIndex, query: &Ec2Query<'_>) -> Result<
 
 fn same_base_dimensions(dimensions: &[(String, String)], query: &Ec2Query<'_>) -> bool {
     has_value(dimensions, "instanceType", query.instance_type)
-        && has_value(dimensions, "operatingSystem", query.operating_system.indexed())
+        && has_value(
+            dimensions,
+            "operatingSystem",
+            query.operating_system.indexed(),
+        )
         && has_value(dimensions, "platform", query.platform.indexed())
         && has_value(dimensions, "regionCode", query.region.as_str())
         && has_value(dimensions, "tenancy", query.tenancy.indexed())
@@ -497,9 +520,9 @@ fn price_ec2_item_tiers<'a>(
 
 fn map_item_pricing_error(error: ItemPricingError) -> Ec2PriceError {
     match error {
-        ItemPricingError::Selection(ItemRateError::PartitionMismatch | ItemRateError::RegionAbsent) => {
-            Ec2PriceError::ScopeMismatch
-        }
+        ItemPricingError::Selection(
+            ItemRateError::PartitionMismatch | ItemRateError::RegionAbsent,
+        ) => Ec2PriceError::ScopeMismatch,
         ItemPricingError::Selection(ItemRateError::UnitMismatch)
         | ItemPricingError::Tiered(TieredPriceError::UnitMismatch) => Ec2PriceError::UnitMismatch,
         ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::AmbiguousRate)) => {
@@ -520,4 +543,3 @@ fn has_value(dimensions: &[(String, String)], key: &str, value: &str) -> bool {
         .iter()
         .any(|(candidate, actual)| candidate == key && actual == value)
 }
-

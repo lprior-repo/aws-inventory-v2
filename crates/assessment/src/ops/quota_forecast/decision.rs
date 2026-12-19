@@ -29,7 +29,11 @@ fn equal_amount(left: Decimal, right: Decimal) -> bool {
     if left.1 == right.1 {
         return left.0 == right.0;
     }
-    let (low, high) = if left.1 < right.1 { (left, right) } else { (right, left) };
+    let (low, high) = if left.1 < right.1 {
+        (left, right)
+    } else {
+        (right, left)
+    };
     match scale_quantity(low.0, low.1, high.1) {
         Some(value) => value == high.0,
         None => false,
@@ -122,7 +126,14 @@ pub(super) fn forecast_samples(
     let Ok(elapsed) = u128::try_from(delta) else {
         return Ok(None);
     };
-    Ok(forecast_from_usage(start, end, capacity, last.0, elapsed, first.0 < last.0))
+    Ok(forecast_from_usage(
+        start,
+        end,
+        capacity,
+        last.0,
+        elapsed,
+        first.0 < last.0,
+    ))
 }
 
 #[cfg_attr(flux, flux::sig(fn(coefficient: u128, from_scale: u8, to_scale: u8) ->
@@ -247,11 +258,7 @@ fn ceil_mul_div(remaining: u128, elapsed: u128, divisor: u128) -> Option<u128> {
             >= (u128::MAX as int + 1) * divisor as int,
     },
 ))]
-fn add_parts(
-    left: (u128, u128),
-    right: (u128, u128),
-    divisor: u128,
-) -> Option<(u128, u128)> {
+fn add_parts(left: (u128, u128), right: (u128, u128), divisor: u128) -> Option<(u128, u128)> {
     let (residue, carry) = add_reduced_terms(left.1, right.1, divisor)?;
     #[cfg(inventory_verus)]
     proof! {

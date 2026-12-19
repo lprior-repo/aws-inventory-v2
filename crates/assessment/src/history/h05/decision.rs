@@ -87,7 +87,6 @@ pub(super) fn metadata_entry(record: &(u64, i64, usize)) -> (u64, i64) {
     (record.0, record.1)
 }
 
-
 #[cfg_attr(flux, flux::sig(fn(expected: u8, observed: u8) -> bool[expected == observed]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures matches == (expected == observed),))]
@@ -131,7 +130,9 @@ pub(super) fn digest_matches(expected: &[u8; 32], observed: &[u8; 32]) -> bool {
     #[cfg(not(inventory_verus))]
     {
         macro_rules! rust_expr {
-            ($expr:expr) => { $expr };
+            ($expr:expr) => {
+                $expr
+            };
         }
         compare!(rust_expr);
     }
@@ -173,10 +174,7 @@ pub(super) fn find_snapshot_record(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     snapshot_id_search_result(snapshots@, id, result, snapshots@.len() as int),))]
-pub(super) fn find_snapshot_id(
-    snapshots: &[(u64, i64, usize)],
-    id: u64,
-) -> Option<usize> {
+pub(super) fn find_snapshot_id(snapshots: &[(u64, i64, usize)], id: u64) -> Option<usize> {
     let mut index = 0_usize;
     macro_rules! traverse {
         ($emit:ident $($spec:tt)*) => {
@@ -203,7 +201,9 @@ pub(super) fn find_snapshot_id(
     #[cfg(not(inventory_verus))]
     {
         macro_rules! rust_expr {
-            ($expr:expr) => { $expr };
+            ($expr:expr) => {
+                $expr
+            };
         }
         traverse!(rust_expr);
     }

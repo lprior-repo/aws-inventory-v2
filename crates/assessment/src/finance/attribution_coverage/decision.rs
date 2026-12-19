@@ -22,11 +22,7 @@ pub use state::{AttributionCoverageState, coverage_state};
     result.evidence.matched_lines == if matched { 1 } else { 0 },
     result.evidence.unresolved_lines == if matched { 0 } else { 1 },
 ))]
-pub(super) fn first_line(
-    key: BillKey<'_>,
-    amount: Money,
-    matched: bool,
-) -> BillKeyCoverage<'_> {
+pub(super) fn first_line(key: BillKey<'_>, amount: Money, matched: bool) -> BillKeyCoverage<'_> {
     let zero = Money::new(0, amount.currency());
     let (matched_total, unresolved_total) = if matched {
         (amount, zero)
@@ -115,7 +111,9 @@ pub(super) fn include_line(
 }
 
 fn sum(total: Money, amount: Money) -> Result<Money, AttributionCoverageError> {
-    total.checked_add(amount).map_err(AttributionCoverageError::Amount)
+    total
+        .checked_add(amount)
+        .map_err(AttributionCoverageError::Amount)
 }
 
 #[cfg(inventory_verus)]

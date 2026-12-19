@@ -21,10 +21,7 @@ fn normalized_configuration_caller_preserves_bounded_property_states() {
             properties.insert(String::from("Value"), RawValue::boolean(scalar));
         }
         3 => {
-            properties.insert(
-                String::from("Value"),
-                RawValue::unsupported_expression(),
-            );
+            properties.insert(String::from("Value"), RawValue::unsupported_expression());
         }
         _ => {
             properties.insert(
@@ -55,7 +52,9 @@ fn normalized_configuration_caller_preserves_bounded_property_states() {
         2 => {
             assert_eq!(
                 value,
-                Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(scalar)))
+                Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(
+                    scalar
+                )))
             );
             kani::cover!(kind == 2 && !scalar, "false reaches consuming lookup");
             kani::cover!(kind == 2 && scalar, "true reaches consuming lookup");

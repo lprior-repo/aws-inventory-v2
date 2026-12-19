@@ -68,10 +68,7 @@ fn simultaneous_comparison_and_entry_overflow_preserves_buckets_and_recovers_dis
     );
     assert_eq!(
         notices[MAX_CALENDAR_ENTRIES - 6].notice_id().as_str().len()
-            + notices[MAX_CALENDAR_ENTRIES - 6]
-                .service()
-                .as_str()
-                .len()
+            + notices[MAX_CALENDAR_ENTRIES - 6].service().as_str().len()
             + notices[MAX_CALENDAR_ENTRIES - 6]
                 .feature_version()
                 .as_str()
@@ -150,8 +147,18 @@ fn simultaneous_comparison_and_entry_overflow_preserves_buckets_and_recovers_dis
     let accepted = build_calendar_entries(&[], &initial, &[], &notices[..initial_notice_count])
         .expect("mixed calendar accepts both exact limits");
     assert_mixed_limit_buckets(&accepted);
-    assert!(accepted.undated().iter().any(|entry| entry.source_id == undated_ids[0]));
-    assert!(accepted.undated().iter().any(|entry| entry.source_id == undated_ids[1]));
+    assert!(
+        accepted
+            .undated()
+            .iter()
+            .any(|entry| entry.source_id == undated_ids[0])
+    );
+    assert!(
+        accepted
+            .undated()
+            .iter()
+            .any(|entry| entry.source_id == undated_ids[1])
+    );
 
     let prior_date = parse_date("2031-04-04").expect("valid prior date");
     let prior = [
@@ -236,10 +243,12 @@ fn assert_initial_buckets(calendar: &CalendarBuild<'_>) {
 
 fn assert_mixed_limit_buckets(calendar: &CalendarBuild<'_>) {
     assert_eq!(calendar.dated().len(), MAX_CALENDAR_ENTRIES - 4);
-    assert!(calendar
-        .dated()
-        .iter()
-        .any(|entry| entry.source_id == "initial:dated"));
+    assert!(
+        calendar
+            .dated()
+            .iter()
+            .any(|entry| entry.source_id == "initial:dated")
+    );
     assert_eq!(
         calendar
             .dated()
@@ -249,14 +258,18 @@ fn assert_mixed_limit_buckets(calendar: &CalendarBuild<'_>) {
         MAX_CALENDAR_ENTRIES - 5
     );
     assert_eq!(calendar.undated().len(), 3);
-    assert!(calendar
-        .undated()
-        .iter()
-        .any(|entry| entry.source_id == "initial:undated"));
-    assert!(calendar
-        .undated()
-        .iter()
-        .all(|entry| entry.cause == UndatedCause::UnknownDate));
+    assert!(
+        calendar
+            .undated()
+            .iter()
+            .any(|entry| entry.source_id == "initial:undated")
+    );
+    assert!(
+        calendar
+            .undated()
+            .iter()
+            .all(|entry| entry.cause == UndatedCause::UnknownDate)
+    );
     assert_eq!(
         calendar
             .undated()
@@ -334,10 +347,12 @@ fn entry_limit_refusal_preserves_all_buckets_and_recovers_distinctly() {
     let at_limit = build_calendar_entries(&[], &over_limit[..MAX_CALENDAR_ENTRIES], &[], &[])
         .expect("replacement prefix is accepted at the exact entry limit");
     assert_eq!(at_limit.dated().len(), MAX_CALENDAR_ENTRIES);
-    assert!(at_limit
-        .dated()
-        .iter()
-        .all(|entry| entry.source_id == "replacement:dated"));
+    assert!(
+        at_limit
+            .dated()
+            .iter()
+            .all(|entry| entry.source_id == "replacement:dated")
+    );
     assert!(at_limit.undated().is_empty());
     assert!(at_limit.rejected().is_empty());
 

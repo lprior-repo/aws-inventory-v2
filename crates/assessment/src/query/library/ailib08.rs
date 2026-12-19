@@ -4,8 +4,8 @@
 //! from the catalog-backed nested `State.Code` text path. The shared library
 //! registers the five kind-bound queries and rejects incomplete scope evidence.
 
-use super::{InventoryPack, LibraryBuildError, Question};
 use super::projection::Subject;
+use super::{InventoryPack, LibraryBuildError, Question};
 use crate::query::q03::SnapshotSchema;
 
 pub use super::{InventoryPack as LoadBalancerPack, Question as LoadBalancerQuestion};

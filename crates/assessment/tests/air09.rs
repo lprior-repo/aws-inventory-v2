@@ -276,7 +276,8 @@ fn empty_recommendations_keep_the_literal_header() -> Result<(), Box<dyn Error>>
 }
 
 #[test]
-fn unredacted_export_keeps_json_identity_and_binds_by_report_ordinal() -> Result<(), Box<dyn Error>> {
+fn unredacted_export_keeps_json_identity_and_binds_by_report_ordinal() -> Result<(), Box<dyn Error>>
+{
     let key = resource_key()?;
     let finding = finding(b"cur://unredacted", AmountBasis::Gross { usd_micros: 1 })?;
     let view = view_for(&finding, &key, b"cur://unredacted", SectionStatus::Complete)?;
@@ -284,11 +285,24 @@ fn unredacted_export_keeps_json_identity_and_binds_by_report_ordinal() -> Result
     let safe = safe_report(&view, true)?;
     let safe_json: serde_json::Value = serde_json::from_str(safe.json())?;
     let safe_finding = safe.findings().next().ok_or("safe finding missing")?;
-    assert!(safe_json["sections"][0]["findings"][0].get("stable_id").is_some());
-    assert!(safe_json["sections"][0]["findings"][0].get("report_local_id").is_none());
+    assert!(
+        safe_json["sections"][0]["findings"][0]
+            .get("stable_id")
+            .is_some()
+    );
+    assert!(
+        safe_json["sections"][0]["findings"][0]
+            .get("report_local_id")
+            .is_none()
+    );
     assert_eq!(safe_finding.report_local_id(), None);
     let bound_finding = view.findings().next().ok_or("view finding missing")?;
-    assert!(safe.finding_matches(0, bound_finding.finding(), bound_finding.resource(), bound_finding.rank()));
+    assert!(safe.finding_matches(
+        0,
+        bound_finding.finding(),
+        bound_finding.resource(),
+        bound_finding.rank()
+    ));
     assert_eq!(
         encode_savings_csv(&view, &safe, &[recommendation])?,
         format!("{SAVINGS_CSV_HEADER}123456789012,1,USD,monthly,known\r\n"),
@@ -440,8 +454,15 @@ fn redacted_account_is_blank_and_uses_safe_report_binding() -> Result<(), Box<dy
     let recommendation = recommendation(&view, Some("1.00"))?;
     let safe = safe_report_redacting_account(&view, key.account.clone(), true)?;
     let safe_json: serde_json::Value = serde_json::from_str(safe.json())?;
-    assert_eq!(safe_json["sections"][0]["findings"][0]["report_local_id"], 0);
-    assert!(safe_json["sections"][0]["findings"][0].get("stable_id").is_none());
+    assert_eq!(
+        safe_json["sections"][0]["findings"][0]["report_local_id"],
+        0
+    );
+    assert!(
+        safe_json["sections"][0]["findings"][0]
+            .get("stable_id")
+            .is_none()
+    );
     let safe_finding = safe.findings().next().ok_or("safe finding missing")?;
     assert_eq!(safe_finding.report_local_id(), Some(0));
     assert_eq!(

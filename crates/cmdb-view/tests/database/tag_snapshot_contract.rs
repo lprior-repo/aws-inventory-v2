@@ -73,7 +73,9 @@ fn tag_scope_key() -> TestResult<Vec<u8>> {
         OperationId::parse("ListThings")?,
         None,
     )?;
-    Ok(inventory_core::inventory::page_charge::encode_scope_key(&scope)?)
+    Ok(inventory_core::inventory::page_charge::encode_scope_key(
+        &scope,
+    )?)
 }
 
 #[tokio::test]

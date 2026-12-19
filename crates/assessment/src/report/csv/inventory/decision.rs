@@ -10,12 +10,16 @@ use vstd::prelude::*;
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if unavailable { 2u8 } else if partial { 1u8 } else if complete { 0u8 } else { 3u8 },
 ))]
-pub(crate) fn section_status_code(
-    complete: bool,
-    partial: bool,
-    unavailable: bool,
-) -> u8 {
-    if unavailable { 2 } else if partial { 1 } else if complete { 0 } else { 3 }
+pub(crate) fn section_status_code(complete: bool, partial: bool, unavailable: bool) -> u8 {
+    if unavailable {
+        2
+    } else if partial {
+        1
+    } else if complete {
+        0
+    } else {
+        3
+    }
 }
 
 pub(crate) fn section_status_text(code: u8) -> &'static str {
@@ -46,7 +50,6 @@ pub(crate) fn section_status_requires_row(code: u8) -> bool {
 pub(crate) fn resource_is_complete(eligible: bool, observed: bool) -> bool {
     eligible && observed
 }
-
 
 #[cfg(inventory_verus)]
 verus! {

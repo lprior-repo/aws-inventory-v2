@@ -2,7 +2,7 @@ use crate::ops::health_change::{
     MAX_HEALTH_BATCH_RECORDS, MAX_HEALTH_BATCH_TARGETS, ScheduledChange,
 };
 use crate::snapshot::s02::{
-    SweepSnapshot, MAX_SWEEP_COVERAGE, MAX_SWEEP_OPERATIONS, MAX_SWEEP_SERVICES,
+    MAX_SWEEP_COVERAGE, MAX_SWEEP_OPERATIONS, MAX_SWEEP_SERVICES, SweepSnapshot,
 };
 use inventory_core::inventory::{AccountId, EpochMillis, OperationId, Region, ScopeOutcome};
 
@@ -139,8 +139,8 @@ pub fn classify_health_coverage<'a>(
     operation: &'a OperationId,
     events: &[ScheduledChange],
 ) -> Result<Vec<HealthCoverage<'a>>, HealthCoverageError> {
-    let scope_count = decision::snapshot_scope_count(snapshot)
-        .ok_or(HealthCoverageError::InputLimitExceeded)?;
+    let scope_count =
+        decision::snapshot_scope_count(snapshot).ok_or(HealthCoverageError::InputLimitExceeded)?;
     let identity = snapshot.identity();
     let observes_health = identity
         .services()
@@ -153,8 +153,7 @@ pub fn classify_health_coverage<'a>(
         identity.services().len(),
         identity.operations().len(),
         events,
-    )
-    {
+    ) {
         return Err(HealthCoverageError::InputLimitExceeded);
     }
     let start = identity.started_at();
@@ -199,4 +198,3 @@ pub fn classify_health_coverage<'a>(
 
     Ok(result)
 }
-

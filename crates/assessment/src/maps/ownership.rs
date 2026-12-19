@@ -277,12 +277,11 @@ fn resource_identity(row: &ResourceKey) -> (&[u8], &[u8], &[u8], &[u8]) {
     )
 }
 
-fn resource_index(
-    nodes: &[&ResourceKey],
-    resource: &ResourceKey,
-) -> Result<usize, OwnershipError> {
+fn resource_index(nodes: &[&ResourceKey], resource: &ResourceKey) -> Result<usize, OwnershipError> {
     nodes
-        .binary_search_by(|candidate| resource_identity(candidate).cmp(&resource_identity(resource)))
+        .binary_search_by(|candidate| {
+            resource_identity(candidate).cmp(&resource_identity(resource))
+        })
         .map_err(|_| OwnershipError::ResourceNotInGraph(resource.clone()))
 }
 
@@ -340,9 +339,7 @@ fn unresolved_group<'a>(
         .count();
     let evidence_count = resource_evidence
         .iter()
-        .filter(|row| {
-            row.is_some_and(|evidence| is_unknown_resource_evidence(Some(evidence)))
-        })
+        .filter(|row| row.is_some_and(|evidence| is_unknown_resource_evidence(Some(evidence))))
         .count();
     let mut resources: Vec<&'a ResourceKey> = reserve(resource_count)?;
     for (node, row) in nodes.iter().zip(resource_evidence) {
@@ -381,7 +378,12 @@ fn ownership_evidence_order(
 
 fn ownership_evidence_key<'a>(
     row: &OwnershipEvidence<'a>,
-) -> (u8, Option<&'a ResourceKey>, Option<&'a AccountId>, &'static str) {
+) -> (
+    u8,
+    Option<&'a ResourceKey>,
+    Option<&'a AccountId>,
+    &'static str,
+) {
     match row {
         OwnershipEvidence::Resolved {
             resource,

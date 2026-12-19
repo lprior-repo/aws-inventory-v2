@@ -109,7 +109,9 @@ impl InventoryStore for PgFleetStore<'_> {
         keep_ms: Option<i64>,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
         self.require_work_coordinator(&page.lease)?;
-        self.store.commit_page_with_expected_children(page, expected_children, keep_ms).await
+        self.store
+            .commit_page_with_expected_children(page, expected_children, keep_ms)
+            .await
     }
 
     async fn commit_page_keeping(

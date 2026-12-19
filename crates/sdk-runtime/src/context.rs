@@ -258,9 +258,7 @@ impl Context {
             .get(region)
             .map(|scope| scope.credentials_provider.clone())
             .ok_or_else(|| {
-                ApiError::InvalidConfig(
-                    "no regional SDK credentials for signing region".into(),
-                )
+                ApiError::InvalidConfig("no regional SDK credentials for signing region".into())
             })
     }
 
@@ -291,7 +289,9 @@ impl Context {
             .shared
             .regional_call_scopes
             .get(region)
-            .ok_or_else(|| ApiError::InvalidConfig("no regional SDK context for signing region".into()))?;
+            .ok_or_else(|| {
+                ApiError::InvalidConfig("no regional SDK context for signing region".into())
+            })?;
         if scope.endpoint_url != endpoint_url {
             return Err(ApiError::InvalidConfig(
                 "regional SDK endpoint does not match signing region".into(),
@@ -315,9 +315,7 @@ impl Context {
         credentials_provider: SharedCredentialsProvider,
     ) -> Result<Self, ApiError> {
         let region = region.as_ref();
-        if self.requires_regional_scope()
-            && self.regional_endpoint(region) != Some(endpoint_url)
-        {
+        if self.requires_regional_scope() && self.regional_endpoint(region) != Some(endpoint_url) {
             return Err(ApiError::InvalidConfig(
                 "regional SDK endpoint does not match signing region".into(),
             ));
@@ -344,12 +342,8 @@ impl Context {
                 "maximum SDK response body must be non-zero".into(),
             ));
         }
-        let scope = self.scoped_config(
-            region,
-            endpoint_url,
-            max_body_bytes,
-            credentials_provider,
-        )?;
+        let scope =
+            self.scoped_config(region, endpoint_url, max_body_bytes, credentials_provider)?;
         Ok(Self {
             shared: self.shared.clone(),
             credentials_provider: scope.credentials_provider,
@@ -450,7 +444,6 @@ impl Context {
         Ok(CallScope::new(configured, endpoint, scope_credentials))
     }
 
-
     fn scoped_config_with_credentials(
         &self,
         region: &str,
@@ -460,7 +453,9 @@ impl Context {
     ) -> Result<CallScope, ApiError> {
         let endpoint = Arc::<str>::from(endpoint_url);
         let region = Region::new(region.to_owned());
-        let config = self.sdk_config.to_builder()
+        let config = self
+            .sdk_config
+            .to_builder()
             .region(region.clone())
             .credentials_provider(credentials_provider.clone())
             .use_fips(false)

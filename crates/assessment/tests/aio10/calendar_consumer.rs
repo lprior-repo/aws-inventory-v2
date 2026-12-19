@@ -114,10 +114,10 @@ fn nanosecond_offset_rollover_and_invalid_clock_replay_preserve_identity() {
             String::from("acm:certificate:clock"),
         ))
     };
-    let initial = parse("2031-04-05T00:00:00.123000000+01:00")
-        .expect("valid nanosecond offset timestamp");
-    let utc_equivalent = parse("2031-04-04T23:00:00.123Z")
-        .expect("equivalent normalized UTC timestamp");
+    let initial =
+        parse("2031-04-05T00:00:00.123000000+01:00").expect("valid nanosecond offset timestamp");
+    let utc_equivalent =
+        parse("2031-04-04T23:00:00.123Z").expect("equivalent normalized UTC timestamp");
     assert_eq!(initial, utc_equivalent);
     assert_eq!(initial.certificate_id(), "clock-cert");
     assert_eq!(initial.source().as_str(), "acm:certificate:clock");
@@ -127,9 +127,8 @@ fn nanosecond_offset_rollover_and_invalid_clock_replay_preserve_identity() {
             EpochMillis::new(1_933_110_000_123).expect("rolled-over millisecond instant")
         )
     );
-    let initial_calendar =
-        build_calendar_entries(&[], &[], std::slice::from_ref(&initial), &[])
-            .expect("rolled-over certificate calendar");
+    let initial_calendar = build_calendar_entries(&[], &[], std::slice::from_ref(&initial), &[])
+        .expect("rolled-over certificate calendar");
     assert_eq!(initial_calendar.dated().len(), 1);
     assert!(initial_calendar.undated().is_empty());
     assert!(initial_calendar.rejected().is_empty());

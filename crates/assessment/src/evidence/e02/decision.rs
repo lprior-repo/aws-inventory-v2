@@ -104,7 +104,9 @@ pub(crate) fn merge_coverage(
         (BulkEvidenceState::Unknown, _) | (_, BulkEvidenceState::Unknown) => {
             BulkEvidenceState::Unknown
         }
-        (BulkEvidenceState::Verified, _) | (_, BulkEvidenceState::Verified) => BulkEvidenceState::Verified,
+        (BulkEvidenceState::Verified, _) | (_, BulkEvidenceState::Verified) => {
+            BulkEvidenceState::Verified
+        }
         (BulkEvidenceState::Partial, _) | (_, BulkEvidenceState::Partial) => {
             BulkEvidenceState::Partial
         }
@@ -183,8 +185,8 @@ pub(crate) fn publication_outcome(
 #[cfg(kani)]
 mod proofs {
     use super::{
-        BulkEvidenceState, ScopeVerdict, merge_coverage, needs_target,
-        publication_ready, scope_verdict,
+        BulkEvidenceState, ScopeVerdict, merge_coverage, needs_target, publication_ready,
+        scope_verdict,
     };
     use inventory_core::inventory::{
         AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome,
@@ -197,7 +199,10 @@ mod proofs {
     impl super::super::OperationKinds for Catalog {
         fn supports(&self, scope: &ScopeKey, kind: &Kind) -> bool {
             scope.service().as_str() == "s3"
-                && matches!(scope.operation().as_str(), "ListBuckets" | "GetBucketPolicy" | "GetBucketAcl" | "GetBucketLocation")
+                && matches!(
+                    scope.operation().as_str(),
+                    "ListBuckets" | "GetBucketPolicy" | "GetBucketAcl" | "GetBucketLocation"
+                )
                 && kind.as_str() == "aws::s3::Bucket"
         }
     }
@@ -463,7 +468,8 @@ mod proofs {
             },
         ];
 
-        let accepted = compile_requests(&Catalog, &rules, &selected, &scope_evidence, &bulk_fields).unwrap();
+        let accepted =
+            compile_requests(&Catalog, &rules, &selected, &scope_evidence, &bulk_fields).unwrap();
         let mut expected_fields = vec![
             bucket_field(f1),
             bucket_field(f2),
@@ -493,7 +499,8 @@ mod proofs {
         } else {
             ScopeOutcome::Complete
         };
-        let next = compile_requests(&Catalog, &rules, &selected, &scope_evidence, &bulk_fields).unwrap();
+        let next =
+            compile_requests(&Catalog, &rules, &selected, &scope_evidence, &bulk_fields).unwrap();
         assert_eq!(next.fields, expected_fields);
         assert_eq!(next.operations, expected_operations);
         assert!(next.scopes.iter().any(|item| item.scope == &fallback));
@@ -547,7 +554,10 @@ mod proofs {
             assert_eq!(merged, BulkEvidenceState::Unknown);
         } else if left == BulkEvidenceState::Verified || right == BulkEvidenceState::Verified {
             assert_eq!(merged, BulkEvidenceState::Verified);
-            kani::cover!(left == BulkEvidenceState::Partial, "detail resolves a partial listing");
+            kani::cover!(
+                left == BulkEvidenceState::Partial,
+                "detail resolves a partial listing"
+            );
         } else if left == BulkEvidenceState::Partial || right == BulkEvidenceState::Partial {
             assert_eq!(merged, BulkEvidenceState::Partial);
         } else {
@@ -604,10 +614,16 @@ mod proofs {
             let verdict = scope_verdict(outcome);
             assert_eq!(verdict, expected);
             if outcome == ScopeOutcome::Unsupported {
-                kani::cover!(verdict == ScopeVerdict::Unknown, "unsupported API remains unknown");
+                kani::cover!(
+                    verdict == ScopeVerdict::Unknown,
+                    "unsupported API remains unknown"
+                );
             }
             if outcome == ScopeOutcome::Complete {
-                kani::cover!(verdict == ScopeVerdict::Verified, "complete API remains verified");
+                kani::cover!(
+                    verdict == ScopeVerdict::Verified,
+                    "complete API remains verified"
+                );
             }
         }
     }

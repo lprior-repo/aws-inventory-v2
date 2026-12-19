@@ -103,12 +103,7 @@ fn output_numeric_state(serial: u64, lineage: &str, id: &str) -> Value {
     document
 }
 
-fn typed_numeric_sensitivity_state(
-    serial: u64,
-    lineage: &str,
-    id: &str,
-    token: &str,
-) -> Value {
+fn typed_numeric_sensitivity_state(serial: u64, lineage: &str, id: &str, token: &str) -> Value {
     let mut document = fixture(serial, lineage, "hashicorp/aws");
     document["terraform_version"] = json!("v1.10.0");
     document["resources"][0]["instances"][0]["attributes"]["id"] = json!(id);
@@ -119,11 +114,7 @@ fn typed_numeric_sensitivity_state(
     document
 }
 
-fn assert_sensitive_state(
-    coverage: &TerraformCoverage,
-    serial: u64,
-    lineage: &str,
-) {
+fn assert_sensitive_state(coverage: &TerraformCoverage, serial: u64, lineage: &str) {
     assert!(matches!(coverage, TerraformCoverage::Complete(state)
         if state.state().version() == 4
             && state.state().serial() == serial
@@ -135,9 +126,8 @@ fn assert_sensitive_state(
 }
 
 fn assert_malformed_replayed(document: &Value, path: &Path) -> io::Result<()> {
-    let expected = TerraformCoverage::Failed(CoverageFailure::InvalidState(
-        TfStateError::MalformedState,
-    ));
+    let expected =
+        TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState));
     assert_eq!(classify(document), expected);
     assert_eq!(classify(document), expected);
     let bytes = document.to_string().into_bytes();
@@ -173,11 +163,8 @@ fn cty_output_numeric_strings_accept_binary_and_signed_decimal_replay() -> io::R
         assert_malformed_replayed(&invalid, &path)?;
 
         let serial = 111 + index as u64;
-        let recovered_document = output_numeric_state(
-            serial,
-            "cty-output-recovered",
-            "cty-output-recovered-id",
-        );
+        let recovered_document =
+            output_numeric_state(serial, "cty-output-recovered", "cty-output-recovered-id");
         let recovered = classify(&recovered_document);
         assert_exact_state(
             &recovered,
@@ -215,9 +202,7 @@ fn typed_cty_numeric_sensitivity_accepts_binary_and_signed_decimal_replay() -> i
         assert_sensitive_state(&file_coverage, serial, &lineage);
         assert_eq!(read_state_source(Some(&path)), file_coverage);
 
-        for (invalid_index, invalid_token) in ["2p", "2p+3x", "9e646456992"]
-            .into_iter()
-            .enumerate()
+        for (invalid_index, invalid_token) in ["2p", "2p+3x", "9e646456992"].into_iter().enumerate()
         {
             let invalid = typed_numeric_sensitivity_state(
                 serial + 10 + invalid_index as u64,
@@ -355,12 +340,14 @@ fn later_instance_identity_accepts_object_null_and_omission_but_rejects_scalars(
         {"index_key": 1, "attributes": {"id": "recovered-later-id"}, "identity": {}}
     ]);
     let recovered_coverage = classify(&recovered);
-    assert!(matches!(recovered_coverage, TerraformCoverage::Complete(state)
+    assert!(
+        matches!(recovered_coverage, TerraformCoverage::Complete(state)
         if state.state().serial() == 71
             && state.state().lineage() == "later-identity-recovered"
             && matches!(state.state().resources(), [first, later]
                 if first.id().map(String::as_str) == Some("recovered-first-id")
-                    && later.id().map(String::as_str) == Some("recovered-later-id"))));
+                    && later.id().map(String::as_str) == Some("recovered-later-id")))
+    );
 }
 
 #[test]
@@ -454,7 +441,11 @@ fn status_empty_is_ready_and_unknown_status_is_invalid_identity() {
 
 #[test]
 fn later_instance_provider_faults_reject_coverage_and_recover_exact_lookup() {
-    let mut document = fixture(95, "instance-provider", "registry.opentofu.org/hashicorp/aws.regional");
+    let mut document = fixture(
+        95,
+        "instance-provider",
+        "registry.opentofu.org/hashicorp/aws.regional",
+    );
     let selected = r#"provider["registry.opentofu.org/hashicorp/aws"].regional["east"]"#;
     document["resources"][0]["instances"] = json!([
         {"index_key": "west", "attributes": {"id": "bucket-west"}},
@@ -491,7 +482,8 @@ fn later_instance_provider_faults_reject_coverage_and_recover_exact_lookup() {
     ] {
         document["resources"][0]["provider"] = json!(misplaced);
         assert_invalid_identity(classify(&document));
-        document["resources"][0]["provider"] = json!("registry.opentofu.org/hashicorp/aws.regional");
+        document["resources"][0]["provider"] =
+            json!("registry.opentofu.org/hashicorp/aws.regional");
         assert_eq!(classify(&document), accepted);
     }
 
@@ -557,7 +549,9 @@ fn opentofu_default_registry_and_legacy_module_provider_aliases_preserve_scope()
         "registry.opentofu.org/-/aws"
     );
     assert_eq!(
-        default_state.state().resources()[0].id().map(String::as_str),
+        default_state.state().resources()[0]
+            .id()
+            .map(String::as_str),
         Some("opentofu-default-registry-id")
     );
 
@@ -591,7 +585,10 @@ fn opentofu_default_registry_and_legacy_module_provider_aliases_preserve_scope()
     assert_eq!(state.state().serial(), 100);
     assert_eq!(state.state().lineage(), "legacy-provider");
     assert_eq!(state.state().resources().len(), 2);
-    assert_eq!(state.state().resources()[0].address(), "aws_s3_bucket.assets[0]");
+    assert_eq!(
+        state.state().resources()[0].address(),
+        "aws_s3_bucket.assets[0]"
+    );
     assert_eq!(state.state().resources()[0].provider(), "provider.aws.west");
     assert_eq!(
         state.state().resources()[0].id().map(String::as_str),

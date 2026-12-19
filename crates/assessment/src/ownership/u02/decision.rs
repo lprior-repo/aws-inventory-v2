@@ -5,11 +5,7 @@ use vstd::prelude::*;
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == (chars > 0 && chars <= max_chars && !has_control),
 ))]
-pub(super) fn owner_id_admitted(
-    chars: usize,
-    max_chars: usize,
-    has_control: bool,
-) -> bool {
+pub(super) fn owner_id_admitted(chars: usize, max_chars: usize, has_control: bool) -> bool {
     chars > 0 && chars <= max_chars && !has_control
 }
 
@@ -57,11 +53,7 @@ pub(super) fn owners_conflict(left: &str, right: &str) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if has_conflict { 3u8 } else if has_owner { 0u8 } else if complete { 1u8 } else { 2u8 },
 ))]
-pub(super) fn owner_resolution_code(
-    has_owner: bool,
-    complete: bool,
-    has_conflict: bool,
-) -> u8 {
+pub(super) fn owner_resolution_code(has_owner: bool, complete: bool, has_conflict: bool) -> u8 {
     if has_conflict {
         3
     } else if has_owner {

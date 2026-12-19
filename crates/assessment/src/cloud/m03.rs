@@ -99,18 +99,20 @@ pub fn build_gcp_list_request(
         return Err(CloudKeyError::Scope);
     }
     if let Some(token) = page_token
-        && let Some(error) = decision::token_error(
-            Some(token),
-            seen_tokens.iter().any(|item| item == token),
-        )
+        && let Some(error) =
+            decision::token_error(Some(token), seen_tokens.iter().any(|item| item == token))
     {
         return Err(error);
     }
     let token_capacity = match page_token {
-        Some(token) => token.len().checked_mul(3).ok_or(CloudKeyError::TokenTooLong)?,
+        Some(token) => token
+            .len()
+            .checked_mul(3)
+            .ok_or(CloudKeyError::TokenTooLong)?,
         None => 0,
     };
-    let capacity = GCP_ASSET_LIST_ENDPOINT.len()
+    let capacity = GCP_ASSET_LIST_ENDPOINT
+        .len()
         .checked_add(project_number.len())
         .and_then(|size| size.checked_add(GCP_ASSET_LIST_SUFFIX.len()))
         .and_then(|size| size.checked_add(48))
@@ -149,10 +151,22 @@ fn encode_query_component(value: &str, output: &mut String) {
 
 fn hex_digit(nibble: u8) -> char {
     match nibble {
-        0 => '0', 1 => '1', 2 => '2', 3 => '3',
-        4 => '4', 5 => '5', 6 => '6', 7 => '7',
-        8 => '8', 9 => '9', 10 => 'A', 11 => 'B',
-        12 => 'C', 13 => 'D', 14 => 'E', 15 => 'F',
+        0 => '0',
+        1 => '1',
+        2 => '2',
+        3 => '3',
+        4 => '4',
+        5 => '5',
+        6 => '6',
+        7 => '7',
+        8 => '8',
+        9 => '9',
+        10 => 'A',
+        11 => 'B',
+        12 => 'C',
+        13 => 'D',
+        14 => 'E',
+        15 => 'F',
         _ => '0',
     }
 }
@@ -341,7 +355,11 @@ fn initialize_scopes(selected: &[String]) -> InitializedScopes {
         }
         let key = selection_key(raw, index);
         let valid = decision::project_number_valid(raw);
-        let outcome = if valid { ScopeOutcome::Unobserved } else { ScopeOutcome::Failed };
+        let outcome = if valid {
+            ScopeOutcome::Unobserved
+        } else {
+            ScopeOutcome::Failed
+        };
         if !valid {
             invalid_selected.insert(raw.clone());
             errors.push((key.clone(), CloudKeyError::Scope));
@@ -360,7 +378,12 @@ fn initialize_scopes(selected: &[String]) -> InitializedScopes {
             seen_tokens: BTreeSet::new(),
         });
     }
-    InitializedScopes { scopes, selected_keys, invalid_selected, errors }
+    InitializedScopes {
+        scopes,
+        selected_keys,
+        invalid_selected,
+        errors,
+    }
 }
 
 fn selection_key(raw: &str, index: usize) -> String {
@@ -388,7 +411,12 @@ fn printable_scope_key(raw: &str) -> bool {
 
 impl PagePlanner {
     fn new(selected: &[String], denied: &[String], max_pages: NonZeroU16) -> Self {
-        let InitializedScopes { mut scopes, selected_keys, invalid_selected, errors } = initialize_scopes(selected);
+        let InitializedScopes {
+            mut scopes,
+            selected_keys,
+            invalid_selected,
+            errors,
+        } = initialize_scopes(selected);
         for state in &mut scopes {
             state.denied = state.valid && denied.iter().any(|project| project == &state.raw);
             state.outcome = decision::initial_scope_outcome(state.valid, state.denied);
@@ -465,7 +493,10 @@ impl PagePlanner {
             return;
         };
         if !state.valid
-            || matches!(state.outcome, ScopeOutcome::Inaccessible | ScopeOutcome::Complete)
+            || matches!(
+                state.outcome,
+                ScopeOutcome::Inaccessible | ScopeOutcome::Complete
+            )
         {
             return;
         }
@@ -497,7 +528,8 @@ impl PagePlanner {
         if outcome == ScopeOutcome::Inaccessible {
             let key = state.key.as_str();
             self.assets.retain(|asset| asset.scope() != key);
-            self.resources.retain(|resource| resource.key.scope() != key);
+            self.resources
+                .retain(|resource| resource.key.scope() != key);
             self.unique.retain(|asset| asset.scope() != key);
         }
     }
@@ -508,10 +540,14 @@ impl PagePlanner {
                 state.outcome = ScopeOutcome::Partial;
             }
         }
-        let scopes: BTreeMap<_, _> = self.scopes.into_iter()
+        let scopes: BTreeMap<_, _> = self
+            .scopes
+            .into_iter()
             .map(|state| (state.key, state.outcome))
             .collect();
-        let resources = self.resources.into_iter()
+        let resources = self
+            .resources
+            .into_iter()
             .filter(|resource| scopes.get(resource.key.scope()) == Some(&ScopeOutcome::Complete))
             .collect();
         GcpCoverage {
@@ -528,7 +564,8 @@ impl PagePlanner {
             return;
         };
         if self.should_skip(&page.project_number) {
-            let denied = self.selected_keys
+            let denied = self
+                .selected_keys
                 .get(&page.project_number)
                 .and_then(|index| self.scopes.get(*index))
                 .is_some_and(|state| state.outcome == ScopeOutcome::Inaccessible);
@@ -553,7 +590,8 @@ impl PagePlanner {
             state.stopped = true;
             return;
         }
-        let repeated = page.next_page_token
+        let repeated = page
+            .next_page_token
             .as_ref()
             .is_some_and(|token| state.seen_tokens.contains(token));
         if let Some(error) = decision::token_error(page.next_page_token.as_deref(), repeated) {

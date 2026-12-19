@@ -105,17 +105,28 @@ impl LocalQueryCatalog {
             vec![q03::SnapshotTable::new(
                 "resources",
                 vec![
-                    vec![q03::Scalar::Text("i-1".into()), q03::Scalar::Text("us-east-1".into())],
-                    vec![q03::Scalar::Text("i-2".into()), q03::Scalar::Text("us-east-1".into())],
+                    vec![
+                        q03::Scalar::Text("i-1".into()),
+                        q03::Scalar::Text("us-east-1".into()),
+                    ],
+                    vec![
+                        q03::Scalar::Text("i-2".into()),
+                        q03::Scalar::Text("us-east-1".into()),
+                    ],
                 ],
             )],
             q03::QueryProvenance::new(
                 "sample-revision-1",
                 1,
-                Sha256::digest(b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1").into(),
+                Sha256::digest(b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1")
+                    .into(),
             ),
         )?;
-        Ok(Self { schema, definitions: [definition, locations], tables })
+        Ok(Self {
+            schema,
+            definitions: [definition, locations],
+            tables,
+        })
     }
 
     pub fn tables(&self) -> &q03::SnapshotTables {
@@ -129,14 +140,19 @@ impl LocalQueryCatalog {
     pub fn list(&self) -> Result<Vec<q07::ValidatedNamedQuery<'_>>, CatalogLookupError> {
         let catalog = self.query_catalog();
         let mut queries = Vec::new();
-        queries.try_reserve_exact(self.definitions.len()).map_err(|_| CatalogLookupError::Allocation)?;
+        queries
+            .try_reserve_exact(self.definitions.len())
+            .map_err(|_| CatalogLookupError::Allocation)?;
         for definition in &self.definitions {
             queries.push(q07::validate_named_query(definition, &catalog)?);
         }
         Ok(queries)
     }
 
-    pub fn resolve_name(&self, name: &str) -> Result<q07::ValidatedNamedQuery<'_>, CatalogLookupError> {
+    pub fn resolve_name(
+        &self,
+        name: &str,
+    ) -> Result<q07::ValidatedNamedQuery<'_>, CatalogLookupError> {
         let catalog = self.query_catalog();
         let definition = self
             .definitions
@@ -153,10 +169,15 @@ impl LocalQueryCatalog {
         cancel: &CancellationToken,
     ) -> Result<q03::QueryOutcome, NamedQueryExecuteError> {
         let query = self.resolve_name(name)?;
-        self.execute(query.id(), budget, cancel).await.map_err(NamedQueryExecuteError::from)
+        self.execute(query.id(), budget, cancel)
+            .await
+            .map_err(NamedQueryExecuteError::from)
     }
 
-    pub fn resolve(&self, id: q07::QueryId) -> Result<q07::ValidatedNamedQuery<'_>, CatalogLookupError> {
+    pub fn resolve(
+        &self,
+        id: q07::QueryId,
+    ) -> Result<q07::ValidatedNamedQuery<'_>, CatalogLookupError> {
         let catalog = self.query_catalog();
         let definition = self
             .definitions
@@ -172,20 +193,15 @@ impl LocalQueryCatalog {
         budget: q03::QueryBudget,
         cancel: &CancellationToken,
     ) -> Result<q03::QueryOutcome, q07::NamedQueryRunError> {
-        q07::run_named_query(
-            &self.query_catalog(),
-            id,
-            &[],
-            &self.tables,
-            budget,
-            cancel,
-        )
-        .await
+        q07::run_named_query(&self.query_catalog(), id, &[], &self.tables, budget, cancel).await
     }
 }
 
 pub fn selector_may_be_query_id(value: &str) -> bool {
-    value.as_bytes().first().is_some_and(|byte| decision::starts_with_query_prefix(*byte))
+    value
+        .as_bytes()
+        .first()
+        .is_some_and(|byte| decision::starts_with_query_prefix(*byte))
 }
 
 pub fn parse_query_id(value: &str) -> Result<q07::QueryId, QueryIdParseError> {

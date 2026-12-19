@@ -621,7 +621,8 @@ pub(super) async fn commit_stage(
             expected_children,
         } => {
             commit.lease = lease;
-            let result = commit_page(context, *commit, keep, rows, skipped, expected_children).await;
+            let result =
+                commit_page(context, *commit, keep, rows, skipped, expected_children).await;
             if let Some(signal) = pending {
                 signal.send_replace(Some(
                     result
@@ -664,7 +665,6 @@ pub(super) async fn commit_stage(
     }
 }
 
-
 fn page_commit(lease: WorkLease, parts: PageParts, done: bool) -> Result<PageCommit, SweepError> {
     let continuation_digest = parts
         .next
@@ -699,7 +699,8 @@ async fn commit_page(
     let traced = tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE)
         || tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE);
     let batch = context.evidence.collect(&commit);
-    let admitted_children: std::collections::BTreeSet<_> = expected_children.iter()
+    let admitted_children: std::collections::BTreeSet<_> = expected_children
+        .iter()
         .filter(|scope| scope.parent().is_some())
         .cloned()
         .collect();
@@ -758,7 +759,9 @@ async fn commit_page(
     match result {
         Ok((result, next)) => {
             context.bootstrap.metrics.skipped_children(skipped);
-            context.child_scope_census.lock()
+            context
+                .child_scope_census
+                .lock()
                 .map_err(|_| SweepError::Operation("child scope census lock poisoned"))?
                 .extend(admitted_children);
             let summary = report_commit(result, done, rows)?;
@@ -779,11 +782,14 @@ async fn store_commit(
     keep: bool,
     expected_children: Vec<ScopeKey>,
 ) -> Result<(inventory_engine::inventory::CommitResult, Option<WorkLease>), StoreError> {
-    context.store.commit_page_with_expected_children(
-        commit,
-        expected_children,
-        keep.then_some(context.lease_ms),
-    ).await
+    context
+        .store
+        .commit_page_with_expected_children(
+            commit,
+            expected_children,
+            keep.then_some(context.lease_ms),
+        )
+        .await
 }
 
 fn report_commit(

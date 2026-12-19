@@ -55,7 +55,11 @@ verus! {
     inventory_verus,
     verus_spec(mask => ensures mask == category_mask_spec(account_redacted, resource_redacted, contact_redacted))
 )]
-pub(crate) fn category_mask(account_redacted: bool, resource_redacted: bool, contact_redacted: bool) -> u8 {
+pub(crate) fn category_mask(
+    account_redacted: bool,
+    resource_redacted: bool,
+    contact_redacted: bool,
+) -> u8 {
     if account_redacted {
         if resource_redacted {
             if contact_redacted { 7 } else { 3 }

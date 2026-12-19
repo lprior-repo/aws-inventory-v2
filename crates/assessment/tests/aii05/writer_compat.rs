@@ -10,7 +10,10 @@ fn writer_status_empty_is_valid_and_ready_is_rejected() -> Result<(), String> {
     let parsed = parse_tf_state(&empty_status).map_err(|error| format!("{error:?}"))?;
     assert_eq!(parsed.resources().len(), 1);
     assert_eq!(parsed.resources()[0].address(), "aws_item.empty_status");
-    assert_eq!(parsed.resources()[0].id().map(String::as_str), Some("empty-status-id"));
+    assert_eq!(
+        parsed.resources()[0].id().map(String::as_str),
+        Some("empty-status-id")
+    );
     let coverage = classify_state_source(StateFileEvidence::Readable(&empty_status));
     assert!(matches!(
         coverage,
@@ -61,7 +64,10 @@ fn writer_skip_destroy_accepts_booleans_and_rejects_other_types() -> Result<(), 
         parsed
             .resources()
             .iter()
-            .map(|resource| (resource.address().as_str(), resource.id().map(String::as_str)))
+            .map(|resource| (
+                resource.address().as_str(),
+                resource.id().map(String::as_str)
+            ))
             .collect::<Vec<_>>(),
         vec![
             ("aws_item.skip_true", Some("true-id")),

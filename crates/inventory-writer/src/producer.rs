@@ -213,7 +213,10 @@ impl Producer {
     ) -> Result<CommitTicket, StoreError> {
         let (sender, receiver) = oneshot::channel();
         self.enqueue_item(
-            WorkCommit::PageWithExpectedChildren { item, expected_children },
+            WorkCommit::PageWithExpectedChildren {
+                item,
+                expected_children,
+            },
             Reply::Page(sender),
             barrier,
         )

@@ -1,27 +1,30 @@
-use inventory_assessment::iac::cloudformation_matching::{
-    match_parsed_template, CfnInventoryIndex, CfnKindMapping, DeclarationIdentity, MatchError, MatchTemplateError,
-    MatchedCfnDeclaration, MatchedCfnStack, RelationshipEvidence, UnresolvedReason,
-    MAX_KIND_MAPPINGS, MAX_MATCH_DECLARATIONS,
-};
 use inventory_assessment::evidence::edge::{NativeAuthorityEvidence, ScopeEvidence};
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
     ReasonCode,
 };
+use inventory_assessment::iac::cloudformation_matching::{
+    CfnInventoryIndex, CfnKindMapping, DeclarationIdentity, MAX_KIND_MAPPINGS,
+    MAX_MATCH_DECLARATIONS, MatchError, MatchTemplateError, MatchedCfnDeclaration, MatchedCfnStack,
+    RelationshipEvidence, UnresolvedReason, match_parsed_template,
+};
 use inventory_assessment::iac::cloudformation_stack::parse_stack;
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
-use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
-    ResolutionStatus,
+use inventory_assessment::snapshot::s01::{
+    SectionCodec, SectionDirectory, SectionFrame, SectionKind,
 };
-use inventory_assessment::snapshot::s01::{SectionCodec, SectionDirectory, SectionFrame, SectionKind};
+use inventory_assessment::snapshot::s05::{
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, ResolutionStatus,
+};
 use inventory_assessment::snapshot::s06;
 use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
 
 #[path = "../test_support/census.rs"]
 mod census;
 use inventory_core::catalog::runtime::RelationTargetMode;
-use inventory_core::inventory::{AccountId, EdgeSource, Kind, Observation, Region, ResourceId, ResourceKey, ScopeOutcome};
+use inventory_core::inventory::{
+    AccountId, EdgeSource, Kind, Observation, Region, ResourceId, ResourceKey, ScopeOutcome,
+};
 use inventory_core::record::{Exclusions, FieldId, KeyRef, RecordBuilder, ValueRef};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -33,7 +36,12 @@ const KIND: &str = "aws::ec2::instance";
 const PHYSICAL_ID: &str = "i-cfn-match";
 const TEMPLATE: &[u8] = br#"{"Resources":{"App":{"Type":"AWS::EC2::Instance","PhysicalResourceId":"i-cfn-match"},"Missing":{"Type":"AWS::EC2::Instance"}}}"#;
 
-fn resource_key(account: &str, region: &str, kind: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
+fn resource_key(
+    account: &str,
+    region: &str,
+    kind: &str,
+    id: &str,
+) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
         account: AccountId::parse(account)?,
         region: Region::parse(region)?,
@@ -66,7 +74,15 @@ fn unrelated_partial_finding() -> Result<Finding, Box<dyn Error>> {
     )?;
     let source = b"unrelated-partial-observation";
     let reference = EvidenceReference::from_bytes(sha2::Sha256::digest(source).into());
-    Ok(Finding::new(b"aii04.unrelated", b"v1", b"other-resource", source, reference, 1, envelope)?)
+    Ok(Finding::new(
+        b"aii04.unrelated",
+        b"v1",
+        b"other-resource",
+        source,
+        reference,
+        1,
+        envelope,
+    )?)
 }
 
 fn stack() -> Result<inventory_assessment::iac::cloudformation_stack::StackRecord, Box<dyn Error>> {
@@ -87,7 +103,7 @@ fn mapping() -> Result<CfnKindMapping, Box<dyn Error>> {
 fn index_for<'graph, 'data>(
     graph: &'graph CanonicalGraph<'data>,
 ) -> Result<CfnInventoryIndex<'graph, 'data, 'graph>, Box<dyn Error>> {
-    Ok(CfnInventoryIndex::build(graph, &[])? )
+    Ok(CfnInventoryIndex::build(graph, &[])?)
 }
 
 fn declaration_at(
@@ -107,7 +123,10 @@ fn assert_primary_rejection_recovery(
     node: &ResourceKey,
 ) -> Result<(), Box<dyn Error>> {
     let accepted = index.match_template(stack, TEMPLATE, mappings)?;
-    assert_eq!(declaration_at(&accepted, 0)?.identity, DeclarationIdentity::Linked(node.clone()));
+    assert_eq!(
+        declaration_at(&accepted, 0)?.identity,
+        DeclarationIdentity::Linked(node.clone())
+    );
     assert_eq!(
         declaration_at(&accepted, 1)?.identity,
         DeclarationIdentity::Unresolved(UnresolvedReason::MissingPhysicalId),
@@ -119,17 +138,27 @@ fn assert_primary_rejection_recovery(
         DeclarationIdentity::Unresolved(UnresolvedReason::NoExactIdentity),
     );
     let recovered = index.match_template(stack, TEMPLATE, mappings)?;
-    assert_eq!(declaration_at(&recovered, 0)?.identity, DeclarationIdentity::Linked(node.clone()));
+    assert_eq!(
+        declaration_at(&recovered, 0)?.identity,
+        DeclarationIdentity::Linked(node.clone())
+    );
     let parsed_consumer = match_parsed_template(index, stack, TEMPLATE, mappings)?;
     assert_eq!(parsed_consumer.stack_id, recovered.stack_id);
-    assert_eq!(declaration_at(&parsed_consumer, 0)?.identity, DeclarationIdentity::Linked(node.clone()));
+    assert_eq!(
+        declaration_at(&parsed_consumer, 0)?.identity,
+        DeclarationIdentity::Linked(node.clone())
+    );
     assert_eq!(
         declaration_at(&parsed_consumer, 1)?.identity,
         DeclarationIdentity::Unresolved(UnresolvedReason::MissingPhysicalId),
     );
-    let declarations = inventory_assessment::iac::cloudformation_resources::parse_template(TEMPLATE)?;
+    let declarations =
+        inventory_assessment::iac::cloudformation_resources::parse_template(TEMPLATE)?;
     let direct = index.match_stack(stack, &declarations, mappings)?;
-    assert_eq!(declaration_at(&direct, 0)?.identity, DeclarationIdentity::Linked(node.clone()));
+    assert_eq!(
+        declaration_at(&direct, 0)?.identity,
+        DeclarationIdentity::Linked(node.clone())
+    );
     assert_eq!(
         declaration_at(&direct, 1)?.identity,
         DeclarationIdentity::Unresolved(UnresolvedReason::MissingPhysicalId),
@@ -200,11 +229,18 @@ fn assert_mapping_ambiguity(
     );
     let no_id = unique_index.match_stack(
         stack,
-        &[inventory_assessment::iac::cloudformation_resources::CfnDeclaration {
-            logical_id: inventory_assessment::iac::cloudformation_resources::LogicalId::parse("NoId")?,
-            resource_type: inventory_assessment::iac::cloudformation_resources::ResourceType::parse("AWS::EC2::Instance")?,
-            physical_id: None,
-        }],
+        &[
+            inventory_assessment::iac::cloudformation_resources::CfnDeclaration {
+                logical_id: inventory_assessment::iac::cloudformation_resources::LogicalId::parse(
+                    "NoId",
+                )?,
+                resource_type:
+                    inventory_assessment::iac::cloudformation_resources::ResourceType::parse(
+                        "AWS::EC2::Instance",
+                    )?,
+                physical_id: None,
+            },
+        ],
         &[mapping()?],
     )?;
     assert_eq!(
@@ -255,7 +291,10 @@ fn assert_partial_candidates(
     let index = index_for(&partial)?;
     let template = br#"{"Resources":{"Known":{"Type":"AWS::EC2::Instance","PhysicalResourceId":"i-cfn-match"},"Unknown":{"Type":"AWS::EC2::Instance","PhysicalResourceId":"i-unobserved"},"Missing":{"Type":"AWS::EC2::Instance"}}}"#;
     let result = index.match_template(stack, template, &[mapping()?])?;
-    assert_eq!(declaration_at(&result, 0)?.identity, DeclarationIdentity::Linked(node.clone()));
+    assert_eq!(
+        declaration_at(&result, 0)?.identity,
+        DeclarationIdentity::Linked(node.clone())
+    );
     assert_eq!(
         declaration_at(&result, 1)?.identity,
         DeclarationIdentity::Unresolved(UnresolvedReason::IncompleteInventory),
@@ -299,7 +338,12 @@ fn assert_scope_mismatches(
         DeclarationIdentity::Unresolved(UnresolvedReason::RegionMismatch),
     );
 
-    let foreign_both = [resource_key("999988887777", "us-west-2", KIND, PHYSICAL_ID)?];
+    let foreign_both = [resource_key(
+        "999988887777",
+        "us-west-2",
+        KIND,
+        PHYSICAL_ID,
+    )?];
     let both_graph = graph_with_coverage(&foreign_both, SnapshotCoverage::Complete)?;
     let both_index = index_for(&both_graph)?;
     let both = both_index.match_template(stack, TEMPLATE, &mappings)?;
@@ -320,7 +364,12 @@ fn assert_scope_mismatches(
         DeclarationIdentity::Unresolved(UnresolvedReason::NoExactIdentity),
     );
 
-    let wrong_kind = [resource_key(ACCOUNT, REGION, "aws::ec2::volume", PHYSICAL_ID)?];
+    let wrong_kind = [resource_key(
+        ACCOUNT,
+        REGION,
+        "aws::ec2::volume",
+        PHYSICAL_ID,
+    )?];
     let wrong_kind_graph = graph_with_coverage(&wrong_kind, SnapshotCoverage::Complete)?;
     let wrong_kind_index = index_for(&wrong_kind_graph)?;
     let wrong_kind_result = wrong_kind_index.match_template(stack, TEMPLATE, &mappings)?;
@@ -390,13 +439,16 @@ fn verified_self_reference(source: Endpoint<'_>) -> Result<ReferenceOutcome<'_>,
     verified_reference(source, source)
 }
 
-fn complete_live_authority(resource_count: u32) -> Result<AuthoritySnapshot<'static>, Box<dyn Error>> {
+fn complete_live_authority(
+    resource_count: u32,
+) -> Result<AuthoritySnapshot<'static>, Box<dyn Error>> {
     let mut authority = census::complete(resource_count, 1);
     authority
         .scopes
         .first_mut()
         .ok_or("complete census has no scope")?
-        .key = b"\0\0\0\x0c111122223333\0\0\0\x09us-east-1\0\0\0\x03ec2\0\0\0\x11DescribeInstances\0";
+        .key =
+        b"\0\0\0\x0c111122223333\0\0\0\x09us-east-1\0\0\0\x03ec2\0\0\0\x11DescribeInstances\0";
     authority.validate()?;
     Ok(authority)
 }
@@ -498,7 +550,10 @@ fn target_observation(target: Endpoint<'_>, value: &str) -> Result<Observation, 
     )?)
 }
 
-fn source_observation(source: Endpoint<'_>, target_id: &str) -> Result<Observation, Box<dyn Error>> {
+fn source_observation(
+    source: Endpoint<'_>,
+    target_id: &str,
+) -> Result<Observation, Box<dyn Error>> {
     let mut builder = RecordBuilder::new(4096, 32, 10)?;
     builder.begin_map(None)?;
     builder.scalar(
@@ -531,17 +586,23 @@ fn assert_relationship_outcome(
         evidence: &[],
     })?;
     let source = observed.first().ok_or("verified reference is absent")?;
-    with_scope(source, expected_count, outcomes, bind_native_authority, |scope| {
-        let scopes = [scope];
-        let index = CfnInventoryIndex::build(&graph, &scopes)?;
-        let matched = index.match_template(&stack()?, TEMPLATE, &[mapping()?])?;
-        assert_eq!(
-            declaration_at(&matched, 0)?.identity,
-            DeclarationIdentity::Linked(node.clone()),
-        );
-        assert_eq!(declaration_at(&matched, 0)?.relationship, expected);
-        Ok(())
-    })
+    with_scope(
+        source,
+        expected_count,
+        outcomes,
+        bind_native_authority,
+        |scope| {
+            let scopes = [scope];
+            let index = CfnInventoryIndex::build(&graph, &scopes)?;
+            let matched = index.match_template(&stack()?, TEMPLATE, &[mapping()?])?;
+            assert_eq!(
+                declaration_at(&matched, 0)?.identity,
+                DeclarationIdentity::Linked(node.clone()),
+            );
+            assert_eq!(declaration_at(&matched, 0)?.relationship, expected);
+            Ok(())
+        },
+    )
 }
 
 fn with_scope<R>(
@@ -573,10 +634,20 @@ fn assert_partial_verified_relationships() -> Result<(), Box<dyn Error>> {
     let observed = [verified_self_reference(target)?];
     let complete = [ScopeOutcome::Complete];
     assert_relationship_outcome(
-        &node, &observed, &complete, 1, RelationshipEvidence::NotVerified, false,
+        &node,
+        &observed,
+        &complete,
+        1,
+        RelationshipEvidence::NotVerified,
+        false,
     )?;
     assert_relationship_outcome(
-        &node, &observed, &complete, 1, RelationshipEvidence::Verified, true,
+        &node,
+        &observed,
+        &complete,
+        1,
+        RelationshipEvidence::Verified,
+        true,
     )?;
     let missing_graph = graph_with_coverage(&nodes, SnapshotCoverage::Partial)?;
     let missing_index = CfnInventoryIndex::build(&missing_graph, &[])?;
@@ -608,15 +679,30 @@ fn assert_partial_verified_relationships() -> Result<(), Box<dyn Error>> {
 
     let complete_and_partial = [ScopeOutcome::Complete, ScopeOutcome::Partial];
     assert_relationship_outcome(
-        &node, &observed, &complete_and_partial, 2, RelationshipEvidence::NotVerified, true,
+        &node,
+        &observed,
+        &complete_and_partial,
+        2,
+        RelationshipEvidence::NotVerified,
+        true,
     )?;
     let failed = [ScopeOutcome::Complete, ScopeOutcome::Failed];
     assert_relationship_outcome(
-        &node, &observed, &failed, 2, RelationshipEvidence::NotVerified, true,
+        &node,
+        &observed,
+        &failed,
+        2,
+        RelationshipEvidence::NotVerified,
+        true,
     )?;
     let inaccessible = [ScopeOutcome::Inaccessible];
     assert_relationship_outcome(
-        &node, &observed, &inaccessible, 1, RelationshipEvidence::NotVerified, true,
+        &node,
+        &observed,
+        &inaccessible,
+        1,
+        RelationshipEvidence::NotVerified,
+        true,
     )?;
     Ok(())
 }
@@ -740,8 +826,14 @@ fn assert_unrelated_partial_coverage_preserves_relationship(
         let scopes = [scope];
         let index = CfnInventoryIndex::build(&graph, &scopes)?;
         let matched = index.match_template(&stack()?, TEMPLATE, &[mapping()?])?;
-        assert_eq!(declaration_at(&matched, 0)?.identity, DeclarationIdentity::Linked(node.clone()));
-        assert_eq!(declaration_at(&matched, 0)?.relationship, RelationshipEvidence::Verified);
+        assert_eq!(
+            declaration_at(&matched, 0)?.identity,
+            DeclarationIdentity::Linked(node.clone())
+        );
+        assert_eq!(
+            declaration_at(&matched, 0)?.relationship,
+            RelationshipEvidence::Verified
+        );
         Ok(())
     })
 }
@@ -752,7 +844,12 @@ fn assert_failed_scope_does_not_verify_relationship() -> Result<(), Box<dyn Erro
     let observed = [verified_self_reference(target)?];
     let failed = [ScopeOutcome::Complete, ScopeOutcome::Failed];
     assert_relationship_outcome(
-        &node, &observed, &failed, 2, RelationshipEvidence::NotVerified, true,
+        &node,
+        &observed,
+        &failed,
+        2,
+        RelationshipEvidence::NotVerified,
+        true,
     )
 }
 
@@ -800,7 +897,10 @@ fn parsed_template_matches_identity_and_recovers_after_rejection() -> Result<(),
         format!(r#"{{"Resources":{{"Boundary":{{"Type":"AWS::EC2::Instance","PhysicalResourceId":"{longest_id}"}}}}}}"#).as_bytes(),
     )?;
     assert_eq!(
-        parsed_boundary.first().and_then(|declaration| declaration.physical_id.as_ref()).map(|id| id.as_str()),
+        parsed_boundary
+            .first()
+            .and_then(|declaration| declaration.physical_id.as_ref())
+            .map(|id| id.as_str()),
         Some(longest_id.as_str()),
     );
     let overlong_id = "p".repeat(1025);

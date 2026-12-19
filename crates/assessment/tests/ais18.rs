@@ -6,12 +6,12 @@ use inventory_assessment::ops::lambda_exposure::{
 use inventory_assessment::ops::lambda_lifecycle::{
     LambdaCalendarRow, RuntimeId, parse_lambda_milestone,
 };
+use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_assessment::snapshot::s05::{Endpoint, EndpointEvidence};
 use inventory_assessment::snapshot::s18::{
     CompleteInventory, MAX_REFERENCES, ReferenceIndex, Resolution, SnapshotError,
     replay_verified_snapshot,
 };
-use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_core::inventory::ScopeOutcome;
 use inventory_fleet_core::Partition;
 use std::error::Error;
@@ -22,9 +22,8 @@ mod fixture;
 use fixture::{
     ACCOUNT, KIND as LAMBDA_KIND, REGION, catalog_bytes, committed_snapshot,
     committed_snapshot_with_completion, committed_snapshot_with_outcome,
-    committed_snapshot_with_references,
-    committed_snapshot_with_state, endpoint, entries, observations, observations_for_reference,
-    observations_without_runtime, runtime_catalog,
+    committed_snapshot_with_references, committed_snapshot_with_state, endpoint, entries,
+    observations, observations_for_reference, observations_without_runtime, runtime_catalog,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -47,7 +46,10 @@ fn inventory<'a>(
     CompleteInventory::open(&expected, catalog, file, evidence)
 }
 
-fn exposure_calendar() -> TestResult<(RuntimeId, Vec<inventory_assessment::ops::lambda_lifecycle::LambdaMilestone>)> {
+fn exposure_calendar() -> TestResult<(
+    RuntimeId,
+    Vec<inventory_assessment::ops::lambda_lifecycle::LambdaMilestone>,
+)> {
     let runtime = RuntimeId::parse("python3.13")?;
     let calendar = vec![parse_lambda_milestone(&LambdaCalendarRow {
         runtime: "python3.13",
@@ -81,20 +83,42 @@ fn assert_consumed_outcomes(
     expected: &[Endpoint<'_>],
     runtime_coverage: ScopeOutcome,
 ) -> TestResult {
-    let resolved_count = index.results().iter().filter(|result| {
-        matches!(result.resolution(), Resolution::Resolved(_))
-    }).count();
-    let expected_keys = expected.iter().map(Endpoint::resource_key).collect::<Result<Vec<_>, _>>()?;
+    let resolved_count = index
+        .results()
+        .iter()
+        .filter(|result| matches!(result.resolution(), Resolution::Resolved(_)))
+        .count();
+    let expected_keys = expected
+        .iter()
+        .map(Endpoint::resource_key)
+        .collect::<Result<Vec<_>, _>>()?;
     if resolved_count != expected.len()
         || assessment.report.exposures.len() != expected_keys.len()
-        || !assessment.report.exposures.iter().all(|exposure| expected_keys.contains(&exposure.function))
+        || !assessment
+            .report
+            .exposures
+            .iter()
+            .all(|exposure| expected_keys.contains(&exposure.function))
         || expected_keys.iter().any(|key| {
-            assessment.report.exposures.iter().filter(|exposure| &exposure.function == key).count() != 1
+            assessment
+                .report
+                .exposures
+                .iter()
+                .filter(|exposure| &exposure.function == key)
+                .count()
+                != 1
         })
         || assessment.incomplete_references.len() != index.results().len() - resolved_count
-        || !assessment.incomplete_references.iter().zip(index.results().iter().filter(|result| {
-            !matches!(result.resolution(), Resolution::Resolved(_))
-        })).all(|(consumed, source)| consumed == source)
+        || !assessment
+            .incomplete_references
+            .iter()
+            .zip(
+                index
+                    .results()
+                    .iter()
+                    .filter(|result| !matches!(result.resolution(), Resolution::Resolved(_))),
+            )
+            .all(|(consumed, source)| consumed == source)
         || !assessment.missing_runtime_references.is_empty()
     {
         return Err("Lambda consumer did not retain replay reference outcomes".into());
@@ -103,8 +127,7 @@ fn assert_consumed_outcomes(
         && index.results().is_empty()
     {
         ScopeOutcome::Unobserved
-    } else if runtime_coverage == ScopeOutcome::Complete
-        && resolved_count != index.results().len()
+    } else if runtime_coverage == ScopeOutcome::Complete && resolved_count != index.results().len()
     {
         ScopeOutcome::Partial
     } else {
@@ -127,7 +150,6 @@ fn assert_consumed_outcomes(
     Ok(())
 }
 
-
 #[test]
 fn late_target_resolves_once_through_complete_snapshot_and_consumer() -> TestResult {
     let target = endpoint("payments")?;
@@ -145,7 +167,10 @@ fn late_target_resolves_once_through_complete_snapshot_and_consumer() -> TestRes
         &file,
         &evidence,
     )?;
-    assert_eq!(index.results().first().map(|result| result.resolution()), Some(&Resolution::Resolved(target.resource_key()?)));
+    assert_eq!(
+        index.results().first().map(|result| result.resolution()),
+        Some(&Resolution::Resolved(target.resource_key()?))
+    );
     assert_consumer_report(&complete, &index, &[target], ScopeOutcome::Complete)?;
     Ok(())
 }
@@ -162,7 +187,10 @@ fn unqualified_lambda_arn_matches_bare_name_without_rewriting_inventory_keys() -
     let complete = inventory(&catalog, &file, &evidence)?;
     let mut index = ReferenceIndex::new(&[bare])?;
     index.replay(&complete)?;
-    assert_eq!(index.results().first().map(|result| result.resolution()), Some(&Resolution::Resolved(arn.resource_key()?)));
+    assert_eq!(
+        index.results().first().map(|result| result.resolution()),
+        Some(&Resolution::Resolved(arn.resource_key()?))
+    );
     assert_eq!(arn.resource_key()?.id.as_str(), arn.id());
     assert_consumer_report(&complete, &index, &[arn], ScopeOutcome::Complete)?;
     Ok(())
@@ -180,7 +208,10 @@ fn qualified_lambda_arn_matches_same_qualifier_in_bare_identity() -> TestResult 
     let complete = inventory(&catalog, &file, &evidence)?;
     let mut index = ReferenceIndex::new(&[reference])?;
     index.replay(&complete)?;
-    assert_eq!(index.results().first().map(|result| result.resolution()), Some(&Resolution::Resolved(candidate.resource_key()?)));
+    assert_eq!(
+        index.results().first().map(|result| result.resolution()),
+        Some(&Resolution::Resolved(candidate.resource_key()?))
+    );
     assert_consumer_report(&complete, &index, &[candidate], ScopeOutcome::Complete)?;
     Ok(())
 }
@@ -197,7 +228,10 @@ fn lambda_qualifiers_do_not_alias_bare_or_other_qualified_names() -> TestResult 
         let complete = inventory(&catalog, &file, &evidence)?;
         let mut index = ReferenceIndex::new(&[reference])?;
         index.replay(&complete)?;
-        assert_eq!(index.results().first().map(|result| result.resolution()), Some(&Resolution::Unresolved));
+        assert_eq!(
+            index.results().first().map(|result| result.resolution()),
+            Some(&Resolution::Unresolved)
+        );
         assert_consumer_report(&complete, &index, &[], ScopeOutcome::Complete)?;
     }
     Ok(())
@@ -225,7 +259,10 @@ fn qualified_lambda_arn_and_non_arn_ids_share_identity() -> TestResult {
         let complete = inventory(&catalog, &file, &evidence)?;
         let mut index = ReferenceIndex::new(&[reference])?;
         index.replay(&complete)?;
-        assert_eq!(index.results().first().map(|result| result.resolution()), Some(&Resolution::Resolved(candidate.resource_key()?)));
+        assert_eq!(
+            index.results().first().map(|result| result.resolution()),
+            Some(&Resolution::Resolved(candidate.resource_key()?))
+        );
     }
     Ok(())
 }
@@ -242,7 +279,10 @@ fn complete_scope_detects_qualified_duplicate_alias() -> TestResult {
     let complete = inventory(&catalog, &file, &evidence)?;
     let mut index = ReferenceIndex::new(&[reference])?;
     index.replay(&complete)?;
-    assert_eq!(index.results().first().map(|result| result.resolution()), Some(&Resolution::Ambiguous { matches: 2 }));
+    assert_eq!(
+        index.results().first().map(|result| result.resolution()),
+        Some(&Resolution::Ambiguous { matches: 2 })
+    );
     Ok(())
 }
 
@@ -271,7 +311,10 @@ fn only_matching_unqualified_lambda_arns_alias_bare_function_names() -> TestResu
         } else {
             Resolution::Unresolved
         };
-        assert_eq!(index.results().first().map(|result| result.resolution()), Some(&expected));
+        assert_eq!(
+            index.results().first().map(|result| result.resolution()),
+            Some(&expected)
+        );
     }
     Ok(())
 }
@@ -279,7 +322,12 @@ fn only_matching_unqualified_lambda_arns_alias_bare_function_names() -> TestResu
 #[test]
 fn lambda_identity_normalization_does_not_apply_to_other_resource_kinds() -> TestResult {
     let bare = endpoint_in(ACCOUNT, REGION, "AWS::S3::Bucket", "payments")?;
-    let arn = endpoint_in(ACCOUNT, REGION, "AWS::S3::Bucket", "arn:aws:lambda:us-west-2:123456789012:function:payments")?;
+    let arn = endpoint_in(
+        ACCOUNT,
+        REGION,
+        "AWS::S3::Bucket",
+        "arn:aws:lambda:us-west-2:123456789012:function:payments",
+    )?;
     let observations = observations(&[arn])?;
     let evidence = entries(&observations);
     let catalog_bytes = catalog_bytes()?;
@@ -288,7 +336,10 @@ fn lambda_identity_normalization_does_not_apply_to_other_resource_kinds() -> Tes
     let complete = inventory(&catalog, &file, &evidence)?;
     let mut index = ReferenceIndex::new(&[bare])?;
     index.replay(&complete)?;
-    assert_eq!(index.results().first().map(|result| result.resolution()), Some(&Resolution::Unresolved));
+    assert_eq!(
+        index.results().first().map(|result| result.resolution()),
+        Some(&Resolution::Unresolved)
+    );
     Ok(())
 }
 
@@ -304,7 +355,10 @@ fn retired_duplicate_is_excluded_from_the_verified_candidate_census() -> TestRes
     let complete = inventory(&catalog, &file, &evidence)?;
     let mut index = ReferenceIndex::new(&[arn])?;
     index.replay(&complete)?;
-    assert_eq!(index.results().first().map(|result| result.resolution()), Some(&Resolution::Resolved(canonical.resource_key()?)));
+    assert_eq!(
+        index.results().first().map(|result| result.resolution()),
+        Some(&Resolution::Resolved(canonical.resource_key()?))
+    );
     Ok(())
 }
 
@@ -312,7 +366,12 @@ fn retired_duplicate_is_excluded_from_the_verified_candidate_census() -> TestRes
 fn ambiguity_stays_unresolved_after_another_reference_resolves() -> TestResult {
     let accepted = endpoint("payments")?;
     let ambiguous = endpoint_in("210987654321", REGION, LAMBDA_KIND, "worker")?;
-    let alias = endpoint_in("210987654321", REGION, LAMBDA_KIND, "arn:aws:lambda:us-east-1:210987654321:function:worker")?;
+    let alias = endpoint_in(
+        "210987654321",
+        REGION,
+        LAMBDA_KIND,
+        "arn:aws:lambda:us-east-1:210987654321:function:worker",
+    )?;
     let observations = observations(&[accepted, ambiguous, alias])?;
     let evidence = entries(&observations);
     let catalog_bytes = catalog_bytes()?;
@@ -321,8 +380,14 @@ fn ambiguity_stays_unresolved_after_another_reference_resolves() -> TestResult {
     let complete = inventory(&catalog, &file, &evidence)?;
     let mut index = ReferenceIndex::new(&[accepted, ambiguous])?;
     index.replay(&complete)?;
-    assert_eq!(index.results().first().map(|result| result.resolution()), Some(&Resolution::Resolved(accepted.resource_key()?)));
-    assert_eq!(index.results().get(1).map(|result| result.resolution()), Some(&Resolution::Ambiguous { matches: 2 }));
+    assert_eq!(
+        index.results().first().map(|result| result.resolution()),
+        Some(&Resolution::Resolved(accepted.resource_key()?))
+    );
+    assert_eq!(
+        index.results().get(1).map(|result| result.resolution()),
+        Some(&Resolution::Ambiguous { matches: 2 })
+    );
     assert_consumer_report(&complete, &index, &[accepted], ScopeOutcome::Complete)?;
     Ok(())
 }
@@ -337,13 +402,28 @@ fn resolved_target_without_runtime_input_stays_incomplete() -> TestResult {
     let file = committed_snapshot(&evidence, catalog.source_digest())?;
     let complete = inventory(&catalog, &file, &evidence)?;
     let mut index = ReferenceIndex::new(&[target])?;
-    replay_verified_snapshot(&mut index, &SnapshotIdentity::for_catalog(Partition::Aws, &catalog), &catalog, &file, &evidence)?;
+    replay_verified_snapshot(
+        &mut index,
+        &SnapshotIdentity::for_catalog(Partition::Aws, &catalog),
+        &catalog,
+        &file,
+        &evidence,
+    )?;
     let (_, calendar) = exposure_calendar()?;
-    let assessment = assess_verified_lambda_exposure(Ok((&complete, &index)), &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete)?;
+    let assessment = assess_verified_lambda_exposure(
+        Ok((&complete, &index)),
+        &calendar,
+        parse_date("2031-04-05")?,
+        1,
+        ScopeOutcome::Complete,
+    )?;
     assert_eq!(assessment.report.status, LambdaExposureStatus::Incomplete);
     assert_eq!(assessment.report.coverage, ScopeOutcome::Partial);
     assert!(!assessment.report.absence_asserted);
-    assert_eq!(assessment.missing_runtime_references.as_slice(), index.results());
+    assert_eq!(
+        assessment.missing_runtime_references.as_slice(),
+        index.results()
+    );
     Ok(())
 }
 
@@ -358,7 +438,16 @@ fn unbound_replay_index_cannot_be_assessed_against_current_inventory() -> TestRe
     let complete = inventory(&catalog, &file, &evidence)?;
     let pending = ReferenceIndex::new(&[target])?;
     let (_, calendar) = exposure_calendar()?;
-    assert!(matches!(assess_verified_lambda_exposure(Ok((&complete, &pending)), &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete), Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)));
+    assert!(matches!(
+        assess_verified_lambda_exposure(
+            Ok((&complete, &pending)),
+            &calendar,
+            parse_date("2031-04-05")?,
+            1,
+            ScopeOutcome::Complete
+        ),
+        Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)
+    ));
     Ok(())
 }
 
@@ -375,10 +464,32 @@ fn failed_replay_assessment_recovers_from_later_complete_evidence() -> TestResul
     let mut index = ReferenceIndex::new(&[target, absent])?;
     let short_evidence = evidence.get(..0).ok_or("invalid empty evidence slice")?;
     let expected = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
-    let replay_error = replay_verified_snapshot(&mut index, &expected, &catalog, &file, short_evidence).map(|()| (&complete, &index));
+    let replay_error =
+        replay_verified_snapshot(&mut index, &expected, &catalog, &file, short_evidence)
+            .map(|()| (&complete, &index));
     let (_, calendar) = exposure_calendar()?;
-    assert!(matches!(assess_verified_lambda_exposure(replay_error, &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete), Err(LambdaReplayAssessmentError::Replay(SnapshotError::Incomplete))));
-    assert!(matches!(assess_verified_lambda_exposure(Ok((&complete, &index)), &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete), Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)));
+    assert!(matches!(
+        assess_verified_lambda_exposure(
+            replay_error,
+            &calendar,
+            parse_date("2031-04-05")?,
+            1,
+            ScopeOutcome::Complete
+        ),
+        Err(LambdaReplayAssessmentError::Replay(
+            SnapshotError::Incomplete
+        ))
+    ));
+    assert!(matches!(
+        assess_verified_lambda_exposure(
+            Ok((&complete, &index)),
+            &calendar,
+            parse_date("2031-04-05")?,
+            1,
+            ScopeOutcome::Complete
+        ),
+        Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)
+    ));
     replay_verified_snapshot(&mut index, &expected, &catalog, &file, &evidence)?;
     assert_consumer_report(&complete, &index, &[target], ScopeOutcome::Complete)?;
     Ok(())
@@ -395,15 +506,41 @@ fn verified_replay_consumes_runtime_from_live_observation_records() -> TestResul
     let file = committed_snapshot(&evidence, catalog.source_digest())?;
     let complete = inventory(&catalog, &file, &evidence)?;
     let mut index = ReferenceIndex::new(&[target, absent])?;
-    replay_verified_snapshot(&mut index, &SnapshotIdentity::for_catalog(Partition::Aws, &catalog), &catalog, &file, &evidence)?;
+    replay_verified_snapshot(
+        &mut index,
+        &SnapshotIdentity::for_catalog(Partition::Aws, &catalog),
+        &catalog,
+        &file,
+        &evidence,
+    )?;
     let (_, calendar) = exposure_calendar()?;
-    let assessment = assess_verified_lambda_exposure(Ok((&complete, &index)), &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete)?;
+    let assessment = assess_verified_lambda_exposure(
+        Ok((&complete, &index)),
+        &calendar,
+        parse_date("2031-04-05")?,
+        1,
+        ScopeOutcome::Complete,
+    )?;
     assert_eq!(assessment.report.coverage, ScopeOutcome::Partial);
     assert_eq!(assessment.report.status, LambdaExposureStatus::Incomplete);
     assert!(!assessment.report.absence_asserted);
     assert_eq!(assessment.report.exposures.len(), 1);
-    assert_eq!(assessment.report.exposures.first().map(|exposure| &exposure.function), Some(&target.resource_key()?));
-    assert_eq!(assessment.incomplete_references.as_slice(), &[index.results().get(1).cloned().ok_or("missing unresolved reference")?]);
+    assert_eq!(
+        assessment
+            .report
+            .exposures
+            .first()
+            .map(|exposure| &exposure.function),
+        Some(&target.resource_key()?)
+    );
+    assert_eq!(
+        assessment.incomplete_references.as_slice(),
+        &[index
+            .results()
+            .get(1)
+            .cloned()
+            .ok_or("missing unresolved reference")?]
+    );
     Ok(())
 }
 
@@ -463,8 +600,14 @@ fn assert_active_reference_content(
     let [outcome] = inventory.active_reference_section()?.entries() else {
         return Err("verified reference not retained".into());
     };
-    assert_eq!(outcome.resolution(), inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved);
-    assert_eq!(outcome.edge().map(|edge| (edge.from(), edge.to())), Some((source, target)));
+    assert_eq!(
+        outcome.resolution(),
+        inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
+    );
+    assert_eq!(
+        outcome.edge().map(|edge| (edge.from(), edge.to())),
+        Some((source, target))
+    );
     assert_eq!(inventory.live_resource_keys().len(), 2);
     Ok(())
 }
@@ -500,7 +643,10 @@ fn assert_stale_reference_rejected(
     observations.extend(observations_for_reference(&[target], &changed_reference)?);
     let evidence = entries(&observations);
     let file = committed_snapshot_with_references(&evidence, catalog.source_digest(), edges)?;
-    assert_eq!(inventory(catalog, &file, &evidence).err(), Some(SnapshotError::Incomplete));
+    assert_eq!(
+        inventory(catalog, &file, &evidence).err(),
+        Some(SnapshotError::Incomplete)
+    );
     Ok(())
 }
 
@@ -530,15 +676,18 @@ fn reference_edges_require_complete_sweep_scope_coverage() -> TestResult {
         &["model", "source"],
     )?;
     let edges = ReferenceSection::new(vec![edge])?;
-    let mut observations = observations_for_reference(&[source], &Reference::new(
-        ACCOUNT,
-        REGION,
-        LAMBDA_KIND,
-        RelationTargetMode::SelectedRootText,
-        &[],
-        "source-only",
-        &[LAMBDA_KIND],
-    )?)?;
+    let mut observations = observations_for_reference(
+        &[source],
+        &Reference::new(
+            ACCOUNT,
+            REGION,
+            LAMBDA_KIND,
+            RelationTargetMode::SelectedRootText,
+            &[],
+            "source-only",
+            &[LAMBDA_KIND],
+        )?,
+    )?;
     observations.extend(observations_for_reference(&[target], &reference)?);
     let evidence = entries(&observations);
     let catalog_bytes = catalog_bytes()?;
@@ -588,7 +737,10 @@ fn assert_generation_change_requires_reset(
     assert_ne!(current.generation(), replacement.generation());
     let mut index = ReferenceIndex::new(&[reference])?;
     index.replay(current)?;
-    assert!(matches!(index.replay(&replacement), Err(SnapshotError::GenerationMismatch)));
+    assert!(matches!(
+        index.replay(&replacement),
+        Err(SnapshotError::GenerationMismatch)
+    ));
     index.reset();
     index.replay(&replacement)?;
     assert!(index.is_bound_to(&replacement));
@@ -608,7 +760,16 @@ fn verified_consumer_rejects_a_reference_index_from_another_inventory() -> TestR
     let mut index = ReferenceIndex::new(&[target])?;
     index.replay(&first)?;
     let (_, calendar) = exposure_calendar()?;
-    assert!(matches!(assess_verified_lambda_exposure(Ok((&second, &index)), &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete), Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)));
+    assert!(matches!(
+        assess_verified_lambda_exposure(
+            Ok((&second, &index)),
+            &calendar,
+            parse_date("2031-04-05")?,
+            1,
+            ScopeOutcome::Complete
+        ),
+        Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)
+    ));
     Ok(())
 }
 
@@ -624,7 +785,13 @@ fn verified_complete_replay_can_assert_lambda_absence() -> TestResult {
     let mut index = ReferenceIndex::new(&[target])?;
     index.replay(&complete)?;
     let (_, calendar) = exposure_calendar()?;
-    let assessment = assess_verified_lambda_exposure(Ok((&complete, &index)), &calendar, parse_date("2031-04-05")?, 0, ScopeOutcome::Complete)?;
+    let assessment = assess_verified_lambda_exposure(
+        Ok((&complete, &index)),
+        &calendar,
+        parse_date("2031-04-05")?,
+        0,
+        ScopeOutcome::Complete,
+    )?;
     assert_eq!(assessment.report.status, LambdaExposureStatus::Complete);
     assert!(assessment.report.exposures.is_empty());
     assert!(assessment.report.absence_asserted);
@@ -641,11 +808,23 @@ fn empty_replay_retains_runtime_coverage_outcome() -> TestResult {
     let mut empty = ReferenceIndex::new(&[])?;
     empty.replay(&complete)?;
     for outcome in [ScopeOutcome::Failed, ScopeOutcome::Partial] {
-        let assessment = assess_verified_lambda_exposure(Ok((&complete, &empty)), &calendar, parse_date("2031-04-05")?, 1, outcome)?;
+        let assessment = assess_verified_lambda_exposure(
+            Ok((&complete, &empty)),
+            &calendar,
+            parse_date("2031-04-05")?,
+            1,
+            outcome,
+        )?;
         assert_eq!(assessment.report.coverage, outcome);
         assert!(!assessment.report.absence_asserted);
     }
-    let assessment = assess_verified_lambda_exposure(Ok((&complete, &empty)), &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete)?;
+    let assessment = assess_verified_lambda_exposure(
+        Ok((&complete, &empty)),
+        &calendar,
+        parse_date("2031-04-05")?,
+        1,
+        ScopeOutcome::Complete,
+    )?;
     assert_eq!(assessment.report.coverage, ScopeOutcome::Unobserved);
     assert!(!assessment.report.absence_asserted);
     Ok(())
@@ -661,9 +840,21 @@ fn retired_reference_cannot_assert_verified_absence() -> TestResult {
     let file = committed_snapshot_with_state(&evidence, catalog.source_digest(), Some(0), 7)?;
     let complete = inventory(&catalog, &file, &evidence)?;
     let mut index = ReferenceIndex::new(&[target])?;
-    replay_verified_snapshot(&mut index, &SnapshotIdentity::for_catalog(Partition::Aws, &catalog), &catalog, &file, &evidence)?;
+    replay_verified_snapshot(
+        &mut index,
+        &SnapshotIdentity::for_catalog(Partition::Aws, &catalog),
+        &catalog,
+        &file,
+        &evidence,
+    )?;
     let (_, calendar) = exposure_calendar()?;
-    let assessment = assess_verified_lambda_exposure(Ok((&complete, &index)), &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete)?;
+    let assessment = assess_verified_lambda_exposure(
+        Ok((&complete, &index)),
+        &calendar,
+        parse_date("2031-04-05")?,
+        1,
+        ScopeOutcome::Complete,
+    )?;
     assert_eq!(assessment.report.coverage, ScopeOutcome::Partial);
     assert!(assessment.report.exposures.is_empty());
     assert!(!assessment.report.absence_asserted);
@@ -680,17 +871,39 @@ fn retirement_after_resolution_requires_reset_and_cannot_reuse_success() -> Test
     let catalog = runtime_catalog(&catalog_bytes)?;
     let expected = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let first_file = committed_snapshot_with_state(&evidence, catalog.source_digest(), None, 7)?;
-    let retired_file = committed_snapshot_with_state(&evidence, catalog.source_digest(), Some(0), 8)?;
+    let retired_file =
+        committed_snapshot_with_state(&evidence, catalog.source_digest(), Some(0), 8)?;
     let retired = inventory(&catalog, &retired_file, &evidence)?;
     let mut index = ReferenceIndex::new(&[target])?;
     replay_verified_snapshot(&mut index, &expected, &catalog, &first_file, &evidence)?;
-    assert!(matches!(replay_verified_snapshot(&mut index, &expected, &catalog, &retired_file, &evidence), Err(SnapshotError::GenerationMismatch)));
-    assert!(matches!(assess_verified_lambda_exposure(Ok((&retired, &index)), &exposure_calendar()?.1, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete), Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)));
+    assert!(matches!(
+        replay_verified_snapshot(&mut index, &expected, &catalog, &retired_file, &evidence),
+        Err(SnapshotError::GenerationMismatch)
+    ));
+    assert!(matches!(
+        assess_verified_lambda_exposure(
+            Ok((&retired, &index)),
+            &exposure_calendar()?.1,
+            parse_date("2031-04-05")?,
+            1,
+            ScopeOutcome::Complete
+        ),
+        Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)
+    ));
     index.reset();
     replay_verified_snapshot(&mut index, &expected, &catalog, &retired_file, &evidence)?;
-    assert_eq!(index.results().first().map(|result| result.resolution()), Some(&Resolution::Unresolved));
+    assert_eq!(
+        index.results().first().map(|result| result.resolution()),
+        Some(&Resolution::Unresolved)
+    );
     let (_, calendar) = exposure_calendar()?;
-    let assessment = assess_verified_lambda_exposure(Ok((&retired, &index)), &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete)?;
+    let assessment = assess_verified_lambda_exposure(
+        Ok((&retired, &index)),
+        &calendar,
+        parse_date("2031-04-05")?,
+        1,
+        ScopeOutcome::Complete,
+    )?;
     assert_eq!(assessment.report.coverage, ScopeOutcome::Partial);
     assert!(!assessment.report.absence_asserted);
     Ok(())
@@ -709,18 +922,15 @@ fn incomplete_or_malformed_evidence_cannot_claim_a_complete_candidate_set() -> T
     let short_evidence = evidence.get(..1).ok_or("missing fixture entry")?;
     let mut index = ReferenceIndex::new(&[first])?;
     assert_eq!(
-        replay_verified_snapshot(
-            &mut index,
-            &expected,
-            &catalog,
-            &file,
-            short_evidence,
-        ),
+        replay_verified_snapshot(&mut index, &expected, &catalog, &file, short_evidence,),
         Err(SnapshotError::Incomplete),
     );
-    assert!(index.results().iter().all(|result| {
-        matches!(result.resolution(), Resolution::Pending)
-    }));
+    assert!(
+        index
+            .results()
+            .iter()
+            .all(|result| { matches!(result.resolution(), Resolution::Pending) })
+    );
     let duplicate = evidence.first().copied().ok_or("missing fixture entry")?;
     let duplicate_evidence = [duplicate; 2];
     assert!(inventory(&catalog, &file, &duplicate_evidence).is_err());
@@ -736,7 +946,10 @@ fn incomplete_or_malformed_evidence_cannot_claim_a_complete_candidate_set() -> T
 fn reference_count_above_the_public_bound_is_rejected() -> TestResult {
     let reference = endpoint("payments")?;
     let references = vec![reference; MAX_REFERENCES + 1];
-    assert_eq!(ReferenceIndex::new(&references).err(), Some(SnapshotError::Bound));
+    assert_eq!(
+        ReferenceIndex::new(&references).err(),
+        Some(SnapshotError::Bound)
+    );
     Ok(())
 }
 
@@ -748,30 +961,87 @@ fn complete_absence_after_success_does_not_reuse_exposure() -> TestResult {
     let expected = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let first_observations = observations(&[target])?;
     let first_evidence = entries(&first_observations);
-    let first_file = committed_snapshot_with_state(&first_evidence, catalog.source_digest(), None, 7)?;
+    let first_file =
+        committed_snapshot_with_state(&first_evidence, catalog.source_digest(), None, 7)?;
     let first_inventory = inventory(&catalog, &first_file, &first_evidence)?;
     let second_evidence = entries(&[]);
-    let second_file = committed_snapshot_with_state(&second_evidence, catalog.source_digest(), None, 8)?;
+    let second_file =
+        committed_snapshot_with_state(&second_evidence, catalog.source_digest(), None, 8)?;
     let second_inventory = inventory(&catalog, &second_file, &second_evidence)?;
     let mut index = ReferenceIndex::new(&[target])?;
-    replay_verified_snapshot(&mut index, &expected, &catalog, &first_file, &first_evidence)?;
+    replay_verified_snapshot(
+        &mut index,
+        &expected,
+        &catalog,
+        &first_file,
+        &first_evidence,
+    )?;
     let (_, calendar) = exposure_calendar()?;
-    let first = assess_verified_lambda_exposure(Ok((&first_inventory, &index)), &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete)?;
+    let first = assess_verified_lambda_exposure(
+        Ok((&first_inventory, &index)),
+        &calendar,
+        parse_date("2031-04-05")?,
+        1,
+        ScopeOutcome::Complete,
+    )?;
     assert_eq!(first.report.status, LambdaExposureStatus::Complete);
     assert_eq!(first.report.coverage, ScopeOutcome::Complete);
     assert_eq!(first.report.exposures.len(), 1);
-    assert_eq!(first.report.exposures.first().map(|exposure| &exposure.function), Some(&target.resource_key()?));
-    assert!(matches!(assess_verified_lambda_exposure(Ok((&second_inventory, &index)), &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete), Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)));
+    assert_eq!(
+        first
+            .report
+            .exposures
+            .first()
+            .map(|exposure| &exposure.function),
+        Some(&target.resource_key()?)
+    );
+    assert!(matches!(
+        assess_verified_lambda_exposure(
+            Ok((&second_inventory, &index)),
+            &calendar,
+            parse_date("2031-04-05")?,
+            1,
+            ScopeOutcome::Complete
+        ),
+        Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)
+    ));
     index.reset();
-    replay_verified_snapshot(&mut index, &expected, &catalog, &second_file, &second_evidence)?;
-    let after_absence = assess_verified_lambda_exposure(Ok((&second_inventory, &index)), &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete)?;
-    assert_eq!(after_absence.report.status, LambdaExposureStatus::Incomplete);
-    assert_eq!(index.results().first().map(|result| result.resolution()), Some(&Resolution::Unresolved));
-    assert!(first.report.exposures.iter().all(|exposure| after_absence.report.exposures.iter().all(|current| current.function != exposure.function)));
+    replay_verified_snapshot(
+        &mut index,
+        &expected,
+        &catalog,
+        &second_file,
+        &second_evidence,
+    )?;
+    let after_absence = assess_verified_lambda_exposure(
+        Ok((&second_inventory, &index)),
+        &calendar,
+        parse_date("2031-04-05")?,
+        1,
+        ScopeOutcome::Complete,
+    )?;
+    assert_eq!(
+        after_absence.report.status,
+        LambdaExposureStatus::Incomplete
+    );
+    assert_eq!(
+        index.results().first().map(|result| result.resolution()),
+        Some(&Resolution::Unresolved)
+    );
+    assert!(first.report.exposures.iter().all(|exposure| {
+        after_absence
+            .report
+            .exposures
+            .iter()
+            .all(|current| current.function != exposure.function)
+    }));
     assert_eq!(after_absence.report.coverage, ScopeOutcome::Partial);
     assert!(after_absence.report.exposures.is_empty());
     assert!(!after_absence.report.absence_asserted);
-    assert_eq!(after_absence.incomplete_references.as_slice(), index.results());
+    assert_eq!(
+        after_absence.incomplete_references.as_slice(),
+        index.results()
+    );
     Ok(())
 }
 
@@ -787,10 +1057,15 @@ fn duplicate_references_preserve_order_and_share_verified_candidates() -> TestRe
     let complete = inventory(&catalog, &file, &evidence)?;
     let mut index = ReferenceIndex::new(&[first, second, first])?;
     index.replay(&complete)?;
-    let [a, b, c] = index.results() else { return Err("replay lost a reference".into()) };
+    let [a, b, c] = index.results() else {
+        return Err("replay lost a reference".into());
+    };
     assert_eq!(a.reference(), first);
     assert_eq!(a.resolution(), &Resolution::Resolved(first.resource_key()?));
-    assert_eq!(b.resolution(), &Resolution::Resolved(second.resource_key()?));
+    assert_eq!(
+        b.resolution(),
+        &Resolution::Resolved(second.resource_key()?)
+    );
     assert_eq!(a, c);
     Ok(())
 }
@@ -803,26 +1078,79 @@ fn generation_change_requires_reset_and_replaces_prior_results() -> TestResult {
     let catalog = runtime_catalog(&catalog_bytes)?;
     let first_observations = observations(&[target, replacement])?;
     let first_evidence = entries(&first_observations);
-    let first_file = committed_snapshot_with_state(&first_evidence, catalog.source_digest(), None, 7)?;
+    let first_file =
+        committed_snapshot_with_state(&first_evidence, catalog.source_digest(), None, 7)?;
     let first = inventory(&catalog, &first_file, &first_evidence)?;
     let second_observations = observations(&[replacement])?;
     let second_evidence = entries(&second_observations);
-    let second_file = committed_snapshot_with_state(&second_evidence, catalog.source_digest(), None, 8)?;
+    let second_file =
+        committed_snapshot_with_state(&second_evidence, catalog.source_digest(), None, 8)?;
     let second = inventory(&catalog, &second_file, &second_evidence)?;
     let mut index = ReferenceIndex::new(&[target, replacement])?;
     let expected = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
-    replay_verified_snapshot(&mut index, &expected, &catalog, &first_file, &first_evidence)?;
-    assert_consumer_report(&first, &index, &[target, replacement], ScopeOutcome::Complete)?;
-    assert!(matches!(replay_verified_snapshot(&mut index, &expected, &catalog, &second_file, &second_evidence), Err(SnapshotError::GenerationMismatch)));
+    replay_verified_snapshot(
+        &mut index,
+        &expected,
+        &catalog,
+        &first_file,
+        &first_evidence,
+    )?;
+    assert_consumer_report(
+        &first,
+        &index,
+        &[target, replacement],
+        ScopeOutcome::Complete,
+    )?;
+    assert!(matches!(
+        replay_verified_snapshot(
+            &mut index,
+            &expected,
+            &catalog,
+            &second_file,
+            &second_evidence
+        ),
+        Err(SnapshotError::GenerationMismatch)
+    ));
     let (_, calendar) = exposure_calendar()?;
-    assert!(matches!(assess_verified_lambda_exposure(Ok((&second, &index)), &calendar, parse_date("2031-04-05")?, 1, ScopeOutcome::Complete), Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)));
-    assert_consumer_report(&first, &index, &[target, replacement], ScopeOutcome::Complete)?;
+    assert!(matches!(
+        assess_verified_lambda_exposure(
+            Ok((&second, &index)),
+            &calendar,
+            parse_date("2031-04-05")?,
+            1,
+            ScopeOutcome::Complete
+        ),
+        Err(LambdaReplayAssessmentError::ReplayInventoryMismatch)
+    ));
+    assert_consumer_report(
+        &first,
+        &index,
+        &[target, replacement],
+        ScopeOutcome::Complete,
+    )?;
     index.reset();
     assert_eq!(index.pending_count(), 2);
-    assert!(index.results().iter().all(|result| matches!(result.resolution(), Resolution::Pending)));
-    replay_verified_snapshot(&mut index, &expected, &catalog, &second_file, &second_evidence)?;
-    assert_eq!(index.results().first().map(|result| result.resolution()), Some(&Resolution::Unresolved));
-    assert_eq!(index.results().get(1).map(|result| result.resolution()), Some(&Resolution::Resolved(replacement.resource_key()?)));
+    assert!(
+        index
+            .results()
+            .iter()
+            .all(|result| matches!(result.resolution(), Resolution::Pending))
+    );
+    replay_verified_snapshot(
+        &mut index,
+        &expected,
+        &catalog,
+        &second_file,
+        &second_evidence,
+    )?;
+    assert_eq!(
+        index.results().first().map(|result| result.resolution()),
+        Some(&Resolution::Unresolved)
+    );
+    assert_eq!(
+        index.results().get(1).map(|result| result.resolution()),
+        Some(&Resolution::Resolved(replacement.resource_key()?))
+    );
     assert_consumer_report(&second, &index, &[replacement], ScopeOutcome::Complete)?;
     Ok(())
 }

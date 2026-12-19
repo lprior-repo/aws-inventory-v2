@@ -54,14 +54,9 @@ pub(super) fn is_rendered_pdf(bytes: &[u8]) -> bool {
     let Some(xref_table) = before_eof.get(offset..trailer_start) else {
         return false;
     };
-    let has_valid_xref = valid_xref_table(bytes, xref_table, size)
-        && xref_table.starts_with(b"xref\n0 ");
-    decision::pdf_structure_is_present(
-        true,
-        has_valid_xref,
-        true,
-        before_eof.len() < bytes.len(),
-    )
+    let has_valid_xref =
+        valid_xref_table(bytes, xref_table, size) && xref_table.starts_with(b"xref\n0 ");
+    decision::pdf_structure_is_present(true, has_valid_xref, true, before_eof.len() < bytes.len())
 }
 
 fn valid_pdf_trailer(trailer: &[u8], prefix_len: usize) -> Option<usize> {
@@ -72,7 +67,11 @@ fn valid_pdf_trailer(trailer: &[u8], prefix_len: usize) -> Option<usize> {
 }
 
 fn valid_xref_table(bytes: &[u8], table: &[u8], size: usize) -> bool {
-    if !decision::xref_size_fits(size, bytes.len()) || size < 6 || !size.is_multiple_of(2) || size > 132 {
+    if !decision::xref_size_fits(size, bytes.len())
+        || size < 6
+        || !size.is_multiple_of(2)
+        || size > 132
+    {
         return false;
     }
     let Ok(table) = std::str::from_utf8(table) else {
@@ -113,9 +112,7 @@ fn valid_xref_table(bytes: &[u8], table: &[u8], size: usize) -> bool {
             let Some(entry) = line.get(10..) else {
                 return false;
             };
-            if !offset_text.bytes().all(|byte| byte.is_ascii_digit())
-                || entry != " 00000 n "
-            {
+            if !offset_text.bytes().all(|byte| byte.is_ascii_digit()) || entry != " 00000 n " {
                 return false;
             }
             let Ok(offset) = offset_text.parse::<usize>() else {
@@ -139,7 +136,12 @@ fn validate_writer_objects(bytes: &[u8], offsets: &[usize]) -> bool {
         return false;
     };
     let page_count = object_count / 2;
-    if page_count == 0 || page_count.checked_mul(2).and_then(|count| count.checked_add(3)) != Some(offsets.len()) {
+    if page_count == 0
+        || page_count
+            .checked_mul(2)
+            .and_then(|count| count.checked_add(3))
+            != Some(offsets.len())
+    {
         return false;
     }
     let Some(catalog_offset) = offsets.first().copied() else {
@@ -172,16 +174,15 @@ fn validate_writer_objects(bytes: &[u8], offsets: &[usize]) -> bool {
 }
 
 fn valid_pages_body(body: &[u8], page_count: usize) -> bool {
-    let Some(capacity) = page_count.checked_mul(12).and_then(|value| value.checked_add(64)) else {
+    let Some(capacity) = page_count
+        .checked_mul(12)
+        .and_then(|value| value.checked_add(64))
+    else {
         return false;
     };
     let mut expected = String::new();
     if expected.try_reserve_exact(capacity).is_err()
-        || write!(
-            &mut expected,
-            "<< /Type /Pages /Count {page_count} /Kids ["
-        )
-        .is_err()
+        || write!(&mut expected, "<< /Type /Pages /Count {page_count} /Kids [").is_err()
     {
         return false;
     }
@@ -236,7 +237,8 @@ fn valid_page_pair(bytes: &[u8], offsets: &[usize], index: usize) -> bool {
 }
 
 fn valid_content_body(body: &[u8]) -> bool {
-    let Some(separator) = body.windows(b"\nstream\n".len())
+    let Some(separator) = body
+        .windows(b"\nstream\n".len())
         .position(|window| window == b"\nstream\n")
     else {
         return false;
@@ -356,7 +358,10 @@ fn pdf_literal_end(literal: &[u8]) -> Option<usize> {
             b'(' => return None,
             b')' => return Some(position),
             b'\\' => {
-                let escaped = position.checked_add(1).and_then(|index| literal.get(index)).copied()?;
+                let escaped = position
+                    .checked_add(1)
+                    .and_then(|index| literal.get(index))
+                    .copied()?;
                 if (b'0'..=b'7').contains(&escaped) {
                     let end = position.checked_add(4)?;
                     let octal = literal.get(position.checked_add(1)?..end)?;
@@ -385,7 +390,8 @@ fn object_body(bytes: &[u8], offset: usize, object_id: usize) -> Option<&[u8]> {
     let separator = remainder.iter().position(|byte| *byte == b' ')?;
     let header_len = separator.checked_add(b" 0 obj\n".len())?;
     let body = remainder.get(header_len..)?;
-    let end = body.windows(b"\nendobj\n".len())
+    let end = body
+        .windows(b"\nendobj\n".len())
         .position(|window| window == b"\nendobj\n")?;
     body.get(..end)
 }
@@ -415,17 +421,24 @@ fn is_object_header(bytes: &[u8], offset: usize, object_id: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::is_rendered_pdf;
-    use crate::report::pdf::{encode::encode_document, paginate, MAX_PDF_BYTES};
+    use crate::report::pdf::{MAX_PDF_BYTES, encode::encode_document, paginate};
     use std::error::Error;
 
     #[test]
-    fn accepts_writer_output_and_rejects_invalid_structure_boundaries() -> Result<(), Box<dyn Error>> {
+    fn accepts_writer_output_and_rejects_invalid_structure_boundaries() -> Result<(), Box<dyn Error>>
+    {
         let lines = ["safe".to_owned()];
         let pages = paginate(&lines)?;
         let pdf = encode_document(&pages, MAX_PDF_BYTES)?;
         assert!(is_rendered_pdf(&pdf));
-        assert!(pdf.windows(b"xref\n0 ".len()).any(|window| window == b"xref\n0 "));
-        assert!(pdf.windows(b"trailer\n<< /Size ".len()).any(|window| window == b"trailer\n<< /Size "));
+        assert!(
+            pdf.windows(b"xref\n0 ".len())
+                .any(|window| window == b"xref\n0 ")
+        );
+        assert!(
+            pdf.windows(b"trailer\n<< /Size ".len())
+                .any(|window| window == b"trailer\n<< /Size ")
+        );
         let missing_eof = pdf
             .strip_suffix(b"%%EOF\n")
             .ok_or_else(|| std::io::Error::other("missing expected EOF marker"))?;

@@ -5,7 +5,9 @@ use crate::{
     inventory_seed::{SeedError, command::directory, load_labeled},
 };
 use inventory_core::{
-    catalog::runtime::{BindingSource, ExecutionBranch, PlanPurpose, PlanScope, ReviewDisposition, RuntimeCatalog},
+    catalog::runtime::{
+        BindingSource, ExecutionBranch, PlanPurpose, PlanScope, ReviewDisposition, RuntimeCatalog,
+    },
     inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,8 +62,11 @@ impl Coverage {
     ) -> Result<(), HarnessError> {
         let expected = super::oracle_keys(&super::read_text(oracle)?)?;
         let selection = super::coverage_status::Selection::default();
-        let work = oracle.parent().ok_or_else(|| HarnessError::invalid("oracle path has no work directory"))?;
-        self.report(database, work, &expected, selection, home_region).await
+        let work = oracle
+            .parent()
+            .ok_or_else(|| HarnessError::invalid("oracle path has no work directory"))?;
+        self.report(database, work, &expected, selection, home_region)
+            .await
     }
 
     pub async fn verify_scope_coverage_for_sweep(
@@ -72,17 +77,34 @@ impl Coverage {
         let selection = super::coverage_status::Selection::default();
         let contexts = report::scope_contexts(input.database, input.sweep).await?;
         let obligations = self.scope_obligations(
-            &expected, selection, input.home_region, &contexts, input.enabled_regions,
+            &expected,
+            selection,
+            input.home_region,
+            &contexts,
+            input.enabled_regions,
         )?;
-        let mut evidence = self.report_with_obligations(
-            input.database, &expected, obligations, selection, input.sweep,
-        ).await?;
+        let mut evidence = self
+            .report_with_obligations(
+                input.database,
+                &expected,
+                obligations,
+                selection,
+                input.sweep,
+            )
+            .await?;
         report::validate_child_scope_expectations(
-            input.database, input.sweep, input.reported_child_census,
-        ).await?;
-        self.publish_evidence(input.work, selection, &mut evidence).await?;
+            input.database,
+            input.sweep,
+            input.reported_child_census,
+        )
+        .await?;
+        self.publish_evidence(input.work, selection, &mut evidence)
+            .await?;
         super::coverage_status::publish_strict(
-            &input.work.join("coverage-status.report"), &self.callable, &evidence, selection,
+            &input.work.join("coverage-status.report"),
+            &self.callable,
+            &evidence,
+            selection,
         )
     }
     pub(super) async fn publish_evidence(
@@ -93,7 +115,10 @@ impl Coverage {
     ) -> Result<(), HarnessError> {
         self.rejected(&super::read_text(&work.join("seed-matrix.tsv"))?, evidence)?;
         super::coverage_status::publish(
-            &work.join("coverage-status.report"), &self.callable, evidence, selection,
+            &work.join("coverage-status.report"),
+            &self.callable,
+            evidence,
+            selection,
         )
     }
     pub(super) fn scope_obligations(
@@ -107,56 +132,88 @@ impl Coverage {
         let expected_operations: BTreeSet<_> = if selection.requested.is_empty() {
             self.scope_plans.keys().cloned().collect()
         } else {
-            expected.keys()
+            expected
+                .keys()
                 .filter_map(|kind| self.callable.get(kind))
-                .flatten().cloned().collect()
+                .flatten()
+                .cloned()
+                .collect()
         };
         if expected_operations.is_empty() {
-            return Err(HarnessError::invalid("oracle has no callable scope obligations"));
+            return Err(HarnessError::invalid(
+                "oracle has no callable scope obligations",
+            ));
         }
-        let planned: BTreeSet<_> = self.scope_plans.keys()
+        let planned: BTreeSet<_> = self
+            .scope_plans
+            .keys()
             .filter(|operation| expected_operations.contains(*operation))
-            .cloned().collect();
+            .cloned()
+            .collect();
         if planned != expected_operations {
-            return Err(HarnessError::invalid("callable oracle operation lacks independent scope plan"));
+            return Err(HarnessError::invalid(
+                "callable oracle operation lacks independent scope plan",
+            ));
         }
-        let operations: BTreeSet<_> = planned.into_iter()
-            .filter(|operation| selection.includes(operation)).collect();
+        let operations: BTreeSet<_> = planned
+            .into_iter()
+            .filter(|operation| selection.includes(operation))
+            .collect();
         if operations.is_empty() {
-            return Err(HarnessError::invalid("selection contains no planned callable scope obligations"));
+            return Err(HarnessError::invalid(
+                "selection contains no planned callable scope obligations",
+            ));
         }
-        operations.into_iter().try_fold(BTreeMap::new(), |mut obligations, operation| {
-            let scopes = obligations.entry(operation.clone()).or_insert_with(BTreeSet::new);
-            let plans = self.scope_plans.get(&operation).ok_or_else(|| {
-                HarnessError::invalid(format!("callable operation has no planned scopes: {operation}"))
-            })?;
-            let accounts: BTreeSet<_> = sweep_contexts.iter()
-                .map(|(account, _)| account.clone())
-                .chain(expected.values().flatten().map(|(account, _, _)| account.clone()))
-                .collect();
-            if accounts.is_empty() {
-                return Err(HarnessError::invalid(format!("oracle identities absent for {operation}")));
-            }
-            if plans.iter().any(|plan| plan.scope == PlanScope::Region) {
-                if enabled_regions.is_empty() {
-                    return Err(HarnessError::invalid("validated enabled-region universe is empty"));
-                }
-                enabled_regions.iter().try_for_each(|region| {
-                    inventory_core::inventory::RegionId::parse(region)
-                        .map(|_| ())
-                        .map_err(scope_error("validated enabled region"))
+        operations
+            .into_iter()
+            .try_fold(BTreeMap::new(), |mut obligations, operation| {
+                let scopes = obligations
+                    .entry(operation.clone())
+                    .or_insert_with(BTreeSet::new);
+                let plans = self.scope_plans.get(&operation).ok_or_else(|| {
+                    HarnessError::invalid(format!(
+                        "callable operation has no planned scopes: {operation}"
+                    ))
                 })?;
-            }
-            for plan in plans {
-                for account in &accounts {
-                    insert_planned_scopes(scopes, plan, account, enabled_regions, home_region)?;
+                let accounts: BTreeSet<_> = sweep_contexts
+                    .iter()
+                    .map(|(account, _)| account.clone())
+                    .chain(
+                        expected
+                            .values()
+                            .flatten()
+                            .map(|(account, _, _)| account.clone()),
+                    )
+                    .collect();
+                if accounts.is_empty() {
+                    return Err(HarnessError::invalid(format!(
+                        "oracle identities absent for {operation}"
+                    )));
                 }
-            }
-            if scopes.is_empty() {
-                return Err(HarnessError::invalid(format!("callable operation has no applicable scope context: {operation}")));
-            }
-            Ok(obligations)
-        })
+                if plans.iter().any(|plan| plan.scope == PlanScope::Region) {
+                    if enabled_regions.is_empty() {
+                        return Err(HarnessError::invalid(
+                            "validated enabled-region universe is empty",
+                        ));
+                    }
+                    enabled_regions.iter().try_for_each(|region| {
+                        inventory_core::inventory::RegionId::parse(region)
+                            .map(|_| ())
+                            .map_err(scope_error("validated enabled region"))
+                    })?;
+                }
+                for plan in plans {
+                    for account in &accounts {
+                        insert_planned_scopes(scopes, plan, account, enabled_regions, home_region)?;
+                    }
+                }
+                if scopes.is_empty() {
+                    return Err(HarnessError::invalid(format!(
+                        "callable operation has no applicable scope context: {operation}"
+                    )));
+                }
+                Ok(obligations)
+            })
     }
 }
 
@@ -168,7 +225,8 @@ fn insert_planned_scopes(
     home_region: &str,
 ) -> Result<(), HarnessError> {
     match plan.scope {
-        PlanScope::Region => enabled_regions.iter()
+        PlanScope::Region => enabled_regions
+            .iter()
             .filter(|region| region.as_str() != "global")
             .try_for_each(|region| {
                 scopes.insert(make_scope(plan, account, region)?);
@@ -189,15 +247,20 @@ fn make_scope(plan: &ScopePlan, account: &str, region: &str) -> Result<ScopeKey,
     let account = AccountId::parse(account).map_err(scope_error("oracle account"))?;
     let region = Region::parse(region).map_err(scope_error("planned region"))?;
     let service = ServiceId::parse(&plan.service).map_err(scope_error("catalog service"))?;
-    let operation = OperationId::parse(&plan.operation).map_err(scope_error("catalog operation"))?;
+    let operation =
+        OperationId::parse(&plan.operation).map_err(scope_error("catalog operation"))?;
     let scope = ScopeKey::new(account, region, service, operation, None)
         .map_err(scope_error("planned scope"))?;
     plan.branch.as_ref().map_or(Ok(scope.clone()), |branch| {
-        scope.with_branch(branch.clone()).map_err(scope_error("planned branch"))
+        scope
+            .with_branch(branch.clone())
+            .map_err(scope_error("planned branch"))
     })
 }
 
-fn scope_error(label: &'static str) -> impl FnOnce(inventory_core::inventory::InventoryError) -> HarnessError {
+fn scope_error(
+    label: &'static str,
+) -> impl FnOnce(inventory_core::inventory::InventoryError) -> HarnessError {
     move |error| HarnessError::invalid(format!("{label}: {error}"))
 }
 
@@ -256,7 +319,10 @@ fn recipe_kinds(
 }
 
 fn scope_plans(catalog: &RuntimeCatalog<'_>) -> BTreeMap<String, Vec<ScopePlan>> {
-    catalog.plans().iter().filter(|plan| matches!(plan.purpose(), PlanPurpose::Enumeration))
+    catalog
+        .plans()
+        .iter()
+        .filter(|plan| matches!(plan.purpose(), PlanPurpose::Enumeration))
         .fold(BTreeMap::new(), |mut plans, plan| {
             if plan.branches().is_empty() {
                 add_root_scope_plan(&mut plans, plan, None);
@@ -274,11 +340,16 @@ fn add_root_scope_plan(
     plan: &inventory_core::catalog::runtime::CallablePlan<'_>,
     branch: Option<&ExecutionBranch>,
 ) {
-    if plan.effective_bindings(branch).any(|binding| dependent(&binding.source)) {
+    if plan
+        .effective_bindings(branch)
+        .any(|binding| dependent(&binding.source))
+    {
         return;
     }
     add_scope_plan(
-        plans, plan.service_name(), plan.operation_name(),
+        plans,
+        plan.service_name(),
+        plan.operation_name(),
         branch.map_or(plan.scope(), |branch| branch.scope),
         branch.map(|branch| branch.discriminator.as_ref()),
     );
@@ -312,12 +383,15 @@ fn add_scope_plan(
     scope: PlanScope,
     branch: Option<&str>,
 ) {
-    plans.entry(format!("{service}:{operation}")).or_default().push(ScopePlan {
-        service: service.to_owned(),
-        operation: operation.to_owned(),
-        scope,
-        branch: branch.map(str::to_owned),
-    });
+    plans
+        .entry(format!("{service}:{operation}"))
+        .or_default()
+        .push(ScopePlan {
+            service: service.to_owned(),
+            operation: operation.to_owned(),
+            scope,
+            branch: branch.map(str::to_owned),
+        });
 }
 
 fn callable_kinds(catalog: &RuntimeCatalog<'_>) -> Plans {

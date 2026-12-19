@@ -4,20 +4,18 @@ use inventory_assessment::iac::cdk_assembly::ArtifactFile;
 use inventory_assessment::iac::git_source::{
     SourceKey, SourceKind, SourceProvenance, parse_source_provenance,
 };
-use inventory_assessment::iac::pulumi_export::{
-    PulumiProviderReference, parse_pulumi_export,
-};
+use inventory_assessment::iac::pulumi_export::{PulumiProviderReference, parse_pulumi_export};
 use inventory_assessment::iac::pulumi_matching::{
-    PulumiInventoryCandidates, PulumiProviderScope, PulumiResourceMatch,
-    PulumiUnresolvedReason, match_pulumi_export, match_pulumi_export_with_candidates,
+    PulumiInventoryCandidates, PulumiProviderScope, PulumiResourceMatch, PulumiUnresolvedReason,
+    match_pulumi_export, match_pulumi_export_with_candidates,
 };
 use inventory_assessment::iac::source_association::{
     DeclarationAssociation, PulumiAssociationError, PulumiMatchContext,
     try_visit_pulumi_matches_with, visit_pulumi_matches, visit_pulumi_matches_with_candidates,
 };
+use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::snapshot::s05::Endpoint;
 use inventory_core::inventory::ResourceKey;
-use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
 use inventory_core::inventory::{AccountId, Region};
 
 #[path = "aii10/support.rs"]
@@ -36,14 +34,18 @@ const REVISION: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER_REVISION: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const ARTIFACT_PATH: &str = "captures/pulumi-export.json";
 
-fn provider_reference() -> Result<PulumiProviderReference, inventory_assessment::iac::pulumi_export::PulumiError> {
+fn provider_reference()
+-> Result<PulumiProviderReference, inventory_assessment::iac::pulumi_export::PulumiError> {
     PulumiProviderReference::parse(PROVIDER)
 }
 
 fn export(
     resource_type: &str,
     id: Option<&str>,
-) -> Result<inventory_assessment::iac::pulumi_export::PulumiExport, inventory_assessment::iac::pulumi_export::PulumiError> {
+) -> Result<
+    inventory_assessment::iac::pulumi_export::PulumiExport,
+    inventory_assessment::iac::pulumi_export::PulumiError,
+> {
     let identity = id.map_or_else(String::new, |value| format!(r#", "id":"{value}""#));
     let urn = format!("urn:pulumi:dev::proj::{resource_type}::bucket");
     let bytes = format!(
@@ -78,11 +80,16 @@ fn provider_scope<'a>(
     account: &'a AccountId,
     region: &'a Region,
 ) -> [PulumiProviderScope<'a>; 1] {
-    [PulumiProviderScope { provider, account, region }]
+    [PulumiProviderScope {
+        provider,
+        account,
+        region,
+    }]
 }
 
 #[test]
-fn exact_physical_id_links_verified_inventory_through_production_consumer() -> Result<(), Box<dyn Error>> {
+fn exact_physical_id_links_verified_inventory_through_production_consumer()
+-> Result<(), Box<dyn Error>> {
     let parsed = parse_pulumi_export(EXPORT)?;
     let [resource] = parsed.resources() else {
         return Err("expected one Pulumi declaration".into());
@@ -92,14 +99,18 @@ fn exact_physical_id_links_verified_inventory_through_production_consumer() -> R
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
     let scopes = provider_scope(&provider, &account, &region);
-    let provenance = parse_source_provenance(REPOSITORY, REVISION, ARTIFACT_PATH, SourceKind::Pulumi)?;
+    let provenance =
+        parse_source_provenance(REPOSITORY, REVISION, ARTIFACT_PATH, SourceKind::Pulumi)?;
     let expected_source = expected_source_key();
     with_graph("bucket-1", |graph| {
         let mut visits = 0usize;
         let mut source_linked = false;
         let mut identity_linked = false;
         visit_pulumi_matches(
-            ArtifactFile { path: ARTIFACT_PATH, bytes: EXPORT },
+            ArtifactFile {
+                path: ARTIFACT_PATH,
+                bytes: EXPORT,
+            },
             REPOSITORY,
             REVISION,
             Some(&provenance),
@@ -147,7 +158,12 @@ fn candidate_rows() -> Result<[ResourceKey; 5], Box<dyn Error>> {
     Ok([
         candidate_key("210987654321", "us-east-1", KIND, "bucket-1")?,
         candidate_key("123456789012", "us-west-2", KIND, "bucket-1")?,
-        candidate_key("123456789012", "us-east-1", "aws::ec2::Instance", "bucket-1")?,
+        candidate_key(
+            "123456789012",
+            "us-east-1",
+            "aws::ec2::Instance",
+            "bucket-1",
+        )?,
         candidate_key("123456789012", "us-east-1", KIND, "bucket-1")?,
         candidate_key("123456789012", "us-east-1", KIND, "bucket-10")?,
     ])
@@ -172,11 +188,18 @@ fn assert_pre_admission_candidate_decoy(
     let mut visits = 0usize;
     let mut exact_linked = false;
     visit_pulumi_matches_with_candidates(
-        ArtifactFile { path: ARTIFACT_PATH, bytes: EXPORT },
+        ArtifactFile {
+            path: ARTIFACT_PATH,
+            bytes: EXPORT,
+        },
         REPOSITORY,
         REVISION,
         Some(provenance),
-        PulumiMatchContext { graph, candidates, provider_scopes: scopes },
+        PulumiMatchContext {
+            graph,
+            candidates,
+            provider_scopes: scopes,
+        },
         |(association, matched)| {
             visits += 1;
             exact_linked = matches!(association,
@@ -202,11 +225,18 @@ fn assert_candidate_source_unknown(
     let mut visits = 0usize;
     let mut source_unknown_and_linked = false;
     visit_pulumi_matches_with_candidates(
-        ArtifactFile { path: ARTIFACT_PATH, bytes: EXPORT },
+        ArtifactFile {
+            path: ARTIFACT_PATH,
+            bytes: EXPORT,
+        },
         REPOSITORY,
         REVISION,
         Some(provenance),
-        PulumiMatchContext { graph, candidates, provider_scopes: scopes },
+        PulumiMatchContext {
+            graph,
+            candidates,
+            provider_scopes: scopes,
+        },
         |(association, matched)| {
             visits += 1;
             source_unknown_and_linked = matches!(association,
@@ -236,11 +266,18 @@ fn assert_candidate_neighbor_is_unresolved(
     let mut visits = 0usize;
     let mut linked = false;
     visit_pulumi_matches_with_candidates(
-        ArtifactFile { path: ARTIFACT_PATH, bytes: NEIGHBOR_EXPORT },
+        ArtifactFile {
+            path: ARTIFACT_PATH,
+            bytes: NEIGHBOR_EXPORT,
+        },
         REPOSITORY,
         REVISION,
         None,
-        PulumiMatchContext { graph, candidates, provider_scopes: scopes },
+        PulumiMatchContext {
+            graph,
+            candidates,
+            provider_scopes: scopes,
+        },
         |(_, matched)| {
             visits += 1;
             linked = matches!(matched, PulumiResourceMatch::Linked { .. });
@@ -259,12 +296,19 @@ fn pre_admission_candidates_require_exact_account_region_and_kind_through_both_e
     let region = Region::parse("us-east-1")?;
     let scopes = provider_scope(&provider, &account, &region);
     let [wrong_account, wrong_region, wrong_kind, exact, neighbor] = candidate_rows()?;
-    let exact_source = parse_source_provenance(REPOSITORY, REVISION, ARTIFACT_PATH, SourceKind::Pulumi)?;
+    let exact_source =
+        parse_source_provenance(REPOSITORY, REVISION, ARTIFACT_PATH, SourceKind::Pulumi)?;
     let wrong_repository = parse_source_provenance(
-        "https://example.com/other-inventory", REVISION, ARTIFACT_PATH, SourceKind::Pulumi,
+        "https://example.com/other-inventory",
+        REVISION,
+        ARTIFACT_PATH,
+        SourceKind::Pulumi,
     )?;
     let wrong_revision = parse_source_provenance(
-        REPOSITORY, OTHER_REVISION, ARTIFACT_PATH, SourceKind::Pulumi,
+        REPOSITORY,
+        OTHER_REVISION,
+        ARTIFACT_PATH,
+        SourceKind::Pulumi,
     )?;
     with_graph("bucket-1", |graph| {
         for decoy in [wrong_account, wrong_region, wrong_kind] {
@@ -279,30 +323,20 @@ fn pre_admission_candidates_require_exact_account_region_and_kind_through_both_e
         }
         let rows = [exact.clone(), neighbor.clone()];
         let candidates = PulumiInventoryCandidates::from_pre_admission(&rows)?;
-        assert_candidate_source_unknown(
-            &wrong_repository,
-            graph,
-            candidates,
-            &scopes,
-            &exact,
-        )?;
-        assert_candidate_source_unknown(
-            &wrong_revision,
-            graph,
-            candidates,
-            &scopes,
-            &exact,
-        )
+        assert_candidate_source_unknown(&wrong_repository, graph, candidates, &scopes, &exact)?;
+        assert_candidate_source_unknown(&wrong_revision, graph, candidates, &scopes, &exact)
     })
 }
 
 #[test]
-fn linked_then_unknown_export_emits_unresolved_then_recovers_without_stale_match() -> Result<(), Box<dyn Error>> {
+fn linked_then_unknown_export_emits_unresolved_then_recovers_without_stale_match()
+-> Result<(), Box<dyn Error>> {
     let provider = provider_reference()?;
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
     let scopes = provider_scope(&provider, &account, &region);
-    let provenance = parse_source_provenance(REPOSITORY, REVISION, ARTIFACT_PATH, SourceKind::Pulumi)?;
+    let provenance =
+        parse_source_provenance(REPOSITORY, REVISION, ARTIFACT_PATH, SourceKind::Pulumi)?;
     with_graph("bucket-1", |graph| {
         assert_single_linked_consumer(EXPORT, &provenance, graph, &scopes)?;
         assert_single_unknown_consumer(UNKNOWN_EXPORT, &provenance, graph, &scopes)?;
@@ -319,7 +353,10 @@ fn assert_single_unknown_consumer(
     let mut visits = 0usize;
     let mut unresolved = false;
     visit_pulumi_matches(
-        ArtifactFile { path: ARTIFACT_PATH, bytes },
+        ArtifactFile {
+            path: ARTIFACT_PATH,
+            bytes,
+        },
         REPOSITORY,
         REVISION,
         Some(provenance),
@@ -327,11 +364,13 @@ fn assert_single_unknown_consumer(
         scopes,
         |(_, matched)| {
             visits += 1;
-            unresolved = matches!(matched,
+            unresolved = matches!(
+                matched,
                 PulumiResourceMatch::Unresolved {
                     reason: PulumiUnresolvedReason::UnknownId,
                     ..
-                });
+                }
+            );
         },
     )?;
     assert_eq!(visits, 1);
@@ -348,7 +387,10 @@ fn assert_single_linked_consumer(
     let mut visits = 0usize;
     let mut linked = false;
     visit_pulumi_matches(
-        ArtifactFile { path: ARTIFACT_PATH, bytes },
+        ArtifactFile {
+            path: ARTIFACT_PATH,
+            bytes,
+        },
         REPOSITORY,
         REVISION,
         Some(provenance),
@@ -375,7 +417,10 @@ fn consumer_stops_at_first_visitor_failure() -> Result<(), Box<dyn Error>> {
     with_graph("bucket-1", |graph| {
         let mut visits = 0usize;
         let result = try_visit_pulumi_matches_with(
-            ArtifactFile { path: ARTIFACT_PATH, bytes: MULTI_EXPORT },
+            ArtifactFile {
+                path: ARTIFACT_PATH,
+                bytes: MULTI_EXPORT,
+            },
             REPOSITORY,
             REVISION,
             None,
@@ -386,7 +431,10 @@ fn consumer_stops_at_first_visitor_failure() -> Result<(), Box<dyn Error>> {
                 Err("consumer stopped")
             },
         );
-        assert!(matches!(result, Err(PulumiAssociationError::Visitor("consumer stopped"))));
+        assert!(matches!(
+            result,
+            Err(PulumiAssociationError::Visitor("consumer stopped"))
+        ));
         assert_eq!(visits, 1);
         Ok(())
     })
@@ -401,13 +449,23 @@ fn unknown_adjacent_and_incompatible_ids_are_unresolved() -> Result<(), Box<dyn 
     with_graph("bucket-1", |graph| {
         for (resource_type, id, reason) in [
             (RESOURCE_TYPE, "bucket-2", PulumiUnresolvedReason::UnknownId),
-            (RESOURCE_TYPE, "bucket-10", PulumiUnresolvedReason::UnknownId),
-            ("aws:ec2/instance:Instance", "bucket-1", PulumiUnresolvedReason::TypeMismatch),
+            (
+                RESOURCE_TYPE,
+                "bucket-10",
+                PulumiUnresolvedReason::UnknownId,
+            ),
+            (
+                "aws:ec2/instance:Instance",
+                "bucket-1",
+                PulumiUnresolvedReason::TypeMismatch,
+            ),
         ] {
             let parsed = export(resource_type, Some(id))?;
-            assert!(matches!(match_pulumi_export(&parsed, graph, &scopes)?.as_slice(),
+            assert!(
+                matches!(match_pulumi_export(&parsed, graph, &scopes)?.as_slice(),
                 [PulumiResourceMatch::Unresolved { reason: actual, .. }]
-                    if *actual == reason));
+                    if *actual == reason)
+            );
         }
         Ok(())
     })
@@ -422,16 +480,23 @@ fn duplicate_physical_id_across_kinds_uses_provider_type() -> Result<(), Box<dyn
     let scopes = provider_scope(&provider, &account, &region);
     support::with_cross_kind_graph(|graph| {
         let linked = match_pulumi_export(&parsed, graph, &scopes)?;
-        let [PulumiResourceMatch::Linked { inventory_resource, .. }] = linked.as_slice() else {
+        let [
+            PulumiResourceMatch::Linked {
+                inventory_resource, ..
+            },
+        ] = linked.as_slice()
+        else {
             return Err("expected exact instance match".into());
         };
         assert_eq!(inventory_resource.kind.as_str(), "aws::ec2::Instance");
         let ambiguous_type = export("aws:storage/Volume:Volume", Some("bucket-1"))?;
-        assert!(matches!(match_pulumi_export(&ambiguous_type, graph, &scopes)?.as_slice(),
+        assert!(matches!(
+            match_pulumi_export(&ambiguous_type, graph, &scopes)?.as_slice(),
             [PulumiResourceMatch::Unresolved {
                 reason: PulumiUnresolvedReason::TypeMismatch,
                 ..
-            }]));
+            }]
+        ));
         Ok(())
     })
 }
@@ -447,24 +512,28 @@ fn duplicate_canonical_identity_is_rejected_before_matching() -> Result<(), Box<
     let nodes = [duplicate.clone(), duplicate];
     let edges = [];
     let evidence = [];
-    assert!(matches!(CanonicalGraph::from_snapshot(&SnapshotEvidence {
-        coverage: SnapshotCoverage::Complete,
-        nodes: &nodes,
-        edges: &edges,
-        evidence: &evidence,
-    }), Err(inventory_assessment::maps::graph::GraphError::DuplicateNodeId(_))));
+    assert!(matches!(
+        CanonicalGraph::from_snapshot(&SnapshotEvidence {
+            coverage: SnapshotCoverage::Complete,
+            nodes: &nodes,
+            edges: &edges,
+            evidence: &evidence,
+        }),
+        Err(inventory_assessment::maps::graph::GraphError::DuplicateNodeId(_))
+    ));
     Ok(())
 }
 
 #[test]
-fn pre_admission_duplicate_identity_is_unresolved_without_weakening_graph_uniqueness() -> Result<(), Box<dyn Error>> {
+fn pre_admission_duplicate_identity_is_unresolved_without_weakening_graph_uniqueness()
+-> Result<(), Box<dyn Error>> {
     let parsed = parse_pulumi_export(EXPORT)?;
     let provider = provider_reference()?;
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
     let scopes = provider_scope(&provider, &account, &region);
-    let duplicate = Endpoint::new(account.as_str(), region.as_str(), KIND, "bucket-1")?
-        .resource_key()?;
+    let duplicate =
+        Endpoint::new(account.as_str(), region.as_str(), KIND, "bucket-1")?.resource_key()?;
     let candidate_rows: [ResourceKey; 2] = [duplicate.clone(), duplicate.clone()];
     let candidates = PulumiInventoryCandidates::from_pre_admission(&candidate_rows)?;
     let unique_rows = [duplicate];
@@ -489,7 +558,10 @@ fn pre_admission_duplicate_identity_is_unresolved_without_weakening_graph_unique
         ));
         let mut consumer_observed_ambiguity = false;
         visit_pulumi_matches_with_candidates(
-            ArtifactFile { path: ARTIFACT_PATH, bytes: EXPORT },
+            ArtifactFile {
+                path: ARTIFACT_PATH,
+                bytes: EXPORT,
+            },
             REPOSITORY,
             REVISION,
             None,
@@ -499,11 +571,13 @@ fn pre_admission_duplicate_identity_is_unresolved_without_weakening_graph_unique
                 provider_scopes: &scopes,
             },
             |(_, matched)| {
-                consumer_observed_ambiguity = matches!(matched,
+                consumer_observed_ambiguity = matches!(
+                    matched,
                     PulumiResourceMatch::Unresolved {
                         reason: PulumiUnresolvedReason::AmbiguousInventoryIdentity,
                         ..
-                    });
+                    }
+                );
             },
         )?;
         assert!(consumer_observed_ambiguity);
@@ -512,14 +586,15 @@ fn pre_admission_duplicate_identity_is_unresolved_without_weakening_graph_unique
 }
 
 #[test]
-fn pre_admission_candidate_on_partial_graph_cannot_publish_without_exact_verified_edges() -> Result<(), Box<dyn Error>> {
+fn pre_admission_candidate_on_partial_graph_cannot_publish_without_exact_verified_edges()
+-> Result<(), Box<dyn Error>> {
     let absent = export(RESOURCE_TYPE, Some("not-observed"))?;
     let provider = provider_reference()?;
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
     let scopes = provider_scope(&provider, &account, &region);
-    let absent_key = Endpoint::new(account.as_str(), region.as_str(), KIND, "not-observed")?
-        .resource_key()?;
+    let absent_key =
+        Endpoint::new(account.as_str(), region.as_str(), KIND, "not-observed")?.resource_key()?;
     let candidate_rows = [absent_key];
     let candidates = PulumiInventoryCandidates::from_pre_admission(&candidate_rows)?;
     with_partial_graph("bucket-1", |graph| {
@@ -564,14 +639,24 @@ fn same_physical_id_across_regions_requires_provider_scope() -> Result<(), Box<d
     let east_scope = provider_scope(&provider, &account, &east);
     support::with_cross_scope_graph(|graph| {
         let east_match = match_pulumi_export(&parsed, graph, &east_scope)?;
-        let [PulumiResourceMatch::Linked { inventory_resource, .. }] = east_match.as_slice() else {
+        let [
+            PulumiResourceMatch::Linked {
+                inventory_resource, ..
+            },
+        ] = east_match.as_slice()
+        else {
             return Err("expected exact east-region match".into());
         };
         assert_eq!(inventory_resource.region.as_str(), "us-east-1");
         let west = Region::parse("us-west-2")?;
         let west_scope = provider_scope(&provider, &account, &west);
         let west_match = match_pulumi_export(&parsed, graph, &west_scope)?;
-        let [PulumiResourceMatch::Linked { inventory_resource, .. }] = west_match.as_slice() else {
+        let [
+            PulumiResourceMatch::Linked {
+                inventory_resource, ..
+            },
+        ] = west_match.as_slice()
+        else {
             return Err("expected exact west-region match".into());
         };
         assert_eq!(inventory_resource.region.as_str(), "us-west-2");
@@ -588,14 +673,24 @@ fn same_physical_id_across_accounts_requires_provider_scope() -> Result<(), Box<
     let first_scope = provider_scope(&provider, &first_account, &region);
     support::with_cross_account_graph(|graph| {
         let first_match = match_pulumi_export(&parsed, graph, &first_scope)?;
-        let [PulumiResourceMatch::Linked { inventory_resource, .. }] = first_match.as_slice() else {
+        let [
+            PulumiResourceMatch::Linked {
+                inventory_resource, ..
+            },
+        ] = first_match.as_slice()
+        else {
             return Err("expected exact first-account match".into());
         };
         assert_eq!(inventory_resource.account.as_str(), "123456789012");
         let second_account = AccountId::parse("210987654321")?;
         let second_scope = provider_scope(&provider, &second_account, &region);
         let second_match = match_pulumi_export(&parsed, graph, &second_scope)?;
-        let [PulumiResourceMatch::Linked { inventory_resource, .. }] = second_match.as_slice() else {
+        let [
+            PulumiResourceMatch::Linked {
+                inventory_resource, ..
+            },
+        ] = second_match.as_slice()
+        else {
             return Err("expected exact second-account match".into());
         };
         assert_eq!(inventory_resource.account.as_str(), "210987654321");
@@ -611,46 +706,57 @@ fn account_and_region_are_explicit_provider_scope() -> Result<(), Box<dyn Error>
     let east = Region::parse("us-east-1")?;
     let account_scope = provider_scope(&provider, &foreign_account, &east);
     with_graph("bucket-1", |graph| {
-        assert!(matches!(match_pulumi_export(&parsed, graph, &account_scope)?.as_slice(),
+        assert!(matches!(
+            match_pulumi_export(&parsed, graph, &account_scope)?.as_slice(),
             [PulumiResourceMatch::Unresolved {
                 reason: PulumiUnresolvedReason::UnknownId,
                 ..
-            }]));
+            }]
+        ));
         let account = AccountId::parse("123456789012")?;
         let foreign_region = Region::parse("us-west-2")?;
         let region_scope = provider_scope(&provider, &account, &foreign_region);
-        assert!(matches!(match_pulumi_export(&parsed, graph, &region_scope)?.as_slice(),
+        assert!(matches!(
+            match_pulumi_export(&parsed, graph, &region_scope)?.as_slice(),
             [PulumiResourceMatch::Unresolved {
                 reason: PulumiUnresolvedReason::UnknownId,
                 ..
-            }]));
+            }]
+        ));
         Ok(())
     })
 }
 
 #[test]
-fn partial_snapshot_retains_linked_observation_and_marks_missing_as_incomplete() -> Result<(), Box<dyn Error>> {
+fn partial_snapshot_retains_linked_observation_and_marks_missing_as_incomplete()
+-> Result<(), Box<dyn Error>> {
     let provider = provider_reference()?;
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
     let scopes = provider_scope(&provider, &account, &region);
     with_partial_graph("bucket-1", |graph| {
         let exact = parse_pulumi_export(EXPORT)?;
-        assert!(matches!(match_pulumi_export(&exact, graph, &scopes)?.as_slice(),
+        assert!(
+            matches!(match_pulumi_export(&exact, graph, &scopes)?.as_slice(),
             [PulumiResourceMatch::Linked { inventory_resource, .. }]
-                if inventory_resource.id.as_str() == "bucket-1"));
+                if inventory_resource.id.as_str() == "bucket-1")
+        );
         let absent = export(RESOURCE_TYPE, Some("not-observed"))?;
-        assert!(matches!(match_pulumi_export(&absent, graph, &scopes)?.as_slice(),
+        assert!(matches!(
+            match_pulumi_export(&absent, graph, &scopes)?.as_slice(),
             [PulumiResourceMatch::Unresolved {
                 reason: PulumiUnresolvedReason::IncompleteInventory,
                 ..
-            }]));
+            }]
+        ));
         let wrong_kind = export("aws:ec2/instance:Instance", Some("bucket-1"))?;
-        assert!(matches!(match_pulumi_export(&wrong_kind, graph, &scopes)?.as_slice(),
+        assert!(matches!(
+            match_pulumi_export(&wrong_kind, graph, &scopes)?.as_slice(),
             [PulumiResourceMatch::Unresolved {
                 reason: PulumiUnresolvedReason::IncompleteInventory,
                 ..
-            }]));
+            }]
+        ));
         Ok(())
     })
 }
@@ -663,15 +769,25 @@ fn provider_reference_with_conflicting_scopes_is_ambiguous() -> Result<(), Box<d
     let east = Region::parse("us-east-1")?;
     let west = Region::parse("us-west-2")?;
     let scopes = [
-        PulumiProviderScope { provider: &provider, account: &account, region: &east },
-        PulumiProviderScope { provider: &provider, account: &account, region: &west },
+        PulumiProviderScope {
+            provider: &provider,
+            account: &account,
+            region: &east,
+        },
+        PulumiProviderScope {
+            provider: &provider,
+            account: &account,
+            region: &west,
+        },
     ];
     with_graph("bucket-1", |graph| {
-        assert!(matches!(match_pulumi_export(&parsed, graph, &scopes)?.as_slice(),
+        assert!(matches!(
+            match_pulumi_export(&parsed, graph, &scopes)?.as_slice(),
             [PulumiResourceMatch::Unresolved {
                 reason: PulumiUnresolvedReason::AmbiguousProviderScope,
                 ..
-            }]));
+            }]
+        ));
         Ok(())
     })
 }
@@ -684,11 +800,13 @@ fn unverified_edge_never_becomes_a_successful_match() -> Result<(), Box<dyn Erro
     let region = Region::parse("us-east-1")?;
     let scopes = provider_scope(&provider, &account, &region);
     with_unverified_graph("bucket-1", |graph| {
-        assert!(matches!(match_pulumi_export(&parsed, graph, &scopes)?.as_slice(),
+        assert!(matches!(
+            match_pulumi_export(&parsed, graph, &scopes)?.as_slice(),
             [PulumiResourceMatch::Unresolved {
                 reason: PulumiUnresolvedReason::UnverifiedEvidence,
                 ..
-            }]));
+            }]
+        ));
         Ok(())
     })
 }
@@ -708,7 +826,8 @@ fn non_cloud_component_without_provider_id_is_retained() -> Result<(), Box<dyn E
 }
 
 #[test]
-fn aws_declaration_without_provider_or_scope_is_retained_as_unresolved() -> Result<(), Box<dyn Error>> {
+fn aws_declaration_without_provider_or_scope_is_retained_as_unresolved()
+-> Result<(), Box<dyn Error>> {
     let missing_provider = parse_pulumi_export(
         br#"{"version":3,"deployment":{"resources":[{"urn":"urn:pulumi:dev::proj::aws:s3/bucket:Bucket::bucket","type":"aws:s3/bucket:Bucket","custom":true,"id":"bucket-1"}]}}"#,
     )?;
@@ -718,22 +837,27 @@ fn aws_declaration_without_provider_or_scope_is_retained_as_unresolved() -> Resu
     let region = Region::parse("us-east-1")?;
     let scopes = provider_scope(&provider, &account, &region);
     with_graph("bucket-1", |graph| {
-        assert!(matches!(match_pulumi_export(&missing_provider, graph, &scopes)?.as_slice(),
+        assert!(matches!(
+            match_pulumi_export(&missing_provider, graph, &scopes)?.as_slice(),
             [PulumiResourceMatch::Unresolved {
                 reason: PulumiUnresolvedReason::MissingProvider,
                 ..
-            }]));
-        assert!(matches!(match_pulumi_export(&configured, graph, &[])?.as_slice(),
+            }]
+        ));
+        assert!(matches!(
+            match_pulumi_export(&configured, graph, &[])?.as_slice(),
             [PulumiResourceMatch::Unresolved {
                 reason: PulumiUnresolvedReason::MissingProviderScope,
                 ..
-            }]));
+            }]
+        ));
         Ok(())
     })
 }
 
 #[test]
-fn aws_provider_pseudo_resource_is_retained_as_non_cloud_even_with_inventory_lookalike_id() -> Result<(), Box<dyn Error>> {
+fn aws_provider_pseudo_resource_is_retained_as_non_cloud_even_with_inventory_lookalike_id()
+-> Result<(), Box<dyn Error>> {
     let provider_resource = parse_pulumi_export(
         br#"{"version":3,"deployment":{"resources":[{"urn":"urn:pulumi:dev::proj::pulumi:providers:aws::west","type":"pulumi:providers:aws","id":"bucket-1"},{"urn":"urn:pulumi:dev::proj::pulumi:providers:aws::east","type":"pulumi:providers:aws"}]}}"#,
     )?;
@@ -758,11 +882,13 @@ fn aws_resource_without_id_is_retained_as_unresolved() -> Result<(), Box<dyn Err
     let region = Region::parse("us-east-1")?;
     let scopes = provider_scope(&provider, &account, &region);
     with_graph("bucket-1", |graph| {
-        assert!(matches!(match_pulumi_export(&parsed, graph, &scopes)?.as_slice(),
+        assert!(matches!(
+            match_pulumi_export(&parsed, graph, &scopes)?.as_slice(),
             [PulumiResourceMatch::Unresolved {
                 reason: PulumiUnresolvedReason::MissingId,
                 ..
-            }]));
+            }]
+        ));
         Ok(())
     })
 }

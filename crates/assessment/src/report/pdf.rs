@@ -5,26 +5,24 @@ mod structure;
 
 use content::{pdf_text, push_line, push_wrapped, push_wrapped_prefixed};
 use encode::{encode_document, paginate};
-use structure::is_rendered_pdf;
 use std::fmt::Write as FmtWrite;
 use std::path::Path;
+use structure::is_rendered_pdf;
 
 use inventory_core::inventory::ScopeOutcome;
 
 use crate::evidence::fact::StableId;
-use crate::evidence::view::{
-    AssessmentView, ResourceDenominator, ScopeDenominator, SectionStatus,
-};
+use crate::evidence::view::{AssessmentView, ResourceDenominator, ScopeDenominator, SectionStatus};
 
+use self::decision::DocumentStatusCode;
 use super::action_plan::{
     ActionPlanReport, ActionUrgency, ActionWindowEntry, UnprioritizedActionReport,
 };
 use super::branding::{Branding, ContactDetails};
 use super::compose::{PresentationSection, ReportPresentation};
-use self::decision::DocumentStatusCode;
-use super::filter::FilterDimension;
 use super::delivery::bounds::{BoundedReport, BoundsError, OutputLimits};
 use super::delivery::path::{DeliveryError, PublishedReport, publish_report};
+use super::filter::FilterDimension;
 
 #[cfg(test)]
 mod tests;
@@ -60,8 +58,7 @@ impl PdfLimits {
         max_pages: usize,
         max_key_findings: usize,
     ) -> Result<Self, PdfError> {
-        if !decision::limits_valid(max_bytes, max_pages, max_key_findings)
-        {
+        if !decision::limits_valid(max_bytes, max_pages, max_key_findings) {
             return Err(PdfError::InvalidLimits);
         }
         Ok(Self {
@@ -108,7 +105,6 @@ pub enum PdfError {
     InvalidOffset,
 }
 
-
 #[derive(Clone, Copy)]
 struct FindingLine<'a> {
     rank: u32,
@@ -148,7 +144,6 @@ pub fn publish_pdf(
     let prepared = output.finish()?;
     Ok(publish_report(destination, requested, prepared, limits)?)
 }
-
 
 /// Render and atomically publish a share-safe executive PDF report in one caller-facing operation.
 pub fn render_and_publish_pdf(
@@ -199,7 +194,13 @@ pub fn render_pdf(
     push_line(&mut lines, "")?;
     append_branding(&mut lines, branding)?;
     append_coverage(&mut lines, presentation, has_assessment_data)?;
-    append_findings(&mut lines, presentation, &selected, limits.max_key_findings, &action_ids)?;
+    append_findings(
+        &mut lines,
+        presentation,
+        &selected,
+        limits.max_key_findings,
+        &action_ids,
+    )?;
     append_actions(&mut lines, actions, &action_ids, &selected)?;
     let pages = paginate(&lines)?;
     if !decision::page_count_fits(pages.len(), limits.max_pages) {
@@ -208,29 +209,48 @@ pub fn render_pdf(
     encode_document(&pages, limits.max_bytes)
 }
 
-
-fn document_status_facts(presentation: &ReportPresentation) -> Result<(bool, bool, bool, bool, usize), PdfError> {
-    let rejected = presentation.safe_json().get("has_rejected_sections").and_then(serde_json::Value::as_bool) == Some(true);
+fn document_status_facts(
+    presentation: &ReportPresentation,
+) -> Result<(bool, bool, bool, bool, usize), PdfError> {
+    let rejected = presentation
+        .safe_json()
+        .get("has_rejected_sections")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true);
     let has_sections = !presentation.sections().is_empty();
-    let has_unavailable_section = presentation.sections().iter()
+    let has_unavailable_section = presentation
+        .sections()
+        .iter()
         .any(|section| decision::section_is_unavailable(section.coverage().status()));
-    let all_sections_complete = has_sections && presentation.sections().iter().all(|section| {
-        let has_unknowns = !section.unknown_resources().is_empty()
-            || !section.unknown_scopes().is_empty();
-        decision::section_is_complete(
-            section.coverage().status(),
-            section.coverage().coverage_complete(),
-            has_unknowns,
-        )
-    });
+    let all_sections_complete = has_sections
+        && presentation.sections().iter().all(|section| {
+            let has_unknowns =
+                !section.unknown_resources().is_empty() || !section.unknown_scopes().is_empty();
+            decision::section_is_complete(
+                section.coverage().status(),
+                section.coverage().coverage_complete(),
+                has_unknowns,
+            )
+        });
     let rows = if all_sections_complete && !rejected {
-        presentation.sections().iter().try_fold(0usize, |total, section| {
-            total.checked_add(section_row_count(section)?).ok_or(PdfError::TooManyPages)
-        })?
+        presentation
+            .sections()
+            .iter()
+            .try_fold(0usize, |total, section| {
+                total
+                    .checked_add(section_row_count(section)?)
+                    .ok_or(PdfError::TooManyPages)
+            })?
     } else {
         0
     };
-    Ok((rejected, has_sections, has_unavailable_section, all_sections_complete, rows))
+    Ok((
+        rejected,
+        has_sections,
+        has_unavailable_section,
+        all_sections_complete,
+        rows,
+    ))
 }
 
 fn document_status(
@@ -240,8 +260,12 @@ fn document_status(
     let (rejected, has_sections, has_unavailable_section, all_sections_complete, rows) =
         document_status_facts(presentation)?;
     Ok(decision::document_status_from_facts(
-        rejected, has_assessment_data, has_sections, has_unavailable_section,
-        all_sections_complete, rows,
+        rejected,
+        has_assessment_data,
+        has_sections,
+        has_unavailable_section,
+        all_sections_complete,
+        rows,
     ))
 }
 
@@ -279,11 +303,14 @@ fn selected_finding_ids(
     identities: &[ActionIdentity],
 ) -> Result<Vec<u32>, PdfError> {
     let mut selected = Vec::new();
-    let count = presentation.sections().iter().try_fold(0usize, |total, section| {
-        total
-            .checked_add(section.findings().len())
-            .ok_or(PdfError::TooManyPages)
-    })?;
+    let count = presentation
+        .sections()
+        .iter()
+        .try_fold(0usize, |total, section| {
+            total
+                .checked_add(section.findings().len())
+                .ok_or(PdfError::TooManyPages)
+        })?;
     selected
         .try_reserve_exact(count)
         .map_err(|_| PdfError::Allocation)?;
@@ -341,7 +368,9 @@ fn selected_action_id(
     {
         if selected.binary_search(&identity.local_id).is_ok() {
             count = count.checked_add(1).ok_or(PdfError::AmbiguousAction)?;
-            selected_id = Some(selected_id.map_or(identity.local_id, |prior: u32| prior.min(identity.local_id)));
+            selected_id = Some(
+                selected_id.map_or(identity.local_id, |prior: u32| prior.min(identity.local_id)),
+            );
         }
         position = position.checked_add(1).ok_or(PdfError::AmbiguousAction)?;
     }
@@ -354,16 +383,18 @@ fn selected_action_id(
     }
 }
 
-fn append_branding(
-    lines: &mut Vec<String>,
-    branding: &Branding<'_>,
-) -> Result<(), PdfError> {
+fn append_branding(lines: &mut Vec<String>, branding: &Branding<'_>) -> Result<(), PdfError> {
     if !branding.is_opted_in() {
         return Ok(());
     }
     let input = branding.render_input();
     if let Some(organization) = input.organization() {
-        push_field(lines, "Organization: ", organization, "branding.organization")?;
+        push_field(
+            lines,
+            "Organization: ",
+            organization,
+            "branding.organization",
+        )?;
     }
     if let Some(logo_reference) = input.logo_reference() {
         push_field(lines, "Logo reference: ", logo_reference, "branding.logo")?;
@@ -374,14 +405,16 @@ fn append_branding(
     push_line(lines, "")
 }
 
-fn append_contact(
-    lines: &mut Vec<String>,
-    contact: ContactDetails<'_>,
-) -> Result<(), PdfError> {
+fn append_contact(lines: &mut Vec<String>, contact: ContactDetails<'_>) -> Result<(), PdfError> {
     push_optional_field(lines, "Contact: ", contact.name(), "branding.contact.name")?;
     push_optional_field(lines, "Email: ", contact.email(), "branding.contact.email")?;
     push_optional_field(lines, "Phone: ", contact.phone(), "branding.contact.phone")?;
-    push_optional_field(lines, "Website: ", contact.website(), "branding.contact.website")
+    push_optional_field(
+        lines,
+        "Website: ",
+        contact.website(),
+        "branding.contact.website",
+    )
 }
 
 fn push_optional_field(
@@ -428,7 +461,11 @@ fn append_section_coverage(
     let coverage = section.coverage();
     push_line(
         lines,
-        &format!("{} - {}", section.id().name(), section_status(coverage.status())),
+        &format!(
+            "{} - {}",
+            section.id().name(),
+            section_status(coverage.status())
+        ),
     )?;
     push_resource_denominator(lines, "  Eligible resources", coverage.eligible_resources())?;
     push_resource_denominator(lines, "  Default resources", coverage.default_resources())?;
@@ -471,7 +508,10 @@ fn append_unknown_rows(
             .map(filter_dimension_label)
             .collect::<Vec<_>>()
             .join(", ");
-        push_wrapped(lines, &format!("  Unknown resource row {number}: dimensions {dimensions}"))?;
+        push_wrapped(
+            lines,
+            &format!("  Unknown resource row {number}: dimensions {dimensions}"),
+        )?;
     }
     for (index, row) in section.unknown_scopes().iter().enumerate() {
         let number = index.checked_add(1).ok_or(PdfError::TooManyPages)?;
@@ -482,7 +522,10 @@ fn append_unknown_rows(
             .map(filter_dimension_label)
             .collect::<Vec<_>>()
             .join(", ");
-        push_wrapped(lines, &format!("  Unknown scope row {number}: dimensions {dimensions}"))?;
+        push_wrapped(
+            lines,
+            &format!("  Unknown scope row {number}: dimensions {dimensions}"),
+        )?;
     }
     Ok(())
 }
@@ -501,22 +544,52 @@ fn append_resource_rows(
     section: &PresentationSection,
 ) -> Result<(), PdfError> {
     for row in section.resources() {
-        let value = section.safe_resource(row).ok_or(PdfError::MalformedField { field: "resource" })?;
-        let resource = value.get("resource").ok_or(PdfError::MalformedField { field: "resource" })?;
-        let id = resource.get("id").and_then(serde_json::Value::as_str)
-            .ok_or(PdfError::MalformedField { field: "resource.id" })?;
+        let value = section
+            .safe_resource(row)
+            .ok_or(PdfError::MalformedField { field: "resource" })?;
+        let resource = value
+            .get("resource")
+            .ok_or(PdfError::MalformedField { field: "resource" })?;
+        let id = resource
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .ok_or(PdfError::MalformedField {
+                field: "resource.id",
+            })?;
         bounded_input(id, "resource.id")?;
         let evidence = evidence_availability(value)?;
-        push_wrapped(lines, &format!("  Resource {}: eligible {:?}; observed {}; evidence {evidence}", pdf_text(id, "resource.id")?, row.eligibility(), yes_no(row.observed())))?;
+        push_wrapped(
+            lines,
+            &format!(
+                "  Resource {}: eligible {:?}; observed {}; evidence {evidence}",
+                pdf_text(id, "resource.id")?,
+                row.eligibility(),
+                yes_no(row.observed())
+            ),
+        )?;
     }
     for row in section.evidence_links() {
-        let value = section.safe_link(row).ok_or(PdfError::MalformedField { field: "source_link" })?;
-        let resource = value.get("resource").ok_or(PdfError::MalformedField { field: "resource" })?;
-        let id = resource.get("id").and_then(serde_json::Value::as_str)
-            .ok_or(PdfError::MalformedField { field: "resource.id" })?;
+        let value = section.safe_link(row).ok_or(PdfError::MalformedField {
+            field: "source_link",
+        })?;
+        let resource = value
+            .get("resource")
+            .ok_or(PdfError::MalformedField { field: "resource" })?;
+        let id = resource
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .ok_or(PdfError::MalformedField {
+                field: "resource.id",
+            })?;
         bounded_input(id, "resource.id")?;
         let evidence = evidence_availability(value)?;
-        push_wrapped(lines, &format!("  Evidence link for resource {}: evidence {evidence}", pdf_text(id, "resource.id")?))?;
+        push_wrapped(
+            lines,
+            &format!(
+                "  Evidence link for resource {}: evidence {evidence}",
+                pdf_text(id, "resource.id")?
+            ),
+        )?;
     }
     for row in section.scopes() {
         let value = section
@@ -528,23 +601,30 @@ fn append_resource_rows(
         let service = scope
             .get("service")
             .and_then(serde_json::Value::as_str)
-            .ok_or(PdfError::MalformedField { field: "scope.service" })?;
+            .ok_or(PdfError::MalformedField {
+                field: "scope.service",
+            })?;
         let operation = scope
             .get("operation")
             .and_then(serde_json::Value::as_str)
-            .ok_or(PdfError::MalformedField { field: "scope.operation" })?;
+            .ok_or(PdfError::MalformedField {
+                field: "scope.operation",
+            })?;
         let evidence = evidence_availability(value)?;
         push_wrapped(
             lines,
             &format!(
-                "  Scope {service}/{operation}: {}; evidence {evidence}", scope_outcome_label(row.outcome())
+                "  Scope {service}/{operation}: {}; evidence {evidence}",
+                scope_outcome_label(row.outcome())
             ),
         )?;
     }
     for row in section.explanations() {
         let value = section
             .safe_explanation(row)
-            .ok_or(PdfError::MalformedField { field: "scope_explanation" })?;
+            .ok_or(PdfError::MalformedField {
+                field: "scope_explanation",
+            })?;
         append_scope_explanation(lines, value)?;
     }
     Ok(())
@@ -564,7 +644,9 @@ fn scope_outcome_label(outcome: ScopeOutcome) -> &'static str {
 fn evidence_availability(value: &serde_json::Value) -> Result<&'static str, PdfError> {
     let source = value
         .get("evidence_source")
-        .ok_or(PdfError::MalformedField { field: "evidence_source" })?;
+        .ok_or(PdfError::MalformedField {
+            field: "evidence_source",
+        })?;
     if source.as_array().is_some_and(|bytes| !bytes.is_empty())
         || source.get("state").and_then(serde_json::Value::as_str) == Some("available")
     {
@@ -574,7 +656,9 @@ fn evidence_availability(value: &serde_json::Value) -> Result<&'static str, PdfE
     {
         Ok("unknown")
     } else {
-        Err(PdfError::MalformedField { field: "evidence_source" })
+        Err(PdfError::MalformedField {
+            field: "evidence_source",
+        })
     }
 }
 
@@ -598,17 +682,11 @@ fn append_scope_explanation(
     push_wrapped(lines, &format!("  Scope explanation ({outcome}): {text}"))
 }
 
-fn safe_byte_text(
-    values: &[serde_json::Value],
-    field: &'static str,
-) -> Result<String, PdfError> {
+fn safe_byte_text(values: &[serde_json::Value], field: &'static str) -> Result<String, PdfError> {
     if values.len() > MAX_PDF_FIELD_BYTES {
         return Err(PdfError::FieldTooLong { field });
     }
-    let capacity = values
-        .len()
-        .checked_mul(4)
-        .ok_or(PdfError::TooManyBytes)?;
+    let capacity = values.len().checked_mul(4).ok_or(PdfError::TooManyBytes)?;
     let mut output = String::new();
     output
         .try_reserve_exact(capacity)
@@ -724,7 +802,9 @@ fn retain_key_finding<'a>(
         return Ok(());
     }
     if findings.len() == limit {
-        findings.pop().ok_or(PdfError::MalformedField { field: "finding" })?;
+        findings
+            .pop()
+            .ok_or(PdfError::MalformedField { field: "finding" })?;
     } else {
         findings.try_reserve(1).map_err(|_| PdfError::Allocation)?;
     }
@@ -733,7 +813,10 @@ fn retain_key_finding<'a>(
 }
 
 fn finding_precedes(left: &FindingLine<'_>, right: &FindingLine<'_>) -> bool {
-    left.rank.cmp(&right.rank).then_with(|| left.local_id.cmp(&right.local_id)).is_lt()
+    left.rank
+        .cmp(&right.rank)
+        .then_with(|| left.local_id.cmp(&right.local_id))
+        .is_lt()
 }
 
 fn finding_line<'a>(
@@ -744,7 +827,9 @@ fn finding_line<'a>(
         .get("resource")
         .and_then(|resource| resource.get("id"))
         .and_then(serde_json::Value::as_str)
-        .ok_or(PdfError::MalformedField { field: "resource.id" })?;
+        .ok_or(PdfError::MalformedField {
+            field: "resource.id",
+        })?;
     let rule_id = value
         .get("rule_id")
         .and_then(serde_json::Value::as_array)
@@ -764,7 +849,9 @@ fn finding_line<'a>(
     let next_action = envelope
         .get("next_action")
         .and_then(serde_json::Value::as_str)
-        .ok_or(PdfError::MalformedField { field: "next_action" })?;
+        .ok_or(PdfError::MalformedField {
+            field: "next_action",
+        })?;
     bounded_input(coverage, "finding.coverage")?;
     bounded_input(reason, "finding.reason")?;
     bounded_input(next_action, "next_action")?;
@@ -772,7 +859,11 @@ fn finding_line<'a>(
         return Err(PdfError::FieldTooLong { field: "rule_id" });
     }
     for byte in rule_id {
-        if byte.as_u64().and_then(|value| u8::try_from(value).ok()).is_none() {
+        if byte
+            .as_u64()
+            .and_then(|value| u8::try_from(value).ok())
+            .is_none()
+        {
             return Err(PdfError::MalformedField { field: "rule_id" });
         }
     }
@@ -819,7 +910,14 @@ fn append_finding(lines: &mut Vec<String>, finding: &FindingLine<'_>) -> Result<
         lines,
         &format!(
             "Finding {} (rank {}) for resource {}: rule {}; coverage {}; reason {}; next action {}; evidence {}",
-            finding.local_id, finding.rank, finding.resource_id, rule, coverage, reason, next, evidence
+            finding.local_id,
+            finding.rank,
+            finding.resource_id,
+            rule,
+            coverage,
+            reason,
+            next,
+            evidence
         ),
     )
 }
@@ -878,7 +976,9 @@ fn append_unprioritized_action(
         return Ok(());
     };
     let urgency = action.urgency().map_or("unknown", urgency_label);
-    let day = action.day().map_or_else(|| "unscheduled".to_owned(), |day| format!("day {day}"));
+    let day = action
+        .day()
+        .map_or_else(|| "unscheduled".to_owned(), |day| format!("day {day}"));
     push_wrapped(
         lines,
         &format!(
@@ -910,7 +1010,10 @@ fn urgency_label(urgency: ActionUrgency) -> &'static str {
     }
 }
 
-fn report_local_id(value: &serde_json::Value, identities: &[ActionIdentity]) -> Result<Option<u32>, PdfError> {
+fn report_local_id(
+    value: &serde_json::Value,
+    identities: &[ActionIdentity],
+) -> Result<Option<u32>, PdfError> {
     if value.get("report_local_id").is_some() {
         return Ok(Some(json_u32(value, "report_local_id")?));
     }
@@ -925,15 +1028,20 @@ fn report_local_id(value: &serde_json::Value, identities: &[ActionIdentity]) -> 
             .as_u64()
             .and_then(|value| u8::try_from(value).ok())
             .ok_or(PdfError::MalformedField { field: "stable_id" })?;
-        *bytes.get_mut(index).ok_or(PdfError::MalformedField { field: "stable_id" })? = byte;
+        *bytes
+            .get_mut(index)
+            .ok_or(PdfError::MalformedField { field: "stable_id" })? = byte;
     }
     let mut matched = identities
         .iter()
         .filter(|identity| identity.id.as_bytes() == &bytes);
-    let local_id = matched
-        .next()
-        .map(|identity| identity.local_id)
-        .ok_or(PdfError::MalformedField { field: "report_local_id" })?;
+    let local_id =
+        matched
+            .next()
+            .map(|identity| identity.local_id)
+            .ok_or(PdfError::MalformedField {
+                field: "report_local_id",
+            })?;
     Ok(Some(local_id))
 }
 
@@ -965,5 +1073,3 @@ fn bounded_input<'a>(value: &'a str, field: &'static str) -> Result<&'a str, Pdf
         Ok(value)
     }
 }
-
-

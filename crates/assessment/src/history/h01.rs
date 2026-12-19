@@ -279,15 +279,18 @@ fn snapshot_exceeds_limits(snapshot: &Snapshot<'_>) -> bool {
         || snapshot.edges.len() > MAX_HISTORY_EDGES
         || snapshot.field_completeness.len() > MAX_FIELDS_PER_SNAPSHOT
         || snapshot.scope_field_completeness.len() > MAX_SCOPES_PER_SNAPSHOT
-        || snapshot.scope_field_completeness.values().any(|fields| {
-            fields.len() > MAX_FIELDS_PER_SNAPSHOT
-        })
-        || snapshot.scope_field_completeness.keys().any(|scope| {
-            !snapshot.selected_scopes.contains(scope)
-        })
-        || snapshot.selected_scopes.iter().any(|scope| {
-            !snapshot.scope_field_completeness.contains_key(scope)
-        })
+        || snapshot
+            .scope_field_completeness
+            .values()
+            .any(|fields| fields.len() > MAX_FIELDS_PER_SNAPSHOT)
+        || snapshot
+            .scope_field_completeness
+            .keys()
+            .any(|scope| !snapshot.selected_scopes.contains(scope))
+        || snapshot
+            .selected_scopes
+            .iter()
+            .any(|scope| !snapshot.scope_field_completeness.contains_key(scope))
         || snapshot.identity_schema.identity_fields.len() > MAX_FIELDS_PER_SNAPSHOT
         || snapshot.selected_scopes.len() > MAX_SCOPES_PER_SNAPSHOT
         || snapshot.scopes.len() > MAX_SCOPES_PER_SNAPSHOT
@@ -500,14 +503,16 @@ fn comparable_scope_fields(
 }
 
 fn comparable_scope_field_count(base: &Snapshot<'_>, head: &Snapshot<'_>) -> Option<usize> {
-    base.selected_scopes.iter().try_fold(0usize, |total, scope| {
-        let count = base
-            .field_completeness
-            .keys()
-            .filter(|field| scope_field_is_comparable(base, head, scope, **field))
-            .count();
-        total.checked_add(count)
-    })
+    base.selected_scopes
+        .iter()
+        .try_fold(0usize, |total, scope| {
+            let count = base
+                .field_completeness
+                .keys()
+                .filter(|field| scope_field_is_comparable(base, head, scope, **field))
+                .count();
+            total.checked_add(count)
+        })
 }
 
 fn comparable_fields(base: &Snapshot<'_>, head: &Snapshot<'_>) -> BTreeSet<FieldId> {
@@ -531,7 +536,8 @@ fn scope_field_is_comparable(
         .scope_field_completeness
         .get(scope)
         .and_then(|fields| fields.get(&field));
-    let scope_admitted = base.selected_scopes.contains(scope) && head.selected_scopes.contains(scope);
+    let scope_admitted =
+        base.selected_scopes.contains(scope) && head.selected_scopes.contains(scope);
     let base_complete = base
         .field_completeness
         .get(&field)
@@ -604,9 +610,7 @@ fn compare_fields(
                     (Some(before_value), None) if head_complete => {
                         Some(Change::Removed(before_value))
                     }
-                    (Some(before_value), None) => {
-                        Some(Change::UncertainRemoval(before_value))
-                    }
+                    (Some(before_value), None) => Some(Change::UncertainRemoval(before_value)),
                     (Some(before_value), Some(after)) => match semantic_value(after, *field)? {
                         Some(after_value) if after_value != before_value => {
                             Some(Change::Changed(before_value, after_value))

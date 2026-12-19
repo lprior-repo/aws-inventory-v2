@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use inventory_assessment::iac::cdk_assembly::ArtifactFile;
 use inventory_assessment::iac::cloudformation_resources::{TemplateError, parse_template};
 use inventory_assessment::iac::declared_config::{
     ConfiguredValue, DeclaredConfigError, DeclaredConfigPreview, DeclaredConfigPreviewInput,
@@ -7,11 +8,10 @@ use inventory_assessment::iac::declared_config::{
     UnknownReason, normalize_declared_configuration, normalize_declared_property,
     parse_declared_value, preview_declared_configurations,
 };
-use inventory_assessment::iac::cdk_assembly::ArtifactFile;
-use inventory_assessment::iac::pulumi_export::{PulumiError, parse_pulumi_export};
 use inventory_assessment::iac::git_source::{
     SourceKey, SourceKind, SourceProvenance, parse_source_provenance,
 };
+use inventory_assessment::iac::pulumi_export::{PulumiError, parse_pulumi_export};
 use inventory_assessment::iac::source_association::{
     DeclarationAssociation, visit_cloudformation_associations, visit_pulumi_associations,
 };
@@ -54,7 +54,10 @@ fn associated_property<'configuration, 'expected, 'identity>(
             DeclarationAssociation::SourceLinked(source) => {
                 assert_eq!(source.source(), expected);
                 assert_eq!(source.kind(), SourceKind::CloudFormation);
-                assert_eq!(source.declaration().resource_type.as_str(), configuration.resource_type());
+                assert_eq!(
+                    source.declaration().resource_type.as_str(),
+                    configuration.resource_type()
+                );
                 linked = true;
             }
             DeclarationAssociation::SourceUnknown { artifact_path, .. } => {
@@ -161,10 +164,7 @@ fn iac_i13_pulumi_shallow_unsupported_number_remains_unsupported()
         "stacks/storage.checkpoint",
         SourceKind::Pulumi,
     )?;
-    let plaintext_orders = [
-        r#"{"a":1e400,"b":0}"#,
-        r#"{"b":0,"a":1e400}"#,
-    ];
+    let plaintext_orders = [r#"{"a":1e400,"b":0}"#, r#"{"b":0,"a":1e400}"#];
 
     for plaintext in plaintext_orders {
         let preview = pulumi_preview_for_inputs(serde_json::json!({
@@ -303,9 +303,11 @@ fn iac_i13_pulumi_malformed_checkpoint_uses_last_document_node_and_replays_throu
     };
     assert_eq!(
         limit.downcast_ref(),
-        Some(&inventory_assessment::iac::declared_config::DeclaredConfigPreviewError::Configuration(
-            DeclaredConfigError::ConfigurationLimitExceeded,
-        )),
+        Some(
+            &inventory_assessment::iac::declared_config::DeclaredConfigPreviewError::Configuration(
+                DeclaredConfigError::ConfigurationLimitExceeded,
+            )
+        ),
     );
 
     let replayed = pulumi_preview_for_inputs(accepted_inputs("0"))?;
@@ -330,24 +332,28 @@ fn iac_i13_pulumi_number_source_token_fits_when_normalized_number_is_longer()
 -> Result<(), Box<dyn std::error::Error>> {
     const CONFIGURATION_BYTE_LIMIT: usize = 16 * 1024;
     const NUMBER_TOKEN: &str = "1e1";
-    let padding = "x".repeat(
-        CONFIGURATION_BYTE_LIMIT - "number".len() - "pad".len() - NUMBER_TOKEN.len(),
-    );
+    let padding =
+        "x".repeat(CONFIGURATION_BYTE_LIMIT - "number".len() - "pad".len() - NUMBER_TOKEN.len());
     let bytes = format!(
         r#"{{"version":3,"deployment":{{"resources":[{{"urn":"urn:pulumi:dev::project::aws:s3/bucket:Bucket::bucket","type":"aws:s3/bucket:Bucket","inputs":{{"number":{NUMBER_TOKEN},"pad":"{padding}"}}}}]}}}}"#,
     );
-    let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(bytes.as_bytes()))?;
+    let previews =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(bytes.as_bytes()))?;
     let [preview] = previews.as_ref() else {
         return Err("expected one Pulumi numeric-boundary preview".into());
     };
     let expected_number = serde_json::Number::from_f64(10.0).ok_or("finite number")?;
     assert_eq!(
         preview.configuration().property("number"),
-        Ok(DeclaredPropertyValue::Known(&DeclaredValue::Number(expected_number))),
+        Ok(DeclaredPropertyValue::Known(&DeclaredValue::Number(
+            expected_number
+        ))),
     );
     assert_eq!(
         preview.configuration().property("pad"),
-        Ok(DeclaredPropertyValue::Known(&DeclaredValue::String(padding))),
+        Ok(DeclaredPropertyValue::Known(&DeclaredValue::String(
+            padding
+        ))),
     );
     Ok(())
 }
@@ -970,7 +976,8 @@ fn iac_i13_public_pulumi_preview_enforces_consecutive_wrapper_depth_and_recovers
 
     let beyond_cutoff = (0..8).fold(serde_json::json!(true), |value, _| secret(value));
     let over_limit = export(serde_json::json!({ "wrapped": beyond_cutoff }))?;
-    let over_limit = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&over_limit))?;
+    let over_limit =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&over_limit))?;
     let [preview] = over_limit.as_ref() else {
         return Err("expected one Pulumi preview beyond the wrapper cutoff".into());
     };
@@ -982,7 +989,8 @@ fn iac_i13_public_pulumi_preview_enforces_consecutive_wrapper_depth_and_recovers
     );
 
     let recovered = export(serde_json::json!({ "recovered": true }))?;
-    let recovered = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&recovered))?;
+    let recovered =
+        preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&recovered))?;
     let [preview] = recovered.as_ref() else {
         return Err("expected one recovered Pulumi preview".into());
     };
@@ -1388,7 +1396,8 @@ fn supported_value_strategy() -> impl Strategy<Value = (RawValue, ConfiguredValu
             });
         let sensitive = inner.prop_map(|(raw, expected)| {
             let sensitive = match expected {
-                ConfiguredValue::ExplicitNull | ConfiguredValue::Known(DeclaredValue::SensitiveNull) => {
+                ConfiguredValue::ExplicitNull
+                | ConfiguredValue::Known(DeclaredValue::SensitiveNull) => {
                     ConfiguredValue::Known(DeclaredValue::SensitiveNull)
                 }
                 _ => ConfiguredValue::Known(DeclaredValue::Sensitive),

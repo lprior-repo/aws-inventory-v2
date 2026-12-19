@@ -7,12 +7,12 @@ use super::cloudformation_resources::CfnDeclaration;
 use super::git_source::{SourceKey, SourceKind, SourceProvenance};
 use super::pulumi_export::{PulumiError, PulumiResource, parse_pulumi_export};
 use super::pulumi_matching::{
+    MatchVisitError, PulumiInventoryCandidates, PulumiProviderScope, PulumiResourceMatch,
     try_visit_pulumi_matches as match_pulumi,
     try_visit_pulumi_matches_with_candidates as match_pulumi_with_candidates,
-    MatchVisitError, PulumiInventoryCandidates, PulumiProviderScope, PulumiResourceMatch,
 };
-use crate::maps::graph::CanonicalGraph;
 use super::terraform_state::{TfCapturedState, TfResource, TfStateError};
+use crate::maps::graph::CanonicalGraph;
 
 mod decision;
 
@@ -38,11 +38,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 impl<'declaration, 'artifact, D> ArtifactDeclaration<'declaration, 'artifact, D> {
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result.payload() == (declaration, key, kind),))]
-    fn bind(
-        declaration: &'declaration D,
-        key: SourceKey<'artifact>,
-        kind: SourceKind,
-    ) -> Self {
+    fn bind(declaration: &'declaration D, key: SourceKey<'artifact>, kind: SourceKind) -> Self {
         Self {
             declaration,
             key,
@@ -193,25 +189,19 @@ pub fn visit_cdk_associations<'artifact, 'source>(
             .ok()
             .and_then(|index| indexed_provenance.get(index))
             .and_then(|(_, source)| source.as_ref());
-        let artifact = ArtifactDeclaration::bind(
-            declaration.resource,
-            artifact_key,
-            SourceKind::Cdk,
-        );
+        let artifact =
+            ArtifactDeclaration::bind(declaration.resource, artifact_key, SourceKind::Cdk);
         visit(associate_artifact(artifact, source));
     }
     Ok(report)
 }
-
 
 pub fn visit_cloudformation_associations<'artifact, 'source>(
     artifact_file: ArtifactFile<'artifact>,
     repository: &'artifact str,
     revision: &'artifact str,
     provenance: Option<&SourceProvenance<'source>>,
-    mut visit: impl FnMut(
-        DeclarationAssociation<'_, 'artifact, 'source, CfnDeclaration>,
-    ),
+    mut visit: impl FnMut(DeclarationAssociation<'_, 'artifact, 'source, CfnDeclaration>),
 ) -> Result<(), super::cloudformation_resources::TemplateError> {
     let declarations = super::cloudformation_resources::parse_template(artifact_file.bytes)?;
     let artifact_key = SourceKey {
@@ -220,11 +210,8 @@ pub fn visit_cloudformation_associations<'artifact, 'source>(
         path: artifact_file.path,
     };
     for declaration in declarations.iter() {
-        let artifact = ArtifactDeclaration::bind(
-            declaration,
-            artifact_key,
-            SourceKind::CloudFormation,
-        );
+        let artifact =
+            ArtifactDeclaration::bind(declaration, artifact_key, SourceKind::CloudFormation);
         visit(associate_artifact(artifact, provenance));
     }
     Ok(())
@@ -489,21 +476,15 @@ pub fn try_visit_pulumi_matches_with_candidates<
         revision,
         path: artifact_file.path,
     };
-    match_pulumi_with_candidates(
-        &export,
-        graph,
-        candidates,
-        provider_scopes,
-        |matched| {
-            let declaration = match matched {
-                PulumiResourceMatch::Linked { declaration, .. }
-                | PulumiResourceMatch::Unresolved { declaration, .. }
-                | PulumiResourceMatch::NonCloud { declaration } => declaration,
-            };
-            let artifact = ArtifactDeclaration::bind(declaration, artifact_key, SourceKind::Pulumi);
-            visit((associate_artifact(artifact, provenance), matched))
-        },
-    )
+    match_pulumi_with_candidates(&export, graph, candidates, provider_scopes, |matched| {
+        let declaration = match matched {
+            PulumiResourceMatch::Linked { declaration, .. }
+            | PulumiResourceMatch::Unresolved { declaration, .. }
+            | PulumiResourceMatch::NonCloud { declaration } => declaration,
+        };
+        let artifact = ArtifactDeclaration::bind(declaration, artifact_key, SourceKind::Pulumi);
+        visit((associate_artifact(artifact, provenance), matched))
+    })
     .map_err(|error| match error {
         MatchVisitError::Matching(error) => PulumiAssociationError::Match(error),
         MatchVisitError::Visitor(error) => PulumiAssociationError::Visitor(error),

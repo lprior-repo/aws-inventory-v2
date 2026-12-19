@@ -45,10 +45,13 @@ pub(in crate::execution) async fn collect_shared(
         "region count overflow",
     )
     .await?;
-    summary.enabled_regions = regions.iter().filter_map(|region| match region {
-        Region::Global => None,
-        Region::Regional(region) => Some(region.as_str().to_owned()),
-    }).collect();
+    summary.enabled_regions = regions
+        .iter()
+        .filter_map(|region| match region {
+            Region::Global => None,
+            Region::Regional(region) => Some(region.as_str().to_owned()),
+        })
+        .collect();
     resources.complete(&mut metrics);
     summary.metrics = metrics;
     Ok(summary)

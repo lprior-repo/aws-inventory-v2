@@ -7,12 +7,12 @@ use super::projection::row_from_row;
 use crate::dag::estate::layout::MAX_ESTATE_NODES;
 use crate::data::{Counts, Edge, Estate, Filter, Row};
 use cmdb_view::DatabaseSnapshot;
-use inventory_core::catalog::Catalog;
-use inventory_core::inventory::ResourceKey;
-use inventory_core::record::MAX_RECORD_BYTES;
 use inventory_assessment::evidence::estate::{
     EstateClassifier, EstateDisposition, MAX_ESTATE_INPUT_BYTES, MAX_ESTATE_ROWS,
 };
+use inventory_core::catalog::Catalog;
+use inventory_core::inventory::ResourceKey;
+use inventory_core::record::MAX_RECORD_BYTES;
 use inventory_deployment::{ClassifyError, Deployment, Evidence, Stored};
 use inventory_read::model::{GraphNode, MAX_PAGE_LIMIT, resource_key};
 use inventory_read::pg::{RecordRef, RecordVisitError, SnapshotGeneration};
@@ -117,7 +117,11 @@ impl Deployed {
                 MAX_ESTATE_ROWS,
                 MAX_ESTATE_INPUT_BYTES,
                 MAX_RECORD_BYTES,
-                |record| classifier.observe(stored(&record), catalog).map_err(|error| error.to_string()),
+                |record| {
+                    classifier
+                        .observe(stored(&record), catalog)
+                        .map_err(|error| error.to_string())
+                },
             )
             .await
             .map_err(record_visit_error)?;
@@ -131,11 +135,17 @@ impl Deployed {
                 MAX_ESTATE_ROWS,
                 MAX_ESTATE_INPUT_BYTES,
                 MAX_RECORD_BYTES,
-                |record| classifier.verify_classification_input(stored(&record)).map_err(|error| error.to_string()),
+                |record| {
+                    classifier
+                        .verify_classification_input(stored(&record))
+                        .map_err(|error| error.to_string())
+                },
             )
             .await
             .map_err(record_visit_error)?;
-        classifier.finish_input_verification().map_err(|error| error.to_string())?;
+        classifier
+            .finish_input_verification()
+            .map_err(|error| error.to_string())?;
         snapshot
             .visit_records_bounded(
                 RECORD_BATCH,
@@ -152,7 +162,9 @@ impl Deployed {
             )
             .await
             .map_err(record_visit_error)?;
-        classifier.finish_classification().map_err(|error| error.to_string())?;
+        classifier
+            .finish_classification()
+            .map_err(|error| error.to_string())?;
         Ok(pass)
     }
 
@@ -163,7 +175,8 @@ impl Deployed {
     ) -> Result<(), String> {
         match classified.disposition {
             EstateDisposition::Deployed => {
-                self.keys.push(resource_key(parts).map_err(|error| error.to_string())?);
+                self.keys
+                    .push(resource_key(parts).map_err(|error| error.to_string())?);
             }
             EstateDisposition::Excluded => self.excluded = self.excluded.saturating_add(1),
             EstateDisposition::Unknown => self.unclassified = self.unclassified.saturating_add(1),
@@ -172,7 +185,6 @@ impl Deployed {
         std::sync::Arc::make_mut(&mut self.records).push(classified);
         Ok(())
     }
-
 
     /// Reads the metadata of every deployed resource, in table order.
     pub(super) async fn read_rows(

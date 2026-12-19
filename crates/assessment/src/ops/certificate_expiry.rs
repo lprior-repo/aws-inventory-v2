@@ -492,7 +492,8 @@ mod identity_storage {
         let Some(IdentityReservation {
             mut storage,
             observed_capacity: reserved,
-        }) = reserve(bytes) else {
+        }) = reserve(bytes)
+        else {
             return Err(CertificateEvidenceError::Allocation);
         };
         let actual_capacity = storage.capacity();

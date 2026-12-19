@@ -110,8 +110,6 @@ pub struct LambdaExposureReport<'a> {
     pub absence_asserted: bool,
 }
 
-
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VerifiedLambdaExposure {
     pub function: ResourceKey,
@@ -146,8 +144,6 @@ pub struct VerifiedLambdaReferenceAssessment<'reference> {
     pub missing_runtime_references: Vec<ReferenceResult<'reference>>,
 }
 
-
-
 pub const LAMBDA_RUNTIME_FIELD: u32 = 23_245;
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -168,7 +164,6 @@ pub enum LambdaReplayAssessmentError {
     #[error(transparent)]
     Lifecycle(#[from] crate::ops::calendar::LifecycleInputError),
 }
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -347,7 +342,13 @@ pub fn assess_lambda_exposure<'a>(
 }
 
 pub fn assess_verified_lambda_exposure<'assessment, 'reference>(
-    replay: Result<(&'assessment CompleteInventory<'reference>, &'assessment ReferenceIndex<'reference>), SnapshotError>,
+    replay: Result<
+        (
+            &'assessment CompleteInventory<'reference>,
+            &'assessment ReferenceIndex<'reference>,
+        ),
+        SnapshotError,
+    >,
     calendar: &'assessment [LambdaMilestone],
     as_of: CalendarDate,
     horizon_days: u16,
@@ -413,9 +414,15 @@ where
     let mut runtimes = Vec::new();
     let mut incomplete = Vec::new();
     let mut missing = Vec::new();
-    runtimes.try_reserve_exact(limit).map_err(|_| LambdaReplayAssessmentError::Allocation)?;
-    incomplete.try_reserve_exact(limit).map_err(|_| LambdaReplayAssessmentError::Allocation)?;
-    missing.try_reserve_exact(limit).map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    runtimes
+        .try_reserve_exact(limit)
+        .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    incomplete
+        .try_reserve_exact(limit)
+        .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
+    missing
+        .try_reserve_exact(limit)
+        .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
     for result in index.results() {
         let Resolution::Resolved(key) = result.resolution() else {
             incomplete.push(result.clone());
@@ -476,7 +483,8 @@ fn consumer_coverage(
 
 fn clone_bounded_text(text: &str) -> Result<String, LambdaReplayAssessmentError> {
     let mut owned = String::new();
-    owned.try_reserve_exact(text.len())
+    owned
+        .try_reserve_exact(text.len())
         .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
     owned.push_str(text);
     Ok(owned)
@@ -488,7 +496,8 @@ fn own_verified_assessment<'assessment, 'reference>(
     missing_runtime_references: Vec<ReferenceResult<'reference>>,
 ) -> Result<VerifiedLambdaReferenceAssessment<'reference>, LambdaReplayAssessmentError> {
     let mut exposures = Vec::new();
-    exposures.try_reserve_exact(report.exposures.len())
+    exposures
+        .try_reserve_exact(report.exposures.len())
         .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
     for exposure in report.exposures {
         let function_name = clone_bounded_text(exposure.function_name)?;
@@ -503,7 +512,8 @@ fn own_verified_assessment<'assessment, 'reference>(
         });
     }
     let mut unknowns = Vec::new();
-    unknowns.try_reserve_exact(report.unknowns.len())
+    unknowns
+        .try_reserve_exact(report.unknowns.len())
         .map_err(|_| LambdaReplayAssessmentError::Allocation)?;
     for unknown in report.unknowns {
         unknowns.push(VerifiedLambdaUnknownLifecycle {
@@ -526,7 +536,6 @@ fn own_verified_assessment<'assessment, 'reference>(
     })
 }
 
-
 fn assess_verified_runtime_uses<'a>(
     mut functions: Vec<LambdaRuntimeUse<'a>>,
     calendar: &'a [LambdaMilestone],
@@ -538,4 +547,3 @@ fn assess_verified_runtime_uses<'a>(
     functions.dedup_by(|left, right| left.function == right.function);
     assess_lambda_exposure(&functions, calendar, as_of, horizon_days, coverage)
 }
-

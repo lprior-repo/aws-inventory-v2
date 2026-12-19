@@ -1,7 +1,7 @@
 #[cfg(inventory_verus)]
-use vstd::prelude::*;
-#[cfg(inventory_verus)]
 use verus_builtin_macros::verus;
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
 
 #[cfg(inventory_verus)]
 verus! {

@@ -3,14 +3,16 @@ mod decision;
 
 use crate::evidence::edge::{EdgeIndex, EdgeIndexError, NeighborhoodAssessment};
 use crate::maps::graph::{CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence};
-use crate::snapshot::s05::{EvidenceEdge, Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
+use crate::snapshot::s05::{
+    Endpoint, EvidenceEdge, ReferenceOutcome, Resolution, ResolutionStatus,
+};
 use crate::snapshot::s18::{CompleteInventory, SnapshotError};
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_core::inventory::ResourceKey;
 const EVENT_SOURCE_MAPPING_KIND: &str = "AWS::Lambda::EventSourceMapping";
 
 pub use decision::{
-    incoming_reference_admitted, ALIAS_KIND, FUNCTION_KIND, TriggerState, VERSION_KIND,
+    ALIAS_KIND, FUNCTION_KIND, TriggerState, VERSION_KIND, incoming_reference_admitted,
 };
 
 #[derive(Debug, thiserror::Error)]
@@ -47,10 +49,7 @@ pub struct TriggerCoverageEvidence<'a> {
 }
 
 impl<'a> TriggerCoverageEvidence<'a> {
-    pub fn new(
-        function: crate::snapshot::s05::Endpoint<'a>,
-        coverage: SnapshotCoverage,
-    ) -> Self {
+    pub fn new(function: crate::snapshot::s05::Endpoint<'a>, coverage: SnapshotCoverage) -> Self {
         Self { function, coverage }
     }
 
@@ -133,8 +132,7 @@ impl<'view, 'data, 'scope> FunctionTopology<'view, 'data, 'scope> {
 
     pub fn downstream_evidence(&self) -> impl Iterator<Item = &'data ReferenceOutcome<'data>> + '_ {
         self.edges.iter().copied().filter(move |edge| {
-            edge.from() == self.function
-                && decision::is_downstream_relation(edge.relation())
+            edge.from() == self.function && decision::is_downstream_relation(edge.relation())
         })
     }
 
@@ -230,11 +228,13 @@ impl<'a, 'scope> ServerlessView<'a, 'scope> {
         let graph = CanonicalGraph::from_snapshot(input)?;
         reject_duplicate_outcomes(graph.edges())?;
         validate_trigger_coverage(graph.nodes(), &trigger_coverage)?;
-        let relationships = EdgeIndex::build_from_borrowed_outcomes(
-            graph.edges().iter().copied(),
-            scopes,
-        )?;
-        Ok(Self { graph, relationships, trigger_coverage })
+        let relationships =
+            EdgeIndex::build_from_borrowed_outcomes(graph.edges().iter().copied(), scopes)?;
+        Ok(Self {
+            graph,
+            relationships,
+            trigger_coverage,
+        })
     }
 
     pub fn coverage(&self) -> SnapshotCoverage {
@@ -254,15 +254,19 @@ impl<'a, 'scope> ServerlessView<'a, 'scope> {
     }
 
     pub fn functions(&self) -> impl Iterator<Item = &'a ResourceKey> + '_ {
-        self.graph.nodes().iter().copied().filter(|resource| {
-            decision::is_function_kind(resource.kind.as_str())
-        })
+        self.graph
+            .nodes()
+            .iter()
+            .copied()
+            .filter(|resource| decision::is_function_kind(resource.kind.as_str()))
     }
 
     pub fn invocation_targets(&self) -> impl Iterator<Item = &'a ResourceKey> + '_ {
-        self.graph.nodes().iter().copied().filter(|resource| {
-            decision::is_lambda_invocation_kind(resource.kind.as_str())
-        })
+        self.graph
+            .nodes()
+            .iter()
+            .copied()
+            .filter(|resource| decision::is_lambda_invocation_kind(resource.kind.as_str()))
     }
 
     pub fn function_assessment(
@@ -331,9 +335,10 @@ impl<'a, 'scope> ServerlessView<'a, 'scope> {
     }
 
     pub fn trigger_evidence(&self) -> impl Iterator<Item = &'a ReferenceOutcome<'a>> + '_ {
-        self.edges().iter().copied().filter(|edge| {
-            decision::is_trigger_relation(edge.relation())
-        })
+        self.edges()
+            .iter()
+            .copied()
+            .filter(|edge| decision::is_trigger_relation(edge.relation()))
     }
 
     pub fn resolved_triggers(&self) -> impl Iterator<Item = EvidenceEdge<'a>> + '_ {
@@ -373,28 +378,30 @@ impl<'a, 'scope> ServerlessView<'a, 'scope> {
             return Err(ServerlessError::NotInvocationTarget);
         }
         let endpoint = endpoint_for_key(function)?;
-        if !self.nodes().iter().any(|node| endpoint_matches_key(endpoint, node)) {
+        if !self
+            .nodes()
+            .iter()
+            .any(|node| endpoint_matches_key(endpoint, node))
+        {
             return Err(ServerlessError::FunctionAbsent);
         }
         Ok(self.trigger_state_for(endpoint))
     }
 
-    fn trigger_state_for(
-        &self,
-        endpoint: crate::snapshot::s05::Endpoint<'_>,
-    ) -> TriggerState {
-        let (observed, uncertain) = self.edges().iter().copied().fold(
-            (false, false),
-            |(observed, uncertain), edge| {
-                if !decision::is_trigger_relation(edge.relation())
-                    || !trigger_target_matches(edge, endpoint)
-                {
-                    return (observed, uncertain);
-                }
-                let next = trigger_target_state(edge, endpoint);
-                (observed || next.0, uncertain || next.1)
-            },
-        );
+    fn trigger_state_for(&self, endpoint: crate::snapshot::s05::Endpoint<'_>) -> TriggerState {
+        let (observed, uncertain) =
+            self.edges()
+                .iter()
+                .copied()
+                .fold((false, false), |(observed, uncertain), edge| {
+                    if !decision::is_trigger_relation(edge.relation())
+                        || !trigger_target_matches(edge, endpoint)
+                    {
+                        return (observed, uncertain);
+                    }
+                    let next = trigger_target_state(edge, endpoint);
+                    (observed || next.0, uncertain || next.1)
+                });
         let complete = self.trigger_coverage.iter().any(|scope| {
             scope.function == endpoint && scope.coverage == SnapshotCoverage::Complete
         });
@@ -436,10 +443,11 @@ fn endpoint_for_key(
     .map_err(|_| GraphError::InvalidEndpoint.into())
 }
 
-fn reject_duplicate_outcomes(
-    edges: &[&ReferenceOutcome<'_>],
-) -> Result<(), ServerlessError> {
-    if edges.windows(2).any(|pair| matches!(pair, [left, right] if left == right)) {
+fn reject_duplicate_outcomes(edges: &[&ReferenceOutcome<'_>]) -> Result<(), ServerlessError> {
+    if edges
+        .windows(2)
+        .any(|pair| matches!(pair, [left, right] if left == right))
+    {
         Err(ServerlessError::DuplicateOutcome)
     } else {
         Ok(())
@@ -452,12 +460,16 @@ fn validate_trigger_coverage(
 ) -> Result<(), ServerlessError> {
     for (index, scope) in scopes.iter().enumerate() {
         if !decision::is_lambda_invocation_kind(scope.function.kind())
-            || !nodes.iter().any(|node| endpoint_matches_key(scope.function, node))
+            || !nodes
+                .iter()
+                .any(|node| endpoint_matches_key(scope.function, node))
         {
             return Err(ServerlessError::InvalidTriggerCoverage);
         }
         if scopes.get(..index).is_some_and(|previous| {
-            previous.iter().any(|candidate| candidate.function == scope.function)
+            previous
+                .iter()
+                .any(|candidate| candidate.function == scope.function)
         }) {
             return Err(ServerlessError::DuplicateTriggerCoverage);
         }
@@ -465,10 +477,7 @@ fn validate_trigger_coverage(
     Ok(())
 }
 
-fn endpoint_matches_key(
-    endpoint: crate::snapshot::s05::Endpoint<'_>,
-    key: &ResourceKey,
-) -> bool {
+fn endpoint_matches_key(endpoint: crate::snapshot::s05::Endpoint<'_>, key: &ResourceKey) -> bool {
     endpoint.account() == key.account.as_str()
         && endpoint.region() == key.region.as_str()
         && endpoint.kind() == key.kind.as_str()
@@ -493,8 +502,8 @@ fn unresolved_reference_matches(
     let target = edge.target();
     let account_matches = target.account() == function.account();
     let region_matches = target.region() == function.region();
-    let kind_matches = target.kind() == function.kind()
-        || target.candidate_kinds().contains(&function.kind());
+    let kind_matches =
+        target.kind() == function.kind() || target.candidate_kinds().contains(&function.kind());
     let no_invocation_candidates = !target
         .candidate_kinds()
         .iter()
@@ -547,7 +556,11 @@ impl<'a> ServerlessPublication<'a> {
         scopes: &'a [crate::evidence::edge::ScopeEvidence<'a, 'a>],
     ) -> Result<(), ServerlessError> {
         self.view = None;
-        self.view = Some(ServerlessView::from_evidence(input, trigger_coverage, scopes)?);
+        self.view = Some(ServerlessView::from_evidence(
+            input,
+            trigger_coverage,
+            scopes,
+        )?);
         Ok(())
     }
 

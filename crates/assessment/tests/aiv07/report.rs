@@ -4,13 +4,28 @@ use super::*;
 fn accepted_missing_cross_scope_and_recovery_render_distinct_current_reports()
 -> Result<(), Box<dyn std::error::Error>> {
     let catalog = runtime_catalog()?;
-    let from = endpoint("123456789012", "us-east-1", "AWS::EC2::Instance", "i-report")?;
-    let to = endpoint("123456789012", "us-east-1", "AWS::EC2::Volume", "vol-report")?;
+    let from = endpoint(
+        "123456789012",
+        "us-east-1",
+        "AWS::EC2::Instance",
+        "i-report",
+    )?;
+    let to = endpoint(
+        "123456789012",
+        "us-east-1",
+        "AWS::EC2::Volume",
+        "vol-report",
+    )?;
     let nodes = [
         key(from.account(), from.region(), from.kind(), from.id())?,
         key(to.account(), to.region(), to.kind(), to.id())?,
     ];
-    let accepted_edge = [verified_outcome(from, "attached-to", to, &["report-proof"])?];
+    let accepted_edge = [verified_outcome(
+        from,
+        "attached-to",
+        to,
+        &["report-proof"],
+    )?];
     let accepted = ComputeGraph::from_snapshot(
         &SnapshotEvidence {
             coverage: SnapshotCoverage::Complete,
@@ -22,17 +37,15 @@ fn accepted_missing_cross_scope_and_recovery_render_distinct_current_reports()
     )?;
     let accepted_report = accepted.presentation()?.render_report()?;
     assert!(accepted_report.contains("resource-count\t2\n"));
-    assert!(accepted_report.contains("\"verified\"\treviewed-rule\ttrue\tevidence=[\"report-proof\"]"));
+    assert!(
+        accepted_report.contains("\"verified\"\treviewed-rule\ttrue\tevidence=[\"report-proof\"]")
+    );
     assert!(accepted_report.contains("candidates=[]"));
     assert!(accepted_report.contains("AWS::EC2::Instance"));
     assert!(accepted_report.contains("AWS::EC2::Volume"));
 
-    let missing_target = target_reference(
-        to.account(),
-        to.region(),
-        to.kind(),
-        "vol-report-missing",
-    )?;
+    let missing_target =
+        target_reference(to.account(), to.region(), to.kind(), "vol-report-missing")?;
     let missing_edge = [unresolved_outcome(
         from,
         "attached-to",
@@ -91,7 +104,9 @@ fn accepted_missing_cross_scope_and_recovery_render_distinct_current_reports()
         &catalog,
     )?;
     let cross_scope_report = cross_scope.presentation()?.render_report()?;
-    assert!(cross_scope_report.contains("\"invalid-attachment:cross-scope\"\treviewed-rule\tfalse\tevidence=[\"cross-scope-proof\"]"));
+    assert!(cross_scope_report.contains(
+        "\"invalid-attachment:cross-scope\"\treviewed-rule\tfalse\tevidence=[\"cross-scope-proof\"]"
+    ));
     assert!(cross_scope_report.contains("\"210987654321\""));
     assert!(!cross_scope_report.contains("\"invalid-attachment:cross-scope\"\tmodel\ttrue"));
 
@@ -115,7 +130,12 @@ fn accepted_missing_cross_scope_and_recovery_render_distinct_current_reports()
 fn ambiguous_same_kind_candidates_render_complete_ordered_endpoints()
 -> Result<(), Box<dyn std::error::Error>> {
     let catalog = runtime_catalog()?;
-    let source = endpoint("123456789012", "us-east-1", "AWS::EC2::Instance", "i-ambiguous-report")?;
+    let source = endpoint(
+        "123456789012",
+        "us-east-1",
+        "AWS::EC2::Instance",
+        "i-ambiguous-report",
+    )?;
     let first = endpoint("123456789012", "us-east-1", "AWS::EC2::Volume", "vol-a")?;
     let second = endpoint("123456789012", "us-east-1", "AWS::EC2::Volume", "vol-b")?;
     let same_id_other_scope = endpoint("210987654321", "us-east-1", "AWS::EC2::Volume", "vol-a")?;
@@ -138,9 +158,19 @@ fn ambiguous_same_kind_candidates_render_complete_ordered_endpoints()
         &["ambiguous-proof"],
     )?];
     let nodes = [
-        key(source.account(), source.region(), source.kind(), source.id())?,
+        key(
+            source.account(),
+            source.region(),
+            source.kind(),
+            source.id(),
+        )?,
         key(first.account(), first.region(), first.kind(), first.id())?,
-        key(second.account(), second.region(), second.kind(), second.id())?,
+        key(
+            second.account(),
+            second.region(),
+            second.kind(),
+            second.id(),
+        )?,
         key(
             same_id_other_scope.account(),
             same_id_other_scope.region(),
@@ -188,7 +218,10 @@ fn ambiguous_same_kind_candidates_render_complete_ordered_endpoints()
     assert_eq!(ambiguous_line, expected_ambiguous_line);
     assert!(report.contains(&format!(
         "resource\t{:?}\t{:?}\t{:?}\t{:?}\n",
-        first.account(), first.region(), first.kind(), first.id()
+        first.account(),
+        first.region(),
+        first.kind(),
+        first.id()
     )));
     assert!(report.contains(&format!(
         "resource\t{:?}\t{:?}\t{:?}\t{:?}\n",

@@ -115,6 +115,9 @@ fn admitted_iso_date_round_trips_through_time() {
     let (year, month, day) = date.to_calendar_date();
     assert_eq!((year, u8::from(month), day), expected);
     kani::cover!(expected == (0, 2, 29), "year zero leap day is published");
-    kani::cover!(expected == (2032, 2, 29), "non-century leap day is published");
+    kani::cover!(
+        expected == (2032, 2, 29),
+        "non-century leap day is published"
+    );
     kani::cover!(expected == (9999, 12, 31), "last ISO date is published");
 }

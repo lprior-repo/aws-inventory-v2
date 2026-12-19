@@ -72,10 +72,7 @@ pub fn coverage_complete(
     has_errors: bool,
     has_adapter_errors: bool,
 ) -> bool {
-    scope_count > 0
-        && complete_scope_count == scope_count
-        && !has_errors
-        && !has_adapter_errors
+    scope_count > 0 && complete_scope_count == scope_count && !has_errors && !has_adapter_errors
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -86,7 +83,6 @@ pub fn coverage_complete(
 pub fn capture_publication_allowed(scope_complete: bool, encoding_succeeded: bool) -> bool {
     scope_complete && encoding_succeeded
 }
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -125,9 +121,9 @@ pub fn admit_page(
         rows_valid,
         budget_available,
     ) {
-        (false, _, _, _, _, _)
-        | (true, false, _, _, _, _)
-        | (true, true, false, _, _, _) => PageAdmission::Ignore,
+        (false, _, _, _, _, _) | (true, false, _, _, _, _) | (true, true, false, _, _, _) => {
+            PageAdmission::Ignore
+        }
         (true, true, true, TokenFailure::Empty, _, _) => PageAdmission::RejectEmptyToken,
         (true, true, true, TokenFailure::TooLong, _, _) => PageAdmission::RejectLongToken,
         (true, true, true, TokenFailure::Cycle, _, _) => PageAdmission::RejectTokenCycle,
@@ -274,13 +270,34 @@ mod tests {
 
     #[test]
     fn page_admission_checks_scope_token_rows_and_budget_before_commit() {
-        assert_eq!(admit_page(false, true, true, TokenFailure::NoFailure, true, true), PageAdmission::Ignore);
-        assert_eq!(admit_page(true, false, true, TokenFailure::NoFailure, true, true), PageAdmission::Ignore);
-        assert_eq!(admit_page(true, true, false, TokenFailure::NoFailure, true, true), PageAdmission::Ignore);
-        assert_eq!(admit_page(true, true, true, TokenFailure::Cycle, true, true), PageAdmission::RejectTokenCycle);
-        assert_eq!(admit_page(true, true, true, TokenFailure::NoFailure, false, true), PageAdmission::RejectRows);
-        assert_eq!(admit_page(true, true, true, TokenFailure::NoFailure, true, false), PageAdmission::RejectBudget);
-        assert_eq!(admit_page(true, true, true, TokenFailure::NoFailure, true, true), PageAdmission::Accept);
+        assert_eq!(
+            admit_page(false, true, true, TokenFailure::NoFailure, true, true),
+            PageAdmission::Ignore
+        );
+        assert_eq!(
+            admit_page(true, false, true, TokenFailure::NoFailure, true, true),
+            PageAdmission::Ignore
+        );
+        assert_eq!(
+            admit_page(true, true, false, TokenFailure::NoFailure, true, true),
+            PageAdmission::Ignore
+        );
+        assert_eq!(
+            admit_page(true, true, true, TokenFailure::Cycle, true, true),
+            PageAdmission::RejectTokenCycle
+        );
+        assert_eq!(
+            admit_page(true, true, true, TokenFailure::NoFailure, false, true),
+            PageAdmission::RejectRows
+        );
+        assert_eq!(
+            admit_page(true, true, true, TokenFailure::NoFailure, true, false),
+            PageAdmission::RejectBudget
+        );
+        assert_eq!(
+            admit_page(true, true, true, TokenFailure::NoFailure, true, true),
+            PageAdmission::Accept
+        );
     }
 
     #[test]
@@ -291,7 +308,10 @@ mod tests {
 
     #[test]
     fn token_error_precedes_row_shape_rejection() {
-        assert_eq!(admit_page(true, true, true, TokenFailure::Cycle, false, true), PageAdmission::RejectTokenCycle);
+        assert_eq!(
+            admit_page(true, true, true, TokenFailure::Cycle, false, true),
+            PageAdmission::RejectTokenCycle
+        );
     }
 
     #[test]
@@ -306,19 +326,34 @@ mod tests {
     fn token_failure_order_and_boundaries_are_exact() {
         assert_eq!(token_failure_for_length(0, true), TokenFailure::Empty);
         assert_eq!(token_failure_for_length(4097, true), TokenFailure::TooLong);
-        assert_eq!(token_failure_for_length(4096, false), TokenFailure::NoFailure);
+        assert_eq!(
+            token_failure_for_length(4096, false),
+            TokenFailure::NoFailure
+        );
         assert_eq!(token_failure_for_length(5, true), TokenFailure::Cycle);
         assert_eq!(token_failure("", true), TokenFailure::Empty);
-        assert_eq!(token_failure(&"x".repeat(4097), true), TokenFailure::TooLong);
+        assert_eq!(
+            token_failure(&"x".repeat(4097), true),
+            TokenFailure::TooLong
+        );
         assert_eq!(token_failure("repeat", true), TokenFailure::Cycle);
-        assert_eq!(token_failure(&"x".repeat(4096), false), TokenFailure::NoFailure);
+        assert_eq!(
+            token_failure(&"x".repeat(4096), false),
+            TokenFailure::NoFailure
+        );
         assert_eq!(token_failure("new", false), TokenFailure::NoFailure);
     }
 
     #[test]
     fn terminal_and_partial_progress_are_decided_from_accepted_count() {
-        assert_eq!(progress_after_page(0, true, 1), Some(PageProgress::Complete));
-        assert_eq!(progress_after_page(0, false, 1), Some(PageProgress::Partial));
+        assert_eq!(
+            progress_after_page(0, true, 1),
+            Some(PageProgress::Complete)
+        );
+        assert_eq!(
+            progress_after_page(0, false, 1),
+            Some(PageProgress::Partial)
+        );
         assert_eq!(progress_after_page(0, false, 2), Some(PageProgress::Open));
         assert_eq!(progress_after_page(u16::MAX, true, 2), None);
         assert_eq!(progress_after_page(0, false, 0), None);

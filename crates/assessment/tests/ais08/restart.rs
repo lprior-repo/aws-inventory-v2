@@ -687,7 +687,13 @@ fn sealed_replacement_reopens_with_typed_inventory_parity_and_identity() -> Test
     let [populated, empty, partial] = tags.as_slice() else {
         return Err("offline reader did not preserve the three tag histories".into());
     };
-    assert_eq!(populated.tags(), &[TagPair { key: "owner", value: "ops-300" }]);
+    assert_eq!(
+        populated.tags(),
+        &[TagPair {
+            key: "owner",
+            value: "ops-300"
+        }]
+    );
     assert!(empty.tags().is_empty());
     assert_eq!(empty.coverage(), TagCoverage::Complete);
     assert_eq!(partial.coverage(), TagCoverage::Partial);

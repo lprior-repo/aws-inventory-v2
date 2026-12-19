@@ -178,9 +178,13 @@ pub(crate) fn assessment_decision(
     support_overlaps: bool,
     rate_usable: bool,
 ) -> CostConclusion {
-    if admitted && support_overlaps && rate_usable { CostConclusion::Estimated }
-    else if admitted && !support_overlaps { CostConclusion::NoCharge }
-    else { CostConclusion::Unknown }
+    if admitted && support_overlaps && rate_usable {
+        CostConclusion::Estimated
+    } else if admitted && !support_overlaps {
+        CostConclusion::NoCharge
+    } else {
+        CostConclusion::Unknown
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

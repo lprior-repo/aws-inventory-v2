@@ -1,10 +1,9 @@
 use inventory_assessment::ownership::app::{
     AppError, ApplicationEvidenceSource, ApplicationGroup, ApplicationMatch,
-    ApplicationMembershipInput,
-    ApplicationProvenance, ApplicationRejection, ApprovedMapping, CatalogCoverage, CatalogEntry,
-    EnvironmentId, EvidenceCoverage,
-    ServiceCatalogId, ServiceCatalogRef, ServiceId, SourceRef, StackRelationEvidence,
-    StackRelationship, group_applications,
+    ApplicationMembershipInput, ApplicationProvenance, ApplicationRejection, ApprovedMapping,
+    CatalogCoverage, CatalogEntry, EnvironmentId, EvidenceCoverage, ServiceCatalogId,
+    ServiceCatalogRef, ServiceId, SourceRef, StackRelationEvidence, StackRelationship,
+    group_applications,
 };
 use inventory_assessment::ownership::app::{ApplicationId, MAX_APPLICATIONS_PER_WORKLOAD};
 use inventory_assessment::ownership::u01::{ConfiguredStrategy, OwnershipPolicy};
@@ -36,7 +35,11 @@ fn policy() -> Result<OwnershipPolicy, inventory_assessment::ownership::u01::Pol
     OwnershipPolicy::parse(&configured, "owner")
 }
 
-fn resource(account: &str, region: &str, id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
+fn resource(
+    account: &str,
+    region: &str,
+    id: &str,
+) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
     Ok(ResourceKey {
         account: AccountId::parse(account)?,
         region: Region::parse(region)?,
@@ -85,9 +88,7 @@ fn empty_catalog(entries: Vec<CatalogEntry>) -> Result<ServiceCatalogRef, AppErr
     )
 }
 
-fn group_identity(
-    group: &ApplicationGroup,
-) -> (ApplicationId, Option<EnvironmentId>, ServiceId) {
+fn group_identity(group: &ApplicationGroup) -> (ApplicationId, Option<EnvironmentId>, ServiceId) {
     (
         group.application_id().clone(),
         group.environment_id().cloned(),
@@ -159,7 +160,10 @@ fn catalog_and_approved_mapping_group_deployed_members_across_regions() -> TestR
     let catalog = empty_catalog(vec![declaration])?;
     let grouped = group_applications(&[west, east], &catalog, &[mapping], &[], &policy()?)?;
     assert!(grouped.evaluated_resources().contains(&west_key));
-    let group = grouped.groups().iter().find(|group| group.application_id().as_str() == "app:payments")
+    let group = grouped
+        .groups()
+        .iter()
+        .find(|group| group.application_id().as_str() == "app:payments")
         .ok_or("missing payments application")?;
     assert_eq!(group.service_id().as_str(), "payments");
     assert_eq!(group.members().len(), 2);
@@ -168,8 +172,14 @@ fn catalog_and_approved_mapping_group_deployed_members_across_regions() -> TestR
         grouped.classify_members(&east, &west_key),
         ApplicationMatch::ProvenanceBackedGroup(found) if found.application_id().as_str() == "app:payments"
     ));
-    assert_eq!(group.members().first().map(|member| member.region()), Some("us-east-1"));
-    assert_eq!(group.members().get(1).map(|member| member.region()), Some("eu-west-1"));
+    assert_eq!(
+        group.members().first().map(|member| member.region()),
+        Some("us-east-1")
+    );
+    assert_eq!(
+        group.members().get(1).map(|member| member.region()),
+        Some("eu-west-1")
+    );
     assert!(group.provenance().iter().any(|provenance| matches!(
         provenance,
         ApplicationProvenance::ApprovedTagMapping { mapping_id, source_ref }
@@ -185,8 +195,20 @@ fn independently_declared_applications_are_unrelated_to_the_consumer() -> TestRe
     let left = resource(ACCOUNT, "us-east-1", "payments-api")?;
     let right = resource(OTHER_ACCOUNT, "eu-west-1", "orders-api")?;
     let inputs = [
-        input(left.clone(), "payments-api", vec![payments.clone()], vec![], vec![])?,
-        input(right.clone(), "orders-api", vec![orders.clone()], vec![], vec![])?,
+        input(
+            left.clone(),
+            "payments-api",
+            vec![payments.clone()],
+            vec![],
+            vec![],
+        )?,
+        input(
+            right.clone(),
+            "orders-api",
+            vec![orders.clone()],
+            vec![],
+            vec![],
+        )?,
     ];
     let result = group_applications(
         &inputs,
@@ -228,11 +250,26 @@ fn similar_name_only_never_merges_after_an_independent_valid_call() -> TestResul
     let unrelated = resource(OTHER_ACCOUNT, "eu-west-1", "payments-api")?;
     assert!(matches!(
         accepted.classify_members(&resource(ACCOUNT, "us-east-1", "payments-api")?, &unrelated),
-        ApplicationMatch::Unresolved { left: false, right: true }
+        ApplicationMatch::Unresolved {
+            left: false,
+            right: true
+        }
     ));
     let names_only = [
-        input(resource(ACCOUNT, "us-east-1", "orders-1")?, "orders-api", vec![], vec![], vec![])?,
-        input(resource(OTHER_ACCOUNT, "eu-west-1", "orders-2")?, "orders_api", vec![], vec![], vec![])?,
+        input(
+            resource(ACCOUNT, "us-east-1", "orders-1")?,
+            "orders-api",
+            vec![],
+            vec![],
+            vec![],
+        )?,
+        input(
+            resource(OTHER_ACCOUNT, "eu-west-1", "orders-2")?,
+            "orders_api",
+            vec![],
+            vec![],
+            vec![],
+        )?,
     ];
     let rejected = group_applications(&names_only, &catalog, &[], &[], &policy()?)?;
     assert!(rejected.groups().is_empty());
@@ -275,7 +312,10 @@ fn incomplete_higher_rank_mapping_evidence_recovers_without_stale_unknown_state(
     let policy = policy()?;
 
     let valid = group_applications(&[complete.clone()], &catalog, &[], &[], &policy)?;
-    let expected_group = valid.groups().first().ok_or("valid catalog evidence did not group")?;
+    let expected_group = valid
+        .groups()
+        .first()
+        .ok_or("valid catalog evidence did not group")?;
     let valid_identity = group_identity(expected_group);
     assert!(matches!(
         valid.classify_members(&key, &key),
@@ -295,11 +335,17 @@ fn incomplete_higher_rank_mapping_evidence_recovers_without_stale_unknown_state(
     }));
     assert!(matches!(
         adverse.classify_members(&key, &key),
-        ApplicationMatch::Unresolved { left: true, right: true }
+        ApplicationMatch::Unresolved {
+            left: true,
+            right: true
+        }
     ));
 
     let recovered = group_applications(&[complete], &catalog, &[], &[], &policy)?;
-    let recovered_group = recovered.groups().first().ok_or("complete evidence did not recover grouping")?;
+    let recovered_group = recovered
+        .groups()
+        .first()
+        .ok_or("complete evidence did not recover grouping")?;
     assert_eq!(group_identity(recovered_group), valid_identity);
     assert!(matches!(
         recovered.classify_members(&key, &key),
@@ -328,7 +374,10 @@ fn incomplete_lower_ranked_evidence_does_not_block_approved_mapping() -> TestRes
         CatalogCoverage::Partial,
     )?;
     let result = group_applications(&[member], &partial_catalog, &[mapping], &[], &policy()?)?;
-    let group = result.groups().first().ok_or("approved mapping was suppressed by lower-ranked incomplete evidence")?;
+    let group = result
+        .groups()
+        .first()
+        .ok_or("approved mapping was suppressed by lower-ranked incomplete evidence")?;
     assert_eq!(group.application_id().as_str(), "app:orders");
     assert!(group.provenance().iter().any(|provenance| matches!(
         provenance,
@@ -431,14 +480,29 @@ fn conflicting_catalog_declarations_do_not_select_or_exceed_workload_bound() -> 
         &[],
         &policy()?,
     )?;
-    assert_eq!(preferred.groups().first().map(|group| group.application_id().as_str()), Some("app:payments"));
+    assert_eq!(
+        preferred
+            .groups()
+            .first()
+            .map(|group| group.application_id().as_str()),
+        Some("app:payments")
+    );
     assert!(preferred.rejected().iter().any(|rejection| matches!(
         rejection,
         ApplicationRejection::ConflictingCatalogDeclaration { .. }
     )));
     assert!(matches!(
-        group_applications(&[member.clone()], &catalog, &[mapping.clone()], &[], &policy()?),
-        Err(AppError::TooManyApplications { observed: 3, max: 2 })
+        group_applications(
+            &[member.clone()],
+            &catalog,
+            &[mapping.clone()],
+            &[],
+            &policy()?
+        ),
+        Err(AppError::TooManyApplications {
+            observed: 3,
+            max: 2
+        })
     ));
     let unresolved = group_applications(&[member], &catalog, &[], &[], &policy()?)?;
     assert!(unresolved.groups().is_empty());
@@ -499,16 +563,24 @@ fn same_rank_approved_mapping_conflict_stays_unresolved() -> TestResult {
         &policy()?,
     )?;
     assert!(unapproved_result.groups().is_empty());
-    assert!(unapproved_result.rejected().iter().any(|rejection| matches!(
-        rejection,
-        ApplicationRejection::UnverifiedMapping { mapping_id, .. }
-            if mapping_id == "mapping:unapproved"
-    )));
+    assert!(
+        unapproved_result
+            .rejected()
+            .iter()
+            .any(|rejection| matches!(
+                rejection,
+                ApplicationRejection::UnverifiedMapping { mapping_id, .. }
+                    if mapping_id == "mapping:unapproved"
+            ))
+    );
     let unapproved_key = resource(ACCOUNT, "us-east-1", "unapproved-api")?;
     let outside_key = resource(OTHER_ACCOUNT, "eu-west-1", "outside-api")?;
     assert!(matches!(
         unapproved_result.classify_members(&unapproved_key, &outside_key),
-        ApplicationMatch::Unresolved { left: true, right: true }
+        ApplicationMatch::Unresolved {
+            left: true,
+            right: true
+        }
     ));
     let catalog = empty_catalog(vec![])?;
     let forward = group_applications(
@@ -526,12 +598,18 @@ fn same_rank_approved_mapping_conflict_stays_unresolved() -> TestResult {
     let right = resource(ACCOUNT, "us-east-1", "payments-api-copy")?;
     assert!(matches!(
         result.classify_members(&left, &right),
-        ApplicationMatch::Unresolved { left: true, right: true }
+        ApplicationMatch::Unresolved {
+            left: true,
+            right: true
+        }
     ));
     let similarly_named = resource(OTHER_ACCOUNT, "eu-west-1", "payments-api-copy")?;
     assert!(matches!(
         result.classify_members(&left, &similarly_named),
-        ApplicationMatch::Unresolved { left: true, right: true }
+        ApplicationMatch::Unresolved {
+            left: true,
+            right: true
+        }
     ));
     assert!(result.rejected().iter().any(|item| matches!(
         item,
@@ -556,14 +634,36 @@ fn service_conflicts_retain_every_mapping_candidate_independent_of_input_order()
     let [left_resource, right_resource, alternate_resource] = &resources;
     let [left_mapping, right_mapping, alternate_mapping] = &mappings;
     let inputs = [
-        input(left_resource.clone(), SERVICE_NAME, vec![], vec![left_mapping.clone()], vec![])?,
-        input(right_resource.clone(), SERVICE_NAME, vec![], vec![right_mapping.clone()], vec![])?,
-        input(alternate_resource.clone(), SERVICE_NAME, vec![], vec![alternate_mapping.clone()], vec![])?,
+        input(
+            left_resource.clone(),
+            SERVICE_NAME,
+            vec![],
+            vec![left_mapping.clone()],
+            vec![],
+        )?,
+        input(
+            right_resource.clone(),
+            SERVICE_NAME,
+            vec![],
+            vec![right_mapping.clone()],
+            vec![],
+        )?,
+        input(
+            alternate_resource.clone(),
+            SERVICE_NAME,
+            vec![],
+            vec![alternate_mapping.clone()],
+            vec![],
+        )?,
     ];
     let [left_input, right_input, alternate_input] = &inputs;
     let forward = group_applications(&inputs, &empty_catalog(vec![])?, &mappings, &[], &policy()?)?;
     let reverse = group_applications(
-        &[alternate_input.clone(), right_input.clone(), left_input.clone()],
+        &[
+            alternate_input.clone(),
+            right_input.clone(),
+            left_input.clone(),
+        ],
         &empty_catalog(vec![])?,
         &mappings,
         &[],
@@ -591,7 +691,10 @@ fn incomplete_mapping_and_stack_reads_never_become_negative_membership() -> Test
     let outside = resource(OTHER_ACCOUNT, "eu-west-1", "outside")?;
     assert!(matches!(
         mapping_result.classify_members(&mapping_key, &outside),
-        ApplicationMatch::Unresolved { left: true, right: true }
+        ApplicationMatch::Unresolved {
+            left: true,
+            right: true
+        }
     ));
     assert!(mapping_result.groups().is_empty());
     assert_eq!(mapping_result.unknown(), &[mapping_key.clone()]);
@@ -613,7 +716,10 @@ fn incomplete_mapping_and_stack_reads_never_become_negative_membership() -> Test
     let stack_result = group_applications(&[stack_input], &catalog, &[], &[], &policy()?)?;
     assert!(matches!(
         stack_result.classify_members(&stack_key, &outside),
-        ApplicationMatch::Unresolved { left: true, right: true }
+        ApplicationMatch::Unresolved {
+            left: true,
+            right: true
+        }
     ));
     assert!(stack_result.groups().is_empty());
     assert_eq!(stack_result.unknown(), &[stack_key.clone()]);
@@ -692,7 +798,10 @@ fn conflicting_mapping_for_service_in_two_regions_is_unresolved() -> TestResult 
     assert_eq!(result.unknown().len(), 2);
     assert!(matches!(
         result.classify_members(&left, &right),
-        ApplicationMatch::Unresolved { left: true, right: true }
+        ApplicationMatch::Unresolved {
+            left: true,
+            right: true
+        }
     ));
     Ok(())
 }
@@ -705,13 +814,7 @@ fn non_complete_catalog_coverage_is_preserved_as_unknown() -> TestResult {
         CatalogCoverage::Failed,
     )?;
     let missing_key = resource(ACCOUNT, "us-east-1", "payments-api")?;
-    let member = input(
-        missing_key.clone(),
-        SERVICE_NAME,
-        vec![],
-        vec![],
-        vec![],
-    )?;
+    let member = input(missing_key.clone(), SERVICE_NAME, vec![], vec![], vec![])?;
     let result = group_applications(&[member], &catalog, &[], &[], &policy()?)?;
     assert_eq!(result.catalog_coverage(), &CatalogCoverage::Failed);
     assert!(result.groups().is_empty());
@@ -719,7 +822,10 @@ fn non_complete_catalog_coverage_is_preserved_as_unknown() -> TestResult {
     let other = resource(OTHER_ACCOUNT, "eu-west-1", "outside-api")?;
     assert!(matches!(
         result.classify_members(&missing_key, &other),
-        ApplicationMatch::Unresolved { left: true, right: true }
+        ApplicationMatch::Unresolved {
+            left: true,
+            right: true
+        }
     ));
     assert!(result.evidence_gaps().iter().any(|gap| {
         gap.source() == ApplicationEvidenceSource::ServiceCatalog
@@ -761,12 +867,23 @@ fn one_workload_rejects_third_application_without_publishing_groups() -> TestRes
     assert_eq!(MAX_APPLICATIONS_PER_WORKLOAD, 2);
     assert!(matches!(
         group_applications(&members, &catalog, &mappings, &[], &policy()?),
-        Err(AppError::TooManyApplications { observed: 3, max: 2 })
+        Err(AppError::TooManyApplications {
+            observed: 3,
+            max: 2
+        })
     ));
     let two = group_applications(&members[..2], &catalog, &mappings[..2], &[], &policy()?)?;
     assert_eq!(two.groups().len(), 2);
-    assert!(two.groups().first().is_some_and(|group| group.application_id().as_str() == "app:orders"));
-    assert!(two.groups().get(1).is_some_and(|group| group.application_id().as_str() == "app:payments"));
+    assert!(
+        two.groups()
+            .first()
+            .is_some_and(|group| group.application_id().as_str() == "app:orders")
+    );
+    assert!(
+        two.groups()
+            .get(1)
+            .is_some_and(|group| group.application_id().as_str() == "app:payments")
+    );
     Ok(())
 }
 
@@ -827,13 +944,24 @@ fn valid_typed_stack_relationship_supports_membership() -> TestResult {
         source("doc://stacks/payments")?,
     )?;
     let member = input(member_key, SERVICE_NAME, vec![], vec![], vec![relation])?;
-    let result = group_applications(&[member], &empty_catalog(vec![])?, &[], &[stack], &policy()?)?;
-    let group = result.groups().first().ok_or("typed stack relation not consumed")?;
-    assert_eq!(group.environment_id().map(EnvironmentId::as_str), Some("prod"));
+    let result = group_applications(
+        &[member],
+        &empty_catalog(vec![])?,
+        &[],
+        &[stack],
+        &policy()?,
+    )?;
+    let group = result
+        .groups()
+        .first()
+        .ok_or("typed stack relation not consumed")?;
+    assert_eq!(
+        group.environment_id().map(EnvironmentId::as_str),
+        Some("prod")
+    );
     assert!(matches!(
         group.members().first().map(|member| member.provenance()),
         Some(ApplicationProvenance::StackRelation { stack_id, .. }) if stack_id == "stack:payments"
     ));
     Ok(())
 }
-

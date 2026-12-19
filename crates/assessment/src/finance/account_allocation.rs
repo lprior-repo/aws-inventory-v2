@@ -18,7 +18,10 @@ pub const MAX_ACCOUNT_SNAPSHOT_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum AccountSourceIdentity<'source> {
-    CurRow { source_file_id: &'source str, source_line_index: usize },
+    CurRow {
+        source_file_id: &'source str,
+        source_line_index: usize,
+    },
     External(&'source str),
 }
 
@@ -49,9 +52,17 @@ pub struct AccountCharge<'source, 'data> {
 impl<'data> AccountCharge<'data, 'data> {
     pub fn new(input: AccountChargeInput<'data>) -> Result<Self, AccountAllocationError> {
         let AccountChargeInput {
-            source_id, account_id, period, payer_account, service, region, amount, category,
+            source_id,
+            account_id,
+            period,
+            payer_account,
+            service,
+            region,
+            amount,
+            category,
         } = input;
-        if source_id.is_empty() || source_id.len() > MAX_ACCOUNT_SOURCE_ID_BYTES
+        if source_id.is_empty()
+            || source_id.len() > MAX_ACCOUNT_SOURCE_ID_BYTES
             || source_id.bytes().any(|byte| byte.is_ascii_control())
         {
             return Err(AccountAllocationError::InvalidSourceIdentity);
@@ -66,14 +77,22 @@ impl<'data> AccountCharge<'data, 'data> {
             return Err(AccountAllocationError::InvalidGroupingIdentity);
         }
         Ok(AccountCharge {
-            source_id: AccountSourceIdentity::External(source_id), account_id, period,
-            payer_account, service, region, amount, category,
+            source_id: AccountSourceIdentity::External(source_id),
+            account_id,
+            period,
+            payer_account,
+            service,
+            region,
+            amount,
+            category,
         })
     }
 }
 
 impl<'source, 'data> AccountCharge<'source, 'data> {
-    fn from_contribution(contribution: BillContribution<'source, 'data>) -> AccountCharge<'source, 'data> {
+    fn from_contribution(
+        contribution: BillContribution<'source, 'data>,
+    ) -> AccountCharge<'source, 'data> {
         let key = contribution.key();
         let line = contribution.source_line();
         AccountCharge {
@@ -167,16 +186,36 @@ pub struct AccountCategoryTotal<'data, 'source> {
 }
 
 impl<'data, 'source> AccountCategoryTotal<'data, 'source> {
-    pub const fn period(&self) -> BillingPeriod<'data> { self.period }
-    pub const fn service(&self) -> &'data str { self.service }
-    pub const fn region(&self) -> &'data str { self.region }
-    pub const fn payer_account(&self) -> &'data str { self.payer_account }
-    pub const fn currency(&self) -> Currency { self.currency }
-    pub const fn account(&self) -> AccountIdentity<'data> { self.account }
-    pub const fn category(&self) -> ChargeCategory { self.category }
-    pub const fn amount(&self) -> Money { self.amount }
-    pub const fn line_count(&self) -> usize { self.line_count }
-    pub fn source_ids(&self) -> &[AccountSourceIdentity<'source>] { &self.source_ids }
+    pub const fn period(&self) -> BillingPeriod<'data> {
+        self.period
+    }
+    pub const fn service(&self) -> &'data str {
+        self.service
+    }
+    pub const fn region(&self) -> &'data str {
+        self.region
+    }
+    pub const fn payer_account(&self) -> &'data str {
+        self.payer_account
+    }
+    pub const fn currency(&self) -> Currency {
+        self.currency
+    }
+    pub const fn account(&self) -> AccountIdentity<'data> {
+        self.account
+    }
+    pub const fn category(&self) -> ChargeCategory {
+        self.category
+    }
+    pub const fn amount(&self) -> Money {
+        self.amount
+    }
+    pub const fn line_count(&self) -> usize {
+        self.line_count
+    }
+    pub fn source_ids(&self) -> &[AccountSourceIdentity<'source>] {
+        &self.source_ids
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,14 +231,30 @@ pub struct AccountTotal<'a> {
 }
 
 impl<'a> AccountTotal<'a> {
-    pub const fn period(&self) -> BillingPeriod<'a> { self.period }
-    pub const fn service(&self) -> &'a str { self.service }
-    pub const fn region(&self) -> &'a str { self.region }
-    pub const fn payer_account(&self) -> &'a str { self.payer_account }
-    pub const fn currency(&self) -> Currency { self.currency }
-    pub const fn account(&self) -> AccountIdentity<'a> { self.account }
-    pub const fn amount(&self) -> Money { self.amount }
-    pub const fn line_count(&self) -> usize { self.line_count }
+    pub const fn period(&self) -> BillingPeriod<'a> {
+        self.period
+    }
+    pub const fn service(&self) -> &'a str {
+        self.service
+    }
+    pub const fn region(&self) -> &'a str {
+        self.region
+    }
+    pub const fn payer_account(&self) -> &'a str {
+        self.payer_account
+    }
+    pub const fn currency(&self) -> Currency {
+        self.currency
+    }
+    pub const fn account(&self) -> AccountIdentity<'a> {
+        self.account
+    }
+    pub const fn amount(&self) -> Money {
+        self.amount
+    }
+    pub const fn line_count(&self) -> usize {
+        self.line_count
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -218,17 +273,39 @@ pub struct AccountScopeTotal<'a> {
 }
 
 impl<'a> AccountScopeTotal<'a> {
-    pub const fn period(self) -> BillingPeriod<'a> { self.period }
-    pub const fn service(self) -> &'a str { self.service }
-    pub const fn region(self) -> &'a str { self.region }
-    pub const fn payer_account(self) -> &'a str { self.payer_account }
-    pub const fn currency(self) -> Currency { self.currency }
-    pub const fn source_total(self) -> Money { self.source_total }
-    pub const fn attributed_total(self) -> Money { self.attributed_total }
-    pub const fn unallocated_total(self) -> Money { self.unallocated_total }
-    pub const fn source_line_count(self) -> usize { self.source_line_count }
-    pub const fn attributed_line_count(self) -> usize { self.attributed_line_count }
-    pub const fn unallocated_line_count(self) -> usize { self.unallocated_line_count }
+    pub const fn period(self) -> BillingPeriod<'a> {
+        self.period
+    }
+    pub const fn service(self) -> &'a str {
+        self.service
+    }
+    pub const fn region(self) -> &'a str {
+        self.region
+    }
+    pub const fn payer_account(self) -> &'a str {
+        self.payer_account
+    }
+    pub const fn currency(self) -> Currency {
+        self.currency
+    }
+    pub const fn source_total(self) -> Money {
+        self.source_total
+    }
+    pub const fn attributed_total(self) -> Money {
+        self.attributed_total
+    }
+    pub const fn unallocated_total(self) -> Money {
+        self.unallocated_total
+    }
+    pub const fn source_line_count(self) -> usize {
+        self.source_line_count
+    }
+    pub const fn attributed_line_count(self) -> usize {
+        self.attributed_line_count
+    }
+    pub const fn unallocated_line_count(self) -> usize {
+        self.unallocated_line_count
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -240,10 +317,18 @@ pub struct AccountAllocationSnapshot {
 }
 
 impl AccountAllocationSnapshot {
-    pub const fn observation(&self) -> AccountAggregationObservation { self.observation }
-    pub fn categories(&self) -> &[AccountCategorySnapshot] { &self.categories }
-    pub fn accounts(&self) -> &[AccountTotalSnapshot] { &self.accounts }
-    pub fn scopes(&self) -> &[AccountScopeSnapshot] { &self.scopes }
+    pub const fn observation(&self) -> AccountAggregationObservation {
+        self.observation
+    }
+    pub fn categories(&self) -> &[AccountCategorySnapshot] {
+        &self.categories
+    }
+    pub fn accounts(&self) -> &[AccountTotalSnapshot] {
+        &self.accounts
+    }
+    pub fn scopes(&self) -> &[AccountScopeSnapshot] {
+        &self.scopes
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -281,7 +366,10 @@ impl OwnedAccountIdentity {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OwnedAccountSourceIdentity {
-    CurRow { source_file_id: String, source_line_index: usize },
+    CurRow {
+        source_file_id: String,
+        source_line_index: usize,
+    },
     External(String),
 }
 
@@ -295,7 +383,9 @@ impl OwnedAccountSourceIdentity {
 
     pub const fn source_line_index(&self) -> Option<usize> {
         match self {
-            Self::CurRow { source_line_index, .. } => Some(*source_line_index),
+            Self::CurRow {
+                source_line_index, ..
+            } => Some(*source_line_index),
             Self::External(_) => None,
         }
     }
@@ -329,41 +419,99 @@ pub struct AccountScopeSnapshot {
 }
 
 impl AccountCategorySnapshot {
-    pub fn period(&self) -> &str { &self.period }
-    pub fn payer_account(&self) -> &str { &self.payer_account }
-    pub fn service(&self) -> &str { &self.service }
-    pub fn region(&self) -> &str { &self.region }
-    pub const fn currency(&self) -> Currency { self.currency }
-    pub fn account(&self) -> &OwnedAccountIdentity { &self.account }
-    pub const fn category(&self) -> ChargeCategory { self.category }
-    pub const fn amount(&self) -> Money { self.amount }
-    pub const fn line_count(&self) -> usize { self.line_count }
-    pub fn source_ids(&self) -> &[OwnedAccountSourceIdentity] { &self.source_ids }
+    pub fn period(&self) -> &str {
+        &self.period
+    }
+    pub fn payer_account(&self) -> &str {
+        &self.payer_account
+    }
+    pub fn service(&self) -> &str {
+        &self.service
+    }
+    pub fn region(&self) -> &str {
+        &self.region
+    }
+    pub const fn currency(&self) -> Currency {
+        self.currency
+    }
+    pub fn account(&self) -> &OwnedAccountIdentity {
+        &self.account
+    }
+    pub const fn category(&self) -> ChargeCategory {
+        self.category
+    }
+    pub const fn amount(&self) -> Money {
+        self.amount
+    }
+    pub const fn line_count(&self) -> usize {
+        self.line_count
+    }
+    pub fn source_ids(&self) -> &[OwnedAccountSourceIdentity] {
+        &self.source_ids
+    }
 }
 
 impl AccountTotalSnapshot {
-    pub fn period(&self) -> &str { &self.period }
-    pub fn payer_account(&self) -> &str { &self.payer_account }
-    pub fn service(&self) -> &str { &self.service }
-    pub fn region(&self) -> &str { &self.region }
-    pub const fn currency(&self) -> Currency { self.currency }
-    pub fn account(&self) -> &OwnedAccountIdentity { &self.account }
-    pub const fn amount(&self) -> Money { self.amount }
-    pub const fn line_count(&self) -> usize { self.line_count }
+    pub fn period(&self) -> &str {
+        &self.period
+    }
+    pub fn payer_account(&self) -> &str {
+        &self.payer_account
+    }
+    pub fn service(&self) -> &str {
+        &self.service
+    }
+    pub fn region(&self) -> &str {
+        &self.region
+    }
+    pub const fn currency(&self) -> Currency {
+        self.currency
+    }
+    pub fn account(&self) -> &OwnedAccountIdentity {
+        &self.account
+    }
+    pub const fn amount(&self) -> Money {
+        self.amount
+    }
+    pub const fn line_count(&self) -> usize {
+        self.line_count
+    }
 }
 
 impl AccountScopeSnapshot {
-    pub fn period(&self) -> &str { &self.period }
-    pub fn payer_account(&self) -> &str { &self.payer_account }
-    pub fn service(&self) -> &str { &self.service }
-    pub fn region(&self) -> &str { &self.region }
-    pub const fn currency(&self) -> Currency { self.currency }
-    pub const fn source_total(&self) -> Money { self.source_total }
-    pub const fn attributed_total(&self) -> Money { self.attributed_total }
-    pub const fn unallocated_total(&self) -> Money { self.unallocated_total }
-    pub const fn source_line_count(&self) -> usize { self.source_line_count }
-    pub const fn attributed_line_count(&self) -> usize { self.attributed_line_count }
-    pub const fn unallocated_line_count(&self) -> usize { self.unallocated_line_count }
+    pub fn period(&self) -> &str {
+        &self.period
+    }
+    pub fn payer_account(&self) -> &str {
+        &self.payer_account
+    }
+    pub fn service(&self) -> &str {
+        &self.service
+    }
+    pub fn region(&self) -> &str {
+        &self.region
+    }
+    pub const fn currency(&self) -> Currency {
+        self.currency
+    }
+    pub const fn source_total(&self) -> Money {
+        self.source_total
+    }
+    pub const fn attributed_total(&self) -> Money {
+        self.attributed_total
+    }
+    pub const fn unallocated_total(&self) -> Money {
+        self.unallocated_total
+    }
+    pub const fn source_line_count(&self) -> usize {
+        self.source_line_count
+    }
+    pub const fn attributed_line_count(&self) -> usize {
+        self.attributed_line_count
+    }
+    pub const fn unallocated_line_count(&self) -> usize {
+        self.unallocated_line_count
+    }
 }
 
 pub fn allocate_accounts_snapshot<'source, 'data>(
@@ -386,7 +534,9 @@ struct SnapshotBudget {
 
 impl SnapshotBudget {
     fn reserve(&mut self, bytes: usize) -> Result<(), AccountAllocationError> {
-        self.used = self.used.checked_add(bytes)
+        self.used = self
+            .used
+            .checked_add(bytes)
             .filter(|used| *used <= MAX_ACCOUNT_SNAPSHOT_BYTES)
             .ok_or(AccountAllocationError::SnapshotTooLarge)?;
         Ok(())
@@ -395,7 +545,9 @@ impl SnapshotBudget {
     fn copy(&mut self, value: &str) -> Result<String, AccountAllocationError> {
         self.reserve(value.len())?;
         let mut owned = String::new();
-        owned.try_reserve_exact(value.len()).map_err(|_| AccountAllocationError::AllocationFailure)?;
+        owned
+            .try_reserve_exact(value.len())
+            .map_err(|_| AccountAllocationError::AllocationFailure)?;
         owned.push_str(value);
         Ok(owned)
     }
@@ -406,24 +558,32 @@ fn snapshot_totals<'data, 'source>(
 ) -> Result<AccountAllocationSnapshot, AccountAllocationError> {
     let mut budget = SnapshotBudget { used: 0 };
     let mut categories = Vec::new();
-    categories.try_reserve_exact(totals.categories.len())
+    categories
+        .try_reserve_exact(totals.categories.len())
         .map_err(|_| AccountAllocationError::AllocationFailure)?;
     for total in &totals.categories {
         categories.push(snapshot_category(total, &mut budget)?);
     }
     let mut accounts = Vec::new();
-    accounts.try_reserve_exact(totals.accounts.len())
+    accounts
+        .try_reserve_exact(totals.accounts.len())
         .map_err(|_| AccountAllocationError::AllocationFailure)?;
     for total in &totals.accounts {
         accounts.push(snapshot_account(total, &mut budget)?);
     }
     let mut scopes = Vec::new();
-    scopes.try_reserve_exact(totals.scopes.len())
+    scopes
+        .try_reserve_exact(totals.scopes.len())
         .map_err(|_| AccountAllocationError::AllocationFailure)?;
     for total in &totals.scopes {
         scopes.push(snapshot_scope(total, &mut budget)?);
     }
-    Ok(AccountAllocationSnapshot { observation: totals.observation, categories, accounts, scopes })
+    Ok(AccountAllocationSnapshot {
+        observation: totals.observation,
+        categories,
+        accounts,
+        scopes,
+    })
 }
 
 fn snapshot_category<'data, 'source>(
@@ -431,16 +591,21 @@ fn snapshot_category<'data, 'source>(
     budget: &mut SnapshotBudget,
 ) -> Result<AccountCategorySnapshot, AccountAllocationError> {
     let mut source_ids = Vec::new();
-    source_ids.try_reserve_exact(total.source_ids.len())
+    source_ids
+        .try_reserve_exact(total.source_ids.len())
         .map_err(|_| AccountAllocationError::AllocationFailure)?;
     for source in &total.source_ids {
         source_ids.push(match source {
-            AccountSourceIdentity::CurRow { source_file_id, source_line_index } =>
-                OwnedAccountSourceIdentity::CurRow {
-                    source_file_id: budget.copy(source_file_id)?,
-                    source_line_index: *source_line_index,
-                },
-            AccountSourceIdentity::External(value) => OwnedAccountSourceIdentity::External(budget.copy(value)?),
+            AccountSourceIdentity::CurRow {
+                source_file_id,
+                source_line_index,
+            } => OwnedAccountSourceIdentity::CurRow {
+                source_file_id: budget.copy(source_file_id)?,
+                source_line_index: *source_line_index,
+            },
+            AccountSourceIdentity::External(value) => {
+                OwnedAccountSourceIdentity::External(budget.copy(value)?)
+            }
         });
     }
     Ok(AccountCategorySnapshot {
@@ -502,7 +667,6 @@ fn snapshot_identity(
     }
 }
 
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccountAggregationObservation {
     ObservedEmpty,
@@ -518,10 +682,18 @@ pub struct AccountCategoryTotals<'data, 'source> {
 }
 
 impl<'data, 'source> AccountCategoryTotals<'data, 'source> {
-    pub const fn observation(&self) -> AccountAggregationObservation { self.observation }
-    pub fn categories(&self) -> &[AccountCategoryTotal<'data, 'source>] { &self.categories }
-    pub fn accounts(&self) -> &[AccountTotal<'data>] { &self.accounts }
-    pub fn scopes(&self) -> &[AccountScopeTotal<'data>] { &self.scopes }
+    pub const fn observation(&self) -> AccountAggregationObservation {
+        self.observation
+    }
+    pub fn categories(&self) -> &[AccountCategoryTotal<'data, 'source>] {
+        &self.categories
+    }
+    pub fn accounts(&self) -> &[AccountTotal<'data>] {
+        &self.accounts
+    }
+    pub fn scopes(&self) -> &[AccountScopeTotal<'data>] {
+        &self.scopes
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -554,13 +726,17 @@ pub fn allocate_accounts<'source, 'data>(
     if contributions.len() > MAX_ACCOUNT_ALLOCATION_LINES {
         return Err(AccountAllocationError::TooManyLines);
     }
-    if contributions.iter().any(|contribution| {
-        !valid_account_id(contribution.key().payer_account())
-    }) {
+    if contributions
+        .iter()
+        .any(|contribution| !valid_account_id(contribution.key().payer_account()))
+    {
         return Err(AccountAllocationError::InvalidPayerIdentity);
     }
     if contributions.iter().any(|contribution| {
-        contribution.key().usage_account().is_some_and(|account| !valid_account_id(account))
+        contribution
+            .key()
+            .usage_account()
+            .is_some_and(|account| !valid_account_id(account))
     }) {
         return Err(AccountAllocationError::InvalidAccountIdentity);
     }
@@ -571,7 +747,8 @@ pub fn allocate_accounts<'source, 'data>(
         return Err(AccountAllocationError::InvalidGroupingIdentity);
     }
     let mut entries = Vec::new();
-    entries.try_reserve_exact(contributions.len())
+    entries
+        .try_reserve_exact(contributions.len())
         .map_err(|_| AccountAllocationError::AllocationFailure)?;
     for contribution in contributions {
         entries.push(entry_for(&AccountCharge::from_contribution(*contribution)));
@@ -586,7 +763,10 @@ pub fn allocate_account_charges<'a>(
         return Err(AccountAllocationError::TooManyLines);
     }
     let mut entries = Vec::new();
-    if charges.iter().any(|charge| !valid_account_id(charge.payer_account)) {
+    if charges
+        .iter()
+        .any(|charge| !valid_account_id(charge.payer_account))
+    {
         return Err(AccountAllocationError::InvalidPayerIdentity);
     }
     if charges.iter().any(|charge| {
@@ -594,7 +774,9 @@ pub fn allocate_account_charges<'a>(
     }) {
         return Err(AccountAllocationError::InvalidGroupingIdentity);
     }
-    entries.try_reserve_exact(charges.len()).map_err(|_| AccountAllocationError::AllocationFailure)?;
+    entries
+        .try_reserve_exact(charges.len())
+        .map_err(|_| AccountAllocationError::AllocationFailure)?;
     for charge in charges {
         entries.push(entry_for(charge));
     }
@@ -648,7 +830,9 @@ fn aggregate_entries<'data, 'source>(
     let mut start = 0;
     while start < entries.len() {
         let end = bucket_end(&entries, start)?;
-        let group = entries.get(start..end).ok_or(AccountAllocationError::Overflow)?;
+        let group = entries
+            .get(start..end)
+            .ok_or(AccountAllocationError::Overflow)?;
         push_category(&mut categories, group)?;
         start = end;
     }
@@ -665,7 +849,9 @@ fn aggregate_entries<'data, 'source>(
 fn bucket_end(entries: &[Entry<'_, '_>], start: usize) -> Result<usize, AccountAllocationError> {
     let first = entries.get(start).ok_or(AccountAllocationError::Overflow)?;
     let key = first.key;
-    let mut end = start.checked_add(1).ok_or(AccountAllocationError::Overflow)?;
+    let mut end = start
+        .checked_add(1)
+        .ok_or(AccountAllocationError::Overflow)?;
     while end < entries.len() && entries.get(end).is_some_and(|entry| entry.key == key) {
         end = end.checked_add(1).ok_or(AccountAllocationError::Overflow)?;
     }
@@ -677,9 +863,13 @@ fn push_category<'data, 'source>(
     entries: &[Entry<'data, 'source>],
 ) -> Result<(), AccountAllocationError> {
     let first = entries.first().ok_or(AccountAllocationError::Overflow)?;
-    output.try_reserve(1).map_err(|_| AccountAllocationError::AllocationFailure)?;
+    output
+        .try_reserve(1)
+        .map_err(|_| AccountAllocationError::AllocationFailure)?;
     let mut source_ids = Vec::new();
-    source_ids.try_reserve_exact(entries.len()).map_err(|_| AccountAllocationError::AllocationFailure)?;
+    source_ids
+        .try_reserve_exact(entries.len())
+        .map_err(|_| AccountAllocationError::AllocationFailure)?;
     for entry in entries {
         source_ids.push(entry.source_id);
     }
@@ -707,13 +897,19 @@ fn aggregate_accounts<'data, 'source>(
     let mut start = 0;
     while start < categories.len() {
         let end = account_end(categories, start)?;
-        let group = categories.get(start..end).ok_or(AccountAllocationError::Overflow)?;
+        let group = categories
+            .get(start..end)
+            .ok_or(AccountAllocationError::Overflow)?;
         let first = group.first().ok_or(AccountAllocationError::Overflow)?;
         let amount = checked_sum(group.iter().map(|total| total.amount.scaled_units()))?;
         let line_count = group.iter().try_fold(0usize, |count, total| {
-            count.checked_add(total.line_count).ok_or(AccountAllocationError::Overflow)
+            count
+                .checked_add(total.line_count)
+                .ok_or(AccountAllocationError::Overflow)
         })?;
-        output.try_reserve(1).map_err(|_| AccountAllocationError::AllocationFailure)?;
+        output
+            .try_reserve(1)
+            .map_err(|_| AccountAllocationError::AllocationFailure)?;
         output.push(AccountTotal {
             period: first.period,
             payer_account: first.payer_account,
@@ -733,13 +929,22 @@ fn account_end(
     categories: &[AccountCategoryTotal<'_, '_>],
     start: usize,
 ) -> Result<usize, AccountAllocationError> {
-    let first = categories.get(start).ok_or(AccountAllocationError::Overflow)?;
-    let mut end = start.checked_add(1).ok_or(AccountAllocationError::Overflow)?;
+    let first = categories
+        .get(start)
+        .ok_or(AccountAllocationError::Overflow)?;
+    let mut end = start
+        .checked_add(1)
+        .ok_or(AccountAllocationError::Overflow)?;
     while end < categories.len() {
-        let Some(next) = categories.get(end) else { break };
-        if next.period != first.period || next.payer_account != first.payer_account
-            || next.service != first.service || next.region != first.region
-            || next.currency != first.currency || next.account != first.account
+        let Some(next) = categories.get(end) else {
+            break;
+        };
+        if next.period != first.period
+            || next.payer_account != first.payer_account
+            || next.service != first.service
+            || next.region != first.region
+            || next.currency != first.currency
+            || next.account != first.account
         {
             break;
         }
@@ -755,7 +960,9 @@ fn aggregate_scopes<'data, 'source>(
     let mut start = 0;
     while start < categories.len() {
         let end = scope_end(categories, start)?;
-        let group = categories.get(start..end).ok_or(AccountAllocationError::Overflow)?;
+        let group = categories
+            .get(start..end)
+            .ok_or(AccountAllocationError::Overflow)?;
         push_scope(&mut output, group)?;
         start = end;
     }
@@ -766,12 +973,20 @@ fn scope_end(
     categories: &[AccountCategoryTotal<'_, '_>],
     start: usize,
 ) -> Result<usize, AccountAllocationError> {
-    let first = categories.get(start).ok_or(AccountAllocationError::Overflow)?;
-    let mut end = start.checked_add(1).ok_or(AccountAllocationError::Overflow)?;
+    let first = categories
+        .get(start)
+        .ok_or(AccountAllocationError::Overflow)?;
+    let mut end = start
+        .checked_add(1)
+        .ok_or(AccountAllocationError::Overflow)?;
     while end < categories.len() {
-        let Some(next) = categories.get(end) else { break };
-        if next.period != first.period || next.payer_account != first.payer_account
-            || next.service != first.service || next.region != first.region
+        let Some(next) = categories.get(end) else {
+            break;
+        };
+        if next.period != first.period
+            || next.payer_account != first.payer_account
+            || next.service != first.service
+            || next.region != first.region
             || next.currency != first.currency
         {
             break;
@@ -787,10 +1002,18 @@ fn push_scope<'data, 'source>(
 ) -> Result<(), AccountAllocationError> {
     let first = categories.first().ok_or(AccountAllocationError::Overflow)?;
     let source_total = checked_sum(categories.iter().map(|total| total.amount.scaled_units()))?;
-    let attributed_total = checked_sum(categories.iter().filter(|total| !total.account.is_unallocated())
-        .map(|total| total.amount.scaled_units()))?;
-    let unallocated_total = checked_sum(categories.iter().filter(|total| total.account.is_unallocated())
-        .map(|total| total.amount.scaled_units()))?;
+    let attributed_total = checked_sum(
+        categories
+            .iter()
+            .filter(|total| !total.account.is_unallocated())
+            .map(|total| total.amount.scaled_units()),
+    )?;
+    let unallocated_total = checked_sum(
+        categories
+            .iter()
+            .filter(|total| total.account.is_unallocated())
+            .map(|total| total.amount.scaled_units()),
+    )?;
     if !decision::checked_add_matches(attributed_total, unallocated_total, source_total) {
         return Err(AccountAllocationError::Overflow);
     }
@@ -798,11 +1021,21 @@ fn push_scope<'data, 'source>(
     let mut attributed_line_count = 0usize;
     let mut unallocated_line_count = 0usize;
     for total in categories {
-        source_line_count = source_line_count.checked_add(total.line_count).ok_or(AccountAllocationError::Overflow)?;
-        let count = if total.account.is_unallocated() { &mut unallocated_line_count } else { &mut attributed_line_count };
-        *count = count.checked_add(total.line_count).ok_or(AccountAllocationError::Overflow)?;
+        source_line_count = source_line_count
+            .checked_add(total.line_count)
+            .ok_or(AccountAllocationError::Overflow)?;
+        let count = if total.account.is_unallocated() {
+            &mut unallocated_line_count
+        } else {
+            &mut attributed_line_count
+        };
+        *count = count
+            .checked_add(total.line_count)
+            .ok_or(AccountAllocationError::Overflow)?;
     }
-    output.try_reserve(1).map_err(|_| AccountAllocationError::AllocationFailure)?;
+    output
+        .try_reserve(1)
+        .map_err(|_| AccountAllocationError::AllocationFailure)?;
     output.push(AccountScopeTotal {
         period: first.period,
         payer_account: first.payer_account,
@@ -831,7 +1064,9 @@ fn compare_entries(left: &Entry<'_, '_>, right: &Entry<'_, '_>) -> Ordering {
 }
 
 fn compare_scopes(left: ScopeKey<'_>, right: ScopeKey<'_>) -> Ordering {
-    left.period.year().cmp(&right.period.year())
+    left.period
+        .year()
+        .cmp(&right.period.year())
         .then_with(|| left.period.month().cmp(&right.period.month()))
         .then_with(|| left.payer_account.cmp(right.payer_account))
         .then_with(|| left.service.cmp(right.service))
@@ -858,11 +1093,14 @@ mod snapshot_budget_tests {
     #[test]
     fn utf8_copy_budget_accepts_exact_limit_and_rejects_one_more() {
         let mut budget = SnapshotBudget { used: 0 };
-        budget.reserve(MAX_ACCOUNT_SNAPSHOT_BYTES - "é".len())
+        budget
+            .reserve(MAX_ACCOUNT_SNAPSHOT_BYTES - "é".len())
             .expect("reserve leaves exact UTF-8 space");
         assert_eq!(budget.copy("é").expect("exact byte limit is accepted"), "é");
         assert_eq!(budget.used, MAX_ACCOUNT_SNAPSHOT_BYTES);
-        assert_eq!(budget.copy("é"), Err(AccountAllocationError::SnapshotTooLarge));
+        assert_eq!(
+            budget.copy("é"),
+            Err(AccountAllocationError::SnapshotTooLarge)
+        );
     }
-
 }

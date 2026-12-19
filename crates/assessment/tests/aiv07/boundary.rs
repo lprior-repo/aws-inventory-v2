@@ -3,14 +3,26 @@ use super::*;
 #[test]
 fn unresolved_volume_and_candidate_are_inspectable_but_never_successful()
 -> Result<(), Box<dyn std::error::Error>> {
-    let from = endpoint("123456789012", "us-east-1", "aws::ec2::instance", "i-unknown")?;
-    let target = target_reference("123456789012", "us-east-1", "aws::ec2::volume", "vol-missing")?;
+    let from = endpoint(
+        "123456789012",
+        "us-east-1",
+        "aws::ec2::instance",
+        "i-unknown",
+    )?;
+    let target = target_reference(
+        "123456789012",
+        "us-east-1",
+        "aws::ec2::volume",
+        "vol-missing",
+    )?;
     let edge = unresolved_outcome(from, "attached-to", target, &["unresolved-proof"])?;
     let nodes = [key(from.account(), from.region(), from.kind(), from.id())?];
     let edges = [edge];
     let view = compute_view(&nodes, &edges, SnapshotCoverage::Partial)?;
     let presented = view.presentation()?;
-    let [link] = presented.links() else { return Err("unresolved compute link was lost".into()); };
+    let [link] = presented.links() else {
+        return Err("unresolved compute link was lost".into());
+    };
 
     assert_eq!(presented.resources().len(), 1);
     assert_eq!(presented.coverage(), SnapshotCoverage::Partial);
@@ -26,7 +38,12 @@ fn unresolved_volume_and_candidate_are_inspectable_but_never_successful()
 #[test]
 fn isolated_instance_and_unknown_attachment_data_remain_unobserved()
 -> Result<(), Box<dyn std::error::Error>> {
-    let instance = key("123456789012", "us-east-1", "aws::ec2::instance", "i-isolated")?;
+    let instance = key(
+        "123456789012",
+        "us-east-1",
+        "aws::ec2::instance",
+        "i-isolated",
+    )?;
     let unrelated = key("123456789012", "us-east-1", "aws::ec2::subnet", "subnet-1")?;
     let nodes = [instance, unrelated];
     let view = compute_view(&nodes, &[], SnapshotCoverage::Complete)?;
@@ -35,15 +52,28 @@ fn isolated_instance_and_unknown_attachment_data_remain_unobserved()
     assert_eq!(presented.coverage(), SnapshotCoverage::Complete);
     assert_eq!(presented.resources(), &[&nodes[0]]);
     assert!(presented.links().is_empty());
-    assert_eq!(presented.attachment_coverage(), SnapshotCoverage::Unobserved);
+    assert_eq!(
+        presented.attachment_coverage(),
+        SnapshotCoverage::Unobserved
+    );
     Ok(())
 }
 
 #[test]
 fn non_compute_candidates_and_unsupported_relations_are_excluded()
 -> Result<(), Box<dyn std::error::Error>> {
-    let from = endpoint("123456789012", "us-east-1", "aws::ec2::instance", "i-boundary")?;
-    let target = target_reference("123456789012", "us-east-1", "aws::ec2::subnet", "subnet-missing")?;
+    let from = endpoint(
+        "123456789012",
+        "us-east-1",
+        "aws::ec2::instance",
+        "i-boundary",
+    )?;
+    let target = target_reference(
+        "123456789012",
+        "us-east-1",
+        "aws::ec2::subnet",
+        "subnet-missing",
+    )?;
     let edge = unresolved_outcome(from, "attached-to", target, &["subnet-evidence"])?;
     let nodes = [key(from.account(), from.region(), from.kind(), from.id())?];
     let edges = [edge];
@@ -57,16 +87,33 @@ fn non_compute_candidates_and_unsupported_relations_are_excluded()
 #[test]
 fn invalid_attachment_endpoint_kinds_are_typed_adverse_outcomes()
 -> Result<(), Box<dyn std::error::Error>> {
-    let from = endpoint("123456789012", "us-east-1", "aws::ec2::volume", "vol-source")?;
-    let to = endpoint("123456789012", "us-east-1", "aws::ec2::instance", "i-target")?;
+    let from = endpoint(
+        "123456789012",
+        "us-east-1",
+        "aws::ec2::volume",
+        "vol-source",
+    )?;
+    let to = endpoint(
+        "123456789012",
+        "us-east-1",
+        "aws::ec2::instance",
+        "i-target",
+    )?;
     let edge = verified_outcome(from, "attached-to", to, &["wrong-direction-proof"])?;
-    let nodes = [key(from.account(), from.region(), from.kind(), from.id())?,
-        key(to.account(), to.region(), to.kind(), to.id())?];
+    let nodes = [
+        key(from.account(), from.region(), from.kind(), from.id())?,
+        key(to.account(), to.region(), to.kind(), to.id())?,
+    ];
     let edges = [edge];
     let presented = compute_view(&nodes, &edges, SnapshotCoverage::Complete)?.presentation()?;
-    let [link] = presented.links() else { return Err("attachment claim missing".into()); };
+    let [link] = presented.links() else {
+        return Err("attachment claim missing".into());
+    };
 
-    assert_eq!(link.resolution(), &ComputeLinkResolution::InvalidAttachment(AttachmentIssue::EndpointKinds));
+    assert_eq!(
+        link.resolution(),
+        &ComputeLinkResolution::InvalidAttachment(AttachmentIssue::EndpointKinds)
+    );
     assert_eq!(link.provenance(), EdgeSource::ReviewedRule);
     assert_eq!(link.evidence_keys(), &["wrong-direction-proof"]);
     assert!(link.typed_edge().is_none());
@@ -76,14 +123,19 @@ fn invalid_attachment_endpoint_kinds_are_typed_adverse_outcomes()
 #[test]
 fn canonical_catalog_kinds_reach_compute_projection_and_typed_attachment()
 -> Result<(), Box<dyn std::error::Error>> {
-    let from = endpoint("123456789012", "us-east-1", "AWS::EC2::Instance", "i-canonical")?;
-    let to = endpoint("123456789012", "us-east-1", "AWS::EC2::Volume", "vol-canonical")?;
-    let edge = verified_outcome(
-        from,
-        "attached-to",
-        to,
-        &["canonical-kind-proof"],
+    let from = endpoint(
+        "123456789012",
+        "us-east-1",
+        "AWS::EC2::Instance",
+        "i-canonical",
     )?;
+    let to = endpoint(
+        "123456789012",
+        "us-east-1",
+        "AWS::EC2::Volume",
+        "vol-canonical",
+    )?;
+    let edge = verified_outcome(from, "attached-to", to, &["canonical-kind-proof"])?;
     let unresolved_target = target_reference(
         from.account(),
         from.region(),
@@ -141,10 +193,12 @@ fn canonical_catalog_kinds_reach_compute_projection_and_typed_attachment()
     let describe_instances = catalog
         .lookup("ec2", "DescribeInstances")
         .ok_or("real catalog is missing DescribeInstances")?;
-    assert!(describe_instances
-        .resource_emissions()
-        .iter()
-        .any(|emission| emission.emits_kind(&instance_kind)));
+    assert!(
+        describe_instances
+            .resource_emissions()
+            .iter()
+            .any(|emission| emission.emits_kind(&instance_kind))
+    );
     assert_eq!(
         describe_instances.scope(),
         inventory_core::catalog::runtime::PlanScope::Region
@@ -233,7 +287,10 @@ fn canonical_catalog_kinds_reach_compute_projection_and_typed_attachment()
         unsupported_link.resolution(),
         &ComputeLinkResolution::UnconfiguredRelation
     );
-    assert_eq!(unsupported_link.evidence_keys(), &["unsupported-compute-relation"]);
+    assert_eq!(
+        unsupported_link.evidence_keys(),
+        &["unsupported-compute-relation"]
+    );
     assert!(unsupported_link.typed_edge().is_none());
     assert!(attachment_plans.next().is_none());
     let snapshot = SnapshotEvidence {
@@ -252,7 +309,9 @@ fn canonical_catalog_kinds_reach_compute_projection_and_typed_attachment()
         .iter()
         .find(|link| link.target().value() == "vol-canonical")
         .ok_or("canonical catalog attachment missing")?;
-    let typed = link.typed_edge().ok_or("canonical attachment is not typed")?;
+    let typed = link
+        .typed_edge()
+        .ok_or("canonical attachment is not typed")?;
     assert_eq!(typed.from(), from);
     assert_eq!(typed.to(), to);
     assert_eq!(typed.relation(), "attached-to");

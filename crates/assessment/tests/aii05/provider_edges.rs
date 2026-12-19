@@ -13,13 +13,17 @@ fn provider_display_hostname_preserves_unicode_and_rejects_invalid_labels() {
                 "provider": format!("provider[\"{host}/acme/widget\"]"),
                 "instances": [{"id": "unicode-1"}]
             }]
-        }).to_string()
+        })
+        .to_string()
     };
     let valid = state("bücher.example");
     let invalid = state("bücher..example");
     let accepted = || {
         let parsed = parse_tf_state(valid.as_bytes()).expect("valid display hostname");
-        assert_eq!(parsed.resources()[0].provider(), "bücher.example/acme/widget");
+        assert_eq!(
+            parsed.resources()[0].provider(),
+            "bücher.example/acme/widget"
+        );
         let TerraformCoverage::Complete(capture) =
             classify_state_source(StateFileEvidence::Readable(valid.as_bytes()))
         else {
@@ -28,7 +32,10 @@ fn provider_display_hostname_preserves_unicode_and_rejects_invalid_labels() {
         assert_eq!(capture.state(), &parsed);
     };
     accepted();
-    assert_eq!(parse_tf_state(invalid.as_bytes()), Err(TfStateError::InvalidIdentity));
+    assert_eq!(
+        parse_tf_state(invalid.as_bytes()),
+        Err(TfStateError::InvalidIdentity)
+    );
     assert_eq!(
         classify_state_source(StateFileEvidence::Readable(invalid.as_bytes())),
         TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::InvalidIdentity))
@@ -149,7 +156,8 @@ fn provider_configuration_aliases_and_numeric_namespace_are_validated() {
 }
 
 #[test]
-fn aliasless_keyed_instance_provider_is_rejected_alias_accepts_and_recovers() -> Result<(), String> {
+fn aliasless_keyed_instance_provider_is_rejected_alias_accepts_and_recovers() -> Result<(), String>
+{
     let state = |provider: &str| {
         encode_state(json!({
             "mode": "managed",
@@ -222,9 +230,7 @@ fn keyed_terraform_and_custom_instance_provider_addresses_require_aliases() -> R
         expect_error_after_success(&invalid, TfStateError::InvalidIdentity)?;
         assert_eq!(
             classify_state_source(StateFileEvidence::Readable(&invalid)),
-            TerraformCoverage::Failed(CoverageFailure::InvalidState(
-                TfStateError::InvalidIdentity
-            ))
+            TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::InvalidIdentity))
         );
 
         let valid = state(aliased)?;
@@ -236,7 +242,9 @@ fn keyed_terraform_and_custom_instance_provider_addresses_require_aliases() -> R
         ));
         assert_eq!(
             classify_state_source(StateFileEvidence::Readable(&valid)),
-            TerraformCoverage::Complete(TfCapturedState::parse(&valid).map_err(|error| error.to_string())?)
+            TerraformCoverage::Complete(
+                TfCapturedState::parse(&valid).map_err(|error| error.to_string())?
+            )
         );
     }
     Ok(())
@@ -284,7 +292,9 @@ fn instance_provider_override_does_not_replace_resource_fallback() -> Result<(),
         ),
     ];
     assert_eq!(captured.state().resources().len(), expected.len());
-    for (resource, (address, provider, key, id)) in captured.state().resources().iter().zip(expected) {
+    for (resource, (address, provider, key, id)) in
+        captured.state().resources().iter().zip(expected)
+    {
         assert!(resource_identity_matches(
             resource,
             address,
@@ -309,16 +319,16 @@ fn hcl_id_start_katakana_sound_mark_is_preserved_by_declaration_and_lookup() {
     let parsed = parse_tf_state(valid).expect("U+309B is a valid HCL identifier start");
     assert!(
         parsed.resources().len() == 1
-        && resource_identity_matches(
-            &parsed.resources()[0],
-            "aws_item.゛bucket",
-            "hashicorp/aws",
-            "aws_item",
-            TfMode::Managed,
-            None,
-            Some("mark-1"),
-            None,
-        )
+            && resource_identity_matches(
+                &parsed.resources()[0],
+                "aws_item.゛bucket",
+                "hashicorp/aws",
+                "aws_item",
+                TfMode::Managed,
+                None,
+                Some("mark-1"),
+                None,
+            )
     );
     let TerraformCoverage::Complete(captured) =
         classify_state_source(StateFileEvidence::Readable(valid))
@@ -350,16 +360,16 @@ fn thai_hcl_identifier_is_preserved_by_parse_and_consumer_lookup() {
     let parsed = parse_tf_state(valid).expect("U+0E33 is a valid HCL identifier start");
     assert!(
         parsed.resources().len() == 1
-        && resource_identity_matches(
-            &parsed.resources()[0],
-            "aws_item.ำbucket",
-            "hashicorp/aws",
-            "aws_item",
-            TfMode::Managed,
-            None,
-            Some("thai-1"),
-            None,
-        )
+            && resource_identity_matches(
+                &parsed.resources()[0],
+                "aws_item.ำbucket",
+                "hashicorp/aws",
+                "aws_item",
+                TfMode::Managed,
+                None,
+                Some("thai-1"),
+                None,
+            )
     );
     let TerraformCoverage::Complete(captured) =
         classify_state_source(StateFileEvidence::Readable(valid))

@@ -1,10 +1,5 @@
 mod text;
 
-#[cfg(inventory_verus)]
-use super::{
-    MAX_CUR2_IDENTITY_BYTES, account_id_valid, decision::present_text, normalized_account_fault,
-    optional_account_id_valid,
-};
 use super::decision::{self, AdmissionFault, present};
 use super::{
     Cur2AdapterError, Cur2ExportRow, Cur2Line, RequiredField, ReservationArn, UsageInterval,
@@ -13,6 +8,11 @@ use super::{
 #[cfg(inventory_verus)]
 use super::{
     MAX_CUR2_IDENTITY_BYTES, account_id_valid, decision::present_text, normalized_account_fault,
+};
+#[cfg(inventory_verus)]
+use super::{
+    MAX_CUR2_IDENTITY_BYTES, account_id_valid, decision::present_text, normalized_account_fault,
+    optional_account_id_valid,
 };
 use crate::finance::cur_line::{CurField, CurLine, CurParseError, RawCurLine, parse_cur_line};
 #[cfg(inventory_verus)]
@@ -351,9 +351,16 @@ fn decode_row<'a>(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == fbc_model(parsed),))]
 fn failed_before_currency<'a>(parsed: &Result<CurLine<'a>, CurParseError>) -> bool {
     match parsed {
-        Err(CurParseError::EmptyField(CurField::Amount) | CurParseError::FieldTooLong(CurField::Amount)) => false,
-        Err(CurParseError::EmptyField(_) | CurParseError::FieldTooLong(_)
-            | CurParseError::InvalidIdentity(_) | CurParseError::InvalidPeriod) => true,
+        Err(
+            CurParseError::EmptyField(CurField::Amount)
+            | CurParseError::FieldTooLong(CurField::Amount),
+        ) => false,
+        Err(
+            CurParseError::EmptyField(_)
+            | CurParseError::FieldTooLong(_)
+            | CurParseError::InvalidIdentity(_)
+            | CurParseError::InvalidPeriod,
+        ) => true,
         _ => false,
     }
 }

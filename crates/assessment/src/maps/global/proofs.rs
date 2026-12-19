@@ -42,18 +42,10 @@ fn resolved_edge() -> Option<ReferenceOutcome<'static>> {
 fn decision_classifies_exact_region_and_resolution_states() {
     let resolved: bool = kani::any();
     let ambiguous: bool = kani::any();
-    let same = super::decision::topology_for_resolution(
-        resolved,
-        ambiguous,
-        "us-west-2",
-        "us-west-2",
-    );
-    let cross = super::decision::topology_for_resolution(
-        resolved,
-        ambiguous,
-        "us-west-2",
-        "us-east-1",
-    );
+    let same =
+        super::decision::topology_for_resolution(resolved, ambiguous, "us-west-2", "us-west-2");
+    let cross =
+        super::decision::topology_for_resolution(resolved, ambiguous, "us-west-2", "us-east-1");
     if resolved {
         assert_eq!(same, EdgeTopology::SameRegion);
         assert_eq!(cross, EdgeTopology::CrossRegion);
@@ -110,7 +102,10 @@ fn global_consumer_keeps_two_regions_and_relation_identity() {
     };
     assert_eq!(retained.topology(), EdgeTopology::CrossRegion);
     assert_eq!(retained.relationship().relation(), "references");
-    assert_eq!(retained.relationship().provenance(), EdgeSource::ReviewedRule);
+    assert_eq!(
+        retained.relationship().provenance(),
+        EdgeSource::ReviewedRule
+    );
     assert_eq!(retained.relationship().evidence_keys(), &["proof-key"]);
     assert!(retained.relationship().edge().is_some());
     kani::cover!(retained.topology() == EdgeTopology::CrossRegion);

@@ -237,7 +237,10 @@ impl OperationKinds for inventory_core::catalog::runtime::RuntimeCatalog<'_> {
                 };
                 plan.effective_emission(branch)
                     == inventory_core::catalog::runtime::Emission::EmitMetadata
-                    && plan.resource_emissions().iter().any(|emission| emission.emits_kind(kind))
+                    && plan
+                        .resource_emissions()
+                        .iter()
+                        .any(|emission| emission.emits_kind(kind))
             })
     }
 }
@@ -888,7 +891,11 @@ fn checked_scope_matches(
     )
 }
 
-fn resource_matches_scope(catalog: &impl OperationKinds, resource: &ResourceKey, scope: &ScopeKey) -> bool {
+fn resource_matches_scope(
+    catalog: &impl OperationKinds,
+    resource: &ResourceKey,
+    scope: &ScopeKey,
+) -> bool {
     let parent_matches = scope
         .parent()
         .is_none_or(|parent| parent.kind != resource.kind || parent == resource);

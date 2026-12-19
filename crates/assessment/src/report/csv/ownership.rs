@@ -4,17 +4,15 @@ use crate::evidence::fact::Eligibility;
 use crate::evidence::view::{
     AssessmentView, MAX_RESOURCE_COVERAGE, MAX_SECTIONS, ResourceCoverageEvidence, SectionStatus,
 };
-use crate::report::delivery::bounds::{
-    BoundsError, BoundedReport, OutputLimits, PreparedReport,
-};
+use crate::report::delivery::bounds::{BoundedReport, BoundsError, OutputLimits, PreparedReport};
 
 use super::field::{FieldError, MAX_CSV_FIELD_BYTES, append_field, encoded_field_len};
 
 mod decision;
-#[cfg(test)]
-mod tests;
 #[cfg(inventory_verus)]
 mod proofs;
+#[cfg(test)]
+mod tests;
 
 pub const OWNERSHIP_CSV_HEADER: &str = "resource_id,owner,resolution,coverage\r\n";
 pub const MAX_OWNERSHIP_ASSIGNMENTS: usize = 4096;
@@ -71,10 +69,7 @@ pub struct OwnershipAssignment<'a> {
 }
 
 impl<'a> OwnershipAssignment<'a> {
-    pub fn resolved(
-        resource: &'a ResourceKey,
-        owner: &'a str,
-    ) -> Result<Self, OwnershipCsvError> {
+    pub fn resolved(resource: &'a ResourceKey, owner: &'a str) -> Result<Self, OwnershipCsvError> {
         if !decision::owner_length_valid(owner.len()) {
             return Err(OwnershipCsvError::EmptyOwner);
         }
@@ -173,7 +168,11 @@ fn private_owner<'a>(
         coverage_verified(resource.coverage),
         decision::assignment_resolved(assignment.owner.is_some()),
         assignment.owner,
-        if expose_owners { resource.output_id } else { None },
+        if expose_owners {
+            resource.output_id
+        } else {
+            None
+        },
     )
 }
 
@@ -340,11 +339,7 @@ pub fn prepare_share_safe_ownership_export(
     limits: OutputLimits,
 ) -> Result<PreparedReport, OwnershipDeliveryError> {
     limits.validate()?;
-    let capacity = safe_output_capacity(
-        report,
-        MAX_OWNERSHIP_CSV_BYTES,
-        limits.max_bytes(),
-    )?;
+    let capacity = safe_output_capacity(report, MAX_OWNERSHIP_CSV_BYTES, limits.max_bytes())?;
     check_capacity_plan(capacity, limits)?;
     let encoded = encode_share_safe_ownership_csv_with_capacity(report, capacity.bytes)?;
     Ok(prepare_ownership_artifact(&encoded, limits)?)
@@ -431,7 +426,9 @@ fn safe_output_capacity(
             binding_count = binding_count
                 .checked_add(1)
                 .ok_or(OwnershipCsvError::TooManyAssignments)?;
-            rows = rows.checked_add(1).ok_or(OwnershipCsvError::TooManyAssignments)?;
+            rows = rows
+                .checked_add(1)
+                .ok_or(OwnershipCsvError::TooManyAssignments)?;
             if binding_count > crate::report::redaction::MAX_OWNER_BINDINGS_PER_RESOURCE
                 || rows > crate::report::redaction::MAX_OWNER_BINDING_ROWS
             {
@@ -466,7 +463,6 @@ fn write_safe_binding(
         resource.coverage,
     )
 }
-
 
 fn safe_coverage(row: crate::report::redaction::SafeResourceRow<'_>) -> Coverage {
     if row.eligibility() == Some("unknown") || row.observed() != Some(true) {
@@ -672,7 +668,6 @@ fn output_capacity(
     Ok(capacity.finish())
 }
 
-
 fn exceeds_delivery_limit(bytes: usize, limit: u128) -> bool {
     u128::try_from(bytes).map_or(true, |bytes| bytes > limit)
 }
@@ -711,11 +706,7 @@ fn write_rows(
                 .ok_or(OwnershipCsvError::OutputTooLarge)?;
         }
         if start == assignment_index {
-            write_row(
-                output,
-                resource,
-                empty_owner_cell(resource.coverage),
-            )?;
+            write_row(output, resource, empty_owner_cell(resource.coverage))?;
         }
     }
     Ok(())
@@ -786,4 +777,3 @@ fn resolution_text(owner: OwnerCell<'_>) -> &'static str {
         _ => "withheld",
     }
 }
-

@@ -1,9 +1,9 @@
 mod authorities;
 mod deletion;
 mod facets;
+mod retained_history;
 mod success;
 mod unobserved;
-mod retained_history;
 
 pub(in crate::inventory::postgres) use retained_history::{
     record_legacy_plan_start, record_plan_start, record_terminal, validate_legacy_plan_start,

@@ -1,6 +1,6 @@
 use super::super::{
-    CalendarSignalKind, CalendarTarget, HEALTH_ARN, HealthEventStatus,
-    ScheduledChange, UndatedCause,
+    CalendarSignalKind, CalendarTarget, HEALTH_ARN, HealthEventStatus, ScheduledChange,
+    UndatedCause,
 };
 use inventory_assessment::ops::maintenance_calendar::{CalendarBuild, UndatedSignal};
 use inventory_core::inventory::{EpochMillis, Region};

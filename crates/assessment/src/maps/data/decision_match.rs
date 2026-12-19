@@ -21,10 +21,7 @@ pub(crate) fn target_may_match(outcome: &ReferenceOutcome<'_>, key: &ResourceKey
     }
 }
 
-fn endpoint_matches_key(
-    endpoint: crate::snapshot::s05::Endpoint<'_>,
-    key: &ResourceKey,
-) -> bool {
+fn endpoint_matches_key(endpoint: crate::snapshot::s05::Endpoint<'_>, key: &ResourceKey) -> bool {
     endpoint.account() == key.account.as_str()
         && endpoint.region() == key.region.as_str()
         && endpoint.kind() == key.kind.as_str()

@@ -200,8 +200,7 @@ impl<'a> ReportFilter<'a> {
         };
         let account_compatible =
             decision::field_matches(self.account.is_some(), true, account_equal);
-        let region_compatible =
-            decision::field_matches(self.region.is_some(), true, region_equal);
+        let region_compatible = decision::field_matches(self.region.is_some(), true, region_equal);
         let service_compatible =
             decision::field_matches(self.service.is_some(), service.is_some(), service_equal);
         let lifecycle_compatible = decision::field_matches(
@@ -253,9 +252,9 @@ impl<'a> ReportFilter<'a> {
         };
         let account_compatible =
             decision::field_matches(self.account.is_some(), true, account_equal);
-        let region_compatible =
-            decision::field_matches(self.region.is_some(), true, region_equal);
-        let service_compatible = decision::field_matches(self.service.is_some(), true, service_equal);
+        let region_compatible = decision::field_matches(self.region.is_some(), true, region_equal);
+        let service_compatible =
+            decision::field_matches(self.service.is_some(), true, service_equal);
         let lifecycle_compatible = decision::field_matches(
             self.lifecycle.is_some(),
             lifecycle.is_some(),
@@ -585,7 +584,12 @@ fn section_resources<'a>(section: &'a SectionView<'_>) -> impl Iterator<Item = &
         .iter()
         .map(|item| item.resource())
         .chain(section.findings().iter().map(|item| item.resource()))
-        .chain(section.scope_outcomes().iter().filter_map(|item| item.scope().parent()))
+        .chain(
+            section
+                .scope_outcomes()
+                .iter()
+                .filter_map(|item| item.scope().parent()),
+        )
         .chain(section.source_links().iter().map(|item| item.resource()))
 }
 

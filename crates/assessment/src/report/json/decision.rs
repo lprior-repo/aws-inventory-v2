@@ -58,7 +58,11 @@ pub(crate) fn schema_version_supported(version: u64) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(state => ensures state == coverage_state_code_spec(section_count)))]
 pub(crate) fn coverage_state_code(section_count: usize) -> u8 {
-    if section_count == 0 { COVERAGE_EMPTY } else { COVERAGE_REPORTED }
+    if section_count == 0 {
+        COVERAGE_EMPTY
+    } else {
+        COVERAGE_REPORTED
+    }
 }
 
 #[cfg_attr(

@@ -56,7 +56,10 @@ pub fn service_chips(window: &[ServiceEntry]) -> Vec<ServiceChip> {
             if service.unreadable > 0 {
                 text.push_str(&format!(" · {} unreadable", service.unreadable));
             }
-            ServiceChip { text, color: service.color }
+            ServiceChip {
+                text,
+                color: service.color,
+            }
         })
         .collect()
 }
@@ -157,7 +160,12 @@ mod tests {
     fn given_excluded_only_service_when_chips_are_listed_then_the_excluded_count_remains_visible() {
         let mut service = service("S3", 0);
         service.excluded = 7;
-        assert_eq!(service_chips(&[service]).first().map(|chip| chip.text.as_str()), Some("S3 · 7 excluded"));
+        assert_eq!(
+            service_chips(&[service])
+                .first()
+                .map(|chip| chip.text.as_str()),
+            Some("S3 · 7 excluded")
+        );
     }
 
     #[test]

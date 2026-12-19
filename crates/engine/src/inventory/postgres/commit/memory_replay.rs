@@ -308,8 +308,9 @@ impl PgStore {
             claim_windows = claim_windows.saturating_add(1);
             for (work, lease) in window.iter_mut().zip(leases) {
                 match work {
-                    WorkCommit::Page(item)
-                    | WorkCommit::PageWithExpectedChildren { item, .. } => item.page.lease = lease,
+                    WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => {
+                        item.page.lease = lease
+                    }
                     WorkCommit::Finish(item) => item.lease = lease,
                 }
             }
@@ -399,16 +400,17 @@ fn is_empty_terminal(item: &WorkCommit) -> bool {
 }
 
 fn is_populated_terminal(work: &WorkCommit) -> bool {
-        matches!(work, WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. }
+    matches!(work, WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. }
             if item.page.done && item.page.children.is_empty() && !item.page.observations.is_empty())
 }
 
 fn as_item(item: &WorkCommit) -> batching::Item<'_> {
     match item {
         WorkCommit::Page(page) => batching::Item::Page(page, None),
-        WorkCommit::PageWithExpectedChildren { item, expected_children } => {
-            batching::Item::Page(item, Some(expected_children))
-        }
+        WorkCommit::PageWithExpectedChildren {
+            item,
+            expected_children,
+        } => batching::Item::Page(item, Some(expected_children)),
         WorkCommit::Finish(finish) => batching::Item::Finish(finish),
     }
 }

@@ -231,7 +231,10 @@ fn priced_cur2_identity_replays_without_losing_usage_payer_or_amount() {
         })
         .expect("blank resource on priced CUR2 row");
         assert_eq!(blank_line.normalized().payer_account(), "123456789012");
-        assert_eq!(blank_line.normalized().usage_account(), Some("210987654321"));
+        assert_eq!(
+            blank_line.normalized().usage_account(),
+            Some("210987654321")
+        );
         assert_eq!(blank_line.normalized().usage(), "BoxUsage:m7i.large");
         assert_eq!(blank_line.usage_amount().scaled_units(), 25_000_000_000);
         assert_eq!(blank_line.amount(), first.amount());
@@ -247,12 +250,7 @@ fn priced_cur2_identity_replays_without_losing_usage_payer_or_amount() {
         assert_eq!(replay_identity.as_ref(), Ok(&first_identity));
         assert_eq!(
             replay_identity.as_ref().map(matched_key_fields),
-            Ok(Some((
-                "210987654321",
-                "us-east-1",
-                "ec2",
-                "i-0123ABcd",
-            )))
+            Ok(Some(("210987654321", "us-east-1", "ec2", "i-0123ABcd",)))
         );
     }
 }
@@ -282,7 +280,8 @@ fn priced_cur2_west_region_replay_preserves_case_distinct_keys() {
 }
 
 const ALB_ARN: &str = "arn:aws:elasticloadbalancing:us-west-2:210987654321:loadbalancer/app/inventory-seed-alb/50dc6c495c0c9188";
-const TRUSTSTORE_ARN: &str = "arn:aws:elasticloadbalancing:us-west-2:210987654321:truststore/Example/50dc6c495c0c9188";
+const TRUSTSTORE_ARN: &str =
+    "arn:aws:elasticloadbalancing:us-west-2:210987654321:truststore/Example/50dc6c495c0c9188";
 const ELB_LISTENER_ARN: &str = "arn:aws:elasticloadbalancing:us-west-2:210987654321:listener/app/inventory-seed-alb/50dc6c495c0c9188/2aa3c4d5e6f78901";
 const ELB_LISTENER_RULE_ARN: &str = "arn:aws:elasticloadbalancing:us-west-2:210987654321:listener-rule/app/inventory-seed-alb/50dc6c495c0c9188/2aa3c4d5e6f78901/1234567890123456";
 const NLB_RULE_HEX_ARN: &str = "arn:aws:elasticloadbalancing:us-west-2:210987654321:listener-rule/net/inventory-seed-nlb/1234567890abcdef/1234567890abcdef/aabbccdd11223344";
@@ -446,7 +445,12 @@ fn priced_cur2_scoped_arn_omissions_reject_and_recover_without_losing_charges() 
         let accepted_identity = normalize_cur_line(accepted.normalized());
         assert_eq!(
             matched_key_fields(&accepted_identity),
-            Some(("210987654321", region, expected_service, accepted_resource_id)),
+            Some((
+                "210987654321",
+                region,
+                expected_service,
+                accepted_resource_id
+            )),
         );
         assert_eq!(accepted.normalized().payer_account(), "123456789012");
         assert_eq!(accepted.normalized().usage_account(), Some("210987654321"));
@@ -519,12 +523,8 @@ fn priced_cur2_rds_tenant_snapshot_and_s3_express_grammar_replay_exactly() {
             resource_id: Some(resource_id),
             ..priced_cur2_row()
         };
-        let direct_identity = normalize_cur_resource_identity(
-            "123456789012",
-            region,
-            service,
-            Some(resource_id),
-        );
+        let direct_identity =
+            normalize_cur_resource_identity("123456789012", region, service, Some(resource_id));
         let expected_fields = Some(("123456789012", region, expected_service, resource_id));
         let parsed = parse_cur_line(&raw_line(service, Some(resource_id)))
             .expect("accepted resource parses through the CUR line boundary");
@@ -545,7 +545,12 @@ fn priced_cur2_rds_tenant_snapshot_and_s3_express_grammar_replay_exactly() {
                     "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database:Orders:tdb{control}Example"
                 );
                 assert_eq!(
-                    normalize_cur_resource_identity("123456789012", region, service, Some(&resource)),
+                    normalize_cur_resource_identity(
+                        "123456789012",
+                        region,
+                        service,
+                        Some(&resource)
+                    ),
                     CurResourceIdentity::Unmatched(UnmatchedReason::InvalidResourceId),
                     "{control:?}",
                 );
@@ -572,12 +577,8 @@ fn priced_cur2_rds_tenant_snapshot_and_s3_express_grammar_replay_exactly() {
         );
 
         for &invalid_id in invalid_ids {
-            let invalid_direct = normalize_cur_resource_identity(
-                "123456789012",
-                region,
-                service,
-                Some(invalid_id),
-            );
+            let invalid_direct =
+                normalize_cur_resource_identity("123456789012", region, service, Some(invalid_id));
             assert_eq!(
                 invalid_direct,
                 CurResourceIdentity::Unmatched(UnmatchedReason::UnknownService),
@@ -655,7 +656,10 @@ fn priced_cur2_s3express_access_point_grammar_rejects_malformed_names_then_recov
     );
     let parsed = parse_cur_line(&raw_line(SERVICE, Some(ACCESS_POINT_ARN)))
         .expect("valid access point parses through the CUR line boundary");
-    assert_eq!(matched_key_fields(&normalize_cur_line(&parsed)), expected_fields);
+    assert_eq!(
+        matched_key_fields(&normalize_cur_line(&parsed)),
+        expected_fields
+    );
     assert_eq!(accepted.normalized().payer_account(), "123456789012");
     assert_eq!(accepted.normalized().usage_account(), Some(ACCOUNT));
     assert_eq!(accepted.normalized().usage(), USAGE);
@@ -673,7 +677,11 @@ fn priced_cur2_s3express_access_point_grammar_rejects_malformed_names_then_recov
         let arn = format!("arn:aws:s3express:{arn_region}:{ACCOUNT}:accesspoint/{accepted_name}");
         let identity = normalize_cur_resource_identity(ACCOUNT, arn_region, SERVICE, Some(&arn));
         let fields = Some((ACCOUNT, arn_region, "s3", arn.as_str()));
-        assert_eq!(matched_key_fields(&identity), fields, "accepted name: {accepted_name}");
+        assert_eq!(
+            matched_key_fields(&identity),
+            fields,
+            "accepted name: {accepted_name}"
+        );
         let raw = raw_line(SERVICE, Some(&arn));
         let parsed = parse_cur_line(&RawCurLine {
             region: arn_region,
@@ -720,9 +728,8 @@ fn priced_cur2_s3express_access_point_grammar_rejects_malformed_names_then_recov
         "example--usw2-lax1-az1--xa-s3",
         "exa_mple--use1-az4--xa-s3",
     ] {
-        let invalid_arn = format!(
-            "arn:aws:s3express:{REGION}:{ACCOUNT}:accesspoint/{invalid_name}"
-        );
+        let invalid_arn =
+            format!("arn:aws:s3express:{REGION}:{ACCOUNT}:accesspoint/{invalid_name}");
         let unmatched = CurResourceIdentity::Unmatched(UnmatchedReason::UnknownService);
         assert_eq!(
             normalize_cur_resource_identity(ACCOUNT, REGION, SERVICE, Some(&invalid_arn)),
@@ -734,8 +741,8 @@ fn priced_cur2_s3express_access_point_grammar_rejects_malformed_names_then_recov
             resource_id: Some(&invalid_arn),
             ..accepted_row
         };
-        let rejected = adapt_cur2_row(&invalid_row)
-            .expect("malformed access point remains a priced CUR2 row");
+        let rejected =
+            adapt_cur2_row(&invalid_row).expect("malformed access point remains a priced CUR2 row");
         assert_eq!(rejected.resource_id(), Some(invalid_arn.as_str()));
         assert_eq!(rejected.normalized().payer_account(), "123456789012");
         assert_eq!(rejected.normalized().usage_account(), Some(ACCOUNT));
@@ -757,7 +764,10 @@ fn priced_cur2_s3express_access_point_grammar_rejects_malformed_names_then_recov
             .expect("valid access point recovers after malformed identity");
         assert_eq!(recovery, accepted);
         assert_eq!(normalize_cur_line(recovery.normalized()), accepted_identity);
-        assert_eq!(matched_key_fields(&normalize_cur_line(recovery.normalized())), expected_fields);
+        assert_eq!(
+            matched_key_fields(&normalize_cur_line(recovery.normalized())),
+            expected_fields
+        );
         assert_eq!(recovery.usage_amount().scaled_units(), 25_000_000_000);
         assert_eq!(recovery.amount().scaled_units(), 234_500_000_000);
     }
@@ -852,7 +862,12 @@ fn cur2_service_aliases_resolve_to_inventory_scopes() {
             };
             assert_eq!(
                 cur2_identity(&row).as_ref().map(matched_key_fields),
-                Ok(Some(("210987654321", region, expected_service, resource_id))),
+                Ok(Some((
+                    "210987654321",
+                    region,
+                    expected_service,
+                    resource_id
+                ))),
                 "CUR2 service label: {label}"
             );
         }
@@ -957,7 +972,10 @@ fn priced_cur2_alb_indexed_rule_and_near_neighbor_preserve_pricing_and_replay() 
     let replay = adapt_cur2_row(&row).expect("valid indexed rule replays after rejection");
     assert_eq!(replay, valid);
     assert_eq!(normalize_cur_line(replay.normalized()), valid_identity);
-    assert_eq!(matched_key_fields(&normalize_cur_line(replay.normalized())), expected_fields);
+    assert_eq!(
+        matched_key_fields(&normalize_cur_line(replay.normalized())),
+        expected_fields
+    );
     assert_eq!(replay.normalized().payer_account(), "123456789012");
     assert_eq!(replay.normalized().usage_account(), Some("210987654321"));
     assert_eq!(replay.normalized().usage(), "LCUUsage");
@@ -1052,12 +1070,7 @@ fn amazon_es_alias_replays_after_same_row_amazonesx_rejection() {
     let accepted_identity = normalize_cur_line(accepted.normalized());
     assert_eq!(
         matched_key_fields(&accepted_identity),
-        Some((
-            "210987654321",
-            "us-east-1",
-            "opensearch",
-            OPENSEARCH_ARN,
-        )),
+        Some(("210987654321", "us-east-1", "opensearch", OPENSEARCH_ARN,)),
     );
 
     let contradictory_row = Cur2ExportRow {
@@ -1067,7 +1080,10 @@ fn amazon_es_alias_replays_after_same_row_amazonesx_rejection() {
     let contradictory =
         adapt_cur2_row(&contradictory_row).expect("priced contradictory-service row");
     assert_eq!(contradictory.normalized().payer_account(), "123456789012");
-    assert_eq!(contradictory.normalized().usage_account(), Some("210987654321"));
+    assert_eq!(
+        contradictory.normalized().usage_account(),
+        Some("210987654321")
+    );
     assert_eq!(contradictory.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(contradictory.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(contradictory.amount().scaled_units(), 234_500_000_000);
@@ -1085,12 +1101,7 @@ fn amazon_es_alias_replays_after_same_row_amazonesx_rejection() {
     assert_eq!(normalize_cur_line(recovery.normalized()), accepted_identity);
     assert_eq!(
         matched_key_fields(&normalize_cur_line(recovery.normalized())),
-        Some((
-            "210987654321",
-            "us-east-1",
-            "opensearch",
-            OPENSEARCH_ARN,
-        )),
+        Some(("210987654321", "us-east-1", "opensearch", OPENSEARCH_ARN,)),
     );
 
     let rejected_row = Cur2ExportRow {
@@ -1121,12 +1132,7 @@ fn amazon_es_alias_replays_after_same_row_amazonesx_rejection() {
     assert_eq!(normalize_cur_line(replay.normalized()), accepted_identity);
     assert_eq!(
         matched_key_fields(&normalize_cur_line(replay.normalized())),
-        Some((
-            "210987654321",
-            "us-east-1",
-            "opensearch",
-            OPENSEARCH_ARN,
-        )),
+        Some(("210987654321", "us-east-1", "opensearch", OPENSEARCH_ARN,)),
     );
 }
 
@@ -1221,7 +1227,9 @@ fn cur2_service_near_neighbors_and_ambiguous_elb_ids_stay_unmatched() {
         };
         assert_eq!(
             cur2_identity(&row),
-            Ok(CurResourceIdentity::Unmatched(UnmatchedReason::UnknownService)),
+            Ok(CurResourceIdentity::Unmatched(
+                UnmatchedReason::UnknownService
+            )),
             "CUR2 service label: {label}; resource ID: {resource_id}"
         );
     }

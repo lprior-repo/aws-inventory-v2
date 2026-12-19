@@ -135,7 +135,12 @@ fn select<'path, 'source, D>(
 ) -> Result<SourceProvenance<'source>, &'path str> {
     match provenance {
         Some(source)
-            if matches_source_identity(artifact.key(), artifact.kind(), source.key(), source.kind()) =>
+            if matches_source_identity(
+                artifact.key(),
+                artifact.kind(),
+                source.key(),
+                source.kind(),
+            ) =>
         {
             Ok(*source)
         }

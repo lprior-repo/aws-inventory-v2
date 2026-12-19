@@ -1,14 +1,13 @@
 use inventory_assessment::snapshot::s13::{
-    Committed, LeaseIdentity, Page as QueuePage, QueueState, ScopeIdentity, commit_charged_page,
-    commit_staged_charged_page, claim, prepare_page_staging,
+    Committed, LeaseIdentity, Page as QueuePage, QueueState, ScopeIdentity, claim,
+    commit_charged_page, commit_staged_charged_page, prepare_page_staging,
 };
 use inventory_assessment::snapshot::s14::{
     AdmissionError, ChargedPage, MAX_ACTIVE_BYTES, MAX_ACTIVE_PAGES, PageAdmission, PageUsage,
     StageBufferError, StageError,
 };
 use inventory_core::inventory::{
-    AccountId, Kind, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey,
-    ServiceId,
+    AccountId, Kind, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId,
 };
 use inventory_core::record::{Exclusions, Record, Value};
 use inventory_engine::inventory::{
@@ -296,7 +295,6 @@ fn accepted_pages_reach_queue_consumer_in_order_without_rejected_publication() {
     assert!(matches!(receiver.try_recv(), Err(TryRecvError::Empty)));
 }
 
-
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 async fn consumer_fixture() -> TestResult<(
@@ -356,13 +354,8 @@ async fn consumer_fixture() -> TestResult<(
     if leases.len() != 2 {
         return Err("missing initial work leases".into());
     }
-    let mut queue = QueueState::new_for_catalog(
-        b"ais14-raw-page-admission",
-        2,
-        4,
-        1_048_576,
-        catalog_digest,
-    )?;
+    let mut queue =
+        QueueState::new_for_catalog(b"ais14-raw-page-admission", 2, 4, 1_048_576, catalog_digest)?;
     let mut work = Vec::new();
     for lease in leases {
         let scope = lease.scope().clone();
@@ -398,7 +391,11 @@ fn encode_consumer_scope(scope: &ScopeKey) -> TestResult<Vec<u8>> {
     Ok(bytes)
 }
 
-fn consumer_page(lease: WorkLease, account: &AccountId, with_evidence: bool) -> TestResult<PageCommit> {
+fn consumer_page(
+    lease: WorkLease,
+    account: &AccountId,
+    with_evidence: bool,
+) -> TestResult<PageCommit> {
     let observations = if with_evidence {
         let key = ResourceKey {
             account: account.clone(),
@@ -458,7 +455,6 @@ fn stage_payload(
     }
 }
 
-
 #[tokio::test]
 async fn staged_typed_pages_cross_the_commit_boundary_with_shared_admission() -> TestResult {
     let (store, _, account, work, mut queue) = consumer_fixture().await?;
@@ -468,8 +464,12 @@ async fn staged_typed_pages_cross_the_commit_boundary_with_shared_admission() ->
     let second_admitted = store.admit_page(&second_source)?;
     let first_bytes = first_source.page_charge().payload_bytes()?;
     let second_bytes = second_source.page_charge().payload_bytes()?;
-    let total_bytes = first_bytes.checked_add(second_bytes).ok_or("payload size overflow")?;
-    queue.bind_page_admission(PageAdmission::new(2, total_bytes)?).map_err(|_| "admission pool was already bound")?;
+    let total_bytes = first_bytes
+        .checked_add(second_bytes)
+        .ok_or("payload size overflow")?;
+    queue
+        .bind_page_admission(PageAdmission::new(2, total_bytes)?)
+        .map_err(|_| "admission pool was already bound")?;
 
     let first_staging = prepare_page_staging(&mut queue, &first_admitted)?;
     let first_bytes_again = first_source.page_charge().payload_bytes()?;
@@ -483,7 +483,13 @@ async fn staged_typed_pages_cross_the_commit_boundary_with_shared_admission() ->
     let Poll::Ready(Ok(second_staged)) = poll_once(&mut second_future) else {
         panic!("second bounded raw-page staging did not complete immediately");
     };
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 2, bytes: total_bytes });
+    assert_eq!(
+        queue.page_admission().usage(),
+        PageUsage {
+            pages: 2,
+            bytes: total_bytes
+        }
+    );
 
     let rejected_source = consumer_page(work[0].2.clone(), &account, true)?;
     let rejected_admitted = store.admit_page(&rejected_source)?;
@@ -491,15 +497,19 @@ async fn staged_typed_pages_cross_the_commit_boundary_with_shared_admission() ->
     let mut rejected = Box::pin(rejected_staging.stage());
     assert!(matches!(
         poll_once(&mut rejected),
-        Poll::Ready(Err(StageError::Admission(AdmissionError::PageCapacity { limit: 2 })))
+        Poll::Ready(Err(StageError::Admission(AdmissionError::PageCapacity {
+            limit: 2
+        })))
     ));
     drop(rejected);
 
     assert_eq!(first_staged.as_bytes().len(), first_bytes);
-    assert!(first_staged
-        .as_bytes()
-        .windows(first_source.observations[0].record().as_bytes().len())
-        .any(|bytes| bytes == first_source.observations[0].record().as_bytes()));
+    assert!(
+        first_staged
+            .as_bytes()
+            .windows(first_source.observations[0].record().as_bytes().len())
+            .any(|bytes| bytes == first_source.observations[0].record().as_bytes())
+    );
     assert_eq!(
         commit_staged_charged_page(
             &mut queue,
@@ -509,9 +519,18 @@ async fn staged_typed_pages_cross_the_commit_boundary_with_shared_admission() ->
             first_admitted,
             first_staged,
         )?,
-        Committed { repeated: false, held_until_ms: None }
+        Committed {
+            repeated: false,
+            held_until_ms: None
+        }
     );
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 1, bytes: second_bytes });
+    assert_eq!(
+        queue.page_admission().usage(),
+        PageUsage {
+            pages: 1,
+            bytes: second_bytes
+        }
+    );
     assert_eq!(second_staged.as_bytes().len(), second_bytes);
     assert_eq!(
         commit_staged_charged_page(
@@ -522,11 +541,23 @@ async fn staged_typed_pages_cross_the_commit_boundary_with_shared_admission() ->
             second_admitted,
             second_staged,
         )?,
-        Committed { repeated: false, held_until_ms: None }
+        Committed {
+            repeated: false,
+            held_until_ms: None
+        }
     );
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 0, bytes: 0 });
+    assert_eq!(
+        queue.page_admission().usage(),
+        PageUsage { pages: 0, bytes: 0 }
+    );
     for (_, scope, _) in &work {
-        assert_eq!(queue.scope(scope).ok_or("missing committed scope")?.outcome(), Some(inventory_assessment::snapshot::s13::Outcome::Complete));
+        assert_eq!(
+            queue
+                .scope(scope)
+                .ok_or("missing committed scope")?
+                .outcome(),
+            Some(inventory_assessment::snapshot::s13::Outcome::Complete)
+        );
     }
 
     let replay = store.admit_page(&first_source)?;
@@ -549,7 +580,10 @@ async fn staged_typed_pages_cross_the_commit_boundary_with_shared_admission() ->
             inventory_assessment::snapshot::s13::SweepError::Stale
         ))
     ));
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 0, bytes: 0 });
+    assert_eq!(
+        queue.page_admission().usage(),
+        PageUsage { pages: 0, bytes: 0 }
+    );
     assert_eq!(queue.checkpoint_digest(), committed_digest);
     Ok(())
 }
@@ -561,7 +595,9 @@ async fn oversized_and_metadata_only_consumer_pages_are_distinguished() -> TestR
     let evidence = consumer_page(work[0].2.clone(), &account, true)?;
     let admitted_evidence = store.admit_page(&evidence)?;
     let payload_bytes = evidence.page_charge().payload_bytes()?;
-    queue.bind_page_admission(PageAdmission::new(1, payload_bytes - 1)?).map_err(|_| "admission pool was already bound")?;
+    queue
+        .bind_page_admission(PageAdmission::new(1, payload_bytes - 1)?)
+        .map_err(|_| "admission pool was already bound")?;
     let before = queue.checkpoint_digest();
     assert!(matches!(
         prepare_page_staging(&mut queue, &admitted_evidence),
@@ -569,7 +605,10 @@ async fn oversized_and_metadata_only_consumer_pages_are_distinguished() -> TestR
             AdmissionError::OversizedPage { requested, limit }
         )) if requested == payload_bytes && limit == payload_bytes - 1
     ));
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 0, bytes: 0 });
+    assert_eq!(
+        queue.page_admission().usage(),
+        PageUsage { pages: 0, bytes: 0 }
+    );
     assert_eq!(queue.checkpoint_digest(), before);
 
     let metadata = consumer_page(work[0].2.clone(), &account, false)?;
@@ -586,12 +625,17 @@ async fn oversized_and_metadata_only_consumer_pages_are_distinguished() -> TestR
             Vec::new(),
             admitted_metadata,
         )?,
-        Committed { repeated: false, held_until_ms: None }
+        Committed {
+            repeated: false,
+            held_until_ms: None
+        }
     );
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 0, bytes: 0 });
+    assert_eq!(
+        queue.page_admission().usage(),
+        PageUsage { pages: 0, bytes: 0 }
+    );
     Ok(())
 }
-
 
 #[tokio::test]
 async fn successful_typed_page_then_oversized_page_preserves_checkpoint_and_lease() -> TestResult {
@@ -633,13 +677,22 @@ async fn successful_typed_page_then_oversized_page_preserves_checkpoint_and_leas
 
     let accepted_checkpoint = queue.checkpoint_digest();
     assert_ne!(accepted_checkpoint, initial_checkpoint);
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 0, bytes: 0 });
     assert_eq!(
-        queue.scope(&work[0].1).ok_or("missing accepted scope")?.outcome(),
+        queue.page_admission().usage(),
+        PageUsage { pages: 0, bytes: 0 }
+    );
+    assert_eq!(
+        queue
+            .scope(&work[0].1)
+            .ok_or("missing accepted scope")?
+            .outcome(),
         Some(inventory_assessment::snapshot::s13::Outcome::Complete)
     );
     assert_eq!(
-        queue.scope(&work[1].1).ok_or("missing pending scope")?.outcome(),
+        queue
+            .scope(&work[1].1)
+            .ok_or("missing pending scope")?
+            .outcome(),
         None
     );
     let accepted_history = queue.history_len();
@@ -675,7 +728,10 @@ async fn successful_typed_page_then_oversized_page_preserves_checkpoint_and_leas
         )) if requested == oversized_bytes && limit == accepted_bytes
     ));
 
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 0, bytes: 0 });
+    assert_eq!(
+        queue.page_admission().usage(),
+        PageUsage { pages: 0, bytes: 0 }
+    );
     assert_eq!(queue.checkpoint_digest(), accepted_checkpoint);
     assert_eq!(queue.history_len(), accepted_history);
     assert_eq!(queue.logical_bytes(), accepted_queue_bytes);
@@ -697,12 +753,16 @@ async fn same_length_typed_payload_from_another_page_cannot_be_committed() -> Te
     let (store, _, account, work, mut queue) = consumer_fixture().await?;
     let with_flag = |flag| -> TestResult<PageCommit> {
         let mut page = consumer_page(work[0].2.clone(), &account, true)?;
-        let observation = page.observations.first_mut().ok_or("missing source observation")?;
+        let observation = page
+            .observations
+            .first_mut()
+            .ok_or("missing source observation")?;
         let record = Record::encode(&Value::Map(std::collections::BTreeMap::from([(
             inventory_core::record::Key::Name("enabled".into()),
             Value::Bool(flag),
         )])))?;
-        *observation = Observation::new(observation.key().clone(), record, &Exclusions::none(), None)?;
+        *observation =
+            Observation::new(observation.key().clone(), record, &Exclusions::none(), None)?;
         Ok(page)
     };
     let source = with_flag(false)?;
@@ -715,7 +775,8 @@ async fn same_length_typed_payload_from_another_page_cannot_be_committed() -> Te
         source.observations[0].record().as_bytes(),
         swapped_source.observations[0].record().as_bytes()
     );
-    queue.bind_page_admission(PageAdmission::new(2, payload_bytes * 2)?)
+    queue
+        .bind_page_admission(PageAdmission::new(2, payload_bytes * 2)?)
         .map_err(|_| "admission pool was already bound")?;
     let before = queue.checkpoint_digest();
     let source_staging = prepare_page_staging(&mut queue, &source_admitted)?;
@@ -743,7 +804,13 @@ async fn same_length_typed_payload_from_another_page_cannot_be_committed() -> Te
         Err(inventory_assessment::snapshot::s13::PageCommitError::StagedPageMismatch)
     ));
     assert_eq!(queue.checkpoint_digest(), before);
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 1, bytes: payload_bytes });
+    assert_eq!(
+        queue.page_admission().usage(),
+        PageUsage {
+            pages: 1,
+            bytes: payload_bytes
+        }
+    );
     let mut wrong_projection = consumer_projection(&source, &work[0].1);
     wrong_projection.observed_at_ms += 1;
     assert!(matches!(
@@ -758,8 +825,17 @@ async fn same_length_typed_payload_from_another_page_cannot_be_committed() -> Te
         Err(inventory_assessment::snapshot::s13::PageCommitError::Projection)
     ));
     assert_eq!(queue.checkpoint_digest(), before);
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 0, bytes: 0 });
-    assert!(queue.scope(&work[0].1).ok_or("missing queued root")?.outcome().is_none());
+    assert_eq!(
+        queue.page_admission().usage(),
+        PageUsage { pages: 0, bytes: 0 }
+    );
+    assert!(
+        queue
+            .scope(&work[0].1)
+            .ok_or("missing queued root")?
+            .outcome()
+            .is_none()
+    );
     let source_staging = prepare_page_staging(&mut queue, &store.admit_page(&source)?)?;
     let mut source_future = Box::pin(source_staging.stage());
     let Poll::Ready(Ok(source_staged)) = poll_once(&mut source_future) else {
@@ -774,9 +850,15 @@ async fn same_length_typed_payload_from_another_page_cannot_be_committed() -> Te
             store.admit_page(&source)?,
             source_staged,
         )?,
-        Committed { repeated: false, held_until_ms: None }
+        Committed {
+            repeated: false,
+            held_until_ms: None
+        }
     );
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 0, bytes: 0 });
+    assert_eq!(
+        queue.page_admission().usage(),
+        PageUsage { pages: 0, bytes: 0 }
+    );
     Ok(())
 }
 
@@ -787,7 +869,9 @@ async fn cancelling_consumer_typed_page_stage_reclaims_its_reservation() -> Test
     let source = consumer_page(work[0].2.clone(), &account, true)?;
     let admitted = store.admit_page(&source)?;
     let payload_bytes = source.page_charge().payload_bytes()?;
-    queue.bind_page_admission(PageAdmission::new(1, payload_bytes)?).map_err(|_| "admission pool was already bound")?;
+    queue
+        .bind_page_admission(PageAdmission::new(1, payload_bytes)?)
+        .map_err(|_| "admission pool was already bound")?;
     let staging = prepare_page_staging(&mut queue, &admitted)?;
     let mut pending = Box::pin(async move {
         let staged = staging.stage().await?;
@@ -795,10 +879,25 @@ async fn cancelling_consumer_typed_page_stage_reclaims_its_reservation() -> Test
         Ok::<_, StageError<StageBufferError>>(staged)
     });
     assert!(poll_once(&mut pending).is_pending());
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 1, bytes: payload_bytes });
+    assert_eq!(
+        queue.page_admission().usage(),
+        PageUsage {
+            pages: 1,
+            bytes: payload_bytes
+        }
+    );
     drop(pending);
-    assert_eq!(queue.page_admission().usage(), PageUsage { pages: 0, bytes: 0 });
-    assert!(queue.scope(&root).ok_or("missing queued root")?.outcome().is_none());
+    assert_eq!(
+        queue.page_admission().usage(),
+        PageUsage { pages: 0, bytes: 0 }
+    );
+    assert!(
+        queue
+            .scope(&root)
+            .ok_or("missing queued root")?
+            .outcome()
+            .is_none()
+    );
     Ok(())
 }
 
@@ -902,7 +1001,13 @@ fn dropping_cancelled_stage_future_releases_only_its_permit() {
         }
     );
     drop(reacquired);
-    assert_eq!(admission.usage(), PageUsage { pages: 1, bytes: 20 });
+    assert_eq!(
+        admission.usage(),
+        PageUsage {
+            pages: 1,
+            bytes: 20
+        }
+    );
     drop(held);
     assert_eq!(admission.usage(), PageUsage { pages: 0, bytes: 0 });
 }
@@ -919,7 +1024,13 @@ fn failed_stage_releases_reservation() {
         poll_once(&mut future),
         Poll::Ready(Err(StageError::Stage("staging failure")))
     ));
-    assert_eq!(admission.usage(), PageUsage { pages: 1, bytes: 40 });
+    assert_eq!(
+        admission.usage(),
+        PageUsage {
+            pages: 1,
+            bytes: 40
+        }
+    );
 
     let reacquired = stage_page(&admission, 60).unwrap();
     assert_eq!(reacquired.byte_len(), 60);
@@ -931,7 +1042,13 @@ fn failed_stage_releases_reservation() {
         }
     );
     assert_eq!(held.consume(|bytes| bytes.len()), 40);
-    assert_eq!(admission.usage(), PageUsage { pages: 1, bytes: 60 });
+    assert_eq!(
+        admission.usage(),
+        PageUsage {
+            pages: 1,
+            bytes: 60
+        }
+    );
     assert_eq!(reacquired.consume(|bytes| bytes.len()), 60);
     assert_eq!(admission.usage(), PageUsage { pages: 0, bytes: 0 });
 }
@@ -1100,10 +1217,7 @@ fn decision_release_reclaims_only_one_well_formed_permit() {
     let underflowing = Usage { pages: 2, bytes: 5 };
     assert_eq!(release(underflowing, 10), None);
     assert_eq!(underflowing, Usage { pages: 2, bytes: 5 });
-    assert_eq!(
-        release(underflowing, 5),
-        Some(Usage { pages: 1, bytes: 0 })
-    );
+    assert_eq!(release(underflowing, 5), Some(Usage { pages: 1, bytes: 0 }));
 }
 
 #[test]

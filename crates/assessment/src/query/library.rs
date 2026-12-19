@@ -4,8 +4,6 @@
 //! account IDs and AWS regions (plain UTF-8 identifiers); SQL result schemas and
 //! evidence eligibility are published in [`QuestionDocumentation`].
 
-pub mod decision;
-pub mod projection;
 pub mod ailib01;
 pub mod ailib02;
 pub mod ailib03;
@@ -26,11 +24,17 @@ pub mod ailib17;
 pub mod ailib18;
 pub mod ailib19;
 pub mod ailib20;
-#[cfg(inventory_verus)]
-#[path = "../../../../specs/verus/proofinventorypacks.rs"]
-mod proofinventorypacks;
+pub mod decision;
+pub mod projection;
 
-use crate::query::{q03::{ColumnSchema, QueryBudget, QueryOutcome, ScalarType, SnapshotSchema, SnapshotTables}, q07::{self, NamedParameterType, NamedQueryDefinition, NamedQueryInput, NamedValue, ParameterDefinition, QueryAction, QueryId, QueryIdError, RelationId, ValidatedQueryCatalog, NamedQueryExample}};
+use crate::query::{
+    q03::{ColumnSchema, QueryBudget, QueryOutcome, ScalarType, SnapshotSchema, SnapshotTables},
+    q07::{
+        self, NamedParameterType, NamedQueryDefinition, NamedQueryExample, NamedQueryInput,
+        NamedValue, ParameterDefinition, QueryAction, QueryId, QueryIdError, RelationId,
+        ValidatedQueryCatalog,
+    },
+};
 pub use projection::{CoverageReport, Subject};
 use tokio_util::sync::CancellationToken;
 
@@ -112,29 +116,89 @@ pub struct QuestionDocumentation {
 }
 
 const ID_COLUMNS: [ResultColumn; 3] = [
-    ResultColumn { name: "account_id", scalar_type: "text", nullable: false },
-    ResultColumn { name: "region", scalar_type: "text", nullable: false },
-    ResultColumn { name: "resource_id", scalar_type: "text", nullable: false },
+    ResultColumn {
+        name: "account_id",
+        scalar_type: "text",
+        nullable: false,
+    },
+    ResultColumn {
+        name: "region",
+        scalar_type: "text",
+        nullable: false,
+    },
+    ResultColumn {
+        name: "resource_id",
+        scalar_type: "text",
+        nullable: false,
+    },
 ];
 const ACCOUNT_COUNT_COLUMNS: [ResultColumn; 2] = [
-    ResultColumn { name: "account_id", scalar_type: "text", nullable: false },
-    ResultColumn { name: "resource_count", scalar_type: "integer", nullable: false },
+    ResultColumn {
+        name: "account_id",
+        scalar_type: "text",
+        nullable: false,
+    },
+    ResultColumn {
+        name: "resource_count",
+        scalar_type: "integer",
+        nullable: false,
+    },
 ];
 const REGION_COUNT_COLUMNS: [ResultColumn; 2] = [
-    ResultColumn { name: "region", scalar_type: "text", nullable: false },
-    ResultColumn { name: "resource_count", scalar_type: "integer", nullable: false },
+    ResultColumn {
+        name: "region",
+        scalar_type: "text",
+        nullable: false,
+    },
+    ResultColumn {
+        name: "resource_count",
+        scalar_type: "integer",
+        nullable: false,
+    },
 ];
 const STATE_COLUMNS: [ResultColumn; 4] = [
-    ResultColumn { name: "account_id", scalar_type: "text", nullable: false },
-    ResultColumn { name: "region", scalar_type: "text", nullable: false },
-    ResultColumn { name: "state", scalar_type: "text", nullable: true },
-    ResultColumn { name: "resource_count", scalar_type: "integer", nullable: false },
+    ResultColumn {
+        name: "account_id",
+        scalar_type: "text",
+        nullable: false,
+    },
+    ResultColumn {
+        name: "region",
+        scalar_type: "text",
+        nullable: false,
+    },
+    ResultColumn {
+        name: "state",
+        scalar_type: "text",
+        nullable: true,
+    },
+    ResultColumn {
+        name: "resource_count",
+        scalar_type: "integer",
+        nullable: false,
+    },
 ];
 const MISSING_COLUMNS: [ResultColumn; 4] = [
-    ResultColumn { name: "account_id", scalar_type: "text", nullable: false },
-    ResultColumn { name: "region", scalar_type: "text", nullable: false },
-    ResultColumn { name: "resource_id", scalar_type: "text", nullable: false },
-    ResultColumn { name: "detail_missing_reason", scalar_type: "text", nullable: true },
+    ResultColumn {
+        name: "account_id",
+        scalar_type: "text",
+        nullable: false,
+    },
+    ResultColumn {
+        name: "region",
+        scalar_type: "text",
+        nullable: false,
+    },
+    ResultColumn {
+        name: "resource_id",
+        scalar_type: "text",
+        nullable: false,
+    },
+    ResultColumn {
+        name: "detail_missing_reason",
+        scalar_type: "text",
+        nullable: true,
+    },
 ];
 
 impl Question {
@@ -144,28 +208,67 @@ impl Question {
 
     pub fn documentation_for(self, subject: Subject) -> QuestionDocumentation {
         let (result_schema, eligibility) = match self {
-            Self::Identifiers => (&ID_COLUMNS[..], "Only resources in fully covered matching account/region scopes; sorted by account, region, resource ID."),
-            Self::CountByAccount => (&ACCOUNT_COUNT_COLUMNS[..], "Counts resources in fully covered subject scopes; optional account and region filters narrow the selection."),
-            Self::CountByRegion => (&REGION_COUNT_COLUMNS[..], "Counts resources in fully covered subject scopes; optional account and region filters narrow the selection."),
-            Self::ByState => (&STATE_COLUMNS[..], "Groups observed subject-specific state or classification values in fully covered matching scopes; unavailable values are excluded, while an observed absent field may produce a NULL state group."),
-            Self::MissingDetails => (&MISSING_COLUMNS[..], "Lists explicit incomplete detail evidence in fully covered matching scopes; unavailable scopes are rejected, not empty."),
+            Self::Identifiers => (
+                &ID_COLUMNS[..],
+                "Only resources in fully covered matching account/region scopes; sorted by account, region, resource ID.",
+            ),
+            Self::CountByAccount => (
+                &ACCOUNT_COUNT_COLUMNS[..],
+                "Counts resources in fully covered subject scopes; optional account and region filters narrow the selection.",
+            ),
+            Self::CountByRegion => (
+                &REGION_COUNT_COLUMNS[..],
+                "Counts resources in fully covered subject scopes; optional account and region filters narrow the selection.",
+            ),
+            Self::ByState => (
+                &STATE_COLUMNS[..],
+                "Groups observed subject-specific state or classification values in fully covered matching scopes; unavailable values are excluded, while an observed absent field may produce a NULL state group.",
+            ),
+            Self::MissingDetails => (
+                &MISSING_COLUMNS[..],
+                "Lists explicit incomplete detail evidence in fully covered matching scopes; unavailable scopes are rejected, not empty.",
+            ),
         };
         let eligibility = match (subject, self) {
-            (Subject::Buckets, Self::ByState) => "Groups captured S3 BucketRegion location classification in fully covered matching scopes; not lifecycle state. Rows with unavailable classification evidence are excluded.",
-            (Subject::Addresses, Self::ByState) => "Groups derived EIP association classification: associated when association identifiers are present, unassociated only when all identifiers are absent and detail capture is complete; otherwise evidence is excluded.",
-            (Subject::Queues, Self::ByState) => "Groups SQS FIFO classification from Attributes.FifoQueue (`true` = fifo, `false` = standard); this is not lifecycle state, and unavailable values are excluded.",
-            (Subject::Topics, Self::ByState) => "Groups SNS FIFO classification from Attributes.FifoTopic (`true` = fifo, `false` = standard); this is not lifecycle state, and unavailable values are excluded.",
-            (Subject::Containers, Self::ByState) => "Groups observed Amazon ECS cluster status values from the native status field; unavailable status values are excluded.",
-            (Subject::Backups, Self::ByState) => "Groups observed AWS Backup native vaultType classification values (vault kind, not lifecycle state); absent or unavailable classification evidence is excluded.",
-            (Subject::Certificates, Self::ByState) => "Groups observed ACM certificate Status lifecycle values (ISSUED, PENDING_VALIDATION, EXPIRED); absent or unavailable status evidence is excluded.",
-            (Subject::Endpoints, Self::ByState) => "Groups observed text values from the catalog-backed native EC2 VPC endpoint State field; absent or unavailable state evidence is excluded.",
-            (Subject::LogGroups, Self::ByState) => "Groups observed CloudWatch Logs logGroupClass storage classification (STANDARD, INFREQUENT_ACCESS, DELIVERY), not lifecycle or status; absent or unavailable values are excluded.",
+            (Subject::Buckets, Self::ByState) => {
+                "Groups captured S3 BucketRegion location classification in fully covered matching scopes; not lifecycle state. Rows with unavailable classification evidence are excluded."
+            }
+            (Subject::Addresses, Self::ByState) => {
+                "Groups derived EIP association classification: associated when association identifiers are present, unassociated only when all identifiers are absent and detail capture is complete; otherwise evidence is excluded."
+            }
+            (Subject::Queues, Self::ByState) => {
+                "Groups SQS FIFO classification from Attributes.FifoQueue (`true` = fifo, `false` = standard); this is not lifecycle state, and unavailable values are excluded."
+            }
+            (Subject::Topics, Self::ByState) => {
+                "Groups SNS FIFO classification from Attributes.FifoTopic (`true` = fifo, `false` = standard); this is not lifecycle state, and unavailable values are excluded."
+            }
+            (Subject::Containers, Self::ByState) => {
+                "Groups observed Amazon ECS cluster status values from the native status field; unavailable status values are excluded."
+            }
+            (Subject::Backups, Self::ByState) => {
+                "Groups observed AWS Backup native vaultType classification values (vault kind, not lifecycle state); absent or unavailable classification evidence is excluded."
+            }
+            (Subject::Certificates, Self::ByState) => {
+                "Groups observed ACM certificate Status lifecycle values (ISSUED, PENDING_VALIDATION, EXPIRED); absent or unavailable status evidence is excluded."
+            }
+            (Subject::Endpoints, Self::ByState) => {
+                "Groups observed text values from the catalog-backed native EC2 VPC endpoint State field; absent or unavailable state evidence is excluded."
+            }
+            (Subject::LogGroups, Self::ByState) => {
+                "Groups observed CloudWatch Logs logGroupClass storage classification (STANDARD, INFREQUENT_ACCESS, DELIVERY), not lifecycle or status; absent or unavailable values are excluded."
+            }
             _ => eligibility,
         };
         let input_units = match subject {
-            Subject::Buckets => "account_id: UTF-8 cloud account identifier; scope region: UTF-8 captured inventory scope selector (global for ListBuckets); empty binding means no filter. BucketRegion is a separate native location classification. No numeric units.",
-            Subject::Addresses => "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier used for account/Region scope selection; the EIP association classification is separate. No numeric units.",
-            _ => "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier; empty binding means no filter. No numeric units.",
+            Subject::Buckets => {
+                "account_id: UTF-8 cloud account identifier; scope region: UTF-8 captured inventory scope selector (global for ListBuckets); empty binding means no filter. BucketRegion is a separate native location classification. No numeric units."
+            }
+            Subject::Addresses => {
+                "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier used for account/Region scope selection; the EIP association classification is separate. No numeric units."
+            }
+            _ => {
+                "account_id: UTF-8 cloud account identifier; region: UTF-8 AWS region identifier; empty binding means no filter. No numeric units."
+            }
         };
         QuestionDocumentation {
             stable_name: self.slug(),
@@ -210,9 +313,14 @@ pub struct InventoryPack<'schema> {
 }
 
 impl<'schema> InventoryPack<'schema> {
-    pub fn new(subject: Subject, schema: &'schema SnapshotSchema) -> Result<Self, LibraryBuildError> {
+    pub fn new(
+        subject: Subject,
+        schema: &'schema SnapshotSchema,
+    ) -> Result<Self, LibraryBuildError> {
         let mut definitions = Vec::new();
-        definitions.try_reserve_exact(Question::ALL.len()).map_err(|_| LibraryBuildError::Allocation)?;
+        definitions
+            .try_reserve_exact(Question::ALL.len())
+            .map_err(|_| LibraryBuildError::Allocation)?;
         for question in Question::ALL {
             definitions.push(build_definition(subject, question, schema)?);
         }
@@ -220,9 +328,13 @@ impl<'schema> InventoryPack<'schema> {
         Ok(Self { subject, catalog })
     }
 
-    pub const fn subject(&self) -> Subject { self.subject }
+    pub const fn subject(&self) -> Subject {
+        self.subject
+    }
 
-    pub fn definitions(&self) -> &[NamedQueryDefinition] { self.catalog.definitions() }
+    pub fn definitions(&self) -> &[NamedQueryDefinition] {
+        self.catalog.definitions()
+    }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(id => ensures
@@ -254,11 +366,16 @@ impl<'schema> InventoryPack<'schema> {
         }
         let id = self.query_id(question).map_err(LibraryRunError::QueryId)?;
         let mut supplied = Vec::new();
-        supplied.try_reserve_exact(3).map_err(|_| LibraryRunError::Allocation)?;
+        supplied
+            .try_reserve_exact(3)
+            .map_err(|_| LibraryRunError::Allocation)?;
         supplied.push(NamedValue::text("account_id", account.unwrap_or("")));
         supplied.push(NamedValue::text("region", region.unwrap_or("")));
         supplied.push(NamedValue::text("kind", self.subject.catalog_kind()));
-        Ok(self.catalog.run(id, &supplied, tables, budget, cancel).await?)
+        Ok(self
+            .catalog
+            .run(id, &supplied, tables, budget, cancel)
+            .await?)
     }
 }
 
@@ -271,14 +388,18 @@ pub struct InventoryLibrary<'schema> {
 impl<'schema> InventoryLibrary<'schema> {
     pub fn new(schema: &'schema SnapshotSchema) -> Result<Self, LibraryBuildError> {
         let mut packs = Vec::new();
-        packs.try_reserve_exact(Subject::ALL.len()).map_err(|_| LibraryBuildError::Allocation)?;
+        packs
+            .try_reserve_exact(Subject::ALL.len())
+            .map_err(|_| LibraryBuildError::Allocation)?;
         for subject in Subject::ALL {
             packs.push(InventoryPack::new(subject, schema)?);
         }
         Ok(Self { packs })
     }
 
-    pub fn packs(&self) -> &[InventoryPack<'schema>] { &self.packs }
+    pub fn packs(&self) -> &[InventoryPack<'schema>] {
+        &self.packs
+    }
 
     pub fn pack(&self, subject: Subject) -> Option<&InventoryPack<'schema>> {
         self.packs.iter().find(|pack| pack.subject == subject)
@@ -295,8 +416,11 @@ impl<'schema> InventoryLibrary<'schema> {
         budget: QueryBudget,
         cancel: &CancellationToken,
     ) -> Result<QueryOutcome, LibraryRunError> {
-        let pack = self.pack(subject).ok_or(LibraryRunError::UnknownSubject(subject))?;
-        pack.run(question, tables, coverage, account, region, budget, cancel).await
+        let pack = self
+            .pack(subject)
+            .ok_or(LibraryRunError::UnknownSubject(subject))?;
+        pack.run(question, tables, coverage, account, region, budget, cancel)
+            .await
     }
 }
 
@@ -350,10 +474,20 @@ fn build_definition(
 
 fn catalog_description(subject: Subject, question: Question) -> String {
     let documentation = question.documentation_for(subject);
-    let schema = documentation.result_schema.iter().map(|column| {
-        let nullability = if column.nullable { "NULL" } else { "NOT NULL" };
-        format!("{} {} {}", column.name, column.scalar_type.to_ascii_uppercase(), nullability)
-    }).collect::<Vec<_>>().join(", ");
+    let schema = documentation
+        .result_schema
+        .iter()
+        .map(|column| {
+            let nullability = if column.nullable { "NULL" } else { "NOT NULL" };
+            format!(
+                "{} {} {}",
+                column.name,
+                column.scalar_type.to_ascii_uppercase(),
+                nullability
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
     let eligibility = documentation.eligibility;
     let result_schema = &schema;
     format!(
@@ -365,17 +499,25 @@ fn catalog_description(subject: Subject, question: Question) -> String {
     )
 }
 
-
 fn sql_for(question: Question) -> &'static str {
     match question {
-        Question::Identifiers => "SELECT account_id, region, resource_id FROM inventory_resources WHERE ($1 = '' OR account_id = $1) AND ($2 = '' OR region = $2) AND kind = $3 ORDER BY account_id, region, resource_id",
-        Question::CountByAccount => "SELECT account_id, COUNT(*) AS resource_count FROM inventory_resources WHERE ($1 = '' OR account_id = $1) AND ($2 = '' OR region = $2) AND kind = $3 GROUP BY account_id ORDER BY account_id",
-        Question::CountByRegion => "SELECT region, COUNT(*) AS resource_count FROM inventory_resources WHERE ($1 = '' OR account_id = $1) AND ($2 = '' OR region = $2) AND kind = $3 GROUP BY region ORDER BY region",
-        Question::ByState => "SELECT account_id, region, state, COUNT(*) AS resource_count FROM inventory_resources WHERE ($1 = '' OR account_id = $1) AND ($2 = '' OR region = $2) AND kind = $3 AND state_observed = TRUE GROUP BY account_id, region, state ORDER BY account_id, region, state",
-        Question::MissingDetails => "SELECT account_id, region, resource_id, detail_missing_reason FROM inventory_resources WHERE ($1 = '' OR account_id = $1) AND ($2 = '' OR region = $2) AND kind = $3 AND details_complete = FALSE ORDER BY account_id, region, resource_id",
+        Question::Identifiers => {
+            "SELECT account_id, region, resource_id FROM inventory_resources WHERE ($1 = '' OR account_id = $1) AND ($2 = '' OR region = $2) AND kind = $3 ORDER BY account_id, region, resource_id"
+        }
+        Question::CountByAccount => {
+            "SELECT account_id, COUNT(*) AS resource_count FROM inventory_resources WHERE ($1 = '' OR account_id = $1) AND ($2 = '' OR region = $2) AND kind = $3 GROUP BY account_id ORDER BY account_id"
+        }
+        Question::CountByRegion => {
+            "SELECT region, COUNT(*) AS resource_count FROM inventory_resources WHERE ($1 = '' OR account_id = $1) AND ($2 = '' OR region = $2) AND kind = $3 GROUP BY region ORDER BY region"
+        }
+        Question::ByState => {
+            "SELECT account_id, region, state, COUNT(*) AS resource_count FROM inventory_resources WHERE ($1 = '' OR account_id = $1) AND ($2 = '' OR region = $2) AND kind = $3 AND state_observed = TRUE GROUP BY account_id, region, state ORDER BY account_id, region, state"
+        }
+        Question::MissingDetails => {
+            "SELECT account_id, region, resource_id, detail_missing_reason FROM inventory_resources WHERE ($1 = '' OR account_id = $1) AND ($2 = '' OR region = $2) AND kind = $3 AND details_complete = FALSE ORDER BY account_id, region, resource_id"
+        }
     }
 }
-
 
 pub fn inventory_snapshot_schema() -> Result<SnapshotSchema, crate::query::q03::SchemaError> {
     use crate::query::q03::RelationSchema;

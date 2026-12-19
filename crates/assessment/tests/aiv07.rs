@@ -1,7 +1,9 @@
 use inventory_assessment::maps::compute::{
     AttachmentIssue, ComputeGraph, ComputeLinkResolution, ComputeRelation,
 };
-use inventory_assessment::maps::graph::{CanonicalGraph, GraphError, GraphPublication, SnapshotCoverage, SnapshotEvidence};
+use inventory_assessment::maps::graph::{
+    CanonicalGraph, GraphError, GraphPublication, SnapshotCoverage, SnapshotEvidence,
+};
 use inventory_assessment::snapshot::s05::{
     BoundContext, Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
 };
@@ -147,10 +149,13 @@ fn compute_view<'a>(
     coverage: SnapshotCoverage,
 ) -> Result<ComputeGraph<'a>, Box<dyn std::error::Error>> {
     let catalog = runtime_catalog()?;
-    Ok(ComputeGraph::from_snapshot(&SnapshotEvidence {
-        coverage,
-        nodes,
-        edges,
-        evidence: &[],
-    }, &catalog)?)
+    Ok(ComputeGraph::from_snapshot(
+        &SnapshotEvidence {
+            coverage,
+            nodes,
+            edges,
+            evidence: &[],
+        },
+        &catalog,
+    )?)
 }

@@ -83,7 +83,9 @@ pub enum Command {
 }
 
 #[derive(Args, Debug)]
-#[command(about = "Bounded, read-only MCP server using local PostgreSQL inventory and bundled queries")]
+#[command(
+    about = "Bounded, read-only MCP server using local PostgreSQL inventory and bundled queries"
+)]
 pub struct McpArgs {
     #[command(flatten)]
     pub connection: ReadConnectionArgs,
@@ -95,12 +97,18 @@ pub enum QueryCommand {
     List,
     #[command(about = "Show a query definition and its validated plan hash")]
     Show {
-        #[arg(value_name = "QUERY", help = "Query ID (Q1) or exact bundled query name")]
+        #[arg(
+            value_name = "QUERY",
+            help = "Query ID (Q1) or exact bundled query name"
+        )]
         query: String,
     },
     #[command(about = "Execute a query against the bundled offline sample snapshot")]
     Execute {
-        #[arg(value_name = "QUERY", help = "Query ID (Q1) or exact bundled query name")]
+        #[arg(
+            value_name = "QUERY",
+            help = "Query ID (Q1) or exact bundled query name"
+        )]
         query: String,
     },
 }

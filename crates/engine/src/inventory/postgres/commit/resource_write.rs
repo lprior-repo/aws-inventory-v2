@@ -98,7 +98,11 @@ fn observe(
         .push(",")
         .push_bind(lineage.as_ref().map(|(_, root)| root.as_slice()))
         .push(",")
-        .push_bind(lineage.as_ref().map(|(fingerprint, _)| fingerprint.as_slice()))
+        .push_bind(
+            lineage
+                .as_ref()
+                .map(|(fingerprint, _)| fingerprint.as_slice()),
+        )
         .push(",")
         .push_bind(page.observed_at_ms)
         .push(",0,")
@@ -159,7 +163,11 @@ fn statement(
         .push(",")
         .push_bind(lineage.as_ref().map(|(_, root)| root.as_slice()))
         .push(",")
-        .push_bind(lineage.as_ref().map(|(fingerprint, _)| fingerprint.as_slice()))
+        .push_bind(
+            lineage
+                .as_ref()
+                .map(|(fingerprint, _)| fingerprint.as_slice()),
+        )
         .push(",")
         .push_bind(page.observed_at_ms)
         .push(",0,")

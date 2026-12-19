@@ -1,4 +1,4 @@
-use super::decision::{RESOLUTION_RESOLVED, safe_owner_cell_spec, resolution_code_spec};
+use super::decision::{RESOLUTION_RESOLVED, resolution_code_spec, safe_owner_cell_spec};
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;

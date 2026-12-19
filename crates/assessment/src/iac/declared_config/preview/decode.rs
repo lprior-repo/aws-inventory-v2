@@ -39,7 +39,8 @@ impl Decoded {
     }
 
     pub(super) fn is_unsupported_number(&self, value: &Value) -> bool {
-        self.number_token(value).is_some_and(|token| token.unsupported)
+        self.number_token(value)
+            .is_some_and(|token| token.unsupported)
     }
 
     pub(super) fn number_token_bytes(&self, value: &Value) -> Option<usize> {
@@ -56,7 +57,11 @@ impl Decoded {
     }
 }
 
-pub(in crate::iac) fn decode_declarations(bytes: &[u8], nodes: usize, max_items: usize) -> Result<Value, DecodeError> {
+pub(in crate::iac) fn decode_declarations(
+    bytes: &[u8],
+    nodes: usize,
+    max_items: usize,
+) -> Result<Value, DecodeError> {
     let mut parser = Parser::<false>::new(bytes, nodes);
     parser.max_items = max_items;
     parser.document()
@@ -175,7 +180,10 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
                 if values.len() == self.max_items || self.nodes == self.limit {
                     return Err(DecodeError::InputLimitExceeded);
                 }
-                self.nodes = self.nodes.checked_add(1).ok_or(DecodeError::InputLimitExceeded)?;
+                self.nodes = self
+                    .nodes
+                    .checked_add(1)
+                    .ok_or(DecodeError::InputLimitExceeded)?;
             }
             self.skip_whitespace();
             let key = self.string()?;
@@ -202,7 +210,9 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
                 return Err(DecodeError::InputLimitExceeded);
             }
             let value = self.value(depth)?;
-            values.try_reserve(1).map_err(|_| DecodeError::InputLimitExceeded)?;
+            values
+                .try_reserve(1)
+                .map_err(|_| DecodeError::InputLimitExceeded)?;
             values.push(value);
             if self.consume(b']') {
                 return Ok(Value::Array(values));
@@ -229,7 +239,10 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
     }
 
     fn literal(&mut self, literal: &[u8], value: Value) -> Result<Value, DecodeError> {
-        self.input = self.input.strip_prefix(literal).ok_or(DecodeError::Malformed)?;
+        self.input = self
+            .input
+            .strip_prefix(literal)
+            .ok_or(DecodeError::Malformed)?;
         Ok(value)
     }
 
@@ -256,7 +269,9 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
     }
 
     fn require(&mut self, expected: u8) -> Result<(), DecodeError> {
-        self.consume(expected).then_some(()).ok_or(DecodeError::Malformed)
+        self.consume(expected)
+            .then_some(())
+            .ok_or(DecodeError::Malformed)
     }
 
     fn consume(&mut self, expected: u8) -> bool {
@@ -278,7 +293,8 @@ impl<'a, const TRACK_NUMBERS: bool> Parser<'a, TRACK_NUMBERS> {
 }
 
 fn child_depth(depth: usize) -> Result<usize, DecodeError> {
-    depth.checked_add(1)
+    depth
+        .checked_add(1)
         .filter(|depth| *depth < MAX_DECODE_DEPTH)
         .ok_or(DecodeError::InputLimitExceeded)
 }
@@ -302,13 +318,19 @@ mod tests {
             (b"2.5e1", 25.0),
             (b"18446744073709551616", 18_446_744_073_709_551_616.0),
             (b"100000000000000000000", 1e20),
-            (b"0.1000000000000000055511151231257827021181583404541015625", 0.1),
+            (
+                b"0.1000000000000000055511151231257827021181583404541015625",
+                0.1,
+            ),
         ];
         for (token, expected) in decimals {
             let decoded = decode(token).map_err(|_| "valid JSON number")?;
             let expected = Number::from_f64(*expected).ok_or("finite fixture")?;
             assert_eq!(decoded.root(), &Value::Number(expected));
-            assert_eq!(decoded.number_token_bytes(decoded.root()), Some(token.len()));
+            assert_eq!(
+                decoded.number_token_bytes(decoded.root()),
+                Some(token.len())
+            );
             assert!(!decoded.is_unsupported_number(decoded.root()));
         }
         for (token, expected) in [
@@ -360,7 +382,8 @@ mod tests {
     }
 
     #[test]
-    fn cloudformation_preview_charges_exact_number_wire_bytes() -> Result<(), Box<dyn std::error::Error>> {
+    fn cloudformation_preview_charges_exact_number_wire_bytes()
+    -> Result<(), Box<dyn std::error::Error>> {
         let zeroes = MAX_PREVIEW_VALUE_BYTES
             .checked_sub("number1e".len())
             .ok_or("fixture limit")?;
@@ -371,7 +394,9 @@ mod tests {
         let token_end = input.len();
         input.push_str("}}}}");
         let preview = |text: &str| {
-            preview_declared_configurations(DeclaredConfigPreviewInput::CloudFormation(text.as_bytes()))
+            preview_declared_configurations(DeclaredConfigPreviewInput::CloudFormation(
+                text.as_bytes(),
+            ))
         };
         let accepted = preview(&input)?;
         let [bucket] = accepted.as_ref() else {
@@ -403,9 +428,14 @@ mod tests {
         let decoded = decode(input).map_err(|_| "valid JSON document")?;
         let root = decoded.root();
         assert_eq!(root.get("version").and_then(Value::as_u64), Some(4));
-        let ratio = root.pointer("/deployment/metadata/ratio").ok_or("missing ratio")?;
+        let ratio = root
+            .pointer("/deployment/metadata/ratio")
+            .ok_or("missing ratio")?;
         assert!(decoded.is_unsupported_number(ratio));
-        assert!(matches!(root.pointer("/resources/0/instances/0/attributes"), Some(Value::Null)));
+        assert!(matches!(
+            root.pointer("/resources/0/instances/0/attributes"),
+            Some(Value::Null)
+        ));
         Ok(())
     }
 
@@ -415,7 +445,10 @@ mod tests {
         let values = "0,".repeat(repetitions);
         let at_limit = format!("[{values}0]");
         let decoded = decode(at_limit.as_bytes()).map_err(|_| "exact limit must pass")?;
-        assert_eq!(decoded.root().as_array().map(Vec::len), MAX_PREVIEW_NODES.checked_sub(1));
+        assert_eq!(
+            decoded.root().as_array().map(Vec::len),
+            MAX_PREVIEW_NODES.checked_sub(1)
+        );
         let over_limit = format!("[{values}0,0]");
         assert_eq!(
             decode(over_limit.as_bytes()).err(),
@@ -453,9 +486,8 @@ mod tests {
         input.extend(std::iter::repeat_n(",0", 4_090));
         let last_value_end = input.len();
         input.push_str("]}");
-        let exact = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(
-            input.as_bytes(),
-        ))?;
+        let exact =
+            preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(input.as_bytes()))?;
         assert!(exact.is_empty());
 
         input.truncate(last_value_end);

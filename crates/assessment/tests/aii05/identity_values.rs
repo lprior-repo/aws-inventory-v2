@@ -61,7 +61,10 @@ fn provider_attribute_ids_are_optional_inventory_metadata() -> Result<(), String
     assert_eq!(parsed.resources()[0].deposed(), None);
     assert_eq!(parsed.resources()[1].address(), "aws_s3_bucket.assets");
     assert_eq!(parsed.resources()[1].id(), None);
-    assert_eq!(parsed.resources()[1].deposed().map(DeposedKey::as_str), Some("deadbeef"));
+    assert_eq!(
+        parsed.resources()[1].deposed().map(DeposedKey::as_str),
+        Some("deadbeef")
+    );
     let captured = TfCapturedState::parse(&bytes).map_err(|error| format!("{error:?}"))?;
     assert!(matches!(
         captured.lookup_resource("aws_s3_bucket.assets"),
@@ -71,7 +74,8 @@ fn provider_attribute_ids_are_optional_inventory_metadata() -> Result<(), String
 }
 
 #[test]
-fn explicit_null_ids_fail_before_sensitive_redaction_and_do_not_poison_replay() -> Result<(), String> {
+fn explicit_null_ids_fail_before_sensitive_redaction_and_do_not_poison_replay() -> Result<(), String>
+{
     let accepted = TerraformCoverage::Complete(
         TfCapturedState::parse(ACCEPTED).map_err(|error| format!("{error:?}"))?,
     );
@@ -79,9 +83,8 @@ fn explicit_null_ids_fail_before_sensitive_redaction_and_do_not_poison_replay() 
         classify_state_source(StateFileEvidence::Readable(ACCEPTED)),
         accepted
     );
-    let rejected = TerraformCoverage::Failed(CoverageFailure::InvalidState(
-        TfStateError::MalformedState,
-    ));
+    let rejected =
+        TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState));
     for redaction in [
         None,
         Some(json!([[]])),
@@ -109,8 +112,8 @@ fn explicit_null_ids_fail_before_sensitive_redaction_and_do_not_poison_replay() 
 }
 
 #[test]
-fn unusable_provider_attribute_ids_are_absent_through_parse_and_consumer_replay(
-) -> Result<(), String> {
+fn unusable_provider_attribute_ids_are_absent_through_parse_and_consumer_replay()
+-> Result<(), String> {
     let accepted = classify_state_source(StateFileEvidence::Readable(ACCEPTED));
     assert!(matches!(accepted, TerraformCoverage::Complete(_)));
     for provider_id in [" \t ".to_owned(), filled("x", 1025)] {
@@ -264,7 +267,10 @@ fn provider_aliases_and_unicode_idna_namespace_preserve_public_identity() -> Res
         "provider":r#"provider["registry.opentofu.org/café_/widget"]"#,
         "instances":[{"index_key":"west","id":"widget-1"}]
     }))?;
-    assert_eq!(parse_tf_state(&malformed), Err(TfStateError::InvalidIdentity));
+    assert_eq!(
+        parse_tf_state(&malformed),
+        Err(TfStateError::InvalidIdentity)
+    );
     assert_eq!(
         classify_state_source(StateFileEvidence::Readable(&malformed)),
         TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::InvalidIdentity))

@@ -1,11 +1,11 @@
-#[cfg(inventory_verus)]
-use super::decision::{blank_identifier, has_identifier};
 use super::decision::{
     CanonicalService, ElbGeneration, IdentityParts, KeyFields, UnmatchedReason, canonical_service,
     check_region_size, elb_generation, has_arn_prefix, identity_decision, is_shared_elb_label,
     require_elb_scope, resolve_service, resource_or_scope_fault, scoped_elb_generation, typed_key,
     typed_resource, validate_scope,
 };
+#[cfg(inventory_verus)]
+use super::decision::{blank_identifier, has_identifier};
 use super::{MAX_REGION_BYTES, MAX_RESOURCE_ID_BYTES};
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
@@ -15,8 +15,8 @@ mod tests;
 
 #[cfg(test)]
 mod arn_regressions {
-    use super::UnmatchedReason;
     use super::super::{CurResourceIdentity, normalize_cur_line, normalize_cur_resource_identity};
+    use super::UnmatchedReason;
     use crate::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow, adapt_cur2_row};
 
     #[test]
@@ -105,7 +105,11 @@ mod arn_regressions {
                 unmatched,
                 "{id}",
             );
-            assert_eq!(normalize_cur_line(malformed.normalized()), unmatched, "{id}");
+            assert_eq!(
+                normalize_cur_line(malformed.normalized()),
+                unmatched,
+                "{id}"
+            );
             assert_eq!(malformed.amount(), priced.amount());
             assert_eq!(malformed.usage_amount(), priced.usage_amount());
             let replay = adapt_cur2_row(&row)?;
@@ -147,8 +151,14 @@ mod arn_regressions {
         }
         for (service, id) in [
             ("AmazonEC2", "arn:aws:ec2:us-east-1:123456789012:/instance"),
-            ("AmazonEC2", "arn:aws:ec2:us-east-1:123456789012:other/\u{2003}"),
-            ("AmazonEC2", "arn:aws:ec2:us-east-1:123456789012:other//name"),
+            (
+                "AmazonEC2",
+                "arn:aws:ec2:us-east-1:123456789012:other/\u{2003}",
+            ),
+            (
+                "AmazonEC2",
+                "arn:aws:ec2:us-east-1:123456789012:other//name",
+            ),
             (
                 "AmazonEC2",
                 "arn:aws:ec2:us-east-1:123456789012:instance/i-Example:extra",
@@ -192,7 +202,8 @@ mod arn_regressions {
         const ACCOUNT: &str = "123456789012";
         const REGION: &str = "us-east-1";
         const SERVICE: &str = "AmazonRDS";
-        const ID: &str = "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database:Orders:tdb-Example";
+        const ID: &str =
+            "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database:Orders:tdb-Example";
         let row = Cur2ExportRow {
             row_number: 1,
             line_item_type: Some("Usage"),
@@ -228,7 +239,8 @@ mod arn_regressions {
             matched,
         );
 
-        let adjacent_kind = "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database-extra:Orders";
+        let adjacent_kind =
+            "arn:aws:rds:us-east-1:123456789012:snapshot-tenant-database-extra:Orders";
         let adjacent_fields = super::BorrowedKey {
             account: ACCOUNT,
             region: REGION,
@@ -237,7 +249,10 @@ mod arn_regressions {
         };
         assert!(matches!(
             super::inspect_arn(&adjacent_fields, Some(super::CanonicalService::Rds)),
-            super::ArnScope::Native(super::NativeScope { name_present: true, .. })
+            super::ArnScope::Native(super::NativeScope {
+                name_present: true,
+                ..
+            })
         ));
         assert!(!super::malformed_rds_tenant_snapshot(
             "snapshot-tenant-database-extra:Orders"
@@ -279,7 +294,11 @@ mod arn_regressions {
                 unmatched,
                 "{id}",
             );
-            assert_eq!(normalize_cur_line(malformed.normalized()), unmatched, "{id}");
+            assert_eq!(
+                normalize_cur_line(malformed.normalized()),
+                unmatched,
+                "{id}"
+            );
             assert_eq!(malformed.amount(), priced.amount());
             assert_eq!(malformed.usage_amount(), priced.usage_amount());
             let replay = adapt_cur2_row(&row)?;
@@ -371,14 +390,17 @@ mod arn_regressions {
             ),
         ] {
             let expected = normalize_cur_resource_identity(ACCOUNT, region, SERVICE, Some(id));
-            assert!(matches!(
-                &expected,
-                CurResourceIdentity::Matched(key)
-                    if key.account().as_str() == ACCOUNT
-                        && key.region().as_str() == region
-                        && key.service().as_str() == "s3"
-                        && key.resource_id().as_str() == id
-            ), "{id}");
+            assert!(
+                matches!(
+                    &expected,
+                    CurResourceIdentity::Matched(key)
+                        if key.account().as_str() == ACCOUNT
+                            && key.region().as_str() == region
+                            && key.service().as_str() == "s3"
+                            && key.resource_id().as_str() == id
+                ),
+                "{id}"
+            );
             let exported = adapt_cur2_row(&Cur2ExportRow {
                 region: Some(region),
                 resource_id: Some(id),
@@ -448,10 +470,13 @@ mod arn_regressions {
                 service: "s3",
                 resource_id: id,
             };
-            assert!(matches!(
-                super::inspect_arn(&fields, Some(super::CanonicalService::S3)),
-                super::ArnScope::Malformed
-            ), "{id}");
+            assert!(
+                matches!(
+                    super::inspect_arn(&fields, Some(super::CanonicalService::S3)),
+                    super::ArnScope::Malformed
+                ),
+                "{id}"
+            );
             let exported = adapt_cur2_row(&Cur2ExportRow {
                 resource_id: Some(id),
                 ..row
@@ -502,12 +527,8 @@ mod arn_regressions {
 
         let directory_bucket =
             "arn:aws:s3express:us-east-1:123456789012:bucket/owned-a--use1-az4--x-s3";
-        let directory_bucket_identity = normalize_cur_resource_identity(
-            ACCOUNT,
-            REGION,
-            SERVICE,
-            Some(directory_bucket),
-        );
+        let directory_bucket_identity =
+            normalize_cur_resource_identity(ACCOUNT, REGION, SERVICE, Some(directory_bucket));
         assert!(matches!(
             &directory_bucket_identity,
             CurResourceIdentity::Matched(key) if key.resource_id().as_str() == directory_bucket
@@ -527,7 +548,8 @@ mod arn_regressions {
 
 pub(super) type BorrowedKey<'a> = KeyFields<&'a str, &'a str, &'a str, &'a str>;
 type ResolvedKey<'a> = (BorrowedKey<'a>, Option<CanonicalService>);
-pub(super) type ParsedFields<A, R, S, I, E> = KeyFields<Result<A, E>, Result<R, E>, Result<S, E>, I>;
+pub(super) type ParsedFields<A, R, S, I, E> =
+    KeyFields<Result<A, E>, Result<R, E>, Result<S, E>, I>;
 type Parsed<A, R, S, I, E> = Result<ParsedFields<A, R, S, I, E>, E>;
 pub(super) type Typed<A, R, S, I> = Result<KeyFields<A, R, S, I>, UnmatchedReason>;
 
@@ -704,7 +726,12 @@ where
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == finished_key(parsed),))]
 fn finish_key<A, R, S, I, E>(parsed: Parsed<A, R, S, I, E>) -> Typed<A, R, S, I> {
     let fields = typed_resource(parsed)?;
-    typed_key(fields.account, fields.region, fields.service, fields.resource_id)
+    typed_key(
+        fields.account,
+        fields.region,
+        fields.service,
+        fields.resource_id,
+    )
 }
 
 #[cfg(inventory_verus)]
@@ -1118,7 +1145,10 @@ fn admit_key<'a>(
     match identity_decision(explicit, Some(id), MAX_RESOURCE_ID_BYTES) {
         Ok(parts) => {
             check_region_size(region.len(), MAX_REGION_BYTES)?;
-            Ok(AdmittedKey::Explicit(parts.service, borrow_key(account, region, parts)))
+            Ok(AdmittedKey::Explicit(
+                parts.service,
+                borrow_key(account, region, parts),
+            ))
         }
         Err(UnmatchedReason::UnknownService)
             if region.len() <= MAX_REGION_BYTES && is_shared_elb_label(service) =>
@@ -1251,7 +1281,11 @@ pub(super) fn inspect_arn<'a>(
         return ArnScope::Opaque;
     };
     if elb_generation(service).is_some() && has_arn_prefix(fields.resource_id) {
-        return ArnScope::Elb(scoped_elb_generation(fields.account, fields.region, fields.resource_id));
+        return ArnScope::Elb(scoped_elb_generation(
+            fields.account,
+            fields.region,
+            fields.resource_id,
+        ));
     }
     inspect_non_elb_arn(fields.resource_id, fields.region)
 }
@@ -1432,16 +1466,18 @@ fn native_resource_has_name(service: CanonicalService, resource: &str) -> bool {
         CanonicalService::Lambda if is_named_kind(service, kind) => {
             colon && lambda_resource_has_name(kind, path)
         }
-        _ => path.split(['/', ':']).all(|name| has_native_name(service, name)),
+        _ => path
+            .split(['/', ':'])
+            .all(|name| has_native_name(service, name)),
     }
 }
 
 fn rds_resource_has_name(kind: &str, path: &str) -> bool {
     let name = match kind {
         "og" => Some(path.strip_prefix("default:").unwrap_or(path)),
-        "snapshot" | "cluster-snapshot" => path.strip_prefix("awsbackup:").or_else(|| {
-            rds_snapshot_name_start(path).and_then(|start| path.get(start..))
-        }),
+        "snapshot" | "cluster-snapshot" => path
+            .strip_prefix("awsbackup:")
+            .or_else(|| rds_snapshot_name_start(path).and_then(|start| path.get(start..))),
         "snapshot-tenant-database" => {
             return rds_tenant_snapshot_path_has_name(path);
         }
@@ -1478,7 +1514,10 @@ fn malformed_rds_tenant_snapshot(resource: &str) -> bool {
     result == s3express_resource_name_status_spec(resource),
 ))]
 fn s3express_resource_name_status(resource: &str) -> Option<bool> {
-    if resource.is_empty() || resource.starts_with("bucket:") || resource.starts_with("accesspoint:") {
+    if resource.is_empty()
+        || resource.starts_with("bucket:")
+        || resource.starts_with("accesspoint:")
+    {
         return Some(false);
     }
     let (kind, name) = resource.split_once('/').unwrap_or((resource, ""));
@@ -1504,7 +1543,9 @@ fn s3_resource_has_name(resource: &str) -> bool {
     }
     match resource.split_once('/') {
         Some(("storage-lens", name)) => native_name_segment(service, name),
-        Some((bucket, key)) => native_name_segment(service, bucket) && has_native_name(service, key),
+        Some((bucket, key)) => {
+            native_name_segment(service, bucket) && has_native_name(service, key)
+        }
         None => native_name_segment(service, resource),
     }
 }
@@ -1918,10 +1959,15 @@ fn rds_snapshot_name_start(path: &str) -> Option<usize> {
     result == directory_access_point_spec(name),
 ))]
 fn valid_directory_access_point(name: &str) -> bool {
-    let Some((base, zone)) = name.strip_suffix("--xa-s3").and_then(|s| s.rsplit_once("--")) else {
+    let Some((base, zone)) = name
+        .strip_suffix("--xa-s3")
+        .and_then(|s| s.rsplit_once("--"))
+    else {
         return false;
     };
-    (3..=50).contains(&base.len()) && valid_directory_base(base) && valid_directory_bucket_zone_name(zone)
+    (3..=50).contains(&base.len())
+        && valid_directory_base(base)
+        && valid_directory_bucket_zone_name(zone)
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -1950,7 +1996,9 @@ fn valid_directory_bucket_name(name: &str) -> bool {
 fn valid_directory_base(name: &str) -> bool {
     !name.starts_with('-')
         && !name.ends_with('-')
-        && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -2007,9 +2055,9 @@ fn valid_directory_bucket_zone_name(zone: &str) -> bool {
         && region_number.is_ascii_digit()
         && region.first().is_some_and(u8::is_ascii_lowercase)
         && region.get(1).is_some_and(u8::is_ascii_lowercase)
-        && region_prefix.iter().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-'
-        })
+        && region_prefix
+            .iter()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'-')
         && !region.windows(2).any(|pair| pair == b"--")
         && zone_number
             .bytes()
@@ -2043,7 +2091,10 @@ fn is_named_kind(service: CanonicalService, kind: &str) -> bool {
             "image" | "instance" | "snapshot" | "volume" | "vpc" | "subnet" | "security-group"
         ),
         Service::S3 | Service::Rds => false,
-        Service::DynamoDb => matches!(kind, "table" | "global-table" | "backup" | "export" | "import"),
+        Service::DynamoDb => matches!(
+            kind,
+            "table" | "global-table" | "backup" | "export" | "import"
+        ),
         Service::Lambda => matches!(
             kind,
             "function" | "layer" | "event-source-mapping" | "code-signing-config"
@@ -2061,18 +2112,32 @@ fn is_named_kind(service: CanonicalService, kind: &str) -> bool {
             "cluster" | "service" | "task" | "task-definition" | "container-instance"
         ),
         Service::Eks => matches!(kind, "cluster" | "nodegroup" | "addon" | "fargateprofile"),
-        Service::CloudWatch => matches!(kind, "alarm" | "dashboard" | "metric-stream" | "insight-rule"),
-        Service::Redshift => matches!(kind, "cluster" | "snapshot" | "dbuser" | "dbname" | "dbgroup"),
+        Service::CloudWatch => matches!(
+            kind,
+            "alarm" | "dashboard" | "metric-stream" | "insight-rule"
+        ),
+        Service::Redshift => matches!(
+            kind,
+            "cluster" | "snapshot" | "dbuser" | "dbname" | "dbgroup"
+        ),
         Service::Kinesis => matches!(kind, "stream"),
         Service::Efs => matches!(kind, "file-system" | "access-point"),
-        Service::Fsx => matches!(kind, "file-system" | "volume" | "backup" | "storage-virtual-machine"),
+        Service::Fsx => matches!(
+            kind,
+            "file-system" | "volume" | "backup" | "storage-virtual-machine"
+        ),
         Service::Glue => matches!(
             kind,
             "database" | "table" | "job" | "crawler" | "trigger" | "workflow" | "connection"
         ),
         Service::Route53 => matches!(
             kind,
-            "hostedzone" | "healthcheck" | "change" | "delegationset" | "trafficpolicy" | "trafficpolicyinstance"
+            "hostedzone"
+                | "healthcheck"
+                | "change"
+                | "delegationset"
+                | "trafficpolicy"
+                | "trafficpolicyinstance"
         ),
         Service::OpenSearch => kind == "domain",
         Service::Sqs
@@ -2085,9 +2150,7 @@ fn is_named_kind(service: CanonicalService, kind: &str) -> bool {
 fn allows_omitted_region(service: CanonicalService, resource: &str, arn_account: &str) -> bool {
     match service {
         CanonicalService::CloudFront | CanonicalService::Route53 => true,
-        CanonicalService::S3 => {
-            arn_account.is_empty() || is_s3_multi_region_access_point(resource)
-        }
+        CanonicalService::S3 => arn_account.is_empty() || is_s3_multi_region_access_point(resource),
         CanonicalService::CloudWatch => resource.starts_with("dashboard/"),
         CanonicalService::DynamoDb => resource.starts_with("global-table/"),
         CanonicalService::Rds => resource.starts_with("global-cluster:"),
@@ -2121,7 +2184,9 @@ fn allows_omitted_account(service: CanonicalService, resource: &str, arn_region:
     match service {
         CanonicalService::Route53 => true,
         CanonicalService::S3 => arn_region.is_empty() && s3_bucket_or_object_resource(resource),
-        CanonicalService::Ec2 => resource.starts_with("image/") || resource.starts_with("snapshot/"),
+        CanonicalService::Ec2 => {
+            resource.starts_with("image/") || resource.starts_with("snapshot/")
+        }
         _ => false,
     }
 }

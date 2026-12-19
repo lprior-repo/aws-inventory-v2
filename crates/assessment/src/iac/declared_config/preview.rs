@@ -38,7 +38,10 @@ const PULUMI_COMPUTED_PLACEHOLDER: &str = "04da6b54-80e4-46f7-96ec-b56ff0331ba9"
 #[derive(Clone, Copy, Debug)]
 pub enum DeclaredConfigPreviewInput<'a> {
     CloudFormation(&'a [u8]),
-    Cdk { manifest: &'a [u8], files: &'a [ArtifactFile<'a>] },
+    Cdk {
+        manifest: &'a [u8],
+        files: &'a [ArtifactFile<'a>],
+    },
     Terraform(&'a [u8]),
     OpenTofu(&'a [u8]),
     Pulumi(&'a [u8]),
@@ -109,7 +112,8 @@ impl PulumiDecodeBudget<'_> {
         let mut left = limit;
         let result = preflight_plaintext(text, depth, &mut left);
         let spent = limit.saturating_sub(left);
-        self.remaining_nodes.set(Some(remaining.saturating_sub(spent)));
+        self.remaining_nodes
+            .set(Some(remaining.saturating_sub(spent)));
         budget.nodes = budget.nodes.saturating_add(spent);
         result
     }
@@ -130,7 +134,8 @@ impl ConfigBudget {
             return Err(DeclaredConfigError::TooManyProperties.into());
         }
         for key in properties.keys() {
-            super::validate_property_path(key).map_err(DeclaredConfigPreviewError::Configuration)?;
+            super::validate_property_path(key)
+                .map_err(DeclaredConfigPreviewError::Configuration)?;
         }
         let bytes = properties
             .keys()
@@ -153,11 +158,13 @@ impl ConfigBudget {
     }
 
     fn include_node(&mut self, bytes: usize) -> Result<(), UnknownReason> {
-        let nodes = self.nodes
+        let nodes = self
+            .nodes
             .checked_add(1)
             .filter(|nodes| *nodes <= MAX_PREVIEW_NODES)
             .ok_or(UnknownReason::ValueLimitExceeded)?;
-        let total_bytes = self.bytes
+        let total_bytes = self
+            .bytes
             .checked_add(bytes)
             .filter(|bytes| *bytes <= MAX_PREVIEW_VALUE_BYTES)
             .ok_or(UnknownReason::ValueLimitExceeded)?;
@@ -216,7 +223,10 @@ fn append_template_previews<T>(
         }
         DecodeError::InputLimitExceeded => error.into(),
     })?;
-    let root = decoded.root().as_object().ok_or_else(|| source_error(TemplateError::NotObject))?;
+    let root = decoded
+        .root()
+        .as_object()
+        .ok_or_else(|| source_error(TemplateError::NotObject))?;
     if unsupported_root(root) {
         return Err(DeclaredConfigPreviewError::MalformedSource);
     }
@@ -227,12 +237,15 @@ fn append_template_previews<T>(
     if resources.len() > MAX_PREVIEW_NODES.saturating_sub(output.len()) {
         return Err(DeclaredConfigError::TooManyProperties.into());
     }
-    output.try_reserve(resources.len())
+    output
+        .try_reserve(resources.len())
         .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
     for (id, row) in resources {
         let declaration = template_declaration(id, row).map_err(source_error)?;
         let properties = property_map(row, "Properties")?;
-        if row.as_object().is_some_and(has_cloudformation_intrinsic_key)
+        if row
+            .as_object()
+            .is_some_and(has_cloudformation_intrinsic_key)
             || has_cloudformation_intrinsic_key(properties)
         {
             return Err(DeclaredConfigPreviewError::MalformedSource);
@@ -255,10 +268,15 @@ fn append_template_previews<T>(
 }
 
 fn template_declaration(id: &str, row: &Value) -> Result<CfnDeclaration, TemplateError> {
-    let row = row.as_object().ok_or(TemplateError::InvalidResourceDeclaration)?;
-    let resource_type = row.get("Type").and_then(Value::as_str)
+    let row = row
+        .as_object()
+        .ok_or(TemplateError::InvalidResourceDeclaration)?;
+    let resource_type = row
+        .get("Type")
+        .and_then(Value::as_str)
         .ok_or(TemplateError::InvalidResourceType)?;
-    let physical_id = row.get("PhysicalResourceId")
+    let physical_id = row
+        .get("PhysicalResourceId")
         .map(|value| value.as_str().ok_or(TemplateError::InvalidPhysicalId))
         .transpose()?;
     declaration_from_fields(id, resource_type, physical_id)
@@ -284,19 +302,24 @@ impl CdkProjectionBudget {
         properties: &Map<String, Value>,
         key_bytes: usize,
     ) -> Result<(), DeclaredConfigError> {
-        let remaining_key_bytes = self.remaining_key_bytes
+        let remaining_key_bytes = self
+            .remaining_key_bytes
             .checked_sub(key_bytes)
             .ok_or(DeclaredConfigError::ConfigurationLimitExceeded)?;
-        let remaining_segments = properties.keys()
+        let remaining_segments = properties
+            .keys()
             .try_fold(self.remaining_segments, |remaining, key| {
                 remaining.checked_sub(key.split('.').count())
             })
             .ok_or(DeclaredConfigError::ConfigurationLimitExceeded)?;
-        let remaining_value_nodes = self.remaining_value_nodes
+        let remaining_value_nodes = self
+            .remaining_value_nodes
             .checked_sub(properties.len())
-            .and_then(|remaining| properties.values().try_fold(remaining, |remaining, value| {
-                remaining_projected_cdk_nodes(value, 0, remaining)
-            }))
+            .and_then(|remaining| {
+                properties.values().try_fold(remaining, |remaining, value| {
+                    remaining_projected_cdk_nodes(value, 0, remaining)
+                })
+            })
             .ok_or(DeclaredConfigError::ConfigurationLimitExceeded)?;
         self.remaining_segments = remaining_segments;
         self.remaining_key_bytes = remaining_key_bytes;
@@ -311,7 +334,8 @@ fn remaining_projected_cdk_nodes(value: &Value, depth: usize, remaining: usize) 
         return Some(remaining);
     }
     let child_depth = depth.checked_add(1)?;
-    let charge_child = |remaining, child| remaining_projected_cdk_nodes(child, child_depth, remaining);
+    let charge_child =
+        |remaining, child| remaining_projected_cdk_nodes(child, child_depth, remaining);
     match value {
         Value::Array(values) => values.iter().try_fold(remaining, charge_child),
         Value::Object(values) if encoded_unknown(values, Encoding::CloudFormation).is_none() => {
@@ -371,24 +395,32 @@ fn preview_cdk(
     files: &[ArtifactFile<'_>],
 ) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
     if manifest.len() > MAX_MANIFEST_BYTES {
-        return Err(DeclaredConfigPreviewError::CdkAssembly(AssemblyError::LimitExceeded));
+        return Err(DeclaredConfigPreviewError::CdkAssembly(
+            AssemblyError::LimitExceeded,
+        ));
     }
     check_bytes(manifest)?;
     if files.len() > MAX_PREVIEW_CDK_FILES {
-        return Err(DeclaredConfigPreviewError::CdkAssembly(AssemblyError::LimitExceeded));
+        return Err(DeclaredConfigPreviewError::CdkAssembly(
+            AssemblyError::LimitExceeded,
+        ));
     }
     let total = files.iter().try_fold(manifest.len(), |size, file| {
-        size.checked_add(file.path.len())?.checked_add(file.bytes.len())
+        size.checked_add(file.path.len())?
+            .checked_add(file.bytes.len())
     });
     if total.is_none_or(|size| size > MAX_PREVIEW_BYTES) {
         return Err(DeclaredConfigPreviewError::InputLimitExceeded);
     }
-    let stacks = parse_cloud_assembly(manifest, files).map_err(DeclaredConfigPreviewError::CdkAssembly)?;
+    let stacks =
+        parse_cloud_assembly(manifest, files).map_err(DeclaredConfigPreviewError::CdkAssembly)?;
     let mut pending = Vec::new();
     let mut remaining_id_bytes = MAX_PREVIEW_CDK_ID_BYTES;
     let mut projection_budget = CdkProjectionBudget::new();
     for stack in stacks.iter() {
-        let artifact = stack.as_ref().map_err(|_| DeclaredConfigPreviewError::MalformedSource)?;
+        let artifact = stack
+            .as_ref()
+            .map_err(|_| DeclaredConfigPreviewError::MalformedSource)?;
         append_template_previews(
             &mut pending,
             artifact.template_bytes,
@@ -415,20 +447,36 @@ fn preview_cdk(
     Ok(output.into_boxed_slice())
 }
 
-fn preview_terraform(bytes: &[u8]) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
+fn preview_terraform(
+    bytes: &[u8],
+) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
     if bytes.len() > MAX_STATE_BYTES {
-        return Err(DeclaredConfigPreviewError::Terraform(TfStateError::MalformedState));
+        return Err(DeclaredConfigPreviewError::Terraform(
+            TfStateError::MalformedState,
+        ));
     }
     check_bytes(bytes)?;
-    preview_terraform_state(bytes, DeclaredConfigSource::Terraform, DeclaredConfigPreviewError::Terraform)
+    preview_terraform_state(
+        bytes,
+        DeclaredConfigSource::Terraform,
+        DeclaredConfigPreviewError::Terraform,
+    )
 }
 
-fn preview_opentofu(bytes: &[u8]) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
+fn preview_opentofu(
+    bytes: &[u8],
+) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
     if bytes.len() > MAX_STATE_BYTES {
-        return Err(DeclaredConfigPreviewError::OpenTofu(TfStateError::MalformedState));
+        return Err(DeclaredConfigPreviewError::OpenTofu(
+            TfStateError::MalformedState,
+        ));
     }
     check_bytes(bytes)?;
-    preview_terraform_state(bytes, DeclaredConfigSource::OpenTofu, DeclaredConfigPreviewError::OpenTofu)
+    preview_terraform_state(
+        bytes,
+        DeclaredConfigSource::OpenTofu,
+        DeclaredConfigPreviewError::OpenTofu,
+    )
 }
 
 fn preview_terraform_state(
@@ -452,9 +500,7 @@ fn preview_terraform_state(
     let mut indices = terraform::IndexBudget::new(&decoded);
     let mut output = Vec::new();
     output.try_reserve_exact(live_instances).map_err(|_| {
-        DeclaredConfigPreviewError::Configuration(
-            DeclaredConfigError::ConfigurationLimitExceeded,
-        )
+        DeclaredConfigPreviewError::Configuration(DeclaredConfigError::ConfigurationLimitExceeded)
     })?;
     for resource in resources {
         let instances = resource
@@ -503,20 +549,28 @@ fn preview_terraform_state(
     Ok(output.into_boxed_slice())
 }
 
-fn terraform_attributes(instance: &Map<String, Value>) -> Result<&Map<String, Value>, DeclaredConfigPreviewError> {
+fn terraform_attributes(
+    instance: &Map<String, Value>,
+) -> Result<&Map<String, Value>, DeclaredConfigPreviewError> {
     instance
         .get("attributes")
         .and_then(Value::as_object)
         .ok_or(DeclaredConfigPreviewError::MalformedSource)
 }
 
-fn preview_pulumi(bytes: &[u8]) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
+fn preview_pulumi(
+    bytes: &[u8],
+) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
     if bytes.len() > MAX_EXPORT_BYTES {
-        return Err(DeclaredConfigPreviewError::Pulumi(PulumiError::ExportTooLarge));
+        return Err(DeclaredConfigPreviewError::Pulumi(
+            PulumiError::ExportTooLarge,
+        ));
     }
     check_bytes(bytes)?;
     let decoded = decode::decode(bytes).map_err(|error| match error {
-        DecodeError::DuplicateField => DeclaredConfigPreviewError::Pulumi(PulumiError::DuplicateField),
+        DecodeError::DuplicateField => {
+            DeclaredConfigPreviewError::Pulumi(PulumiError::DuplicateField)
+        }
         other => other.into(),
     })?;
     let root = decoded.root();
@@ -534,14 +588,21 @@ fn preview_pulumi(bytes: &[u8]) -> Result<Box<[DeclaredConfigPreview]>, Declared
         _ => return Err(DeclaredConfigPreviewError::MalformedSource),
     };
     let mut output = Vec::new();
-    output.try_reserve_exact(export.resources().len())
+    output
+        .try_reserve_exact(export.resources().len())
         .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
-    let decode_budget = PulumiDecodeBudget { root, remaining_nodes: Cell::new(None) };
-    let live = resources.iter()
+    let decode_budget = PulumiDecodeBudget {
+        root,
+        remaining_nodes: Cell::new(None),
+    };
+    let live = resources
+        .iter()
         .filter(|row| row.get("delete").and_then(Value::as_bool) != Some(true));
     let mut live = live;
     for (urn, resource_type) in export.into_declarations() {
-        let row = live.next().filter(|row| row.get("urn").and_then(Value::as_str) == Some(&urn))
+        let row = live
+            .next()
+            .filter(|row| row.get("urn").and_then(Value::as_str) == Some(&urn))
             .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
         let source = if matches!(row.get("custom"), Some(Value::Bool(false))) {
             DeclaredConfigSource::PulumiComponent
@@ -557,7 +618,10 @@ fn preview_pulumi(bytes: &[u8]) -> Result<Box<[DeclaredConfigPreview]>, Declared
             Encoding::Pulumi(&decode_budget),
             ConfigBudget::new(&decoded, properties)?,
         )?;
-        output.push(DeclaredConfigPreview { declaration_id: urn, configuration });
+        output.push(DeclaredConfigPreview {
+            declaration_id: urn,
+            configuration,
+        });
     }
     if live.next().is_some() {
         return Err(DeclaredConfigPreviewError::MalformedSource);
@@ -570,7 +634,10 @@ fn empty_properties() -> &'static Map<String, Value> {
     EMPTY.get_or_init(Map::new)
 }
 
-fn property_map<'a>(row: &'a Value, key: &str) -> Result<&'a Map<String, Value>, DeclaredConfigPreviewError> {
+fn property_map<'a>(
+    row: &'a Value,
+    key: &str,
+) -> Result<&'a Map<String, Value>, DeclaredConfigPreviewError> {
     match row.get(key) {
         None => Ok(empty_properties()),
         Some(Value::Object(properties)) => Ok(properties),
@@ -605,7 +672,9 @@ fn convert_value(
 ) -> Result<RawValue, UnknownReason> {
     if depth >= MAX_PREVIEW_DEPTH {
         budget.include_node(0)?;
-        return Ok(RawValue::unresolved_expression(UnknownReason::NestingLimitExceeded));
+        return Ok(RawValue::unresolved_expression(
+            UnknownReason::NestingLimitExceeded,
+        ));
     }
     match value {
         Value::Object(values) => {
@@ -613,16 +682,29 @@ fn convert_value(
                 && let Some(signature) = values.get(PULUMI_SIGNATURE_KEY)
             {
                 return convert_pulumi_envelope(
-                    decoded, values, signature, decode_budget, depth, budget,
+                    decoded,
+                    values,
+                    signature,
+                    decode_budget,
+                    depth,
+                    budget,
                 );
             }
             convert_object(decoded, values, encoding, depth, budget)
         }
-        Value::Null => { budget.include_node(0)?; Ok(RawValue::null()) }
-        Value::Bool(value) => { budget.include_node(0)?; Ok(RawValue::boolean(*value)) }
+        Value::Null => {
+            budget.include_node(0)?;
+            Ok(RawValue::null())
+        }
+        Value::Bool(value) => {
+            budget.include_node(0)?;
+            Ok(RawValue::boolean(*value))
+        }
         Value::Number(_) if decoded.is_unsupported_number(value) => {
             budget.include_node(0)?;
-            Ok(RawValue::unresolved_expression(UnknownReason::UnsupportedExpression))
+            Ok(RawValue::unresolved_expression(
+                UnknownReason::UnsupportedExpression,
+            ))
         }
         Value::Number(number) => {
             let token_bytes = decoded
@@ -639,7 +721,11 @@ fn convert_value(
     }
 }
 
-fn convert_string(value: &str, encoding: Encoding<'_>, budget: &mut ConfigBudget) -> Result<RawValue, UnknownReason> {
+fn convert_string(
+    value: &str,
+    encoding: Encoding<'_>,
+    budget: &mut ConfigBudget,
+) -> Result<RawValue, UnknownReason> {
     budget.include_node(value.len())?;
     Ok(match encoding {
         Encoding::CloudFormation => RawValue::from_cloudformation_literal(value.to_owned()),
@@ -658,9 +744,11 @@ fn remaining_value_bytes(decoded: &Decoded, value: &Value, remaining: usize) -> 
         Value::Array(values) => values.iter().try_fold(remaining, |remaining, value| {
             remaining_value_bytes(decoded, value, remaining)
         }),
-        Value::Object(values) => values.iter().try_fold(remaining, |remaining, (key, value)| {
-            remaining_value_bytes(decoded, value, remaining.checked_sub(key.len())?)
-        }),
+        Value::Object(values) => values
+            .iter()
+            .try_fold(remaining, |remaining, (key, value)| {
+                remaining_value_bytes(decoded, value, remaining.checked_sub(key.len())?)
+            }),
     }
 }
 
@@ -676,9 +764,17 @@ fn convert_array(
         return Err(UnknownReason::ValueLimitExceeded);
     }
     let mut items = Vec::new();
-    items.try_reserve_exact(values.len()).map_err(|_| UnknownReason::ValueLimitExceeded)?;
+    items
+        .try_reserve_exact(values.len())
+        .map_err(|_| UnknownReason::ValueLimitExceeded)?;
     for value in values {
-        items.push(convert_value(decoded, value, encoding, depth.saturating_add(1), budget)?);
+        items.push(convert_value(
+            decoded,
+            value,
+            encoding,
+            depth.saturating_add(1),
+            budget,
+        )?);
     }
     Ok(RawValue::array(items.into_boxed_slice()))
 }
@@ -700,7 +796,9 @@ fn convert_object(
     }
     let mut object = BTreeMap::new();
     for (key, value) in values {
-        budget.bytes = budget.bytes.checked_add(key.len())
+        budget.bytes = budget
+            .bytes
+            .checked_add(key.len())
             .filter(|bytes| *bytes <= MAX_PREVIEW_VALUE_BYTES)
             .ok_or(UnknownReason::ValueLimitExceeded)?;
         let value = convert_value(decoded, value, encoding, depth.saturating_add(1), budget)?;
@@ -736,14 +834,22 @@ fn convert_pulumi_envelope(
             })
         }
         Some(PulumiEnvelope::Output { value, sensitive }) => {
-            let raw = convert_value(decoded, value, Encoding::Pulumi(decode_budget), depth, budget)?;
+            let raw = convert_value(
+                decoded,
+                value,
+                Encoding::Pulumi(decode_budget),
+                depth,
+                budget,
+            )?;
             Ok(if sensitive {
                 RawValue::sensitive(Box::new(raw))
             } else {
                 raw
             })
         }
-        None => Ok(RawValue::unresolved_expression(UnknownReason::UnsupportedExpression)),
+        None => Ok(RawValue::unresolved_expression(
+            UnknownReason::UnsupportedExpression,
+        )),
     }
 }
 
@@ -752,9 +858,13 @@ enum PulumiEnvelope<'a> {
     Output { value: &'a Value, sensitive: bool },
 }
 
-fn pulumi_envelope<'a>(signature: &Value, values: &'a Map<String, Value>) -> Option<PulumiEnvelope<'a>> {
+fn pulumi_envelope<'a>(
+    signature: &Value,
+    values: &'a Map<String, Value>,
+) -> Option<PulumiEnvelope<'a>> {
     match signature.as_str()? {
-        PULUMI_CHECKPOINT_SECRET if values.len() == 2 => values.get("plaintext")?
+        PULUMI_CHECKPOINT_SECRET if values.len() == 2 => values
+            .get("plaintext")?
             .as_str()
             .map(PulumiEnvelope::Plaintext),
         PULUMI_OUTPUT_SIGNATURE => pulumi_output_payload(values),
@@ -803,7 +913,9 @@ fn inspect_pulumi_plaintext(
     budget: &mut ConfigBudget,
 ) -> Result<PlaintextEvidence, UnknownReason> {
     if depth >= MAX_PREVIEW_DEPTH {
-        return Ok(PlaintextEvidence::Unknown(UnknownReason::NestingLimitExceeded));
+        return Ok(PlaintextEvidence::Unknown(
+            UnknownReason::NestingLimitExceeded,
+        ));
     }
     match decode_budget.charge_plaintext_nodes(text, depth, budget) {
         Ok(()) => {}
@@ -814,7 +926,9 @@ fn inspect_pulumi_plaintext(
         Ok(decoded) => decoded,
         Err(DecodeError::InputLimitExceeded) => return Err(UnknownReason::ValueLimitExceeded),
         Err(DecodeError::Malformed | DecodeError::DuplicateField) => {
-            return Ok(PlaintextEvidence::Unknown(UnknownReason::UnsupportedExpression));
+            return Ok(PlaintextEvidence::Unknown(
+                UnknownReason::UnsupportedExpression,
+            ));
         }
     };
     inspect_plaintext_value(&decoded, decoded.root(), decode_budget, depth, budget)
@@ -832,9 +946,8 @@ fn inspect_plaintext_value(
         return Ok(Unknown(UnknownReason::NestingLimitExceeded));
     }
     let child_depth = depth.saturating_add(1);
-    let inspect_child = |value: &Value| {
-        inspect_plaintext_value(decoded, value, decode_budget, child_depth, budget)
-    };
+    let inspect_child =
+        |value: &Value| inspect_plaintext_value(decoded, value, decode_budget, child_depth, budget);
     match value {
         Value::Null => Ok(Null),
         Value::Number(_) if decoded.is_unsupported_number(value) => {
@@ -848,7 +961,8 @@ fn inspect_plaintext_value(
             None => inspect_plaintext_children(values.values(), inspect_child),
             Some(signature) => match pulumi_envelope(signature, values) {
                 Some(PulumiEnvelope::Plaintext(text)) => {
-                    budget.remaining_nested_plaintext_bytes = budget.remaining_nested_plaintext_bytes
+                    budget.remaining_nested_plaintext_bytes = budget
+                        .remaining_nested_plaintext_bytes
                         .checked_sub(text.len())
                         .ok_or(UnknownReason::ValueLimitExceeded)?;
                     inspect_pulumi_plaintext(text, decode_budget, child_depth, budget)
@@ -996,7 +1110,9 @@ fn skip_cutoff_container(mut input: &[u8]) -> Result<&[u8], UnknownReason> {
                 continue;
             }
             b'[' | b'{' => {
-                open = open.checked_add(1).ok_or(UnknownReason::ValueLimitExceeded)?;
+                open = open
+                    .checked_add(1)
+                    .ok_or(UnknownReason::ValueLimitExceeded)?;
             }
             b']' | b'}' => {
                 open = open.saturating_sub(1);
@@ -1011,15 +1127,26 @@ fn skip_cutoff_container(mut input: &[u8]) -> Result<&[u8], UnknownReason> {
     Err(UnknownReason::UnsupportedExpression)
 }
 
-fn scan_plaintext_value(input: &[u8]) -> Result<(&[u8], Option<PlaintextContainer>), UnknownReason> {
+fn scan_plaintext_value(
+    input: &[u8],
+) -> Result<(&[u8], Option<PlaintextContainer>), UnknownReason> {
     use UnknownReason::UnsupportedExpression;
     Ok(match input {
         [b'[', rest @ ..] => (rest, Some(PlaintextContainer::Array)),
         [b'{', rest @ ..] => (rest, Some(PlaintextContainer::Object)),
         [b'"', ..] => (skip_plaintext_string(input)?, None),
-        [b't', ..] => (input.strip_prefix(b"true").ok_or(UnsupportedExpression)?, None),
-        [b'f', ..] => (input.strip_prefix(b"false").ok_or(UnsupportedExpression)?, None),
-        [b'n', ..] => (input.strip_prefix(b"null").ok_or(UnsupportedExpression)?, None),
+        [b't', ..] => (
+            input.strip_prefix(b"true").ok_or(UnsupportedExpression)?,
+            None,
+        ),
+        [b'f', ..] => (
+            input.strip_prefix(b"false").ok_or(UnsupportedExpression)?,
+            None,
+        ),
+        [b'n', ..] => (
+            input.strip_prefix(b"null").ok_or(UnsupportedExpression)?,
+            None,
+        ),
         [b'-' | b'0'..=b'9', ..] => (skip_plaintext_number(input)?, None),
         _ => return Err(UnsupportedExpression),
     })
@@ -1059,7 +1186,9 @@ fn skip_plaintext_digits(input: &[u8]) -> Result<&[u8], UnknownReason> {
     while let [b'0'..=b'9', tail @ ..] = rest {
         rest = tail;
     }
-    (rest.len() < input.len()).then_some(rest).ok_or(UnknownReason::UnsupportedExpression)
+    (rest.len() < input.len())
+        .then_some(rest)
+        .ok_or(UnknownReason::UnsupportedExpression)
 }
 
 fn skip_plaintext_string(input: &[u8]) -> Result<&[u8], UnknownReason> {
@@ -1079,8 +1208,12 @@ fn skip_plaintext_string(input: &[u8]) -> Result<&[u8], UnknownReason> {
 fn skip_plaintext_escape(input: &[u8]) -> Result<&[u8], UnknownReason> {
     use UnknownReason::UnsupportedExpression;
     match input {
-        [b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't', rest @ ..] => Ok(rest),
-        [b'u', hex @ ..] => hex.split_at_checked(4)
+        [
+            b'"' | b'\\' | b'/' | b'b' | b'f' | b'n' | b'r' | b't',
+            rest @ ..,
+        ] => Ok(rest),
+        [b'u', hex @ ..] => hex
+            .split_at_checked(4)
             .filter(|(digits, _)| digits.iter().all(u8::is_ascii_hexdigit))
             .map(|(_, rest)| rest)
             .ok_or(UnsupportedExpression),
@@ -1113,7 +1246,10 @@ mod tests {
 
     fn cdk_path_template(keys: &[String], extra: Option<&str>) -> String {
         let properties = BTreeMap::from_iter(
-            keys.iter().map(String::as_str).chain(extra).map(|key| (key, true)),
+            keys.iter()
+                .map(String::as_str)
+                .chain(extra)
+                .map(|key| (key, true)),
         );
         json!({"Resources": {"Bucket": {"Type": "AWS::S3::Bucket", "Properties": properties}}})
             .to_string()
@@ -1125,16 +1261,29 @@ mod tests {
         last_template: &str,
     ) -> Result<Box<[DeclaredConfigPreview]>, DeclaredConfigPreviewError> {
         let artifacts = Map::from_iter((1..=stacks).map(|index| {
-            let path = if index == stacks { "last.json" } else { "template.json" };
-            (format!("Stack{index}"), json!({
-                "type": "aws:cloudformation:stack",
-                "properties": {"templateFile": path},
-            }))
+            let path = if index == stacks {
+                "last.json"
+            } else {
+                "template.json"
+            };
+            (
+                format!("Stack{index}"),
+                json!({
+                    "type": "aws:cloudformation:stack",
+                    "properties": {"templateFile": path},
+                }),
+            )
         }));
         let manifest = json!({"artifacts": artifacts}).to_string();
         let files = [
-            ArtifactFile { path: "template.json", bytes: template.as_bytes() },
-            ArtifactFile { path: "last.json", bytes: last_template.as_bytes() },
+            ArtifactFile {
+                path: "template.json",
+                bytes: template.as_bytes(),
+            },
+            ArtifactFile {
+                path: "last.json",
+                bytes: last_template.as_bytes(),
+            },
         ];
         preview_declared_configurations(DeclaredConfigPreviewInput::Cdk {
             manifest: manifest.as_bytes(),
@@ -1147,16 +1296,23 @@ mod tests {
     -> Result<(), DeclaredConfigPreviewError> {
         let prefix = "a.".repeat(63);
         for (stacks, keys) in [
-            (256, (0..16).map(|index| format!("{prefix}p{index}")).collect()),
+            (
+                256,
+                (0..16).map(|index| format!("{prefix}p{index}")).collect(),
+            ),
             (512, vec!["a".repeat(4096), "b".repeat(4096)]),
         ] {
             let template = cdk_path_template(&keys, None);
             let previews = repeated_cdk_previews(stacks, &template, &template)?;
             assert_eq!(previews.len(), stacks);
             let last_id = format!("Stack{stacks}/Bucket");
-            let last = previews.iter().find(|preview| preview.declaration_id() == last_id)
+            let last = previews
+                .iter()
+                .find(|preview| preview.declaration_id() == last_id)
                 .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
-            let key = keys.first().ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+            let key = keys
+                .first()
+                .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
             assert_eq!(
                 last.configuration().property(key),
                 Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(true))),
@@ -1182,12 +1338,15 @@ mod tests {
                 "deep": deep,
                 "intrinsic": {"Ref": ["ignored", "subtree"]},
                 "enabled": enabled,
-            }}}}).to_string()
+            }}}})
+            .to_string()
         };
         let exact = template(2_031, true);
         let previews = repeated_cdk_previews(32, &exact, &exact)?;
         assert_eq!(previews.len(), 32);
-        let last = previews.last().ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+        let last = previews
+            .last()
+            .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
         assert_eq!(last.declaration_id(), "Stack32/Bucket");
         assert!(matches!(
             last.configuration().property("items"),
@@ -1206,7 +1365,9 @@ mod tests {
             Err(DeclaredConfigError::ConfigurationLimitExceeded.into()),
         );
         let recovered = repeated_cdk_previews(32, &exact, &template(2_031, false))?;
-        let last = recovered.last().ok_or(DeclaredConfigPreviewError::MalformedSource)?;
+        let last = recovered
+            .last()
+            .ok_or(DeclaredConfigPreviewError::MalformedSource)?;
         assert_eq!(last.declaration_id(), "Stack32/Bucket");
         assert_eq!(
             last.configuration().property("enabled"),
@@ -1221,10 +1382,15 @@ mod tests {
         )
     }
 
-    fn pulumi_inputs_preview(inputs: &str) -> Result<DeclaredConfigPreview, DeclaredConfigPreviewError> {
+    fn pulumi_inputs_preview(
+        inputs: &str,
+    ) -> Result<DeclaredConfigPreview, DeclaredConfigPreviewError> {
         let export = pulumi_export_with_inputs(inputs);
-        let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(export.as_bytes()))?;
-        let [preview]: [DeclaredConfigPreview; 1] = previews.into_vec().try_into()
+        let previews =
+            preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(export.as_bytes()))?;
+        let [preview]: [DeclaredConfigPreview; 1] = previews
+            .into_vec()
+            .try_into()
             .map_err(|_| DeclaredConfigPreviewError::MalformedSource)?;
         Ok(preview)
     }
@@ -1241,7 +1407,10 @@ mod tests {
         let unknown = DeclaredPropertyValue::Unknown(&UnknownReason::UnsupportedExpression);
         for (fields, expected) in [
             (r#", "plaintext":"null""#, &sensitive_null),
-            (r#", "plaintext":"{\"key\":[\"sealed-preview\",null]}""#, &sensitive),
+            (
+                r#", "plaintext":"{\"key\":[\"sealed-preview\",null]}""#,
+                &sensitive,
+            ),
             (r#", "ciphertext":"null""#, &unknown),
             (r#", "ciphertext":"sealed-preview""#, &unknown),
             (r#", "ciphertext":"sealed-preview", "value":null"#, &unknown),
@@ -1257,17 +1426,32 @@ mod tests {
             (r#", "plaintext":"{\"x\":true,\"x\":false}""#, &unknown),
             (r#", "plaintext":"[1e400]""#, &unknown),
             (r#", "plaintext":"0.1""#, &unknown),
-            (r#", "plaintext":"\"04da6b54-80e4-46f7-96ec-b56ff0331ba9\"""#, &unknown),
+            (
+                r#", "plaintext":"\"04da6b54-80e4-46f7-96ec-b56ff0331ba9\"""#,
+                &unknown,
+            ),
             (r#", "plaintext":"0.125""#, &sensitive),
             (r#", "plaintext":"\"null\"""#, &sensitive),
             (r#", "plaintext":"null""#, &sensitive_null),
         ] {
-            let inputs = format!(r#"{{"value":{{"{PULUMI_SIGNATURE_KEY}":"{PULUMI_CHECKPOINT_SECRET}"{fields}}},"enabled":true}}"#);
+            let inputs = format!(
+                r#"{{"value":{{"{PULUMI_SIGNATURE_KEY}":"{PULUMI_CHECKPOINT_SECRET}"{fields}}},"enabled":true}}"#
+            );
             let preview = pulumi_inputs_preview(&inputs)?;
             let configuration = preview.configuration();
-            assert_eq!(configuration.property("value").as_ref(), Ok(expected), "{fields}");
-            assert_eq!(configuration.property("enabled"), Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(true))));
-            assert_eq!(configuration.property("omitted"), Ok(DeclaredPropertyValue::Absent));
+            assert_eq!(
+                configuration.property("value").as_ref(),
+                Ok(expected),
+                "{fields}"
+            );
+            assert_eq!(
+                configuration.property("enabled"),
+                Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(true)))
+            );
+            assert_eq!(
+                configuration.property("omitted"),
+                Ok(DeclaredPropertyValue::Absent)
+            );
             assert!(!format!("{preview:?}").contains("sealed-preview"));
         }
         Ok(())
@@ -1277,8 +1461,14 @@ mod tests {
     fn pulumi_checkpoint_plaintext_does_not_reset_depth_or_configuration_bytes()
     -> Result<(), DeclaredConfigPreviewError> {
         for (depth, expected) in [
-            (MAX_PREVIEW_DEPTH.saturating_sub(2), DeclaredPropertyValue::Known(&DeclaredValue::Sensitive)),
-            (MAX_PREVIEW_DEPTH.saturating_sub(1), DeclaredPropertyValue::Unknown(&UnknownReason::NestingLimitExceeded)),
+            (
+                MAX_PREVIEW_DEPTH.saturating_sub(2),
+                DeclaredPropertyValue::Known(&DeclaredValue::Sensitive),
+            ),
+            (
+                MAX_PREVIEW_DEPTH.saturating_sub(1),
+                DeclaredPropertyValue::Unknown(&UnknownReason::NestingLimitExceeded),
+            ),
         ] {
             let plaintext = format!("{}null{}", "[".repeat(depth), "]".repeat(depth));
             let inputs = json!({"value": checkpoint_secret(&plaintext)});
@@ -1299,11 +1489,17 @@ mod tests {
             assert_eq!(preview.configuration().property("value"), Ok(expected));
         }
         assert_eq!(
-            pulumi_inputs_preview(&json!({"value": checkpoint_secret(&"[".repeat(128))}).to_string())?
-                .configuration().property("value"),
-            Ok(DeclaredPropertyValue::Unknown(&UnknownReason::NestingLimitExceeded)),
+            pulumi_inputs_preview(
+                &json!({"value": checkpoint_secret(&"[".repeat(128))}).to_string()
+            )?
+            .configuration()
+            .property("value"),
+            Ok(DeclaredPropertyValue::Unknown(
+                &UnknownReason::NestingLimitExceeded
+            )),
         );
-        let overhead = "valueplaintext".len()
+        let overhead = "valueplaintext"
+            .len()
             .saturating_add(PULUMI_SIGNATURE_KEY.len())
             .saturating_add(PULUMI_CHECKPOINT_SECRET.len())
             .saturating_add(2);
@@ -1311,8 +1507,14 @@ mod tests {
         let exact = json!({"value": checkpoint_secret(&format!("\"{payload}\""))}).to_string();
         let over = json!({"value": checkpoint_secret(&format!("\"{payload}x\""))}).to_string();
         let accepted = pulumi_inputs_preview(&exact)?;
-        assert_eq!(accepted.configuration().property("value"), Ok(DeclaredPropertyValue::Known(&DeclaredValue::Sensitive)));
-        assert_eq!(pulumi_inputs_preview(&over), Err(DeclaredConfigError::ConfigurationLimitExceeded.into()));
+        assert_eq!(
+            accepted.configuration().property("value"),
+            Ok(DeclaredPropertyValue::Known(&DeclaredValue::Sensitive))
+        );
+        assert_eq!(
+            pulumi_inputs_preview(&over),
+            Err(DeclaredConfigError::ConfigurationLimitExceeded.into())
+        );
         assert_eq!(pulumi_inputs_preview(&exact), Ok(accepted));
         Ok(())
     }
@@ -1320,7 +1522,8 @@ mod tests {
     #[test]
     fn pulumi_nested_plaintexts_share_the_configuration_decode_byte_budget()
     -> Result<(), DeclaredConfigPreviewError> {
-        let overhead = "valueplaintext".len()
+        let overhead = "valueplaintext"
+            .len()
             .saturating_add(PULUMI_SIGNATURE_KEY.len())
             .saturating_add(PULUMI_CHECKPOINT_SECRET.len())
             .saturating_add(checkpoint_secret("\"\"").to_string().len())
@@ -1365,7 +1568,8 @@ mod tests {
         let preview = |second| {
             let export = json!({"version": 3, "deployment": {
                 "resources": [resource("first", items), resource("second", second)],
-            }}).to_string();
+            }})
+            .to_string();
             preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(export.as_bytes()))
         };
         let accepted = preview(items)?;
@@ -1394,7 +1598,9 @@ mod tests {
     fn pulumi_plaintext_depth_cutoff_does_not_hide_document_quota_spill()
     -> Result<(), DeclaredConfigPreviewError> {
         let preview = |plaintext: &str, remaining: usize| {
-            let filler = MAX_PREVIEW_NODES.saturating_sub(13).saturating_sub(remaining);
+            let filler = MAX_PREVIEW_NODES
+                .saturating_sub(13)
+                .saturating_sub(remaining);
             pulumi_inputs_preview(
                 &json!({
                     "checkpoint": checkpoint_secret(plaintext),
@@ -1413,7 +1619,9 @@ mod tests {
             let accepted = preview(forward.as_str(), 8)?;
             assert_eq!(
                 accepted.configuration().property("checkpoint"),
-                Ok(DeclaredPropertyValue::Unknown(&UnknownReason::NestingLimitExceeded)),
+                Ok(DeclaredPropertyValue::Unknown(
+                    &UnknownReason::NestingLimitExceeded
+                )),
             );
             assert_eq!(
                 accepted.configuration().property("enabled"),
@@ -1450,13 +1658,28 @@ mod tests {
             (r#", "known":true"#, &unknown),
             (r#", "known":"true", "value":true"#, &unknown),
             (r#", "secret":"false", "value":true"#, &unknown),
-            (r#", "value":true, "dependencies":["urn:pulumi:dev::project::aws:s3/bucket:Bucket::dep"]"#, &known),
+            (
+                r#", "value":true, "dependencies":["urn:pulumi:dev::project::aws:s3/bucket:Bucket::dep"]"#,
+                &known,
+            ),
             (r#", "value":true, "dependencies":[false]"#, &unknown),
             (r#", "value":null, "dependencies":null"#, &unknown),
-            (r#", "value":null, "secret":true, "dependencies":["dep", null]"#, &unknown),
-            (r#", "value":null, "dependencies":[]"#, &DeclaredPropertyValue::ExplicitNull),
-            (r#", "value":null, "secret":true, "dependencies":["dep"]"#, &sensitive_null),
-            (r#", "value":null, "secret":true, "ciphertext":"opaque""#, &unknown),
+            (
+                r#", "value":null, "secret":true, "dependencies":["dep", null]"#,
+                &unknown,
+            ),
+            (
+                r#", "value":null, "dependencies":[]"#,
+                &DeclaredPropertyValue::ExplicitNull,
+            ),
+            (
+                r#", "value":null, "secret":true, "dependencies":["dep"]"#,
+                &sensitive_null,
+            ),
+            (
+                r#", "value":null, "secret":true, "ciphertext":"opaque""#,
+                &unknown,
+            ),
             (r#", "value":null, "plaintext":"null""#, &unknown),
             (r#", "value":null, "extra":true"#, &unknown),
         ] {
@@ -1464,8 +1687,15 @@ mod tests {
                 r#"{{"value":{{"{PULUMI_SIGNATURE_KEY}":"{PULUMI_OUTPUT_SIGNATURE}"{fields}}}}}"#,
             );
             let preview = pulumi_inputs_preview(&inputs)?;
-            assert_eq!(preview.configuration().property("value").as_ref(), Ok(expected), "{fields}");
-            assert_eq!(preview.configuration().property("omitted"), Ok(DeclaredPropertyValue::Absent));
+            assert_eq!(
+                preview.configuration().property("value").as_ref(),
+                Ok(expected),
+                "{fields}"
+            );
+            assert_eq!(
+                preview.configuration().property("omitted"),
+                Ok(DeclaredPropertyValue::Absent)
+            );
         }
         Ok(())
     }
@@ -1478,7 +1708,10 @@ mod tests {
         let recovered = DeclaredValue::String(String::from(other_uuid));
         for (value, expected) in [
             ("ready", DeclaredPropertyValue::Known(&ready)),
-            (COMPUTED_UUID, DeclaredPropertyValue::Unknown(&UnknownReason::UnsupportedExpression)),
+            (
+                COMPUTED_UUID,
+                DeclaredPropertyValue::Unknown(&UnknownReason::UnsupportedExpression),
+            ),
             (other_uuid, DeclaredPropertyValue::Known(&recovered)),
         ] {
             let preview = pulumi_inputs_preview(&format!(r#"{{"value":"{value}"}}"#))?;
@@ -1491,41 +1724,69 @@ mod tests {
     fn template_previews_reject_structural_intrinsics_and_preserve_ordinary_keys()
     -> Result<(), DeclaredConfigPreviewError> {
         let include = r#"{"Fn::Transform":{"Name":"AWS::Include","Parameters":{"Location":"s3://bucket/key"}}}"#;
-        let properties = format!(r#"{{
+        let properties = format!(
+            r#"{{
             "value":"{COMPUTED_UUID}",
             "nested":{include},
             "mixedTransform":{{"Version":true,"Fn::Transform":{{"Name":"Macro"}}}},
             "mixedRef":[{{"Ref":"Target","literal":true}}],
             "mixedUnknown":{{"Fn::Future":null,"literal":false}},
             "ordinary":{{"Transform":true,"Reference":false,"Fn:Literal":null}}
-        }}"#);
+        }}"#
+        );
         let expected = DeclaredValue::String(String::from(COMPUTED_UUID));
         let ordinary = DeclaredValue::Object(BTreeMap::from([
             ("Fn:Literal".to_owned(), ConfiguredValue::ExplicitNull),
-            ("Reference".to_owned(), ConfiguredValue::Known(DeclaredValue::Boolean(false))),
-            ("Transform".to_owned(), ConfiguredValue::Known(DeclaredValue::Boolean(true))),
+            (
+                "Reference".to_owned(),
+                ConfiguredValue::Known(DeclaredValue::Boolean(false)),
+            ),
+            (
+                "Transform".to_owned(),
+                ConfiguredValue::Known(DeclaredValue::Boolean(true)),
+            ),
         ]));
         for (root, row, properties, valid) in [
             ("", "", properties.as_str(), true),
             (r#""Transform":"Macro","#, "", properties.as_str(), false),
             (r#""Transform":["Macro"],"#, "", properties.as_str(), false),
             (r#""Transform":null,"#, "", properties.as_str(), false),
-            (r#""Fn::Transform":{"Name":"Macro"},"#, "", properties.as_str(), false),
-            ("", r#""Fn::Transform":{"Name":"Macro"},"#, properties.as_str(), false),
+            (
+                r#""Fn::Transform":{"Name":"Macro"},"#,
+                "",
+                properties.as_str(),
+                false,
+            ),
+            (
+                "",
+                r#""Fn::Transform":{"Name":"Macro"},"#,
+                properties.as_str(),
+                false,
+            ),
             ("", "", include, false),
             ("", "", properties.as_str(), true),
         ] {
             let template = format!(
                 r#"{{{root}"Resources":{{"Ref":{{{row}"Type":"AWS::S3::Bucket","Properties":{properties}}}}}}}"#,
             );
-            let files = [ArtifactFile { path: "template.json", bytes: template.as_bytes() }];
+            let files = [ArtifactFile {
+                path: "template.json",
+                bytes: template.as_bytes(),
+            }];
             for input in [
                 DeclaredConfigPreviewInput::CloudFormation(template.as_bytes()),
-                DeclaredConfigPreviewInput::Cdk { manifest: CDK_MANIFEST, files: &files },
+                DeclaredConfigPreviewInput::Cdk {
+                    manifest: CDK_MANIFEST,
+                    files: &files,
+                },
             ] {
                 let result = preview_declared_configurations(input);
                 if !valid {
-                    assert_eq!(result, Err(DeclaredConfigPreviewError::MalformedSource), "{template}");
+                    assert_eq!(
+                        result,
+                        Err(DeclaredConfigPreviewError::MalformedSource),
+                        "{template}"
+                    );
                     continue;
                 }
                 let previews = result?;
@@ -1533,10 +1794,22 @@ mod tests {
                     return Err(DeclaredConfigPreviewError::MalformedSource);
                 };
                 let configuration = preview.configuration();
-                assert_eq!(configuration.property("value"), Ok(DeclaredPropertyValue::Known(&expected)));
-                assert_eq!(configuration.property("ordinary"), Ok(DeclaredPropertyValue::Known(&ordinary)));
+                assert_eq!(
+                    configuration.property("value"),
+                    Ok(DeclaredPropertyValue::Known(&expected))
+                );
+                assert_eq!(
+                    configuration.property("ordinary"),
+                    Ok(DeclaredPropertyValue::Known(&ordinary))
+                );
                 for key in ["nested", "mixedTransform", "mixedRef", "mixedUnknown"] {
-                    assert_eq!(configuration.property(key), Ok(DeclaredPropertyValue::Unknown(&UnknownReason::UnsupportedExpression)), "{key}");
+                    assert_eq!(
+                        configuration.property(key),
+                        Ok(DeclaredPropertyValue::Unknown(
+                            &UnknownReason::UnsupportedExpression
+                        )),
+                        "{key}"
+                    );
                 }
             }
         }
@@ -1548,23 +1821,33 @@ mod tests {
     -> Result<(), DeclaredConfigPreviewError> {
         let pad = "x".repeat(16_372);
         let number = DeclaredValue::Number(
-            serde_json::Number::from_f64(100.0).ok_or(DeclaredConfigPreviewError::MalformedSource)?,
+            serde_json::Number::from_f64(100.0)
+                .ok_or(DeclaredConfigPreviewError::MalformedSource)?,
         );
         for (token, fits) in [("1e2", true), ("1e+2", false), ("1e2", true)] {
             let properties = format!(r#"{{"number":{token},"pad":"{pad}"}}"#);
             let template = format!(
                 r#"{{"Resources":{{"Bucket":{{"Type":"AWS::S3::Bucket","Properties":{properties}}}}}}}"#,
             );
-            let files = [ArtifactFile { path: "template.json", bytes: template.as_bytes() }];
+            let files = [ArtifactFile {
+                path: "template.json",
+                bytes: template.as_bytes(),
+            }];
             let export = pulumi_export_with_inputs(&properties);
             for input in [
                 DeclaredConfigPreviewInput::CloudFormation(template.as_bytes()),
-                DeclaredConfigPreviewInput::Cdk { manifest: CDK_MANIFEST, files: &files },
+                DeclaredConfigPreviewInput::Cdk {
+                    manifest: CDK_MANIFEST,
+                    files: &files,
+                },
                 DeclaredConfigPreviewInput::Pulumi(export.as_bytes()),
             ] {
                 let result = preview_declared_configurations(input);
                 if !fits {
-                    assert_eq!(result, Err(DeclaredConfigError::ConfigurationLimitExceeded.into()));
+                    assert_eq!(
+                        result,
+                        Err(DeclaredConfigError::ConfigurationLimitExceeded.into())
+                    );
                     continue;
                 }
                 let previews = result?;
@@ -1594,7 +1877,10 @@ mod tests {
             let template = format!(
                 r#"{{"Resources":{{"Bucket":{{"Type":"AWS::S3::Bucket","Properties":{properties}}}}}}}"#,
             );
-            let files = [ArtifactFile { path: "template.json", bytes: template.as_bytes() }];
+            let files = [ArtifactFile {
+                path: "template.json",
+                bytes: template.as_bytes(),
+            }];
             let state = format!(
                 r#"{{"version":4,"serial":7,"lineage":"L","resources":[{{"mode":"managed","type":"aws_s3_bucket","name":"bucket","provider":"hashicorp/aws","instances":[{{"id":"bucket-1","attributes":{properties},"sensitive_attributes":[[{{"type":"get_attr","value":"deep"}}]]}}]}}]}}"#,
             );
@@ -1602,11 +1888,29 @@ mod tests {
                 r#"{{"version":3,"deployment":{{"resources":[{{"urn":"urn:pulumi:dev::project::aws:s3/bucket:Bucket::bucket","type":"aws:s3/bucket:Bucket","inputs":{properties}}}]}}}}"#,
             );
             for (source, input) in [
-                ("CloudFormation", DeclaredConfigPreviewInput::CloudFormation(template.as_bytes())),
-                ("CDK", DeclaredConfigPreviewInput::Cdk { manifest: CDK_MANIFEST, files: &files }),
-                ("Terraform", DeclaredConfigPreviewInput::Terraform(state.as_bytes())),
-                ("OpenTofu", DeclaredConfigPreviewInput::OpenTofu(state.as_bytes())),
-                ("Pulumi", DeclaredConfigPreviewInput::Pulumi(export.as_bytes())),
+                (
+                    "CloudFormation",
+                    DeclaredConfigPreviewInput::CloudFormation(template.as_bytes()),
+                ),
+                (
+                    "CDK",
+                    DeclaredConfigPreviewInput::Cdk {
+                        manifest: CDK_MANIFEST,
+                        files: &files,
+                    },
+                ),
+                (
+                    "Terraform",
+                    DeclaredConfigPreviewInput::Terraform(state.as_bytes()),
+                ),
+                (
+                    "OpenTofu",
+                    DeclaredConfigPreviewInput::OpenTofu(state.as_bytes()),
+                ),
+                (
+                    "Pulumi",
+                    DeclaredConfigPreviewInput::Pulumi(export.as_bytes()),
+                ),
             ] {
                 let result = preview_declared_configurations(input);
                 if !fits {
@@ -1622,10 +1926,20 @@ mod tests {
                     return Err(DeclaredConfigPreviewError::MalformedSource);
                 };
                 let configuration = preview.configuration();
-                let state_only = matches!(input, DeclaredConfigPreviewInput::Terraform(_) | DeclaredConfigPreviewInput::OpenTofu(_));
+                let state_only = matches!(
+                    input,
+                    DeclaredConfigPreviewInput::Terraform(_)
+                        | DeclaredConfigPreviewInput::OpenTofu(_)
+                );
                 for (key, expected) in [
-                    ("deep", DeclaredPropertyValue::Unknown(&UnknownReason::NestingLimitExceeded)),
-                    ("ok", DeclaredPropertyValue::Known(&DeclaredValue::Boolean(true))),
+                    (
+                        "deep",
+                        DeclaredPropertyValue::Unknown(&UnknownReason::NestingLimitExceeded),
+                    ),
+                    (
+                        "ok",
+                        DeclaredPropertyValue::Known(&DeclaredValue::Boolean(true)),
+                    ),
                     ("null", DeclaredPropertyValue::ExplicitNull),
                     ("omitted", DeclaredPropertyValue::Absent),
                 ] {

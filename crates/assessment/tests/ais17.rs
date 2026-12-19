@@ -1,19 +1,21 @@
-#[path = "ais17/fixture.rs"]
-mod fixture;
-#[allow(dead_code)]
-#[path = "ais10/fixture.rs"]
-mod writer_fixture;
 #[path = "ais17/consumer.rs"]
 mod consumer;
-#[path = "ais17/sweep.rs"]
-mod sweep;
+#[path = "ais17/fixture.rs"]
+mod fixture;
 #[path = "ais17/mismatch.rs"]
 mod mismatch;
 #[path = "ais17/scope.rs"]
 mod scope;
+#[path = "ais17/sweep.rs"]
+mod sweep;
+#[allow(dead_code)]
+#[path = "ais10/fixture.rs"]
+mod writer_fixture;
 
-use fixture::{history, resource, TestResult};
-use inventory_assessment::snapshot::s01::{SectionCodec, SectionDirectory, SectionFrame, SectionKind};
+use fixture::{TestResult, history, resource};
+use inventory_assessment::snapshot::s01::{
+    SectionCodec, SectionDirectory, SectionFrame, SectionKind,
+};
 use inventory_assessment::snapshot::s02::{
     ScopeCoverage, SweepCompletion, SweepIdentity, SweepIdentityInput, SweepMode, SweepSnapshot,
 };
@@ -21,21 +23,23 @@ use inventory_assessment::snapshot::s04::{TagHistory, TagPair};
 use inventory_assessment::snapshot::s05::ReferenceSection;
 use inventory_assessment::snapshot::s06::AuthoritySnapshot;
 use inventory_assessment::snapshot::s07::FrameValidationError;
-use inventory_assessment::snapshot::snap::{Snapshot, open, SnapshotError};
+use inventory_assessment::snapshot::snap::{Snapshot, SnapshotError, open};
 use inventory_assessment::snapshot::{
-    s17::{SweepTagHistory, TagReconcileError, TagReconciliation},
     SnapshotIdentity,
+    s17::{SweepTagHistory, TagReconcileError, TagReconciliation},
 };
 use inventory_core::inventory::{
-    AccountId, EpochMillis, Kind, Observation, OperationId, Region, ResourceKey, ResourceId,
+    AccountId, EpochMillis, Kind, Observation, OperationId, Region, ResourceId, ResourceKey,
     ScopeKey, ScopeOutcome, ServiceId, Tag, TagCoverage, TagObservation, TagSource,
 };
 use inventory_core::record::Exclusions;
-use inventory_engine::inventory::{DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SweepId, WorkSpec};
-use inventory_harness::postgres::{TestDatabase, admin_url};
-use sqlx::PgPool;
+use inventory_engine::inventory::{
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SweepId, WorkSpec,
+};
 use inventory_fleet_core::Partition;
+use inventory_harness::postgres::{TestDatabase, admin_url};
 use sha2::{Digest, Sha256};
+use sqlx::PgPool;
 
 fn encoded_record_list(records: &[Vec<u8>]) -> TestResult<Vec<u8>> {
     let mut encoder = minicbor::Encoder::new(Vec::new());
@@ -150,7 +154,10 @@ async fn durable_tags(pool: &PgPool, resource: &ResourceKey) -> TestResult<Vec<(
     .await?)
 }
 
-async fn durable_coverage(pool: &PgPool, resource: &ResourceKey) -> TestResult<(String, String, String)> {
+async fn durable_coverage(
+    pool: &PgPool,
+    resource: &ResourceKey,
+) -> TestResult<(String, String, String)> {
     Ok(sqlx::query_as(
         "SELECT coverage,dedicated_coverage,dedicated_sweep FROM inventory.tag_observations WHERE account=$1 AND region=$2 AND kind=$3 AND id=$4",
     )
@@ -177,7 +184,15 @@ fn snapshot_file(
     sweep_id: &str,
     tags: &[(&str, &str)],
 ) -> TestResult<Vec<u8>> {
-    snapshot_file_for_scope(resource, source, observed_at_ms, sweep_id, tags, "ec2", "DescribeInstances")
+    snapshot_file_for_scope(
+        resource,
+        source,
+        observed_at_ms,
+        sweep_id,
+        tags,
+        "ec2",
+        "DescribeInstances",
+    )
 }
 
 fn snapshot_file_for_scope(
@@ -202,10 +217,7 @@ fn snapshot_file_for_scope(
     snapshot_file_from_histories_for_scope(&[history], sweep_id, service, operation)
 }
 
-fn snapshot_file_from_history(
-    history: &TagHistory<'_>,
-    sweep_id: &str,
-) -> TestResult<Vec<u8>> {
+fn snapshot_file_from_history(history: &TagHistory<'_>, sweep_id: &str) -> TestResult<Vec<u8>> {
     snapshot_file_from_histories(std::slice::from_ref(history), sweep_id)
 }
 
@@ -374,14 +386,12 @@ fn snapshot_file_from_histories_for_scope(
         .map(TagHistory::observed_at_ms)
         .max()
         .ok_or("snapshot needs tag history")?;
-    let sweep = sweep_record_for_scope(first_history, sweep_id, finished_at_ms, service, operation)?;
+    let sweep =
+        sweep_record_for_scope(first_history, sweep_id, finished_at_ms, service, operation)?;
     snapshot_file_with_sweep(histories, sweep)
 }
 
-fn snapshot_file_with_sweep(
-    histories: &[TagHistory<'_>],
-    sweep: Vec<u8>,
-) -> TestResult<Vec<u8>> {
+fn snapshot_file_with_sweep(histories: &[TagHistory<'_>], sweep: Vec<u8>) -> TestResult<Vec<u8>> {
     let history_records = histories
         .iter()
         .map(TagHistory::to_bytes)
@@ -458,7 +468,6 @@ fn seal_snapshot(payloads: Vec<Vec<u8>>, tag_count: u64, sweep_count: u64) -> Te
     Err("snapshot fixture directory did not converge".into())
 }
 
-
 fn sweep_history<'a>(snapshot: &Snapshot<'a>) -> TestResult<SweepTagHistory<'a>> {
     let mut histories = snapshot.tag_histories_with_sweep()?;
     histories
@@ -473,10 +482,10 @@ fn reconcile_local_tags(
 ) -> Result<TagReconciliation, TagReconcileError> {
     let listing_file = snapshot_file_from_history(listing, "sweep-current")
         .map_err(|_| TagReconcileError::InvalidHistory)?;
-    let listing_snapshot = read_snapshot(&listing_file)
-        .map_err(|_| TagReconcileError::InvalidHistory)?;
-    let listing = sweep_history(&listing_snapshot)
-        .map_err(|_| TagReconcileError::InvalidHistory)?;
+    let listing_snapshot =
+        read_snapshot(&listing_file).map_err(|_| TagReconcileError::InvalidHistory)?;
+    let listing =
+        sweep_history(&listing_snapshot).map_err(|_| TagReconcileError::InvalidHistory)?;
     let dedicated_file = dedicated
         .map(|history| snapshot_file_from_history(history, "sweep-current"))
         .transpose()
@@ -512,11 +521,11 @@ fn reconcile_snapshot_pair_in_sweeps(
     let dedicated_file = snapshot_file_from_history(dedicated, dedicated_sweep)
         .map_err(|_| TagReconcileError::InvalidHistory)?;
     let snapshot = read_snapshot(&listing_file).map_err(|_| TagReconcileError::InvalidHistory)?;
-    let dedicated_snapshot = read_snapshot(&dedicated_file)
-        .map_err(|_| TagReconcileError::InvalidHistory)?;
+    let dedicated_snapshot =
+        read_snapshot(&dedicated_file).map_err(|_| TagReconcileError::InvalidHistory)?;
     let listing = sweep_history(&snapshot).map_err(|_| TagReconcileError::InvalidHistory)?;
-    let dedicated = sweep_history(&dedicated_snapshot)
-        .map_err(|_| TagReconcileError::InvalidHistory)?;
+    let dedicated =
+        sweep_history(&dedicated_snapshot).map_err(|_| TagReconcileError::InvalidHistory)?;
     snapshot.reconcile_tag_histories(&listing, Some(&dedicated))
 }
 fn read_snapshot<'a>(file: &'a [u8]) -> Result<Snapshot<'a>, SnapshotError> {
@@ -665,9 +674,13 @@ fn snapshot_public_boundary_rejects_same_time_foreign_sweep_evidence() -> TestRe
     let listing = sweep_history(&current)?;
     let dedicated = sweep_history(&older)?;
     let result = current.reconcile_tag_histories(&listing, Some(&dedicated))?;
-    assert_published(&result, &resource, TagSource::Inline, &[("team", "listing")])
+    assert_published(
+        &result,
+        &resource,
+        TagSource::Inline,
+        &[("team", "listing")],
+    )
 }
-
 
 #[test]
 fn partial_listing_without_complete_prior_is_denied() -> TestResult {
@@ -733,16 +746,46 @@ fn dedicated_precedence_uses_freshness_and_prefers_dedicated_at_equal_time() -> 
     let listing_expected = [("legacy", "stale"), ("team", "listing")];
     let dedicated_expected = [("team", "dedicated"), ("extra", "fresh")];
     let scenarios = [
-        (200, 100, "sweep-current", "sweep-previous", TagSource::Inline, &listing_expected),
-        (200, 100, "sweep-current", "sweep-current", TagSource::Dedicated, &dedicated_expected),
-        (100, 100, "sweep-current", "sweep-current", TagSource::Dedicated, &dedicated_expected),
-        (100, 200, "sweep-current", "sweep-previous", TagSource::Dedicated, &dedicated_expected),
+        (
+            200,
+            100,
+            "sweep-current",
+            "sweep-previous",
+            TagSource::Inline,
+            &listing_expected,
+        ),
+        (
+            200,
+            100,
+            "sweep-current",
+            "sweep-current",
+            TagSource::Dedicated,
+            &dedicated_expected,
+        ),
+        (
+            100,
+            100,
+            "sweep-current",
+            "sweep-current",
+            TagSource::Dedicated,
+            &dedicated_expected,
+        ),
+        (
+            100,
+            200,
+            "sweep-current",
+            "sweep-previous",
+            TagSource::Dedicated,
+            &dedicated_expected,
+        ),
     ];
     let orderings = scenarios
         .iter()
         .copied()
         .chain(scenarios.iter().rev().copied());
-    for (listing_at, dedicated_at, listing_sweep, dedicated_sweep, source, expected_tags) in orderings {
+    for (listing_at, dedicated_at, listing_sweep, dedicated_sweep, source, expected_tags) in
+        orderings
+    {
         let listing = history(
             &resource,
             TagCoverage::Complete,
@@ -908,12 +951,7 @@ fn complete_empty_dedicated_observation_clears_previous_tag_values() -> TestResu
         &[],
     )?;
     let published = reconcile_snapshot_pair(&listing, &empty)?;
-    assert_published(
-        &published,
-        &resource,
-        TagSource::Dedicated,
-        &[],
-    )?;
+    assert_published(&published, &resource, TagSource::Dedicated, &[])?;
     Ok(())
 }
 

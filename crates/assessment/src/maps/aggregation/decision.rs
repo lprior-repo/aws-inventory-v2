@@ -95,9 +95,7 @@ pub(super) fn threshold_admitted(members: usize, threshold: usize) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result))]
 pub(super) fn verify_threshold_boundaries() -> bool {
-    !threshold_admitted(319, 320)
-        && threshold_admitted(320, 320)
-        && threshold_admitted(321, 320)
+    !threshold_admitted(319, 320) && threshold_admitted(320, 320) && threshold_admitted(321, 320)
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
@@ -121,7 +119,11 @@ pub(super) fn production_projection_step(
     } else {
         scope_start.checked_add(1)?
     };
-    let unresolved_summary = if aggregate { unresolved_scope_sources } else { 0 };
+    let unresolved_summary = if aggregate {
+        unresolved_scope_sources
+    } else {
+        0
+    };
     Some(ProjectionStep {
         scope_start,
         scope_end,
@@ -138,7 +140,10 @@ pub(super) fn production_projection_step(
 #[cfg_attr(flux, flux::sig(fn(step: ProjectionStep, threshold: usize) -> bool[step.scope_start < step.scope_end && threshold > 0 && step.source_start == step.scope_start && step.source_start < step.source_end && step.source_end <= step.scope_end && step.next_cursor == step.source_end && step.aggregate == (step.scope_end - step.scope_start >= threshold) && (if step.aggregate { step.source_end == step.scope_end } else { step.source_end - step.source_start == 1 })]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == production_partition_from_step_spec(step, threshold)))]
-pub(super) fn production_partition_conserves_members(step: ProjectionStep, threshold: usize) -> bool {
+pub(super) fn production_partition_conserves_members(
+    step: ProjectionStep,
+    threshold: usize,
+) -> bool {
     let Some(member_count) = step.scope_end.checked_sub(step.scope_start) else {
         return false;
     };
@@ -182,10 +187,22 @@ pub(super) fn verify_grouping_boundaries() -> bool {
     let Some(above) = production_projection_step(0, 321, 320, 7, false) else {
         return false;
     };
-    !below.aggregate && below.source_start == 0 && below.source_end == 1
-        && below.next_cursor == 1 && below.unresolved_summary == 0 && below.incomplete_coverage
-        && at.aggregate && at.source_start == 0 && at.source_end == 320
-        && at.next_cursor == 320 && at.unresolved_summary == 7 && at.incomplete_coverage
-        && above.aggregate && above.source_start == 0 && above.source_end == 321
-        && above.next_cursor == 321 && above.unresolved_summary == 7 && !above.incomplete_coverage
+    !below.aggregate
+        && below.source_start == 0
+        && below.source_end == 1
+        && below.next_cursor == 1
+        && below.unresolved_summary == 0
+        && below.incomplete_coverage
+        && at.aggregate
+        && at.source_start == 0
+        && at.source_end == 320
+        && at.next_cursor == 320
+        && at.unresolved_summary == 7
+        && at.incomplete_coverage
+        && above.aggregate
+        && above.source_start == 0
+        && above.source_end == 321
+        && above.next_cursor == 321
+        && above.unresolved_summary == 7
+        && !above.incomplete_coverage
 }

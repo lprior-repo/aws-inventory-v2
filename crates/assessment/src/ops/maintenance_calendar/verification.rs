@@ -532,11 +532,23 @@ fn nondefault_health_delivery_survives_rejection_and_recovery() {
         cause: UndatedCause::UnrepresentableInstant,
         target: health_delivery_target(&undated_change, !target_on_dated),
     }];
-    let dated = (std::slice::from_ref(&dated_change), dated.as_slice(), &[][..]);
-    let undated = (std::slice::from_ref(&undated_change), &[][..], undated.as_slice());
+    let dated = (
+        std::slice::from_ref(&dated_change),
+        dated.as_slice(),
+        &[][..],
+    );
+    let undated = (
+        std::slice::from_ref(&undated_change),
+        &[][..],
+        undated.as_slice(),
+    );
     let recover_dated: bool = kani::any();
     let ((initial, initial_dated, initial_undated), (recovery, recovery_dated, recovery_undated)) =
-        if recover_dated { (undated, dated) } else { (dated, undated) };
+        if recover_dated {
+            (undated, dated)
+        } else {
+            (dated, undated)
+        };
     let invalid = [over_budget_unknown_signal()];
     let over_budget = Err(CalendarBuildError::ComparisonLimitExceeded {
         limit: MAX_UNKNOWN_KEY_BYTES,
@@ -544,7 +556,12 @@ fn nondefault_health_delivery_survives_rejection_and_recovery() {
 
     let mut current = CalendarBuild::default();
     assert_eq!(current.replace(initial, &[], &[], &[]), Ok(()));
-    assert!(calendar_has_rows(&current, initial_dated, initial_undated, &[]));
+    assert!(calendar_has_rows(
+        &current,
+        initial_dated,
+        initial_undated,
+        &[]
+    ));
 
     let refusal = current.replace(recovery, &invalid, &[], &[]);
     assert_eq!(refusal, over_budget);
@@ -612,7 +629,10 @@ fn health_delivery_change(
 
 fn health_delivery_target(change: &ScheduledChange, target_present: bool) -> CalendarTarget<'_> {
     let resources = change.affected_resources();
-    assert_eq!(resources.map(|keys| keys.len()), target_present.then_some(1));
+    assert_eq!(
+        resources.map(|keys| keys.len()),
+        target_present.then_some(1)
+    );
     CalendarTarget::HealthChange {
         event_arn: HEALTH_DELIVERY_ARN,
         region: change.region(),

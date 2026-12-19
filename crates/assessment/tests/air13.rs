@@ -1,4 +1,3 @@
-
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
     ReasonCode,
@@ -8,15 +7,14 @@ use inventory_assessment::evidence::view::{
     SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::parquet::{
-    Column, ColumnType, CURRENT_PARQUET_SCHEMA, MAX_PARQUET_BATCH_ROWS, MAX_SCHEMA_COLUMNS,
-    ParquetResourceMetadata,
-    ParquetSchemaVersion, ResourceIdentityMetadata, ResourceLifecycleMetadata, Schema, SchemaError,
-    SchemaFamily, prepare_report,
+    CURRENT_PARQUET_SCHEMA, Column, ColumnType, MAX_PARQUET_BATCH_ROWS, MAX_SCHEMA_COLUMNS,
+    ParquetResourceMetadata, ParquetSchemaVersion, ResourceIdentityMetadata,
+    ResourceLifecycleMetadata, Schema, SchemaError, SchemaFamily, prepare_report,
     prepare_report_with_resource_metadata, project_view, project_view_with_resource_metadata,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
-use std::error::Error;
 use proptest::prelude::*;
+use std::error::Error;
 
 fn add_resource_section<'a>(
     builder: &mut ViewBuilder<'a>,
@@ -29,14 +27,23 @@ fn add_resource_section<'a>(
         .iter()
         .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE))
         .collect::<Vec<_>>();
-    let links = resources.iter().map(|key| (key, SOURCE)).collect::<Vec<_>>();
+    let links = resources
+        .iter()
+        .map(|key| (key, SOURCE))
+        .collect::<Vec<_>>();
     let no_findings: [&Finding; 0] = [];
     builder.add_section(SectionInput {
         id,
         status: SectionStatus::Complete,
         findings: &no_findings,
-        eligible_resources: ResourceDenominator::Known { eligible: count, observed: count },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        eligible_resources: ResourceDenominator::Known {
+            eligible: count,
+            observed: count,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
@@ -53,9 +60,7 @@ fn resource_keys(count: usize) -> Result<Vec<ResourceKey>, Box<dyn Error>> {
         .collect()
 }
 
-fn bounded_resource_view(
-    resources: &[ResourceKey],
-) -> Result<AssessmentView<'_>, Box<dyn Error>> {
+fn bounded_resource_view(resources: &[ResourceKey]) -> Result<AssessmentView<'_>, Box<dyn Error>> {
     let mut builder = ViewBuilder::new();
     let mut chunks = resources.chunks(MAX_PARQUET_BATCH_ROWS);
     if let Some(chunk) = chunks.next() {
@@ -112,7 +117,12 @@ fn populated_view<'a>(
         ResourceCoverageEvidence::new(first_key, Eligibility::Eligible, true, source),
         ResourceCoverageEvidence::new(second_key, Eligibility::Eligible, true, source),
     ];
-    let unknown_coverage = [ResourceCoverageEvidence::new(unknown_key, Eligibility::Unknown, false, source)];
+    let unknown_coverage = [ResourceCoverageEvidence::new(
+        unknown_key,
+        Eligibility::Unknown,
+        false,
+        source,
+    )];
     let links = [(first_key, source), (second_key, source)];
     let unknown_links = [(unknown_key, source)];
     let finding_refs = [first_finding, second_finding];
@@ -153,7 +163,6 @@ fn populated_view<'a>(
     Ok(builder.finish())
 }
 
-
 fn resource_schema_signature() -> [Column; 11] {
     [
         Column::new("resource.account_id", ColumnType::Utf8, true, true),
@@ -179,11 +188,21 @@ fn finding_schema_signature() -> [Column; 19] {
         Column::new("finding.rule_id", ColumnType::Binary, false, false),
         Column::new("finding.rule_version", ColumnType::Binary, false, false),
         Column::new("finding.subject_key", ColumnType::Binary, false, false),
-        Column::new("finding.stable_id", ColumnType::FixedSizeBinary32, false, false),
+        Column::new(
+            "finding.stable_id",
+            ColumnType::FixedSizeBinary32,
+            false,
+            false,
+        ),
         Column::new("finding.period", ColumnType::UInt64, false, false),
         Column::new("finding.coverage_class", ColumnType::Utf8, false, false),
         Column::new("finding.reason_code", ColumnType::Utf8, false, false),
-        Column::new("finding.confidence_permille", ColumnType::UInt16, false, false),
+        Column::new(
+            "finding.confidence_permille",
+            ColumnType::UInt16,
+            false,
+            false,
+        ),
         Column::new("finding.amount_basis", ColumnType::Utf8, false, false),
         Column::new("finding.amount_micros", ColumnType::UInt64, true, true),
         Column::new("finding.eligibility", ColumnType::Utf8, true, true),
@@ -209,15 +228,40 @@ fn summary_schema_signature() -> [Column; 7] {
 fn coverage_schema_signature() -> [Column; 14] {
     [
         Column::new("coverage.section_id", ColumnType::Utf8, false, false),
-        Column::new("coverage.eligible_resources", ColumnType::UInt32, true, true),
-        Column::new("coverage.observed_resources", ColumnType::UInt32, true, true),
+        Column::new(
+            "coverage.eligible_resources",
+            ColumnType::UInt32,
+            true,
+            true,
+        ),
+        Column::new(
+            "coverage.observed_resources",
+            ColumnType::UInt32,
+            true,
+            true,
+        ),
         Column::new("coverage.default_resources", ColumnType::UInt32, true, true),
-        Column::new("coverage.observed_default_resources", ColumnType::UInt32, true, true),
-        Column::new("coverage.unknown_resources", ColumnType::UInt32, false, false),
+        Column::new(
+            "coverage.observed_default_resources",
+            ColumnType::UInt32,
+            true,
+            true,
+        ),
+        Column::new(
+            "coverage.unknown_resources",
+            ColumnType::UInt32,
+            false,
+            false,
+        ),
         Column::new("coverage.expected_scopes", ColumnType::UInt32, true, true),
         Column::new("coverage.complete_scopes", ColumnType::UInt32, false, false),
         Column::new("coverage.partial_scopes", ColumnType::UInt32, false, false),
-        Column::new("coverage.unavailable_scopes", ColumnType::UInt32, false, false),
+        Column::new(
+            "coverage.unavailable_scopes",
+            ColumnType::UInt32,
+            false,
+            false,
+        ),
         Column::new("coverage.unknown_scopes", ColumnType::UInt32, false, false),
         Column::new("coverage.observed_at_ms", ColumnType::UInt64, false, false),
         Column::new("coverage.complete", ColumnType::Boolean, true, true),
@@ -258,28 +302,41 @@ fn stable_schema_has_typed_nullable_unknown_columns_and_empty_report_metadata() 
         let schema = CURRENT_PARQUET_SCHEMA.schema(family);
         assert!(!schema.columns().is_empty());
         assert!(schema.columns().len() <= MAX_SCHEMA_COLUMNS);
-        assert!(schema
-            .columns()
-            .iter()
-            .all(|column| !column.is_unknown_capable() || column.is_nullable()));
+        assert!(
+            schema
+                .columns()
+                .iter()
+                .all(|column| !column.is_unknown_capable() || column.is_nullable())
+        );
     }
     let account_id = CURRENT_PARQUET_SCHEMA
         .schema(SchemaFamily::Resource)
         .columns()
         .first()
         .map(|column| (column.name(), column.data_type(), column.is_nullable()));
-    assert_eq!(account_id, Some(("resource.account_id", ColumnType::Utf8, true)));
+    assert_eq!(
+        account_id,
+        Some(("resource.account_id", ColumnType::Utf8, true))
+    );
     let amount = CURRENT_PARQUET_SCHEMA
         .schema(SchemaFamily::Finding)
         .columns()
         .get(13)
         .map(|column| (column.name(), column.data_type(), column.is_nullable()));
-    assert_eq!(amount, Some(("finding.amount_micros", ColumnType::UInt64, true)));
+    assert_eq!(
+        amount,
+        Some(("finding.amount_micros", ColumnType::UInt64, true))
+    );
 }
 
 #[test]
-fn nullable_constructor_rejects_invalid_unknown_then_accepts_recovery() -> Result<(), Box<dyn Error>> {
-    let keys = [resource_key("i-0abc1234")?, resource_key("i-0def5678")?, resource_key("i-unknown")?];
+fn nullable_constructor_rejects_invalid_unknown_then_accepts_recovery() -> Result<(), Box<dyn Error>>
+{
+    let keys = [
+        resource_key("i-0abc1234")?,
+        resource_key("i-0def5678")?,
+        resource_key("i-unknown")?,
+    ];
     let findings = [
         finding(b"cur://aws/account-a/2026-12", b"i-0abc1234")?,
         finding(b"cur://aws/account-a/2026-12", b"i-0def5678")?,
@@ -288,21 +345,30 @@ fn nullable_constructor_rejects_invalid_unknown_then_accepts_recovery() -> Resul
     let valid = [Column::new("known", ColumnType::Utf8, false, false)];
     let valid_schema = Schema::try_new(&valid)?;
     assert_eq!(valid_schema.columns(), valid.as_slice());
-    assert_eq!(prepare_report(&view)?.schema(SchemaFamily::Resource), CURRENT_PARQUET_SCHEMA.schema(SchemaFamily::Resource));
+    assert_eq!(
+        prepare_report(&view)?.schema(SchemaFamily::Resource),
+        CURRENT_PARQUET_SCHEMA.schema(SchemaFamily::Resource)
+    );
 
     let invalid = [Column::new("unknown", ColumnType::UInt64, false, true)];
     assert_eq!(
         Schema::try_new(&invalid),
         Err(SchemaError::UnknownFieldMustBeNullable { field: "unknown" })
     );
-    assert_eq!(prepare_report(&view)?.schema(SchemaFamily::Resource), CURRENT_PARQUET_SCHEMA.schema(SchemaFamily::Resource));
+    assert_eq!(
+        prepare_report(&view)?.schema(SchemaFamily::Resource),
+        CURRENT_PARQUET_SCHEMA.schema(SchemaFamily::Resource)
+    );
 
     let recovered = [Column::new("unknown", ColumnType::UInt64, true, true)];
     let recovered_schema = Schema::try_new(&recovered)?;
     assert_eq!(recovered_schema.columns(), recovered.as_slice());
     let empty = ViewBuilder::new().finish();
     let empty_plan = prepare_report(&empty)?;
-    assert_eq!(empty_plan.schema(SchemaFamily::Resource), CURRENT_PARQUET_SCHEMA.schema(SchemaFamily::Resource));
+    assert_eq!(
+        empty_plan.schema(SchemaFamily::Resource),
+        CURRENT_PARQUET_SCHEMA.schema(SchemaFamily::Resource)
+    );
     assert_eq!(empty_plan.statistics(SchemaFamily::Resource).row_count(), 0);
     Ok(())
 }
@@ -312,21 +378,31 @@ fn valid_metadata(keys: &[ResourceKey; 3]) -> [ParquetResourceMetadata<'_>; 3] {
         ParquetResourceMetadata::new(
             &keys[0],
             ResourceIdentityMetadata::new(
-                Some("123456789012"), Some("us-east-1"),
-                Some("AWS::EC2::Instance"), Some("i-0abc1234"),
+                Some("123456789012"),
+                Some("us-east-1"),
+                Some("AWS::EC2::Instance"),
+                Some("i-0abc1234"),
             ),
             ResourceLifecycleMetadata::new(
-                Some("team-a"), Some("owned"), Some("active"), Some(1_735_689_600_100),
+                Some("team-a"),
+                Some("owned"),
+                Some("active"),
+                Some(1_735_689_600_100),
             ),
         ),
         ParquetResourceMetadata::new(
             &keys[1],
             ResourceIdentityMetadata::new(
-                Some("123456789012"), Some("us-east-1"),
-                Some("AWS::EC2::Instance"), Some("i-0def5678"),
+                Some("123456789012"),
+                Some("us-east-1"),
+                Some("AWS::EC2::Instance"),
+                Some("i-0def5678"),
             ),
             ResourceLifecycleMetadata::new(
-                Some("team-b"), Some("owned"), Some("retired"), Some(1_735_689_600_200),
+                Some("team-b"),
+                Some("owned"),
+                Some("retired"),
+                Some(1_735_689_600_200),
             ),
         ),
         ParquetResourceMetadata::new(
@@ -343,10 +419,26 @@ fn assert_plan_statistics(plan: &inventory_assessment::report::parquet::ParquetR
     assert_eq!(plan.statistics(SchemaFamily::Finding).row_count(), 2);
     assert_eq!(plan.statistics(SchemaFamily::FindingSummary).row_count(), 2);
     assert_eq!(plan.statistics(SchemaFamily::Coverage).row_count(), 2);
-    assert_eq!(stat(plan, SchemaFamily::Resource, "resource.account_id").map(|row| (row.known_rows(), row.null_rows())), Some((3, 0)));
-    assert_eq!(stat(plan, SchemaFamily::Resource, "ownership.owner").map(|row| (row.known_rows(), row.null_rows())), Some((0, 3)));
-    assert_eq!(stat(plan, SchemaFamily::Finding, "finding.amount_micros").map(|row| (row.known_rows(), row.null_rows())), Some((2, 0)));
-    assert_eq!(stat(plan, SchemaFamily::FindingSummary, "findings.count").map(|row| (row.known_rows(), row.null_rows())), Some((1, 1)));
+    assert_eq!(
+        stat(plan, SchemaFamily::Resource, "resource.account_id")
+            .map(|row| (row.known_rows(), row.null_rows())),
+        Some((3, 0))
+    );
+    assert_eq!(
+        stat(plan, SchemaFamily::Resource, "ownership.owner")
+            .map(|row| (row.known_rows(), row.null_rows())),
+        Some((0, 3))
+    );
+    assert_eq!(
+        stat(plan, SchemaFamily::Finding, "finding.amount_micros")
+            .map(|row| (row.known_rows(), row.null_rows())),
+        Some((2, 0))
+    );
+    assert_eq!(
+        stat(plan, SchemaFamily::FindingSummary, "findings.count")
+            .map(|row| (row.known_rows(), row.null_rows())),
+        Some((1, 1))
+    );
     for name in [
         "findings.fresh_count",
         "findings.partial_count",
@@ -354,9 +446,17 @@ fn assert_plan_statistics(plan: &inventory_assessment::report::parquet::ParquetR
         "findings.no_coverage_count",
         "findings.unreadable_count",
     ] {
-        assert_eq!(stat(plan, SchemaFamily::FindingSummary, name).map(|row| (row.known_rows(), row.null_rows())), Some((1, 1)));
+        assert_eq!(
+            stat(plan, SchemaFamily::FindingSummary, name)
+                .map(|row| (row.known_rows(), row.null_rows())),
+            Some((1, 1))
+        );
     }
-    assert_eq!(stat(plan, SchemaFamily::Coverage, "coverage.eligible_resources").map(|row| (row.known_rows(), row.null_rows())), Some((1, 1)));
+    assert_eq!(
+        stat(plan, SchemaFamily::Coverage, "coverage.eligible_resources")
+            .map(|row| (row.known_rows(), row.null_rows())),
+        Some((1, 1))
+    );
 }
 
 fn assert_projected_resource_metadata(
@@ -377,15 +477,101 @@ fn assert_resource_rows(
 ) -> Result<(), Box<dyn Error>> {
     let rows = batch.resource_rows().collect::<Vec<_>>();
     assert_eq!(rows.len(), 3);
-    let first = rows.iter().find(|row| row.resource() == &keys[0]).ok_or("missing first resource")?;
-    assert_eq!((first.section_id(), first.account_id(), first.region(), first.kind(), first.id()), ("known", "123456789012", "us-east-1", "AWS::EC2::Instance", "i-0abc1234"));
-    assert_eq!((first.owner(), first.ownership_status(), first.lifecycle_status(), first.lifecycle_observed_at_ms()), (Some("team-a"), Some("owned"), Some("active"), Some(1_735_689_600_100)));
-    let second = rows.iter().find(|row| row.resource() == &keys[1]).ok_or("missing second resource")?;
-    assert_eq!((second.section_id(), second.account_id(), second.region(), second.kind(), second.id()), ("known", "123456789012", "us-east-1", "AWS::EC2::Instance", "i-0def5678"));
-    assert_eq!((second.owner(), second.ownership_status(), second.lifecycle_status(), second.lifecycle_observed_at_ms()), (Some("team-b"), Some("owned"), Some("retired"), Some(1_735_689_600_200)));
-    let unknown = rows.iter().find(|row| row.resource() == &keys[2]).ok_or("missing unknown resource")?;
-    assert_eq!((unknown.account_id(), unknown.region(), unknown.kind(), unknown.id()), ("123456789012", "us-east-1", "AWS::EC2::Instance", "i-unknown"));
-    assert_eq!((unknown.eligibility(), unknown.observed(), unknown.owner(), unknown.lifecycle_status()), (None, false, None, None));
+    let first = rows
+        .iter()
+        .find(|row| row.resource() == &keys[0])
+        .ok_or("missing first resource")?;
+    assert_eq!(
+        (
+            first.section_id(),
+            first.account_id(),
+            first.region(),
+            first.kind(),
+            first.id()
+        ),
+        (
+            "known",
+            "123456789012",
+            "us-east-1",
+            "AWS::EC2::Instance",
+            "i-0abc1234"
+        )
+    );
+    assert_eq!(
+        (
+            first.owner(),
+            first.ownership_status(),
+            first.lifecycle_status(),
+            first.lifecycle_observed_at_ms()
+        ),
+        (
+            Some("team-a"),
+            Some("owned"),
+            Some("active"),
+            Some(1_735_689_600_100)
+        )
+    );
+    let second = rows
+        .iter()
+        .find(|row| row.resource() == &keys[1])
+        .ok_or("missing second resource")?;
+    assert_eq!(
+        (
+            second.section_id(),
+            second.account_id(),
+            second.region(),
+            second.kind(),
+            second.id()
+        ),
+        (
+            "known",
+            "123456789012",
+            "us-east-1",
+            "AWS::EC2::Instance",
+            "i-0def5678"
+        )
+    );
+    assert_eq!(
+        (
+            second.owner(),
+            second.ownership_status(),
+            second.lifecycle_status(),
+            second.lifecycle_observed_at_ms()
+        ),
+        (
+            Some("team-b"),
+            Some("owned"),
+            Some("retired"),
+            Some(1_735_689_600_200)
+        )
+    );
+    let unknown = rows
+        .iter()
+        .find(|row| row.resource() == &keys[2])
+        .ok_or("missing unknown resource")?;
+    assert_eq!(
+        (
+            unknown.account_id(),
+            unknown.region(),
+            unknown.kind(),
+            unknown.id()
+        ),
+        (
+            "123456789012",
+            "us-east-1",
+            "AWS::EC2::Instance",
+            "i-unknown"
+        )
+    );
+    assert_eq!(
+        (
+            unknown.eligibility(),
+            unknown.observed(),
+            unknown.owner(),
+            unknown.lifecycle_status()
+        ),
+        (None, false, None, None)
+    );
     Ok(())
 }
 
@@ -394,9 +580,18 @@ fn assert_section_rows(
 ) -> Result<(), Box<dyn Error>> {
     let summaries = batch.finding_summaries().collect::<Vec<_>>();
     assert_eq!(summaries.len(), 2);
-    let known_summary = summaries.iter().find(|row| row.section_id() == "known").ok_or("missing known summary")?;
-    assert_eq!((known_summary.count(), known_summary.fresh_count()), (Some(2), Some(2)));
-    let unknown_summary = summaries.iter().find(|row| row.section_id() == "unknown").ok_or("missing unknown summary")?;
+    let known_summary = summaries
+        .iter()
+        .find(|row| row.section_id() == "known")
+        .ok_or("missing known summary")?;
+    assert_eq!(
+        (known_summary.count(), known_summary.fresh_count()),
+        (Some(2), Some(2))
+    );
+    let unknown_summary = summaries
+        .iter()
+        .find(|row| row.section_id() == "unknown")
+        .ok_or("missing unknown summary")?;
     assert_eq!(
         (
             unknown_summary.count(),
@@ -410,11 +605,40 @@ fn assert_section_rows(
     );
     let coverage = batch.coverage_rows().collect::<Vec<_>>();
     assert_eq!(coverage.len(), 2);
-    let known_coverage = coverage.iter().find(|row| row.section_id() == "known").ok_or("missing known coverage")?;
-    assert_eq!((known_coverage.eligible_resources(), known_coverage.observed_resources()), (Some(2), Some(2)));
-    assert_eq!((known_coverage.default_resources(), known_coverage.expected_scopes(), known_coverage.complete(), known_coverage.status()), (Some(0), Some(0), Some(true), Some("complete")));
-    let unknown_coverage = coverage.iter().find(|row| row.section_id() == "unknown").ok_or("missing unknown coverage")?;
-    assert_eq!((unknown_coverage.eligible_resources(), unknown_coverage.observed_resources(), unknown_coverage.expected_scopes(), unknown_coverage.complete(), unknown_coverage.status()), (None, None, None, None, None));
+    let known_coverage = coverage
+        .iter()
+        .find(|row| row.section_id() == "known")
+        .ok_or("missing known coverage")?;
+    assert_eq!(
+        (
+            known_coverage.eligible_resources(),
+            known_coverage.observed_resources()
+        ),
+        (Some(2), Some(2))
+    );
+    assert_eq!(
+        (
+            known_coverage.default_resources(),
+            known_coverage.expected_scopes(),
+            known_coverage.complete(),
+            known_coverage.status()
+        ),
+        (Some(0), Some(0), Some(true), Some("complete"))
+    );
+    let unknown_coverage = coverage
+        .iter()
+        .find(|row| row.section_id() == "unknown")
+        .ok_or("missing unknown coverage")?;
+    assert_eq!(
+        (
+            unknown_coverage.eligible_resources(),
+            unknown_coverage.observed_resources(),
+            unknown_coverage.expected_scopes(),
+            unknown_coverage.complete(),
+            unknown_coverage.status()
+        ),
+        (None, None, None, None, None)
+    );
     assert_eq!(unknown_coverage.unknown_resources(), 1);
     Ok(())
 }
@@ -424,15 +648,26 @@ fn complete_empty_findings_summary_has_known_zeroes() -> Result<(), Box<dyn Erro
     let key = resource_key("i-empty")?;
     let source = b"cur://aws/account-a/2026-12";
     let no_findings: [&Finding; 0] = [];
-    let coverage = [ResourceCoverageEvidence::new(&key, Eligibility::Eligible, true, source)];
+    let coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        true,
+        source,
+    )];
     let links = [(&key, source.as_slice())];
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "complete-empty",
         status: SectionStatus::Complete,
         findings: &no_findings,
-        eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
@@ -450,10 +685,17 @@ fn complete_empty_findings_summary_has_known_zeroes() -> Result<(), Box<dyn Erro
         "findings.no_coverage_count",
         "findings.unreadable_count",
     ] {
-        assert_eq!(stat(&plan, SchemaFamily::FindingSummary, name).map(|column| (column.known_rows(), column.null_rows())), Some((1, 0)));
+        assert_eq!(
+            stat(&plan, SchemaFamily::FindingSummary, name)
+                .map(|column| (column.known_rows(), column.null_rows())),
+            Some((1, 0))
+        );
     }
     let batch = project_view(&view)?;
-    let summary = batch.finding_summaries().next().ok_or("missing complete empty summary")?;
+    let summary = batch
+        .finding_summaries()
+        .next()
+        .ok_or("missing complete empty summary")?;
     assert_eq!(
         (
             summary.count(),
@@ -473,15 +715,26 @@ fn partial_empty_findings_summary_is_nullable() -> Result<(), Box<dyn Error>> {
     let key = resource_key("i-0abc1234")?;
     let source = b"cur://aws/account-a/2026-12";
     let no_findings: [&Finding; 0] = [];
-    let coverage = [ResourceCoverageEvidence::new(&key, Eligibility::Eligible, true, source)];
+    let coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        true,
+        source,
+    )];
     let links = [(&key, source.as_slice())];
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "partial-empty",
         status: SectionStatus::Partial,
         findings: &no_findings,
-        eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
-        default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
@@ -499,9 +752,16 @@ fn partial_empty_findings_summary_is_nullable() -> Result<(), Box<dyn Error>> {
         "findings.no_coverage_count",
         "findings.unreadable_count",
     ] {
-        assert_eq!(stat(&plan, SchemaFamily::FindingSummary, name).map(|column| (column.known_rows(), column.null_rows())), Some((0, 1)));
+        assert_eq!(
+            stat(&plan, SchemaFamily::FindingSummary, name)
+                .map(|column| (column.known_rows(), column.null_rows())),
+            Some((0, 1))
+        );
     }
-    let summary = project_view(&view)?.finding_summaries().next().ok_or("missing partial-empty summary")?;
+    let summary = project_view(&view)?
+        .finding_summaries()
+        .next()
+        .ok_or("missing partial-empty summary")?;
     assert_eq!(
         (
             summary.count(),
@@ -532,10 +792,18 @@ fn assert_finding_rows(
 }
 
 #[test]
-fn production_preflight_projects_known_and_unknown_rows_and_recovers_after_rejection() -> Result<(), Box<dyn Error>> {
-    let keys = [resource_key("i-0abc1234")?, resource_key("i-0def5678")?, resource_key("i-unknown")?];
+fn production_preflight_projects_known_and_unknown_rows_and_recovers_after_rejection()
+-> Result<(), Box<dyn Error>> {
+    let keys = [
+        resource_key("i-0abc1234")?,
+        resource_key("i-0def5678")?,
+        resource_key("i-unknown")?,
+    ];
     let source = b"cur://aws/account-a/2026-12";
-    let findings = [finding(source, b"i-0abc1234")?, finding(source, b"i-0def5678")?];
+    let findings = [
+        finding(source, b"i-0abc1234")?,
+        finding(source, b"i-0def5678")?,
+    ];
     let view = populated_view(&keys, &findings, source)?;
     let baseline = prepare_report(&view)?;
     assert_plan_statistics(&baseline);
@@ -546,66 +814,133 @@ fn production_preflight_projects_known_and_unknown_rows_and_recovers_after_rejec
         ParquetResourceMetadata::new(
             &wrong_resource,
             ResourceIdentityMetadata::new(
-                Some("123456789012"), Some("us-east-1"),
-                Some("AWS::EC2::Instance"), Some("i-other"),
+                Some("123456789012"),
+                Some("us-east-1"),
+                Some("AWS::EC2::Instance"),
+                Some("i-other"),
             ),
             ResourceLifecycleMetadata::new(
-                Some("team-b"), Some("owned"), Some("retired"), Some(1_735_689_600_200),
+                Some("team-b"),
+                Some("owned"),
+                Some("retired"),
+                Some(1_735_689_600_200),
             ),
         ),
         correct_metadata[2],
     ];
-    assert_eq!(prepare_report_with_resource_metadata(&view, &wrong_rows), Err(SchemaError::ResourceMetadataMismatch));
+    assert_eq!(
+        prepare_report_with_resource_metadata(&view, &wrong_rows),
+        Err(SchemaError::ResourceMetadataMismatch)
+    );
     let mut bad_identity = valid_metadata(&keys);
     bad_identity[0] = ParquetResourceMetadata::new(
         &keys[0],
         ResourceIdentityMetadata::new(
-            Some("123456789012"), Some("us-east-1"),
-            Some("AWS::EC2::Instance"), Some("i-wrong"),
+            Some("123456789012"),
+            Some("us-east-1"),
+            Some("AWS::EC2::Instance"),
+            Some("i-wrong"),
         ),
         ResourceLifecycleMetadata::new(
-            Some("team-a"), Some("owned"), Some("active"), Some(1_735_689_600_100),
+            Some("team-a"),
+            Some("owned"),
+            Some("active"),
+            Some(1_735_689_600_100),
         ),
     );
-    assert_eq!(prepare_report_with_resource_metadata(&view, &bad_identity), Err(SchemaError::ResourceMetadataMismatch));
+    assert_eq!(
+        prepare_report_with_resource_metadata(&view, &bad_identity),
+        Err(SchemaError::ResourceMetadataMismatch)
+    );
     let mut missing_identity = valid_metadata(&keys);
     missing_identity[0] = ParquetResourceMetadata::new(
         &keys[0],
         ResourceIdentityMetadata::new(
-            None, Some("us-east-1"), Some("AWS::EC2::Instance"), Some("i-0abc1234"),
+            None,
+            Some("us-east-1"),
+            Some("AWS::EC2::Instance"),
+            Some("i-0abc1234"),
         ),
         ResourceLifecycleMetadata::new(
-            Some("team-a"), Some("owned"), Some("active"), Some(1_735_689_600_100),
+            Some("team-a"),
+            Some("owned"),
+            Some("active"),
+            Some(1_735_689_600_100),
         ),
     );
     let missing_identity_batch = project_view_with_resource_metadata(&view, &missing_identity)?;
-    let resource_identity = missing_identity_batch.resource_rows().next().ok_or("missing resource row")?;
-    let finding_identity = missing_identity_batch.finding_rows().next().ok_or("missing finding row")?;
+    let resource_identity = missing_identity_batch
+        .resource_rows()
+        .next()
+        .ok_or("missing resource row")?;
+    let finding_identity = missing_identity_batch
+        .finding_rows()
+        .next()
+        .ok_or("missing finding row")?;
     assert_eq!(resource_identity.account_id(), "123456789012");
     assert_eq!(resource_identity.region(), "us-east-1");
     assert_eq!(resource_identity.kind(), "AWS::EC2::Instance");
     assert_eq!(resource_identity.id(), "i-0abc1234");
     assert_eq!(finding_identity.resource_account_id(), "123456789012");
-    assert_eq!(finding_identity.resource_region(), resource_identity.region());
+    assert_eq!(
+        finding_identity.resource_region(),
+        resource_identity.region()
+    );
     assert_eq!(finding_identity.resource_kind(), resource_identity.kind());
     assert_eq!(finding_identity.resource_id(), resource_identity.id());
     assert_eq!(resource_identity.resource(), finding_identity.resource());
-    assert_eq!(prepare_report_with_resource_metadata(&view, &bad_identity), Err(SchemaError::ResourceMetadataMismatch));
+    assert_eq!(
+        prepare_report_with_resource_metadata(&view, &bad_identity),
+        Err(SchemaError::ResourceMetadataMismatch)
+    );
     let missing_identity_plan = prepare_report_with_resource_metadata(&view, &missing_identity)?;
-    assert_eq!(stat(&missing_identity_plan, SchemaFamily::Resource, "resource.account_id").map(|row| (row.known_rows(), row.null_rows())), Some((3, 0)));
+    assert_eq!(
+        stat(
+            &missing_identity_plan,
+            SchemaFamily::Resource,
+            "resource.account_id"
+        )
+        .map(|row| (row.known_rows(), row.null_rows())),
+        Some((3, 0))
+    );
     assert_plan_statistics(&baseline);
     let metadata = valid_metadata(&keys);
     assert_projected_resource_metadata(&view, &keys, &metadata)?;
     let recovered = prepare_report_with_resource_metadata(&view, &metadata)?;
-    assert_eq!(stat(&recovered, SchemaFamily::Resource, "ownership.owner").map(|row| (row.known_rows(), row.null_rows())), Some((2, 1)));
-    assert_eq!(stat(&recovered, SchemaFamily::Resource, "lifecycle.status").map(|row| (row.known_rows(), row.null_rows())), Some((2, 1)));
-    assert_eq!(stat(&recovered, SchemaFamily::Resource, "lifecycle.observed_at_ms").map(|row| (row.known_rows(), row.null_rows())), Some((2, 1)));
-    assert_eq!(stat(&recovered, SchemaFamily::Finding, "finding.resource_account_id").map(|row| (row.known_rows(), row.null_rows())), Some((2, 0)));
+    assert_eq!(
+        stat(&recovered, SchemaFamily::Resource, "ownership.owner")
+            .map(|row| (row.known_rows(), row.null_rows())),
+        Some((2, 1))
+    );
+    assert_eq!(
+        stat(&recovered, SchemaFamily::Resource, "lifecycle.status")
+            .map(|row| (row.known_rows(), row.null_rows())),
+        Some((2, 1))
+    );
+    assert_eq!(
+        stat(
+            &recovered,
+            SchemaFamily::Resource,
+            "lifecycle.observed_at_ms"
+        )
+        .map(|row| (row.known_rows(), row.null_rows())),
+        Some((2, 1))
+    );
+    assert_eq!(
+        stat(
+            &recovered,
+            SchemaFamily::Finding,
+            "finding.resource_account_id"
+        )
+        .map(|row| (row.known_rows(), row.null_rows())),
+        Some((2, 0))
+    );
     Ok(())
 }
 
 #[test]
-fn public_projection_accepts_exact_batch_limit_and_rejects_one_over() -> Result<(), Box<dyn Error>> {
+fn public_projection_accepts_exact_batch_limit_and_rejects_one_over() -> Result<(), Box<dyn Error>>
+{
     let exact_keys = resource_keys(MAX_PARQUET_BATCH_ROWS)?;
     let exact_view = bounded_resource_view(&exact_keys)?;
     let exact_batch = project_view(&exact_view)?;
@@ -638,9 +973,12 @@ fn empty_view_keeps_declared_schemas_and_zero_row_statistics() -> Result<(), Box
         assert_eq!(batch.schema(family), CURRENT_PARQUET_SCHEMA.schema(family));
         assert_eq!(plan.statistics(family).row_count(), 0);
         assert_eq!(plan.schema(family), CURRENT_PARQUET_SCHEMA.schema(family));
-        assert!(plan.statistics(family).columns().iter().all(|column| {
-            column.known_rows() == 0 && column.null_rows() == 0
-        }));
+        assert!(
+            plan.statistics(family)
+                .columns()
+                .iter()
+                .all(|column| { column.known_rows() == 0 && column.null_rows() == 0 })
+        );
     }
     assert!(batch.resource_rows().next().is_none());
     assert!(batch.finding_rows().next().is_none());

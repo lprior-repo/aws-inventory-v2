@@ -1,8 +1,8 @@
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
+use self::verified_checksum::VerifiedShardChecksum;
 use crate::finance::cur_line::BillingPeriod;
 use crate::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow, Cur2Line, adapt_cur2_rows};
-use self::verified_checksum::VerifiedShardChecksum;
 use crate::prices::p01::{Currency, Money, PriceError};
 use std::cmp::Ordering;
 use thiserror::Error;
@@ -44,8 +44,9 @@ pub enum BillSourceIdentity {
 impl BillSourceIdentity {
     pub const fn checksum(self) -> [u8; 32] {
         match self {
-            Self::ManifestContentChecksum(checksum)
-            | Self::NormalizedRowsFallback(checksum) => checksum,
+            Self::ManifestContentChecksum(checksum) | Self::NormalizedRowsFallback(checksum) => {
+                checksum
+            }
         }
     }
 }
@@ -117,7 +118,9 @@ impl<'rows, 'data> BillFile<'rows, 'data> {
         Self::ingest_with_source_identity(
             file_id,
             candidate_rows,
-            Some(BillSourceIdentity::ManifestContentChecksum(verified_checksum.checksum())),
+            Some(BillSourceIdentity::ManifestContentChecksum(
+                verified_checksum.checksum(),
+            )),
         )
     }
 
@@ -135,7 +138,10 @@ impl<'rows, 'data> BillFile<'rows, 'data> {
             Some(identity) => (identity, source_identity::source_rows(file_id, &lines)?),
             None => {
                 let (checksum, row_numbers) = source_identity::fingerprints(file_id, &lines)?;
-                (BillSourceIdentity::NormalizedRowsFallback(checksum), row_numbers)
+                (
+                    BillSourceIdentity::NormalizedRowsFallback(checksum),
+                    row_numbers,
+                )
             }
         };
         Ok(Self {
@@ -797,7 +803,10 @@ fn preflight_files<'rows, 'data>(
         };
         validate_file_id(file.file_id)?;
         if file.input_line_count == 0
-            && !matches!(file.source_identity, BillSourceIdentity::ManifestContentChecksum(_))
+            && !matches!(
+                file.source_identity,
+                BillSourceIdentity::ManifestContentChecksum(_)
+            )
         {
             return Err(BillError::UnauthenticatedEmptyFile { file_index: index });
         }
@@ -1087,7 +1096,8 @@ fn aggregate_contributions<'rows, 'data>(
             assert(key.currency == charges.denomination());
             assert(key.currency == credits.denomination());
         }
-        let total = publish_total(key, charges, credits, start, end).map_err(|e| BillError::Amount(e))?;
+        let total =
+            publish_total(key, charges, credits, start, end).map_err(|e| BillError::Amount(e))?;
         totals.push(total);
     }
     Ok(BillReconciliation {
@@ -1531,4 +1541,3 @@ mod tests {
         ));
     }
 }
-

@@ -44,7 +44,8 @@ impl RegionalStack {
         let binary = inventory_harness::e2e::stack::binary(
             "INVENTORY_EMULATOR_BINARY",
             ".local/runtime/unpacked/opt/aws-emulator/bin/aws-emulator",
-        ).map_err(text)?;
+        )
+        .map_err(text)?;
         let enabled = match stack.enabled_regions().await.map_err(text) {
             Ok(regions) => regions,
             Err(error) => return Err(error),
@@ -64,29 +65,23 @@ impl RegionalStack {
                     Err(cleanup) => Err(format!("{error}; cleanup: {cleanup}")),
                 };
             }
-            let emulator = match inventory_harness::emulator::Emulator::start(
-                &binary,
-                &directory,
-                900,
-            ) {
-                Ok(emulator) => emulator,
-                Err(error) => {
-                    let cleanup = stop_regional(&mut started);
-                    return match cleanup {
-                        Ok(()) => Err(text(error)),
-                        Err(cleanup) => Err(format!("{}; cleanup: {cleanup}", text(error))),
-                    };
-                }
-            };
+            let emulator =
+                match inventory_harness::emulator::Emulator::start(&binary, &directory, 900) {
+                    Ok(emulator) => emulator,
+                    Err(error) => {
+                        let cleanup = stop_regional(&mut started);
+                        return match cleanup {
+                            Ok(()) => Err(text(error)),
+                            Err(cleanup) => Err(format!("{}; cleanup: {cleanup}", text(error))),
+                        };
+                    }
+                };
             started.push((region, emulator));
         }
         Ok(Self { regions: started })
     }
 }
-fn regional_routes(
-    stack: &Stack,
-    regional: &RegionalStack,
-) -> Vec<proxy::RegionUpstream> {
+fn regional_routes(stack: &Stack, regional: &RegionalStack) -> Vec<proxy::RegionUpstream> {
     std::iter::once({
         let home = stack.emulator();
         proxy::RegionUpstream {
@@ -96,14 +91,17 @@ fn regional_routes(
             credentials: home.credentials().to_owned(),
         }
     })
-    .chain(regional.regions.iter().map(|(region, emulator)| {
-        proxy::RegionUpstream {
-            region: region.clone(),
-            endpoint: emulator.endpoint().to_owned(),
-            ca: emulator.ca_bundle().to_owned(),
-            credentials: emulator.credentials().to_owned(),
-        }
-    }))
+    .chain(
+        regional
+            .regions
+            .iter()
+            .map(|(region, emulator)| proxy::RegionUpstream {
+                region: region.clone(),
+                endpoint: emulator.endpoint().to_owned(),
+                ca: emulator.ca_bundle().to_owned(),
+                credentials: emulator.credentials().to_owned(),
+            }),
+    )
     .collect()
 }
 
@@ -126,7 +124,6 @@ fn stop_regional(
         _ => Err(failures.join("; ")),
     }
 }
-
 
 struct Run {
     sample: table::Sample,
@@ -300,7 +297,9 @@ async fn collect_regional_baseline(
 ) -> Result<(), String> {
     let regional = RegionalStack::start(stack, &work.join("baseline-regional-emulators")).await?;
     let upstreams = regional_routes(stack, &regional);
-    let spec = args.proxy.ok_or("strict regional baseline requires proxy settings")?;
+    let spec = args
+        .proxy
+        .ok_or("strict regional baseline requires proxy settings")?;
     let result = proxy::collect_regional(
         &upstreams,
         "us-east-1",
@@ -308,14 +307,8 @@ async fn collect_regional_baseline(
         &work.join("baseline-regional-proxy"),
         async |fronts, route_file| {
             let home = fronts.first().ok_or("home regional proxy missing")?;
-            let command = collector_command(
-                args,
-                plan,
-                stack,
-                database,
-                Some(home),
-                Some(route_file),
-            );
+            let command =
+                collector_command(args, plan, stack, database, Some(home), Some(route_file));
             collector::sweep_target(
                 command,
                 &work.join("baseline.log"),
@@ -350,24 +343,33 @@ impl Session<'_> {
             &self.args.services,
             runs.iter().map(|run| run.cold_scope_coverage.is_ok()),
         );
-        let cold_scope_coverage = if self.args.profile != args::Profile::Full
-            || !self.args.services.is_empty()
-        {
-            "not applicable".to_owned()
-        } else {
-            runs.iter()
-                .find_map(|run| run.cold_scope_coverage.as_ref().err())
-                .map_or_else(
-                    || "verified".to_owned(),
-                    |error| format!("unverified: {}", error.chars().take(512).collect::<String>()),
-                )
-        };
+        let cold_scope_coverage =
+            if self.args.profile != args::Profile::Full || !self.args.services.is_empty() {
+                "not applicable".to_owned()
+            } else {
+                runs.iter()
+                    .find_map(|run| run.cold_scope_coverage.as_ref().err())
+                    .map_or_else(
+                        || "verified".to_owned(),
+                        |error| {
+                            format!(
+                                "unverified: {}",
+                                error.chars().take(512).collect::<String>()
+                            )
+                        },
+                    )
+            };
         let cold_parity = runs
             .iter()
             .find_map(|run| run.cold_parity.as_ref().err())
             .map_or_else(
                 || "verified".to_owned(),
-                |error| format!("unverified: {}", error.chars().take(512).collect::<String>()),
+                |error| {
+                    format!(
+                        "unverified: {}",
+                        error.chars().take(512).collect::<String>()
+                    )
+                },
             );
         let cold_parity_passed = runs.iter().all(|run| run.cold_parity.is_ok());
         let applicable_parity_passed = runs.iter().all(|run| run.applicable_parity.is_ok());
@@ -376,7 +378,12 @@ impl Session<'_> {
             .find_map(|run| run.warm_edge_parity.as_ref().err())
             .map_or_else(
                 || "verified".to_owned(),
-                |error| format!("unverified: {}", error.chars().take(512).collect::<String>()),
+                |error| {
+                    format!(
+                        "unverified: {}",
+                        error.chars().take(512).collect::<String>()
+                    )
+                },
             );
         let seed_parity = runs
             .iter()
@@ -536,13 +543,21 @@ impl Session<'_> {
         let after_cold = server::counters(connection).await?;
         let cold_database_bytes = server::database_bytes(connection).await?;
         let (cold_sweep, cold_scope_coverage) = self
-            .verify_cold_sweep(database, Some(pristine), &cold.lines.enabled_regions, cold.lines.child_scope_census)
+            .verify_cold_sweep(
+                database,
+                Some(pristine),
+                &cold.lines.enabled_regions,
+                cold.lines.child_scope_census,
+            )
             .await;
         let before_warm = server::counters(connection).await?;
         let (warm, _) = self.collect(database, index, "warm").await?;
         let warm_counters = server::counters(connection).await?.since(before_warm)?;
         let (warm_identity_parity, warm_edge_parity) = match cold_sweep.as_ref() {
-            Ok(cold_sweep) => match self.verify_sweep_parts(database, Some(cold_sweep), None).await {
+            Ok(cold_sweep) => match self
+                .verify_sweep_parts(database, Some(cold_sweep), None)
+                .await
+            {
                 Ok((_, identity_parity, edge_parity)) => (identity_parity, edge_parity),
                 Err(error) => (
                     Err(error.clone()),
@@ -550,7 +565,9 @@ impl Session<'_> {
                 ),
             },
             Err(error) => (
-                Err(format!("cold sweep evidence could not be verified: {error}")),
+                Err(format!(
+                    "cold sweep evidence could not be verified: {error}"
+                )),
                 Err("warm edge check not completed because cold evidence was unavailable".into()),
             ),
         };
@@ -570,10 +587,7 @@ impl Session<'_> {
             "collector.synchronous_commit_source".into(),
             writer_sync_commit_source.into(),
         ));
-        let cold_parity = cold_sweep
-            .as_ref()
-            .map(|_| ())
-            .map_err(ToString::to_string);
+        let cold_parity = cold_sweep.as_ref().map(|_| ()).map_err(ToString::to_string);
         let applicable_parity = cold_sweep
             .as_ref()
             .map(|_| ())
@@ -617,7 +631,12 @@ impl Session<'_> {
     ) -> (Result<String, String>, Result<(), String>) {
         let sweep = self.verify_sweep(database, None, pristine).await;
         let coverage = self
-            .verify_cold_scope_coverage(database, sweep.as_ref().ok().map(String::as_str), enabled_regions, child_census)
+            .verify_cold_scope_coverage(
+                database,
+                sweep.as_ref().ok().map(String::as_str),
+                enabled_regions,
+                child_census,
+            )
             .await;
         (sweep, coverage)
     }
@@ -634,17 +653,15 @@ impl Session<'_> {
         }
         let sweep = cold_sweep.ok_or("cold sweep evidence could not be verified")?;
         self.coverage
-            .verify_scope_coverage_for_sweep(
-                e2e::verify::SweepCoverageInput {
-                    database: database.url(),
-                    work: self.work,
-                    oracle: &self.work.join("oracle.tsv"),
-                    home_region: "us-east-1",
-                    sweep,
-                    enabled_regions,
-                    reported_child_census: child_census,
-                },
-            )
+            .verify_scope_coverage_for_sweep(e2e::verify::SweepCoverageInput {
+                database: database.url(),
+                work: self.work,
+                oracle: &self.work.join("oracle.tsv"),
+                home_region: "us-east-1",
+                sweep,
+                enabled_regions,
+                reported_child_census: child_census,
+            })
             .await
             .map_err(text)
     }
@@ -655,8 +672,9 @@ impl Session<'_> {
         previous_sweep: Option<&str>,
         pristine: Option<e2e::verify::PristineDatabase<'_>>,
     ) -> Result<String, String> {
-        let (sweep, identity, edges) =
-            self.verify_sweep_parts(database, previous_sweep, pristine).await?;
+        let (sweep, identity, edges) = self
+            .verify_sweep_parts(database, previous_sweep, pristine)
+            .await?;
         identity?;
         edges?;
         Ok(sweep)
@@ -700,7 +718,10 @@ impl Session<'_> {
                 Ok(e2e::verify::EdgeEvidence::Unavailable(message)) => (Ok(()), Err(message)),
                 Err(error) => (
                     Err(text(error)),
-                    Err("warm edge evidence unavailable because sweep identities were not verified".into()),
+                    Err(
+                        "warm edge evidence unavailable because sweep identities were not verified"
+                            .into(),
+                    ),
                 ),
             },
         };
@@ -746,9 +767,11 @@ impl Session<'_> {
                             &log,
                             self.cancel,
                             self.args.performance_gate && phase == "cold",
-                        ).await
+                        )
+                        .await
                     },
-                ).await;
+                )
+                .await;
                 let cleanup = regional.finish();
                 combine(regional_outcome, cleanup)
             }
@@ -1043,21 +1066,31 @@ mod regional_baseline_command_tests {
     use super::*;
 
     #[test]
-    fn strict_baseline_uses_same_regional_proxy_path_and_diagnostics_stay_single_home() -> Result<(), String> {
+    fn strict_baseline_uses_same_regional_proxy_path_and_diagnostics_stay_single_home()
+    -> Result<(), String> {
         let strict = args::parse(
             &mut [
-                "--collector".to_owned(), "collector".to_owned(),
-                "--profile".to_owned(), "full".to_owned(),
-                "--proxy".to_owned(), "latency_ms=0,rps=2".to_owned(),
-                "--gate".to_owned(), "performance".to_owned(),
-            ].into_iter(),
+                "--collector".to_owned(),
+                "collector".to_owned(),
+                "--profile".to_owned(),
+                "full".to_owned(),
+                "--proxy".to_owned(),
+                "latency_ms=0,rps=2".to_owned(),
+                "--gate".to_owned(),
+                "performance".to_owned(),
+            ]
+            .into_iter(),
         )?;
         let diagnostic = args::parse(
             &mut [
-                "--collector".to_owned(), "collector".to_owned(),
-                "--profile".to_owned(), "full".to_owned(),
-                "--proxy".to_owned(), "latency_ms=0,rps=2".to_owned(),
-            ].into_iter(),
+                "--collector".to_owned(),
+                "collector".to_owned(),
+                "--profile".to_owned(),
+                "full".to_owned(),
+                "--proxy".to_owned(),
+                "latency_ms=0,rps=2".to_owned(),
+            ]
+            .into_iter(),
         )?;
         assert!(uses_regional_emulators(&strict));
         assert!(!uses_regional_emulators(&diagnostic));
@@ -1091,7 +1124,10 @@ fn collector_command(
     if let Some(routes) = regional_routes {
         command.arg("--regional-emulators").arg(routes);
     } else {
-        command.args(["--endpoint", endpoint]).arg("--ca-bundle").arg(ca);
+        command
+            .args(["--endpoint", endpoint])
+            .arg("--ca-bundle")
+            .arg(ca);
     }
     if !args.database_only {
         command.args([

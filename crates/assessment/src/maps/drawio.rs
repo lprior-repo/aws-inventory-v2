@@ -46,13 +46,19 @@ impl Default for RenderLimits {
 pub enum RenderError {
     #[cfg_attr(not(inventory_verus), error("draw.io layout rejected: {0}"))]
     Layout(#[cfg_attr(not(inventory_verus), source)] LayoutError),
-    #[cfg_attr(not(inventory_verus), error("draw.io output contains an XML-invalid character"))]
+    #[cfg_attr(
+        not(inventory_verus),
+        error("draw.io output contains an XML-invalid character")
+    )]
     InvalidXmlCharacter,
     #[cfg_attr(not(inventory_verus), error("draw.io render allocation failed"))]
     Allocation,
     #[cfg_attr(not(inventory_verus), error("draw.io render budget rejected: {0}"))]
     Budget(#[cfg_attr(not(inventory_verus), source)] BudgetError),
-    #[cfg_attr(not(inventory_verus), error("draw.io output requires {estimate} bytes; limit is {limit}"))]
+    #[cfg_attr(
+        not(inventory_verus),
+        error("draw.io output requires {estimate} bytes; limit is {limit}")
+    )]
     OutputLimitExceeded { estimate: usize, limit: usize },
 }
 
@@ -68,7 +74,9 @@ fn identity_fields(key: &ResourceKey) -> [&str; 4] {
 #[cfg_attr(flux, flux::sig(fn(value: &str) -> bool))]
 #[cfg_attr(inventory_verus, verus_verify)]
 fn valid_xml_characters(value: &str) -> bool {
-    value.chars().all(|character| decision::xml_character_admitted(u32::from(character)))
+    value
+        .chars()
+        .all(|character| decision::xml_character_admitted(u32::from(character)))
 }
 
 #[cfg_attr(flux, flux::sig(fn(total: &mut usize, value: &str, limit: usize) -> Result<(), RenderError>))]
@@ -142,7 +150,12 @@ fn target_fields<'a>(edge: &ReferenceOutcome<'a>) -> [&'a str; 4] {
     ]
 }
 fn endpoint_fields(endpoint: Endpoint<'_>) -> [&str; 4] {
-    [endpoint.account(), endpoint.region(), endpoint.kind(), endpoint.id()]
+    [
+        endpoint.account(),
+        endpoint.region(),
+        endpoint.kind(),
+        endpoint.id(),
+    ]
 }
 fn stable_hash_text(hash: &mut Sha256, value: &str) -> Result<(), RenderError> {
     let length = u64::try_from(value.len())
@@ -153,8 +166,8 @@ fn stable_hash_text(hash: &mut Sha256, value: &str) -> Result<(), RenderError> {
 }
 
 fn stable_hash_sequence(hash: &mut Sha256, count: usize) -> Result<(), RenderError> {
-    let count = u64::try_from(count)
-        .map_err(|_| RenderError::Budget(BudgetError::ArithmeticOverflow))?;
+    let count =
+        u64::try_from(count).map_err(|_| RenderError::Budget(BudgetError::ArithmeticOverflow))?;
     hash.update(count.to_be_bytes());
     Ok(())
 }
@@ -250,7 +263,10 @@ struct MeasuredWriter<'a, W> {
 
 impl<W: std::fmt::Write> std::fmt::Write for MeasuredWriter<'_, W> {
     fn write_str(&mut self, value: &str) -> std::fmt::Result {
-        let length = self.length.checked_add(value.len()).ok_or(std::fmt::Error)?;
+        let length = self
+            .length
+            .checked_add(value.len())
+            .ok_or(std::fmt::Error)?;
         self.output.write_str(value)?;
         self.length = length;
         Ok(())
@@ -321,16 +337,17 @@ fn write_identity_fields(
         });
     }
     let mut measured = MeasuredWriter { output, length: 0 };
-    measured.write_str(prefix).map_err(|_| RenderError::Allocation)?;
+    measured
+        .write_str(prefix)
+        .map_err(|_| RenderError::Allocation)?;
     for field in fields {
         let component_size = decision::identity_component_size(field.len())
             .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
-        let total_size = decision::checked_identity_end_from_component(
-            measured.length,
-            component_size,
-        )
-        .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
-        let component_size = total_size.checked_sub(measured.length)
+        let total_size =
+            decision::checked_identity_end_from_component(measured.length, component_size)
+                .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
+        let component_size = total_size
+            .checked_sub(measured.length)
             .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
         if !decision::output_admitted(total_size, MAX_DRAWIO_OUTPUT_BYTES) {
             return Err(RenderError::OutputLimitExceeded {
@@ -342,16 +359,27 @@ fn write_identity_fields(
         for position in 0..decision::IDENTITY_LENGTH_DIGITS {
             let digit = decision::identity_length_hex_digit(field.len(), position)
                 .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?;
-            measured.write_char(char::from(digit)).map_err(|_| RenderError::Allocation)?;
+            measured
+                .write_char(char::from(digit))
+                .map_err(|_| RenderError::Allocation)?;
         }
-        measured.write_char(':').map_err(|_| RenderError::Allocation)?;
+        measured
+            .write_char(':')
+            .map_err(|_| RenderError::Allocation)?;
         for byte in field.bytes() {
             let (high, low) = decision::hexadecimal_byte_digits(byte);
-            measured.write_char(char::from(high)).map_err(|_| RenderError::Allocation)?;
-            measured.write_char(char::from(low)).map_err(|_| RenderError::Allocation)?;
+            measured
+                .write_char(char::from(high))
+                .map_err(|_| RenderError::Allocation)?;
+            measured
+                .write_char(char::from(low))
+                .map_err(|_| RenderError::Allocation)?;
         }
-        if measured.length.checked_sub(before)
-            .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))? != component_size
+        if measured
+            .length
+            .checked_sub(before)
+            .ok_or(RenderError::Budget(BudgetError::ArithmeticOverflow))?
+            != component_size
         {
             return Err(RenderError::Budget(BudgetError::ArithmeticOverflow));
         }
@@ -444,12 +472,12 @@ fn write_edge_endpoints(
     output
         .write_str("\" edge=\"1\" parent=\"1\" source=\"")
         .map_err(|_| RenderError::Allocation)?;
-    let observed_target_fields = route.destination().map(|target| identity_fields(target.node()));
-    let endpoints = decision::directed_endpoints(
-        Some(identity_fields(source)),
-        observed_target_fields,
-    )
-    .ok_or(RenderError::Layout(LayoutError::GraphRejected))?;
+    let observed_target_fields = route
+        .destination()
+        .map(|target| identity_fields(target.node()));
+    let endpoints =
+        decision::directed_endpoints(Some(identity_fields(source)), observed_target_fields)
+            .ok_or(RenderError::Layout(LayoutError::GraphRejected))?;
     write_identity_fields(output, "n", endpoints.source)?;
     if let Some(target_identity) = endpoints.target {
         output
@@ -458,15 +486,21 @@ fn write_edge_endpoints(
         write_identity_fields(output, "n", target_identity)
     } else {
         output
-        .write_str("\" targetAccount=\"")
-        .map_err(|_| RenderError::Allocation)?;
+            .write_str("\" targetAccount=\"")
+            .map_err(|_| RenderError::Allocation)?;
         let fields = target_fields(route.edge());
         write_escaped(output, fields[0])?;
-        output.write_str("\" targetRegion=\"").map_err(|_| RenderError::Allocation)?;
+        output
+            .write_str("\" targetRegion=\"")
+            .map_err(|_| RenderError::Allocation)?;
         write_escaped(output, fields[1])?;
-        output.write_str("\" targetKind=\"").map_err(|_| RenderError::Allocation)?;
+        output
+            .write_str("\" targetKind=\"")
+            .map_err(|_| RenderError::Allocation)?;
         write_escaped(output, fields[2])?;
-        output.write_str("\" targetValue=\"").map_err(|_| RenderError::Allocation)?;
+        output
+            .write_str("\" targetValue=\"")
+            .map_err(|_| RenderError::Allocation)?;
         write_escaped(output, fields[3])?;
         Ok(())
     }
@@ -480,7 +514,9 @@ fn write_edge_candidates(
         for (index, candidate) in candidates.iter().enumerate() {
             write!(output, " candidate{index}=\"").map_err(|_| RenderError::Allocation)?;
             write_identity_fields(output, "n", endpoint_fields(*candidate))?;
-            output.write_char('"').map_err(|_| RenderError::Allocation)?;
+            output
+                .write_char('"')
+                .map_err(|_| RenderError::Allocation)?;
         }
     }
     Ok(())
@@ -495,23 +531,34 @@ fn write_edge(
     let Some(source) = route.source() else {
         return Err(RenderError::Layout(LayoutError::GraphRejected));
     };
-    output.write_str("<mxCell id=\"e").map_err(|_| RenderError::Allocation)?;
+    output
+        .write_str("<mxCell id=\"e")
+        .map_err(|_| RenderError::Allocation)?;
     for byte in &edge_digest {
         write!(output, "{byte:02x}").map_err(|_| RenderError::Allocation)?;
     }
     if duplicate_id > 0 {
         write!(output, "-{duplicate_id}").map_err(|_| RenderError::Allocation)?;
     }
-    output.write_str("\" value=\"").map_err(|_| RenderError::Allocation)?;
+    output
+        .write_str("\" value=\"")
+        .map_err(|_| RenderError::Allocation)?;
     write_escaped(output, route.edge().relation())?;
     write_edge_endpoints(output, &route, source.node())?;
-    write!(output, "\" resolution=\"{}\" provenance=\"{}\"", resolution_text(route.edge()), route.edge().provenance().as_str())
-        .map_err(|_| RenderError::Allocation)?;
+    write!(
+        output,
+        "\" resolution=\"{}\" provenance=\"{}\"",
+        resolution_text(route.edge()),
+        route.edge().provenance().as_str()
+    )
+    .map_err(|_| RenderError::Allocation)?;
     write_edge_candidates(output, route.edge())?;
     for (index, key) in route.edge().evidence_keys().iter().enumerate() {
         write!(output, " evidenceKey{index}=\"").map_err(|_| RenderError::Allocation)?;
         write_escaped(output, key)?;
-        output.write_char('"').map_err(|_| RenderError::Allocation)?;
+        output
+            .write_char('"')
+            .map_err(|_| RenderError::Allocation)?;
     }
     output
         .write_str("><mxGeometry relative=\"1\" as=\"geometry\"/></mxCell>")

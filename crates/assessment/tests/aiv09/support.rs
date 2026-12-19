@@ -25,7 +25,9 @@ pub(crate) fn verified_relation<'a>(
         &[to.kind()],
     )?;
     let observation = reference_records::observation_for_endpoint(to, &target)?;
-    let context = [inventory_assessment::snapshot::s05::BoundContext::new(&observation)?];
+    let context = [inventory_assessment::snapshot::s05::BoundContext::new(
+        &observation,
+    )?];
     let target_entry = EndpointEvidence::new(&observation, &context);
     let source_record = reference_records::record_for_term(
         RelationTargetMode::SelectedRootText,

@@ -1,11 +1,11 @@
 mod decision;
 
+use super::s02::SweepSnapshot;
 use super::s04::{TagHistory, TagPair};
 use decision::{EvidenceCoverage, EvidenceSelection, ProvenancedObservation, Source};
 use inventory_core::inventory::{ResourceId, TagCoverage, TagObservation, TagSource};
-use super::s02::SweepSnapshot;
-use std::sync::Arc;
 use inventory_engine::inventory::{CommitResult, InventoryStore, PageCommit, StoreError};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum TagReconcileError {
@@ -134,8 +134,6 @@ impl<'a> SweepTagHistory<'a> {
     }
 }
 
-
-
 pub struct ReconciledPageCommit<'h> {
     page: PageCommit,
     evidence: Vec<SweepTagHistory<'h>>,
@@ -203,7 +201,10 @@ fn project_page_tag_group(
     }
     let listing = select_listing(page_listing, page.observed_at_ms, sweep_id);
     let Some(listing) = listing else {
-        if group.iter().any(|observation| observation.source() == TagSource::Dedicated) {
+        if group
+            .iter()
+            .any(|observation| observation.source() == TagSource::Dedicated)
+        {
             return Err(TagReconcileError::InvalidListingSource);
         }
         output.extend(group.iter().cloned());
@@ -223,18 +224,22 @@ fn project_page_tag_group(
                 TagSource::Inline => listing.sweep_id,
                 TagSource::Dedicated => detail.sweep_id,
             };
-            output.push(selected.with_observed_sweep(
-                inventory_core::inventory::ResourceId::parse(sweep_id)
-                    .map_err(|_| TagReconcileError::InvalidHistory)?,
-            ));
+            output.push(
+                selected.with_observed_sweep(
+                    inventory_core::inventory::ResourceId::parse(sweep_id)
+                        .map_err(|_| TagReconcileError::InvalidHistory)?,
+                ),
+            );
         }
         None => output.push(
             listing
                 .observation
                 .with_observed_at_ms(listing.observed_at_ms)
                 .map_err(|_| TagReconcileError::InvalidHistory)?
-                .with_observed_sweep(inventory_core::inventory::ResourceId::parse(listing.sweep_id)
-                    .map_err(|_| TagReconcileError::InvalidHistory)?),
+                .with_observed_sweep(
+                    inventory_core::inventory::ResourceId::parse(listing.sweep_id)
+                        .map_err(|_| TagReconcileError::InvalidHistory)?,
+                ),
         ),
     }
     Ok(())
@@ -298,7 +303,10 @@ fn choose_equal_time<'a>(
     if current.sweep_id == candidate.sweep_id && current.observation == candidate.observation {
         return Ok(Some(current));
     }
-    match (current.sweep_id == page_sweep, candidate.sweep_id == page_sweep) {
+    match (
+        current.sweep_id == page_sweep,
+        candidate.sweep_id == page_sweep,
+    ) {
         (true, false) => Ok(Some(current)),
         (false, true) => Ok(Some(candidate)),
         _ => Err(TagReconcileError::InvalidHistory),
@@ -317,9 +325,10 @@ fn select_detail<'a>(
         observed_at_ms: observation.observed_at_ms().unwrap_or(page_at_ms),
         sweep_id: page_sweep,
     });
-    for history in evidence.iter().filter(|candidate| {
-        candidate.history().resource() == listing.observation.resource()
-    }) {
+    for history in evidence
+        .iter()
+        .filter(|candidate| candidate.history().resource() == listing.observation.resource())
+    {
         if history.history().source() != TagSource::Dedicated {
             continue;
         }
@@ -378,8 +387,8 @@ fn reconcile_pair(
         TagSource::Inline => (listing.observed_at_ms, listing.sweep_id),
         TagSource::Dedicated => (dedicated.observed_at_ms, dedicated.sweep_id),
     };
-    let observed_sweep = ResourceId::parse(observed_sweep)
-        .map_err(|_| TagReconcileError::InvalidHistory)?;
+    let observed_sweep =
+        ResourceId::parse(observed_sweep).map_err(|_| TagReconcileError::InvalidHistory)?;
     Ok(observation
         .with_observed_at_ms(observed_at_ms)
         .map_err(|_| TagReconcileError::InvalidHistory)?
@@ -392,10 +401,10 @@ fn reconcile_histories(
 ) -> Result<TagReconciliation, TagReconcileError> {
     let listing_history = tag_history(&listing.observation, listing.observed_at_ms)?;
     let dedicated_history = tag_history(&dedicated.observation, dedicated.observed_at_ms)?;
-    let listing_sweep = ResourceId::parse(listing.sweep_id)
-        .map_err(|_| TagReconcileError::InvalidHistory)?;
-    let dedicated_sweep = ResourceId::parse(dedicated.sweep_id)
-        .map_err(|_| TagReconcileError::InvalidHistory)?;
+    let listing_sweep =
+        ResourceId::parse(listing.sweep_id).map_err(|_| TagReconcileError::InvalidHistory)?;
+    let dedicated_sweep =
+        ResourceId::parse(dedicated.sweep_id).map_err(|_| TagReconcileError::InvalidHistory)?;
     let result = reconcile_snapshot_history(
         &listing_history,
         &listing_sweep,
@@ -454,15 +463,21 @@ pub(super) fn history_reconciliation_observation(
 ) -> Result<TagReconciliation, TagReconcileError> {
     match result {
         CanonicalTagHistory::Published(history) => Ok(decision::TagReconciliation::Published(
-            history.observation().map_err(|_| TagReconcileError::InvalidHistory)?,
+            history
+                .observation()
+                .map_err(|_| TagReconcileError::InvalidHistory)?,
         )),
-        CanonicalTagHistory::Preserved { previous, .. } => Ok(
-            decision::TagReconciliation::Preserved(
-                previous.observation().map_err(|_| TagReconcileError::InvalidHistory)?,
-            ),
-        ),
+        CanonicalTagHistory::Preserved { previous, .. } => {
+            Ok(decision::TagReconciliation::Preserved(
+                previous
+                    .observation()
+                    .map_err(|_| TagReconcileError::InvalidHistory)?,
+            ))
+        }
         CanonicalTagHistory::Denied(history) => Ok(decision::TagReconciliation::Denied(
-            history.observation().map_err(|_| TagReconcileError::InvalidHistory)?,
+            history
+                .observation()
+                .map_err(|_| TagReconcileError::InvalidHistory)?,
         )),
     }
 }

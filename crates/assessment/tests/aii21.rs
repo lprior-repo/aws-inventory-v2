@@ -106,9 +106,7 @@ fn supplied_empty_state_is_complete_but_missing_or_failed_evidence_is_not_empty(
     );
     assert_eq!(
         classify_state_source(StateFileEvidence::Readable(b"{")),
-        TerraformCoverage::Failed(CoverageFailure::InvalidState(
-            TfStateError::MalformedState,
-        )),
+        TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState,)),
     );
 }
 
@@ -184,9 +182,7 @@ fn duplicate_resource_identity_fails_after_success_without_partial_publication()
     }"#;
     assert_eq!(
         classify_state_source(StateFileEvidence::Readable(duplicate)),
-        TerraformCoverage::Failed(CoverageFailure::InvalidState(
-            TfStateError::InvalidIdentity,
-        )),
+        TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::InvalidIdentity,)),
     );
 
     let recovery = br#"{"version":4,"serial":19,"lineage":"recovered-lineage-aii21","resources":[{"mode":"managed","type":"aws_s3_bucket","name":"recovered","provider":"registry.terraform.io/hashicorp/aws","instances":[{"id":"recovered-bucket"}]}]}"#;
@@ -232,9 +228,7 @@ fn malformed_opentofu_version_after_terraform_success_does_not_reuse_prior_state
     let failed = classify_state_source(StateFileEvidence::Readable(malformed_opentofu));
     assert_eq!(
         failed,
-        TerraformCoverage::Failed(CoverageFailure::InvalidState(
-            TfStateError::MalformedState,
-        )),
+        TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState,)),
     );
     assert_ne!(failed, accepted);
 }
@@ -257,9 +251,7 @@ fn malformed_input_after_success_fails_and_a_later_valid_artifact_recovers() {
     let failed = classify_state_source(StateFileEvidence::Readable(partial.as_bytes()));
     assert_eq!(
         failed,
-        TerraformCoverage::Failed(CoverageFailure::InvalidState(
-            TfStateError::MalformedState,
-        )),
+        TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState,)),
     );
     assert!(!format!("{failed:?}").contains(secret));
 

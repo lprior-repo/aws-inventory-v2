@@ -1,6 +1,6 @@
-use super::{MilestoneKind, RdsExposureStatus, RdsExposureUnknownReason, RdsMilestone};
 #[cfg(inventory_verus)]
 use super::{CalendarDate, RdsDeployment, RdsExposure};
+use super::{MilestoneKind, RdsExposureStatus, RdsExposureUnknownReason, RdsMilestone};
 use inventory_core::inventory::ScopeOutcome;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -319,13 +319,9 @@ pub(super) fn report_status(
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (status == RdsExposureStatus::Complete && no_exposures),
 ))]
-pub(super) fn absence_asserted(
-    status: RdsExposureStatus,
-    no_exposures: bool,
-) -> bool {
+pub(super) fn absence_asserted(status: RdsExposureStatus, no_exposures: bool) -> bool {
     match status {
         RdsExposureStatus::Complete => no_exposures,
         RdsExposureStatus::Incomplete | RdsExposureStatus::Unknown => false,
     }
 }
-

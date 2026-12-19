@@ -7,7 +7,10 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Copy)]
 pub(in super::super) enum Item<'a> {
-    Page(&'a BatchCommit, Option<&'a [inventory_core::inventory::ScopeKey]>),
+    Page(
+        &'a BatchCommit,
+        Option<&'a [inventory_core::inventory::ScopeKey]>,
+    ),
     Finish(&'a ScopeFinish),
 }
 
@@ -61,28 +64,32 @@ impl<'a> Item<'a> {
             .then_some((parent, coverage))
     }
 
-    pub fn prepare(
-        self,
-        registry: &SchemaRegistry,
-    ) -> Result<Input<'a>, StoreError> {
+    pub fn prepare(self, registry: &SchemaRegistry) -> Result<Input<'a>, StoreError> {
         let (expected_children, direct) = match self {
             Self::Page(item, Some(expected)) => {
                 crate::inventory::batch::validate_expected_children(&item.page, expected)?;
-                let encoded: BTreeSet<_> = expected.iter()
+                let encoded: BTreeSet<_> = expected
+                    .iter()
                     .map(crate::inventory::work::transitions::encode_scope)
                     .collect::<Result<_, _>>()?;
                 validation::page(registry, &item.page)?;
                 if let Some(keep) = item.keep_ms {
                     crate::inventory::work::keep_interval(keep)?;
                 }
-                (Some(encoded.into_iter().collect()), crate::inventory::commit::edges::references(registry, &item.page)?)
+                (
+                    Some(encoded.into_iter().collect()),
+                    crate::inventory::commit::edges::references(registry, &item.page)?,
+                )
             }
             Self::Page(item, None) => {
                 validation::page(registry, &item.page)?;
                 if let Some(keep) = item.keep_ms {
                     crate::inventory::work::keep_interval(keep)?;
                 }
-                (None, crate::inventory::commit::edges::references(registry, &item.page)?)
+                (
+                    None,
+                    crate::inventory::commit::edges::references(registry, &item.page)?,
+                )
             }
             Self::Finish(item) => {
                 item.validate()?;

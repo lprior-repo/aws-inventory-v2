@@ -296,7 +296,6 @@ impl<'a> BillingPeriod<'a> {
     pub const fn month(self) -> u8 {
         self.month
     }
-
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

@@ -139,11 +139,7 @@ pub(crate) fn observed_data_edge_admitted(
 #[cfg_attr(inventory_verus, verus_spec(classification => ensures
     classification == classify_data_relation_spec(relation, source_store, target_store),
 ))]
-pub(crate) fn classify_data_relation(
-    relation: &str,
-    source_store: bool,
-    target_store: bool,
-) -> u8 {
+pub(crate) fn classify_data_relation(relation: &str, source_store: bool, target_store: bool) -> u8 {
     if is_access_relation(relation) {
         if source_store || target_store {
             ACCESS_RELATION
@@ -160,4 +156,3 @@ pub(crate) fn classify_data_relation(
         0
     }
 }
-

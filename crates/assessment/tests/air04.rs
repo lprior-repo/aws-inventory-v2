@@ -9,9 +9,8 @@ use inventory_assessment::evidence::view::{
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::evidence::{
-    render_evidence_references, render_evidence_report, EvidenceAvailability,
-    EvidenceCoverageScope, EvidenceRenderScope,
-    EvidenceReport, EvidenceResolution,
+    EvidenceAvailability, EvidenceCoverageScope, EvidenceRenderScope, EvidenceReport,
+    EvidenceResolution, render_evidence_references, render_evidence_report,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use proptest::prelude::*;
@@ -53,7 +52,6 @@ fn finding_at(
     };
     Ok((finding, resource))
 }
-
 
 fn stable_id(subject: &'static [u8]) -> Result<StableId, Box<dyn Error>> {
     let reference = EvidenceReference::from_bytes([0; STABLE_ID_BYTES]);
@@ -168,7 +166,10 @@ fn shared_view_consumer_renders_stable_anchor_and_provenance() -> Result<(), Box
     let row = report
         .find_finding_at(finding.observation_key())?
         .ok_or("finding row is missing")?;
-    assert_eq!(report.coverage().scope(), EvidenceCoverageScope::CurrentSectionsOnly);
+    assert_eq!(
+        report.coverage().scope(),
+        EvidenceCoverageScope::CurrentSectionsOnly
+    );
     assert_eq!(report.coverage().historical_sections_omitted(), 0);
     assert_eq!(row.availability(), EvidenceAvailability::Linked);
     assert!(row.has_evidence());
@@ -177,8 +178,14 @@ fn shared_view_consumer_renders_stable_anchor_and_provenance() -> Result<(), Box
     assert_eq!(row.finding_id(), Some(finding.stable_id()));
     assert_eq!(row.observation_key(), Some(finding.observation_key()));
     let link = row.links().first().ok_or("evidence link is missing")?;
-    assert_eq!(link.anchor().reference(), EvidenceReference::from_bytes([1; STABLE_ID_BYTES]));
-    assert_eq!(link.label().reference(), EvidenceReference::from_bytes([1; STABLE_ID_BYTES]));
+    assert_eq!(
+        link.anchor().reference(),
+        EvidenceReference::from_bytes([1; STABLE_ID_BYTES])
+    );
+    assert_eq!(
+        link.label().reference(),
+        EvidenceReference::from_bytes([1; STABLE_ID_BYTES])
+    );
     assert_eq!(link.resolution(), EvidenceResolution::Unresolved);
     let rendered = render_evidence_report(&view, EvidenceRenderScope::Private)?;
     assert!(rendered.contains("[External evidence reference (unresolved) 0](#evidence-0)"));
@@ -190,16 +197,30 @@ fn shared_view_consumer_renders_stable_anchor_and_provenance() -> Result<(), Box
 fn current_coverage_reports_omitted_historical_sections() -> Result<(), Box<dyn Error>> {
     let view = view_with_history()?;
     let report = EvidenceReport::from_view_with_scope(&view, EvidenceRenderScope::Private)?;
-    assert_eq!(report.coverage().scope(), EvidenceCoverageScope::CurrentSectionsOnly);
+    assert_eq!(
+        report.coverage().scope(),
+        EvidenceCoverageScope::CurrentSectionsOnly
+    );
     assert_eq!(report.coverage().historical_sections_omitted(), 1);
     assert_eq!(report.coverage().sections().len(), 1);
-    assert_eq!(report.coverage().sections()[0].status(), SectionStatus::Unknown);
+    assert_eq!(
+        report.coverage().sections()[0].status(),
+        SectionStatus::Unknown
+    );
     assert!(!report.coverage().includes_partial());
     assert!(report.coverage().includes_unknown());
     assert!(!report.coverage().is_complete());
     let rendered = render_evidence_report(&view, EvidenceRenderScope::Private)?;
-    assert!(rendered.lines().any(|line| line == "coverage-scope=current-sections-only"));
-    assert!(rendered.lines().any(|line| line == "historical-sections-omitted=1"));
+    assert!(
+        rendered
+            .lines()
+            .any(|line| line == "coverage-scope=current-sections-only")
+    );
+    assert!(
+        rendered
+            .lines()
+            .any(|line| line == "historical-sections-omitted=1")
+    );
     assert!(!rendered.lines().any(|line| line == "coverage=complete"));
     assert!(rendered.lines().any(|line| line == "coverage=unknown"));
     Ok(())
@@ -208,15 +229,26 @@ fn current_coverage_reports_omitted_historical_sections() -> Result<(), Box<dyn 
 #[test]
 fn withheld_scope_drops_correlatable_identity_and_terminates_rows() -> Result<(), Box<dyn Error>> {
     let reference = EvidenceReference::from_bytes([5; STABLE_ID_BYTES]);
-    let (finding, resource) =
-        finding_at(b"instance-private", reference, b"123456789012", "us-east-1", 4242)?;
+    let (finding, resource) = finding_at(
+        b"instance-private",
+        reference,
+        b"123456789012",
+        "us-east-1",
+        4242,
+    )?;
     let findings = [&finding];
     let resources = [resource];
     let view = view(&findings, &resources)?;
     let report = EvidenceReport::from_view_with_scope(&view, EvidenceRenderScope::Withheld)?;
     let row = report.findings().first().ok_or("withheld row is missing")?;
-    assert_eq!(report.coverage().scope(), EvidenceCoverageScope::CurrentSectionsOnly);
-    assert_eq!(report.coverage().render_scope(), EvidenceRenderScope::Withheld);
+    assert_eq!(
+        report.coverage().scope(),
+        EvidenceCoverageScope::CurrentSectionsOnly
+    );
+    assert_eq!(
+        report.coverage().render_scope(),
+        EvidenceRenderScope::Withheld
+    );
     assert_eq!(row.availability(), EvidenceAvailability::Withheld);
     assert!(row.has_evidence());
     assert!(!row.is_linked());
@@ -226,9 +258,7 @@ fn withheld_scope_drops_correlatable_identity_and_terminates_rows() -> Result<()
     assert!(row.links().is_empty());
     assert_eq!(report.references().count(), 0);
     assert!(report.find_finding(finding.stable_id())?.is_none());
-    assert!(report
-        .find_finding_at(finding.observation_key())?
-        .is_none());
+    assert!(report.find_finding_at(finding.observation_key())?.is_none());
 
     let rendered = render_evidence_report(&view, EvidenceRenderScope::Withheld)?;
     assert!(rendered.ends_with('\n'));
@@ -236,11 +266,23 @@ fn withheld_scope_drops_correlatable_identity_and_terminates_rows() -> Result<()
         .lines()
         .filter(|line| line.starts_with("finding="))
         .collect::<Vec<_>>();
-    assert_eq!(finding_rows, ["finding=unidentified resource=unresolved evidence=withheld"]);
+    assert_eq!(
+        finding_rows,
+        ["finding=unidentified resource=unresolved evidence=withheld"]
+    );
     assert!(rendered.contains("render-scope=withheld\n"));
     assert!(rendered.contains("historical-sections-omitted=0\n"));
     assert!(!rendered.contains("observation-period=4242"));
-    assert!(!rendered.contains(&finding.stable_id().as_bytes().iter().map(|byte| format!("{byte:02x}")).collect::<String>()));
+    assert!(
+        !rendered.contains(
+            &finding
+                .stable_id()
+                .as_bytes()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+        )
+    );
     assert!(!rendered.contains("External evidence reference"));
     Ok(())
 }
@@ -278,7 +320,8 @@ fn assert_linked_view_projection() -> Result<(), Box<dyn Error>> {
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     assert!(!rendered.contains(&finding_hex));
-    let row = report.find_finding_at(present.observation_key())?
+    let row = report
+        .find_finding_at(present.observation_key())?
         .ok_or("linked view row is missing")?;
     assert_eq!(row.availability(), EvidenceAvailability::Linked);
     assert_eq!(row.links().len(), 1);
@@ -294,11 +337,13 @@ fn assert_reference_api_success_then_missing() -> Result<(), Box<dyn Error>> {
         linked_id,
         Some(EvidenceReference::from_bytes([1; STABLE_ID_BYTES])),
     )];
-    let report = EvidenceReport::from_references_with_scope(&valid_reference, EvidenceRenderScope::Private)?;
+    let report =
+        EvidenceReport::from_references_with_scope(&valid_reference, EvidenceRenderScope::Private)?;
     let rendered = render_evidence_references(&valid_reference, EvidenceRenderScope::Private)?;
     assert!(rendered.contains("[External evidence reference (unresolved) 0](#evidence-0)"));
     assert!(rendered.contains("<a id=\"evidence-0\"></a>"));
-    let linked_row = report.find_finding(linked_id)?
+    let linked_row = report
+        .find_finding(linked_id)?
         .ok_or("linked reference row is missing")?;
     assert_eq!(linked_row.availability(), EvidenceAvailability::Linked);
     assert!(linked_row.has_evidence());
@@ -314,7 +359,8 @@ fn assert_missing_after_linked_reference(
 ) -> Result<(), Box<dyn Error>> {
     assert_eq!(prior_availability, EvidenceAvailability::Linked);
     let adverse = [(missing_id, None)];
-    let adverse_report = EvidenceReport::from_references_with_scope(&adverse, EvidenceRenderScope::Private)?;
+    let adverse_report =
+        EvidenceReport::from_references_with_scope(&adverse, EvidenceRenderScope::Private)?;
     let adverse_text = render_evidence_references(&adverse, EvidenceRenderScope::Private)?;
     let missing_id_hex = missing_id
         .as_bytes()
@@ -323,18 +369,32 @@ fn assert_missing_after_linked_reference(
         .collect::<String>();
     assert!(!adverse_text.contains(&missing_id_hex));
     let caller_withheld = render_evidence_references(&adverse, EvidenceRenderScope::Withheld)?;
-    assert!(caller_withheld.contains("finding=unidentified resource=unresolved evidence=lacking-evidence"));
+    assert!(
+        caller_withheld
+            .contains("finding=unidentified resource=unresolved evidence=lacking-evidence")
+    );
     assert!(!caller_withheld.contains("#evidence-"));
     assert!(!caller_withheld.contains("External evidence reference"));
-    assert!(adverse_text.lines().any(|line| line.ends_with("evidence=lacking-evidence")));
+    assert!(
+        adverse_text
+            .lines()
+            .any(|line| line.ends_with("evidence=lacking-evidence"))
+    );
     assert!(!adverse_text.contains("#evidence-0"));
-    assert!(adverse_text.contains("finding=redacted resource=unresolved evidence=lacking-evidence"));
-    let adverse_after_success = EvidenceReport::from_references_with_scope(&adverse, EvidenceRenderScope::Private)?;
-    let adverse_after_success_text = render_evidence_references(&adverse, EvidenceRenderScope::Private)?;
+    assert!(
+        adverse_text.contains("finding=redacted resource=unresolved evidence=lacking-evidence")
+    );
+    let adverse_after_success =
+        EvidenceReport::from_references_with_scope(&adverse, EvidenceRenderScope::Private)?;
+    let adverse_after_success_text =
+        render_evidence_references(&adverse, EvidenceRenderScope::Private)?;
     let recovered_missing = adverse_after_success
         .find_finding(missing_id)?
         .ok_or("recovered missing row is absent")?;
-    assert_eq!(recovered_missing.availability(), EvidenceAvailability::Missing);
+    assert_eq!(
+        recovered_missing.availability(),
+        EvidenceAvailability::Missing
+    );
     assert!(!recovered_missing.has_evidence());
     assert!(recovered_missing.links().is_empty());
     let adverse_row = adverse_report
@@ -344,11 +404,21 @@ fn assert_missing_after_linked_reference(
     assert_eq!(adverse_row.availability(), EvidenceAvailability::Missing);
     assert!(!adverse_row.has_evidence());
     assert!(adverse_row.links().is_empty());
-    assert!(adverse_text.lines().any(|line| line.ends_with("evidence=lacking-evidence")));
+    assert!(
+        adverse_text
+            .lines()
+            .any(|line| line.ends_with("evidence=lacking-evidence"))
+    );
     assert!(!adverse_text.contains("evidence=unresolved"));
     assert!(!adverse_text.lines().any(|line| line == "coverage=complete"));
     assert!(!adverse_after_success_text.contains("#evidence-0"));
-    assert_eq!(adverse_text.lines().filter(|line| line.starts_with("finding=")).count(), 1);
+    assert_eq!(
+        adverse_text
+            .lines()
+            .filter(|line| line.starts_with("finding="))
+            .count(),
+        1
+    );
     assert!(adverse_text.ends_with(char::from(10)));
     Ok(())
 }
@@ -363,9 +433,18 @@ fn assert_mixed_reference_locality() -> Result<(), Box<dyn Error>> {
     ];
     let report = EvidenceReport::from_references_with_scope(&rows, EvidenceRenderScope::Private)?;
     let rendered = render_evidence_references(&rows, EvidenceRenderScope::Private)?;
-    assert_eq!(report.findings().first().map(|row| row.links().len()), Some(1));
-    assert_eq!(report.findings().get(1).map(|row| row.links().len()), Some(0));
-    assert_eq!(report.findings().get(2).map(|row| row.links().len()), Some(1));
+    assert_eq!(
+        report.findings().first().map(|row| row.links().len()),
+        Some(1)
+    );
+    assert_eq!(
+        report.findings().get(1).map(|row| row.links().len()),
+        Some(0)
+    );
+    assert_eq!(
+        report.findings().get(2).map(|row| row.links().len()),
+        Some(1)
+    );
     assert_eq!(report.anchors().len(), 2);
     assert_eq!(rendered.matches("](#evidence-").count(), 2);
     assert!(rendered.contains("](#evidence-0)"));
@@ -381,29 +460,27 @@ fn assert_mixed_reference_locality() -> Result<(), Box<dyn Error>> {
 fn assert_empty_coverage_states() -> Result<(), Box<dyn Error>> {
     let missing_view = view(&[], &[])?;
     let unavailable = view_with_status(&[], &[], SectionStatus::Unavailable)?;
-    let unavailable_report = EvidenceReport::from_view_with_scope(
-        &unavailable,
-        EvidenceRenderScope::Private,
-    )?;
+    let unavailable_report =
+        EvidenceReport::from_view_with_scope(&unavailable, EvidenceRenderScope::Private)?;
     assert!(unavailable_report.coverage().includes_unavailable());
     assert!(!unavailable_report.coverage().is_complete());
     let unavailable_text = render_evidence_report(&unavailable, EvidenceRenderScope::Private)?;
-    assert!(unavailable_text.lines().any(|line| line == "coverage=unavailable"));
+    assert!(
+        unavailable_text
+            .lines()
+            .any(|line| line == "coverage=unavailable")
+    );
     let missing = render_evidence_report(&missing_view, EvidenceRenderScope::Private)?;
-    let missing_report = EvidenceReport::from_view_with_scope(
-        &missing_view,
-        EvidenceRenderScope::Private,
-    )?;
+    let missing_report =
+        EvidenceReport::from_view_with_scope(&missing_view, EvidenceRenderScope::Private)?;
     assert!(missing_report.coverage().includes_unknown());
     assert!(!missing_report.coverage().is_complete());
     assert!(missing.lines().any(|line| line == "coverage=unknown"));
     assert!(missing.lines().any(|line| line == "findings=none"));
     assert!(!missing.lines().any(|line| line == "coverage=complete"));
     let partial = view_with_status(&[], &[], SectionStatus::Partial)?;
-    let partial_report = EvidenceReport::from_view_with_scope(
-        &partial,
-        EvidenceRenderScope::Private,
-    )?;
+    let partial_report =
+        EvidenceReport::from_view_with_scope(&partial, EvidenceRenderScope::Private)?;
     let partial_text = render_evidence_report(&partial, EvidenceRenderScope::Private)?;
     assert!(partial_report.coverage().includes_partial());
     assert!(!partial_report.coverage().is_complete());
@@ -422,7 +499,11 @@ fn assert_empty_coverage_states() -> Result<(), Box<dyn Error>> {
         SectionStatus::Complete,
     )?;
     let complete_text = render_evidence_report(&complete, EvidenceRenderScope::Private)?;
-    assert!(complete_text.lines().any(|line| line == "coverage=complete"));
+    assert!(
+        complete_text
+            .lines()
+            .any(|line| line == "coverage=complete")
+    );
     assert!(!complete_text.lines().any(|line| line == "coverage=unknown"));
     assert_ne!(missing, complete_text);
     Ok(())
@@ -484,7 +565,12 @@ fn repeated_references_share_redacted_anchor_without_leaking_source_identity()
     assert!(!rendered.contains("coverage=unknown\n"));
     assert!(rendered.contains("coverage-scope=current-sections-only\n"));
     assert_eq!(rendered.matches("finding=").count(), 2);
-    assert_eq!(rendered.matches("External evidence reference (unresolved) ").count(), 3);
+    assert_eq!(
+        rendered
+            .matches("External evidence reference (unresolved) ")
+            .count(),
+        3
+    );
     assert!(rendered.contains("historical-sections-omitted=0\n"));
     assert_eq!(rendered.matches("<a id=\"evidence-0\"></a>").count(), 1);
     Ok(())
@@ -565,7 +651,10 @@ fn identical_local_resource_ids_never_infer_account_or_region_targets() -> Resul
     assert_eq!(report.findings().len(), 3);
     assert_eq!(report.anchors().len(), 1);
     for row in report.findings() {
-        let link = row.links().first().ok_or("identity collision lost a link")?;
+        let link = row
+            .links()
+            .first()
+            .ok_or("identity collision lost a link")?;
         assert_eq!(link.anchor().reference(), first_reference);
         assert_eq!(link.label().reference(), first_reference);
     }

@@ -203,10 +203,6 @@ pub(super) fn report_status_code(coverage_complete: bool, has_unknowns: bool) ->
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == spec_absence_asserted(is_complete, has_unknowns, no_exposures),
 ))]
-pub(super) fn absence_asserted(
-    is_complete: bool,
-    has_unknowns: bool,
-    no_exposures: bool,
-) -> bool {
+pub(super) fn absence_asserted(is_complete: bool, has_unknowns: bool, no_exposures: bool) -> bool {
     is_complete && !has_unknowns && no_exposures
 }

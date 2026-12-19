@@ -30,7 +30,8 @@ pub(super) fn period_matches(manifest_period: &[u8], requested_period: &[u8]) ->
         decreases len - index,
     ))]
     while index < len {
-        let (Some(left), Some(right)) = (manifest_period.get(index), requested_period.get(index)) else {
+        let (Some(left), Some(right)) = (manifest_period.get(index), requested_period.get(index))
+        else {
             return false;
         };
         if left != right {
@@ -78,7 +79,8 @@ pub(super) fn schema_admitted(
 
 #[cfg_attr(flux, flux::sig(fn(name: &str) -> bool))]
 pub(super) fn supported_column(name: &str) -> bool {
-    matches!(name,
+    matches!(
+        name,
         "bill_billing_period_start_date"
             | "bill_payer_account_id"
             | "line_item_line_item_type"
@@ -147,9 +149,7 @@ pub(super) fn digest_bytes_equal(left: &[u8; 32], right: &[u8; 32]) -> bool {
 }
 
 #[cfg(inventory_verus)]
-verus! {
-
-}
+verus! {}
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures

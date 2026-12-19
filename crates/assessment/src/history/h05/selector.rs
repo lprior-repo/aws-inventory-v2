@@ -124,7 +124,9 @@ pub(super) fn select_as_of_snapshot(
     #[cfg(not(inventory_verus))]
     {
         macro_rules! rust_expr {
-            ($expr:expr) => { $expr };
+            ($expr:expr) => {
+                $expr
+            };
         }
         traverse!(rust_expr);
     }
@@ -143,4 +145,3 @@ pub(super) fn selected_snapshot_record(
         None => None,
     }
 }
-

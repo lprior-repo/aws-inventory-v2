@@ -25,22 +25,16 @@ fn standalone_verified_edge_availability_is_canonical_through_graph_consumer()
     let relation = "same";
     let provenance = EdgeSource::ReviewedRule;
     let keys = ["proof-a", "proof-b"];
-    let outcome = ReferenceOutcome::resolved(
-        from,
-        relation,
-        provenance,
-        target.clone(),
-        to,
-        &keys,
-    )?;
+    let outcome =
+        ReferenceOutcome::resolved(from, relation, provenance, target.clone(), to, &keys)?;
     let wire = outcome.encode_to_vec()?;
     let observations = [
         reference_records::observation_for_endpoint(from, &target)?,
         reference_records::observation_for_endpoint(to, &target)?,
     ];
-    let evidence_rows = observations.each_ref().map(|observation| {
-        reference_records::endpoint_evidence(observation, &[])
-    });
+    let evidence_rows = observations
+        .each_ref()
+        .map(|observation| reference_records::endpoint_evidence(observation, &[]));
     let nodes = [key("r1")?, key("r2")?];
 
     let authority = reference_records::authority_for(&evidence_rows)?;
@@ -72,15 +66,18 @@ fn standalone_verified_edge_availability_is_canonical_through_graph_consumer()
     )?;
     let pins = reference_records::census_digests(&granted_directory)?;
     let granted_evidence = EndpointEvidenceSet::new_with_grants(
-        &evidence_rows, &granted_directory, &granted_file, &pins,
+        &evidence_rows,
+        &granted_directory,
+        &granted_file,
+        &pins,
     )?;
     for relations in [[relation, "other"], ["other", relation]] {
         let [first, second] = relations.map(|name| observed_edge(from, to, name, &keys));
-        let section = inventory_assessment::snapshot::s05::ReferenceSection::new(vec![
-            first?, second?,
-        ])?
-        .revalidate(&granted_evidence)?;
-        let projected = CanonicalGraph::from_snapshot(&graph_input(&nodes, section.entries(), &[]))?;
+        let section =
+            inventory_assessment::snapshot::s05::ReferenceSection::new(vec![first?, second?])?
+                .revalidate(&granted_evidence)?;
+        let projected =
+            CanonicalGraph::from_snapshot(&graph_input(&nodes, section.entries(), &[]))?;
         let [other, same] = projected.edges() else {
             return Err("expected both verified batch claims".into());
         };
@@ -183,8 +180,14 @@ fn target_mode_orders_before_path_and_value() -> Result<(), Box<dyn std::error::
         )?,
     ];
     let graph = CanonicalGraph::from_snapshot(&graph_input(&nodes, &edges, &[]))?;
-    assert_eq!(graph.edges()[0].target().mode(), RelationTargetMode::SelectedFields);
-    assert_eq!(graph.edges()[1].target().mode(), RelationTargetMode::SelectedRootText);
+    assert_eq!(
+        graph.edges()[0].target().mode(),
+        RelationTargetMode::SelectedFields
+    );
+    assert_eq!(
+        graph.edges()[1].target().mode(),
+        RelationTargetMode::SelectedRootText
+    );
     Ok(())
 }
 
@@ -279,8 +282,14 @@ fn primary_target_kinds_order_edges_with_shared_candidate_kinds()
     assert_eq!(graph.edges(), &[&edges[1], &edges[0]]);
     assert_eq!(graph.edges()[0].target().kind(), "aws::ec2::instance");
     assert_eq!(graph.edges()[1].target().kind(), "aws::ec2::volume");
-    assert_eq!(graph.edges()[0].target().candidate_kinds(), &candidate_kinds);
-    assert_eq!(graph.edges()[1].target().candidate_kinds(), &candidate_kinds);
+    assert_eq!(
+        graph.edges()[0].target().candidate_kinds(),
+        &candidate_kinds
+    );
+    assert_eq!(
+        graph.edges()[1].target().candidate_kinds(),
+        &candidate_kinds
+    );
     assert_eq!(graph.edges()[0].provenance(), EdgeSource::ReviewedRule);
     assert_eq!(graph.edges()[1].provenance(), EdgeSource::ReviewedRule);
     Ok(())
@@ -351,11 +360,8 @@ fn opaque_edge_evidence_keys_remain_distinct_and_canonical_after_input_shuffles(
     let shuffled_edges = [edges[1].clone(), edges[2].clone(), edges[0].clone()];
     let shuffled_facts = [facts[1], facts[2], facts[0]];
     let graph = CanonicalGraph::from_snapshot(&graph_input(&nodes, &edges, &facts))?;
-    let shuffled = CanonicalGraph::from_snapshot(&graph_input(
-        &nodes,
-        &shuffled_edges,
-        &shuffled_facts,
-    ))?;
+    let shuffled =
+        CanonicalGraph::from_snapshot(&graph_input(&nodes, &shuffled_edges, &shuffled_facts))?;
     assert_eq!(graph, shuffled);
     assert_eq!(graph.edges().len(), 3);
     assert_eq!(graph.edges()[0].evidence_keys(), &keys_a);
@@ -386,16 +392,9 @@ fn opaque_edge_evidence_keys_remain_distinct_and_canonical_after_input_shuffles(
             .cmp(right.stable_id().as_bytes())
             .then_with(|| left.period().cmp(&right.period()))
     });
-    let replacement = CanonicalGraph::from_snapshot(&graph_input(
-        &nodes,
-        &shuffled_edges,
-        &replacement_facts,
-    ))?;
-    publication.replace(&graph_input(
-        &nodes,
-        &shuffled_edges,
-        &replacement_facts,
-    ))?;
+    let replacement =
+        CanonicalGraph::from_snapshot(&graph_input(&nodes, &shuffled_edges, &replacement_facts))?;
+    publication.replace(&graph_input(&nodes, &shuffled_edges, &replacement_facts))?;
     let published = publication
         .get()
         .ok_or("replacement graph was not published")?;
@@ -446,8 +445,14 @@ fn resolved_selected_fields_edges_order_by_present_endpoint_and_replay()
     ];
     let graph = CanonicalGraph::from_snapshot(&graph_input(&nodes, &edges, &[]))?;
 
-    assert_eq!(graph.edges()[0].claimed_resolution(), &Resolution::Resolved(endpoint("r2")?));
-    assert_eq!(graph.edges()[1].claimed_resolution(), &Resolution::Resolved(endpoint("r3")?));
+    assert_eq!(
+        graph.edges()[0].claimed_resolution(),
+        &Resolution::Resolved(endpoint("r2")?)
+    );
+    assert_eq!(
+        graph.edges()[1].claimed_resolution(),
+        &Resolution::Resolved(endpoint("r3")?)
+    );
 
     let replayed_edges = [edges[1].clone(), edges[0].clone()];
     let replayed = CanonicalGraph::from_snapshot(&graph_input(&nodes, &replayed_edges, &[]))?;
@@ -477,13 +482,16 @@ fn resolution_kind_is_retained_and_canonicalized() -> Result<(), Box<dyn std::er
         graph.edges()[0].claimed_resolution(),
         &Resolution::Resolved(endpoint("r2")?)
     );
-    assert_eq!(graph.edges()[1].claimed_resolution(), &Resolution::Unresolved);
+    assert_eq!(
+        graph.edges()[1].claimed_resolution(),
+        &Resolution::Unresolved
+    );
     Ok(())
 }
 
 #[test]
-fn ambiguous_candidate_sets_order_edges_and_remain_intact()
--> Result<(), Box<dyn std::error::Error>> {
+fn ambiguous_candidate_sets_order_edges_and_remain_intact() -> Result<(), Box<dyn std::error::Error>>
+{
     let nodes = [key("r1")?];
     let keys = ["e1"];
     let target = reference_with(
@@ -591,7 +599,13 @@ fn target_identity_orders_by_account_region_and_kind() -> Result<(), Box<dyn std
     let targets = graph
         .edges()
         .iter()
-        .map(|edge| (edge.target().account(), edge.target().region(), edge.target().kind()))
+        .map(|edge| {
+            (
+                edge.target().account(),
+                edge.target().region(),
+                edge.target().kind(),
+            )
+        })
         .collect::<Vec<_>>();
     assert_eq!(
         targets,
@@ -609,12 +623,7 @@ fn target_identity_orders_by_account_region_and_kind() -> Result<(), Box<dyn std
 fn present_source_with_missing_resolved_target_returns_target_error()
 -> Result<(), Box<dyn std::error::Error>> {
     let nodes = [key("r1")?];
-    let edge = observed_edge(
-        endpoint("r1")?,
-        endpoint("r2")?,
-        "attaches",
-        &["e1"],
-    )?;
+    let edge = observed_edge(endpoint("r1")?, endpoint("r2")?, "attaches", &["e1"])?;
 
     assert_eq!(
         CanonicalGraph::from_snapshot(&graph_input(&nodes, &[edge], &[])),
@@ -624,7 +633,8 @@ fn present_source_with_missing_resolved_target_returns_target_error()
 }
 
 #[test]
-fn source_errors_precede_missing_targets_in_both_orders() -> Result<(), Box<dyn std::error::Error>> {
+fn source_errors_precede_missing_targets_in_both_orders() -> Result<(), Box<dyn std::error::Error>>
+{
     let nodes = [key("r1")?];
     let keys = ["e1"];
     let mut edges = [
@@ -653,8 +663,20 @@ fn relation_names_order_edges_after_shared_source() -> Result<(), Box<dyn std::e
     let keys = ["e1"];
     let target = reference("target")?;
     let edges = [
-        ReferenceOutcome::unresolved(endpoint("r1")?, "z-relation", EdgeSource::Model, target.clone(), &keys)?,
-        ReferenceOutcome::unresolved(endpoint("r1")?, "a-relation", EdgeSource::Model, target, &keys)?,
+        ReferenceOutcome::unresolved(
+            endpoint("r1")?,
+            "z-relation",
+            EdgeSource::Model,
+            target.clone(),
+            &keys,
+        )?,
+        ReferenceOutcome::unresolved(
+            endpoint("r1")?,
+            "a-relation",
+            EdgeSource::Model,
+            target,
+            &keys,
+        )?,
     ];
     let graph = CanonicalGraph::from_snapshot(&graph_input(&nodes, &edges, &[]))?;
     assert_eq!(graph.edges()[0].relation(), "a-relation");

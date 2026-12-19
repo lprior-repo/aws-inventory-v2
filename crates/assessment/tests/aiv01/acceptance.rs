@@ -64,7 +64,10 @@ fn valid_snapshot_retains_resolved_unresolved_edges_and_evidence()
     ));
     assert_eq!(graph.evidence().len(), 1);
     assert_eq!(graph.evidence()[0].stable_id(), fact[0].stable_id());
-    assert_eq!(graph.evidence()[0].observation_key(), fact[0].observation_key());
+    assert_eq!(
+        graph.evidence()[0].observation_key(),
+        fact[0].observation_key()
+    );
     assert_eq!(graph.evidence()[0].period(), 0);
     assert_eq!(graph.evidence()[0].envelope(), fact[0].envelope());
     assert_eq!(
@@ -192,11 +195,16 @@ fn publication_replaces_success_with_distinct_rows_and_clears_after_rejection()
             .map(|key| key.id.as_str()),
         Some("replacement")
     );
-    let replaced_graph = publication.get().ok_or("replacement graph was not published")?;
+    let replaced_graph = publication
+        .get()
+        .ok_or("replacement graph was not published")?;
     assert_eq!(replaced_graph.coverage(), SnapshotCoverage::Complete);
     assert_eq!(replaced_graph.edges().len(), 1);
     assert_eq!(replaced_graph.edges()[0].from(), endpoint("replacement")?);
-    assert_eq!(replaced_graph.edges()[0].target(), &reference("external-target")?);
+    assert_eq!(
+        replaced_graph.edges()[0].target(),
+        &reference("external-target")?
+    );
     assert_eq!(replaced_graph.edges()[0].evidence_keys(), &replacement_keys);
     assert!(matches!(
         replaced_graph.edges()[0].claimed_resolution(),
@@ -208,7 +216,10 @@ fn publication_replaces_success_with_distinct_rows_and_clears_after_rejection()
         .iter()
         .find(|finding| finding.subject_key() == b"replacement-fact-a")
         .ok_or("replacement fact A was not retained")?;
-    assert_eq!(replacement_fact_a.stable_id(), replacement_evidence[0].stable_id());
+    assert_eq!(
+        replacement_fact_a.stable_id(),
+        replacement_evidence[0].stable_id()
+    );
     assert_eq!(replacement_fact_a.period(), 9);
     assert_eq!(
         replacement_fact_a.envelope().coverage_class(),
@@ -223,13 +234,19 @@ fn publication_replaces_success_with_distinct_rows_and_clears_after_rejection()
         .iter()
         .find(|finding| finding.subject_key() == b"replacement-fact-b")
         .ok_or("replacement fact B was not retained")?;
-    assert_eq!(replacement_fact_b.stable_id(), replacement_evidence[1].stable_id());
+    assert_eq!(
+        replacement_fact_b.stable_id(),
+        replacement_evidence[1].stable_id()
+    );
     assert_eq!(replacement_fact_b.period(), 4);
     assert_eq!(
         replacement_fact_b.envelope().coverage_class(),
         CoverageClass::NoCoverage
     );
-    assert_eq!(replacement_fact_b.envelope().amount_basis(), AmountBasis::Absent);
+    assert_eq!(
+        replacement_fact_b.envelope().amount_basis(),
+        AmountBasis::Absent
+    );
 
     let duplicate_nodes = [key("r1")?, key("r2")?, key("r1")?];
     let conflicting_evidence = [

@@ -99,7 +99,11 @@ fn named_arn_forms_reject_blank_names_without_reinterpreting_opaque_ids() {
 
     for (service, canonical, id) in [
         ("AmazonRDS", "rds", "db:"),
-        ("AmazonRDS", "rds", "arn:vendor:custom:elsewhere:someone:db:"),
+        (
+            "AmazonRDS",
+            "rds",
+            "arn:vendor:custom:elsewhere:someone:db:",
+        ),
         (
             "AWSLambda",
             "lambda",
@@ -116,7 +120,13 @@ fn named_arn_forms_reject_blank_names_without_reinterpreting_opaque_ids() {
     }
 }
 
-fn assert_key(identity: &CurResourceIdentity, account: &str, region: &str, service: &str, id: &str) {
+fn assert_key(
+    identity: &CurResourceIdentity,
+    account: &str,
+    region: &str,
+    service: &str,
+    id: &str,
+) {
     let fields = match identity {
         CurResourceIdentity::Matched(key) => Some((
             key.account().as_str(),

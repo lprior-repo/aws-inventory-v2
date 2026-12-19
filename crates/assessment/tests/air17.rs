@@ -10,7 +10,7 @@ use inventory_assessment::evidence::view::{
 };
 use inventory_assessment::report::filter::{LifecycleState, ReportFilter, ResourceMetadata};
 use inventory_assessment::report::filter_controls::{
-    project_with_controls, render_report_html, FilterControlsProjection, SelectionState,
+    FilterControlsProjection, SelectionState, project_with_controls, render_report_html,
 };
 use inventory_core::inventory::{
     AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome,
@@ -26,7 +26,11 @@ fn resource(account: &str, region: &str, id: &str) -> Result<ResourceKey, Box<dy
     })
 }
 
-fn scope(resource: &ResourceKey, service: &str, operation: &str) -> Result<ScopeKey, Box<dyn Error>> {
+fn scope(
+    resource: &ResourceKey,
+    service: &str,
+    operation: &str,
+) -> Result<ScopeKey, Box<dyn Error>> {
     Ok(ScopeKey::new(
         resource.account.clone(),
         resource.region.clone(),
@@ -129,7 +133,10 @@ fn projected_resource_count<'view, 'data, 'selection>(
     result: &FilterControlsProjection<'view, 'data, 'selection>,
 ) -> Result<usize, Box<dyn Error>> {
     let report = result.report().ok_or("filtered report missing")?;
-    let section = report.sections().first().ok_or("filtered section missing")?;
+    let section = report
+        .sections()
+        .first()
+        .ok_or("filtered section missing")?;
     Ok(section.resource_coverage().len())
 }
 
@@ -137,7 +144,10 @@ fn projected_resource_count<'view, 'data, 'selection>(
 fn controls_derive_canonical_dimensions_from_view_and_metadata() -> Result<(), Box<dyn Error>> {
     with_fixture(|view, metadata| {
         let controls = project_with_controls(view, ReportFilter::default(), metadata)?;
-        assert_eq!(controls.controls().accounts(), &["123456789012", "210987654321"]);
+        assert_eq!(
+            controls.controls().accounts(),
+            &["123456789012", "210987654321"]
+        );
         assert_eq!(controls.controls().regions(), &["eu-west-1", "us-east-1"]);
         assert_eq!(controls.controls().services(), &["ec2", "s3"]);
         assert_eq!(controls.controls().lifecycles(), &["active", "retired"]);
@@ -160,12 +170,26 @@ fn accepted_filter_controls_reach_the_html_report() -> Result<(), Box<dyn Error>
             Some(LifecycleState::new("active")?),
         )?;
         let projection = project_with_controls(view, filter, metadata)?;
-        assert_eq!(projection.controls().account(), SelectionState::Selected("123456789012"));
-        assert_eq!(projection.controls().region(), SelectionState::Selected("us-east-1"));
-        assert_eq!(projection.controls().service(), SelectionState::Selected("ec2"));
-        assert_eq!(projection.controls().lifecycle(), SelectionState::Selected("active"));
+        assert_eq!(
+            projection.controls().account(),
+            SelectionState::Selected("123456789012")
+        );
+        assert_eq!(
+            projection.controls().region(),
+            SelectionState::Selected("us-east-1")
+        );
+        assert_eq!(
+            projection.controls().service(),
+            SelectionState::Selected("ec2")
+        );
+        assert_eq!(
+            projection.controls().lifecycle(),
+            SelectionState::Selected("active")
+        );
         assert_eq!(projected_resource_count(&projection)?, 1);
-        let html = render_report_html(view, filter, metadata)?.as_html().to_owned();
+        let html = render_report_html(view, filter, metadata)?
+            .as_html()
+            .to_owned();
         println!("AIR17_HTML_BEGIN\n{html}\nAIR17_HTML_END");
         assert!(html.contains("data-resource-account=\"123456789012\" data-resource-region=\"us-east-1\" data-resource-kind=\"AWS::EC2::Instance\" data-resource-id=\"i-first\""));
         assert!(!html.contains("data-resource-account=\"210987654321\""));
@@ -177,7 +201,7 @@ fn accepted_filter_controls_reach_the_html_report() -> Result<(), Box<dyn Error>
         assert!(html.contains("<option value=\"active\" selected>active</option>"));
         assert!(html.contains("<form method=\"get\" data-report-filter-controls>"));
         assert!(html.contains("<button type=\"submit\">Apply filters</button>"));
-        assert!(html.contains("<!doctype html><html lang=\"en\">") );
+        assert!(html.contains("<!doctype html><html lang=\"en\">"));
         assert!(html.ends_with("</body></html>"));
         Ok(())
     })
@@ -192,7 +216,11 @@ fn account_filter_independently_selects_rendered_resources() -> Result<(), Box<d
         assert!(rendered.has_narrowed_report());
         assert!(html.contains("data-filter=\"account\" data-selection-state=\"selected\""));
         assert!(html.contains("<option value=\"123456789012\" selected>123456789012</option>"));
-        assert!(html.contains("data-resource-account=\"123456789012\" data-resource-region=\"us-east-1\""));
+        assert!(
+            html.contains(
+                "data-resource-account=\"123456789012\" data-resource-region=\"us-east-1\""
+            )
+        );
         assert!(!html.contains("data-resource-account=\"210987654321\""));
         Ok(())
     })
@@ -207,7 +235,11 @@ fn region_filter_independently_selects_rendered_resources() -> Result<(), Box<dy
         assert!(rendered.has_narrowed_report());
         assert!(html.contains("data-filter=\"region\" data-selection-state=\"selected\""));
         assert!(html.contains("<option value=\"us-east-1\" selected>us-east-1</option>"));
-        assert!(html.contains("data-resource-account=\"123456789012\" data-resource-region=\"us-east-1\""));
+        assert!(
+            html.contains(
+                "data-resource-account=\"123456789012\" data-resource-region=\"us-east-1\""
+            )
+        );
         assert!(!html.contains("data-resource-region=\"eu-west-1\""));
         Ok(())
     })
@@ -219,7 +251,9 @@ fn service_filter_independently_selects_rendered_resources() -> Result<(), Box<d
         let filter = ReportFilter::new(None, None, Some("s3"), None)?;
         let projection = project_with_controls(view, filter, metadata)?;
         assert_eq!(projected_resource_count(&projection)?, 1);
-        let html = render_report_html(view, filter, metadata)?.as_html().to_owned();
+        let html = render_report_html(view, filter, metadata)?
+            .as_html()
+            .to_owned();
         assert!(html.contains("<option value=\"s3\" selected>s3</option>"));
         assert!(html.contains("data-resource-account=\"210987654321\""));
         assert!(!html.contains("data-resource-account=\"123456789012\""));
@@ -233,13 +267,25 @@ fn lifecycle_filter_independently_selects_rendered_resources() -> Result<(), Box
         let filter = ReportFilter::new(None, None, None, Some(LifecycleState::new("retired")?))?;
         let projection = project_with_controls(view, filter, metadata)?;
         let report = projection.report().ok_or("lifecycle report missing")?;
-        let section = report.sections().first().ok_or("lifecycle section missing")?;
-        let scope = section.scope_outcomes().first().ok_or("lifecycle scope missing")?.scope();
+        let section = report
+            .sections()
+            .first()
+            .ok_or("lifecycle section missing")?;
+        let scope = section
+            .scope_outcomes()
+            .first()
+            .ok_or("lifecycle scope missing")?
+            .scope();
         assert_eq!(scope.service().as_str(), "s3");
         assert_eq!(scope.operation().as_str(), "DescribeInstances");
-        assert_eq!(scope.parent().map(|parent| parent.account.as_str()), Some("210987654321"));
+        assert_eq!(
+            scope.parent().map(|parent| parent.account.as_str()),
+            Some("210987654321")
+        );
         assert_eq!(projected_resource_count(&projection)?, 1);
-        let html = render_report_html(view, filter, metadata)?.as_html().to_owned();
+        let html = render_report_html(view, filter, metadata)?
+            .as_html()
+            .to_owned();
         assert!(html.contains("<option value=\"retired\" selected>retired</option>"));
         assert!(html.contains("data-resource-account=\"210987654321\""));
         assert!(!html.contains("data-resource-account=\"123456789012\""));
@@ -259,7 +305,10 @@ fn unavailable_filter_does_not_broaden_and_next_render_recovers() -> Result<(), 
         let selected = "999999999999";
         let filter = ReportFilter::new(Some(selected), None, None, None)?;
         let projection = project_with_controls(view, filter, metadata)?;
-        assert_eq!(projection.controls().account(), SelectionState::SelectedUnavailable(selected));
+        assert_eq!(
+            projection.controls().account(),
+            SelectionState::SelectedUnavailable(selected)
+        );
         assert!(projection.report().is_none());
         let rendered = render_report_html(view, filter, metadata)?;
         assert_no_narrowed_report(&rendered);
@@ -274,7 +323,9 @@ fn unavailable_filter_does_not_broaden_and_next_render_recovers() -> Result<(), 
         let recovered_render = render_report_html(view, ReportFilter::default(), metadata)?;
         let recovered_html = recovered_render.as_html();
         assert!(recovered_render.has_narrowed_report());
-        assert!(recovered_html.contains("data-filter=\"account\" data-selection-state=\"unfiltered\""));
+        assert!(
+            recovered_html.contains("data-filter=\"account\" data-selection-state=\"unfiltered\"")
+        );
         assert!(recovered_html.contains("<main data-filtered-report=\"true\">"));
         assert!(recovered_html.contains("data-resource-account=\"123456789012\""));
         assert!(recovered_html.contains("data-resource-account=\"210987654321\""));
@@ -292,7 +343,9 @@ fn assert_unavailable_selection(html: &str, dimension: &str, value: &str) {
     )));
 }
 
-fn assert_no_narrowed_report(rendered: &inventory_assessment::report::filter_controls::HtmlFilterDrilldown) {
+fn assert_no_narrowed_report(
+    rendered: &inventory_assessment::report::filter_controls::HtmlFilterDrilldown,
+) {
     let html = rendered.as_html();
     assert!(!rendered.has_narrowed_report());
     assert!(html.contains("data-filter-result=\"unavailable\""));
@@ -347,7 +400,8 @@ fn unavailable_region_and_service_together_remain_unavailable() -> Result<(), Bo
 }
 
 #[test]
-fn selected_lifecycle_retains_resource_and_scope_with_unknown_metadata() -> Result<(), Box<dyn Error>> {
+fn selected_lifecycle_retains_resource_and_scope_with_unknown_metadata()
+-> Result<(), Box<dyn Error>> {
     with_fixture(|view, metadata| {
         let [known, unknown] = *metadata;
         let unknown_lifecycle = [
@@ -380,8 +434,16 @@ fn empty_view_is_explicitly_unfiltered_with_empty_options() -> Result<(), Box<dy
     assert_eq!(controls.controls().region(), SelectionState::Unfiltered);
     assert_eq!(controls.controls().service(), SelectionState::Unfiltered);
     assert_eq!(controls.controls().lifecycle(), SelectionState::Unfiltered);
-    assert!(controls.report().ok_or("empty report missing")?.sections().is_empty());
-    let html = render_report_html(&view, ReportFilter::default(), &[])?.as_html().to_owned();
+    assert!(
+        controls
+            .report()
+            .ok_or("empty report missing")?
+            .sections()
+            .is_empty()
+    );
+    let html = render_report_html(&view, ReportFilter::default(), &[])?
+        .as_html()
+        .to_owned();
     assert!(html.starts_with("<!doctype html><html lang=\"en\">"));
     assert!(html.ends_with("</body></html>"));
     assert!(html.contains("data-filter=\"account\" data-selection-state=\"unfiltered\""));
@@ -404,7 +466,9 @@ fn absent_lifecycle_is_preserved_and_next_valid_call_recovers() -> Result<(), Bo
             SelectionState::SelectedUnavailable("terminated")
         );
         assert!(result.report().is_none());
-        let unavailable_html = render_report_html(view, unavailable, metadata)?.as_html().to_owned();
+        let unavailable_html = render_report_html(view, unavailable, metadata)?
+            .as_html()
+            .to_owned();
         assert!(unavailable_html.contains("data-selected-unavailable=\"terminated\""));
         assert_no_narrowed_report(&render_report_html(view, unavailable, metadata)?);
 

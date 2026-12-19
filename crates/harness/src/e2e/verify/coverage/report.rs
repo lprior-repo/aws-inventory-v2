@@ -7,7 +7,10 @@ use super::{
 };
 use crate::HarnessError;
 use sqlx::{Connection, postgres::PgConnection};
-use std::{collections::{BTreeMap, BTreeSet}, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 impl Coverage {
     pub(in crate::e2e::verify) async fn report(
@@ -20,18 +23,29 @@ impl Coverage {
     ) -> Result<(), HarnessError> {
         let sweep = super::super::latest_sweep_id(database).await?;
         let contexts = scope_contexts(database, &sweep).await?;
-        let enabled_regions: BTreeSet<_> = contexts.iter()
+        let enabled_regions: BTreeSet<_> = contexts
+            .iter()
             .map(|(_, region)| region.clone())
             .filter(|region| region != "global")
             .collect();
-        let obligations = self.scope_obligations(expected, selection, home_region, &contexts, &enabled_regions)?;
-        let mut evidence = self.report_with_obligations(
-            database, expected, obligations, selection, &sweep,
-        ).await?;
+        let obligations = self.scope_obligations(
+            expected,
+            selection,
+            home_region,
+            &contexts,
+            &enabled_regions,
+        )?;
+        let mut evidence = self
+            .report_with_obligations(database, expected, obligations, selection, &sweep)
+            .await?;
         if selection.requested.is_empty() {
-            self.publish_evidence(work, selection, &mut evidence).await?;
+            self.publish_evidence(work, selection, &mut evidence)
+                .await?;
             coverage_status::publish_strict(
-                &work.join("coverage-status.report"), &self.callable, &evidence, selection,
+                &work.join("coverage-status.report"),
+                &self.callable,
+                &evidence,
+                selection,
             )
         } else {
             self.publish_evidence(work, selection, &mut evidence).await
@@ -54,7 +68,11 @@ impl Coverage {
         Ok(evidence)
     }
 
-    pub(super) fn rejected(&self, matrix: &str, evidence: &mut Evidence) -> Result<(), HarnessError> {
+    pub(super) fn rejected(
+        &self,
+        matrix: &str,
+        evidence: &mut Evidence,
+    ) -> Result<(), HarnessError> {
         matrix
             .lines()
             .filter_map(|line| line.split_once("\trejected\t"))
@@ -79,7 +97,8 @@ pub(super) async fn validate_child_scope_expectations(
     reported_census: (u64, [u8; 32], [u8; 32]),
 ) -> Result<(), HarnessError> {
     let mut connection = PgConnection::connect(database).await?;
-    let result = child_scope_expectations_with_connection(&mut connection, sweep, reported_census).await;
+    let result =
+        child_scope_expectations_with_connection(&mut connection, sweep, reported_census).await;
     let closed = connection.close().await;
     result?;
     closed?;
@@ -112,7 +131,9 @@ async fn child_scope_expectations_with_connection(
     validate_child_scope_terminality(&expected, &outcomes, &pending)?;
     let census = child_scope_census_with_connection(connection, sweep).await?;
     if census != reported_census {
-        return Err(HarnessError::invalid("independent durable child scope census differs from reported work census"));
+        return Err(HarnessError::invalid(
+            "independent durable child scope census differs from reported work census",
+        ));
     }
     Ok(expected)
 }
@@ -126,18 +147,24 @@ async fn completed_expectation_parents(
     )
     .bind(sweep).fetch_all(&mut *connection).await?;
     check_limit(runs.len())?;
-    runs.into_iter().try_fold(BTreeSet::new(), |mut parents, (key, complete)| {
-        let parent = inventory_engine::inventory::decode_scope_key(&key)
-            .map_err(|error| HarnessError::invalid(format!("persisted child expectation parent: {error}")))?;
-        if parent.parent().is_some() {
-            return Err(HarnessError::invalid("persisted child expectation parent is itself a child scope"));
-        }
-        if !complete {
-            return Err(HarnessError::invalid("persisted child scope expectation run is incomplete"));
-        }
-        parents.insert(key);
-        Ok(parents)
-    })
+    runs.into_iter()
+        .try_fold(BTreeSet::new(), |mut parents, (key, complete)| {
+            let parent = inventory_engine::inventory::decode_scope_key(&key).map_err(|error| {
+                HarnessError::invalid(format!("persisted child expectation parent: {error}"))
+            })?;
+            if parent.parent().is_some() {
+                return Err(HarnessError::invalid(
+                    "persisted child expectation parent is itself a child scope",
+                ));
+            }
+            if !complete {
+                return Err(HarnessError::invalid(
+                    "persisted child scope expectation run is incomplete",
+                ));
+            }
+            parents.insert(key);
+            Ok(parents)
+        })
 }
 
 async fn expected_child_scopes(
@@ -150,21 +177,31 @@ async fn expected_child_scopes(
     )
     .bind(sweep).fetch_all(&mut *connection).await?;
     check_limit(rows.len())?;
-    rows.into_iter().try_fold(BTreeSet::new(), |mut scopes, (parent, child)| {
-        if !completed_parents.contains(&parent) {
-            return Err(HarnessError::invalid("child scope expectation has no completed parent run"));
-        }
-        let scope = inventory_engine::inventory::decode_scope_key(&child)
-            .map_err(|error| HarnessError::invalid(format!("persisted expected child scope: {error}")))?;
-        let Some(resource_parent) = scope.parent() else {
-            return Err(HarnessError::invalid("expected child scope has no parent identity"));
-        };
-        if resource_parent.account != *scope.account() || resource_parent.region != *scope.region() {
-            return Err(HarnessError::invalid("expected child scope parent identity differs from its account or region"));
-        }
-        scopes.insert(scope);
-        Ok(scopes)
-    })
+    rows.into_iter()
+        .try_fold(BTreeSet::new(), |mut scopes, (parent, child)| {
+            if !completed_parents.contains(&parent) {
+                return Err(HarnessError::invalid(
+                    "child scope expectation has no completed parent run",
+                ));
+            }
+            let scope = inventory_engine::inventory::decode_scope_key(&child).map_err(|error| {
+                HarnessError::invalid(format!("persisted expected child scope: {error}"))
+            })?;
+            let Some(resource_parent) = scope.parent() else {
+                return Err(HarnessError::invalid(
+                    "expected child scope has no parent identity",
+                ));
+            };
+            if resource_parent.account != *scope.account()
+                || resource_parent.region != *scope.region()
+            {
+                return Err(HarnessError::invalid(
+                    "expected child scope parent identity differs from its account or region",
+                ));
+            }
+            scopes.insert(scope);
+            Ok(scopes)
+        })
 }
 
 async fn persisted_child_scopes(
@@ -176,14 +213,16 @@ async fn persisted_child_scopes(
     )
     .bind(sweep).fetch_all(&mut *connection).await?;
     check_limit(rows.len())?;
-    rows.into_iter().try_fold(BTreeSet::new(), |mut scopes, key| {
-        let scope = inventory_engine::inventory::decode_scope_key(&key)
-            .map_err(|error| HarnessError::invalid(format!("persisted child scope: {error}")))?;
-        if scope.parent().is_some() {
-            scopes.insert(scope);
-        }
-        Ok(scopes)
-    })
+    rows.into_iter()
+        .try_fold(BTreeSet::new(), |mut scopes, key| {
+            let scope = inventory_engine::inventory::decode_scope_key(&key).map_err(|error| {
+                HarnessError::invalid(format!("persisted child scope: {error}"))
+            })?;
+            if scope.parent().is_some() {
+                scopes.insert(scope);
+            }
+            Ok(scopes)
+        })
 }
 
 async fn child_scope_outcomes(
@@ -193,16 +232,20 @@ async fn child_scope_outcomes(
     let rows: Vec<(Vec<u8>, String)> = sqlx::query_as(
         "SELECT scope_key,outcome FROM inventory.scope_outcomes WHERE sweep_id=$1 LIMIT 100001",
     )
-    .bind(sweep).fetch_all(&mut *connection).await?;
+    .bind(sweep)
+    .fetch_all(&mut *connection)
+    .await?;
     check_limit(rows.len())?;
-    rows.into_iter().try_fold(BTreeMap::new(), |mut outcomes, (key, outcome)| {
-        let scope = inventory_engine::inventory::decode_scope_key(&key)
-            .map_err(|error| HarnessError::invalid(format!("persisted child outcome scope: {error}")))?;
-        if scope.parent().is_some() {
-            outcomes.insert(scope, outcome);
-        }
-        Ok(outcomes)
-    })
+    rows.into_iter()
+        .try_fold(BTreeMap::new(), |mut outcomes, (key, outcome)| {
+            let scope = inventory_engine::inventory::decode_scope_key(&key).map_err(|error| {
+                HarnessError::invalid(format!("persisted child outcome scope: {error}"))
+            })?;
+            if scope.parent().is_some() {
+                outcomes.insert(scope, outcome);
+            }
+            Ok(outcomes)
+        })
 }
 
 async fn pending_child_scopes(
@@ -214,14 +257,15 @@ async fn pending_child_scopes(
     )
     .bind(sweep).fetch_all(&mut *connection).await?;
     check_limit(rows.len())?;
-    rows.into_iter().try_fold(BTreeSet::new(), |mut scopes, key| {
-        let scope = inventory_engine::inventory::decode_scope_key(&key)
-            .map_err(|error| HarnessError::invalid(format!("pending child scope: {error}")))?;
-        if scope.parent().is_some() {
-            scopes.insert(scope);
-        }
-        Ok(scopes)
-    })
+    rows.into_iter()
+        .try_fold(BTreeSet::new(), |mut scopes, key| {
+            let scope = inventory_engine::inventory::decode_scope_key(&key)
+                .map_err(|error| HarnessError::invalid(format!("pending child scope: {error}")))?;
+            if scope.parent().is_some() {
+                scopes.insert(scope);
+            }
+            Ok(scopes)
+        })
 }
 
 pub(super) fn validate_child_scope_terminality(
@@ -233,10 +277,16 @@ pub(super) fn validate_child_scope_terminality(
         return Err(HarnessError::invalid("child scope remains pending"));
     }
     let outcome_scopes: BTreeSet<_> = outcomes.keys().cloned().collect();
-    if expected != &outcome_scopes || expected.iter().any(|scope| {
-        outcomes.get(scope).is_none_or(|outcome| outcome != "complete")
-    }) {
-        return Err(HarnessError::invalid("expected child scope lacks a complete terminal outcome"));
+    if expected != &outcome_scopes
+        || expected.iter().any(|scope| {
+            outcomes
+                .get(scope)
+                .is_none_or(|outcome| outcome != "complete")
+        })
+    {
+        return Err(HarnessError::invalid(
+            "expected child scope lacks a complete terminal outcome",
+        ));
     }
     Ok(())
 }
@@ -248,7 +298,9 @@ pub(super) fn compare_child_scope_sets(
     if expected == actual {
         return Ok(());
     }
-    Err(HarnessError::invalid("durable child scopes differ from independently recorded expected child scopes"))
+    Err(HarnessError::invalid(
+        "durable child scopes differ from independently recorded expected child scopes",
+    ))
 }
 
 async fn child_scope_census_with_connection(
@@ -269,31 +321,62 @@ async fn child_scope_census_with_connection(
     for key in rows {
         let scope = inventory_engine::inventory::decode_scope_key(&key)
             .map_err(|error| HarnessError::invalid(format!("persisted child scope: {error}")))?;
-        if scope.parent().is_none() { continue; }
+        if scope.parent().is_none() {
+            continue;
+        }
         let mut hash = Sha256::new();
         hash.update(b"aws-inventory-child-scope/v1\0");
-        for value in [scope.account().as_str(), scope.region().as_str(), scope.service().as_str(), scope.operation().as_str()] {
-            let length = u64::try_from(value.len()).map_err(|_| HarnessError::invalid("child scope field exceeds bound"))?;
+        for value in [
+            scope.account().as_str(),
+            scope.region().as_str(),
+            scope.service().as_str(),
+            scope.operation().as_str(),
+        ] {
+            let length = u64::try_from(value.len())
+                .map_err(|_| HarnessError::invalid("child scope field exceeds bound"))?;
             hash.update(length.to_be_bytes());
             hash.update(value.as_bytes());
         }
         if let Some(parent) = scope.parent() {
             hash.update([1]);
-            for value in [parent.account.as_str(), parent.region.as_str(), parent.kind.as_str(), parent.id.as_str()] {
-                let length = u64::try_from(value.len()).map_err(|_| HarnessError::invalid("child scope field exceeds bound"))?;
+            for value in [
+                parent.account.as_str(),
+                parent.region.as_str(),
+                parent.kind.as_str(),
+                parent.id.as_str(),
+            ] {
+                let length = u64::try_from(value.len())
+                    .map_err(|_| HarnessError::invalid("child scope field exceeds bound"))?;
                 hash.update(length.to_be_bytes());
                 hash.update(value.as_bytes());
             }
-        } else { hash.update([0]); }
-        let branch = scope.branch().unwrap_or_default();
-        hash.update(u64::try_from(branch.len()).map_err(|_| HarnessError::invalid("child scope branch exceeds bound"))?.to_be_bytes());
-        hash.update(branch.as_bytes());
-        if let Some(context) = scope.context() { hash.update([1]); hash.update(context.as_bytes()); } else { hash.update([0]); }
-        for (index, byte) in hash.finalize().into_iter().enumerate() {
-            if let Some(value) = xor.get_mut(index) { *value ^= byte; }
-            if let Some(value) = sum.get_mut(index) { *value = value.wrapping_add(byte); }
+        } else {
+            hash.update([0]);
         }
-        count = count.checked_add(1).ok_or_else(|| HarnessError::invalid("child scope census count overflow"))?;
+        let branch = scope.branch().unwrap_or_default();
+        hash.update(
+            u64::try_from(branch.len())
+                .map_err(|_| HarnessError::invalid("child scope branch exceeds bound"))?
+                .to_be_bytes(),
+        );
+        hash.update(branch.as_bytes());
+        if let Some(context) = scope.context() {
+            hash.update([1]);
+            hash.update(context.as_bytes());
+        } else {
+            hash.update([0]);
+        }
+        for (index, byte) in hash.finalize().into_iter().enumerate() {
+            if let Some(value) = xor.get_mut(index) {
+                *value ^= byte;
+            }
+            if let Some(value) = sum.get_mut(index) {
+                *value = value.wrapping_add(byte);
+            }
+        }
+        count = count
+            .checked_add(1)
+            .ok_or_else(|| HarnessError::invalid("child scope census count overflow"))?;
     }
     Ok((count, xor, sum))
 }
@@ -309,12 +392,17 @@ async fn scope_contexts_with_connection(
     .fetch_all(connection)
     .await?;
     check_limit(rows.len())?;
-    rows.into_iter().try_fold(BTreeSet::new(), |mut contexts, key| {
-        let scope = inventory_engine::inventory::decode_scope_key(&key)
-            .map_err(|error| HarnessError::invalid(format!("persisted coverage scope context: {error}")))?;
-        contexts.insert((scope.account().as_str().to_owned(), scope.region().as_str().to_owned()));
-        Ok(contexts)
-    })
+    rows.into_iter()
+        .try_fold(BTreeSet::new(), |mut contexts, key| {
+            let scope = inventory_engine::inventory::decode_scope_key(&key).map_err(|error| {
+                HarnessError::invalid(format!("persisted coverage scope context: {error}"))
+            })?;
+            contexts.insert((
+                scope.account().as_str().to_owned(),
+                scope.region().as_str().to_owned(),
+            ));
+            Ok(contexts)
+        })
 }
 
 pub(super) async fn collect_with_sweep(
@@ -331,7 +419,6 @@ pub(super) async fn collect_with_sweep(
     Ok(evidence)
 }
 
-
 async fn probes_for_sweep(
     connection: &mut PgConnection,
     sweep: &str,
@@ -342,27 +429,31 @@ async fn probes_for_sweep(
     )
     .bind(sweep).fetch_all(connection).await?;
     check_limit(rows.len())?;
-    rows.into_iter().try_fold(
-        Evidence::default(),
-        |mut evidence, (key, outcome, detail)| {
-            let scope = inventory_engine::inventory::decode_scope_key(&key)
-                .map_err(|error| HarnessError::invalid(format!("persisted coverage scope: {error}")))?;
-            let probe = match outcome.as_str() {
-                "complete" => Probe::Complete,
-                "partial" => Probe::Partial,
-                "inaccessible" => Probe::Inaccessible,
-                "unsupported" => Probe::Unsupported,
-                "failed" => Probe::Failed(failed_code(detail.as_deref())),
-                "unobserved" => Probe::Unobserved,
-                _ => return Err(HarnessError::invalid("invalid coverage scope outcome")),
-            };
-            evidence.scope_probe(scope, probe);
-            Ok(evidence)
-        },
-    ).map(|mut evidence| {
-        evidence.set_obligations(obligations);
-        evidence
-    })
+    rows.into_iter()
+        .try_fold(
+            Evidence::default(),
+            |mut evidence, (key, outcome, detail)| {
+                let scope =
+                    inventory_engine::inventory::decode_scope_key(&key).map_err(|error| {
+                        HarnessError::invalid(format!("persisted coverage scope: {error}"))
+                    })?;
+                let probe = match outcome.as_str() {
+                    "complete" => Probe::Complete,
+                    "partial" => Probe::Partial,
+                    "inaccessible" => Probe::Inaccessible,
+                    "unsupported" => Probe::Unsupported,
+                    "failed" => Probe::Failed(failed_code(detail.as_deref())),
+                    "unobserved" => Probe::Unobserved,
+                    _ => return Err(HarnessError::invalid("invalid coverage scope outcome")),
+                };
+                evidence.scope_probe(scope, probe);
+                Ok(evidence)
+            },
+        )
+        .map(|mut evidence| {
+            evidence.set_obligations(obligations);
+            evidence
+        })
 }
 
 async fn pending(
@@ -396,8 +487,9 @@ async fn observations(
     check_limit(rows.len())?;
     rows.into_iter()
         .try_for_each(|(kind, account, region, id, key)| {
-            let scope = inventory_engine::inventory::decode_scope_key(&key)
-                .map_err(|error| HarnessError::invalid(format!("observed coverage scope: {error}")))?;
+            let scope = inventory_engine::inventory::decode_scope_key(&key).map_err(|error| {
+                HarnessError::invalid(format!("observed coverage scope: {error}"))
+            })?;
             observe_identity(expected, evidence, kind, account, region, id, &scope)
         })
 }
@@ -412,10 +504,20 @@ fn observe_identity(
     scope: &inventory_core::inventory::ScopeKey,
 ) -> Result<(), HarnessError> {
     let identity = (account, region, id);
-    let observed_operation = format!("{}:{}", scope.service().as_str(), scope.operation().as_str());
-    let planned = evidence.obligations().get(&observed_operation)
+    let observed_operation = format!(
+        "{}:{}",
+        scope.service().as_str(),
+        scope.operation().as_str()
+    );
+    let planned = evidence
+        .obligations()
+        .get(&observed_operation)
         .is_some_and(|scopes| scopes.contains(scope));
-    if planned && expected.get(&kind).is_some_and(|ids| ids.contains(&identity)) {
+    if planned
+        && expected
+            .get(&kind)
+            .is_some_and(|ids| ids.contains(&identity))
+    {
         evidence.observe(kind, observed_operation);
     }
     Ok(())

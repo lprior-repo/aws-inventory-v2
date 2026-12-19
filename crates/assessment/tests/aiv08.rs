@@ -1,8 +1,8 @@
 use inventory_assessment::evidence::edge::{NeighborhoodDecision, ReferenceState};
 use inventory_assessment::maps::graph::{GraphError, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::maps::serverless::{
-    ServerlessError, ServerlessPublication, ServerlessView,
-    TriggerCoverageEvidence, TriggerState, ALIAS_KIND, FUNCTION_KIND, VERSION_KIND,
+    ALIAS_KIND, FUNCTION_KIND, ServerlessError, ServerlessPublication, ServerlessView,
+    TriggerCoverageEvidence, TriggerState, VERSION_KIND,
 };
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidenceSet, Reference, ReferenceOutcome, Resolution, ResolutionStatus,
@@ -16,14 +16,14 @@ use std::error::Error;
 mod acceptance;
 #[path = "aiv08/boundary.rs"]
 mod boundary;
-#[path = "aiv08/replay.rs"]
-mod replay;
 #[path = "aiv08/function_topology.rs"]
 mod function_topology;
 #[path = "aiv08/persisted.rs"]
 mod persisted;
 #[path = "../test_support/reference_records.rs"]
 mod reference_records;
+#[path = "aiv08/replay.rs"]
+mod replay;
 
 const ACCOUNT: &str = "123456789012";
 const REGION: &str = "us-east-1";
@@ -56,7 +56,10 @@ fn key(
     })
 }
 
-fn lambda(account: &str, id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
+fn lambda(
+    account: &str,
+    id: &str,
+) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
     key(account, REGION, FUNCTION_KIND, id)
 }
 
@@ -102,7 +105,9 @@ fn verified_relationship<'a>(
         .position(|observation| observation.key() == &target_key)
         .ok_or("target observation is absent")?;
     let target_context = inventory_assessment::snapshot::s05::BoundContext::new(
-        observations.get(target_index).ok_or("target observation is absent")?,
+        observations
+            .get(target_index)
+            .ok_or("target observation is absent")?,
     )?;
     let contexts = [target_context];
     let entries = observations
@@ -136,7 +141,6 @@ fn verified_relationship<'a>(
     )?)
 }
 
-
 fn relationship<'a>(
     from: Endpoint<'a>,
     to: Endpoint<'a>,
@@ -162,7 +166,9 @@ fn relationship<'a>(
         .position(|observation| observation.key() == &target_key)
         .ok_or("target observation is absent")?;
     let contexts = [inventory_assessment::snapshot::s05::BoundContext::new(
-        observations.get(target_index).ok_or("target observation is absent")?,
+        observations
+            .get(target_index)
+            .ok_or("target observation is absent")?,
     )?];
     let entries = observations
         .iter()
@@ -221,7 +227,6 @@ fn unresolved_relationship<'a>(
     ReferenceOutcome::unresolved(from, relation, EdgeSource::Model, target, evidence)
 }
 
-
 fn ambiguous_relationship<'a>(
     from: Endpoint<'a>,
     first: Endpoint<'a>,
@@ -272,5 +277,10 @@ fn input<'a>(
     nodes: &'a [ResourceKey],
     edges: &'a [ReferenceOutcome<'a>],
 ) -> SnapshotEvidence<'a> {
-    SnapshotEvidence { coverage, nodes, edges, evidence: &[] }
+    SnapshotEvidence {
+        coverage,
+        nodes,
+        edges,
+        evidence: &[],
+    }
 }

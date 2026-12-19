@@ -4,18 +4,13 @@ use inventory_assessment::maps::ownership::{
 };
 use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
 use inventory_core::catalog::runtime::RelationTargetMode;
-use inventory_core::inventory::{
-    AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey,
-};
+use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
 
 fn account(value: &str) -> Result<AccountId, inventory_core::inventory::InventoryError> {
     AccountId::parse(value)
 }
 
-fn key(
-    account: &str,
-    id: &str,
-) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
+fn key(account: &str, id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
     Ok(ResourceKey {
         account: AccountId::parse(account)?,
         region: Region::parse("us-east-1")?,
@@ -24,7 +19,8 @@ fn key(
     })
 }
 
-fn ownership_edge() -> Result<ReferenceOutcome<'static>, inventory_assessment::snapshot::s05::CodecError> {
+fn ownership_edge()
+-> Result<ReferenceOutcome<'static>, inventory_assessment::snapshot::s05::CodecError> {
     let from = Endpoint::new("111111111111", "us-east-1", "aws::ec2::instance", "i-a")?;
     let to = Endpoint::new("222222222222", "us-east-1", "aws::ec2::instance", "i-b")?;
     let target = Reference::new(
@@ -99,10 +95,12 @@ fn resolved_and_unresolved_resources_group_with_exact_provenance()
     assert!(group_empty.resources().is_empty());
     assert_eq!(group_empty.status(), OwnershipStatus::Unknown);
     assert_eq!(group_empty.evidence(), &[&ownership_evidence[2]]);
-    assert!(!view
-        .owner_groups()
-        .iter()
-        .any(|group| group.owner() == &model_owner));
+    assert!(
+        !view
+            .owner_groups()
+            .iter()
+            .any(|group| group.owner() == &model_owner)
+    );
     assert_eq!(view.unresolved().status(), OwnershipStatus::Unknown);
     assert_eq!(view.unresolved().resources(), &[&nodes[0]]);
     assert_eq!(view.unresolved().evidence(), &[&ownership_evidence[1]]);
@@ -147,7 +145,10 @@ fn missing_ownership_evidence_is_unknown_and_replaces_prior_publication()
     let error = publication
         .replace(&input, &duplicate_evidence)
         .expect_err("duplicate ownership evidence must be rejected");
-    assert!(matches!(error, OwnershipError::DuplicateResourceEvidence(_)));
+    assert!(matches!(
+        error,
+        OwnershipError::DuplicateResourceEvidence(_)
+    ));
     assert!(publication.get().is_none());
 
     publication.replace(&input, &valid_evidence)?;
@@ -159,7 +160,9 @@ fn missing_ownership_evidence_is_unknown_and_replaces_prior_publication()
     assert_eq!(after_rejection.unresolved().resources(), &[&nodes[1]]);
 
     publication.replace(&input, &valid_evidence)?;
-    let repeated = publication.get().ok_or("repeated accepted view was not published")?;
+    let repeated = publication
+        .get()
+        .ok_or("repeated accepted view was not published")?;
     assert_eq!(repeated.owner_groups()[0].resources(), &[&nodes[0]]);
     assert_eq!(repeated.unresolved().resources(), &[&nodes[1]]);
 

@@ -39,7 +39,6 @@ pub(crate) struct Rank {
     pub(crate) basis: u8,
 }
 
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
@@ -219,7 +218,6 @@ pub(crate) fn contribution(winner: Rank, scope_complete: bool) -> Contribution {
         },
     }
 }
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(

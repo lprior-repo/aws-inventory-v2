@@ -7,34 +7,34 @@ use inventory_assessment::iac::terraform_state::{
 };
 use serde_json::json;
 
-#[path = "aii05/printable.rs"]
-mod printable;
-#[path = "aii05/identity_edges.rs"]
-mod identity_edges;
-#[path = "aii05/retained_budget.rs"]
-mod retained_budget;
-#[path = "aii05/state_checks.rs"]
-mod state_checks;
+#[path = "aii05/cty_numbers.rs"]
+mod cty_numbers;
 #[path = "aii05/identity_addresses.rs"]
 mod identity_addresses;
-#[path = "aii05/provider_scopes.rs"]
-mod provider_scopes;
-#[path = "aii05/parser_boundaries.rs"]
-mod parser_boundaries;
+#[path = "aii05/identity_edges.rs"]
+mod identity_edges;
 #[path = "aii05/identity_values.rs"]
 mod identity_values;
 #[path = "aii05/limits.rs"]
 mod limits;
-#[path = "aii05/writer_compat.rs"]
-mod writer_compat;
-#[path = "aii05/provider_edges.rs"]
-mod provider_edges;
-#[path = "aii05/state_failures.rs"]
-mod state_failures;
+#[path = "aii05/parser_boundaries.rs"]
+mod parser_boundaries;
+#[path = "aii05/printable.rs"]
+mod printable;
 #[path = "aii05/property_cases.rs"]
 mod property_cases;
-#[path = "aii05/cty_numbers.rs"]
-mod cty_numbers;
+#[path = "aii05/provider_edges.rs"]
+mod provider_edges;
+#[path = "aii05/provider_scopes.rs"]
+mod provider_scopes;
+#[path = "aii05/retained_budget.rs"]
+mod retained_budget;
+#[path = "aii05/state_checks.rs"]
+mod state_checks;
+#[path = "aii05/state_failures.rs"]
+mod state_failures;
+#[path = "aii05/writer_compat.rs"]
+mod writer_compat;
 
 const ACCEPTED: &[u8] = br#"{
     "version": 4,
@@ -292,18 +292,21 @@ fn public_writer_version_parity_rejects_signed_overflow_and_replays() -> Result<
         let captured = TfCapturedState::parse(&bytes).map_err(|error| error.to_string())?;
         assert_eq!(captured.state(), &parsed, "{writer_version}");
         let coverage = classify_state_source(StateFileEvidence::Readable(&bytes));
-        assert!(matches!(
-            &coverage,
-            TerraformCoverage::Complete(captured)
-                if captured.state() == &parsed
-                && matches!(
-                    captured.lookup_resource("aws_s3_bucket.b[0]"),
-                    TfResourceLookup::Managed(resource)
-                        if resource.address() == "aws_s3_bucket.b[0]"
-                            && resource.provider() == "registry.terraform.io/hashicorp/aws"
-                            && resource.id().map(String::as_str) == Some("b-1")
-                )
-        ), "{writer_version}: {coverage:?}");
+        assert!(
+            matches!(
+                &coverage,
+                TerraformCoverage::Complete(captured)
+                    if captured.state() == &parsed
+                    && matches!(
+                        captured.lookup_resource("aws_s3_bucket.b[0]"),
+                        TfResourceLookup::Managed(resource)
+                            if resource.address() == "aws_s3_bucket.b[0]"
+                                && resource.provider() == "registry.terraform.io/hashicorp/aws"
+                                && resource.id().map(String::as_str) == Some("b-1")
+                    )
+            ),
+            "{writer_version}: {coverage:?}"
+        );
     }
 
     let invalid = encode_document(json!({
@@ -537,9 +540,13 @@ fn public_provider_and_id_conflicts_fail_without_stale_projection() -> Result<()
 #[test]
 fn public_explicit_null_id_redaction_parity_recovers_projection() -> Result<(), String> {
     let accepted = classify_state_source(StateFileEvidence::Readable(ACCEPTED));
-    for redaction in [None, Some(json!([[]])), Some(json!([[{
-        "type": "get_attr", "value": "id",
-    }]]))] {
+    for redaction in [
+        None,
+        Some(json!([[]])),
+        Some(json!([[{
+            "type": "get_attr", "value": "id",
+        }]])),
+    ] {
         let mut instance = json!({"id": null});
         if let Some(sensitive_attributes) = redaction {
             instance["sensitive_attributes"] = sensitive_attributes;
@@ -659,7 +666,8 @@ fn adverse_version_and_malformed_json_after_success_have_no_partial_state() {
 }
 
 #[test]
-fn consumer_rejects_bad_json_and_unsupported_version_between_distinct_states() -> Result<(), String> {
+fn consumer_rejects_bad_json_and_unsupported_version_between_distinct_states() -> Result<(), String>
+{
     let accepted = classify_state_source(StateFileEvidence::Readable(ACCEPTED));
     assert!(matches!(
         &accepted,

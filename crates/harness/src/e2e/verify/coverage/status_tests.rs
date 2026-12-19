@@ -243,7 +243,10 @@ fn given_unobserved_or_unsupported_expected_scopes_then_status_is_not_verified()
         (Probe::Inaccessible, Status::Inaccessible),
         (Probe::Unobserved, Status::Unobserved),
         (Probe::Partial, Status::Partial),
-        (Probe::Failed("AccessDenied"), Status::Failed("AccessDenied")),
+        (
+            Probe::Failed("AccessDenied"),
+            Status::Failed("AccessDenied"),
+        ),
     ] {
         let mut evidence = Evidence::default();
         evidence.set_obligations(ScopeObligations::from([(
@@ -298,10 +301,12 @@ fn given_written_report_with_missing_and_extra_kinds_when_read_back_then_both_ar
     let path = root.path().join("coverage-status.report");
     publish(&path, &plans, &evidence(false), Selection::default())?;
     let content = std::fs::read_to_string(&path)?;
-    let missing_row = content.lines()
+    let missing_row = content
+        .lines()
         .filter(|line| !line.starts_with("AWS::Test::None\t"))
         .collect::<Vec<_>>()
-        .join("\n") + "\n";
+        .join("\n")
+        + "\n";
     let cases = [
         (
             missing_row,

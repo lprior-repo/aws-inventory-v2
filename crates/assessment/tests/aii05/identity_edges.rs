@@ -25,7 +25,10 @@ fn zero_instance_resources_are_valid_and_do_not_hide_sibling_resources() {
     assert_eq!(state.resources().len(), 1);
     assert_eq!(state.resources()[0].address(), "aws_item.present");
     assert_eq!(state.resources()[0].mode(), TfMode::Managed);
-    assert_eq!(state.resources()[0].id().map(String::as_str), Some("item-1"));
+    assert_eq!(
+        state.resources()[0].id().map(String::as_str),
+        Some("item-1")
+    );
 
     let empty_only = br#"{
         "version": 4,
@@ -36,8 +39,7 @@ fn zero_instance_resources_are_valid_and_do_not_hide_sibling_resources() {
             "provider": "hashicorp/aws", "instances": []
         }]
     }"#;
-    assert!(parse_tf_state(empty_only)
-        .is_ok_and(|state| state.resources().is_empty()));
+    assert!(parse_tf_state(empty_only).is_ok_and(|state| state.resources().is_empty()));
 
     let captured = TfCapturedState::parse(bytes).expect("state capture succeeds");
     assert_eq!(
@@ -103,11 +105,15 @@ fn deposed_instances_are_retained_but_lookup_uses_active_and_rejects_duplicate_d
     let captured = TfCapturedState::parse(valid).expect("active and deposed instances parse");
     assert_eq!(captured.state().resources().len(), 3);
     assert_eq!(
-        captured.state().resources()[0].deposed().map(DeposedKey::as_str),
+        captured.state().resources()[0]
+            .deposed()
+            .map(DeposedKey::as_str),
         Some("zzzzzzzz")
     );
     assert_eq!(
-        captured.state().resources()[1].deposed().map(DeposedKey::as_str),
+        captured.state().resources()[1]
+            .deposed()
+            .map(DeposedKey::as_str),
         Some("abcdefgh")
     );
     assert_eq!(
@@ -197,7 +203,9 @@ fn deposed_instances_are_retained_but_lookup_uses_active_and_rejects_duplicate_d
                 .expect("different valid deposed keys are retained");
             assert_eq!(distinct.state().resources().len(), 2);
             assert_eq!(
-                distinct.state().resources()[1].deposed().map(DeposedKey::as_str),
+                distinct.state().resources()[1]
+                    .deposed()
+                    .map(DeposedKey::as_str),
                 Some("abcdefgh")
             );
         }

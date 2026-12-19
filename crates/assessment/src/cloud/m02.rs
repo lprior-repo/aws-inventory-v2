@@ -14,8 +14,7 @@ use super::{CloudKeyError, CloudResourceKey};
 #[path = "m02/decision.rs"]
 mod decision;
 
-pub const AZURE_RESOURCE_GRAPH_ENDPOINT: &str =
-    "https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01";
+pub const AZURE_RESOURCE_GRAPH_ENDPOINT: &str = "https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01";
 pub const MAX_AZURE_PAGE_ROWS: u16 = 1_000;
 pub const MAX_AZURE_PAGES: u16 = 100;
 pub const MAX_AZURE_RESPONSE_BYTES: usize = 1_048_576;
@@ -59,7 +58,9 @@ pub struct AzureCoverage {
 
 impl AzureCoverage {
     pub fn is_complete(&self) -> bool {
-        let complete_scopes = self.scopes.values()
+        let complete_scopes = self
+            .scopes
+            .values()
             .filter(|outcome| **outcome == ScopeOutcome::Complete)
             .count();
         decision::coverage_complete(
@@ -168,7 +169,11 @@ pub fn plan_azure(
         .map(|selected| {
             (
                 selected.key.clone(),
-                if selected.valid { ScopeOutcome::Unobserved } else { ScopeOutcome::Failed },
+                if selected.valid {
+                    ScopeOutcome::Unobserved
+                } else {
+                    ScopeOutcome::Failed
+                },
             )
         })
         .collect::<BTreeMap<_, _>>();
@@ -185,7 +190,10 @@ pub fn plan_azure(
         };
         for (page_index, page) in pages.iter().enumerate() {
             if selected.is_empty() {
-                processing.errors.push((page_scope_key(&page.subscription, page_index), CloudKeyError::ScopeMismatch));
+                processing.errors.push((
+                    page_scope_key(&page.subscription, page_index),
+                    CloudKeyError::ScopeMismatch,
+                ));
                 continue;
             }
             process_page(page, page_index, &mut selection, &mut processing);
@@ -215,7 +223,11 @@ fn selected_scopes(selected: &[String]) -> BTreeMap<String, SelectedScope> {
             SelectedScope {
                 key,
                 valid,
-                progress: if valid { Progress::Open } else { Progress::Failed },
+                progress: if valid {
+                    Progress::Open
+                } else {
+                    Progress::Failed
+                },
                 accepted_pages: 0,
                 seen_tokens: BTreeSet::new(),
             },
@@ -254,7 +266,10 @@ fn process_page(
     processing: &mut PageProcessing<'_>,
 ) {
     let Some(selected) = selection.get_mut(&page.subscription) else {
-        processing.errors.push((page_scope_key(&page.subscription, page_index), CloudKeyError::ScopeMismatch));
+        processing.errors.push((
+            page_scope_key(&page.subscription, page_index),
+            CloudKeyError::ScopeMismatch,
+        ));
         return;
     };
     process_selected_page(page, selected, processing);
@@ -282,7 +297,9 @@ fn process_selected_page(
         }
         decision::PageAdmission::RejectBudget => {
             selected.progress = Progress::Partial;
-            processing.scopes.insert(selected.key.clone(), ScopeOutcome::Partial);
+            processing
+                .scopes
+                .insert(selected.key.clone(), ScopeOutcome::Partial);
             return;
         }
         decision::PageAdmission::Accept => {}
@@ -319,9 +336,11 @@ fn page_admission(
 ) -> decision::PageAdmission {
     let scope_open = selected.progress == Progress::Open;
     let token_failure = if scope_open {
-        page.skip_token.as_deref().map_or(decision::TokenFailure::NoFailure, |token| {
-            decision::token_failure(token, selected.seen_tokens.contains(token))
-        })
+        page.skip_token
+            .as_deref()
+            .map_or(decision::TokenFailure::NoFailure, |token| {
+                decision::token_failure(token, selected.seen_tokens.contains(token))
+            })
     } else {
         decision::TokenFailure::NoFailure
     };
@@ -366,11 +385,15 @@ fn commit_page(
     match progress {
         decision::PageProgress::Complete => {
             selected.progress = Progress::Complete;
-            processing.scopes.insert(selected.key.clone(), ScopeOutcome::Complete);
+            processing
+                .scopes
+                .insert(selected.key.clone(), ScopeOutcome::Complete);
         }
         decision::PageProgress::Partial => {
             selected.progress = Progress::Partial;
-            processing.scopes.insert(selected.key.clone(), ScopeOutcome::Partial);
+            processing
+                .scopes
+                .insert(selected.key.clone(), ScopeOutcome::Partial);
         }
         decision::PageProgress::Open => {}
     }
@@ -382,7 +405,9 @@ fn fail_scope(
     error: CloudKeyError,
 ) {
     selected.progress = Progress::Failed;
-    processing.scopes.insert(selected.key.clone(), ScopeOutcome::Failed);
+    processing
+        .scopes
+        .insert(selected.key.clone(), ScopeOutcome::Failed);
     processing.errors.push((selected.key.clone(), error));
 }
 
@@ -400,10 +425,9 @@ fn page_keys(page: &AzurePage) -> Result<Vec<CloudResourceKey>, CloudKeyError> {
                 &row.kind,
                 &row.id,
             )?;
-            match decision::admit_row(native_scope_matches_subscription(
-                &page.subscription,
-                &row.id,
-            ) == Some(false)) {
+            match decision::admit_row(
+                native_scope_matches_subscription(&page.subscription, &row.id) == Some(false),
+            ) {
                 decision::RowAdmission::Accept => Ok(key),
                 decision::RowAdmission::ScopeMismatch => Err(CloudKeyError::ScopeMismatch),
             }
@@ -629,13 +653,23 @@ async fn read_subscription<T: AzureGraphTransport + Send>(
     let mut request_token = None;
     let mut seen_tokens = BTreeSet::new();
     for _ in 0..bounded_page_budget(max_pages.get()) {
-        let Some(response) = send_response(transport, subscription, index, request_token.as_deref(), run).await else {
+        let Some(response) = send_response(
+            transport,
+            subscription,
+            index,
+            request_token.as_deref(),
+            run,
+        )
+        .await
+        else {
             break;
         };
         if !accept_response_status(&response, subscription, index, run) {
             break;
         }
-        let Some(next_token) = process_response_page(subscription, &response.body, &mut seen_tokens, run) else {
+        let Some(next_token) =
+            process_response_page(subscription, &response.body, &mut seen_tokens, run)
+        else {
             break;
         };
         request_token = Some(next_token);
@@ -692,18 +726,15 @@ fn admit_parsed_response(
     seen_tokens: &BTreeSet<String>,
 ) -> (bool, Option<String>) {
     let valid_page = matches!(page.rows, PageBody::Rows(_));
-    let token_failure = page.skip_token.as_deref().map_or(decision::TokenFailure::NoFailure, |token| {
-        decision::token_failure(token, seen_tokens.contains(token))
-    });
+    let token_failure = page
+        .skip_token
+        .as_deref()
+        .map_or(decision::TokenFailure::NoFailure, |token| {
+            decision::token_failure(token, seen_tokens.contains(token))
+        });
     let within_budget = seen_tokens.len() < usize::from(MAX_AZURE_PAGES);
-    let admission = decision::admit_page(
-        true,
-        true,
-        true,
-        token_failure,
-        valid_page,
-        within_budget,
-    );
+    let admission =
+        decision::admit_page(true, true, true, token_failure, valid_page, within_budget);
     match admission {
         decision::PageAdmission::Accept => (true, page.skip_token.clone()),
         decision::PageAdmission::Ignore
@@ -738,11 +769,7 @@ fn accept_response_status(
     }
 }
 
-fn retain_capture_rows(
-    subscription: &str,
-    captured: Vec<CapturedResource>,
-    run: &mut AdapterRun,
-) {
+fn retain_capture_rows(subscription: &str, captured: Vec<CapturedResource>, run: &mut AdapterRun) {
     run.captured_rows
         .entry(subscription.to_owned())
         .or_default()
@@ -798,7 +825,9 @@ fn finalize_captured_resources(
         }
         let encoded = encode_capture_body(&scope, &records);
         if !decision::capture_publication_allowed(scope_complete, encoded.is_ok()) {
-            coverage.adapter_errors.insert(scope, AzureAdapterError::CaptureEncoding);
+            coverage
+                .adapter_errors
+                .insert(scope, AzureAdapterError::CaptureEncoding);
             continue;
         }
         if let Ok(body) = encoded {
@@ -808,7 +837,6 @@ fn finalize_captured_resources(
     }
     coverage.resources = resources.into_iter().flatten().collect();
 }
-
 
 fn project_scope_resources(
     scope: &str,
@@ -844,10 +872,7 @@ fn project_scope_resources(
     }
 }
 
-fn encode_capture_body(
-    scope: &str,
-    records: &[CapturedResource],
-) -> Result<Vec<u8>, ()> {
+fn encode_capture_body(scope: &str, records: &[CapturedResource]) -> Result<Vec<u8>, ()> {
     let empty_tags = Value::Object(serde_json::Map::new());
     let mut body = Vec::new();
     body.push(b'[');

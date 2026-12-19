@@ -1,7 +1,11 @@
+use inventory_assessment::snapshot::s13::{
+    Outcome, QualifiedPage, QualifiedScopeQueue, Seed, SweepError,
+};
 use inventory_assessment::snapshot::s15::{
-    ChildEvidence, ChildReadiness, ChildUpdate, ExpectedChildPlan, ChildPublication, MAX_ACCEPTED_PAGES,
-    MAX_CONTINUATION_BYTES, MAX_PAGE_RETRIES, PageProgress, SessionStatus, SnapshotCheckpoint,
-    SnapshotCheckpointCodecError, SnapshotError, SnapshotSession, SourceObservationKey, SourcePage,
+    ChildEvidence, ChildPublication, ChildReadiness, ChildUpdate, ExpectedChildPlan,
+    MAX_ACCEPTED_PAGES, MAX_CONTINUATION_BYTES, MAX_PAGE_RETRIES, PageProgress, SessionStatus,
+    SnapshotCheckpoint, SnapshotCheckpointCodecError, SnapshotError, SnapshotSession,
+    SourceObservationKey, SourcePage,
 };
 use inventory_core::catalog::runtime::{
     ItemPlan, PagePlan, TokenBinding, TokenPlacement, TokenSelection, TokenType,
@@ -10,7 +14,6 @@ use inventory_core::inventory::{
     AccountId, Kind, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId,
 };
 use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
-use inventory_assessment::snapshot::s13::{QualifiedPage, QualifiedScopeQueue, Seed, SweepError, Outcome};
 use proptest::prelude::*;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -65,15 +68,18 @@ impl Checkpoint {
         )
     }
 
-    fn with_request(
-        pages: u32,
-        request: Value,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    fn with_request(pages: u32, request: Value) -> Result<Self, Box<dyn std::error::Error>> {
         let request = Record::encode(&request)?;
         let digest = *request.content_hash(&Exclusions::none())?.as_bytes();
         let bytes = Record::encode(&Value::Map(BTreeMap::from([
-            (Key::Field(FieldId::new(65_530)?), Value::Int(i64::from(pages))),
-            (Key::Field(FieldId::new(65_532)?), Value::Bytes(request.into_bytes())),
+            (
+                Key::Field(FieldId::new(65_530)?),
+                Value::Int(i64::from(pages)),
+            ),
+            (
+                Key::Field(FieldId::new(65_532)?),
+                Value::Bytes(request.into_bytes()),
+            ),
             (Key::Field(FieldId::new(65_533)?), Value::Bool(false)),
         ])))?
         .into_bytes();
@@ -100,10 +106,7 @@ fn planned_page_plan(value_type: TokenType) -> Result<PagePlan, Box<dyn std::err
     })
 }
 
-fn planned_checkpoint(
-    pages: u32,
-    token: Value,
-) -> Result<Checkpoint, Box<dyn std::error::Error>> {
+fn planned_checkpoint(pages: u32, token: Value) -> Result<Checkpoint, Box<dyn std::error::Error>> {
     Checkpoint::with_request(
         pages,
         Value::Map(BTreeMap::from([(
@@ -311,7 +314,9 @@ fn snapshot_checkpoint_bytes_reject_truncation_trailing_and_forged_progress()
         return Err("missing encoded retry count".into());
     };
     *retries_remaining = MAX_PAGE_RETRIES - 1;
-    assert!(SnapshotCheckpoint::decode(&forged_terminal, &checkpoint_digest(&forged_terminal)).is_err());
+    assert!(
+        SnapshotCheckpoint::decode(&forged_terminal, &checkpoint_digest(&forged_terminal)).is_err()
+    );
 
     let truncated = &persisted[..persisted.len() - 1];
     assert!(SnapshotCheckpoint::decode(truncated, &checkpoint_digest(truncated)).is_err());
@@ -353,11 +358,8 @@ fn committed_checkpoint_rejects_forged_readiness_without_matching_durable_digest
     let persisted = session.checkpoint()?.to_bytes()?;
     let durable_digest = checkpoint_digest(&persisted);
     let restored = SnapshotCheckpoint::decode(&persisted, &durable_digest)?;
-    let mut restored_session = SnapshotSession::restore(
-        &restored,
-        &source,
-        ExpectedChildPlan::Complete(&children),
-    )?;
+    let mut restored_session =
+        SnapshotSession::restore(&restored, &source, ExpectedChildPlan::Complete(&children))?;
     assert_eq!(restored_session.status(), SessionStatus::WaitingForChildren);
     assert_eq!(restored_session.take_publication()?, None);
 
@@ -410,11 +412,8 @@ fn committed_checkpoint_restores_page_two_and_child_readiness()
         PageProgress::Advanced { accepted_pages: 1 }
     );
     let committed = persisted_checkpoint(&session)?;
-    let mut restarted = SnapshotSession::restore(
-        &committed,
-        &source,
-        ExpectedChildPlan::Complete(&children),
-    )?;
+    let mut restarted =
+        SnapshotSession::restore(&committed, &source, ExpectedChildPlan::Complete(&children))?;
 
     assert_eq!(restarted.accepted_pages(), 1);
     assert_eq!(
@@ -442,12 +441,13 @@ fn committed_checkpoint_restores_page_two_and_child_readiness()
         ))?,
         PageProgress::Complete { accepted_pages: 2 }
     );
-    assert!(restarted
-        .take_publication()?
-        .is_some_and(|publication| publication.children().iter().copied().eq([
-            &second_child,
-            &first_child,
-        ])));
+    assert!(restarted.take_publication()?.is_some_and(|publication| {
+        publication
+            .children()
+            .iter()
+            .copied()
+            .eq([&second_child, &first_child])
+    }));
     restarted.acknowledge_publication()?;
     assert_eq!(restarted.take_publication()?, None);
     Ok(())
@@ -536,11 +536,8 @@ fn committed_checkpoint_preserves_replay_history_and_blocks_stale_publication()
         PageProgress::Advanced { accepted_pages: 2 }
     );
     let committed = persisted_checkpoint(&session)?;
-    let mut restarted = SnapshotSession::restore(
-        &committed,
-        &source,
-        ExpectedChildPlan::Complete(&children),
-    )?;
+    let mut restarted =
+        SnapshotSession::restore(&committed, &source, ExpectedChildPlan::Complete(&children))?;
 
     assert_eq!(
         restarted.accept_page(page(
@@ -610,8 +607,7 @@ fn committed_checkpoint_reoffers_publication_after_unacknowledged_delivery()
 }
 
 #[test]
-fn failed_acknowledgement_replays_checkpointed_publication_idempotently()
--> TestResult {
+fn failed_acknowledgement_replays_checkpointed_publication_idempotently() -> TestResult {
     let source = source(88)?;
     let child = scope(&resource("bucket-ack-replay")?, "ack-replay")?;
     let children = [child.clone()];
@@ -633,7 +629,14 @@ fn failed_acknowledgement_replays_checkpointed_publication_idempotently()
         evidence: ChildEvidence::Verified,
     }];
     assert_eq!(
-        session.accept_page(page(&source, Some(&first_cursor), None, &update, true, true))?,
+        session.accept_page(page(
+            &source,
+            Some(&first_cursor),
+            None,
+            &update,
+            true,
+            true
+        ))?,
         PageProgress::Complete { accepted_pages: 2 }
     );
     assert_eq!(
@@ -641,13 +644,12 @@ fn failed_acknowledgement_replays_checkpointed_publication_idempotently()
         Err(SnapshotError::PublicationNotPending)
     );
     let committed = persisted_checkpoint(&session)?;
-    let mut retry_session = SnapshotSession::restore(
-        &committed,
-        &source,
-        ExpectedChildPlan::Complete(&children),
-    )?;
+    let mut retry_session =
+        SnapshotSession::restore(&committed, &source, ExpectedChildPlan::Complete(&children))?;
     let mut queue = QualifiedScopeQueue::new(b"ais15-source-bound-replay", 4, 4)?;
-    let publication = retry_session.take_publication()?.ok_or("publication missing")?;
+    let publication = retry_session
+        .take_publication()?
+        .ok_or("publication missing")?;
     queue.publish(&publication)?;
     drop(publication);
     let unacknowledged = persisted_checkpoint(&retry_session)?;
@@ -668,7 +670,9 @@ fn failed_acknowledgement_replays_checkpointed_publication_idempotently()
     assert_eq!(queue.outcome(&source, &child)?, Some(Outcome::Complete));
     let mut replay = new_session(source.clone(), &children)?;
     replay.accept_page(page(&source, None, None, &update, true, true))?;
-    let duplicate = replay.take_publication()?.ok_or("duplicate publication missing")?;
+    let duplicate = replay
+        .take_publication()?
+        .ok_or("duplicate publication missing")?;
     queue.publish(&duplicate)?;
     assert_eq!(queue.scope_count(), 1);
     assert_eq!(queue.outcome(&source, &child)?, Some(Outcome::Complete));
@@ -679,7 +683,10 @@ fn failed_acknowledgement_replays_checkpointed_publication_idempotently()
 fn one_child_scope_under_distinct_sources_retains_distinct_work_mapping() -> TestResult {
     let source_a = source(501)?;
     let source_b = source(502)?;
-    let child = scope(&resource("bucket-shared-native-child")?, "shared-child-branch")?;
+    let child = scope(
+        &resource("bucket-shared-native-child")?,
+        "shared-child-branch",
+    )?;
     let mut queue = QualifiedScopeQueue::new(b"ais15-source-queue", 2, 2)?;
     let mut session_a = completed_child_session(&source_a, &child)?;
     let mut session_b = completed_child_session(&source_b, &child)?;
@@ -697,7 +704,11 @@ fn completed_child_session(
     child: &ScopeKey,
 ) -> TestResult<SnapshotSession> {
     let mut session = new_session(source.clone(), std::slice::from_ref(child))?;
-    let update = [ChildUpdate { source, child, evidence: ChildEvidence::Verified }];
+    let update = [ChildUpdate {
+        source,
+        child,
+        evidence: ChildEvidence::Verified,
+    }];
     assert_eq!(
         session.accept_page(page(source, None, None, &update, true, true))?,
         PageProgress::Complete { accepted_pages: 1 }
@@ -711,8 +722,12 @@ fn assert_source_pair_claim_commit(
     source_b: &SourceObservationKey,
     child: &ScopeKey,
 ) -> TestResult {
-    let claim_a = queue.claim_child(source_a, child, 0, 50)?.ok_or("source A child was not claimable")?;
-    let claim_b = queue.claim_child(source_b, child, 0, 50)?.ok_or("source B child was not claimable")?;
+    let claim_a = queue
+        .claim_child(source_a, child, 0, 50)?
+        .ok_or("source A child was not claimable")?;
+    let claim_b = queue
+        .claim_child(source_b, child, 0, 50)?
+        .ok_or("source B child was not claimable")?;
     assert_eq!(
         QualifiedPage::new(claim_a.lease.clone(), source_b, 1, None, None, true, None).err(),
         Some(SweepError::Stale)
@@ -758,14 +773,25 @@ fn assert_parent_encoding_and_context_mismatch_are_safe(
     let context_mismatch = base
         .clone()
         .with_context(inventory_core::record::ContentHash::from_bytes([9; 32]));
-    let children = [base.clone(), parented.clone(), context_a.clone(), context_b.clone()];
+    let children = [
+        base.clone(),
+        parented.clone(),
+        context_a.clone(),
+        context_b.clone(),
+    ];
     let mut session = new_session(source.clone(), &children)?;
     let updates: Vec<_> = children
         .iter()
-        .map(|child| ChildUpdate { source: &source, child, evidence: ChildEvidence::Verified })
+        .map(|child| ChildUpdate {
+            source: &source,
+            child,
+            evidence: ChildEvidence::Verified,
+        })
         .collect();
     session.accept_page(page(&source, None, None, &updates, true, true))?;
-    let publication = session.take_publication()?.ok_or("missing parent/context publication")?;
+    let publication = session
+        .take_publication()?
+        .ok_or("missing parent/context publication")?;
     assert_context_publication_identities(
         &publication,
         &source,
@@ -787,12 +813,32 @@ fn assert_context_publication_identities(
     context_b: &ScopeKey,
     context_mismatch: &ScopeKey,
 ) -> TestResult {
-    let base_scope = Seed::for_publication(publication, base)?.identity.scope().to_vec();
-    let parent_scope = Seed::for_publication(publication, parented)?.identity.scope().to_vec();
-    let context_a_scope = Seed::for_publication(publication, context_a)?.identity.scope().to_vec();
-    let context_b_scope = Seed::for_publication(publication, context_b)?.identity.scope().to_vec();
-    let context_a_bytes = context_a.context().ok_or("context A missing")?.as_bytes().to_vec();
-    let context_b_bytes = context_b.context().ok_or("context B missing")?.as_bytes().to_vec();
+    let base_scope = Seed::for_publication(publication, base)?
+        .identity
+        .scope()
+        .to_vec();
+    let parent_scope = Seed::for_publication(publication, parented)?
+        .identity
+        .scope()
+        .to_vec();
+    let context_a_scope = Seed::for_publication(publication, context_a)?
+        .identity
+        .scope()
+        .to_vec();
+    let context_b_scope = Seed::for_publication(publication, context_b)?
+        .identity
+        .scope()
+        .to_vec();
+    let context_a_bytes = context_a
+        .context()
+        .ok_or("context A missing")?
+        .as_bytes()
+        .to_vec();
+    let context_b_bytes = context_b
+        .context()
+        .ok_or("context B missing")?
+        .as_bytes()
+        .to_vec();
     assert_ne!(base_scope, parent_scope);
     assert_ne!(base_scope, context_a_scope);
     assert_ne!(base_scope, context_b_scope);
@@ -801,8 +847,16 @@ fn assert_context_publication_identities(
     let native_b = inventory_engine::inventory::ownership_scope_bytes(context_b, &[])?;
     assert!(context_a_scope.ends_with(&context_a_bytes));
     assert!(context_b_scope.ends_with(&context_b_bytes));
-    assert!(context_a_scope.windows(native_a.len()).any(|window| window == native_a));
-    assert!(context_b_scope.windows(native_b.len()).any(|window| window == native_b));
+    assert!(
+        context_a_scope
+            .windows(native_a.len())
+            .any(|window| window == native_a)
+    );
+    assert!(
+        context_b_scope
+            .windows(native_b.len())
+            .any(|window| window == native_b)
+    );
     assert!(Seed::for_publication(publication, context_mismatch).is_err());
     assert_context_variants_survive_s13(
         publication,
@@ -847,9 +901,9 @@ fn assert_context_publication_outcomes(
         ("context A", context_a),
         ("context B", context_b),
     ] {
-        let claim = queue
-            .claim_child(source, child, 0, 50)?
-            .ok_or_else(|| format!("{label} qualified context child was not independently claimable"))?;
+        let claim = queue.claim_child(source, child, 0, 50)?.ok_or_else(|| {
+            format!("{label} qualified context child was not independently claimable")
+        })?;
         let page = QualifiedPage::new(claim.lease, source, 1, None, None, true, None)?;
         queue.commit(page, Vec::new())?;
         assert_eq!(queue.outcome(source, child)?, Some(Outcome::Complete));
@@ -872,12 +926,13 @@ fn assert_context_completed_outcomes(
         ("context B", context_b),
     ] {
         if queue.outcome(source, child)? != Some(Outcome::Complete) {
-            return Err(format!("{label} qualified context outcome did not survive restore").into());
+            return Err(
+                format!("{label} qualified context outcome did not survive restore").into(),
+            );
         }
     }
     Ok(())
 }
-
 
 #[test]
 fn same_source_and_child_publication_is_idempotent_in_local_queue() -> TestResult {
@@ -968,7 +1023,10 @@ fn two_pages_and_duplicate_child_observation_complete_once()
     assert_eq!(queue.scope_count(), 2);
     assert_eq!(queue.outcome(&source, &first_child)?, None);
     assert_eq!(queue.outcome(&source, &second_child)?, None);
-    assert_eq!(session.acknowledge_publication(), Err(SnapshotError::PublicationNotPending));
+    assert_eq!(
+        session.acknowledge_publication(),
+        Err(SnapshotError::PublicationNotPending)
+    );
     assert_eq!(session.accepted_pages(), 2);
     assert_eq!(session.status(), SessionStatus::Complete);
     assert!(session.take_publication()?.is_none());
@@ -1025,7 +1083,14 @@ fn three_page_session_recovers_nonterminal_page_c_and_publishes_once() -> TestRe
         evidence: ChildEvidence::Verified,
     }];
     assert_eq!(
-        session.accept_page(page(&source, None, Some(&checkpoint_a), &first_update, true, false))?,
+        session.accept_page(page(
+            &source,
+            None,
+            Some(&checkpoint_a),
+            &first_update,
+            true,
+            false
+        ))?,
         PageProgress::Advanced { accepted_pages: 1 }
     );
     let second_update = [ChildUpdate {
@@ -1045,13 +1110,16 @@ fn three_page_session_recovers_nonterminal_page_c_and_publishes_once() -> TestRe
         PageProgress::Advanced { accepted_pages: 2 }
     );
     let persisted = persisted_checkpoint(&session)?;
-    let mut restarted = SnapshotSession::restore(
-        &persisted,
-        &source,
-        ExpectedChildPlan::Complete(&expected),
-    )?;
-    assert_eq!(restarted.current_cursor(), Some(checkpoint_b.bytes.as_slice()));
-    assert_eq!(restarted.current_continuation_digest(), Some(checkpoint_b.digest));
+    let mut restarted =
+        SnapshotSession::restore(&persisted, &source, ExpectedChildPlan::Complete(&expected))?;
+    assert_eq!(
+        restarted.current_cursor(),
+        Some(checkpoint_b.bytes.as_slice())
+    );
+    assert_eq!(
+        restarted.current_continuation_digest(),
+        Some(checkpoint_b.digest)
+    );
     assert_eq!(
         restarted.accept_page(page(&source, Some(&checkpoint_b), None, &[], true, true))?,
         PageProgress::Complete { accepted_pages: 3 }
@@ -1228,11 +1296,8 @@ fn planned_integer_token_rejects_same_spelling_text_without_advancing_or_publish
         evidence: ChildEvidence::Verified,
     }];
 
-    let mut positive = SnapshotSession::new_with_page_plan(
-        source.clone(),
-        std::slice::from_ref(&child),
-        &plan,
-    )?;
+    let mut positive =
+        SnapshotSession::new_with_page_plan(source.clone(), std::slice::from_ref(&child), &plan)?;
     assert_eq!(
         positive.accept_page(page(
             &source,
@@ -1264,11 +1329,8 @@ fn planned_integer_token_rejects_same_spelling_text_without_advancing_or_publish
     assert!(positive.take_publication()?.is_some());
     positive.acknowledge_publication()?;
 
-    let mut negative = SnapshotSession::new_with_page_plan(
-        source.clone(),
-        std::slice::from_ref(&child),
-        &plan,
-    )?;
+    let mut negative =
+        SnapshotSession::new_with_page_plan(source.clone(), std::slice::from_ref(&child), &plan)?;
     assert_eq!(
         negative.accept_page(page(
             &source,
@@ -1546,7 +1608,9 @@ fn retry_budget_is_bounded_and_a_valid_retry_advances() -> Result<(), Box<dyn st
     assert_eq!(
         valid_retry.accept_page(page(&source, None, Some(&checkpoint), &[], false, false))?,
         PageProgress::Retry {
-            retries_remaining: MAX_PAGE_RETRIES.checked_sub(1).ok_or("empty retry budget")?,
+            retries_remaining: MAX_PAGE_RETRIES
+                .checked_sub(1)
+                .ok_or("empty retry budget")?,
         }
     );
     assert_eq!(
@@ -1566,11 +1630,8 @@ fn retry_budget_is_bounded_and_a_valid_retry_advances() -> Result<(), Box<dyn st
         assert_eq!(session.accepted_pages(), 0);
     }
     let consumed = persisted_checkpoint(&session)?;
-    let mut restarted = SnapshotSession::restore(
-        &consumed,
-        &source,
-        ExpectedChildPlan::Complete(&[]),
-    )?;
+    let mut restarted =
+        SnapshotSession::restore(&consumed, &source, ExpectedChildPlan::Complete(&[]))?;
     assert_eq!(restarted.retries_remaining(), 0);
     assert_eq!(
         restarted.accept_page(page(&source, None, Some(&checkpoint), &[], false, false)),
@@ -1634,11 +1695,19 @@ fn exact_page_limit_is_admitted_but_requires_a_terminal_page()
     let source = source(4)?;
     let mut pages = new_session(source.clone(), &[])?;
     let mut cursor = None;
-    let preceding_pages = MAX_ACCEPTED_PAGES.checked_sub(1).ok_or("empty page bound")?;
+    let preceding_pages = MAX_ACCEPTED_PAGES
+        .checked_sub(1)
+        .ok_or("empty page bound")?;
     for page_number in 1..=preceding_pages {
         let next = Checkpoint::new(u32::try_from(page_number)?, page_number.to_string())?;
-        let result =
-            pages.accept_page(page(&source, cursor.as_ref(), Some(&next), &[], true, false))?;
+        let result = pages.accept_page(page(
+            &source,
+            cursor.as_ref(),
+            Some(&next),
+            &[],
+            true,
+            false,
+        ))?;
         assert_eq!(
             result,
             PageProgress::Advanced {
@@ -1650,14 +1719,7 @@ fn exact_page_limit_is_admitted_but_requires_a_terminal_page()
     let current = cursor.as_ref().ok_or("missing continuation")?;
     let last = Checkpoint::new(u32::try_from(MAX_ACCEPTED_PAGES)?, "last")?;
     assert_eq!(
-        pages.accept_page(page(
-            &source,
-            Some(current),
-            Some(&last),
-            &[],
-            true,
-            false
-        )),
+        pages.accept_page(page(&source, Some(current), Some(&last), &[], true, false)),
         Err(SnapshotError::PageLimit)
     );
     assert_eq!(pages.accepted_pages(), preceding_pages);
@@ -1766,14 +1828,18 @@ fn adjacent_child_updates_are_rejected_atomically() -> Result<(), Box<dyn std::e
     for on_page in [false, true] {
         let mut session = new_session(source_key.clone(), &children)?;
         let result = if on_page {
-            session.accept_page(page(&source_key, None, None, &updates, true, true))
+            session
+                .accept_page(page(&source_key, None, None, &updates, true, true))
                 .map(|_| ())
         } else {
             session.update_children(&source_key, &updates).map(|_| ())
         };
         assert_eq!(result, Err(SnapshotError::ChildMismatch));
         for child in &children {
-            assert_eq!(session.child_readiness(child), Some(ChildReadiness::Pending));
+            assert_eq!(
+                session.child_readiness(child),
+                Some(ChildReadiness::Pending)
+            );
         }
         assert_eq!(session.accepted_pages(), 0);
         assert_eq!(session.status(), SessionStatus::Incomplete);

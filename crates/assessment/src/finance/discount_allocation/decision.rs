@@ -143,7 +143,6 @@ pub(super) fn eligible_linked_usage(
     )
 }
 
-
 #[cfg(kani)]
 mod kani_proofs {
     use super::target_decision::allocate_for_target;

@@ -295,28 +295,47 @@ fn bedrock_region_usage_region_matches(usage: &str, region: &str) -> bool {
     let Some((prefix, _)) = usage.split_once('-') else {
         return false;
     };
-    matches!((prefix, region),
-        ("USE1", "us-east-1") | ("USE2", "us-east-2")
-            | ("USW1", "us-west-1") | ("USW2", "us-west-2")
+    matches!(
+        (prefix, region),
+        ("USE1", "us-east-1")
+            | ("USE2", "us-east-2")
+            | ("USW1", "us-west-1")
+            | ("USW2", "us-west-2")
             | ("AFS1", "af-south-1")
-            | ("APE1", "ap-east-1") | ("APE2", "ap-east-2")
-            | ("APN1", "ap-northeast-1") | ("APN2", "ap-northeast-2")
+            | ("APE1", "ap-east-1")
+            | ("APE2", "ap-east-2")
+            | ("APN1", "ap-northeast-1")
+            | ("APN2", "ap-northeast-2")
             | ("APN3", "ap-northeast-3")
-            | ("APS1", "ap-southeast-1") | ("APS2", "ap-southeast-2")
-            | ("APS3", "ap-south-1") | ("APS4", "ap-southeast-3")
-            | ("APS5", "ap-south-2") | ("APS6", "ap-southeast-4")
-            | ("APS7", "ap-southeast-5") | ("APS8", "ap-southeast-6")
+            | ("APS1", "ap-southeast-1")
+            | ("APS2", "ap-southeast-2")
+            | ("APS3", "ap-south-1")
+            | ("APS4", "ap-southeast-3")
+            | ("APS5", "ap-south-2")
+            | ("APS6", "ap-southeast-4")
+            | ("APS7", "ap-southeast-5")
+            | ("APS8", "ap-southeast-6")
             | ("APS9", "ap-southeast-7")
-            | ("CAN1", "ca-central-1") | ("CAN2", "ca-west-1")
-            | ("CNN1", "cn-north-1") | ("CNN2", "cn-northwest-1")
-            | ("EUC1", "eu-central-1") | ("EUC2", "eu-central-2")
-            | ("EUN1", "eu-north-1") | ("EUS1", "eu-south-1")
-            | ("EUS2", "eu-south-2") | ("EUW1", "eu-west-1")
-            | ("EUW2", "eu-west-2") | ("EUW3", "eu-west-3")
+            | ("CAN1", "ca-central-1")
+            | ("CAN2", "ca-west-1")
+            | ("CNN1", "cn-north-1")
+            | ("CNN2", "cn-northwest-1")
+            | ("EUC1", "eu-central-1")
+            | ("EUC2", "eu-central-2")
+            | ("EUN1", "eu-north-1")
+            | ("EUS1", "eu-south-1")
+            | ("EUS2", "eu-south-2")
+            | ("EUW1", "eu-west-1")
+            | ("EUW2", "eu-west-2")
+            | ("EUW3", "eu-west-3")
             | ("ILC1", "il-central-1")
-            | ("MEC1", "me-central-1") | ("MES1", "me-south-1")
-            | ("MXC1", "mx-central-1") | ("SAE1", "sa-east-1")
-            | ("UGW1", "us-gov-west-1") | ("UGE1", "us-gov-east-1"))
+            | ("MEC1", "me-central-1")
+            | ("MES1", "me-south-1")
+            | ("MXC1", "mx-central-1")
+            | ("SAE1", "sa-east-1")
+            | ("UGW1", "us-gov-west-1")
+            | ("UGE1", "us-gov-east-1")
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -371,8 +390,7 @@ fn is_bedrock_usage_charge(line: &Cur2Line<'_>) -> bool {
     result == is_bedrock_spend_candidate_spec(*line),
 ))]
 fn is_bedrock_spend_candidate(line: &Cur2Line<'_>) -> bool {
-    is_bedrock_usage_charge(line)
-        && !is_bedrock_non_inference_metric(line.normalized().usage())
+    is_bedrock_usage_charge(line) && !is_bedrock_non_inference_metric(line.normalized().usage())
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -388,7 +406,8 @@ fn is_bedrock_spend_candidate(line: &Cur2Line<'_>) -> bool {
 pub(super) fn is_bedrock_inference_usage(line: &Cur2Line<'_>) -> bool {
     is_bedrock_spend_candidate(line)
         && is_bedrock_inference_usage_region_matches(
-            line.normalized().usage(), line.normalized().region(),
+            line.normalized().usage(),
+            line.normalized().region(),
         )
 }
 
@@ -419,8 +438,14 @@ pub(super) fn valid_model_id(model_id: &str) -> bool {
 fn valid_model_id_characters(model_id: &str) -> bool {
     model_id.bytes().all(|byte| {
         byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b':' | b'/')
-    }) && model_id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
-        && model_id.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
+    }) && model_id
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        && model_id
+            .as_bytes()
+            .last()
+            .is_some_and(u8::is_ascii_alphanumeric)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -436,8 +461,10 @@ pub(super) fn observed_model_id<'a>(line: &Cur2Line<'a>) -> Option<&'a str> {
         let region = fields.next()?;
         let account = fields.next()?;
         let resource = fields.next()?;
-        if !matches!(partition, "aws" | "aws-cn" | "aws-us-gov" | "aws-iso" | "aws-iso-b")
-            || service != "bedrock"
+        if !matches!(
+            partition,
+            "aws" | "aws-cn" | "aws-us-gov" | "aws-iso" | "aws-iso-b"
+        ) || service != "bedrock"
             || region != line.normalized().region()
             || !account.is_empty()
         {
@@ -527,12 +554,14 @@ pub(super) fn aggregate<'row, 'data, 'model>(
         .try_reserve_exact(lines.len())
         .map_err(|_| BedrockSpendError::AllocationFailure)?;
     for (index, line) in lines.iter().enumerate() {
-        let evidence = model_evidence.get(index).copied().ok_or(
-            BedrockSpendError::EvidenceCountMismatch {
-                lines: lines.len(),
-                evidence: model_evidence.len(),
-            },
-        )?;
+        let evidence =
+            model_evidence
+                .get(index)
+                .copied()
+                .ok_or(BedrockSpendError::EvidenceCountMismatch {
+                    lines: lines.len(),
+                    evidence: model_evidence.len(),
+                })?;
         if !is_bedrock_spend_candidate(line) {
             if evidence.is_some() {
                 return Err(BedrockSpendError::EvidenceScopeMismatch {
@@ -592,7 +621,10 @@ pub(super) fn aggregate<'row, 'data, 'model>(
             .map_err(|_| BedrockSpendError::AllocationFailure)?;
         sources.push(first.source);
         let mut next = index.saturating_add(1);
-        while let Some(entry) = contributions.get(next).filter(|entry| entry.key == first.key) {
+        while let Some(entry) = contributions
+            .get(next)
+            .filter(|entry| entry.key == first.key)
+        {
             spend = spend.checked_add(entry.source.amount()).map_err(|source| {
                 BedrockSpendError::Spend {
                     row_number: entry.source.row_number(),
@@ -624,8 +656,18 @@ fn compare_contributions(
 ) -> Ordering {
     compare_keys(&left.key, &right.key)
         .then_with(|| left.source.row_number().cmp(&right.source.row_number()))
-        .then_with(|| left.source.amount().scaled_units().cmp(&right.source.amount().scaled_units()))
-        .then_with(|| left.source.usage_amount().scaled_units().cmp(&right.source.usage_amount().scaled_units()))
+        .then_with(|| {
+            left.source
+                .amount()
+                .scaled_units()
+                .cmp(&right.source.amount().scaled_units())
+        })
+        .then_with(|| {
+            left.source
+                .usage_amount()
+                .scaled_units()
+                .cmp(&right.source.usage_amount().scaled_units())
+        })
 }
 
 fn compare_keys(left: &BedrockSpendKey<'_, '_>, right: &BedrockSpendKey<'_, '_>) -> Ordering {

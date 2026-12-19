@@ -60,10 +60,7 @@ fn point(seconds: i64, usage: &str) -> Option<QuotaUsageObservation> {
         Region::parse("us-west-2").ok()?,
         QuotaCode::parse("L-1").ok()?,
         QuotaUnit::parse("Count").ok()?,
-        QuotaUsagePoint::new(
-            timestamp(seconds)?,
-            Some(QuotaQuantity::parse(usage).ok()?),
-        ),
+        QuotaUsagePoint::new(timestamp(seconds)?, Some(QuotaQuantity::parse(usage).ok()?)),
     ))
 }
 
@@ -93,12 +90,18 @@ fn decreasing_slope_after_success_cannot_retain_forecast() {
 
     let decreasing = [point(100, "60").unwrap(), point(120, "40").unwrap()];
     let rejected = evaluate(quota.as_ref(), &decreasing, 100, 120);
-    kani::cover!(rejected.is_some(), "decreasing public boundary input is reachable");
+    kani::cover!(
+        rejected.is_some(),
+        "decreasing public boundary input is reachable"
+    );
     assert_eq!(rejected, Some(QuotaForecast::Unknown));
 
     let flat = [point(100, "50").unwrap(), point(120, "50").unwrap()];
     let unchanged = evaluate(quota.as_ref(), &flat, 100, 120);
-    kani::cover!(unchanged.is_some(), "flat public boundary input is reachable");
+    kani::cover!(
+        unchanged.is_some(),
+        "flat public boundary input is reachable"
+    );
     assert_eq!(unchanged, Some(QuotaForecast::Unknown));
 }
 
@@ -112,7 +115,10 @@ fn unknown_limit_or_fewer_than_two_in_window_samples_is_unknown() {
         point(11, "60").unwrap(),
     ];
     let insufficient = evaluate(known_quota.as_ref(), &one_inside, 10, 10);
-    kani::cover!(insufficient.is_some(), "fewer than two in-window samples reach the public boundary");
+    kani::cover!(
+        insufficient.is_some(),
+        "fewer than two in-window samples reach the public boundary"
+    );
     assert_eq!(insufficient, Some(QuotaForecast::Unknown));
 
     let two_inside = [point(10, "40").unwrap(), point(11, "60").unwrap()];
@@ -127,7 +133,13 @@ fn unknown_usage_and_nonfresh_coverage_do_not_become_zero_or_forecast() {
     let quota = quota("100");
     let forecastable = [point(10, "40").unwrap(), point(11, "60").unwrap()];
     assert_eq!(
-        evaluate_with_coverage(quota.as_ref(), &forecastable, 10, 11, CoverageClass::Partial),
+        evaluate_with_coverage(
+            quota.as_ref(),
+            &forecastable,
+            10,
+            11,
+            CoverageClass::Partial
+        ),
         Some(QuotaForecast::Unknown)
     );
     assert_eq!(
@@ -160,7 +172,10 @@ fn adjacent_decimal_values_forecast_and_invalid_values_remain_unknown() {
         point(101, "0.000002").unwrap(),
     ];
     let forecast = evaluate(quota.as_ref(), &adjacent, 100, 101);
-    kani::cover!(forecast.is_some(), "adjacent valid decimal values reach the public boundary");
+    kani::cover!(
+        forecast.is_some(),
+        "adjacent valid decimal values reach the public boundary"
+    );
     assert_eq!(
         forecast,
         Some(QuotaForecast::Forecast {

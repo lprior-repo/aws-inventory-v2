@@ -313,7 +313,12 @@ pub(super) fn neighborhood_decision(
 ) -> NeighborhoodDecision {
     if forward_count > 0 || reverse_count > 0 {
         NeighborhoodDecision::ReferenceClaimsObserved
-    } else if isolation_admitted(forward_count, reverse_count, scope_complete, references_complete) {
+    } else if isolation_admitted(
+        forward_count,
+        reverse_count,
+        scope_complete,
+        references_complete,
+    ) {
         NeighborhoodDecision::Isolated
     } else {
         NeighborhoodDecision::Indeterminate

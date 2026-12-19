@@ -37,15 +37,12 @@ pub(crate) fn token_class(present: bool, bytes: usize, repeated: bool) -> u8 {
     }
 }
 
-
-
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(crate) const RESPONSE_FORBIDDEN: u8 = 0;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(crate) const RESPONSE_SUCCESS: u8 = 1;
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(crate) const RESPONSE_FAILURE: u8 = 2;
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(crate) const PAGE_COMPLETE: u8 = 0;
@@ -69,9 +66,6 @@ pub(crate) fn page_class(final_page: bool, accepted_pages: usize, max_pages: usi
     }
 }
 
-
-
-
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(crate) const SCOPE_UNOBSERVED: u8 = 0;
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -85,7 +79,13 @@ pub(crate) const SCOPE_FAILED: u8 = 2;
 ))]
 #[cfg_attr(flux, flux::sig(fn(valid: bool, denied: bool) -> u8{v: (denied && v == 1) || (!denied && valid && v == 0) || (!denied && !valid && v == 2)}))]
 pub(crate) fn initial_scope_class(valid: bool, denied: bool) -> u8 {
-    if denied { SCOPE_INACCESSIBLE } else if valid { SCOPE_UNOBSERVED } else { SCOPE_FAILED }
+    if denied {
+        SCOPE_INACCESSIBLE
+    } else if valid {
+        SCOPE_UNOBSERVED
+    } else {
+        SCOPE_FAILED
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -94,8 +94,6 @@ pub(crate) fn initial_scope_class(valid: bool, denied: bool) -> u8 {
 pub(crate) fn admit_page(valid: bool, denied: bool, stopped: bool) -> bool {
     valid && !denied && !stopped
 }
-
-
 
 #[cfg(inventory_verus)]
 verus! {
@@ -145,9 +143,3 @@ pub(crate) fn response_class(status: u16) -> u8 {
         _ => RESPONSE_FAILURE,
     }
 }
-
-
-
-
-
-

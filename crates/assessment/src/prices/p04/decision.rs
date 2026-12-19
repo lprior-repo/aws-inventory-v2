@@ -34,10 +34,7 @@ pub fn hour_unit_admitted(is_hours: bool) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(selected => ensures
     selected == selected_os_rate_spec(platform_and_os_match, selected_offer_matches),
 ))]
-pub fn selected_os_rate(
-    platform_and_os_match: bool,
-    selected_offer_matches: bool,
-) -> bool {
+pub fn selected_os_rate(platform_and_os_match: bool, selected_offer_matches: bool) -> bool {
     platform_and_os_match && selected_offer_matches
 }
 
@@ -109,4 +106,3 @@ verus! {
         }
     }
 }
-

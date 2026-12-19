@@ -91,7 +91,8 @@ fn calendar_reservation_refusals_preserve_all_projections_and_allow_retry()
             target: Some(target),
         }]
     };
-    let before = replacement_expiries("before-known", "before-unknown", "1970-01-01T00:00:00.125Z")?;
+    let before =
+        replacement_expiries("before-known", "before-unknown", "1970-01-01T00:00:00.125Z")?;
     let before_lifecycle = rejected("before-rejected");
     let after = replacement_expiries("after-known", "after-unknown", "1970-01-02T00:00:00.250Z")?;
     let after_lifecycle = rejected("after-rejected");
@@ -577,8 +578,8 @@ fn dated_and_undated_health_keys_share_the_sixteen_mib_limit() -> Result<(), Box
 }
 
 #[test]
-fn tied_health_rows_order_by_resources_without_changing_the_targets()
--> Result<(), Box<dyn Error>> {
+fn tied_health_rows_order_by_resources_without_changing_the_targets() -> Result<(), Box<dyn Error>>
+{
     const ARN: &str = "arn:aws:health:global::event/EC2/CHANGE/tied";
     const SOURCE: &str = "health:tied";
     let start = EpochMillis::new(0)?;

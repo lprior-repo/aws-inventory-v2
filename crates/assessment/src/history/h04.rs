@@ -1,10 +1,10 @@
-use super::h01::{Completeness, MAX_HISTORY_EDGES, Snapshot, validate_snapshot_comparability};
 pub use super::h01::{Change, Comparability, IdentityMismatch};
+use super::h01::{Completeness, MAX_HISTORY_EDGES, Snapshot, validate_snapshot_comparability};
 use inventory_core::{
     catalog::runtime::{RelationTargetMode, RuntimeCatalog},
     inventory::{
-        AccountId, Edge, EdgeSource, Kind, Region, Relation, ResourceKey, ResourceId,
-        ScopeKey, ScopeOutcome, UnresolvedReference,
+        AccountId, Edge, EdgeSource, Kind, Region, Relation, ResourceId, ResourceKey, ScopeKey,
+        ScopeOutcome, UnresolvedReference,
     },
     record::FieldId,
 };
@@ -15,8 +15,8 @@ mod decision;
 #[path = "h04/revision.rs"]
 pub mod revision;
 pub use revision::{
-    ComparableRevisionPair, RelationshipRevision, RelationshipRevisionError,
-    compare_revision_pair, publish_revision_pair,
+    ComparableRevisionPair, RelationshipRevision, RelationshipRevisionError, compare_revision_pair,
+    publish_revision_pair,
 };
 #[cfg(inventory_verus)]
 #[path = "h04/verus_proofs.rs"]
@@ -218,7 +218,12 @@ pub fn compare_relationship_revisions(
     };
     let mut changes = Vec::new();
     let mut evidence_units = prepared.endpoint_evidence_units;
-    let context = ComparisonContext { base, head, base_catalog, head_catalog };
+    let context = ComparisonContext {
+        base,
+        head,
+        base_catalog,
+        head_catalog,
+    };
     if let Err(reason) = compare_removals(
         &context,
         &prepared.base_edges,
@@ -323,14 +328,16 @@ fn unresolved_source_is_scoped(
 
 fn unresolved_evidence_units(references: &[UnresolvedReference]) -> Option<usize> {
     references.iter().try_fold(0usize, |total, reference| {
-        let component_units = reference.target.components().iter().try_fold(
-            0usize,
-            |count, component| {
-                count
-                    .checked_add(1)
-                    .and_then(|value| value.checked_add(component.path.len()))
-            },
-        );
+        let component_units =
+            reference
+                .target
+                .components()
+                .iter()
+                .try_fold(0usize, |count, component| {
+                    count
+                        .checked_add(1)
+                        .and_then(|value| value.checked_add(component.path.len()))
+                });
         total
             .checked_add(1)
             .and_then(|value| value.checked_add(reference.target.candidate_kinds().len()))
@@ -470,9 +477,7 @@ fn index_unresolved<'a>(
             ));
         }
     }
-    index.sort_unstable_by(|left, right| {
-        left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1))
-    });
+    index.sort_unstable_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
     Ok(index)
 }
 
@@ -520,7 +525,9 @@ fn unresolved_keys(edge: &Edge) -> [UnresolvedEndpoint<'_>; 2] {
         &edge.to.kind,
     );
     [
-        (prefix.0, prefix.1, prefix.2, prefix.3, prefix.4, prefix.5, None),
+        (
+            prefix.0, prefix.1, prefix.2, prefix.3, prefix.4, prefix.5, None,
+        ),
         (
             prefix.0,
             prefix.1,
@@ -550,10 +557,7 @@ fn matching_unresolved_count(
         .ok_or(IdentityMismatch::Limit)
 }
 
-fn unresolved_key_range(
-    index: &UnresolvedIndex<'_>,
-    key: &UnresolvedEndpoint<'_>,
-) -> Range<usize> {
+fn unresolved_key_range(index: &UnresolvedIndex<'_>, key: &UnresolvedEndpoint<'_>) -> Range<usize> {
     let start = index.partition_point(|entry| entry.0 < *key);
     let end = index.partition_point(|entry| entry.0 <= *key);
     start..end
@@ -799,8 +803,10 @@ fn compare_additions(
             return Err(IdentityMismatch::Record);
         }
         if action == decision::ADDED {
-            let base_scopes = source_scope_evidence(context.base, &edge.from, context.base_catalog)?;
-            let head_scopes = source_scope_evidence(context.head, &edge.from, context.head_catalog)?;
+            let base_scopes =
+                source_scope_evidence(context.base, &edge.from, context.base_catalog)?;
+            let head_scopes =
+                source_scope_evidence(context.head, &edge.from, context.head_catalog)?;
             ensure_change_budget(
                 *evidence_units,
                 base_scopes.len(),
@@ -815,7 +821,12 @@ fn compare_additions(
                 RelationshipChange {
                     change: Change::Added(Edge::clone(edge)),
                     evidence: RelationshipEvidence {
-                        base: revision_evidence(context.base, false, base_scopes, unresolved_candidates),
+                        base: revision_evidence(
+                            context.base,
+                            false,
+                            base_scopes,
+                            unresolved_candidates,
+                        ),
                         head: revision_evidence(context.head, true, head_scopes, Vec::new()),
                     },
                 },
@@ -837,7 +848,9 @@ fn push_change(
         change.evidence.base.unresolved_candidates.len(),
         change.evidence.head.unresolved_candidates.len(),
     )?;
-    changes.try_reserve(1).map_err(|_| IdentityMismatch::Limit)?;
+    changes
+        .try_reserve(1)
+        .map_err(|_| IdentityMismatch::Limit)?;
     changes.push(change);
     *evidence_units = next_units;
     Ok(())

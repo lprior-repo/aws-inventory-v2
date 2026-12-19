@@ -21,10 +21,7 @@ pub(super) const fn unknown_style(status: ResolutionStatus) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(valid => ensures
     valid == (unknown_style(status) != has_target),
 ))]
-pub(super) const fn route_endpoints_consistent(
-    status: ResolutionStatus,
-    has_target: bool,
-) -> bool {
+pub(super) const fn route_endpoints_consistent(status: ResolutionStatus, has_target: bool) -> bool {
     unknown_style(status) != has_target
 }
 

@@ -1,14 +1,16 @@
-use super::{catalog, page, scope, TestResult};
-use super::fixture as fixture;
+use super::fixture;
 use super::q01_fixture;
+use super::{TestResult, catalog, page, scope};
 use inventory_assessment::query::q01::{
     self, Confidence, KindState, Provenance, QueryError, RelationError, Scope, ScopeCoverageState,
 };
 use inventory_assessment::snapshot::SnapshotIdentity;
-use inventory_assessment::snapshot::snap::open;
 use inventory_assessment::snapshot::s04::{TagHistory, TagPair};
-use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey, TagCoverage, TagSource};
+use inventory_assessment::snapshot::snap::open;
 use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_core::inventory::{
+    AccountId, Kind, Region, ResourceId, ResourceKey, TagCoverage, TagSource,
+};
 use inventory_fleet_core::Partition;
 use tokio_util::sync::CancellationToken;
 
@@ -393,7 +395,10 @@ fn retained_tag_histories() -> TestResult<(
         TagSource::Inline,
         100,
         Some(100),
-        vec![TagPair { key: "owner", value: "old-team" }],
+        vec![TagPair {
+            key: "owner",
+            value: "old-team",
+        }],
     )?;
     let failed = complete.failed(TagSource::Dedicated, 200)?;
     let unobserved = TagHistory::new(
@@ -440,7 +445,13 @@ fn assert_retained_tag_projection(
     if coverage != TagCoverage::Complete {
         assert!(row.tag_last_complete_at_ms < row.tag_observed_at_ms);
     }
-    assert_eq!(row.tags, &[q01::Tag { key: "owner", value: "old-team" }]);
+    assert_eq!(
+        row.tags,
+        &[q01::Tag {
+            key: "owner",
+            value: "old-team"
+        }]
+    );
     assert!(row.provenance.iter().any(|evidence| matches!(
         evidence,
         Provenance::TagHistory {
@@ -469,7 +480,10 @@ fn assert_empty_tag_recovery(
         &CancellationToken::new(),
     )?;
     assert_eq!(result.as_of_ms(), 300);
-    let row = result.rows().next().ok_or("recovered empty-tag row missing")??;
+    let row = result
+        .rows()
+        .next()
+        .ok_or("recovered empty-tag row missing")??;
     assert_eq!(row.as_of_ms, 300);
     assert!(row.tags.is_empty());
     assert_eq!(row.tag_coverage, Some(TagCoverage::Complete));
@@ -506,18 +520,14 @@ fn retained_tags_survive_later_failed_then_unobserved_reads() -> TestResult {
     }];
     let (complete, failed, unobserved, empty) = retained_tag_histories()?;
     let scopes = [("123456789012", "global")];
-    let complete_bytes = fixture::snapshot_scoped_with_tag_histories(
-        &catalog, 100, &rows, &scopes, &[complete],
-    )?;
-    let failed_bytes = fixture::snapshot_scoped_with_tag_histories(
-        &catalog, 200, &rows, &scopes, &[failed],
-    )?;
-    let unobserved_bytes = fixture::snapshot_scoped_with_tag_histories(
-        &catalog, 200, &rows, &scopes, &[unobserved],
-    )?;
-    let empty_bytes = fixture::snapshot_scoped_with_tag_histories(
-        &catalog, 300, &rows, &scopes, &[empty],
-    )?;
+    let complete_bytes =
+        fixture::snapshot_scoped_with_tag_histories(&catalog, 100, &rows, &scopes, &[complete])?;
+    let failed_bytes =
+        fixture::snapshot_scoped_with_tag_histories(&catalog, 200, &rows, &scopes, &[failed])?;
+    let unobserved_bytes =
+        fixture::snapshot_scoped_with_tag_histories(&catalog, 200, &rows, &scopes, &[unobserved])?;
+    let empty_bytes =
+        fixture::snapshot_scoped_with_tag_histories(&catalog, 300, &rows, &scopes, &[empty])?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let complete_snapshot = open(&identity, &complete_bytes)?;
     let failed_snapshot = open(&identity, &failed_bytes)?;

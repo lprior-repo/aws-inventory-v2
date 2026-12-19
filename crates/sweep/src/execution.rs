@@ -181,8 +181,13 @@ async fn transport_options(
         None => None,
     };
     let mut options = match extra_ca_pem {
-        Some(pem) => http_client_options_with_ca(idle_timeout, max_idle_per_host, Some(pem)).await?,
-        None => http_client_options(idle_timeout, max_idle_per_host, config.ca_bundle.as_deref()).await?,
+        Some(pem) => {
+            http_client_options_with_ca(idle_timeout, max_idle_per_host, Some(pem)).await?
+        }
+        None => {
+            http_client_options(idle_timeout, max_idle_per_host, config.ca_bundle.as_deref())
+                .await?
+        }
     };
     if let Some(timeout) = connect_timeout {
         options.connect_timeout = timeout;
@@ -190,9 +195,7 @@ async fn transport_options(
     Ok(options)
 }
 
-async fn regional_ca_bundle(
-    routes: &crate::RegionalEmulators,
-) -> Result<Vec<u8>, SweepError> {
+async fn regional_ca_bundle(routes: &crate::RegionalEmulators) -> Result<Vec<u8>, SweepError> {
     const MAX_CA_BUNDLE_BYTES: usize = 1_048_576;
     let mut combined = Vec::new();
     for path in routes.ca_bundle_paths() {
@@ -210,7 +213,9 @@ async fn regional_ca_bundle(
                 .checked_add(pem.len())
                 .is_none_or(|length| length > MAX_CA_BUNDLE_BYTES)
         {
-            return Err(SweepError::InvalidConfig("combined CA bundles exceed 1 MiB"));
+            return Err(SweepError::InvalidConfig(
+                "combined CA bundles exceed 1 MiB",
+            ));
         }
         combined.extend_from_slice(&pem);
         combined.push(b'\n');

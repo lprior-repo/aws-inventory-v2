@@ -37,23 +37,13 @@ fn edge_permutation(
                     EDGE_PROOF,
                 )
             } else {
-                ReferenceOutcome::unresolved(
-                    from,
-                    "references",
-                    provenance,
-                    target,
-                    EDGE_PROOF,
-                )
+                ReferenceOutcome::unresolved(from, "references", provenance, target, EDGE_PROOF)
             }
         })
         .collect()
 }
 
-fn assert_mixed_graph(
-    graph: &CanonicalGraph<'_>,
-    to: Endpoint<'_>,
-    evidence_keys: &[&str],
-) {
+fn assert_mixed_graph(graph: &CanonicalGraph<'_>, to: Endpoint<'_>, evidence_keys: &[&str]) {
     assert_eq!(graph.edges().len(), 3);
     assert_eq!(
         graph.edges()[0].resolution(),
@@ -147,9 +137,9 @@ fn mixed_claim_states_are_permutation_stable_without_promoting_unverified_edges(
         reference_records::observation_for_endpoint(from, &target)?,
         reference_records::observation_for_endpoint(to, &target)?,
     ];
-    let evidence_rows = observations.each_ref().map(|observation| {
-        EndpointEvidence::new(observation, &[])
-    });
+    let evidence_rows = observations
+        .each_ref()
+        .map(|observation| EndpointEvidence::new(observation, &[]));
     let authority = reference_records::authority_for(&evidence_rows)?;
     let (directory, file) = reference_records::committed_file(
         &evidence_rows,
@@ -218,4 +208,3 @@ fn distinct_edge_provenance_fields_order_mixed_claims_across_permutations()
     assert_unverified_provenance_order(&second, target_endpoint);
     Ok(())
 }
-

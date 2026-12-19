@@ -1,26 +1,34 @@
 use super::*;
-use inventory_assessment::snapshot::s01::{SectionCodec, SectionDirectory, SectionFrame, SectionKind};
-use inventory_assessment::snapshot::s03::{ObservationHistory, ResourceIdentity};
-use inventory_assessment::snapshot::s04::TagHistory;
-use inventory_assessment::snapshot::s06::{AuthorityScope, AuthoritySnapshot, RecordOutcome, ResourceScope, SweepEvidence, SweepOutcome};
+use inventory_assessment::snapshot::s01::{
+    SectionCodec, SectionDirectory, SectionFrame, SectionKind,
+};
 use inventory_assessment::snapshot::s02::{
     ScopeCoverage, SweepCompletion, SweepIdentity, SweepIdentityInput, SweepMode, SweepSnapshot,
 };
+use inventory_assessment::snapshot::s03::{ObservationHistory, ResourceIdentity};
+use inventory_assessment::snapshot::s04::TagHistory;
 use inventory_assessment::snapshot::s05::{
     EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, ReferenceSection,
 };
-use inventory_assessment::snapshot::s18::CompleteInventory;
-use inventory_core::inventory::{
-    AccountId, EpochMillis, OperationId, ResourceId, ScopeOutcome, ServiceId, TagCoverage, TagSource,
+use inventory_assessment::snapshot::s06::{
+    AuthorityScope, AuthoritySnapshot, RecordOutcome, ResourceScope, SweepEvidence, SweepOutcome,
 };
+use inventory_assessment::snapshot::s18::CompleteInventory;
 use inventory_core::catalog::runtime::RuntimeCatalog;
+use inventory_core::inventory::{
+    AccountId, EpochMillis, OperationId, ResourceId, ScopeOutcome, ServiceId, TagCoverage,
+    TagSource,
+};
 use inventory_fleet_core::Partition;
 use sha2::{Digest, Sha256};
 
 const CATALOG_BYTES: &[u8] = include_bytes!("../../../../catalog/aws-api.catalog");
-const MAPPING_SCOPE: &[u8] = b"\0\0\0\x0c123456789012\0\0\0\x09us-east-1\0\0\0\x03ec2\0\0\0\x11DescribeInstances\0";
+const MAPPING_SCOPE: &[u8] =
+    b"\0\0\0\x0c123456789012\0\0\0\x09us-east-1\0\0\0\x03ec2\0\0\0\x11DescribeInstances\0";
 
-fn complete_authority(entries: &[EndpointEvidence<'_>]) -> Result<AuthoritySnapshot<'static>, Box<dyn Error>> {
+fn complete_authority(
+    entries: &[EndpointEvidence<'_>],
+) -> Result<AuthoritySnapshot<'static>, Box<dyn Error>> {
     let count = u32::try_from(entries.len())?;
     let scopes = vec![AuthorityScope {
         key: MAPPING_SCOPE,
@@ -97,18 +105,24 @@ fn scope_axes(
 }
 
 fn sweep_coverages(
-    _completion: SweepCompletion,
     outcome: ScopeOutcome,
-    scopes: Vec<(ServiceId, OperationId)>,
+    services: &[ServiceId],
+    operations: &[OperationId],
     account: &AccountId,
     region: &inventory_core::inventory::Region,
 ) -> Result<Vec<ScopeCoverage>, Box<dyn Error>> {
     let mut coverages = Vec::new();
-    coverages.try_reserve_exact(scopes.len())?;
-    for (service, operation) in scopes {
-        coverages.push(ScopeCoverage::new(
-            account.clone(), region.clone(), service, operation, outcome,
-        ));
+    coverages.try_reserve_exact(services.len().saturating_mul(operations.len()))?;
+    for service in services {
+        for operation in operations {
+            coverages.push(ScopeCoverage::new(
+                account.clone(),
+                region.clone(),
+                service.clone(),
+                operation.clone(),
+                outcome,
+            ));
+        }
     }
     Ok(coverages)
 }
@@ -125,7 +139,7 @@ fn sweep_bytes(
     let (services, operations) = scope_axes(&scopes)?;
     let account = AccountId::parse(ACCOUNT)?;
     let region = inventory_core::inventory::Region::parse(REGION)?;
-    let coverages = sweep_coverages(completion, outcome, scopes, &account, &region)?;
+    let coverages = sweep_coverages(outcome, &services, &operations, &account, &region)?;
     let sweep_accounts = vec![account.clone()];
     let sweep_regions = vec![region.clone()];
     let identity = SweepIdentity::new(SweepIdentityInput {
@@ -235,13 +249,20 @@ fn snapshot_file(
         .u8(0)?
         .bytes(catalog.source_digest())?;
     let (history, tags) = history_and_tag_sections(entries)?;
-    let section = ReferenceSection::new(outcomes).map_err(|error| format!("references: {error:?}"))?;
+    let section =
+        ReferenceSection::new(outcomes).map_err(|error| format!("references: {error:?}"))?;
     let edge_count = u32::try_from(section.entries().len())?;
-    let references = section.encode_to_vec().map_err(|error| format!("reference encoding: {error:?}"))?;
-    let authority = complete_authority(entries)?.encode().map_err(|error| format!("authority encoding: {error:?}"))?;
-    let sweep = sweep_bytes(catalog, sweep_completion, sweep_outcome).map_err(|error| format!("sweep encoding: {error:?}"))?;
+    let references = section
+        .encode_to_vec()
+        .map_err(|error| format!("reference encoding: {error:?}"))?;
+    let authority = complete_authority(entries)?
+        .encode()
+        .map_err(|error| format!("authority encoding: {error:?}"))?;
+    let sweep = sweep_bytes(catalog, sweep_completion, sweep_outcome)
+        .map_err(|error| format!("sweep encoding: {error:?}"))?;
     let grants = Vec::new();
-    let records = records_section(entries, &grants).map_err(|error| format!("records encoding: {error:?}"))?;
+    let records = records_section(entries, &grants)
+        .map_err(|error| format!("records encoding: {error:?}"))?;
     let entry_count = u32::try_from(entries.len())?;
     let mut file = vec![0; 512];
     let mut frames = Vec::new();
@@ -272,10 +293,8 @@ fn assert_inventory_topology(
     expected_state: TriggerState,
     expected_evidence: usize,
 ) -> TestResult {
-    let identity = inventory_assessment::snapshot::SnapshotIdentity::for_catalog(
-        Partition::Aws,
-        catalog,
-    );
+    let identity =
+        inventory_assessment::snapshot::SnapshotIdentity::for_catalog(Partition::Aws, catalog);
     inventory_assessment::snapshot::snap::open(&identity, file)
         .map_err(|error| format!("snapshot parse: {error:?}"))?;
     let inventory = CompleteInventory::open(&identity, catalog, file, entries)?;
@@ -289,29 +308,36 @@ fn assert_inventory_topology(
 }
 
 #[test]
-fn persisted_inventory_without_catalog_trigger_enumerator_never_claims_complete_none() -> TestResult {
+fn persisted_inventory_without_catalog_trigger_enumerator_never_claims_complete_none() -> TestResult
+{
     let catalog = RuntimeCatalog::from_bytes(CATALOG_BYTES)?;
     let first = endpoint(ACCOUNT, REGION, FUNCTION_KIND, "function-without-trigger-a")?;
     let second = endpoint(ACCOUNT, REGION, FUNCTION_KIND, "function-without-trigger-b")?;
     let mut observations = vec![
-        reference_records::observation_for_endpoint(first, &Reference::new(
-            ACCOUNT,
-            REGION,
-            FUNCTION_KIND,
-            RelationTargetMode::CanonicalId,
-            &[],
-            first.id(),
-            &[FUNCTION_KIND],
-        )?)?,
-        reference_records::observation_for_endpoint(second, &Reference::new(
-            ACCOUNT,
-            REGION,
-            FUNCTION_KIND,
-            RelationTargetMode::CanonicalId,
-            &[],
-            second.id(),
-            &[FUNCTION_KIND],
-        )?)?,
+        reference_records::observation_for_endpoint(
+            first,
+            &Reference::new(
+                ACCOUNT,
+                REGION,
+                FUNCTION_KIND,
+                RelationTargetMode::CanonicalId,
+                &[],
+                first.id(),
+                &[FUNCTION_KIND],
+            )?,
+        )?,
+        reference_records::observation_for_endpoint(
+            second,
+            &Reference::new(
+                ACCOUNT,
+                REGION,
+                FUNCTION_KIND,
+                RelationTargetMode::CanonicalId,
+                &[],
+                second.id(),
+                &[FUNCTION_KIND],
+            )?,
+        )?,
     ];
     observations.sort_unstable_by(|left, right| left.key().cmp(right.key()));
     let entries = observations
@@ -323,6 +349,14 @@ fn persisted_inventory_without_catalog_trigger_enumerator_never_claims_complete_
         (SweepCompletion::Incomplete, ScopeOutcome::Failed),
     ] {
         let file = snapshot_file(&catalog, &entries, Vec::new(), completion, outcome)?;
+        if completion == SweepCompletion::Incomplete {
+            let identity = inventory_assessment::snapshot::SnapshotIdentity::for_catalog(
+                Partition::Aws,
+                &catalog,
+            );
+            assert!(CompleteInventory::open(&identity, &catalog, &file, &entries).is_err());
+            continue;
+        }
         assert_inventory_topology(
             &catalog,
             &file,

@@ -25,7 +25,6 @@ pub(super) fn identity_matches(
     super::identity::same_identity(target, candidate)
 }
 
-
 #[cfg(inventory_verus)]
 verus! {
     pub(super) open spec fn classify_resolution_spec(
@@ -80,7 +79,8 @@ pub(super) fn classify_resolution(
     } else if candidate_count == 1 {
         ResolutionDecision::Resolved(candidate_count)
     } else {
-        ResolutionDecision::Ambiguous { matches: candidate_count }
+        ResolutionDecision::Ambiguous {
+            matches: candidate_count,
+        }
     }
 }
-

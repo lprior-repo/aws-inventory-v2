@@ -7,10 +7,10 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-#[path = "h05/selector.rs"]
-pub(super) mod selector;
 #[path = "h05/decision.rs"]
 pub(super) mod decision;
+#[path = "h05/selector.rs"]
+pub(super) mod selector;
 #[cfg(inventory_verus)]
 #[path = "h05/verus_proofs.rs"]
 mod verus_proofs;
@@ -53,12 +53,12 @@ pub struct FixedOffset {
 
 impl FixedOffset {
     pub fn new(seconds_east_of_utc: i32) -> Result<Self, HistoryError> {
-        if !(-MAX_FIXED_OFFSET_SECONDS..=MAX_FIXED_OFFSET_SECONDS)
-            .contains(&seconds_east_of_utc)
-        {
+        if !(-MAX_FIXED_OFFSET_SECONDS..=MAX_FIXED_OFFSET_SECONDS).contains(&seconds_east_of_utc) {
             return Err(HistoryError::InvalidTimeZoneOffset);
         }
-        Ok(Self { seconds_east_of_utc })
+        Ok(Self {
+            seconds_east_of_utc,
+        })
     }
 
     pub const fn seconds_east_of_utc(self) -> i32 {
@@ -73,10 +73,7 @@ pub struct HistoryPolicy {
 }
 
 impl HistoryPolicy {
-    pub fn new(
-        timezone: FixedOffset,
-        retention_start_local_ms: i64,
-    ) -> Result<Self, HistoryError> {
+    pub fn new(timezone: FixedOffset, retention_start_local_ms: i64) -> Result<Self, HistoryError> {
         Ok(Self {
             timezone,
             retention_start_utc_ms: local_to_utc(retention_start_local_ms, timezone)?,
@@ -191,7 +188,8 @@ impl HistoryIndex {
         let total_bytes = inputs.iter().try_fold(0_u64, |total, input| {
             let metadata = std::fs::symlink_metadata(input.path)?;
             validate_file_metadata(&metadata)?;
-            total.checked_add(metadata.len())
+            total
+                .checked_add(metadata.len())
                 .filter(|bytes| *bytes <= MAX_HISTORY_INPUT_BYTES)
                 .ok_or(HistoryError::HistoryInputBytesExceeded)
         })?;
@@ -218,7 +216,11 @@ impl HistoryIndex {
         }
         reject_duplicate_digests(&files)?;
         snapshots.sort_unstable_by_key(|record| (record.1, record.0));
-        Ok(Self { policy, snapshots, files })
+        Ok(Self {
+            policy,
+            snapshots,
+            files,
+        })
     }
 
     pub const fn policy(&self) -> HistoryPolicy {
@@ -228,9 +230,13 @@ impl HistoryIndex {
     pub fn snapshots(
         &self,
     ) -> impl DoubleEndedIterator<Item = SnapshotMetadata> + ExactSizeIterator + '_ {
-        self.snapshots.iter().map(decision::metadata_entry).map(|(id, created_at_ms)| {
-            SnapshotMetadata { id: SnapshotId(id), created_at_ms }
-        })
+        self.snapshots
+            .iter()
+            .map(decision::metadata_entry)
+            .map(|(id, created_at_ms)| SnapshotMetadata {
+                id: SnapshotId(id),
+                created_at_ms,
+            })
     }
 
     pub fn with_snapshot_id<T>(
@@ -250,13 +256,15 @@ impl HistoryIndex {
         id: SnapshotId,
         consume: impl FnOnce(SnapshotId, &snap::Snapshot<'_>, &[u8]) -> T,
     ) -> Result<Option<T>, HistoryError> {
-        let Some((_, created_at_ms, file_slot)) = decision::find_snapshot_record(
-            &self.snapshots,
-            id.value(),
-        ) else {
+        let Some((_, created_at_ms, file_slot)) =
+            decision::find_snapshot_record(&self.snapshots, id.value())
+        else {
             return Ok(None);
         };
-        let file = self.files.get(file_slot).ok_or(HistoryError::InvalidIndexReference)?;
+        let file = self
+            .files
+            .get(file_slot)
+            .ok_or(HistoryError::InvalidIndexReference)?;
         consume_indexed_snapshot(expected, id, created_at_ms, file, consume).map(Some)
     }
 
@@ -327,7 +335,10 @@ fn consume_indexed_snapshot<T>(
     let observed_digest: [u8; 32] = Sha256::digest(&bytes).into();
     let snapshot = snap::open(expected, &bytes)?;
     if !decision::indexed_payload_matches(
-        &file.sha256, &observed_digest, created_at_ms, snapshot.finished_at_ms(),
+        &file.sha256,
+        &observed_digest,
+        created_at_ms,
+        snapshot.finished_at_ms(),
     ) {
         return Err(HistoryError::FileDigestMismatch);
     }
@@ -347,10 +358,11 @@ fn validate_unique_ids(inputs: &[HistoryFileInput<'_>]) -> Result<(), HistoryErr
         .map_err(|_| HistoryError::Allocation)?;
     ids.extend(inputs.iter().map(|input| input.id));
     ids.sort_unstable();
-    if let Some(pair) = ids
-        .windows(2)
-        .find(|pair| pair.first().zip(pair.get(1)).is_some_and(|(left, right)| left == right))
-        && let Some(id) = pair.first()
+    if let Some(pair) = ids.windows(2).find(|pair| {
+        pair.first()
+            .zip(pair.get(1))
+            .is_some_and(|(left, right)| left == right)
+    }) && let Some(id) = pair.first()
     {
         return Err(HistoryError::DuplicateSnapshotId(*id));
     }
@@ -387,7 +399,11 @@ fn index_file(
     let snapshot = snap::open(expected, &bytes)?;
     Ok((
         (input.id.value(), snapshot.finished_at_ms(), file_slot),
-        IndexedFile { path, sha256, file_len },
+        IndexedFile {
+            path,
+            sha256,
+            file_len,
+        },
     ))
 }
 
@@ -422,8 +438,8 @@ fn read_bounded(file: &mut File, aggregate_limit: u64) -> Result<Vec<u8>, Histor
             .len()
             .checked_add(read)
             .ok_or(HistoryError::HistoryInputBytesExceeded)?;
-        let next_len_u64 = u64::try_from(next_len)
-            .map_err(|_| HistoryError::HistoryInputBytesExceeded)?;
+        let next_len_u64 =
+            u64::try_from(next_len).map_err(|_| HistoryError::HistoryInputBytesExceeded)?;
         if next_len_u64 > limit {
             return Err(HistoryError::HistoryInputBytesExceeded);
         }
@@ -458,10 +474,7 @@ fn reject_duplicate_digests(snapshots: &[IndexedFile]) -> Result<(), HistoryErro
     Ok(())
 }
 
-fn local_to_utc(
-    local_timestamp_ms: i64,
-    timezone: FixedOffset,
-) -> Result<i64, HistoryError> {
+fn local_to_utc(local_timestamp_ms: i64, timezone: FixedOffset) -> Result<i64, HistoryError> {
     if local_timestamp_ms < 0 {
         return Err(HistoryError::InvalidTimestamp);
     }

@@ -22,7 +22,6 @@ verus! {
     }
 }
 
-
 #[cfg_attr(
     flux,
     flux::sig(fn(input_bytes: usize, maximum: usize) -> bool[input_bytes <= maximum])
@@ -57,13 +56,13 @@ pub(crate) fn checked_input_field_length(input_bytes: usize, maximum: usize) -> 
     next.is_some() == (left as int + right as int <= limit as int),
     next.is_some() ==> next.unwrap() as int == left as int + right as int,
 ))]
-pub(in crate::report::csv) fn checked_sum(left: usize, right: usize, limit: usize) -> Option<usize> {
+pub(in crate::report::csv) fn checked_sum(
+    left: usize,
+    right: usize,
+    limit: usize,
+) -> Option<usize> {
     let sum = left.checked_add(right)?;
-    if sum <= limit {
-        Some(sum)
-    } else {
-        None
-    }
+    if sum <= limit { Some(sum) } else { None }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

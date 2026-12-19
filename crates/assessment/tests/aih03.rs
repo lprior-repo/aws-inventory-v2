@@ -4,8 +4,8 @@ mod support;
 use inventory_assessment::history::{
     h01::{Change, Comparability, Completeness, FieldChange, IdentityMismatch, Snapshot},
     h03::{
-        compare_configuration_snapshots, compare_covered_fields, ConfigurationSnapshot,
-        ConfigurationComparison, CoveredFieldChange, TagChange, TagComparison,
+        ConfigurationComparison, ConfigurationSnapshot, CoveredFieldChange, TagChange,
+        TagComparison, compare_configuration_snapshots, compare_covered_fields,
     },
 };
 use inventory_core::{
@@ -14,8 +14,8 @@ use inventory_core::{
         Edge, EdgeSource, EpochMillis, Observation, ScopeOutcome, Tag, TagCoverage, TagObservation,
     },
     record::{
-        selected_content_hash, Exclusions, FieldId, KeyRef, RecordBuilder, Value, ValueKind,
-        ValueRef,
+        Exclusions, FieldId, KeyRef, RecordBuilder, Value, ValueKind, ValueRef,
+        selected_content_hash,
     },
 };
 use inventory_fleet_core::Partition;
@@ -61,7 +61,9 @@ fn observation_for(
     )?)
 }
 
-fn semantic_int(value: i64) -> Result<inventory_assessment::history::h01::SemanticValue, Box<dyn Error>> {
+fn semantic_int(
+    value: i64,
+) -> Result<inventory_assessment::history::h01::SemanticValue, Box<dyn Error>> {
     let digest = selected_content_hash(ValueRef::Int(value))?;
     Ok(inventory_assessment::history::h01::SemanticValue {
         kind: ValueKind::Int,
@@ -140,7 +142,8 @@ fn covered_field_consumer_returns_typed_instance_size_change() -> Result<(), Box
         &[],
         &catalog,
         &catalog,
-    &BTreeSet::new(),)?;
+        &BTreeSet::new(),
+    )?;
     assert_eq!(
         result.fields,
         vec![CoveredFieldChange::Changed {
@@ -212,11 +215,7 @@ fn missing_details_are_unknown_after_a_valid_consumer_result() -> Result<(), Box
     let missing = snapshot(&catalog, &missing_rows, Completeness::Partial)?;
     let prior_envelope = captured(&prior, 100)?;
     let current_envelope = captured(&current, 200)?;
-    let successful = compare_configuration(
-        &catalog,
-        &prior_envelope,
-        &current_envelope,
-    )?;
+    let successful = compare_configuration(&catalog, &prior_envelope, &current_envelope)?;
     assert_eq!(successful.tags, TagComparison::Unknown);
     assert_eq!(
         successful.fields,
@@ -236,11 +235,7 @@ fn missing_details_are_unknown_after_a_valid_consumer_result() -> Result<(), Box
         ]
     );
     let missing_envelope = captured(&missing, 300)?;
-    let adverse = compare_configuration(
-        &catalog,
-        &prior_envelope,
-        &missing_envelope,
-    )?;
+    let adverse = compare_configuration(&catalog, &prior_envelope, &missing_envelope)?;
     assert_adverse_result(&adverse, detail)?;
     Ok(())
 }
@@ -254,11 +249,7 @@ fn recovered_detail_produces_fresh_configuration_result() -> Result<(), Box<dyn 
     let recovered = snapshot(&catalog, &recovered_rows, Completeness::Complete)?;
     let prior_envelope = captured(&prior, 100)?;
     let recovered_envelope = captured(&recovered, 200)?;
-    let result = compare_configuration(
-        &catalog,
-        &prior_envelope,
-        &recovered_envelope,
-    )?;
+    let result = compare_configuration(&catalog, &prior_envelope, &recovered_envelope)?;
     assert_eq!(
         result.fields,
         vec![
@@ -347,28 +338,29 @@ fn fully_covered_field_presence_changes_are_typed_and_canonical() -> Result<(), 
     );
     let prior_envelope = captured(&prior, 100)?;
     let current_envelope = captured(&current, 200)?;
-    let aggregate_added = compare_configuration(
-        &catalog,
-        &prior_envelope,
-        &current_envelope,
-    )?;
+    let aggregate_added = compare_configuration(&catalog, &prior_envelope, &current_envelope)?;
     assert_eq!(aggregate_added.fields, added.fields);
     assert_eq!(aggregate_added.history.fields.len(), 1);
     assert_eq!(
-        aggregate_added.history.fields.first().map(|change| change.field),
+        aggregate_added
+            .history
+            .fields
+            .first()
+            .map(|change| change.field),
         Some(field(3)?),
     );
     let removal_prior_envelope = captured(&current, 100)?;
     let removal_current_envelope = captured(&prior, 200)?;
-    let aggregate_removed = compare_configuration(
-        &catalog,
-        &removal_prior_envelope,
-        &removal_current_envelope,
-    )?;
+    let aggregate_removed =
+        compare_configuration(&catalog, &removal_prior_envelope, &removal_current_envelope)?;
     assert_eq!(aggregate_removed.fields, removed.fields);
     assert_eq!(aggregate_removed.history.fields.len(), 1);
     assert_eq!(
-        aggregate_removed.history.fields.first().map(|change| change.field),
+        aggregate_removed
+            .history
+            .fields
+            .first()
+            .map(|change| change.field),
         Some(field(3)?),
     );
     Ok(())
@@ -446,7 +438,8 @@ fn backward_capture_time_is_rejected() -> Result<(), Box<dyn Error>> {
             &[],
             &catalog,
             &catalog,
-        &BTreeSet::new(),),
+            &BTreeSet::new(),
+        ),
         Err(inventory_assessment::history::h03::ConfigurationComparisonError::CaptureTimeOrder)
     ));
     Ok(())
@@ -486,11 +479,15 @@ fn tag_order_only_change_preserves_configuration_and_tag_results() -> Result<(),
         &current_tags,
         &catalog,
         &catalog,
-    &BTreeSet::new(),)?;
+        &BTreeSet::new(),
+    )?;
 
     assert!(result.fields.is_empty());
     assert_eq!(result.tags, TagComparison::Comparable(Vec::new()));
-    assert_eq!(result.history.comparability, inventory_assessment::history::h01::Comparability::Comparable);
+    assert_eq!(
+        result.history.comparability,
+        inventory_assessment::history::h01::Comparability::Comparable
+    );
 
     let partial_tags = [TagObservation::new(
         support::key("i-current")?,
@@ -504,7 +501,8 @@ fn tag_order_only_change_preserves_configuration_and_tag_results() -> Result<(),
         &partial_tags,
         &catalog,
         &catalog,
-    &BTreeSet::new(),)?;
+        &BTreeSet::new(),
+    )?;
     assert_eq!(incomplete.fields, result.fields);
     assert_eq!(incomplete.tags, TagComparison::Unknown);
     Ok(())
@@ -532,7 +530,8 @@ fn missing_tag_observation_is_unknown_not_removal() -> Result<(), Box<dyn Error>
         &[],
         &catalog,
         &catalog,
-    &BTreeSet::new(),)?;
+        &BTreeSet::new(),
+    )?;
 
     assert!(result.fields.is_empty());
     assert_eq!(result.tags, TagComparison::Unknown);
@@ -561,7 +560,8 @@ fn capture_time_only_change_preserves_typed_configuration_result() -> Result<(),
         &[],
         &catalog,
         &catalog,
-    &BTreeSet::new(),)?;
+        &BTreeSet::new(),
+    )?;
 
     assert!(result.fields.is_empty());
     assert!(result.history.fields.is_empty());
@@ -574,15 +574,18 @@ fn capture_time_only_change_preserves_typed_configuration_result() -> Result<(),
         snapshot: &prior,
         captured_at: EpochMillis::new(150)?,
     };
-    assert!(compare_configuration_snapshots(
-        &current_envelope,
-        &equal_time,
-        &[],
-        &[],
-        &catalog,
-        &catalog,
-    &BTreeSet::new(),)
-    .is_ok());
+    assert!(
+        compare_configuration_snapshots(
+            &current_envelope,
+            &equal_time,
+            &[],
+            &[],
+            &catalog,
+            &catalog,
+            &BTreeSet::new(),
+        )
+        .is_ok()
+    );
     assert!(matches!(
         compare_configuration_snapshots(
             &equal_time,
@@ -591,7 +594,8 @@ fn capture_time_only_change_preserves_typed_configuration_result() -> Result<(),
             &[],
             &catalog,
             &catalog,
-        &BTreeSet::new(),),
+            &BTreeSet::new(),
+        ),
         Err(inventory_assessment::history::h03::ConfigurationComparisonError::CaptureTimeOrder)
     ));
     Ok(())
@@ -616,7 +620,10 @@ fn exclusion_coverage_transition_is_unknown_not_removed() -> Result<(), Box<dyn 
     let detail = field(3)?;
     assert!(!result.history.fields.iter().any(|change| {
         change.field == detail
-            && matches!(change.change, Change::Removed(_) | Change::UncertainRemoval(_))
+            && matches!(
+                change.change,
+                Change::Removed(_) | Change::UncertainRemoval(_)
+            )
     }));
     Ok(())
 }
@@ -665,7 +672,8 @@ fn snapshot_with_edges<'a>(
 }
 
 #[test]
-fn missing_required_detail_clears_success_and_does_not_publish_partial_results() -> Result<(), Box<dyn Error>> {
+fn missing_required_detail_clears_success_and_does_not_publish_partial_results()
+-> Result<(), Box<dyn Error>> {
     let catalog = support::catalog()?;
     let size_field = field(2)?;
     let detail_field = field(3)?;
@@ -759,7 +767,8 @@ fn missing_required_detail_clears_success_and_does_not_publish_partial_results()
 }
 
 #[test]
-fn configuration_history_publishes_edge_deltas_only_with_complete_edge_evidence() -> Result<(), Box<dyn Error>> {
+fn configuration_history_publishes_edge_deltas_only_with_complete_edge_evidence()
+-> Result<(), Box<dyn Error>> {
     let catalog = support::catalog()?;
     let required = BTreeSet::from([field(2)?]);
     let base_rows = [observation(4, None, None)?];
@@ -781,8 +790,14 @@ fn configuration_history_publishes_edge_deltas_only_with_complete_edge_evidence(
     let head_edges = [head_edge.clone()];
     let empty_edges: [Edge; 0] = [];
     let base = snapshot_with_edges(&catalog, &base_rows, &base_edges, Completeness::Complete)?;
-    let head_complete = snapshot_with_edges(&catalog, &head_rows, &head_edges, Completeness::Complete)?;
-    let head_unavailable = snapshot_with_edges(&catalog, &head_rows, &empty_edges, Completeness::Unavailable)?;
+    let head_complete =
+        snapshot_with_edges(&catalog, &head_rows, &head_edges, Completeness::Complete)?;
+    let head_unavailable = snapshot_with_edges(
+        &catalog,
+        &head_rows,
+        &empty_edges,
+        Completeness::Unavailable,
+    )?;
     let complete = compare_configuration_snapshots(
         &ConfigurationSnapshot {
             snapshot: &base,

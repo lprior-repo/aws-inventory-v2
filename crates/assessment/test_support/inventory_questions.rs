@@ -49,18 +49,19 @@ impl CapturedQuestionFixture {
     ) -> FixtureResult<Self> {
         let accounts = distinct_accounts(&rows, subject)?;
         if accounts.len() != 2 {
-            return Err("inventory question fixtures require resources from exactly two accounts".into());
+            return Err(
+                "inventory question fixtures require resources from exactly two accounts".into(),
+            );
         }
         shuffle(&mut rows, seed)?;
         let scopes = scopes_for(subject, &rows)?;
-        let capture = CapturedInventory::new(
-            fixture_contract(),
-            schemas,
-            subject_fields,
-            scopes,
-            rows,
-        )?;
-        Ok(Self { subject, baseline: capture.clone(), capture })
+        let capture =
+            CapturedInventory::new(fixture_contract(), schemas, subject_fields, scopes, rows)?;
+        Ok(Self {
+            subject,
+            baseline: capture.clone(),
+            capture,
+        })
     }
 
     /// The immutable captured input used by projection and the public query runner.
@@ -133,14 +134,20 @@ impl CapturedQuestionFixture {
             })
             .collect();
         if !matched_scope {
-            return Err("requested adverse account/Region is not present in fixture coverage".into());
+            return Err(
+                "requested adverse account/Region is not present in fixture coverage".into(),
+            );
         }
         self.with_parts(scopes, self.capture.resources().to_vec())
     }
 
     /// Restore the original complete capture after an adverse case.
     pub(crate) fn recovered(&self) -> Self {
-        Self { subject: self.subject, baseline: self.baseline.clone(), capture: self.baseline.clone() }
+        Self {
+            subject: self.subject,
+            baseline: self.baseline.clone(),
+            capture: self.baseline.clone(),
+        }
     }
 
     /// Create deterministic row-order variants and optionally repeat one identity.
@@ -172,7 +179,11 @@ impl CapturedQuestionFixture {
             scopes,
             resources,
         )?;
-        Ok(Self { subject: self.subject, baseline: self.baseline.clone(), capture })
+        Ok(Self {
+            subject: self.subject,
+            baseline: self.baseline.clone(),
+            capture,
+        })
     }
 }
 
@@ -191,7 +202,10 @@ fn fixture_contract() -> NativeReadContract {
     }
 }
 
-fn distinct_accounts(rows: &[CapturedResource], subject: Subject) -> FixtureResult<BTreeSet<AccountId>> {
+fn distinct_accounts(
+    rows: &[CapturedResource],
+    subject: Subject,
+) -> FixtureResult<BTreeSet<AccountId>> {
     let kind = Kind::parse(subject.catalog_kind())?;
     let mut accounts = BTreeSet::new();
     for row in rows {
@@ -237,4 +251,3 @@ fn next_seed(state: &mut u64) -> u64 {
     value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     value ^ (value >> 31)
 }
-

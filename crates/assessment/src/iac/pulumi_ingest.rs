@@ -1,3 +1,4 @@
+use self::decision::{classify_delivery, has_complete_coverage, publishes_export};
 use super::cdk_assembly::ArtifactFile;
 use super::git_source::{
     ProvenanceError, SourceKey, SourceKind, SourceProvenance, parse_source_provenance,
@@ -10,7 +11,6 @@ use super::pulumi_matching::{
 use super::source_association::{
     DeclarationAssociation, ParsedPulumiArtifact, visit_parsed_pulumi_associations,
 };
-use self::decision::{classify_delivery, has_complete_coverage, publishes_export};
 use crate::maps::graph::{CanonicalGraph, SnapshotCoverage};
 use crate::snapshot::s05::EvidenceEdge;
 use inventory_core::inventory::{ResourceKey, ScopeOutcome};
@@ -269,12 +269,8 @@ fn ingest_supplied_artifact<'artifact, 'source, 'inventory>(
         SourceKind::Pulumi,
     )
     .map_err(PulumiIngestError::InvalidSource)?;
-    let parsed = ParsedPulumiArtifact::parse(
-        evidence.file,
-        evidence.source,
-        evidence.provenance,
-    )
-    .map_err(PulumiIngestError::Export)?;
+    let parsed = ParsedPulumiArtifact::parse(evidence.file, evidence.source, evidence.provenance)
+        .map_err(PulumiIngestError::Export)?;
     let projected = bind_match_indices(parsed.export(), graph, provider_scopes)?;
     let complete_inventory = graph.coverage() == SnapshotCoverage::Complete;
     let delivery = classify_delivery(true, true, true, complete_inventory);
@@ -345,7 +341,9 @@ fn bind_match_indices<'inventory>(
                 }
             }
         };
-        index = index.checked_add(1).ok_or(PulumiIngestError::ProjectionMismatch)?;
+        index = index
+            .checked_add(1)
+            .ok_or(PulumiIngestError::ProjectionMismatch)?;
         projected.push(projected_match);
         Ok(())
     });

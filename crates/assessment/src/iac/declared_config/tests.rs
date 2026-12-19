@@ -1,6 +1,6 @@
 use super::{
-    ConfiguredValue, MAX_VALUE_BYTES, RawProperty, RawValue, UnknownReason,
-    parse_declared_value, parse_declared_value_with_budget,
+    ConfiguredValue, MAX_VALUE_BYTES, RawProperty, RawValue, UnknownReason, parse_declared_value,
+    parse_declared_value_with_budget,
 };
 
 #[test]
@@ -245,12 +245,14 @@ fn source_resource_type_validation_matches_ingest_limits_and_syntax() {
     let pulumi_component_at_limit = "G".repeat(MAX_PULUMI_RESOURCE_TYPE_BYTES);
     let pulumi_component_over_limit = "G".repeat(MAX_PULUMI_RESOURCE_TYPE_BYTES + 1);
 
-    assert!(normalize_declared_configuration_for_source(
-        DeclaredConfigSource::CloudFormation,
-        &cfn_at_limit,
-        empty.clone(),
-    )
-    .is_ok());
+    assert!(
+        normalize_declared_configuration_for_source(
+            DeclaredConfigSource::CloudFormation,
+            &cfn_at_limit,
+            empty.clone(),
+        )
+        .is_ok()
+    );
     assert_eq!(
         normalize_declared_configuration_for_source(
             DeclaredConfigSource::CloudFormation,
@@ -267,12 +269,14 @@ fn source_resource_type_validation_matches_ingest_limits_and_syntax() {
         ),
         Err(DeclaredConfigError::InvalidResourceType)
     );
-    assert!(normalize_declared_configuration_for_source(
-        DeclaredConfigSource::Terraform,
-        &terraform_at_limit,
-        empty.clone(),
-    )
-    .is_ok());
+    assert!(
+        normalize_declared_configuration_for_source(
+            DeclaredConfigSource::Terraform,
+            &terraform_at_limit,
+            empty.clone(),
+        )
+        .is_ok()
+    );
     assert_eq!(
         normalize_declared_configuration_for_source(
             DeclaredConfigSource::Terraform,
@@ -289,12 +293,14 @@ fn source_resource_type_validation_matches_ingest_limits_and_syntax() {
         ),
         Err(DeclaredConfigError::InvalidResourceType)
     );
-    assert!(normalize_declared_configuration_for_source(
-        DeclaredConfigSource::OpenTofu,
-        &terraform_at_limit,
-        empty.clone(),
-    )
-    .is_ok());
+    assert!(
+        normalize_declared_configuration_for_source(
+            DeclaredConfigSource::OpenTofu,
+            &terraform_at_limit,
+            empty.clone(),
+        )
+        .is_ok()
+    );
     assert_eq!(
         normalize_declared_configuration_for_source(
             DeclaredConfigSource::OpenTofu,
@@ -303,12 +309,14 @@ fn source_resource_type_validation_matches_ingest_limits_and_syntax() {
         ),
         Err(DeclaredConfigError::InvalidResourceType)
     );
-    assert!(normalize_declared_configuration_for_source(
-        DeclaredConfigSource::Pulumi,
-        &pulumi_component_at_limit,
-        empty.clone(),
-    )
-    .is_ok());
+    assert!(
+        normalize_declared_configuration_for_source(
+            DeclaredConfigSource::Pulumi,
+            &pulumi_component_at_limit,
+            empty.clone(),
+        )
+        .is_ok()
+    );
     assert_eq!(
         normalize_declared_configuration_for_source(
             DeclaredConfigSource::Pulumi,
@@ -318,11 +326,7 @@ fn source_resource_type_validation_matches_ingest_limits_and_syntax() {
         Err(DeclaredConfigError::InvalidResourceType)
     );
     assert_eq!(
-        normalize_declared_configuration_for_source(
-            DeclaredConfigSource::Pulumi,
-            "Group ",
-            empty,
-        ),
+        normalize_declared_configuration_for_source(DeclaredConfigSource::Pulumi, "Group ", empty,),
         Err(DeclaredConfigError::InvalidResourceType)
     );
 }

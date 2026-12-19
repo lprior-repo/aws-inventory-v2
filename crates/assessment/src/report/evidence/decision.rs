@@ -1,7 +1,7 @@
 #[cfg(inventory_verus)]
-use vstd::prelude::*;
-#[cfg(inventory_verus)]
 use verus_builtin_macros::verus;
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::reflect)]
@@ -170,13 +170,8 @@ pub(crate) fn evidence_label(reference: [u8; 32]) -> [u8; 32] {
 #[cfg_attr(inventory_verus, verus_spec(components => ensures
     components == evidence_link_components_spec(reference),
 ))]
-pub(crate) fn evidence_link_components(
-    reference: [u8; 32],
-) -> ([u8; 32], [u8; 32]) {
-    (
-        evidence_anchor(reference),
-        evidence_label(reference),
-    )
+pub(crate) fn evidence_link_components(reference: [u8; 32]) -> ([u8; 32], [u8; 32]) {
+    (evidence_anchor(reference), evidence_label(reference))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

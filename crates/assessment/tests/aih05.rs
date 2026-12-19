@@ -1,6 +1,7 @@
 use inventory_assessment::history::h05::{
     FixedOffset, HistoryError, HistoryFileInput, HistoryIndex, HistoryPolicy, SnapshotId,
 };
+use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_assessment::snapshot::s01::{
     DirectoryError, SectionCodec, SectionDirectory, SectionFrame, SectionKind,
 };
@@ -12,7 +13,6 @@ use inventory_assessment::snapshot::s04::{TagHistory, TagPair};
 use inventory_assessment::snapshot::s05::{EndpointEvidenceSet, ReferenceSection};
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_assessment::snapshot::snap::SnapshotError;
-use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_core::inventory::{
     AccountId, EpochMillis, OperationId, ResourceId, ScopeOutcome, ServiceId, TagCoverage,
     TagSource,
@@ -42,7 +42,11 @@ fn record_list(record: &[u8]) -> TestResult<Vec<u8>> {
     Ok(encoder.into_writer())
 }
 
-fn payloads(catalog_digest: &[u8; 32], finished_at_ms: i64, name: &str) -> TestResult<Vec<Vec<u8>>> {
+fn payloads(
+    catalog_digest: &[u8; 32],
+    finished_at_ms: i64,
+    name: &str,
+) -> TestResult<Vec<Vec<u8>>> {
     let mut identity = Vec::new();
     minicbor::Encoder::new(&mut identity)
         .array(3)?
@@ -75,7 +79,10 @@ fn payloads(catalog_digest: &[u8; 32], finished_at_ms: i64, name: &str) -> TestR
     let timestamp = u64::try_from(finished_at_ms)?;
     let observation = ObservationHistory::new(
         ResourceIdentity::new(
-            "123456789012", "us-east-1", "aws::ec2::instance", "i-history",
+            "123456789012",
+            "us-east-1",
+            "aws::ec2::instance",
+            "i-history",
         )?,
         &[0x13; 32],
         timestamp,
@@ -96,7 +103,10 @@ fn payloads(catalog_digest: &[u8; 32], finished_at_ms: i64, name: &str) -> TestR
         TagSource::Dedicated,
         finished_at_ms,
         Some(finished_at_ms),
-        vec![TagPair { key: "owner", value: "inventory" }],
+        vec![TagPair {
+            key: "owner",
+            value: "inventory",
+        }],
     )?
     .to_bytes()?;
     let tags = record_list(&tags)?;
@@ -114,10 +124,16 @@ fn payloads(catalog_digest: &[u8; 32], finished_at_ms: i64, name: &str) -> TestR
         RecordOutcome::Complete,
         &mut minicbor::Encoder::new(&mut records),
     )?;
-    Ok(vec![identity, sweep, history, tags, edges, authority, records])
+    Ok(vec![
+        identity, sweep, history, tags, edges, authority, records,
+    ])
 }
 
-fn snapshot_file(catalog_digest: &[u8; 32], finished_at_ms: i64, name: &str) -> TestResult<Vec<u8>> {
+fn snapshot_file(
+    catalog_digest: &[u8; 32],
+    finished_at_ms: i64,
+    name: &str,
+) -> TestResult<Vec<u8>> {
     let payloads = payloads(catalog_digest, finished_at_ms, name)?;
     let mut directory_length = 4096_u64;
     for _ in 0..8 {
@@ -149,7 +165,9 @@ fn snapshot_file(catalog_digest: &[u8; 32], finished_at_ms: i64, name: &str) -> 
                 file.extend_from_slice(payload);
             }
             if u64::try_from(file.len())? != offset {
-                return Err(IoError::new(ErrorKind::InvalidData, "snapshot length mismatch").into());
+                return Err(
+                    IoError::new(ErrorKind::InvalidData, "snapshot length mismatch").into(),
+                );
             }
             return Ok(file);
         }
@@ -165,11 +183,17 @@ fn write_snapshot(directory: &Path, name: &str, bytes: &[u8]) -> TestResult<Path
 }
 
 fn file_input(id: u64, path: &Path) -> TestResult<HistoryFileInput<'_>> {
-    Ok(HistoryFileInput { id: SnapshotId::new(id)?, path })
+    Ok(HistoryFileInput {
+        id: SnapshotId::new(id)?,
+        path,
+    })
 }
 
 fn identity(digest: &[u8; 32]) -> SnapshotIdentity<'_> {
-    SnapshotIdentity { partition: Partition::Aws, catalog_digest: digest }
+    SnapshotIdentity {
+        partition: Partition::Aws,
+        catalog_digest: digest,
+    }
 }
 
 fn two_equal_timestamp_files(directory: &Path, digest: &[u8; 32]) -> TestResult<[PathBuf; 2]> {
@@ -204,7 +228,9 @@ fn as_of_uses_timezone_retention_boundary_and_stable_timestamp_id_order() -> Tes
         index.as_of(3_699_999),
         Err(HistoryError::BeforeRetentionBoundary),
     ));
-    let selected = index.as_of(3_700_000)?.ok_or("retention boundary had no prior snapshot")?;
+    let selected = index
+        .as_of(3_700_000)?
+        .ok_or("retention boundary had no prior snapshot")?;
     assert_eq!(selected.id().value(), 2);
     assert_eq!(selected.created_at_ms(), 100_000);
     let between_snapshots = index.with_as_of(&identity(&digest), 3_750_000, |id, snapshot| {
@@ -212,29 +238,64 @@ fn as_of_uses_timezone_retention_boundary_and_stable_timestamp_id_order() -> Tes
     })?;
     assert_eq!(between_snapshots, Some((2, 100_000)));
     let consumed = index.with_as_of(&identity(&digest), 3_800_000, |id, snapshot| {
-        (id.value(), snapshot.finished_at_ms(), snapshot.section(SectionKind::Records).is_some())
+        (
+            id.value(),
+            snapshot.finished_at_ms(),
+            snapshot.section(SectionKind::Records).is_some(),
+        )
     })?;
     assert_eq!(consumed, Some((4, 200_000, true)));
     let history = index.snapshots().collect::<Vec<_>>();
-    assert_eq!(history.iter().map(|snapshot| snapshot.id().value()).collect::<Vec<_>>(), [1, 2, 3, 4]);
-    assert_eq!(history.iter().map(|snapshot| snapshot.created_at_ms()).collect::<Vec<_>>(), [50_000, 100_000, 200_000, 200_000]);
+    assert_eq!(
+        history
+            .iter()
+            .map(|snapshot| snapshot.id().value())
+            .collect::<Vec<_>>(),
+        [1, 2, 3, 4]
+    );
+    assert_eq!(
+        history
+            .iter()
+            .map(|snapshot| snapshot.created_at_ms())
+            .collect::<Vec<_>>(),
+        [50_000, 100_000, 200_000, 200_000]
+    );
     assert_eq!(index.snapshots().len(), 4);
-    assert_eq!(index.snapshots().rev().next().map(|snapshot| snapshot.id().value()), Some(4));
-    let by_id = index.with_snapshot_id(&identity(&digest), SnapshotId::new(3)?, |id, snapshot| {
-        (id.value(), snapshot.finished_at_ms())
-    })?;
+    assert_eq!(
+        index
+            .snapshots()
+            .rev()
+            .next()
+            .map(|snapshot| snapshot.id().value()),
+        Some(4)
+    );
+    let by_id =
+        index.with_snapshot_id(&identity(&digest), SnapshotId::new(3)?, |id, snapshot| {
+            (id.value(), snapshot.finished_at_ms())
+        })?;
     assert_eq!(by_id, Some((3, 200_000)));
     let tie_low_bytes = fs::read(&tie_low)?;
     let by_id_bytes = index.with_snapshot_id_bytes(
-        &identity(&digest), SnapshotId::new(3)?,
-        |id, snapshot, bytes| (id.value(), snapshot.finished_at_ms(), bytes == tie_low_bytes),
+        &identity(&digest),
+        SnapshotId::new(3)?,
+        |id, snapshot, bytes| {
+            (
+                id.value(),
+                snapshot.finished_at_ms(),
+                bytes == tie_low_bytes,
+            )
+        },
     )?;
     assert_eq!(by_id_bytes, Some((3, 200_000, true)));
     let tie_high_bytes = fs::read(&tie_high)?;
-    let by_as_of_bytes = index.with_as_of_bytes(
-        &identity(&digest), 3_800_000,
-        |id, snapshot, bytes| (id.value(), snapshot.finished_at_ms(), bytes == tie_high_bytes),
-    )?;
+    let by_as_of_bytes =
+        index.with_as_of_bytes(&identity(&digest), 3_800_000, |id, snapshot, bytes| {
+            (
+                id.value(),
+                snapshot.finished_at_ms(),
+                bytes == tie_high_bytes,
+            )
+        })?;
     assert_eq!(by_as_of_bytes, Some((4, 200_000, true)));
     assert!(matches!(
         index.with_snapshot_id(&identity(&digest), SnapshotId::new(99)?, |_, _| ()),
@@ -257,12 +318,18 @@ fn corrupt_digest_fails_closed_and_the_same_immutable_index_recovers() -> TestRe
         &input,
     )?;
     assert_eq!(fs::read(&path)?, valid);
-    assert_eq!(index.with_as_of(&identity(&digest), 150_000, |id, snap| {
-        (id.value(), snap.finished_at_ms())
-    })?, Some((7, 100_000)));
-    assert_eq!(index.with_as_of_bytes(&identity(&digest), 150_000, |id, snap, bytes| {
-        (id.value(), snap.finished_at_ms(), bytes == valid.as_slice())
-    })?, Some((7, 100_000, true)));
+    assert_eq!(
+        index.with_as_of(&identity(&digest), 150_000, |id, snap| {
+            (id.value(), snap.finished_at_ms())
+        })?,
+        Some((7, 100_000))
+    );
+    assert_eq!(
+        index.with_as_of_bytes(&identity(&digest), 150_000, |id, snap, bytes| {
+            (id.value(), snap.finished_at_ms(), bytes == valid.as_slice())
+        })?,
+        Some((7, 100_000, true))
+    );
 
     let mut corrupted_consumer_called = false;
     fs::write(&path, replacement)?;
@@ -290,17 +357,23 @@ fn corrupt_digest_fails_closed_and_the_same_immutable_index_recovers() -> TestRe
     ));
     assert!(!corrupt_bytes_consumer_called);
     fs::write(&path, valid)?;
-    assert_eq!(index.with_as_of(&identity(&digest), 150_000, |id, snap| {
-        (id.value(), snap.finished_at_ms())
-    })?, Some((7, 100_000)));
+    assert_eq!(
+        index.with_as_of(&identity(&digest), 150_000, |id, snap| {
+            (id.value(), snap.finished_at_ms())
+        })?,
+        Some((7, 100_000))
+    );
     let reopened_index = HistoryIndex::build(
         &identity(&digest),
         HistoryPolicy::new(FixedOffset::new(0)?, 0)?,
         &input,
     )?;
-    assert_eq!(reopened_index.with_as_of(&identity(&digest), 150_000, |id, snap| {
-        (id.value(), snap.finished_at_ms())
-    })?, Some((7, 100_000)));
+    assert_eq!(
+        reopened_index.with_as_of(&identity(&digest), 150_000, |id, snap| {
+            (id.value(), snap.finished_at_ms())
+        })?,
+        Some((7, 100_000))
+    );
     Ok(())
 }
 
@@ -317,7 +390,11 @@ fn duplicate_ids_and_digest_identity_fail_without_replacing_files() -> TestResul
         Err(HistoryError::DuplicateSnapshotId(id)) if id.value() == 1
     ));
     assert!(matches!(
-        HistoryIndex::build(&identity(&digest), policy, &[file_input(1, &first)?, file_input(2, &second)?]),
+        HistoryIndex::build(
+            &identity(&digest),
+            policy,
+            &[file_input(1, &first)?, file_input(2, &second)?]
+        ),
         Err(HistoryError::DuplicateSnapshotDigest),
     ));
     assert_eq!(fs::read(&first)?, bytes);
@@ -340,11 +417,15 @@ fn path_type_and_snapshot_codec_are_validated_before_indexing() -> TestResult {
     ));
     let mut invalid_codec = valid;
     let codec_position = codec_position(&invalid_codec)?;
-    *invalid_codec.get_mut(codec_position).ok_or("missing codec field")? = 2;
+    *invalid_codec
+        .get_mut(codec_position)
+        .ok_or("missing codec field")? = 2;
     fs::write(&file, invalid_codec)?;
     assert!(matches!(
         HistoryIndex::build(&identity(&digest), policy, &[file_input(1, &file)?]),
-        Err(HistoryError::Snapshot(SnapshotError::Directory(DirectoryError::UnknownCodec(2))))
+        Err(HistoryError::Snapshot(SnapshotError::Directory(
+            DirectoryError::UnknownCodec(2)
+        )))
     ));
     Ok(())
 }
@@ -366,7 +447,10 @@ fn codec_position(file: &[u8]) -> TestResult<usize> {
 
 #[test]
 fn invalid_id_timezone_and_retention_values_are_typed_errors() -> TestResult {
-    assert!(matches!(SnapshotId::new(0), Err(HistoryError::InvalidSnapshotId)));
+    assert!(matches!(
+        SnapshotId::new(0),
+        Err(HistoryError::InvalidSnapshotId)
+    ));
     assert!(matches!(
         FixedOffset::new(50_401),
         Err(HistoryError::InvalidTimeZoneOffset),

@@ -6,9 +6,7 @@ use crate::ops::calendar::{CalendarDate, LifecycleInputError, MilestoneKind};
 use crate::ops::rds_lifecycle::{
     EngineId, EngineVersion, RdsCalendarRow, RdsMilestone, parse_rds_milestone,
 };
-use inventory_core::inventory::{
-    AccountId, Kind, Region, ResourceId, ResourceKey, ScopeOutcome,
-};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey, ScopeOutcome};
 use time::Month;
 
 fn date(year: i32, month: Month, day: u8) -> CalendarDate {
@@ -119,9 +117,15 @@ fn public_assessment_retains_matching_instance_and_cluster_dates() {
         assert_eq!(exposure.version.as_str(), "17");
         assert_eq!(exposure.milestone_kind, MilestoneKind::StandardSupportEnd);
         assert_eq!(exposure.milestone_date, date(2031, Month::April, 5));
-        assert_eq!(exposure.milestone_source_id, "aws/rds/postgres-17/standard-end");
+        assert_eq!(
+            exposure.milestone_source_id,
+            "aws/rds/postgres-17/standard-end"
+        );
     }
-    kani::cover!(report.exposures.len() == 2, "instance and cluster dates are published");
+    kani::cover!(
+        report.exposures.len() == 2,
+        "instance and cluster dates are published"
+    );
 }
 
 #[kani::proof]
@@ -152,10 +156,7 @@ fn public_assessment_rejects_missing_calendar_without_stale_results() {
     let unmatched = resource("AWS::RDS::DBInstance", "unmatched-db");
     let version_16 = version("postgres", "16");
     let mixed = assess_rds_exposure(
-        &[
-            deployment,
-            deployment(&unmatched, &postgres, &version_16),
-        ],
+        &[deployment, deployment(&unmatched, &postgres, &version_16)],
         &matching_calendar,
         date(2031, Month::January, 1),
         94,
@@ -164,8 +165,14 @@ fn public_assessment_rejects_missing_calendar_without_stale_results() {
     assert_eq!(mixed.status, RdsExposureStatus::Unknown);
     assert_eq!(mixed.exposures.len(), 1);
     assert_eq!(mixed.exposures[0].resource, &instance);
-    assert_eq!(mixed.exposures[0].milestone_date, date(2031, Month::April, 5));
-    assert_eq!(mixed.exposures[0].milestone_source_id, "aws/rds/postgres-17/standard-end");
+    assert_eq!(
+        mixed.exposures[0].milestone_date,
+        date(2031, Month::April, 5)
+    );
+    assert_eq!(
+        mixed.exposures[0].milestone_source_id,
+        "aws/rds/postgres-17/standard-end"
+    );
     assert_eq!(mixed.unknowns.len(), 1);
     assert_eq!(mixed.unknowns[0].resource, &unmatched);
     assert_eq!(
@@ -201,7 +208,10 @@ fn public_assessment_rejects_missing_calendar_without_stale_results() {
         ScopeOutcome::Complete,
     );
     assert_eq!(accepted_again, accepted);
-    kani::cover!(rejected.status == RdsExposureStatus::Unknown, "missing lifecycle follows a valid result");
+    kani::cover!(
+        rejected.status == RdsExposureStatus::Unknown,
+        "missing lifecycle follows a valid result"
+    );
 }
 
 #[kani::proof]
@@ -262,8 +272,14 @@ fn public_assessment_keeps_incomplete_coverage_and_adjacent_date_boundaries() {
     assert_eq!(report.coverage, coverage);
     assert_eq!(report.exposures.len(), 1);
     assert_eq!(report.exposures[0].resource, &boundary);
-    assert_eq!(report.exposures[0].milestone_date, date(2031, Month::April, 5));
-    assert_eq!(report.exposures[0].milestone_source_id, "calendar/horizon-end");
+    assert_eq!(
+        report.exposures[0].milestone_date,
+        date(2031, Month::April, 5)
+    );
+    assert_eq!(
+        report.exposures[0].milestone_source_id,
+        "calendar/horizon-end"
+    );
     assert!(report.unknowns.is_empty());
     assert!(!report.absence_asserted);
     if coverage == ScopeOutcome::Complete {
@@ -272,20 +288,32 @@ fn public_assessment_keeps_incomplete_coverage_and_adjacent_date_boundaries() {
         assert_eq!(report.status, RdsExposureStatus::Incomplete);
     }
     kani::cover!(coverage_selector == 0, "complete coverage is reachable");
-    kani::cover!(coverage_selector == 1 && !report.absence_asserted, "partial coverage cannot assert fleet-wide absence");
-    kani::cover!(coverage_selector == 2 && !report.absence_asserted, "inaccessible coverage cannot assert fleet-wide absence");
-    kani::cover!(coverage_selector == 3 && !report.absence_asserted, "unsupported coverage cannot assert fleet-wide absence");
-    kani::cover!(coverage_selector == 4 && !report.absence_asserted, "failed coverage cannot assert fleet-wide absence");
-    kani::cover!(coverage_selector == 5 && !report.absence_asserted, "unobserved coverage is reachable");
-    kani::cover!(coverage_selector == u8::MAX && !report.absence_asserted, "invalid selector maps to unobserved coverage");
-
-    let empty_report = assess_rds_exposure(
-        &[],
-        &[],
-        date(2031, Month::January, 1),
-        94,
-        coverage,
+    kani::cover!(
+        coverage_selector == 1 && !report.absence_asserted,
+        "partial coverage cannot assert fleet-wide absence"
     );
+    kani::cover!(
+        coverage_selector == 2 && !report.absence_asserted,
+        "inaccessible coverage cannot assert fleet-wide absence"
+    );
+    kani::cover!(
+        coverage_selector == 3 && !report.absence_asserted,
+        "unsupported coverage cannot assert fleet-wide absence"
+    );
+    kani::cover!(
+        coverage_selector == 4 && !report.absence_asserted,
+        "failed coverage cannot assert fleet-wide absence"
+    );
+    kani::cover!(
+        coverage_selector == 5 && !report.absence_asserted,
+        "unobserved coverage is reachable"
+    );
+    kani::cover!(
+        coverage_selector == u8::MAX && !report.absence_asserted,
+        "invalid selector maps to unobserved coverage"
+    );
+
+    let empty_report = assess_rds_exposure(&[], &[], date(2031, Month::January, 1), 94, coverage);
     assert!(empty_report.exposures.is_empty());
     if coverage == ScopeOutcome::Complete {
         assert_eq!(empty_report.status, RdsExposureStatus::Complete);

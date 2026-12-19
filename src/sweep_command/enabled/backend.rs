@@ -6,11 +6,11 @@ use crate::catalog::read_catalog;
 use crate::postgres_store_config::{open_current, write_sweep_config_from_env};
 use anyhow::{Result, ensure};
 use inventory_aws::model_credentials::ProfileCredentials;
-use inventory_sweep::CredentialSource;
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{CompleteCatalog, DatabaseUrl, PgStore, postgres::PgStoreProbe};
 #[cfg(feature = "memory-shadow")]
 use inventory_engine::inventory::{MemorySweep, MemorySweepLimits, StageLimits};
+use inventory_sweep::CredentialSource;
 use inventory_sweep::{BootstrapCatalog, PreparedSweep, StandaloneTransport, SweepConfig};
 use inventory_writer::{Writer, WriterOptions};
 use std::{sync::Arc, time::Duration};

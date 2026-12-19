@@ -93,24 +93,31 @@ pub fn select_path<'a>(
     let source = source.and_then(|key| find_node(graph.nodes(), key));
     let target = target.and_then(|key| find_node(graph.nodes(), key));
     match decision::classify_selection(source.is_some(), target.is_some()) {
-        decision::SelectionDecision::MissingSource => {
-            Ok(HtmlPathSelection { graph, outcome: SelectionOutcome::InvalidSelection(PathEndpoint::Source) })
-        }
-        decision::SelectionDecision::MissingTarget => {
-            Ok(HtmlPathSelection { graph, outcome: SelectionOutcome::InvalidSelection(PathEndpoint::Target) })
-        }
+        decision::SelectionDecision::MissingSource => Ok(HtmlPathSelection {
+            graph,
+            outcome: SelectionOutcome::InvalidSelection(PathEndpoint::Source),
+        }),
+        decision::SelectionDecision::MissingTarget => Ok(HtmlPathSelection {
+            graph,
+            outcome: SelectionOutcome::InvalidSelection(PathEndpoint::Target),
+        }),
         decision::SelectionDecision::Ready => {
             let source = source.ok_or(PathError::SourceMissing)?;
             let target = target.ok_or(PathError::TargetMissing)?;
             let result = graph.explain_paths(source, target, limits)?;
-            Ok(HtmlPathSelection { graph, outcome: SelectionOutcome::Explained { source, target, result } })
+            Ok(HtmlPathSelection {
+                graph,
+                outcome: SelectionOutcome::Explained {
+                    source,
+                    target,
+                    result,
+                },
+            })
         }
     }
 }
 
-pub fn render_path_panel(
-    selection: &HtmlPathSelection<'_>,
-) -> Result<String, HtmlPathRenderError> {
+pub fn render_path_panel(selection: &HtmlPathSelection<'_>) -> Result<String, HtmlPathRenderError> {
     let mut counter = ByteCounter::default();
     render_panel_into(&mut counter, selection)?;
     if !decision::output_within_limit(counter.0, MAX_HTML_PATH_OUTPUT_BYTES) {
@@ -120,7 +127,9 @@ pub fn render_path_panel(
         });
     }
     let mut output = String::new();
-    output.try_reserve_exact(counter.0).map_err(|_| HtmlPathRenderError::Allocation)?;
+    output
+        .try_reserve_exact(counter.0)
+        .map_err(|_| HtmlPathRenderError::Allocation)?;
     render_panel_into(&mut output, selection)?;
     if output.len() != counter.0 {
         return Err(HtmlPathRenderError::SizeOverflow);
@@ -173,15 +182,23 @@ fn render_panel(
     output: &mut impl FmtWrite,
     selection: &HtmlPathSelection<'_>,
 ) -> Result<(), HtmlPathRenderError> {
-    output.write_str(PANEL_START).map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str(PANEL_START)
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     match &selection.outcome {
         SelectionOutcome::InvalidSelection(endpoint) => render_invalid(output, *endpoint)?,
-        SelectionOutcome::Explained { source, target, result } => {
+        SelectionOutcome::Explained {
+            source,
+            target,
+            result,
+        } => {
             render_endpoint_summary(output, source, target)?;
             render_result(output, result)?;
         }
     }
-    output.write_str(PANEL_END).map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str(PANEL_END)
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     Ok(())
 }
 
@@ -202,11 +219,17 @@ fn render_endpoint_summary(
     source: &ResourceKey,
     target: &ResourceKey,
 ) -> Result<(), HtmlPathRenderError> {
-    output.write_str("<p class=\"path-endpoints\"><span>From: ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str("<p class=\"path-endpoints\"><span>From: ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     render_identity(output, source)?;
-    output.write_str("</span><span>To: ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str("</span><span>To: ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     render_identity(output, target)?;
-    output.write_str("</span></p>\n").map_err(|_| HtmlPathRenderError::SizeOverflow)
+    output
+        .write_str("</span></p>\n")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)
 }
 
 fn render_result(
@@ -214,8 +237,16 @@ fn render_result(
     result: &PathSearch<'_>,
 ) -> Result<(), HtmlPathRenderError> {
     match result {
-        PathSearch::Paths { coverage, paths, unresolved } => {
-            let completeness = if result.is_complete() { "complete" } else { "partial" };
+        PathSearch::Paths {
+            coverage,
+            paths,
+            unresolved,
+        } => {
+            let completeness = if result.is_complete() {
+                "complete"
+            } else {
+                "partial"
+            };
             writeln!(output, "<p class=\"path-status known-path\" data-coverage=\"{}\" data-completeness=\"{completeness}\">{} known path(s); coverage is {}.</p>", coverage_label(*coverage), paths.len(), coverage_label(*coverage))
                 .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
             render_paths(output, paths, "known-paths")?;
@@ -227,15 +258,27 @@ fn render_result(
             } else {
                 "No known path is currently visible; snapshot coverage is incomplete, so this is not evidence of absence."
             };
-            writeln!(output, "<p class=\"path-status no-known-path\" data-coverage=\"{}\">{text}</p>", coverage_label(*coverage))
-                .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+            writeln!(
+                output,
+                "<p class=\"path-status no-known-path\" data-coverage=\"{}\">{text}</p>",
+                coverage_label(*coverage)
+            )
+            .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
         }
-        PathSearch::Unknown { coverage, unresolved } => {
+        PathSearch::Unknown {
+            coverage,
+            unresolved,
+        } => {
             writeln!(output, "<p class=\"path-status unknown-path\" data-coverage=\"{}\">No path could be established from this incomplete or unresolved evidence. This is not a negative finding.</p>", coverage_label(*coverage))
                 .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
             render_unresolved(output, unresolved)?;
         }
-        PathSearch::Truncated { coverage, bound, paths, unresolved } => {
+        PathSearch::Truncated {
+            coverage,
+            bound,
+            paths,
+            unresolved,
+        } => {
             writeln!(output, "<p class=\"path-status bounded-path\" data-coverage=\"{}\" data-bound=\"{}\">Path search stopped at the {} bound; results are not exhaustive and do not establish no path.</p>", coverage_label(*coverage), bound_label(*bound), bound_label(*bound))
                 .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
             render_paths(output, paths, "known-partial-paths")?;
@@ -257,7 +300,9 @@ fn render_paths(
     for (path_index, path) in paths.iter().enumerate() {
         render_path(output, path_index, path)?;
     }
-    output.write_str("</ol>\n").map_err(|_| HtmlPathRenderError::SizeOverflow)
+    output
+        .write_str("</ol>\n")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)
 }
 
 fn render_path(
@@ -265,15 +310,26 @@ fn render_path(
     path_index: usize,
     path: &Path<'_>,
 ) -> Result<(), HtmlPathRenderError> {
-    if path.nodes().len() != path.edges().len().checked_add(1).ok_or(HtmlPathRenderError::InvalidPath)? {
+    if path.nodes().len()
+        != path
+            .edges()
+            .len()
+            .checked_add(1)
+            .ok_or(HtmlPathRenderError::InvalidPath)?
+    {
         return Err(HtmlPathRenderError::InvalidPath);
     }
-    writeln!(output, "<li class=\"path\" data-path-index=\"{path_index}\"><ol class=\"path-edges\">")
-        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    writeln!(
+        output,
+        "<li class=\"path\" data-path-index=\"{path_index}\"><ol class=\"path-edges\">"
+    )
+    .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     for (edge, nodes) in path.edges().iter().zip(path.nodes().windows(2)) {
         render_edge(output, nodes.first(), nodes.get(1), edge)?;
     }
-    output.write_str("</ol></li>\n").map_err(|_| HtmlPathRenderError::SizeOverflow)
+    output
+        .write_str("</ol></li>\n")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)
 }
 
 fn render_edge(
@@ -287,17 +343,29 @@ fn render_edge(
     if edge.resolution() != ResolutionStatus::VerifiedResolved {
         return Err(HtmlPathRenderError::InvalidPath);
     }
-    output.write_str("<li class=\"path-edge\"><span class=\"path-from\">").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str("<li class=\"path-edge\"><span class=\"path-from\">")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     render_identity(output, source)?;
-    output.write_str("</span><span aria-hidden=\"true\"> → </span><span class=\"path-to\">").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str("</span><span aria-hidden=\"true\"> → </span><span class=\"path-to\">")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     render_identity(output, target)?;
-    output.write_str("</span><span class=\"path-relation\">Relation: ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str("</span><span class=\"path-relation\">Relation: ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     escaped(output, edge.relation())?;
-    output.write_str("</span><span class=\"path-provenance\">Provenance: ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str("</span><span class=\"path-provenance\">Provenance: ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     escaped(output, edge.provenance().as_str())?;
-    output.write_str("</span><span class=\"path-evidence\">Evidence: ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str("</span><span class=\"path-evidence\">Evidence: ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     render_evidence(output, edge.evidence_keys())?;
-    output.write_str("</span></li>\n").map_err(|_| HtmlPathRenderError::SizeOverflow)
+    output
+        .write_str("</span></li>\n")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)
 }
 
 fn render_evidence(
@@ -305,12 +373,16 @@ fn render_evidence(
     evidence: &[&str],
 ) -> Result<(), HtmlPathRenderError> {
     if evidence.is_empty() {
-        output.write_str("No evidence keys supplied").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+        output
+            .write_str("No evidence keys supplied")
+            .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
         return Ok(());
     }
     for (index, key) in evidence.iter().enumerate() {
         if index > 0 {
-            output.write_str(", ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+            output
+                .write_str(", ")
+                .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
         }
         escaped(output, key)?;
     }
@@ -324,12 +396,15 @@ fn render_unresolved(
     if unresolved.is_empty() {
         return Ok(());
     }
-    output.write_str("<ul class=\"unresolved-path-steps\"><li>Unresolved evidence remains:</li>\n")
+    output
+        .write_str("<ul class=\"unresolved-path-steps\"><li>Unresolved evidence remains:</li>\n")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     for step in unresolved {
         render_unresolved_step(output, step)?;
     }
-    output.write_str("</ul>\n").map_err(|_| HtmlPathRenderError::SizeOverflow)
+    output
+        .write_str("</ul>\n")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)
 }
 
 fn render_unresolved_step(
@@ -337,16 +412,28 @@ fn render_unresolved_step(
     step: &UnresolvedStep<'_>,
 ) -> Result<(), HtmlPathRenderError> {
     let edge = step.edge();
-    output.write_str("<li class=\"unresolved-step\"><span>From: ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str("<li class=\"unresolved-step\"><span>From: ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     render_identity(output, step.source())?;
-    output.write_str("</span><span>Claimed relation: ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str("</span><span>Claimed relation: ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     escaped(output, edge.relation())?;
-    output.write_str("</span><span>Provenance: ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str("</span><span>Provenance: ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     escaped(output, edge.provenance().as_str())?;
-    output.write_str("</span><span>Evidence: ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str("</span><span>Evidence: ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     render_evidence(output, edge.evidence_keys())?;
-    writeln!(output, "</span><span>Reason: {}</span></li>", unresolved_reason_label(step.reason()))
-        .map_err(|_| HtmlPathRenderError::SizeOverflow)
+    writeln!(
+        output,
+        "</span><span>Reason: {}</span></li>",
+        unresolved_reason_label(step.reason())
+    )
+    .map_err(|_| HtmlPathRenderError::SizeOverflow)
 }
 
 fn unresolved_reason_label(reason: super::path::UnresolvedReason) -> &'static str {
@@ -363,11 +450,17 @@ fn render_identity(
     key: &ResourceKey,
 ) -> Result<(), HtmlPathRenderError> {
     escaped(output, key.account.as_str())?;
-    output.write_str(" / ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str(" / ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     escaped(output, key.region.as_str())?;
-    output.write_str(" / ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str(" / ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     escaped(output, key.kind.as_str())?;
-    output.write_str(" / ").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    output
+        .write_str(" / ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     escaped(output, key.id.as_str())
 }
 
@@ -394,8 +487,18 @@ fn find_node<'a>(nodes: &[&'a ResourceKey], selected: &ResourceKey) -> Option<&'
 }
 
 fn resource_order(left: &ResourceKey, right: &ResourceKey) -> std::cmp::Ordering {
-    (left.account.as_str(), left.region.as_str(), left.kind.as_str(), left.id.as_str())
-        .cmp(&(right.account.as_str(), right.region.as_str(), right.kind.as_str(), right.id.as_str()))
+    (
+        left.account.as_str(),
+        left.region.as_str(),
+        left.kind.as_str(),
+        left.id.as_str(),
+    )
+        .cmp(&(
+            right.account.as_str(),
+            right.region.as_str(),
+            right.kind.as_str(),
+            right.id.as_str(),
+        ))
 }
 
 const fn coverage_label(coverage: SnapshotCoverage) -> &'static str {

@@ -5,8 +5,8 @@ mod codec;
 mod extensions;
 mod kinds;
 mod provenance;
-mod shared;
 mod retained_history;
+mod shared;
 mod sweep_plans;
 
 use crate::inventory::{SchemaRegistry, StoreError};

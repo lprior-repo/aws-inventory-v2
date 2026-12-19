@@ -239,7 +239,11 @@ fn finding_period_identity_checks_all_bytes_and_boundaries() {
     let b = Identity {
         rule: if different_rule { b"rulE" } else { a.rule },
         version: if different_version { b"v2" } else { a.version },
-        subject: if different_subject { b"subjecT" } else { a.subject },
+        subject: if different_subject {
+            b"subjecT"
+        } else {
+            a.subject
+        },
         period: kani::any(),
     };
     let same_identity = !different_rule && !different_version && !different_subject;
@@ -255,9 +259,27 @@ fn finding_period_identity_checks_all_bytes_and_boundaries() {
     kani::cover!(!matched && same_identity && a.period == 0 && b.period == 1);
     kani::cover!(!matched && same_identity && a.period == u64::MAX - 1 && b.period == u64::MAX);
     kani::cover!(!matched && same_identity && a.period == u64::MAX && b.period == 0);
-    kani::cover!(!matched && different_rule && !different_version && !different_subject && a.period == b.period);
-    kani::cover!(!matched && !different_rule && different_version && !different_subject && a.period == b.period);
-    kani::cover!(!matched && !different_rule && !different_version && different_subject && a.period == b.period);
+    kani::cover!(
+        !matched
+            && different_rule
+            && !different_version
+            && !different_subject
+            && a.period == b.period
+    );
+    kani::cover!(
+        !matched
+            && !different_rule
+            && different_version
+            && !different_subject
+            && a.period == b.period
+    );
+    kani::cover!(
+        !matched
+            && !different_rule
+            && !different_version
+            && different_subject
+            && a.period == b.period
+    );
 }
 
 #[kani::proof]
@@ -452,7 +474,10 @@ fn constructed_periods_deduplicate_only_at_exact_period() {
     kani::cover!(first_period == 0 && second_period == u64::MAX);
 }
 
-fn reject_malformed_absence(log: &mut FindingLog, observed_at_ms: u64) -> ObservationInput<'static> {
+fn reject_malformed_absence(
+    log: &mut FindingLog,
+    observed_at_ms: u64,
+) -> ObservationInput<'static> {
     let success = ObservationInput {
         rule_id: b"rule",
         rule_version: b"v1",
@@ -534,7 +559,9 @@ fn cross_scope_stale_review_reselects_cutoff_absence_in_both_orders() {
     } else {
         (review, fresh, NextAction::ResolveScope)
     };
-    let replaced = Ok(DedupOutcome::Replaced { observation_key: key });
+    let replaced = Ok(DedupOutcome::Replaced {
+        observation_key: key,
+    });
     assert_eq!(log.record_observation(first), replaced);
     assert!(matches!(
         log.entries(),
@@ -544,7 +571,9 @@ fn cross_scope_stale_review_reselects_cutoff_absence_in_both_orders() {
     assert_scoped_review_snapshot(&log, key, absence_id, [&cutoff, &fresh, &review]);
     assert_eq!(
         log.record_observation(review),
-        Ok(DedupOutcome::Duplicate { observation_key: key })
+        Ok(DedupOutcome::Duplicate {
+            observation_key: key
+        })
     );
     assert_scoped_review_snapshot(&log, key, absence_id, [&cutoff, &fresh, &review]);
     kani::cover!(fresh_first, "fresh recovery before stale review");
@@ -587,7 +616,10 @@ fn assert_scoped_review_snapshot(
         assert_eq!(observation.coverage_class(), expected.coverage_class);
         assert_eq!(observation.reason_code(), expected.reason_code);
         assert_eq!(observation.observed_at_ms(), expected.observed_at_ms);
-        assert_eq!(observation.confidence_permille(), expected.confidence_permille);
+        assert_eq!(
+            observation.confidence_permille(),
+            expected.confidence_permille
+        );
     }
 }
 

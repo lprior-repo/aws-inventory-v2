@@ -2,10 +2,10 @@ use super::{
     ConfigBudget, DeclaredConfigError, DeclaredConfigPreviewError, DeclaredConfigSource, Decoded,
     MAX_PREVIEW_DEPTH, UnknownReason,
 };
-use crate::iac::terraform_state::{TfInstanceKey, TfMode, TfResource};
 use crate::iac::declared_config::{
     ConfigurationEvidence, DeclaredConfiguration, validate_resource_type_for_source,
 };
+use crate::iac::terraform_state::{TfInstanceKey, TfMode, TfResource};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::ops::{AddAssign, MulAssign, Shl, ShlAssign};
@@ -19,7 +19,10 @@ pub(super) struct IndexBudget<'a> {
 
 impl<'a> IndexBudget<'a> {
     pub(super) fn new(decoded: &'a Decoded) -> Self {
-        Self { decoded, remaining: super::MAX_PREVIEW_VALUE_BYTES }
+        Self {
+            decoded,
+            remaining: super::MAX_PREVIEW_VALUE_BYTES,
+        }
     }
 
     pub(super) fn charge_deposed(
@@ -52,12 +55,17 @@ impl<'a> IndexBudget<'a> {
             }
             _ => return Ok(()),
         };
-        self.charge(self.decoded.number_token_bytes(token)
-            .ok_or(DeclaredConfigPreviewError::MalformedSource)?)
+        self.charge(
+            self.decoded
+                .number_token_bytes(token)
+                .ok_or(DeclaredConfigPreviewError::MalformedSource)?,
+        )
     }
 
     fn charge(&mut self, bytes: usize) -> Result<(), DeclaredConfigPreviewError> {
-        self.remaining = self.remaining.checked_sub(bytes)
+        self.remaining = self
+            .remaining
+            .checked_sub(bytes)
             .ok_or(DeclaredConfigError::ConfigurationLimitExceeded)?;
         Ok(())
     }
@@ -168,7 +176,9 @@ pub(super) fn normalize_configuration(
     let mut budget = ConfigBudget::new(indices.decoded, properties)?;
     let sensitivity = validate_sensitivity(indices, properties, metadata)?;
     if sensitivity.marked {
-        budget.include_node(0).map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
+        budget
+            .include_node(0)
+            .map_err(|_| DeclaredConfigError::ConfigurationLimitExceeded)?;
     }
     for (key, value) in properties {
         charge_state_nodes(
@@ -250,7 +260,10 @@ fn parse_index<'a>(
 ) -> Result<PathStep<'a>, DeclaredConfigPreviewError> {
     indices.charge_index(value)?;
     let key = match value {
-        Value::Object(typed) => match (typed.get("type").and_then(Value::as_str), typed.get("value")) {
+        Value::Object(typed) => match (
+            typed.get("type").and_then(Value::as_str),
+            typed.get("value"),
+        ) {
             (Some("string"), Some(Value::String(key))) => return Ok(PathStep::Attribute(key)),
             (Some("number"), Some(Value::String(index))) => {
                 return parse_cty_index(index)
@@ -280,7 +293,9 @@ fn parse_index<'a>(
 
 fn parse_cty_index(token: &str) -> Option<usize> {
     let unsigned = token.strip_prefix(['-', '+']).unwrap_or(token);
-    let split = unsigned.find(['e', 'E', 'p', 'P']).unwrap_or(unsigned.len());
+    let split = unsigned
+        .find(['e', 'E', 'p', 'P'])
+        .unwrap_or(unsigned.len());
     let (mantissa, suffix) = unsigned.split_at(split);
     let exponent = if suffix.is_empty() {
         0
@@ -320,7 +335,13 @@ fn parse_cty_index(token: &str) -> Option<usize> {
         return Some(0);
     };
     let magnitude = if binary {
-        parse_binary_index(mantissa, digit_count, trailing_zeros, fractional_digits, exponent)?
+        parse_binary_index(
+            mantissa,
+            digit_count,
+            trailing_zeros,
+            fractional_digits,
+            exponent,
+        )?
     } else {
         let shift = exponent.checked_sub(i64::try_from(fractional_digits).ok()?)?;
         parse_decimal_index(mantissa, digit_count, first_nonzero, trailing_zeros, shift)?
@@ -340,7 +361,9 @@ fn parse_decimal_index(
     shift: i64,
 ) -> Option<usize> {
     let (retained_digits, shift) = if shift < 0 {
-        let removed = usize::try_from(shift.unsigned_abs()).ok()?.min(trailing_zeros);
+        let removed = usize::try_from(shift.unsigned_abs())
+            .ok()?
+            .min(trailing_zeros);
         (
             digit_count.checked_sub(removed)?,
             shift.checked_add(i64::try_from(removed).ok()?)?,
@@ -358,7 +381,9 @@ fn parse_decimal_index(
             break;
         }
         if position >= first_nonzero {
-            value = value.checked_mul(10)?.checked_add(usize::from(byte.checked_sub(b'0')?))?;
+            value = value
+                .checked_mul(10)?
+                .checked_add(usize::from(byte.checked_sub(b'0')?))?;
         }
         position = position.checked_add(1)?;
     }
@@ -394,12 +419,18 @@ fn parse_binary_index(
     let mut chunk = 0_u64;
     let mut chunk_digits = 0_u32;
     let mut started = false;
-    for byte in mantissa.bytes().filter(u8::is_ascii_digit).take(retained_digits) {
+    for byte in mantissa
+        .bytes()
+        .filter(u8::is_ascii_digit)
+        .take(retained_digits)
+    {
         if !started && byte == b'0' {
             continue;
         }
         started = true;
-        chunk = chunk.checked_mul(10)?.checked_add(u64::from(byte.checked_sub(b'0')?))?;
+        chunk = chunk
+            .checked_mul(10)?
+            .checked_add(u64::from(byte.checked_sub(b'0')?))?;
         chunk_digits = chunk_digits.checked_add(1)?;
         if chunk_digits == 9 {
             significand.mul_assign(1_000_000_000_u64);
@@ -412,11 +443,7 @@ fn parse_binary_index(
         significand.mul_assign(10_u64.checked_pow(chunk_digits)?);
         significand.add_assign(chunk);
     }
-    exact_binary_index(
-        significand,
-        u32::try_from(fractional_power).ok()?,
-        shift,
-    )
+    exact_binary_index(significand, u32::try_from(fractional_power).ok()?, shift)
 }
 
 fn exact_binary_index(
@@ -485,8 +512,8 @@ fn charge_state_nodes(
 #[cfg(test)]
 mod tests {
     use super::super::{
-        DeclaredConfigError, DeclaredConfigPreviewError, DeclaredConfigPreviewInput,
-        TfStateError, preview_declared_configurations,
+        DeclaredConfigError, DeclaredConfigPreviewError, DeclaredConfigPreviewInput, TfStateError,
+        preview_declared_configurations,
     };
     use crate::iac::declared_config::{
         DeclaredConfigSource, DeclaredPropertyValue, DeclaredValue, RawValue, UnknownReason,
@@ -530,7 +557,8 @@ mod tests {
             [
                 format!(r#""1.{}p0""#, "0".repeat(length - 4)),
                 format!("1e{}", "0".repeat(length - 2)),
-            ].map(|token| (token, length == limit))
+            ]
+            .map(|token| (token, length == limit))
         }) {
             let path = format!(
                 r#", "sensitive_attributes":[[{{"type":"get_attr","value":"list"}},{{"type":"index","value":{{"type":"number","value":{index}}}}},{{"type":"get_attr","value":"selected"}}]]"#,
@@ -546,13 +574,19 @@ mod tests {
                         Err(DeclaredConfigPreviewError::MalformedSource),
                     );
                 } else {
-                    assert_eq!(result, Err(DeclaredConfigPreviewError::Configuration(
-                        DeclaredConfigError::ConfigurationLimitExceeded,
-                    )));
+                    assert_eq!(
+                        result,
+                        Err(DeclaredConfigPreviewError::Configuration(
+                            DeclaredConfigError::ConfigurationLimitExceeded,
+                        ))
+                    );
                 }
             }
         }
-        assert_eq!(super::parse_cty_index(&format!("1.{}1p0", "0".repeat(limit))), None);
+        assert_eq!(
+            super::parse_cty_index(&format!("1.{}1p0", "0".repeat(limit))),
+            None
+        );
         assert_eq!(super::parse_cty_index("0.125p3"), Some(1));
     }
 
@@ -779,11 +813,15 @@ mod tests {
         let bytes = malformed_number.as_bytes();
         assert_eq!(
             preview_declared_configurations(DeclaredConfigPreviewInput::Terraform(bytes)),
-            Err(DeclaredConfigPreviewError::Terraform(TfStateError::MalformedState)),
+            Err(DeclaredConfigPreviewError::Terraform(
+                TfStateError::MalformedState
+            )),
         );
         assert_eq!(
             preview_declared_configurations(DeclaredConfigPreviewInput::OpenTofu(bytes)),
-            Err(DeclaredConfigPreviewError::OpenTofu(TfStateError::MalformedState)),
+            Err(DeclaredConfigPreviewError::OpenTofu(
+                TfStateError::MalformedState
+            )),
         );
         for source in STATE_INPUTS {
             let accepted = preview_declared_configurations(source(valid.as_bytes()))?;

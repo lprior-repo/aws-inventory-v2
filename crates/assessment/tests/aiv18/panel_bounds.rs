@@ -1,9 +1,7 @@
 use super::*;
-use inventory_assessment::maps::html::{MAX_HTML_OUTPUT_BYTES, RenderError};
-use inventory_assessment::maps::html_path::{
-    HtmlPathRenderError, MAX_HTML_PATH_OUTPUT_BYTES,
-};
 use inventory_assessment::maps::graph::SnapshotCoverage;
+use inventory_assessment::maps::html::{MAX_HTML_OUTPUT_BYTES, RenderError};
+use inventory_assessment::maps::html_path::{HtmlPathRenderError, MAX_HTML_PATH_OUTPUT_BYTES};
 use inventory_assessment::maps::path::MAX_PATH_RESULTS;
 use inventory_core::inventory::ResourceKey;
 use std::error::Error;
@@ -63,7 +61,10 @@ fn route_edges<'a>(
             .and_then(|index| index.checked_add(1))
             .ok_or("branch index overflow")?;
         let second = first.checked_add(1).ok_or("branch index overflow")?;
-        let target = ids.len().checked_sub(1).ok_or("route fixture has no target")?;
+        let target = ids
+            .len()
+            .checked_sub(1)
+            .ok_or("route fixture has no target")?;
         for (from_index, to_index) in [(0, first), (first, second), (second, target)] {
             let from_id = ids.get(from_index).ok_or("route source is missing")?;
             let to_id = ids.get(to_index).ok_or("route target is missing")?;
@@ -95,9 +96,7 @@ fn route_edges<'a>(
     Ok(edges)
 }
 
-fn panel_for_reduction(
-    reduction: usize,
-) -> Result<(String, String), Box<dyn Error>> {
+fn panel_for_reduction(reduction: usize) -> Result<(String, String), Box<dyn Error>> {
     let ids = resource_ids();
     let nodes = resource_keys(&ids)?;
     let keys = evidence_keys(reduction)?;
@@ -112,7 +111,8 @@ fn panel_for_reduction(
 }
 
 #[test]
-fn standalone_and_integrated_path_panel_enforce_exact_and_over_byte_caps() -> Result<(), Box<dyn Error>> {
+fn standalone_and_integrated_path_panel_enforce_exact_and_over_byte_caps()
+-> Result<(), Box<dyn Error>> {
     let ids = resource_ids();
     let nodes = resource_keys(&ids)?;
     let full_keys = evidence_keys(0)?;

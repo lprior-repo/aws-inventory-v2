@@ -57,17 +57,37 @@ impl PathLimits {
             (PathBound::Results, max_results, MAX_PATH_RESULTS),
         ] {
             if !decision::limit_admitted(actual, maximum) {
-                return Err(PathError::InvalidLimit { bound, actual, maximum });
+                return Err(PathError::InvalidLimit {
+                    bound,
+                    actual,
+                    maximum,
+                });
             }
         }
-        Ok(Self { max_depth, max_nodes, max_edges, max_visits, max_results })
+        Ok(Self {
+            max_depth,
+            max_nodes,
+            max_edges,
+            max_visits,
+            max_results,
+        })
     }
 
-    pub fn max_depth(self) -> usize { self.max_depth }
-    pub fn max_nodes(self) -> usize { self.max_nodes }
-    pub fn max_edges(self) -> usize { self.max_edges }
-    pub fn max_visits(self) -> usize { self.max_visits }
-    pub fn max_results(self) -> usize { self.max_results }
+    pub fn max_depth(self) -> usize {
+        self.max_depth
+    }
+    pub fn max_nodes(self) -> usize {
+        self.max_nodes
+    }
+    pub fn max_edges(self) -> usize {
+        self.max_edges
+    }
+    pub fn max_visits(self) -> usize {
+        self.max_visits
+    }
+    pub fn max_results(self) -> usize {
+        self.max_results
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -78,7 +98,11 @@ pub enum PathError {
     #[error("target node is absent from the graph")]
     TargetMissing,
     #[error("requested {actual} exceeds the {bound:?} maximum of {maximum}")]
-    InvalidLimit { bound: PathBound, actual: usize, maximum: usize },
+    InvalidLimit {
+        bound: PathBound,
+        actual: usize,
+        maximum: usize,
+    },
     #[error("path search allocation failed")]
     Allocation,
     #[error("path traversal state is inconsistent")]
@@ -92,8 +116,12 @@ pub struct Path<'a> {
 }
 
 impl<'a> Path<'a> {
-    pub fn nodes(&self) -> &[&'a ResourceKey] { &self.nodes }
-    pub fn edges(&self) -> &[&'a ReferenceOutcome<'a>] { &self.edges }
+    pub fn nodes(&self) -> &[&'a ResourceKey] {
+        &self.nodes
+    }
+    pub fn edges(&self) -> &[&'a ReferenceOutcome<'a>] {
+        &self.edges
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,10 +141,18 @@ pub struct UnresolvedStep<'a> {
 }
 
 impl<'a> UnresolvedStep<'a> {
-    pub fn source(&self) -> &'a ResourceKey { self.source }
-    pub fn edge(&self) -> &'a ReferenceOutcome<'a> { self.edge }
-    pub fn reason(&self) -> UnresolvedReason { self.reason }
-    pub fn known_prefix(&self) -> &Path<'a> { &self.known_prefix }
+    pub fn source(&self) -> &'a ResourceKey {
+        self.source
+    }
+    pub fn edge(&self) -> &'a ReferenceOutcome<'a> {
+        self.edge
+    }
+    pub fn reason(&self) -> UnresolvedReason {
+        self.reason
+    }
+    pub fn known_prefix(&self) -> &Path<'a> {
+        &self.known_prefix
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -168,7 +204,9 @@ impl<'a> PathSearch<'a> {
         }
     }
 
-    pub fn has_known_path(&self) -> bool { !self.paths().is_empty() }
+    pub fn has_known_path(&self) -> bool {
+        !self.paths().is_empty()
+    }
 
     pub fn is_complete(&self) -> bool {
         self.coverage() == SnapshotCoverage::Complete
@@ -203,7 +241,9 @@ impl<'a> PathPublication<'a> {
         Ok(())
     }
 
-    pub fn get(&self) -> Option<&PathSearch<'a>> { self.result.as_ref() }
+    pub fn get(&self) -> Option<&PathSearch<'a>> {
+        self.result.as_ref()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -239,7 +279,6 @@ impl<'a> CanonicalGraph<'a> {
     }
 }
 
-
 pub fn search_paths<'a>(
     graph: &CanonicalGraph<'a>,
     source: &ResourceKey,
@@ -270,7 +309,9 @@ impl<'g, 'a> SearchState<'g, 'a> {
     ) -> Result<Self, PathError> {
         let nodes = graph.nodes();
         let edges = graph.edges();
-        let source = *nodes.get(source_index).ok_or(PathError::TraversalInvariant)?;
+        let source = *nodes
+            .get(source_index)
+            .ok_or(PathError::TraversalInvariant)?;
         let mut frames = reserve_vec(limits.max_depth.saturating_add(1))?;
         let mut node_path = reserve_vec(limits.max_depth.saturating_add(1))?;
         let edge_path = reserve_vec(limits.max_depth)?;
@@ -306,7 +347,6 @@ impl<'g, 'a> SearchState<'g, 'a> {
         })
     }
 
-
     fn run(&mut self, target_index: usize) -> Result<PathSearch<'a>, PathError> {
         if self.truncation.is_some() {
             return Ok(self.finish(self.truncation));
@@ -331,10 +371,21 @@ impl<'g, 'a> SearchState<'g, 'a> {
         if visits_exhausted(self.edge_visits, self.limits.max_visits) {
             return Ok(Advance::Truncated(PathBound::Visits));
         }
-        self.edge_visits = self.edge_visits.checked_add(1).ok_or(PathError::Allocation)?;
+        self.edge_visits = self
+            .edge_visits
+            .checked_add(1)
+            .ok_or(PathError::Allocation)?;
         let (current_index, edge_index) = self.next_edge(frame)?;
-        let current = *self.graph.nodes().get(current_index).ok_or(PathError::TraversalInvariant)?;
-        let edge = *self.graph.edges().get(edge_index).ok_or(PathError::TraversalInvariant)?;
+        let current = *self
+            .graph
+            .nodes()
+            .get(current_index)
+            .ok_or(PathError::TraversalInvariant)?;
+        let edge = *self
+            .graph
+            .edges()
+            .get(edge_index)
+            .ok_or(PathError::TraversalInvariant)?;
         if edge_starts_at(edge, current) {
             self.visit_edge(current, edge_index, edge, target_index)?;
         }
@@ -345,7 +396,10 @@ impl<'g, 'a> SearchState<'g, 'a> {
     }
 
     fn next_edge(&mut self, frame: SearchFrame) -> Result<(usize, usize), PathError> {
-        let active = self.frames.last_mut().ok_or(PathError::TraversalInvariant)?;
+        let active = self
+            .frames
+            .last_mut()
+            .ok_or(PathError::TraversalInvariant)?;
         let edge_index = active.next_edge_index;
         active.next_edge_index = edge_index.checked_add(1).ok_or(PathError::Allocation)?;
         Ok((frame.node_index, edge_index))
@@ -369,15 +423,30 @@ impl<'g, 'a> SearchState<'g, 'a> {
                 _ => return Err(PathError::TraversalInvariant),
             },
             ClaimDecision::Ambiguous => {
-                self.record_unresolved(current, edge_index, edge, UnresolvedReason::AmbiguousClaim)?;
+                self.record_unresolved(
+                    current,
+                    edge_index,
+                    edge,
+                    UnresolvedReason::AmbiguousClaim,
+                )?;
                 return Ok(());
             }
             ClaimDecision::Unresolved => {
-                self.record_unresolved(current, edge_index, edge, UnresolvedReason::UnresolvedClaim)?;
+                self.record_unresolved(
+                    current,
+                    edge_index,
+                    edge,
+                    UnresolvedReason::UnresolvedClaim,
+                )?;
                 return Ok(());
             }
             ClaimDecision::Unverified => {
-                self.record_unresolved(current, edge_index, edge, UnresolvedReason::UnverifiedClaim)?;
+                self.record_unresolved(
+                    current,
+                    edge_index,
+                    edge,
+                    UnresolvedReason::UnverifiedClaim,
+                )?;
                 return Ok(());
             }
         };
@@ -401,7 +470,11 @@ impl<'g, 'a> SearchState<'g, 'a> {
             )?;
             return Ok(());
         };
-        let next_node = *self.graph.nodes().get(next_index).ok_or(PathError::TraversalInvariant)?;
+        let next_node = *self
+            .graph
+            .nodes()
+            .get(next_index)
+            .ok_or(PathError::TraversalInvariant)?;
         let Some(visited) = self.visited_nodes.get(next_index).copied() else {
             return Err(PathError::TraversalInvariant);
         };
@@ -461,7 +534,10 @@ impl<'g, 'a> SearchState<'g, 'a> {
             return Err(PathError::TraversalInvariant);
         };
         if !*visited {
-            let next_visits = self.node_visits.checked_add(1).ok_or(PathError::Allocation)?;
+            let next_visits = self
+                .node_visits
+                .checked_add(1)
+                .ok_or(PathError::Allocation)?;
             if next_visits > self.limits.max_nodes {
                 return Err(PathError::TraversalInvariant);
             }
@@ -488,7 +564,9 @@ impl<'g, 'a> SearchState<'g, 'a> {
             self.truncation = Some(PathBound::Visits);
             return Ok(());
         }
-        self.unresolved.try_reserve(1).map_err(|_| PathError::Allocation)?;
+        self.unresolved
+            .try_reserve(1)
+            .map_err(|_| PathError::Allocation)?;
         let mut prefix_nodes = reserve_vec(self.node_path.len())?;
         prefix_nodes.extend_from_slice(&self.node_path);
         let mut prefix_edges = reserve_vec(self.edge_path.len())?;
@@ -498,7 +576,10 @@ impl<'g, 'a> SearchState<'g, 'a> {
             source,
             edge,
             reason,
-            known_prefix: Path { nodes: prefix_nodes, edges: prefix_edges },
+            known_prefix: Path {
+                nodes: prefix_nodes,
+                edges: prefix_edges,
+            },
         });
         Ok(())
     }
@@ -526,11 +607,23 @@ impl<'g, 'a> SearchState<'g, 'a> {
         if !route_step_matches(source, target, edge) {
             return Err(PathError::TraversalInvariant);
         }
-        self.paths.try_reserve(1).map_err(|_| PathError::Allocation)?;
-        let mut nodes = reserve_vec(self.node_path.len().checked_add(1).ok_or(PathError::Allocation)?)?;
+        self.paths
+            .try_reserve(1)
+            .map_err(|_| PathError::Allocation)?;
+        let mut nodes = reserve_vec(
+            self.node_path
+                .len()
+                .checked_add(1)
+                .ok_or(PathError::Allocation)?,
+        )?;
         nodes.extend_from_slice(&self.node_path);
         nodes.push(target);
-        let mut edges = reserve_vec(self.edge_path.len().checked_add(1).ok_or(PathError::Allocation)?)?;
+        let mut edges = reserve_vec(
+            self.edge_path
+                .len()
+                .checked_add(1)
+                .ok_or(PathError::Allocation)?,
+        )?;
         edges.extend_from_slice(&self.edge_path);
         edges.push(edge);
         self.paths.push(Path { nodes, edges });
@@ -547,9 +640,15 @@ impl<'g, 'a> SearchState<'g, 'a> {
         if !route_step_matches(source, node, edge) {
             return Err(PathError::TraversalInvariant);
         }
-        self.frames.try_reserve(1).map_err(|_| PathError::Allocation)?;
-        self.node_path.try_reserve(1).map_err(|_| PathError::Allocation)?;
-        self.edge_path.try_reserve(1).map_err(|_| PathError::Allocation)?;
+        self.frames
+            .try_reserve(1)
+            .map_err(|_| PathError::Allocation)?;
+        self.node_path
+            .try_reserve(1)
+            .map_err(|_| PathError::Allocation)?;
+        self.edge_path
+            .try_reserve(1)
+            .map_err(|_| PathError::Allocation)?;
         let (start, end) = outgoing_edge_range(self.graph.edges(), node);
         self.consume_node(node_index)?;
         self.frames.push(SearchFrame {
@@ -578,14 +677,21 @@ impl<'g, 'a> SearchState<'g, 'a> {
             self.graph.coverage() == SnapshotCoverage::Complete && self.unresolved.is_empty(),
         );
         match bound {
-            Some(bound) => truncated(self.graph, bound, std::mem::take(&mut self.paths), std::mem::take(&mut self.unresolved)),
+            Some(bound) => truncated(
+                self.graph,
+                bound,
+                std::mem::take(&mut self.paths),
+                std::mem::take(&mut self.unresolved),
+            ),
             None if classification == SearchDecision::NoKnownPath => PathSearch::NoKnownPath {
                 coverage: self.graph.coverage(),
             },
-            None if classification == SearchDecision::Unknown && self.paths.is_empty() => PathSearch::Unknown {
-                coverage: self.graph.coverage(),
-                unresolved: std::mem::take(&mut self.unresolved),
-            },
+            None if classification == SearchDecision::Unknown && self.paths.is_empty() => {
+                PathSearch::Unknown {
+                    coverage: self.graph.coverage(),
+                    unresolved: std::mem::take(&mut self.unresolved),
+                }
+            }
             None if classification == SearchDecision::Paths => PathSearch::Paths {
                 coverage: self.graph.coverage(),
                 paths: std::mem::take(&mut self.paths),
@@ -599,8 +705,11 @@ impl<'g, 'a> SearchState<'g, 'a> {
     }
 }
 
-
-enum Advance { Continue, Finished, Truncated(PathBound) }
+enum Advance {
+    Continue,
+    Finished,
+    Truncated(PathBound),
+}
 
 fn zero_length_result<'a>(
     graph: &CanonicalGraph<'a>,
@@ -608,16 +717,27 @@ fn zero_length_result<'a>(
     source_index: usize,
     limits: PathLimits,
 ) -> Result<PathSearch<'a>, PathError> {
-        if limits.max_nodes == 0 {
-            return Ok(truncated(graph, PathBound::Nodes, Vec::new(), Vec::new()));
-        }
-    if limits.max_results == 0 { return Ok(truncated(graph, PathBound::Results, Vec::new(), Vec::new())); }
-    let source = *nodes.get(source_index).ok_or(PathError::TraversalInvariant)?;
+    if limits.max_nodes == 0 {
+        return Ok(truncated(graph, PathBound::Nodes, Vec::new(), Vec::new()));
+    }
+    if limits.max_results == 0 {
+        return Ok(truncated(graph, PathBound::Results, Vec::new(), Vec::new()));
+    }
+    let source = *nodes
+        .get(source_index)
+        .ok_or(PathError::TraversalInvariant)?;
     let mut path_nodes = reserve_vec(1)?;
     path_nodes.push(source);
     let mut paths = reserve_vec(1)?;
-    paths.push(Path { nodes: path_nodes, edges: Vec::new() });
-    Ok(PathSearch::Paths { coverage: graph.coverage(), paths, unresolved: Vec::new() })
+    paths.push(Path {
+        nodes: path_nodes,
+        edges: Vec::new(),
+    });
+    Ok(PathSearch::Paths {
+        coverage: graph.coverage(),
+        paths,
+        unresolved: Vec::new(),
+    })
 }
 
 fn truncated<'a>(
@@ -626,32 +746,63 @@ fn truncated<'a>(
     paths: Vec<Path<'a>>,
     unresolved: Vec<UnresolvedStep<'a>>,
 ) -> PathSearch<'a> {
-    PathSearch::Truncated { coverage: graph.coverage(), bound, paths, unresolved }
+    PathSearch::Truncated {
+        coverage: graph.coverage(),
+        bound,
+        paths,
+        unresolved,
+    }
 }
 
 fn reserve_vec<T>(capacity: usize) -> Result<Vec<T>, PathError> {
     let mut output = Vec::new();
-    output.try_reserve_exact(capacity).map_err(|_| PathError::Allocation)?;
+    output
+        .try_reserve_exact(capacity)
+        .map_err(|_| PathError::Allocation)?;
     Ok(output)
 }
 
 fn find_node(nodes: &[&ResourceKey], selected: &ResourceKey) -> Option<usize> {
-    nodes.binary_search_by(|node| resource_order(node, selected)).ok()
+    nodes
+        .binary_search_by(|node| resource_order(node, selected))
+        .ok()
 }
 
 fn find_endpoint(
     nodes: &[&ResourceKey],
     endpoint: crate::snapshot::s05::Endpoint<'_>,
 ) -> Option<usize> {
-    nodes.binary_search_by(|node| {
-        (node.account.as_str(), node.region.as_str(), node.kind.as_str(), node.id.as_str())
-            .cmp(&(endpoint.account(), endpoint.region(), endpoint.kind(), endpoint.id()))
-    }).ok()
+    nodes
+        .binary_search_by(|node| {
+            (
+                node.account.as_str(),
+                node.region.as_str(),
+                node.kind.as_str(),
+                node.id.as_str(),
+            )
+                .cmp(&(
+                    endpoint.account(),
+                    endpoint.region(),
+                    endpoint.kind(),
+                    endpoint.id(),
+                ))
+        })
+        .ok()
 }
 
 fn resource_order(left: &ResourceKey, right: &ResourceKey) -> std::cmp::Ordering {
-    (left.account.as_str(), left.region.as_str(), left.kind.as_str(), left.id.as_str())
-        .cmp(&(right.account.as_str(), right.region.as_str(), right.kind.as_str(), right.id.as_str()))
+    (
+        left.account.as_str(),
+        left.region.as_str(),
+        left.kind.as_str(),
+        left.id.as_str(),
+    )
+        .cmp(&(
+            right.account.as_str(),
+            right.region.as_str(),
+            right.kind.as_str(),
+            right.id.as_str(),
+        ))
 }
 
 fn route_step_matches(
@@ -669,25 +820,40 @@ fn route_step_matches(
     )
 }
 
-
 fn endpoint_identity(endpoint: crate::snapshot::s05::Endpoint<'_>) -> (&str, &str, &str, &str) {
-    (endpoint.account(), endpoint.region(), endpoint.kind(), endpoint.id())
+    (
+        endpoint.account(),
+        endpoint.region(),
+        endpoint.kind(),
+        endpoint.id(),
+    )
 }
 
 fn resource_identity(key: &ResourceKey) -> (&str, &str, &str, &str) {
-    (key.account.as_str(), key.region.as_str(), key.kind.as_str(), key.id.as_str())
+    (
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
+    )
 }
 
 fn edge_starts_at(edge: &ReferenceOutcome<'_>, node: &ResourceKey) -> bool {
     let source = edge.from();
-    (source.account(), source.region(), source.kind(), source.id())
-        == (node.account.as_str(), node.region.as_str(), node.kind.as_str(), node.id.as_str())
+    (
+        source.account(),
+        source.region(),
+        source.kind(),
+        source.id(),
+    ) == (
+        node.account.as_str(),
+        node.region.as_str(),
+        node.kind.as_str(),
+        node.id.as_str(),
+    )
 }
 
-fn outgoing_edge_range(
-    edges: &[&ReferenceOutcome<'_>],
-    node: &ResourceKey,
-) -> (usize, usize) {
+fn outgoing_edge_range(edges: &[&ReferenceOutcome<'_>], node: &ResourceKey) -> (usize, usize) {
     let start = edges.partition_point(|edge| edge_source_order(edge, node).is_lt());
     let end = edges.partition_point(|edge| !edge_source_order(edge, node).is_gt());
     (start, end)
@@ -695,6 +861,16 @@ fn outgoing_edge_range(
 
 fn edge_source_order(edge: &ReferenceOutcome<'_>, node: &ResourceKey) -> std::cmp::Ordering {
     let source = edge.from();
-    (source.account(), source.region(), source.kind(), source.id())
-        .cmp(&(node.account.as_str(), node.region.as_str(), node.kind.as_str(), node.id.as_str()))
+    (
+        source.account(),
+        source.region(),
+        source.kind(),
+        source.id(),
+    )
+        .cmp(&(
+            node.account.as_str(),
+            node.region.as_str(),
+            node.kind.as_str(),
+            node.id.as_str(),
+        ))
 }

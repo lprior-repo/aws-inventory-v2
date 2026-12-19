@@ -1,7 +1,7 @@
 use inventory_assessment::query::q01::{self, Confidence, KindState, Scope};
 use inventory_assessment::query::q02::{
-    self, FieldState, FieldValue, ProjectionError, ProjectionStatus, QueryRequest, ServiceKind,
-    ServiceProvenance, MAPPING_V1,
+    self, FieldState, FieldValue, MAPPING_V1, ProjectionError, ProjectionStatus, QueryRequest,
+    ServiceKind, ServiceProvenance,
 };
 use inventory_assessment::snapshot::SnapshotIdentity;
 use inventory_assessment::snapshot::snap::open;
@@ -55,8 +55,14 @@ fn ec2_record(
     };
     let mut builder = RecordBuilder::new(4096, 64, 10)?;
     builder.begin_map(None)?;
-    builder.scalar(Some(KeyRef::Field(field("InstanceId")?)), ValueRef::Text(id))?;
-    builder.scalar(Some(KeyRef::Field(field("InstanceType")?)), ValueRef::Text(instance_type))?;
+    builder.scalar(
+        Some(KeyRef::Field(field("InstanceId")?)),
+        ValueRef::Text(id),
+    )?;
+    builder.scalar(
+        Some(KeyRef::Field(field("InstanceType")?)),
+        ValueRef::Text(instance_type),
+    )?;
     let state_id = field("State")?;
     let state_name_id = FieldId::new(17_136)?;
     if catalog.catalog().field_name(state_name_id).ok() != Some("Name") {
@@ -66,7 +72,10 @@ fn ec2_record(
     builder.scalar(Some(KeyRef::Field(state_name_id)), ValueRef::Text(state))?;
     builder.end()?;
     if let Some(image) = image_id {
-        builder.scalar(Some(KeyRef::Field(FieldId::new(12_471)?)), ValueRef::Text(image))?;
+        builder.scalar(
+            Some(KeyRef::Field(FieldId::new(12_471)?)),
+            ValueRef::Text(image),
+        )?;
     }
     builder.end()?;
     Ok(builder.finish()?)
@@ -94,34 +103,68 @@ fn project_direct<'a>(
     )
 }
 
-
 #[test]
 fn ec2_query_rejects_a_pinned_field_outside_its_kind_path_then_recovers() -> TestResult {
     let catalog = catalog()?;
     let mut builder = RecordBuilder::new(4096, 32, 8)?;
     builder.begin_map(None)?;
-    builder.scalar(Some(KeyRef::Field(inventory_core::record::FieldId::new(13214)?)), ValueRef::Text("i-123"))?;
-    builder.scalar(Some(KeyRef::Field(inventory_core::record::FieldId::new(13296)?)), ValueRef::Text("t3.micro"))?;
-    builder.scalar(Some(KeyRef::Field(inventory_core::record::FieldId::new(17136)?)), ValueRef::Text("wrong-kind Name"))?;
+    builder.scalar(
+        Some(KeyRef::Field(inventory_core::record::FieldId::new(13214)?)),
+        ValueRef::Text("i-123"),
+    )?;
+    builder.scalar(
+        Some(KeyRef::Field(inventory_core::record::FieldId::new(13296)?)),
+        ValueRef::Text("t3.micro"),
+    )?;
+    builder.scalar(
+        Some(KeyRef::Field(inventory_core::record::FieldId::new(17136)?)),
+        ValueRef::Text("wrong-kind Name"),
+    )?;
     builder.end()?;
     let misplaced = builder.finish()?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
-    let request = QueryRequest { scope: aws_scope(), kind: ServiceKind::Ec2Instance, mapping_version: MAPPING_V1, limit: 1, after: None };
-    let rows = [fixture::InventoryRow { kind: "AWS::EC2::Instance", id: "i-123", record: &misplaced }];
+    let request = QueryRequest {
+        scope: aws_scope(),
+        kind: ServiceKind::Ec2Instance,
+        mapping_version: MAPPING_V1,
+        limit: 1,
+        after: None,
+    };
+    let rows = [fixture::InventoryRow {
+        kind: "AWS::EC2::Instance",
+        id: "i-123",
+        record: &misplaced,
+    }];
     let bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &[("123456789012", "us-east-1")])?;
     let snapshot = open(&identity, &bytes)?;
-    assert_eq!(q02::query(&snapshot, &catalog, request, &CancellationToken::new()), Err(ProjectionError::KindMismatch));
+    assert_eq!(
+        q02::query(&snapshot, &catalog, request, &CancellationToken::new()),
+        Err(ProjectionError::KindMismatch)
+    );
 
     let correct = ec2_record(&catalog, "i-123", "t3.micro", "running", None)?;
-    let rows = [fixture::InventoryRow { kind: "AWS::EC2::Instance", id: "i-123", record: &correct }];
+    let rows = [fixture::InventoryRow {
+        kind: "AWS::EC2::Instance",
+        id: "i-123",
+        record: &correct,
+    }];
     let bytes = fixture::snapshot_scoped(&catalog, 201, &rows, &[("123456789012", "us-east-1")])?;
     let snapshot = open(&identity, &bytes)?;
     let view = q02::query(&snapshot, &catalog, request, &CancellationToken::new())?;
     let row = view.rows.first().ok_or("corrected EC2 query row missing")?;
     assert_eq!(row.status, ProjectionStatus::Projected);
-    assert_eq!(row.field("id").and_then(|field| field.as_text()), Some("i-123"));
-    assert_eq!(row.field("type").and_then(|field| field.as_text()), Some("t3.micro"));
-    assert_eq!(row.field("state").and_then(|field| field.as_text()), Some("running"));
+    assert_eq!(
+        row.field("id").and_then(|field| field.as_text()),
+        Some("i-123")
+    );
+    assert_eq!(
+        row.field("type").and_then(|field| field.as_text()),
+        Some("t3.micro")
+    );
+    assert_eq!(
+        row.field("state").and_then(|field| field.as_text()),
+        Some("running")
+    );
     Ok(())
 }
 
@@ -177,9 +220,18 @@ fn running_ec2_query_projects_identity_type_and_verified_provenance() -> TestRes
     assert_eq!(view.coverage, q01::ScopeCoverageState::Complete);
     assert_eq!(row.mapping_version, MAPPING_V1);
     assert_eq!(row.status, ProjectionStatus::Projected);
-    assert_eq!(row.field("id").and_then(|field| field.as_text()), Some("i-123"));
-    assert_eq!(row.field("type").and_then(|field| field.as_text()), Some("t3.micro"));
-    assert_eq!(row.field("state").and_then(|field| field.as_text()), Some("running"));
+    assert_eq!(
+        row.field("id").and_then(|field| field.as_text()),
+        Some("i-123")
+    );
+    assert_eq!(
+        row.field("type").and_then(|field| field.as_text()),
+        Some("t3.micro")
+    );
+    assert_eq!(
+        row.field("state").and_then(|field| field.as_text()),
+        Some("running")
+    );
     assert!(row.provenance.iter().any(|item| matches!(
         item,
         ServiceProvenance::Source(q01::Provenance::ObservationHistory {
@@ -314,7 +366,9 @@ fn absent_volume_size_remains_absent_instead_of_zero() -> TestResult {
         zero_record.as_bytes(),
         &catalog,
     )?;
-    let zero_size = zero_row.field("size_gib").ok_or("zero size field missing")?;
+    let zero_size = zero_row
+        .field("size_gib")
+        .ok_or("zero size field missing")?;
     assert_eq!(zero_size.state, FieldState::Present);
     assert_eq!(zero_size.value, FieldValue::Integer(Some(0)));
     Ok(())
@@ -371,8 +425,14 @@ fn unknown_kind_evidence_preserves_resource_scope_and_provenance() -> TestResult
     assert_eq!(view.rows.len(), 0);
     assert_eq!(view.coverage, q01::ScopeCoverageState::Partial);
     assert_eq!(view.unknown_kinds.len(), 1);
-    let evidence = view.unknown_kinds.first().ok_or("unknown resource evidence missing")?;
-    assert_eq!(evidence.identity.kind, KindState::Unknown("vendor::new::resource"));
+    let evidence = view
+        .unknown_kinds
+        .first()
+        .ok_or("unknown resource evidence missing")?;
+    assert_eq!(
+        evidence.identity.kind,
+        KindState::Unknown("vendor::new::resource")
+    );
     assert_eq!(evidence.identity.account, "123456789012");
     assert_eq!(evidence.identity.region, "global");
     assert_eq!(evidence.identity.id, "opaque-1");
@@ -395,13 +455,43 @@ fn unknown_kind_evidence_preserves_resource_scope_and_provenance() -> TestResult
 fn caller_query_validates_every_supported_mapping_schema() -> TestResult {
     let catalog = catalog()?;
     let mappings = [
-        (ServiceKind::Ec2Instance, "AWS::EC2::Instance", "i-1", "us-east-1"),
-        (ServiceKind::Ec2Volume, "AWS::EC2::Volume", "vol-1", "us-east-1"),
-        (ServiceKind::RdsInstance, "AWS::RDS::DBInstance", "db-1", "us-east-1"),
-        (ServiceKind::LambdaFunction, "AWS::Lambda::Function", "function-1", "us-east-1"),
-        (ServiceKind::S3Bucket, "AWS::S3::Bucket", "bucket-1", "global"),
+        (
+            ServiceKind::Ec2Instance,
+            "AWS::EC2::Instance",
+            "i-1",
+            "us-east-1",
+        ),
+        (
+            ServiceKind::Ec2Volume,
+            "AWS::EC2::Volume",
+            "vol-1",
+            "us-east-1",
+        ),
+        (
+            ServiceKind::RdsInstance,
+            "AWS::RDS::DBInstance",
+            "db-1",
+            "us-east-1",
+        ),
+        (
+            ServiceKind::LambdaFunction,
+            "AWS::Lambda::Function",
+            "function-1",
+            "us-east-1",
+        ),
+        (
+            ServiceKind::S3Bucket,
+            "AWS::S3::Bucket",
+            "bucket-1",
+            "global",
+        ),
         (ServiceKind::Vpc, "AWS::EC2::VPC", "vpc-1", "us-east-1"),
-        (ServiceKind::LoadBalancer, "AWS::ElasticLoadBalancingV2::LoadBalancer", "lb-1", "us-east-1"),
+        (
+            ServiceKind::LoadBalancer,
+            "AWS::ElasticLoadBalancingV2::LoadBalancer",
+            "lb-1",
+            "us-east-1",
+        ),
     ];
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     for (service_kind, resource_kind, resource_id, region) in mappings {
@@ -411,12 +501,8 @@ fn caller_query_validates_every_supported_mapping_schema() -> TestResult {
             id: resource_id,
             record: &record,
         }];
-        let snapshot_bytes = fixture::snapshot_scoped(
-            &catalog,
-            200,
-            &rows,
-            &[("123456789012", region)],
-        )?;
+        let snapshot_bytes =
+            fixture::snapshot_scoped(&catalog, 200, &rows, &[("123456789012", region)])?;
         let snapshot = open(&identity, &snapshot_bytes)?;
         let scope = Scope {
             partition: "aws",
@@ -436,8 +522,14 @@ fn caller_query_validates_every_supported_mapping_schema() -> TestResult {
             &CancellationToken::new(),
         )?;
         assert_eq!(view.rows.len(), 1, "{resource_kind}");
-        assert_eq!(view.rows.first().ok_or("mapped query row missing")?.identity.kind,
-            KindState::Known(resource_kind));
+        assert_eq!(
+            view.rows
+                .first()
+                .ok_or("mapped query row missing")?
+                .identity
+                .kind,
+            KindState::Known(resource_kind)
+        );
         let row = view.rows.first().ok_or("mapped query row missing")?;
         assert_eq!(row.status, ProjectionStatus::Projected);
         coverage::assert_populated_service(row, service_kind)?;
@@ -457,12 +549,8 @@ fn unknown_kind_evidence_downgrades_query_coverage() -> TestResult {
         id: "opaque-1",
         record: &record,
     }];
-    let snapshot_bytes = fixture::snapshot_scoped(
-        &catalog,
-        200,
-        &rows,
-        &[("123456789012", "global")],
-    )?;
+    let snapshot_bytes =
+        fixture::snapshot_scoped(&catalog, 200, &rows, &[("123456789012", "global")])?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let snapshot = open(&identity, &snapshot_bytes)?;
     let scope = Scope {
@@ -486,7 +574,9 @@ fn unknown_kind_evidence_downgrades_query_coverage() -> TestResult {
     assert_eq!(view.unknown_kinds.len(), 1);
     assert_eq!(view.coverage, q01::ScopeCoverageState::Partial);
     assert!(matches!(
-        view.unknown_kinds.first().map(|evidence| evidence.identity.kind),
+        view.unknown_kinds
+            .first()
+            .map(|evidence| evidence.identity.kind),
         Some(KindState::Unknown("vendor::new::resource"))
     ));
     Ok(())
@@ -503,10 +593,26 @@ fn continuation_keeps_exact_rows_scope_evidence_and_cursor_kind() -> TestResult 
     let second = ec2_record(&catalog, "i-2", "t3.small", "stopped", None)?;
     let third = ec2_record(&catalog, "i-3", "t3.large", "running", None)?;
     let rows = [
-        fixture::InventoryRow { kind: "A::B::Unknown", id: "opaque-1", record: &unknown_record },
-        fixture::InventoryRow { kind: "AWS::EC2::Instance", id: "i-1", record: &first },
-        fixture::InventoryRow { kind: "AWS::EC2::Instance", id: "i-2", record: &second },
-        fixture::InventoryRow { kind: "AWS::EC2::Instance", id: "i-3", record: &third },
+        fixture::InventoryRow {
+            kind: "A::B::Unknown",
+            id: "opaque-1",
+            record: &unknown_record,
+        },
+        fixture::InventoryRow {
+            kind: "AWS::EC2::Instance",
+            id: "i-1",
+            record: &first,
+        },
+        fixture::InventoryRow {
+            kind: "AWS::EC2::Instance",
+            id: "i-2",
+            record: &second,
+        },
+        fixture::InventoryRow {
+            kind: "AWS::EC2::Instance",
+            id: "i-3",
+            record: &third,
+        },
     ];
     let scopes = [
         ("123456789012", "us-east-1"),
@@ -514,12 +620,7 @@ fn continuation_keeps_exact_rows_scope_evidence_and_cursor_kind() -> TestResult 
         ("123456789012", "us-east-1"),
         ("123456789012", "us-east-1"),
     ];
-    let snapshot_bytes = fixture::snapshot_scoped(
-        &catalog,
-        200,
-        &rows,
-        &scopes,
-    )?;
+    let snapshot_bytes = fixture::snapshot_scoped(&catalog, 200, &rows, &scopes)?;
     let identity = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
     let snapshot = open(&identity, &snapshot_bytes)?;
     let request = QueryRequest {
@@ -533,71 +634,145 @@ fn continuation_keeps_exact_rows_scope_evidence_and_cursor_kind() -> TestResult 
     assert_eq!(first_page.rows.len(), 1);
     assert_eq!(first_page.coverage, q01::ScopeCoverageState::Partial);
     assert_eq!(first_page.unknown_kinds.len(), 1);
-    let first_id = first_page.rows.first().ok_or("first page row missing")?.identity.id;
+    let first_id = first_page
+        .rows
+        .first()
+        .ok_or("first page row missing")?
+        .identity
+        .id;
     let cursor = first_page.next.ok_or("first page cursor missing")?;
     let second_page = q02::query(
         &snapshot,
         &catalog,
-        QueryRequest { after: Some(cursor), ..request },
+        QueryRequest {
+            after: Some(cursor),
+            ..request
+        },
         &CancellationToken::new(),
     )?;
     assert_eq!(second_page.rows.len(), 1);
     assert_eq!(second_page.coverage, q01::ScopeCoverageState::Partial);
     assert_eq!(second_page.unknown_kinds.len(), 1);
-    let second_id = second_page.rows.first().ok_or("second page row missing")?.identity.id;
+    let second_id = second_page
+        .rows
+        .first()
+        .ok_or("second page row missing")?
+        .identity
+        .id;
     assert_ne!(first_id, second_id);
     let second_cursor = second_page.next.ok_or("second page cursor missing")?;
     let third_page = q02::query(
         &snapshot,
         &catalog,
-        QueryRequest { after: Some(second_cursor), ..request },
+        QueryRequest {
+            after: Some(second_cursor),
+            ..request
+        },
         &CancellationToken::new(),
     )?;
     assert_eq!(third_page.rows.len(), 1);
-    assert_eq!(third_page.rows.first().ok_or("third page row missing")?.identity.id, "i-3");
+    assert_eq!(
+        third_page
+            .rows
+            .first()
+            .ok_or("third page row missing")?
+            .identity
+            .id,
+        "i-3"
+    );
     assert!(third_page.next.is_none());
     let all_ids = [first_id, second_id, "i-3"];
     assert_eq!(all_ids, ["i-1", "i-2", "i-3"]);
     let mismatched_kind = q02::query(
         &snapshot,
         &catalog,
-        QueryRequest { kind: ServiceKind::Vpc, after: Some(cursor), ..request },
+        QueryRequest {
+            kind: ServiceKind::Vpc,
+            after: Some(cursor),
+            ..request
+        },
         &CancellationToken::new(),
     );
-    assert_eq!(mismatched_kind, Err(ProjectionError::Query(q01::QueryError::InvalidCursor)));
+    assert_eq!(
+        mismatched_kind,
+        Err(ProjectionError::Query(q01::QueryError::InvalidCursor))
+    );
     let mismatched_mapping_version = q02::query(
         &snapshot,
         &catalog,
-        QueryRequest { mapping_version: 2, after: Some(cursor), ..request },
+        QueryRequest {
+            mapping_version: 2,
+            after: Some(cursor),
+            ..request
+        },
         &CancellationToken::new(),
     );
-    assert_eq!(mismatched_mapping_version, Err(ProjectionError::InvalidMappingVersion {
-        requested: 2,
-        supported: MAPPING_V1,
-    }));
+    assert_eq!(
+        mismatched_mapping_version,
+        Err(ProjectionError::InvalidMappingVersion {
+            requested: 2,
+            supported: MAPPING_V1,
+        })
+    );
     let mismatched_service_mapping = q02::query(
         &snapshot,
         &catalog,
-        QueryRequest { kind: ServiceKind::Vpc, mapping_version: MAPPING_V1, after: Some(cursor), ..request },
+        QueryRequest {
+            kind: ServiceKind::Vpc,
+            mapping_version: MAPPING_V1,
+            after: Some(cursor),
+            ..request
+        },
         &CancellationToken::new(),
     );
-    assert_eq!(mismatched_service_mapping, Err(ProjectionError::Query(q01::QueryError::InvalidCursor)));
+    assert_eq!(
+        mismatched_service_mapping,
+        Err(ProjectionError::Query(q01::QueryError::InvalidCursor))
+    );
     let changed_page_size = q02::query(
         &snapshot,
         &catalog,
-        QueryRequest { limit: 2, after: Some(cursor), ..request },
+        QueryRequest {
+            limit: 2,
+            after: Some(cursor),
+            ..request
+        },
         &CancellationToken::new(),
     )?;
     assert_eq!(changed_page_size.rows.len(), 2);
-    assert_eq!(changed_page_size.rows.first().ok_or("continued row missing")?.identity.id, "i-2");
-    assert_eq!(changed_page_size.rows.get(1).ok_or("third continued row missing")?.identity.id, "i-3");
+    assert_eq!(
+        changed_page_size
+            .rows
+            .first()
+            .ok_or("continued row missing")?
+            .identity
+            .id,
+        "i-2"
+    );
+    assert_eq!(
+        changed_page_size
+            .rows
+            .get(1)
+            .ok_or("third continued row missing")?
+            .identity
+            .id,
+        "i-3"
+    );
     let mismatched_mapping = q02::query(
         &snapshot,
         &catalog,
-        QueryRequest { mapping_version: MAPPING_V1, kind: ServiceKind::Ec2Volume, after: Some(cursor), ..request },
+        QueryRequest {
+            mapping_version: MAPPING_V1,
+            kind: ServiceKind::Ec2Volume,
+            after: Some(cursor),
+            ..request
+        },
         &CancellationToken::new(),
     );
-    assert_eq!(mismatched_mapping, Err(ProjectionError::Query(q01::QueryError::InvalidCursor)));
+    assert_eq!(
+        mismatched_mapping,
+        Err(ProjectionError::Query(q01::QueryError::InvalidCursor))
+    );
     let changed_scope = Scope {
         partition: "aws",
         account: Some("123456789012"),
@@ -606,10 +781,17 @@ fn continuation_keeps_exact_rows_scope_evidence_and_cursor_kind() -> TestResult 
     let mismatched_scope = q02::query(
         &snapshot,
         &catalog,
-        QueryRequest { scope: changed_scope, after: Some(cursor), ..request },
+        QueryRequest {
+            scope: changed_scope,
+            after: Some(cursor),
+            ..request
+        },
         &CancellationToken::new(),
     );
-    assert_eq!(mismatched_scope, Err(ProjectionError::Query(q01::QueryError::InvalidCursor)));
+    assert_eq!(
+        mismatched_scope,
+        Err(ProjectionError::Query(q01::QueryError::InvalidCursor))
+    );
     Ok(())
 }
 
@@ -618,10 +800,21 @@ fn named_source_key_is_reported_as_name_segment() -> TestResult {
     let catalog = catalog()?;
     let mut builder = RecordBuilder::new(1024, 8, 4)?;
     builder.begin_map(None)?;
-    builder.scalar(Some(KeyRef::Field(inventory_core::record::FieldId::new(13214)?)), ValueRef::Text("i-name"))?;
-    builder.scalar(Some(KeyRef::Field(inventory_core::record::FieldId::new(13296)?)), ValueRef::Text("t3.micro"))?;
-    builder.begin_map(Some(KeyRef::Field(inventory_core::record::FieldId::new(26130)?)))?;
-    builder.scalar(Some(KeyRef::Field(inventory_core::record::FieldId::new(17136)?)), ValueRef::Text("running"))?;
+    builder.scalar(
+        Some(KeyRef::Field(inventory_core::record::FieldId::new(13214)?)),
+        ValueRef::Text("i-name"),
+    )?;
+    builder.scalar(
+        Some(KeyRef::Field(inventory_core::record::FieldId::new(13296)?)),
+        ValueRef::Text("t3.micro"),
+    )?;
+    builder.begin_map(Some(KeyRef::Field(inventory_core::record::FieldId::new(
+        26130,
+    )?)))?;
+    builder.scalar(
+        Some(KeyRef::Field(inventory_core::record::FieldId::new(17136)?)),
+        ValueRef::Text("running"),
+    )?;
     builder.end()?;
     builder.scalar(Some(KeyRef::Name("extra")), ValueRef::Text("value"))?;
     builder.end()?;
@@ -640,9 +833,18 @@ fn named_source_key_is_reported_as_name_segment() -> TestResult {
         &catalog,
     )?;
     assert_eq!(row.status, ProjectionStatus::Partial);
-    assert_eq!(row.field("id").and_then(|field| field.as_text()), Some("i-name"));
-    assert_eq!(row.field("type").and_then(|field| field.as_text()), Some("t3.micro"));
-    assert_eq!(row.field("state").and_then(|field| field.as_text()), Some("running"));
+    assert_eq!(
+        row.field("id").and_then(|field| field.as_text()),
+        Some("i-name")
+    );
+    assert_eq!(
+        row.field("type").and_then(|field| field.as_text()),
+        Some("t3.micro")
+    );
+    assert_eq!(
+        row.field("state").and_then(|field| field.as_text()),
+        Some("running")
+    );
     assert!(row.provenance.iter().any(|item| matches!(
         item,
         ServiceProvenance::UnmappedSourceField { path, catalog_known: false }
@@ -651,16 +853,23 @@ fn named_source_key_is_reported_as_name_segment() -> TestResult {
     Ok(())
 }
 
-fn record_with_volume_size(id: &str, size: Option<i64>) -> TestResult<inventory_core::record::Record> {
+fn record_with_volume_size(
+    id: &str,
+    size: Option<i64>,
+) -> TestResult<inventory_core::record::Record> {
     let mut builder = RecordBuilder::new(1024, 16, 8)?;
     builder.begin_map(None)?;
     builder.scalar(
-        Some(inventory_core::record::KeyRef::Field(inventory_core::record::FieldId::new(30011)?)),
+        Some(inventory_core::record::KeyRef::Field(
+            inventory_core::record::FieldId::new(30011)?,
+        )),
         inventory_core::record::ValueRef::Text(id),
     )?;
     if let Some(size) = size {
         builder.scalar(
-            Some(inventory_core::record::KeyRef::Field(inventory_core::record::FieldId::new(25098)?)),
+            Some(inventory_core::record::KeyRef::Field(
+                inventory_core::record::FieldId::new(25098)?,
+            )),
             inventory_core::record::ValueRef::Int(size),
         )?;
     }
@@ -722,7 +931,10 @@ fn additive_source_field_is_reported_without_changing_mapped_values() -> TestRes
     )?;
 
     assert_eq!(row.status, ProjectionStatus::Partial);
-    assert_eq!(row.field("id").and_then(|field| field.as_text()), Some("i-added"));
+    assert_eq!(
+        row.field("id").and_then(|field| field.as_text()),
+        Some("i-added")
+    );
     let rows = [fixture::InventoryRow {
         kind: "AWS::EC2::Instance",
         id: "i-added",
@@ -766,9 +978,18 @@ fn additive_source_field_is_reported_without_changing_mapped_values() -> TestRes
         ServiceProvenance::UnmappedSourceField { path, catalog_known: false }
             if path == &[q02::SourcePathSegment::Field(60000)]
     )));
-    assert_eq!(projected.field("id").and_then(|field| field.as_text()), Some("i-added"));
-    assert_eq!(projected.field("type").and_then(|field| field.as_text()), Some("t3.micro"));
-    assert_eq!(projected.field("state").and_then(|field| field.as_text()), Some("running"));
+    assert_eq!(
+        projected.field("id").and_then(|field| field.as_text()),
+        Some("i-added")
+    );
+    assert_eq!(
+        projected.field("type").and_then(|field| field.as_text()),
+        Some("t3.micro")
+    );
+    assert_eq!(
+        projected.field("state").and_then(|field| field.as_text()),
+        Some("running")
+    );
     assert!(projected.provenance.iter().any(|item| matches!(
         item,
         ServiceProvenance::UnmappedSourceField { path, catalog_known: false }

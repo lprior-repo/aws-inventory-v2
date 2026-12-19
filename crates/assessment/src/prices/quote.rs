@@ -1,6 +1,4 @@
-use self::decision::{
-    CandidateSelection, item_candidate_selection, item_unit_candidate_selection,
-};
+use self::decision::{CandidateSelection, item_candidate_selection, item_unit_candidate_selection};
 use super::p01::{
     Currency, DecimalScaled, PriceError, PricedAmount, Unit, UsageQuantity, price_quantity,
 };
@@ -232,8 +230,8 @@ fn price_selected_tiers<'index>(
             continue;
         }
         let begin = DecimalScaled::parse(rate.begin_range())?.scaled_units();
-        let resolved = ResolvedRate::sibling_at(anchor, position)
-            .ok_or(TieredPriceError::MixedOffers)?;
+        let resolved =
+            ResolvedRate::sibling_at(anchor, position).ok_or(TieredPriceError::MixedOffers)?;
         tiers.push(ItemTier { resolved, begin });
     }
     tiers.sort_unstable_by_key(|tier| tier.begin);
@@ -332,10 +330,7 @@ pub fn resolve_item_rate<'index, 'query>(
     resolve_candidates(index, query)
 }
 
-fn validate_item_query(
-    index: &PriceIndex,
-    query: ItemRateQuery<'_>,
-) -> Result<(), ItemRateError> {
+fn validate_item_query(index: &PriceIndex, query: ItemRateQuery<'_>) -> Result<(), ItemRateError> {
     if query.candidates.len() > MAX_RATE_CANDIDATES {
         return Err(ItemRateError::TooManyCandidates);
     }
@@ -461,25 +456,24 @@ fn map_unpriced_reason(reason: RateUnpricedReason) -> UnpricedReason {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-fn key_value_membership_matches(
-    key: &str,
-    value: &str,
-    actual: &[(String, String)],
-) -> bool {
-    actual
-        .iter()
-        .any(|(actual_key, actual_value)| actual_key.as_str() == key && actual_value.as_str() == value)
+fn key_value_membership_matches(key: &str, value: &str, actual: &[(String, String)]) -> bool {
+    actual.iter().any(|(actual_key, actual_value)| {
+        actual_key.as_str() == key && actual_value.as_str() == value
+    })
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 fn has_unique_term_keys(term_attributes: &[(&str, &str)]) -> bool {
-    !term_attributes.iter().enumerate().any(|(position, (key, _))| {
-        term_attributes
-            .iter()
-            .skip(position)
-            .skip(1)
-            .any(|(later_key, _)| later_key == key)
-    })
+    !term_attributes
+        .iter()
+        .enumerate()
+        .any(|(position, (key, _))| {
+            term_attributes
+                .iter()
+                .skip(position)
+                .skip(1)
+                .any(|(later_key, _)| later_key == key)
+        })
 }
 
 fn candidate_missing_reason(

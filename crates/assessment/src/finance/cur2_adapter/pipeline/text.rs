@@ -149,7 +149,11 @@ fn number(bytes: &[u8], lo: usize, hi: usize) -> Option<u16> {
     ensures order == fraction_order(left@, left_end as int, right@, right_end as int, 20),
 ))]
 fn compare_fraction(left: &[u8], left_end: usize, right: &[u8], right_end: usize) -> Ordering {
-    let end = if left_end < right_end { right_end } else { left_end };
+    let end = if left_end < right_end {
+        right_end
+    } else {
+        left_end
+    };
     let mut i = 20;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
@@ -165,7 +169,11 @@ fn compare_fraction(left: &[u8], left_end: usize, right: &[u8], right_end: usize
         #[cfg(inventory_verus)]
         proof! { reveal_with_fuel(fraction_order, 2); }
         if lhs != rhs {
-            return if lhs < rhs { Ordering::Less } else { Ordering::Greater };
+            return if lhs < rhs {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
         }
         i = i.saturating_add(1);
     }

@@ -98,9 +98,7 @@ verus! {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(valid => ensures valid == limits_valid_spec(bytes, pages, findings)))]
 pub(crate) fn limits_valid(bytes: usize, pages: usize, findings: usize) -> bool {
-    matches!(bytes, 1024..=2_097_152)
-        && matches!(pages, 1..=64)
-        && matches!(findings, 1..=128)
+    matches!(bytes, 1024..=2_097_152) && matches!(pages, 1..=64) && matches!(findings, 1..=128)
 }
 
 #[cfg_attr(flux, flux::sig(fn(count: usize, limit: usize) -> bool[count <= limit && limit <= 64]))]
@@ -163,7 +161,6 @@ pub(crate) fn pdf_structure_is_present(
     header && cross_reference && trailer && end_marker
 }
 
-
 #[cfg_attr(flux, flux::sig(fn(status: SectionStatus) -> bool[status == SectionStatus::Unavailable]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(value => ensures value == section_is_unavailable_spec(status)))]
@@ -185,9 +182,6 @@ pub(crate) fn section_is_complete(
         && coverage_complete
         && !has_unknowns
 }
-
-
-
 
 #[cfg_attr(flux, flux::sig(fn(
     rejected_evidence: bool,
@@ -217,13 +211,19 @@ pub(crate) fn document_status_from_facts(
     all_sections_complete: bool,
     rows: usize,
 ) -> DocumentStatusCode {
-    if rejected_evidence { DocumentStatusCode::Failed }
-    else if !has_data { DocumentStatusCode::NoData }
-    else if !has_sections { DocumentStatusCode::EmptySelection }
-    else if has_unavailable_section { DocumentStatusCode::Failed }
-    else if !all_sections_complete { DocumentStatusCode::Partial }
-    else if rows == 0 { DocumentStatusCode::EmptyResult }
-    else { DocumentStatusCode::Complete }
+    if rejected_evidence {
+        DocumentStatusCode::Failed
+    } else if !has_data {
+        DocumentStatusCode::NoData
+    } else if !has_sections {
+        DocumentStatusCode::EmptySelection
+    } else if has_unavailable_section {
+        DocumentStatusCode::Failed
+    } else if !all_sections_complete {
+        DocumentStatusCode::Partial
+    } else if rows == 0 {
+        DocumentStatusCode::EmptyResult
+    } else {
+        DocumentStatusCode::Complete
+    }
 }
-
-

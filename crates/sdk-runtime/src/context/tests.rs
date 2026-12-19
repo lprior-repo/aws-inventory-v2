@@ -1,7 +1,10 @@
 use std::error::Error;
 use std::time::Duration;
 
-use aws_credential_types::{Credentials, provider::{ProvideCredentials, SharedCredentialsProvider}};
+use aws_credential_types::{
+    Credentials,
+    provider::{ProvideCredentials, SharedCredentialsProvider},
+};
 use aws_types::region::Region;
 use inventory_core::record::{FieldId, MemberExclusions};
 use tokio_util::sync::CancellationToken;
@@ -141,7 +144,8 @@ async fn repeated_scoped_context_reuses_configured_transport() -> TestResult {
         MemberExclusions::default(),
         16,
     )?;
-    let other_region = context.with_call_scope(Region::new("us-east-1"), endpoint, exclusions, 32)?;
+    let other_region =
+        context.with_call_scope(Region::new("us-east-1"), endpoint, exclusions, 32)?;
     let reordered = context.with_call_scope(Region::new("us-west-2"), endpoint, exclusions, 32)?;
     ensure(
         std::ptr::eq(reordered.sdk_config(), first.sdk_config()),
@@ -155,7 +159,11 @@ async fn repeated_scoped_context_reuses_configured_transport() -> TestResult {
         std::ptr::eq(other_endpoint.sdk_config(), first.sdk_config()),
         "regional transport config was duplicated for another endpoint",
     )?;
-    ensure_eq(reordered.endpoint_url(), first.endpoint_url(), "reused endpoint")?;
+    ensure_eq(
+        reordered.endpoint_url(),
+        first.endpoint_url(),
+        "reused endpoint",
+    )?;
     ensure_eq(
         other_region.sdk_config().region().map(Region::as_ref),
         Some("us-east-1"),
@@ -166,15 +174,35 @@ async fn repeated_scoped_context_reuses_configured_transport() -> TestResult {
         Some("us-west-2"),
         "original transport config",
     )?;
-    ensure_eq(other_endpoint.endpoint_url(), Some("https://other.example"), "other endpoint")?;
+    ensure_eq(
+        other_endpoint.endpoint_url(),
+        Some("https://other.example"),
+        "other endpoint",
+    )?;
     ensure_eq(other_limit.max_body_bytes(), 16, "other body limit")?;
     ensure_eq(first.endpoint_url(), Some(endpoint), "scoped endpoint")?;
     ensure_eq(first.max_body_bytes(), 32, "scoped body limit")?;
     ensure_eq(second.max_body_bytes(), 32, "reused body limit")?;
-    ensure_eq(first.sdk_config().use_fips(), Some(false), "catalog FIPS mode")?;
-    ensure_eq(first.sdk_config().use_dual_stack(), Some(false), "catalog dual-stack mode")?;
     ensure_eq(
-        context.shared.scoped_configs.lock().map_err(|_| std::io::Error::other("scoped cache poisoned"))?.regions.values().map(std::collections::HashMap::len).sum::<usize>(),
+        first.sdk_config().use_fips(),
+        Some(false),
+        "catalog FIPS mode",
+    )?;
+    ensure_eq(
+        first.sdk_config().use_dual_stack(),
+        Some(false),
+        "catalog dual-stack mode",
+    )?;
+    ensure_eq(
+        context
+            .shared
+            .scoped_configs
+            .lock()
+            .map_err(|_| std::io::Error::other("scoped cache poisoned"))?
+            .regions
+            .values()
+            .map(std::collections::HashMap::len)
+            .sum::<usize>(),
         3,
         "distinct regional transport configs",
     )?;
@@ -208,9 +236,17 @@ async fn regional_call_scope_selects_the_bound_issuer_credentials_and_endpoint()
         MemberExclusions::default(),
         64,
     )?;
-    ensure_eq(scoped.endpoint_url(), Some("https://127.0.0.1:19002"), "regional endpoint")?;
     ensure_eq(
-        scoped.credentials_provider().provide_credentials().await?.access_key_id(),
+        scoped.endpoint_url(),
+        Some("https://127.0.0.1:19002"),
+        "regional endpoint",
+    )?;
+    ensure_eq(
+        scoped
+            .credentials_provider()
+            .provide_credentials()
+            .await?
+            .access_key_id(),
         "regional-issuer",
         "regional signer provider",
     )?;
@@ -221,8 +257,13 @@ async fn regional_call_scope_selects_the_bound_issuer_credentials_and_endpoint()
         64,
     )?;
     ensure_eq(
-        western.sdk_config().credentials_provider().ok_or("scoped config has no issuer")?
-            .provide_credentials().await?.access_key_id(),
+        western
+            .sdk_config()
+            .credentials_provider()
+            .ok_or("scoped config has no issuer")?
+            .provide_credentials()
+            .await?
+            .access_key_id(),
         "regional-issuer",
         "regional transport signer provider",
     )?;
@@ -257,7 +298,11 @@ async fn regional_call_scope_selects_the_bound_issuer_credentials_and_endpoint()
         second_regional_provider,
     )?;
     ensure_eq(
-        alternate.credentials_provider().provide_credentials().await?.access_key_id(),
+        alternate
+            .credentials_provider()
+            .provide_credentials()
+            .await?
+            .access_key_id(),
         "different-regional-issuer",
         "alternate regional signer provider",
     )?;
@@ -268,7 +313,10 @@ async fn regional_call_scope_selects_the_bound_issuer_credentials_and_endpoint()
         64,
     )?;
     ensure_eq(
-        home.credentials_provider().provide_credentials().await?.access_key_id(),
+        home.credentials_provider()
+            .provide_credentials()
+            .await?
+            .access_key_id(),
         "home-issuer",
         "home signer provider",
     )?;

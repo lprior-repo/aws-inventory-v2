@@ -123,7 +123,9 @@ pub(super) fn parse_with_budget(
 }
 
 pub(super) fn has_cloudformation_intrinsic_key(values: &serde_json::Map<String, Value>) -> bool {
-    values.keys().any(|key| key == "Ref" || key.starts_with("Fn::"))
+    values
+        .keys()
+        .any(|key| key == "Ref" || key.starts_with("Fn::"))
 }
 
 pub(super) fn unsupported_root(root: &serde_json::Map<String, Value>) -> bool {

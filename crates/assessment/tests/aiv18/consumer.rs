@@ -35,15 +35,22 @@ fn expected_invalid_target_panel() -> &'static str {
 }
 
 fn checked_panel<'a>(document: &'a str) -> Result<&'a str, Box<dyn Error>> {
-    assert!(document.starts_with(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">"
-    ));
-    assert!(document.contains(
-        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-    ));
+    assert!(
+        document
+            .starts_with("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">")
+    );
+    assert!(
+        document
+            .contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+    );
     assert!(document.contains("<title>Inventory map</title>"));
     assert!(document.contains("</head>\n<body><main><h1>Inventory map</h1>\n"));
-    assert_eq!(document.matches("<section class=\"path-explanation\"").count(), 1);
+    assert_eq!(
+        document
+            .matches("<section class=\"path-explanation\"")
+            .count(),
+        1
+    );
     assert!(document.ends_with("</main></body>\n</html>\n"));
     let panel_start = document
         .find("<section class=\"path-explanation\"")
@@ -74,7 +81,10 @@ fn assert_selected<'a>(
         PathLimits::DEFAULT,
     )?;
     let selected = publication.get().ok_or("selected path did not publish")?;
-    assert_eq!(selected.endpoints(), Some((node(nodes, 0)?, node(nodes, 1)?)));
+    assert_eq!(
+        selected.endpoints(),
+        Some((node(nodes, 0)?, node(nodes, 1)?))
+    );
     let document = render_document(graph, selected)?;
     assert_eq!(checked_panel(&document)?, expected_known_panel("a", "b"));
     Ok(())
@@ -111,12 +121,7 @@ fn assert_invalid_target<'a>(
     publication: &mut HtmlPathPublication<'a>,
 ) -> Result<(), Box<dyn Error>> {
     let no_query_budget = PathLimits::new(0, 0, 0, 0, 0)?;
-    publication.replace(
-        graph,
-        Some(node(nodes, 0)?),
-        Some(foreign),
-        no_query_budget,
-    )?;
+    publication.replace(graph, Some(node(nodes, 0)?), Some(foreign), no_query_budget)?;
     let invalid = publication
         .get()
         .ok_or("invalid target selection did not publish")?;
@@ -157,11 +162,16 @@ fn assert_recovered<'a>(
 }
 
 #[test]
-fn selection_disconnection_invalid_target_and_recovery_replace_the_html_consumer_state(
-) -> Result<(), Box<dyn Error>> {
+fn selection_disconnection_invalid_target_and_recovery_replace_the_html_consumer_state()
+-> Result<(), Box<dyn Error>> {
     let nodes = [key("a")?, key("b")?, key("c")?];
     let evidence = ["verified-link"];
-    let edges = [verified_edge(endpoint("a")?, endpoint("b")?, "connects", &evidence)?];
+    let edges = [verified_edge(
+        endpoint("a")?,
+        endpoint("b")?,
+        "connects",
+        &evidence,
+    )?];
     let connected = graph(&nodes, &edges, SnapshotCoverage::Complete)?;
     let disconnected = graph(&nodes, &[], SnapshotCoverage::Complete)?;
     let foreign = key("outside")?;
@@ -171,9 +181,11 @@ fn selection_disconnection_invalid_target_and_recovery_replace_the_html_consumer
     let partial = graph(&nodes, &edges, SnapshotCoverage::Partial)?;
     assert!(matches!(
         prepare_scene(&partial),
-        Err(inventory_assessment::maps::layout::LayoutError::CoverageUnavailable(
-            SnapshotCoverage::Partial
-        ))
+        Err(
+            inventory_assessment::maps::layout::LayoutError::CoverageUnavailable(
+                SnapshotCoverage::Partial
+            )
+        )
     ));
     let partial_selection = select_path(
         &partial,
@@ -181,7 +193,8 @@ fn selection_disconnection_invalid_target_and_recovery_replace_the_html_consumer
         Some(node(&nodes, 1)?),
         PathLimits::DEFAULT,
     )?;
-    let partial_panel = inventory_assessment::maps::html_path::render_path_panel(&partial_selection)?;
+    let partial_panel =
+        inventory_assessment::maps::html_path::render_path_panel(&partial_selection)?;
     assert!(partial_panel.contains("class=\"path-status known-path\""));
     assert!(partial_panel.contains("data-coverage=\"partial\""));
     assert!(partial_panel.contains("data-completeness=\"partial\""));
@@ -189,12 +202,24 @@ fn selection_disconnection_invalid_target_and_recovery_replace_the_html_consumer
     assert!(!partial_panel.contains("class=\"path-status no-known-path\""));
     let connected_scene = prepare_scene(&connected)?;
     assert!(matches!(
-        render_html_with_path_panel(&connected_scene, RenderLimits::default(), &partial_selection),
-        Err(RenderError::PathPanel(HtmlPathRenderError::SelectionOutsideScene))
+        render_html_with_path_panel(
+            &connected_scene,
+            RenderLimits::default(),
+            &partial_selection
+        ),
+        Err(RenderError::PathPanel(
+            HtmlPathRenderError::SelectionOutsideScene
+        ))
     ));
     assert!(matches!(
-        render_html_with_path_panel(&disconnected_scene, RenderLimits::default(), &partial_selection),
-        Err(RenderError::PathPanel(HtmlPathRenderError::SelectionOutsideScene))
+        render_html_with_path_panel(
+            &disconnected_scene,
+            RenderLimits::default(),
+            &partial_selection
+        ),
+        Err(RenderError::PathPanel(
+            HtmlPathRenderError::SelectionOutsideScene
+        ))
     ));
     assert_selected(&nodes, &connected, &mut publication)?;
     assert_disconnected(&nodes, &disconnected, &mut publication)?;

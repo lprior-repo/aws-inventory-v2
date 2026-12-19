@@ -151,7 +151,7 @@ struct HistoryEvidence<'a> {
     identity: ObservationHistory<'a>,
 }
 
- type ResourceKeyRef<'a> = CloudResourceRef<'a>;
+type ResourceKeyRef<'a> = CloudResourceRef<'a>;
 
 struct TagEvidence<'a> {
     history: TagHistory<'a>,
@@ -490,7 +490,11 @@ fn cursor_key(cursor: ResourceIdentity<'_>, partition: Partition) -> ResourceKey
         KindState::Known(kind) | KindState::Unknown(kind) => kind,
     };
     CloudResourceRef::from_validated_legacy_parts(
-        partition, cursor.account, cursor.region, kind, cursor.id,
+        partition,
+        cursor.account,
+        cursor.region,
+        kind,
+        cursor.id,
     )
 }
 
@@ -578,8 +582,8 @@ fn read_histories<'a>(
             return Err(RelationError::Cancelled);
         }
         let bytes = decoder.bytes().map_err(|_| QueryError::MalformedSnapshot)?;
-        let identity = ObservationHistory::decode(bytes)
-            .map_err(|_| QueryError::MalformedSnapshot)?;
+        let identity =
+            ObservationHistory::decode(bytes).map_err(|_| QueryError::MalformedSnapshot)?;
         CloudResourceRef::from_legacy_parts(
             partition,
             identity.identity().account(),
@@ -654,8 +658,7 @@ fn read_tag_histories<'a>(
         return Err(QueryError::MalformedSnapshot.into());
     }
     histories.sort_unstable_by(|left, right| {
-        tag_history_key(&left.history, partition)
-            .cmp(&tag_history_key(&right.history, partition))
+        tag_history_key(&left.history, partition).cmp(&tag_history_key(&right.history, partition))
     });
     if histories
         .windows(2)
@@ -697,10 +700,7 @@ fn history_key<'a>(
     )
 }
 
-fn tag_history_key<'a>(
-    history: &'a TagHistory<'_>,
-    partition: Partition,
-) -> ResourceKeyRef<'a> {
+fn tag_history_key<'a>(history: &'a TagHistory<'_>, partition: Partition) -> ResourceKeyRef<'a> {
     let key = history.resource();
     CloudResourceRef::from_validated_legacy_parts(
         partition,
@@ -716,9 +716,7 @@ fn find_tag_history<'h, 's>(
     key: &ResourceKeyRef<'_>,
 ) -> Option<&'h TagHistory<'s>> {
     histories
-        .binary_search_by(|history| {
-            tag_history_key(&history.history, key.partition()).cmp(key)
-        })
+        .binary_search_by(|history| tag_history_key(&history.history, key.partition()).cmp(key))
         .ok()
         .and_then(|index| histories.get(index))
         .map(|evidence| &evidence.history)

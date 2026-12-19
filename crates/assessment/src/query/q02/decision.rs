@@ -70,7 +70,10 @@ pub(super) struct NumericDecision {
 #[cfg_attr(flux, flux::sig(fn(value_present: bool, is_zero: bool) -> NumericDecision{v: v.value_present == value_present && v.is_zero == is_zero}))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result.value_present == value_present && result.is_zero == is_zero))]
 pub(super) fn numeric_decision(value_present: bool, is_zero: bool) -> NumericDecision {
-    NumericDecision { value_present, is_zero }
+    NumericDecision {
+        value_present,
+        is_zero,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -131,4 +134,3 @@ pub(super) fn source_resolution(matches_schema: bool, source_present: bool) -> S
         projected: should_project_source(matches_schema, source_present),
     }
 }
-

@@ -2,9 +2,9 @@ mod cancel;
 mod compile;
 mod decision;
 mod eval;
-mod types;
 #[cfg(inventory_verus)]
 mod proofaiq03;
+mod types;
 
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::Instant;
@@ -12,13 +12,13 @@ use tokio_util::sync::CancellationToken;
 pub use types::{MAX_WORK_BYTES, MAX_WORK_CELLS};
 
 pub use compile::{
-    compile_read_plan, compile_read_plan_template, parse_read_ast, AstLimits,
-    BinaryKind, BindError, CompiledReadPlan, ExprPlan, JoinKind, PlanDependency, QueryReject,
-    ReadAst, ReadPlanTemplate, UnaryKind,
+    AstLimits, BinaryKind, BindError, CompiledReadPlan, ExprPlan, JoinKind, PlanDependency,
+    QueryReject, ReadAst, ReadPlanTemplate, UnaryKind, compile_read_plan,
+    compile_read_plan_template, parse_read_ast,
 };
 
 pub use decision::AggregateKind;
-pub use eval::{evaluate_snapshot_batch, EvalBatch, EvalCursor, EvalError};
+pub use eval::{EvalBatch, EvalCursor, EvalError, evaluate_snapshot_batch};
 pub use types::EvalRow;
 pub use types::SchemaError;
 
@@ -45,14 +45,22 @@ pub struct SnapshotQuery<'a> {
 }
 
 impl<'a> SnapshotQuery<'a> {
-    pub fn compile(sql: &str, tables: &'a SnapshotTables, limits: AstLimits) -> Result<Self, QueryReject> {
+    pub fn compile(
+        sql: &str,
+        tables: &'a SnapshotTables,
+        limits: AstLimits,
+    ) -> Result<Self, QueryReject> {
         let query = OfflineQuery::compile(sql, tables.schema(), limits)?;
         Ok(Self { tables, query })
     }
 
-    pub fn plan(&self) -> &CompiledReadPlan { self.query.plan() }
+    pub fn plan(&self) -> &CompiledReadPlan {
+        self.query.plan()
+    }
 
-    pub fn tables(&self) -> &SnapshotTables { self.tables }
+    pub fn tables(&self) -> &SnapshotTables {
+        self.tables
+    }
 
     /// Split a pinned query into owned inputs for a bounded blocking worker.
     pub fn into_owned_parts(self) -> (SnapshotTables, CompiledReadPlan) {
@@ -64,19 +72,29 @@ impl<'a> SnapshotQuery<'a> {
         (self.tables.clone(), self.query.plan.clone())
     }
 
-    pub fn evaluate_batch(&self, cursor: EvalCursor, budget: QueryBudget) -> Result<OfflineQueryBatch, EvalError> {
+    pub fn evaluate_batch(
+        &self,
+        cursor: EvalCursor,
+        budget: QueryBudget,
+    ) -> Result<OfflineQueryBatch, EvalError> {
         self.query.evaluate_batch(self.tables, cursor, budget)
     }
 }
 
 impl OfflineQuery {
-    pub fn compile(sql: &str, schema: &SnapshotSchema, limits: AstLimits) -> Result<Self, QueryReject> {
+    pub fn compile(
+        sql: &str,
+        schema: &SnapshotSchema,
+        limits: AstLimits,
+    ) -> Result<Self, QueryReject> {
         let ast = parse_read_ast(sql, limits)?;
         let plan = compile_read_plan(ast, schema)?;
         Ok(Self { plan })
     }
 
-    pub fn plan(&self) -> &CompiledReadPlan { &self.plan }
+    pub fn plan(&self) -> &CompiledReadPlan {
+        &self.plan
+    }
 
     pub fn evaluate_batch(
         &self,
@@ -105,9 +123,9 @@ pub fn evaluate_plan_batch(
     })
 }
 pub use types::{
-    AsOfError, ColumnSchema, QueryBudget, QueryOutcome, QueryProvenance, Scalar, ScalarType,
-    ArchiveError, SnapshotArchive, SnapshotError, SnapshotSchema, SnapshotTable, SnapshotTables,
-    TruncationReason, RelationSchema, MAX_INPUT_ROWS, MAX_VALUE_BYTES,
+    ArchiveError, AsOfError, ColumnSchema, MAX_INPUT_ROWS, MAX_VALUE_BYTES, QueryBudget,
+    QueryOutcome, QueryProvenance, RelationSchema, Scalar, ScalarType, SnapshotArchive,
+    SnapshotError, SnapshotSchema, SnapshotTable, SnapshotTables, TruncationReason,
 };
 
 pub const MAX_SQL_BYTES: usize = 65_536;
@@ -123,7 +141,6 @@ pub const MAX_OUTPUT_CELLS: usize = 100_000;
 pub const MAX_ELAPSED_MS: u64 = 60_000;
 pub const EVAL_BATCH_ROWS: usize = 256;
 static EVAL_PERMITS: Semaphore = Semaphore::const_new(4);
-
 
 #[doc(hidden)]
 pub use cancel::execute_snapshot_with_checkpoint;
@@ -162,7 +179,9 @@ async fn execute_snapshot_controlled(
         result = permits.acquire() => result,
     } {
         Ok(permit) => permit,
-        Err(_) => return QueryOutcome::Rejected(QueryReject::Evaluation(EvalError::WorkerUnavailable)),
+        Err(_) => {
+            return QueryOutcome::Rejected(QueryReject::Evaluation(EvalError::WorkerUnavailable));
+        }
     };
     let worker_cancel = cancel.child_token();
     run_evaluation(EvaluationRequest {
@@ -174,7 +193,8 @@ async fn execute_snapshot_controlled(
         worker_cancel,
         permit,
         checkpoint,
-    }).await
+    })
+    .await
 }
 
 struct EvaluationRequest {
@@ -202,7 +222,16 @@ fn elapsed_outcome(plan: &CompiledReadPlan, tables: &SnapshotTables) -> QueryOut
 }
 
 async fn run_evaluation(request: EvaluationRequest) -> QueryOutcome {
-    let EvaluationRequest { tables, plan, budget, deadline, caller_cancel, worker_cancel, permit, checkpoint } = request;
+    let EvaluationRequest {
+        tables,
+        plan,
+        budget,
+        deadline,
+        caller_cancel,
+        worker_cancel,
+        permit,
+        checkpoint,
+    } = request;
     let worker_tables = tables.clone();
     let worker_plan = plan.clone();
     let worker_budget = budget.clone();
@@ -211,8 +240,16 @@ async fn run_evaluation(request: EvaluationRequest) -> QueryOutcome {
     let mut worker = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         eval::evaluate_controlled(
-            &worker_tables, &worker_plan, worker_budget.clone(),
-            eval::EvalControl::new(Some(worker_token), deadline, checkpoint, MAX_WORK_CELLS, MAX_WORK_BYTES),
+            &worker_tables,
+            &worker_plan,
+            worker_budget.clone(),
+            eval::EvalControl::new(
+                Some(worker_token),
+                deadline,
+                checkpoint,
+                MAX_WORK_CELLS,
+                MAX_WORK_BYTES,
+            ),
         )
     });
     let evaluated = tokio::select! {
@@ -229,9 +266,7 @@ async fn run_evaluation(request: EvaluationRequest) -> QueryOutcome {
         result = &mut worker => result,
     };
     match evaluated {
-        Ok(Ok(result)) if !caller_cancel.is_cancelled() => {
-            outcome_from_evaluation(result, &tables)
-        }
+        Ok(Ok(result)) if !caller_cancel.is_cancelled() => outcome_from_evaluation(result, &tables),
         Ok(Err(EvalError::Cancelled)) | Ok(Ok(_)) => QueryOutcome::Cancelled,
         Ok(Err(EvalError::Elapsed)) => elapsed_outcome(&plan, &tables),
         Ok(Err(error)) => QueryOutcome::Rejected(QueryReject::Evaluation(error)),
@@ -242,13 +277,27 @@ async fn run_evaluation(request: EvaluationRequest) -> QueryOutcome {
 struct CancelOnDrop(CancellationToken);
 
 impl Drop for CancelOnDrop {
-    fn drop(&mut self) { self.0.cancel(); }
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
 }
 
-fn outcome_from_evaluation(result: eval::EvaluationEnvelope, tables: &SnapshotTables) -> QueryOutcome {
+fn outcome_from_evaluation(
+    result: eval::EvaluationEnvelope,
+    tables: &SnapshotTables,
+) -> QueryOutcome {
     match result.truncated {
-        Some(reason) => QueryOutcome::Truncated { columns: result.columns, rows: result.rows, reason, provenance: tables.provenance().clone() },
-        None => QueryOutcome::Complete { columns: result.columns, rows: result.rows, provenance: tables.provenance().clone() },
+        Some(reason) => QueryOutcome::Truncated {
+            columns: result.columns,
+            rows: result.rows,
+            reason,
+            provenance: tables.provenance().clone(),
+        },
+        None => QueryOutcome::Complete {
+            columns: result.columns,
+            rows: result.rows,
+            provenance: tables.provenance().clone(),
+        },
     }
 }
 
@@ -272,30 +321,57 @@ mod admission_tests {
     use super::*;
 
     #[tokio::test(start_paused = true)]
-    async fn deadline_expires_while_waiting_for_an_isolated_permit_pool() -> Result<(), Box<dyn std::error::Error>> {
+    async fn deadline_expires_while_waiting_for_an_isolated_permit_pool()
+    -> Result<(), Box<dyn std::error::Error>> {
         static TEST_PERMITS: Semaphore = Semaphore::const_new(4);
         let tables = SnapshotTables::new(
-            SnapshotSchema::new(vec![RelationSchema::new("resources", vec![ColumnSchema::new("id", ScalarType::Text, false)])])?,
-            vec![SnapshotTable::new("resources", vec![vec![Scalar::Text("r1".into())]])],
+            SnapshotSchema::new(vec![RelationSchema::new(
+                "resources",
+                vec![ColumnSchema::new("id", ScalarType::Text, false)],
+            )])?,
+            vec![SnapshotTable::new(
+                "resources",
+                vec![vec![Scalar::Text("r1".into())]],
+            )],
             QueryProvenance::new("admission", 7, [3; 32]),
         )?;
         let ast = parse_read_ast("SELECT id FROM resources", AstLimits::default())?;
         let plan = compile_read_plan(ast, tables.schema())?;
         let held = TEST_PERMITS.try_acquire_many(4)?;
-        let budget = QueryBudget { elapsed_ms: 10, ..QueryBudget::default() };
+        let budget = QueryBudget {
+            elapsed_ms: 10,
+            ..QueryBudget::default()
+        };
         let worker_tables = tables.clone();
         let worker_plan = plan.clone();
         let token = CancellationToken::new();
         let request = tokio::spawn(async move {
-            execute_snapshot_controlled(&worker_tables, &worker_plan, budget, &token, &TEST_PERMITS, None).await
+            execute_snapshot_controlled(
+                &worker_tables,
+                &worker_plan,
+                budget,
+                &token,
+                &TEST_PERMITS,
+                None,
+            )
+            .await
         });
         tokio::task::yield_now().await;
         tokio::time::advance(std::time::Duration::from_millis(10)).await;
         let result = request.await?;
         drop(held);
         match result {
-            QueryOutcome::Truncated { columns, rows, reason: TruncationReason::ElapsedTime, provenance }
-                if columns.as_slice() == plan.output_schema() && rows.is_empty() && provenance == *tables.provenance() => Ok(()),
+            QueryOutcome::Truncated {
+                columns,
+                rows,
+                reason: TruncationReason::ElapsedTime,
+                provenance,
+            } if columns.as_slice() == plan.output_schema()
+                && rows.is_empty()
+                && provenance == *tables.provenance() =>
+            {
+                Ok(())
+            }
             other => Err(format!("unexpected result after admission deadline: {other:?}").into()),
         }
     }

@@ -3,11 +3,11 @@
 //! Subnet identity comes from the captured native `SubnetId`; the native `State`
 //! value is projected only from its catalog-backed field path.
 
+use super::projection::Subject;
 use super::{InventoryPack, LibraryBuildError, Question};
 use crate::query::q03::SnapshotSchema;
-use super::projection::Subject;
 
-pub use super::{Question as SubnetQuestion, InventoryPack as SubnetPack};
+pub use super::{InventoryPack as SubnetPack, Question as SubnetQuestion};
 
 /// Build the five validated, kind-bound EC2 subnet questions.
 pub fn new(schema: &SnapshotSchema) -> Result<InventoryPack<'_>, LibraryBuildError> {

@@ -554,7 +554,9 @@ pub(crate) fn engine_key_id_bytes_valid(bytes: &[u8]) -> bool {
 ))]
 #[cfg_attr(flux, flux::sig(fn(bytes: &[u8]) -> Result<(), KeyError>))]
 pub(crate) fn validate_raw_engine_id(bytes: &[u8]) -> Result<(), KeyError> {
-    if engine_key_id_bytes_valid(bytes) && !super::grammar::same_bytes(bytes, "postgress".as_bytes()) {
+    if engine_key_id_bytes_valid(bytes)
+        && !super::grammar::same_bytes(bytes, "postgress".as_bytes())
+    {
         Ok(())
     } else {
         Err(KeyError::InvalidEngineId)

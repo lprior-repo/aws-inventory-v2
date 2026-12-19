@@ -95,8 +95,14 @@ fn public_normalizer_preserves_bounded_symbolic_case_pairs() {
     } else {
         assert_ne!(lowercase, uppercase);
     }
-    kani::cover!(lowercase_id == uppercase_id, "generated identifiers contain digits only");
-    kani::cover!(lowercase_id != uppercase_id, "generated identifiers vary by case");
+    kani::cover!(
+        lowercase_id == uppercase_id,
+        "generated identifiers contain digits only"
+    );
+    kani::cover!(
+        lowercase_id != uppercase_id,
+        "generated identifiers vary by case"
+    );
 }
 
 #[kani::proof]
@@ -128,7 +134,12 @@ fn public_normalizer_maps_bounded_cur_aliases_to_inventory_scopes() {
     let family = variant % 5;
     let unverified: bool = kani::any();
     let (label, region, id, expected_scope) = match family {
-        0 => (if unverified { "EC2x" } else { "EC2" }, REGION, "i-1", "ec2"),
+        0 => (
+            if unverified { "EC2x" } else { "EC2" },
+            REGION,
+            "i-1",
+            "ec2",
+        ),
         1 => (
             if unverified {
                 "Amazon CloudFrontx"
@@ -140,7 +151,11 @@ fn public_normalizer_maps_bounded_cur_aliases_to_inventory_scopes() {
             "cloudfront",
         ),
         2 => (
-            if unverified { "AmazonRoute53x" } else { "AmazonRoute53" },
+            if unverified {
+                "AmazonRoute53x"
+            } else {
+                "AmazonRoute53"
+            },
             "global",
             "/hostedzone/Z1D633PJN98FT9",
             "route-53",
@@ -175,13 +190,22 @@ fn public_normalizer_maps_bounded_cur_aliases_to_inventory_scopes() {
     kani::cover!(family == 0 && !unverified, "EC2 alias matches");
     kani::cover!(family == 0 && unverified, "EC2 near-neighbor is rejected");
     kani::cover!(family == 1 && !unverified, "CloudFront alias matches");
-    kani::cover!(family == 1 && unverified, "CloudFront near-neighbor is rejected");
+    kani::cover!(
+        family == 1 && unverified,
+        "CloudFront near-neighbor is rejected"
+    );
     kani::cover!(family == 2 && !unverified, "Route 53 alias matches");
-    kani::cover!(family == 2 && unverified, "Route 53 near-neighbor is rejected");
+    kani::cover!(
+        family == 2 && unverified,
+        "Route 53 near-neighbor is rejected"
+    );
     kani::cover!(family == 3 && !unverified, "ELB ARN verifies the V2 scope");
     kani::cover!(family == 3 && unverified, "ELB name alone is ambiguous");
     kani::cover!(family == 4 && !unverified, "AmazonES maps to OpenSearch");
-    kani::cover!(family == 4 && unverified, "unknown OpenSearch near-neighbor is rejected");
+    kani::cover!(
+        family == 4 && unverified,
+        "unknown OpenSearch near-neighbor is rejected"
+    );
 }
 
 #[kani::proof]
@@ -298,8 +322,7 @@ fn public_normalizer_checks_scoped_truststore_elb_v2_arns() {
 #[kani::proof]
 #[kani::unwind(256)]
 fn public_normalizer_checks_scoped_listener_and_rule_elb_v2_arns() {
-    let listener_arn =
-        "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/Example/50dc6c495c0c9188/2aa3c4d5e6f78901";
+    let listener_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/Example/50dc6c495c0c9188/2aa3c4d5e6f78901";
     let listener = normalize_cur_resource_identity(ACCOUNT, REGION, "AWSELB", Some(listener_arn));
     assert_scoped_match(
         &listener,
@@ -313,8 +336,7 @@ fn public_normalizer_checks_scoped_listener_and_rule_elb_v2_arns() {
         "scoped listener ARN matches ELB V2"
     );
 
-    let invalid_listener_arn =
-        "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/Example/50dc6c495c0c9188/2aa3c4d5e6f7890";
+    let invalid_listener_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/Example/50dc6c495c0c9188/2aa3c4d5e6f7890";
     let invalid_listener =
         normalize_cur_resource_identity(ACCOUNT, REGION, "AWSELB", Some(invalid_listener_arn));
     assert_eq!(
@@ -329,8 +351,7 @@ fn public_normalizer_checks_scoped_listener_and_rule_elb_v2_arns() {
         "listener ARN with a short listener ID is rejected"
     );
 
-    let rule_arn =
-        "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/Example/50dc6c495c0c9188/2aa3c4d5e6f78901/1";
+    let rule_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/Example/50dc6c495c0c9188/2aa3c4d5e6f78901/1";
     let rule = normalize_cur_resource_identity(ACCOUNT, REGION, "AWSELB", Some(rule_arn));
     assert_scoped_match(
         &rule,
@@ -344,8 +365,7 @@ fn public_normalizer_checks_scoped_listener_and_rule_elb_v2_arns() {
         "scoped listener-rule ARN matches ELB V2"
     );
 
-    let invalid_rule_arn =
-        "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/Example/50dc6c495c0c9188/2aa3c4d5e6f78901";
+    let invalid_rule_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/Example/50dc6c495c0c9188/2aa3c4d5e6f78901";
     let invalid_rule =
         normalize_cur_resource_identity(ACCOUNT, REGION, "AWSELB", Some(invalid_rule_arn));
     assert_eq!(
@@ -421,9 +441,15 @@ fn public_normalizer_selects_bounded_nlb_alb_rule_aliases() {
     kani::cover!(selected == 1, "NLB defaultx near alias is rejected");
     kani::cover!(selected == 2, "exact ALB default rule matches");
     kani::cover!(selected == 3, "ALB 1x near alias is rejected");
-    kani::cover!(selected == 4, "NLB sixteen-digit hexadecimal rule ID matches");
+    kani::cover!(
+        selected == 4,
+        "NLB sixteen-digit hexadecimal rule ID matches"
+    );
     kani::cover!(selected == 5, "NLB nonhexadecimal rule suffix is rejected");
-    kani::cover!(selected == 6, "ALB sixteen-digit hexadecimal rule ID matches");
+    kani::cover!(
+        selected == 6,
+        "ALB sixteen-digit hexadecimal rule ID matches"
+    );
     kani::cover!(selected == 7, "ALB nonhexadecimal rule suffix is rejected");
 }
 
@@ -461,12 +487,27 @@ fn public_normalizer_checks_regionless_rds_global_clusters() {
     let identity = normalize_cur_resource_identity(ACCOUNT, REGION, "AmazonRDS", Some(id));
     let (matched, rejected) = assert_scoped_omission(&identity, "rds", id, case == 0);
 
-    kani::cover!(case == 0 && matched, "named global cluster keeps the billed region");
-    kani::cover!(case == 1 && rejected, "empty global cluster name is rejected");
-    kani::cover!(case == 2 && rejected, "blank global cluster name is rejected");
+    kani::cover!(
+        case == 0 && matched,
+        "named global cluster keeps the billed region"
+    );
+    kani::cover!(
+        case == 1 && rejected,
+        "empty global cluster name is rejected"
+    );
+    kani::cover!(
+        case == 2 && rejected,
+        "blank global cluster name is rejected"
+    );
     kani::cover!(case == 3 && rejected, "regionless RDS DB is rejected");
-    kani::cover!(case == 4 && rejected, "global cluster with the wrong owner is rejected");
-    kani::cover!(case == 5 && rejected, "global cluster in the wrong partition is rejected");
+    kani::cover!(
+        case == 4 && rejected,
+        "global cluster with the wrong owner is rejected"
+    );
+    kani::cover!(
+        case == 5 && rejected,
+        "global cluster in the wrong partition is rejected"
+    );
 }
 
 #[kani::proof]
@@ -494,10 +535,22 @@ fn public_normalizer_checks_tenant_snapshot_segmentation() {
     let replay = normalize_cur_resource_identity(ACCOUNT, REGION, "AmazonRDS", Some(valid_arn));
     assert_eq!(replay, valid);
 
-    kani::cover!(case == 0, "tenant snapshot without a tenant ID is rejected after success");
-    kani::cover!(case == 1, "tenant snapshot with an extra segment is rejected after success");
-    kani::cover!(case == 2, "tenant snapshot with an empty database name is rejected after success");
-    kani::cover!(case == 3, "tenant snapshot with an empty tenant ID is rejected after success");
+    kani::cover!(
+        case == 0,
+        "tenant snapshot without a tenant ID is rejected after success"
+    );
+    kani::cover!(
+        case == 1,
+        "tenant snapshot with an extra segment is rejected after success"
+    );
+    kani::cover!(
+        case == 2,
+        "tenant snapshot with an empty database name is rejected after success"
+    );
+    kani::cover!(
+        case == 3,
+        "tenant snapshot with an empty tenant ID is rejected after success"
+    );
 }
 
 #[kani::proof]
@@ -516,11 +569,23 @@ fn public_normalizer_checks_accountless_ec2_images_and_snapshots() {
     let (matched, rejected) = assert_scoped_omission(&identity, "ec2", id, case < 2);
 
     kani::cover!(case == 0 && matched, "named image keeps the billed account");
-    kani::cover!(case == 1 && matched, "named snapshot keeps the billed account");
-    kani::cover!(case == 2 && rejected, "accountless image without an ID is rejected");
-    kani::cover!(case == 3 && rejected, "accountless snapshot without an ID is rejected");
+    kani::cover!(
+        case == 1 && matched,
+        "named snapshot keeps the billed account"
+    );
+    kani::cover!(
+        case == 2 && rejected,
+        "accountless image without an ID is rejected"
+    );
+    kani::cover!(
+        case == 3 && rejected,
+        "accountless snapshot without an ID is rejected"
+    );
     kani::cover!(case == 4 && rejected, "accountless instance is rejected");
-    kani::cover!(case == 5 && rejected, "accountless image in another region is rejected");
+    kani::cover!(
+        case == 5 && rejected,
+        "accountless image in another region is rejected"
+    );
 }
 
 #[kani::proof]
@@ -537,11 +602,26 @@ fn public_normalizer_checks_unscoped_s3_buckets_and_objects() {
     let identity = normalize_cur_resource_identity(ACCOUNT, REGION, "AmazonS3", Some(id));
     let (matched, rejected) = assert_scoped_omission(&identity, "s3", id, case < 2);
 
-    kani::cover!(case == 0 && matched, "unscoped bucket keeps the billed scope");
-    kani::cover!(case == 1 && matched, "unscoped object keeps the billed scope");
-    kani::cover!(case == 2 && rejected, "unscoped object without a bucket is rejected");
-    kani::cover!(case == 3 && rejected, "unscoped Storage Lens ARN is rejected");
-    kani::cover!(case == 4 && rejected, "regional S3 object without an account is rejected");
+    kani::cover!(
+        case == 0 && matched,
+        "unscoped bucket keeps the billed scope"
+    );
+    kani::cover!(
+        case == 1 && matched,
+        "unscoped object keeps the billed scope"
+    );
+    kani::cover!(
+        case == 2 && rejected,
+        "unscoped object without a bucket is rejected"
+    );
+    kani::cover!(
+        case == 3 && rejected,
+        "unscoped Storage Lens ARN is rejected"
+    );
+    kani::cover!(
+        case == 4 && rejected,
+        "regional S3 object without an account is rejected"
+    );
 }
 
 #[kani::proof]
@@ -558,26 +638,42 @@ fn public_normalizer_checks_regionless_s3_access_points() {
     let identity = normalize_cur_resource_identity(ACCOUNT, REGION, "AmazonS3", Some(id));
     let (matched, rejected) = assert_scoped_omission(&identity, "s3", id, case < 2);
 
-    kani::cover!(case == 0 && matched, "slash-form MRAP keeps the billed region");
-    kani::cover!(case == 1 && matched, "colon-form MRAP keeps the billed region");
-    kani::cover!(case == 2 && rejected, "regionless non-MRAP access point is rejected");
-    kani::cover!(case == 3 && rejected, "regionless MRAP without a name is rejected");
-    kani::cover!(case == 4 && rejected, "regionless MRAP without an owner is rejected");
+    kani::cover!(
+        case == 0 && matched,
+        "slash-form MRAP keeps the billed region"
+    );
+    kani::cover!(
+        case == 1 && matched,
+        "colon-form MRAP keeps the billed region"
+    );
+    kani::cover!(
+        case == 2 && rejected,
+        "regionless non-MRAP access point is rejected"
+    );
+    kani::cover!(
+        case == 3 && rejected,
+        "regionless MRAP without a name is rejected"
+    );
+    kani::cover!(
+        case == 4 && rejected,
+        "regionless MRAP without an owner is rejected"
+    );
 }
 
 #[kani::proof]
 #[kani::unwind(128)]
 fn public_normalizer_checks_scoped_s3express_access_points() {
     let case = kani::any::<u8>() % 8;
-    let valid_arn =
-        "arn:aws:s3express:us-east-1:123456789012:accesspoint/example--use1-az4--xa-s3";
+    let valid_arn = "arn:aws:s3express:us-east-1:123456789012:accesspoint/example--use1-az4--xa-s3";
     let invalid_arn = match case {
         0 => "arn:aws:s3express:us-east-1:210987654321:accesspoint/example--use1-az4--xa-s3",
         1 => "arn:aws:s3express:us-west-2:123456789012:accesspoint/example--use1-az4--xa-s3",
         2 => "arn:aws:s3express:us-east-1::accesspoint/example--use1-az4--xa-s3",
         3 => "arn:aws:s3express::123456789012:accesspoint/example--use1-az4--xa-s3",
         4 => "arn:aws:s3express:us-east-1:123456789012:accesspoint/",
-        5 => "arn:aws:s3express:us-east-1:123456789012:accesspoint/example--use1-az4--xa-s3/object/key",
+        5 => {
+            "arn:aws:s3express:us-east-1:123456789012:accesspoint/example--use1-az4--xa-s3/object/key"
+        }
         6 => "arn:aws:s3express:us-east-1:123456789012:accesspoint/example--use1-az4--xa-s3:extra",
         _ => "arn:aws:s3express:us-east-1:123456789012:other/example",
     };
@@ -594,14 +690,38 @@ fn public_normalizer_checks_scoped_s3express_access_points() {
     let replay = normalize_cur_resource_identity(ACCOUNT, REGION, "AmazonS3", Some(valid_arn));
     assert_eq!(replay, valid);
 
-    kani::cover!(case == 0, "S3 Express access point with a different account is rejected");
-    kani::cover!(case == 1, "S3 Express access point with a different region is rejected");
-    kani::cover!(case == 2, "S3 Express access point without an account is rejected");
-    kani::cover!(case == 3, "S3 Express access point without a region is rejected");
-    kani::cover!(case == 4, "S3 Express access point without a name is rejected");
-    kani::cover!(case == 5, "S3 Express access point with an object path is rejected");
-    kani::cover!(case == 6, "S3 Express access point with an extra segment is rejected");
-    kani::cover!(case == 7, "S3 Express non-access-point resource is rejected");
+    kani::cover!(
+        case == 0,
+        "S3 Express access point with a different account is rejected"
+    );
+    kani::cover!(
+        case == 1,
+        "S3 Express access point with a different region is rejected"
+    );
+    kani::cover!(
+        case == 2,
+        "S3 Express access point without an account is rejected"
+    );
+    kani::cover!(
+        case == 3,
+        "S3 Express access point without a region is rejected"
+    );
+    kani::cover!(
+        case == 4,
+        "S3 Express access point without a name is rejected"
+    );
+    kani::cover!(
+        case == 5,
+        "S3 Express access point with an object path is rejected"
+    );
+    kani::cover!(
+        case == 6,
+        "S3 Express access point with an extra segment is rejected"
+    );
+    kani::cover!(
+        case == 7,
+        "S3 Express non-access-point resource is rejected"
+    );
 }
 
 #[kani::proof]
@@ -701,25 +821,76 @@ fn public_normalizer_checks_s3express_directory_bucket_name_grammar() {
         );
     }
 
-    kani::cover!(case == 0 && expect_match, "standard availability-zone ID is accepted");
-    kani::cover!(case == 1 && expect_match, "multi-digit availability-zone ID is accepted");
-    kani::cover!(case == 2 && expect_match, "local-zone ID and interior double hyphen are accepted");
-    kani::cover!(case == 3 && expect_match, "three-character base is accepted");
+    kani::cover!(
+        case == 0 && expect_match,
+        "standard availability-zone ID is accepted"
+    );
+    kani::cover!(
+        case == 1 && expect_match,
+        "multi-digit availability-zone ID is accepted"
+    );
+    kani::cover!(
+        case == 2 && expect_match,
+        "local-zone ID and interior double hyphen are accepted"
+    );
+    kani::cover!(
+        case == 3 && expect_match,
+        "three-character base is accepted"
+    );
     kani::cover!(case == 4 && expect_match, "50-character base is accepted");
-    kani::cover!(case == 5 && !expect_match, "old unzoned access-point name is rejected");
-    kani::cover!(case == 6 && !expect_match, "incorrect xa-s3 suffix is rejected");
+    kani::cover!(
+        case == 5 && !expect_match,
+        "old unzoned access-point name is rejected"
+    );
+    kani::cover!(
+        case == 6 && !expect_match,
+        "incorrect xa-s3 suffix is rejected"
+    );
     kani::cover!(case == 7 && !expect_match, "two-character base is rejected");
     kani::cover!(case == 8 && !expect_match, "51-character base is rejected");
     kani::cover!(case == 9 && !expect_match, "uppercase base is rejected");
-    kani::cover!(case == 10 && !expect_match, "leading hyphen in base is rejected");
-    kani::cover!(case == 11 && !expect_match, "trailing hyphen in base is rejected");
-    kani::cover!(case == 12 && !expect_match, "non-alphanumeric base character is rejected");
-    kani::cover!(case == 13 && !expect_match, "zone ID without digits is rejected");
-    kani::cover!(case == 14 && !expect_match, "zone ID with zero digits is rejected");
-    kani::cover!(case == 15 && !expect_match, "missing xa-s3 suffix is rejected");
-    kani::cover!(case == 16 && !expect_match, "malformed zone separator is rejected");
-    kani::cover!(case == 17 && !expect_match, "zone without region prefix is rejected");
-    kani::cover!(case == 18 && !expect_match, "zone with a nondigit AZ ending is rejected");
-    kani::cover!(case == 19 && expect_match, "single interior hyphen in base is accepted");
-    kani::cover!(case == 20 && expect_match, "numeric-leading base is accepted");
+    kani::cover!(
+        case == 10 && !expect_match,
+        "leading hyphen in base is rejected"
+    );
+    kani::cover!(
+        case == 11 && !expect_match,
+        "trailing hyphen in base is rejected"
+    );
+    kani::cover!(
+        case == 12 && !expect_match,
+        "non-alphanumeric base character is rejected"
+    );
+    kani::cover!(
+        case == 13 && !expect_match,
+        "zone ID without digits is rejected"
+    );
+    kani::cover!(
+        case == 14 && !expect_match,
+        "zone ID with zero digits is rejected"
+    );
+    kani::cover!(
+        case == 15 && !expect_match,
+        "missing xa-s3 suffix is rejected"
+    );
+    kani::cover!(
+        case == 16 && !expect_match,
+        "malformed zone separator is rejected"
+    );
+    kani::cover!(
+        case == 17 && !expect_match,
+        "zone without region prefix is rejected"
+    );
+    kani::cover!(
+        case == 18 && !expect_match,
+        "zone with a nondigit AZ ending is rejected"
+    );
+    kani::cover!(
+        case == 19 && expect_match,
+        "single interior hyphen in base is accepted"
+    );
+    kani::cover!(
+        case == 20 && expect_match,
+        "numeric-leading base is accepted"
+    );
 }

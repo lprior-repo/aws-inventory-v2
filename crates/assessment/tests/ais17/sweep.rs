@@ -43,8 +43,8 @@ fn snapshot_reader_binds_equal_time_dedicated_precedence_to_sweep_identity() -> 
 
     let same_sweep_snapshot = read_snapshot(&same_sweep_file)?;
     let same_sweep = sweep_history(&same_sweep_snapshot)?;
-    let same_sweep_result = listing_snapshot
-        .reconcile_tag_histories(&listing, Some(&same_sweep))?;
+    let same_sweep_result =
+        listing_snapshot.reconcile_tag_histories(&listing, Some(&same_sweep))?;
     assert_published(
         &same_sweep_result,
         &resource,
@@ -53,8 +53,8 @@ fn snapshot_reader_binds_equal_time_dedicated_precedence_to_sweep_identity() -> 
     )?;
     let earlier_same_sweep_snapshot = read_snapshot(&earlier_same_sweep_file)?;
     let earlier_same_sweep = sweep_history(&earlier_same_sweep_snapshot)?;
-    let earlier_result = listing_snapshot
-        .reconcile_tag_histories(&listing, Some(&earlier_same_sweep))?;
+    let earlier_result =
+        listing_snapshot.reconcile_tag_histories(&listing, Some(&earlier_same_sweep))?;
     assert_published(
         &earlier_result,
         &resource,
@@ -82,13 +82,7 @@ fn snapshot_reader_binds_equal_time_dedicated_precedence_to_sweep_identity() -> 
         &[("team", "newer-time")],
     )?;
 
-    let empty_file = snapshot_file(
-        &resource,
-        TagSource::Dedicated,
-        100,
-        "sweep-current",
-        &[],
-    )?;
+    let empty_file = snapshot_file(&resource, TagSource::Dedicated, 100, "sweep-current", &[])?;
     let empty_snapshot = read_snapshot(&empty_file)?;
     let empty = sweep_history(&empty_snapshot)?;
     let empty_result = listing_snapshot.reconcile_tag_histories(&listing, Some(&empty))?;

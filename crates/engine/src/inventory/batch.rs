@@ -103,14 +103,24 @@ impl BatchCounts {
             super::work::keep_interval(keep)?;
         }
         let mut next = *self;
-        let tags = item.page.tags.iter()
+        let tags = item
+            .page
+            .tags
+            .iter()
             .try_fold(0_usize, |count, tags| add(count, tags.tags().len()))?;
         let additions = [
-            item.page.observations.len(), item.page.edges.len(),
-            item.page.unresolved.len(), item.page.tags.len(), tags,
+            item.page.observations.len(),
+            item.page.edges.len(),
+            item.page.unresolved.len(),
+            item.page.tags.len(),
+            tags,
             item.page.children.len(),
         ];
-        next.add_counts(additions, item.payload_bytes_with_expected_children(expected_children)?, true)?;
+        next.add_counts(
+            additions,
+            item.payload_bytes_with_expected_children(expected_children)?,
+            true,
+        )?;
         *self = next;
         Ok(())
     }
@@ -120,9 +130,10 @@ impl BatchCounts {
     pub fn try_add_work(&mut self, item: &WorkCommit) -> Result<(), StoreError> {
         match item {
             WorkCommit::Page(item) => self.try_add(item),
-            WorkCommit::PageWithExpectedChildren { item, expected_children } => {
-                self.try_add_page_with_expected_children(item, expected_children)
-            }
+            WorkCommit::PageWithExpectedChildren {
+                item,
+                expected_children,
+            } => self.try_add_page_with_expected_children(item, expected_children),
             WorkCommit::Finish(item) => {
                 item.validate()?;
                 self.add_counts([0; 6], item.payload_bytes()?, false)
@@ -193,7 +204,9 @@ pub(in crate::inventory) fn validate_expected_children(
     expected_children: &[inventory_core::inventory::ScopeKey],
 ) -> Result<(), StoreError> {
     if expected_children.len() > 10_000 || page.children.len() > 10_000 {
-        return Err(StoreError::Invalid("expected child scope count exceeds bound"));
+        return Err(StoreError::Invalid(
+            "expected child scope count exceeds bound",
+        ));
     }
     if expected_children.iter().any(|scope| {
         scope.account() != page.lease.scope().account()
@@ -201,17 +214,20 @@ pub(in crate::inventory) fn validate_expected_children(
                 parent.account != *scope.account() || parent.region != *scope.region()
             })
     }) {
-        return Err(StoreError::Invalid("expected child scope has invalid parent identity"));
+        return Err(StoreError::Invalid(
+            "expected child scope has invalid parent identity",
+        ));
     }
     let expected: std::collections::BTreeSet<_> = expected_children.iter().collect();
-    let emitted: std::collections::BTreeSet<_> = page.children.iter()
-        .map(|child| child.scope())
-        .collect();
+    let emitted: std::collections::BTreeSet<_> =
+        page.children.iter().map(|child| child.scope()).collect();
     if expected.len() != expected_children.len()
         || emitted.len() != page.children.len()
         || expected != emitted
     {
-        return Err(StoreError::Invalid("expected child scopes differ from admitted child scopes"));
+        return Err(StoreError::Invalid(
+            "expected child scopes differ from admitted child scopes",
+        ));
     }
     Ok(())
 }

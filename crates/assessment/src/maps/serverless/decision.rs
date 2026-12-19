@@ -127,9 +127,6 @@ verus! {
     }
 }
 
-#[cfg(kani)]
-mod proofs;
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(flux, flux::refined_by(code: int))]
@@ -447,4 +444,3 @@ verus! {
     }
 
 }
-

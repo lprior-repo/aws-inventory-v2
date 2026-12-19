@@ -1,5 +1,6 @@
 use inventory_assessment::evidence::edge::{
-    EdgeIndex, EdgeIndexError, NeighborhoodDecision, ReferenceState, ScopeCompleteness, ScopeEvidence, ScopeState,
+    EdgeIndex, EdgeIndexError, NeighborhoodDecision, ReferenceState, ScopeCompleteness,
+    ScopeEvidence, ScopeState,
 };
 use inventory_assessment::snapshot::s01::{
     SectionCodec, SectionDirectory, SectionFrame, SectionKind,
@@ -8,9 +9,9 @@ use inventory_assessment::snapshot::s05::{
     CodecError, Endpoint, EndpointEvidence, EndpointEvidenceSet, MAX_CANDIDATES,
     MAX_SECTION_ENTRIES, Reference, ReferenceOutcome, Resolution,
 };
+use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{EdgeSource, Observation, ScopeOutcome};
-use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::record::{Exclusions, FieldId, KeyRef, RecordBuilder, ValueRef};
 use sha2::{Digest, Sha256};
 use std::error::Error;
@@ -289,7 +290,10 @@ fn partial_and_unbound_target_scopes_are_never_isolated() -> TestResult {
     )?;
     let accepted = accepted_index.neighborhood(target);
     assert_eq!(accepted.scope_state(), ScopeState::Incomplete);
-    assert_eq!(accepted.decision(), NeighborhoodDecision::ReferenceClaimsObserved);
+    assert_eq!(
+        accepted.decision(),
+        NeighborhoodDecision::ReferenceClaimsObserved
+    );
 
     let partial_outcomes = [ScopeOutcome::Complete, ScopeOutcome::Partial];
     let partial_scope = ScopeEvidence::new(target, 2, &partial_outcomes, &source)?;
@@ -300,7 +304,10 @@ fn partial_and_unbound_target_scopes_are_never_isolated() -> TestResult {
     let rejected = rejected_index.neighborhood(target);
     assert_eq!(rejected.scope_state(), ScopeState::Incomplete);
     assert_eq!(rejected.scope_outcomes(), Some(partial_outcomes.as_slice()));
-    assert_eq!(rejected.decision(), NeighborhoodDecision::ReferenceClaimsObserved);
+    assert_eq!(
+        rejected.decision(),
+        NeighborhoodDecision::ReferenceClaimsObserved
+    );
     assert_ne!(rejected.decision(), NeighborhoodDecision::Isolated);
     Ok(())
 }
@@ -327,7 +334,8 @@ fn unrelated_and_mismatched_scopes_stay_indeterminate() -> TestResult {
     assert_eq!(unrelated.scope_state(), ScopeState::Incomplete);
     assert_eq!(unrelated.decision(), NeighborhoodDecision::Indeterminate);
 
-    let mismatched_scope = ScopeEvidence::new(other_scope_endpoint, 1, &outcomes, &unrelated_source)?;
+    let mismatched_scope =
+        ScopeEvidence::new(other_scope_endpoint, 1, &outcomes, &unrelated_source)?;
     let mismatched_index = EdgeIndex::build_with_scope_evidence(
         std::slice::from_ref(&unrelated_source),
         std::slice::from_ref(&mismatched_scope),

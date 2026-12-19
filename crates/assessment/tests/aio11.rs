@@ -42,12 +42,24 @@ fn expiry_is_flagged_at_the_inclusive_horizon_boundary_but_not_one_millisecond_b
     )
     .expect("valid adjacent assessment");
 
-    assert_eq!(at_boundary.conclusion(), CertificateHorizonConclusion::Findings);
-    let boundary_flag = at_boundary.flagged().first().expect("boundary expiry is flagged");
-    assert_eq!(boundary_flag.certificate().certificate_id(), "cert-boundary");
+    assert_eq!(
+        at_boundary.conclusion(),
+        CertificateHorizonConclusion::Findings
+    );
+    let boundary_flag = at_boundary
+        .flagged()
+        .first()
+        .expect("boundary expiry is flagged");
+    assert_eq!(
+        boundary_flag.certificate().certificate_id(),
+        "cert-boundary"
+    );
     assert_eq!(boundary_flag.remaining_millis(), 125);
     assert!(at_boundary.unknown().is_empty());
-    assert_eq!(adjacent_horizon.conclusion(), CertificateHorizonConclusion::Clear);
+    assert_eq!(
+        adjacent_horizon.conclusion(),
+        CertificateHorizonConclusion::Clear
+    );
     assert!(adjacent_horizon.flagged().is_empty());
     assert!(adjacent_horizon.unknown().is_empty());
 }
@@ -107,18 +119,30 @@ fn unknown_expiry_after_success_is_unknown_and_a_later_valid_assessment_recovers
     )
     .expect("valid assessment recovers after unknown evidence");
 
-    assert_eq!(accepted.conclusion(), CertificateHorizonConclusion::Findings);
+    assert_eq!(
+        accepted.conclusion(),
+        CertificateHorizonConclusion::Findings
+    );
     assert_eq!(accepted.coverage(), ScopeOutcome::Complete);
     let accepted_flag = accepted.flagged().first().expect("known expiry is flagged");
     assert_eq!(accepted_flag.certificate().certificate_id(), "cert-known");
     assert_eq!(accepted_flag.remaining_millis(), 125);
     assert_eq!(adverse.conclusion(), CertificateHorizonConclusion::Unknown);
     assert!(adverse.flagged().is_empty());
-    let unknown = adverse.unknown().first().expect("unknown expiry is retained");
+    let unknown = adverse
+        .unknown()
+        .first()
+        .expect("unknown expiry is retained");
     assert_eq!(unknown.certificate_id(), "cert-unknown");
-    assert_eq!(recovered.conclusion(), CertificateHorizonConclusion::Findings);
+    assert_eq!(
+        recovered.conclusion(),
+        CertificateHorizonConclusion::Findings
+    );
     assert_eq!(recovered.coverage(), ScopeOutcome::Complete);
-    let recovered_flag = recovered.flagged().first().expect("known expiry is flagged again");
+    let recovered_flag = recovered
+        .flagged()
+        .first()
+        .expect("known expiry is flagged again");
     assert_eq!(recovered_flag.certificate().certificate_id(), "cert-known");
     assert_eq!(recovered_flag.remaining_millis(), 125);
     assert!(recovered.unknown().is_empty());
@@ -136,7 +160,10 @@ fn partial_coverage_without_flags_cannot_conclude_clear() {
     .expect("partial coverage is represented");
 
     assert_eq!(assessment.coverage(), ScopeOutcome::Partial);
-    assert_eq!(assessment.conclusion(), CertificateHorizonConclusion::Unknown);
+    assert_eq!(
+        assessment.conclusion(),
+        CertificateHorizonConclusion::Unknown
+    );
     assert!(assessment.flagged().is_empty());
     assert!(assessment.unknown().is_empty());
 }
@@ -155,13 +182,22 @@ fn mixed_expiry_list_preserves_findings_and_unknown_evidence() {
     )
     .expect("valid mixed-list assessment");
 
-    assert_eq!(assessment.conclusion(), CertificateHorizonConclusion::Unknown);
+    assert_eq!(
+        assessment.conclusion(),
+        CertificateHorizonConclusion::Unknown
+    );
     assert_eq!(assessment.flagged().len(), 1);
-    let flag = assessment.flagged().first().expect("known expiry is flagged");
+    let flag = assessment
+        .flagged()
+        .first()
+        .expect("known expiry is flagged");
     assert_eq!(flag.certificate().certificate_id(), "cert-flagged");
     assert_eq!(flag.remaining_millis(), 125);
     assert_eq!(assessment.unknown().len(), 1);
-    let unknown = assessment.unknown().first().expect("unknown expiry is retained");
+    let unknown = assessment
+        .unknown()
+        .first()
+        .expect("unknown expiry is retained");
     assert_eq!(unknown.certificate_id(), "cert-unknown");
 }
 
@@ -176,8 +212,14 @@ fn maximum_i64_horizon_accepts_a_known_future_expiry_with_exact_remaining_durati
     )
     .expect("maximum horizon is valid");
 
-    assert_eq!(assessment.conclusion(), CertificateHorizonConclusion::Findings);
-    let flag = assessment.flagged().first().expect("future expiry is flagged");
+    assert_eq!(
+        assessment.conclusion(),
+        CertificateHorizonConclusion::Findings
+    );
+    let flag = assessment
+        .flagged()
+        .first()
+        .expect("future expiry is flagged");
     assert_eq!(flag.certificate().certificate_id(), "cert-max-horizon");
     assert_eq!(flag.remaining_millis(), 1_933_156_800_125);
     assert!(assessment.unknown().is_empty());

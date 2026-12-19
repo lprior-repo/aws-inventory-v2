@@ -1,10 +1,8 @@
 #[path = "aih01/support.rs"]
 mod support;
 
-use inventory_assessment::history::h01::{Change, Completeness, Comparability};
-use inventory_assessment::history::h04::{
-    RelationshipChange, compare_relationship_revisions,
-};
+use inventory_assessment::history::h01::{Change, Comparability, Completeness};
+use inventory_assessment::history::h04::{RelationshipChange, compare_relationship_revisions};
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
 use inventory_core::inventory::{
     Edge, EdgeSource, Observation, ReferenceComponent, ReferenceTarget, ResourceId, ScopeOutcome,
@@ -33,8 +31,14 @@ impl Fixture {
     }
 
     fn edge(&self, from: usize, to: usize) -> Result<Edge, Box<dyn std::error::Error>> {
-        let from = self.observations.get(from).ok_or("source observation index out of range")?;
-        let to = self.observations.get(to).ok_or("target observation index out of range")?;
+        let from = self
+            .observations
+            .get(from)
+            .ok_or("source observation index out of range")?;
+        let to = self
+            .observations
+            .get(to)
+            .ok_or("target observation index out of range")?;
         Ok(Edge {
             from: from.key().clone(),
             to: to.key().clone(),
@@ -91,7 +95,10 @@ impl Fixture {
         for plan in self.catalog.plans() {
             if plan.effective_emission(None)
                 == inventory_core::catalog::runtime::Emission::EmitMetadata
-                && plan.resource_emissions().iter().any(|emission| emission.emits_kind(source_kind))
+                && plan
+                    .resource_emissions()
+                    .iter()
+                    .any(|emission| emission.emits_kind(source_kind))
                 && plan.branches().is_empty()
             {
                 let candidate = inventory_core::inventory::ScopeKey::new(
@@ -261,7 +268,8 @@ fn relationship_history_rejects_input_budget_exhaustion() -> TestResult {
     let snapshots = [first, second];
     let reference_count = 131_073;
     let mut unresolved = Vec::new();
-    unresolved.try_reserve_exact(reference_count)
+    unresolved
+        .try_reserve_exact(reference_count)
         .map_err(|error| format!("could not reserve bounded test evidence: {error}"))?;
     let edge = fixture.edge(0, 1)?;
     std::iter::repeat_with(|| fixture.unresolved(&edge, "AWS::EC2::NetworkInterface", "target"))
@@ -286,15 +294,36 @@ fn relationship_history_caller_preserves_adverse_evidence_between_revisions() ->
     let empty_edges: [Edge; 0] = [];
     let present_edges = [edge.clone()];
     let absent = fixture.snapshot(&empty_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let present = fixture.snapshot(&present_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let absent_again = fixture.snapshot(&empty_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let absent_clean = fixture.snapshot(&empty_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let present_again = fixture.snapshot(&present_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let repeated_present = fixture.snapshot(&present_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let present = fixture.snapshot(
+        &present_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
+    let absent_again =
+        fixture.snapshot(&empty_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let absent_clean =
+        fixture.snapshot(&empty_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let present_again = fixture.snapshot(
+        &present_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
+    let repeated_present = fixture.snapshot(
+        &present_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let candidate = fixture.unresolved(&edge, "AWS::EC2::NetworkInterface", "target")?;
     let empty_refs: [UnresolvedReference; 0] = [];
     let candidate_refs = [candidate];
-    let revisions = [absent, present, absent_again, absent_clean, present_again, repeated_present];
+    let revisions = [
+        absent,
+        present,
+        absent_again,
+        absent_clean,
+        present_again,
+        repeated_present,
+    ];
     let unresolved = [
         empty_refs.as_slice(),
         empty_refs.as_slice(),
@@ -311,7 +340,10 @@ fn relationship_history_caller_preserves_adverse_evidence_between_revisions() ->
     };
     let accepted = only_change(added_pair)?;
     assert_eq!(accepted.change, Change::Added(edge.clone()));
-    assert_eq!(only_change(adverse)?.change, Change::UncertainRemoval(edge.clone()));
+    assert_eq!(
+        only_change(adverse)?.change,
+        Change::UncertainRemoval(edge.clone())
+    );
     assert_eq!(adverse.head_unresolved.len(), 1);
     assert!(adverse_cleared.edges.is_empty());
     assert_eq!(adverse_cleared.base_unresolved.len(), 1);
@@ -332,17 +364,27 @@ fn relationship_history_rejects_late_incompatible_pair_atomically_and_recovers()
     let present_edges = [edge.clone()];
     let duplicate_edges = [edge.clone(), edge.clone()];
     let absent = fixture.snapshot(&empty_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let present = fixture.snapshot(&present_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let duplicate = fixture.snapshot(&duplicate_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let present = fixture.snapshot(
+        &present_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
+    let duplicate = fixture.snapshot(
+        &duplicate_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let invalid_history = [absent.clone(), present.clone(), duplicate];
     let unresolved = [Vec::new(), Vec::new(), Vec::new()];
 
     assert!(matches!(
         fixture.compare_history(&invalid_history, &unresolved),
-        Err(inventory_assessment::history::h04::RelationshipHistoryError::IncompatiblePair {
-            base_index: 1,
-            reason: inventory_assessment::history::h01::IdentityMismatch::DuplicateStableId,
-        })
+        Err(
+            inventory_assessment::history::h04::RelationshipHistoryError::IncompatiblePair {
+                base_index: 1,
+                reason: inventory_assessment::history::h01::IdentityMismatch::DuplicateStableId,
+            }
+        )
     ));
 
     let valid_history = [absent, present.clone(), present];
@@ -378,7 +420,8 @@ fn comparison_rejects_duplicate_edges_without_stale_evidence_and_recovers() -> T
         ScopeOutcome::Complete,
         Completeness::Complete,
     )?;
-    let valid_head = fixture.snapshot(&empty_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let valid_head =
+        fixture.snapshot(&empty_edges, ScopeOutcome::Complete, Completeness::Complete)?;
     let invalid = fixture.compare(
         &invalid_base,
         &[fixture.unresolved(&edge, "AWS::EC2::NetworkInterface", "target")?],
@@ -396,7 +439,11 @@ fn comparison_rejects_duplicate_edges_without_stale_evidence_and_recovers() -> T
     assert!(invalid.head_unresolved.is_empty());
 
     let invalid_head_edges = [edge.clone(), edge.clone()];
-    let invalid_head = fixture.snapshot(&invalid_head_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let invalid_head = fixture.snapshot(
+        &invalid_head_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let invalid_head_result = fixture.compare(&valid_head, &[], &invalid_head, &[]);
     assert_eq!(
         invalid_head_result.comparability,
@@ -409,7 +456,11 @@ fn comparison_rejects_duplicate_edges_without_stale_evidence_and_recovers() -> T
     assert!(invalid_head_result.head_unresolved.is_empty());
 
     let present_edges = [edge.clone()];
-    let valid_base = fixture.snapshot(&present_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let valid_base = fixture.snapshot(
+        &present_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let recovered = fixture.compare(&valid_base, &[], &valid_head, &[]);
     assert_eq!(recovered.comparability, Comparability::Comparable);
     assert_eq!(only_change(&recovered)?.change, Change::Removed(edge));
@@ -421,7 +472,9 @@ fn unsupported_scope_snapshot<'a>(
     edges: &'a [Edge],
 ) -> Result<inventory_assessment::history::h01::Snapshot<'a>, Box<dyn std::error::Error>> {
     let mut snapshot = fixture.snapshot(edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    snapshot.scopes.insert(fixture.selected_scope.clone(), ScopeOutcome::Unsupported);
+    snapshot
+        .scopes
+        .insert(fixture.selected_scope.clone(), ScopeOutcome::Unsupported);
     Ok(snapshot)
 }
 
@@ -431,8 +484,16 @@ fn unsupported_scope_rejects_comparison_without_stale_evidence_and_recovers() ->
     let edge = fixture.edge(0, 1)?;
     let present_edges = [edge.clone()];
     let absent_edges: [Edge; 0] = [];
-    let valid_base = fixture.snapshot(&present_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let valid_head = fixture.snapshot(&absent_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let valid_base = fixture.snapshot(
+        &present_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
+    let valid_head = fixture.snapshot(
+        &absent_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let unsupported = unsupported_scope_snapshot(&fixture, &absent_edges)?;
     let rejected = fixture.compare(&valid_base, &[], &unsupported, &[]);
     assert_eq!(
@@ -483,13 +544,17 @@ fn assert_unresolved_evidence(
         candidate.target.candidate_kinds()
     );
     assert_eq!(evidence_component.mode, source_component.mode);
-    assert_eq!(evidence_component.path.as_slice(), source_component.path.as_ref());
+    assert_eq!(
+        evidence_component.path.as_slice(),
+        source_component.path.as_ref()
+    );
     assert_eq!(&evidence_component.value, &source_component.value);
     Ok(())
 }
 
 #[test]
-fn directional_reversal_is_removal_plus_addition_and_new_dependency_keeps_scope_proof() -> TestResult {
+fn directional_reversal_is_removal_plus_addition_and_new_dependency_keeps_scope_proof() -> TestResult
+{
     let fixture = Fixture::new()?;
     let forward = fixture.edge(0, 1)?;
     let reverse = fixture.edge(1, 0)?;
@@ -497,7 +562,11 @@ fn directional_reversal_is_removal_plus_addition_and_new_dependency_keeps_scope_
     let base_edges = [forward.clone()];
     let reversed_edges = [reverse.clone()];
     let base = fixture.snapshot(&base_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let reversed = fixture.snapshot(&reversed_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let reversed = fixture.snapshot(
+        &reversed_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
 
     let comparison = fixture.compare(&base, &[], &reversed, &[]);
     assert_eq!(comparison.comparability, Comparability::Comparable);
@@ -516,29 +585,40 @@ fn directional_reversal_is_removal_plus_addition_and_new_dependency_keeps_scope_
     let candidate = fixture.unresolved(&forward, "AWS::EC2::NetworkInterface", "target")?;
     let conservative_reversal =
         fixture.compare(&base, &[], &reversed, std::slice::from_ref(&candidate));
-    assert!(conservative_reversal.edges.iter().any(|change| {
-        change.change == Change::UncertainRemoval(forward.clone())
-    }));
-    assert!(conservative_reversal.edges.iter().any(|change| {
-        change.change == Change::Added(reverse.clone())
-    }));
+    assert!(
+        conservative_reversal
+            .edges
+            .iter()
+            .any(|change| { change.change == Change::UncertainRemoval(forward.clone()) })
+    );
+    assert!(
+        conservative_reversal
+            .edges
+            .iter()
+            .any(|change| { change.change == Change::Added(reverse.clone()) })
+    );
 
     let added = fixture.edge(0, 1)?;
     let empty = fixture.snapshot(&no_edges, ScopeOutcome::Complete, Completeness::Complete)?;
     let dependency = [added.clone()];
-    let with_dependency = fixture.snapshot(
-        &dependency,
-        ScopeOutcome::Complete,
-        Completeness::Complete,
-    )?;
+    let with_dependency =
+        fixture.snapshot(&dependency, ScopeOutcome::Complete, Completeness::Complete)?;
     let added_result = fixture.compare(&empty, &[], &with_dependency, &[]);
     assert_eq!(added_result.comparability, Comparability::Comparable);
     let change = only_change(&added_result)?;
     assert_eq!(change.change, Change::Added(added));
-    assert_eq!(change.evidence.base.edge_completeness, Completeness::Complete);
+    assert_eq!(
+        change.evidence.base.edge_completeness,
+        Completeness::Complete
+    );
     assert_eq!(change.evidence.base.source_scopes.len(), 1);
     assert_eq!(
-        change.evidence.base.source_scopes.first().map(|scope| scope.outcome),
+        change
+            .evidence
+            .base
+            .source_scopes
+            .first()
+            .map(|scope| scope.outcome),
         Some(ScopeOutcome::Complete)
     );
     assert!(change.evidence.head.edge_present);
@@ -550,8 +630,11 @@ fn relation_is_part_of_directed_edge_identity() -> TestResult {
     let fixture = Fixture::new()?;
     let original = fixture.edge(0, 1)?;
     let original_edges = [original.clone()];
-    let original_snapshot =
-        fixture.snapshot(&original_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let original_snapshot = fixture.snapshot(
+        &original_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let changed_relation = Edge {
         relation: inventory_core::inventory::Relation::parse("depends-on")?,
         ..original.clone()
@@ -565,12 +648,18 @@ fn relation_is_part_of_directed_edge_identity() -> TestResult {
     let relation_diff = fixture.compare(&original_snapshot, &[], &relation_snapshot, &[]);
     assert_eq!(relation_diff.comparability, Comparability::Comparable);
     assert_eq!(relation_diff.edges.len(), 2);
-    assert!(relation_diff.edges.iter().any(|change| {
-        change.change == Change::Removed(original.clone())
-    }));
-    assert!(relation_diff.edges.iter().any(|change| {
-        change.change == Change::Added(changed_relation.clone())
-    }));
+    assert!(
+        relation_diff
+            .edges
+            .iter()
+            .any(|change| { change.change == Change::Removed(original.clone()) })
+    );
+    assert!(
+        relation_diff
+            .edges
+            .iter()
+            .any(|change| { change.change == Change::Added(changed_relation.clone()) })
+    );
 
     Ok(())
 }
@@ -580,8 +669,11 @@ fn edge_source_is_part_of_typed_identity() -> TestResult {
     let fixture = Fixture::new()?;
     let original = fixture.edge(0, 1)?;
     let original_edges = [original.clone()];
-    let original_snapshot =
-        fixture.snapshot(&original_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let original_snapshot = fixture.snapshot(
+        &original_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let changed_source = Edge {
         source: EdgeSource::ReviewedRule,
         ..original.clone()
@@ -595,12 +687,18 @@ fn edge_source_is_part_of_typed_identity() -> TestResult {
     let source_diff = fixture.compare(&original_snapshot, &[], &source_snapshot, &[]);
     assert_eq!(source_diff.comparability, Comparability::Comparable);
     assert_eq!(source_diff.edges.len(), 2);
-    assert!(source_diff.edges.iter().any(|change| {
-        change.change == Change::Removed(original.clone())
-    }));
-    assert!(source_diff.edges.iter().any(|change| {
-        change.change == Change::Added(changed_source.clone())
-    }));
+    assert!(
+        source_diff
+            .edges
+            .iter()
+            .any(|change| { change.change == Change::Removed(original.clone()) })
+    );
+    assert!(
+        source_diff
+            .edges
+            .iter()
+            .any(|change| { change.change == Change::Added(changed_source.clone()) })
+    );
     Ok(())
 }
 
@@ -610,16 +708,34 @@ fn unresolved_candidate_prevents_removal_and_preserves_resolution_details() -> T
     let edge = fixture.edge(0, 1)?;
     let present_edges = [edge.clone()];
     let absent_edges: [Edge; 0] = [];
-    let present = fixture.snapshot(&present_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let absent = fixture.snapshot(&absent_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let present = fixture.snapshot(
+        &present_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
+    let absent = fixture.snapshot(
+        &absent_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let candidate = fixture.unresolved(&edge, "AWS::EC2::NetworkInterface", "target")?;
     let comparison = fixture.compare(&present, &[], &absent, std::slice::from_ref(&candidate));
     assert_eq!(comparison.comparability, Comparability::Comparable);
     let change = only_change(&comparison)?;
     assert_eq!(change.change, Change::UncertainRemoval(edge.clone()));
-    let candidate_evidence = change.evidence.head.unresolved_candidates.first()
+    let candidate_evidence = change
+        .evidence
+        .head
+        .unresolved_candidates
+        .first()
         .ok_or("matching candidate evidence was not preserved")?;
-    assert_eq!(candidate_evidence.canonical_id.as_ref().map(ResourceId::as_str), Some("target"));
+    assert_eq!(
+        candidate_evidence
+            .canonical_id
+            .as_ref()
+            .map(ResourceId::as_str),
+        Some("target")
+    );
     assert_eq!(candidate_evidence.kind.as_str(), edge.to.kind.as_str());
     assert!(candidate_evidence.reference_index < comparison.head_unresolved.len());
     assert_unresolved_evidence(&candidate, &comparison)?;
@@ -632,8 +748,16 @@ fn mismatched_candidate_does_not_block_removal_but_is_still_reported() -> TestRe
     let edge = fixture.edge(0, 1)?;
     let present_edges = [edge.clone()];
     let absent_edges: [Edge; 0] = [];
-    let present = fixture.snapshot(&present_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let absent = fixture.snapshot(&absent_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let present = fixture.snapshot(
+        &present_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
+    let absent = fixture.snapshot(
+        &absent_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let target_kind = inventory_core::inventory::Kind::parse("AWS::EC2::NetworkInterface")?;
     let other_candidate = inventory_core::inventory::Kind::parse("AWS::S3::Bucket")?;
     let target = ReferenceTarget::typed(
@@ -658,7 +782,13 @@ fn mismatched_candidate_does_not_block_removal_but_is_still_reported() -> TestRe
     assert_eq!(change.change, Change::Removed(edge));
     assert!(change.evidence.head.unresolved_candidates.is_empty());
     assert_eq!(comparison.head_unresolved.len(), 1);
-    assert_eq!(comparison.head_unresolved.first().map(|item| item.target.kind.as_str()), Some("AWS::EC2::NetworkInterface"));
+    assert_eq!(
+        comparison
+            .head_unresolved
+            .first()
+            .map(|item| item.target.kind.as_str()),
+        Some("AWS::EC2::NetworkInterface")
+    );
     Ok(())
 }
 
@@ -668,15 +798,24 @@ fn out_of_scope_unresolved_source_rejects_comparison_without_stale_results() -> 
     let edge = fixture.edge(0, 1)?;
     let present_edges = [edge.clone()];
     let absent_edges: [Edge; 0] = [];
-    let present = fixture.snapshot(&present_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let absent = fixture.snapshot(&absent_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let present = fixture.snapshot(
+        &present_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
+    let absent = fixture.snapshot(
+        &absent_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let mut candidate = fixture.unresolved(&edge, "AWS::EC2::NetworkInterface", "different-id")?;
     candidate.from.account = inventory_core::inventory::AccountId::parse("210987654321")?;
 
     let rejected = fixture.compare(&present, &[], &absent, &[candidate]);
-    assert_eq!(rejected.comparability, Comparability::Incompatible(
-        inventory_assessment::history::h01::IdentityMismatch::Record
-    ));
+    assert_eq!(
+        rejected.comparability,
+        Comparability::Incompatible(inventory_assessment::history::h01::IdentityMismatch::Record)
+    );
     assert!(rejected.edges.is_empty());
     assert!(rejected.head_unresolved.is_empty());
 
@@ -692,25 +831,46 @@ fn partial_scope_and_edge_evidence_never_confirm_removal() -> TestResult {
     let edge = fixture.edge(0, 1)?;
     let present_edges = [edge.clone()];
     let absent_edges: [Edge; 0] = [];
-    let present = fixture.snapshot(&present_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let present = fixture.snapshot(
+        &present_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let partial = fixture.snapshot(&absent_edges, ScopeOutcome::Partial, Completeness::Partial)?;
     let comparison = fixture.compare(&present, &[], &partial, &[]);
     assert_eq!(comparison.comparability, Comparability::Comparable);
     let change = only_change(&comparison)?;
     assert_eq!(change.change, Change::UncertainRemoval(edge.clone()));
-    assert_eq!(change.evidence.head.edge_completeness, Completeness::Partial);
-    assert!(change.evidence.head.source_scopes.iter().any(|scope| {
-        scope.outcome == ScopeOutcome::Partial
-    }));
+    assert_eq!(
+        change.evidence.head.edge_completeness,
+        Completeness::Partial
+    );
+    assert!(
+        change
+            .evidence
+            .head
+            .source_scopes
+            .iter()
+            .any(|scope| { scope.outcome == ScopeOutcome::Partial })
+    );
 
-    let partial_scope = fixture.snapshot(&absent_edges, ScopeOutcome::Partial, Completeness::Complete)?;
+    let partial_scope =
+        fixture.snapshot(&absent_edges, ScopeOutcome::Partial, Completeness::Complete)?;
     let scope_comparison = fixture.compare(&present, &[], &partial_scope, &[]);
     let change = only_change(&scope_comparison)?;
     assert_eq!(change.change, Change::UncertainRemoval(edge));
-    assert_eq!(change.evidence.head.edge_completeness, Completeness::Complete);
-    assert!(change.evidence.head.source_scopes.iter().any(|scope| {
-        scope.outcome == ScopeOutcome::Partial
-    }));
+    assert_eq!(
+        change.evidence.head.edge_completeness,
+        Completeness::Complete
+    );
+    assert!(
+        change
+            .evidence
+            .head
+            .source_scopes
+            .iter()
+            .any(|scope| { scope.outcome == ScopeOutcome::Partial })
+    );
     Ok(())
 }
 
@@ -720,17 +880,30 @@ fn exact_prior_addition_is_restored_after_adverse_and_partial_evidence() -> Test
     let edge = fixture.edge(0, 1)?;
     let present_edges = [edge.clone()];
     let absent_edges: [Edge; 0] = [];
-    let present = fixture.snapshot(&present_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let absent = fixture.snapshot(&absent_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let present = fixture.snapshot(
+        &present_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
+    let absent = fixture.snapshot(
+        &absent_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let accepted = fixture.compare(&absent, &[], &present, &[]);
     assert_eq!(only_change(&accepted)?.change, Change::Added(edge.clone()));
 
     let candidate = fixture.unresolved(&edge, "AWS::EC2::NetworkInterface", "target")?;
     let adverse = fixture.compare(&present, &[], &absent, &[candidate]);
-    assert_eq!(only_change(&adverse)?.change, Change::UncertainRemoval(edge.clone()));
+    assert_eq!(
+        only_change(&adverse)?.change,
+        Change::UncertainRemoval(edge.clone())
+    );
     let partial = fixture.snapshot(&absent_edges, ScopeOutcome::Partial, Completeness::Partial)?;
-    assert_eq!(only_change(&fixture.compare(&present, &[], &partial, &[]))?.change,
-        Change::UncertainRemoval(edge.clone()));
+    assert_eq!(
+        only_change(&fixture.compare(&present, &[], &partial, &[]))?.change,
+        Change::UncertainRemoval(edge.clone())
+    );
 
     let restored = fixture.compare(&absent, &[], &present, &[]);
     assert_eq!(restored, accepted);
@@ -764,23 +937,35 @@ fn removal_requires_every_selected_source_scope_and_records_each_scope_result() 
         Completeness::Complete,
         selected_scopes,
     )?;
-    partial.scopes.insert(second_scope.clone(), ScopeOutcome::Partial);
+    partial
+        .scopes
+        .insert(second_scope.clone(), ScopeOutcome::Partial);
 
     let confirmed = fixture.compare(&present, &[], &complete, &[]);
     let change = only_change(&confirmed)?;
     assert_eq!(change.change, Change::Removed(edge.clone()));
     assert_eq!(change.evidence.head.source_scopes.len(), 2);
-    assert!(change.evidence.head.source_scopes.iter().all(|scope| {
-        scope.outcome == ScopeOutcome::Complete
-    }));
+    assert!(
+        change
+            .evidence
+            .head
+            .source_scopes
+            .iter()
+            .all(|scope| { scope.outcome == ScopeOutcome::Complete })
+    );
 
     let uncertain = fixture.compare(&present, &[], &partial, &[]);
     let change = only_change(&uncertain)?;
     assert_eq!(change.change, Change::UncertainRemoval(edge));
     assert_eq!(change.evidence.head.source_scopes.len(), 2);
-    assert!(change.evidence.head.source_scopes.iter().any(|scope| {
-        scope.scope == second_scope && scope.outcome == ScopeOutcome::Partial
-    }));
+    assert!(
+        change
+            .evidence
+            .head
+            .source_scopes
+            .iter()
+            .any(|scope| { scope.scope == second_scope && scope.outcome == ScopeOutcome::Partial })
+    );
     Ok(())
 }
 
@@ -790,8 +975,16 @@ fn every_matching_candidate_retains_its_reference_index_and_resolution_evidence(
     let edge = fixture.edge(0, 1)?;
     let present_edges = [edge.clone()];
     let absent_edges: [Edge; 0] = [];
-    let present = fixture.snapshot(&present_edges, ScopeOutcome::Complete, Completeness::Complete)?;
-    let absent = fixture.snapshot(&absent_edges, ScopeOutcome::Complete, Completeness::Complete)?;
+    let present = fixture.snapshot(
+        &present_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
+    let absent = fixture.snapshot(
+        &absent_edges,
+        ScopeOutcome::Complete,
+        Completeness::Complete,
+    )?;
     let canonical = fixture.unresolved(&edge, "AWS::EC2::NetworkInterface", "target")?;
     let selected_fields = fixture.unresolved_by_selected_fields(&edge)?;
     let unresolved = [canonical, selected_fields];
@@ -802,17 +995,33 @@ fn every_matching_candidate_retains_its_reference_index_and_resolution_evidence(
     assert_eq!(change.change, Change::UncertainRemoval(edge.clone()));
     let matches = &change.evidence.head.unresolved_candidates;
     assert_eq!(matches.len(), 2);
-    let first_match = matches.first().ok_or("first unresolved match was missing")?;
-    let second_match = matches.get(1).ok_or("second unresolved match was missing")?;
+    let first_match = matches
+        .first()
+        .ok_or("first unresolved match was missing")?;
+    let second_match = matches
+        .get(1)
+        .ok_or("second unresolved match was missing")?;
     assert_eq!(first_match.reference_index, 0);
     assert_eq!(second_match.reference_index, 1);
-    assert_eq!(first_match.canonical_id.as_ref().map(ResourceId::as_str), Some("target"));
+    assert_eq!(
+        first_match.canonical_id.as_ref().map(ResourceId::as_str),
+        Some("target")
+    );
     assert_eq!(second_match.canonical_id, None);
     assert_eq!(comparison.head_unresolved.len(), 2);
-    let first_reference = comparison.head_unresolved.first().ok_or("first reference was missing")?;
-    let second_reference = comparison.head_unresolved.get(1).ok_or("second reference was missing")?;
+    let first_reference = comparison
+        .head_unresolved
+        .first()
+        .ok_or("first reference was missing")?;
+    let second_reference = comparison
+        .head_unresolved
+        .get(1)
+        .ok_or("second reference was missing")?;
     assert_eq!(first_reference.target.mode, RelationTargetMode::CanonicalId);
-    assert_eq!(second_reference.target.mode, RelationTargetMode::SelectedFields);
+    assert_eq!(
+        second_reference.target.mode,
+        RelationTargetMode::SelectedFields
+    );
     assert_eq!(
         second_reference.target.path,
         unresolved
@@ -851,15 +1060,20 @@ fn assert_base_candidate_preserved(
     edge: &Edge,
     candidate: &UnresolvedReference,
 ) -> TestResult {
-    let base_candidate = comparison.base_unresolved.first().ok_or("unresolved candidate was not reported")?;
+    let base_candidate = comparison
+        .base_unresolved
+        .first()
+        .ok_or("unresolved candidate was not reported")?;
     if base_candidate.target.kind != edge.to.kind {
         return Err("preserved target kind did not match the unresolved target".into());
     }
-    assert!(base_candidate
-        .target
-        .candidate_kinds
-        .iter()
-        .any(|kind| kind.as_str() == "AWS::S3::Bucket"));
+    assert!(
+        base_candidate
+            .target
+            .candidate_kinds
+            .iter()
+            .any(|kind| kind.as_str() == "AWS::S3::Bucket")
+    );
     assert_eq!(
         base_candidate.target.candidate_kinds,
         candidate.target.candidate_kinds()

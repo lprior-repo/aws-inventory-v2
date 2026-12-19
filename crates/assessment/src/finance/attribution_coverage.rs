@@ -225,8 +225,7 @@ fn assess_reconciled_report<'source, 'bill: 'source, 'rows, 'line, 'snapshot>(
     if lines.len() > MAX_ATTRIBUTION_COVERAGE_LINES {
         return Err(AttributionCoverageError::TooManyLines);
     }
-    if !report_counts_match(report, lines.len())
-        || report.source_bill().line_count() != lines.len()
+    if !report_counts_match(report, lines.len()) || report.source_bill().line_count() != lines.len()
     {
         return Err(AttributionCoverageError::InconsistentReport);
     }
@@ -330,7 +329,10 @@ fn count_line(
 
 fn report_counts_match(report: &AttributionReport<'_, '_, '_>, line_count: usize) -> bool {
     report.line_count() == line_count
-        && report.matched_count().checked_add(report.unresolved_count()) == Some(line_count)
+        && report
+            .matched_count()
+            .checked_add(report.unresolved_count())
+            == Some(line_count)
         && report.is_complete_attribution() == (line_count > 0 && report.unresolved_count() == 0)
 }
 
@@ -362,7 +364,12 @@ fn coverage_totals_reconcile(
     ) else {
         return false;
     };
-    counts == (expected.observed_lines, expected.matched_lines, expected.unresolved_lines)
+    counts
+        == (
+            expected.observed_lines,
+            expected.matched_lines,
+            expected.unresolved_lines,
+        )
 }
 
 fn bill_totals_match(

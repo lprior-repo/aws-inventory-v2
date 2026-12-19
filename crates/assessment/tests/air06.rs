@@ -98,7 +98,12 @@ fn report_consumer_rebuilds_disclosure_for_default_and_opt_in_recovery() {
         accepted_output,
         "Report: Audit\nSummary: Evidence reviewed\nOrganization: Northstar Research\nContact name: Avery Chen"
     );
-    for absent_label in ["Logo reference:", "Contact email:", "Contact phone:", "Contact website:"] {
+    for absent_label in [
+        "Logo reference:",
+        "Contact email:",
+        "Contact phone:",
+        "Contact website:",
+    ] {
         assert!(!accepted_output.contains(absent_label));
     }
 
@@ -123,7 +128,12 @@ fn report_consumer_rebuilds_disclosure_for_default_and_opt_in_recovery() {
         recovered_output,
         "Report: Audit\nSummary: Evidence reviewed\nOrganization: Northstar Research\nContact name: Avery Chen"
     );
-    for absent_label in ["Logo reference:", "Contact email:", "Contact phone:", "Contact website:"] {
+    for absent_label in [
+        "Logo reference:",
+        "Contact email:",
+        "Contact phone:",
+        "Contact website:",
+    ] {
         assert!(!recovered_output.contains(absent_label));
     }
 

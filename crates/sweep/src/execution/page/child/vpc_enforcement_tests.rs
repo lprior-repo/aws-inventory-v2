@@ -40,11 +40,7 @@ struct Observed {
 }
 
 impl Observed {
-    fn assert_expected(
-        &self,
-        plan: &CallablePlan<'_>,
-        child: &CallablePlan<'_>,
-    ) -> TestResult {
+    fn assert_expected(&self, plan: &CallablePlan<'_>, child: &CallablePlan<'_>) -> TestResult {
         assert_eq!(self.root_pages, 4);
         assert_eq!(self.child_pages, 13);
         assert_eq!(
@@ -167,15 +163,27 @@ async fn assert_malformed_vpc_recovery(
     assert_eq!(wire_text(&wire, "Action")?.as_deref(), Some(CHILD));
     assert_eq!(wire_text(&wire, "VpcId")?.as_deref(), Some("vpc-a"));
     scenario
-        .apply(child, child_lease, &request, json!({"NonCompliantResources":[]}))
+        .apply(
+            child,
+            child_lease,
+            &request,
+            json!({"NonCompliantResources":[]}),
+        )
         .await?;
-    assert!(scenario
-        .store
-        .claim(&scenario.sweep, crate::execution::now_ms()?, 60_000)
-        .await?
-        .is_none(), "valid retry and its child work should complete");
+    assert!(
+        scenario
+            .store
+            .claim(&scenario.sweep, crate::execution::now_ms()?, 60_000)
+            .await?
+            .is_none(),
+        "valid retry and its child work should complete"
+    );
     assert_eq!(
-        scenario.resources(VPC_KIND).await?.into_iter().collect::<BTreeSet<_>>(),
+        scenario
+            .resources(VPC_KIND)
+            .await?
+            .into_iter()
+            .collect::<BTreeSet<_>>(),
         BTreeSet::from([("us-east-1".to_owned(), "vpc-a".to_owned())])
     );
     Ok(())
@@ -245,8 +253,14 @@ fn assert_child_policy(catalog: &RuntimeCatalog<'_>, child: &CallablePlan<'_>) -
         return Err("child continuation is not an EC2 Query parameter".into());
     };
     assert_eq!(name, "NextToken");
-    assert_eq!(field_name(catalog, token.request_path.first().copied())?, "NextToken");
-    assert_eq!(field_name(catalog, token.response_path.first().copied())?, "NextToken");
+    assert_eq!(
+        field_name(catalog, token.request_path.first().copied())?,
+        "NextToken"
+    );
+    assert_eq!(
+        field_name(catalog, token.response_path.first().copied())?,
+        "NextToken"
+    );
     Ok(())
 }
 
@@ -262,8 +276,16 @@ fn child_vpc_source_field(
     parent: &CallablePlan<'_>,
     child: &CallablePlan<'_>,
 ) -> TestResult<inventory_core::record::FieldId> {
-    let binding = child.bindings().first().ok_or("child VpcId binding absent")?;
-    let BindingSource::Operation { service, operation, path } = &binding.source else {
+    let binding = child
+        .bindings()
+        .first()
+        .ok_or("child VpcId binding absent")?;
+    let BindingSource::Operation {
+        service,
+        operation,
+        path,
+    } = &binding.source
+    else {
         return Err("child VpcId binding is not operation-sourced".into());
     };
     if service.as_ref() != "ec2" || operation.as_ref() != ROOT {
@@ -313,7 +335,10 @@ fn assert_bound_vpc_request(
     request: &Record,
     expected: &str,
 ) -> TestResult {
-    let binding = plan.bindings().first().ok_or("child VpcId binding absent")?;
+    let binding = plan
+        .bindings()
+        .first()
+        .ok_or("child VpcId binding absent")?;
     let [field] = binding.path.as_ref() else {
         return Err("child VpcId binding path is not one field".into());
     };
@@ -367,14 +392,8 @@ fn expected_child_contexts(
         .ok_or("DescribeVpcs fixture continuation absent")?;
     let second_cursor = cursor::Cursor::decode(Some(advance.cursor.as_bytes()))?;
     let second_request = planned_request(&base, plan, &second_cursor)?;
-    let first = expected_page_contexts(
-        plan,
-        child,
-        region_name,
-        &fields,
-        &page_one,
-        &first_request,
-    )?;
+    let first =
+        expected_page_contexts(plan, child, region_name, &fields, &page_one, &first_request)?;
     let second = expected_page_contexts(
         plan,
         child,
@@ -428,7 +447,10 @@ fn expected_page_contexts(
         let Some(vpc) = raw.get("VpcId").and_then(Json::as_str) else {
             return Err("valid VPC fixture omitted its required modeled identity".into());
         };
-        assert!(raw.get("CidrBlock").is_none(), "sparse VPC fixture unexpectedly included optional context");
+        assert!(
+            raw.get("CidrBlock").is_none(),
+            "sparse VPC fixture unexpectedly included optional context"
+        );
         let binding_value = row
             .root()
             .get_field(id_path)?
@@ -550,7 +572,12 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         );
         let summary = self.store.sweep_summary(&self.sweep).await?;
         assert_eq!(
-            (summary.work_pending, summary.complete_scopes, summary.inaccessible_scopes, summary.partial_scopes),
+            (
+                summary.work_pending,
+                summary.complete_scopes,
+                summary.inaccessible_scopes,
+                summary.partial_scopes
+            ),
             (0, 7, 1, 1)
         );
         assert_eq!(self.resources(RESOURCE_KIND).await?, expected_resources());

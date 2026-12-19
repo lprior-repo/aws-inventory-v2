@@ -1031,7 +1031,11 @@ fn dispatch_declared_raw_value(raw: RawValueKind) -> DeclaredValueDispatch {
         }
     }
 ))]
-fn normalize_value(raw: RawValueKind, depth: usize, remaining_nodes: &mut usize) -> ConfiguredValue {
+fn normalize_value(
+    raw: RawValueKind,
+    depth: usize,
+    remaining_nodes: &mut usize,
+) -> ConfiguredValue {
     if decision::depth_exceeded(depth, MAX_NESTING) {
         return ConfiguredValue::Unknown(UnknownReason::NestingLimitExceeded);
     }

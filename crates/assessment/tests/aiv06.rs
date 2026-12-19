@@ -4,8 +4,8 @@ use inventory_assessment::maps::application::{
 };
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::ownership::app::{
-    ApplicationEvidenceSource, ApplicationId, ApplicationMembershipInput, ApplicationRejection,
-    ApplicationProvenance, ApprovedMapping, CatalogCoverage, CatalogEntry, EvidenceCoverage,
+    ApplicationEvidenceSource, ApplicationId, ApplicationMembershipInput, ApplicationProvenance,
+    ApplicationRejection, ApprovedMapping, CatalogCoverage, CatalogEntry, EvidenceCoverage,
     ServiceCatalogId, ServiceCatalogRef, ServiceId, SourceRef,
 };
 use inventory_assessment::ownership::u01::{ConfiguredStrategy, OwnershipPolicy};
@@ -128,9 +128,9 @@ fn verified_edge<'a>(
         reference_records::observation_for_endpoint(from, &target)?,
         reference_records::observation_for_endpoint(to, &target)?,
     ];
-    let entries = observations.each_ref().map(|observation| {
-        reference_records::endpoint_evidence(observation, &[])
-    });
+    let entries = observations
+        .each_ref()
+        .map(|observation| reference_records::endpoint_evidence(observation, &[]));
     let authority = reference_records::authority_for(&entries)?;
     let (directory, file) = reference_records::committed_file(
         &entries,
@@ -202,9 +202,24 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
     let catalog = catalog(vec![app.clone()])?;
     let nodes = [key("payments-a")?, key("payments-b")?, key("unknown-c")?];
     let inputs = [
-        membership_input(nodes[0].clone(), vec![app.clone()], EvidenceCoverage::Complete, EvidenceCoverage::Complete)?,
-        membership_input(nodes[1].clone(), vec![app], EvidenceCoverage::Complete, EvidenceCoverage::Complete)?,
-        membership_input(nodes[2].clone(), Vec::new(), EvidenceCoverage::Complete, EvidenceCoverage::Complete)?,
+        membership_input(
+            nodes[0].clone(),
+            vec![app.clone()],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )?,
+        membership_input(
+            nodes[1].clone(),
+            vec![app],
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )?,
+        membership_input(
+            nodes[2].clone(),
+            Vec::new(),
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )?,
     ];
     let forward = verified_edge(endpoint("payments-a")?, endpoint("payments-b")?, "calls")?;
     let unresolved = unresolved_edge(endpoint("unknown-c")?, endpoint("payments-a")?)?;
@@ -228,7 +243,10 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
         edge.resource() == &nodes[0]
             && edge.member().resource() == &nodes[0]
             && edge.group().application_id().as_str() == "application:payments"
-            && matches!(edge.provenance(), ApplicationProvenance::DeclaredServiceCatalog { .. })
+            && matches!(
+                edge.provenance(),
+                ApplicationProvenance::DeclaredServiceCatalog { .. }
+            )
     }));
     assert!(membership.iter().any(|edge| edge.resource() == &nodes[1]));
     assert!(matches!(
@@ -238,9 +256,11 @@ fn application_view_retains_membership_identity_and_verified_direction() -> Test
 
     let dependencies = view.dependency_edges().collect::<Vec<_>>();
     let references = view.dependencies().collect::<Vec<_>>();
-    assert!(references.iter().any(|dependency| {
-        dependency.status() == ApplicationDependencyStatus::UnverifiedClaim
-    }));
+    assert!(
+        references.iter().any(|dependency| {
+            dependency.status() == ApplicationDependencyStatus::UnverifiedClaim
+        })
+    );
     assert_eq!(references.len(), 3);
     let verified_reference = references
         .iter()
@@ -305,7 +325,12 @@ fn verified_dependency_preserves_full_identity_across_colliding_resource_ids() -
         )?,
     ];
     let edge = verified_edge(
-        Endpoint::new("123456789012", "us-east-1", "aws::ec2::instance", "shared-id")?,
+        Endpoint::new(
+            "123456789012",
+            "us-east-1",
+            "aws::ec2::instance",
+            "shared-id",
+        )?,
         Endpoint::new("210987654321", "eu-west-1", "aws::s3::bucket", "shared-id")?,
         "calls",
     )?;
@@ -391,7 +416,8 @@ fn partial_membership_evidence_is_indeterminate_not_a_nonmember() -> TestResult 
 }
 
 #[test]
-fn valid_grouping_then_rejected_catalog_claim_is_indeterminate_without_stale_membership() -> TestResult {
+fn valid_grouping_then_rejected_catalog_claim_is_indeterminate_without_stale_membership()
+-> TestResult {
     let app = app_entry()?;
     let catalog = catalog(vec![app.clone()])?;
     let nodes = [key("payments-a")?, key("payments-b")?, key("payments-c")?];
@@ -479,8 +505,18 @@ fn valid_grouping_then_rejected_catalog_claim_is_indeterminate_without_stale_mem
 fn complete_empty_membership_is_distinct_from_omitted_input() -> TestResult {
     let nodes = [key("outside-a")?, key("outside-b")?];
     let inputs = [
-        membership_input(nodes[0].clone(), Vec::new(), EvidenceCoverage::Complete, EvidenceCoverage::Complete)?,
-        membership_input(nodes[1].clone(), Vec::new(), EvidenceCoverage::Complete, EvidenceCoverage::Complete)?,
+        membership_input(
+            nodes[0].clone(),
+            Vec::new(),
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )?,
+        membership_input(
+            nodes[1].clone(),
+            Vec::new(),
+            EvidenceCoverage::Complete,
+            EvidenceCoverage::Complete,
+        )?,
     ];
     let complete_catalog = catalog(Vec::new())?;
     let edges = [];

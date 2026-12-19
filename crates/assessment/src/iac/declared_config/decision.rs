@@ -122,24 +122,24 @@ pub(crate) fn dispatch_value<V, A, O, S>(
     raw: RawValueKind<V, A, O, S>,
 ) -> ValueDispatch<V, A, O, S> {
     match raw {
-        RawValueKind::Null => ValueDispatch::Ready(dispatch_scalar_or_unknown(
-            ScalarUnknownKind::Null,
-        )),
-        RawValueKind::Scalar(value) => ValueDispatch::Ready(dispatch_scalar_or_unknown(
-            ScalarUnknownKind::Scalar(value),
-        )),
+        RawValueKind::Null => {
+            ValueDispatch::Ready(dispatch_scalar_or_unknown(ScalarUnknownKind::Null))
+        }
+        RawValueKind::Scalar(value) => {
+            ValueDispatch::Ready(dispatch_scalar_or_unknown(ScalarUnknownKind::Scalar(value)))
+        }
         RawValueKind::Array(values) => ValueDispatch::Array(values),
         RawValueKind::Object(values) => ValueDispatch::Object(values),
         RawValueKind::Sensitive(value) => ValueDispatch::Sensitive(value),
         RawValueKind::UnsupportedExpression => ValueDispatch::Ready(dispatch_scalar_or_unknown(
             ScalarUnknownKind::UnsupportedExpression,
         )),
-        RawValueKind::UnresolvedExpression(reason) => {
-            ValueDispatch::Ready(dispatch_scalar_or_unknown(ScalarUnknownKind::Unknown(reason)))
-        }
-        RawValueKind::Invalid(reason) => {
-            ValueDispatch::Ready(dispatch_scalar_or_unknown(ScalarUnknownKind::Unknown(reason)))
-        }
+        RawValueKind::UnresolvedExpression(reason) => ValueDispatch::Ready(
+            dispatch_scalar_or_unknown(ScalarUnknownKind::Unknown(reason)),
+        ),
+        RawValueKind::Invalid(reason) => ValueDispatch::Ready(dispatch_scalar_or_unknown(
+            ScalarUnknownKind::Unknown(reason),
+        )),
     }
 }
 

@@ -496,12 +496,16 @@ fn expected_child_scope_evidence_is_accounted_and_must_match_the_page() -> TestR
     let missing = child_scope("DescribeMissingChild")?;
     assert!(matches!(
         counts.try_add_page_with_expected_children(&item, std::slice::from_ref(&missing)),
-        Err(StoreError::Invalid("expected child scopes differ from admitted child scopes"))
+        Err(StoreError::Invalid(
+            "expected child scopes differ from admitted child scopes"
+        ))
     ));
     assert_eq!(counts, admitted);
     assert!(matches!(
         counts.try_add_page_with_expected_children(&item, &[child.clone(), child]),
-        Err(StoreError::Invalid("expected child scopes differ from admitted child scopes"))
+        Err(StoreError::Invalid(
+            "expected child scopes differ from admitted child scopes"
+        ))
     ));
     assert_eq!(counts, admitted);
     item.page.children.clear();

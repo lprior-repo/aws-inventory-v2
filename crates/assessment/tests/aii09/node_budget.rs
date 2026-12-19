@@ -30,7 +30,10 @@ fn aggregate_json_node_budget_accepts_exact_limit_and_rejects_one_more() -> Resu
     bytes.extend_from_slice(SUFFIX);
 
     let export = parse_pulumi_export(&bytes).map_err(|error| error.to_string())?;
-    check_equal(export.stack().map(|stack| stack.as_str()), Some("dev::proj"))?;
+    check_equal(
+        export.stack().map(|stack| stack.as_str()),
+        Some("dev::proj"),
+    )?;
     check_true(
         export.declarations().map(|row| row.urn().key()).eq([URN]),
         "expected exactly the fixture URN at the node limit",
@@ -43,7 +46,10 @@ fn aggregate_json_node_budget_accepts_exact_limit_and_rejects_one_more() -> Resu
         bytes.len() < BYTE_LIMIT,
         "fixture must stay below the export byte limit",
     )?;
-    check_equal(parse_pulumi_export(&bytes), Err(PulumiError::ExportTooComplex))
+    check_equal(
+        parse_pulumi_export(&bytes),
+        Err(PulumiError::ExportTooComplex),
+    )
 }
 
 fn append_chunk_values(bytes: &mut Vec<u8>, count: usize) {

@@ -1,18 +1,18 @@
+use crate::finance::bill::verified_checksum::VerifiedShardChecksum;
 use crate::finance::bill::{
     BillError, BillFile, BillReconciliation, BillSourceIdentity, BillTotal, reconcile_bill,
 };
-use crate::finance::bill::verified_checksum::VerifiedShardChecksum;
-mod decision;
 mod cost;
+mod decision;
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-use crate::finance::cur2_adapter::{
-    Cur2AdapterError, Cur2CostColumn, Cur2CostEvidence, Cur2CostRowEvidence,
-    Cur2CostShardEvidence, Cur2ExportRow,
-};
 use crate::finance::cur_line::BillingPeriod;
+use crate::finance::cur2_adapter::{
+    Cur2AdapterError, Cur2CostColumn, Cur2CostEvidence, Cur2CostRowEvidence, Cur2CostShardEvidence,
+    Cur2ExportRow,
+};
 use crate::prices::p01::Money;
 use parquet::basic::Compression;
 use parquet::file::metadata::RowGroupMetaData;
@@ -67,10 +67,18 @@ pub struct Cur2ReadResult {
 }
 
 impl Cur2ReadResult {
-    pub const fn coverage(&self) -> Cur2Coverage { self.coverage }
-    pub fn loaded_shards(&self) -> &[LoadedShard] { &self.loaded_shards }
-    pub const fn ledger(&self) -> Option<&Cur2Ledger> { self.ledger.as_ref() }
-    pub const fn cost_evidence(&self) -> Option<&Cur2CostEvidence> { self.cost_evidence.as_ref() }
+    pub const fn coverage(&self) -> Cur2Coverage {
+        self.coverage
+    }
+    pub fn loaded_shards(&self) -> &[LoadedShard] {
+        &self.loaded_shards
+    }
+    pub const fn ledger(&self) -> Option<&Cur2Ledger> {
+        self.ledger.as_ref()
+    }
+    pub const fn cost_evidence(&self) -> Option<&Cur2CostEvidence> {
+        self.cost_evidence.as_ref()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,12 +92,24 @@ pub struct LoadedShard {
 }
 
 impl LoadedShard {
-    pub fn partition(&self) -> &str { &self.partition }
-    pub const fn sha256(&self) -> [u8; 32] { self.sha256 }
-    pub const fn row_count(&self) -> usize { self.row_count }
-    pub const fn selected_cost_column(&self) -> Cur2CostColumn { self.selected_cost_column }
-    pub const fn has_net_unblended_cost(&self) -> bool { self.has_net_unblended_cost }
-    pub const fn has_unblended_cost(&self) -> bool { self.has_unblended_cost }
+    pub fn partition(&self) -> &str {
+        &self.partition
+    }
+    pub const fn sha256(&self) -> [u8; 32] {
+        self.sha256
+    }
+    pub const fn row_count(&self) -> usize {
+        self.row_count
+    }
+    pub const fn selected_cost_column(&self) -> Cur2CostColumn {
+        self.selected_cost_column
+    }
+    pub const fn has_net_unblended_cost(&self) -> bool {
+        self.has_net_unblended_cost
+    }
+    pub const fn has_unblended_cost(&self) -> bool {
+        self.has_unblended_cost
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,11 +127,21 @@ pub enum Cur2EvidenceStatus {
 }
 
 impl Cur2Ledger {
-    pub const fn status(&self) -> Cur2EvidenceStatus { self.status }
-    pub const fn file_count(&self) -> usize { self.file_count }
-    pub const fn line_count(&self) -> usize { self.line_count }
-    pub fn source_checksums(&self) -> &[[u8; 32]] { &self.source_checksums }
-    pub fn totals(&self) -> &[Cur2Total] { &self.totals }
+    pub const fn status(&self) -> Cur2EvidenceStatus {
+        self.status
+    }
+    pub const fn file_count(&self) -> usize {
+        self.file_count
+    }
+    pub const fn line_count(&self) -> usize {
+        self.line_count
+    }
+    pub fn source_checksums(&self) -> &[[u8; 32]] {
+        &self.source_checksums
+    }
+    pub fn totals(&self) -> &[Cur2Total] {
+        &self.totals
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -130,17 +160,39 @@ pub struct Cur2Total {
 }
 
 impl Cur2Total {
-    pub fn payer_account(&self) -> &str { &self.payer_account }
-    pub fn usage_account(&self) -> Option<&str> { self.usage_account.as_deref() }
-    pub fn region(&self) -> &str { &self.region }
-    pub fn service(&self) -> &str { &self.service }
-    pub fn usage(&self) -> &str { &self.usage }
-    pub fn period(&self) -> &str { &self.period }
-    pub const fn currency(&self) -> [u8; 3] { self.currency }
-    pub fn resource_id(&self) -> Option<&str> { self.resource_id.as_deref() }
-    pub const fn charges(&self) -> i128 { self.charges }
-    pub const fn credits(&self) -> i128 { self.credits }
-    pub const fn net(&self) -> i128 { self.net }
+    pub fn payer_account(&self) -> &str {
+        &self.payer_account
+    }
+    pub fn usage_account(&self) -> Option<&str> {
+        self.usage_account.as_deref()
+    }
+    pub fn region(&self) -> &str {
+        &self.region
+    }
+    pub fn service(&self) -> &str {
+        &self.service
+    }
+    pub fn usage(&self) -> &str {
+        &self.usage
+    }
+    pub fn period(&self) -> &str {
+        &self.period
+    }
+    pub const fn currency(&self) -> [u8; 3] {
+        self.currency
+    }
+    pub fn resource_id(&self) -> Option<&str> {
+        self.resource_id.as_deref()
+    }
+    pub const fn charges(&self) -> i128 {
+        self.charges
+    }
+    pub const fn credits(&self) -> i128 {
+        self.credits
+    }
+    pub const fn net(&self) -> i128 {
+        self.net
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -240,24 +292,38 @@ pub struct ReadPlan {
 
 impl CurManifest {
     pub fn parse(bytes: &[u8]) -> Result<Self, ReadPlanError> {
-        if bytes.len() > MAX_CUR2_MANIFEST_BYTES { return Err(ReadPlanError::ManifestTooLarge); }
+        if bytes.len() > MAX_CUR2_MANIFEST_BYTES {
+            return Err(ReadPlanError::ManifestTooLarge);
+        }
         let mut deserializer = serde_json::Deserializer::from_slice(bytes);
         let manifest: CurManifest = serde::Deserialize::deserialize(&mut deserializer)
             .map_err(|_| ReadPlanError::InvalidManifest)?;
-        deserializer.end().map_err(|_| ReadPlanError::InvalidManifest)?;
+        deserializer
+            .end()
+            .map_err(|_| ReadPlanError::InvalidManifest)?;
         validate_manifest(&manifest)?;
         Ok(manifest)
     }
 
-    pub fn billing_period(&self) -> &str { &self.period }
-    pub const fn version(&self) -> u32 { self.version }
-    pub const fn expected_shards(&self) -> usize { self.expected_shards }
-    pub fn shard_count(&self) -> usize { self.shards.len() }
+    pub fn billing_period(&self) -> &str {
+        &self.period
+    }
+    pub const fn version(&self) -> u32 {
+        self.version
+    }
+    pub const fn expected_shards(&self) -> usize {
+        self.expected_shards
+    }
+    pub fn shard_count(&self) -> usize {
+        self.shards.len()
+    }
 }
 
 impl<'de> serde::Deserialize<'de> for CurManifest {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where D: serde::Deserializer<'de> {
+    where
+        D: serde::Deserializer<'de>,
+    {
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Document {
@@ -283,20 +349,24 @@ impl<'de> serde::Deserialize<'de> for CurManifest {
         if raw.shards.len() > MAX_CUR2_MANIFEST_ENTRIES {
             return Err(serde::de::Error::custom("too many CUR shard entries"));
         }
-        let shards = raw.shards.into_iter().map(|shard| {
-            if shard.sha256.len() != 64 {
-                return Err(serde::de::Error::custom("invalid SHA-256"));
-            }
-            let sha256 = decision::decode_sha256(&shard.sha256)
-                .ok_or_else(|| serde::de::Error::custom("invalid SHA-256"))?;
-            Ok(ManifestShard {
-                partition: shard.partition,
-                path: shard.path,
-                sha256,
-                byte_len: shard.bytes,
-                version: shard.version,
+        let shards = raw
+            .shards
+            .into_iter()
+            .map(|shard| {
+                if shard.sha256.len() != 64 {
+                    return Err(serde::de::Error::custom("invalid SHA-256"));
+                }
+                let sha256 = decision::decode_sha256(&shard.sha256)
+                    .ok_or_else(|| serde::de::Error::custom("invalid SHA-256"))?;
+                Ok(ManifestShard {
+                    partition: shard.partition,
+                    path: shard.path,
+                    sha256,
+                    byte_len: shard.bytes,
+                    version: shard.version,
+                })
             })
-        }).collect::<Result<Vec<_>, D::Error>>()?;
+            .collect::<Result<Vec<_>, D::Error>>()?;
         Ok(Self {
             period: raw.billing_period,
             version: raw.current_version,
@@ -308,13 +378,18 @@ impl<'de> serde::Deserialize<'de> for CurManifest {
 
 fn validate_manifest(manifest: &CurManifest) -> Result<(), ReadPlanError> {
     BillingPeriod::parse(&manifest.period).map_err(|_| ReadPlanError::InvalidManifest)?;
-    if manifest.version == 0 || manifest.expected_shards == 0
+    if manifest.version == 0
+        || manifest.expected_shards == 0
         || manifest.expected_shards > MAX_CUR2_SHARDS
         || manifest.shards.len() > MAX_CUR2_MANIFEST_ENTRIES
-    { return Err(ReadPlanError::InvalidManifest); }
+    {
+        return Err(ReadPlanError::InvalidManifest);
+    }
     let mut current_count = 0_usize;
     for (index, shard) in manifest.shards.iter().enumerate() {
-        if !partition_admitted(&shard.partition) { return Err(ReadPlanError::InvalidPartitions); }
+        if !partition_admitted(&shard.partition) {
+            return Err(ReadPlanError::InvalidPartitions);
+        }
         if shard.path.len() > MAX_CUR2_PARTITION_BYTES || !safe_relative_path(&shard.path) {
             return Err(ReadPlanError::InvalidPath);
         }
@@ -322,24 +397,41 @@ fn validate_manifest(manifest: &CurManifest) -> Result<(), ReadPlanError> {
             return Err(ReadPlanError::InvalidPartitions);
         }
         if shard.version == manifest.version {
-            current_count = current_count.checked_add(1).ok_or(ReadPlanError::InvalidPartitions)?;
+            current_count = current_count
+                .checked_add(1)
+                .ok_or(ReadPlanError::InvalidPartitions)?;
         }
-        if manifest.shards.iter().skip(index.saturating_add(1)).any(|other| {
-            other.version == shard.version && (other.partition == shard.partition || other.path == shard.path)
-        }) { return Err(ReadPlanError::InvalidPartitions); }
+        if manifest
+            .shards
+            .iter()
+            .skip(index.saturating_add(1))
+            .any(|other| {
+                other.version == shard.version
+                    && (other.partition == shard.partition || other.path == shard.path)
+            })
+        {
+            return Err(ReadPlanError::InvalidPartitions);
+        }
     }
-    if current_count > manifest.expected_shards { return Err(ReadPlanError::InvalidPartitions); }
+    if current_count > manifest.expected_shards {
+        return Err(ReadPlanError::InvalidPartitions);
+    }
     Ok(())
 }
 
 fn partition_admitted(value: &str) -> bool {
-    !value.is_empty() && value.len() <= MAX_CUR2_PARTITION_BYTES && !value.chars().any(char::is_control)
+    !value.is_empty()
+        && value.len() <= MAX_CUR2_PARTITION_BYTES
+        && !value.chars().any(char::is_control)
 }
 
 fn safe_relative_path(value: &str) -> bool {
     let path = Path::new(value);
-    !path.as_os_str().is_empty() && !path.is_absolute()
-        && path.components().all(|part| matches!(part, Component::Normal(_)))
+    !path.as_os_str().is_empty()
+        && !path.is_absolute()
+        && path
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
 }
 
 fn bounds_admitted(bounds: ReadBounds) -> bool {
@@ -361,20 +453,34 @@ pub fn plan_cur2_read(
         return Err(ReadPlanError::PeriodMismatch);
     }
     validate_manifest(manifest)?;
-    if !bounds_admitted(*bounds) { return Err(ReadPlanError::SizeLimit); }
+    if !bounds_admitted(*bounds) {
+        return Err(ReadPlanError::SizeLimit);
+    }
     let mut shards = Vec::new();
-    shards.try_reserve_exact(manifest.expected_shards).map_err(|_| ReadPlanError::AllocationFailure)?;
+    shards
+        .try_reserve_exact(manifest.expected_shards)
+        .map_err(|_| ReadPlanError::AllocationFailure)?;
     let mut total = 0_u64;
-    for shard in manifest.shards.iter().filter(|shard| {
-        decision::version_is_current(shard.version, manifest.version)
-    }) {
-        if shards.len() >= bounds.max_shards { return Err(ReadPlanError::TooManyShards); }
-        if shard.byte_len > bounds.max_shard_bytes { return Err(ReadPlanError::SizeLimit); }
-        total = total.checked_add(shard.byte_len)
-            .filter(|size| *size <= bounds.max_total_bytes).ok_or(ReadPlanError::SizeLimit)?;
+    for shard in manifest
+        .shards
+        .iter()
+        .filter(|shard| decision::version_is_current(shard.version, manifest.version))
+    {
+        if shards.len() >= bounds.max_shards {
+            return Err(ReadPlanError::TooManyShards);
+        }
+        if shard.byte_len > bounds.max_shard_bytes {
+            return Err(ReadPlanError::SizeLimit);
+        }
+        total = total
+            .checked_add(shard.byte_len)
+            .filter(|size| *size <= bounds.max_total_bytes)
+            .ok_or(ReadPlanError::SizeLimit)?;
         shards.push(shard.clone());
     }
-    let missing_shards = manifest.expected_shards.checked_sub(shards.len())
+    let missing_shards = manifest
+        .expected_shards
+        .checked_sub(shards.len())
         .ok_or(ReadPlanError::InvalidPartitions)?;
     Ok(ReadPlan {
         period: manifest.period.clone(),
@@ -389,9 +495,15 @@ impl ReadPlan {
     pub fn selected_partitions(&self) -> impl Iterator<Item = &str> {
         self.shards.iter().map(|shard| shard.partition.as_str())
     }
-    pub const fn expected_shards(&self) -> usize { self.expected_shards }
-    pub const fn missing_shards(&self) -> usize { self.missing_shards }
-    pub fn billing_period(&self) -> &str { &self.period }
+    pub const fn expected_shards(&self) -> usize {
+        self.expected_shards
+    }
+    pub const fn missing_shards(&self) -> usize {
+        self.missing_shards
+    }
+    pub fn billing_period(&self) -> &str {
+        &self.period
+    }
 }
 
 pub fn read_cur2_from_local_manifest(
@@ -411,7 +523,10 @@ pub fn read_cur2_from_local_manifest_with<T, E>(
     manifest_path: &Path,
     period: &BillingPeriod<'_>,
     bounds: &ReadBounds,
-    consume: impl for<'id, 'data> FnOnce(&BillReconciliation<'id, 'data>, &Cur2CostEvidence) -> Result<T, E>,
+    consume: impl for<'id, 'data> FnOnce(
+        &BillReconciliation<'id, 'data>,
+        &Cur2CostEvidence,
+    ) -> Result<T, E>,
 ) -> Result<(Cur2ReadResult, Option<Result<T, E>>), ReadPlanError> {
     if !safe_relative_path(manifest_path.to_str().ok_or(ReadPlanError::InvalidPath)?) {
         return Err(ReadPlanError::InvalidPath);
@@ -419,20 +534,34 @@ pub fn read_cur2_from_local_manifest_with<T, E>(
     let root = fs::canonicalize(root).map_err(|_| ReadPlanError::Io)?;
     let full_path = root.join(manifest_path);
     let metadata = fs::symlink_metadata(&full_path).map_err(|error| {
-        if error.kind() == io::ErrorKind::NotFound { ReadPlanError::MissingShard } else { ReadPlanError::Io }
+        if error.kind() == io::ErrorKind::NotFound {
+            ReadPlanError::MissingShard
+        } else {
+            ReadPlanError::Io
+        }
     })?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() { return Err(ReadPlanError::InvalidPath); }
-    if metadata.len() > u64::try_from(MAX_CUR2_MANIFEST_BYTES).map_err(|_| ReadPlanError::SizeLimit)? {
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err(ReadPlanError::InvalidPath);
+    }
+    if metadata.len()
+        > u64::try_from(MAX_CUR2_MANIFEST_BYTES).map_err(|_| ReadPlanError::SizeLimit)?
+    {
         return Err(ReadPlanError::ManifestTooLarge);
     }
     let canonical = fs::canonicalize(&full_path).map_err(|_| ReadPlanError::Io)?;
-    if !canonical.starts_with(&root) { return Err(ReadPlanError::InvalidPath); }
+    if !canonical.starts_with(&root) {
+        return Err(ReadPlanError::InvalidPath);
+    }
     let bytes = read_bounded_file(&canonical, &metadata, MAX_CUR2_MANIFEST_BYTES)?;
     let manifest = CurManifest::parse(&bytes)?;
     read_cur2_manifest_with(&root, &manifest, period, bounds, consume)
 }
 
-fn read_bounded_file(path: &Path, expected: &Metadata, maximum: usize) -> Result<Vec<u8>, ReadPlanError> {
+fn read_bounded_file(
+    path: &Path,
+    expected: &Metadata,
+    maximum: usize,
+) -> Result<Vec<u8>, ReadPlanError> {
     let mut file = File::open(path).map_err(|_| ReadPlanError::Io)?;
     let opened = file.metadata().map_err(|_| ReadPlanError::Io)?;
     compare_file_identity(expected, &opened)?;
@@ -443,14 +572,21 @@ fn read_bounded_file(path: &Path, expected: &Metadata, maximum: usize) -> Result
     }
     let capacity = usize::try_from(expected_len).map_err(|_| ReadPlanError::ManifestTooLarge)?;
     let mut bytes = Vec::new();
-    bytes.try_reserve_exact(capacity).map_err(|_| ReadPlanError::AllocationFailure)?;
-    (&mut file).take(maximum_u64.saturating_add(1)).read_to_end(&mut bytes).map_err(|_| ReadPlanError::Io)?;
+    bytes
+        .try_reserve_exact(capacity)
+        .map_err(|_| ReadPlanError::AllocationFailure)?;
+    (&mut file)
+        .take(maximum_u64.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|_| ReadPlanError::Io)?;
     if u64::try_from(bytes.len()).map_err(|_| ReadPlanError::SizeLimit)? != expected_len {
         return Err(ReadPlanError::LengthMismatch);
     }
     let after_read = file.metadata().map_err(|_| ReadPlanError::Io)?;
     compare_file_identity(expected, &after_read)?;
-    if after_read.len() != expected_len { return Err(ReadPlanError::LengthMismatch); }
+    if after_read.len() != expected_len {
+        return Err(ReadPlanError::LengthMismatch);
+    }
     Ok(bytes)
 }
 
@@ -471,17 +607,26 @@ pub fn read_cur2_manifest_with<T, E>(
     manifest: &CurManifest,
     period: &BillingPeriod<'_>,
     bounds: &ReadBounds,
-    consume: impl for<'id, 'data> FnOnce(&BillReconciliation<'id, 'data>, &Cur2CostEvidence) -> Result<T, E>,
+    consume: impl for<'id, 'data> FnOnce(
+        &BillReconciliation<'id, 'data>,
+        &Cur2CostEvidence,
+    ) -> Result<T, E>,
 ) -> Result<(Cur2ReadResult, Option<Result<T, E>>), ReadPlanError> {
     let plan = plan_cur2_read(manifest, period, bounds)?;
     let root = fs::canonicalize(root).map_err(|_| ReadPlanError::Io)?;
     let mut rows = Vec::<OwnedCur2Row>::new();
     let mut loaded = Vec::new();
-    loaded.try_reserve_exact(plan.shards.len()).map_err(|_| ReadPlanError::AllocationFailure)?;
+    loaded
+        .try_reserve_exact(plan.shards.len())
+        .map_err(|_| ReadPlanError::AllocationFailure)?;
     let mut verified_checksums = Vec::new();
-    verified_checksums.try_reserve_exact(plan.shards.len()).map_err(|_| ReadPlanError::AllocationFailure)?;
+    verified_checksums
+        .try_reserve_exact(plan.shards.len())
+        .map_err(|_| ReadPlanError::AllocationFailure)?;
     let mut ranges = Vec::new();
-    ranges.try_reserve_exact(plan.shards.len()).map_err(|_| ReadPlanError::AllocationFailure)?;
+    ranges
+        .try_reserve_exact(plan.shards.len())
+        .map_err(|_| ReadPlanError::AllocationFailure)?;
     let mut observed_bytes = 0_u64;
     let mut observed_row_groups = 0_usize;
     for shard in &plan.shards {
@@ -490,7 +635,14 @@ pub fn read_cur2_manifest_with<T, E>(
             Err(ReadPlanError::MissingShard) => return Ok((incomplete(loaded), None)),
             Err(error) => return Err(error),
         };
-        match read_shard(&canonical, shard, &plan, &mut rows, &mut observed_bytes, &mut observed_row_groups) {
+        match read_shard(
+            &canonical,
+            shard,
+            &plan,
+            &mut rows,
+            &mut observed_bytes,
+            &mut observed_row_groups,
+        ) {
             Ok((loaded_shard, range, verified_checksum)) => {
                 ranges.push(range);
                 loaded.push(loaded_shard);
@@ -500,7 +652,9 @@ pub fn read_cur2_manifest_with<T, E>(
             Err(error) => return Err(error),
         }
     }
-    if plan.missing_shards > 0 { return Ok((incomplete(loaded), None)); }
+    if plan.missing_shards > 0 {
+        return Ok((incomplete(loaded), None));
+    }
     let owned_exports = build_exports(&rows, &ranges)?;
     let files = ingest_verified_shards(&plan, &loaded, &owned_exports, verified_checksums)?;
     let reconciliation = reconcile_bill(&files).map_err(map_ledger_error)?;
@@ -529,14 +683,24 @@ fn ingest_verified_shards<'source, 'rows>(
     let verified_count = verified_checksums.len();
     let exported_count = owned_exports.len();
     if decision::admitted_complete_shards(
-        plan.expected_shards, selected_count, plan.bounds.max_shards,
-        loaded_count, verified_count, exported_count, plan.missing_shards,
-    ) != Some(selected_count) {
+        plan.expected_shards,
+        selected_count,
+        plan.bounds.max_shards,
+        loaded_count,
+        verified_count,
+        exported_count,
+        plan.missing_shards,
+    ) != Some(selected_count)
+    {
         return Err(ReadPlanError::InvalidRecord);
     }
     let mut files = Vec::new();
-    files.try_reserve_exact(loaded_count).map_err(|_| ReadPlanError::AllocationFailure)?;
-    let paired = plan.shards.iter()
+    files
+        .try_reserve_exact(loaded_count)
+        .map_err(|_| ReadPlanError::AllocationFailure)?;
+    let paired = plan
+        .shards
+        .iter()
         .zip(loaded.iter())
         .zip(owned_exports.iter())
         .zip(verified_checksums);
@@ -569,16 +733,24 @@ fn incomplete(loaded_shards: Vec<LoadedShard>) -> Cur2ReadResult {
 }
 
 fn resolve_shard_path(root: &Path, relative: &str) -> Result<std::path::PathBuf, ReadPlanError> {
-    if !safe_relative_path(relative) { return Err(ReadPlanError::InvalidPath); }
+    if !safe_relative_path(relative) {
+        return Err(ReadPlanError::InvalidPath);
+    }
     let candidate = root.join(relative);
     let metadata = match fs::symlink_metadata(&candidate) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(ReadPlanError::MissingShard),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(ReadPlanError::MissingShard);
+        }
         Err(_) => return Err(ReadPlanError::Io),
     };
-    if metadata.file_type().is_symlink() || !metadata.is_file() { return Err(ReadPlanError::InvalidPath); }
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(ReadPlanError::InvalidPath);
+    }
     let canonical = fs::canonicalize(&candidate).map_err(|_| ReadPlanError::Io)?;
-    if !canonical.starts_with(root) { return Err(ReadPlanError::InvalidPath); }
+    if !canonical.starts_with(root) {
+        return Err(ReadPlanError::InvalidPath);
+    }
     Ok(canonical)
 }
 
@@ -591,38 +763,68 @@ fn read_shard(
     observed_row_groups: &mut usize,
 ) -> Result<(LoadedShard, (usize, usize), VerifiedShardChecksum), ReadPlanError> {
     let path_metadata = fs::symlink_metadata(path).map_err(|error| {
-        if error.kind() == io::ErrorKind::NotFound { ReadPlanError::MissingShard } else { ReadPlanError::Io }
+        if error.kind() == io::ErrorKind::NotFound {
+            ReadPlanError::MissingShard
+        } else {
+            ReadPlanError::Io
+        }
     })?;
-    if !path_metadata.is_file() || path_metadata.file_type().is_symlink() { return Err(ReadPlanError::MissingShard); }
+    if !path_metadata.is_file() || path_metadata.file_type().is_symlink() {
+        return Err(ReadPlanError::MissingShard);
+    }
     let file = File::open(path).map_err(|_| ReadPlanError::Io)?;
     let opened_metadata = file.metadata().map_err(|_| ReadPlanError::Io)?;
     compare_file_identity(&path_metadata, &opened_metadata)?;
-    if opened_metadata.len() != shard.byte_len { return Err(ReadPlanError::LengthMismatch); }
-    if shard.byte_len > plan.bounds.max_shard_bytes { return Err(ReadPlanError::SizeLimit); }
-    *observed_bytes = observed_bytes.checked_add(shard.byte_len)
-        .filter(|length| *length <= plan.bounds.max_total_bytes).ok_or(ReadPlanError::SizeLimit)?;
+    if opened_metadata.len() != shard.byte_len {
+        return Err(ReadPlanError::LengthMismatch);
+    }
+    if shard.byte_len > plan.bounds.max_shard_bytes {
+        return Err(ReadPlanError::SizeLimit);
+    }
+    *observed_bytes = observed_bytes
+        .checked_add(shard.byte_len)
+        .filter(|length| *length <= plan.bounds.max_total_bytes)
+        .ok_or(ReadPlanError::SizeLimit)?;
     let (reader, digest) = verified_snapshot_reader(&file, shard.byte_len, &shard.sha256)?;
     let cost_schema = cost::validate_schema(reader.metadata(), plan.bounds.max_columns)?;
-    validate_row_groups(reader.metadata().row_groups(), plan.bounds, observed_row_groups)?;
+    validate_row_groups(
+        reader.metadata().row_groups(),
+        plan.bounds,
+        observed_row_groups,
+    )?;
     let expected_rows = usize::try_from(reader.metadata().file_metadata().num_rows())
         .map_err(|_| ReadPlanError::RowLimit)?;
     let start = rows.len();
-    let total_rows = start.checked_add(expected_rows)
-        .filter(|count| *count <= plan.bounds.max_rows).ok_or(ReadPlanError::RowLimit)?;
+    let total_rows = start
+        .checked_add(expected_rows)
+        .filter(|count| *count <= plan.bounds.max_rows)
+        .ok_or(ReadPlanError::RowLimit)?;
     if total_rows > rows.capacity() {
         rows.try_reserve(total_rows.saturating_sub(rows.len()))
             .map_err(|_| ReadPlanError::AllocationFailure)?;
     }
-    if reader.num_row_groups() > plan.bounds.max_row_groups { return Err(ReadPlanError::RowLimit); }
-    let iterator = reader.get_row_iter(None).map_err(|_| ReadPlanError::Parquet)?;
+    if reader.num_row_groups() > plan.bounds.max_row_groups {
+        return Err(ReadPlanError::RowLimit);
+    }
+    let iterator = reader
+        .get_row_iter(None)
+        .map_err(|_| ReadPlanError::Parquet)?;
     for record in iterator {
         let record = record.map_err(|_| ReadPlanError::Parquet)?;
-        let row_number = rows.len().checked_sub(start).and_then(|n| n.checked_add(1))
+        let row_number = rows
+            .len()
+            .checked_sub(start)
+            .and_then(|n| n.checked_add(1))
             .ok_or(ReadPlanError::Arithmetic)?;
         rows.push(owned_row(row_number, &record, &plan.period)?);
     }
-    let row_count = rows.len().checked_sub(start).ok_or(ReadPlanError::Arithmetic)?;
-    if row_count != expected_rows { return Err(ReadPlanError::Parquet); }
+    let row_count = rows
+        .len()
+        .checked_sub(start)
+        .ok_or(ReadPlanError::Arithmetic)?;
+    if row_count != expected_rows {
+        return Err(ReadPlanError::Parquet);
+    }
     let verified_checksum = VerifiedShardChecksum::after_manifest_match(digest);
     let end = rows.len();
     let loaded = LoadedShard {
@@ -645,7 +847,9 @@ fn compare_file_identity(path: &Metadata, opened: &Metadata) -> Result<(), ReadP
         }
     }
     #[cfg(not(unix))]
-    if path.len() != opened.len() { return Err(ReadPlanError::MissingShard); }
+    if path.len() != opened.len() {
+        return Err(ReadPlanError::MissingShard);
+    }
     Ok(())
 }
 
@@ -655,15 +859,21 @@ fn verified_snapshot_reader(
     expected_digest: &[u8; 32],
 ) -> Result<(SerializedFileReader<File>, [u8; 32]), ReadPlanError> {
     let (snapshot, digest) = snapshot_and_hash_file(file, expected_len)?;
-    if &digest != expected_digest { return Err(ReadPlanError::ChecksumMismatch); }
-    let reader = SerializedFileReader::new(snapshot)
-        .map_err(|_| ReadPlanError::Parquet)?;
+    if &digest != expected_digest {
+        return Err(ReadPlanError::ChecksumMismatch);
+    }
+    let reader = SerializedFileReader::new(snapshot).map_err(|_| ReadPlanError::Parquet)?;
     Ok((reader, digest))
 }
 
-fn snapshot_and_hash_file(file: &File, expected_len: u64) -> Result<(File, [u8; 32]), ReadPlanError> {
+fn snapshot_and_hash_file(
+    file: &File,
+    expected_len: u64,
+) -> Result<(File, [u8; 32]), ReadPlanError> {
     let mut source = file.try_clone().map_err(|_| ReadPlanError::Io)?;
-    source.seek(SeekFrom::Start(0)).map_err(|_| ReadPlanError::Io)?;
+    source
+        .seek(SeekFrom::Start(0))
+        .map_err(|_| ReadPlanError::Io)?;
     let mut snapshot = tempfile::tempfile().map_err(|_| ReadPlanError::Io)?;
     let mut hasher = Sha256::new();
     hasher.update(MANIFEST_DOMAIN);
@@ -672,37 +882,48 @@ fn snapshot_and_hash_file(file: &File, expected_len: u64) -> Result<(File, [u8; 
     let buffer_len = u64::try_from(buffer.len()).map_err(|_| ReadPlanError::Arithmetic)?;
     let mut consumed = 0_u64;
     while consumed < expected_len {
-        let remaining = expected_len.checked_sub(consumed).ok_or(ReadPlanError::Arithmetic)?;
-        let requested = usize::try_from(remaining.min(buffer_len)).map_err(|_| ReadPlanError::Arithmetic)?;
+        let remaining = expected_len
+            .checked_sub(consumed)
+            .ok_or(ReadPlanError::Arithmetic)?;
+        let requested =
+            usize::try_from(remaining.min(buffer_len)).map_err(|_| ReadPlanError::Arithmetic)?;
         let target = buffer.get_mut(..requested).ok_or(ReadPlanError::Io)?;
         let read = source.read(target).map_err(|_| ReadPlanError::Io)?;
-        if read == 0 { return Err(ReadPlanError::LengthMismatch); }
+        if read == 0 {
+            return Err(ReadPlanError::LengthMismatch);
+        }
         let chunk = buffer.get(..read).ok_or(ReadPlanError::Io)?;
         snapshot.write_all(chunk).map_err(|_| ReadPlanError::Io)?;
         hasher.update(chunk);
-        consumed = consumed.checked_add(u64::try_from(read).map_err(|_| ReadPlanError::Arithmetic)?)
-            .filter(|length| *length <= expected_len).ok_or(ReadPlanError::SizeLimit)?;
+        consumed = consumed
+            .checked_add(u64::try_from(read).map_err(|_| ReadPlanError::Arithmetic)?)
+            .filter(|length| *length <= expected_len)
+            .ok_or(ReadPlanError::SizeLimit)?;
     }
     let mut extra = [0_u8; 1];
     if source.read(&mut extra).map_err(|_| ReadPlanError::Io)? != 0 {
         return Err(ReadPlanError::LengthMismatch);
     }
-    snapshot.seek(SeekFrom::Start(0)).map_err(|_| ReadPlanError::Io)?;
+    snapshot
+        .seek(SeekFrom::Start(0))
+        .map_err(|_| ReadPlanError::Io)?;
     Ok((snapshot, hasher.finalize().into()))
 }
-
-
 
 fn validate_row_groups(
     groups: &[RowGroupMetaData],
     bounds: ReadBounds,
     observed: &mut usize,
 ) -> Result<(), ReadPlanError> {
-    *observed = observed.checked_add(groups.len())
-        .filter(|count| *count <= bounds.max_row_groups).ok_or(ReadPlanError::RowLimit)?;
+    *observed = observed
+        .checked_add(groups.len())
+        .filter(|count| *count <= bounds.max_row_groups)
+        .ok_or(ReadPlanError::RowLimit)?;
     for group in groups {
         let bytes = u64::try_from(group.total_byte_size()).map_err(|_| ReadPlanError::SizeLimit)?;
-        if bytes > bounds.max_row_group_bytes { return Err(ReadPlanError::SizeLimit); }
+        if bytes > bounds.max_row_group_bytes {
+            return Err(ReadPlanError::SizeLimit);
+        }
         for column in group.columns() {
             match column.compression() {
                 Compression::UNCOMPRESSED | Compression::SNAPPY => {}
@@ -744,7 +965,8 @@ fn owned_row(row_number: usize, record: &Row, period: &str) -> Result<OwnedCur2R
         billing_period_start: required_text(record, "bill_billing_period_start_date")?,
         payer_account: record_text(record, "bill_payer_account_id")?,
         usage_account: record_text(record, "line_item_usage_account_id")?,
-        region: record_text(record, "product_region")?.or(record_text(record, "line_item_availability_zone")?),
+        region: record_text(record, "product_region")?
+            .or(record_text(record, "line_item_availability_zone")?),
         service: record_text(record, "product_servicecode")?,
         usage: record_text(record, "line_item_usage_type")?,
         usage_start: record_text(record, "line_item_usage_start_date")?,
@@ -760,7 +982,9 @@ fn owned_row(row_number: usize, record: &Row, period: &str) -> Result<OwnedCur2R
 
 fn validate_record(record: &Row, period: &str) -> Result<(), ReadPlanError> {
     for (name, field) in record.get_column_iter() {
-        if name.len() > MAX_CUR2_FIELD_BYTES { return Err(ReadPlanError::InvalidRecord); }
+        if name.len() > MAX_CUR2_FIELD_BYTES {
+            return Err(ReadPlanError::InvalidRecord);
+        }
         match field {
             Field::Null => {}
             Field::Str(value) if value.len() <= MAX_CUR2_FIELD_BYTES => {}
@@ -770,7 +994,9 @@ fn validate_record(record: &Row, period: &str) -> Result<(), ReadPlanError> {
     }
     let actual = required_text(record, "bill_billing_period_start_date")?;
     let month = actual.get(..7).ok_or(ReadPlanError::InvalidRecord)?;
-    if month != period { return Err(ReadPlanError::RowPeriodMismatch); }
+    if month != period {
+        return Err(ReadPlanError::RowPeriodMismatch);
+    }
     Ok(())
 }
 
@@ -781,8 +1007,12 @@ fn required_text(record: &Row, name: &str) -> Result<String, ReadPlanError> {
 fn record_text(record: &Row, name: &str) -> Result<Option<String>, ReadPlanError> {
     let mut found = None;
     for (field_name, field) in record.get_column_iter() {
-        if field_name != name { continue; }
-        if found.is_some() { return Err(ReadPlanError::SchemaMismatch); }
+        if field_name != name {
+            continue;
+        }
+        if found.is_some() {
+            return Err(ReadPlanError::SchemaMismatch);
+        }
         found = match field {
             Field::Null => None,
             Field::Str(value) if value.len() <= MAX_CUR2_FIELD_BYTES => Some(copy_text(value)?),
@@ -795,17 +1025,25 @@ fn record_text(record: &Row, name: &str) -> Result<Option<String>, ReadPlanError
 
 fn copy_text(value: &str) -> Result<String, ReadPlanError> {
     let mut output = String::new();
-    output.try_reserve_exact(value.len()).map_err(|_| ReadPlanError::AllocationFailure)?;
+    output
+        .try_reserve_exact(value.len())
+        .map_err(|_| ReadPlanError::AllocationFailure)?;
     output.push_str(value);
     Ok(output)
 }
 
-fn build_exports<'rows>(rows: &'rows [OwnedCur2Row], ranges: &[(usize, usize)]) -> Result<Vec<Vec<Cur2ExportRow<'rows>>>, ReadPlanError> {
+fn build_exports<'rows>(
+    rows: &'rows [OwnedCur2Row],
+    ranges: &[(usize, usize)],
+) -> Result<Vec<Vec<Cur2ExportRow<'rows>>>, ReadPlanError> {
     let mut output = Vec::new();
-    output.try_reserve_exact(ranges.len()).map_err(|_| ReadPlanError::AllocationFailure)?;
+    output
+        .try_reserve_exact(ranges.len())
+        .map_err(|_| ReadPlanError::AllocationFailure)?;
     for (start, end) in ranges {
         let mut shard = Vec::new();
-        shard.try_reserve_exact(end.checked_sub(*start).ok_or(ReadPlanError::Arithmetic)?)
+        shard
+            .try_reserve_exact(end.checked_sub(*start).ok_or(ReadPlanError::Arithmetic)?)
             .map_err(|_| ReadPlanError::AllocationFailure)?;
         for index in *start..*end {
             let row = rows.get(index).ok_or(ReadPlanError::InvalidRecord)?;
@@ -839,14 +1077,19 @@ fn export_row(row: &OwnedCur2Row) -> Cur2ExportRow<'_> {
 
 fn own_ledger(source: &BillReconciliation<'_, '_>) -> Result<Cur2Ledger, ReadPlanError> {
     let mut source_checksums = Vec::new();
-    source_checksums.try_reserve_exact(source.source_evidence().len())
+    source_checksums
+        .try_reserve_exact(source.source_evidence().len())
         .map_err(|_| ReadPlanError::AllocationFailure)?;
     for evidence in source.source_evidence() {
         source_checksums.push(evidence.content_checksum());
     }
     let mut totals = Vec::new();
-    totals.try_reserve_exact(source.totals().len()).map_err(|_| ReadPlanError::AllocationFailure)?;
-    for total in source.totals() { totals.push(own_total(total)?); }
+    totals
+        .try_reserve_exact(source.totals().len())
+        .map_err(|_| ReadPlanError::AllocationFailure)?;
+    for total in source.totals() {
+        totals.push(own_total(total)?);
+    }
     Ok(Cur2Ledger {
         status: Cur2EvidenceStatus::ProvisionalManifestMatched,
         file_count: source.file_count(),
@@ -874,7 +1117,9 @@ fn own_total(total: &BillTotal<'_>) -> Result<Cur2Total, ReadPlanError> {
 }
 
 fn money_units(money: Money) -> Result<i128, ReadPlanError> {
-    if money.currency().code().len() != 3 { return Err(ReadPlanError::Arithmetic); }
+    if money.currency().code().len() != 3 {
+        return Err(ReadPlanError::Arithmetic);
+    }
     Ok(money.scaled_units())
 }
 
@@ -902,14 +1147,20 @@ mod tests {
     use std::sync::Arc;
 
     fn fixture(value: &str) -> Result<Vec<u8>, Box<dyn Error>> {
-        let schema = Arc::new(parse_message_type("message cur { REQUIRED BYTE_ARRAY value (UTF8); }")?);
-        let properties = Arc::new(WriterProperties::builder()
-            .set_compression(Compression::UNCOMPRESSED).build());
+        let schema = Arc::new(parse_message_type(
+            "message cur { REQUIRED BYTE_ARRAY value (UTF8); }",
+        )?);
+        let properties = Arc::new(
+            WriterProperties::builder()
+                .set_compression(Compression::UNCOMPRESSED)
+                .build(),
+        );
         let mut bytes = Vec::new();
         let mut writer = SerializedFileWriter::new(&mut bytes, schema, properties)?;
         let mut group = writer.next_row_group()?;
         let mut column = group.next_column()?.ok_or("missing fixture column")?;
-        column.typed::<ByteArrayType>()
+        column
+            .typed::<ByteArrayType>()
             .write_batch(&[ByteArray::from(value)], Some(&[1]), None)?;
         column.close()?;
         group.close()?;
@@ -930,7 +1181,8 @@ mod tests {
         hasher.update(expected_len.to_le_bytes());
         hasher.update(&accepted_bytes);
         let expected_digest: [u8; 32] = hasher.finalize().into();
-        let (reader, actual_digest) = verified_snapshot_reader(&source, expected_len, &expected_digest)?;
+        let (reader, actual_digest) =
+            verified_snapshot_reader(&source, expected_len, &expected_digest)?;
         assert_eq!(actual_digest, expected_digest);
 
         source.seek(SeekFrom::Start(0))?;
@@ -938,7 +1190,10 @@ mod tests {
         source.set_len(expected_len)?;
         let mut rows = reader.get_row_iter(None)?;
         let row = rows.next().ok_or("snapshot contained no row")??;
-        let (_, value) = row.get_column_iter().next().ok_or("snapshot contained no column")?;
+        let (_, value) = row
+            .get_column_iter()
+            .next()
+            .ok_or("snapshot contained no column")?;
         assert!(matches!(value, Field::Str(value) if value == "accepted"));
         Ok(())
     }

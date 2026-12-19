@@ -32,7 +32,6 @@ pub(super) fn output_admitted(actual: usize, limit: usize) -> bool {
     actual <= limit
 }
 
-
 #[cfg_attr(flux, flux::sig(fn(value: u32, minimum: u32, maximum: u32) -> bool[minimum <= maximum && minimum <= value && value <= maximum]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(in_range => ensures in_range == (minimum <= maximum && minimum <= value && value <= maximum)))]
@@ -44,7 +43,9 @@ fn within_inclusive_range(value: u32, minimum: u32, maximum: u32) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures admitted == xml_character_admitted_spec(value)))]
 pub(super) fn xml_character_admitted(value: u32) -> bool {
-    value == 9 || value == 10 || value == 13
+    value == 9
+        || value == 10
+        || value == 13
         || within_inclusive_range(value, 32, 0xd7ff)
         || within_inclusive_range(value, 0xe000, 0xfffd)
         || within_inclusive_range(value, 0x10000, 0x10ffff)
@@ -274,7 +275,6 @@ pub(super) fn directed_endpoints_from_targets<'a>(
     directed_endpoint(source, Some(target))
 }
 
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() == source.is_some(),
@@ -421,7 +421,6 @@ pub(super) fn hexadecimal_nibble(value: u8) -> u8 {
     }
 }
 
-
 #[cfg_attr(flux, flux::sig(fn(length: usize) -> bool[length <= (usize::MAX - (IDENTITY_LENGTH_DIGITS + 1)) / 2]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(fits => ensures fits == (length as int * 2 + IDENTITY_LENGTH_DIGITS as int + 1 <= usize::MAX as int)))]
@@ -471,8 +470,15 @@ pub(super) fn escaped_xml_character_size(value: u32) -> Option<usize> {
         XmlEscapeKind::Ampersand => Some(5),
         XmlEscapeKind::LessThan | XmlEscapeKind::GreaterThan => Some(4),
         XmlEscapeKind::DoubleQuote | XmlEscapeKind::Apostrophe => Some(6),
-        XmlEscapeKind::Plain => Some(if value <= 0x7f { 1 }
-            else if value <= 0x7ff { 2 } else if value <= 0xffff { 3 } else { 4 }),
+        XmlEscapeKind::Plain => Some(if value <= 0x7f {
+            1
+        } else if value <= 0x7ff {
+            2
+        } else if value <= 0xffff {
+            3
+        } else {
+            4
+        }),
     }
 }
 
@@ -502,7 +508,11 @@ pub(super) fn xml_character_emission(value: u32) -> Option<XmlCharacterEmission>
     let kind = xml_escape_kind(value)?;
     let byte_len = escaped_xml_character_size(value)?;
     let entity = xml_escape_entity(value);
-    Some(XmlCharacterEmission { kind, entity, byte_len })
+    Some(XmlCharacterEmission {
+        kind,
+        entity,
+        byte_len,
+    })
 }
 
 #[cfg(kani)]

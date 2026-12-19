@@ -1,10 +1,17 @@
 use super::{
+    EVAL_BATCH_ROWS,
     compile::{BinaryKind, CompiledReadPlan, ExprPlan, JoinKind, UnaryKind},
     decision::AggregateKind,
-    types::{EvalRow, QueryBudget, Scalar, SnapshotTables, TruncationReason, MAX_VALUE_BYTES, MAX_WORK_BYTES, MAX_WORK_CELLS},
-    EVAL_BATCH_ROWS,
+    types::{
+        EvalRow, MAX_VALUE_BYTES, MAX_WORK_BYTES, MAX_WORK_CELLS, QueryBudget, Scalar,
+        SnapshotTables, TruncationReason,
+    },
 };
-use std::{cmp::Ordering, collections::BTreeMap, sync::{mpsc, Arc}};
+use std::{
+    cmp::Ordering,
+    collections::BTreeMap,
+    sync::{Arc, mpsc},
+};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -15,8 +22,12 @@ pub struct EvalCursor {
 }
 
 impl EvalCursor {
-    pub fn start() -> Self { Self::default() }
-    pub fn offset(&self) -> usize { self.offset }
+    pub fn start() -> Self {
+        Self::default()
+    }
+    pub fn offset(&self) -> usize {
+        self.offset
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,9 +102,12 @@ impl AggregateAccumulator {
                 *count = super::decision::aggregate_count_step(*count, true)
                     .map_err(|()| EvalError::ArithmeticOverflow)?;
             }
-            Self::Count(_) | Self::Sum(_) | Self::Min(_) | Self::Max(_) if matches!(value, Scalar::Null) => {}
+            Self::Count(_) | Self::Sum(_) | Self::Min(_) | Self::Max(_)
+                if matches!(value, Scalar::Null) => {}
             Self::Sum(sum) => {
-                let Scalar::Integer(value) = value else { return Err(EvalError::TypeMismatch); };
+                let Scalar::Integer(value) = value else {
+                    return Err(EvalError::TypeMismatch);
+                };
                 let next = i128::from(sum.unwrap_or(0))
                     .checked_add(i128::from(value))
                     .ok_or(EvalError::ArithmeticOverflow)?;
@@ -116,12 +130,18 @@ impl AggregateAccumulator {
     }
 }
 
-fn update_extreme(best: &mut Option<Scalar>, value: Scalar, target: Ordering) -> Result<(), EvalError> {
+fn update_extreme(
+    best: &mut Option<Scalar>,
+    value: Scalar,
+    target: Ordering,
+) -> Result<(), EvalError> {
     match best {
         None => *best = Some(value),
         Some(current) => {
             let ordering = scalar_cmp(&value, current).ok_or(EvalError::TypeMismatch)?;
-            if ordering == target { *best = Some(value); }
+            if ordering == target {
+                *best = Some(value);
+            }
         }
     }
     Ok(())
@@ -142,12 +162,21 @@ struct EvalState {
 
 impl EvalState {
     fn from_control(control: EvalControl, work_limit: usize) -> Self {
-        Self { work: 0, work_limit, control, reason: None }
+        Self {
+            work: 0,
+            work_limit,
+            control,
+            reason: None,
+        }
     }
 
     fn charge(&mut self, amount: usize) -> bool {
-        let Some(next) = self.work.checked_add(amount) else { return false; };
-        if !super::decision::work_within_limit(next, self.work_limit) { return false; }
+        let Some(next) = self.work.checked_add(amount) else {
+            return false;
+        };
+        if !super::decision::work_within_limit(next, self.work_limit) {
+            return false;
+        }
         self.work = next;
         true
     }
@@ -181,38 +210,83 @@ pub(super) struct EvalControl {
 
 impl EvalControl {
     pub(super) fn new(
-        cancel: Option<CancellationToken>, deadline: tokio::time::Instant,
-        checkpoint: Option<EvaluationCheckpoint>, max_work_cells: usize, max_work_bytes: usize,
+        cancel: Option<CancellationToken>,
+        deadline: tokio::time::Instant,
+        checkpoint: Option<EvaluationCheckpoint>,
+        max_work_cells: usize,
+        max_work_bytes: usize,
     ) -> Self {
-        Self { cancel, deadline, checkpoint, materialized_cells: 0, materialized_bytes: 0, max_work_cells, max_work_bytes }
+        Self {
+            cancel,
+            deadline,
+            checkpoint,
+            materialized_cells: 0,
+            materialized_bytes: 0,
+            max_work_cells,
+            max_work_bytes,
+        }
     }
 
     fn check(&self) -> Result<(), EvalError> {
-        if self.cancel.as_ref().is_some_and(CancellationToken::is_cancelled) { return Err(EvalError::Cancelled); }
-        if tokio::time::Instant::now() >= self.deadline { return Err(EvalError::Elapsed); }
+        if self
+            .cancel
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+        {
+            return Err(EvalError::Cancelled);
+        }
+        if tokio::time::Instant::now() >= self.deadline {
+            return Err(EvalError::Elapsed);
+        }
         Ok(())
     }
 
     fn reserve_storage(&mut self, cells: usize, bytes: usize) -> bool {
-        let Some(next_cells) = self.materialized_cells.checked_add(cells) else { return false; };
-        let Some(next_bytes) = self.materialized_bytes.checked_add(bytes) else { return false; };
-        if next_cells > self.max_work_cells || next_bytes > self.max_work_bytes { return false; }
+        let Some(next_cells) = self.materialized_cells.checked_add(cells) else {
+            return false;
+        };
+        let Some(next_bytes) = self.materialized_bytes.checked_add(bytes) else {
+            return false;
+        };
+        if next_cells > self.max_work_cells || next_bytes > self.max_work_bytes {
+            return false;
+        }
         self.materialized_cells = next_cells;
         self.materialized_bytes = next_bytes;
         true
     }
 
     fn release_storage(&mut self, cells: usize, bytes: usize) -> Result<(), EvalError> {
-        self.materialized_cells = self.materialized_cells.checked_sub(cells).ok_or(EvalError::WorkOverflow)?;
-        self.materialized_bytes = self.materialized_bytes.checked_sub(bytes).ok_or(EvalError::WorkOverflow)?;
+        self.materialized_cells = self
+            .materialized_cells
+            .checked_sub(cells)
+            .ok_or(EvalError::WorkOverflow)?;
+        self.materialized_bytes = self
+            .materialized_bytes
+            .checked_sub(bytes)
+            .ok_or(EvalError::WorkOverflow)?;
         Ok(())
     }
 
     fn pause_after_batch(&mut self, work: usize) -> Result<(), EvalError> {
-        if self.checkpoint.as_ref().is_none_or(|checkpoint| work < checkpoint.after_work) { return Ok(()); }
-        let Some(checkpoint) = self.checkpoint.take() else { return Ok(()); };
-        checkpoint.reached.send(()).map_err(|_| EvalError::Cancelled)?;
-        checkpoint.release.recv().map_err(|_| EvalError::Cancelled)?;
+        if self
+            .checkpoint
+            .as_ref()
+            .is_none_or(|checkpoint| work < checkpoint.after_work)
+        {
+            return Ok(());
+        }
+        let Some(checkpoint) = self.checkpoint.take() else {
+            return Ok(());
+        };
+        checkpoint
+            .reached
+            .send(())
+            .map_err(|_| EvalError::Cancelled)?;
+        checkpoint
+            .release
+            .recv()
+            .map_err(|_| EvalError::Cancelled)?;
         self.check()
     }
 }
@@ -226,12 +300,22 @@ pub fn evaluate_snapshot_batch(
     budget.validate().map_err(|_| EvalError::WorkOverflow)?;
     let key = evaluation_key(tables, plan);
     let evaluation = match cursor.cached.as_ref() {
-        Some(cached) if cursor.key == Some(key) && cached.budget == budget
-            && Arc::ptr_eq(&cached.snapshot_identity, tables.identity_token()) => Arc::clone(cached),
+        Some(cached)
+            if cursor.key == Some(key)
+                && cached.budget == budget
+                && Arc::ptr_eq(&cached.snapshot_identity, tables.identity_token()) =>
+        {
+            Arc::clone(cached)
+        }
         Some(_) => return Err(EvalError::CursorMismatch),
         None => {
             let deadline = super::deadline_after(budget.elapsed_ms).ok_or(EvalError::Elapsed)?;
-            let result = evaluate_controlled(tables, plan, budget.clone(), EvalControl::new(None, deadline, None, MAX_WORK_CELLS, MAX_WORK_BYTES))?;
+            let result = evaluate_controlled(
+                tables,
+                plan,
+                budget.clone(),
+                EvalControl::new(None, deadline, None, MAX_WORK_CELLS, MAX_WORK_BYTES),
+            )?;
             Arc::new(Evaluation {
                 rows: result.rows,
                 truncated: result.truncated,
@@ -240,15 +324,40 @@ pub fn evaluate_snapshot_batch(
             })
         }
     };
-    if cursor.offset > evaluation.rows.len() { return Err(EvalError::CursorMismatch); }
-    let end = cursor.offset.checked_add(EVAL_BATCH_ROWS).ok_or(EvalError::WorkOverflow)?.min(evaluation.rows.len());
+    if cursor.offset > evaluation.rows.len() {
+        return Err(EvalError::CursorMismatch);
+    }
+    let end = cursor
+        .offset
+        .checked_add(EVAL_BATCH_ROWS)
+        .ok_or(EvalError::WorkOverflow)?
+        .min(evaluation.rows.len());
     let mut rows = Vec::new();
-    rows.try_reserve(end.saturating_sub(cursor.offset)).map_err(|_| EvalError::Allocation)?;
-    rows.extend(evaluation.rows.get(cursor.offset..end).ok_or(EvalError::CursorMismatch)?.iter().cloned());
+    rows.try_reserve(end.saturating_sub(cursor.offset))
+        .map_err(|_| EvalError::Allocation)?;
+    rows.extend(
+        evaluation
+            .rows
+            .get(cursor.offset..end)
+            .ok_or(EvalError::CursorMismatch)?
+            .iter()
+            .cloned(),
+    );
     let next = if end < evaluation.rows.len() {
-        Some(EvalCursor { offset: end, key: Some(key), cached: Some(evaluation.clone()) })
-    } else { None };
-    Ok(EvalBatch { columns: plan.output_schema.clone(), rows, next, truncated: evaluation.truncated })
+        Some(EvalCursor {
+            offset: end,
+            key: Some(key),
+            cached: Some(evaluation.clone()),
+        })
+    } else {
+        None
+    };
+    Ok(EvalBatch {
+        columns: plan.output_schema.clone(),
+        rows,
+        next,
+        truncated: evaluation.truncated,
+    })
 }
 
 pub(super) fn evaluate_controlled(
@@ -262,8 +371,18 @@ pub(super) fn evaluate_controlled(
     let first = plan.sources.first().ok_or(EvalError::SchemaMismatch)?;
     let mut rows = load_source(tables, first, &mut state)?;
     for join in &plan.joins {
-        if state.reason.is_some() { break; }
-        rows = apply_join(tables, plan, rows, join.source_index, join.kind, join.on.as_ref(), &mut state)?;
+        if state.reason.is_some() {
+            break;
+        }
+        rows = apply_join(
+            tables,
+            plan,
+            rows,
+            join.source_index,
+            join.kind,
+            join.on.as_ref(),
+            &mut state,
+        )?;
     }
     if state.reason.is_none() {
         rows = filter_rows(rows, plan.selection.as_ref(), plan, tables, &mut state)?;
@@ -278,9 +397,15 @@ pub(super) fn evaluate_controlled(
         stable_order_projected(&mut rows, plan, &mut state)?;
     }
     state.check()?;
-    if state.reason == Some(TruncationReason::WorkLimit) { rows.clear(); }
+    if state.reason == Some(TruncationReason::WorkLimit) {
+        rows.clear();
+    }
     let (selected, output_reason) = limit_output(rows, plan, budget, state.reason)?;
-    Ok(EvaluationEnvelope { columns: plan.output_schema.clone(), rows: selected, truncated: output_reason })
+    Ok(EvaluationEnvelope {
+        columns: plan.output_schema.clone(),
+        rows: selected,
+        truncated: output_reason,
+    })
 }
 
 fn evaluation_key(tables: &SnapshotTables, plan: &CompiledReadPlan) -> [u8; 32] {
@@ -294,11 +419,25 @@ fn evaluation_key(tables: &SnapshotTables, plan: &CompiledReadPlan) -> [u8; 32] 
 }
 
 fn validate_plan_schema(tables: &SnapshotTables, plan: &CompiledReadPlan) -> Result<(), EvalError> {
-    if plan.sources.is_empty() || plan.projection.is_empty() || plan.projection.len() != plan.output_schema.len() { return Err(EvalError::SchemaMismatch); }
+    if plan.sources.is_empty()
+        || plan.projection.is_empty()
+        || plan.projection.len() != plan.output_schema.len()
+    {
+        return Err(EvalError::SchemaMismatch);
+    }
     for source in &plan.sources {
-        let declared = plan.source_schema.iter().find(|relation| relation.name.eq_ignore_ascii_case(&source.relation)).ok_or(EvalError::SchemaMismatch)?;
-        let supplied = tables.schema().relation(&source.relation).ok_or(EvalError::SchemaMismatch)?;
-        if declared != supplied || tables.table(&source.relation).is_none() { return Err(EvalError::SchemaMismatch); }
+        let declared = plan
+            .source_schema
+            .iter()
+            .find(|relation| relation.name.eq_ignore_ascii_case(&source.relation))
+            .ok_or(EvalError::SchemaMismatch)?;
+        let supplied = tables
+            .schema()
+            .relation(&source.relation)
+            .ok_or(EvalError::SchemaMismatch)?;
+        if declared != supplied || tables.table(&source.relation).is_none() {
+            return Err(EvalError::SchemaMismatch);
+        }
     }
     Ok(())
 }
@@ -308,16 +447,25 @@ fn load_source(
     source: &super::compile::SourcePlan,
     state: &mut EvalState,
 ) -> Result<Vec<WorkRow>, EvalError> {
-    let table = tables.table(&source.relation).ok_or(EvalError::SchemaMismatch)?;
+    let table = tables
+        .table(&source.relation)
+        .ok_or(EvalError::SchemaMismatch)?;
     let mut rows = Vec::new();
     for input in table.rows() {
         state.check()?;
-        if !state.charge(1) { state.reason = Some(TruncationReason::WorkLimit); break; }
+        if !state.charge(1) {
+            state.reason = Some(TruncationReason::WorkLimit);
+            break;
+        }
         let bytes = row_encoded_bytes(input)?;
-        if !state.reserve_storage(input.len(), bytes) { state.reason = Some(TruncationReason::WorkLimit); break; }
+        if !state.reserve_storage(input.len(), bytes) {
+            state.reason = Some(TruncationReason::WorkLimit);
+            break;
+        }
         state.pause_after_batch()?;
         let mut row = Vec::new();
-        row.try_reserve(input.len()).map_err(|_| EvalError::Allocation)?;
+        row.try_reserve(input.len())
+            .map_err(|_| EvalError::Allocation)?;
         row.extend(input.iter().cloned());
         rows.try_reserve(1).map_err(|_| EvalError::Allocation)?;
         rows.push(WorkRow(row));
@@ -334,24 +482,45 @@ fn apply_join(
     on: Option<&ExprPlan>,
     state: &mut EvalState,
 ) -> Result<Vec<WorkRow>, EvalError> {
-    let source = plan.sources.get(source_index).ok_or(EvalError::SchemaMismatch)?;
-    let table = tables.table(&source.relation).ok_or(EvalError::SchemaMismatch)?;
-    let relation = tables.schema().relation(&source.relation).ok_or(EvalError::SchemaMismatch)?;
+    let source = plan
+        .sources
+        .get(source_index)
+        .ok_or(EvalError::SchemaMismatch)?;
+    let table = tables
+        .table(&source.relation)
+        .ok_or(EvalError::SchemaMismatch)?;
+    let relation = tables
+        .schema()
+        .relation(&source.relation)
+        .ok_or(EvalError::SchemaMismatch)?;
     let mut output = Vec::new();
     for left in left_rows {
         let (left_cells, left_bytes) = row_shape(&left)?;
         let mut matched = false;
         for right in table.rows() {
             state.check()?;
-            if !state.charge(1) { state.reason = Some(TruncationReason::WorkLimit); return Ok(output); }
-            let joined_cells = left_cells.checked_add(right.len()).ok_or(EvalError::WorkOverflow)?;
-            let joined_bytes = left_bytes.checked_add(row_encoded_bytes(right)?).ok_or(EvalError::WorkOverflow)?;
-            if !state.reserve_storage(joined_cells, joined_bytes) { state.reason = Some(TruncationReason::WorkLimit); return Ok(output); }
+            if !state.charge(1) {
+                state.reason = Some(TruncationReason::WorkLimit);
+                return Ok(output);
+            }
+            let joined_cells = left_cells
+                .checked_add(right.len())
+                .ok_or(EvalError::WorkOverflow)?;
+            let joined_bytes = left_bytes
+                .checked_add(row_encoded_bytes(right)?)
+                .ok_or(EvalError::WorkOverflow)?;
+            if !state.reserve_storage(joined_cells, joined_bytes) {
+                state.reason = Some(TruncationReason::WorkLimit);
+                return Ok(output);
+            }
             state.pause_after_batch()?;
             let joined_work = WorkRow(joined_row(&left, right)?);
             let include = match (kind, on) {
                 (JoinKind::Cross, None) => true,
-                (_, Some(expression)) => eval_expr(expression, &joined_work, plan, tables.schema())? == Scalar::Boolean(true),
+                (_, Some(expression)) => {
+                    eval_expr(expression, &joined_work, plan, tables.schema())?
+                        == Scalar::Boolean(true)
+                }
                 _ => false,
             };
             if include {
@@ -364,11 +533,20 @@ fn apply_join(
         }
         if kind == JoinKind::Left && !matched {
             let null_cells = relation.columns.len();
-            let joined_cells = left_cells.checked_add(null_cells).ok_or(EvalError::WorkOverflow)?;
-            let joined_bytes = left_bytes.checked_add(null_cells).ok_or(EvalError::WorkOverflow)?;
-            if !state.reserve_storage(joined_cells, joined_bytes) { state.reason = Some(TruncationReason::WorkLimit); return Ok(output); }
+            let joined_cells = left_cells
+                .checked_add(null_cells)
+                .ok_or(EvalError::WorkOverflow)?;
+            let joined_bytes = left_bytes
+                .checked_add(null_cells)
+                .ok_or(EvalError::WorkOverflow)?;
+            if !state.reserve_storage(joined_cells, joined_bytes) {
+                state.reason = Some(TruncationReason::WorkLimit);
+                return Ok(output);
+            }
             let mut joined = left.0.clone();
-            joined.try_reserve(null_cells).map_err(|_| EvalError::Allocation)?;
+            joined
+                .try_reserve(null_cells)
+                .map_err(|_| EvalError::Allocation)?;
             joined.extend((0..null_cells).map(|_| Scalar::Null));
             output.try_reserve(1).map_err(|_| EvalError::Allocation)?;
             output.push(WorkRow(joined));
@@ -379,9 +557,14 @@ fn apply_join(
 }
 
 fn joined_row(left: &WorkRow, right: &[Scalar]) -> Result<Vec<Scalar>, EvalError> {
-    let capacity = left.0.len().checked_add(right.len()).ok_or(EvalError::WorkOverflow)?;
+    let capacity = left
+        .0
+        .len()
+        .checked_add(right.len())
+        .ok_or(EvalError::WorkOverflow)?;
     let mut row = Vec::new();
-    row.try_reserve(capacity).map_err(|_| EvalError::Allocation)?;
+    row.try_reserve(capacity)
+        .map_err(|_| EvalError::Allocation)?;
     row.extend(left.0.iter().cloned());
     row.extend(right.iter().cloned());
     Ok(row)
@@ -393,20 +576,29 @@ fn row_shape(row: &WorkRow) -> Result<(usize, usize), EvalError> {
 
 fn row_encoded_bytes(row: &[Scalar]) -> Result<usize, EvalError> {
     row.iter().try_fold(0usize, |total, value| {
-        total.checked_add(value.encoded_bytes().ok_or(EvalError::WorkOverflow)?)
+        total
+            .checked_add(value.encoded_bytes().ok_or(EvalError::WorkOverflow)?)
             .ok_or(EvalError::WorkOverflow)
     })
 }
 
 fn filter_rows(
-    rows: Vec<WorkRow>, selection: Option<&ExprPlan>, plan: &CompiledReadPlan, tables: &SnapshotTables,
+    rows: Vec<WorkRow>,
+    selection: Option<&ExprPlan>,
+    plan: &CompiledReadPlan,
+    tables: &SnapshotTables,
     state: &mut EvalState,
 ) -> Result<Vec<WorkRow>, EvalError> {
-    let Some(selection) = selection else { return Ok(rows); };
+    let Some(selection) = selection else {
+        return Ok(rows);
+    };
     let mut filtered = Vec::new();
     for row in rows {
         state.check()?;
-        if !state.charge(1) { state.reason = Some(TruncationReason::WorkLimit); break; }
+        if !state.charge(1) {
+            state.reason = Some(TruncationReason::WorkLimit);
+            break;
+        }
         state.pause_after_batch()?;
         match eval_expr(selection, &row, plan, tables.schema())? {
             Scalar::Boolean(true) => filtered.push(row),
@@ -421,44 +613,75 @@ fn filter_rows(
 }
 
 fn project_rows(
-    rows: Vec<WorkRow>, plan: &CompiledReadPlan, tables: &SnapshotTables,
+    rows: Vec<WorkRow>,
+    plan: &CompiledReadPlan,
+    tables: &SnapshotTables,
     state: &mut EvalState,
 ) -> Result<Vec<WorkRow>, EvalError> {
-    if plan.projection.iter().any(|item| matches!(&item.expression, ExprPlan::Function { .. })) {
+    if plan
+        .projection
+        .iter()
+        .any(|item| matches!(&item.expression, ExprPlan::Function { .. }))
+    {
         return project_aggregates(&rows, plan, tables, state);
     }
-    if !plan.group_by.is_empty() { return project_grouped(&rows, plan, tables, state); }
+    if !plan.group_by.is_empty() {
+        return project_grouped(&rows, plan, tables, state);
+    }
     let mut projected = Vec::new();
     for row in rows {
         state.check()?;
-        if !state.charge(1) { state.reason = Some(TruncationReason::WorkLimit); break; }
+        if !state.charge(1) {
+            state.reason = Some(TruncationReason::WorkLimit);
+            break;
+        }
         state.pause_after_batch()?;
         let mut values = Vec::new();
-        values.try_reserve(plan.projection.len()).map_err(|_| EvalError::Allocation)?;
-        for item in &plan.projection { values.push(eval_expr(&item.expression, &row, plan, tables.schema())?); }
+        values
+            .try_reserve(plan.projection.len())
+            .map_err(|_| EvalError::Allocation)?;
+        for item in &plan.projection {
+            values.push(eval_expr(&item.expression, &row, plan, tables.schema())?);
+        }
         let (cells, bytes) = row_shape(&row)?;
         let output_bytes = row_encoded_bytes(&values)?;
         state.release_storage(cells, bytes)?;
-        if !state.reserve_storage(values.len(), output_bytes) { state.reason = Some(TruncationReason::WorkLimit); break; }
-        projected.try_reserve(1).map_err(|_| EvalError::Allocation)?;
+        if !state.reserve_storage(values.len(), output_bytes) {
+            state.reason = Some(TruncationReason::WorkLimit);
+            break;
+        }
+        projected
+            .try_reserve(1)
+            .map_err(|_| EvalError::Allocation)?;
         projected.push(WorkRow(values));
     }
     Ok(projected)
 }
 
 fn project_aggregates(
-    rows: &[WorkRow], plan: &CompiledReadPlan, tables: &SnapshotTables,
+    rows: &[WorkRow],
+    plan: &CompiledReadPlan,
+    tables: &SnapshotTables,
     state: &mut EvalState,
 ) -> Result<Vec<WorkRow>, EvalError> {
-    if !plan.group_by.is_empty() { return project_grouped(rows, plan, tables, state); }
+    if !plan.group_by.is_empty() {
+        return project_grouped(rows, plan, tables, state);
+    }
     let mut values = Vec::new();
-    values.try_reserve(plan.projection.len()).map_err(|_| EvalError::Allocation)?;
+    values
+        .try_reserve(plan.projection.len())
+        .map_err(|_| EvalError::Allocation)?;
     for item in &plan.projection {
-        let ExprPlan::Function { function, argument } = &item.expression else { return Err(EvalError::TypeMismatch); };
+        let ExprPlan::Function { function, argument } = &item.expression else {
+            return Err(EvalError::TypeMismatch);
+        };
         let mut accumulator = AggregateAccumulator::new(*function);
         for row in rows {
             state.check()?;
-            if !state.charge(1) { state.reason = Some(TruncationReason::WorkLimit); break; }
+            if !state.charge(1) {
+                state.reason = Some(TruncationReason::WorkLimit);
+                break;
+            }
             state.pause_after_batch()?;
             let value = match argument {
                 Some(argument) => eval_expr(argument, row, plan, tables.schema())?,
@@ -466,12 +689,17 @@ fn project_aggregates(
             };
             accumulator.add(value)?;
         }
-        if state.reason.is_some() { return Ok(Vec::new()); }
+        if state.reason.is_some() {
+            return Ok(Vec::new());
+        }
         values.try_reserve(1).map_err(|_| EvalError::Allocation)?;
         values.push(accumulator.finish());
     }
     let bytes = row_encoded_bytes(&values)?;
-    if !state.reserve_storage(values.len(), bytes) { state.reason = Some(TruncationReason::WorkLimit); return Ok(Vec::new()); }
+    if !state.reserve_storage(values.len(), bytes) {
+        state.reason = Some(TruncationReason::WorkLimit);
+        return Ok(Vec::new());
+    }
     let mut result = Vec::new();
     result.try_reserve(1).map_err(|_| EvalError::Allocation)?;
     result.push(WorkRow(values));
@@ -479,13 +707,19 @@ fn project_aggregates(
 }
 
 fn project_grouped(
-    rows: &[WorkRow], plan: &CompiledReadPlan, tables: &SnapshotTables,
+    rows: &[WorkRow],
+    plan: &CompiledReadPlan,
+    tables: &SnapshotTables,
     state: &mut EvalState,
 ) -> Result<Vec<WorkRow>, EvalError> {
     let groups = group_rows(rows, plan, tables, state)?;
-    if state.reason.is_some() { return Ok(Vec::new()); }
+    if state.reason.is_some() {
+        return Ok(Vec::new());
+    }
     let mut output = Vec::new();
-    output.try_reserve(groups.len()).map_err(|_| EvalError::Allocation)?;
+    output
+        .try_reserve(groups.len())
+        .map_err(|_| EvalError::Allocation)?;
     for (key, members) in &groups {
         state.check()?;
         let Some(projected) = project_group(key, members, plan, tables, state)? else {
@@ -497,24 +731,37 @@ fn project_grouped(
 }
 
 fn group_rows<'a>(
-    rows: &'a [WorkRow], plan: &CompiledReadPlan, tables: &SnapshotTables,
+    rows: &'a [WorkRow],
+    plan: &CompiledReadPlan,
+    tables: &SnapshotTables,
     state: &mut EvalState,
 ) -> Result<GroupMap<'a>, EvalError> {
     let mut groups: GroupMap<'a> = BTreeMap::new();
     for row in rows {
         state.check()?;
-        if !state.charge(1) { state.reason = Some(TruncationReason::WorkLimit); return Ok(BTreeMap::new()); }
+        if !state.charge(1) {
+            state.reason = Some(TruncationReason::WorkLimit);
+            return Ok(BTreeMap::new());
+        }
         let mut key = Vec::new();
-        key.try_reserve(plan.group_by.len()).map_err(|_| EvalError::Allocation)?;
+        key.try_reserve(plan.group_by.len())
+            .map_err(|_| EvalError::Allocation)?;
         let mut key_bytes = 0usize;
         for expression in &plan.group_by {
             let value = eval_expr(expression, row, plan, tables.schema())?;
             let bytes = value.encoded_bytes().ok_or(EvalError::WorkOverflow)?;
-            if !state.reserve_storage(1, bytes) { state.reason = Some(TruncationReason::WorkLimit); return Ok(BTreeMap::new()); }
-            key_bytes = key_bytes.checked_add(bytes).ok_or(EvalError::WorkOverflow)?;
+            if !state.reserve_storage(1, bytes) {
+                state.reason = Some(TruncationReason::WorkLimit);
+                return Ok(BTreeMap::new());
+            }
+            key_bytes = key_bytes
+                .checked_add(bytes)
+                .ok_or(EvalError::WorkOverflow)?;
             key.push(value);
         }
-        if groups.contains_key(&key) { state.release_storage(key.len(), key_bytes)?; }
+        if groups.contains_key(&key) {
+            state.release_storage(key.len(), key_bytes)?;
+        }
         let group = groups.entry(key).or_default();
         group.try_reserve(1).map_err(|_| EvalError::Allocation)?;
         group.push(row);
@@ -523,27 +770,37 @@ fn group_rows<'a>(
 }
 
 fn project_group(
-    key: &[Scalar], members: &[&WorkRow], plan: &CompiledReadPlan,
-    tables: &SnapshotTables, state: &mut EvalState,
+    key: &[Scalar],
+    members: &[&WorkRow],
+    plan: &CompiledReadPlan,
+    tables: &SnapshotTables,
+    state: &mut EvalState,
 ) -> Result<Option<WorkRow>, EvalError> {
     let key_bytes = row_encoded_bytes(key)?;
     let first = members.first().ok_or(EvalError::SchemaMismatch)?;
     let mut projected = Vec::new();
-    projected.try_reserve(plan.projection.len()).map_err(|_| EvalError::Allocation)?;
+    projected
+        .try_reserve(plan.projection.len())
+        .map_err(|_| EvalError::Allocation)?;
     for item in &plan.projection {
         match &item.expression {
             ExprPlan::Function { function, argument } => {
                 let mut accumulator = AggregateAccumulator::new(*function);
                 for row in members {
                     state.check()?;
-                    if !state.charge(1) { state.reason = Some(TruncationReason::WorkLimit); return Ok(None); }
+                    if !state.charge(1) {
+                        state.reason = Some(TruncationReason::WorkLimit);
+                        return Ok(None);
+                    }
                     let value = match argument {
                         Some(expression) => eval_expr(expression, row, plan, tables.schema())?,
                         None => Scalar::Integer(1),
                     };
                     accumulator.add(value)?;
                 }
-                projected.try_reserve(1).map_err(|_| EvalError::Allocation)?;
+                projected
+                    .try_reserve(1)
+                    .map_err(|_| EvalError::Allocation)?;
                 projected.push(accumulator.finish());
             }
             expression => projected.push(eval_expr(expression, first, plan, tables.schema())?),
@@ -559,32 +816,64 @@ fn project_group(
     Ok(Some(WorkRow(projected)))
 }
 
-fn eval_expr(expr: &ExprPlan, row: &WorkRow, plan: &CompiledReadPlan, schema: &super::SnapshotSchema) -> Result<Scalar, EvalError> {
+fn eval_expr(
+    expr: &ExprPlan,
+    row: &WorkRow,
+    plan: &CompiledReadPlan,
+    schema: &super::SnapshotSchema,
+) -> Result<Scalar, EvalError> {
     match expr {
         ExprPlan::Column { source, column } => {
-            let offset = plan.sources.iter().take(*source).try_fold(0usize, |sum, source| {
-                schema.relation(&source.relation).and_then(|relation| sum.checked_add(relation.columns.len()))
-            }).ok_or(EvalError::SchemaMismatch)?;
-            row.0.get(offset.checked_add(*column).ok_or(EvalError::WorkOverflow)?).cloned().ok_or(EvalError::SchemaMismatch)
+            let offset = plan
+                .sources
+                .iter()
+                .take(*source)
+                .try_fold(0usize, |sum, source| {
+                    schema
+                        .relation(&source.relation)
+                        .and_then(|relation| sum.checked_add(relation.columns.len()))
+                })
+                .ok_or(EvalError::SchemaMismatch)?;
+            row.0
+                .get(offset.checked_add(*column).ok_or(EvalError::WorkOverflow)?)
+                .cloned()
+                .ok_or(EvalError::SchemaMismatch)
         }
         ExprPlan::Literal(value) => Ok(value.clone()),
-        ExprPlan::Parameter { index } => plan.parameters.get(*index).cloned().ok_or(EvalError::SchemaMismatch),
-        ExprPlan::Unary { operator, expression } => {
+        ExprPlan::Parameter { index } => plan
+            .parameters
+            .get(*index)
+            .cloned()
+            .ok_or(EvalError::SchemaMismatch),
+        ExprPlan::Unary {
+            operator,
+            expression,
+        } => {
             let value = eval_expr(expression, row, plan, schema)?;
             match (operator, value) {
                 (UnaryKind::Not, Scalar::Boolean(value)) => Ok(Scalar::Boolean(!value)),
                 (UnaryKind::Plus, Scalar::Integer(value)) => Ok(Scalar::Integer(value)),
-                (UnaryKind::Minus, Scalar::Integer(value)) => value.checked_neg().map(Scalar::Integer).ok_or(EvalError::ArithmeticOverflow),
+                (UnaryKind::Minus, Scalar::Integer(value)) => value
+                    .checked_neg()
+                    .map(Scalar::Integer)
+                    .ok_or(EvalError::ArithmeticOverflow),
                 (_, Scalar::Null) => Ok(Scalar::Null),
                 _ => Err(EvalError::TypeMismatch),
             }
         }
-        ExprPlan::Binary { operator, left, right } => {
+        ExprPlan::Binary {
+            operator,
+            left,
+            right,
+        } => {
             let left_value = eval_expr(left, row, plan, schema)?;
             let right_value = eval_expr(right, row, plan, schema)?;
             eval_binary(*operator, left_value, right_value)
         }
-        ExprPlan::IsNull { expression, negated } => {
+        ExprPlan::IsNull {
+            expression,
+            negated,
+        } => {
             let is_null = matches!(eval_expr(expression, row, plan, schema)?, Scalar::Null);
             Ok(Scalar::Boolean(if *negated { !is_null } else { is_null }))
         }
@@ -593,13 +882,26 @@ fn eval_expr(expr: &ExprPlan, row: &WorkRow, plan: &CompiledReadPlan, schema: &s
 }
 
 fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scalar, EvalError> {
-    if matches!(left, Scalar::Null) || matches!(right, Scalar::Null) { return Ok(Scalar::Null); }
+    if matches!(left, Scalar::Null) || matches!(right, Scalar::Null) {
+        return Ok(Scalar::Null);
+    }
     match operator {
         BinaryKind::And | BinaryKind::Or => match (left, right) {
-            (Scalar::Boolean(left), Scalar::Boolean(right)) => Ok(Scalar::Boolean(if operator == BinaryKind::And { left && right } else { left || right })),
+            (Scalar::Boolean(left), Scalar::Boolean(right)) => {
+                Ok(Scalar::Boolean(if operator == BinaryKind::And {
+                    left && right
+                } else {
+                    left || right
+                }))
+            }
             _ => Err(EvalError::TypeMismatch),
         },
-        BinaryKind::Eq | BinaryKind::NotEq | BinaryKind::Lt | BinaryKind::LtEq | BinaryKind::Gt | BinaryKind::GtEq => {
+        BinaryKind::Eq
+        | BinaryKind::NotEq
+        | BinaryKind::Lt
+        | BinaryKind::LtEq
+        | BinaryKind::Gt
+        | BinaryKind::GtEq => {
             let ordering = scalar_cmp(&left, &right).ok_or(EvalError::TypeMismatch)?;
             let result = match operator {
                 BinaryKind::Eq => ordering == Ordering::Equal,
@@ -612,26 +914,31 @@ fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scal
             };
             Ok(Scalar::Boolean(result))
         }
-        BinaryKind::Add | BinaryKind::Subtract | BinaryKind::Multiply | BinaryKind::Divide => match (left, right) {
-            (Scalar::Integer(left), Scalar::Integer(right)) => {
-                let value = match operator {
-                    BinaryKind::Add => left.checked_add(right),
-                    BinaryKind::Subtract => left.checked_sub(right),
-                    BinaryKind::Multiply => left.checked_mul(right),
-                    BinaryKind::Divide => left.checked_div(right),
-                    _ => None,
-                };
-                value.map(Scalar::Integer).ok_or(EvalError::ArithmeticOverflow)
+        BinaryKind::Add | BinaryKind::Subtract | BinaryKind::Multiply | BinaryKind::Divide => {
+            match (left, right) {
+                (Scalar::Integer(left), Scalar::Integer(right)) => {
+                    let value = match operator {
+                        BinaryKind::Add => left.checked_add(right),
+                        BinaryKind::Subtract => left.checked_sub(right),
+                        BinaryKind::Multiply => left.checked_mul(right),
+                        BinaryKind::Divide => left.checked_div(right),
+                        _ => None,
+                    };
+                    value
+                        .map(Scalar::Integer)
+                        .ok_or(EvalError::ArithmeticOverflow)
+                }
+                _ => Err(EvalError::TypeMismatch),
             }
-            _ => Err(EvalError::TypeMismatch),
-        },
+        }
     }
 }
 
 fn scalar_cmp(left: &Scalar, right: &Scalar) -> Option<Ordering> {
     match (left, right) {
         (Scalar::Boolean(left), Scalar::Boolean(right)) => Some(left.cmp(right)),
-        (Scalar::Integer(left), Scalar::Integer(right)) | (Scalar::TimestampMillis(left), Scalar::TimestampMillis(right)) => Some(left.cmp(right)),
+        (Scalar::Integer(left), Scalar::Integer(right))
+        | (Scalar::TimestampMillis(left), Scalar::TimestampMillis(right)) => Some(left.cmp(right)),
         (Scalar::Text(left), Scalar::Text(right)) => Some(left.cmp(right)),
         (Scalar::Null, Scalar::Null) => Some(Ordering::Equal),
         (Scalar::Null, _) => Some(Ordering::Less),
@@ -641,18 +948,25 @@ fn scalar_cmp(left: &Scalar, right: &Scalar) -> Option<Ordering> {
 }
 
 fn stable_order(
-    rows: &mut [WorkRow], plan: &CompiledReadPlan, tables: &SnapshotTables,
+    rows: &mut [WorkRow],
+    plan: &CompiledReadPlan,
+    tables: &SnapshotTables,
     state: &mut EvalState,
 ) -> Result<(), EvalError> {
     for index in 1..rows.len() {
         let mut cursor = index;
         while cursor > 0 {
             state.check()?;
-            if !state.charge(1) { state.reason = Some(TruncationReason::WorkLimit); return Ok(()); }
+            if !state.charge(1) {
+                state.reason = Some(TruncationReason::WorkLimit);
+                return Ok(());
+            }
             let prior_index = cursor.checked_sub(1).ok_or(EvalError::SchemaMismatch)?;
             let current = rows.get(cursor).ok_or(EvalError::SchemaMismatch)?;
             let prior = rows.get(prior_index).ok_or(EvalError::SchemaMismatch)?;
-            if compare_rows(current, prior, plan, tables)? != Ordering::Less { break; }
+            if compare_rows(current, prior, plan, tables)? != Ordering::Less {
+                break;
+            }
             rows.swap(cursor, prior_index);
             cursor = prior_index;
         }
@@ -661,17 +975,24 @@ fn stable_order(
 }
 
 fn stable_order_projected(
-    rows: &mut [WorkRow], plan: &CompiledReadPlan, state: &mut EvalState,
+    rows: &mut [WorkRow],
+    plan: &CompiledReadPlan,
+    state: &mut EvalState,
 ) -> Result<(), EvalError> {
     for index in 1..rows.len() {
         let mut cursor = index;
         while cursor > 0 {
             state.check()?;
-            if !state.charge(1) { state.reason = Some(TruncationReason::WorkLimit); return Ok(()); }
+            if !state.charge(1) {
+                state.reason = Some(TruncationReason::WorkLimit);
+                return Ok(());
+            }
             let prior_index = cursor.checked_sub(1).ok_or(EvalError::SchemaMismatch)?;
             let current = rows.get(cursor).ok_or(EvalError::SchemaMismatch)?;
             let prior = rows.get(prior_index).ok_or(EvalError::SchemaMismatch)?;
-            if compare_projected(current, prior, plan)? != Ordering::Less { break; }
+            if compare_projected(current, prior, plan)? != Ordering::Less {
+                break;
+            }
             rows.swap(cursor, prior_index);
             cursor = prior_index;
         }
@@ -679,59 +1000,118 @@ fn stable_order_projected(
     Ok(())
 }
 
-fn compare_rows(left: &WorkRow, right: &WorkRow, plan: &CompiledReadPlan, tables: &SnapshotTables) -> Result<Ordering, EvalError> {
+fn compare_rows(
+    left: &WorkRow,
+    right: &WorkRow,
+    plan: &CompiledReadPlan,
+    tables: &SnapshotTables,
+) -> Result<Ordering, EvalError> {
     for item in &plan.order_by {
         let a = eval_expr(&item.expression, left, plan, tables.schema())?;
         let b = eval_expr(&item.expression, right, plan, tables.schema())?;
         let ordering = scalar_cmp(&a, &b).ok_or(EvalError::TypeMismatch)?;
-        let ordering = if item.descending { ordering.reverse() } else { ordering };
-        if ordering != Ordering::Equal { return Ok(ordering); }
+        let ordering = if item.descending {
+            ordering.reverse()
+        } else {
+            ordering
+        };
+        if ordering != Ordering::Equal {
+            return Ok(ordering);
+        }
     }
     Ok(Ordering::Equal)
 }
 
-fn compare_projected(left: &WorkRow, right: &WorkRow, plan: &CompiledReadPlan) -> Result<Ordering, EvalError> {
+fn compare_projected(
+    left: &WorkRow,
+    right: &WorkRow,
+    plan: &CompiledReadPlan,
+) -> Result<Ordering, EvalError> {
     for item in &plan.order_by {
-        let index = plan.projection.iter().position(|projection| projection.expression == item.expression).ok_or(EvalError::TypeMismatch)?;
+        let index = plan
+            .projection
+            .iter()
+            .position(|projection| projection.expression == item.expression)
+            .ok_or(EvalError::TypeMismatch)?;
         let a = left.0.get(index).ok_or(EvalError::SchemaMismatch)?;
         let b = right.0.get(index).ok_or(EvalError::SchemaMismatch)?;
         let ordering = scalar_cmp(a, b).ok_or(EvalError::TypeMismatch)?;
-        let ordering = if item.descending { ordering.reverse() } else { ordering };
-        if ordering != Ordering::Equal { return Ok(ordering); }
+        let ordering = if item.descending {
+            ordering.reverse()
+        } else {
+            ordering
+        };
+        if ordering != Ordering::Equal {
+            return Ok(ordering);
+        }
     }
     Ok(Ordering::Equal)
 }
 
 fn limit_output(
-    rows: Vec<WorkRow>, plan: &CompiledReadPlan, budget: QueryBudget,
+    rows: Vec<WorkRow>,
+    plan: &CompiledReadPlan,
+    budget: QueryBudget,
     mut reason: Option<TruncationReason>,
 ) -> Result<(Vec<EvalRow>, Option<TruncationReason>), EvalError> {
     let offset = plan.offset.min(rows.len());
-    if plan.output_schema.len() > budget.max_columns { return Ok((Vec::new(), Some(TruncationReason::CellLimit))); }
+    if plan.output_schema.len() > budget.max_columns {
+        return Ok((Vec::new(), Some(TruncationReason::CellLimit)));
+    }
     let available = rows.len().saturating_sub(offset);
     let semantic_rows = plan.limit.map_or(available, |limit| available.min(limit));
     let budget_limited = semantic_rows > budget.max_rows;
     let max_rows = semantic_rows.min(budget.max_rows);
     let mut output = Vec::new();
-    output.try_reserve(max_rows).map_err(|_| EvalError::Allocation)?;
+    output
+        .try_reserve(max_rows)
+        .map_err(|_| EvalError::Allocation)?;
     let mut bytes = 0usize;
     let mut cells = 0usize;
     for row in rows.iter().skip(offset) {
         if output.len() >= max_rows {
-            if budget_limited { reason = Some(TruncationReason::RowLimit); }
+            if budget_limited {
+                reason = Some(TruncationReason::RowLimit);
+            }
             break;
         }
         let row_cells = row.0.len();
-        if cells.checked_add(row_cells).filter(|total| *total <= budget.max_cells).is_none() { reason = Some(TruncationReason::CellLimit); break; }
-        let row_bytes = row.0.iter().try_fold(0usize, |sum, cell| sum.checked_add(cell.encoded_bytes()?)).ok_or(EvalError::WorkOverflow)?;
-        if bytes.checked_add(row_bytes).filter(|total| *total <= budget.max_bytes).is_none() { reason = Some(TruncationReason::ByteLimit); break; }
-        if row.0.iter().any(|cell| cell.encoded_bytes().is_none_or(|size| size > MAX_VALUE_BYTES)) { reason = Some(TruncationReason::ByteLimit); break; }
-        bytes = bytes.checked_add(row_bytes).ok_or(EvalError::WorkOverflow)?;
-        cells = cells.checked_add(row_cells).ok_or(EvalError::WorkOverflow)?;
+        if cells
+            .checked_add(row_cells)
+            .filter(|total| *total <= budget.max_cells)
+            .is_none()
+        {
+            reason = Some(TruncationReason::CellLimit);
+            break;
+        }
+        let row_bytes = row
+            .0
+            .iter()
+            .try_fold(0usize, |sum, cell| sum.checked_add(cell.encoded_bytes()?))
+            .ok_or(EvalError::WorkOverflow)?;
+        if bytes
+            .checked_add(row_bytes)
+            .filter(|total| *total <= budget.max_bytes)
+            .is_none()
+        {
+            reason = Some(TruncationReason::ByteLimit);
+            break;
+        }
+        if row.0.iter().any(|cell| {
+            cell.encoded_bytes()
+                .is_none_or(|size| size > MAX_VALUE_BYTES)
+        }) {
+            reason = Some(TruncationReason::ByteLimit);
+            break;
+        }
+        bytes = bytes
+            .checked_add(row_bytes)
+            .ok_or(EvalError::WorkOverflow)?;
+        cells = cells
+            .checked_add(row_cells)
+            .ok_or(EvalError::WorkOverflow)?;
         output.try_reserve(1).map_err(|_| EvalError::Allocation)?;
         output.push(EvalRow(row.0.clone()));
     }
     Ok((output, reason))
 }
-
-

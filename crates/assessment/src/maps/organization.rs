@@ -119,9 +119,10 @@ impl<'a> OrganizationProjection<'a> {
                 .map_err(|_| OrganizationError::Allocation)?;
         }
         let mut unassigned = reserve_values(unassigned_count)?;
-        let accounts = nodes.iter().copied().filter(|node| {
-            decision::is_organization_account_kind(node.kind.as_str())
-        });
+        let accounts = nodes
+            .iter()
+            .copied()
+            .filter(|node| decision::is_organization_account_kind(node.kind.as_str()));
         let every_account_assigned = owner_assignments
             .iter()
             .all(|assignment| assignment.organization_index.is_some());
@@ -252,9 +253,7 @@ fn resolve_organization(
         match decision::classify_owner_edge(
             relation_matches,
             source_matches,
-            resolved
-                && edge.provenance() != EdgeSource::Model
-                && edge.evidence_traceable(),
+            resolved && edge.provenance() != EdgeSource::Model && edge.evidence_traceable(),
             resolved,
             target_is_organization,
         ) {

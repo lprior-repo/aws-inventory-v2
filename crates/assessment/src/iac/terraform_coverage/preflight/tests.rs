@@ -30,8 +30,7 @@ fn public_parsers_preserve_escaped_fields_and_validate_unknown_fields() {
     );
     assert!(TfCapturedState::parse(duplicate).is_err());
 
-    let malformed =
-        br#"{"version":4,"serial":1,"lineage":"L","resources":[],"extra":["\uD800"]}"#;
+    let malformed = br#"{"version":4,"serial":1,"lineage":"L","resources":[],"extra":["\uD800"]}"#;
     assert_eq!(
         classify_state_source(StateFileEvidence::Readable(malformed)),
         TerraformCoverage::Failed(CoverageFailure::InvalidState(

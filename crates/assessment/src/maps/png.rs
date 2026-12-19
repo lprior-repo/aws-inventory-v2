@@ -7,7 +7,7 @@ extern crate flux_core;
 mod decision;
 
 use super::graph::{CanonicalGraph, GraphError, SnapshotEvidence};
-use super::layout::{layout as compute_layout, Layout, LayoutError, MAX_LAYOUT_COLUMNS};
+use super::layout::{Layout, LayoutError, MAX_LAYOUT_COLUMNS, layout as compute_layout};
 use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
 
@@ -83,7 +83,9 @@ pub enum PngError {
     Layout(#[from] LayoutError),
     #[error("PNG dimensions must be nonzero, got {width} by {height}")]
     InvalidDimensions { width: usize, height: usize },
-    #[error("PNG dimensions {width} by {height} exceed limits {max_width} by {max_height} and {max_pixels} pixels")]
+    #[error(
+        "PNG dimensions {width} by {height} exceed limits {max_width} by {max_height} and {max_pixels} pixels"
+    )]
     DimensionsExceeded {
         width: usize,
         height: usize,
@@ -91,7 +93,9 @@ pub enum PngError {
         max_height: usize,
         max_pixels: usize,
     },
-    #[error("PNG canvas {width} by {height} is smaller than required {required_width} by {required_height}")]
+    #[error(
+        "PNG canvas {width} by {height} is smaller than required {required_width} by {required_height}"
+    )]
     DimensionsTooSmall {
         width: usize,
         height: usize,
@@ -201,22 +205,20 @@ pub fn render_snapshot_png(input: &SnapshotEvidence<'_>) -> Result<Vec<u8>, PngE
     render_snapshot(input).map(|(_, bytes)| bytes)
 }
 
-pub fn render_png_for_snapshot(
-    input: &SnapshotEvidence<'_>,
-) -> Result<Vec<u8>, PngError> {
+pub fn render_png_for_snapshot(input: &SnapshotEvidence<'_>) -> Result<Vec<u8>, PngError> {
     render_snapshot_png(input)
 }
 
-fn render_snapshot(
-    input: &SnapshotEvidence<'_>,
-) -> Result<(PngDimensions, Vec<u8>), PngError> {
+fn render_snapshot(input: &SnapshotEvidence<'_>) -> Result<(PngDimensions, Vec<u8>), PngError> {
     let graph = CanonicalGraph::from_snapshot(input)?;
     let dimensions = dimensions_for_nodes(graph.nodes().len())?;
     let plan = preflight(dimensions.width, dimensions.height)?;
     if graph.coverage() == super::graph::SnapshotCoverage::Failed
         || graph.coverage() == super::graph::SnapshotCoverage::Unobserved
     {
-        return Err(PngError::Graph(GraphError::CoverageUnavailable(graph.coverage())));
+        return Err(PngError::Graph(GraphError::CoverageUnavailable(
+            graph.coverage(),
+        )));
     }
     let layout = if graph.coverage() == super::graph::SnapshotCoverage::Complete {
         Some(compute_layout(input)?)
@@ -261,7 +263,6 @@ fn dimensions_for_nodes(node_count: usize) -> Result<PngDimensions, PngError> {
     PngDimensions::new(width, height)
 }
 
-
 fn preflight(width: usize, height: usize) -> Result<PngPlan, PngError> {
     let dimensions = PngDimensions::new(width, height)?;
     let raw_bytes = raw_byte_count(width, height).ok_or(PngError::SizeOverflow)?;
@@ -283,10 +284,7 @@ fn preflight(width: usize, height: usize) -> Result<PngPlan, PngError> {
     })
 }
 
-fn check_canvas(
-    dimensions: PngDimensions,
-    required: PngDimensions,
-) -> Result<(), PngError> {
+fn check_canvas(dimensions: PngDimensions, required: PngDimensions) -> Result<(), PngError> {
     if dimensions.width < required.width || dimensions.height < required.height {
         return Err(PngError::DimensionsTooSmall {
             width: dimensions.width,
@@ -347,7 +345,9 @@ fn initialize_background(raw: &mut [u8], dimensions: PngDimensions) -> Result<()
         .ok_or(PngError::SizeOverflow)?;
     for row in 0..dimensions.height {
         let start = row.checked_mul(row_bytes).ok_or(PngError::SizeOverflow)?;
-        let Some(scanline) = raw.get_mut(start..start.checked_add(row_bytes).ok_or(PngError::SizeOverflow)?) else {
+        let Some(scanline) =
+            raw.get_mut(start..start.checked_add(row_bytes).ok_or(PngError::SizeOverflow)?)
+        else {
             return Err(PngError::SizeOverflow);
         };
         let (filter, pixels) = scanline.split_first_mut().ok_or(PngError::SizeOverflow)?;
@@ -359,12 +359,12 @@ fn initialize_background(raw: &mut [u8], dimensions: PngDimensions) -> Result<()
     Ok(())
 }
 
-fn draw_partial_coverage(
-    raw: &mut [u8],
-    dimensions: PngDimensions,
-) -> Result<(), PngError> {
+fn draw_partial_coverage(raw: &mut [u8], dimensions: PngDimensions) -> Result<(), PngError> {
     for y in 0..dimensions.height.min(2) {
-        let row_bytes = dimensions.width.checked_mul(4).ok_or(PngError::SizeOverflow)?;
+        let row_bytes = dimensions
+            .width
+            .checked_mul(4)
+            .ok_or(PngError::SizeOverflow)?;
         let stride = row_bytes.checked_add(1).ok_or(PngError::SizeOverflow)?;
         let start = y
             .checked_mul(stride)
@@ -407,28 +407,56 @@ fn draw_edge(
             let target_index = endpoint_index(graph, *endpoint)?;
             let (target_x, target_y) = coordinates(target_index, layout)?;
             let target = cell_center(target_x, target_y)?;
-            draw_line(raw, dimensions, from, target, EDGE_RESOLVED, LineStyle::Solid)?;
+            draw_line(
+                raw,
+                dimensions,
+                from,
+                target,
+                EDGE_RESOLVED,
+                LineStyle::Solid,
+            )?;
         }
         (ResolutionStatus::VerifiedAmbiguous, Resolution::Ambiguous(_)) => {
             let target = (
                 from.0.checked_add(10).ok_or(PngError::SizeOverflow)?,
                 from.1,
             );
-            draw_line(raw, dimensions, from, target, EDGE_AMBIGUOUS, LineStyle::Dashed)?;
+            draw_line(
+                raw,
+                dimensions,
+                from,
+                target,
+                EDGE_AMBIGUOUS,
+                LineStyle::Dashed,
+            )?;
         }
         (ResolutionStatus::Unresolved, Resolution::Unresolved) => {
             let target = (
                 from.0.checked_add(10).ok_or(PngError::SizeOverflow)?,
                 from.1,
             );
-            draw_line(raw, dimensions, from, target, EDGE_UNRESOLVED, LineStyle::Dotted)?;
+            draw_line(
+                raw,
+                dimensions,
+                from,
+                target,
+                EDGE_UNRESOLVED,
+                LineStyle::Dotted,
+            )?;
         }
         _ => {
             let target = (
                 from.0.checked_add(10).ok_or(PngError::SizeOverflow)?,
                 from.1,
             );
-            draw_line(raw, dimensions, from, target, EDGE_UNVERIFIED, LineStyle::Dotted)?;
+            draw_line(
+                raw,
+                dimensions,
+                from,
+                target,
+                EDGE_UNVERIFIED,
+                LineStyle::Dotted,
+            )?;
         }
     }
     Ok(())
@@ -490,14 +518,12 @@ fn draw_node(
                 })
                 .ok_or(PngError::SizeOverflow)?;
             if distance_squared <= radius_squared {
-                let pixel_x = usize::try_from(
-                    center_x_i32.checked_add(x).ok_or(PngError::SizeOverflow)?,
-                )
-                .map_err(|_| PngError::SizeOverflow)?;
-                let pixel_y = usize::try_from(
-                    center_y_i32.checked_add(y).ok_or(PngError::SizeOverflow)?,
-                )
-                .map_err(|_| PngError::SizeOverflow)?;
+                let pixel_x =
+                    usize::try_from(center_x_i32.checked_add(x).ok_or(PngError::SizeOverflow)?)
+                        .map_err(|_| PngError::SizeOverflow)?;
+                let pixel_y =
+                    usize::try_from(center_y_i32.checked_add(y).ok_or(PngError::SizeOverflow)?)
+                        .map_err(|_| PngError::SizeOverflow)?;
                 set_pixel(raw, dimensions, pixel_x, pixel_y, NODE_FILL)?;
             }
         }
@@ -527,9 +553,7 @@ fn draw_node_label(
     let start_x = center_x
         .checked_sub(label_width / 2)
         .ok_or(PngError::SizeOverflow)?;
-    let start_y = center_y
-        .checked_add(7)
-        .ok_or(PngError::SizeOverflow)?;
+    let start_y = center_y.checked_add(7).ok_or(PngError::SizeOverflow)?;
     for (index, character) in identity.chars().take(8).enumerate() {
         let displayed = if index == 7 && character_count > 8 {
             '.'
@@ -623,9 +647,7 @@ fn draw_line(
     let step_y = if y < end_y { 1 } else { -1 };
     let mut error = dx.checked_add(dy).ok_or(PngError::SizeOverflow)?;
     let mut step = 0usize;
-    let max_steps = usize::try_from(
-        dx.max(dy.checked_neg().ok_or(PngError::SizeOverflow)?),
-    )
+    let max_steps = usize::try_from(dx.max(dy.checked_neg().ok_or(PngError::SizeOverflow)?))
         .map_err(|_| PngError::SizeOverflow)?
         .checked_add(1)
         .ok_or(PngError::SizeOverflow)?;

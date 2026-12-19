@@ -402,7 +402,10 @@ fn conflicting_and_incomplete_vpc_evidence_cannot_decide_network_resources() -> 
     let table = || {
         map(vec![
             ("VpcId", text_value("vpc-shared")),
-            ("Associations", Value::List(vec![map(vec![("Main", Value::Bool(false))])])),
+            (
+                "Associations",
+                Value::List(vec![map(vec![("Main", Value::Bool(false))])]),
+            ),
         ])
     };
     let gateway = || {
@@ -427,7 +430,10 @@ fn conflicting_and_incomplete_vpc_evidence_cannot_decide_network_resources() -> 
             ("AWS::EC2::InternetGateway", "gateway", gateway()),
         ];
         let (counts, deployed) = run(&rows)?;
-        assert_eq!((counts.deployed, counts.excluded, counts.unclassified), (0, 0, 4));
+        assert_eq!(
+            (counts.deployed, counts.excluded, counts.unclassified),
+            (0, 0, 4)
+        );
         assert!(deployed.is_empty());
     }
     let missing_flag = map(vec![("VpcId", text_value("vpc-shared"))]);
@@ -442,7 +448,10 @@ fn conflicting_and_incomplete_vpc_evidence_cannot_decide_network_resources() -> 
         ("AWS::EC2::InternetGateway", "gateway", gateway()),
     ];
     let (counts, deployed) = run(&rows)?;
-    assert_eq!((counts.deployed, counts.excluded, counts.unclassified), (0, 0, 4));
+    assert_eq!(
+        (counts.deployed, counts.excluded, counts.unclassified),
+        (0, 0, 4)
+    );
     assert!(deployed.is_empty());
     Ok(())
 }

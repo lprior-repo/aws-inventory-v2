@@ -5,12 +5,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use aws_credential_types::{
-    Credentials,
-    provider::SharedCredentialsProvider,
-};
 #[cfg(test)]
 use aws_credential_types::provider::ProvideCredentials;
+use aws_credential_types::{Credentials, provider::SharedCredentialsProvider};
 
 const MAX_CONFIG_BYTES: u64 = 65_536;
 const MAX_CREDENTIAL_BYTES: u64 = 16_384;
@@ -26,7 +23,9 @@ pub struct RegionalEmulator {
 
 impl std::fmt::Debug for RegionalEmulator {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("RegionalEmulator").finish_non_exhaustive()
+        formatter
+            .debug_struct("RegionalEmulator")
+            .finish_non_exhaustive()
     }
 }
 impl RegionalEmulator {
@@ -163,7 +162,9 @@ impl RegionalEmulators {
     }
 
     pub fn all(&self) -> impl Iterator<Item = (&str, &RegionalEmulator)> {
-        self.routes.iter().map(|(region, route)| (region.as_str(), route))
+        self.routes
+            .iter()
+            .map(|(region, route)| (region.as_str(), route))
     }
 
     pub fn for_signing_region(&self, region: &str) -> Result<&RegionalEmulator, &'static str> {
@@ -177,7 +178,9 @@ impl RegionalEmulators {
         regions: &[inventory_core::inventory::Region],
     ) -> Result<(), &'static str> {
         if regions.is_empty() {
-            return Err("regional emulator routes cannot be validated against an empty region list");
+            return Err(
+                "regional emulator routes cannot be validated against an empty region list",
+            );
         }
         if regions.len() != self.routes.len() {
             return Err("regional emulator routes do not match enabled regions");
@@ -249,7 +252,9 @@ fn validate_loopback_endpoint(value: &str) -> Result<(), &'static str> {
         || authority.as_str().contains('@')
         || authority.port_u16().is_none()
         || !loopback(authority.host())
-        || uri.path_and_query().is_some_and(|path| path.as_str() != "/")
+        || uri
+            .path_and_query()
+            .is_some_and(|path| path.as_str() != "/")
     {
         return Err("regional emulator endpoint must be HTTPS loopback with an explicit port");
     }
@@ -279,8 +284,8 @@ fn read_credentials(path: &Path) -> Result<Credentials, &'static str> {
     if u64::try_from(bytes.len()).map_or(true, |length| length > MAX_CREDENTIAL_BYTES) {
         return Err("regional emulator credentials exceed 16384 bytes");
     }
-    let text = String::from_utf8(bytes)
-        .map_err(|_| "regional emulator credentials are not UTF-8")?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| "regional emulator credentials are not UTF-8")?;
     let mut fields = BTreeMap::new();
     for line in text.lines() {
         let line = line.trim();
@@ -352,7 +357,9 @@ mod tests {
         std::fs::write(base.join(format!("ca-{region}.pem")), b"local test CA")?;
         std::fs::write(
             base.join(format!("credentials-{region}")),
-            format!("[default]\naws_access_key_id = KEY-{region}\naws_secret_access_key = secret-{region}\n"),
+            format!(
+                "[default]\naws_access_key_id = KEY-{region}\naws_secret_access_key = secret-{region}\n"
+            ),
         )?;
         Ok(())
     }
@@ -363,15 +370,29 @@ mod tests {
         for region in ["us-east-1", "us-west-2"] {
             files(directory.path(), region)?;
         }
-        let config = format!("home\tus-east-1\n{}\n{}\n", route("us-east-1", 19001), route("us-west-2", 19002));
+        let config = format!(
+            "home\tus-east-1\n{}\n{}\n",
+            route("us-east-1", 19001),
+            route("us-west-2", 19002)
+        );
         let routes = RegionalEmulators::parse(&config, directory.path())?;
         let enabled = vec![
-            inventory_core::inventory::Region::Regional(inventory_core::inventory::RegionId::parse("us-west-2")?),
-            inventory_core::inventory::Region::Regional(inventory_core::inventory::RegionId::parse("us-east-1")?),
+            inventory_core::inventory::Region::Regional(
+                inventory_core::inventory::RegionId::parse("us-west-2")?,
+            ),
+            inventory_core::inventory::Region::Regional(
+                inventory_core::inventory::RegionId::parse("us-east-1")?,
+            ),
         ];
         routes.validate_enabled_regions(&enabled)?;
-        assert_eq!(routes.for_signing_region("us-west-2")?.endpoint(), "https://127.0.0.1:19002");
-        assert_eq!(routes.for_signing_region("us-east-1")?.endpoint(), "https://127.0.0.1:19001");
+        assert_eq!(
+            routes.for_signing_region("us-west-2")?.endpoint(),
+            "https://127.0.0.1:19002"
+        );
+        assert_eq!(
+            routes.for_signing_region("us-east-1")?.endpoint(),
+            "https://127.0.0.1:19001"
+        );
         assert_eq!(routes.home_region(), "us-east-1");
         let credentials = routes
             .for_signing_region("us-west-2")?
@@ -407,12 +428,20 @@ mod tests {
         );
         assert_eq!(
             east_only.validate_enabled_regions(&[
-                inventory_core::inventory::Region::Regional(inventory_core::inventory::RegionId::parse("us-east-1")?),
-                inventory_core::inventory::Region::Regional(inventory_core::inventory::RegionId::parse("us-west-2")?),
+                inventory_core::inventory::Region::Regional(
+                    inventory_core::inventory::RegionId::parse("us-east-1")?
+                ),
+                inventory_core::inventory::Region::Regional(
+                    inventory_core::inventory::RegionId::parse("us-west-2")?
+                ),
             ]),
             Err("regional emulator routes do not match enabled regions")
         );
-        let duplicate = format!("home\tus-east-1\n{}\n{}\n", route("us-east-1", 19001), route("us-east-1", 19002));
+        let duplicate = format!(
+            "home\tus-east-1\n{}\n{}\n",
+            route("us-east-1", 19001),
+            route("us-east-1", 19002)
+        );
         assert_eq!(
             RegionalEmulators::parse(&duplicate, directory.path()).err(),
             Some("regional emulator config contains a duplicate region")
@@ -441,8 +470,13 @@ mod tests {
             "https://127.0.0.1/path",
             "https://127.0.0.1",
         ] {
-            let config = format!("home\tus-east-1\nus-east-1\t{endpoint}\tca-us-east-1.pem\tcredentials-us-east-1\n");
-            assert!(RegionalEmulators::parse(&config, directory.path()).is_err(), "{endpoint}");
+            let config = format!(
+                "home\tus-east-1\nus-east-1\t{endpoint}\tca-us-east-1.pem\tcredentials-us-east-1\n"
+            );
+            assert!(
+                RegionalEmulators::parse(&config, directory.path()).is_err(),
+                "{endpoint}"
+            );
         }
         Ok(())
     }
@@ -452,8 +486,14 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("regional.tsv");
         std::fs::write(&path, vec![b'x'; usize::try_from(MAX_CONFIG_BYTES + 1)?])?;
-        assert_eq!(RegionalEmulators::load(&path).err(), Some("regional emulator config exceeds 65536 bytes"));
-        assert_eq!(RegionalEmulators::parse("not-a-route\n", directory.path()).err(), Some("regional emulator row is malformed"));
+        assert_eq!(
+            RegionalEmulators::load(&path).err(),
+            Some("regional emulator config exceeds 65536 bytes")
+        );
+        assert_eq!(
+            RegionalEmulators::parse("not-a-route\n", directory.path()).err(),
+            Some("regional emulator row is malformed")
+        );
         Ok(())
     }
 
@@ -461,7 +501,11 @@ mod tests {
     fn files_outside_the_local_config_directory_are_rejected() -> TestResult {
         let directory = tempfile::tempdir()?;
         let outside = tempfile::NamedTempFile::new()?;
-        let config = format!("home\tus-east-1\nus-east-1\thttps://127.0.0.1:19001\t{}\t{}\n", outside.path().display(), outside.path().display());
+        let config = format!(
+            "home\tus-east-1\nus-east-1\thttps://127.0.0.1:19001\t{}\t{}\n",
+            outside.path().display(),
+            outside.path().display()
+        );
         assert_eq!(
             RegionalEmulators::parse(&config, directory.path()).err(),
             Some("regional emulator files must be inside the config directory")

@@ -6,7 +6,11 @@ use crate::{
     ownership::u02::OwnerId,
 };
 use inventory_core::inventory::{Relation, ResourceKey};
-use std::{collections::{BTreeMap, BTreeSet}, error::Error, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    fmt,
+};
 use tokio_util::sync::CancellationToken;
 
 pub const MAX_RESOURCES: usize = 16_384;
@@ -68,11 +72,18 @@ impl<'a> SourceProvenance<'a> {
         if !visible_identifier(source) || !visible_identifier(evidence_id) {
             return Err(JoinError::InvalidProvenance);
         }
-        Ok(Self { source, evidence_id })
+        Ok(Self {
+            source,
+            evidence_id,
+        })
     }
 
-    pub const fn source(self) -> &'a str { self.source }
-    pub const fn evidence_id(self) -> &'a str { self.evidence_id }
+    pub const fn source(self) -> &'a str {
+        self.source
+    }
+    pub const fn evidence_id(self) -> &'a str {
+        self.evidence_id
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,8 +213,12 @@ impl fmt::Display for JoinError {
             Self::RelationLimit => formatter.write_str("analytical relation exceeds its row limit"),
             Self::Cancelled => formatter.write_str("analytical relation query was cancelled"),
             Self::DuplicateResource => formatter.write_str("duplicate full resource key"),
-            Self::OwnerCardinality => formatter.write_str("more than one ownership row for a resource and period"),
-            Self::CostCardinality => formatter.write_str("more than one cost row for a resource and period"),
+            Self::OwnerCardinality => {
+                formatter.write_str("more than one ownership row for a resource and period")
+            }
+            Self::CostCardinality => {
+                formatter.write_str("more than one cost row for a resource and period")
+            }
             Self::Allocation => formatter.write_str("analytical relation allocation failed"),
         }
     }
@@ -243,14 +258,14 @@ pub fn query_analytical_rows<'a>(
     Ok(result)
 }
 
-
 fn build_resources<'a>(
     resources: &'a [ResourceRow<'a>],
     period: PeriodId<'a>,
     cancel: &CancellationToken,
 ) -> Result<(Vec<ResourcePeriodRow<'a>>, BTreeMap<&'a ResourceKey, usize>), JoinError> {
     let mut rows = Vec::new();
-    rows.try_reserve_exact(resources.len()).map_err(|_| JoinError::Allocation)?;
+    rows.try_reserve_exact(resources.len())
+        .map_err(|_| JoinError::Allocation)?;
     let mut positions = BTreeMap::new();
     for (index, resource) in resources.iter().enumerate() {
         if cancel.is_cancelled() {
@@ -288,7 +303,9 @@ fn join_owners<'a>(
     }
     let mut unmatched = Vec::new();
     if selected > 0 {
-        unmatched.try_reserve_exact(selected).map_err(|_| JoinError::Allocation)?;
+        unmatched
+            .try_reserve_exact(selected)
+            .map_err(|_| JoinError::Allocation)?;
     }
     let mut seen = BTreeSet::new();
     let mut matched = 0usize;
@@ -302,7 +319,10 @@ fn join_owners<'a>(
         let duplicate = !seen.insert(owner.resource);
         match decision::owner_route(positions.contains_key(owner.resource), duplicate) {
             decision::OwnerRoute::Attach => {
-                let index = positions.get(owner.resource).copied().ok_or(JoinError::DuplicateResource)?;
+                let index = positions
+                    .get(owner.resource)
+                    .copied()
+                    .ok_or(JoinError::DuplicateResource)?;
                 let row = rows.get_mut(index).ok_or(JoinError::DuplicateResource)?;
                 row.ownership = Some(owner);
                 matched = matched.checked_add(1).ok_or(JoinError::RelationLimit)?;
@@ -327,15 +347,22 @@ fn join_costs<'a>(
             return Err(JoinError::Cancelled);
         }
         let selected_period = decision::period_selected(cost.period.bytes(), period.bytes());
-        if decision::cost_route(positions.contains_key(cost.resource), selected_period, false)
-            == decision::CostRoute::Unmatched
+        if decision::cost_route(
+            positions.contains_key(cost.resource),
+            selected_period,
+            false,
+        ) == decision::CostRoute::Unmatched
         {
-            unmatched_count = unmatched_count.checked_add(1).ok_or(JoinError::RelationLimit)?;
+            unmatched_count = unmatched_count
+                .checked_add(1)
+                .ok_or(JoinError::RelationLimit)?;
         }
     }
     let mut unmatched = Vec::new();
     if unmatched_count > 0 {
-        unmatched.try_reserve_exact(unmatched_count).map_err(|_| JoinError::Allocation)?;
+        unmatched
+            .try_reserve_exact(unmatched_count)
+            .map_err(|_| JoinError::Allocation)?;
     }
     let mut seen = BTreeSet::new();
     for cost in costs {
@@ -354,8 +381,13 @@ fn join_costs<'a>(
                 provenance: cost.provenance,
             }),
             decision::CostRoute::Attach => {
-                let index = positions.get(cost.resource).copied().ok_or(JoinError::DuplicateResource)?;
-                rows.get_mut(index).ok_or(JoinError::DuplicateResource)?.cost = Some(cost);
+                let index = positions
+                    .get(cost.resource)
+                    .copied()
+                    .ok_or(JoinError::DuplicateResource)?;
+                rows.get_mut(index)
+                    .ok_or(JoinError::DuplicateResource)?
+                    .cost = Some(cost);
             }
             decision::CostRoute::Duplicate => return Err(JoinError::CostCardinality),
         }
@@ -368,9 +400,16 @@ fn validate_input_sizes(resources: usize, inputs: AnalyticalInputs<'_>) -> Resul
         return Err(JoinError::ResourceLimit);
     }
     if [
-        inputs.ownership.len(), inputs.relationships.len(), inputs.costs.len(),
-        inputs.changes.len(), inputs.findings.len(), inputs.coverage.len(),
-    ].into_iter().any(|count| count > MAX_RELATION_ROWS) {
+        inputs.ownership.len(),
+        inputs.relationships.len(),
+        inputs.costs.len(),
+        inputs.changes.len(),
+        inputs.findings.len(),
+        inputs.coverage.len(),
+    ]
+    .into_iter()
+    .any(|count| count > MAX_RELATION_ROWS)
+    {
         return Err(JoinError::RelationLimit);
     }
     Ok(())
@@ -392,7 +431,9 @@ fn selected_rows<'a, T: PeriodRow<'a>>(
     }
     let mut selected = Vec::new();
     if count > 0 {
-        selected.try_reserve_exact(count).map_err(|_| JoinError::Allocation)?;
+        selected
+            .try_reserve_exact(count)
+            .map_err(|_| JoinError::Allocation)?;
     }
     for row in source {
         if cancel.is_cancelled() {
@@ -409,9 +450,21 @@ trait PeriodRow<'a> {
     fn period(&self) -> PeriodId<'a>;
 }
 
-impl<'a> PeriodRow<'a> for ChangeRow<'a> { fn period(&self) -> PeriodId<'a> { self.period } }
-impl<'a> PeriodRow<'a> for FindingRow<'a> { fn period(&self) -> PeriodId<'a> { self.period } }
-impl<'a> PeriodRow<'a> for CoverageRow<'a> { fn period(&self) -> PeriodId<'a> { self.period } }
+impl<'a> PeriodRow<'a> for ChangeRow<'a> {
+    fn period(&self) -> PeriodId<'a> {
+        self.period
+    }
+}
+impl<'a> PeriodRow<'a> for FindingRow<'a> {
+    fn period(&self) -> PeriodId<'a> {
+        self.period
+    }
+}
+impl<'a> PeriodRow<'a> for CoverageRow<'a> {
+    fn period(&self) -> PeriodId<'a> {
+        self.period
+    }
+}
 
 fn visible_identifier(value: &str) -> bool {
     !value.is_empty()

@@ -29,8 +29,8 @@ fn row<'a>(
         amount: Some(amount),
         currency: Some("USD"),
         resource_id,
-    
-bedrock_model: None,
+
+        bedrock_model: None,
     }
 }
 
@@ -44,10 +44,34 @@ fn known<'row, 'data>(line: &'row Cur2Line<'data>) -> BedrockModelEvidence<'row,
 
 #[test]
 fn public_consumer_groups_known_model_spend_without_losing_dimensions_or_sources() {
-    let first_row = row(10, "1.25", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
-    let second_row = row(11, "2.50", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
-    let other_account_row = row(12, "4.00", "Amazon Bedrock", "210987654321", Some("anthropic.claude-3-haiku"));
-    let other_model_row = row(13, "8.00", "Amazon Bedrock", "123456789012", Some("amazon.titan-text-express-v1"));
+    let first_row = row(
+        10,
+        "1.25",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
+    let second_row = row(
+        11,
+        "2.50",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
+    let other_account_row = row(
+        12,
+        "4.00",
+        "Amazon Bedrock",
+        "210987654321",
+        Some("anthropic.claude-3-haiku"),
+    );
+    let other_model_row = row(
+        13,
+        "8.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("amazon.titan-text-express-v1"),
+    );
     let lines = [
         adapt(&first_row),
         adapt(&second_row),
@@ -68,16 +92,24 @@ fn public_consumer_groups_known_model_spend_without_losing_dimensions_or_sources
 
     let model_total = totals
         .iter()
-        .find(|total| total.key().model() == BedrockModel::Known("anthropic.claude-3-haiku")
-            && total.key().usage_account() == Some("123456789012"))
+        .find(|total| {
+            total.key().model() == BedrockModel::Known("anthropic.claude-3-haiku")
+                && total.key().usage_account() == Some("123456789012")
+        })
         .expect("matching model and account total");
-    assert_eq!(model_total.spend(), Money::new(37_500_000_000, Currency::USD));
+    assert_eq!(
+        model_total.spend(),
+        Money::new(37_500_000_000, Currency::USD)
+    );
     assert_eq!(model_total.source_count(), 2);
     assert_eq!(model_total.sources()[0].row_number(), 10);
     assert_eq!(model_total.sources()[1].row_number(), 11);
     assert_eq!(model_total.key().payer_account(), "123456789012");
     assert_eq!(model_total.key().region(), "us-east-1");
-    assert_eq!(model_total.key().resource_id(), Some("anthropic.claude-3-haiku"));
+    assert_eq!(
+        model_total.key().resource_id(),
+        Some("anthropic.claude-3-haiku")
+    );
     assert_eq!(model_total.sources()[0].usage(), "USE1-InputTokenCount");
     assert_eq!(model_total.key().period().year(), 2026);
     assert_eq!(model_total.key().period().month(), 1);
@@ -96,8 +128,20 @@ fn public_consumer_groups_known_model_spend_without_losing_dimensions_or_sources
 
 #[test]
 fn identical_model_usage_in_distinct_billing_periods_stays_separate() {
-    let january_row = row(14, "1.25", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
-    let mut february_row = row(15, "2.50", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
+    let january_row = row(
+        14,
+        "1.25",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
+    let mut february_row = row(
+        15,
+        "2.50",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
     february_row.bill_billing_period_start_date = Some("2026-02-01T00:00:00Z");
     let lines = [adapt(&january_row), adapt(&february_row)];
     let evidence = [Some(known(&lines[0])), Some(known(&lines[1]))];
@@ -116,8 +160,20 @@ fn identical_model_usage_in_distinct_billing_periods_stays_separate() {
 
 #[test]
 fn model_evidence_is_bound_to_its_observed_line() {
-    let first_row = row(40, "1.00", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
-    let second_row = row(41, "1.00", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
+    let first_row = row(
+        40,
+        "1.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
+    let second_row = row(
+        41,
+        "1.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
     let lines = [adapt(&first_row), adapt(&second_row)];
     let evidence = [Some(known(&lines[1])), Some(known(&lines[0]))];
 
@@ -145,8 +201,20 @@ fn non_inference_bedrock_usage_is_excluded_from_model_spend() {
 
 #[test]
 fn regional_inference_prefix_must_match_the_cur_region() {
-    let east_row = row(53, "1.00", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
-    let mut west_row = row(54, "2.00", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
+    let east_row = row(
+        53,
+        "1.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
+    let mut west_row = row(
+        54,
+        "2.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
     west_row.region = Some("us-west-2");
     west_row.usage = Some("USW2-InputTokenCount");
     let lines = [adapt(&east_row), adapt(&west_row)];
@@ -165,7 +233,13 @@ fn regional_inference_prefix_must_match_the_cur_region() {
             && total.key().model() == BedrockModel::Known("anthropic.claude-3-haiku")
     }));
 
-    let mut mismatched_row = row(55, "3.00", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
+    let mut mismatched_row = row(
+        55,
+        "3.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
     mismatched_row.region = Some("us-west-2");
     let mismatched_line = adapt(&mismatched_row);
     assert_eq!(
@@ -181,7 +255,13 @@ fn regional_inference_prefix_must_match_the_cur_region() {
     assert_eq!(total.key().model(), BedrockModel::Unknown);
     assert_eq!(total.spend(), Money::new(30_000_000_000, Currency::USD));
 
-    let mut unverified_row = row(56, "4.00", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
+    let mut unverified_row = row(
+        56,
+        "4.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
     unverified_row.usage = Some("ABC1-InputTokenCount");
     let unverified_line = adapt(&unverified_row);
     assert_eq!(
@@ -192,7 +272,10 @@ fn regional_inference_prefix_must_match_the_cur_region() {
         .expect("unmapped regional usage remains unverified spend");
     assert!(!unverified.is_complete());
     assert!(unverified.report().has_unknown_model());
-    assert_eq!(unverified.report().totals()[0].spend(), Money::new(40_000_000_000, Currency::USD));
+    assert_eq!(
+        unverified.report().totals()[0].spend(),
+        Money::new(40_000_000_000, Currency::USD)
+    );
 }
 
 #[test]
@@ -239,7 +322,13 @@ fn documented_cur_region_usage_prefixes_reach_model_totals() {
     ];
 
     for (row_number, (prefix, region)) in mappings.into_iter().enumerate() {
-        let mut source_row = row(row_number, "1.00", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
+        let mut source_row = row(
+            row_number,
+            "1.00",
+            "Amazon Bedrock",
+            "123456789012",
+            Some("anthropic.claude-3-haiku"),
+        );
         let usage = format!("{prefix}-InputTokenCount");
         source_row.region = Some(region);
         source_row.usage = Some(&usage);
@@ -269,26 +358,36 @@ fn every_supported_inference_metric_reaches_public_model_totals() {
         "USE1-ModelInvocationOutputTokenCount",
         "USE1-InvocationCount",
     ];
-    let mut rows = [row(50, "1.00", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku")); 7];
+    let mut rows = [row(
+        50,
+        "1.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    ); 7];
     for (entry, metric) in rows.iter_mut().zip(metrics) {
         entry.usage = Some(metric);
     }
     let lines: Vec<_> = rows.iter().map(adapt).collect();
-    let evidence: Vec<_> = lines
-        .iter()
-        .map(|line| Some(known(line)))
-        .collect();
+    let evidence: Vec<_> = lines.iter().map(|line| Some(known(line))).collect();
 
     let outcome = aggregate_bedrock_spend(&lines, &evidence)
         .expect("every supported inference metric aggregates with model evidence");
     assert!(outcome.is_complete());
     assert_eq!(outcome.report().totals().len(), 1);
     let total = &outcome.report().totals()[0];
-    assert_eq!(total.key().model(), BedrockModel::Known("anthropic.claude-3-haiku"));
+    assert_eq!(
+        total.key().model(),
+        BedrockModel::Known("anthropic.claude-3-haiku")
+    );
     assert_eq!(total.spend(), Money::new(70_000_000_000, Currency::USD));
     assert_eq!(total.source_count(), metrics.len());
     assert_eq!(
-        total.sources().iter().map(|source| source.usage()).collect::<Vec<_>>(),
+        total
+            .sources()
+            .iter()
+            .map(|source| source.usage())
+            .collect::<Vec<_>>(),
         metrics,
     );
 }
@@ -316,14 +415,24 @@ fn unknown_bedrock_usage_metric_is_retained_as_unverified_spend() {
 
 #[test]
 fn missing_model_after_success_is_incomplete_and_retains_unknown_spend() {
-    let known_row = row(20, "1.00", "Amazon Bedrock", "123456789012", Some("anthropic.claude-3-haiku"));
+    let known_row = row(
+        20,
+        "1.00",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("anthropic.claude-3-haiku"),
+    );
     let missing_row = row(21, "2.25", "Amazon Bedrock", "123456789012", None);
     let lines = [adapt(&known_row), adapt(&missing_row)];
-    let accepted = aggregate_bedrock_spend(std::slice::from_ref(&lines[0]), &[Some(known(&lines[0]))])
-        .expect("known model observations produce a complete result");
+    let accepted =
+        aggregate_bedrock_spend(std::slice::from_ref(&lines[0]), &[Some(known(&lines[0]))])
+            .expect("known model observations produce a complete result");
     assert!(accepted.is_complete());
     assert!(!accepted.report().has_unknown_model());
-    assert_eq!(accepted.report().totals()[0].spend(), Money::new(10_000_000_000, Currency::USD));
+    assert_eq!(
+        accepted.report().totals()[0].spend(),
+        Money::new(10_000_000_000, Currency::USD)
+    );
 
     let partial_evidence = [Some(known(&lines[0])), None];
     let partial = aggregate_bedrock_spend(&lines, &partial_evidence)
@@ -346,7 +455,10 @@ fn missing_model_after_success_is_incomplete_and_retains_unknown_spend() {
         .iter()
         .find(|total| total.key().model() == BedrockModel::Known("anthropic.claude-3-haiku"))
         .expect("known model spend remains in the partial report");
-    assert_eq!(known_total.spend(), Money::new(10_000_000_000, Currency::USD));
+    assert_eq!(
+        known_total.spend(),
+        Money::new(10_000_000_000, Currency::USD)
+    );
     assert_eq!(known_total.source_count(), 1);
     assert_eq!(known_total.sources()[0].row_number(), 20);
 }
@@ -362,7 +474,13 @@ fn model_identifiers_must_be_observed_in_valid_cur_resource_ids() {
         "arn:aws:bedrock:us-east-1:123456789012:foundation-model/anthropic.claude-3-haiku",
         "arn:aws:bedrock:us-east-1::inference-profile/anthropic.claude-3-haiku",
     ] {
-        let invalid_row = row(43, "1.00", "Amazon Bedrock", "123456789012", Some(resource_id));
+        let invalid_row = row(
+            43,
+            "1.00",
+            "Amazon Bedrock",
+            "123456789012",
+            Some(resource_id),
+        );
         let invalid_line = adapt(&invalid_row);
         assert_eq!(
             BedrockModelEvidence::for_line(&invalid_line),
@@ -415,14 +533,30 @@ fn aggregation_rejects_line_count_above_configured_limit() {
 
 #[test]
 fn unmatched_resource_stays_in_total_and_invalid_evidence_does_not_publish() {
-    let source_row = row(30, "3.75", "Amazon Bedrock", "123456789012", Some("unmatched-resource"));
+    let source_row = row(
+        30,
+        "3.75",
+        "Amazon Bedrock",
+        "123456789012",
+        Some("unmatched-resource"),
+    );
     let line = adapt(&source_row);
-    let accepted = aggregate_bedrock_spend(&[line], &[None]).expect("unmatched Bedrock line is retained");
+    let accepted =
+        aggregate_bedrock_spend(&[line], &[None]).expect("unmatched Bedrock line is retained");
     assert!(!accepted.is_complete());
     assert_eq!(accepted.report().totals().len(), 1);
-    assert_eq!(accepted.report().totals()[0].key().resource_id(), Some("unmatched-resource"));
-    assert_eq!(accepted.report().totals()[0].key().model(), BedrockModel::Unknown);
-    assert_eq!(accepted.report().totals()[0].spend(), Money::new(37_500_000_000, Currency::USD));
+    assert_eq!(
+        accepted.report().totals()[0].key().resource_id(),
+        Some("unmatched-resource")
+    );
+    assert_eq!(
+        accepted.report().totals()[0].key().model(),
+        BedrockModel::Unknown
+    );
+    assert_eq!(
+        accepted.report().totals()[0].spend(),
+        Money::new(37_500_000_000, Currency::USD)
+    );
 
     let non_bedrock_row = row(31, "1.00", "AmazonS3", "123456789012", None);
     let non_bedrock = adapt(&non_bedrock_row);
@@ -436,6 +570,9 @@ fn unmatched_resource_stays_in_total_and_invalid_evidence_does_not_publish() {
     );
     assert_eq!(
         aggregate_bedrock_spend(&[line], &[]),
-        Err(BedrockSpendError::EvidenceCountMismatch { lines: 1, evidence: 0 }),
+        Err(BedrockSpendError::EvidenceCountMismatch {
+            lines: 1,
+            evidence: 0
+        }),
     );
 }

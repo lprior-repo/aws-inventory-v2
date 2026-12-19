@@ -36,9 +36,8 @@ fn assert_no_staged_report(directory: &Path) -> io::Result<()> {
 fn receipt_bytes(receipt: &PublishedReport) -> Result<Vec<u8>, DeliveryError> {
     let mut file = receipt.open_file()?;
     let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).map_err(|error| {
-        DeliveryError::Io(error)
-    })?;
+    file.read_to_end(&mut bytes)
+        .map_err(|error| DeliveryError::Io(error))?;
     Ok(bytes)
 }
 
@@ -60,7 +59,10 @@ fn report_consumer_rejects_traversal_after_success_and_recovers_exactly() -> io:
     )
     .map_err(|error| io::Error::other(error.to_string()))?;
     assert_eq!(fs::read(&destination)?, expected_summary());
-    assert_eq!(receipt_bytes(&first).map_err(|error| io::Error::other(error.to_string()))?, expected_summary());
+    assert_eq!(
+        receipt_bytes(&first).map_err(|error| io::Error::other(error.to_string()))?,
+        expected_summary()
+    );
     assert_no_staged_report(&parent)?;
 
     let rejected = write_view_summary(
@@ -69,7 +71,10 @@ fn report_consumer_rejects_traversal_after_success_and_recovers_exactly() -> io:
         &view,
         OutputLimits::new(128, 1),
     );
-    assert!(matches!(rejected, Err(DeliveryError::Path(PathError::ParentTraversal))));
+    assert!(matches!(
+        rejected,
+        Err(DeliveryError::Path(PathError::ParentTraversal))
+    ));
     assert_eq!(fs::read(&destination)?, expected_summary());
     assert_no_staged_report(&parent)?;
 
@@ -79,7 +84,10 @@ fn report_consumer_rejects_traversal_after_success_and_recovers_exactly() -> io:
         &view,
         OutputLimits::new(128, 1),
     );
-    assert!(matches!(precedence, Err(DeliveryError::Path(PathError::ParentTraversal))));
+    assert!(matches!(
+        precedence,
+        Err(DeliveryError::Path(PathError::ParentTraversal))
+    ));
     assert_eq!(fs::read(&destination)?, expected_summary());
     assert_no_staged_report(&parent)?;
 
@@ -92,7 +100,10 @@ fn report_consumer_rejects_traversal_after_success_and_recovers_exactly() -> io:
     .map_err(|error| io::Error::other(error.to_string()))?;
     assert_ne!(recovered.file_identity(), first.file_identity());
     assert_eq!(fs::read(&destination)?, expected_summary());
-    assert_eq!(receipt_bytes(&recovered).map_err(|error| io::Error::other(error.to_string()))?, expected_summary());
+    assert_eq!(
+        receipt_bytes(&recovered).map_err(|error| io::Error::other(error.to_string()))?,
+        expected_summary()
+    );
     assert_no_staged_report(&parent)?;
     Ok(())
 }
@@ -114,7 +125,10 @@ fn public_report_consumer_replaces_prior_with_exact_output_and_no_temporary() ->
 
     assert_eq!(fs::read(&destination)?, expected_summary());
     assert_eq!(receipt.byte_len(), expected_summary().len());
-    assert_eq!(receipt_bytes(&receipt).map_err(|error| io::Error::other(error.to_string()))?, expected_summary());
+    assert_eq!(
+        receipt_bytes(&receipt).map_err(|error| io::Error::other(error.to_string()))?,
+        expected_summary()
+    );
     assert_no_staged_report(directory.path())?;
     Ok(())
 }
@@ -176,7 +190,11 @@ fn public_report_consumer_atomically_replaces_with_zero_bytes() -> io::Result<()
 
     assert!(fs::read(&destination)?.is_empty());
     assert_eq!(receipt.byte_len(), 0);
-    assert!(receipt_bytes(&receipt).map_err(|error| io::Error::other(error.to_string()))?.is_empty());
+    assert!(
+        receipt_bytes(&receipt)
+            .map_err(|error| io::Error::other(error.to_string()))?
+            .is_empty()
+    );
     assert_no_staged_report(directory.path())?;
     Ok(())
 }
@@ -201,7 +219,10 @@ fn approved_target_replaced_by_symlink_never_redirects_report_output() -> io::Re
 
     let result = approved.publish(prepared, OutputLimits::new(128, 1));
 
-    assert!(matches!(result, Err(DeliveryError::Path(PathError::NonFileTarget))));
+    assert!(matches!(
+        result,
+        Err(DeliveryError::Path(PathError::NonFileTarget))
+    ));
     assert_eq!(fs::read(&remote_target)?, b"remote sentinel");
     assert_no_staged_report(directory.path())?;
     Ok(())

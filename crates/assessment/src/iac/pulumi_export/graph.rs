@@ -84,7 +84,10 @@ impl ReferenceGraph {
                 .map_err(|_| PulumiError::ExportTooComplex)?;
             self.nodes.resize(row_count, ReferenceNode::default());
         }
-        let node = self.nodes.get_mut(source).ok_or(PulumiError::InvalidResource)?;
+        let node = self
+            .nodes
+            .get_mut(source)
+            .ok_or(PulumiError::InvalidResource)?;
         node.parent = parent;
         node.provider = provider;
         node.dependency_start = dependency_start;
@@ -132,21 +135,30 @@ impl ReferenceGraph {
         include_dependencies: bool,
     ) -> Result<bool, PulumiError> {
         let dependencies = include_dependencies.then_some(self.dependencies.as_slice());
-        ready.extend(self.nodes.iter().enumerate().filter_map(|(index, node)| {
-            (node.incoming_or_rank == 0).then_some(index)
-        }));
+        ready.extend(
+            self.nodes
+                .iter()
+                .enumerate()
+                .filter_map(|(index, node)| (node.incoming_or_rank == 0).then_some(index)),
+        );
         let mut rank = 0_usize;
         let row_count = self.nodes.len();
         while rank < row_count {
             let Some(source) = ready.pop() else {
                 return Ok(false);
             };
-            let node = self.nodes.get_mut(source).ok_or(PulumiError::InvalidResource)?;
+            let node = self
+                .nodes
+                .get_mut(source)
+                .ok_or(PulumiError::InvalidResource)?;
             let targets = node.targets(dependencies)?;
             node.incoming_or_rank = rank;
             rank = rank.saturating_add(1);
             for target in targets {
-                let node = self.nodes.get_mut(target).ok_or(PulumiError::InvalidResource)?;
+                let node = self
+                    .nodes
+                    .get_mut(target)
+                    .ok_or(PulumiError::InvalidResource)?;
                 node.incoming_or_rank = node
                     .incoming_or_rank
                     .checked_sub(1)
@@ -281,8 +293,14 @@ impl ReferenceGraph {
             decreases end - offset as int,
         ))]
         while offset < end {
-            let target = *self.dependencies.get(offset).ok_or(PulumiError::InvalidResource)?;
-            if self.certify_target(rows, node.incoming_or_rank, target).is_err() {
+            let target = *self
+                .dependencies
+                .get(offset)
+                .ok_or(PulumiError::InvalidResource)?;
+            if self
+                .certify_target(rows, node.incoming_or_rank, target)
+                .is_err()
+            {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(self.dependencies@[offset as int] == target);

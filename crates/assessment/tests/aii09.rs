@@ -73,7 +73,10 @@ fn qualified_provider_ref_export() -> Vec<u8> {
         resource_object(
             CHILD,
             RESOURCE_TYPE,
-            vec![("parent", json!(COMPONENT)), ("provider", json!(QUALIFIED_PROVIDER_REF))],
+            vec![
+                ("parent", json!(COMPONENT)),
+                ("provider", json!(QUALIFIED_PROVIDER_REF)),
+            ],
         ),
     ])
 }
@@ -286,13 +289,20 @@ fn component_and_child_urns_preserve_embedded_separators() -> Result<(), String>
     Ok(())
 }
 
-fn component_export(urn: &str, resource_type: &str) -> Result<inventory_assessment::iac::pulumi_export::PulumiExport, PulumiError> {
+fn component_export(
+    urn: &str,
+    resource_type: &str,
+) -> Result<inventory_assessment::iac::pulumi_export::PulumiExport, PulumiError> {
     if !urn.starts_with("urn:pulumi:dev::proj::app::Parent$") {
         return parse_resource_fields(urn, resource_type, vec![("custom", json!(false))]);
     }
     let parent = "urn:pulumi:dev::proj::app::Parent::root";
     parse_pulumi_export(&export_bytes(vec![
-        resource_object(urn, resource_type, vec![("custom", json!(false)), ("parent", json!(parent))]),
+        resource_object(
+            urn,
+            resource_type,
+            vec![("custom", json!(false)), ("parent", json!(parent))],
+        ),
         resource_object(parent, "app::Parent", vec![("custom", json!(false))]),
     ]))
 }
@@ -326,9 +336,12 @@ fn component_urn_boundary_preserves_dollar_and_double_colon_in_name() -> Result<
             "app::Parent",
         ),
     ] {
-        let export = component_export(urn, resource_type)
-            .map_err(|error| format!("{urn}: {error}"))?;
-        check_equal(export.stack().map(|stack| stack.as_str()), Some("dev::proj"))?;
+        let export =
+            component_export(urn, resource_type).map_err(|error| format!("{urn}: {error}"))?;
+        check_equal(
+            export.stack().map(|stack| stack.as_str()),
+            Some("dev::proj"),
+        )?;
         let resource = export.by_urn(urn).ok_or("missing component")?;
         check_equal(resource.urn().as_str(), urn)?;
         check_equal(resource.urn().key(), urn)?;
@@ -338,14 +351,23 @@ fn component_urn_boundary_preserves_dollar_and_double_colon_in_name() -> Result<
         let mut declarations = export.declarations();
         check_equal(declarations.next(), Some(resource))?;
         if urn.starts_with("urn:pulumi:dev::proj::app::Parent$") {
-            check_equal(declarations.next().map(|row| row.resource_type()), Some("app::Parent"))?;
-            check_equal(component_export(urn, wrong_type), Err(PulumiError::InvalidUrn))?;
+            check_equal(
+                declarations.next().map(|row| row.resource_type()),
+                Some("app::Parent"),
+            )?;
+            check_equal(
+                component_export(urn, wrong_type),
+                Err(PulumiError::InvalidUrn),
+            )?;
             check_equal(
                 parse_resource_fields(urn, resource_type, vec![("custom", json!(false))]),
                 Err(PulumiError::InvalidType),
             )?;
         } else {
-            check_equal(component_export(urn, wrong_type), Err(PulumiError::InvalidType))?;
+            check_equal(
+                component_export(urn, wrong_type),
+                Err(PulumiError::InvalidType),
+            )?;
         }
         check_equal(declarations.next(), None)?;
     }
@@ -436,7 +458,8 @@ fn provider_resource_and_reference_preserve_leading_colon_in_name() -> Result<()
             rows.push(resource_object(COMPONENT, "app:infra:Component", vec![]));
         }
         let bytes = export_bytes(rows);
-        let export = parse_pulumi_export(&bytes).map_err(|error| format!("{reference}: {error}"))?;
+        let export =
+            parse_pulumi_export(&bytes).map_err(|error| format!("{reference}: {error}"))?;
         let provider = export.by_urn(urn).ok_or("missing provider declaration")?;
         check_equal(provider.urn(), &parsed_urn)?;
         check_equal(provider.resource_type(), provider_type)?;
@@ -444,7 +467,9 @@ fn provider_resource_and_reference_preserve_leading_colon_in_name() -> Result<()
         let consumer = export.by_urn(URN).ok_or("missing consumer declaration")?;
         check_equal(consumer.provider(), Some(&parsed_reference))?;
         check_true(
-            export.declarations().map(|row| row.urn().key())
+            export
+                .declarations()
+                .map(|row| row.urn().key())
                 .eq([urn, URN].into_iter().chain(nested.then_some(COMPONENT))),
             "expected the provider and consumer declarations in export order",
         )?;
@@ -455,9 +480,18 @@ fn provider_resource_and_reference_preserve_leading_colon_in_name() -> Result<()
 #[test]
 fn provider_resource_and_reference_reject_malformed_base_urns() {
     let unbound = "urn:pulumi:dev::proj::app:Component$pulumi:providers:aws:::west";
-    assert_eq!(PulumiUrn::parse(unbound).as_ref().map(PulumiUrn::key), Ok(unbound));
-    assert_eq!(parse_resource_fields(unbound, "pulumi:providers:aws", vec![]), Err(PulumiError::InvalidUrn));
-    assert_eq!(PulumiProviderReference::parse(&format!("{unbound}::id")), Err(PulumiError::InvalidProvider));
+    assert_eq!(
+        PulumiUrn::parse(unbound).as_ref().map(PulumiUrn::key),
+        Ok(unbound)
+    );
+    assert_eq!(
+        parse_resource_fields(unbound, "pulumi:providers:aws", vec![]),
+        Err(PulumiError::InvalidUrn)
+    );
+    assert_eq!(
+        PulumiProviderReference::parse(&format!("{unbound}::id")),
+        Err(PulumiError::InvalidProvider)
+    );
     for urn in [
         "urn:pulumi:dev::proj::pulumi:providers:aws::",
         "urn:pulumi:dev::proj::pulumi:providers:aws:::west\n",
@@ -951,7 +985,10 @@ fn preview_and_parser_ignore_unprojected_numbers_and_reject_malformed_dependenci
                 .map_err(|error| error.to_string())?;
         check_equal(previews.len(), 1)?;
         let preview = previews.first().ok_or("missing valid control preview")?;
-        check_equal(preview.declaration_id(), "urn:pulumi:dev::proj::Group::control")?;
+        check_equal(
+            preview.declaration_id(),
+            "urn:pulumi:dev::proj::Group::control",
+        )?;
         check_true(
             matches!(
                 preview.configuration().property("value"),
@@ -963,12 +1000,14 @@ fn preview_and_parser_ignore_unprojected_numbers_and_reject_malformed_dependenci
 
     for metadata in [
         br#"{"version":3,"deployment":{"resources":[],"metadata":{"n":1e400}}}"#.as_slice(),
-        br#"{"version":3,"deployment":{"resources":[],"metadata":{"n":1.7976931348623159e308}}}"#.as_slice(),
+        br#"{"version":3,"deployment":{"resources":[],"metadata":{"n":1.7976931348623159e308}}}"#
+            .as_slice(),
     ] {
         let export = parse_pulumi_export(metadata).map_err(|error| error.to_string())?;
         check_true(export.resources().is_empty(), "metadata became a resource")?;
-        let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(metadata))
-            .map_err(|error| error.to_string())?;
+        let previews =
+            preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(metadata))
+                .map_err(|error| error.to_string())?;
         check_true(previews.is_empty(), "metadata became a declaration")?;
     }
     assert_valid_control()?;
@@ -993,7 +1032,9 @@ fn preview_and_parser_ignore_unprojected_numbers_and_reject_malformed_dependenci
         )?;
         check_equal(
             preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&malformed)),
-            Err(DeclaredConfigPreviewError::Pulumi(PulumiError::InvalidResource)),
+            Err(DeclaredConfigPreviewError::Pulumi(
+                PulumiError::InvalidResource,
+            )),
         )?;
         assert_valid_control()?;
     }
@@ -1008,12 +1049,18 @@ fn public_preview_preserves_order_and_recovers_after_malformed_component() -> Re
         resource_object(
             first_urn,
             "Group",
-            vec![("custom", json!(false)), ("inputs", json!({"value": "first"}))],
+            vec![
+                ("custom", json!(false)),
+                ("inputs", json!({"value": "first"})),
+            ],
         ),
         resource_object(
             second_urn,
             "Group",
-            vec![("custom", json!(false)), ("inputs", json!({"value": "second"}))],
+            vec![
+                ("custom", json!(false)),
+                ("inputs", json!({"value": "second"})),
+            ],
         ),
     ]);
     let first = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&ordered))
@@ -1042,11 +1089,7 @@ fn public_preview_preserves_order_and_recovers_after_malformed_component() -> Re
     check_equal(first, repeated)?;
 
     let malformed = export_bytes(vec![
-        resource_object(
-            first_urn,
-            "Group",
-            vec![("custom", json!(false))],
-        ),
+        resource_object(first_urn, "Group", vec![("custom", json!(false))]),
         resource_object(
             "urn:pulumi:dev::proj::app::Group",
             "app::Group",
@@ -1072,7 +1115,9 @@ fn public_preview_preserves_order_and_recovers_after_malformed_component() -> Re
         preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&recovered_bytes))
             .map_err(|error| error.to_string())?;
     check_equal(recovered.len(), 1)?;
-    let preview = recovered.first().ok_or("missing recovered component preview")?;
+    let preview = recovered
+        .first()
+        .ok_or("missing recovered component preview")?;
     check_equal(preview.declaration_id(), recovered_urn)?;
     check_equal(preview.configuration().resource_type(), recovered_type)?;
     check_true(
@@ -1169,17 +1214,25 @@ fn public_preview_filters_deleted_duplicates_and_replays_without_shifting_live_r
         resource_object(
             z_urn,
             "Group",
-            vec![("custom", json!(false)), ("inputs", json!({"value": "first"}))],
+            vec![
+                ("custom", json!(false)),
+                ("inputs", json!({"value": "first"})),
+            ],
         ),
         resource_object(
             z_urn,
             "Group",
-            vec![("custom", json!(false)), ("inputs", json!({"value": "second"}))],
+            vec![
+                ("custom", json!(false)),
+                ("inputs", json!({"value": "second"})),
+            ],
         ),
     ]);
     check_equal(
         preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&duplicate_live)),
-        Err(DeclaredConfigPreviewError::Pulumi(PulumiError::DuplicateUrn)),
+        Err(DeclaredConfigPreviewError::Pulumi(
+            PulumiError::DuplicateUrn,
+        )),
     )?;
     check_equal(
         preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&valid)),
@@ -1205,7 +1258,9 @@ fn public_preview_accepts_colon_component_alias_grammar() -> Result<(), String> 
     let previews = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&bytes))
         .map_err(|error| error.to_string())?;
     check_equal(previews.len(), 1)?;
-    let preview = previews.first().ok_or("missing aliased component preview")?;
+    let preview = previews
+        .first()
+        .ok_or("missing aliased component preview")?;
     check_equal(preview.declaration_id(), urn)?;
     check_equal(preview.configuration().resource_type(), "Group:Child")?;
     check_true(
@@ -1239,7 +1294,9 @@ fn public_v4_replace_with_references_validate_and_recover() -> Result<(), String
     )?;
     check_equal(
         preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&self_reference)),
-        Err(DeclaredConfigPreviewError::Pulumi(PulumiError::InvalidResource)),
+        Err(DeclaredConfigPreviewError::Pulumi(
+            PulumiError::InvalidResource,
+        )),
     )?;
 
     let cycle = [
@@ -1273,7 +1330,9 @@ fn public_v4_replace_with_references_validate_and_recover() -> Result<(), String
         )?;
         check_equal(
             preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(&bytes)),
-            Err(DeclaredConfigPreviewError::Pulumi(PulumiError::InvalidResource)),
+            Err(DeclaredConfigPreviewError::Pulumi(
+                PulumiError::InvalidResource,
+            )),
         )?;
     }
 

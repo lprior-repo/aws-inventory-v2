@@ -1,6 +1,5 @@
 use inventory_assessment::maps::aggregation::{
-    AGGREGATION_MEMBER_THRESHOLD, AggregateError, AggregatedItem, AggregationPolicy,
-    aggregate_view,
+    AGGREGATION_MEMBER_THRESHOLD, AggregateError, AggregatedItem, AggregationPolicy, aggregate_view,
 };
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::maps::layout::{Layout, layout_graph};
@@ -109,10 +108,7 @@ fn ambiguous_candidate_edge<'a>(
         edge_verification_fixtures::committed(&entries, &grants),
         "ambiguous committed records",
     )?;
-    let evidence = fixture_context(
-        records.evidence(&entries),
-        "ambiguous endpoint evidence",
-    )?;
+    let evidence = fixture_context(records.evidence(&entries), "ambiguous endpoint evidence")?;
     Ok(fixture_context(
         ReferenceOutcome::ambiguous_with_evidence(
             from,
@@ -141,11 +137,13 @@ fn compound_canonical_component_edge<'a>(
         "selector-value",
         MULTI_CANDIDATE_KINDS,
     )?
-    .with_components(vec![inventory_assessment::snapshot::s05::ReferenceTerm::new(
-        RelationTargetMode::CanonicalId,
-        &[],
-        target_id,
-    )?])?;
+    .with_components(vec![
+        inventory_assessment::snapshot::s05::ReferenceTerm::new(
+            RelationTargetMode::CanonicalId,
+            &[],
+            target_id,
+        )?,
+    ])?;
     ReferenceOutcome::unresolved(
         from,
         "links",
@@ -187,11 +185,13 @@ fn unresolved_edge_with_candidates<'a>(
         "selector-value",
         candidate_kinds,
     )?
-    .with_components(vec![inventory_assessment::snapshot::s05::ReferenceTerm::new(
-        RelationTargetMode::CanonicalId,
-        &[],
-        target_id,
-    )?])?;
+    .with_components(vec![
+        inventory_assessment::snapshot::s05::ReferenceTerm::new(
+            RelationTargetMode::CanonicalId,
+            &[],
+            target_id,
+        )?,
+    ])?;
     ReferenceOutcome::unresolved(
         from,
         "links",
@@ -283,14 +283,18 @@ fn scene_signature(scene: &ExportScene<'_>) -> Vec<(String, usize, usize)> {
         .collect()
 }
 
-fn generated_nodes(count: usize) -> Result<Vec<ResourceKey>, inventory_core::inventory::InventoryError> {
+fn generated_nodes(
+    count: usize,
+) -> Result<Vec<ResourceKey>, inventory_core::inventory::InventoryError> {
     (0..count)
         .rev()
         .map(|index| key(&format!("r-{index:04}")))
         .collect()
 }
 
-fn endpoint_for_key(key: &ResourceKey) -> Result<Endpoint<'_>, inventory_assessment::snapshot::s05::CodecError> {
+fn endpoint_for_key(
+    key: &ResourceKey,
+) -> Result<Endpoint<'_>, inventory_assessment::snapshot::s05::CodecError> {
     Endpoint::new(
         key.account.as_str(),
         key.region.as_str(),
@@ -298,7 +302,6 @@ fn endpoint_for_key(key: &ResourceKey) -> Result<Endpoint<'_>, inventory_assessm
         key.id.as_str(),
     )
 }
-
 
 #[test]
 fn aggregation_threshold_319_320_321_preserves_every_sorted_identity()
@@ -314,7 +317,10 @@ fn aggregation_threshold_319_320_321_preserves_every_sorted_identity()
     let scoped = graph(&separate_scope, &[], SnapshotCoverage::Complete)?;
     let scoped_output = aggregate_view(
         &scoped,
-        &AggregationPolicy { member_threshold: 2, ..AggregationPolicy::default() },
+        &AggregationPolicy {
+            member_threshold: 2,
+            ..AggregationPolicy::default()
+        },
     )?;
     let scoped_scene = prepare_aggregated_scene(&scoped_output)?;
     assert_eq!(scoped_scene.nodes().len(), 4);
@@ -326,13 +332,23 @@ fn aggregation_threshold_319_320_321_preserves_every_sorted_identity()
         "a",
     )?;
     let cross_identity_edges = [cross_identity_edge];
-    let route_graph = graph(&separate_scope, &cross_identity_edges, SnapshotCoverage::Complete)?;
+    let route_graph = graph(
+        &separate_scope,
+        &cross_identity_edges,
+        SnapshotCoverage::Complete,
+    )?;
     let route_output = aggregate_view(
         &route_graph,
-        &AggregationPolicy { member_threshold: 2, ..AggregationPolicy::default() },
+        &AggregationPolicy {
+            member_threshold: 2,
+            ..AggregationPolicy::default()
+        },
     )?;
     let route_scene = prepare_aggregated_scene(&route_output)?;
-    let cross_route = route_scene.routes().first().ok_or("cross-scope route missing")?;
+    let cross_route = route_scene
+        .routes()
+        .first()
+        .ok_or("cross-scope route missing")?;
     assert_eq!(cross_route.destination_index(), None);
     assert_eq!(cross_route.source_index(), 3);
     assert_eq!(cross_route.edge().from().account(), "123456789013");
@@ -340,19 +356,61 @@ fn aggregation_threshold_319_320_321_preserves_every_sorted_identity()
     assert_eq!(cross_route.edge().target().account(), "123456789012");
     assert_eq!(cross_route.edge().target().value(), "a");
     assert_eq!(scoped_output.items().len(), 4);
-    assert!(matches!(scoped_output.items().get(1), Some(AggregatedItem::Aggregate(group)) if group.count() == 2));
-    assert!(matches!(scoped_output.items().first(), Some(AggregatedItem::Individual(node)) if node.region.as_str() == "eu-west-1"));
-    assert!(matches!(scoped_output.items().get(2), Some(AggregatedItem::Individual(node)) if node.kind.as_str() == "aws::s3::bucket"));
-    assert!(matches!(scoped_output.items().get(3), Some(AggregatedItem::Individual(node)) if node.account.as_str() == "123456789013"));
-    let same_scope_group = scoped_output.items().iter().find_map(|item| match item {
-        AggregatedItem::Aggregate(group) if group.count() == 2 => Some(group),
-        _ => None,
-    }).ok_or("expected same-scope group")?;
-    assert!(same_scope_group.members().windows(2).all(|members| members[0] < members[1]));
-    assert!(same_scope_group.members().iter().all(|member| member.account.as_str() == "123456789012" && member.region.as_str() == "us-east-1" && member.kind.as_str() == "aws::ec2::instance"));
-    assert_eq!(scoped_output.items().iter().filter(|item| matches!(item, AggregatedItem::Aggregate(_))).count(), 1);
-    assert_eq!(scoped_output.items().iter().filter(|item| matches!(item, AggregatedItem::Individual(_))).count(), 3);
-    let ids: Vec<_> = same_scope_group.members().iter().map(|member| member.id.as_str()).collect();
+    assert!(
+        matches!(scoped_output.items().get(1), Some(AggregatedItem::Aggregate(group)) if group.count() == 2)
+    );
+    assert!(
+        matches!(scoped_output.items().first(), Some(AggregatedItem::Individual(node)) if node.region.as_str() == "eu-west-1")
+    );
+    assert!(
+        matches!(scoped_output.items().get(2), Some(AggregatedItem::Individual(node)) if node.kind.as_str() == "aws::s3::bucket")
+    );
+    assert!(
+        matches!(scoped_output.items().get(3), Some(AggregatedItem::Individual(node)) if node.account.as_str() == "123456789013")
+    );
+    let same_scope_group = scoped_output
+        .items()
+        .iter()
+        .find_map(|item| match item {
+            AggregatedItem::Aggregate(group) if group.count() == 2 => Some(group),
+            _ => None,
+        })
+        .ok_or("expected same-scope group")?;
+    assert!(
+        same_scope_group
+            .members()
+            .windows(2)
+            .all(|members| members[0] < members[1])
+    );
+    assert!(
+        same_scope_group
+            .members()
+            .iter()
+            .all(|member| member.account.as_str() == "123456789012"
+                && member.region.as_str() == "us-east-1"
+                && member.kind.as_str() == "aws::ec2::instance")
+    );
+    assert_eq!(
+        scoped_output
+            .items()
+            .iter()
+            .filter(|item| matches!(item, AggregatedItem::Aggregate(_)))
+            .count(),
+        1
+    );
+    assert_eq!(
+        scoped_output
+            .items()
+            .iter()
+            .filter(|item| matches!(item, AggregatedItem::Individual(_)))
+            .count(),
+        3
+    );
+    let ids: Vec<_> = same_scope_group
+        .members()
+        .iter()
+        .map(|member| member.id.as_str())
+        .collect();
     assert_eq!(ids, ["a", "b"]);
     let separated_keys: std::collections::BTreeSet<_> = scoped_output
         .items()
@@ -377,11 +435,13 @@ fn aggregation_threshold_319_320_321_preserves_every_sorted_identity()
         assert_eq!(output.items().len(), expected_items);
         assert_eq!(output.member_count(), count);
         assert_eq!(output.members().len(), source.nodes().len());
-        assert!(output
-            .members()
-            .iter()
-            .zip(source.nodes())
-            .all(|(left, right)| std::ptr::eq(*left, *right)));
+        assert!(
+            output
+                .members()
+                .iter()
+                .zip(source.nodes())
+                .all(|(left, right)| std::ptr::eq(*left, *right))
+        );
         assert_eq!(source.nodes(), original_nodes);
         assert_eq!(source.edges(), original_edges);
         let boundary_scene = prepare_aggregated_scene(&output)?;
@@ -391,8 +451,16 @@ fn aggregation_threshold_319_320_321_preserves_every_sorted_identity()
             Some(AggregatedItem::Aggregate(group)) if count >= AGGREGATION_MEMBER_THRESHOLD => {
                 assert_eq!(group.count(), count);
                 assert_eq!(
-                    group.members().iter().map(|member| member.id.as_str()).collect::<Vec<_>>(),
-                    source.nodes().iter().map(|member| member.id.as_str()).collect::<Vec<_>>(),
+                    group
+                        .members()
+                        .iter()
+                        .map(|member| member.id.as_str())
+                        .collect::<Vec<_>>(),
+                    source
+                        .nodes()
+                        .iter()
+                        .map(|member| member.id.as_str())
+                        .collect::<Vec<_>>(),
                 );
                 assert!(group.members().windows(2).all(|pair| pair[0] < pair[1]));
             }
@@ -415,35 +483,57 @@ fn aggregation_threshold_319_320_321_preserves_every_sorted_identity()
                 }
             }
         }
-        assert_eq!(projected_ids, source.nodes().iter().map(|member| member.id.as_str()).collect::<Vec<_>>());
+        assert_eq!(
+            projected_ids,
+            source
+                .nodes()
+                .iter()
+                .map(|member| member.id.as_str())
+                .collect::<Vec<_>>()
+        );
         assert_eq!(projected_set.len(), count);
     }
     Ok(())
 }
 
 #[test]
-fn aggregate_is_not_the_original_graph_projection()
--> Result<(), Box<dyn std::error::Error>> {
+fn aggregate_is_not_the_original_graph_projection() -> Result<(), Box<dyn std::error::Error>> {
     let nodes = generated_nodes(AGGREGATION_MEMBER_THRESHOLD)?;
     let source = graph(&nodes, &[], SnapshotCoverage::Complete)?;
     let original_layout = layout_graph(&source)?;
     let original_scene = prepare_scene(&source)?;
     let aggregated = aggregate_view(&source, &AggregationPolicy::default())?;
     assert_eq!(source.nodes().len(), AGGREGATION_MEMBER_THRESHOLD);
-    assert_eq!(original_layout.positions().len(), AGGREGATION_MEMBER_THRESHOLD);
+    assert_eq!(
+        original_layout.positions().len(),
+        AGGREGATION_MEMBER_THRESHOLD
+    );
     assert_eq!(original_scene.nodes().count(), AGGREGATION_MEMBER_THRESHOLD);
     assert_eq!(aggregated.items().len(), 1);
     let projected = prepare_aggregated_scene(&aggregated)?;
     assert_eq!(projected.nodes().len(), 1);
     let aggregate_ids: Vec<_> = match projected.nodes()[0].item() {
-        AggregatedItem::Aggregate(group) => {
-            group.members().iter().map(|member| member.id.as_str()).collect()
-        }
+        AggregatedItem::Aggregate(group) => group
+            .members()
+            .iter()
+            .map(|member| member.id.as_str())
+            .collect(),
         AggregatedItem::Individual(_) => Vec::new(),
     };
-    let expected_ids: Vec<_> = source.nodes().iter().map(|member| member.id.as_str()).collect();
+    let expected_ids: Vec<_> = source
+        .nodes()
+        .iter()
+        .map(|member| member.id.as_str())
+        .collect();
     assert_eq!(aggregate_ids, expected_ids);
-    assert_eq!(aggregate_ids.iter().copied().collect::<std::collections::BTreeSet<_>>().len(), expected_ids.len());
+    assert_eq!(
+        aggregate_ids
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        expected_ids.len()
+    );
     let aggregate_nodes = aggregated
         .items()
         .iter()
@@ -469,16 +559,28 @@ fn permutations_have_equal_aggregate_and_actual_projection_outputs()
     let second_aggregate = aggregate_view(&second, &AggregationPolicy::default())?;
     let first_projection = prepare_aggregated_scene(&first_aggregate)?;
     let second_projection = prepare_aggregated_scene(&second_aggregate)?;
-    let projection_signature = |scene: &inventory_assessment::maps::scene::AggregationScene<'_, '_, '_>| {
-        scene.nodes().iter().map(|node| {
-            let members = match node.item() {
-                AggregatedItem::Aggregate(group) => group.members().iter().map(|member| member.id.as_str().to_owned()).collect(),
-                AggregatedItem::Individual(member) => vec![member.id.as_str().to_owned()],
-            };
-            (members, node.x(), node.y())
-        }).collect::<Vec<_>>()
-    };
-    assert_eq!(projection_signature(&first_projection), projection_signature(&second_projection));
+    let projection_signature =
+        |scene: &inventory_assessment::maps::scene::AggregationScene<'_, '_, '_>| {
+            scene
+                .nodes()
+                .iter()
+                .map(|node| {
+                    let members = match node.item() {
+                        AggregatedItem::Aggregate(group) => group
+                            .members()
+                            .iter()
+                            .map(|member| member.id.as_str().to_owned())
+                            .collect(),
+                        AggregatedItem::Individual(member) => vec![member.id.as_str().to_owned()],
+                    };
+                    (members, node.x(), node.y())
+                })
+                .collect::<Vec<_>>()
+        };
+    assert_eq!(
+        projection_signature(&first_projection),
+        projection_signature(&second_projection)
+    );
     let first_members: Vec<_> = first_aggregate
         .members()
         .iter()
@@ -490,9 +592,18 @@ fn permutations_have_equal_aggregate_and_actual_projection_outputs()
         .map(|member| member.id.as_str())
         .collect();
     assert_eq!(first_members, second_members);
-    assert_eq!(first_aggregate.items().len(), second_aggregate.items().len());
-    assert_eq!(layout_signature(&layout_graph(&first)?), layout_signature(&layout_graph(&second)?));
-    assert_eq!(scene_signature(&prepare_scene(&first)?), scene_signature(&prepare_scene(&second)?));
+    assert_eq!(
+        first_aggregate.items().len(),
+        second_aggregate.items().len()
+    );
+    assert_eq!(
+        layout_signature(&layout_graph(&first)?),
+        layout_signature(&layout_graph(&second)?)
+    );
+    assert_eq!(
+        scene_signature(&prepare_scene(&first)?),
+        scene_signature(&prepare_scene(&second)?)
+    );
     Ok(())
 }
 
@@ -509,19 +620,36 @@ fn consumer_publication_rejects_after_success_then_replays_exact_aggregate_membe
         .ok_or("successful aggregate was not published")?;
     assert_eq!(first_projection.nodes().len(), 1);
     let first_ids: Vec<_> = match first_projection.nodes()[0].item() {
-        AggregatedItem::Aggregate(group) => {
-            group.members().iter().map(|member| member.id.as_str()).collect()
-        }
+        AggregatedItem::Aggregate(group) => group
+            .members()
+            .iter()
+            .map(|member| member.id.as_str())
+            .collect(),
         AggregatedItem::Individual(_) => Vec::new(),
     };
-    let projected_member_count: usize = first_projection.nodes().iter().map(|node| match node.item() {
-        AggregatedItem::Aggregate(group) => group.members().len(),
-        AggregatedItem::Individual(_) => 1,
-    }).sum();
+    let projected_member_count: usize = first_projection
+        .nodes()
+        .iter()
+        .map(|node| match node.item() {
+            AggregatedItem::Aggregate(group) => group.members().len(),
+            AggregatedItem::Individual(_) => 1,
+        })
+        .sum();
     assert_eq!(projected_member_count, source.nodes().len());
-    let expected_ids: Vec<_> = source.nodes().iter().map(|member| member.id.as_str()).collect();
+    let expected_ids: Vec<_> = source
+        .nodes()
+        .iter()
+        .map(|member| member.id.as_str())
+        .collect();
     assert_eq!(first_ids, expected_ids);
-    assert_eq!(first_ids.iter().copied().collect::<std::collections::BTreeSet<_>>().len(), expected_ids.len());
+    assert_eq!(
+        first_ids
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        expected_ids.len()
+    );
     let rejected_policy = AggregationPolicy {
         budget_limits: inventory_assessment::maps::budget::BudgetLimits {
             max_nodes: 0,
@@ -536,13 +664,22 @@ fn consumer_publication_rejects_after_success_then_replays_exact_aggregate_membe
     let replay = prepare_published_aggregated_scene(&publication)?
         .ok_or("valid replay was not published")?;
     let replay_ids: Vec<_> = match replay.nodes().first().map(|node| node.item()) {
-        Some(AggregatedItem::Aggregate(group)) => {
-            group.members().iter().map(|member| member.id.as_str()).collect()
-        }
+        Some(AggregatedItem::Aggregate(group)) => group
+            .members()
+            .iter()
+            .map(|member| member.id.as_str())
+            .collect(),
         _ => Vec::new(),
     };
     assert_eq!(replay_ids, expected_ids);
-    assert_eq!(replay_ids.iter().copied().collect::<std::collections::BTreeSet<_>>().len(), expected_ids.len());
+    assert_eq!(
+        replay_ids
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len(),
+        expected_ids.len()
+    );
     Ok(())
 }
 
@@ -550,7 +687,12 @@ fn consumer_publication_rejects_after_success_then_replays_exact_aggregate_membe
 fn unresolved_routes_and_partial_coverage_are_not_aggregated_as_known()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut nodes = generated_nodes(AGGREGATION_MEMBER_THRESHOLD)?;
-    let foreign_source = key_in_scope("210987654321", "us-east-1", "aws::ec2::instance", "foreign-source")?;
+    let foreign_source = key_in_scope(
+        "210987654321",
+        "us-east-1",
+        "aws::ec2::instance",
+        "foreign-source",
+    )?;
     let source_endpoint = endpoint_for_key(&foreign_source)?;
     nodes.push(foreign_source.clone());
     let in_scope_source = nodes
@@ -595,29 +737,28 @@ fn unresolved_routes_and_partial_coverage_are_not_aggregated_as_known()
         key_in_scope("123456789012", "us-east-1", "aws::ec2::instance", "r-0000")?,
         key_in_scope("123456789012", "us-east-1", "aws::ec2::instance", "r-0001")?,
         key_in_scope("123456789012", "us-east-1", "aws::ec2::instance", "r-0002")?,
-        key_in_scope("210987654321", "us-east-1", "aws::ec2::instance", "foreign-source")?,
+        key_in_scope(
+            "210987654321",
+            "us-east-1",
+            "aws::ec2::instance",
+            "foreign-source",
+        )?,
         key_in_scope("123456789012", "global", "aws::s3::bucket", "bucket-0000")?,
         key_in_scope("123456789012", "global", "aws::s3::bucket", "bucket-0001")?,
     ];
     let incoming_candidate = fixture_context(
-        multi_candidate_target_incoming_edge(
-            source_endpoint,
-            "global",
-            "bucket-0000",
-        ),
+        multi_candidate_target_incoming_edge(source_endpoint, "global", "bucket-0000"),
         "selected-fields incoming unresolved fixture",
     )?;
     let candidate_nodes = extra_nodes;
-    let bound_source = endpoint_in_scope("123456789012", "us-east-1", "aws::ec2::instance", "r-0000")?;
+    let bound_source =
+        endpoint_in_scope("123456789012", "us-east-1", "aws::ec2::instance", "r-0000")?;
     let compound_component = fixture_context(
-        compound_canonical_component_edge(
-            bound_source,
-            "global",
-            "bucket-0000",
-        ),
+        compound_canonical_component_edge(bound_source, "global", "bucket-0000"),
         "bound-context canonical-component fixture",
     )?;
-    let ambiguous_source = endpoint_in_scope("123456789012", "us-east-1", "aws::ec2::instance", "r-0000")?;
+    let ambiguous_source =
+        endpoint_in_scope("123456789012", "us-east-1", "aws::ec2::instance", "r-0000")?;
     let ambiguous_incoming = fixture_context(
         ambiguous_candidate_edge(
             ambiguous_source,
@@ -641,12 +782,19 @@ fn unresolved_routes_and_partial_coverage_are_not_aggregated_as_known()
         ambiguous_incoming,
     ];
     let candidate_graph = fixture_context(
-        graph(&candidate_nodes, &candidate_edges, SnapshotCoverage::Partial),
+        graph(
+            &candidate_nodes,
+            &candidate_edges,
+            SnapshotCoverage::Partial,
+        ),
         "partial canonical candidate graph",
     )?;
     let candidate_output = aggregate_view(
         &candidate_graph,
-        &AggregationPolicy { member_threshold: 2, ..AggregationPolicy::default() },
+        &AggregationPolicy {
+            member_threshold: 2,
+            ..AggregationPolicy::default()
+        },
     )?;
     let candidate_scene = fixture_context(
         prepare_aggregated_scene(&candidate_output),
@@ -655,25 +803,57 @@ fn unresolved_routes_and_partial_coverage_are_not_aggregated_as_known()
     assert_eq!(candidate_scene.nodes().len(), 3);
     assert_eq!(candidate_scene.routes().len(), 4);
     assert_eq!(candidate_scene.coverage(), SnapshotCoverage::Partial);
-    let unresolved_routes: Vec<_> = candidate_scene.routes().iter().filter(|route| {
-        route.edge().resolution() != inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
-    }).collect();
+    let unresolved_routes: Vec<_> = candidate_scene
+        .routes()
+        .iter()
+        .filter(|route| {
+            route.edge().resolution()
+                != inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
+        })
+        .collect();
     assert_eq!(unresolved_routes.len(), 3);
-    assert!(unresolved_routes.iter().all(|route| route.destination_index().is_none()));
+    assert!(
+        unresolved_routes
+            .iter()
+            .all(|route| route.destination_index().is_none())
+    );
     assert_eq!(
-        unresolved_routes.iter().filter(|route| route.source_index() == 1).count(),
+        unresolved_routes
+            .iter()
+            .filter(|route| route.source_index() == 1)
+            .count(),
         2
     );
-    assert_eq!(unresolved_routes.iter().filter(|route| route.source_index() == 2).count(), 1);
-    let verified_route = candidate_scene.routes().iter().find(|route| {
-        route.edge().resolution() == inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
-    }).ok_or("verified candidate route missing")?;
+    assert_eq!(
+        unresolved_routes
+            .iter()
+            .filter(|route| route.source_index() == 2)
+            .count(),
+        1
+    );
+    let verified_route = candidate_scene
+        .routes()
+        .iter()
+        .find(|route| {
+            route.edge().resolution()
+                == inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
+        })
+        .ok_or("verified candidate route missing")?;
     assert_eq!(verified_route.destination_index(), Some(1));
-    assert_eq!(verified_route.destination_index(), Some(verified_route.source_index()));
+    assert_eq!(
+        verified_route.destination_index(),
+        Some(verified_route.source_index())
+    );
     assert_eq!(candidate_output.unresolved_edges(), 3);
     let bucket_group = candidate_output.items().iter().find_map(|item| match item {
         AggregatedItem::Aggregate(group)
-            if group.members().iter().any(|member| member.kind.as_str() == "aws::s3::bucket") => Some(group),
+            if group
+                .members()
+                .iter()
+                .any(|member| member.kind.as_str() == "aws::s3::bucket") =>
+        {
+            Some(group)
+        }
         _ => None,
     });
     assert!(bucket_group.is_some_and(|group| group.count() == 2));
@@ -681,27 +861,60 @@ fn unresolved_routes_and_partial_coverage_are_not_aggregated_as_known()
     assert!(bucket_group.is_some_and(|group| group.summary().incomplete_coverage));
     let ec2_group = candidate_output.items().iter().find_map(|item| match item {
         AggregatedItem::Aggregate(group)
-            if group.members().iter().any(|member| member.kind.as_str() == "aws::ec2::instance") => Some(group),
+            if group
+                .members()
+                .iter()
+                .any(|member| member.kind.as_str() == "aws::ec2::instance") =>
+        {
+            Some(group)
+        }
         _ => None,
     });
     assert!(ec2_group.is_some_and(|group| group.count() == 3));
     assert!(ec2_group.is_some_and(|group| group.summary().unresolved_edges == 2));
     assert!(ec2_group.is_some_and(|group| group.summary().incomplete_coverage));
-    let mut candidate_publication = inventory_assessment::maps::aggregation::AggregationPublication::default();
-    candidate_publication.replace(&candidate_graph, &AggregationPolicy { member_threshold: 2, ..AggregationPolicy::default() })?;
+    let mut candidate_publication =
+        inventory_assessment::maps::aggregation::AggregationPublication::default();
+    candidate_publication.replace(
+        &candidate_graph,
+        &AggregationPolicy {
+            member_threshold: 2,
+            ..AggregationPolicy::default()
+        },
+    )?;
     let published_candidate = prepare_published_aggregated_scene(&candidate_publication)?
         .ok_or("accepted edge aggregation was not published")?;
-    let published_unresolved = published_candidate.routes().iter().find(|route| {
-        route.edge().resolution() != inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
-    }).ok_or("published unresolved route missing")?;
+    let published_unresolved = published_candidate
+        .routes()
+        .iter()
+        .find(|route| {
+            route.edge().resolution()
+                != inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
+        })
+        .ok_or("published unresolved route missing")?;
     assert_eq!(published_unresolved.destination_index(), None);
-    assert!(published_candidate.routes().iter().filter(|route| {
-        route.edge().resolution() != inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
-    }).all(|route| route.destination_index().is_none()));
-    let published_verified = published_candidate.routes().iter().find(|route| {
-        route.edge().resolution() == inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
-    }).ok_or("published verified route missing")?;
-    assert_eq!(published_verified.edge().resolution(), inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved);
+    assert!(
+        published_candidate
+            .routes()
+            .iter()
+            .filter(|route| {
+                route.edge().resolution()
+                    != inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
+            })
+            .all(|route| route.destination_index().is_none())
+    );
+    let published_verified = published_candidate
+        .routes()
+        .iter()
+        .find(|route| {
+            route.edge().resolution()
+                == inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
+        })
+        .ok_or("published verified route missing")?;
+    assert_eq!(
+        published_verified.edge().resolution(),
+        inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
+    );
     assert_eq!(published_verified.source_index(), 1);
     assert_eq!(published_verified.destination_index(), Some(1));
     let Some(AggregatedItem::Aggregate(published_ec2_group)) =
@@ -709,9 +922,24 @@ fn unresolved_routes_and_partial_coverage_are_not_aggregated_as_known()
     else {
         return Err("verified edge did not join to EC2 aggregate".into());
     };
-    assert!(published_ec2_group.members().iter().any(|member| member.id.as_str() == "r-0000"));
-    assert!(published_ec2_group.members().iter().any(|member| member.id.as_str() == "r-0001"));
-    let missing_source_key = key_in_scope("123456789014", "us-east-1", "aws::ec2::instance", "missing-source")?;
+    assert!(
+        published_ec2_group
+            .members()
+            .iter()
+            .any(|member| member.id.as_str() == "r-0000")
+    );
+    assert!(
+        published_ec2_group
+            .members()
+            .iter()
+            .any(|member| member.id.as_str() == "r-0001")
+    );
+    let missing_source_key = key_in_scope(
+        "123456789014",
+        "us-east-1",
+        "aws::ec2::instance",
+        "missing-source",
+    )?;
     let missing_source = endpoint_for_key(&missing_source_key)?;
     let missing_source_edge = fixture_context(
         unresolved_edge_in_scope(
@@ -733,13 +961,18 @@ fn unresolved_routes_and_partial_coverage_are_not_aggregated_as_known()
     assert!(group.summary().incomplete_coverage);
     assert_eq!(group.summary().unresolved_edges, 1);
     assert_eq!(output.edges().len(), 3);
-    let foreign_unresolved: Vec<_> = output.edges().iter().filter(|edge| {
-        edge.from().account() == "210987654321"
-    }).collect();
+    let foreign_unresolved: Vec<_> = output
+        .edges()
+        .iter()
+        .filter(|edge| edge.from().account() == "210987654321")
+        .collect();
     assert_eq!(foreign_unresolved.len(), 2);
     assert!(foreign_unresolved.iter().all(|edge| {
         edge.resolution() == inventory_assessment::snapshot::s05::ResolutionStatus::Unresolved
-            && matches!(edge.claimed_resolution(), inventory_assessment::snapshot::s05::Resolution::Unresolved)
+            && matches!(
+                edge.claimed_resolution(),
+                inventory_assessment::snapshot::s05::Resolution::Unresolved
+            )
             && edge.target().value() == "r-0001"
     }));
     assert!(foreign_unresolved.iter().any(|edge| {
@@ -750,12 +983,18 @@ fn unresolved_routes_and_partial_coverage_are_not_aggregated_as_known()
         edge.target().kind() == "aws::ec2::instance"
             && edge.target().candidate_kinds() == ["aws::ec2::instance"]
     }));
-    let mut publication = inventory_assessment::maps::aggregation::AggregationPublication::default();
+    let mut publication =
+        inventory_assessment::maps::aggregation::AggregationPublication::default();
     publication.replace(&partial, &AggregationPolicy::default())?;
     let published_scene = prepare_published_aggregated_scene(&publication)?
         .ok_or("accepted aggregation was not published")?;
     assert_eq!(published_scene.routes().len(), 3);
-    assert!(published_scene.routes().iter().all(|route| route.destination_index().is_none()));
+    assert!(
+        published_scene
+            .routes()
+            .iter()
+            .all(|route| route.destination_index().is_none())
+    );
     assert_eq!(published_scene.coverage(), SnapshotCoverage::Partial);
     assert_eq!(published_scene.unresolved_edges(), 3);
     let single_node = [key("partial-single")?];
@@ -764,12 +1003,23 @@ fn unresolved_routes_and_partial_coverage_are_not_aggregated_as_known()
     let single_scene = prepare_published_aggregated_scene(&publication)?
         .ok_or("single-node partial aggregate was not published")?;
     assert_eq!(single_scene.coverage(), SnapshotCoverage::Partial);
-    assert!(single_scene.nodes().iter().all(|node| matches!(node.item(), AggregatedItem::Individual(_))));
+    assert!(
+        single_scene
+            .nodes()
+            .iter()
+            .all(|node| matches!(node.item(), AggregatedItem::Individual(_)))
+    );
     assert!(output.edges().iter().all(|edge| {
         edge.resolution() != inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
     }));
     assert!(matches!(
-        aggregate_view(&partial, &AggregationPolicy { member_threshold: 0, ..AggregationPolicy::default() }),
+        aggregate_view(
+            &partial,
+            &AggregationPolicy {
+                member_threshold: 0,
+                ..AggregationPolicy::default()
+            }
+        ),
         Err(AggregateError::ZeroThreshold)
     ));
     let capped_policy = AggregationPolicy {
@@ -781,16 +1031,24 @@ fn unresolved_routes_and_partial_coverage_are_not_aggregated_as_known()
     };
     assert!(matches!(
         aggregate_view(&partial, &capped_policy),
-        Err(AggregateError::Budget(inventory_assessment::maps::budget::BudgetResource::OutputItems))
+        Err(AggregateError::Budget(
+            inventory_assessment::maps::budget::BudgetResource::OutputItems
+        ))
     ));
     Ok(())
 }
 
 #[test]
-fn verified_incoming_target_projects_to_aggregate_without_becoming_unresolved() -> Result<(), Box<dyn std::error::Error>> {
+fn verified_incoming_target_projects_to_aggregate_without_becoming_unresolved()
+-> Result<(), Box<dyn std::error::Error>> {
     let first = key("resolved-target-0000")?;
     let second = key("resolved-target-0001")?;
-    let source_key = key_in_scope("210987654321", "us-east-1", edge_verification_fixtures::KIND, "resolved-source")?;
+    let source_key = key_in_scope(
+        "210987654321",
+        "us-east-1",
+        edge_verification_fixtures::KIND,
+        "resolved-source",
+    )?;
     let nodes = [first.clone(), second.clone(), source_key.clone()];
     let source = endpoint_for_key(&source_key)?;
     let target = endpoint_for_key(&second)?;
@@ -815,20 +1073,34 @@ fn verified_incoming_target_projects_to_aggregate_without_becoming_unresolved() 
     let source_graph = graph(&nodes, &edge_rows, SnapshotCoverage::Complete)?;
     let output = aggregate_view(
         &source_graph,
-        &AggregationPolicy { member_threshold: 2, ..AggregationPolicy::default() },
+        &AggregationPolicy {
+            member_threshold: 2,
+            ..AggregationPolicy::default()
+        },
     )?;
     let scene = prepare_aggregated_scene(&output)?;
-    let route = scene.routes().first().ok_or("verified incoming route missing")?;
-    assert_eq!(route.edge().resolution(), inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved);
+    let route = scene
+        .routes()
+        .first()
+        .ok_or("verified incoming route missing")?;
+    assert_eq!(
+        route.edge().resolution(),
+        inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved
+    );
     assert_eq!(route.source_index(), 1);
     assert_ne!(route.destination_index(), Some(route.source_index()));
     assert_eq!(route.destination_index(), Some(0));
     assert_eq!(output.unresolved_edges(), 0);
-    assert!(matches!(output.items().first(), Some(AggregatedItem::Aggregate(group)) if group.summary().unresolved_edges == 0));
-    assert_eq!(output.items().first().map(|item| match item {
-        AggregatedItem::Aggregate(group) => group.count(),
-        AggregatedItem::Individual(_) => 0,
-    }), Some(2));
+    assert!(
+        matches!(output.items().first(), Some(AggregatedItem::Aggregate(group)) if group.summary().unresolved_edges == 0)
+    );
+    assert_eq!(
+        output.items().first().map(|item| match item {
+            AggregatedItem::Aggregate(group) => group.count(),
+            AggregatedItem::Individual(_) => 0,
+        }),
+        Some(2)
+    );
     Ok(())
 }
 

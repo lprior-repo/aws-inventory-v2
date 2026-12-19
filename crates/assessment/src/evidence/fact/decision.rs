@@ -959,7 +959,10 @@ pub(crate) fn merge_finding_evidence(
             && new.observed_at_ms > through
             && tie.position.is_none()
             && ordinary_fresh(new)
-            && matches!(new.amount_basis, AmountBasis::KnownZero | AmountBasis::Gross { .. })
+            && matches!(
+                new.amount_basis,
+                AmountBasis::KnownZero | AmountBasis::Gross { .. }
+            )
             && can_assess_context(&context)
             && supersedes_retained(stored.provenance(), new.observed_at_ms)
         {

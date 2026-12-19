@@ -1,10 +1,16 @@
 use crate::ops::calendar::CalendarDate;
-use crate::ops::eks_exposure::{EksExposure, EksExposureAssessment, assess_eks_exposure_with_dates};
+use crate::ops::eks_exposure::{
+    EksExposure, EksExposureAssessment, assess_eks_exposure_with_dates,
+};
 use crate::ops::eks_lifecycle::{EksMilestone, EksVersion};
-use crate::prices::p01::{Currency, DecimalScaled, Money, PriceError, PriceDate, Unit, UsageQuantity, price_quantity};
+use crate::prices::p01::{
+    Currency, DecimalScaled, Money, PriceDate, PriceError, Unit, UsageQuantity, price_quantity,
+};
 use crate::prices::p02::{PriceIndex, PriceInstant};
 use crate::prices::rate::{RateQuery, ResolvedRate, resolve_rate};
-use inventory_core::inventory::{EpochMillis, Region, ResourceKey, ResourceKeyHash, ScopeKey, ScopeOutcome};
+use inventory_core::inventory::{
+    EpochMillis, Region, ResourceKey, ResourceKeyHash, ScopeKey, ScopeOutcome,
+};
 use thiserror::Error;
 
 mod decision;
@@ -47,9 +53,15 @@ impl EksClusterIdentity {
         Ok(Self { key, version })
     }
 
-    pub const fn key(&self) -> &ResourceKey { &self.key }
-    pub const fn version(&self) -> EksVersion { self.version }
-    pub fn key_hash(&self) -> ResourceKeyHash { self.key.digest() }
+    pub const fn key(&self) -> &ResourceKey {
+        &self.key
+    }
+    pub const fn version(&self) -> EksVersion {
+        self.version
+    }
+    pub fn key_hash(&self) -> ResourceKeyHash {
+        self.key.digest()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,13 +79,26 @@ impl<'a> CoverageProvenance<'a> {
         outcome: ScopeOutcome,
         source: &'a [u8],
     ) -> Self {
-        Self { scope, cluster_hash: cluster.key.digest(), outcome, source }
+        Self {
+            scope,
+            cluster_hash: cluster.key.digest(),
+            outcome,
+            source,
+        }
     }
 
-    pub const fn scope(self) -> &'a ScopeKey { self.scope }
-    pub const fn cluster_hash(self) -> ResourceKeyHash { self.cluster_hash }
-    pub const fn outcome(self) -> ScopeOutcome { self.outcome }
-    pub const fn source(self) -> &'a [u8] { self.source }
+    pub const fn scope(self) -> &'a ScopeKey {
+        self.scope
+    }
+    pub const fn cluster_hash(self) -> ResourceKeyHash {
+        self.cluster_hash
+    }
+    pub const fn outcome(self) -> ScopeOutcome {
+        self.outcome
+    }
+    pub const fn source(self) -> &'a [u8] {
+        self.source
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,8 +115,12 @@ impl BillingPeriod {
         Ok(Self { start, end })
     }
 
-    pub const fn start(self) -> EpochMillis { self.start }
-    pub const fn end(self) -> EpochMillis { self.end }
+    pub const fn start(self) -> EpochMillis {
+        self.start
+    }
+    pub const fn end(self) -> EpochMillis {
+        self.end
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,18 +140,42 @@ pub struct RateProvenance<'a> {
 }
 
 impl<'a> RateProvenance<'a> {
-    pub const fn region(&self) -> &'a Region { self.region }
-    pub const fn sku(&self) -> &'a str { self.sku }
-    pub const fn term_type(&self) -> &'a str { self.term_type }
-    pub const fn dimension_code(&self) -> &'a str { self.dimension_code }
-    pub const fn dimensions(&self) -> &'a [(&'a str, &'a str)] { self.dimensions }
-    pub const fn tier(&self) -> u64 { self.tier }
-    pub const fn currency(&self) -> Currency { self.currency }
-    pub const fn evaluated_at(&self) -> PriceInstant { self.evaluated_at }
-    pub const fn effective_start(&self) -> PriceInstant { self.effective_start }
-    pub const fn effective_end(&self) -> Option<PriceInstant> { self.effective_end }
-    pub const fn rate_date(&self) -> PriceDate { self.rate_date }
-    pub const fn source_sha256(&self) -> &[u8; 32] { &self.source_sha256 }
+    pub const fn region(&self) -> &'a Region {
+        self.region
+    }
+    pub const fn sku(&self) -> &'a str {
+        self.sku
+    }
+    pub const fn term_type(&self) -> &'a str {
+        self.term_type
+    }
+    pub const fn dimension_code(&self) -> &'a str {
+        self.dimension_code
+    }
+    pub const fn dimensions(&self) -> &'a [(&'a str, &'a str)] {
+        self.dimensions
+    }
+    pub const fn tier(&self) -> u64 {
+        self.tier
+    }
+    pub const fn currency(&self) -> Currency {
+        self.currency
+    }
+    pub const fn evaluated_at(&self) -> PriceInstant {
+        self.evaluated_at
+    }
+    pub const fn effective_start(&self) -> PriceInstant {
+        self.effective_start
+    }
+    pub const fn effective_end(&self) -> Option<PriceInstant> {
+        self.effective_end
+    }
+    pub const fn rate_date(&self) -> PriceDate {
+        self.rate_date
+    }
+    pub const fn source_sha256(&self) -> &[u8; 32] {
+        &self.source_sha256
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,9 +188,15 @@ pub struct CostEstimate<'a> {
 }
 
 impl<'a> CostEstimate<'a> {
-    pub const fn conclusion(&self) -> CostConclusion { self.conclusion }
-    pub const fn amount(&self) -> Option<Money> { self.amount }
-    pub const fn billable_millis(&self) -> Option<i64> { self.billable_millis }
+    pub const fn conclusion(&self) -> CostConclusion {
+        self.conclusion
+    }
+    pub const fn amount(&self) -> Option<Money> {
+        self.amount
+    }
+    pub const fn billable_millis(&self) -> Option<i64> {
+        self.billable_millis
+    }
     pub const fn rate_date(&self) -> Option<PriceDate> {
         match self.rate_provenance {
             Some(rate) => Some(rate.rate_date()),
@@ -150,9 +209,15 @@ impl<'a> CostEstimate<'a> {
             None => None,
         }
     }
-    pub const fn rate_provenance(&self) -> Option<RateProvenance<'a>> { self.rate_provenance }
-    pub const fn coverage(&self) -> ScopeOutcome { self.coverage.outcome() }
-    pub const fn coverage_provenance(&self) -> CoverageProvenance<'a> { self.coverage }
+    pub const fn rate_provenance(&self) -> Option<RateProvenance<'a>> {
+        self.rate_provenance
+    }
+    pub const fn coverage(&self) -> ScopeOutcome {
+        self.coverage.outcome()
+    }
+    pub const fn coverage_provenance(&self) -> CoverageProvenance<'a> {
+        self.coverage
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,7 +275,10 @@ fn overlap(
     if interval.is_some_and(|value| value.start < 0 || value.end <= value.start) {
         return Err(CostInputError::InvalidSupportPeriod);
     }
-    Ok(interval.map(|value| Overlap { start: value.start, end: value.end }))
+    Ok(interval.map(|value| Overlap {
+        start: value.start,
+        end: value.end,
+    }))
 }
 
 fn hours_quantity(millis: i64) -> Result<UsageQuantity, CostInputError> {
@@ -258,12 +326,16 @@ fn date_epoch_millis(date: CalendarDate) -> Option<EpochMillis> {
 }
 
 fn extended_support_start(standard_end: CalendarDate) -> Result<EpochMillis, CostInputError> {
-    let date = standard_end.next_day().ok_or(CostInputError::SupportDateOutOfRange)?;
+    let date = standard_end
+        .next_day()
+        .ok_or(CostInputError::SupportDateOutOfRange)?;
     date_epoch_millis(date).ok_or(CostInputError::SupportDateOutOfRange)
 }
 
 fn extended_support_end(inclusive_end: CalendarDate) -> Result<EpochMillis, CostInputError> {
-    let exclusive_end = inclusive_end.next_day().ok_or(CostInputError::SupportDateOutOfRange)?;
+    let exclusive_end = inclusive_end
+        .next_day()
+        .ok_or(CostInputError::SupportDateOutOfRange)?;
     date_epoch_millis(exclusive_end).ok_or(CostInputError::SupportDateOutOfRange)
 }
 
@@ -276,9 +348,15 @@ fn instant_epoch_millis(instant: PriceInstant) -> Option<i64> {
         i32::from(date.year()),
         time::Month::try_from(date.month()).ok()?,
         date.day(),
-    ).ok()?.midnight().assume_utc().unix_timestamp();
+    )
+    .ok()?
+    .midnight()
+    .assume_utc()
+    .unix_timestamp();
     let second = i64::from(instant.second_of_day());
-    midnight.checked_mul(1_000)?.checked_add(second.checked_mul(1_000)?)
+    midnight
+        .checked_mul(1_000)?
+        .checked_add(second.checked_mul(1_000)?)
 }
 
 fn resolve_rate_for_extended_support<'a>(
@@ -305,7 +383,10 @@ fn estimate_known_extended<'a>(
     overlap: Overlap,
     coverage: CoverageProvenance<'a>,
 ) -> Result<CostEstimate<'a>, CostInputError> {
-    let millis = overlap.end.checked_sub(overlap.start).ok_or(CostInputError::InvalidBillingPeriod)?;
+    let millis = overlap
+        .end
+        .checked_sub(overlap.start)
+        .ok_or(CostInputError::InvalidBillingPeriod)?;
     let quantity = hours_quantity(millis)?;
     let indexed = rate.rate();
     let scalar_rate = indexed.as_rate().ok_or(CostInputError::RateUnitMismatch)?;
@@ -356,7 +437,10 @@ pub fn assess_eks_extended_support_cost<'a>(
             rate_query: input.rate_query,
         },
     )?;
-    Ok(EksExtendedSupportAssessment { lifecycle: Some(lifecycle), cost })
+    Ok(EksExtendedSupportAssessment {
+        lifecycle: Some(lifecycle),
+        cost,
+    })
 }
 
 fn validate_cluster_scope(evidence: &ExtendedCostEvidence<'_>) -> Result<(), CostInputError> {
@@ -385,8 +469,7 @@ fn evidence_is_admitted(index: &PriceIndex, evidence: &ExtendedCostEvidence<'_>)
         evidence.coverage.outcome() == ScopeOutcome::Complete,
         !evidence.coverage.source().is_empty()
             && evidence.coverage.cluster_hash() == evidence.cluster.key_hash(),
-        scope.service().as_str() == "eks"
-            && scope.operation().as_str() == "DescribeCluster",
+        scope.service().as_str() == "eks" && scope.operation().as_str() == "DescribeCluster",
         scope.account() == &cluster_key.account
             && scope.region() == &cluster_key.region
             && scope.parent() == Some(cluster_key)
@@ -409,8 +492,14 @@ fn support_window(
     period: BillingPeriod,
 ) -> Result<SupportWindow, CostInputError> {
     match exposure {
-        EksExposure::ExtendedSupport { standard_support_end, extended_support_end: inclusive_end }
-        | EksExposure::EndOfSupport { standard_support_end, extended_support_end: inclusive_end } => {
+        EksExposure::ExtendedSupport {
+            standard_support_end,
+            extended_support_end: inclusive_end,
+        }
+        | EksExposure::EndOfSupport {
+            standard_support_end,
+            extended_support_end: inclusive_end,
+        } => {
             let start = extended_support_start(standard_support_end)?;
             let end = extended_support_end(inclusive_end)?;
             if end.value() <= start.value() {
@@ -418,7 +507,9 @@ fn support_window(
             }
             Ok(SupportWindow::Chargeable(start, end))
         }
-        EksExposure::StandardSupport { standard_support_end } => {
+        EksExposure::StandardSupport {
+            standard_support_end,
+        } => {
             let start = extended_support_start(standard_support_end)?;
             Ok(if period.end.value() <= start.value() {
                 SupportWindow::NoCharge
@@ -435,10 +526,11 @@ fn estimate_resolved_overlap<'a>(
     evidence: ExtendedCostEvidence<'a>,
     overlap: Overlap,
 ) -> Result<CostEstimate<'a>, CostInputError> {
-    let resolved = match resolve_rate_for_extended_support(index, evidence.region, evidence.rate_query) {
-        Ok(resolved) => resolved,
-        Err(_) => return Ok(assessment_fallback(true, true, false, evidence.coverage)),
-    };
+    let resolved =
+        match resolve_rate_for_extended_support(index, evidence.region, evidence.rate_query) {
+            Ok(resolved) => resolved,
+            Err(_) => return Ok(assessment_fallback(true, true, false, evidence.coverage)),
+        };
     let effective = resolved.rate().effective_interval();
     let effective_start = instant_epoch_millis(effective.starts_at());
     let effective_end = effective.ends_at().and_then(instant_epoch_millis);
@@ -451,12 +543,9 @@ fn estimate_resolved_overlap<'a>(
         && matches!((evaluated_at, effective_start), (Some(at), Some(start)) if at >= start);
     let selected = decision::assessment_decision(true, true, rate_usable);
     match selected {
-        CostConclusion::Estimated => estimate_known_extended(
-            resolved,
-            evidence.rate_query,
-            overlap,
-            evidence.coverage,
-        ),
+        CostConclusion::Estimated => {
+            estimate_known_extended(resolved, evidence.rate_query, overlap, evidence.coverage)
+        }
         CostConclusion::NoCharge => Ok(no_charge(evidence.coverage)),
         CostConclusion::Unknown => Ok(unknown(evidence.coverage)),
     }
@@ -473,12 +562,15 @@ pub fn estimate_eks_extended_cost<'a>(
     }
     let (support_start, support_end) = match support_window(evidence.exposure, evidence.period)? {
         SupportWindow::Chargeable(start, end) => (start, end),
-        SupportWindow::NoCharge => return Ok(assessment_fallback(true, false, true, evidence.coverage)),
-        SupportWindow::Unknown => return Ok(assessment_fallback(true, true, false, evidence.coverage)),
+        SupportWindow::NoCharge => {
+            return Ok(assessment_fallback(true, false, true, evidence.coverage));
+        }
+        SupportWindow::Unknown => {
+            return Ok(assessment_fallback(true, true, false, evidence.coverage));
+        }
     };
     let Some(overlap) = overlap(evidence.period, support_start, support_end)? else {
         return Ok(assessment_fallback(true, false, true, evidence.coverage));
     };
     estimate_resolved_overlap(index, evidence, overlap)
 }
-
