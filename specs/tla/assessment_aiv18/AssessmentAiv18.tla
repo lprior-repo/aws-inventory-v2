@@ -1,13 +1,15 @@
 ---- MODULE AssessmentAiv18 ----
 EXTENDS Naturals, Sequences, FiniteSets, TLC
 CONSTANT Scenario
+VARIABLES phase, attempt, sourceInput, targetInput, validSelection, frontier, visited, visits, unresolvedSeen, depthExceeded, status, edges, pathNodes, provenance, evidence, history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence
+vars == <<phase, attempt, sourceInput, targetInput, validSelection, frontier, visited, visits, unresolvedSeen, depthExceeded, status, edges, pathNodes, provenance, evidence, history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
 Nodes == {"a", "b", "c", "d", "e"}
-EdgeAB == [from |-> "a", to |-> "b", relation |-> "attached-to", provenance |-> "reviewed-rule", evidence |-> "fact-a", resolved |-> TRUE]
-EdgeAC == [from |-> "a", to |-> "c", relation |-> "routes-to", provenance |-> "model", evidence |-> "fact-b", resolved |-> TRUE]
-EdgeBC == [from |-> "b", to |-> "c", relation |-> "runs-on", provenance |-> "reviewed-rule", evidence |-> "fact-c", resolved |-> TRUE]
-EdgeCD == [from |-> "c", to |-> "d", relation |-> "routes-to", provenance |-> "model", evidence |-> "fact-d", resolved |-> TRUE]
-EdgeDE == [from |-> "d", to |-> "e", relation |-> "contains", provenance |-> "reviewed-rule", evidence |-> "fact-e", resolved |-> TRUE]
-UnresolvedAB == [from |-> "a", to |-> "b", relation |-> "connects", provenance |-> "model", evidence |-> "fact-a", resolved |-> FALSE]
+EdgeAB == [from |-> "a", to |-> "b", relation |-> "attached-to", prov |-> "reviewed-rule", ev |-> "fact-a", resolved |-> TRUE]
+EdgeAC == [from |-> "a", to |-> "c", relation |-> "routes-to", prov |-> "model", ev |-> "fact-b", resolved |-> TRUE]
+EdgeBC == [from |-> "b", to |-> "c", relation |-> "runs-on", prov |-> "reviewed-rule", ev |-> "fact-c", resolved |-> TRUE]
+EdgeCD == [from |-> "c", to |-> "d", relation |-> "routes-to", prov |-> "model", ev |-> "fact-d", resolved |-> TRUE]
+EdgeDE == [from |-> "d", to |-> "e", relation |-> "contains", prov |-> "reviewed-rule", ev |-> "fact-e", resolved |-> TRUE]
+UnresolvedAB == [from |-> "a", to |-> "b", relation |-> "connects", prov |-> "model", ev |-> "fact-a", resolved |-> FALSE]
 GraphEdges == CASE Scenario = "disconnected" -> <<EdgeAB>>
     [] Scenario \in {"no-path-recovery", "consecutive"} -> <<EdgeAB, EdgeBC>>
     [] Scenario = "partial" -> <<UnresolvedAB>>
@@ -25,12 +27,16 @@ OutputBaseBytes == 2
 OutputEdgeBytes == 2
 CompleteCoverage == ~\E index \in 1..Len(GraphEdges): ~GraphEdges[index].resolved
 Statuses == {"empty", "invalid", "paths", "no-path", "unknown", "truncated", "output-error"}
-VARIABLES phase, attempt, sourceInput, targetInput, validSelection, frontier, visited, visits, unresolvedSeen, depthExceeded, status, edges, pathNodes, provenance, evidence, history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence
-vars == <<phase, attempt, sourceInput, targetInput, validSelection, frontier, visited, visits, unresolvedSeen, depthExceeded, status, edges, pathNodes, provenance, evidence, history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
-SearchStateSet == { [node |-> current, nodes |-> nodePath, pathEdges |-> edgePath, edgeIndex |-> index] : current \in Nodes, nodePath \in Seq(Nodes), Len(nodePath) <= MaxDepth + 1, edgePath \in Seq(GraphEdgeSet), Len(edgePath) <= MaxDepth, index \in 1..(Len(GraphEdges) + 1) }
-BoundedSearchQueue == { queue \in Seq(SearchStateSet) : Len(queue) <= Cardinality(Nodes) }
-PathProvenance(path) == [i \in 1..Len(path) |-> path[i].provenance]
-PathEvidence(path) == [i \in 1..Len(path) |-> path[i].evidence]
+Range(seq) == { seq[i] : i \in 1..Len(seq) }
+IsSearchState(s) ==
+    /\ s.node \in Nodes
+    /\ Len(s.nodes) <= MaxDepth + 1
+    /\ Len(s.pathEdges) <= MaxDepth
+    /\ \A j \in 1..Len(s.nodes): s.nodes[j] \in Nodes
+    /\ \A j \in 1..Len(s.pathEdges): s.pathEdges[j] \in GraphEdgeSet
+    /\ s.edgeIndex \in 1..(Len(GraphEdges) + 1)
+PathProvenance(path) == [i \in 1..Len(path) |-> path[i].prov]
+PathEvidence(path) == [i \in 1..Len(path) |-> path[i].ev]
 AttemptOutputBytes == OutputBaseBytes + OutputEdgeBytes * Len(candidateEdges)
 AdvanceHead(queue) == <<[Head(queue) EXCEPT !.edgeIndex = @ + 1]>> \o Tail(queue)
 Init ==
@@ -68,7 +74,7 @@ BeginSelection ==
     /\ attempt' = attempt + 1
     /\ sourceInput' = SourceForAttempt
     /\ targetInput' = TargetForAttempt
-    /\ validSelection' = SourceForAttempt \in Nodes /\ targetInput' \in Nodes
+    /\ validSelection' = (SourceForAttempt \in Nodes /\ targetInput' \in Nodes)
     /\ frontier' = <<>>
     /\ visited' = {}
     /\ visits' = 0
@@ -124,7 +130,7 @@ SearchRetireNode ==
     /\ frontier # <<>>
     /\ Head(frontier).edgeIndex > Len(GraphEdges)
     /\ frontier' = Tail(frontier)
-    /\ UNCHANGED <<attempt, sourceInput, targetInput, validSelection, visited, visits, unresolvedSeen, depthExceeded, status, edges, pathNodes, provenance, evidence, history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
+    /\ UNCHANGED <<phase, attempt, sourceInput, targetInput, validSelection, visited, visits, unresolvedSeen, depthExceeded, status, edges, pathNodes, provenance, evidence, history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
 RestartSelection ==
     /\ Scenario \in {"no-path-recovery", "consecutive"}
     /\ phase = "published"
@@ -134,7 +140,7 @@ RestartSelection ==
     /\ phase' = "selected"
     /\ sourceInput' = SourceForAttempt
     /\ targetInput' = "e"
-    /\ validSelection' = SourceForAttempt \in Nodes /\ targetInput' \in Nodes
+    /\ validSelection' = (SourceForAttempt \in Nodes /\ targetInput' \in Nodes)
     /\ status' = "empty"
     /\ frontier' = <<>>
     /\ visited' = {}
@@ -164,7 +170,7 @@ SearchUnresolvedEdge ==
     /\ frontier' = AdvanceHead(frontier)
     /\ visits' = visits + 1
     /\ unresolvedSeen' = TRUE
-    /\ UNCHANGED <<attempt, sourceInput, targetInput, validSelection, visited, depthExceeded, status, edges, pathNodes, provenance, evidence, history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
+    /\ UNCHANGED <<phase, attempt, sourceInput, targetInput, validSelection, visited, depthExceeded, status, edges, pathNodes, provenance, evidence, history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
 SearchSkipEdge ==
     /\ phase = "searching"
     /\ frontier # <<>>
@@ -179,7 +185,7 @@ SearchSkipEdge ==
                      IN edge.from = current.node
                  THEN visits + 1
                  ELSE visits
-    /\ UNCHANGED <<attempt, sourceInput, targetInput, validSelection, visited, unresolvedSeen, depthExceeded, status, edges, pathNodes, provenance, evidence, history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
+    /\ UNCHANGED <<phase, attempt, sourceInput, targetInput, validSelection, visited, unresolvedSeen, depthExceeded, status, edges, pathNodes, provenance, evidence, history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
 SearchDepthEdge ==
     /\ phase = "searching"
     /\ frontier # <<>>
@@ -192,7 +198,7 @@ SearchDepthEdge ==
     /\ frontier' = AdvanceHead(frontier)
     /\ visits' = visits + 1
     /\ depthExceeded' = TRUE
-    /\ UNCHANGED <<attempt, sourceInput, targetInput, validSelection, visited, unresolvedSeen, status, edges, pathNodes, provenance, evidence, history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
+    /\ UNCHANGED <<phase, attempt, sourceInput, targetInput, validSelection, visited, unresolvedSeen, status, edges, pathNodes, provenance, evidence, history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
 SearchResolvedEdge ==
     /\ phase = "searching"
     /\ frontier # <<>>
@@ -274,7 +280,8 @@ TypeOK ==
     /\ sourceInput \in Nodes \cup {"none", "outside"}
     /\ targetInput \in Nodes \cup {"none", "outside"}
     /\ validSelection \in BOOLEAN
-    /\ frontier \in BoundedSearchQueue
+    /\ Len(frontier) <= Cardinality(Nodes)
+    /\ \A i \in 1..Len(frontier): IsSearchState(frontier[i])
     /\ visited \subseteq Nodes
     /\ visits \in 0..MaxVisits
     /\ unresolvedSeen \in BOOLEAN

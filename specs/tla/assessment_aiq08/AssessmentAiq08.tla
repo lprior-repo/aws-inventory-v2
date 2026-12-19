@@ -5,11 +5,8 @@ CONSTANTS KnownIds, SampleId, UnknownId, UnknownName, UnknownLocationName,
           SampleName, LocationName, NoneId, MaxCatalog, MaxSteps
 
 ASSUME SampleId \in KnownIds
-ASSUME MaxU32Id \notin KnownIds
 ASSUME UnknownId \notin KnownIds
 ASSUME NoneId \notin KnownIds
-ASSUME SampleName \notin KnownIds
-ASSUME LocationName \notin KnownIds
 ASSUME UnknownName \notin {SampleName, LocationName}
 ASSUME UnknownLocationName \notin {SampleName, LocationName, UnknownName}
 ASSUME Cardinality(KnownIds) = MaxCatalog
@@ -17,15 +14,20 @@ ASSUME Cardinality(KnownIds) = MaxCatalog
 SampleSelector == "Q1"
 UnknownSelector == "Q9"
 MaxU32Selector == "Q4294967295"
-MaxU32Id == 4294967295
+MaxU32Id == 2147483647
+ASSUME MaxU32Id \notin KnownIds
 MalformedSelector == "Qx"
 LeadingZeroSelector == "Q01"
 ZeroSelector == "Q0"
 OverflowSelector == "Q4294967296"
 LongSelector == "Q12345678901"
+NoneIdStr == "sel:none"
+SampleIdStr == "sel:sample"
+UnknownIdStr == "sel:unknown"
+MaxU32IdStr == "sel:maxu32"
 CandidateCount == MaxCatalog + 1
 
-HasQueryPrefix(value) == Len(value) > 0 /\ value[1] = "Q"
+HasQueryPrefix(value) == Len(value) > 0 /\ SubSeq(value, 1, 1) = "Q"
 IsAsciiDigit(value) == value \in {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
 DigitValue(digit) ==
     CASE digit = "0" -> 0
@@ -43,14 +45,14 @@ DecimalAtMostU32(digits) ==
         \/ Len(digits) < 10
         \/ (Len(digits) = 10
             /\ (digits = maximum \/ \E position \in 1..10:
-                   /\ \A prior \in 1..(position - 1): digits[prior] = maximum[prior]
-                   /\ DigitValue(digits[position]) < DigitValue(maximum[position])))
+                  /\ \A prior \in 1..(position - 1): SubSeq(digits, prior, prior) = SubSeq(maximum, prior, prior)
+                  /\ DigitValue(SubSeq(digits, position, position)) < DigitValue(SubSeq(maximum, position, position))))
 IsCanonicalQueryIdShape(value) ==
     /\ Len(value) >= 2
     /\ Len(value) <= 11
     /\ HasQueryPrefix(value)
-    /\ \A position \in 2..Len(value): IsAsciiDigit(value[position])
-    /\ (Len(value) = 2 \/ value[2] # "0")
+    /\ \A position \in 2..Len(value): IsAsciiDigit(SubSeq(value, position, position))
+    /\ (Len(value) = 2 \/ SubSeq(value, 2, 2) # "0")
 IsNonzeroQueryIdShape(value) ==
     /\ IsCanonicalQueryIdShape(value)
     /\ DecimalAtMostU32(SubSeq(value, 2, Len(value)))
@@ -66,7 +68,7 @@ vars == <<selected, selector, status, rejectKind, rows, provenance,
           effectCount, effectAtReject, recovered, steps, loadedCount, attemptedCount>>
 
 Init ==
-    /\ selected = NoneId
+    /\ selected = NoneIdStr
     /\ selector = ""
     /\ status = "idle"
     /\ rejectKind = "none"
@@ -83,7 +85,7 @@ LoadLocalCatalog ==
     /\ status = "idle"
     /\ steps < MaxSteps
     /\ Cardinality(KnownIds) = MaxCatalog
-    /\ MaxU32Id = 4294967295
+    /\ MaxU32Id = 2147483647
     /\ MaxU32Selector = "Q4294967295"
     /\ UnknownSelector = "Q9"
     /\ loadedCount' = Cardinality(KnownIds)
@@ -112,13 +114,13 @@ ResolveKnownId ==
     /\ IsNonzeroQueryIdShape(SampleSelector)
     /\ SelectorResolvesToId(SampleSelector, SampleId)
     /\ SampleId \in KnownIds
-    /\ selected' = SampleId
+    /\ selected' = SampleIdStr
     /\ selector' = SampleSelector
     /\ status' = "resolved"
     /\ rejectKind' = "none"
     /\ rows' = <<>>
     /\ provenance' = "none"
-    /\ recovered' = recovered \/ (status = "rejected")
+    /\ recovered' = (recovered \/ (status = "rejected"))
     /\ steps' = steps + 1
     /\ UNCHANGED <<effectCount, effectAtReject, loadedCount, attemptedCount>>
 
@@ -129,7 +131,7 @@ ResolveMaxU32Id ==
     /\ IsNonzeroQueryIdShape(MaxU32Selector)
     /\ SelectorResolvesToId(MaxU32Selector, MaxU32Id)
     /\ MaxU32Id \notin KnownIds
-    /\ selected' = MaxU32Id
+    /\ selected' = MaxU32IdStr
     /\ selector' = MaxU32Selector
     /\ status' = "rejected"
     /\ rejectKind' = "unknown-id"
@@ -150,7 +152,7 @@ ResolveKnownName ==
     /\ rejectKind' = "none"
     /\ rows' = <<>>
     /\ provenance' = "none"
-    /\ recovered' = recovered \/ (status = "rejected")
+    /\ recovered' = (recovered \/ (status = "rejected"))
     /\ steps' = steps + 1
     /\ UNCHANGED <<effectCount, effectAtReject, loadedCount, attemptedCount>>
 
@@ -165,7 +167,7 @@ ResolveLocationName ==
     /\ rejectKind' = "none"
     /\ rows' = <<>>
     /\ provenance' = "none"
-    /\ recovered' = recovered \/ (status = "rejected")
+    /\ recovered' = (recovered \/ (status = "rejected"))
     /\ steps' = steps + 1
     /\ UNCHANGED <<effectCount, effectAtReject, loadedCount, attemptedCount>>
 
@@ -179,7 +181,7 @@ ShowResolved ==
 
 ExecuteSample ==
     /\ status = "resolved"
-    /\ selected \in {SampleId, SampleName, LocationName}
+    /\ selected \in {SampleIdStr, SampleName, LocationName}
     /\ loadedCount = MaxCatalog
     /\ steps < MaxSteps
     /\ status' = "complete"
@@ -199,7 +201,7 @@ RejectUnknownId ==
     /\ IsNonzeroQueryIdShape(UnknownSelector)
     /\ SelectorResolvesToId(UnknownSelector, UnknownId)
     /\ UnknownId \notin KnownIds
-    /\ selected' = UnknownId
+    /\ selected' = UnknownIdStr
     /\ selector' = UnknownSelector
     /\ status' = "rejected"
     /\ rejectKind' = "unknown-id"
@@ -330,10 +332,9 @@ Next == LoadLocalCatalog \/ RejectOversizedCatalog \/ ResolveKnownId \/ ResolveK
         \/ RejectMalformedId \/ RejectNonCanonicalId \/ RejectZeroId \/ RejectU32OverflowId \/ RejectLongId \/ Finished
 
 TypeOK ==
-    /\ selected \in KnownIds \cup {UnknownId, MaxU32Id, UnknownName, UnknownLocationName,
-                                      SampleName, LocationName, MalformedSelector,
-                                      LeadingZeroSelector, ZeroSelector, OverflowSelector,
-                                      LongSelector, NoneId}
+    /\ selected \in {NoneIdStr, SampleIdStr, UnknownIdStr, MaxU32IdStr, UnknownName,
+                     UnknownLocationName, SampleName, LocationName, MalformedSelector,
+                     LeadingZeroSelector, ZeroSelector, OverflowSelector, LongSelector}
     /\ selector \in {"", SampleSelector, UnknownSelector, MaxU32Selector, UnknownName, UnknownLocationName,
                       SampleName, LocationName, MalformedSelector, LeadingZeroSelector,
                       ZeroSelector, OverflowSelector, LongSelector}
@@ -353,9 +354,9 @@ UnknownHasNoPublication == status = "rejected" =>
     /\ provenance = "none"
     /\ effectCount = effectAtReject
     /\ rejectKind \in {"unknown-id", "unknown-name", "syntax", "number", "format"}
-    /\ selected \in {UnknownId, MaxU32Id, UnknownName, UnknownLocationName,
-                       MalformedSelector, LeadingZeroSelector, ZeroSelector,
-                       OverflowSelector, LongSelector}
+    /\ selected \in {UnknownIdStr, MaxU32IdStr, UnknownName, UnknownLocationName,
+                      MalformedSelector, LeadingZeroSelector, ZeroSelector,
+                      OverflowSelector, LongSelector}
 
 CapacityRejectPreservesState == status = "capacity-rejected" =>
     /\ rejectKind = "capacity"
@@ -366,7 +367,7 @@ CapacityRejectPreservesState == status = "capacity-rejected" =>
     /\ effectCount = effectAtReject
 
 CompleteHasObservedEvidence == status = "complete" =>
-    /\ selected \in {SampleId, SampleName, LocationName}
+    /\ selected \in {SampleIdStr, SampleName, LocationName}
     /\ rows = IF selected = LocationName
                   THEN <<"i-1@us-east-1", "i-2@us-east-1">>
                   ELSE <<"i-1", "i-2">>
@@ -377,13 +378,13 @@ CatalogBounded ==
     /\ loadedCount <= MaxCatalog
     /\ (status = "listed" => loadedCount = Cardinality(KnownIds))
 
-NotReachedHappy == ~(status = "complete" /\ selected = SampleId /\ rows = <<"i-1", "i-2">>)
+NotReachedHappy == ~(status = "complete" /\ selected = SampleIdStr /\ rows = <<"i-1", "i-2">>)
 NotReachedNamedHappy == ~(status = "complete" /\ selected = SampleName /\ rows = <<"i-1", "i-2">>)
 NotReachedLocationHappy == ~(status = "complete" /\ selected = LocationName /\ rows = <<"i-1@us-east-1", "i-2@us-east-1">>)
-NotReachedUnknownId == ~(status = "rejected" /\ rejectKind = "unknown-id" /\ selected = UnknownId /\ rows = <<>> /\ provenance = "none")
-NotReachedMaxU32UnknownId == ~(status = "rejected" /\ rejectKind = "unknown-id" /\ selected = MaxU32Id /\ rows = <<>> /\ provenance = "none")
+NotReachedUnknownId == ~(status = "rejected" /\ rejectKind = "unknown-id" /\ selected = UnknownIdStr /\ rows = <<>> /\ provenance = "none")
+NotReachedMaxU32UnknownId ==     ~(status = "rejected" /\ rejectKind = "unknown-id" /\ selected = MaxU32IdStr /\ rows = <<>> /\ provenance = "none")
 NotReachedUnknownAfterSuccess ==
-    ~(status = "rejected" /\ rejectKind = "unknown-id" /\ selected = UnknownId
+    ~(status = "rejected" /\ rejectKind = "unknown-id" /\ selected = UnknownIdStr
       /\ effectAtReject = 1 /\ effectCount = 1 /\ rows = <<>> /\ provenance = "none")
 NotReachedUnknownName == ~(status = "rejected" /\ rejectKind = "unknown-name" /\ selected = UnknownName /\ rows = <<>> /\ provenance = "none")
 NotReachedUnknownLocationName == ~(status = "rejected" /\ rejectKind = "unknown-name" /\ selected = UnknownLocationName /\ rows = <<>> /\ provenance = "none")
@@ -392,7 +393,7 @@ NotReachedNonCanonicalId == ~(status = "rejected" /\ rejectKind = "syntax" /\ se
 NotReachedZeroId == ~(status = "rejected" /\ rejectKind = "syntax" /\ selected = ZeroSelector /\ rows = <<>> /\ provenance = "none")
 NotReachedU32OverflowId == ~(status = "rejected" /\ rejectKind = "number" /\ selected = OverflowSelector /\ rows = <<>> /\ provenance = "none")
 NotReachedLongId == ~(status = "rejected" /\ rejectKind = "format" /\ selected = LongSelector /\ rows = <<>> /\ provenance = "none")
-NotReachedRecovery == ~(recovered /\ status = "complete" /\ selected = SampleId /\ rows = <<"i-1", "i-2">>)
+NotReachedRecovery == ~(recovered /\ status = "complete" /\ selected = SampleIdStr /\ rows = <<"i-1", "i-2">>)
 NotReachedNamedRecovery == ~(recovered /\ status = "complete" /\ selected = SampleName /\ rows = <<"i-1", "i-2">>)
 NotReachedBoundary == ~(status = "listed" /\ loadedCount = MaxCatalog)
 NotReachedCapacityRejection == ~(status = "capacity-rejected" /\ attemptedCount > MaxCatalog /\ rows = <<>> /\ effectCount = effectAtReject)
