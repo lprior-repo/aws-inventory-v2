@@ -268,6 +268,47 @@ async fn missing_or_substituted_root_outcomes_never_become_authoritative() -> Te
     tx.commit().await?;
     assert_eq!(terminal_status(&store, &missing).await?, "failed");
 
+    let child_with_null_outcome = SweepId::new("history-child-null-outcome".to_owned())?;
+    store
+        .create_sweep_manifest_with_plan(&child_with_null_outcome, &account, &plan)
+        .await?;
+    let mut tx = store.pool.begin().await?;
+    add_terminal_root(&mut tx, &child_with_null_outcome, root, Some("complete")).await?;
+    let child = ScopeKey::new(
+        account.clone(),
+        Region::parse("us-east-1")?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVolumes")?,
+        None,
+    )?;
+    let child = crate::inventory::encode_scope_key(&child)?;
+    sqlx::query(
+        "INSERT INTO inventory.work_queue( \
+            sweep_id,scope_key,bindings,context,state,generation,authority_generation, \
+            authority_complete,last_complete,lease_until,planned_root_scope_key,admitted_by_scope) \
+         VALUES($1,$2,'','',2,1,1,1,1,0,$3,$3)",
+    )
+    .bind(child_with_null_outcome.as_str())
+    .bind(&child)
+    .bind(root)
+    .execute(&mut *tx)
+    .await?;
+    record_terminal(&mut tx, &child_with_null_outcome, 5).await?;
+    tx.commit().await?;
+    let root_outcome: Option<String> = sqlx::query_scalar(
+        "SELECT outcome FROM inventory.retained_sweep_roots \
+         WHERE sweep_id=$1 AND root_scope_key=$2",
+    )
+    .bind(child_with_null_outcome.as_str())
+    .bind(root)
+    .fetch_one(&store.pool)
+    .await?;
+    assert_eq!(root_outcome.as_deref(), Some("failed"));
+    assert_eq!(
+        terminal_status(&store, &child_with_null_outcome).await?,
+        "failed"
+    );
+
     let substituted = SweepId::new("history-substituted-root".to_owned())?;
     store
         .create_sweep_manifest_with_plan(&substituted, &account, &plan)

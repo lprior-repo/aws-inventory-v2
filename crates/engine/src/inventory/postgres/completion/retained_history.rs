@@ -552,7 +552,7 @@ async fn persist_root_coverage(
             coalesce(bool_or(o.scope_key=r.root_scope_key),false) AS queue_present, \
             count(o.scope_key)>0 AND bool_and(o.queue_state=2) AS terminal, \
             CASE WHEN count(o.scope_key)>0 AND bool_and(o.queue_state=2) \
-                 THEN CASE WHEN bool_and(o.outcome='complete') THEN 'complete' ELSE 'failed' END \
+                 THEN CASE WHEN bool_and(o.outcome IS NOT DISTINCT FROM 'complete') THEN 'complete' ELSE 'failed' END \
                  ELSE NULL END AS outcome \
          FROM inventory.retained_sweep_roots r \
          LEFT JOIN inventory.retained_sweep_scope_outcomes o \

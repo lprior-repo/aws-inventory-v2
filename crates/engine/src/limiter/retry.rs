@@ -30,7 +30,7 @@ impl ApiExecutor {
         }
         let attempt_timing = TimingSample::new(observer, TimingPhase::Attempt);
         let limit = Duration::from_millis(self.config.attempt_timeout_ms);
-        let (result, hedge) = if self.hedging {
+        let (result, hedge, primary_error) = if self.hedging {
             let hedged = tokio::select! {
                 biased;
                 () = self.cancellation.cancelled() => Hedged::alone(Err(ApiError::Cancelled)),
@@ -39,7 +39,7 @@ impl ApiExecutor {
                     outcome.unwrap_or_else(|_| Hedged::alone(Err(ApiError::Timeout)))
                 }
             };
-            (hedged.result, hedged.hedge)
+            (hedged.result, hedged.hedge, hedged.primary_error)
         } else {
             let result = tokio::select! {
                 biased;
@@ -50,13 +50,19 @@ impl ApiExecutor {
                     Err(_) => Err(ApiError::Timeout),
                 },
             };
-            (result, None)
+            (result, None, None)
         };
         if let Some(timing) = attempt_timing {
             timing.finish(result.is_ok());
         }
 
         self.feedback(bucket, &result, policy, epoch, service_epoch)?;
+        if let Some(primary_error) = primary_error {
+            if matches!(primary_error, ApiError::Throttled(_)) {
+                let primary_result: Result<(), ApiError> = Err(primary_error);
+                self.feedback(bucket, &primary_result, policy, epoch, service_epoch)?;
+            }
+        }
         // A throttled hedge still tells the send gate that AWS pushed back, so
         // its pressure is not hidden behind a primary that happened to succeed.
         if let Some((hedge_result, hedge_permit)) = hedge
@@ -98,11 +104,11 @@ impl ApiExecutor {
             }
             () = sleep(Duration::from_millis(self.hedge_delay_ms())) => {}
         }
-        if !self.may_hedge(bucket) {
+        let Some(mut reservation) = self.reserve_hedge(bucket) else {
             let result = primary.await;
             self.observe_attempt(started.elapsed(), &result);
             return Hedged::alone(result);
-        }
+        };
         let hedge_permit = tokio::select! {
             biased;
             result = &mut primary => {
@@ -114,6 +120,7 @@ impl ApiExecutor {
                 Err(_) => {
                     // The send gate refused a duplicate; the primary still owns
                     // the outcome.
+                    drop(reservation);
                     let result = primary.await;
                     self.observe_attempt(started.elapsed(), &result);
                     return Hedged::alone(result);
@@ -121,7 +128,7 @@ impl ApiExecutor {
             },
         };
         increment(&self.counters.attempts);
-        increment(&self.counters.hedges);
+        reservation.commit();
         let hedge = operation();
         tokio::pin!(hedge);
         let (primary_first, first) = tokio::select! {
@@ -129,31 +136,31 @@ impl ApiExecutor {
             result = &mut primary => (true, result),
             result = &mut hedge => (false, result),
         };
-        let (result, hedge_result) = match (primary_first, first) {
-            (true, Ok(value)) => (Ok(value), None),
+        let (result, hedge_result, primary_error) = match (primary_first, first) {
+            (true, Ok(value)) => (Ok(value), None, None),
             (true, Err(primary_error)) => match hedge.await {
-                Ok(value) => (Ok(value), Some(Ok(()))),
-                Err(hedge_error) => (Err(primary_error), Some(Err(hedge_error))),
+                Ok(value) => (Ok(value), Some(Ok(())), Some(primary_error)),
+                Err(hedge_error) => (Err(primary_error), Some(Err(hedge_error)), None),
             },
-            (false, Ok(value)) => (Ok(value), Some(Ok(()))),
+            (false, Ok(value)) => (Ok(value), Some(Ok(())), None),
             (false, Err(hedge_error)) => match primary.await {
-                Ok(value) => (Ok(value), Some(Err(hedge_error))),
-                Err(primary_error) => (Err(primary_error), Some(Err(hedge_error))),
+                Ok(value) => (Ok(value), Some(Err(hedge_error)), None),
+                Err(primary_error) => (Err(primary_error), Some(Err(hedge_error)), None),
             },
         };
         self.observe_attempt(started.elapsed(), &result);
         Hedged {
             result,
             hedge: hedge_result.map(|outcome| (outcome, hedge_permit)),
+            primary_error,
         }
     }
 
-    fn may_hedge(&self, bucket: &Bucket) -> bool {
-        let hedges = self.counters.hedges.load(Ordering::Relaxed);
-        let attempts = self.counters.attempts.load(Ordering::Relaxed);
-        hedges.saturating_mul(100) < attempts
-            && !bucket.concurrency.throttled()
-            && bucket.cooldown_elapsed(Instant::now())
+    fn reserve_hedge(&self, bucket: &Bucket) -> Option<HedgeReservation<'_>> {
+        if bucket.concurrency.throttled() || !bucket.cooldown_elapsed(Instant::now()) {
+            return None;
+        }
+        reserve_hedge_slot(&self.counters)
     }
 
     fn hedge_delay_ms(&self) -> u64 {
@@ -266,6 +273,7 @@ impl ApiExecutor {
 pub(super) struct Hedged<'a, T> {
     result: Result<T, ApiError>,
     hedge: Option<(Result<(), ApiError>, admission::AttemptPermit<'a>)>,
+    primary_error: Option<ApiError>,
 }
 
 impl<T> Hedged<'_, T> {
@@ -273,7 +281,143 @@ impl<T> Hedged<'_, T> {
         Self {
             result,
             hedge: None,
+            primary_error: None,
         }
+    }
+}
+
+struct HedgeReservation<'a> {
+    hedges: &'a AtomicU64,
+    committed: bool,
+}
+
+impl HedgeReservation<'_> {
+    fn commit(&mut self) {
+        self.committed = true;
+    }
+}
+
+impl Drop for HedgeReservation<'_> {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.hedges.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+}
+
+fn reserve_hedge_slot(counters: &Counters) -> Option<HedgeReservation<'_>> {
+    let attempts = counters.attempts.load(Ordering::Relaxed);
+    let mut hedges = counters.hedges.load(Ordering::Relaxed);
+    loop {
+        if hedges.saturating_mul(100) >= attempts {
+            return None;
+        }
+        match counters.hedges.compare_exchange_weak(
+            hedges,
+            hedges.saturating_add(1),
+            Ordering::AcqRel,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => {
+                return Some(HedgeReservation {
+                    hedges: &counters.hedges,
+                    committed: false,
+                });
+            }
+            Err(actual) => hedges = actual,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn successful_hedge_preserves_primary_throttle_feedback() -> Result<(), ApiError> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let executor = ApiExecutor::new(ExecutorConfig {
+            max_attempts: 1,
+            attempt_timeout_ms: 5_000,
+            max_backoff_ms: 1,
+        })?
+        .with_hedging();
+        let calls = AtomicUsize::new(0);
+        let result = executor
+            .execute("hedged-throttle", || {
+                let call = calls.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if call == 0 {
+                        sleep(Duration::from_millis(3_050)).await;
+                        Err::<u64, _>(ApiError::Throttled("rate exceeded".into()))
+                    } else {
+                        sleep(Duration::from_millis(100)).await;
+                        Ok(7_u64)
+                    }
+                }
+            })
+            .await?;
+        assert_eq!(result, 7);
+        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        assert_eq!(executor.stats().throttles, 1);
+        assert_eq!(executor.bucket_limits()[0].throttles, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn committed_hedge_reservations_obey_the_one_percent_cap() {
+        let counters = Counters::default();
+        counters.attempts.store(100, Ordering::Relaxed);
+        let Some(mut reservation) = reserve_hedge_slot(&counters) else {
+            panic!("first hedge reservation should fit");
+        };
+        reservation.commit();
+        counters.attempts.store(100, Ordering::Relaxed);
+        assert!(reserve_hedge_slot(&counters).is_none());
+        counters.attempts.store(101, Ordering::Relaxed);
+        assert!(reserve_hedge_slot(&counters).is_some());
+    }
+
+    #[test]
+    fn concurrent_hedge_reservations_obey_the_one_percent_cap() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let counters = Arc::new(Counters::default());
+        counters.attempts.store(100, Ordering::Relaxed);
+        let barrier = Arc::new(Barrier::new(32));
+        let workers: Vec<_> = (0..32)
+            .map(|_| {
+                let counters = Arc::clone(&counters);
+                let barrier = Arc::clone(&barrier);
+                thread::spawn(move || {
+                    barrier.wait();
+                    let reservation = reserve_hedge_slot(&counters);
+                    barrier.wait();
+                    let reserved = reservation.is_some();
+                    drop(reservation);
+                    reserved
+                })
+            })
+            .collect();
+        let reservations = workers
+            .into_iter()
+            .map(|worker| worker.join().expect("reservation worker panicked"))
+            .filter(|reserved| *reserved)
+            .count();
+        assert_eq!(reservations, 1);
+        assert_eq!(counters.hedges.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn reservation_is_released_when_admission_is_abandoned() {
+        let counters = Counters::default();
+        counters.attempts.store(100, Ordering::Relaxed);
+        let reservation = reserve_hedge_slot(&counters);
+        assert!(reservation.is_some());
+        drop(reservation);
+        assert_eq!(counters.hedges.load(Ordering::Relaxed), 0);
     }
 }
 
