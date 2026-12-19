@@ -42,7 +42,7 @@ pub struct SweepArgs {
     pub endpoint: Option<String>,
     #[arg(long, requires = "endpoint")]
     pub ca_bundle: Option<PathBuf>,
-    #[arg(long, conflicts_with_all = ["endpoint", "ca_bundle"], help = "Bounded local tab-separated region, HTTPS loopback endpoint, CA file, and generated credentials file routes")]
+    #[arg(long, conflicts_with_all = ["endpoint", "ca_bundle", "profile"], help = "Bounded local tab-separated region, HTTPS loopback endpoint, CA file, and generated credentials file routes")]
     pub regional_emulators: Option<PathBuf>,
     #[arg(
         long,
@@ -147,5 +147,36 @@ impl std::fmt::Debug for SweepArgs {
             .debug_struct("SweepArgs")
             .field("database", &"<redacted>")
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SweepArgs;
+    use clap::{Parser, error::ErrorKind};
+
+    #[derive(Parser, Debug)]
+    struct Cli {
+        #[command(flatten)]
+        sweep: SweepArgs,
+    }
+
+    #[test]
+    fn regional_emulators_and_explicit_profile_are_mutually_exclusive() {
+        for opts in [
+            ["--regional-emulators", "routes.tsv", "--profile", "example"],
+            ["--profile", "example", "--regional-emulators", "routes.tsv"],
+        ] {
+            let parsed = Cli::try_parse_from(["test", "--database", "unused"].into_iter().chain(opts));
+            assert!(matches!(parsed, Err(error) if error.kind() == ErrorKind::ArgumentConflict));
+        }
+    }
+
+    #[test]
+    fn regional_emulators_and_explicit_profile_remain_independently_selectable() {
+        for flag in ["--regional-emulators", "--profile"] {
+            let parsed = Cli::try_parse_from(["test", "--database", "unused", flag, "example"]);
+            assert!(parsed.is_ok());
+        }
     }
 }
