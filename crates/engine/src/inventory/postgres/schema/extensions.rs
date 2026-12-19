@@ -127,7 +127,7 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         batch_accounting_ready,
         child_expectations_ready,
         child_expectation_runs_ready,
-    ): (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) =
+    ): (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(pool).await?;
     // A definition without its physical table may represent lost inventory.
     // Never silently replace it with an empty table or publish this schema.
