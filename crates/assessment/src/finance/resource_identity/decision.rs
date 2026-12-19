@@ -40,6 +40,12 @@ macro_rules! services {
         }
 
         impl CanonicalService {
+            pub(crate) fn cur_aliases(self) -> &'static [&'static str] {
+                match self {
+                    $(Self::$kind => &[$name $(, $label)*]),+
+                }
+            }
+
             #[cfg_attr(inventory_verus, verus_spec(name => ensures
                 name == self.label(),
                 $((self == Self::$kind) == (name@ == $name@)),+

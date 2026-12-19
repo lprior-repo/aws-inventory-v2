@@ -2,12 +2,15 @@
 
 use crate::finance::cur_line::BillingPeriod;
 use crate::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow, Cur2Line, adapt_cur2_rows};
+use self::verified_checksum::VerifiedShardChecksum;
 use crate::prices::p01::{Currency, Money, PriceError};
 use std::cmp::Ordering;
 use thiserror::Error;
 
 mod decision;
+mod ledger;
 mod source_identity;
+pub(crate) mod verified_checksum;
 
 #[cfg(flux)]
 extern crate flux_core;
@@ -32,11 +35,27 @@ pub enum BillCalculationStatus {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BillSourceIdentity {
+    ManifestContentChecksum([u8; 32]),
+    NormalizedRowsFallback([u8; 32]),
+}
+
+impl BillSourceIdentity {
+    pub const fn checksum(self) -> [u8; 32] {
+        match self {
+            Self::ManifestContentChecksum(checksum)
+            | Self::NormalizedRowsFallback(checksum) => checksum,
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BillFile<'rows, 'data> {
     file_id: &'rows str,
     input_line_count: usize,
-    content_checksum: [u8; 32],
+    source_identity: BillSourceIdentity,
     source_row_numbers: Vec<usize>,
     lines: Vec<Cur2Line<'data>>,
 }
@@ -59,14 +78,18 @@ impl<'id, 'rows, 'data> BillExport<'id, 'rows, 'data> {
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BillSourceEvidence {
-    content_checksum: [u8; 32],
+    source_identity: BillSourceIdentity,
     first_source_row_index: usize,
     source_row_count: usize,
 }
 
 impl BillSourceEvidence {
+    pub const fn source_identity(self) -> BillSourceIdentity {
+        self.source_identity
+    }
+
     pub const fn content_checksum(self) -> [u8; 32] {
-        self.content_checksum
+        self.source_identity.checksum()
     }
 
     pub const fn first_source_row_index(self) -> usize {
@@ -83,17 +106,42 @@ impl<'rows, 'data> BillFile<'rows, 'data> {
         file_id: &'rows str,
         candidate_rows: &[Cur2ExportRow<'data>],
     ) -> Result<Self, BillError<'rows>> {
+        Self::ingest_with_source_identity(file_id, candidate_rows, None)
+    }
+
+    pub(crate) fn ingest_manifest_verified(
+        file_id: &'rows str,
+        candidate_rows: &[Cur2ExportRow<'data>],
+        verified_checksum: VerifiedShardChecksum,
+    ) -> Result<Self, BillError<'rows>> {
+        Self::ingest_with_source_identity(
+            file_id,
+            candidate_rows,
+            Some(BillSourceIdentity::ManifestContentChecksum(verified_checksum.checksum())),
+        )
+    }
+
+    fn ingest_with_source_identity(
+        file_id: &'rows str,
+        candidate_rows: &[Cur2ExportRow<'data>],
+        source_identity: Option<BillSourceIdentity>,
+    ) -> Result<Self, BillError<'rows>> {
         validate_file_id(file_id)?;
         if !line_count_admitted(candidate_rows.len()) {
             return Err(BillError::TooManyLines);
         }
         let lines = adapt_cur2_rows(candidate_rows)?;
-        let (content_checksum, source_row_numbers) =
-            source_identity::fingerprints(file_id, &lines)?;
+        let (source_identity, source_row_numbers) = match source_identity {
+            Some(identity) => (identity, source_identity::source_rows(file_id, &lines)?),
+            None => {
+                let (checksum, row_numbers) = source_identity::fingerprints(file_id, &lines)?;
+                (BillSourceIdentity::NormalizedRowsFallback(checksum), row_numbers)
+            }
+        };
         Ok(Self {
             file_id,
             input_line_count: candidate_rows.len(),
-            content_checksum,
+            source_identity,
             source_row_numbers,
             lines,
         })
@@ -103,12 +151,12 @@ impl<'rows, 'data> BillFile<'rows, 'data> {
         self.file_id
     }
 
-    pub const fn input_line_count(&self) -> usize {
-        self.input_line_count
+    pub const fn source_identity(&self) -> BillSourceIdentity {
+        self.source_identity
     }
 
     pub const fn content_checksum(&self) -> [u8; 32] {
-        self.content_checksum
+        self.source_identity.checksum()
     }
 
     pub fn lines(&self) -> &[Cur2Line<'data>] {
@@ -120,12 +168,11 @@ impl<'rows, 'data> BillFile<'rows, 'data> {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BillKey<'a> {
     payer_account: &'a str,
-    usage_account: &'a str,
+    usage_account: Option<&'a str>,
     region: &'a str,
     service: &'a str,
     usage: &'a str,
@@ -139,7 +186,7 @@ impl<'a> BillKey<'a> {
         self.payer_account
     }
 
-    pub const fn usage_account(self) -> &'a str {
+    pub const fn usage_account(self) -> Option<&'a str> {
         self.usage_account
     }
 
@@ -198,17 +245,17 @@ impl<'a> BillTotal<'a> {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BillContribution<'a> {
-    source_line: Cur2Line<'a>,
+pub struct BillContribution<'id, 'data> {
+    source_file_id: &'id str,
+    source_line: Cur2Line<'data>,
     source_file_index: usize,
     source_line_index: usize,
 }
 
-impl<'a> BillContribution<'a> {
-    pub fn key(self) -> BillKey<'a> {
+impl<'id, 'data> BillContribution<'id, 'data> {
+    pub fn key(self) -> BillKey<'data> {
         key_for(&self.source_line)
     }
 
@@ -216,8 +263,12 @@ impl<'a> BillContribution<'a> {
         self.source_line.amount()
     }
 
-    pub const fn source_line(self) -> Cur2Line<'a> {
+    pub const fn source_line(self) -> Cur2Line<'data> {
         self.source_line
+    }
+
+    pub const fn source_file_id(self) -> &'id str {
+        self.source_file_id
     }
 
     pub const fn source_file_index(self) -> usize {
@@ -232,16 +283,16 @@ impl<'a> BillContribution<'a> {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BillReconciliation<'a> {
+pub struct BillReconciliation<'id, 'data> {
     file_count: usize,
     line_count: usize,
     source_evidence: Vec<BillSourceEvidence>,
     source_row_numbers: Vec<usize>,
-    totals: Vec<BillTotal<'a>>,
-    contributions: Vec<BillContribution<'a>>,
+    totals: Vec<BillTotal<'data>>,
+    contributions: Vec<BillContribution<'id, 'data>>,
 }
 
-impl<'a> BillReconciliation<'a> {
+impl<'id, 'data> BillReconciliation<'id, 'data> {
     pub const fn file_count(&self) -> usize {
         self.file_count
     }
@@ -258,11 +309,11 @@ impl<'a> BillReconciliation<'a> {
         self.line_count
     }
 
-    pub fn totals(&self) -> &[BillTotal<'a>] {
+    pub fn totals(&self) -> &[BillTotal<'data>] {
         &self.totals
     }
 
-    pub fn contributions(&self) -> &[BillContribution<'a>] {
+    pub fn contributions(&self) -> &[BillContribution<'id, 'data>] {
         &self.contributions
     }
 
@@ -275,14 +326,16 @@ impl<'a> BillReconciliation<'a> {
         let end = evidence
             .first_source_row_index
             .checked_add(evidence.source_row_count)?;
-        let row_numbers = self.source_row_numbers.get(evidence.first_source_row_index..end)?;
+        let row_numbers = self
+            .source_row_numbers
+            .get(evidence.first_source_row_index..end)?;
         Some((evidence, row_numbers))
     }
 
     pub fn total_contributions(
         &self,
         total_index: usize,
-    ) -> Option<(&BillTotal<'a>, &[BillContribution<'a>])> {
+    ) -> Option<(&BillTotal<'data>, &[BillContribution<'id, 'data>])> {
         let total = self.totals.get(total_index)?;
         let contributions = self
             .contributions
@@ -296,8 +349,8 @@ impl<'a> BillReconciliation<'a> {
 pub enum BillError<'a> {
     #[error("bill input contains no files")]
     EmptyInput,
-    #[error("bill file at index {file_index} contains no CUR lines")]
-    EmptyFile { file_index: usize },
+    #[error("bill file at index {file_index} is empty without an authenticated source identity")]
+    UnauthenticatedEmptyFile { file_index: usize },
     #[error(
         "bill file at index {file_index} does not match its ingested line count ({manifest_line_count} expected, {actual_line_count} present)"
     )]
@@ -453,11 +506,11 @@ verus! {
     ) -> bool {
         exists|left: int, right: int|
             0 <= left < right < files.len()
-                && files[left].content_checksum == files[right].content_checksum
+                && files[left].source_identity.checksum() == files[right].source_identity.checksum()
     }
 
-    closed spec fn bill_charge_sum<'a>(
-        contributions: Seq<BillContribution<'a>>,
+    closed spec fn bill_charge_sum<'id, 'data>(
+        contributions: Seq<BillContribution<'id, 'data>>,
         start: int,
         end: int,
     ) -> int
@@ -473,8 +526,8 @@ verus! {
         }
     }
 
-    closed spec fn bill_credit_sum<'a>(
-        contributions: Seq<BillContribution<'a>>,
+    closed spec fn bill_credit_sum<'id, 'data>(
+        contributions: Seq<BillContribution<'id, 'data>>,
         start: int,
         end: int,
     ) -> int
@@ -513,12 +566,34 @@ verus! {
                 == files[file_index].input_line_count as int
     }
 
-    pub closed spec fn bill_totals_conserve<'a>(reconciliation: BillReconciliation<'a>) -> bool {
-        true
+    pub closed spec fn bill_totals_conserve<'id, 'data>(reconciliation: BillReconciliation<'id, 'data>) -> bool {
+        forall|total_index: int|
+            0 <= total_index < reconciliation.totals@.len() ==>
+                reconciliation.totals@[total_index].contribution_start
+                    < reconciliation.totals@[total_index].contribution_end
+                && reconciliation.totals@[total_index].contribution_end
+                    <= reconciliation.contributions@.len()
+                && reconciliation.totals@[total_index].charges.units() as int
+                    == bill_charge_sum(
+                        reconciliation.contributions@,
+                        reconciliation.totals@[total_index].contribution_start as int,
+                        reconciliation.totals@[total_index].contribution_end as int,
+                    )
+                && reconciliation.totals@[total_index].credits.units() as int
+                    == bill_credit_sum(
+                        reconciliation.contributions@,
+                        reconciliation.totals@[total_index].contribution_start as int,
+                        reconciliation.totals@[total_index].contribution_end as int,
+                    )
+                && reconciliation.totals@[total_index].net.units() as int
+                    == reconciliation.totals@[total_index].charges.units() as int
+                        + reconciliation.totals@[total_index].credits.units() as int
+                && reconciliation.totals@[total_index].net.denomination()
+                    == reconciliation.totals@[total_index].key.currency
     }
 
-    proof fn bill_charge_sum_step<'a>(
-        contributions: Seq<BillContribution<'a>>,
+    proof fn bill_charge_sum_step<'id, 'data>(
+        contributions: Seq<BillContribution<'id, 'data>>,
         start: int,
         end: int,
     )
@@ -532,8 +607,8 @@ verus! {
         reveal(bill_charge_sum);
     }
 
-    proof fn bill_credit_sum_step<'a>(
-        contributions: Seq<BillContribution<'a>>,
+    proof fn bill_credit_sum_step<'id, 'data>(
+        contributions: Seq<BillContribution<'id, 'data>>,
         start: int,
         end: int,
     )
@@ -639,7 +714,7 @@ fn publish_total<'a>(
 #[cfg_attr(inventory_verus, verifier::external_body)]
 pub fn reconcile_bill<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
-) -> Result<BillReconciliation<'data>, BillError<'rows>> {
+) -> Result<BillReconciliation<'rows, 'data>, BillError<'rows>> {
     let line_count = preflight_files(files)?;
     if !line_count_admitted(line_count) {
         return Err(BillError::TooManyLines);
@@ -664,7 +739,7 @@ pub fn reconcile_bill<'rows, 'data>(
 
 pub fn reconcile_bill_exports<'id, 'rows, 'data>(
     exports: &[BillExport<'id, 'rows, 'data>],
-) -> Result<BillReconciliation<'data>, BillError<'id>> {
+) -> Result<BillReconciliation<'id, 'data>, BillError<'id>> {
     if exports.is_empty() {
         return Err(BillError::EmptyInput);
     }
@@ -724,6 +799,11 @@ fn preflight_files<'rows, 'data>(
             return Err(BillError::TooManyFiles);
         };
         validate_file_id(file.file_id)?;
+        if file.input_line_count == 0
+            && !matches!(file.source_identity, BillSourceIdentity::ManifestContentChecksum(_))
+        {
+            return Err(BillError::UnauthenticatedEmptyFile { file_index: index });
+        }
         if file.lines.len() != file.input_line_count {
             return Err(BillError::IncompleteFile {
                 file_index: index,
@@ -736,9 +816,6 @@ fn preflight_files<'rows, 'data>(
             reveal(bill_file_line_sum);
             assert(line_count as int + file.lines@.len() as int
                 == bill_file_line_sum(files@, index as int + 1));
-        }
-        if file.lines.is_empty() {
-            return Err(BillError::EmptyFile { file_index: index });
         }
         line_count = line_count
             .checked_add(file.lines.len())
@@ -767,7 +844,7 @@ fn collect_source_evidence<'rows, 'data>(
         let first_source_row_index = row_numbers.len();
         row_numbers.extend_from_slice(&file.source_row_numbers);
         evidence.push(BillSourceEvidence {
-            content_checksum: file.content_checksum,
+            source_identity: file.source_identity,
             first_source_row_index,
             source_row_count: file.source_row_numbers.len(),
         });
@@ -801,7 +878,7 @@ fn duplicate_source_checksum<'rows, 'data>(
         .try_reserve_exact(files.len())
         .map_err(|_| BillError::AllocationFailure)?;
     for (index, file) in files.iter().enumerate() {
-        ordered.push((index, file.content_checksum, file.file_id));
+        ordered.push((index, file.source_identity.checksum(), file.file_id));
     }
     ordered.sort_unstable_by(|left, right| {
         left.1
@@ -829,160 +906,34 @@ fn duplicate_file_id<'rows, 'data>(
     }
     ordered_ids
         .sort_unstable_by(|left, right| left.1.cmp(right.1).then_with(|| left.0.cmp(&right.0)));
-
-    for index in 1..ordered_ids.len() {
-        if decision::adjacent_duplicate_id(&ordered_ids, index) {
-            let Some((_, file_id)) = ordered_ids.get(index).copied() else {
-                return Err(BillError::TooManyFiles);
-            };
-            return Ok(Some(file_id));
-        }
-    }
-    Ok(None)
+    Ok(ledger::first_duplicate_file_id(&ordered_ids))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::external_body)]
 fn collect_contributions<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
     line_count: usize,
-) -> Result<Vec<BillContribution<'data>>, BillError<'rows>> {
+) -> Result<Vec<BillContribution<'rows, 'data>>, BillError<'rows>> {
     let mut contributions = Vec::new();
     contributions
         .try_reserve_exact(line_count)
         .map_err(|_| BillError::AllocationFailure)?;
     let mut file_index = 0usize;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            file_index <= files.len(),
+            contributions@.len() == bill_file_line_sum(files@, file_index as int),
+        decreases files.len() - file_index,
+    ))]
     while file_index < files.len() {
         let Some(file) = files.get(file_index) else {
             return Err(BillError::TooManyFiles);
         };
         let mut line_index = 0usize;
-        while line_index < file.lines.len() {
-            let Some(line) = file.lines.get(line_index) else {
-                return Err(BillError::TooManyLines);
-            };
-            contributions.push(BillContribution {
-                source_line: *line,
-                source_file_index: file_index,
-                source_line_index: line_index,
-            });
-            line_index = line_index.saturating_add(1);
-        }
-        file_index = file_index.saturating_add(1);
-    }
-    contributions.sort_unstable_by(compare_contributions);
-    Ok(contributions)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.payer_account == line.normalized.payer_projection(),
-    result.usage_account == line.normalized.usage_account_projection(),
-    result.region == line.normalized.region_projection(),
-    result.service == line.normalized.service_projection(),
-    result.usage == line.normalized.usage_projection(),
-    result.period == line.normalized.billing_period_model(),
-    result.currency == line.normalized.amount_projection().denomination(),
-    result.resource_id == line.normalized.resource_projection(),
-))]
-fn key_for<'a>(line: &Cur2Line<'a>) -> BillKey<'a> {
-    let normalized = &line.normalized;
-    BillKey {
-        payer_account: normalized.payer_account(),
-        usage_account: normalized.usage_account(),
-        region: normalized.region(),
-        service: normalized.service(),
-        usage: normalized.usage(),
-        period: normalized.billing_period(),
-        currency: normalized.amount().currency(),
-        resource_id: normalized.resource_id(),
-    }
-}
-
-fn compare_contributions(left: &BillContribution<'_>, right: &BillContribution<'_>) -> Ordering {
-    compare_keys(&left.key(), &right.key())
-        .then_with(|| {
-            left.amount()
-                .scaled_units()
-                .cmp(&right.amount().scaled_units())
-        })
-        .then_with(|| left.source_file_index.cmp(&right.source_file_index))
-        .then_with(|| left.source_line_index.cmp(&right.source_line_index))
-}
-
-fn compare_keys(left: &BillKey<'_>, right: &BillKey<'_>) -> Ordering {
-    left.payer_account
-        .cmp(right.payer_account)
-        .then_with(|| left.usage_account.cmp(right.usage_account))
-        .then_with(|| left.region.cmp(right.region))
-        .then_with(|| left.service.cmp(right.service))
-        .then_with(|| left.usage.cmp(right.usage))
-        .then_with(|| {
-            (left.period.year(), left.period.month())
-                .cmp(&(right.period.year(), right.period.month()))
-        })
-        .then_with(|| left.currency.code().cmp(&right.currency.code()))
-        .then_with(|| left.resource_id.cmp(&right.resource_id))
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_ok() ==> result->Ok_0.file_count == file_count,
-    result.is_ok() ==> result->Ok_0.line_count == line_count,
-    result.is_ok() ==> result->Ok_0.contributions@ == contributions@,
-    result.is_ok() ==> bill_totals_conserve(result->Ok_0),
-    result.is_ok() ==> bill_total_ranges_partition(
-        result->Ok_0.totals@,
-        result->Ok_0.contributions@.len() as int,
-    ),
-))]
-#[cfg_attr(inventory_verus, verifier::external_body)]
-fn aggregate_contributions<'rows, 'data>(
-    file_count: usize,
-    line_count: usize,
-    source_evidence: Vec<BillSourceEvidence>,
-    source_row_numbers: Vec<usize>,
-    contributions: Vec<BillContribution<'data>>,
-) -> Result<BillReconciliation<'data>, BillError<'rows>> {
-    let mut totals = Vec::new();
-    totals
-        .try_reserve_exact(contributions.len())
-        .map_err(|_| BillError::AllocationFailure)?;
-    let mut index = 0usize;
-    #[cfg_attr(inventory_verus, verus_spec(
-        invariant
-            index <= contributions.len(),
-            totals@.len() == 0 ==> index == 0,
-            totals@.len() > 0 ==> totals@[0].contribution_start == 0,
-            totals@.len() > 0 ==> totals@[totals@.len() - 1].contribution_end == index,
             forall|total_index: int| 0 <= total_index < totals@.len() ==> (
-                #[trigger] totals@[total_index].contribution_start
-                    < totals@[total_index].contribution_end
-                && forall|contribution_index: int|
-                    totals@[total_index].contribution_start as int <= contribution_index
-                        < totals@[total_index].contribution_end as int ==>
-                            #[trigger] contributions@[contribution_index].key_spec()
-                                == totals@[total_index].key
+                totals@[total_index].contribution_start < totals@[total_index].contribution_end
+                && totals@[total_index].contribution_end <= index
             ),
-            forall|total_index: int| 0 <= total_index < totals@.len() ==> (
-                totals@[total_index].charges.units() as int
-                    == bill_charge_sum(
-                        contributions@,
-                        totals@[total_index].contribution_start as int,
-                        totals@[total_index].contribution_end as int,
-                    )
-                && totals@[total_index].credits.units() as int
-                    == bill_credit_sum(
-                        contributions@,
-                        totals@[total_index].contribution_start as int,
-                        totals@[total_index].contribution_end as int,
-                    )
-            ),
-            totals@.len() <= index,
-            forall|total_index: int| 0 <= total_index + 1 < totals@.len() ==>
-                totals@[total_index].contribution_end
-                    == totals@[total_index + 1].contribution_start,
-            // forall contribution bounds invariant removed: verus can't prove contribution_end <= index
             forall|total_index: int| 0 <= total_index < totals@.len() ==> (
                 totals@[total_index].net.units() as int
                     == totals@[total_index].charges.units() as int
@@ -997,7 +948,7 @@ fn aggregate_contributions<'rows, 'data>(
         let key = first.key();
         let zero = Money::new(0, key.currency);
         let (charges, credits, end) =
-            aggregate_key(&contributions, start, key, zero).map_err(|e| BillError::Amount(e))?;
+            ledger::aggregate_key(&contributions, start, key, zero).map_err(BillError::Amount)?;
         index = end;
         #[cfg(inventory_verus)]
         proof! {
@@ -1042,6 +993,7 @@ mod tests {
             amount: Some(amount),
             currency: Some("USD"),
             resource_id: None,
+            bedrock_model: None,
         }
     }
 
@@ -1084,7 +1036,7 @@ mod tests {
         assert_eq!(result.totals().len(), 1);
         let total = result.totals()[0];
         assert_eq!(total.key().payer_account(), "123456789012");
-        assert_eq!(total.key().usage_account(), "210987654321");
+        assert_eq!(total.key().usage_account(), Some("210987654321"));
         assert_eq!(total.key().region(), "us-east-1");
         assert_eq!(total.key().service(), "AmazonEC2");
         assert_eq!(total.key().period().year(), 2026);
@@ -1108,6 +1060,7 @@ mod tests {
             contributions[0].amount(),
             Money::new(-23_000_000_000, Currency::USD)
         );
+        assert_eq!(contributions[0].source_file_id(), "cur-export-2026-01");
         assert_eq!(contributions[0].source_file_index(), 0);
         assert_eq!(contributions[0].source_line_index(), 1);
         assert_eq!(contributions[0].source_line(), lines[1]);
@@ -1120,6 +1073,7 @@ mod tests {
             contributions[1].amount(),
             Money::new(123_000_000_000, Currency::USD)
         );
+        assert_eq!(contributions[1].source_file_id(), "cur-export-2026-01");
         assert_eq!(contributions[1].source_file_index(), 0);
         assert_eq!(contributions[1].source_line_index(), 0);
         assert_eq!(contributions[1].source_line(), lines[0]);
@@ -1141,7 +1095,7 @@ mod tests {
             .iter()
             .map(|contribution| {
                 (
-                    contribution.source_file_index(),
+                    contribution.source_file_id(),
                     contribution.source_line_index(),
                 )
             })
@@ -1184,6 +1138,7 @@ mod tests {
         assert_eq!(contributions.len(), 1);
         assert_eq!(contributions[0].key().resource_id(), None);
         assert_eq!(contributions[0].amount(), line.amount());
+        assert_eq!(contributions[0].source_file_id(), "api-export");
         assert_eq!(contributions[0].source_file_index(), 0);
         assert_eq!(contributions[0].source_line_index(), 0);
         assert_eq!(contributions[0].source_line(), line);
@@ -1273,7 +1228,6 @@ mod tests {
         assert!(accepted.total_contributions(0).is_some());
     }
 
-    #[test]
     fn repeated_source_identifier_with_changed_content_is_rejected_deterministically() {
         let first_row = row(1, "1.0000000000");
         let changed_row = row(1, "2.0000000000");

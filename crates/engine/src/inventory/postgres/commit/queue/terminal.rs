@@ -28,7 +28,7 @@ pub(in super::super) async fn advance_empty(
     prepared: &Prepared<'_>,
 ) -> Result<(), StoreError> {
     if let [input] = prepared.inputs.as_slice()
-        && matches!(input.item, Item::Page(_))
+        && matches!(input.item, Item::Page(_, _))
         && input.can_group_terminal()
     {
         return pages::advance_one(tx, input).await;
@@ -71,7 +71,7 @@ async fn advance(
 ) -> Result<(), StoreError> {
     if inputs
         .iter()
-        .all(|input| matches!(input.item, Item::Page(_)))
+        .all(|input| matches!(input.item, Item::Page(_, _)))
     {
         return pages::advance(tx, inputs).await;
     }
@@ -96,7 +96,7 @@ async fn advance_mixed(
         generations.push(input.item.lease().generation());
         observed.push(input.item.observed_at());
         let (outcome, detail, clear, stamp) = match input.item {
-            Item::Page(_) => ("complete", None, true, false),
+            Item::Page(_, _) => ("complete", None, true, false),
             Item::Finish(item) => (
                 item.outcome.as_str(),
                 item.detail.as_deref(),

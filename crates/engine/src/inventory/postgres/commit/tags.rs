@@ -1,63 +1,173 @@
 mod storage;
 
 use super::keys::Keys;
-use crate::inventory::{PageCommit, ScopeFinish, StoreError, TagCoverage, TagObservation};
+use crate::inventory::{PageCommit, ScopeFinish, StoreError, SweepId, TagCoverage, TagObservation, TagSource, WorkLease};
 use crate::inventory::work::transitions::encode_scope;
-use crate::inventory::{SweepId, TagSource, WorkLease};
 use futures_util::TryStreamExt;
 use inventory_core::inventory::ResourceKey;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
 use std::collections::BTreeSet;
 
+const STATUS: &str = "
+WITH input AS (
+    SELECT u.*
+    FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],
+                $7::bigint[],$8::text[],$9::bytea[],$10::bytea[])
+        WITH ORDINALITY u(a,r,k,id,c,s,selected_at,selected_sweep,producer,observation_scope,ordinal)
+), accepted AS (
+    INSERT INTO inventory.tag_observations AS old
+        (account,region,kind,id,coverage,observed_at,last_complete_at,dedicated_sweep,
+         dedicated_coverage,dedicated_scope,inline_sweep,selected_source,selected_observed_at,
+         selected_sweep,observation_scope,observation_sweep)
+    SELECT i.a,i.r,i.k,i.id,i.c,$11::bigint,NULL,
+           CASE WHEN i.s='dedicated' THEN i.selected_sweep ELSE '' END,
+           CASE WHEN i.s='dedicated' THEN i.c ELSE '' END,
+           CASE WHEN i.s='dedicated' THEN COALESCE(i.producer,trusted.dedicated_scope) END,
+           CASE WHEN i.s='inline' THEN i.selected_sweep ELSE '' END,
+           i.s,i.selected_at,i.selected_sweep,i.observation_scope,$12::text
+    FROM input i JOIN inventory.resources x ON (x.account,x.region,x.kind,x.id)=(i.a,i.r,i.k,i.id)
+    LEFT JOIN inventory.tag_observations trusted
+      ON (trusted.account,trusted.region,trusted.kind,trusted.id)=(i.a,i.r,i.k,i.id)
+     AND trusted.dedicated_sweep=i.selected_sweep
+     AND trusted.selected_sweep=i.selected_sweep
+     AND trusted.dedicated_scope IS NOT NULL
+     AND trusted.dedicated_coverage='complete'
+     AND trusted.selected_source='dedicated'
+     AND trusted.payload_source='dedicated'
+     AND trusted.payload_sweep=i.selected_sweep
+     AND trusted.observation_scope=trusted.dedicated_scope
+     AND trusted.dedicated_scope=i.observation_scope
+    WHERE (i.selected_sweep=$12::text OR (i.s='dedicated' AND trusted.id IS NOT NULL))
+      AND i.selected_sweep<>''
+      AND (i.s<>'inline' OR i.selected_sweep=$12::text)
+      AND i.observation_scope IS NOT NULL
+      AND (i.s<>'dedicated' OR (i.selected_sweep=$12::text AND i.producer IS NOT NULL
+                                AND i.producer=i.observation_scope)
+           OR (i.selected_sweep<>$12::text AND trusted.id IS NOT NULL
+               AND trusted.dedicated_scope=i.observation_scope))
+    ON CONFLICT(account,region,kind,id) DO UPDATE SET
+        coverage=CASE WHEN EXCLUDED.selected_source='inline'
+                           AND old.selected_source='dedicated'
+                           AND old.coverage<>'complete'
+                           AND old.dedicated_sweep=EXCLUDED.selected_sweep
+                           AND old.dedicated_scope=EXCLUDED.observation_scope
+                      THEN old.coverage ELSE EXCLUDED.coverage END,
+        observed_at=GREATEST(old.observed_at,EXCLUDED.observed_at),
+        dedicated_sweep=CASE WHEN EXCLUDED.dedicated_scope IS NOT NULL THEN EXCLUDED.selected_sweep ELSE old.dedicated_sweep END,
+        dedicated_coverage=CASE WHEN EXCLUDED.dedicated_scope IS NOT NULL THEN EXCLUDED.coverage ELSE old.dedicated_coverage END,
+        dedicated_scope=CASE WHEN EXCLUDED.dedicated_scope IS NOT NULL THEN EXCLUDED.dedicated_scope ELSE old.dedicated_scope END,
+        selected_source=EXCLUDED.selected_source,
+        selected_observed_at=EXCLUDED.selected_observed_at,
+        selected_sweep=EXCLUDED.selected_sweep,
+        observation_scope=EXCLUDED.observation_scope,
+        observation_sweep=EXCLUDED.observation_sweep,
+        inline_sweep=CASE WHEN EXCLUDED.selected_source='inline' THEN EXCLUDED.selected_sweep ELSE old.inline_sweep END
+    WHERE EXCLUDED.selected_sweep<>''
+      AND (EXCLUDED.selected_sweep=$12::text
+           OR (EXCLUDED.selected_source='dedicated'
+               AND old.dedicated_sweep=EXCLUDED.selected_sweep
+               AND old.dedicated_scope=EXCLUDED.dedicated_scope
+               AND old.observation_scope=EXCLUDED.dedicated_scope
+               AND old.payload_source='dedicated'
+               AND old.payload_sweep=EXCLUDED.selected_sweep
+               AND old.dedicated_coverage='complete'))
+      AND (EXCLUDED.selected_source<>'dedicated' OR EXCLUDED.dedicated_scope IS NOT NULL)
+      AND (old.observation_sweep<>EXCLUDED.observation_sweep
+           OR (old.observation_scope IS NULL AND EXCLUDED.observation_scope IS NULL)
+           OR (old.observation_scope IS NOT NULL
+               AND old.observation_scope=EXCLUDED.observation_scope))
+      AND NOT (EXCLUDED.selected_source='inline'
+               AND old.selected_source='dedicated'
+               AND old.coverage='complete'
+               AND old.dedicated_sweep=EXCLUDED.selected_sweep)
+      AND (
+          (EXCLUDED.selected_source='dedicated'
+           AND old.selected_source='inline'
+           AND old.inline_sweep=EXCLUDED.selected_sweep
+           AND old.observation_scope=EXCLUDED.dedicated_scope
+           AND (EXCLUDED.coverage<>'complete'
+                OR EXCLUDED.selected_observed_at>COALESCE(old.selected_observed_at,old.observed_at)))
+          OR (EXCLUDED.selected_source='inline'
+              AND old.selected_source='dedicated'
+              AND old.dedicated_sweep=EXCLUDED.selected_sweep
+              AND old.dedicated_scope=EXCLUDED.observation_scope
+               AND old.coverage<>'complete'
+               AND EXCLUDED.selected_observed_at>COALESCE(old.selected_observed_at,old.observed_at))
+          OR (EXCLUDED.selected_observed_at>COALESCE(old.selected_observed_at,old.observed_at)
+              AND EXCLUDED.observed_at>old.observed_at
+              AND ((EXCLUDED.coverage='complete'
+                    AND EXCLUDED.selected_observed_at>COALESCE(old.last_complete_at,0))
+                   OR (EXCLUDED.coverage<>'complete')))
+          OR (EXCLUDED.coverage='complete'
+              AND EXCLUDED.observation_sweep=$12::text
+              AND EXCLUDED.observed_at=old.observed_at
+              AND EXCLUDED.observation_sweep=old.observation_sweep
+              AND EXCLUDED.observation_scope IS NOT NULL
+              AND EXCLUDED.observation_scope=old.observation_scope
+              AND EXCLUDED.selected_observed_at>COALESCE(old.selected_observed_at,old.observed_at)
+              AND EXCLUDED.selected_observed_at>COALESCE(old.last_complete_at,0))
+          OR (EXCLUDED.selected_sweep<>old.selected_sweep
+              AND EXCLUDED.observed_at>=COALESCE(old.selected_observed_at,old.observed_at)
+              AND EXCLUDED.observed_at>=old.observed_at)
+      )
+    RETURNING account,region,kind,id
+)
+SELECT i.ordinal FROM input i JOIN accepted a
+    ON (i.a,i.r,i.k,i.id)=(a.account,a.region,a.kind,a.id)
+ORDER BY i.ordinal";
+
+const HIGH_WATER: &str = "
+UPDATE inventory.tag_observations AS old SET observed_at=GREATEST(old.observed_at,$5::bigint)
+FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[],$6::bool[]) u(a,r,k,id,eligible)
+WHERE eligible AND (old.account,old.region,old.kind,old.id)=(u.a,u.r,u.k,u.id)";
+
+const PAYLOAD: &str = "
+WITH input AS (
+    SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::bigint[],$8::text[])
+        u(a,r,k,id,c,s,selected_at,selected_sweep)
+)
+ UPDATE inventory.tag_observations AS old SET
+     last_complete_at=GREATEST(COALESCE(old.last_complete_at,-1),i.selected_at),
+     payload_source=i.s,payload_sweep=i.selected_sweep
+FROM input i
+WHERE (old.account,old.region,old.kind,old.id)=(i.a,i.r,i.k,i.id)
+  AND i.c='complete'
+  AND old.selected_source=i.s
+  AND old.selected_observed_at=i.selected_at
+  AND old.selected_sweep=i.selected_sweep
+   AND (old.coverage='complete'
+        OR (i.s='inline' AND old.coverage<>'complete'
+            AND old.dedicated_sweep=i.selected_sweep
+            AND old.selected_source='inline'
+            AND old.selected_sweep=i.selected_sweep))
+   AND ((i.s='inline' AND old.inline_sweep=i.selected_sweep)
+       OR (i.s='dedicated' AND old.dedicated_sweep=i.selected_sweep))
+     AND (i.selected_at>COALESCE(old.last_complete_at,-1)
+        OR (i.s='dedicated' AND old.payload_source='inline' AND old.inline_sweep=i.selected_sweep))";
+
 const LOAD: &str = "
 WITH input AS (
-    SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$10::bytea[])
-        WITH ORDINALITY u(a,r,k,id,c,s,producer,ordinal)
-), accepted AS (
-    INSERT INTO tag_observations AS old
-        (account,region,kind,id,coverage,observed_at,last_complete_at,observation_sweep,observation_scope,dedicated_sweep,dedicated_coverage,dedicated_scope,dedicated_observed_at,dedicated_last_complete_at)
-    SELECT i.a,i.r,i.k,i.id,i.c,$7::bigint,CASE WHEN i.c='complete' THEN $7::bigint END,$8::text,
-        CASE WHEN i.s='dedicated' THEN i.producer ELSE $9::bytea END,
-        CASE WHEN i.s='dedicated' THEN $8::text ELSE '' END,
-        CASE WHEN i.s='dedicated' THEN i.c ELSE '' END,
-        CASE WHEN i.s='dedicated' THEN i.producer END,
-        CASE WHEN i.s='dedicated' THEN $7::bigint END,
-        CASE WHEN i.s='dedicated' AND i.c='complete' THEN $7::bigint END
-    FROM input i JOIN resources x ON (x.account,x.region,x.kind,x.id)=(i.a,i.r,i.k,i.id)
-    WHERE i.s<>'dedicated' OR i.producer IS NOT NULL
-    ON CONFLICT(account,region,kind,id) DO UPDATE SET
-        coverage=CASE WHEN EXCLUDED.dedicated_coverage='' AND old.observation_sweep=$8 AND old.dedicated_sweep=$8 AND old.dedicated_coverage IN('failed','partial','unobserved') AND old.dedicated_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope
-            THEN old.dedicated_coverage ELSE EXCLUDED.coverage END,
-        observed_at=GREATEST(old.observed_at,EXCLUDED.observed_at),
-        last_complete_at=GREATEST(old.last_complete_at,EXCLUDED.last_complete_at),
-        observation_sweep=EXCLUDED.observation_sweep,
-        observation_scope=EXCLUDED.observation_scope,
-        dedicated_sweep=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN $8 ELSE old.dedicated_sweep END,
-        dedicated_coverage=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_coverage ELSE old.dedicated_coverage END,
-        dedicated_scope=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_scope ELSE old.dedicated_scope END,
-        dedicated_observed_at=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN EXCLUDED.dedicated_observed_at ELSE old.dedicated_observed_at END,
-        dedicated_last_complete_at=CASE WHEN EXCLUDED.dedicated_coverage<>'' THEN GREATEST(old.dedicated_last_complete_at,EXCLUDED.dedicated_last_complete_at) ELSE old.dedicated_last_complete_at END
-    WHERE (
-        (old.observation_sweep=$8 AND old.observation_scope IS NOT DISTINCT FROM EXCLUDED.observation_scope
-         AND EXCLUDED.observed_at>=old.observed_at)
-        OR (old.observation_sweep<>$8 AND EXCLUDED.observed_at>old.observed_at)
-    ) AND (EXCLUDED.dedicated_coverage<>'' OR old.observation_sweep<>$8 OR old.observation_scope IS DISTINCT FROM EXCLUDED.observation_scope OR old.dedicated_sweep<>$8 OR old.dedicated_coverage<>'complete')
-      AND (EXCLUDED.dedicated_coverage='' OR old.observation_sweep<>$8 OR old.observation_scope=EXCLUDED.dedicated_scope)
-    RETURNING account,region,kind,id,dedicated_sweep,dedicated_coverage,dedicated_scope,observation_scope
+    SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::bigint[],$8::text[])
+        WITH ORDINALITY u(a,r,k,id,c,s,selected_at,selected_sweep,ordinal)
 )
 SELECT i.ordinal,x.id IS NOT NULL AS present,
-       (c.id IS NULL OR (i.s<>'dedicated' AND c.dedicated_sweep=$8
-                         AND c.dedicated_coverage='complete'
-                         AND c.dedicated_scope IS NOT DISTINCT FROM c.observation_scope)
-        OR (i.s='dedicated' AND c.dedicated_sweep=$8
-            AND c.dedicated_scope IS DISTINCT FROM c.observation_scope)) AS shadowed,
+       COALESCE((i.c='complete' AND NOT (
+           o.selected_source=i.s
+           AND o.selected_observed_at=i.selected_at
+           AND o.selected_sweep=i.selected_sweep
+           AND (o.coverage='complete'
+                OR (i.s='inline' AND o.coverage<>'complete'
+                    AND o.dedicated_sweep=i.selected_sweep))
+           AND ((i.s='inline' AND o.inline_sweep=i.selected_sweep)
+                OR (i.s='dedicated' AND o.dedicated_sweep=i.selected_sweep))
+       )), false) AS shadowed,
        t.tag_key,t.tag_value
 FROM input i
-LEFT JOIN resources x ON (x.account,x.region,x.kind,x.id)=(i.a,i.r,i.k,i.id)
-LEFT JOIN accepted c ON (c.account,c.region,c.kind,c.id)=(i.a,i.r,i.k,i.id)
+LEFT JOIN inventory.resources x ON (x.account,x.region,x.kind,x.id)=(i.a,i.r,i.k,i.id)
+LEFT JOIN inventory.tag_observations o ON (o.account,o.region,o.kind,o.id)=(i.a,i.r,i.k,i.id)
 LEFT JOIN LATERAL (
-    SELECT tag_key,tag_value FROM tags
-    WHERE (account,region,kind,id)=(c.account,c.region,c.kind,c.id) AND i.c='complete'
+    SELECT tag_key,tag_value FROM inventory.tags
+    WHERE (account,region,kind,id)=(o.account,o.region,o.kind,o.id) AND i.c='complete'
     ORDER BY tag_key COLLATE \"C\" LIMIT 101
 ) t ON true ORDER BY i.ordinal,t.tag_key COLLATE \"C\"";
 
@@ -75,9 +185,31 @@ pub(super) async fn persist<'a>(
     if page.tags.is_empty() {
         return Ok(BTreeSet::new());
     }
+    let accepted = status(tx, page).await?;
+    let accepted_tags = page
+        .tags
+        .iter()
+        .zip(&accepted)
+        .filter_map(|(tag, accepted)| {
+            (*accepted && tag.coverage() == TagCoverage::Complete).then_some(tag)
+        })
+        .collect::<Vec<_>>();
+    payload(tx, page, &accepted_tags).await?;
     let mut compared = vec![Comparison::default(); page.tags.len()];
     load(tx, page, &mut compared).await?;
-    let selected = selected(&page.tags, &compared);
+    let selected = page
+        .tags
+        .iter()
+        .zip(&compared)
+        .zip(&accepted)
+        .filter_map(|((tag, state), accepted)| {
+            (*accepted
+                && tag.coverage() == TagCoverage::Complete
+                && !state.shadowed
+                && (state.changed || state.count != tag.tags().len()))
+                .then_some(tag)
+        })
+        .collect::<Vec<_>>();
     // Only complete, unshadowed observations can enter the selected set.
     // The same locked read also tells us when there is nothing to delete.
     let existing = compared.iter().any(|state| state.count != 0);
@@ -88,20 +220,35 @@ pub(super) async fn persist<'a>(
 // Terminal work can settle after a newer tag read. Retain that newer observation,
 // and leave last_complete_at and tag rows untouched on every non-complete finish.
 const FINISH: &str = "
-INSERT INTO tag_observations AS old
-    (account,region,kind,id,coverage,observed_at,observation_sweep,observation_scope,dedicated_sweep,dedicated_coverage,dedicated_scope,dedicated_observed_at,dedicated_last_complete_at)
-SELECT account,region,kind,id,$5,$6,$7,$8,$7,$5,$8,$6,CASE WHEN $5='complete' THEN $6 END FROM resources
-WHERE (account,region,kind,id)=($1,$2,$3,$4) AND $8::bytea IS NOT NULL
+    INSERT INTO inventory.tag_observations AS old
+    (account,region,kind,id,coverage,observed_at,dedicated_sweep,dedicated_coverage,selected_source,selected_observed_at,last_complete_at,selected_sweep,observation_scope,dedicated_scope,observation_sweep)
+SELECT account,region,kind,id,$5,$6,$7,$5,'dedicated',$6,
+       CASE WHEN $5='complete' THEN $6 END,$7,$8,$8,$7 FROM inventory.resources
+    WHERE (account,region,kind,id)=($1,$2,$3,$4) AND $8::bytea IS NOT NULL
 ON CONFLICT(account,region,kind,id) DO UPDATE SET
-    coverage=EXCLUDED.coverage,observed_at=EXCLUDED.observed_at,
-    observation_sweep=EXCLUDED.observation_sweep,observation_scope=EXCLUDED.observation_scope,
-    dedicated_sweep=EXCLUDED.dedicated_sweep,dedicated_coverage=EXCLUDED.dedicated_coverage,
-    dedicated_scope=EXCLUDED.dedicated_scope,dedicated_observed_at=EXCLUDED.dedicated_observed_at,
-    dedicated_last_complete_at=COALESCE(EXCLUDED.dedicated_last_complete_at,old.dedicated_last_complete_at)
-WHERE old.observed_at<EXCLUDED.observed_at
+    coverage=EXCLUDED.coverage,
+    observed_at=GREATEST(old.observed_at,EXCLUDED.observed_at),
+    dedicated_sweep=EXCLUDED.dedicated_sweep,
+    dedicated_coverage=EXCLUDED.dedicated_coverage,
+    selected_source=EXCLUDED.selected_source,
+    selected_observed_at=EXCLUDED.selected_observed_at,
+    selected_sweep=EXCLUDED.selected_sweep,
+    observation_scope=EXCLUDED.observation_scope,
+    observation_sweep=EXCLUDED.observation_sweep,
+    dedicated_scope=EXCLUDED.dedicated_scope,
+    last_complete_at=CASE WHEN EXCLUDED.coverage='complete' THEN EXCLUDED.observed_at ELSE old.last_complete_at END
+WHERE EXCLUDED.dedicated_sweep<>''
+  AND EXCLUDED.dedicated_sweep=EXCLUDED.observation_sweep
+  AND EXCLUDED.observation_sweep=$7::text
+  AND EXCLUDED.observed_at>old.observed_at
+  AND EXCLUDED.observed_at>COALESCE(old.selected_observed_at,old.observed_at)
   AND (old.observation_sweep<>EXCLUDED.observation_sweep
        OR (old.observation_scope IS NOT NULL
-           AND old.observation_scope=EXCLUDED.observation_scope))";
+           AND old.observation_scope=EXCLUDED.observation_scope))
+  AND EXCLUDED.observed_at>COALESCE(old.last_complete_at,0)
+  AND NOT (old.selected_source='dedicated'
+           AND old.dedicated_sweep=EXCLUDED.dedicated_sweep
+           AND old.coverage<>'complete')";
 
 pub(super) async fn finish(
     tx: &mut Transaction<'_, Postgres>,
@@ -123,31 +270,78 @@ pub(super) async fn finish(
     Ok(())
 }
 
-async fn dedicated_producer_scopes(
+async fn observation_scopes(
     tx: &mut Transaction<'_, Postgres>,
-    sweep: &SweepId,
-    lease: &WorkLease,
-    tags: &[TagObservation],
-) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
-    let Some(owner) = lease.scope().parent() else {
-        return Ok(vec![None; tags.len()]);
+    page: &PageCommit,
+) -> Result<(Vec<Option<Vec<u8>>>, Vec<Option<Vec<u8>>>), StoreError> {
+    let root = match page.lease.scope().parent() {
+        None => Some(crate::inventory::work::ownership_scope_bytes(
+            page.lease.scope(),
+            page.lease.bindings(),
+        )?),
+        Some(owner) => {
+            dedicated_producer_scope(tx, page.lease.sweep(), &page.lease, owner).await?.or_else(|| {
+                crate::inventory::work::ownership_scope_bytes(page.lease.scope(), page.lease.bindings()).ok()
+            })
+        }
     };
-    if !tags.iter().any(|tag| tag.source() == TagSource::Dedicated) {
-        return Ok(vec![None; tags.len()]);
+    let mut producers = Vec::with_capacity(page.tags.len());
+    let mut scopes = Vec::with_capacity(page.tags.len());
+    for tag in &page.tags {
+        let producer = if tag.source() == TagSource::Dedicated {
+            dedicated_producer_scope_for_tag(tx, page, tag).await?
+        } else {
+            None
+        };
+        scopes.push(root.clone());
+        producers.push(producer);
     }
-    let Some(producer) = dedicated_producer_scope(tx, sweep, lease, owner).await? else {
-        return Ok(vec![None; tags.len()]);
+    Ok((producers, scopes))
+}
+
+async fn dedicated_producer_scope_for_tag(
+    tx: &mut Transaction<'_, Postgres>,
+    page: &PageCommit,
+    tag: &TagObservation,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    if tag.source() != TagSource::Dedicated {
+        return Ok(None);
+    }
+    let sweep = match tag.observed_sweep() {
+        Some(sweep) => SweepId::new(sweep.as_str().to_owned())
+            .unwrap_or_else(|_| page.lease.sweep().clone()),
+        None => page.lease.sweep().clone(),
     };
-    Ok(tags
-        .iter()
-        .map(|tag| {
-            if tag.source() == TagSource::Dedicated && tag.resource() == owner {
-                Some(producer.clone())
-            } else {
-                None
-            }
-        })
-        .collect())
+    if sweep == *page.lease.sweep() {
+        if page.lease.scope().parent() != Some(tag.resource()) {
+            return Ok(None);
+        }
+        return dedicated_producer_scope(tx, &sweep, &page.lease, tag.resource()).await;
+    }
+    persisted_dedicated_scope(tx, tag.resource(), &sweep).await
+}
+
+async fn persisted_dedicated_scope(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: &ResourceKey,
+    sweep: &SweepId,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    Ok(sqlx::query_scalar(
+        "SELECT dedicated_scope FROM inventory.tag_observations \
+         WHERE account=$1 AND region=$2 AND kind=$3 AND id=$4 \
+           AND dedicated_sweep=$5 AND dedicated_coverage='complete' \
+           AND selected_source='dedicated' AND selected_sweep=$5 \
+           AND dedicated_scope IS NOT NULL \
+           AND payload_source='dedicated' AND payload_sweep=$5 \
+           AND observation_scope=dedicated_scope",
+    )
+    .bind(owner.account.as_str())
+    .bind(owner.region.as_str())
+    .bind(owner.kind.as_str())
+    .bind(owner.id.as_str())
+    .bind(sweep.as_str())
+    .fetch_optional(&mut **tx)
+    .await?)
 }
 
 async fn dedicated_producer_scope(
@@ -159,9 +353,9 @@ async fn dedicated_producer_scope(
     if lease.scope().parent() != Some(owner) {
         return Ok(None);
     }
-    let child_scope_key = encode_scope(lease.scope())?;
-    let Some((_, root_scope_key)) =
-        super::super::load_work_scope_lineage(tx, sweep, &child_scope_key).await?
+    let child_key = encode_scope(lease.scope())?;
+    let Some((_, root_key)) =
+        super::super::load_work_scope_lineage(tx, sweep, &child_key).await?
     else {
         return Ok(None);
     };
@@ -169,19 +363,19 @@ async fn dedicated_producer_scope(
         "SELECT bindings FROM inventory.work_queue WHERE sweep_id=$1 AND scope_key=$2",
     )
     .bind(sweep.as_str())
-    .bind(&root_scope_key)
+    .bind(&root_key)
     .fetch_optional(&mut **tx)
     .await?;
     let Some(root_bindings) = root_bindings else {
         return Ok(None);
     };
-    let root_scope = crate::inventory::decode_scope_key(&root_scope_key)?;
-    let root_source = crate::inventory::ownership_scope_bytes(&root_scope, &root_bindings)?;
-    let child_source = crate::inventory::ownership_scope_bytes(lease.scope(), lease.bindings())?;
+    let root_scope = crate::inventory::decode_scope_key(&root_key)?;
+    let root_source = crate::inventory::work::ownership_scope_bytes(&root_scope, &root_bindings)?;
+    let child_source = crate::inventory::work::ownership_scope_bytes(lease.scope(), lease.bindings())?;
     let member_exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM inventory.scope_members \
-         WHERE account=$1 AND region=$2 AND scope_key=$3 AND child_scope=$4 \
-         AND member_id=$5 AND observed_sweep=$6 AND missing_complete<2)",
+        "SELECT EXISTS(SELECT 1 FROM inventory.scope_members WHERE account=$1 AND region=$2 \
+         AND scope_key=$3 AND child_scope=$4 AND member_id=$5 AND observed_sweep=$6 \
+         AND missing_complete<2)",
     )
     .bind(owner.account.as_str())
     .bind(owner.region.as_str())
@@ -194,22 +388,105 @@ async fn dedicated_producer_scope(
     Ok(member_exists.then_some(root_source))
 }
 
+async fn status(
+    tx: &mut Transaction<'_, Postgres>,
+    page: &PageCommit,
+) -> Result<Vec<bool>, StoreError> {
+    let tags = &page.tags;
+    let mut accepted = vec![false; tags.len()];
+    if tags.is_empty() {
+        return Ok(accepted);
+    }
+    let keys = Keys::new(tags.iter().map(TagObservation::resource));
+    let coverage: Vec<_> = tags.iter().map(|tag| tag.coverage().as_str()).collect();
+    let sources: Vec<_> = tags.iter().map(|tag| tag.source().as_str()).collect();
+    let selected_at: Vec<_> = tags.iter().map(|tag| tag.observed_at_ms().unwrap_or(page.observed_at_ms)).collect();
+    let selected_sweep: Vec<_> = tags
+        .iter()
+        .map(|tag| {
+            tag.observed_sweep()
+                .map(inventory_core::inventory::ResourceId::as_str)
+                .unwrap_or(page.lease.sweep().as_str())
+        })
+        .collect();
+    let (producer_scopes, observation_scopes) = observation_scopes(tx, page).await?;
+    {
+        let mut rows = sqlx::query(STATUS)
+            .bind(&keys.accounts)
+            .bind(&keys.regions)
+            .bind(&keys.kinds)
+            .bind(&keys.ids)
+            .bind(&coverage)
+            .bind(&sources)
+            .bind(&selected_at)
+            .bind(&selected_sweep)
+            .bind(&producer_scopes)
+            .bind(&observation_scopes)
+            .bind(page.observed_at_ms)
+            .bind(page.lease.sweep().as_str())
+            .fetch(&mut **tx);
+        while let Some(row) = rows.try_next().await? {
+            let index = super::resources::ordinal(&row)?;
+            let slot = accepted.get_mut(index).ok_or(StoreError::Invalid("tag index exceeds bounds"))?;
+            *slot = true;
+        }
+    }
+    sqlx::query(HIGH_WATER)
+        .bind(&keys.accounts)
+        .bind(&keys.regions)
+        .bind(&keys.kinds)
+        .bind(&keys.ids)
+        .bind(page.observed_at_ms)
+        .bind(&accepted)
+        .execute(&mut **tx)
+        .await?;
+    Ok(accepted)
+}
+
+async fn payload(
+    tx: &mut Transaction<'_, Postgres>,
+    page: &PageCommit,
+    tags: &[&TagObservation],
+) -> Result<(), StoreError> {
+    if tags.is_empty() {
+        return Ok(());
+    }
+    let keys = Keys::new(tags.iter().map(|tag| tag.resource()));
+    let coverage: Vec<_> = tags.iter().map(|tag| tag.coverage().as_str()).collect();
+    let sources: Vec<_> = tags.iter().map(|tag| tag.source().as_str()).collect();
+    let selected_at: Vec<_> = tags.iter().map(|tag| tag.observed_at_ms().unwrap_or(page.observed_at_ms)).collect();
+    let selected_sweep: Vec<_> = tags
+        .iter()
+        .map(|tag| {
+            tag.observed_sweep()
+                .map(inventory_core::inventory::ResourceId::as_str)
+                .unwrap_or(page.lease.sweep().as_str())
+        })
+        .collect();
+    sqlx::query(PAYLOAD)
+        .bind(&keys.accounts)
+        .bind(&keys.regions)
+        .bind(&keys.kinds)
+        .bind(&keys.ids)
+        .bind(&coverage)
+        .bind(&sources)
+        .bind(&selected_at)
+        .bind(&selected_sweep)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 async fn load(
     tx: &mut Transaction<'_, Postgres>,
     page: &PageCommit,
     compared: &mut [Comparison],
 ) -> Result<(), StoreError> {
     let keys = Keys::new(page.tags.iter().map(TagObservation::resource));
-    let coverage: Vec<_> = page
-        .tags
-        .iter()
-        .map(|tags| tags.coverage().as_str())
-        .collect();
-    let sources: Vec<_> = page
-        .tags
-        .iter()
-        .map(|tags| tags.source().as_str())
-        .collect();
+    let coverage: Vec<_> = page.tags.iter().map(|tag| tag.coverage().as_str()).collect();
+    let sources: Vec<_> = page.tags.iter().map(|tag| tag.source().as_str()).collect();
+    let selected_at: Vec<_> = page.tags.iter().map(|tag| tag.observed_at_ms().unwrap_or(page.observed_at_ms)).collect();
+    let selected_sweep: Vec<_> = page.tags.iter().map(|tag| tag.observed_sweep().map_or(page.lease.sweep().as_str(), inventory_core::inventory::ResourceId::as_str)).collect();
     let mut rows = sqlx::query(LOAD)
         .bind(&keys.accounts)
         .bind(&keys.regions)
@@ -217,13 +494,8 @@ async fn load(
         .bind(&keys.ids)
         .bind(coverage)
         .bind(sources)
-        .bind(page.observed_at_ms)
-        .bind(page.lease.sweep().as_str())
-        .bind(crate::inventory::ownership_scope_bytes(
-            page.lease.scope(),
-            page.lease.bindings(),
-        )?)
-        .bind(dedicated_producer_scopes(tx, page.lease.sweep(), &page.lease, &page.tags).await?)
+        .bind(&selected_at)
+        .bind(&selected_sweep)
         .fetch(&mut **tx);
     while let Some(row) = rows.try_next().await? {
         compare(&row, &page.tags, compared)?;
@@ -274,16 +546,4 @@ fn compare_tag(
             .ok_or(StoreError::Invalid("tag count overflow"))?;
     }
     Ok(())
-}
-
-fn selected<'a>(tags: &'a [TagObservation], compared: &[Comparison]) -> Vec<&'a TagObservation> {
-    tags.iter()
-        .zip(compared)
-        .filter(|(tags, state)| {
-            tags.coverage() == TagCoverage::Complete
-                && !state.shadowed
-                && (state.changed || state.count != tags.tags().len())
-        })
-        .map(|(tags, _)| tags)
-        .collect()
 }

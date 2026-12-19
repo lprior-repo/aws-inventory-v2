@@ -100,17 +100,17 @@ impl std::error::Error for BillRegionSummaryError<'_> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BillRegionSummary<'a> {
-    reconciliation: BillReconciliation<'a>,
-    regions: RegionTotals<'a>,
+pub struct BillRegionSummary<'id, 'data> {
+    reconciliation: BillReconciliation<'id, 'data>,
+    regions: RegionTotals<'data>,
 }
 
-impl<'a> BillRegionSummary<'a> {
-    pub fn reconciliation(&self) -> &BillReconciliation<'a> {
+impl<'id, 'data> BillRegionSummary<'id, 'data> {
+    pub fn reconciliation(&self) -> &BillReconciliation<'id, 'data> {
         &self.reconciliation
     }
 
-    pub fn regions(&self) -> &RegionTotals<'a> {
+    pub fn regions(&self) -> &RegionTotals<'data> {
         &self.regions
     }
 }
@@ -318,7 +318,7 @@ struct SourceScope<'a> {
 
 pub fn summarize_bill_regions<'id, 'rows, 'data>(
     exports: &[BillExport<'id, 'rows, 'data>],
-) -> Result<BillRegionSummary<'data>, BillRegionSummaryError<'id>> {
+) -> Result<BillRegionSummary<'id, 'data>, BillRegionSummaryError<'id>> {
     let reconciliation = reconcile_bill_exports(exports).map_err(BillRegionSummaryError::Ledger)?;
     let regions =
         allocate_bill_regions(&reconciliation).map_err(BillRegionSummaryError::Allocation)?;
@@ -328,9 +328,9 @@ pub fn summarize_bill_regions<'id, 'rows, 'data>(
     })
 }
 
-pub fn allocate_bill_regions<'a>(
-    reconciliation: &BillReconciliation<'a>,
-) -> Result<RegionTotals<'a>, RegionAllocationError> {
+pub fn allocate_bill_regions<'rows, 'data>(
+    reconciliation: &BillReconciliation<'rows, 'data>,
+) -> Result<RegionTotals<'data>, RegionAllocationError> {
     if !decision::line_count_admitted(reconciliation.line_count(), MAX_REGION_ALLOCATION_LINES) {
         return Err(RegionAllocationError::TooManyLines);
     }
@@ -445,9 +445,9 @@ fn identity_for_class<'a>(
     }
 }
 
-fn source_scopes<'a>(
-    reconciliation: &BillReconciliation<'a>,
-) -> Result<Vec<SourceScope<'a>>, RegionAllocationError> {
+fn source_scopes<'rows, 'data>(
+    reconciliation: &BillReconciliation<'rows, 'data>,
+) -> Result<Vec<SourceScope<'data>>, RegionAllocationError> {
     let mut scopes = Vec::new();
     scopes
         .try_reserve_exact(reconciliation.totals().len())
@@ -477,7 +477,7 @@ fn source_scopes<'a>(
     scopes.sort_unstable_by(|left, right| {
         compare_scope_keys((left.period, left.currency), (right.period, right.currency))
     });
-    let mut merged: Vec<SourceScope<'a>> = Vec::new();
+    let mut merged: Vec<SourceScope<'data>> = Vec::new();
     merged
         .try_reserve_exact(scopes.len())
         .map_err(|_| RegionAllocationError::AllocationFailure)?;

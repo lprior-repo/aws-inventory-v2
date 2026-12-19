@@ -24,6 +24,7 @@ fn row(kind: &str) -> Cur2ExportRow<'_> {
         amount: Some("12.34"),
         currency: Some("USD"),
         resource_id: Some("i-123"),
+        bedrock_model: None,
     }
 }
 
@@ -73,7 +74,7 @@ fn ordered_priced_rows_survive_unknown_and_replay() -> Result<(), Box<dyn std::e
         assert_eq!(retained.currency(), Currency::USD);
         assert_eq!(retained.resource_id(), id);
         assert_eq!(retained.normalized().payer_account(), "123456789012");
-        assert_eq!(retained.normalized().usage_account(), "210987654321");
+        assert_eq!(retained.normalized().usage_account(), Some("210987654321"));
         assert_eq!(retained.normalized().usage(), "USE1-BoxUsage:m7i.large");
     }
     let missing = Cur2ExportRow {

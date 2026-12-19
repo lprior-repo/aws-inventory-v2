@@ -132,7 +132,7 @@ fn assert_path_result(path: Value) -> TestResult {
 fn assert_history_page(history: Value) -> TestResult {
     let history_ids = history.get("evidence_ids").and_then(Value::as_array).ok_or("missing history evidence IDs")?;
     if history.get("status").and_then(Value::as_str) != Some("truncated")
-        || history_ids != &serde_json::json!(["one", "two"])
+        || history_ids != &vec![serde_json::json!("one"), serde_json::json!("two")]
     {
         return Err(format!("unexpected history result: {history}").into());
     }

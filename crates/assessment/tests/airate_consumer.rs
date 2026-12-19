@@ -229,6 +229,7 @@ fn observed_row(
         amount: Some(actual),
         currency: Some("USD"),
         resource_id: None,
+        bedrock_model: None,
     }
 }
 

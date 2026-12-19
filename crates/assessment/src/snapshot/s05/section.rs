@@ -170,6 +170,27 @@ impl<'a> ReferenceSection<'a> {
         entries: &[EndpointEvidence<'_>],
     ) -> Result<Self, CodecError> {
         let evidence = EndpointEvidenceSet::new(entries, directory, file)?;
+        Self::decode_from_snapshot_with_evidence(directory, file, &evidence)
+    }
+
+    pub(crate) fn decode_from_snapshot_with_evidence(
+        directory: &SectionDirectory,
+        file: &'a [u8],
+        evidence: &EndpointEvidenceSet<'_>,
+    ) -> Result<Self, CodecError> {
+        let on_disk = SectionDirectory::from_file(file).map_err(|_| CodecError::Resolution)?;
+        if &on_disk != directory {
+            return Err(CodecError::Resolution);
+        }
+        let records = directory
+            .verify(SectionKind::Records, file)
+            .map_err(|_| CodecError::Resolution)?;
+        let authority = directory
+            .verify(SectionKind::Authority, file)
+            .map_err(|_| CodecError::Resolution)?;
+        if evidence.authority != [records.frame.digest, authority.frame.digest] {
+            return Err(CodecError::Resolution);
+        }
         let edges = directory
             .verify(SectionKind::Edges, file)
             .map_err(|_| CodecError::Resolution)?;
@@ -180,8 +201,9 @@ impl<'a> ReferenceSection<'a> {
         if usize::try_from(edges.frame.count) != Ok(section.entries.len()) {
             return Err(CodecError::Resolution);
         }
-        section.revalidate(&evidence)
+        section.revalidate_snapshot(evidence)
     }
+
 
     pub fn decode(input: &'a [u8]) -> Result<Self, CodecError> {
         check_size(input.len())?;

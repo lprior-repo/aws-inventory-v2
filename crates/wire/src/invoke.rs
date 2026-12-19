@@ -72,7 +72,7 @@ async fn dispatch(
 ) -> Result<Page, SdkServiceError> {
     let request = prepare(&call, context, &input)?;
     drop(input);
-    let region = context.region().as_ref();
+    let region = context.signing_region().as_ref();
     let provider = context.credentials_provider();
     let signed = async {
         let credentials = provider

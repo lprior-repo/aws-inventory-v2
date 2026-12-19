@@ -1,4 +1,146 @@
-use super::*;
+use std::error::Error;
+use std::io::Read;
+
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, EvidenceContext, Envelope, EvidenceReference, Finding,
+    NextAction, ReasonCode,
+};
+use inventory_assessment::evidence::view::{
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, SectionInput, SectionStatus,
+    ViewBuilder,
+};
+use inventory_assessment::report::action_plan::ActionPlanReport;
+use inventory_assessment::report::branding::Branding;
+use inventory_assessment::report::compose::compose_report;
+use inventory_assessment::report::filter::{ReportFilter, ResourceMetadata};
+use inventory_assessment::report::pdf::{render_and_publish_pdf, render_pdf, PdfError, PdfLimits};
+use inventory_assessment::report::redaction::RedactionPolicy;
+use inventory_assessment::report::template::Template;
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+const SOURCE: &[u8] = b"synthetic://air16/report";
+
+fn resource(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::EC2::Instance")?,
+        id: ResourceId::parse(id)?,
+    })
+}
+
+fn finding(
+    subject: &[u8],
+    reference: u8,
+    rule_id: &[u8],
+    coverage: CoverageClass,
+    reason: ReasonCode,
+    basis: AmountBasis,
+) -> Result<Finding, Box<dyn Error>> {
+    let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
+    let envelope = Envelope::new(context, coverage, reason, 1_735_689_600_000, 900, basis)?;
+    Ok(Finding::new(
+        rule_id,
+        b"1",
+        subject,
+        SOURCE,
+        EvidenceReference::from_bytes([reference; 32]),
+        u64::from(reference),
+        envelope,
+    )?)
+}
+
+fn add_section<'a>(
+    builder: &mut ViewBuilder<'a>,
+    id: &'a str,
+    keys: &'a [ResourceKey],
+    links: &[(&'a ResourceKey, &'a [u8])],
+    coverage: &[ResourceCoverageEvidence<'a>],
+    findings: &[&'a Finding],
+    bindings: &[FindingResourceBinding<'a>],
+    status: SectionStatus,
+) -> Result<(), Box<dyn Error>> {
+    let count = u32::try_from(keys.len())?;
+    let expected_scopes = if status == SectionStatus::Complete {
+        inventory_assessment::evidence::view::ScopeDenominator::Known { expected: 0 }
+    } else {
+        inventory_assessment::evidence::view::ScopeDenominator::Unknown
+    };
+    let input = SectionInput {
+        id,
+        status,
+        findings,
+        eligible_resources: inventory_assessment::evidence::view::ResourceDenominator::Known {
+            eligible: count,
+            observed: count,
+        },
+        default_resources: inventory_assessment::evidence::view::ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: coverage,
+        expected_scopes,
+        scope_outcomes: &[],
+        source_links: links,
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    };
+    if bindings.is_empty() {
+        builder.add_section(input)?;
+    } else {
+        builder.add_section_with_finding_resources(input, bindings)?;
+    }
+    Ok(())
+}
+
+fn findings_report_view<'a>(
+    keys: &'a [ResourceKey],
+    findings: &'a [Finding],
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    if findings.len() > keys.len() {
+        return Err("finding fixture requires a resource for every finding".into());
+    }
+    let coverage = keys
+        .iter()
+        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE))
+        .collect::<Vec<_>>();
+    let links = keys.iter().map(|key| (key, SOURCE)).collect::<Vec<_>>();
+    let bindings = findings
+        .iter()
+        .zip(keys)
+        .map(|(item, key)| FindingResourceBinding::new(item, key))
+        .collect::<Vec<_>>();
+    let finding_refs = findings.iter().collect::<Vec<_>>();
+    let mut builder = ViewBuilder::new();
+    add_section(
+        &mut builder,
+        "findings",
+        keys,
+        &links,
+        &coverage,
+        &finding_refs,
+        &bindings,
+        SectionStatus::Partial,
+    )?;
+    Ok(builder.finish())
+}
+
+fn presentation<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+    names: &[&str],
+    filter: ReportFilter<'_>,
+    metadata: &[ResourceMetadata<'data>],
+    accounts: &[AccountId],
+    private_resources: &[ResourceId],
+) -> Result<inventory_assessment::report::compose::ReportPresentation, Box<dyn Error>> {
+    let policy = RedactionPolicy::new(accounts, private_resources, &[]);
+    let template = Template::parse(names)?;
+    Ok(compose_report(view, &template, filter, metadata, &policy)?)
+}
+
+fn extract_text(bytes: &[u8]) -> Result<String, Box<dyn Error>> {
+    Ok(pdf_extract::extract_text_from_mem(bytes)?)
+}
 
 fn assert_stale_actions_are_rejected(
     view: &AssessmentView<'_>,

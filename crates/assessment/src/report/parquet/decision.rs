@@ -64,6 +64,12 @@ pub(crate) fn batch_row_count_admitted(count: usize, maximum: usize) -> bool {
     count <= maximum
 }
 
+/// Share-safe projection is unavailable until an approved share-safe
+/// projection exists; the private projection is admitted unconditionally.
+pub(crate) const fn private_projection_admitted(private: bool) -> bool {
+    !private
+}
+
 #[cfg(inventory_verus)]
 verus! {
     fn verify_nullable_gate(nullable: bool, unknown_capable: bool) {

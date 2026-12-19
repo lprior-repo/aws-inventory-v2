@@ -125,6 +125,7 @@ impl SdkReplay {
                 region: Region::new(region.to_owned()),
                 endpoint_url: Some(self.endpoint.clone()),
                 credentials_provider: credentials.clone(),
+                regional_call_scopes: Vec::new(),
                 timeout: std::time::Duration::from_secs(30),
                 max_body_bytes: 1_048_576,
                 cancellation: CancellationToken::new(),

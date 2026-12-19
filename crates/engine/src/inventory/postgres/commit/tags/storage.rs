@@ -1,6 +1,6 @@
 use crate::inventory::postgres::commit::keys::Keys;
 use crate::inventory::{StoreError, TagObservation};
-use sqlx::{Postgres, QueryBuilder, Transaction};
+use sqlx::{Postgres, Transaction};
 
 pub(super) async fn replace(
     tx: &mut Transaction<'_, Postgres>,
@@ -16,14 +16,27 @@ pub(super) async fn replace(
     }
     if existing {
         let keys = Keys::new(tags.iter().map(|tags| tags.resource()));
-        let mut delete = QueryBuilder::new("DELETE FROM tags t USING ");
-        keys.bind(&mut delete);
-        delete
-            .push(" u(a,r,k,id) WHERE t.account=u.a AND t.region=u.r AND t.kind=u.k AND t.id=u.id");
-        delete.build().execute(&mut **tx).await?;
+        let delete = "DELETE FROM inventory.tags t USING UNNEST($1::text[],$2::text[],$3::text[],$4::text[]) u(a,r,k,id) WHERE t.account=u.a AND t.region=u.r AND t.kind=u.k AND t.id=u.id";
+        sqlx::query(delete)
+            .bind(&keys.accounts)
+            .bind(&keys.regions)
+            .bind(&keys.kinds)
+            .bind(&keys.ids)
+            .execute(&mut **tx)
+            .await?;
     }
     if count != 0 {
-        insert(tags, count).build().execute(&mut **tx).await?;
+        let insert_sql = "INSERT INTO inventory.tags(account,region,kind,id,tag_key,tag_value) SELECT * FROM UNNEST($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[])";
+        let arrays = input_arrays(tags, count);
+        sqlx::query(insert_sql)
+            .bind(&arrays.keys.accounts)
+            .bind(&arrays.keys.regions)
+            .bind(&arrays.keys.kinds)
+            .bind(&arrays.keys.ids)
+            .bind(&arrays.tag_keys)
+            .bind(&arrays.tag_values)
+            .execute(&mut **tx)
+            .await?;
     }
     Ok(())
 }
@@ -82,21 +95,6 @@ fn tag_count(tags: &[&TagObservation]) -> Result<usize, StoreError> {
             .ok_or(StoreError::Invalid("tag count overflow"))
     })?;
     Ok(capacity)
-}
-
-fn insert(tags: &[&TagObservation], capacity: usize) -> QueryBuilder<Postgres> {
-    let arrays = input_arrays(tags, capacity);
-    let mut query = QueryBuilder::new(
-        "INSERT INTO tags(account,region,kind,id,tag_key,tag_value) SELECT * FROM UNNEST(",
-    );
-    arrays.keys.bind_arrays(&mut query);
-    query
-        .push(",")
-        .push_bind(arrays.tag_keys)
-        .push("::text[],")
-        .push_bind(arrays.tag_values)
-        .push("::text[])");
-    query
 }
 
 struct InputArrays<'a> {

@@ -1,4 +1,3 @@
-#![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 use crate::prices::p01::{Currency, Money, PriceError, add_money};
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
@@ -114,15 +113,15 @@ verus! {
         }
     }
 
-    pub open spec fn valid_identity(text: &str) -> bool {
+    pub(crate) open spec fn valid_identity(text: &str) -> bool {
         0 < text.len() <= MAX_IDENTITY_BYTES && identity::visible_identity(text)
     }
 
-    pub closed spec fn valid_period(text: &str) -> bool {
+    pub(crate) closed spec fn valid_period(text: &str) -> bool {
         period_result(text).is_ok()
     }
 
-    pub closed spec fn valid_amount(text: Option<&str>) -> bool {
+    pub(crate) closed spec fn valid_amount(text: Option<&str>) -> bool {
         match text {
             None => false,
             Some(value) => 0 < value.len() <= MAX_AMOUNT_BYTES
@@ -130,7 +129,7 @@ verus! {
         }
     }
 
-    pub open spec fn valid_normalization(raw: &RawCurLine<'_>) -> bool {
+    pub(crate) open spec fn valid_normalization(raw: &RawCurLine<'_>) -> bool {
         valid_identity(raw.payer_account) && valid_identity(raw.usage_account)
             && (raw.region.len() == 0 || valid_identity(raw.region))
             && valid_identity(raw.service) && valid_identity(raw.usage)
@@ -139,7 +138,7 @@ verus! {
             && Currency::valid_text(raw.currency) && valid_amount(raw.amount)
     }
 
-    pub closed spec fn normalized_result<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
+    pub(crate) closed spec fn normalized_result<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
         match identity_fault(raw) {
             Some(error) => Err(error),
             None => match period_result(raw.period) {
@@ -177,7 +176,7 @@ verus! {
         }
     }
 
-    pub open spec fn identity_result(value: &str, field: CurField) -> Result<(), CurParseError> {
+    pub(crate) open spec fn identity_result(value: &str, field: CurField) -> Result<(), CurParseError> {
         if value.len() == 0 {
             if field.is_region() { Ok(()) } else { Err(CurParseError::EmptyField(field)) }
         } else if value.len() > MAX_IDENTITY_BYTES {
@@ -189,7 +188,7 @@ verus! {
         }
     }
 
-    pub open spec fn optional_identity_result(value: Option<&str>, field: CurField) -> Result<(), CurParseError> {
+    pub(crate) open spec fn optional_identity_result(value: Option<&str>, field: CurField) -> Result<(), CurParseError> {
         match value { None => Ok(()), Some(text) => identity_result(text, field) }
     }
 
@@ -206,7 +205,7 @@ verus! {
         }
     }
 
-    pub closed spec fn period_spec_result(value: &str) -> Result<BillingPeriod<'_>, CurParseError> {
+    pub(crate) closed spec fn period_spec_result(value: &str) -> Result<BillingPeriod<'_>, CurParseError> {
         let bytes = value.spec_bytes();
         let year = decision::decimal::digits(bytes, 0, 4);
         let month = decision::decimal::digits(bytes, 5, 7);
@@ -331,7 +330,9 @@ impl<'a> BillingPeriod<'a> {
     result.is_ok() ==> result->Ok_0.service_projection() == raw.service,
     result.is_ok() ==> result->Ok_0.usage_projection() == raw.usage,
     result.is_ok() ==> result->Ok_0.period_projection() == raw.period,
-    result.is_ok() ==> raw.amount.is_some(),
+    result.is_ok() ==> raw.amount.is_some()
+        && decision::decimal::exact(raw.amount->Some_0.spec_bytes(), result->Ok_0.amount_projection().units()),
+    result.is_ok() ==> Currency::parsed_text(raw.currency) == Ok(result->Ok_0.amount_projection().denomination()),
 ))]
 pub(crate) fn parse_cur_line<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
     validate_identity(raw.payer_account, CurField::PayerAccount)?;

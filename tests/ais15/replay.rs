@@ -239,7 +239,10 @@ async fn failed_queue_seed_keeps_publication_available_for_retry() -> TestResult
         queue.sweep_summary(&sweep).await?,
         SweepSummary::default()
     );
-    assert_eq!(session.take_publication()?, Some(vec![&child]));
+    let publication = session
+        .take_publication()?
+        .expect("publication must be pending after seed failure");
+    assert_eq!(publication.native_children()?, vec![child.clone()]);
     assert_eq!(
         queue.sweep_summary(&sweep).await?,
         SweepSummary::default()

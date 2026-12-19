@@ -4,6 +4,7 @@ mod iam_principal;
 mod identifiers;
 mod keys;
 mod observation;
+pub mod miss_authority;
 pub mod page_charge;
 mod query;
 mod reference;

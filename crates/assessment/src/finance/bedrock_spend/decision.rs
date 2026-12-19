@@ -632,7 +632,7 @@ fn compare_keys(left: &BedrockSpendKey<'_, '_>, right: &BedrockSpendKey<'_, '_>)
     left.model
         .cmp(&right.model)
         .then_with(|| left.payer_account.cmp(right.payer_account))
-        .then_with(|| left.usage_account.cmp(right.usage_account))
+        .then_with(|| left.usage_account.cmp(&right.usage_account))
         .then_with(|| left.region.cmp(right.region))
         .then_with(|| left.resource_id.cmp(&right.resource_id))
         .then_with(|| left.period.year().cmp(&right.period.year()))

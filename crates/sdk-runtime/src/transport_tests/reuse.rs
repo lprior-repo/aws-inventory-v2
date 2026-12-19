@@ -4,6 +4,7 @@ mod loopback {
     use std::net::SocketAddr;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     use aws_smithy_runtime_api::client::http::HttpConnector;
     use aws_smithy_runtime_api::client::orchestrator::HttpRequest;
@@ -92,9 +93,11 @@ mod loopback {
         let client = build_sdk_client(HttpClientOptions {
             native_roots: false,
             max_connections: None,
+            pool_idle_timeout: Some(Duration::from_millis(5)),
             ..HttpClientOptions::default()
         })?;
         let stats = SharedStatistics::default();
+        let mut has_activity = false;
         for address in [first, second, first, second] {
             // Distinct SDK connectors must still share one transport pool.
             let connector = CappedConnector {
@@ -104,10 +107,9 @@ mod loopback {
             };
             let request = HttpRequest::get(format!("http://{address}/ok"))?;
             let mut response = connector.call(request).await?;
-            ensure(
-                response.extension::<Arc<RequestActivity>>().is_none(),
-                "unexpected registry activity",
-            )?;
+            has_activity |= response
+                .extension::<Arc<RequestActivity>>()
+                .is_some();
             let body = response
                 .body_mut()
                 .collect()
@@ -123,6 +125,7 @@ mod loopback {
             lock(&client.idle.state).clients.is_empty(),
             "created an eviction pool",
         )?;
+        ensure(!has_activity, "uncapped request activity changed")?;
         ensure(
             first_connections.load(Ordering::SeqCst) == 1,
             "first origin socket count",
@@ -194,6 +197,60 @@ mod loopback {
             accepted.load(Ordering::SeqCst) == 1,
             "error responses should return their connection to the pool",
         )?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn server_eof_after_keepalive_response_forces_reconnect() -> TestResult {
+        use super::super::super::SdkHttpClient;
+        let client = build_sdk_client(HttpClientOptions {
+            native_roots: false,
+            max_connections: Some(8),
+            pool_idle_timeout: Some(Duration::from_millis(1)),
+            ..HttpClientOptions::default()
+        })?;
+        let connector = SdkHttpClient::connector(&client);
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let accepts = Arc::new(AtomicUsize::new(0));
+        let server_accepts = Arc::clone(&accepts);
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                server_accepts.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let mut request = Vec::new();
+                    let mut byte = [0_u8; 1];
+                    while !request.ends_with(HEAD_END) {
+                        match socket.read(&mut byte).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(_) => request.push(byte[0]),
+                        }
+                    }
+                    if socket
+                        .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                    let _ = socket.shutdown().await;
+                });
+            }
+        });
+        ensure(
+            send(&connector, address, "/first").await? == 200,
+            "first response",
+        )?;
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        ensure(
+            send(&connector, address, "/second").await? == 200,
+            "second response",
+        )?;
+        ensure(accepts.load(Ordering::SeqCst) == 2, "EOF socket was reused")?;
+        let (gaps, over_timeout, reconnects) = connector.telemetry.idle_gap_metrics();
+        ensure(gaps >= 1, "idle gap was not observed")?;
+        ensure(over_timeout >= 1, "idle timeout threshold was not observed")?;
+        ensure(reconnects >= 1, "reconnected socket after idle timeout was not observed")?;
         Ok(())
     }
 

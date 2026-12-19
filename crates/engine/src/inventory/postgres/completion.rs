@@ -49,13 +49,19 @@ pub(super) async fn drain(
         return Ok(ChangeStats::default());
     }
     unobserved::record(tx, sweep, account).await?;
-    success::record(tx, sweep, at).await?;
+    let successful = success::record(tx, sweep, at).await?;
     retained_history::record_terminal(tx, sweep, at).await?;
-    authorities::stage(tx, sweep).await?;
-    authorities::misses(tx, sweep, at).await?;
-    authorities::member_misses(tx, sweep).await?;
+    if !successful {
+        return Ok(ChangeStats::default());
+    }
+    let roster = authorities::stage(tx, sweep).await?;
+    if !roster.permits_retirement() {
+        return Ok(ChangeStats::default());
+    }
+    authorities::misses(tx, &roster, sweep).await?;
+    authorities::member_misses(tx, &roster, sweep).await?;
     scope_member_deletion(tx, sweep, account, at).await?;
-    if !deletion::stage(tx, sweep, account).await? {
+    if !deletion::stage(tx, sweep, account, &roster).await? {
         sqlx::query("DROP TABLE inventory_complete_authorities,inventory_retire_keys,inventory_retire_sources")
             .execute(&mut **tx).await?;
         return Ok(ChangeStats::default());

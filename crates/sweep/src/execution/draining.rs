@@ -80,6 +80,11 @@ pub(super) async fn drain_work(
     }
     let slice_exhausted = slice_exhausted.load(std::sync::atomic::Ordering::Relaxed);
     apply_persisted_summary(context.store, sweep, &mut summary, slice_exhausted).await?;
+    let census = context.child_scope_census.lock()
+        .map_err(|_| SweepError::Operation("child scope census lock poisoned"))?;
+    for scope in census.iter() {
+        summary.child_scope_census.record_scope(scope)?;
+    }
     Ok(summary)
 }
 
@@ -280,9 +285,12 @@ struct Admitted {
 
 pub(super) fn add_writes(
     summary: &mut SweepSummary,
-    other: SweepSummary,
+    mut other: SweepSummary,
 ) -> Result<(), SweepError> {
-    add_resource_writes(summary, other.resource_writes)
+    summary.child_scope_census.merge(&other.child_scope_census)?;
+    add_resource_writes(summary, other.resource_writes)?;
+    summary.enabled_regions.append(&mut other.enabled_regions);
+    Ok(())
 }
 
 pub(super) fn add_resource_writes(

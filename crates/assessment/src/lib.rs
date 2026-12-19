@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 #![cfg_attr(kani, feature(ascii_char))]
+#[cfg(test)]
+extern crate self as inventory_assessment;
 
 pub mod cloud;
 pub use cloud::*;
@@ -25,6 +27,8 @@ pub mod finance {
     pub mod bedrock_spend;
     pub mod bill;
     pub mod cur_attribution;
+    pub mod account_allocation;
+    pub mod b27;
     pub mod charge_category;
     pub mod commitment_charge;
     pub mod commitment_utilization;
@@ -36,6 +40,8 @@ pub mod finance {
     pub mod discount_allocation;
     pub mod gpu_sagemaker_spend;
     pub mod region_allocation;
+    pub mod cost_trend;
+    pub mod annualized_cost;
     pub mod resource_identity;
     pub mod usage_estimate;
 }
@@ -79,8 +85,13 @@ pub mod maps {
     pub mod path;
     pub mod path_report;
     pub mod layout;
+    pub mod mermaid;
+    pub mod serverless;
     pub mod scene;
     pub mod svg;
+    pub mod png;
+    pub mod organization;
+    pub mod ownership;
 }
 pub mod ops {
     pub mod calendar;
@@ -123,6 +134,7 @@ pub mod prices {
     pub mod rate;
 }
 pub mod query {
+    pub mod library;
     pub mod q01;
     pub mod q02;
     pub mod q03;

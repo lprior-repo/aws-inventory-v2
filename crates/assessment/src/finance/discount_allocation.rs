@@ -6,8 +6,12 @@ use crate::prices::p01::Money;
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
+mod target_decision;
 mod decision;
 
+pub use decision::{AllocationScope, ExportCompleteness, UnallocatedReason};
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AllocatedChargeGroup {
     row_number: usize,
@@ -24,26 +28,19 @@ impl AllocatedChargeGroup {
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiscountAllocationProvenance {
     DeclaredCurLinkage,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AllocationScope {
-    ProvidedRowsOnly,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExportCompleteness {
-    Unknown,
-}
-
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiscountQualification {
     EligibleLinkedUsage,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiscountAllocation {
     source_row_number: usize,
@@ -85,12 +82,16 @@ impl DiscountAllocation {
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeclaredDiscountOutcome {
     Allocated(DiscountAllocation),
     Unallocated {
         source_row_number: usize,
         amount: Money,
+        reason: UnallocatedReason,
+        scope: AllocationScope,
+        export_completeness: ExportCompleteness,
     },
 }
 
@@ -105,26 +106,32 @@ impl DeclaredDiscountAllocations {
     }
 }
 
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct LinkageKey<'data> {
     payer_account: &'data str,
-    usage_account: &'data str,
+    usage_account: Option<&'data str>,
     region: &'data str,
     service: &'data str,
     usage: &'data str,
     period: &'data str,
+    usage_start: &'data str,
+    usage_end: &'data str,
     resource_id: &'data str,
 }
 
 impl<'data> LinkageKey<'data> {
     fn from_line(line: &Cur2Line<'data>) -> Option<Self> {
+        let usage_account = line.normalized().usage_account()?;
         Some(Self {
             payer_account: line.normalized().payer_account(),
-            usage_account: line.normalized().usage_account(),
+            usage_account: Some(usage_account),
             region: line.normalized().region(),
             service: line.normalized().service(),
             usage: line.normalized().usage(),
             period: line.normalized().period(),
+            usage_start: line.usage_interval().start(),
+            usage_end: line.usage_interval().end(),
             resource_id: line.resource_id()?,
         })
     }
@@ -173,13 +180,23 @@ pub enum DiscountAllocationError {
     #[error("eligible usage row {row_number} is missing allocation capacity")]
     MissingUsageCapacity { row_number: usize },
     #[error(
-        "discount row {row_number} has no remaining eligible usage capacity; {remainder:?} remains unallocated"
+        "discount row {row_number} has no remaining eligible usage capacity in provided rows only (export completeness unknown); {remainder:?} remains unallocated"
     )]
-    NoRemainingEligibleCapacity { row_number: usize, remainder: Money },
+    NoRemainingEligibleCapacity {
+        row_number: usize,
+        remainder: Money,
+        scope: AllocationScope,
+        export_completeness: ExportCompleteness,
+    },
     #[error(
-        "discount row {row_number} has no eligible linked usage; {remainder:?} remains unallocated"
+        "discount row {row_number} has no eligible linked usage in provided rows only (export completeness unknown); {remainder:?} remains unallocated"
     )]
-    NoEligibleTarget { row_number: usize, remainder: Money },
+    NoEligibleTarget {
+        row_number: usize,
+        remainder: Money,
+        scope: AllocationScope,
+        export_completeness: ExportCompleteness,
+    },
 }
 
 pub fn allocate_discount(
@@ -257,26 +274,37 @@ fn validate_linked_usage_currency(
 fn allocate_linked_usage(
     discount: &Cur2Line<'_>,
     targets: &[Cur2Line<'_>],
-    mut capacities: Option<&mut HashMap<usize, i128>>,
+    capacities: Option<&mut HashMap<usize, i128>>,
 ) -> Result<DiscountAllocation, DiscountAllocationError> {
     let amount = discount.amount();
     let currency = amount.currency();
     let plan = plan_linked_usage(discount, targets, capacities.as_deref())?;
-    if let Err(remainder) =
-        decision::require_eligible_target(plan.has_eligible_target, plan.remainder)
-    {
-        return Err(DiscountAllocationError::NoEligibleTarget {
-            row_number: discount.row_number(),
-            remainder: Money::new(remainder, currency),
+    if let Some(decision) = target_decision::classify_unallocated_target(
+        discount.row_number(),
+        plan.has_eligible_target,
+        plan.has_remaining_capacity,
+        capacities.is_some(),
+        plan.remainder,
+    ) {
+        let remainder = Money::new(decision.amount, currency);
+        return Err(match decision.reason {
+            UnallocatedReason::NoEligibleTarget => DiscountAllocationError::NoEligibleTarget {
+                row_number: decision.source_row_number,
+                remainder,
+                scope: decision.scope,
+                export_completeness: decision.export_completeness,
+            },
+            UnallocatedReason::NoRemainingEligibleCapacity => {
+                DiscountAllocationError::NoRemainingEligibleCapacity {
+                    row_number: decision.source_row_number,
+                    remainder,
+                    scope: decision.scope,
+                    export_completeness: decision.export_completeness,
+                }
+            }
         });
     }
-    if capacities.is_some() && plan.has_eligible_target && !plan.has_remaining_capacity {
-        return Err(DiscountAllocationError::NoRemainingEligibleCapacity {
-            row_number: discount.row_number(),
-            remainder: Money::new(plan.remainder, currency),
-        });
-    }
-    if let Some(remaining_capacity) = capacities.as_deref_mut() {
+    if let Some(remaining_capacity) = capacities {
         update_usage_capacities(remaining_capacity, &plan.allocations)?;
     }
     Ok(DiscountAllocation {
@@ -295,6 +323,31 @@ struct UsageAllocationPlan {
     remainder: i128,
     has_eligible_target: bool,
     has_remaining_capacity: bool,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == DeclaredDiscountOutcome::Unallocated {
+        source_row_number,
+        amount,
+        reason,
+        scope: AllocationScope::ProvidedRowsOnly,
+        export_completeness: ExportCompleteness::Unknown,
+    },
+))]
+fn publish_unallocated(
+    source_row_number: usize,
+    amount: Money,
+    reason: UnallocatedReason,
+) -> DeclaredDiscountOutcome {
+    let decision = target_decision::unallocated_decision(source_row_number, amount.scaled_units(), reason);
+    DeclaredDiscountOutcome::Unallocated {
+        source_row_number: decision.source_row_number,
+        amount: Money::new(decision.amount, amount.currency()),
+        reason: decision.reason,
+        scope: decision.scope,
+        export_completeness: decision.export_completeness,
+    }
 }
 
 fn plan_linked_usage(
@@ -316,14 +369,13 @@ fn plan_linked_usage(
             )?,
             None => usage.amount().scaled_units(),
         };
-        let linked = decision::linked_cur_rows(discount, usage);
-        let eligible = classify_cur_line(usage).category() == ChargeCategory::Usage;
-        has_eligible_target |= linked && eligible;
-        has_remaining_capacity |= capacity > 0 && linked && eligible;
-        let allocated = decision::allocate_for_target(remainder, capacity, linked, eligible);
+        let eligible = decision::eligible_linked_usage(discount, usage);
+        has_eligible_target |= eligible.is_some();
+        has_remaining_capacity |=
+            target_decision::has_remaining_eligible_capacity(eligible, capacity);
+        let allocated = target_decision::allocate_for_target(remainder, capacity, eligible);
         if allocated != 0 {
-            remainder = remainder
-                .checked_sub(allocated)
+            remainder = target_decision::remaining_after_allocation(remainder, allocated)
                 .ok_or(DiscountAllocationError::RemainderOverflow)?;
             allocations
                 .try_reserve(1)
@@ -361,19 +413,24 @@ pub fn allocate_declared_discounts(
             Some(&mut capacities),
         ) {
             Ok(allocation) => outcomes.push(DeclaredDiscountOutcome::Allocated(allocation)),
-            Err(
-                DiscountAllocationError::NoEligibleTarget {
-                    row_number,
-                    remainder,
-                }
-                | DiscountAllocationError::NoRemainingEligibleCapacity {
-                    row_number,
-                    remainder,
-                },
-            ) => outcomes.push(DeclaredDiscountOutcome::Unallocated {
-                source_row_number: row_number,
-                amount: remainder,
-            }),
+            Err(DiscountAllocationError::NoEligibleTarget {
+                row_number,
+                remainder,
+                ..
+            }) => outcomes.push(publish_unallocated(
+                row_number,
+                remainder,
+                UnallocatedReason::NoEligibleTarget,
+            )),
+            Err(DiscountAllocationError::NoRemainingEligibleCapacity {
+                row_number,
+                remainder,
+                ..
+            }) => outcomes.push(publish_unallocated(
+                row_number,
+                remainder,
+                UnallocatedReason::NoRemainingEligibleCapacity,
+            )),
             Err(error) => return Err(error),
         }
     }
@@ -437,7 +494,8 @@ fn index_eligible_usage<'data>(
         .map_err(|_| DiscountAllocationError::AllocationFailure)?;
     for row in rows {
         let is_eligible = classify_cur_line(row).category() == ChargeCategory::Usage
-            && row.amount().scaled_units() > 0;
+            && row.amount().scaled_units() > 0
+            && row.usage_amount().scaled_units() > 0;
         let Some(key) = is_eligible.then(|| LinkageKey::from_line(row)).flatten() else {
             continue;
         };
@@ -490,7 +548,7 @@ fn validate_unique_rows(rows: &[Cur2Line<'_>]) -> Result<(), DiscountAllocationE
 mod tests {
     use super::{
         AllocationScope, DeclaredCurRows, DeclaredDiscountOutcome, DiscountAllocationError,
-        DiscountAllocationProvenance, DiscountQualification, ExportCompleteness,
+        DiscountAllocationProvenance, DiscountQualification, ExportCompleteness, UnallocatedReason,
         allocate_declared_discounts, allocate_discount,
     };
     use crate::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow};
@@ -519,6 +577,7 @@ mod tests {
             amount: Some(amount),
             currency: Some(currency),
             resource_id,
+            bedrock_model: None,
         }
     }
 
@@ -526,6 +585,42 @@ mod tests {
         rows: &[Cur2ExportRow<'a>],
     ) -> Result<DeclaredCurRows<'a>, DiscountAllocationError> {
         DeclaredCurRows::from_rows(rows)
+    }
+
+    #[test]
+    fn missing_usage_accounts_never_link_and_keep_discount_unallocated() {
+        let discount = Cur2ExportRow {
+            usage_account: None,
+            ..row(12, "Discount", "-5.00", "USD", Some("i-1"))
+        };
+        let usage = Cur2ExportRow {
+            usage_account: None,
+            ..row(13, "Usage", "10.00", "USD", Some("i-1"))
+        };
+        let rows = [discount, usage];
+        let declared_rows = declared(&rows).expect("missing usage accounts remain valid CUR rows");
+        assert_eq!(
+            allocate_discount(12, &declared_rows),
+            Err(DiscountAllocationError::NoEligibleTarget {
+                row_number: 12,
+                remainder: crate::prices::p01::Money::new(-50_000_000_000, Currency::USD),
+                scope: AllocationScope::ProvidedRowsOnly,
+                export_completeness: ExportCompleteness::Unknown,
+            }),
+        );
+        let outcomes = allocate_declared_discounts(&declared_rows)
+            .expect("consumer records unlinked discount as unallocated");
+        assert!(matches!(
+            outcomes.outcomes().first(),
+            Some(DeclaredDiscountOutcome::Unallocated {
+                source_row_number: 12,
+                amount,
+                reason: UnallocatedReason::NoEligibleTarget,
+                scope: AllocationScope::ProvidedRowsOnly,
+                export_completeness: ExportCompleteness::Unknown,
+            }) if amount.scaled_units() == -50_000_000_000
+                && amount.currency() == Currency::USD
+        ));
     }
 
     #[test]
@@ -582,6 +677,8 @@ mod tests {
             Err(DiscountAllocationError::NoEligibleTarget {
                 row_number: 20,
                 remainder: crate::prices::p01::Money::new(-100_000_000_000, Currency::USD),
+                scope: AllocationScope::ProvidedRowsOnly,
+                export_completeness: ExportCompleteness::Unknown,
             }),
         );
         let consumer = allocate_declared_discounts(&declared_rows)
@@ -592,6 +689,9 @@ mod tests {
             Some(DeclaredDiscountOutcome::Unallocated {
                 source_row_number: 20,
                 amount,
+                reason: UnallocatedReason::NoEligibleTarget,
+                scope: AllocationScope::ProvidedRowsOnly,
+                export_completeness: ExportCompleteness::Unknown,
             }) if amount.scaled_units() == -100_000_000_000 && amount.currency() == Currency::USD
         ));
     }
@@ -629,6 +729,9 @@ mod tests {
             Some(DeclaredDiscountOutcome::Unallocated {
                 source_row_number: 72,
                 amount,
+                reason: UnallocatedReason::NoRemainingEligibleCapacity,
+                scope: AllocationScope::ProvidedRowsOnly,
+                export_completeness: ExportCompleteness::Unknown,
             }) if amount.scaled_units() == -20_000_000_000
                 && amount.currency() == Currency::USD
         ));
@@ -658,6 +761,9 @@ mod tests {
             Some(DeclaredDiscountOutcome::Unallocated {
                 source_row_number: 72,
                 amount,
+                reason: UnallocatedReason::NoRemainingEligibleCapacity,
+                scope: AllocationScope::ProvidedRowsOnly,
+                export_completeness: ExportCompleteness::Unknown,
             }) if amount.scaled_units() == -20_000_000_000
         ));
     }
@@ -673,6 +779,8 @@ mod tests {
             Err(DiscountAllocationError::NoEligibleTarget {
                 row_number: 30,
                 remainder: crate::prices::p01::Money::new(-110_000_000_000, Currency::USD),
+                scope: AllocationScope::ProvidedRowsOnly,
+                export_completeness: ExportCompleteness::Unknown,
             }),
         );
         assert_eq!(
@@ -693,6 +801,8 @@ mod tests {
             Err(DiscountAllocationError::NoEligibleTarget {
                 row_number: 30,
                 remainder: crate::prices::p01::Money::new(-110_000_000_000, Currency::USD),
+                scope: AllocationScope::ProvidedRowsOnly,
+                export_completeness: ExportCompleteness::Unknown,
             }),
         );
     }

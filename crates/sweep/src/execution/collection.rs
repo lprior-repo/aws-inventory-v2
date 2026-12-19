@@ -75,7 +75,9 @@ impl StandaloneTransport {
         config.validate()?;
         let dispatch = inventory_sdk_runtime::dispatch::Gate::new();
         let mut http_options = transport_options(&config, connect_timeout).await?;
-        http_options.upstream = dispatch.pressure().filter(|_| config.endpoint.is_none());
+        http_options.upstream = dispatch.pressure().filter(|_| {
+            config.endpoint.is_none() && config.regional_emulators.is_none()
+        });
         let http_client = shared_http_client(http_options).map_err(SweepError::Api)?;
         Ok(Self {
             config,
@@ -156,15 +158,47 @@ impl Resources {
             Some(executor) => executor,
             None => ApiExecutor::new(settings)?.with_hedging(),
         };
-        let home = RegionId::parse(credentials.region())
-            .map_err(|_| SweepError::InvalidConfig("profile region is invalid"))?;
-        let endpoint_url = config.endpoint_override()?.map(str::to_owned);
+        let home = match config.regional_emulators.as_ref() {
+            Some(routes) => RegionId::parse(routes.home_region())
+                .map_err(|_| SweepError::InvalidConfig("regional emulator home region is invalid"))?,
+            None => RegionId::parse(credentials.region())
+                .map_err(|_| SweepError::InvalidConfig("profile region is invalid"))?,
+        };
+        let endpoint_url = match config.regional_emulators.as_ref() {
+            Some(routes) => Some(
+                routes
+                    .home_emulator()
+                    .map_err(SweepError::InvalidConfig)?
+                    .endpoint()
+                    .to_owned(),
+            ),
+            None => config.endpoint_override()?.map(str::to_owned),
+        };
+        let regional_call_scopes = config
+            .regional_emulators
+            .as_ref()
+            .map(|routes| {
+                routes
+                    .all()
+                    .map(|(region, route)| inventory_sdk_runtime::RegionalCallScope {
+                        region: region.to_owned(),
+                        endpoint_url: route.endpoint().to_owned(),
+                        credentials_provider: route.credentials_provider(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let statistics_baseline = statistics.snapshot();
         let context = Context::new(
             ContextOptions {
-                region: aws_types::region::Region::new(credentials.region().to_owned()),
+                region: aws_types::region::Region::new(home.as_str().to_owned()),
                 endpoint_url,
-                credentials_provider: credentials.credentials_provider(),
+                credentials_provider: config
+                    .regional_emulators
+                    .as_ref()
+                    .map(|routes| routes.credentials_provider())
+                    .unwrap_or_else(|| credentials.credentials_provider()),
+                regional_call_scopes,
                 timeout: REQUEST_DEADLINE,
 
                 max_body_bytes,
@@ -227,6 +261,21 @@ impl Resources {
                 connections_closed: current
                     .connections_closed
                     .saturating_sub(self.statistics_baseline.connections_closed),
+                capacity_evictions: current
+                    .capacity_evictions
+                    .saturating_sub(self.statistics_baseline.capacity_evictions),
+                idle_gaps: current
+                    .idle_gaps
+                    .saturating_sub(self.statistics_baseline.idle_gaps),
+                idle_gap_p99_ns: current.idle_gap_p99_ns,
+                idle_gap_max_ns: current.idle_gap_max_ns,
+                idle_gaps_over_timeout: current
+                    .idle_gaps_over_timeout
+                    .saturating_sub(self.statistics_baseline.idle_gaps_over_timeout),
+                idle_gap_reconnects: current
+                    .idle_gap_reconnects
+                    .saturating_sub(self.statistics_baseline.idle_gap_reconnects),
+                idle_gap_reconnect_rate_ppm: current.idle_gap_reconnect_rate_ppm,
                 requests_reused: current
                     .requests_reused
                     .saturating_sub(self.statistics_baseline.requests_reused),
@@ -242,6 +291,15 @@ impl Resources {
                 tcp_deadlines: current
                     .tcp_deadlines
                     .saturating_sub(self.statistics_baseline.tcp_deadlines),
+                dns_ns: current
+                    .dns_ns
+                    .saturating_sub(self.statistics_baseline.dns_ns),
+                tcp_ns: current
+                    .tcp_ns
+                    .saturating_sub(self.statistics_baseline.tcp_ns),
+                tls_ns: current
+                    .tls_ns
+                    .saturating_sub(self.statistics_baseline.tls_ns),
                 tls_deadlines: current
                     .tls_deadlines
                     .saturating_sub(self.statistics_baseline.tls_deadlines),
@@ -253,9 +311,19 @@ impl Resources {
                     .saturating_sub(self.statistics_baseline.connection_admission_wait_ns),
                 handshake_p99_ns: current.handshake_p99_ns,
                 handshake_max_ns: current.handshake_max_ns,
+                dns_p99_ns: current.dns_p99_ns,
+                dns_max_ns: current.dns_max_ns,
+                tcp_p99_ns: current.tcp_p99_ns,
+                tcp_max_ns: current.tcp_max_ns,
+                tls_p99_ns: current.tls_p99_ns,
+                tls_max_ns: current.tls_max_ns,
                 http2_requests: current
                     .http2_requests
                     .saturating_sub(self.statistics_baseline.http2_requests),
+                endpoint_phase_histograms: crate::metrics::endpoint_phase_delta(
+                    &current.endpoint_phase_histograms,
+                    &self.statistics_baseline.endpoint_phase_histograms,
+                ),
                 hosts: current.hosts.saturating_sub(self.statistics_baseline.hosts),
             }
         });
@@ -305,6 +373,7 @@ fn context<'a, 'catalog, C: CredentialSource, S: InventoryStore>(
         lease_ms: resources.lease_ms,
         endpoints: discovery::EndpointCache::default(),
         consumers: consumers.into(),
+        child_scope_census: Default::default(),
         bulk_lambda: None,
         lambda_versions: None,
         evidence: evidence::Evidence::default(),
@@ -323,6 +392,10 @@ async fn seed_and_drain(
 ) -> Result<SweepSummary, SweepError> {
     let started = Instant::now();
     let regions = discover.await?;
+    let enabled_regions = regions.iter().filter_map(|region| match region {
+        Region::Global => None,
+        Region::Regional(region) => Some(region.as_str().to_owned()),
+    }).collect::<std::collections::BTreeSet<_>>();
     let roots = seed_enumerations(context, sweep, &regions, |hosts| {
         drop(inventory_sdk_runtime::prefetch_dns(hosts));
     })
@@ -344,7 +417,8 @@ async fn seed_and_drain(
         None => SliceBudget::unbounded(),
     };
     let started = Instant::now();
-    let summary = drain_work(context, sweep, budget).await;
+    let mut summary = drain_work(context, sweep, budget).await?;
+    summary.enabled_regions = enabled_regions;
     metrics.drain_ms = elapsed_ms(started);
-    summary
+    Ok(summary)
 }

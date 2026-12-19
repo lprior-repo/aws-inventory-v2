@@ -4,7 +4,7 @@ mod coverage_status;
 mod failures;
 mod snapshot;
 use crate::{HarnessError, postgres::TestDatabase};
-pub use coverage::Coverage;
+pub use coverage::{Coverage, SweepCoverageInput};
 pub(super) use coverage_status::Selection;
 pub use failures::failed_operations;
 pub use snapshot::capture_baseline;
@@ -607,6 +607,7 @@ pub(super) async fn counts_with_report(
                     work,
                     keys.map_or(&empty, |keys| &keys.required),
                     selection,
+                    "us-east-1",
                 )
                 .await
         },

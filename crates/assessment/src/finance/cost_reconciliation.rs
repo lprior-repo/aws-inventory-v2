@@ -600,7 +600,7 @@ fn line_matches_scope(line: &Cur2Line<'_>, scope: ComparisonScope<'_>) -> bool {
     let normalized = line.normalized();
     let period = normalized.billing_period();
     normalized.payer_account() == scope.payer_account
-        && normalized.usage_account() == scope.usage_account
+        && normalized.usage_account() == Some(scope.usage_account)
         && period.year() == scope.period.year
         && period.month() == scope.period.month
 }

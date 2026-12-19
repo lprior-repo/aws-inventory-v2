@@ -9,7 +9,7 @@ mod proofaiq03;
 use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
-use types::{MAX_WORK_BYTES, MAX_WORK_CELLS};
+pub use types::{MAX_WORK_BYTES, MAX_WORK_CELLS};
 
 pub use compile::{
     compile_read_plan, compile_read_plan_template, parse_read_ast, AstLimits,

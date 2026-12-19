@@ -88,6 +88,9 @@ impl Proxy {
     pub fn snapshot(&self) -> Result<Snapshot, ProxyError> {
         self.state.snapshot()
     }
+    pub fn snapshot_handle(&self) -> super::state::SnapshotHandle {
+        self.state.observer()
+    }
 
     pub async fn refuse(&self) -> Result<(), ProxyError> {
         control(&self.commands, Control::Refuse).await

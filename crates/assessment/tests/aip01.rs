@@ -235,7 +235,7 @@ fn cur_rows_preserve_exact_currency_and_reject_overflow_after_success()
     let oversized_amount = "0".repeat(MAX_DECIMAL_BYTES + 1);
     let oversized = RawCurLine {
         payer_account: "111122223333",
-        usage_account: "444455556666",
+        usage_account: Some("444455556666"),
         region: "us-east-1",
         service: "EC2",
         usage: "BoxUsage",
@@ -265,7 +265,7 @@ fn cur_rows_preserve_exact_currency_and_reject_overflow_after_success()
 
     let left = RawCurLine {
         payer_account: "111122223333",
-        usage_account: "444455556666",
+        usage_account: Some("444455556666"),
         region: "us-east-1",
         service: "EC2",
         usage: "BoxUsage",

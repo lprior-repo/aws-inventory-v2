@@ -251,6 +251,7 @@ impl<'a, 'catalog> PgRunner<'a, 'catalog> {
             resume: false,
             endpoint: self.options.endpoint.clone(),
             ca_bundle: self.options.ca_bundle.clone(),
+            regional_emulators: None,
             idle_timeout: None,
             pool_idle_per_host: None,
             slice_timeout_secs: None,

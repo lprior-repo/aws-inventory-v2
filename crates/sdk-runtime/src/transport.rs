@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::fmt;
 use std::future::{Future, poll_fn};
 use std::io;
@@ -26,7 +26,7 @@ use hyper::rt::{Read, ReadBufCursor, Write};
 use hyper_rustls::HttpsConnectorBuilder;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::{Connected, Connection};
-use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use hyper_util::rt::{TokioIo, TokioTimer};
 use inventory_engine::limiter::ApiError;
 use rustls::RootCertStore;
 use rustls_pki_types::{CertificateDer, pem::PemObject};
@@ -60,7 +60,8 @@ pub const IDLE_TIMEOUT_RANGE: std::ops::RangeInclusive<Duration> =
     Duration::from_millis(1)..=Duration::from_secs(90);
 static NEXT_CONNECTION_ID: AtomicU64 = AtomicU64::new(1);
 
-mod deadline;
+pub(crate) mod deadline;
+
 mod demand;
 mod dial;
 mod dns;
@@ -106,6 +107,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         Err(poisoned) => poisoned.into_inner(),
     }
 }
+
+
 fn origin_key(uri: &Uri) -> Option<Box<str>> {
     let scheme = uri.scheme_str()?;
     let authority = uri.authority()?.as_str();
@@ -184,7 +187,10 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
     validate_client_options(&options)?;
     let tls_config = tls_config(&options)?;
     let telemetry = Arc::new(SocketTelemetry::default());
-    let idle = Arc::new(IdleRegistry::new(options.max_connections));
+    let idle = Arc::new(IdleRegistry::new(
+        options.max_connections,
+        Arc::downgrade(&telemetry),
+    ));
     let factory = Arc::new(ClientFactory {
         shared: OnceLock::new(),
         tls_config,
@@ -229,7 +235,18 @@ struct ClientFactory {
 
 impl ClientFactory {
     fn build(&self, eviction: Option<(Weak<IdleRegistry>, Arc<PoolGeneration>)>) -> HyperClient {
-        let (idle, pool) = eviction.unzip();
+        let (idle, pool) = eviction.map_or_else(
+            || (None, None),
+            |(idle, pool)| (Some(idle), Some(pool)),
+        );
+        self.build_with_dials(idle, pool, self.dials.as_ref().map(Arc::clone))
+    }
+    fn build_with_dials(
+        &self,
+        idle: Option<Weak<IdleRegistry>>,
+        pool: Option<Arc<PoolGeneration>>,
+        dials: Option<Arc<dial::DialGate>>,
+    ) -> HyperClient {
         let mut inner = HyperTcpConnector::new_with_resolver(self.dns.clone());
         inner.set_nodelay(true);
         inner.enforce_http(false);
@@ -237,7 +254,7 @@ impl ClientFactory {
         inner.set_tcp_user_timeout(Some(TCP_USER_TIMEOUT));
         let tcp = LimitedTcpConnector {
             inner,
-            dials: self.dials.as_ref().map(Arc::clone),
+            dials: dials.as_ref().map(Arc::clone),
             telemetry: Arc::clone(&self.telemetry),
             idle: idle.clone(),
             pool: pool.clone(),
@@ -251,7 +268,7 @@ impl ClientFactory {
         let connector = MetadataConnector {
             inner: connector,
             permits: self.permits.as_ref().map(Arc::clone),
-            dials: self.dials.as_ref().map(Arc::clone),
+            dials: dials.as_ref().map(Arc::clone),
             idle: idle.unwrap_or_default(),
             pool,
             connect_timeout: self.connect_timeout,
@@ -259,7 +276,7 @@ impl ClientFactory {
             origins: Arc::clone(&self.origins),
             telemetry: Arc::clone(&self.telemetry),
         };
-        Client::builder(TokioExecutor::new())
+        Client::builder(hyper_util::rt::TokioExecutor::new())
             .timer(TokioTimer::new())
             .pool_timer(TokioTimer::new())
             .pool_idle_timeout(self.pool_idle_timeout)
@@ -385,7 +402,8 @@ impl HttpConnector for SdkConnector {
     fn call(&self, request: HttpRequest) -> HttpConnectorFuture {
         let factory = Arc::clone(&self.factory);
         let telemetry = Arc::clone(&self.telemetry);
-        let idle = factory.permits.as_ref().map(|_| Arc::clone(&self.idle));
+        let idle = Arc::clone(&self.idle);
+        let shared = factory.permits.is_none();
         HttpConnectorFuture::new(async move {
             if let Some(stats) = request.extension::<SharedStatistics>() {
                 stats.track_socket_telemetry(&telemetry);
@@ -400,17 +418,21 @@ impl HttpConnector for SdkConnector {
                     None,
                 )
             };
-            let (client, activity) = if let Some(idle) = idle {
-                let mut storage = [0; 320];
-                let host = request_origin(uri, &mut storage).ok_or_else(missing_origin)?;
-                let (client, activity) = idle.client_for_request(&host, &factory);
-                (std::borrow::Cow::Owned(client), Some(activity))
+            if uri.scheme().is_none() || uri.authority().is_none() {
+                return Err(missing_origin());
+            }
+            let mut storage = [0; 320];
+            let host = request_origin(uri, &mut storage).ok_or_else(missing_origin)?;
+            let (client, activity) = if shared {
+                (
+                    std::borrow::Cow::Borrowed(
+                        factory.shared.get_or_init(|| factory.build(None)),
+                    ),
+                    None,
+                )
             } else {
-                if uri.scheme().is_none() || uri.authority().is_none() {
-                    return Err(missing_origin());
-                }
-                let client = factory.shared.get_or_init(|| factory.build(None));
-                (std::borrow::Cow::Borrowed(client), None)
+                let (client, activity) = idle.client_for_scoped_request(&host, &factory);
+                (std::borrow::Cow::Owned(client), Some(activity))
             };
             wire::trim(request.headers_mut());
             request
@@ -418,11 +440,7 @@ impl HttpConnector for SdkConnector {
                 .entry(ACCEPT_ENCODING)
                 .or_insert(HeaderValue::from_static("gzip"));
             let response = client.request(request);
-            let response = if activity.is_none() {
-                demand::request(response).await
-            } else {
-                response.await
-            };
+            let response = demand::request(response).await;
             let mut response = response.map_err(|error| {
                 if let Some(activity) = &activity {
                     activity.finish();
@@ -532,8 +550,14 @@ impl HttpConnector for CappedConnector {
         self.stats.request_sent();
         let stats = self.stats.clone();
         let max_body_bytes = self.max_body_bytes;
+        let metric_scope = request
+            .extension::<Arc<crate::stats::TransportMetricScope>>()
+            .cloned();
         record_request_host(&stats, request.uri());
         request.add_extension(stats.clone());
+        if let Some(scope) = metric_scope.as_ref() {
+            request.add_extension(Arc::clone(scope));
+        }
         let inner = self.inner.call(request);
         HttpConnectorFuture::new(async move {
             let response = match inner.await {
@@ -546,7 +570,12 @@ impl HttpConnector for CappedConnector {
             let activity = response.extension::<Arc<RequestActivity>>().cloned();
             if let Some(info) = response.extension::<ConnInfo>() {
                 if !info.recorded.swap(true, Ordering::Relaxed) {
-                    stats.record_connection(&info.host, info.handshake_ns);
+                    stats.record_connection(
+                        &info.host,
+                        info.handshake_ns,
+                        info.phases,
+                        info.metric_scope.as_deref(),
+                    );
                 }
                 let usage = if info.served.swap(true, Ordering::Relaxed) {
                     ConnectionUsage::Reused

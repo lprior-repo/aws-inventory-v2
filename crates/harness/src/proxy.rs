@@ -14,13 +14,15 @@ mod session;
 #[cfg(test)]
 mod sim_tests;
 mod state;
+mod shared_admission;
 mod transport;
 mod validated;
 
 pub use config::{BodyStyle, Config, RateLimit, Rule, Schedule, ScopeFilter};
+pub use shared_admission::SharedAdmission;
 pub use lifecycle::{DrainReport, Proxy};
 pub use plan::{Decision, Fault, Probability, Scope, ScopeName};
-pub use state::{Counters, DecisionEntry, Snapshot};
+pub use state::{Counters, DecisionEntry, Snapshot, SnapshotHandle};
 
 use std::time::Duration;
 

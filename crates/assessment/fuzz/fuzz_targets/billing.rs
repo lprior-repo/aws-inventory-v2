@@ -4,6 +4,10 @@
 use inventory_assessment::finance::cur_line::{
     CurField, CurParseError, MAX_AMOUNT_BYTES, MAX_IDENTITY_BYTES, RawCurLine, parse_cur_line,
 };
+use inventory_assessment::finance::cur2_adapter::{
+    Cur2AdapterError, Cur2ExportRow, MAX_CUR2_AMOUNT_BYTES,
+    adapt_cur2_rows,
+};
 use inventory_assessment::prices::p01::{
     DecimalScaled, MAX_DECIMAL_BYTES, Money, PriceDate, PriceError, Rate, Unit, UsageQuantity,
     add_money, parse_decimal, price_quantity,
@@ -143,7 +147,7 @@ fuzz_target!(|input: &str| {
     period::check(input);
     let standard = RawCurLine {
         payer_account: "111122223333",
-        usage_account: "444455556666",
+        usage_account: Some("444455556666"),
         region: "us-east-1",
         service: "EC2",
         usage: "BoxUsage",

@@ -54,6 +54,7 @@ impl<'a> TieredCharge<'a> {
 pub struct TieredPrice<'a> {
     source: &'a PriceIndex,
     total: Money,
+    unit: Unit,
     charges: Vec<TieredCharge<'a>>,
 }
 
@@ -61,6 +62,7 @@ impl PartialEq for TieredPrice<'_> {
     fn eq(&self, other: &Self) -> bool {
         std::ptr::eq(self.source, other.source)
             && self.total == other.total
+            && self.unit == other.unit
             && self.charges == other.charges
     }
 }
@@ -74,6 +76,10 @@ impl<'a> TieredPrice<'a> {
 
     pub const fn total(&self) -> Money {
         self.total
+    }
+
+    pub const fn unit(&self) -> Unit {
+        self.unit
     }
 
     pub fn charges(&self) -> &[TieredCharge<'a>] {
@@ -92,6 +98,8 @@ pub enum TieredPriceError {
     MixedSources,
     #[error("resolved rates do not belong to the same SKU offer")]
     MixedOffers,
+    #[error("resolved rates have different normalized rate identities")]
+    MixedRateIdentities,
     #[error("resolved rates use different offer term types")]
     MixedTermTypes,
     #[error("resolved rates have different term attributes or applicability")]
@@ -125,16 +133,16 @@ pub fn price_tiered_usage<'a>(
     rates: &[ResolvedRate<'a>],
     quantity: UsageQuantity,
 ) -> Result<TieredPrice<'a>, TieredPriceError> {
-    let (source, currency, tiers) = collect_tiers(rates, quantity.unit())?;
+    let (source, currency, unit, tiers) = collect_tiers(rates, quantity.unit())?;
     validate_tier_sequence(&tiers)?;
     let (total, charges) = calculate_tiers(&tiers, quantity, currency.currency())?;
-    Ok(TieredPrice { source, total, charges })
+    Ok(TieredPrice { source, total, unit, charges })
 }
 
 fn collect_tiers<'a>(
     rates: &[ResolvedRate<'a>],
     usage_unit: Unit,
-) -> Result<(&'a PriceIndex, Money, Vec<Tier<'a>>), TieredPriceError> {
+) -> Result<(&'a PriceIndex, Money, Unit, Vec<Tier<'a>>), TieredPriceError> {
     if rates.is_empty() {
         return Err(TieredPriceError::Unpriced);
     }
@@ -170,7 +178,7 @@ fn collect_tiers<'a>(
             usage_unit,
         )?);
     }
-    Ok((first.source(), first_rate.amount(), tiers))
+    Ok((first.source(), first_rate.amount(), unit, tiers))
 }
 
 fn rate_positions(
@@ -259,7 +267,13 @@ fn validate_rate_identity(
         return Err(TieredPriceError::MixedSources);
     }
     if !std::ptr::eq(first.offer(), resolved.offer()) {
+        if rate.rate_code() != first_rate.rate_code() {
+            return Err(TieredPriceError::MixedRateIdentities);
+        }
         return Err(TieredPriceError::MixedOffers);
+    }
+    if rate.identity() != first_rate.identity() {
+        return Err(TieredPriceError::MixedRateIdentities);
     }
     if rate.term_type() != first_rate.term_type() {
         return Err(TieredPriceError::MixedTermTypes);

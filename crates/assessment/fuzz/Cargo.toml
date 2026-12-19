@@ -53,6 +53,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "cur2_manifest"
+path = "fuzz_targets/billing/cur2_manifest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "calendar"
 path = "fuzz_targets/calendar.rs"
 test = false

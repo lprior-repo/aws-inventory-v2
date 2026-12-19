@@ -9,94 +9,32 @@ pub use super::{RequiredField, UsageInterval};
 #[cfg(inventory_verus)]
 use super::{
     MAX_CUR2_IDENTITY_BYTES, account_id_valid, decision::present_text, normalized_account_fault,
+    optional_account_id_valid,
 };
-use crate::finance::cur_line::{CurField, CurLine, CurParseError, RawCurLine, parse_cur_line};
-#[cfg(inventory_verus)]
-use crate::finance::cur_line::{normalized_result, valid_normalization};
-use crate::prices::p01::{Currency, DecimalScaled, PriceError, parse_decimal};
-#[cfg(inventory_verus)]
-use crate::prices::p01::{
-    MAX_DECIMAL_BYTES, decimal_result, decision::decimal, valid_decimal_text,
-};
-#[cfg(inventory_verus)]
-use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
-
-#[cfg_attr(inventory_verus, verus_verify)]
-struct AdmittedSource<'row, 'a> {
-    row: &'row Cur2ExportRow<'a>,
-    admitted: decision::AdmittedRow<'a>,
-    interval: UsageInterval<'a>,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-struct DecodeInputs<'a> {
-    period: &'a str,
-    usage_amount: DecimalScaled,
-    amount: Option<&'a str>,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-enum InputFault {
-    Value(RequiredField),
-    UsageAmount(PriceError),
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-enum DecodeFault {
-    Input(InputFault),
-    Normalization(CurParseError),
-    Account(CurField),
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-struct DecodedLine<'a> {
-    line: CurLine<'a>,
-    usage_amount: DecimalScaled,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-enum ReservationEvidence<'a> {
-    Absent,
-    Parsed(Option<ReservationArn<'a>>),
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-struct PendingReservation<'row, 'a> {
-    source: AdmittedSource<'row, 'a>,
-    decoded: DecodedLine<'a>,
-    arn: &'a str,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-enum Adaptation<'row, 'a> {
-    Published(Cur2Line<'a>),
-    Pending(PendingReservation<'row, 'a>),
-}
-
-type Inputs<'a> = Result<DecodeInputs<'a>, InputFault>;
-type Published<'a> = Result<Cur2Line<'a>, Cur2AdapterError>;
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::external_body)]
-pub(super) fn adapt<'a>(row: &Cur2ExportRow<'a>) -> Published<'a> {
-    let preparation = prepare_adaptation(row);
-    let result = match preparation {
-        Err(error) => Err(error),
-        Ok(Adaptation::Published(line)) => Ok(line),
-        Ok(Adaptation::Pending(pending)) => {
-            let arn = pending.arn;
-            let region = pending.decoded.line.region();
-            let service = pending.decoded.line.service();
-            let reservation = ReservationArn::parse(arn, region, service);
-            let result = publish_reservation(pending, reservation);
-            result
-        }
-    };
-    result
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::external_body)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    adaptation_matches(row, result),
+    admission_error(row).is_some() ==> result == Err(admission_error(row).unwrap()),
+    result.is_err() ==> error_row(result->Err_0) == Some(row.row_number),
+    valid_for_decoding(row) ==> result.is_ok(),
+    valid_for_decoding(row) && reservation_text(row).is_none()
+        ==> result.is_ok() && result->Ok_0 is Published,
+    match result {
+        Ok(Adaptation::Published(line)) => reservation_text(row).is_none()
+            && line.resource_projection() == admitted_input(row).resource_id
+            && line.row_number == row.row_number && line.line_item_type == present_text(row.line_item_type)
+            && line.interval == source_interval(row) && line.reservation_arn.is_none()
+            && (row.resource_id.is_none() ==> line.resource_projection().is_none())
+            && (admitted_input(row).resource_id.is_some() ==> line.resource_projection() == row.resource_id)
+            && preserves_decoded_values(row, line.normalized, line.usage_amount),
+            Ok(Adaptation::Pending(pending)) => reservation_text(row) == Some(pending.arn)
+                && pending.source.row == row
+                && pending.decoded.line.resource_projection() == admitted_input(row).resource_id
+                && pending.decoded.line.region_projection() == present_text(row.region)
+                && pending.decoded.line.service_projection() == present_text(row.service)
+            && preserves_decoded_values(row, pending.decoded.line, pending.decoded.usage_amount),
+        Err(_) => true,
+    },
+))]
 fn prepare_adaptation<'row, 'a>(
     row: &'row Cur2ExportRow<'a>,
 ) -> Result<Adaptation<'row, 'a>, Cur2AdapterError> {
@@ -174,6 +112,7 @@ fn publish_reservation<'a>(
 fn admit_for_publication<'row, 'a>(
     row: &'row Cur2ExportRow<'a>,
 ) -> Result<AdmittedSource<'row, 'a>, Cur2AdapterError> {
+    let bedrock_model = validate_product_model(row.row_number, row.bedrock_model)?;
     let admitted = match decision::admit_row(row) {
         Ok(admitted) => admitted,
         Err(AdmissionFault::Required(fault)) => {
@@ -198,6 +137,7 @@ fn admit_for_publication<'row, 'a>(
         row,
         admitted,
         interval,
+        bedrock_model,
     })
 }
 
@@ -259,7 +199,7 @@ fn decode_usage_amount(text: &str) -> Result<DecimalScaled, InputFault> {
         Ok(fields) => {
             let raw = raw_input(source.row, fields.period, fields.amount);
             valid_normalization(&raw) && account_id_valid(raw.payer_account)
-                && account_id_valid(raw.usage_account) ==> result.is_ok()
+                && optional_account_id_valid(raw.usage_account) ==> result.is_ok()
         },
         Err(_) => true,
     },
@@ -335,20 +275,17 @@ fn resource_ids_match(expected: Option<&str>, actual: Option<&str>) -> bool {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == publication_result(source.row, decoded, reservation),
-    result.is_err() ==> error_row(result->Err_0) == Some(source.row.row_number),
-    result.is_ok() ==> same_resource(admitted_input(source.row).resource_id, result->Ok_0.resource_projection()),
-    result.is_ok() ==> result->Ok_0.normalized == decoded.line && result->Ok_0.usage_amount == decoded.usage_amount,
-    decoded.line.resource_projection() == admitted_input(source.row).resource_id ==> (
-        result.is_ok() == reservation.accepted()
-        && result != Err(Cur2AdapterError::ResourceMismatch { row_number: source.row.row_number })
-        && (result.is_ok() ==> result->Ok_0.resource_projection() == admitted_input(source.row).resource_id)
-        && (result.is_ok() && source.row.resource_id.is_none() ==> result->Ok_0.resource_projection().is_none())
-        && (result.is_ok() && admitted_input(source.row).resource_id.is_some() ==>
-            result->Ok_0.resource_projection() == source.row.resource_id)
-    ),
-))]
+fn validate_product_model(
+    row_number: usize,
+    product_model: Option<&str>,
+) -> Result<Option<&str>, Cur2AdapterError> {
+    match product_model {
+        None | Some("") => Ok(None),
+        Some(value) if value.len() <= super::MAX_CUR2_IDENTITY_BYTES => Ok(Some(value)),
+        Some(_) => Err(Cur2AdapterError::InvalidProductModel { row_number }),
+    }
+}
+
 fn publish_cur2_line<'a>(
     source: &AdmittedSource<'_, 'a>,
     decoded: DecodedLine<'a>,
@@ -376,6 +313,7 @@ fn publish_cur2_line<'a>(
         interval: source.interval,
         usage_amount: decoded.usage_amount,
         normalized: decoded.line,
+        bedrock_model: source.bedrock_model,
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -422,7 +360,7 @@ fn prepare_raw<'a>(
     let row = source.row;
     RawCurLine {
         payer_account: present(row.payer_account),
-        usage_account: present(row.usage_account),
+        usage_account: row.usage_account,
         region: present(row.region),
         service: present(row.service),
         usage: present(row.usage),
@@ -584,7 +522,7 @@ verus! {
             && text::valid_billing_start(present_text(row.bill_billing_period_start_date))
             && text::interval_result(source_interval(row), present_text(row.line_item_type)).is_ok()
             && usage.len() <= MAX_DECIMAL_BYTES && decimal::valid(usage)
-            && account_id_valid(present_text(row.payer_account)) && account_id_valid(present_text(row.usage_account))
+            && account_id_valid(present_text(row.payer_account)) && optional_account_id_valid(row.usage_account)
             && (forall|period: &str, amount: Option<&str>| #[trigger] prepared_texts(row, period, amount)
                 ==> valid_normalization(&raw_input(row, period, amount)))
     }
@@ -640,13 +578,14 @@ verus! {
                 && self.interval == source_interval(self.row)
                 && (self.admitted.resource_id.is_some() ==> self.admitted.resource_id == self.row.resource_id)
                 && (self.row.resource_id.is_none() ==> self.admitted.resource_id.is_none())
+                && self.bedrock_model == product_model_projection(self.row.bedrock_model)
         }
     }
 
     spec fn raw_input<'a>(row: &Cur2ExportRow<'a>, period: &'a str, amount: Option<&'a str>) -> RawCurLine<'a> {
         RawCurLine {
             payer_account: present_text(row.payer_account),
-            usage_account: present_text(row.usage_account),
+            usage_account: row.usage_account,
             region: present_text(row.region),
             service: present_text(row.service),
             usage: present_text(row.usage),
@@ -712,6 +651,10 @@ verus! {
             interval: source_interval(row),
             usage_amount,
             normalized,
+            bedrock_model: match row.bedrock_model {
+                Some(model) if model@.len() > 0 => Some(model),
+                _ => None,
+            },
         }
     }
 
@@ -736,20 +679,39 @@ verus! {
             | Cur2AdapterError::InvalidAccount { row_number, .. }
             | Cur2AdapterError::InvalidReservation { row_number }
             | Cur2AdapterError::ResourceMismatch { row_number }
+            | Cur2AdapterError::InvalidProductModel { row_number }
             | Cur2AdapterError::Normalization { row_number, .. } => Some(row_number),
         }
     }
 
     spec fn admission_error(row: &Cur2ExportRow<'_>) -> Option<Cur2AdapterError> {
-        match decision::row_required_fault(row) {
-            Some(fault) => Some(Cur2AdapterError::InvalidRequiredField {
-                row_number: row.row_number, field: fault.field, state: fault.state,
-            }),
-            None if !decision::line_type_admitted(present_text(row.line_item_type)) =>
-                Some(Cur2AdapterError::InvalidValue {
-                    row_number: row.row_number, field: RequiredField::LineItemType,
+        if !product_model_valid(row.bedrock_model) {
+            Some(Cur2AdapterError::InvalidProductModel { row_number: row.row_number })
+        } else {
+            match decision::row_required_fault(row) {
+                Some(fault) => Some(Cur2AdapterError::InvalidRequiredField {
+                    row_number: row.row_number, field: fault.field, state: fault.state,
                 }),
-            None => None,
+                None if !decision::line_type_admitted(present_text(row.line_item_type)) =>
+                    Some(Cur2AdapterError::InvalidValue {
+                        row_number: row.row_number, field: RequiredField::LineItemType,
+                    }),
+                None => None,
+            }
+        }
+    }
+
+    spec fn product_model_valid(model: Option<&str>) -> bool {
+        match model {
+            None | Some("") => true,
+            Some(value) => value@.len() <= super::MAX_CUR2_IDENTITY_BYTES as int,
+        }
+    }
+
+    spec fn product_model_projection(model: Option<&str>) -> Option<&str> {
+        match model {
+            Some(value) if value@.len() > 0 => Some(value),
+            _ => None,
         }
     }
 }

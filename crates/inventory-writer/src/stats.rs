@@ -53,7 +53,8 @@ pub(crate) enum Kind {
 impl Kind {
     pub fn of(item: &inventory_engine::inventory::WorkCommit) -> Self {
         match item {
-            inventory_engine::inventory::WorkCommit::Page(_) => Self::Page,
+            inventory_engine::inventory::WorkCommit::Page(_)
+            | inventory_engine::inventory::WorkCommit::PageWithExpectedChildren { .. } => Self::Page,
             inventory_engine::inventory::WorkCommit::Finish(_) => Self::Finish,
         }
     }

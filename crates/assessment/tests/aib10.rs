@@ -1,7 +1,7 @@
 use inventory_assessment::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow};
 use inventory_assessment::finance::discount_allocation::{
     AllocationScope, DeclaredCurRows, DeclaredDiscountOutcome, DiscountAllocationError,
-    DiscountAllocationProvenance, DiscountQualification, ExportCompleteness,
+    DiscountAllocationProvenance, DiscountQualification, ExportCompleteness, UnallocatedReason,
     allocate_declared_discounts, allocate_discount,
 };
 use inventory_assessment::prices::p01::Currency;
@@ -29,6 +29,8 @@ fn cur2_row<'a>(
         amount: Some(amount),
         currency: Some(currency),
         resource_id,
+    
+bedrock_model: None,
     }
 }
 
@@ -58,8 +60,8 @@ fn public_consumer_allocates_discount_and_reports_only_declared_linkage() {
     );
     assert_eq!(result.allocations()[0].amount().currency(), Currency::USD);
     assert_eq!(
-        100_000_000_000 + result.allocations()[0].amount().scaled_units(),
-        90_000_000_000,
+        1_000_000_000_000 + result.allocations()[0].amount().scaled_units(),
+        900_000_000_000,
     );
     assert_eq!(result.remainder().scaled_units(), 0);
     assert_eq!(result.remainder().currency(), Currency::USD);
@@ -96,7 +98,7 @@ fn no_eligible_target_after_success_keeps_full_credit_visible() {
     let no_target_result = allocate(10, &no_target_rows);
     assert!(matches!(
         no_target_result,
-        Err(DiscountAllocationError::NoEligibleTarget { row_number: 10, remainder })
+        Err(DiscountAllocationError::NoEligibleTarget { row_number: 10, remainder, .. })
             if remainder.scaled_units() == -100_000_000_000 && remainder.currency() == Currency::USD
     ));
     let provided = DeclaredCurRows::from_rows(&no_target_rows).expect("declared rows are valid");
@@ -107,6 +109,9 @@ fn no_eligible_target_after_success_keeps_full_credit_visible() {
         Some(DeclaredDiscountOutcome::Unallocated {
             source_row_number: 10,
             amount,
+            reason: UnallocatedReason::NoEligibleTarget,
+            scope: AllocationScope::ProvidedRowsOnly,
+            export_completeness: ExportCompleteness::Unknown,
         }) if amount.scaled_units() == -100_000_000_000 && amount.currency() == Currency::USD
     ));
     let success_rows = [discount, linked_usage];
@@ -147,10 +152,10 @@ fn consumer_recovers_after_unallocated_discount_without_repeating_stale_allocati
     assert!(matches!(
         outcomes.outcomes().first(),
         Some(DeclaredDiscountOutcome::Allocated(allocation))
-            if allocation.source_row_number() == 18
+            if allocation.source_row_number() == 15
                 && allocation.allocations().first().is_some_and(|target| {
-                    target.row_number() == 19
-                        && target.amount().scaled_units() == -40_000_000_000
+                    target.row_number() == 16
+                        && target.amount().scaled_units() == -32_500_000_000
                 })
                 && allocation.remainder().scaled_units() == 0
     ));
@@ -159,9 +164,31 @@ fn consumer_recovers_after_unallocated_discount_without_repeating_stale_allocati
         Some(DeclaredDiscountOutcome::Unallocated {
             source_row_number: 17,
             amount,
+            reason: UnallocatedReason::NoEligibleTarget,
+            scope: AllocationScope::ProvidedRowsOnly,
+            export_completeness: ExportCompleteness::Unknown,
         }) if amount.scaled_units() == -20_000_000_000
             && amount.currency() == Currency::USD
     ));
+    let source_total = [-32_500_000_000i128, -20_000_000_000, -40_000_000_000]
+        .into_iter()
+        .sum::<i128>();
+    let outcome_total = outcomes
+        .outcomes()
+        .iter()
+        .map(|outcome| match outcome {
+            DeclaredDiscountOutcome::Allocated(allocation) => {
+                allocation
+                    .allocations()
+                    .iter()
+                    .map(|target| target.amount().scaled_units())
+                    .sum::<i128>()
+                    + allocation.remainder().scaled_units()
+            }
+            DeclaredDiscountOutcome::Unallocated { amount, .. } => amount.scaled_units(),
+        })
+        .sum::<i128>();
+    assert_eq!(outcome_total, source_total);
     assert!(matches!(
         outcomes.outcomes().get(2),
         Some(DeclaredDiscountOutcome::Allocated(allocation))
@@ -206,6 +233,25 @@ fn signed_credit_and_excess_discount_preserve_remainder_without_clamping() {
 }
 
 #[test]
+fn exact_capacity_discount_is_fully_allocated_with_zero_remainder() {
+    let discount = cur2_row(25, "Discount", "-100.00", "USD", Some("i-exact"));
+    let usage = cur2_row(26, "Usage", "100.00", "USD", Some("i-exact"));
+    let result = allocate(25, &[discount, usage]).expect("exact eligible capacity allocates");
+
+    assert_eq!(result.allocations().len(), 1);
+    assert_eq!(result.allocations()[0].row_number(), 26);
+    assert_eq!(
+        result.allocations()[0].amount().scaled_units(),
+        -1_000_000_000_000
+    );
+    assert_eq!(result.remainder().scaled_units(), 0);
+    assert_eq!(
+        1_000_000_000_000 + result.allocations()[0].amount().scaled_units(),
+        0,
+    );
+}
+
+#[test]
 fn source_substitution_and_missing_source_are_rejected() {
     let substituted_source = cur2_row(40, "Usage", "-3.25", "USD", Some("i-source"));
     assert_eq!(
@@ -219,7 +265,7 @@ fn source_substitution_and_missing_source_are_rejected() {
     ];
     assert!(matches!(
         allocate(42, &missing_both_resource_ids),
-        Err(DiscountAllocationError::NoEligibleTarget { row_number: 42, remainder })
+        Err(DiscountAllocationError::NoEligibleTarget { row_number: 42, remainder, .. })
             if remainder.scaled_units() == -32_500_000_000
     ));
 
@@ -322,11 +368,67 @@ fn independent_linkage_substitutions_and_missing_resource_ids_do_not_match() {
     );
 }
 
+#[test]
+fn different_usage_intervals_do_not_receive_linked_discount() {
+    let source = Cur2ExportRow {
+        usage_start: Some("2026-10-03T01:00:00Z"),
+        usage_end: Some("2026-10-03T02:00:00Z"),
+        ..cur2_row(72, "Discount", "-10.00", "USD", Some("i-source"))
+    };
+    let earlier_usage = cur2_row(73, "Usage", "100.00", "USD", Some("i-source"));
+    let later_usage = Cur2ExportRow {
+        usage_start: Some("2026-10-03T01:00:00Z"),
+        usage_end: Some("2026-10-03T02:00:00Z"),
+        ..cur2_row(74, "Usage", "100.00", "USD", Some("i-source"))
+    };
+    let rows = [source, earlier_usage, later_usage];
+
+    let result = allocate(72, &rows).expect("matching later usage receives discount");
+    assert_eq!(result.allocations().len(), 1);
+    assert_eq!(result.allocations()[0].row_number(), 74);
+    assert_eq!(result.allocations()[0].amount().scaled_units(), -100_000_000_000);
+    assert_eq!(result.remainder().scaled_units(), 0);
+
+    let zero_denominator = Cur2ExportRow {
+        usage_amount: Some("0"),
+        ..later_usage
+    };
+    let rows_without_usable_denominator = [source, earlier_usage, zero_denominator];
+    assert!(matches!(
+        allocate(72, &rows_without_usable_denominator),
+        Err(DiscountAllocationError::NoEligibleTarget { row_number: 72, remainder, .. })
+            if remainder.scaled_units() == -100_000_000_000
+                && remainder.currency() == Currency::USD
+    ));
+
+    let negative_denominator = Cur2ExportRow {
+        usage_amount: Some("-1"),
+        ..later_usage
+    };
+    let rows_with_negative_denominator = [source, earlier_usage, negative_denominator];
+    assert!(matches!(
+        allocate(72, &rows_with_negative_denominator),
+        Err(DiscountAllocationError::NoEligibleTarget { row_number: 72, remainder, .. })
+            if remainder.scaled_units() == -100_000_000_000
+                && remainder.currency() == Currency::USD
+    ));
+
+    let positive_denominator = Cur2ExportRow {
+        usage_amount: Some("1"),
+        ..later_usage
+    };
+    let recovery_rows = [source, earlier_usage, positive_denominator];
+    let recovered = allocate(72, &recovery_rows).expect("positive denominator restores valid match");
+    assert_eq!(recovered.allocations().len(), 1);
+    assert_eq!(recovered.allocations()[0].row_number(), 74);
+    assert_eq!(recovered.remainder().scaled_units(), 0);
+}
+
 fn assert_no_linked_target(source: Cur2ExportRow<'_>, usage: Cur2ExportRow<'_>) {
     let rows = [source, usage];
     assert!(matches!(
         allocate(source.row_number, &rows),
-        Err(DiscountAllocationError::NoEligibleTarget { row_number, remainder })
+        Err(DiscountAllocationError::NoEligibleTarget { row_number, remainder, .. })
             if row_number == source.row_number
                 && remainder.scaled_units() == -32_500_000_000
                 && remainder.currency() == Currency::USD
@@ -347,4 +449,32 @@ fn duplicate_rows_and_linked_currency_mismatch_reject_atomically() {
         allocate(60, &[discount, usage, eur_usage]),
         Err(DiscountAllocationError::CurrencyMismatch { row_number: 62 }),
     );
+
+    let first_discount = cur2_row(63, "Discount", "-2.00", "USD", Some("i-first"));
+    let first_usage = cur2_row(64, "Usage", "10.00", "USD", Some("i-first"));
+    let later_discount = cur2_row(65, "Discount", "-3.00", "USD", Some("i-second"));
+    let later_eur_usage = cur2_row(66, "Usage", "10.00", "EUR", Some("i-second"));
+    let mixed_rows = [first_discount, first_usage, later_discount, later_eur_usage];
+    let mixed = DeclaredCurRows::from_rows(&mixed_rows).expect("row set is structurally valid");
+    assert_eq!(
+        allocate_declared_discounts(&mixed),
+        Err(DiscountAllocationError::CurrencyMismatch { row_number: 66 }),
+        "fatal consumer errors reject the whole batch without exposing a partial sum",
+    );
+
+    let recovery_discount = cur2_row(67, "Discount", "-4.00", "USD", Some("i-recovery"));
+    let recovery_usage = cur2_row(68, "Usage", "10.00", "USD", Some("i-recovery"));
+    let recovery_rows = [recovery_discount, recovery_usage];
+    let recovery = DeclaredCurRows::from_rows(&recovery_rows).expect("recovery rows are valid");
+    let recovered = allocate_declared_discounts(&recovery).expect("valid later batch recovers");
+    assert!(matches!(
+        recovered.outcomes().first(),
+        Some(DeclaredDiscountOutcome::Allocated(allocation))
+            if allocation.source_row_number() == 67
+                && allocation.allocations().first().is_some_and(|target| {
+                    target.row_number() == 68
+                        && target.amount().scaled_units() == -40_000_000_000
+                })
+                && allocation.remainder().scaled_units() == 0
+    ));
 }

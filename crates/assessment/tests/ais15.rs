@@ -20,6 +20,12 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 #[path = "ais15/child_bounds.rs"]
 mod child_bounds;
 
+#[path = "../../engine/tests/postgres_support/mod.rs"]
+mod catalog;
+
+#[path = "../../../tests/ais15/replay.rs"]
+mod replay;
+
 fn resource(id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
     Ok(ResourceKey {
         account: AccountId::parse("123456789012")?,

@@ -2,7 +2,9 @@ use std::time::Instant;
 
 use inventory_core::catalog::runtime::{CallablePlan, ResolvedEndpoint};
 use inventory_core::record::{Record, Value};
-use inventory_engine::limiter::{AdmissionPolicy, ApiError, ApiExecutor, RequestClass};
+use inventory_engine::limiter::{
+    AdmissionPolicy, ApiError, ApiExecutor, ExecutionTimingObserver, RequestClass,
+};
 use inventory_sdk_runtime::Context;
 
 use super::{
@@ -28,6 +30,44 @@ pub(super) struct Call<'a, 'catalog> {
     pub metrics: &'a crate::metrics::Accumulators,
     pub account: &'a str,
     pub scope: &'a inventory_core::inventory::Region,
+}
+
+struct ScopeTimingObserver<'a> {
+    metrics: &'a crate::metrics::Accumulators,
+    service: &'a str,
+    operation: &'a str,
+    region: &'a str,
+}
+
+impl ScopeTimingObserver<'_> {
+    fn record(&self, phase: crate::metrics::PhaseKind, elapsed: std::time::Duration) {
+        self.metrics.record_scope_phase(
+            self.service,
+            self.operation,
+            self.region,
+            phase,
+            crate::metrics::duration_ns(elapsed),
+        );
+    }
+}
+
+impl ExecutionTimingObserver for ScopeTimingObserver<'_> {
+    fn internal_admission(&self, elapsed: std::time::Duration) {
+        self.record(crate::metrics::PhaseKind::InternalAdmission, elapsed);
+    }
+
+    fn attempt_elapsed(&self, elapsed: std::time::Duration, succeeded: bool) {
+        let phase = if succeeded {
+            crate::metrics::PhaseKind::AttemptSuccess
+        } else {
+            crate::metrics::PhaseKind::AttemptFailure
+        };
+        self.record(phase, elapsed);
+    }
+
+    fn retry_sleep(&self, elapsed: std::time::Duration) {
+        self.record(crate::metrics::PhaseKind::RetrySleep, elapsed);
+    }
 }
 
 pub(super) struct DecodedResponse {
@@ -209,17 +249,38 @@ impl Call<'_, '_> {
         mut inputs: AttemptInputs<'_>,
         schedule: Schedule,
     ) -> Result<DecodedResponse, SweepError> {
-        let endpoint_url = endpoint_url(
-            self.endpoint_override,
-            self.endpoint_url,
-            &self.endpoint.url,
+        let endpoint_url = match self.context.regional_endpoint(&self.endpoint.signing_region) {
+            Some(endpoint) => endpoint,
+            None if self.context.requires_regional_scope() => {
+                return Err(SweepError::InvalidConfig(
+                    "regional emulator config has no route for signing region",
+                ));
+            }
+            None => endpoint_url(
+                self.endpoint_override,
+                self.endpoint_url,
+                &self.endpoint.url,
+            ),
+        };
+        let scoped = if self.context.for_signing_region(&self.endpoint.signing_region).is_some() {
+            self.context.with_required_call_scope(
+                &self.endpoint.signing_region,
+                endpoint_url,
+                self.plan.excluded_members(),
+                max_body_bytes,
+            )?
+        } else {
+            self.context.with_call_scope(
+                &self.endpoint.signing_region,
+                endpoint_url,
+                self.plan.excluded_members(),
+                max_body_bytes,
+            )?
+        };
+        let scoped = scoped.with_timing_scope(
+            self.plan.service_name(),
+            self.scope.as_str(),
         );
-        let scoped = self.context.with_call_scope(
-            &self.endpoint.signing_region,
-            endpoint_url,
-            self.plan.excluded_members(),
-            max_body_bytes,
-        )?;
         let scoped = &scoped;
         let Schedule {
             bucket,
@@ -236,22 +297,33 @@ impl Call<'_, '_> {
         };
         let started = Instant::now();
         let mut attempts = 0_u64;
+        let observer = ScopeTimingObserver {
+            metrics: self.metrics,
+            service: self.plan.service_name(),
+            operation: self.plan.operation_name(),
+            region: self.scope.as_str(),
+        };
         let response = self
             .executor
-            .execute_scheduled(&bucket, policy, || {
-                drop(turn.take());
-                let attempt_input = inputs.next_attempt();
-                if attempt_input.is_ok() {
-                    attempts = attempts.saturating_add(1);
-                }
-                let attempt = attempts;
-                async move {
-                    match attempt_input {
-                        Ok(input) => self.send_attempt(scoped, input, trace_id, attempt).await,
-                        Err(error) => Err(error),
+            .execute_scheduled_timed(
+                &bucket,
+                policy,
+                || {
+                    drop(turn.take());
+                    let attempt_input = inputs.next_attempt();
+                    if attempt_input.is_ok() {
+                        attempts = attempts.saturating_add(1);
                     }
-                }
-            })
+                    let attempt = attempts;
+                    async move {
+                        match attempt_input {
+                            Ok(input) => self.send_attempt(scoped, input, trace_id, attempt).await,
+                            Err(error) => Err(error),
+                        }
+                    }
+                },
+                Some(&observer),
+            )
             .await;
         let result = match response {
             Ok(response) => self.decode_and_record(response, started, attempts),
@@ -484,6 +556,7 @@ mod tests {
                 region: aws_types::region::Region::new("us-east-1"),
                 endpoint_url: None,
                 credentials_provider: credentials.credentials_provider(),
+                regional_call_scopes: Vec::new(),
                 timeout: Duration::from_secs(3),
                 max_body_bytes: 1_048_576,
                 cancellation: tokio_util::sync::CancellationToken::new(),

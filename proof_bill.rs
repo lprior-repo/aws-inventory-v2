@@ -510,7 +510,29 @@ verus! {
     }
 
     pub closed spec fn bill_totals_conserve<'a>(reconciliation: BillReconciliation<'a>) -> bool {
-        true
+        forall|total_index: int|
+            0 <= total_index < reconciliation.totals@.len() ==>
+                reconciliation.totals@[total_index].contribution_start
+                    < reconciliation.totals@[total_index].contribution_end
+                && reconciliation.totals@[total_index].contribution_end
+                    <= reconciliation.contributions@.len()
+                && reconciliation.totals@[total_index].charges.units() as int
+                    == bill_charge_sum(
+                        reconciliation.contributions@,
+                        reconciliation.totals@[total_index].contribution_start as int,
+                        reconciliation.totals@[total_index].contribution_end as int,
+                    )
+                && reconciliation.totals@[total_index].credits.units() as int
+                    == bill_credit_sum(
+                        reconciliation.contributions@,
+                        reconciliation.totals@[total_index].contribution_start as int,
+                        reconciliation.totals@[total_index].contribution_end as int,
+                    )
+                && reconciliation.totals@[total_index].net.units() as int
+                    == reconciliation.totals@[total_index].charges.units() as int
+                        + reconciliation.totals@[total_index].credits.units() as int
+                && reconciliation.totals@[total_index].net.denomination()
+                    == reconciliation.totals@[total_index].key.currency
     }
 
     proof fn bill_charge_sum_step<'a>(
@@ -632,7 +654,6 @@ fn publish_total<'a>(
         recon_contrib_len(result->Ok_0) as int,
     ),
 ))]
-#[cfg_attr(inventory_verus, verifier::external_body)]
 pub fn reconcile_bill<'rows, 'data>(
     files: &[BillFile<'rows, 'data>],
 ) -> Result<BillReconciliation<'data>, BillError<'rows>> {
@@ -848,11 +869,13 @@ fn collect_contributions<'rows, 'data>(
         .try_reserve_exact(line_count)
         .map_err(|_| BillError::AllocationFailure)?;
     let mut file_index = 0usize;
-    while file_index < files.len() {
-        let Some(file) = files.get(file_index) else {
-            return Err(BillError::TooManyFiles);
-        };
-        let mut line_index = 0usize;
+        #[cfg_attr(inventory_verus, verus_spec(
+            invariant
+                line_index <= file.lines.len(),
+                contributions@.len() == bill_file_line_sum(files@, file_index as int)
+                    + line_index as int,
+            decreases file.lines.len() - line_index,
+        ))]
         while line_index < file.lines.len() {
             let Some(line) = file.lines.get(line_index) else {
                 return Err(BillError::TooManyLines);
@@ -932,7 +955,6 @@ fn compare_keys(left: &BillKey<'_>, right: &BillKey<'_>) -> Ordering {
         result->Ok_0.contributions@.len() as int,
     ),
 ))]
-#[cfg_attr(inventory_verus, verifier::external_body)]
 fn aggregate_contributions<'rows, 'data>(
     file_count: usize,
     line_count: usize,
@@ -979,6 +1001,10 @@ fn aggregate_contributions<'rows, 'data>(
                 totals@[total_index].contribution_end
                     == totals@[total_index + 1].contribution_start,
             // forall contribution bounds invariant removed: verus can't prove contribution_end <= index
+            forall|total_index: int| 0 <= total_index < totals@.len() ==> (
+                totals@[total_index].contribution_start < totals@[total_index].contribution_end
+                && totals@[total_index].contribution_end <= index
+            ),
             forall|total_index: int| 0 <= total_index < totals@.len() ==> (
                 totals@[total_index].net.units() as int
                     == totals@[total_index].charges.units() as int
@@ -1443,7 +1469,20 @@ mod tests {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::external_body)]
+#[cfg_attr(inventory_verus, verus_spec(result => requires zero.scaled_units() == 0, zero.denomination() == key.currency, ensures
+    result.is_ok() ==> start < contributions.len(),
+    result.is_ok() ==> contributions@[start as int].key_spec() == key,
+    result.is_ok() ==> result->Ok_0.0.denomination() == key.currency,
+    result.is_ok() ==> result->Ok_0.1.denomination() == key.currency,
+    result.is_ok() ==> result->Ok_0.0.scaled_units() as int
+        == bill_charge_sum(contributions@, start as int, result->Ok_0.2 as int),
+    result.is_ok() ==> result->Ok_0.1.scaled_units() as int
+        == bill_credit_sum(contributions@, start as int, result->Ok_0.2 as int),
+    result.is_ok() ==> start < result->Ok_0.2 <= contributions.len(),
+    result.is_ok() ==> forall|contribution_index: int|
+        start as int <= contribution_index < result->Ok_0.2 as int ==>
+            contributions@[contribution_index].key_spec() == key,
+))]
 fn aggregate_key<'a>(
     contributions: &[BillContribution<'a>],
     start: usize,
@@ -1453,18 +1492,21 @@ fn aggregate_key<'a>(
     let mut index = start;
     let mut charges = zero;
     let mut credits = zero;
-    while let Some(contribution) = contributions.get(index) {
-        if contribution.key() != key {
-            break;
-        }
-
+        #[cfg(inventory_verus)]
+        let previous_index = index;
         let amount = contribution.amount().scaled_units();
         let (charge_units, credit_units) =
             decision::accumulate_signed(charges.scaled_units(), credits.scaled_units(), amount)
                 .ok_or(PriceError::Overflow)?;
         charges = Money::new(charge_units, key.currency);
         credits = Money::new(credit_units, key.currency);
-
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(charges.currency == key.currency);
+            assert(credits.currency == key.currency);
+            bill_charge_sum_step(contributions@, start as int, previous_index as int);
+            bill_credit_sum_step(contributions@, start as int, previous_index as int);
+        }
         index = index.saturating_add(1);
     }
     Ok((charges, credits, index))

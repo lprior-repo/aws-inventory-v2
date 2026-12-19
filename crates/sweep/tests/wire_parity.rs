@@ -439,7 +439,7 @@ async fn request_context(transport: ReplayTransport) -> TestResult<Context> {
             region,
             endpoint_url: None,
             credentials_provider: credentials,
-
+            regional_call_scopes: Vec::new(),
             timeout: Duration::from_secs(10),
             max_body_bytes: MAX_CAPTURE,
             cancellation: CancellationToken::new(),

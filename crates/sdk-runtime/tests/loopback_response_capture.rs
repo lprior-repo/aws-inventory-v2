@@ -93,6 +93,7 @@ async fn context() -> TestResult<Context> {
             region,
             endpoint_url: None,
             credentials_provider: provider,
+            regional_call_scopes: Vec::new(),
             timeout: Duration::from_secs(5),
             max_body_bytes: 1024,
             cancellation: tokio_util::sync::CancellationToken::new(),

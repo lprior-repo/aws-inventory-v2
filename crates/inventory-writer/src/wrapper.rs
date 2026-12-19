@@ -97,6 +97,22 @@ impl InventoryStore for BufferedFleetStore<'_> {
             .commit_page_tracked(page, Arc::clone(&self.account_barrier))
             .await
     }
+    async fn commit_page_with_expected_children(
+        &self,
+        page: PageCommit,
+        expected_children: Vec<inventory_core::inventory::ScopeKey>,
+        keep_ms: Option<i64>,
+    ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
+        self.inner.require_work_coordinator(&page.lease)?;
+        self.writer
+            .commit_page_with_expected_children_tracked(
+                page,
+                expected_children,
+                keep_ms,
+                Arc::clone(&self.account_barrier),
+            )
+            .await
+    }
     async fn commit_page_keeping(
         &self,
         page: PageCommit,

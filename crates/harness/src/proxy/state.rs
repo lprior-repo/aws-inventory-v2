@@ -60,17 +60,64 @@ struct Bucket {
     tokens: u128,
     updated: Instant,
 }
+#[derive(Clone)]
+pub(super) struct SharedBucket {
+    bucket: Arc<Mutex<Option<(NonZeroU32, Bucket)>>>,
+}
+impl Default for SharedBucket {
+    fn default() -> Self {
+        Self {
+            bucket: Arc::new(Mutex::new(None)),
+        }
+    }
+}
+
+impl SharedBucket {
+    pub(super) fn configure(&self, rate: NonZeroU32, now: Instant) -> Result<(), ProxyError> {
+        let mut shared = self.bucket.lock().map_err(|_| ProxyError::Poisoned)?;
+        if let Some((configured_rate, _)) = shared.as_ref() {
+            if *configured_rate != rate {
+                return Err(ProxyError::Configuration("shared admission rate mismatch"));
+            }
+            return Ok(());
+        }
+        *shared = Some((rate, Bucket::new(RatePolicy::Limited(rate), now)?));
+        Ok(())
+    }
+
+    pub(super) fn admit(&self, rate: NonZeroU32, now: Instant) -> Result<bool, ProxyError> {
+        let mut shared = self.bucket.lock().map_err(|_| ProxyError::Poisoned)?;
+        let (configured_rate, bucket) = shared
+            .as_mut()
+            .ok_or(ProxyError::Configuration("shared admission was not initialized"))?;
+        if *configured_rate != rate {
+            return Err(ProxyError::Configuration("shared admission rate mismatch"));
+        }
+        bucket.admit(rate, now)
+    }
+}
+
 pub(crate) struct State {
     scopes: HashMap<Scope, Bucket>,
-    shared_bucket: Option<Bucket>,
+    shared_bucket: Option<SharedBucket>,
     log: VecDeque<DecisionEntry>,
     counters: Counters,
     dropped: u64,
 }
 #[derive(Clone)]
 pub(crate) struct Shared(Arc<Mutex<State>>);
+#[derive(Clone)]
+pub struct SnapshotHandle(Shared);
+impl SnapshotHandle {
+    pub fn snapshot(&self) -> Result<Snapshot, ProxyError> {
+        self.0.snapshot()
+    }
+}
 impl Shared {
     pub(crate) fn new(config: &ValidatedConfig) -> Result<Self, ProxyError> {
+        if let (Some(admission), Some(rate)) = (config.shared_admission(), config.shared_rate_limit()) {
+            admission.configure(rate, Instant::now())?;
+        }
         let mut scopes = HashMap::new();
         scopes
             .try_reserve(config.scope_capacity())
@@ -80,7 +127,10 @@ impl Shared {
             .map_err(|_| ProxyError::Allocation)?;
         Ok(Self(Arc::new(Mutex::new(State {
             scopes,
-            shared_bucket: None,
+            shared_bucket: config
+                .shared_rate_limit()
+                .filter(|_| config.shared_admission().is_none())
+                .map(|_| SharedBucket::default()),
             log,
             counters: Counters::default(),
             dropped: 0,
@@ -88,6 +138,13 @@ impl Shared {
     }
     fn lock(&self) -> Result<MutexGuard<'_, State>, ProxyError> {
         self.0.lock().map_err(|_| ProxyError::Poisoned)
+    }
+    #[cfg(test)]
+    pub(super) fn has_local_bucket(&self) -> Result<bool, ProxyError> {
+        Ok(self.lock()?.shared_bucket.is_some())
+    }
+    pub(crate) fn observer(&self) -> SnapshotHandle {
+        SnapshotHandle(self.clone())
     }
     pub(crate) fn snapshot(&self) -> Result<Snapshot, ProxyError> {
         let state = self.lock()?;
@@ -115,8 +172,15 @@ impl Shared {
         config: &ValidatedConfig,
         scope: &Scope,
     ) -> Result<PlannedDecision, ProxyError> {
+        self.decide_at(config, scope, Instant::now())
+    }
+    fn decide_at(
+        &self,
+        config: &ValidatedConfig,
+        scope: &Scope,
+        now: Instant,
+    ) -> Result<PlannedDecision, ProxyError> {
         let mut state = self.lock()?;
-        let now = Instant::now();
         let (ordinal, decision) = state.next_decision(config, scope, now)?;
         state.counters.requests = state.counters.requests.saturating_add(1);
         state.record(
@@ -161,7 +225,7 @@ impl State {
         let rate = config.rate(scope);
         let shared_rate = config.shared_rate_limit();
         let ordinal = {
-            let ordinal_rate = if shared_rate.is_some() {
+            let ordinal_rate = if shared_rate.is_some() || config.shared_admission().is_some() {
                 RatePolicy::Unlimited
             } else {
                 rate
@@ -170,15 +234,18 @@ impl State {
                 .next_ordinal()?
         };
         let mut decision = super::plan::decide(config, scope, ordinal);
-        let throttled = if let Some(rate) = shared_rate {
-            if self.shared_bucket.is_none() {
-                self.shared_bucket = Some(Bucket::new(RatePolicy::Limited(rate), now)?);
-            }
-            !self
+        let throttled = if let Some(admission) = config.shared_admission() {
+            let rate = shared_rate.ok_or(ProxyError::Configuration(
+                "shared admission requires a configured rate",
+            ))?;
+            !admission.admit(rate, now)?
+        } else if let Some(rate) = shared_rate {
+            let shared = self
                 .shared_bucket
-                .as_mut()
-                .ok_or(ProxyError::Limit("shared rate state"))?
-                .admit(rate, now)?
+                .as_ref()
+                .ok_or(ProxyError::Limit("shared rate state"))?;
+            shared.configure(rate, now)?;
+            !shared.admit(rate, now)?
         } else if let RatePolicy::Limited(rate) = rate {
             !self
                 .bucket(config, scope, now, RatePolicy::Limited(rate))?

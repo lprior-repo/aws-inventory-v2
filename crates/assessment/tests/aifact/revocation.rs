@@ -1800,8 +1800,6 @@ fn invalid_replay_admission_stays_bounded_across_identity_recovery() -> TestResu
 
 #[test]
 fn equal_time_absences_merge_after_gross_conflict_in_both_orders() -> TestResult {
-#[test]
-fn equal_time_absences_merge_after_gross_conflict_in_both_orders() -> TestResult {
     let observed_at_ms = 3;
     let scope_a = EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?;
     let scope_b = EvidenceContext::known(Eligibility::Eligible, b"aws/account-b")?;

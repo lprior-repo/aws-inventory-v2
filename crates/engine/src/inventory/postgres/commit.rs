@@ -39,7 +39,16 @@ const MAX_GROUPED_OBSERVATIONS: usize = 256;
 
 impl PgStore {
     pub async fn commit_page(&self, page: PageCommit) -> Result<CommitResult, StoreError> {
-        Ok(self.commit(page, None).await?.0)
+        Ok(self.commit(page, None, None).await?.0)
+    }
+
+    pub async fn commit_page_with_expected_children(
+        &self,
+        page: PageCommit,
+        expected_children: Vec<inventory_core::inventory::ScopeKey>,
+        keep_ms: Option<i64>,
+    ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
+        self.commit(page, Some(expected_children), keep_ms).await
     }
 
     pub async fn commit_page_keeping(
@@ -48,18 +57,22 @@ impl PgStore {
         lease_ms: i64,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
         let lease_ms = crate::inventory::work::keep_interval(lease_ms)?;
-        self.commit(page, Some(lease_ms)).await
+        self.commit(page, None, Some(lease_ms)).await
     }
 
     async fn commit(
         &self,
         page: PageCommit,
+        expected_children: Option<Vec<inventory_core::inventory::ScopeKey>>,
         keep_ms: Option<i64>,
     ) -> Result<(CommitResult, Option<WorkLease>), StoreError> {
         let item = BatchCommit { page, keep_ms };
-        let outcome = self
-            .execute::<batching::Single>(std::slice::from_ref(&item))
-            .await?;
+        let prepared = batching::Prepared::single_with_expected_children(
+            &self.registry,
+            &item,
+            expected_children.as_deref(),
+        )?;
+        let outcome = self.execute_prepared::<batching::Single>(&prepared).await?;
         Ok(outcome.owned(item.page))
     }
 
@@ -290,10 +303,11 @@ async fn persist_batch(
     if matches!(mode, TerminalMode::Durable)
         && (empty_terminal
             || matches!(prepared.inputs.as_slice(), [input] if input.can_group_terminal()))
+        && !prepared.inputs.iter().any(|input| input.child_scope_evidence)
         && prepared
             .inputs
             .iter()
-            .all(|input| matches!(input.item, batching::Item::Page(_)))
+            .all(|input| matches!(input.item, batching::Item::Page(_, _)))
     {
         return persist_empty_terminal_pages(tx, prepared).await;
     }
@@ -356,7 +370,7 @@ async fn persist_empty_terminal_pages(
 ) -> Result<Option<Vec<batching::Outcome>>, StoreError> {
     let mut outcomes = Vec::with_capacity(prepared.inputs.len());
     for input in &prepared.inputs {
-        let batching::Item::Page(item) = input.item else {
+        let batching::Item::Page(item, _) = input.item else {
             return Err(StoreError::Invalid(
                 "empty terminal page batch contains a finish",
             ));
@@ -404,7 +418,7 @@ async fn persist_one(
     defer_queue: bool,
 ) -> Result<Option<batching::Outcome>, StoreError> {
     let outcome = match input.item {
-        batching::Item::Page(item) => {
+        batching::Item::Page(item, _) => {
             // Empty pages still perform Context and page-authority validation.
             let Some(stats) = persist(store, tx, &item.page, &input.direct, plan, pending).await?
             else {
@@ -413,7 +427,7 @@ async fn persist_one(
             let (repeated_token, keep_until) = if defer_queue {
                 (false, None)
             } else {
-                advance(tx, &item.page, item.keep_ms).await?
+                advance(tx, input, item.keep_ms).await?
             };
             batching::Outcome {
                 stats,
@@ -447,9 +461,13 @@ async fn persist_one(
 
 async fn advance(
     tx: &mut Transaction<'_, Postgres>,
-    page: &PageCommit,
+    input: &batching::Input<'_>,
     keep_ms: Option<i64>,
 ) -> Result<(bool, Option<i64>), StoreError> {
+    let batching::Item::Page(item, _) = input.item else {
+        return Err(StoreError::Invalid("expected page in durable advance"));
+    };
+    let page = &item.page;
     queue::children(tx, page).await?;
     let deadline = keep_ms
         .filter(|_| !page.done)

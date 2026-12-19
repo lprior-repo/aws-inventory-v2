@@ -213,6 +213,7 @@ fn cur2_row(usage_start: &'static str, usage_end: &'static str, usage_amount: &'
         amount: Some("0.00"),
         currency: Some("USD"),
         resource_id: None,
+        bedrock_model: None,
     }
 }
 

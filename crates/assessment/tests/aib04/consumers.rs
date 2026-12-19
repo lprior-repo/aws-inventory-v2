@@ -472,7 +472,7 @@ fn assert_negative_eur_exchange_consumers([usd, exchange]: &[Cur2Line<'_>; 2]) {
     assert_eq!(usd.category(), ChargeCategory::Usage);
     assert_eq!(usd.line().row_number(), 30);
     assert_eq!(usd.line().normalized().payer_account(), "123456789012");
-    assert_eq!(usd.line().normalized().usage_account(), "210987654321");
+    assert_eq!(usd.line().normalized().usage_account(), Some("210987654321"));
     assert_eq!(usd.line().resource_id(), Some("res-alpha"));
     assert_matched_identity(
         &normalize_cur_line(usd.line().normalized()),
@@ -501,7 +501,7 @@ fn assert_negative_eur_exchange_consumers([usd, exchange]: &[Cur2Line<'_>; 2]) {
         )
     );
     assert_eq!(exchange.line().normalized().payer_account(), "123456789012");
-    assert_eq!(exchange.line().normalized().usage_account(), "210987654321");
+    assert_eq!(exchange.line().normalized().usage_account(), Some("210987654321"));
     assert_eq!(exchange.line().normalized().region(), "eu-west-1");
     assert_eq!(
         exchange.line().normalized().service(),

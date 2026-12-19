@@ -45,6 +45,12 @@ verus! {
             | bytes@[3] as u32
     }
 
+    proof fn u64_wire_bytes_roundtrip(value: u64)
+        ensures u64_from_wire_bytes_spec(u64_wire_bytes_spec(value)) == value
+    {
+        assert(u64_from_wire_bytes_spec(u64_wire_bytes_spec(value)) == value) by (bit_vector);
+    }
+
     proof fn u32_wire_bytes_roundtrip(value: u32)
         ensures u32_from_wire_bytes_spec(u32_wire_bytes_spec(value)) == value
     {
@@ -307,6 +313,60 @@ pub(super) fn decode_edge_frame_fields<'a>(
     )
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) proof fn edge_wire_identity_fields_roundtrip(identity: EdgeWireIdentity)
+        requires
+            identity.from_account.spec_bytes().len() <= u32::MAX as int,
+            identity.from_region.spec_bytes().len() <= u32::MAX as int,
+            identity.from_kind.spec_bytes().len() <= u32::MAX as int,
+            identity.from_id.spec_bytes().len() <= u32::MAX as int,
+            identity.to_account.spec_bytes().len() <= u32::MAX as int,
+            identity.to_region.spec_bytes().len() <= u32::MAX as int,
+            identity.to_kind.spec_bytes().len() <= u32::MAX as int,
+            identity.to_id.spec_bytes().len() <= u32::MAX as int,
+            identity.relation.spec_bytes().len() <= u32::MAX as int,
+        ensures match encode_edge_frame_fields(identity) {
+            Some((fields, source)) =>
+                decode_edge_frame_fields(fields, source).same_as(&identity),
+            None => true,
+        }
+    {
+        match encode_edge_frame_fields(identity) {
+            Some((fields, source)) => {
+                assert(fields[0].text_view()@ == identity.from_account@);
+                assert(fields[1].text_view()@ == identity.from_region@);
+                assert(fields[2].text_view()@ == identity.from_kind@);
+                assert(fields[3].text_view()@ == identity.from_id@);
+                assert(fields[4].text_view()@ == identity.to_account@);
+                assert(fields[5].text_view()@ == identity.to_region@);
+                assert(fields[6].text_view()@ == identity.to_kind@);
+                assert(fields[7].text_view()@ == identity.to_id@);
+                assert(fields[8].text_view()@ == identity.relation@);
+                assert(source == identity.source);
+                let decoded = decode_edge_frame_fields(fields, source);
+                assert(decoded.same_as(&identity));
+            }
+            None => {}
+        }
+    }
+}
+
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    match result {
+        Some(decoded) => decoded.same_as(&identity),
+        None => true,
+    },
+))]
+pub(super) fn edge_wire_identity_roundtrip<'a>(
+    identity: EdgeWireIdentity<'a>,
+) -> Option<EdgeWireIdentity<'a>> {
+    let (fields, source) = encode_edge_frame_fields(identity)?;
+    Some(decode_edge_frame_fields(fields, source))
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(bytes => ensures bytes@ == value.spec_bytes()))]
 pub(super) fn wire_text_bytes(value: &str) -> &[u8] {
@@ -513,6 +573,7 @@ verus! {
                 && self.source == other.source
         }
     }
+
 }
 
 impl<'a> EdgeWireIdentity<'a> {

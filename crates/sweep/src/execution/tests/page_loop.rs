@@ -3,6 +3,7 @@ use super::*;
 use draining::admission::{MAX_PAGES_PER_CLAIM, Owned};
 use inventory_core::inventory::ScopeOutcome;
 use inventory_engine::inventory::{PageCommit, WorkLease};
+use inventory_engine::limiter::{ApiError, RetryKind};
 use std::cell::{Cell, RefCell};
 
 struct Pager<'a> {
@@ -65,6 +66,7 @@ impl<'a> Pager<'a> {
             keep,
             rows: 1,
             skipped: 0,
+            expected_children: Vec::new(),
         }
     }
 
@@ -133,6 +135,119 @@ async fn settle(
             |_| std::future::ready(Ok(())),
         )
         .await)
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_retry_exhaustion_across_restart_then_terminal_failure_is_durable_and_visible_to_coverage_consumer() -> TestResult {
+    let fixture = Fixture::new("page-loop-retry-exhaustion-restart").await?;
+    let catalog = crate::record::policy_dfgk_tests::fixture::catalog()?;
+    let resources = test_transport::Resources::new("us-east-1").await?;
+    let progress = crate::control::Progress::new(None);
+    let context = resources.runtime(&catalog, &fixture.store, &progress)?;
+    let retry_failure = || page::PageStage::Failure {
+        error: SweepError::Api(ApiError::RetryExhausted {
+            kind: RetryKind::Transient,
+            message: "fixture exhausted after attempt budget".into(),
+        }),
+        output_shape: None,
+    };
+    fixture.store.create_sweep_manifest(
+        &fixture.sweep,
+        fixture.scope.account().as_str(),
+    ).await?;
+    let first = fixture.seed().await?;
+    assert_eq!(first.generation(), 1);
+    page::commit_stage(&context, retry_failure(), first).await?;
+    let second = reclaim(&fixture).await?;
+    assert_eq!(second.generation(), 3);
+    page::commit_stage(&context, retry_failure(), second).await?;
+    drop(context);
+    fixture.store.close().await;
+
+    let store = crate::test_store::open(&fixture.database).await?;
+    let summary = store.sweep_summary(&fixture.sweep).await?;
+    assert_eq!(summary.failed_scopes, 1);
+    assert_eq!(summary.complete_scopes, 0);
+    assert_eq!(summary.partial_scopes, 0);
+    assert_eq!(summary.work_pending, 0);
+    let pool = crate::test_store::reader(&fixture.database).await?;
+    let sweep_incomplete: bool = sqlx::query_scalar(
+        "SELECT completed=0 AND ended_at=0 FROM inventory.sweeps WHERE sweep_id=$1 AND account=$2",
+    )
+    .bind(fixture.sweep.as_str())
+    .bind(fixture.scope.account().as_str())
+    .fetch_optional(&pool)
+    .await?
+    .ok_or_else(|| std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        format!(
+            "sweep manifest missing for sweep {:?}, account {:?}",
+            fixture.sweep.as_str(), fixture.scope.account().as_str(),
+        ),
+    ))?;
+    assert!(
+        sweep_incomplete,
+        "failed scope unexpectedly published sweep completion for sweep {:?}, account {:?}",
+        fixture.sweep.as_str(), fixture.scope.account().as_str(),
+    );
+    let outcomes: Vec<(Vec<u8>, String, Option<String>)> = sqlx::query_as(
+        "SELECT scope_key,outcome,detail FROM inventory.scope_outcomes WHERE sweep_id=$1",
+    )
+    .bind(fixture.sweep.as_str()).fetch_all(&pool).await?;
+    let scope_outcome = outcomes.into_iter().find_map(|(key, outcome, detail)| {
+        inventory_engine::inventory::decode_scope_key(&key)
+            .ok()
+            .filter(|scope| scope == &fixture.scope)
+            .map(|scope| (scope, outcome, detail))
+    }).ok_or_else(|| std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        format!(
+            "persisted terminal outcome missing for sweep {:?}, account {:?}, region {:?}, service {:?}, operation {:?}",
+            fixture.sweep.as_str(), fixture.scope.account().as_str(),
+            fixture.scope.region().as_str(), fixture.scope.service().as_str(),
+            fixture.scope.operation().as_str(),
+        ),
+    ))?;
+    assert_eq!(scope_outcome.0, fixture.scope);
+    assert_eq!(scope_outcome.1, "failed");
+    assert_eq!(scope_outcome.2.as_deref(), Some("scope-failure:v1:transport"));
+    let oracle_dir = tempfile::tempdir()?;
+    let oracle = oracle_dir.path().join("oracle.tsv");
+    let oracle_text = "resource\tAWS::IoTTwinMaker::Workspace\t123456789012\tus-east-1\tworkspace\n";
+    std::fs::write(&oracle, oracle_text)?;
+    std::fs::write(oracle_dir.path().join("seed-matrix.tsv"), "")?;
+    let workspace = inventory_harness::e2e::workspace_root();
+    let coverage = inventory_harness::e2e::verify::Coverage::load(
+        &workspace.join("catalog/aws-api.catalog"),
+        &workspace.join("crates/harness/seeds"),
+        &["iottwinmaker".into()],
+    )?;
+    let error = coverage
+        .verify_scope_coverage_for_sweep(
+            inventory_harness::e2e::verify::SweepCoverageInput {
+                database: fixture.database.url(),
+                work: oracle_dir.path(),
+                oracle: &oracle,
+                home_region: "us-east-1",
+                sweep: fixture.sweep.as_str(),
+                enabled_regions: &std::collections::BTreeSet::from(["us-east-1".to_owned()]),
+                reported_child_census: (0, [0; 32], [0; 32]),
+            },
+        )
+        .await
+        .err()
+        .ok_or("consumer accepted persisted failure")?;
+    assert!(error.to_string().contains("planned scope is not complete"));
+    let report = std::fs::read_to_string(oracle_dir.path().join("coverage-status.report"))?;
+    assert!(report.lines().any(|line| {
+        line == "AWS::IoTTwinMaker::Workspace\timplemented\tfailed: transport"
+    }));
+    std::fs::remove_file(oracle)?;
+    pool.close().await;
+    store.close().await;
+    fixture.database.finish().await?;
+    Ok(())
 }
 
 async fn reclaim(fixture: &Fixture) -> TestResult<WorkLease> {

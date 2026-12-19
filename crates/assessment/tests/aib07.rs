@@ -68,6 +68,7 @@ fn cur_row<'data>(
         amount: Some(amount),
         currency: Some("USD"),
         resource_id,
+        bedrock_model: None,
     }
 }
 
@@ -838,7 +839,7 @@ fn empty_file_is_a_provenance_only_unknown_not_an_empty_bill() -> Result<(), Box
     let empty = BillFile::ingest("coverage-empty", &[])?;
     assert!(matches!(
         reconcile_bill(std::slice::from_ref(&empty)),
-        Err(BillError::EmptyFile { file_index: 0 })
+        Err(BillError::UnauthenticatedEmptyFile { file_index: 0 })
     ));
     let coverage = assess_attribution_coverage(AttributionCoverageInput::ObservedEmpty(&empty))?;
     assert_eq!(coverage.state(), AttributionCoverageState::Unknown);

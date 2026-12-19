@@ -28,10 +28,13 @@ async fn no_prior_account_resources_skip_recursive_retirement_staging() -> TestR
         .execute(&mut connection)
         .await?;
         let mut tx = connection.begin().await?;
+        let sweep = SweepId::new("fresh-account".to_owned())?;
+        let roster = super::super::authorities::ValidatedCompletionRoster::for_sweep(&sweep);
         assert!(!stage(
             &mut tx,
-            &SweepId::new("fresh-account".to_owned())?,
+            &sweep,
             &AccountId::parse("123456789012")?,
+            &roster,
         )
         .await?);
         let empty_keys: bool = sqlx::query_scalar(

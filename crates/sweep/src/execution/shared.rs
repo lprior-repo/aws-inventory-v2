@@ -23,6 +23,8 @@ pub struct AccountSweepSummary {
     pub scopes: u64,
     pub outcomes: crate::ScopeOutcomes,
     pub work_remaining: u64,
+    pub enabled_regions: std::collections::BTreeSet<String>,
+    pub child_scope_census: crate::ChildScopeCensus,
     pub metrics: crate::SweepMetrics,
     /// Observed throttling thresholds; an AWS 429 does not reveal the quota.
     pub aws_limits: Vec<inventory_engine::limiter::BucketLimit>,
@@ -36,6 +38,8 @@ impl From<SweepSummary> for AccountSweepSummary {
             scopes: value.scopes,
             outcomes: value.outcomes,
             work_remaining: value.work_remaining,
+            enabled_regions: value.enabled_regions,
+            child_scope_census: value.child_scope_census,
             metrics: value.metrics,
             aws_limits: value.aws_limits,
         }

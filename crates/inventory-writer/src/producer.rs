@@ -205,6 +205,22 @@ impl Producer {
         Ok(CommitTicket { receiver })
     }
 
+    pub(crate) async fn enqueue_page_with_expected_children(
+        &self,
+        item: BatchCommit,
+        expected_children: Vec<inventory_core::inventory::ScopeKey>,
+        barrier: Option<Arc<AccountBarrier>>,
+    ) -> Result<CommitTicket, StoreError> {
+        let (sender, receiver) = oneshot::channel();
+        self.enqueue_item(
+            WorkCommit::PageWithExpectedChildren { item, expected_children },
+            Reply::Page(sender),
+            barrier,
+        )
+        .await?;
+        Ok(CommitTicket { receiver })
+    }
+
     pub async fn enqueue_finish(&self, item: ScopeFinish) -> Result<FinishTicket, StoreError> {
         let (sender, receiver) = oneshot::channel();
         self.enqueue_item(WorkCommit::Finish(item), Reply::Finish(sender), None)

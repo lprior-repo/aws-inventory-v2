@@ -87,6 +87,11 @@ impl<'a, 'catalog, C: CredentialSource> PreparedSweep<'a, 'catalog, C> {
         );
         let bootstrap = resources.bootstrap(catalog, &config, credentials, &services);
         let (account, regions) = bootstrap::standalone_discovery(&bootstrap).await?;
+        if let Some(routes) = config.regional_emulators.as_ref() {
+            routes
+                .validate_enabled_regions(&regions)
+                .map_err(SweepError::InvalidConfig)?;
+        }
         Ok(Self {
             catalog,
             services,

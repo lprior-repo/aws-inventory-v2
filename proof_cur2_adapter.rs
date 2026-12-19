@@ -1,4 +1,3 @@
-#![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 use crate::finance::cur_line::{BillingPeriod, CurField, CurLine, CurParseError};
 use crate::prices::p01::{Currency, DecimalScaled, Money, PriceError};
 #[cfg(inventory_verus)]

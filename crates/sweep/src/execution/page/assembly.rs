@@ -115,6 +115,7 @@ fn append_rows(parts: &mut PageParts, next: PageParts) -> Result<(), SweepError>
     merge(&mut parts.references, next.references)?;
     merge(&mut parts.tags, next.tags)?;
     merge(&mut parts.children, next.children)?;
+    merge(&mut parts.expected_children, next.expected_children)?;
     parts.skipped_child_requests = parts
         .skipped_child_requests
         .saturating_add(next.skipped_child_requests);

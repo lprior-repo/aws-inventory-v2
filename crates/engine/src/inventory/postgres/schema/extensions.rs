@@ -7,16 +7,33 @@ const DRAIN_INDEX_NAME: &str = "inventory.projection_drain_order";
 // sweep, a complete dedicated read outranks the owner's inline tags regardless of
 // commit order. Empty values mean no dedicated observation has been recorded.
 const TAG_SOURCE_COLUMNS: &str = "ALTER TABLE inventory.tag_observations \
-     ADD COLUMN IF NOT EXISTS dedicated_scope bytea, \
-     ADD COLUMN IF NOT EXISTS observation_sweep text NOT NULL DEFAULT '', \
-     ADD COLUMN IF NOT EXISTS observation_scope bytea, \
      ADD COLUMN IF NOT EXISTS dedicated_sweep text NOT NULL DEFAULT '', \
      ADD COLUMN IF NOT EXISTS dedicated_coverage text NOT NULL DEFAULT '' \
      CHECK(dedicated_coverage IN('','complete','partial','failed','unobserved')), \
-     ADD COLUMN IF NOT EXISTS dedicated_observed_at bigint \
-     CHECK(dedicated_observed_at>=0), \
-     ADD COLUMN IF NOT EXISTS dedicated_last_complete_at bigint \
-     CHECK(dedicated_last_complete_at>=0)";
+     ADD COLUMN IF NOT EXISTS dedicated_scope bytea, \
+     ADD COLUMN IF NOT EXISTS observation_scope bytea, \
+     ADD COLUMN IF NOT EXISTS observation_sweep text NOT NULL DEFAULT '', \
+     ADD COLUMN IF NOT EXISTS inline_sweep text NOT NULL DEFAULT '', \
+     ADD COLUMN IF NOT EXISTS selected_source text NOT NULL DEFAULT '' \
+     CHECK(selected_source IN('','inline','dedicated')), \
+     ADD COLUMN IF NOT EXISTS selected_observed_at bigint, \
+     ADD COLUMN IF NOT EXISTS selected_sweep text NOT NULL DEFAULT '', \
+     ADD COLUMN IF NOT EXISTS payload_source text NOT NULL DEFAULT '' \
+     CHECK(payload_source IN('','inline','dedicated')), \
+     ADD COLUMN IF NOT EXISTS payload_sweep text NOT NULL DEFAULT '', \
+     ADD COLUMN IF NOT EXISTS dedicated_observed_at bigint CHECK(dedicated_observed_at>=0), \
+     ADD COLUMN IF NOT EXISTS dedicated_last_complete_at bigint CHECK(dedicated_last_complete_at>=0)";
+const MISS_AUTHORITY_COLUMNS: &str = "ALTER TABLE inventory.resource_scopes \
+     ADD COLUMN IF NOT EXISTS work_scope_key bytea, \
+     ADD COLUMN IF NOT EXISTS authority_fingerprint bytea CHECK(authority_fingerprint IS NULL OR octet_length(authority_fingerprint)=32), \
+     ADD COLUMN IF NOT EXISTS planned_root_scope_key bytea; \
+     ALTER TABLE inventory.scope_members \
+     ADD COLUMN IF NOT EXISTS work_scope_key bytea, \
+     ADD COLUMN IF NOT EXISTS authority_fingerprint bytea CHECK(authority_fingerprint IS NULL OR octet_length(authority_fingerprint)=32), \
+     ADD COLUMN IF NOT EXISTS planned_root_scope_key bytea; \
+     ALTER TABLE inventory.work_queue \
+     ADD COLUMN IF NOT EXISTS admitted_by_scope bytea, \
+     ADD COLUMN IF NOT EXISTS planned_root_scope_key bytea";
 
 pub(super) const ACCOUNT_INDEX: &str = "CREATE INDEX IF NOT EXISTS work_queue_active_account \
      ON inventory.work_queue((substring(scope_key FROM 5 FOR 12)),sweep_id) \
@@ -71,20 +88,32 @@ const READY: &str = "SELECT \
     WHERE c.relnamespace='inventory'::regnamespace \
     AND c.relname IN(SELECT table_name FROM inventory.kinds) \
     AND a.attname='nested' AND NOT a.attisdropped)) AS legacy_ready, \
-    EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
-    AND a.attname='dedicated_coverage' AND NOT a.attisdropped \
-    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=a.attrelid \
-               AND attname='observation_sweep' AND NOT attisdropped) \
-    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=a.attrelid \
-               AND attname='observation_scope' AND NOT attisdropped) \
-    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=a.attrelid \
-               AND attname='dedicated_scope' AND NOT attisdropped) \
-    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=a.attrelid \
-               AND attname='dedicated_observed_at' AND NOT attisdropped) \
-    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=a.attrelid \
-               AND attname='dedicated_last_complete_at' AND NOT attisdropped) \
-    AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=a.attrelid \
-               AND attname='dedicated_sweep' AND NOT attisdropped)) AS tag_source_ready, \
+    (EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='dedicated_coverage' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='dedicated_sweep' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='inline_sweep' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='selected_source' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='selected_observed_at' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='selected_sweep' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='payload_source' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='payload_sweep' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='dedicated_scope' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='observation_scope' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='observation_sweep' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='dedicated_observed_at' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='dedicated_last_complete_at' AND NOT a.attisdropped)) AS tag_source_ready, \
     (to_regclass('inventory.work_queue_pending_dispersed') IS NOT NULL \
      AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
                 AND attname='early_start' AND NOT attisdropped)), \
@@ -101,6 +130,22 @@ const READY: &str = "SELECT \
         AND c.relname=s.table_name::name AND c.relkind='r')) AS kinds_ready, \
     EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
     AND attname='authority_key' AND NOT attisdropped) AS authority_ready, \
+    (EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.resource_scopes') \
+    AND attname='work_scope_key' AND NOT attisdropped) AND \
+     EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.resource_scopes') \
+     AND attname='authority_fingerprint' AND NOT attisdropped) AND \
+     EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.resource_scopes') \
+     AND attname='planned_root_scope_key' AND NOT attisdropped) AND \
+     EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.scope_members') \
+     AND attname='work_scope_key' AND NOT attisdropped) AND \
+     EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.scope_members') \
+     AND attname='authority_fingerprint' AND NOT attisdropped) AND \
+     EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.scope_members') \
+     AND attname='planned_root_scope_key' AND NOT attisdropped) AND \
+     EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
+     AND attname='admitted_by_scope' AND NOT attisdropped) AND \
+     EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
+     AND attname='planned_root_scope_key' AND NOT attisdropped)) AS miss_authority_ready, \
     EXISTS(SELECT 1 FROM inventory.metadata WHERE key='projection_batch_accounting' \
            AND value=convert_to('1','UTF8')) AS batch_accounting_ready";
 
@@ -118,8 +163,9 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         unresolved_pending_ready,
         kinds_ready,
         authority_ready,
+        miss_authority_ready,
         batch_accounting_ready,
-    ): (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) =
+    ): (bool, bool, bool, bool, bool, bool, bool, bool, bool, bool, bool) =
         sqlx::query_as(READY).fetch_one(pool).await?;
     // A definition without its physical table may represent lost inventory.
     // Never silently replace it with an empty table or publish this schema.
@@ -141,6 +187,9 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         )
         .execute(pool)
         .await?;
+    }
+    if !miss_authority_ready {
+        ensure_miss_authority(pool).await?;
     }
     if !tag_source_ready {
         ensure_tag_source(pool).await?;
@@ -330,6 +379,13 @@ async fn ensure_legacy(pool: &PgPool) -> Result<(), StoreError> {
 async fn ensure_tag_source(pool: &PgPool) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     sqlx::query(TAG_SOURCE_COLUMNS).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn ensure_miss_authority(pool: &PgPool) -> Result<(), StoreError> {
+    let mut tx = pool.begin().await?;
+    sqlx::raw_sql(MISS_AUTHORITY_COLUMNS).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }

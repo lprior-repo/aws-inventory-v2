@@ -65,6 +65,7 @@ mod tests {
             amount: Some("-12.34"),
             currency: Some("USD"),
             resource_id: None,
+            bedrock_model: None,
         };
         let accepted = adapt_cur2_row(&base).expect("valid CUR2 row");
         assert_eq!(accepted.normalized().usage(), "BoxUsage:m7i.large");
@@ -171,6 +172,7 @@ mod verification {
             amount: Some("-12.34"),
             currency: Some("USD"),
             resource_id: None,
+            bedrock_model: None,
         };
         for (row_number, usage, source) in [
             (12, None, CurParseError::EmptyField(CurField::Usage)),
@@ -214,6 +216,7 @@ mod verification {
             amount: Some("-12.34"),
             currency: Some("USD"),
             resource_id: None,
+            bedrock_model: None,
         };
         let line = adapt_cur2_row(&row).ok()?;
         let result = classify_cur_line(&line);

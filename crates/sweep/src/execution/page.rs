@@ -446,6 +446,7 @@ struct PageParts {
     references: Vec<inventory_core::inventory::UnresolvedReference>,
     tags: Vec<inventory_core::inventory::TagObservation>,
     children: Vec<inventory_engine::inventory::WorkSpec>,
+    expected_children: Vec<ScopeKey>,
     next: Option<cursor::Advance>,
     rows: u64,
     skipped_child_requests: u64,
@@ -456,6 +457,7 @@ pub(super) enum PageStage {
         keep: bool,
         rows: u64,
         skipped: u64,
+        expected_children: Vec<ScopeKey>,
     },
     Finalize {
         outcome: StoredOutcome,
@@ -559,6 +561,12 @@ async fn stage_parts(
             output_shape: None,
         };
     }
+    if let Err(error) = child::reconcile_scopes(&parts.expected_children, &parts.children) {
+        return PageStage::Failure {
+            error,
+            output_shape: None,
+        };
+    }
     if context.bootstrap.config.endpoint.is_none() {
         for work in &mut parts.children {
             let scope = work.scope();
@@ -575,12 +583,14 @@ async fn stage_parts(
     let done = parts.next.is_none();
     let rows = parts.rows;
     let skipped = parts.skipped_child_requests;
+    let expected_children = std::mem::take(&mut parts.expected_children);
     match page_commit(lease, parts, done) {
         Ok(commit) => PageStage::Commit {
             commit: Box::new(commit),
             keep,
             rows,
             skipped,
+            expected_children,
         },
         Err(error) => PageStage::Failure {
             error,
@@ -608,9 +618,10 @@ pub(super) async fn commit_stage(
             keep,
             rows,
             skipped,
+            expected_children,
         } => {
             commit.lease = lease;
-            let result = commit_page(context, *commit, keep, rows, skipped).await;
+            let result = commit_page(context, *commit, keep, rows, skipped, expected_children).await;
             if let Some(signal) = pending {
                 signal.send_replace(Some(
                     result
@@ -653,6 +664,7 @@ pub(super) async fn commit_stage(
     }
 }
 
+
 fn page_commit(lease: WorkLease, parts: PageParts, done: bool) -> Result<PageCommit, SweepError> {
     let continuation_digest = parts
         .next
@@ -678,14 +690,19 @@ async fn commit_page(
     keep: bool,
     rows: u64,
     skipped: u64,
+    expected_children: Vec<ScopeKey>,
 ) -> Result<Paged, SweepError> {
     let done = commit.done;
     let children = !commit.children.is_empty();
+    let lease = commit.lease.clone();
     let started = std::time::Instant::now();
-    let traced = (tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE)
-        || tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE))
-    .then(|| commit.lease.clone());
+    let traced = tracing::enabled!(target: "inventory_timing", tracing::Level::TRACE)
+        || tracing::enabled!(target: "inventory_sched", tracing::Level::TRACE);
     let batch = context.evidence.collect(&commit);
+    let admitted_children: std::collections::BTreeSet<_> = expected_children.iter()
+        .filter(|scope| scope.parent().is_some())
+        .cloned()
+        .collect();
     let listing = context
         .lambda_versions
         .as_ref()
@@ -698,7 +715,7 @@ async fn commit_page(
             versions.record(&commit, field);
             (versions, commit.lease.scope().region().clone())
         });
-    let result = store_commit(context, commit, keep).await;
+    let result = store_commit(context, commit, keep, expected_children).await;
     if let Some(rows) = batch
         && result.as_ref().is_ok_and(|(page, _)| !page.repeated_token)
     {
@@ -714,7 +731,7 @@ async fn commit_page(
     // returns to the durable queue and waits for a later claim. Record whether
     // this side asked to keep it, so a lost continuation can be told apart
     // from one that was never requested.
-    if let (Some(lease), Ok((committed, None))) = (&traced, &result)
+    if let (true, Ok((committed, None))) = (traced, &result)
         && !done
     {
         let scope = lease.scope();
@@ -723,8 +740,14 @@ async fn commit_page(
             region = scope.region().as_str(), generation = lease.generation(),
             asked_to_keep = keep, repeated_token = committed.repeated_token);
     }
-    context.bootstrap.metrics.committed(started, result.is_ok());
-    if let Some(lease) = traced {
+    context.bootstrap.metrics.committed_scope(
+        lease.scope().service().as_str(),
+        lease.scope().operation().as_str(),
+        lease.scope().region().as_str(),
+        started,
+        result.is_ok(),
+    );
+    if traced {
         let scope = lease.scope();
         tracing::trace!(target: "inventory_timing", kind = "page_commit",
             service = scope.service().as_str(), operation = scope.operation().as_str(),
@@ -735,6 +758,9 @@ async fn commit_page(
     match result {
         Ok((result, next)) => {
             context.bootstrap.metrics.skipped_children(skipped);
+            context.child_scope_census.lock()
+                .map_err(|_| SweepError::Operation("child scope census lock poisoned"))?
+                .extend(admitted_children);
             let summary = report_commit(result, done, rows)?;
             context.progress.emit(|| crate::ProgressEvent::Page {
                 rows: summary.rows,
@@ -751,14 +777,13 @@ async fn store_commit(
     context: &RuntimeContext<'_, '_, impl CredentialSource, impl InventoryStore>,
     commit: PageCommit,
     keep: bool,
+    expected_children: Vec<ScopeKey>,
 ) -> Result<(inventory_engine::inventory::CommitResult, Option<WorkLease>), StoreError> {
-    if keep {
-        return context
-            .store
-            .commit_page_keeping(commit, context.lease_ms)
-            .await;
-    }
-    Ok((context.store.commit_page(commit).await?, None))
+    context.store.commit_page_with_expected_children(
+        commit,
+        expected_children,
+        keep.then_some(context.lease_ms),
+    ).await
 }
 
 fn report_commit(

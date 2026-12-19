@@ -100,6 +100,10 @@ pub struct NeighborhoodAssessmentIndex<'graph, 'data, 'scope> {
 impl<'graph, 'data, 'scope>
     NeighborhoodAssessmentIndex<'graph, 'data, 'scope>
 {
+    pub fn is_bound_to_graph(&self, graph: &CanonicalGraph<'data>) -> bool {
+        std::ptr::eq(self.graph, graph)
+    }
+
     pub fn assess(
         &self,
         endpoint: crate::snapshot::s05::Endpoint<'data>,

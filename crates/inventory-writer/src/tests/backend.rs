@@ -94,7 +94,7 @@ impl Controlled {
             keep: items
                 .iter()
                 .map(|item| match item {
-                    WorkCommit::Page(item) => item.keep_ms,
+                    WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => item.keep_ms,
                     WorkCommit::Finish(_) => None,
                 })
                 .collect(),
@@ -147,7 +147,7 @@ impl Controlled {
                 };
                 if matches!(self.mode, Mode::WrongKind) {
                     return Ok(match item {
-                        WorkCommit::Page(_) => WorkCommitResult::Finish(stats),
+                        WorkCommit::Page(_) | WorkCommit::PageWithExpectedChildren { .. } => WorkCommitResult::Finish(stats),
                         WorkCommit::Finish(_) => WorkCommitResult::Page {
                             result: CommitResult {
                                 stats,
@@ -159,7 +159,7 @@ impl Controlled {
                     });
                 }
                 Ok(match item {
-                    WorkCommit::Page(item) => WorkCommitResult::Page {
+                    WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => WorkCommitResult::Page {
                         result: CommitResult {
                             stats,
                             next_generation: None,
@@ -213,7 +213,7 @@ impl Drop for Flight<'_> {
 
 fn sequence(item: &WorkCommit) -> i64 {
     match item {
-        WorkCommit::Page(item) => item.page.observed_at_ms,
+        WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } => item.page.observed_at_ms,
         WorkCommit::Finish(item) => item.observed_at_ms,
     }
 }

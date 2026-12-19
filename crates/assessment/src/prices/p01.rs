@@ -168,6 +168,19 @@ verus! {
 }
 
 impl Currency {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    pub fn parse(value: &str) -> Result<Self, PriceError> {
+        let bytes = value.as_bytes();
+        match bytes {
+            &[
+                first @ b'A'..=b'Z',
+                second @ b'A'..=b'Z',
+                third @ b'A'..=b'Z',
+            ] => Ok(Self([first, second, third])),
+            _ => Err(PriceError::InvalidCurrency),
+        }
+    }
+
     pub const USD: Self = Self(*b"USD");
     pub const EUR: Self = Self(*b"EUR");
 

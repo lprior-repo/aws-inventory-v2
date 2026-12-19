@@ -2,6 +2,29 @@ use super::BillError;
 use crate::finance::cur2_adapter::Cur2Line;
 use sha2::{Digest, Sha256};
 
+pub(super) fn source_rows<'rows, 'data>(
+    file_id: &'rows str,
+    lines: &[Cur2Line<'data>],
+) -> Result<Vec<usize>, BillError<'rows>> {
+    let mut row_numbers = Vec::new();
+    row_numbers
+        .try_reserve_exact(lines.len())
+        .map_err(|_| BillError::AllocationFailure)?;
+    row_numbers.extend(lines.iter().map(|line| line.row_number()));
+    row_numbers.sort_unstable();
+    for pair in row_numbers.windows(2) {
+        if let [left, right] = pair
+            && left == right
+        {
+            return Err(BillError::DuplicateSourceRow {
+                file_id,
+                row_number: *right,
+            });
+        }
+    }
+    Ok(row_numbers)
+}
+
 pub(super) fn fingerprints<'rows, 'data>(
     file_id: &'rows str,
     lines: &[Cur2Line<'data>],
@@ -48,7 +71,7 @@ fn row_digest<'rows>(line: &Cur2Line<'_>) -> Result<[u8; 32], BillError<'rows>> 
     update_signed(&mut hasher, line.usage_amount().scaled_units());
     let normalized = line.normalized();
     update_text(&mut hasher, normalized.payer_account())?;
-    update_text(&mut hasher, normalized.usage_account())?;
+    update_optional_text(&mut hasher, normalized.usage_account())?;
     update_text(&mut hasher, normalized.region())?;
     update_text(&mut hasher, normalized.service())?;
     update_text(&mut hasher, normalized.usage())?;

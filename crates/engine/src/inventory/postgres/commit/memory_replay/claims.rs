@@ -97,7 +97,7 @@ pub(super) fn validate_continuity(
         {
             return Err(StoreError::Invalid("memory shadow retained lease mismatch"));
         }
-        if let WorkCommit::Page(item) = item
+        if let WorkCommit::Page(item) | WorkCommit::PageWithExpectedChildren { item, .. } = item
             && !item.page.done
             && let Some(keep) = item.keep_ms
         {

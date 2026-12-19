@@ -92,6 +92,60 @@ pub struct AdmissionPolicy {
     pub pace_from_start: bool,
 }
 
+/// Optional, allocation-free phase observations for a scheduled API call.
+/// Durations include cancelled waits when the caller drops an in-flight future.
+pub trait ExecutionTimingObserver: Send + Sync {
+    fn internal_admission(&self, elapsed: Duration);
+    fn attempt_elapsed(&self, elapsed: Duration, succeeded: bool);
+    fn retry_sleep(&self, elapsed: Duration);
+}
+
+enum TimingPhase {
+    Admission,
+    Attempt,
+    RetrySleep,
+}
+
+struct TimingSample<'a> {
+    observer: &'a dyn ExecutionTimingObserver,
+    phase: TimingPhase,
+    started: Option<Instant>,
+}
+
+impl<'a> TimingSample<'a> {
+    fn new(observer: Option<&'a dyn ExecutionTimingObserver>, phase: TimingPhase) -> Option<Self> {
+        observer.map(|observer| Self {
+            observer,
+            phase,
+            started: Some(Instant::now()),
+        })
+    }
+
+    fn finish(mut self, succeeded: bool) {
+        let Some(started) = self.started.take() else {
+            return;
+        };
+        let elapsed = started.elapsed();
+        self.record(elapsed, succeeded);
+    }
+
+    fn record(&self, elapsed: Duration, succeeded: bool) {
+        match self.phase {
+            TimingPhase::Admission => self.observer.internal_admission(elapsed),
+            TimingPhase::Attempt => self.observer.attempt_elapsed(elapsed, succeeded),
+            TimingPhase::RetrySleep => self.observer.retry_sleep(elapsed),
+        }
+    }
+}
+
+impl Drop for TimingSample<'_> {
+    fn drop(&mut self) {
+        if let Some(started) = self.started.take() {
+            self.record(started.elapsed(), false);
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct ApiExecutor {
     config: ExecutorConfig,

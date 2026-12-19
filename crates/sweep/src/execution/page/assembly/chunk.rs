@@ -1,7 +1,8 @@
 use super::*;
 use inventory_core::inventory::{ResourceKey, TagCoverage, UnresolvedReference};
-use inventory_core::record::{RecordRead, RecordView};
+use inventory_core::record::RecordView;
 use inventory_engine::inventory::WorkSpec;
+use inventory_core::inventory::ScopeKey;
 
 #[cfg(test)]
 mod index_tags;
@@ -11,6 +12,7 @@ fn drop_redundant_index_tag_read(
     plan: &CallablePlan<'_>,
     tags: &[TagObservation],
     children: &mut Vec<WorkSpec>,
+    expected: &mut Vec<ScopeKey>,
 ) {
     let [inline] = tags else { return };
     if plan.service_name() != "resource-explorer-2"
@@ -21,6 +23,11 @@ fn drop_redundant_index_tag_read(
     }
     children.retain(|child| {
         let scope = child.scope();
+        !(scope.service().as_str() == "resource-explorer-2"
+            && scope.operation().as_str() == "ListTagsForResource"
+            && scope.parent() == Some(inline.resource()))
+    });
+    expected.retain(|scope| {
         !(scope.service().as_str() == "resource-explorer-2"
             && scope.operation().as_str() == "ListTagsForResource"
             && scope.parent() == Some(inline.resource()))
@@ -42,10 +49,22 @@ impl page::Page<'_, '_> {
         }
         if self.emission == Emission::DiscoveryOnly {
             let observations: &[rows::RowIdentity] = &[];
-            let children =
-                self.work(child_context, &chunk.items, observations, &contexts, budget)?;
+            let (children, expected_children) = child::work_with_row_children(
+                child_context,
+                &chunk.items,
+                child::WorkBatch {
+                    observations,
+                    request: &self.request.record,
+                    contexts: &contexts,
+                    scope: self.lease.scope(),
+                },
+                budget,
+                |_, _, _| Ok(()),
+            )?;
+            child::reconcile_scopes(&expected_children, &children)?;
             return Ok(PageParts {
                 children,
+                expected_children,
                 ..PageParts::default()
             });
         }
@@ -58,8 +77,22 @@ impl page::Page<'_, '_> {
             .collect::<Vec<_>>();
         let references = self.references(&items, &identities)?;
         let tags = rows::tags(self.plan, &items, &identities)?;
-        let mut children = self.work(child_context, &items, &identities, &contexts, budget)?;
-        drop_redundant_index_tag_read(self.plan, &tags, &mut children);
+        let (mut children, mut expected_children) = child::work_with_row_children(
+            child_context,
+            &items,
+            child::WorkBatch {
+                observations: &identities,
+                request: &self.request.record,
+                contexts: &contexts,
+                scope: self.lease.scope(),
+            },
+            budget,
+            |_, _, _| Ok(()),
+        )?;
+        drop_redundant_index_tag_read(
+            self.plan, &tags, &mut children, &mut expected_children,
+        );
+        child::reconcile_scopes(&expected_children, &children)?;
         let observations = rows::observations(
             items,
             identities,
@@ -71,6 +104,7 @@ impl page::Page<'_, '_> {
             references,
             tags,
             children,
+            expected_children,
             ..PageParts::default()
         })
     }
@@ -84,7 +118,7 @@ impl page::Page<'_, '_> {
     ) -> Result<PageParts, SweepError> {
         let identity_text =
             record::IdentityTextValidation::Modeled(self.plan.identity_text("primary")?);
-        let children = child::work_with_row_children(
+        let (children, expected_children) = child::work_with_row_children(
             child_context,
             &chunk.items,
             child::WorkBatch::<rows::RowIdentity> {
@@ -112,29 +146,12 @@ impl page::Page<'_, '_> {
                 Ok(())
             },
         )?;
+        child::reconcile_scopes(&expected_children, &children)?;
         Ok(PageParts {
             children,
+            expected_children,
             ..PageParts::default()
         })
-    }
-
-    fn work(
-        &self,
-        child_context: &child::Context<'_, '_>,
-        items: &[impl RecordRead],
-        observations: &[impl AsRef<ResourceKey>],
-        contexts: &[DiscoveryContext],
-        budget: &mut child::PageContextBudget,
-    ) -> Result<Vec<WorkSpec>, SweepError> {
-        child::work(
-            child_context,
-            items,
-            observations,
-            &self.request.record,
-            contexts,
-            self.lease.scope(),
-            budget,
-        )
     }
 
     fn contexts(

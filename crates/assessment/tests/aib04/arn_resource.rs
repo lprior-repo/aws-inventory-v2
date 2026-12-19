@@ -18,7 +18,7 @@ fn priced_resource_row<'a>(
 
 fn assert_priced_resource(line: &Cur2Line<'_>) {
     assert_eq!(line.normalized().payer_account(), "123456789012");
-    assert_eq!(line.normalized().usage_account(), "210987654321");
+    assert_eq!(line.normalized().usage_account(), Some("210987654321"));
     assert_eq!(line.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(line.usage_amount().scaled_units(), 15_000_000_000);
     assert_eq!(line.amount().scaled_units(), 1_234_567_890);

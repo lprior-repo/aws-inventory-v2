@@ -115,6 +115,8 @@ pub enum SnapshotError {
     AlreadyFinished,
     #[error("no publication is awaiting acknowledgement")]
     PublicationNotPending,
+    #[error("published native child scopes conflict within this pending source mapping")]
+    PublicationScopeConflict,
     #[error("snapshot session is blocked after invalid evidence")]
     Blocked,
     #[error("snapshot checkpoint is inconsistent or invalid")]
@@ -150,17 +152,48 @@ pub struct SourcePage<'a> {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct ChildPublication<'a> {
-    source: &'a SourceObservationKey,
-    children: Vec<&'a ScopeKey>,
+    pub source: &'a SourceObservationKey,
+    pub children: Vec<&'a ScopeKey>,
 }
 
 impl ChildPublication<'_> {
+    pub const PRIOR_ENGINE_ROWS_UNOBSERVABLE: &'static str =
+        "pre-existing engine rows after restart cannot be attributed without engine schema/API support";
+
     pub fn source(&self) -> &SourceObservationKey {
         self.source
     }
 
     pub fn children(&self) -> &[&ScopeKey] {
         &self.children
+    }
+
+    pub fn validate_source_mapping(
+        &self,
+        prior: &[(ScopeKey, SourceObservationKey)],
+    ) -> Result<(), SnapshotError> {
+        for child in &self.children {
+            if prior
+                .iter()
+                .any(|(scope, source)| scope == *child && source != self.source)
+            {
+                return Err(SnapshotError::PublicationScopeConflict);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn native_children(&self) -> Result<Vec<ScopeKey>, SnapshotError> {
+        let mut scopes = Vec::new();
+        scopes
+            .try_reserve_exact(self.children.len())
+            .map_err(|_| SnapshotError::Allocation)?;
+        for child in &self.children {
+            scopes.push(SnapshotSession::own_child_key(child)?);
+        }
+        scopes.sort_unstable();
+        scopes.dedup();
+        Ok(scopes)
     }
 
     pub fn qualified_seeds(
@@ -177,7 +210,6 @@ impl ChildPublication<'_> {
     }
 }
 
-#[cfg(kani)]
 impl PartialEq<Vec<&ScopeKey>> for ChildPublication<'_> {
     fn eq(&self, other: &Vec<&ScopeKey>) -> bool {
         self.children == *other

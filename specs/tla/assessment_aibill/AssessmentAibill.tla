@@ -129,7 +129,6 @@ ValidBatch(rows) ==
   /\ (Scenario = "happy" => rows = HappyRows)
   /\ (Scenario = "amount" => rows = AmountVariantRows)
   /\ (Scenario = "failure" => rows \in {HappyRows, DuplicateFileRows, RetryRows})
-  /\ (Scenario = "checksum-failure" => rows = HappyRows)
   /\ (Scenario = "edge" => rows = <<EdgeCharge, EdgeCredit>>)
   /\ (Scenario = "overflow" => rows = OverflowRows)
   /\ (Scenario = "bounds" => rows = HappyRows)
@@ -522,11 +521,6 @@ PrepareFreshRetry ==
   /\ duplicateRejected' = FALSE
   /\ priorAcceptedFileIds' = {}
   /\ retryWithPriorAndFresh' = TRUE
-  /\ priorCallSucceeded' = priorCallSucceeded
-  /\ UNCHANGED <<duplicateWasRejected, independentCallPending,
-                  independentCallSucceeded, independentCallPriorIds,
-                  independentCallFileIds, independentCallResultTotal,
-                  priorAcceptedAtRetry, boundaryState>>
   /\ UNCHANGED <<priorCallSucceeded, duplicateWasRejected, independentCallPending,
                   priorAcceptedAtRetry, independentCallSucceeded, independentCallPriorIds,
                   independentCallFileIds, independentCallResultTotal, boundaryState>>
@@ -601,6 +595,23 @@ TypeOK ==
   /\ Len(incomingFileIds) \in 1..3
   /\ Len(stagedRows) \in 0..15
   /\ Len(publishedRows) \in 0..14
+  /\ publishedGroups \subseteq ExpectedGroupTotals(RowsFor(Scenario)) \/ Scenario = "failure"
+  /\ publishedFileIds \subseteq {FileA, FileB}
+  /\ publishedTotal \in [CurrencyDomain -> (-5 * ModelMoneyScale)..(20 * ModelMoneyScale)]
+  /\ evidence \in {"unverified", "independent-source-export-not-provided", "rejected"}
+  /\ outcome \in {"none", "success", "rejected"}
+  /\ resultCharges \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(20 * ModelMoneyScale)) \cup {NoAmount})]
+  /\ resultCredits \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(18 * ModelMoneyScale)) \cup {NoAmount})]
+  /\ resultTotal \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(18 * ModelMoneyScale)) \cup {NoAmount})]
+  /\ duplicateRejected \in BOOLEAN
+  /\ priorCallSucceeded \in BOOLEAN
+  /\ duplicateWasRejected \in BOOLEAN
+  /\ retryWithPriorAndFresh \in BOOLEAN
+  /\ independentCallPending \in BOOLEAN
+  /\ independentCallSucceeded \in BOOLEAN
+  /\ independentCallPriorIds \subseteq {FileA, FileB}
+  /\ independentCallFileIds \in Seq({FileA, FileB})
+  /\ Len(independentCallFileIds) \in 0..2
   /\ independentCallResultTotal \in [CurrencyDomain -> (((-5 * ModelMoneyScale)..(18 * ModelMoneyScale)) \\cup {NoAmount})]
   /\ BoundaryIngestResult("at-limits") = "AcceptedUnqualified"
   /\ BoundaryIngestResult("incomplete-file") = "IncompleteFile"
@@ -621,7 +632,6 @@ TypeOK ==
   /\ (Scenario = "overflow" => incomingFileIds = <<InitialFileId>>)
   /\ (Scenario = "bounds" => incomingFileIds = <<InitialFileId>>)
   /\ (Scenario = "failure" => incomingFileIds \in {<<InitialFileId>>, <<InitialFileId, FileB>>, <<InitialFileId, InitialFileId>>})
-  /\ (Scenario = "checksum-failure" => incomingFileIds \in {<<InitialFileId>>, <<InitialFileId, FileB>>})
   /\ (outcome = "none" => resultCharges = NoAmounts /\ resultCredits = NoAmounts /\ resultTotal = NoAmounts)
   /\ (outcome = "success" => phase = "published" /\ resultCharges = ChargeTotals(publishedRows) /\ resultCredits = CreditTotals(publishedRows) /\ resultTotal = SignedTotals(publishedRows))
   /\ (outcome = "rejected" => phase = "rejected" /\ resultCharges = NoAmounts /\ resultCredits = NoAmounts /\ resultTotal = NoAmounts)

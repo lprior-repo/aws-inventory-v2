@@ -76,6 +76,7 @@ pub(super) struct RuntimeContext<'a, 'catalog, C: CredentialSource, S: Inventory
     pub lease_ms: i64,
     pub endpoints: discovery::EndpointCache,
     pub consumers: page::consumer_index::ConsumerIndexRef<'a, 'catalog>,
+    child_scope_census: std::sync::Mutex<std::collections::BTreeSet<ScopeKey>>,
     bulk_lambda: Option<inventory_core::record::FieldId>,
     lambda_versions: Option<lambda::Versions>,
     evidence: evidence::Evidence,
@@ -175,12 +176,62 @@ async fn transport_options(
         ));
     }
     let (idle_timeout, max_idle_per_host) = pool_settings(config)?;
-    let mut options =
-        http_client_options(idle_timeout, max_idle_per_host, config.ca_bundle.as_deref()).await?;
+    let extra_ca_pem = match config.regional_emulators.as_ref() {
+        Some(routes) => Some(regional_ca_bundle(routes).await?),
+        None => None,
+    };
+    let mut options = match extra_ca_pem {
+        Some(pem) => http_client_options_with_ca(idle_timeout, max_idle_per_host, Some(pem)).await?,
+        None => http_client_options(idle_timeout, max_idle_per_host, config.ca_bundle.as_deref()).await?,
+    };
     if let Some(timeout) = connect_timeout {
         options.connect_timeout = timeout;
     }
     Ok(options)
+}
+
+async fn regional_ca_bundle(
+    routes: &crate::RegionalEmulators,
+) -> Result<Vec<u8>, SweepError> {
+    const MAX_CA_BUNDLE_BYTES: usize = 1_048_576;
+    let mut combined = Vec::new();
+    for path in routes.ca_bundle_paths() {
+        let file = tokio::fs::File::open(path)
+            .await
+            .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
+        let mut pem = Vec::new();
+        file.take(u64::try_from(MAX_CA_BUNDLE_BYTES + 1).unwrap_or(u64::MAX))
+            .read_to_end(&mut pem)
+            .await
+            .map_err(|_| SweepError::InvalidConfig("CA bundle could not be read"))?;
+        if pem.len() > MAX_CA_BUNDLE_BYTES
+            || combined
+                .len()
+                .checked_add(pem.len())
+                .is_none_or(|length| length > MAX_CA_BUNDLE_BYTES)
+        {
+            return Err(SweepError::InvalidConfig("combined CA bundles exceed 1 MiB"));
+        }
+        combined.extend_from_slice(&pem);
+        combined.push(b'\n');
+    }
+    Ok(combined)
+}
+
+async fn http_client_options_with_ca(
+    idle_timeout: Duration,
+    max_idle_per_host: usize,
+    ca_bundle: Option<Vec<u8>>,
+) -> Result<HttpClientOptions, SweepError> {
+    Ok(HttpClientOptions {
+        pool_idle_timeout: Some(idle_timeout),
+        max_idle_per_host,
+        max_connections: None,
+        connect_timeout: inventory_sdk_runtime::DEFAULT_CONNECT_TIMEOUT,
+        native_roots: true,
+        extra_ca_pem: ca_bundle,
+        upstream: None,
+    })
 }
 
 pub(super) async fn http_client_options(

@@ -57,7 +57,7 @@ fn priced_cur2_scope_conflicts_do_not_discard_or_reassign_costs() {
             ),
         }
         assert_eq!(line.normalized().payer_account(), "123456789012");
-        assert_eq!(line.normalized().usage_account(), "210987654321");
+        assert_eq!(line.normalized().usage_account(), Some("210987654321"));
         assert_eq!(line.normalized().usage(), "BoxUsage:m7i.large");
         assert_eq!(line.usage_amount().scaled_units(), 25_000_000_000);
         assert_eq!(line.amount().scaled_units(), 234_500_000_000);
@@ -80,7 +80,7 @@ fn priced_cur2_rds_arns_are_service_scoped_and_unsupported_aws_arns_replay_clean
         Some(("210987654321", "us-east-1", "rds", rds_arn)),
     );
     assert_eq!(accepted.normalized().payer_account(), "123456789012");
-    assert_eq!(accepted.normalized().usage_account(), "210987654321");
+    assert_eq!(accepted.normalized().usage_account(), Some("210987654321"));
     assert_eq!(accepted.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(accepted.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(accepted.amount().scaled_units(), 234_500_000_000);
@@ -96,7 +96,7 @@ fn priced_cur2_rds_arns_are_service_scoped_and_unsupported_aws_arns_replay_clean
         CurResourceIdentity::Unmatched(UnmatchedReason::UnknownService),
     );
     assert_eq!(other_service.normalized().payer_account(), "123456789012");
-    assert_eq!(other_service.normalized().usage_account(), "210987654321");
+    assert_eq!(other_service.normalized().usage_account(), Some("210987654321"));
     assert_eq!(other_service.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(other_service.usage_amount(), accepted.usage_amount());
     assert_eq!(other_service.amount(), accepted.amount());
@@ -120,7 +120,7 @@ fn priced_cur2_rds_arns_are_service_scoped_and_unsupported_aws_arns_replay_clean
             "unsupported AWS ARN: {unsupported_arn}"
         );
         assert_eq!(unsupported.normalized().payer_account(), "123456789012");
-        assert_eq!(unsupported.normalized().usage_account(), "210987654321");
+        assert_eq!(unsupported.normalized().usage_account(), Some("210987654321"));
         assert_eq!(unsupported.normalized().usage(), "BoxUsage:m7i.large");
         assert_eq!(unsupported.usage_amount(), accepted.usage_amount());
         assert_eq!(unsupported.amount(), accepted.amount());
@@ -146,7 +146,7 @@ fn priced_cur2_rds_db_arn_requires_a_nonblank_name_without_losing_charges() {
         Some(("210987654321", "us-east-1", "rds", accepted_arn)),
     );
     assert_eq!(accepted.normalized().payer_account(), "123456789012");
-    assert_eq!(accepted.normalized().usage_account(), "210987654321");
+    assert_eq!(accepted.normalized().usage_account(), Some("210987654321"));
     assert_eq!(accepted.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(accepted.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(accepted.amount().scaled_units(), 234_500_000_000);
@@ -161,7 +161,7 @@ fn priced_cur2_rds_db_arn_requires_a_nonblank_name_without_losing_charges() {
         CurResourceIdentity::Unmatched(UnmatchedReason::MissingResourceId),
     );
     assert_eq!(empty.normalized().payer_account(), "123456789012");
-    assert_eq!(empty.normalized().usage_account(), "210987654321");
+    assert_eq!(empty.normalized().usage_account(), Some("210987654321"));
     assert_eq!(empty.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(empty.usage_amount(), accepted.usage_amount());
     assert_eq!(empty.amount(), accepted.amount());
@@ -186,7 +186,7 @@ fn priced_cur2_rds_db_arn_requires_a_nonblank_name_without_losing_charges() {
             "resource ID: {invalid_arn}"
         );
         assert_eq!(invalid.normalized().payer_account(), "123456789012");
-        assert_eq!(invalid.normalized().usage_account(), "210987654321");
+        assert_eq!(invalid.normalized().usage_account(), Some("210987654321"));
         assert_eq!(invalid.normalized().usage(), "BoxUsage:m7i.large");
         assert_eq!(invalid.usage_amount(), accepted.usage_amount());
         assert_eq!(invalid.amount(), accepted.amount());
@@ -276,7 +276,7 @@ fn priced_cur2_rds_arn_components_preserve_fees_and_replay() {
         assert_eq!(malformed.line_item_type(), "Fee");
         assert_eq!(classify_cur_line(&malformed).category(), ChargeCategory::Fee);
         assert_eq!(malformed.normalized().payer_account(), "123456789012");
-        assert_eq!(malformed.normalized().usage_account(), "210987654321");
+        assert_eq!(malformed.normalized().usage_account(), Some("210987654321"));
         assert_eq!(malformed.normalized().usage(), "RIFee");
         assert_eq!(malformed.currency(), accepted.currency());
         assert_eq!(malformed.usage_amount(), accepted.usage_amount());
@@ -331,7 +331,7 @@ fn priced_cur2_s3express_access_point_requires_matching_account_and_region() {
         Some(("210987654321", "us-west-2", "s3", access_point_arn)),
     );
     assert_eq!(accepted.normalized().payer_account(), "123456789012");
-    assert_eq!(accepted.normalized().usage_account(), "210987654321");
+    assert_eq!(accepted.normalized().usage_account(), Some("210987654321"));
     assert_eq!(accepted.normalized().usage(), "Requests-Tier1");
     assert_eq!(accepted.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(accepted.amount().scaled_units(), 234_500_000_000);
@@ -372,7 +372,7 @@ fn priced_cur2_s3express_access_point_requires_matching_account_and_region() {
     let local_zone = adapt_cur2_row(&local_zone_row)
         .expect("mismatched local-zone S3 Express ARN remains a priced row");
     assert_eq!(normalize_cur_line(local_zone.normalized()), local_zone_identity);
-    assert_eq!(local_zone.normalized().usage_account(), "210987654321");
+    assert_eq!(local_zone.normalized().usage_account(), Some("210987654321"));
     assert_eq!(local_zone.normalized().usage(), "Requests-Tier1");
     assert_eq!(local_zone.usage_amount(), accepted.usage_amount());
     assert_eq!(local_zone.amount(), accepted.amount());
@@ -407,7 +407,7 @@ fn priced_cur2_s3express_access_point_requires_matching_account_and_region() {
             "S3 Express ARN: {mismatched_arn}"
         );
         assert_eq!(mismatched.normalized().payer_account(), "123456789012");
-        assert_eq!(mismatched.normalized().usage_account(), "210987654321");
+        assert_eq!(mismatched.normalized().usage_account(), Some("210987654321"));
         assert_eq!(mismatched.normalized().usage(), "Requests-Tier1");
         assert_eq!(mismatched.usage_amount(), accepted.usage_amount());
         assert_eq!(mismatched.amount(), accepted.amount());
@@ -450,12 +450,12 @@ fn priced_cur2_s3express_directory_bucket_reserved_prefixes_are_bucket_only() {
         Some(("210987654321", "us-east-1", "s3", accepted_bucket_arn)),
     );
     assert_eq!(accepted_bucket.normalized().payer_account(), "123456789012");
-    assert_eq!(accepted_bucket.normalized().usage_account(), "210987654321");
+    assert_eq!(accepted_bucket.normalized().usage_account(), Some("210987654321"));
     assert_eq!(accepted_bucket.normalized().usage(), "Requests-Tier1");
     assert_eq!(accepted_bucket.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(accepted_bucket.amount().scaled_units(), 234_500_000_000);
     let parsed_bucket = parse_cur_line(&RawCurLine {
-        usage_account: "210987654321",
+        usage_account: Some("210987654321"),
         ..raw_line("AmazonS3", Some(accepted_bucket_arn))
     })
     .expect("valid directory bucket remains a parseable CUR line");
@@ -478,12 +478,12 @@ fn priced_cur2_s3express_directory_bucket_reserved_prefixes_are_bucket_only() {
             "reserved directory-bucket prefix: {reserved_prefix}",
         );
         assert_eq!(rejected.normalized().payer_account(), "123456789012");
-        assert_eq!(rejected.normalized().usage_account(), "210987654321");
+        assert_eq!(rejected.normalized().usage_account(), Some("210987654321"));
         assert_eq!(rejected.normalized().usage(), "Requests-Tier1");
         assert_eq!(rejected.usage_amount(), accepted_bucket.usage_amount());
         assert_eq!(rejected.amount(), accepted_bucket.amount());
         let parsed_reserved_bucket = parse_cur_line(&RawCurLine {
-            usage_account: "210987654321",
+            usage_account: Some("210987654321"),
             resource_id: Some(&directory_bucket_arn),
             ..raw_line("AmazonS3", Some(&directory_bucket_arn))
         })
@@ -554,7 +554,7 @@ fn priced_cur2_s3express_directory_bucket_reserved_prefixes_are_bucket_only() {
             "S3 Express directory-bucket CUR normalization: {mismatched_arn} in {cur_region}",
         );
         assert_eq!(mismatched.normalized().payer_account(), "123456789012");
-        assert_eq!(mismatched.normalized().usage_account(), "210987654321");
+        assert_eq!(mismatched.normalized().usage_account(), Some("210987654321"));
         assert_eq!(mismatched.normalized().usage(), "Requests-Tier1");
         assert_eq!(mismatched.usage_amount(), accepted_bucket.usage_amount());
         assert_eq!(mismatched.amount(), accepted_bucket.amount());
@@ -594,7 +594,7 @@ fn priced_cur2_ambiguous_s3_bucket_object_arn_stays_unmatched_without_losing_cha
         CurResourceIdentity::Unmatched(UnmatchedReason::UnknownService),
     );
     assert_eq!(ambiguous.normalized().payer_account(), "123456789012");
-    assert_eq!(ambiguous.normalized().usage_account(), "210987654321");
+    assert_eq!(ambiguous.normalized().usage_account(), Some("210987654321"));
     assert_eq!(ambiguous.normalized().usage(), "Requests-Tier1");
     assert_eq!(ambiguous.usage_amount(), accepted.usage_amount());
     assert_eq!(ambiguous.amount(), accepted.amount());
@@ -621,7 +621,7 @@ fn priced_cur2_rds_global_row_accepts_omitted_arn_region_but_rejects_literal_glo
         Some(("210987654321", "global", "rds", omitted_region_arn)),
     );
     assert_eq!(accepted.normalized().payer_account(), "123456789012");
-    assert_eq!(accepted.normalized().usage_account(), "210987654321");
+    assert_eq!(accepted.normalized().usage_account(), Some("210987654321"));
     assert_eq!(
         accepted.normalized().usage(),
         "AuroraGlobalDBReplicatedWriteIO"
@@ -640,7 +640,7 @@ fn priced_cur2_rds_global_row_accepts_omitted_arn_region_but_rejects_literal_glo
         CurResourceIdentity::Unmatched(UnmatchedReason::UnknownService),
     );
     assert_eq!(rejected.normalized().payer_account(), "123456789012");
-    assert_eq!(rejected.normalized().usage_account(), "210987654321");
+    assert_eq!(rejected.normalized().usage_account(), Some("210987654321"));
     assert_eq!(
         rejected.normalized().usage(),
         "AuroraGlobalDBReplicatedWriteIO"
@@ -670,7 +670,7 @@ fn priced_cur2_rds_global_cluster_omits_region_but_db_does_not() {
         Some(("210987654321", "us-east-1", "rds", global_cluster_arn)),
     );
     assert_eq!(accepted.normalized().payer_account(), "123456789012");
-    assert_eq!(accepted.normalized().usage_account(), "210987654321");
+    assert_eq!(accepted.normalized().usage_account(), Some("210987654321"));
     assert_eq!(
         accepted.normalized().usage(),
         "AuroraGlobalDBReplicatedWriteIO"
@@ -688,7 +688,7 @@ fn priced_cur2_rds_global_cluster_omits_region_but_db_does_not() {
         CurResourceIdentity::Unmatched(UnmatchedReason::UnknownService),
     );
     assert_eq!(rejected.normalized().payer_account(), "123456789012");
-    assert_eq!(rejected.normalized().usage_account(), "210987654321");
+    assert_eq!(rejected.normalized().usage_account(), Some("210987654321"));
     assert_eq!(
         rejected.normalized().usage(),
         "AuroraGlobalDBReplicatedWriteIO"
@@ -718,7 +718,7 @@ fn priced_cur2_s3_access_points_require_an_account_and_replay() {
         Some(("210987654321", "us-west-2", "s3", access_point_arn)),
     );
     assert_eq!(accepted.normalized().payer_account(), "123456789012");
-    assert_eq!(accepted.normalized().usage_account(), "210987654321");
+    assert_eq!(accepted.normalized().usage_account(), Some("210987654321"));
     assert_eq!(accepted.normalized().usage(), "Requests-Tier1");
     assert_eq!(accepted.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(accepted.amount().scaled_units(), 234_500_000_000);
@@ -733,7 +733,7 @@ fn priced_cur2_s3_access_points_require_an_account_and_replay() {
         CurResourceIdentity::Unmatched(UnmatchedReason::UnknownService),
     );
     assert_eq!(rejected.normalized().payer_account(), "123456789012");
-    assert_eq!(rejected.normalized().usage_account(), "210987654321");
+    assert_eq!(rejected.normalized().usage_account(), Some("210987654321"));
     assert_eq!(rejected.normalized().usage(), "Requests-Tier1");
     assert_eq!(rejected.usage_amount(), accepted.usage_amount());
     assert_eq!(rejected.amount(), accepted.amount());
@@ -755,7 +755,7 @@ fn priced_cur2_s3_access_points_require_an_account_and_replay() {
             "unscoped S3 access point: {missing_scope_arn}"
         );
         assert_eq!(rejected.normalized().payer_account(), "123456789012");
-        assert_eq!(rejected.normalized().usage_account(), "210987654321");
+        assert_eq!(rejected.normalized().usage_account(), Some("210987654321"));
         assert_eq!(rejected.normalized().usage(), "Requests-Tier1");
         assert_eq!(rejected.usage_amount(), accepted.usage_amount());
         assert_eq!(rejected.amount(), accepted.amount());
@@ -777,7 +777,7 @@ fn priced_cur2_s3_access_points_require_an_account_and_replay() {
             "MRAP ARN: {mrap_arn}"
         );
         assert_eq!(mrap.normalized().payer_account(), "123456789012");
-        assert_eq!(mrap.normalized().usage_account(), "210987654321");
+        assert_eq!(mrap.normalized().usage_account(), Some("210987654321"));
         assert_eq!(mrap.normalized().usage(), "Requests-Tier1");
         assert_eq!(mrap.usage_amount(), accepted.usage_amount());
         assert_eq!(mrap.amount(), accepted.amount());
@@ -807,7 +807,7 @@ fn priced_cur2_missing_arn_partition_rejects_without_narrowing_vendor_opaque_ids
         Some(("210987654321", "us-east-1", "rds", vendor_arn)),
     );
     assert_eq!(accepted.normalized().payer_account(), "123456789012");
-    assert_eq!(accepted.normalized().usage_account(), "210987654321");
+    assert_eq!(accepted.normalized().usage_account(), Some("210987654321"));
     assert_eq!(accepted.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(accepted.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(accepted.amount().scaled_units(), 234_500_000_000);
@@ -822,7 +822,7 @@ fn priced_cur2_missing_arn_partition_rejects_without_narrowing_vendor_opaque_ids
         CurResourceIdentity::Unmatched(UnmatchedReason::UnknownService),
     );
     assert_eq!(rejected.normalized().payer_account(), "123456789012");
-    assert_eq!(rejected.normalized().usage_account(), "210987654321");
+    assert_eq!(rejected.normalized().usage_account(), Some("210987654321"));
     assert_eq!(rejected.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(rejected.usage_amount(), accepted.usage_amount());
     assert_eq!(rejected.amount(), accepted.amount());
@@ -848,7 +848,7 @@ fn priced_cur2_rds_option_group_arns_reject_malformed_qualifiers_and_recover() {
         Some(("210987654321", "us-east-1", "rds", accepted_arn)),
     );
     assert_eq!(accepted.normalized().payer_account(), "123456789012");
-    assert_eq!(accepted.normalized().usage_account(), "210987654321");
+    assert_eq!(accepted.normalized().usage_account(), Some("210987654321"));
     assert_eq!(accepted.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(accepted.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(accepted.amount().scaled_units(), 234_500_000_000);
@@ -871,7 +871,7 @@ fn priced_cur2_rds_option_group_arns_reject_malformed_qualifiers_and_recover() {
             "resource ID: {malformed_arn}",
         );
         assert_eq!(malformed.normalized().payer_account(), "123456789012");
-        assert_eq!(malformed.normalized().usage_account(), "210987654321");
+        assert_eq!(malformed.normalized().usage_account(), Some("210987654321"));
         assert_eq!(malformed.normalized().usage(), "BoxUsage:m7i.large");
         assert_eq!(malformed.usage_amount(), accepted.usage_amount());
         assert_eq!(malformed.amount(), accepted.amount());

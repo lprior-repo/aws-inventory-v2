@@ -123,7 +123,11 @@ async fn execute(
         executor: context.executor,
         plan,
         endpoint: &endpoint,
-        endpoint_override: context.config.endpoint_override()?,
+        endpoint_override: if context.client.requires_regional_scope() {
+            None
+        } else {
+            context.config.endpoint_override()?
+        },
         endpoint_url: None,
         base: &base,
         fields: &[],

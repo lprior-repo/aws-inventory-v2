@@ -1,0 +1,280 @@
+#[cfg(not(any(inventory_verus, flux)))]
+use crate::finance::charge_category::ChargeCategory;
+#[cfg(any(inventory_verus, flux))]
+#[path = "../charge_category/decision.rs"]
+mod production_category;
+#[cfg(inventory_verus)]
+pub(super) use production_category::Category;
+#[cfg(any(inventory_verus, flux))]
+use production_category::Category as ChargeCategory;
+#[cfg(flux)]
+extern crate flux_core;
+#[cfg(not(inventory_verus))]
+use std::cmp::Ordering;
+#[cfg(inventory_verus)]
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
+
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) open spec fn checked_add_fits(left: i128, right: i128) -> bool {
+        i128::MIN as int <= left as int + right as int <= i128::MAX as int
+    }
+
+    pub(super) open spec fn checked_add_matches_spec(
+        left: i128,
+        right: i128,
+        expected: i128,
+    ) -> bool {
+        checked_add_fits(left, right)
+            && expected as int == left as int + right as int
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Option<i128>))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == checked_add_fits(left, right),
+    result.is_some() ==> result->Some_0 as int == left as int + right as int,
+))]
+pub(super) fn checked_add(left: i128, right: i128) -> Option<i128> {
+    left.checked_add(right)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == checked_add_fits(left, right),
+    result.is_some() ==> result->Some_0 as int == left as int + right as int,
+))]
+pub(super) fn checked_add_for_allocation(left: i128, right: i128) -> Option<i128> {
+    left.checked_add(right)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(left: i128, right: i128, expected: i128) -> bool))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == checked_add_matches_spec(left, right, expected),
+    result ==> expected as int == left as int + right as int,
+))]
+pub(super) fn checked_add_matches(left: i128, right: i128, expected: i128) -> bool {
+    checked_add_for_allocation(left, right) == Some(expected)
+}
+
+#[cfg(not(inventory_verus))]
+pub(super) fn checked_sum(values: impl Iterator<Item = i128>) -> Option<i128> {
+    let mut total = WideSum::ZERO;
+    for value in values {
+        if total.add(value) {
+            return None;
+        }
+    }
+    total.to_i128()
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+struct WideSum {
+    positive_low: u64,
+    positive_middle: u64,
+    positive_high: u64,
+    negative_low: u64,
+    negative_middle: u64,
+    negative_high: u64,
+    fast: Option<i128>,
+}
+
+#[cfg(not(inventory_verus))]
+impl WideSum {
+    const ZERO: Self = Self {
+        positive_low: 0, positive_middle: 0, positive_high: 0,
+        negative_low: 0, negative_middle: 0, negative_high: 0, fast: Some(0),
+    };
+
+    fn add(&mut self, value: i128) -> bool {
+        if value == 0 {
+            return false;
+        }
+        self.fast = self.fast.and_then(|total| checked_add(total, value));
+        let (low, middle, high) = if value < 0 {
+            (&mut self.negative_low, &mut self.negative_middle, &mut self.negative_high)
+        } else {
+            (&mut self.positive_low, &mut self.positive_middle, &mut self.positive_high)
+        };
+        Self::add_magnitude(low, middle, high, value.unsigned_abs())
+    }
+
+    fn add_magnitude(low: &mut u64, middle: &mut u64, high: &mut u64, value: u128) -> bool {
+        let low_part = match u64::try_from(value & u128::from(u64::MAX)) {
+            Ok(part) => part,
+            Err(_) => return true,
+        };
+        let (next_low, carry_low) = low.overflowing_add(low_part);
+        let middle_sum = match u128::from(*middle).checked_add(value >> 64)
+            .and_then(|sum| sum.checked_add(u128::from(carry_low))) {
+            Some(sum) => sum,
+            None => return true,
+        };
+        let high_carry = match u64::try_from(middle_sum >> 64) {
+            Ok(carry) => carry,
+            Err(_) => return true,
+        };
+        let next_high = match high.checked_add(high_carry) {
+            Some(sum) => sum,
+            None => return true,
+        };
+        let middle_part = match u64::try_from(middle_sum & u128::from(u64::MAX)) {
+            Ok(part) => part,
+            Err(_) => return true,
+        };
+        *low = next_low;
+        *middle = middle_part;
+        *high = next_high;
+        false
+    }
+
+    fn compare_magnitudes(&self) -> Ordering {
+        (self.positive_high, self.positive_middle, self.positive_low)
+            .cmp(&(self.negative_high, self.negative_middle, self.negative_low))
+    }
+
+    fn subtract_magnitudes(
+        left_low: u64, left_middle: u64, left_high: u64,
+        right_low: u64, right_middle: u64, right_high: u64,
+    ) -> Option<(u64, u64, u64)> {
+        let (low, borrow_low) = left_low.overflowing_sub(right_low);
+        let (middle_base, borrow_middle) = left_middle.overflowing_sub(right_middle);
+        let (middle, borrow_in) = middle_base.overflowing_sub(u64::from(borrow_low));
+        let high = left_high.checked_sub(right_high)?.checked_sub(u64::from(borrow_middle || borrow_in))?;
+        Some((low, middle, high))
+    }
+
+    fn to_i128(self) -> Option<i128> {
+        if let Some(total) = self.fast {
+            return Some(total);
+        }
+        let comparison = self.compare_magnitudes();
+        let (low, middle, high, negative) = match comparison {
+            Ordering::Equal => return Some(0),
+            Ordering::Greater => {
+                let (low, middle, high) = Self::subtract_magnitudes(self.positive_low, self.positive_middle, self.positive_high, self.negative_low, self.negative_middle, self.negative_high)?;
+                (low, middle, high, false)
+            }
+            Ordering::Less => {
+                let (low, middle, high) = Self::subtract_magnitudes(self.negative_low, self.negative_middle, self.negative_high, self.positive_low, self.positive_middle, self.positive_high)?;
+                (low, middle, high, true)
+            }
+        };
+        if high != 0 {
+            return None;
+        }
+        let magnitude = u128::from(middle)
+            .checked_shl(64)?
+            .checked_add(u128::from(low))?;
+        if negative {
+            if magnitude > i128::MIN.unsigned_abs() { None }
+            else if magnitude == i128::MIN.unsigned_abs() { Some(i128::MIN) }
+            else { i128::try_from(magnitude).ok().and_then(i128::checked_neg) }
+        } else {
+            i128::try_from(magnitude).ok()
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+pub(super) fn compare_accounts(left: Option<&str>, right: Option<&str>) -> Ordering {
+    match (left, right) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Less,
+        (Some(_), None) => Ordering::Greater,
+        (Some(left), Some(right)) => left.cmp(right),
+    }
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) open spec fn category_rank_spec(category: Category) -> u8 {
+        match category {
+            production_category::Category::Unclassified => 0,
+            production_category::Category::Usage => 1,
+            production_category::Category::Credit => 2,
+            production_category::Category::Refund => 3,
+            production_category::Category::Tax => 4,
+            production_category::Category::Fee => 5,
+            production_category::Category::Discount => 6,
+            production_category::Category::Commitment => 7,
+        }
+    }
+}
+
+#[cfg(inventory_verus)]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == category_rank_spec(category),
+    result <= 7,
+))]
+pub(super) fn category_rank(category: Category) -> u8 {
+    match category {
+        Category::Unclassified => 0,
+        Category::Usage => 1,
+        Category::Credit => 2,
+        Category::Refund => 3,
+        Category::Tax => 4,
+        Category::Fee => 5,
+        Category::Discount => 6,
+        Category::Commitment => 7,
+    }
+}
+
+#[cfg(not(inventory_verus))]
+#[cfg_attr(flux, flux::sig(fn(category: ChargeCategory[@c]) -> u8{v: 0 <= v && v <= 7}))]
+pub(super) fn category_rank(category: ChargeCategory) -> u8 {
+    match category {
+        ChargeCategory::Unclassified => 0,
+        ChargeCategory::Usage => 1,
+        ChargeCategory::Credit => 2,
+        ChargeCategory::Refund => 3,
+        ChargeCategory::Tax => 4,
+        ChargeCategory::Fee => 5,
+        ChargeCategory::Discount => 6,
+        ChargeCategory::Commitment => 7,
+    }
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) open spec fn account_id_valid(account: &str) -> bool {
+        let bytes = account.spec_bytes();
+        bytes.len() == 12
+            && (forall|i: int| 0 <= i < 12 ==> 48 <= #[trigger] bytes[i] <= 57)
+    }
+}
+
+#[cfg_attr(flux, flux::sig(fn(length: usize[@n]) -> bool[n == 12]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (length == 12),))]
+fn account_id_length_is_valid(length: usize) -> bool {
+    length == 12
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(valid => ensures valid == account_id_valid(account),))]
+pub(super) fn valid_account_id(account: &str) -> bool {
+    let bytes = account.as_bytes();
+    if !account_id_length_is_valid(account.len()) {
+        return false;
+    }
+    let mut index = 0;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            index <= bytes.len(), bytes.len() == 12, bytes@ == account.spec_bytes(),
+            forall|i: int| 0 <= i < index ==> 48 <= #[trigger] bytes@[i] <= 57,
+        decreases bytes.len() - index,
+    ))]
+    while index < bytes.len() {
+        match bytes.get(index) {
+            Some(b'0'..=b'9') => {}
+            _ => return false,
+        }
+        index = index.saturating_add(1);
+    }
+    true
+}

@@ -1,17 +1,17 @@
 #[cfg(test)]
 extern crate self as inventory_harness;
 pub mod catalog;
-#[cfg(feature = "runtime")]
+#[cfg(feature = "runtime-core")]
 pub mod e2e;
-#[cfg(feature = "runtime")]
+#[cfg(feature = "runtime-core")]
 pub mod emulator;
-#[cfg(feature = "runtime")]
+#[cfg(feature = "runtime-core")]
 mod files;
 #[cfg(feature = "runtime")]
 pub mod head_to_head;
 #[cfg(feature = "runtime")]
 pub mod install;
-#[cfg(feature = "runtime")]
+#[cfg(feature = "runtime-core")]
 pub mod inventory_seed;
 pub mod json;
 #[cfg(feature = "runtime")]
@@ -25,7 +25,7 @@ pub mod provenance;
 pub mod proxy;
 #[cfg(feature = "runtime")]
 pub mod seed;
-#[cfg(feature = "runtime")]
+#[cfg(feature = "runtime-core")]
 pub mod verify;
 
 #[derive(Debug, thiserror::Error)]
@@ -43,7 +43,7 @@ pub enum HarnessError {
     #[error("{0}")]
     Sqlx(#[from] sqlx::Error),
 
-    #[cfg(feature = "runtime")]
+    #[cfg(feature = "runtime-core")]
     #[error(transparent)]
     CloudControl(#[from] verify::cloud_control::CloudControlError),
 }

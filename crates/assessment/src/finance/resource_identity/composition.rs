@@ -41,6 +41,7 @@ mod arn_regressions {
             amount: Some("23.45"),
             currency: Some("USD"),
             resource_id: Some(ID),
+            bedrock_model: None,
         };
         let priced = adapt_cur2_row(&row)?;
         let matched = normalize_cur_line(priced.normalized());
@@ -208,6 +209,7 @@ mod arn_regressions {
             amount: Some("23.45"),
             currency: Some("USD"),
             resource_id: Some(ID),
+            bedrock_model: None,
         };
         let priced = adapt_cur2_row(&row)?;
         let matched = normalize_cur_line(priced.normalized());
@@ -329,6 +331,7 @@ mod arn_regressions {
             amount: Some("23.45"),
             currency: Some("USD"),
             resource_id: Some(ID),
+            bedrock_model: None,
         };
         let priced = adapt_cur2_row(&row)?;
         let matched = normalize_cur_line(priced.normalized());

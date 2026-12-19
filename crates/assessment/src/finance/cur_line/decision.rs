@@ -16,7 +16,7 @@ pub const MAX_CUR_BATCH_ROWS: usize = 4096;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RawCurLine<'a> {
     pub payer_account: &'a str,
-    pub usage_account: &'a str,
+    pub usage_account: Option<&'a str>,
     pub region: &'a str,
     pub service: &'a str,
     pub usage: &'a str,
@@ -28,16 +28,16 @@ pub struct RawCurLine<'a> {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Row<'a, P, C> {
-    pub payer_account: &'a str,
-    pub usage_account: &'a str,
-    pub region: &'a str,
-    pub service: &'a str,
-    pub usage: &'a str,
-    pub period: P,
-    pub units: i128,
-    pub currency: C,
-    pub resource_id: Option<&'a str>,
+pub(crate) struct Row<'a, P, C> {
+    pub(crate) payer_account: &'a str,
+    pub(crate) usage_account: Option<&'a str>,
+    pub(crate) region: &'a str,
+    pub(crate) service: &'a str,
+    pub(crate) usage: &'a str,
+    pub(crate) period: P,
+    pub(crate) units: i128,
+    pub(crate) currency: C,
+    pub(crate) resource_id: Option<&'a str>,
 }
 
 #[cfg(inventory_verus)]

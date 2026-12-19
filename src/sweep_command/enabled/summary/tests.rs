@@ -51,6 +51,9 @@ fn given_available_process_metrics_when_printed_then_values_and_availability_are
     summary.metrics.requests_reused = Some(3);
     summary.metrics.http2_requests = Some(4);
     summary.metrics.handshake_ns = Some(5);
+    summary.metrics.dns_ns = Some(17);
+    summary.metrics.tcp_ns = Some(19);
+    summary.metrics.tls_ns = Some(23);
     summary.metrics.hosts = Some(6);
     summary.metrics.network_timeouts = Some(46);
     summary.metrics.connection_admission_wait_ns = Some(12);
@@ -66,9 +69,24 @@ fn given_available_process_metrics_when_printed_then_values_and_availability_are
         "bytes_read=800",
         "request_errors=47",
         "connections_opened=25",
+        "connections_closed=0",
+        "capacity_evictions=0",
+        "idle_gaps=0",
+        "idle_gaps_over_timeout=0",
+        "idle_gap_reconnects=0",
+        "idle_gap_reconnect_rate_ppm=0",
         "requests_reused=3",
         "http2_requests=4",
         "handshake_ns=5",
+        "dns_ns=17",
+        "tcp_ns=19",
+        "tls_ns=23",
+        "dns_p99_ns=unavailable",
+        "dns_max_ns=unavailable",
+        "tcp_p99_ns=unavailable",
+        "tcp_max_ns=unavailable",
+        "tls_p99_ns=unavailable",
+        "tls_max_ns=unavailable",
         "hosts=6",
         "network_timeouts=46",
         "dns_deadlines=14",
@@ -182,6 +200,19 @@ fn given_phase_and_scope_metrics_when_printed_then_timings_are_rendered() -> Tes
             retries: 2,
         });
     let mut output = Vec::new();
+    summary
+        .metrics
+        .phase_histograms
+        .push(inventory_sweep::PhaseHistogramMetric {
+            service: "ec2".to_owned(),
+            operation: "DescribeInstances".to_owned(),
+            region: "us-east-1".to_owned(),
+            phase: "attempt_failure".to_owned(),
+            samples: 2,
+            p50_ns: 10,
+            p99_ns: 20,
+            max_ns: 25,
+        });
     write_summary(&mut output, summary, None)?;
     let text = std::str::from_utf8(&output)?;
     assert!(text.contains(
@@ -191,6 +222,7 @@ fn given_phase_and_scope_metrics_when_printed_then_timings_are_rendered() -> Tes
         "phase_wall_ms collection_start_to_catalog_loaded=4 catalog_loaded_to_first_aws_request=5 first_aws_request_to_last_aws_response=11 last_aws_response_to_final_commit=2 final_commit_to_collection_exit=8"
     ));
     assert!(text.contains("  ec2 DescribeInstances us-east-1 4 1250000 2"));
+    assert!(text.contains("  ec2 DescribeInstances us-east-1 attempt_failure 2 10 20 25"));
     assert!(text.contains("longest_lease_chain=deferred"));
     Ok(())
 }

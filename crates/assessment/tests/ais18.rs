@@ -21,8 +21,10 @@ mod fixture;
 
 use fixture::{
     ACCOUNT, KIND as LAMBDA_KIND, REGION, catalog_bytes, committed_snapshot,
-    committed_snapshot_with_state, endpoint, entries, observations, observations_without_runtime,
-    runtime_catalog,
+    committed_snapshot_with_completion, committed_snapshot_with_outcome,
+    committed_snapshot_with_references,
+    committed_snapshot_with_state, endpoint, entries, observations, observations_for_reference,
+    observations_without_runtime, runtime_catalog,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
@@ -406,6 +408,193 @@ fn verified_replay_consumes_runtime_from_live_observation_records() -> TestResul
 }
 
 #[test]
+fn active_reference_authority_follows_live_content_and_snapshot_generation() -> TestResult {
+    use inventory_assessment::snapshot::s05::{Reference, ReferenceOutcome, ReferenceSection};
+    use inventory_core::catalog::runtime::RelationTargetMode;
+    use inventory_core::inventory::EdgeSource;
+
+    let source = endpoint("payments")?;
+    let target = endpoint("billing")?;
+    let reference = Reference::new(
+        ACCOUNT,
+        REGION,
+        LAMBDA_KIND,
+        RelationTargetMode::SelectedRootText,
+        &[],
+        "python3.13",
+        &[LAMBDA_KIND],
+    )?;
+    let edge = ReferenceOutcome::resolved(
+        source,
+        "references",
+        EdgeSource::Model,
+        reference.clone(),
+        target,
+        &["model", "source"],
+    )?;
+    let edges = ReferenceSection::new(vec![edge])?;
+    let source_reference = Reference::new(
+        ACCOUNT,
+        REGION,
+        LAMBDA_KIND,
+        RelationTargetMode::SelectedRootText,
+        &[],
+        "source-only",
+        &[LAMBDA_KIND],
+    )?;
+    let mut observations = observations_for_reference(&[source], &source_reference)?;
+    observations.extend(observations_for_reference(&[target], &reference)?);
+    let evidence = entries(&observations);
+    let catalog_bytes = catalog_bytes()?;
+    let catalog = runtime_catalog(&catalog_bytes)?;
+    let file = committed_snapshot_with_references(&evidence, catalog.source_digest(), &edges)?;
+    let complete = inventory(&catalog, &file, &evidence)?;
+    assert_active_reference_content(&complete, source, target)?;
+    assert_stale_reference_rejected(&catalog, source, target, &edges)?;
+    assert_generation_change_requires_reset(&catalog, &complete, &evidence, source)?;
+    Ok(())
+}
+
+fn assert_active_reference_content(
+    inventory: &CompleteInventory<'_>,
+    source: Endpoint<'_>,
+    target: Endpoint<'_>,
+) -> TestResult {
+    let [outcome] = inventory.active_reference_section()?.entries() else {
+        return Err("verified reference not retained".into());
+    };
+    assert_eq!(outcome.resolution(), inventory_assessment::snapshot::s05::ResolutionStatus::VerifiedResolved);
+    assert_eq!(outcome.edge().map(|edge| (edge.from(), edge.to())), Some((source, target)));
+    assert_eq!(inventory.live_resource_keys().len(), 2);
+    Ok(())
+}
+
+fn assert_stale_reference_rejected(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+    source: Endpoint<'_>,
+    target: Endpoint<'_>,
+    edges: &inventory_assessment::snapshot::s05::ReferenceSection<'_>,
+) -> TestResult {
+    use inventory_assessment::snapshot::s05::Reference;
+    use inventory_core::catalog::runtime::RelationTargetMode;
+
+    let changed_reference = Reference::new(
+        ACCOUNT,
+        REGION,
+        LAMBDA_KIND,
+        RelationTargetMode::SelectedRootText,
+        &[],
+        "python3.12",
+        &[LAMBDA_KIND],
+    )?;
+    let source_reference = Reference::new(
+        ACCOUNT,
+        REGION,
+        LAMBDA_KIND,
+        RelationTargetMode::SelectedRootText,
+        &[],
+        "source-only",
+        &[LAMBDA_KIND],
+    )?;
+    let mut observations = observations_for_reference(&[source], &source_reference)?;
+    observations.extend(observations_for_reference(&[target], &changed_reference)?);
+    let evidence = entries(&observations);
+    let file = committed_snapshot_with_references(&evidence, catalog.source_digest(), edges)?;
+    assert_eq!(inventory(catalog, &file, &evidence).err(), Some(SnapshotError::Incomplete));
+    Ok(())
+}
+
+#[test]
+fn reference_edges_require_complete_sweep_scope_coverage() -> TestResult {
+    use inventory_assessment::snapshot::s05::{Reference, ReferenceOutcome, ReferenceSection};
+    use inventory_core::catalog::runtime::RelationTargetMode;
+    use inventory_core::inventory::EdgeSource;
+
+    let source = endpoint("payments")?;
+    let target = endpoint("billing")?;
+    let reference = Reference::new(
+        ACCOUNT,
+        REGION,
+        LAMBDA_KIND,
+        RelationTargetMode::SelectedRootText,
+        &[],
+        "python3.13",
+        &[LAMBDA_KIND],
+    )?;
+    let edge = ReferenceOutcome::resolved(
+        source,
+        "references",
+        EdgeSource::Model,
+        reference.clone(),
+        target,
+        &["model", "source"],
+    )?;
+    let edges = ReferenceSection::new(vec![edge])?;
+    let mut observations = observations_for_reference(&[source], &Reference::new(
+        ACCOUNT,
+        REGION,
+        LAMBDA_KIND,
+        RelationTargetMode::SelectedRootText,
+        &[],
+        "source-only",
+        &[LAMBDA_KIND],
+    )?)?;
+    observations.extend(observations_for_reference(&[target], &reference)?);
+    let evidence = entries(&observations);
+    let catalog_bytes = catalog_bytes()?;
+    let catalog = runtime_catalog(&catalog_bytes)?;
+    let partial = committed_snapshot_with_outcome(
+        &evidence,
+        catalog.source_digest(),
+        &edges,
+        ScopeOutcome::Partial,
+    )?;
+    assert_eq!(
+        inventory(&catalog, &partial, &evidence).err(),
+        Some(SnapshotError::Incomplete),
+    );
+    let complete = committed_snapshot_with_outcome(
+        &evidence,
+        catalog.source_digest(),
+        &edges,
+        ScopeOutcome::Complete,
+    )?;
+    assert!(inventory(&catalog, &complete, &evidence).is_ok());
+    let incomplete_status = committed_snapshot_with_completion(
+        &evidence,
+        catalog.source_digest(),
+        &edges,
+        ScopeOutcome::Complete,
+        false,
+    )?;
+    assert_eq!(
+        inventory(&catalog, &incomplete_status, &evidence).err(),
+        Some(SnapshotError::Incomplete),
+    );
+    Ok(())
+}
+
+fn assert_generation_change_requires_reset(
+    catalog: &inventory_core::catalog::runtime::RuntimeCatalog<'_>,
+    current: &CompleteInventory<'_>,
+    evidence: &[EndpointEvidence<'_>],
+    reference: Endpoint<'_>,
+) -> TestResult {
+    use inventory_assessment::snapshot::s05::ReferenceSection;
+
+    let empty = ReferenceSection::new(Vec::new())?;
+    let file = committed_snapshot_with_references(evidence, catalog.source_digest(), &empty)?;
+    let replacement = inventory(catalog, &file, evidence)?;
+    assert_ne!(current.generation(), replacement.generation());
+    let mut index = ReferenceIndex::new(&[reference])?;
+    index.replay(current)?;
+    assert!(matches!(index.replay(&replacement), Err(SnapshotError::GenerationMismatch)));
+    index.reset();
+    index.replay(&replacement)?;
+    assert!(index.is_bound_to(&replacement));
+    Ok(())
+}
+
 fn verified_consumer_rejects_a_reference_index_from_another_inventory() -> TestResult {
     let target = endpoint("payments")?;
     let observations = observations(&[target])?;
