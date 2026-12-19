@@ -2175,7 +2175,13 @@ assessment_aibill/AssessmentAibill.retry.expect-violation.cfg	12	Invariant NotRe
 assessment_aiestate/AssessmentAiestate.vpc-conflict-reverse.expect-violation.cfg	12	Invariant NotReachedVpcConflictWitness is violated.
 assessment_aiestate/AssessmentAiestate.vpc-conflict-recovery.expect-violation.cfg	13	Invariant NotReachedVpcConflictRecoveryWitness is violated.
 assessment_aie02/AssessmentAie02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aie02/AssessmentAie02.edge.expect-violation.cfg	12	Invariant NotReachedPartialBulkUnsupportedDetail is violated.
 assessment_aie02/AssessmentAie02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aie02/AssessmentAie02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aie02/AssessmentAie02.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+assessment_aie02/AssessmentAie02.partial-unsupported.expect-violation.cfg	12	Invariant NotReachedPartialUnsupportedDetail is violated.
+assessment_aie02/AssessmentAie02.partial-unsupported-from-ready.expect-violation.cfg	12	Invariant NotReachedPartialUnsupportedDetailFromReady is violated.
 assessment_aie02/AssessmentAie02.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+assessment_aie02/AssessmentAie02.conflict.expect-violation.cfg	12	Invariant NotReachedConflictWitness is violated.
+assessment_aie02/AssessmentAie02.covered-unsupported.expect-violation.cfg	12	Invariant NotReachedCoveredUnsupportedDetail is violated.
+assessment_aie02/AssessmentAie02.missing-evidence.expect-violation.cfg	12	Invariant NotReachedMissingEvidence is violated.

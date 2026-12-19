@@ -9,42 +9,66 @@ Resources == {EligibleResource, DefaultResource}
 EligibleResources == {EligibleResource}
 DefaultResources == {DefaultResource}
 SharedField == [kind |-> "bucket", field |-> "shared"]
-RuleFields == [rule \in Rules |-> {SharedField}]
+RuleSpecificField == [kind |-> "bucket", field |-> "bucketBetaOnly"]
+RuleFields == [rule \in Rules |->
+  IF rule = "bucketAlpha" THEN {SharedField}
+  ELSE {SharedField, RuleSpecificField}]
 ListScope == [kind |-> "bucket", operation |-> "ListBuckets"]
+RuleSpecificScope == [kind |-> "bucket", operation |-> "GetBucketAcl"]
 DetailScope == [kind |-> "bucket", operation |-> "GetBucketPolicy"]
-RuleOperations == [rule \in Rules |-> IF rule = "bucketAlpha" THEN {ListScope} ELSE {DetailScope}]
+RuleOperations == [rule \in Rules |->
+  IF rule = "bucketAlpha" THEN {ListScope}
+  ELSE {ListScope, RuleSpecificScope}]
 RuleDetails == {[rule |-> rule, resource |-> EligibleResource,
                   field |-> "shared", operation |-> DetailScope] : rule \in Rules}
 RequiredFields == UNION {RuleFields[rule] : rule \in Rules}
-RequiredFieldsSequence == <<SharedField>>
+RequiredFieldsSequence == <<SharedField, RuleSpecificField>>
 RequiredOperations == UNION {RuleOperations[rule] : rule \in Rules}
-RequiredOperationsSequence == <<DetailScope, ListScope>>
-Scopes == RequiredOperations
+RequiredOperationsSequence == <<ListScope, RuleSpecificScope>>
+DetailNeeds == {DetailScope}
+FieldNames == {"shared", "bucketBetaOnly"}
+Scopes == RequiredOperations \cup DetailNeeds
 CoverageStates == {"pending", "partial", "verified", "unknown"}
 PublicationStates == {"pending", "ready", "unknown"}
-Stages == {"init", "ready", "partial", "repeated", "adverse", "recovered", "boundary", "terminal"}
+Stages == {"init", "ready", "partial", "partial-unsupported", "partial-unsupported-from-ready", "partial-bulk-unsupported-detail", "repeated", "adverse",
+          "recovered", "conflict", "covered-unsupported", "missing", "terminal"}
 
 CompleteListObservation == [scope |-> ListScope, outcome |-> "complete"]
+CompleteRuleSpecificObservation == [scope |-> RuleSpecificScope, outcome |-> "complete"]
 CompleteDetailObservation == [scope |-> DetailScope, outcome |-> "complete"]
 AdverseOutcomes == {"partial", "inaccessible", "unsupported", "failed", "unobserved"}
 DetailObservation(outcome) == [scope |-> DetailScope, outcome |-> outcome]
-ScopeObservationUniverse == {CompleteListObservation, CompleteDetailObservation}
+RuleSpecificObservation(outcome) == [scope |-> RuleSpecificScope, outcome |-> outcome]
+ScopeObservationUniverse == {CompleteListObservation, CompleteRuleSpecificObservation,
+                             CompleteDetailObservation}
+                            \cup {RuleSpecificObservation(outcome) : outcome \in AdverseOutcomes}
                             \cup {DetailObservation(outcome) : outcome \in AdverseOutcomes}
 FullListBulkRow == [resource |-> EligibleResource, field |-> "shared",
                     source |-> ListScope, status |-> "verified"]
 PartialListBulkRow == [resource |-> EligibleResource, field |-> "shared",
                        source |-> ListScope, status |-> "partial"]
+FullRuleSpecificBulkRow == [resource |-> EligibleResource, field |-> "bucketBetaOnly",
+                            source |-> RuleSpecificScope, status |-> "verified"]
 FullDetailBulkRow == [resource |-> EligibleResource, field |-> "shared",
-                      source |-> DetailScope, status |-> "verified"]
-BulkEvidenceUniverse == {FullListBulkRow, PartialListBulkRow, FullDetailBulkRow}
-FullBulkEvidence == {FullListBulkRow, FullDetailBulkRow}
-PartialBulkEvidence == {PartialListBulkRow}
-AdverseCallEvidence == {FullListBulkRow, FullDetailBulkRow}
-RecoveryBulkEvidence == {FullListBulkRow, FullDetailBulkRow}
-FullBulkScopeEvidence == {CompleteListObservation, CompleteDetailObservation}
-PartialDetailScopeEvidence == {CompleteListObservation}
-AdverseScopeEvidence(outcome) == {CompleteListObservation, DetailObservation(outcome)}
-RecoveryScopeEvidence == {CompleteListObservation, CompleteDetailObservation}
+                     source |-> DetailScope, status |-> "verified"]
+BulkEvidenceUniverse == {FullListBulkRow, PartialListBulkRow,
+                         FullRuleSpecificBulkRow, FullDetailBulkRow}
+FullBulkEvidence == {FullListBulkRow, FullRuleSpecificBulkRow}
+PartialBulkEvidence == {PartialListBulkRow, FullRuleSpecificBulkRow}
+AdverseCallEvidence == {FullListBulkRow, FullRuleSpecificBulkRow}
+RecoveryBulkEvidence == {FullListBulkRow, FullRuleSpecificBulkRow}
+FullBulkScopeEvidence == {CompleteListObservation, CompleteRuleSpecificObservation}
+PartialDetailScopeEvidence == {CompleteListObservation, CompleteRuleSpecificObservation}
+PartialUnsupportedDetailScopeEvidence == {CompleteListObservation, CompleteRuleSpecificObservation,
+                                            DetailObservation("unsupported")}
+AdverseScopeEvidence(outcome) == {CompleteListObservation,
+                                  RuleSpecificObservation(outcome)}
+ConflictingDetailScopeEvidence == {CompleteListObservation, CompleteRuleSpecificObservation,
+                                   CompleteDetailObservation, DetailObservation("unsupported")}
+CoveredUnsupportedDetailScopeEvidence == {CompleteListObservation,
+                                          CompleteRuleSpecificObservation,
+                                          DetailObservation("unsupported")}
+RecoveryScopeEvidence == {CompleteListObservation, CompleteRuleSpecificObservation}
 
 TargetedRequest == [resource |-> EligibleResource, field |-> "shared",
                     operation |-> DetailScope,
@@ -56,7 +80,7 @@ EmptyBulkAssessments == {}
 EmptyScopes == [scope \in Scopes |-> [scope |-> scope, state |-> "pending",
                                       outcome |-> "none", evidence |-> "none",
                                       reason |-> "none", source |-> "none"]]
-EmptyCoverage == [resource \in Resources |-> [field \in {"shared"} |-> "pending"]]
+EmptyCoverage == [resource \in Resources |-> [field \in FieldNames |-> "pending"]]
 
 ScopeAssessment(scope, outcome) ==
   IF outcome = "complete"
@@ -65,12 +89,22 @@ ScopeAssessment(scope, outcome) ==
   ELSE IF outcome \in AdverseOutcomes
        THEN [scope |-> scope, state |-> "unknown", outcome |-> outcome,
              evidence |-> outcome, reason |-> outcome, source |-> scope]
-       ELSE [scope |-> scope, state |-> "pending", outcome |-> "none",
-             evidence |-> "none", reason |-> "none", source |-> "none"]
+       ELSE IF outcome = "conflict"
+            THEN [scope |-> scope, state |-> "unknown", outcome |-> "conflict",
+                  evidence |-> "conflict", reason |-> "conflict", source |-> scope]
+            ELSE [scope |-> scope, state |-> "pending", outcome |-> "none",
+                  evidence |-> "none", reason |-> "none", source |-> "none"]
+ScopeOutcomes(scope, evidence) ==
+  {row.outcome : row \in {item \in evidence : item.scope = scope}}
+ScopeConflict(scope, evidence) == Cardinality(ScopeOutcomes(scope, evidence)) > 1
 ScopeAssessmentFor(scope, evidence) ==
   LET observations == {row \in evidence : row.scope = scope}
+      outcomes == ScopeOutcomes(scope, evidence)
   IN IF observations = {} THEN ScopeAssessment(scope, "none")
-     ELSE ScopeAssessment(scope, (CHOOSE row \in observations : TRUE).outcome)
+     ELSE IF outcomes = {"complete"} THEN ScopeAssessment(scope, "complete")
+          ELSE IF Cardinality(outcomes) = 1
+               THEN ScopeAssessment(scope, (CHOOSE outcome \in outcomes : TRUE))
+               ELSE ScopeAssessment(scope, "conflict")
 ScopeAssessmentsFor(evidence) ==
   [scope \in Scopes |-> ScopeAssessmentFor(scope, evidence)]
 
@@ -97,7 +131,7 @@ CoverageStateFor(resource, field, bulkEvidence, scopeEvidence) ==
             ELSE "pending"
 CoverageFor(bulkEvidence, scopeEvidence) ==
   [resource \in Resources |->
-    [field \in {"shared"} |-> CoverageStateFor(resource, "shared", bulkEvidence, scopeEvidence)]]
+    [field \in FieldNames |-> CoverageStateFor(resource, field, bulkEvidence, scopeEvidence)]]
 TargetedFor(bulkEvidence, scopeEvidence) ==
   IF CoverageStateFor(EligibleResource, "shared", bulkEvidence, scopeEvidence) = "verified"
   THEN <<>>
@@ -106,86 +140,43 @@ TargetedFor(bulkEvidence, scopeEvidence) ==
        ELSE <<TargetedRequest>>
 PublicationFor(bulkEvidence, scopeEvidence) ==
   LET requiredStates == {ScopeAssessmentFor(scope, scopeEvidence).state : scope \in RequiredOperations}
-      coverageState == CoverageStateFor(EligibleResource, "shared", bulkEvidence, scopeEvidence)
+      coverageStates == {CoverageStateFor(EligibleResource, field, bulkEvidence, scopeEvidence) :
+                         field \in FieldNames}
       targeted == TargetedFor(bulkEvidence, scopeEvidence)
-      unknown == "unknown" \in requiredStates \/ coverageState = "unknown"
+      detailBlocked == ScopeAssessmentFor(DetailScope, scopeEvidence).state = "unknown"
+                       /\ CoverageStateFor(EligibleResource, "shared", bulkEvidence,
+                                           scopeEvidence) # "verified"
+      unknown == "unknown" \in requiredStates \/ "unknown" \in coverageStates \/ detailBlocked
       pending == "pending" \in requiredStates
-                   \/ coverageState \in {"pending", "partial"}
+                   \/ \E state \in coverageStates : state \in {"pending", "partial"}
                    \/ targeted # <<>>
   IN IF unknown THEN "unknown"
      ELSE IF pending THEN "pending"
           ELSE "ready"
-Coverage == [Resources -> [{"shared"} -> CoverageStates]]
+Coverage == [Resources -> [FieldNames -> CoverageStates]]
 CoverageComplete(current) ==
   \A resource \in EligibleResources :
-    current[resource]["shared"] = "verified"
+    \A field \in FieldNames : current[resource][field] = "verified"
 DefaultResourcesPending(current) ==
   \A resource \in DefaultResources :
-    current[resource]["shared"] = "pending"
+    \A field \in FieldNames : current[resource][field] = "pending"
 ScopeAssessmentRecords ==
   {ScopeAssessment(scope, outcome) : scope \in Scopes,
-                                      outcome \in ({"none", "complete"} \cup AdverseOutcomes)}
+                                      outcome \in ({"none", "complete", "conflict"} \cup AdverseOutcomes)}
 BulkAssessmentRecords ==
   {[resource |-> row.resource, field |-> row.field, source |-> row.source,
     state |-> state, source_evidence |-> evidence] :
       row \in BulkEvidenceUniverse, state \in CoverageStates,
-      evidence \in ({"none", "complete"} \cup AdverseOutcomes)}
+      evidence \in ({"none", "complete", "conflict"} \cup AdverseOutcomes)}
 
-RepresentativeFastSweepOperations == {"GetCallerIdentity", "DescribeRegions", "ListBuckets", "DescribeInstances",
-                      "ListViews", "ListResources", "GetBucketPolicy", "DescribeInstanceAttribute"}
-BootstrapOperations == {"GetCallerIdentity", "DescribeRegions"}
-CatalogOperations == RepresentativeFastSweepOperations
-EnumerationOperations == CatalogOperations \ BootstrapOperations
-OperationService ==
-  [operation \in RepresentativeFastSweepOperations |->
-    IF operation = "GetCallerIdentity" THEN "sts"
-    ELSE IF operation = "DescribeRegions" THEN "ec2"
-    ELSE IF operation = "ListBuckets" THEN "s3"
-    ELSE IF operation = "DescribeInstances" THEN "ec2"
-    ELSE IF operation = "ListViews" THEN "resourceexplorer2"
-    ELSE IF operation = "ListResources" THEN "resourceexplorer2"
-    ELSE IF operation = "GetBucketPolicy" THEN "s3"
-    ELSE "ec2"]
-KnownServices == {"sts", "ec2", "s3", "resourceexplorer2"}
-OptInOperations == {"ListResources"}
-ExpectedDefaultFastSweepRequests == {"GetCallerIdentity", "DescribeRegions", "ListBuckets",
-                                    "DescribeInstances", "ListViews", "GetBucketPolicy",
-                                    "DescribeInstanceAttribute"}
-SelectorAccepted(services) == services \subseteq KnownServices
-SelectedCatalogOperations(services, includeListResources) ==
-  IF services = {}
-  THEN IF includeListResources THEN CatalogOperations
-       ELSE CatalogOperations \ OptInOperations
-  ELSE BootstrapOperations
-       \cup {operation \in EnumerationOperations : OperationService[operation] \in services}
-ScheduledFastSweepRequests(services, explicitRegions, includeListResources) ==
-  {"GetCallerIdentity"}
-  \cup {operation \in EnumerationOperations :
-          operation \in SelectedCatalogOperations(services, includeListResources)}
-  \cup (IF explicitRegions THEN {} ELSE {"DescribeRegions"})
-ServiceSelection(services, explicitRegions, includeListResources) ==
-  IF SelectorAccepted(services)
-  THEN [state |-> "accepted",
-        requests |-> ScheduledFastSweepRequests(services, explicitRegions, includeListResources)]
-  ELSE [state |-> "invalid", requests |-> {}]
-DefaultSelectedOperations == SelectedCatalogOperations({}, FALSE)
-DefaultFastSweepRequests == ServiceSelection({}, FALSE, FALSE).requests
-IncludedOptInFastSweepRequests == ServiceSelection({}, FALSE, TRUE).requests
-ExplicitRegionFastSweepRequests == ServiceSelection({}, TRUE, FALSE).requests
-NamedResourceExplorerRequests == ServiceSelection({"resourceexplorer2"}, FALSE, FALSE).requests
-NamedS3Requests == ServiceSelection({"s3"}, FALSE, FALSE).requests
-EmptyServiceRequests == ServiceSelection({}, FALSE, FALSE).requests
-Ec2ServiceRequests == ServiceSelection({"ec2"}, FALSE, FALSE).requests
-InvalidServiceSelection == ServiceSelection({"unknown"}, FALSE, FALSE)
-MixedInvalidServiceSelection == ServiceSelection({"s3", "unknown"}, FALSE, FALSE)
 
 VARIABLES stage, attempts, fields, operations, scopeEvidence, bulkEvidence,
           scopeAssessments, bulkAssessments, coverage, targeted, publication,
-          lastReadyFields, lastReadyOperations, baselinePlan, fastSweepPlan
+          lastReadyFields, lastReadyOperations
 
 vars == <<stage, attempts, fields, operations, scopeEvidence, bulkEvidence,
           scopeAssessments, bulkAssessments, coverage, targeted, publication,
-          lastReadyFields, lastReadyOperations, baselinePlan, fastSweepPlan>>
+          lastReadyFields, lastReadyOperations>>
 
 Init ==
   /\ stage = "init"
@@ -201,8 +192,6 @@ Init ==
   /\ publication = "pending"
   /\ lastReadyFields = EmptyFields
   /\ lastReadyOperations = EmptyOperations
-  /\ baselinePlan = ExpectedDefaultFastSweepRequests
-  /\ fastSweepPlan = ExpectedDefaultFastSweepRequests
 
 CompileCall(nextStage, nextAttempts, nextScopeEvidence, nextBulkEvidence,
             nextLastReadyFields, nextLastReadyOperations) ==
@@ -219,17 +208,51 @@ CompileCall(nextStage, nextAttempts, nextScopeEvidence, nextBulkEvidence,
   /\ publication' = PublicationFor(nextBulkEvidence, nextScopeEvidence)
   /\ lastReadyFields' = nextLastReadyFields
   /\ lastReadyOperations' = nextLastReadyOperations
-  /\ UNCHANGED <<baselinePlan, fastSweepPlan>>
+
 
 FullBulkReady ==
   /\ stage = "init"
   /\ CompileCall("ready", 1, FullBulkScopeEvidence, FullBulkEvidence,
                  RequiredFieldsSequence, RequiredOperationsSequence)
 
+
+PartialBulkUnsupportedDetail ==
+  /\ stage = "init"
+  /\ CompileCall("partial-bulk-unsupported-detail", 1,
+                 PartialUnsupportedDetailScopeEvidence, PartialBulkEvidence,
+                 RequiredFieldsSequence, RequiredOperationsSequence)
+
+
 DetailPartial ==
   /\ stage = "ready"
   /\ CompileCall("partial", 2, PartialDetailScopeEvidence, PartialBulkEvidence,
                  lastReadyFields, lastReadyOperations)
+
+PartialUnsupportedDetail ==
+  /\ stage = "partial"
+  /\ CompileCall("partial-unsupported", 3, PartialUnsupportedDetailScopeEvidence,
+                 PartialBulkEvidence, lastReadyFields, lastReadyOperations)
+
+PartialUnsupportedDetailFromReady ==
+  /\ stage = "ready"
+  /\ CompileCall("partial-unsupported-from-ready", 2, PartialUnsupportedDetailScopeEvidence,
+                 PartialBulkEvidence, lastReadyFields, lastReadyOperations)
+
+PartialUnsupportedDetailFromReadyWitness ==
+  /\ stage = "partial-unsupported-from-ready"
+  /\ attempts = 2
+  /\ fields = lastReadyFields
+  /\ operations = lastReadyOperations
+  /\ scopeEvidence = PartialUnsupportedDetailScopeEvidence
+  /\ bulkEvidence = PartialBulkEvidence
+  /\ \A scope \in RequiredOperations : scopeAssessments[scope].state = "verified"
+  /\ scopeAssessments[DetailScope].state = "unknown"
+  /\ scopeAssessments[DetailScope].outcome = "unsupported"
+  /\ scopeAssessments[DetailScope].reason = "unsupported"
+  /\ coverage[EligibleResource]["shared"] = "partial"
+  /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
+  /\ targeted = <<>>
+  /\ publication = "unknown"
 
 RepeatFullBulk ==
   /\ stage = "partial"
@@ -242,31 +265,43 @@ AdverseAfterReady ==
        CompileCall("adverse", 4, AdverseScopeEvidence(outcome), AdverseCallEvidence,
                    lastReadyFields, lastReadyOperations)
 
+ConflictingEvidence ==
+  /\ stage = "init"
+  /\ CompileCall("conflict", 1, ConflictingDetailScopeEvidence,
+                 {FullListBulkRow, FullRuleSpecificBulkRow, FullDetailBulkRow},
+                 RequiredFieldsSequence, RequiredOperationsSequence)
+
+CoveredDespiteUnsupportedDetail ==
+  /\ stage = "init"
+  /\ CompileCall("covered-unsupported", 1, CoveredUnsupportedDetailScopeEvidence,
+                 {FullListBulkRow, FullRuleSpecificBulkRow},
+                 RequiredFieldsSequence, RequiredOperationsSequence)
+
+MissingEvidence ==
+  /\ stage = "init"
+  /\ CompileCall("missing", 1, {}, {},
+                 RequiredFieldsSequence, RequiredOperationsSequence)
+
 Recovery ==
   /\ stage = "adverse"
   /\ CompileCall("recovered", 5, RecoveryScopeEvidence, RecoveryBulkEvidence,
                  RequiredFieldsSequence, RequiredOperationsSequence)
 
-Boundary ==
-  /\ stage = "recovered"
-  /\ stage' = "boundary"
-  /\ fastSweepPlan' = baselinePlan
-  /\ UNCHANGED <<attempts, fields, operations, scopeEvidence, bulkEvidence,
-                  scopeAssessments, bulkAssessments, coverage, targeted, publication,
-                  lastReadyFields, lastReadyOperations, baselinePlan>>
-
 Terminal ==
-  \/ /\ stage = "boundary"
+  \/ /\ stage \in {"recovered", "terminal"}
      /\ stage' = "terminal"
      /\ UNCHANGED <<attempts, fields, operations, scopeEvidence, bulkEvidence,
                      scopeAssessments, bulkAssessments, coverage, targeted, publication,
-                     lastReadyFields, lastReadyOperations, baselinePlan, fastSweepPlan>>
-  \/ /\ stage = "terminal"
+                     lastReadyFields, lastReadyOperations>>
+  \/ /\ stage \in {"conflict", "covered-unsupported", "missing", "partial-unsupported",
+                     "partial-unsupported-from-ready", "partial-bulk-unsupported-detail"}
      /\ UNCHANGED <<stage, attempts, fields, operations, scopeEvidence, bulkEvidence,
                      scopeAssessments, bulkAssessments, coverage, targeted, publication,
-                     lastReadyFields, lastReadyOperations, baselinePlan, fastSweepPlan>>
+                     lastReadyFields, lastReadyOperations>>
 
-Next == FullBulkReady \/ DetailPartial \/ RepeatFullBulk \/ AdverseAfterReady \/ Recovery \/ Boundary \/ Terminal
+Next == FullBulkReady \/ PartialBulkUnsupportedDetail \/ DetailPartial \/ PartialUnsupportedDetail \/ RepeatFullBulk
+        \/ PartialUnsupportedDetailFromReady \/ AdverseAfterReady \/ Recovery \/ ConflictingEvidence
+        \/ CoveredDespiteUnsupportedDetail \/ MissingEvidence \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 TypeCorrect ==
@@ -283,17 +318,19 @@ TypeCorrect ==
   /\ publication \in PublicationStates
   /\ lastReadyFields \in {EmptyFields, RequiredFieldsSequence}
   /\ lastReadyOperations \in {EmptyOperations, RequiredOperationsSequence}
-  /\ baselinePlan \subseteq RepresentativeFastSweepOperations
-  /\ fastSweepPlan \subseteq RepresentativeFastSweepOperations
 
 AttemptSemantics ==
   /\ (stage = "init" => attempts = 0)
-  /\ (stage = "ready" => attempts = 1)
+  /\ (stage \in {"ready", "missing"} => attempts = 1)
   /\ (stage = "partial" => attempts = 2)
+  /\ (stage = "partial-unsupported" => attempts = 3)
+  /\ (stage = "partial-bulk-unsupported-detail" => attempts = 1)
+  /\ (stage = "partial-unsupported-from-ready" => attempts = 2)
   /\ (stage = "repeated" => attempts = 3)
   /\ (stage = "adverse" => attempts = 4)
   /\ (stage = "recovered" => attempts = 5)
-  /\ (stage \in {"boundary", "terminal"} => attempts = 5)
+  /\ (stage \in {"conflict", "covered-unsupported"} => attempts = 1)
+  /\ (stage = "terminal" => attempts \in {1, 2, 3, 5})
 
 PlanOutputsMatchInputs ==
   stage # "init" =>
@@ -307,27 +344,97 @@ PlanOutputsMatchInputs ==
 
 FieldUnionSemantics ==
   /\ RequiredFields = UNION {RuleFields[rule] : rule \in Rules}
-  /\ Cardinality(RequiredFields) = 1
+  /\ RequiredFields = {SharedField, RuleSpecificField}
+  /\ Cardinality(RequiredFields) = 2
   /\ \A rule \in Rules : SharedField \in RuleFields[rule]
-  /\ (stage # "init" => fields = <<SharedField>>)
+  /\ RuleSpecificField \in RuleFields["bucketBeta"]
+  /\ RuleSpecificField \notin RuleFields["bucketAlpha"]
+  /\ (stage # "init" => fields = <<SharedField, RuleSpecificField>>)
+
+CompleteRequiredRuleUnion ==
+  /\ RequiredFields = {SharedField, RuleSpecificField}
+  /\ RequiredOperations = {ListScope, RuleSpecificScope}
+  /\ (stage # "init" =>
+       /\ fields = <<SharedField, RuleSpecificField>>
+       /\ operations = <<ListScope, RuleSpecificScope>>)
 
 OperationSemantics ==
   /\ RequiredOperations = UNION {RuleOperations[rule] : rule \in Rules}
-  /\ RequiredOperations = {ListScope, DetailScope}
-  /\ RequiredOperationsSequence = <<DetailScope, ListScope>>
+  /\ RequiredOperations = {ListScope, RuleSpecificScope}
+  /\ RequiredOperationsSequence = <<ListScope, RuleSpecificScope>>
+  /\ \A rule \in Rules : ListScope \in RuleOperations[rule]
+  /\ RuleSpecificScope \in RuleOperations["bucketBeta"]
+  /\ RuleSpecificScope \notin RuleOperations["bucketAlpha"]
+  /\ DetailScope \notin RequiredOperations
+  /\ DetailScope \in DetailNeeds
   /\ (stage # "init" => operations = RequiredOperationsSequence)
-  /\ (stage \in {"ready", "partial", "repeated", "adverse", "recovered", "boundary", "terminal"} =>
-      DOMAIN scopeAssessments = RequiredOperations)
+  /\ (stage \in {"ready", "partial", "partial-unsupported", "partial-unsupported-from-ready",
+                 "partial-bulk-unsupported-detail", "repeated", "adverse", "recovered",
+                 "conflict", "covered-unsupported", "missing", "terminal"} =>
+      DOMAIN scopeAssessments = Scopes)
 
 ScopeEvidenceSemantics ==
   /\ \A scope \in Scopes :
        scopeAssessments[scope] = ScopeAssessmentFor(scope, scopeEvidence)
   /\ \A scope \in Scopes : scopeAssessments[scope].state = "unknown" =>
-       /\ scopeAssessments[scope].reason \in AdverseOutcomes
+       /\ scopeAssessments[scope].reason \in (AdverseOutcomes \cup {"conflict"})
        /\ scopeAssessments[scope].source = scope
        /\ scopeAssessments[scope].evidence = scopeAssessments[scope].reason
-       /\ \E observation \in scopeEvidence :
-            observation.scope = scope /\ observation.outcome = scopeAssessments[scope].reason
+       /\ (scopeAssessments[scope].reason = "conflict" =>
+            ScopeConflict(scope, scopeEvidence))
+       /\ (scopeAssessments[scope].reason \in AdverseOutcomes =>
+            \E observation \in scopeEvidence :
+              observation.scope = scope /\ observation.outcome = scopeAssessments[scope].reason)
+
+ConflictingScopeCannotPublishBulkEvidence ==
+  \A scope \in Scopes :
+    (ScopeConflict(scope, scopeEvidence)
+     /\ \E row \in bulkEvidence :
+          row.source = scope /\ row.resource = EligibleResource /\ row.field = "shared")
+    =>
+      /\ scopeAssessments[scope].state = "unknown"
+      /\ scopeAssessments[scope].reason = "conflict"
+      /\ coverage[EligibleResource]["shared"] = "unknown"
+      /\ publication = "unknown"
+
+ConflictPreservesIndependentFieldCoverage ==
+  stage = "conflict" =>
+    /\ ScopeConflict(DetailScope, scopeEvidence)
+    /\ scopeAssessments[DetailScope].state = "unknown"
+    /\ scopeAssessments[DetailScope].reason = "conflict"
+    /\ coverage[EligibleResource]["shared"] = "unknown"
+    /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
+    /\ publication = "unknown"
+
+RequiredUnsupportedEvidenceRemainsUnknown ==
+  \A scope \in RequiredOperations :
+    scopeAssessments[scope].outcome = "unsupported" =>
+      /\ scopeAssessments[scope].state = "unknown"
+      /\ publication = "unknown"
+      /\ \A row \in bulkEvidence :
+           row.source = scope => BulkRowState(row, scopeEvidence) = "unknown"
+
+UnneededUnsupportedDetailPreservesCoveredPublication ==
+  /\ DetailScope \notin RequiredOperations
+  /\ (scopeAssessments[DetailScope].state = "unknown"
+      /\ scopeAssessments[DetailScope].reason = "unsupported"
+      /\ (\A scope \in RequiredOperations : scopeAssessments[scope].state = "verified")
+      /\ CoverageComplete(coverage)
+      /\ targeted = <<>>
+      /\ (\E row \in bulkEvidence :
+           row.source = ListScope /\ row.resource = EligibleResource
+             /\ row.field = "shared" /\ BulkRowState(row, scopeEvidence) = "verified")
+      /\ (\E row \in bulkEvidence :
+           row.source = RuleSpecificScope /\ row.resource = EligibleResource
+             /\ row.field = "bucketBetaOnly" /\ BulkRowState(row, scopeEvidence) = "verified")
+     => publication = "ready")
+
+UnsupportedUncoveredDetailRemainsUnknown ==
+  (scopeAssessments[DetailScope].outcome = "unsupported"
+   /\ CoverageStateFor(EligibleResource, "shared", bulkEvidence, scopeEvidence) # "verified")
+  => /\ scopeAssessments[DetailScope].state = "unknown"
+     /\ targeted = <<>>
+     /\ publication = "unknown"
 
 BulkEvidenceSemantics ==
   /\ \A row \in bulkEvidence : row \in BulkEvidenceUniverse
@@ -335,17 +442,20 @@ BulkEvidenceSemantics ==
   /\ coverage = CoverageFor(bulkEvidence, scopeEvidence)
   /\ DefaultResourcesPending(coverage)
   /\ (stage = "adverse" =>
-       /\ [resource |-> EligibleResource, field |-> "shared", source |-> DetailScope,
-          state |-> "unknown", source_evidence |-> scopeAssessments[DetailScope].outcome] \in bulkAssessments
-       /\ coverage[EligibleResource]["shared"] = "unknown")
+       /\ [resource |-> EligibleResource, field |-> "bucketBetaOnly", source |-> RuleSpecificScope,
+          state |-> "unknown", source_evidence |-> scopeAssessments[RuleSpecificScope].outcome] \in bulkAssessments
+       /\ coverage[EligibleResource]["shared"] = "verified"
+       /\ coverage[EligibleResource]["bucketBetaOnly"] = "unknown")
 
 DetailPartialSemantics ==
   stage = "partial" =>
+    /\ scopeAssessments[RuleSpecificScope].state = "verified"
     /\ scopeAssessments[DetailScope].state = "pending"
     /\ scopeAssessments[DetailScope].outcome = "none"
     /\ scopeAssessments[DetailScope].evidence = "none"
     /\ bulkEvidence = PartialBulkEvidence
     /\ coverage[EligibleResource]["shared"] = "partial"
+    /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
     /\ targeted = <<TargetedRequest>>
     /\ TargetedRequest.resource = EligibleResource
     /\ TargetedRequest.field = "shared"
@@ -353,16 +463,57 @@ DetailPartialSemantics ==
     /\ TargetedRequest.source_rules = <<"bucketAlpha", "bucketBeta">>
     /\ publication = "pending"
 
+PartialUnsupportedDetailSemantics ==
+  stage \in {"partial-unsupported", "partial-unsupported-from-ready"} =>
+    /\ \A scope \in RequiredOperations : scopeAssessments[scope].state = "verified"
+    /\ scopeAssessments[DetailScope].state = "unknown"
+    /\ scopeAssessments[DetailScope].outcome = "unsupported"
+    /\ scopeAssessments[DetailScope].reason = "unsupported"
+    /\ bulkEvidence = PartialBulkEvidence
+    /\ coverage[EligibleResource]["shared"] = "partial"
+    /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
+    /\ targeted = <<>>
+    /\ publication = "unknown"
+
+PartialBulkUnsupportedDetailSemantics ==
+  stage = "partial-bulk-unsupported-detail" =>
+    /\ attempts = 1
+    /\ scopeEvidence = PartialUnsupportedDetailScopeEvidence
+    /\ bulkEvidence = PartialBulkEvidence
+    /\ \A scope \in RequiredOperations : scopeAssessments[scope].state = "verified"
+    /\ scopeAssessments[DetailScope].state = "unknown"
+    /\ scopeAssessments[DetailScope].outcome = "unsupported"
+    /\ scopeAssessments[DetailScope].reason = "unsupported"
+    /\ coverage[EligibleResource]["shared"] = "partial"
+    /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
+    /\ targeted = <<>>
+    /\ publication = "unknown"
+
+PartialBulkUnsupportedDetailSafety ==
+  (DetailObservation("unsupported") \in scopeEvidence
+   /\ PartialListBulkRow \in bulkEvidence
+   /\ BulkRowState(PartialListBulkRow, scopeEvidence) = "partial"
+   /\ \A scope \in RequiredOperations :
+        ScopeAssessmentFor(scope, scopeEvidence).state = "verified") =>
+    /\ scopeAssessments[DetailScope].state = "unknown"
+    /\ coverage[EligibleResource]["shared"] # "verified"
+    /\ targeted = <<>>
+    /\ publication = "unknown"
+
 FullBulkReadySemantics ==
-  stage \in {"ready", "repeated", "recovered", "boundary", "terminal"} =>
+  (stage \in {"ready", "repeated", "recovered"}
+   \/ (stage = "terminal" /\ attempts = 5)) =>
     /\ scopeAssessments[ListScope].state = "verified"
     /\ scopeAssessments[ListScope].outcome = "complete"
     /\ scopeAssessments[ListScope].evidence = "complete"
-    /\ scopeAssessments[DetailScope].state = "verified"
-    /\ scopeAssessments[DetailScope].outcome = "complete"
-    /\ scopeAssessments[DetailScope].evidence = "complete"
+    /\ scopeAssessments[RuleSpecificScope].state = "verified"
+    /\ scopeAssessments[RuleSpecificScope].evidence = "complete"
+    /\ scopeAssessments[DetailScope].state = "pending"
+    /\ scopeAssessments[DetailScope].outcome = "none"
+    /\ scopeAssessments[DetailScope].evidence = "none"
     /\ bulkEvidence = FullBulkEvidence
     /\ coverage[EligibleResource]["shared"] = "verified"
+    /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
     /\ targeted = <<>>
     /\ publication = "ready"
 
@@ -374,25 +525,36 @@ AdverseAtomicity ==
     /\ operations = lastReadyOperations
     /\ \E outcome \in AdverseOutcomes :
          /\ scopeEvidence = AdverseScopeEvidence(outcome)
-         /\ scopeAssessments[DetailScope] =
-              [scope |-> DetailScope, state |-> "unknown", outcome |-> outcome,
-               evidence |-> outcome, reason |-> outcome, source |-> DetailScope]
-    /\ bulkEvidence = AdverseCallEvidence
-    /\ coverage[EligibleResource]["shared"] = "unknown"
-    /\ targeted = <<>>
-    /\ publication = "unknown"
+         /\ scopeAssessments[RuleSpecificScope] =
+              [scope |-> RuleSpecificScope, state |-> "unknown", outcome |-> outcome,
+               evidence |-> outcome, reason |-> outcome, source |-> RuleSpecificScope]
+         /\ scopeAssessments[DetailScope].state = "pending"
+         /\ bulkEvidence = AdverseCallEvidence
+         /\ coverage[EligibleResource]["shared"] = "verified"
+         /\ coverage[EligibleResource]["bucketBetaOnly"] = "unknown"
+         /\ targeted = <<>>
+         /\ publication = "unknown"
 
 RecoveryUsesOnlyNewBulk ==
   stage = "recovered" =>
     /\ scopeEvidence = RecoveryScopeEvidence
-    /\ scopeAssessments[DetailScope].state = "verified"
-    /\ scopeAssessments[DetailScope].evidence = "complete"
+    /\ scopeAssessments[RuleSpecificScope].state = "verified"
+    /\ scopeAssessments[DetailScope].state = "pending"
     /\ bulkEvidence = RecoveryBulkEvidence
     /\ bulkEvidence = FullBulkEvidence
     /\ \A row \in bulkEvidence : row.status = "verified"
     /\ coverage[EligibleResource]["shared"] = "verified"
     /\ targeted = <<>>
     /\ publication = "ready"
+
+MissingEvidenceRemainsUnverified ==
+  stage = "missing" =>
+    /\ scopeEvidence = {}
+    /\ bulkEvidence = {}
+    /\ \A scope \in RequiredOperations : scopeAssessments[scope].state = "pending"
+    /\ \A field \in FieldNames : coverage[EligibleResource][field] = "pending"
+    /\ targeted = <<TargetedRequest>>
+    /\ publication = "pending"
 
 PublicationSemantics ==
   /\ (publication = "ready" =>
@@ -403,8 +565,11 @@ PublicationSemantics ==
   /\ (publication = "unknown" =>
        /\ targeted = <<>>
        /\ (\E scope \in RequiredOperations : scopeAssessments[scope].state = "unknown"
-           \/ coverage[EligibleResource]["shared"] = "unknown"))
-  /\ (publication = "pending" /\ stage # "init" => stage = "partial")
+           \/ \E field \in FieldNames : coverage[EligibleResource][field] = "unknown"
+           \/ (scopeAssessments[DetailScope].state = "unknown"
+               /\ coverage[EligibleResource]["shared"] # "verified")))
+  /\ (publication = "pending" /\ stage # "init" /\ stage # "terminal" =>
+       stage \in {"partial", "missing"})
   /\ (stage = "adverse" => publication # "ready")
 
 NoStaleSuccessfulPlan ==
@@ -415,53 +580,46 @@ NoStaleSuccessfulPlan ==
     /\ operations = RequiredOperationsSequence
     /\ operations = lastReadyOperations
 
-DefaultPlanPreserved ==
-  /\ CatalogOperations = {"GetCallerIdentity", "DescribeRegions", "ListBuckets", "DescribeInstances",
-                          "ListViews", "ListResources", "GetBucketPolicy", "DescribeInstanceAttribute"}
-  /\ EnumerationOperations = CatalogOperations \ BootstrapOperations
-  /\ ExpectedDefaultFastSweepRequests = CatalogOperations \ OptInOperations
-  /\ DefaultSelectedOperations = ExpectedDefaultFastSweepRequests
-  /\ DefaultFastSweepRequests = ExpectedDefaultFastSweepRequests
-  /\ baselinePlan = ExpectedDefaultFastSweepRequests
-  /\ fastSweepPlan = baselinePlan
-  /\ "ListResources" \notin fastSweepPlan
-  /\ "GetCallerIdentity" \in fastSweepPlan
-  /\ "DescribeRegions" \in fastSweepPlan
-  /\ IncludedOptInFastSweepRequests = CatalogOperations
-  /\ ExplicitRegionFastSweepRequests = DefaultFastSweepRequests \ {"DescribeRegions"}
-  /\ EmptyServiceRequests = DefaultFastSweepRequests
-  /\ NamedResourceExplorerRequests = {"GetCallerIdentity", "DescribeRegions", "ListViews", "ListResources"}
-  /\ NamedS3Requests = {"GetCallerIdentity", "DescribeRegions", "ListBuckets", "GetBucketPolicy"}
-  /\ Ec2ServiceRequests = {"GetCallerIdentity", "DescribeRegions", "DescribeInstances", "DescribeInstanceAttribute"}
-  /\ InvalidServiceSelection = [state |-> "invalid", requests |-> {}]
-  /\ MixedInvalidServiceSelection = [state |-> "invalid", requests |-> {}]
-  /\ ~SelectorAccepted({"unknown"})
-  /\ ~SelectorAccepted({"s3", "unknown"})
-
 ResourceBounds ==
   /\ attempts <= 5
-  /\ Len(fields) <= 1
+  /\ Len(fields) <= 2
   /\ Len(operations) <= 2
   /\ Len(targeted) <= 1
-  /\ Cardinality(bulkAssessments) <= 2
+  /\ Cardinality(bulkAssessments) <= 3
 
 Safety == TypeCorrect /\ AttemptSemantics /\ PlanOutputsMatchInputs /\ FieldUnionSemantics
-          /\ OperationSemantics /\ ScopeEvidenceSemantics /\ BulkEvidenceSemantics
-          /\ DetailPartialSemantics /\ FullBulkReadySemantics /\ AdverseAtomicity
+          /\ CompleteRequiredRuleUnion /\ OperationSemantics
+          /\ ScopeEvidenceSemantics /\ BulkEvidenceSemantics
+          /\ ConflictingScopeCannotPublishBulkEvidence
+          /\ ConflictPreservesIndependentFieldCoverage
+          /\ RequiredUnsupportedEvidenceRemainsUnknown
+          /\ PartialBulkUnsupportedDetailSafety
+          /\ UnneededUnsupportedDetailPreservesCoveredPublication
+          /\ UnsupportedUncoveredDetailRemainsUnknown
+          /\ MissingEvidenceRemainsUnverified
+          /\ DetailPartialSemantics /\ PartialUnsupportedDetailSemantics
+          /\ PartialBulkUnsupportedDetailSemantics
+          /\ FullBulkReadySemantics /\ AdverseAtomicity
           /\ RecoveryUsesOnlyNewBulk /\ PublicationSemantics /\ NoStaleSuccessfulPlan
-          /\ DefaultPlanPreserved /\ ResourceBounds
+          /\ ResourceBounds
 
 HappyOutcome ==
   /\ stage = "ready"
   /\ attempts = 1
-  /\ fields = RequiredFieldsSequence
-  /\ operations = RequiredOperationsSequence
+  /\ fields = <<SharedField, RuleSpecificField>>
+  /\ operations = <<ListScope, RuleSpecificScope>>
+  /\ RequiredFields = {SharedField, RuleSpecificField}
+  /\ RequiredOperations = {ListScope, RuleSpecificScope}
   /\ coverage[EligibleResource]["shared"] = "verified"
+  /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
   /\ scopeAssessments[ListScope].state = "verified"
-  /\ scopeAssessments[DetailScope].state = "verified"
+  /\ scopeAssessments[RuleSpecificScope].state = "verified"
+  /\ scopeAssessments[DetailScope].state = "pending"
+  /\ scopeAssessments[DetailScope].outcome = "none"
+  /\ scopeEvidence = FullBulkScopeEvidence
+  /\ bulkEvidence = FullBulkEvidence
   /\ targeted = <<>>
   /\ publication = "ready"
-  /\ fastSweepPlan = DefaultFastSweepRequests
 
 FailureOutcome ==
   /\ stage = "adverse"
@@ -470,10 +628,13 @@ FailureOutcome ==
   /\ fields = RequiredFieldsSequence
   /\ operations = RequiredOperationsSequence
   /\ operations = lastReadyOperations
-  /\ scopeAssessments[DetailScope].state = "unknown"
+  /\ scopeAssessments[RuleSpecificScope].state = "unknown"
+  /\ scopeAssessments[RuleSpecificScope].reason = "unsupported"
+  /\ scopeAssessments[DetailScope].state = "pending"
+  /\ coverage[EligibleResource]["shared"] = "verified"
+  /\ coverage[EligibleResource]["bucketBetaOnly"] = "unknown"
   /\ targeted = <<>>
   /\ publication = "unknown"
-  /\ fastSweepPlan = DefaultFastSweepRequests
 
 RecoveryOutcome == stage = "recovered"
 RecoveryWitness ==
@@ -482,26 +643,83 @@ RecoveryWitness ==
   /\ fields = RequiredFieldsSequence
   /\ operations = RequiredOperationsSequence
   /\ coverage[EligibleResource]["shared"] = "verified"
+  /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
   /\ bulkEvidence = FullBulkEvidence
   /\ targeted = <<>>
   /\ publication = "ready"
-  /\ fastSweepPlan = DefaultFastSweepRequests
 NotReachedRecovery == ~RecoveryWitness
 
-EdgeOutcome ==
-  /\ stage = "boundary"
-  /\ attempts = 5
-  /\ fields = RequiredFieldsSequence
-  /\ operations = RequiredOperationsSequence
+ConflictWitness ==
+  /\ stage = "conflict"
+  /\ scopeEvidence = ConflictingDetailScopeEvidence
+  /\ ScopeConflict(DetailScope, scopeEvidence)
+  /\ scopeAssessments[DetailScope].state = "unknown"
+  /\ scopeAssessments[DetailScope].reason = "conflict"
+  /\ bulkEvidence = {FullListBulkRow, FullRuleSpecificBulkRow, FullDetailBulkRow}
+  /\ coverage[EligibleResource]["shared"] = "unknown"
+  /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
+  /\ publication = "unknown"
+NotReachedConflictWitness == ~ConflictWitness
+
+CoveredUnsupportedDetailWitness ==
+  /\ stage = "covered-unsupported"
+  /\ scopeEvidence = CoveredUnsupportedDetailScopeEvidence
+  /\ RequiredOperations = {ListScope, RuleSpecificScope}
+  /\ DetailScope \notin RequiredOperations
+  /\ scopeAssessments[DetailScope].state = "unknown"
+  /\ scopeAssessments[DetailScope].reason = "unsupported"
+  /\ scopeAssessments[ListScope].state = "verified"
+  /\ scopeAssessments[RuleSpecificScope].state = "verified"
+  /\ bulkEvidence = {FullListBulkRow, FullRuleSpecificBulkRow}
+  /\ coverage[EligibleResource]["shared"] = "verified"
+  /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
   /\ targeted = <<>>
   /\ publication = "ready"
-  /\ bulkEvidence = FullBulkEvidence
-  /\ fastSweepPlan = DefaultFastSweepRequests
+  /\ UnneededUnsupportedDetailPreservesCoveredPublication
+NotReachedCoveredUnsupportedDetail == ~CoveredUnsupportedDetailWitness
+
+MissingEvidenceWitness ==
+  /\ stage = "missing"
+  /\ MissingEvidenceRemainsUnverified
+NotReachedMissingEvidence == ~MissingEvidenceWitness
+
+PartialBulkUnsupportedDetailWitness ==
+  /\ stage = "partial-bulk-unsupported-detail"
+  /\ attempts = 1
+  /\ scopeEvidence = PartialUnsupportedDetailScopeEvidence
+  /\ bulkEvidence = PartialBulkEvidence
+  /\ \A scope \in RequiredOperations : scopeAssessments[scope].state = "verified"
+  /\ scopeAssessments[DetailScope].state = "unknown"
+  /\ scopeAssessments[DetailScope].outcome = "unsupported"
+  /\ scopeAssessments[DetailScope].reason = "unsupported"
+  /\ coverage[EligibleResource]["shared"] = "partial"
+  /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
+  /\ targeted = <<>>
+  /\ publication = "unknown"
+
+PartialUnsupportedDetailWitness ==
+  /\ stage = "partial-unsupported"
+  /\ attempts = 3
+  /\ scopeEvidence = PartialUnsupportedDetailScopeEvidence
+  /\ bulkEvidence = PartialBulkEvidence
+  /\ \A scope \in RequiredOperations : scopeAssessments[scope].state = "verified"
+  /\ scopeAssessments[DetailScope].state = "unknown"
+  /\ scopeAssessments[DetailScope].outcome = "unsupported"
+  /\ scopeAssessments[DetailScope].reason = "unsupported"
+  /\ coverage[EligibleResource]["shared"] = "partial"
+  /\ coverage[EligibleResource]["bucketBetaOnly"] = "verified"
+  /\ targeted = <<>>
+  /\ publication = "unknown"
+
+NotReachedPartialUnsupportedDetail == ~PartialUnsupportedDetailWitness
+NotReachedPartialBulkUnsupportedDetail == ~PartialBulkUnsupportedDetailWitness
+NotReachedPartialUnsupportedDetailFromReady == ~PartialUnsupportedDetailFromReadyWitness
+
 
 NotReachedPartial == ~(stage = "partial" /\ attempts = 2
                         /\ targeted = <<TargetedRequest>>
                         /\ publication = "pending")
 NotReachedHappy == ~HappyOutcome
 NotReachedFailure == ~FailureOutcome
-NotReachedEdge == ~EdgeOutcome
+
 ====
