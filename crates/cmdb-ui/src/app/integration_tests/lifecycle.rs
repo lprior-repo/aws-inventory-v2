@@ -45,7 +45,8 @@ fn given_successful_empty_database_when_startup_page_commits_then_postgres_graph
                 |diagnostic| format!("Graph offline · {diagnostic}"),
             );
             wait_for(&mut app, &mut cx, |app, cx| {
-                status(app, cx) == "No deployed resources verified in this snapshot" && graph_status(app, cx) == expected
+                status(app, cx) == "No deployed resources verified in this snapshot"
+                    && graph_status(app, cx) == expected
             })?;
             assert_eq!(selected(&app, &mut cx), None);
             assert_eq!(graph(&app, &mut cx), Graph::default());
@@ -183,7 +184,10 @@ fn given_cached_access_failure_and_current_selection_when_stale_success_arrives_
             },
         );
         assert_eq!(selected(&app, &mut cx), None);
-        assert_eq!(status(&app, &mut cx), "No deployed resources verified in this snapshot");
+        assert_eq!(
+            status(&app, &mut cx),
+            "No deployed resources verified in this snapshot"
+        );
         assert_eq!(app.graph_access_error.as_deref(), Some(access));
         assert_eq!(graph_status(&app, &mut cx), offline);
         shutdown(&mut app, &mut cx);

@@ -434,8 +434,8 @@ mod tests {
         const CHILD: &str = "urn:pulumi:dev::proj::Group::x$Other::b";
         const PARENT: &str = "urn:pulumi:dev::proj::Group::x::p";
         let standalone = |leaf| json!({"urn": CHILD, "type": leaf, "custom": false});
-        let spoofed = json!({"version": 3, "deployment": {"resources": [standalone("Other")]}})
-            .to_string();
+        let spoofed =
+            json!({"version": 3, "deployment": {"resources": [standalone("Other")]}}).to_string();
         let spoofed = spoofed.as_bytes();
         assert_eq!(parse_pulumi_export(spoofed), Err(PulumiError::InvalidType));
         assert!(matches!(
@@ -506,17 +506,25 @@ mod tests {
             {"urn": PARENT, "type": "Group:Parent", "custom": false},
         ]}})
         .to_string();
-        assert_eq!(PulumiUrn::parse(CHILD).as_ref().map(PulumiUrn::key), Ok(CHILD));
         assert_eq!(
-            parse_pulumi_export(bytes.as_bytes()).as_ref().map(|export| {
-                export
-                    .by_urn(CHILD)
-                    .map(|row| (row.urn().key(), row.resource_type()))
-            }),
+            PulumiUrn::parse(CHILD).as_ref().map(PulumiUrn::key),
+            Ok(CHILD)
+        );
+        assert_eq!(
+            parse_pulumi_export(bytes.as_bytes())
+                .as_ref()
+                .map(|export| {
+                    export
+                        .by_urn(CHILD)
+                        .map(|row| (row.urn().key(), row.resource_type()))
+                }),
             Ok(Some((CHILD, TYPE))),
         );
         assert_eq!(
-            split_type_and_name("Group:Parent$aws:sns/topic:Topic::child", TypeBoundary::Inferred),
+            split_type_and_name(
+                "Group:Parent$aws:sns/topic:Topic::child",
+                TypeBoundary::Inferred
+            ),
             None,
         );
     }
@@ -754,7 +762,11 @@ mod tests {
                 "Group",
                 Some(PARENT),
             ),
-            ("urn:pulumi:dev::proj::Group::logs$$blue::daily", "Group", None),
+            (
+                "urn:pulumi:dev::proj::Group::logs$$blue::daily",
+                "Group",
+                None,
+            ),
             (PARENT, "app::Parent", None),
         ];
         let rows = cases.map(|(urn, leaf, parent)| {

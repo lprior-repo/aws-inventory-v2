@@ -106,7 +106,12 @@ fn wide_horizon_includes_leap_day_and_excludes_the_following_day()
     let runtime = RuntimeId::parse("nodejs22.x")?;
     let functions = [function_use(&function, "queue-worker", &runtime)];
     let calendar = [
-        milestone("nodejs22.x", MilestoneKind::Deprecation, "2032-02-29", "leap-day")?,
+        milestone(
+            "nodejs22.x",
+            MilestoneKind::Deprecation,
+            "2032-02-29",
+            "leap-day",
+        )?,
         milestone("nodejs22.x", MilestoneKind::Block, "2032-03-01", "next-day")?,
     ];
     let assess = |days| {

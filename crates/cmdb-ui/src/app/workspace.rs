@@ -712,8 +712,9 @@ impl App {
         let inventory_error = table.inventory_error();
         let error = inventory_error.or(connections_error);
         let state = match error {
-            Some(error) if table.estate().nodes.is_empty()
-                && (table.estate().unclassified > 0 || table.estate().unreadable > 0) =>
+            Some(error)
+                if table.estate().nodes.is_empty()
+                    && (table.estate().unclassified > 0 || table.estate().unreadable > 0) =>
             {
                 EstateState::FailedWithUnverified {
                     error,
@@ -723,7 +724,9 @@ impl App {
             }
             Some(error) if table.estate().nodes.is_empty() => EstateState::Failed(error),
             Some(_) => EstateState::Ready,
-            None if table.estate_loaded() && (table.estate().unclassified > 0 || table.estate().unreadable > 0) => {
+            None if table.estate_loaded()
+                && (table.estate().unclassified > 0 || table.estate().unreadable > 0) =>
+            {
                 EstateState::ReadyWithUnverified {
                     unknown: table.estate().unclassified,
                     unreadable: table.estate().unreadable,
@@ -732,7 +735,10 @@ impl App {
             None if table.estate_loaded() => EstateState::Ready,
             None => EstateState::Loading,
         };
-        let ready = matches!(state, EstateState::Ready | EstateState::ReadyWithUnverified { .. });
+        let ready = matches!(
+            state,
+            EstateState::Ready | EstateState::ReadyWithUnverified { .. }
+        );
         map.set_estate(cx, table.estate(), state);
         // After a refresh the row shows the page holding the scoped service.
         map.reveal_scope();
@@ -1066,8 +1072,7 @@ fn estate_status(
     if estate.nodes.is_empty() && (estate.unclassified > 0 || estate.unreadable > 0) {
         parts = vec![format!(
             "No deployed resources verified in this snapshot · {} unknown · {} unreadable",
-            estate.unclassified,
-            estate.unreadable,
+            estate.unclassified, estate.unreadable,
         )];
     }
     parts.extend([

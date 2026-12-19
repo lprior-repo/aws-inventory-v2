@@ -87,9 +87,9 @@ impl SharedBucket {
 
     pub(super) fn admit(&self, rate: NonZeroU32, now: Instant) -> Result<bool, ProxyError> {
         let mut shared = self.bucket.lock().map_err(|_| ProxyError::Poisoned)?;
-        let (configured_rate, bucket) = shared
-            .as_mut()
-            .ok_or(ProxyError::Configuration("shared admission was not initialized"))?;
+        let (configured_rate, bucket) = shared.as_mut().ok_or(ProxyError::Configuration(
+            "shared admission was not initialized",
+        ))?;
         if *configured_rate != rate {
             return Err(ProxyError::Configuration("shared admission rate mismatch"));
         }
@@ -115,7 +115,9 @@ impl SnapshotHandle {
 }
 impl Shared {
     pub(crate) fn new(config: &ValidatedConfig) -> Result<Self, ProxyError> {
-        if let (Some(admission), Some(rate)) = (config.shared_admission(), config.shared_rate_limit()) {
+        if let (Some(admission), Some(rate)) =
+            (config.shared_admission(), config.shared_rate_limit())
+        {
             admission.configure(rate, Instant::now())?;
         }
         let mut scopes = HashMap::new();

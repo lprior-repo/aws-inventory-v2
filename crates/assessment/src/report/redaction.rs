@@ -7,7 +7,7 @@ use super::json::{MAX_ASSESSMENT_JSON_BYTES, encode};
 
 mod decision;
 
-pub use self::decision::{AppliedRedactions, AppliedCategoryIter, RedactionCategory};
+pub use self::decision::{AppliedCategoryIter, AppliedRedactions, RedactionCategory};
 
 pub const MAX_CONFIGURED_IDENTIFIERS: usize = 256;
 pub const MAX_CONTACT_BYTES: usize = 1024;
@@ -17,20 +17,58 @@ const MAX_REPORT_RESOURCE_ROWS: usize = MAX_RESOURCE_COVERAGE * MAX_SECTIONS;
 const MAX_REPORT_FINDING_ROWS: usize = crate::evidence::view::MAX_FINDINGS * MAX_SECTIONS * 2;
 const MAX_OWNER_TEXT_BYTES: usize = 1024;
 const FIXED_REPORT_CODES: &[&str] = &[
-    "empty", "reported", "unknown", "complete", "partial", "unavailable", "known",
-    "available", "redacted", "absent", "known_zero", "gross", "incremental", "fresh",
-    "stale", "no_coverage", "unreadable",
-    "uncertain", "eligible", "default_resource", "inaccessible", "unsupported", "failed",
-    "unobserved", "field_absent", "partial_coverage", "stale_window", "source_unreadable",
-    "rule_version_mismatch", "suppression_expired", "none", "assess", "refresh",
-    "collect_missing", "restore_access", "review_rule", "review_suppression",
-    "review_eligibility", "resolve_scope",
+    "empty",
+    "reported",
+    "unknown",
+    "complete",
+    "partial",
+    "unavailable",
+    "known",
+    "available",
+    "redacted",
+    "absent",
+    "known_zero",
+    "gross",
+    "incremental",
+    "fresh",
+    "stale",
+    "no_coverage",
+    "unreadable",
+    "uncertain",
+    "eligible",
+    "default_resource",
+    "inaccessible",
+    "unsupported",
+    "failed",
+    "unobserved",
+    "field_absent",
+    "partial_coverage",
+    "stale_window",
+    "source_unreadable",
+    "rule_version_mismatch",
+    "suppression_expired",
+    "none",
+    "assess",
+    "refresh",
+    "collect_missing",
+    "restore_access",
+    "review_rule",
+    "review_suppression",
+    "review_eligibility",
+    "resolve_scope",
 ];
 
 fn fixed_code_field(field: &str) -> bool {
     matches!(
         field,
-        "coverage_state" | "coverage" | "status" | "state" | "eligibility" | "outcome" | "reason" | "next_action"
+        "coverage_state"
+            | "coverage"
+            | "status"
+            | "state"
+            | "eligibility"
+            | "outcome"
+            | "reason"
+            | "next_action"
     )
 }
 
@@ -40,16 +78,65 @@ fn fixed_code_value(value: &str) -> bool {
 
 const REDACTED: &str = "[redacted]";
 const ALLOWED_FIELDS: &[&str] = &[
-    "schema_version", "coverage_state", "is_green", "has_rejected_sections", "sections",
-    "historical_sections", "coverage", "coverage_complete", "status", "findings", "id",
-    "observed_at_ms", "source_links", "explanations", "complete_scopes", "default_resources",
-    "eligible_resources", "expected_scopes", "partial_scopes", "resources", "scopes",
-    "unavailable_scopes", "unknown_resources", "unknown_scopes", "state", "eligible",
-    "observed", "expected", "resource", "eligibility", "scope", "outcome", "explanation", "rank",
-    "rule_id", "rule_version", "subject_key", "stable_id", "evidence_reference", "period", "envelope", "provenance",
-    "evidence_source", "report_local_id", "reason", "next_action", "confidence_permille", "amount_basis",
-    "usd_micros", "account", "region", "kind", "service", "operation", "parent", "source",
-    "context", "branch", "observation",
+    "schema_version",
+    "coverage_state",
+    "is_green",
+    "has_rejected_sections",
+    "sections",
+    "historical_sections",
+    "coverage",
+    "coverage_complete",
+    "status",
+    "findings",
+    "id",
+    "observed_at_ms",
+    "source_links",
+    "explanations",
+    "complete_scopes",
+    "default_resources",
+    "eligible_resources",
+    "expected_scopes",
+    "partial_scopes",
+    "resources",
+    "scopes",
+    "unavailable_scopes",
+    "unknown_resources",
+    "unknown_scopes",
+    "state",
+    "eligible",
+    "observed",
+    "expected",
+    "resource",
+    "eligibility",
+    "scope",
+    "outcome",
+    "explanation",
+    "rank",
+    "rule_id",
+    "rule_version",
+    "subject_key",
+    "stable_id",
+    "evidence_reference",
+    "period",
+    "envelope",
+    "provenance",
+    "evidence_source",
+    "report_local_id",
+    "reason",
+    "next_action",
+    "confidence_permille",
+    "amount_basis",
+    "usd_micros",
+    "account",
+    "region",
+    "kind",
+    "service",
+    "operation",
+    "parent",
+    "source",
+    "context",
+    "branch",
+    "observation",
 ];
 const REDACTED_BYTES: &[u8] = b"[redacted]";
 
@@ -264,7 +351,6 @@ pub fn share_view_json(
     share_view(view, policy).map(ShareSafeReport::into_parts)
 }
 
-
 fn assign_report_local_ids(
     report: &mut Value,
     bindings: &[FindingView<'_>],
@@ -279,9 +365,14 @@ fn assign_report_local_ids(
                 continue;
             };
             for finding in findings {
-                bindings.get(ordinal).ok_or(RedactionError::ReportEncoding)?;
-                let local_id = u32::try_from(ordinal).map_err(|_| RedactionError::FindingBindingLimit)?;
-                let object = finding.as_object_mut().ok_or(RedactionError::ReportEncoding)?;
+                bindings
+                    .get(ordinal)
+                    .ok_or(RedactionError::ReportEncoding)?;
+                let local_id =
+                    u32::try_from(ordinal).map_err(|_| RedactionError::FindingBindingLimit)?;
+                let object = finding
+                    .as_object_mut()
+                    .ok_or(RedactionError::ReportEncoding)?;
                 object.insert("report_local_id".to_owned(), Value::from(local_id));
                 object.remove("stable_id");
                 let provenance = object
@@ -293,18 +384,24 @@ fn assign_report_local_ids(
                     object.insert("report_local_id".to_owned(), Value::from(local_id));
                     object.remove("evidence_reference");
                 }
-                ordinal = ordinal.checked_add(1).ok_or(RedactionError::FindingBindingLimit)?;
+                ordinal = ordinal
+                    .checked_add(1)
+                    .ok_or(RedactionError::FindingBindingLimit)?;
             }
         }
     }
-    if ordinal == bindings.len() { Ok(()) } else { Err(RedactionError::ReportEncoding) }
+    if ordinal == bindings.len() {
+        Ok(())
+    } else {
+        Err(RedactionError::ReportEncoding)
+    }
 }
 
-fn unique_finding_bindings(
-    bindings: &[FindingView<'_>],
-) -> Result<Vec<bool>, RedactionError> {
+fn unique_finding_bindings(bindings: &[FindingView<'_>]) -> Result<Vec<bool>, RedactionError> {
     let mut identities = Vec::new();
-    identities.try_reserve(bindings.len()).map_err(|_| RedactionError::ReportTooLarge)?;
+    identities
+        .try_reserve(bindings.len())
+        .map_err(|_| RedactionError::ReportTooLarge)?;
     for (ordinal, binding) in bindings.iter().enumerate() {
         identities.push((
             std::ptr::from_ref(binding.finding()).addr(),
@@ -315,19 +412,33 @@ fn unique_finding_bindings(
     }
     identities.sort_unstable();
     let mut unique = Vec::new();
-    unique.try_reserve(bindings.len()).map_err(|_| RedactionError::ReportTooLarge)?;
+    unique
+        .try_reserve(bindings.len())
+        .map_err(|_| RedactionError::ReportTooLarge)?;
     unique.resize(bindings.len(), true);
     let mut start = 0;
     while start < identities.len() {
-        let identity = identities.get(start).ok_or(RedactionError::ReportEncoding)?;
-        let mut end = start.checked_add(1).ok_or(RedactionError::FindingBindingLimit)?;
-        while identities.get(end).is_some_and(|candidate| candidate.0 == identity.0 && candidate.1 == identity.1 && candidate.2 == identity.2) {
-            end = end.checked_add(1).ok_or(RedactionError::FindingBindingLimit)?;
+        let identity = identities
+            .get(start)
+            .ok_or(RedactionError::ReportEncoding)?;
+        let mut end = start
+            .checked_add(1)
+            .ok_or(RedactionError::FindingBindingLimit)?;
+        while identities.get(end).is_some_and(|candidate| {
+            candidate.0 == identity.0 && candidate.1 == identity.1 && candidate.2 == identity.2
+        }) {
+            end = end
+                .checked_add(1)
+                .ok_or(RedactionError::FindingBindingLimit)?;
         }
-        let duplicates = identities.get(start..end).ok_or(RedactionError::ReportEncoding)?;
+        let duplicates = identities
+            .get(start..end)
+            .ok_or(RedactionError::ReportEncoding)?;
         if duplicates.len() > 1 {
             for (_, _, _, ordinal) in duplicates {
-                *unique.get_mut(*ordinal).ok_or(RedactionError::ReportEncoding)? = false;
+                *unique
+                    .get_mut(*ordinal)
+                    .ok_or(RedactionError::ReportEncoding)? = false;
             }
         }
         start = end;
@@ -365,9 +476,10 @@ fn collect_owner_bindings(
     if bindings.len() > MAX_OWNER_BINDING_ROWS {
         return Err(RedactionError::OwnerBindingLimit);
     }
-    if bindings.iter().any(|(_, owner)| {
-        owner.is_some_and(|owner| owner.len() > MAX_OWNER_TEXT_BYTES)
-    }) {
+    if bindings
+        .iter()
+        .any(|(_, owner)| owner.is_some_and(|owner| owner.len() > MAX_OWNER_TEXT_BYTES))
+    {
         return Err(RedactionError::OwnerTextTooLarge);
     }
     let mut inventory_keys = Vec::new();
@@ -391,10 +503,16 @@ fn collect_owner_bindings(
             .map(|row| row.resource()),
     );
     inventory_keys.sort_unstable();
-    if inventory_keys.windows(2).any(|pair| pair.first() == pair.get(1)) {
+    if inventory_keys
+        .windows(2)
+        .any(|pair| pair.first() == pair.get(1))
+    {
         return Err(RedactionError::InventoryResourceDuplicate);
     }
-    if bindings.iter().any(|(key, _)| inventory_keys.binary_search(key).is_err()) {
+    if bindings
+        .iter()
+        .any(|(key, _)| inventory_keys.binary_search(key).is_err())
+    {
         return Err(RedactionError::OwnerBindingUnmatched);
     }
     let mut ordered = Vec::new();
@@ -417,12 +535,18 @@ fn collect_owner_bindings(
     }) {
         return Err(RedactionError::OwnerBindingDuplicate);
     }
-    if ordered.iter().any(|input| inventory_keys.binary_search(&input.resource).is_err()) {
+    if ordered
+        .iter()
+        .any(|input| inventory_keys.binary_search(&input.resource).is_err())
+    {
         return Err(RedactionError::OwnerBindingUnmatched);
     }
     let mut group_start = 0;
     while group_start < ordered.len() {
-        let resource = ordered.get(group_start).ok_or(RedactionError::OwnerBindingUnmatched)?.resource;
+        let resource = ordered
+            .get(group_start)
+            .ok_or(RedactionError::OwnerBindingUnmatched)?
+            .resource;
         let group_len = ordered
             .get(group_start..)
             .ok_or(RedactionError::OwnerBindingUnmatched)?
@@ -436,12 +560,14 @@ fn collect_owner_bindings(
     }
     let mut output = Vec::new();
     output
-        .try_reserve(MAX_REPORT_RESOURCE_ROWS.min(
-            view.sections()
-                .iter()
-                .map(|section| section.resource_coverage().len())
-                .sum(),
-        ))
+        .try_reserve(
+            MAX_REPORT_RESOURCE_ROWS.min(
+                view.sections()
+                    .iter()
+                    .map(|section| section.resource_coverage().len())
+                    .sum(),
+            ),
+        )
         .map_err(|_| RedactionError::ReportTooLarge)?;
     for section in view.sections() {
         if section.id() != "inventory" {
@@ -472,7 +598,10 @@ fn collect_owner_bindings(
                 .map_err(|_| RedactionError::ReportTooLarge)?;
             for input in group {
                 let Some(owner) = input.owner else {
-                    safe_group.push(OwnerBinding { resolved: false, owner: None });
+                    safe_group.push(OwnerBinding {
+                        resolved: false,
+                        owner: None,
+                    });
                     continue;
                 };
                 let mut sanitized = String::new();
@@ -510,7 +639,8 @@ fn share_view_inner<'a>(
 ) -> Result<ShareSafeReport<'a>, RedactionError> {
     validate_policy(view, policy)?;
     let encoded = encode(view).map_err(|_| RedactionError::ReportEncoding)?;
-    let mut value: Value = serde_json::from_str(&encoded).map_err(|_| RedactionError::ReportEncoding)?;
+    let mut value: Value =
+        serde_json::from_str(&encoded).map_err(|_| RedactionError::ReportEncoding)?;
     let mut tracker = RedactionTracker::new(policy);
     let owner_bindings = match bindings {
         Some(bindings) => collect_owner_bindings(view, bindings, policy, &mut tracker)?,
@@ -623,9 +753,10 @@ impl<'a> SafeResourceRow<'a> {
     }
 
     pub fn coverage_status(&self) -> Option<&str> {
-        self.section.get("coverage_complete")?.as_bool().map(|complete| {
-            if complete { "complete" } else { "incomplete" }
-        })
+        self.section
+            .get("coverage_complete")?
+            .as_bool()
+            .map(|complete| if complete { "complete" } else { "incomplete" })
     }
 
     pub fn ownership_bindings(&self) -> impl Iterator<Item = SafeOwnerBinding<'_>> + '_ {
@@ -652,7 +783,10 @@ impl<'a, 'filter> SafeResourceIter<'a, 'filter> {
         owner_bindings: &'a [Vec<OwnerBinding>],
     ) -> Self {
         Self {
-            sections: report.get("sections").and_then(Value::as_array).map_or(&[], Vec::as_slice),
+            sections: report
+                .get("sections")
+                .and_then(Value::as_array)
+                .map_or(&[], Vec::as_slice),
             section_filter,
             section_index: 0,
             row_index: 0,
@@ -668,9 +802,9 @@ impl<'a, 'filter> Iterator for SafeResourceIter<'a, 'filter> {
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             let section = self.sections.get(self.section_index)?;
-            let matches_filter = self.section_filter.is_none_or(|filter| {
-                section.get("id").and_then(Value::as_str) == Some(filter)
-            });
+            let matches_filter = self
+                .section_filter
+                .is_none_or(|filter| section.get("id").and_then(Value::as_str) == Some(filter));
             let rows = section
                 .get("coverage")
                 .and_then(|coverage| coverage.get("resources"))
@@ -724,7 +858,10 @@ pub struct SafeSectionIter<'a> {
 impl<'a> SafeSectionIter<'a> {
     fn new(report: &'a Value) -> Self {
         Self {
-            sections: report.get("sections").and_then(Value::as_array).map_or(&[], Vec::as_slice),
+            sections: report
+                .get("sections")
+                .and_then(Value::as_array)
+                .map_or(&[], Vec::as_slice),
             index: 0,
         }
     }
@@ -754,7 +891,10 @@ impl<'a> SafeFindingRow<'a> {
     }
 
     pub fn rank(&self) -> Option<u32> {
-        self.finding.get("rank")?.as_u64().and_then(|rank| u32::try_from(rank).ok())
+        self.finding
+            .get("rank")?
+            .as_u64()
+            .and_then(|rank| u32::try_from(rank).ok())
     }
 
     pub fn account(&self) -> Option<&'a str> {
@@ -823,8 +963,14 @@ pub struct SafeFindingIter<'a> {
 impl<'a> SafeFindingIter<'a> {
     fn new(report: &'a Value) -> Self {
         Self {
-            current: report.get("sections").and_then(Value::as_array).map_or(&[], Vec::as_slice),
-            historical: report.get("historical_sections").and_then(Value::as_array).map_or(&[], Vec::as_slice),
+            current: report
+                .get("sections")
+                .and_then(Value::as_array)
+                .map_or(&[], Vec::as_slice),
+            historical: report
+                .get("historical_sections")
+                .and_then(Value::as_array)
+                .map_or(&[], Vec::as_slice),
             history: false,
             section_index: 0,
             finding_index: 0,
@@ -837,7 +983,11 @@ impl<'a> Iterator for SafeFindingIter<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            let sections = if self.history { self.historical } else { self.current };
+            let sections = if self.history {
+                self.historical
+            } else {
+                self.current
+            };
             if let Some(section) = sections.get(self.section_index) {
                 let findings = section
                     .get("findings")
@@ -918,13 +1068,16 @@ fn validate_policy(
         return Err(PolicyError::InvalidContact);
     }
     let conflicts = view.sections().iter().any(|section| {
-            policy
-                .accounts
+        policy
+            .accounts
+            .iter()
+            .any(|value| value.as_str() == section.id())
+            || policy
+                .resources
                 .iter()
                 .any(|value| value.as_str() == section.id())
-                || policy.resources.iter().any(|value| value.as_str() == section.id())
-                || policy.contacts.iter().any(|value| *value == section.id())
-        });
+            || policy.contacts.iter().any(|value| *value == section.id())
+    });
     if conflicts {
         return Err(PolicyError::ConflictsWithReportState);
     }
@@ -975,9 +1128,8 @@ fn value_sensitive_categories(
     while let Some((value, field)) = pending.pop() {
         match value {
             Value::String(text)
-                if !field.is_some_and(|field| {
-                    fixed_code_field(field) && fixed_code_value(text)
-                }) =>
+                if !field
+                    .is_some_and(|field| fixed_code_field(field) && fixed_code_value(text)) =>
             {
                 categories |= matching_categories(text.as_bytes(), policy);
             }
@@ -1000,7 +1152,11 @@ fn value_sensitive_categories(
                 pending
                     .try_reserve(fields.len())
                     .map_err(|_| RedactionError::ReportTooLarge)?;
-                pending.extend(fields.iter().map(|(field, child)| (child, Some(field.as_str()))));
+                pending.extend(
+                    fields
+                        .iter()
+                        .map(|(field, child)| (child, Some(field.as_str()))),
+                );
             }
             Value::Null | Value::Bool(_) | Value::Number(_) => {}
         }
@@ -1010,18 +1166,42 @@ fn value_sensitive_categories(
 
 fn matching_categories(bytes: &[u8], policy: &RedactionPolicy<'_>) -> u8 {
     decision::category_mask(
-        policy.accounts.iter().any(|value| find_subslice(bytes, value.as_str().as_bytes()).is_some()),
-        policy.resources.iter().any(|value| find_subslice(bytes, value.as_str().as_bytes()).is_some()),
-        policy.contacts.iter().any(|value| find_subslice(bytes, value.as_bytes()).is_some()),
+        policy
+            .accounts
+            .iter()
+            .any(|value| find_subslice(bytes, value.as_str().as_bytes()).is_some()),
+        policy
+            .resources
+            .iter()
+            .any(|value| find_subslice(bytes, value.as_str().as_bytes()).is_some()),
+        policy
+            .contacts
+            .iter()
+            .any(|value| find_subslice(bytes, value.as_bytes()).is_some()),
     )
 }
 
 fn known_string_field(field: &str) -> bool {
     matches!(
         field,
-        "coverage_state" | "coverage" | "status" | "state" | "eligibility" | "outcome" | "reason"
-            | "next_action" | "account" | "region" | "kind" | "id" | "service" | "operation"
-            | "rule_id" | "rule_version" | "subject_key" | "period"
+        "coverage_state"
+            | "coverage"
+            | "status"
+            | "state"
+            | "eligibility"
+            | "outcome"
+            | "reason"
+            | "next_action"
+            | "account"
+            | "region"
+            | "kind"
+            | "id"
+            | "service"
+            | "operation"
+            | "rule_id"
+            | "rule_version"
+            | "subject_key"
+            | "period"
     )
 }
 
@@ -1039,7 +1219,8 @@ fn redact_tree(
         match value {
             Value::String(text) if text.contains(REDACTED) => {}
             Value::String(text)
-                if field.is_some_and(|field| fixed_code_field(field) && fixed_code_value(text)) => {}
+                if field.is_some_and(|field| fixed_code_field(field) && fixed_code_value(text)) => {
+            }
             Value::String(text) => redact_text(text, policy, tracker)?,
             Value::Array(items) if is_byte_array(items) => {
                 redact_byte_array(items, policy, tracker)?;
@@ -1078,9 +1259,7 @@ fn redact_tree(
                     .try_reserve(fields.len())
                     .map_err(|_| RedactionError::ReportTooLarge)?;
                 for (key, child) in fields.iter_mut() {
-                    if fixed_code_field(key)
-                        && child.as_str().is_some_and(fixed_code_value)
-                    {
+                    if fixed_code_field(key) && child.as_str().is_some_and(fixed_code_value) {
                         continue;
                     }
                     pending.push((child, Some(key.as_str())));
@@ -1124,12 +1303,8 @@ fn redact_text(
             .end
             .checked_sub(found.start)
             .ok_or(RedactionError::ReportEncoding)?;
-        let categories = matching_categories_in_span(
-            text.as_bytes(),
-            found.start,
-            found.end,
-            policy,
-        );
+        let categories =
+            matching_categories_in_span(text.as_bytes(), found.start, found.end, policy);
         tracker.record(categories, removed)?;
         cursor = found.end;
         match find_match(text.as_bytes(), cursor, policy) {
@@ -1177,12 +1352,7 @@ fn redact_byte_array(
             .end
             .checked_sub(found.start)
             .ok_or(RedactionError::ReportEncoding)?;
-        let categories = matching_categories_in_span(
-            &bytes,
-            found.start,
-            found.end,
-            policy,
-        );
+        let categories = matching_categories_in_span(&bytes, found.start, found.end, policy);
         tracker.record(categories, removed)?;
         cursor = found.end;
         match find_match(&bytes, cursor, policy) {
@@ -1201,11 +1371,7 @@ struct FoundMatch {
     end: usize,
 }
 
-fn find_match(
-    bytes: &[u8],
-    start: usize,
-    policy: &RedactionPolicy<'_>,
-) -> Option<FoundMatch> {
+fn find_match(bytes: &[u8], start: usize, policy: &RedactionPolicy<'_>) -> Option<FoundMatch> {
     let mut selected = None;
     for account in policy.accounts {
         consider(bytes, start, account.as_str().as_bytes(), &mut selected);
@@ -1227,10 +1393,20 @@ fn expand_overlapping_matches(
     loop {
         let previous_end = found.end;
         for account in policy.accounts {
-            extend_match_end(bytes, found.start, &mut found.end, account.as_str().as_bytes());
+            extend_match_end(
+                bytes,
+                found.start,
+                &mut found.end,
+                account.as_str().as_bytes(),
+            );
         }
         for resource in policy.resources {
-            extend_match_end(bytes, found.start, &mut found.end, resource.as_str().as_bytes());
+            extend_match_end(
+                bytes,
+                found.start,
+                &mut found.end,
+                resource.as_str().as_bytes(),
+            );
         }
         for contact in policy.contacts {
             extend_match_end(bytes, found.start, &mut found.end, contact.as_bytes());
@@ -1270,16 +1446,14 @@ fn extend_match_end(bytes: &[u8], start: usize, end: &mut usize, needle: &[u8]) 
     }
 }
 
-fn consider(
-    bytes: &[u8],
-    start: usize,
-    needle: &[u8],
-    selected: &mut Option<FoundMatch>,
-) {
+fn consider(bytes: &[u8], start: usize, needle: &[u8], selected: &mut Option<FoundMatch>) {
     if needle.is_empty() || start > bytes.len() {
         return;
     }
-    let Some(relative) = bytes.get(start..).and_then(|tail| find_subslice(tail, needle)) else {
+    let Some(relative) = bytes
+        .get(start..)
+        .and_then(|tail| find_subslice(tail, needle))
+    else {
         return;
     };
     let Some(match_start) = start.checked_add(relative) else {
@@ -1292,10 +1466,16 @@ fn consider(
         Some(current) if current.start < match_start => {}
         Some(current) if current.start == match_start && current.end >= match_end => {}
         Some(current) if current.start == match_start => {
-            *selected = Some(FoundMatch { start: match_start, end: match_end });
+            *selected = Some(FoundMatch {
+                start: match_start,
+                end: match_end,
+            });
         }
         _ => {
-            *selected = Some(FoundMatch { start: match_start, end: match_end });
+            *selected = Some(FoundMatch {
+                start: match_start,
+                end: match_end,
+            });
         }
     }
 }
@@ -1311,8 +1491,7 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 
 fn is_byte_array(items: &[Value]) -> bool {
     !items.is_empty()
-        && items.iter().all(|item| {
-            item.as_u64()
-                .is_some_and(|byte| u8::try_from(byte).is_ok())
-        })
+        && items
+            .iter()
+            .all(|item| item.as_u64().is_some_and(|byte| u8::try_from(byte).is_ok()))
 }

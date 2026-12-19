@@ -1,9 +1,9 @@
-use super::graph::{CanonicalGraph, GraphPublication};
-use super::layout::{Layout, LayoutError, Position, Route, layout_graph};
 use super::aggregation::{
     AggregateError, AggregateProjectionNode, AggregateProjectionRoute, AggregatedView,
     AggregationProjection, AggregationPublication,
 };
+use super::graph::{CanonicalGraph, GraphPublication};
+use super::layout::{Layout, LayoutError, Position, Route, layout_graph};
 use crate::snapshot::s05::ReferenceOutcome;
 use inventory_core::inventory::ResourceKey;
 

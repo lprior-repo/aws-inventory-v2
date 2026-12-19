@@ -39,7 +39,11 @@ fn multi_region_sweep(
                     ScopeOutcome::Complete
                 };
                 coverage.push(ScopeCoverage::new(
-                    account.clone(), region.clone(), service.clone(), operation.clone(), outcome,
+                    account.clone(),
+                    region.clone(),
+                    service.clone(),
+                    operation.clone(),
+                    outcome,
                 ));
             }
         }
@@ -61,7 +65,10 @@ fn local_region_completeness_is_independent_of_overall_sweep_completion() -> Tes
     let remote = Region::parse("us-west-2")?;
     let complete_local = multi_region_sweep(&listing, "scope-local-complete", &remote)?;
     let accepted = snapshot_file_with_sweep(std::slice::from_ref(&listing), complete_local)?;
-    assert_eq!(read_snapshot(&accepted)?.sweep_id().as_str(), "scope-local-complete");
+    assert_eq!(
+        read_snapshot(&accepted)?.sweep_id().as_str(),
+        "scope-local-complete"
+    );
 
     let incomplete_global = sweep_record_with_outcome(
         &listing,
@@ -72,10 +79,7 @@ fn local_region_completeness_is_independent_of_overall_sweep_completion() -> Tes
         ScopeOutcome::Complete,
         SweepCompletion::Incomplete,
     )?;
-    let accepted = snapshot_file_with_sweep(
-        std::slice::from_ref(&listing),
-        incomplete_global,
-    )?;
+    let accepted = snapshot_file_with_sweep(std::slice::from_ref(&listing), incomplete_global)?;
     assert_eq!(
         read_snapshot(&accepted)?.sweep_id().as_str(),
         "scope-incomplete-global",
@@ -109,10 +113,7 @@ fn local_region_completeness_is_independent_of_overall_sweep_completion() -> Tes
         &[("team", "listing")],
     )?;
     let failed_local = multi_region_sweep(&remote_listing, "scope-local-failed", &remote)?;
-    let rejected = snapshot_file_with_sweep(
-        std::slice::from_ref(&remote_listing),
-        failed_local,
-    )?;
+    let rejected = snapshot_file_with_sweep(std::slice::from_ref(&remote_listing), failed_local)?;
     assert!(matches!(
         read_snapshot(&rejected),
         Err(SnapshotError::Payload(FrameValidationError::InvalidPayload))

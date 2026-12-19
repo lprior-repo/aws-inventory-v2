@@ -4,14 +4,13 @@ use super::decision::{
     next_cursor_valid, page_transition, prepare_page_transition, take_completion,
 };
 use super::{
-    ChildUpdate, ExpectedChildPlan, PageProgress, SessionStatus, SnapshotError, SnapshotSession,
-    SourceObservationKey, SourcePage, MAX_ACCEPTED_PAGES as MAX_PAGES,
+    ChildUpdate, ExpectedChildPlan, MAX_ACCEPTED_PAGES as MAX_PAGES,
     MAX_CONTINUATION_BYTES as MAX_CURSOR_BYTES, MAX_EXPECTED_CHILDREN as MAX_CHILDREN,
-    MAX_PAGE_RETRIES as MAX_RETRIES,
+    MAX_PAGE_RETRIES as MAX_RETRIES, PageProgress, SessionStatus, SnapshotError, SnapshotSession,
+    SourceObservationKey, SourcePage,
 };
 use inventory_core::inventory::{
-    AccountId, Kind, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey,
-    ServiceId,
+    AccountId, Kind, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ServiceId,
 };
 use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
 use std::collections::BTreeMap;
@@ -51,12 +50,12 @@ fn public_checkpoint() -> (Vec<u8>, [u8; 32]) {
         Value::Text("next".to_owned()),
     )])))
     .unwrap();
-    let digest = *request.content_hash(&Exclusions::none()).unwrap().as_bytes();
+    let digest = *request
+        .content_hash(&Exclusions::none())
+        .unwrap()
+        .as_bytes();
     let checkpoint = Record::encode(&Value::Map(BTreeMap::from([
-        (
-            Key::Field(FieldId::new(65_530).unwrap()),
-            Value::Int(1),
-        ),
+        (Key::Field(FieldId::new(65_530).unwrap()), Value::Int(1)),
         (
             Key::Field(FieldId::new(65_532).unwrap()),
             Value::Bytes(request.into_bytes()),
@@ -166,11 +165,8 @@ fn public_session_two_pages_waits_for_child_evidence_and_publishes_once() {
     let source = public_source(1);
     let child = public_child(&source, "branch");
     let children = [child.clone()];
-    let mut session = SnapshotSession::new(
-        source.clone(),
-        ExpectedChildPlan::Complete(&children),
-    )
-    .unwrap();
+    let mut session =
+        SnapshotSession::new(source.clone(), ExpectedChildPlan::Complete(&children)).unwrap();
     let (checkpoint, digest) = public_checkpoint();
     assert_eq!(
         session.accept_page(public_page(
@@ -214,7 +210,10 @@ fn public_session_two_pages_waits_for_child_evidence_and_publishes_once() {
         session.update_children(&source, &partial),
         Ok(SessionStatus::WaitingForChildren)
     );
-    assert_eq!(session.child_readiness(&child), Some(ChildReadiness::Partial));
+    assert_eq!(
+        session.child_readiness(&child),
+        Some(ChildReadiness::Partial)
+    );
     let verified = [ChildUpdate {
         source: &source,
         child: &child,
@@ -318,7 +317,10 @@ fn public_loop_rejection_does_not_hide_an_earlier_completion() {
         Err(SnapshotError::CursorLoop)
     );
     assert_eq!(rejected.status(), SessionStatus::Incomplete);
-    assert_eq!(rejected.child_readiness(&rejected_child), Some(ChildReadiness::Pending));
+    assert_eq!(
+        rejected.child_readiness(&rejected_child),
+        Some(ChildReadiness::Pending)
+    );
     assert_eq!(rejected.take_publication().unwrap(), None);
     assert_eq!(
         rejected.accept_page(public_page(
@@ -347,11 +349,8 @@ fn public_session_rejects_repeated_cursor_after_valid_progress_without_publicati
     let source = public_source(1);
     let child = public_child(&source, "branch");
     let children = [child.clone()];
-    let mut session = SnapshotSession::new(
-        source.clone(),
-        ExpectedChildPlan::Complete(&children),
-    )
-    .unwrap();
+    let mut session =
+        SnapshotSession::new(source.clone(), ExpectedChildPlan::Complete(&children)).unwrap();
     let (checkpoint, digest) = public_checkpoint();
     assert_eq!(
         session.accept_page(public_page(
@@ -380,7 +379,10 @@ fn public_session_rejects_repeated_cursor_after_valid_progress_without_publicati
     assert_eq!(repeated, Err(SnapshotError::CursorLoop));
     assert_eq!(session.accepted_pages(), 1);
     assert_eq!(session.status(), SessionStatus::Incomplete);
-    assert_eq!(session.child_readiness(&child), Some(ChildReadiness::Pending));
+    assert_eq!(
+        session.child_readiness(&child),
+        Some(ChildReadiness::Pending)
+    );
     assert_eq!(session.take_publication().unwrap(), None);
     assert_eq!(
         session.accept_page(public_page(
@@ -406,11 +408,8 @@ fn public_session_rejects_repeated_cursor_after_valid_progress_without_publicati
 fn public_session_retry_budget_recovers_or_blocks_without_advancing() {
     let source = public_source(1);
     let (checkpoint, digest) = public_checkpoint();
-    let mut recovered = SnapshotSession::new(
-        source.clone(),
-        ExpectedChildPlan::Complete(&[]),
-    )
-    .unwrap();
+    let mut recovered =
+        SnapshotSession::new(source.clone(), ExpectedChildPlan::Complete(&[])).unwrap();
     assert_eq!(
         recovered.accept_page(public_page(
             &source,
@@ -438,8 +437,8 @@ fn public_session_retry_budget_recovers_or_blocks_without_advancing() {
     );
     assert_eq!(recovered.retries_remaining(), MAX_RETRIES);
 
-    let mut exhausted = SnapshotSession::new(source.clone(), ExpectedChildPlan::Complete(&[]))
-        .unwrap();
+    let mut exhausted =
+        SnapshotSession::new(source.clone(), ExpectedChildPlan::Complete(&[])).unwrap();
     for remaining in (0..MAX_RETRIES).rev() {
         assert_eq!(
             exhausted.accept_page(public_page(
@@ -497,11 +496,8 @@ fn public_child_claims_are_idempotent_and_invalid_batches_are_atomic() {
     let first = public_child(&source, "first");
     let second = public_child(&source, "second");
     let children = [first.clone(), second.clone()];
-    let mut duplicate_session = SnapshotSession::new(
-        source.clone(),
-        ExpectedChildPlan::Complete(&children),
-    )
-    .unwrap();
+    let mut duplicate_session =
+        SnapshotSession::new(source.clone(), ExpectedChildPlan::Complete(&children)).unwrap();
     let duplicate_claims = [
         ChildUpdate {
             source: &source,
@@ -546,11 +542,8 @@ fn public_child_claims_are_idempotent_and_invalid_batches_are_atomic() {
         );
     }
 
-    let mut atomic_session = SnapshotSession::new(
-        source.clone(),
-        ExpectedChildPlan::Complete(&children),
-    )
-    .unwrap();
+    let mut atomic_session =
+        SnapshotSession::new(source.clone(), ExpectedChildPlan::Complete(&children)).unwrap();
     let invalid_batch = [
         ChildUpdate {
             source: &source,
@@ -579,11 +572,8 @@ fn public_child_claims_are_idempotent_and_invalid_batches_are_atomic() {
     assert_eq!(atomic_session.take_publication().unwrap(), None);
 
     let (checkpoint, digest) = public_checkpoint();
-    let mut page_session = SnapshotSession::new(
-        source.clone(),
-        ExpectedChildPlan::Complete(&children),
-    )
-    .unwrap();
+    let mut page_session =
+        SnapshotSession::new(source.clone(), ExpectedChildPlan::Complete(&children)).unwrap();
     assert_eq!(
         page_session.accept_page(public_page(
             &source,

@@ -122,10 +122,15 @@ impl NativeReader {
         native
             .clock
             .bound(async {
-                let report = snapshot.scope_freshness_matching(now_ms, limit, query).await;
+                let report = snapshot
+                    .scope_freshness_matching(now_ms, limit, query)
+                    .await;
                 let finish = snapshot.finish().await;
                 match report {
-                    Ok(report) => { finish?; Ok(report) }
+                    Ok(report) => {
+                        finish?;
+                        Ok(report)
+                    }
                     Err(error) => Err(error.into()),
                 }
             })

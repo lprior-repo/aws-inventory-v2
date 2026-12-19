@@ -269,7 +269,9 @@ pub fn resolve_direct_owner(
     consume_direct_evidence(evidence)
 }
 
-fn consume_direct_evidence(evidence: DirectEvidenceOutcome) -> Result<OwnerResolution, DirectError> {
+fn consume_direct_evidence(
+    evidence: DirectEvidenceOutcome,
+) -> Result<OwnerResolution, DirectError> {
     match evidence {
         DirectEvidenceOutcome::DirectCandidates {
             selected: Some(selected),
@@ -288,7 +290,9 @@ fn consume_direct_evidence(evidence: DirectEvidenceOutcome) -> Result<OwnerResol
             coverage,
             source,
             ..
-        } if decision::owner_resolution_code(false, coverage == TagCoverage::Complete, false) == 1 => {
+        } if decision::owner_resolution_code(false, coverage == TagCoverage::Complete, false)
+            == 1 =>
+        {
             Ok(OwnerResolution::Unowned { coverage, source })
         }
         DirectEvidenceOutcome::DirectCandidates {
@@ -339,7 +343,12 @@ fn evaluate_tag_observation(
     if coverage != TagCoverage::Complete {
         return resolve_without_complete_tags(candidates, observation, coverage);
     }
-    candidates.extend(collect_tag_candidates(query, observation, policy, coverage)?);
+    candidates.extend(collect_tag_candidates(
+        query,
+        observation,
+        policy,
+        coverage,
+    )?);
     sort_candidates(&mut candidates);
     resolve_candidates(candidates, coverage, Some(observation.source))
 }
@@ -349,7 +358,11 @@ fn resolve_without_observation(
     coverage: TagCoverage,
 ) -> Result<DirectEvidenceOutcome, DirectError> {
     if candidates.is_empty() {
-        return Ok(unknown(UnknownReason::MissingResourceObservation, TagCoverage::Unobserved, None));
+        return Ok(unknown(
+            UnknownReason::MissingResourceObservation,
+            TagCoverage::Unobserved,
+            None,
+        ));
     }
     resolve_candidates(candidates, coverage, None)
 }
@@ -374,11 +387,14 @@ fn resolve_without_complete_tags(
     coverage: TagCoverage,
 ) -> Result<DirectEvidenceOutcome, DirectError> {
     if candidates.is_empty() {
-        return Ok(unknown(coverage_reason(coverage), coverage, Some(observation.source)));
+        return Ok(unknown(
+            coverage_reason(coverage),
+            coverage,
+            Some(observation.source),
+        ));
     }
     resolve_candidates(candidates, coverage, Some(observation.source))
 }
-
 
 fn validate_query(query: &DirectOwnerQuery<'_>) -> Result<(), DirectError> {
     validate_configured_keys(&query.configured_owner_tag_keys)?;
@@ -553,7 +569,9 @@ fn sort_candidates(candidates: &mut [DirectCandidate]) {
 }
 
 fn provenance_key(value: &CandidateProvenance) -> &str {
-    value.tag.as_ref().map_or(value.source_ref.as_str(), |tag| tag.original_case_key.as_str())
+    value.tag.as_ref().map_or(value.source_ref.as_str(), |tag| {
+        tag.original_case_key.as_str()
+    })
 }
 
 fn resolve_candidates(
@@ -605,7 +623,10 @@ enum CandidateSelection {
     NoOwner,
 }
 
-fn candidate_selection(candidates: &[DirectCandidate], coverage: TagCoverage) -> CandidateSelection {
+fn candidate_selection(
+    candidates: &[DirectCandidate],
+    coverage: TagCoverage,
+) -> CandidateSelection {
     let minimum = minimum_candidate_priority(candidates);
     let conflict = minimum.is_some_and(|rank| has_top_priority_conflict(candidates, rank));
     let override_rank = strategy_rank(candidates, OwnershipStrategy::ExplicitOverride);
@@ -701,7 +722,6 @@ fn mark_lower_candidate(mut candidate: DirectCandidate) -> DirectCandidate {
     candidate
 }
 
-
 fn owner_id_shape(value: &str) -> (usize, bool) {
     value.chars().fold((0usize, false), |(chars, control), ch| {
         (
@@ -712,15 +732,17 @@ fn owner_id_shape(value: &str) -> (usize, bool) {
 }
 
 fn source_ref_shape(value: &str) -> (usize, usize, bool) {
-    value.chars().fold((0usize, 0usize, false), |(chars, bytes, control), ch| {
-        (
-            chars.saturating_add(1).min(MAX_SOURCE_REF_CHARS + 1),
-            bytes
-                .saturating_add(ch.len_utf8())
-                .min(MAX_SOURCE_REF_CHARS + 1),
-            control || ch.is_control(),
-        )
-    })
+    value
+        .chars()
+        .fold((0usize, 0usize, false), |(chars, bytes, control), ch| {
+            (
+                chars.saturating_add(1).min(MAX_SOURCE_REF_CHARS + 1),
+                bytes
+                    .saturating_add(ch.len_utf8())
+                    .min(MAX_SOURCE_REF_CHARS + 1),
+                control || ch.is_control(),
+            )
+        })
 }
 
 fn validate_owner_id(value: &str) -> Result<(), DirectError> {
@@ -759,4 +781,3 @@ fn coverage_reason(coverage: TagCoverage) -> UnknownReason {
         TagCoverage::Failed => UnknownReason::TagReadFailed,
     }
 }
-

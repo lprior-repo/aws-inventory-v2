@@ -1,10 +1,10 @@
-use super::calendar::{CalendarDate, MilestoneKind};
-use super::maintenance_calendar::MAX_CALENDAR_ENTRIES;
-use super::rds_lifecycle::{EngineId, EngineVersion, RdsMilestone};
 use self::decision::{
     absence_asserted, date_on_or_before, date_precedes, date_within_horizon,
     lifecycle_unknown_reason, report_status, same_engine_version,
 };
+use super::calendar::{CalendarDate, MilestoneKind};
+use super::maintenance_calendar::MAX_CALENDAR_ENTRIES;
+use super::rds_lifecycle::{EngineId, EngineVersion, RdsMilestone};
 use inventory_core::inventory::{ResourceKey, ScopeOutcome};
 use time::Duration;
 
@@ -229,7 +229,12 @@ pub fn assess_rds_exposure<'resource, 'calendar>(
     if sorted_calendar.try_reserve(calendar.len()).is_err() {
         return report_with_issue(coverage, RdsExposureReportIssue::Allocation);
     }
-    sorted_calendar.extend(calendar.iter().enumerate().map(|(index, milestone)| (milestone, index)));
+    sorted_calendar.extend(
+        calendar
+            .iter()
+            .enumerate()
+            .map(|(index, milestone)| (milestone, index)),
+    );
     sorted_calendar.sort_unstable_by(|(left, left_index), (right, right_index)| {
         decision::compare_engine_version(
             left.engine().as_str(),
@@ -307,10 +312,7 @@ pub fn assess_rds_exposure<'resource, 'calendar>(
             if unknowns.try_reserve(1).is_err() {
                 return report_with_issue(coverage, RdsExposureReportIssue::Allocation);
             }
-            let projection = decision::project_lifecycle(
-                deployment.resource,
-                None::<CalendarDate>,
-            );
+            let projection = decision::project_lifecycle(deployment.resource, None::<CalendarDate>);
             if let decision::LifecycleProjectionState::Unknown = projection.state {
                 unknowns.push(RdsUnknownLifecycle {
                     resource: projection.resource,
@@ -323,12 +325,8 @@ pub fn assess_rds_exposure<'resource, 'calendar>(
         }
 
         if let Some(milestone) = standard
-            && let Some(exposure) = exposure_for_milestone(
-                deployment,
-                milestone,
-                as_of,
-                horizon_end,
-            )
+            && let Some(exposure) =
+                exposure_for_milestone(deployment, milestone, as_of, horizon_end)
         {
             if exposures.try_reserve(1).is_err() {
                 return report_with_issue(coverage, RdsExposureReportIssue::Allocation);
@@ -336,12 +334,8 @@ pub fn assess_rds_exposure<'resource, 'calendar>(
             exposures.push(exposure);
         }
         if let Some(milestone) = extended
-            && let Some(exposure) = exposure_for_milestone(
-                deployment,
-                milestone,
-                as_of,
-                horizon_end,
-            )
+            && let Some(exposure) =
+                exposure_for_milestone(deployment, milestone, as_of, horizon_end)
         {
             if exposures.try_reserve(1).is_err() {
                 return report_with_issue(coverage, RdsExposureReportIssue::Allocation);

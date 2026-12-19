@@ -187,9 +187,7 @@ fn collect_statistics<T>(
 
 fn resource_column_known(row: &ParquetResourceRow<'_>, name: &str) -> Option<bool> {
     match name {
-        "resource.account_id" | "resource.region" | "resource.kind" | "resource.id" => {
-            Some(true)
-        }
+        "resource.account_id" | "resource.region" | "resource.kind" | "resource.id" => Some(true),
         "ownership.owner" => Some(row.owner().is_some()),
         "ownership.status" => Some(row.ownership_status().is_some()),
         "lifecycle.status" => Some(row.lifecycle_status().is_some()),
@@ -202,14 +200,22 @@ fn resource_column_known(row: &ParquetResourceRow<'_>, name: &str) -> Option<boo
 
 fn finding_column_known(row: &ParquetFindingRow<'_>, name: &str) -> Option<bool> {
     match name {
-        "finding.resource_account_id" | "finding.resource_region" | "finding.resource_kind"
+        "finding.resource_account_id"
+        | "finding.resource_region"
+        | "finding.resource_kind"
         | "finding.resource_id" => Some(true),
-        "finding.rule_id" | "finding.rule_version" | "finding.subject_key"
-        | "finding.stable_id" | "finding.period" | "finding.coverage_class"
-        | "finding.reason_code" | "finding.confidence_permille" | "finding.amount_basis"
-        | "finding.evidence_source" | "finding.observed_at_ms" | "finding.next_action" => {
-            Some(true)
-        }
+        "finding.rule_id"
+        | "finding.rule_version"
+        | "finding.subject_key"
+        | "finding.stable_id"
+        | "finding.period"
+        | "finding.coverage_class"
+        | "finding.reason_code"
+        | "finding.confidence_permille"
+        | "finding.amount_basis"
+        | "finding.evidence_source"
+        | "finding.observed_at_ms"
+        | "finding.next_action" => Some(true),
         "finding.amount_micros" => Some(row.amount_micros().is_some()),
         "finding.eligibility" => Some(row.eligibility().is_some()),
         "finding.scope_id" => Some(row.scope_id().is_some()),
@@ -232,8 +238,12 @@ fn summary_column_known(row: &ParquetFindingSummaryRow<'_>, name: &str) -> Optio
 
 fn coverage_column_known(row: &ParquetCoverageRow<'_>, name: &str) -> Option<bool> {
     match name {
-        "coverage.section_id" | "coverage.unknown_resources" | "coverage.complete_scopes"
-        | "coverage.partial_scopes" | "coverage.unavailable_scopes" | "coverage.unknown_scopes"
+        "coverage.section_id"
+        | "coverage.unknown_resources"
+        | "coverage.complete_scopes"
+        | "coverage.partial_scopes"
+        | "coverage.unavailable_scopes"
+        | "coverage.unknown_scopes"
         | "coverage.observed_at_ms" => Some(true),
         "coverage.eligible_resources" => Some(row.eligible_resources().is_some()),
         "coverage.observed_resources" => Some(row.observed_resources().is_some()),

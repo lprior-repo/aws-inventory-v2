@@ -77,9 +77,18 @@ pub struct CloudFacetSnapshot {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProviderEvidenceError {
-    AzureKey { scope: String, source: CloudKeyError },
-    AzureAdapter { scope: String, source: super::AzureAdapterError },
-    GcpKey { scope: String, source: CloudKeyError },
+    AzureKey {
+        scope: String,
+        source: CloudKeyError,
+    },
+    AzureAdapter {
+        scope: String,
+        source: super::AzureAdapterError,
+    },
+    GcpKey {
+        scope: String,
+        source: CloudKeyError,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +99,6 @@ pub enum UnassignedReason {
     NativeFieldsPresent,
     UnsupportedKind,
 }
-
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApplicationGroup {
@@ -119,11 +127,20 @@ pub enum ProjectionError {
     InvalidApplicationTagKey,
     DuplicateResource(CloudResourceKey),
     MissingScopeCoverage(CloudScope),
-    DuplicateTagKey { resource: CloudResourceKey, key: String },
+    DuplicateTagKey {
+        resource: CloudResourceKey,
+        key: String,
+    },
     InvalidTags(CloudResourceKey),
     InvalidNativeFields(CloudResourceKey),
-    TagKeyMismatch { resource: CloudResourceKey, tag_provider: CloudProvider },
-    NativeFieldProviderMismatch { resource: CloudResourceKey, field_provider: CloudProvider },
+    TagKeyMismatch {
+        resource: CloudResourceKey,
+        tag_provider: CloudProvider,
+    },
+    NativeFieldProviderMismatch {
+        resource: CloudResourceKey,
+        field_provider: CloudProvider,
+    },
     TagSourceMismatch(CloudResourceKey),
 }
 
@@ -133,12 +150,22 @@ impl std::fmt::Display for ProjectionError {
             Self::InvalidApplicationTagKey => formatter.write_str("invalid application tag key"),
             Self::DuplicateResource(_) => formatter.write_str("duplicate cloud resource facet"),
             Self::MissingScopeCoverage(_) => formatter.write_str("missing cloud scope coverage"),
-            Self::DuplicateTagKey { .. } => formatter.write_str("resource contains duplicate tag keys"),
+            Self::DuplicateTagKey { .. } => {
+                formatter.write_str("resource contains duplicate tag keys")
+            }
             Self::InvalidTags(_) => formatter.write_str("resource contains invalid tags"),
-            Self::InvalidNativeFields(_) => formatter.write_str("resource contains invalid native fields"),
-            Self::TagKeyMismatch { .. } => formatter.write_str("tag provider differs from resource provider"),
-            Self::NativeFieldProviderMismatch { .. } => formatter.write_str("native field provider differs from resource provider"),
-            Self::TagSourceMismatch(_) => formatter.write_str("tag source provider differs from resource provider"),
+            Self::InvalidNativeFields(_) => {
+                formatter.write_str("resource contains invalid native fields")
+            }
+            Self::TagKeyMismatch { .. } => {
+                formatter.write_str("tag provider differs from resource provider")
+            }
+            Self::NativeFieldProviderMismatch { .. } => {
+                formatter.write_str("native field provider differs from resource provider")
+            }
+            Self::TagSourceMismatch(_) => {
+                formatter.write_str("tag source provider differs from resource provider")
+            }
         }
     }
 }
@@ -181,7 +208,10 @@ fn validate_resource(resource: &NativeResourceFacet) -> Result<(), ProjectionErr
     validate_native_fields(resource, provider)
 }
 
-fn validate_tags(resource: &NativeResourceFacet, provider: CloudProvider) -> Result<(), ProjectionError> {
+fn validate_tags(
+    resource: &NativeResourceFacet,
+    provider: CloudProvider,
+) -> Result<(), ProjectionError> {
     if resource.tags.len() > MAX_RESOURCE_TAGS {
         return Err(ProjectionError::InvalidTags(resource.key.clone()));
     }
@@ -206,7 +236,10 @@ fn validate_tags(resource: &NativeResourceFacet, provider: CloudProvider) -> Res
     Ok(())
 }
 
-fn validate_native_fields(resource: &NativeResourceFacet, provider: CloudProvider) -> Result<(), ProjectionError> {
+fn validate_native_fields(
+    resource: &NativeResourceFacet,
+    provider: CloudProvider,
+) -> Result<(), ProjectionError> {
     if resource.native_fields.len() > 32 {
         return Err(ProjectionError::InvalidNativeFields(resource.key.clone()));
     }
@@ -310,14 +343,15 @@ fn project_resource(
     let category = decision::resource_category(resource.key.provider(), resource.key.kind());
     let Some(category_value) = category else {
         unmapped.push(unmapped_facet(&resource, UnmappedReason::UnknownKind));
-        unassigned.push(UnassignedFacet { reason: UnassignedReason::UnsupportedKind, resource });
+        unassigned.push(UnassignedFacet {
+            reason: UnassignedReason::UnsupportedKind,
+            resource,
+        });
         return;
     };
     let (scope_complete, tags_complete) = coverage_for(snapshot, &resource);
     let native_fields_absent = decision::native_fields_absent(!resource.native_fields.is_empty());
-    if !native_fields_absent
-        && let Some(field) = resource.native_fields.first()
-    {
+    if !native_fields_absent && let Some(field) = resource.native_fields.first() {
         unmapped.push(unmapped_facet(
             &resource,
             UnmappedReason::UnknownNativeField(field.key.clone()),
@@ -332,19 +366,34 @@ fn project_resource(
         application.is_some(),
     ) {
         if !scope_complete {
-            unassigned.push(UnassignedFacet { reason: UnassignedReason::IncompleteScope, resource });
+            unassigned.push(UnassignedFacet {
+                reason: UnassignedReason::IncompleteScope,
+                resource,
+            });
         } else if !tags_complete {
-            unassigned.push(UnassignedFacet { reason: UnassignedReason::IncompleteTags, resource });
+            unassigned.push(UnassignedFacet {
+                reason: UnassignedReason::IncompleteTags,
+                resource,
+            });
         } else if !native_fields_absent {
-            unassigned.push(UnassignedFacet { reason: UnassignedReason::NativeFieldsPresent, resource });
+            unassigned.push(UnassignedFacet {
+                reason: UnassignedReason::NativeFieldsPresent,
+                resource,
+            });
         } else {
             unmapped.push(unmapped_facet(&resource, UnmappedReason::MissingGroupTag));
-            unassigned.push(UnassignedFacet { reason: UnassignedReason::MissingApplicationTag, resource });
+            unassigned.push(UnassignedFacet {
+                reason: UnassignedReason::MissingApplicationTag,
+                resource,
+            });
         }
         return;
     }
     if let Some(application) = application {
-        groups.entry((application.to_owned(), category_value)).or_default().push(resource);
+        groups
+            .entry((application.to_owned(), category_value))
+            .or_default()
+            .push(resource);
     }
 }
 
@@ -357,7 +406,8 @@ pub fn group_application_facets(
         return Err(ProjectionError::InvalidApplicationTagKey);
     }
     validate_snapshot(&snapshot)?;
-    let mut groups: BTreeMap<(String, ResourceCategory), Vec<NativeResourceFacet>> = BTreeMap::new();
+    let mut groups: BTreeMap<(String, ResourceCategory), Vec<NativeResourceFacet>> =
+        BTreeMap::new();
     let mut unassigned = Vec::new();
     let mut unmapped = Vec::new();
     let resources = std::mem::take(&mut snapshot.resources);
@@ -373,20 +423,30 @@ pub fn group_application_facets(
     }
     for resources in groups.values_mut() {
         resources.sort_by(|left, right| {
-            left.key.provider().cmp(&right.key.provider())
+            left.key
+                .provider()
+                .cmp(&right.key.provider())
                 .then_with(|| left.key.id().cmp(right.key.id()))
                 .then_with(|| left.key.cmp(&right.key))
         });
     }
     unmapped.sort_by(|left, right| {
-        left.provider.cmp(&right.provider)
+        left.provider
+            .cmp(&right.provider)
             .then_with(|| left.kind.cmp(&right.kind))
             .then_with(|| left.id.cmp(&right.id))
             .then_with(|| left.scope.cmp(&right.scope))
             .then_with(|| left.location.cmp(&right.location))
     });
     Ok(ApplicationGroups {
-        groups: groups.into_iter().map(|((application, category), resources)| ApplicationGroup { application, category, resources }).collect(),
+        groups: groups
+            .into_iter()
+            .map(|((application, category), resources)| ApplicationGroup {
+                application,
+                category,
+                resources,
+            })
+            .collect(),
         unassigned,
         scopes: snapshot.scopes,
         errors: snapshot.errors,
@@ -399,30 +459,59 @@ pub fn aws_snapshot(
     observations: &[TagObservation],
     scopes: &BTreeMap<String, ScopeOutcome>,
 ) -> CloudFacetSnapshot {
-    let native_resources = observations.iter().map(|observation| NativeResourceFacet {
-        key: CloudResourceKey::from_legacy_aws(observation.resource().clone()),
-        tag_coverage: observation.coverage(),
-        tag_source: NativeTagSource::Aws(observation.source()),
-        tags: observation.tags().iter().map(|tag| NativeTag {
-            provider: CloudProvider::Aws,
-            key: tag.key().to_owned(),
-            value: tag.value().to_owned(),
-        }).collect(),
-        native_fields: Vec::new(),
-    }).collect::<Vec<_>>();
-    let coverage = scopes.iter().map(|(scope, outcome)| (
-        CloudScope { provider: CloudProvider::Aws, scope: scope.clone() }, *outcome,
-    )).collect();
-    CloudFacetSnapshot { resources: native_resources, scopes: coverage, errors: Vec::new() }
+    let native_resources = observations
+        .iter()
+        .map(|observation| NativeResourceFacet {
+            key: CloudResourceKey::from_legacy_aws(observation.resource().clone()),
+            tag_coverage: observation.coverage(),
+            tag_source: NativeTagSource::Aws(observation.source()),
+            tags: observation
+                .tags()
+                .iter()
+                .map(|tag| NativeTag {
+                    provider: CloudProvider::Aws,
+                    key: tag.key().to_owned(),
+                    value: tag.value().to_owned(),
+                })
+                .collect(),
+            native_fields: Vec::new(),
+        })
+        .collect::<Vec<_>>();
+    let coverage = scopes
+        .iter()
+        .map(|(scope, outcome)| {
+            (
+                CloudScope {
+                    provider: CloudProvider::Aws,
+                    scope: scope.clone(),
+                },
+                *outcome,
+            )
+        })
+        .collect();
+    CloudFacetSnapshot {
+        resources: native_resources,
+        scopes: coverage,
+        errors: Vec::new(),
+    }
 }
 
 fn provider_scopes(
     provider: CloudProvider,
     scopes: &BTreeMap<String, ScopeOutcome>,
 ) -> BTreeMap<CloudScope, ScopeOutcome> {
-    scopes.iter().map(|(scope, outcome)| (
-        CloudScope { provider, scope: scope.clone() }, *outcome,
-    )).collect()
+    scopes
+        .iter()
+        .map(|(scope, outcome)| {
+            (
+                CloudScope {
+                    provider,
+                    scope: scope.clone(),
+                },
+                *outcome,
+            )
+        })
+        .collect()
 }
 
 fn azure_facet(observed: &super::AzureObservedResource) -> NativeResourceFacet {
@@ -449,11 +538,20 @@ fn azure_facet(observed: &super::AzureObservedResource) -> NativeResourceFacet {
 /// Map Azure's typed adapter observations without changing their scope or source errors.
 pub fn azure_snapshot(coverage: &super::AzureCoverage) -> CloudFacetSnapshot {
     let resources = coverage.resources.iter().map(azure_facet).collect();
-    let mut errors = coverage.errors.iter().map(|(scope, source)| ProviderEvidenceError::AzureKey {
-        scope: scope.clone(), source: *source,
-    }).chain(coverage.adapter_errors.iter().map(|(scope, source)| ProviderEvidenceError::AzureAdapter {
-        scope: scope.clone(), source: *source,
-    })).collect::<Vec<_>>();
+    let mut errors = coverage
+        .errors
+        .iter()
+        .map(|(scope, source)| ProviderEvidenceError::AzureKey {
+            scope: scope.clone(),
+            source: *source,
+        })
+        .chain(coverage.adapter_errors.iter().map(|(scope, source)| {
+            ProviderEvidenceError::AzureAdapter {
+                scope: scope.clone(),
+                source: *source,
+            }
+        }))
+        .collect::<Vec<_>>();
     errors.sort_by(|left, right| provider_error_key(left).cmp(&provider_error_key(right)));
     CloudFacetSnapshot {
         resources,
@@ -477,9 +575,14 @@ fn gcp_facet(observed: &super::GcpObservedAsset) -> NativeResourceFacet {
 
 pub fn gcp_snapshot(coverage: &super::GcpCoverage) -> CloudFacetSnapshot {
     let resources = coverage.resources.iter().map(gcp_facet).collect();
-    let mut errors = coverage.errors.iter().map(|(scope, source)| ProviderEvidenceError::GcpKey {
-        scope: scope.clone(), source: *source,
-    }).collect::<Vec<_>>();
+    let mut errors = coverage
+        .errors
+        .iter()
+        .map(|(scope, source)| ProviderEvidenceError::GcpKey {
+            scope: scope.clone(),
+            source: *source,
+        })
+        .collect::<Vec<_>>();
     errors.sort_by(|left, right| provider_error_key(left).cmp(&provider_error_key(right)));
     CloudFacetSnapshot {
         resources,
@@ -510,7 +613,10 @@ pub fn group_aws_applications(
     group_application_facets(aws_snapshot(observations, scopes), application_tag_key)
 }
 
-pub fn tags_from_json(provider: CloudProvider, raw: Option<&Value>) -> (TagCoverage, Vec<NativeTag>, Vec<NativeField>) {
+pub fn tags_from_json(
+    provider: CloudProvider,
+    raw: Option<&Value>,
+) -> (TagCoverage, Vec<NativeTag>, Vec<NativeField>) {
     let Some(raw) = raw else {
         return (TagCoverage::Unobserved, Vec::new(), Vec::new());
     };
@@ -522,14 +628,22 @@ pub fn tags_from_json(provider: CloudProvider, raw: Option<&Value>) -> (TagCover
         return (
             TagCoverage::Failed,
             Vec::new(),
-            vec![NativeField { provider, key: prefix.to_owned(), value: raw.clone() }],
+            vec![NativeField {
+                provider,
+                key: prefix.to_owned(),
+                value: raw.clone(),
+            }],
         );
     };
     let mut tags = Vec::new();
     let mut native_fields = Vec::new();
     for (key, value) in values {
         if let Some(value) = value.as_str() {
-            tags.push(NativeTag { provider, key: key.clone(), value: value.to_owned() });
+            tags.push(NativeTag {
+                provider,
+                key: key.clone(),
+                value: value.to_owned(),
+            });
         } else {
             native_fields.push(NativeField {
                 provider,
@@ -538,6 +652,10 @@ pub fn tags_from_json(provider: CloudProvider, raw: Option<&Value>) -> (TagCover
             });
         }
     }
-    let coverage = if native_fields.is_empty() { TagCoverage::Complete } else { TagCoverage::Partial };
+    let coverage = if native_fields.is_empty() {
+        TagCoverage::Complete
+    } else {
+        TagCoverage::Partial
+    };
     (coverage, tags, native_fields)
 }

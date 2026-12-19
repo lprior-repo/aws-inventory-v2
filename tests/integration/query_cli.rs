@@ -23,10 +23,17 @@ fn json(output: &std::process::Output) -> TestResult<Value> {
 fn list_and_show_named_sample_are_offline_and_explain_the_plan() -> TestResult {
     let listed = cli(&["query", "list"])?;
     if !listed.status.success() {
-        return Err(format!("query list failed: {}", String::from_utf8_lossy(&listed.stderr)).into());
+        return Err(format!(
+            "query list failed: {}",
+            String::from_utf8_lossy(&listed.stderr)
+        )
+        .into());
     }
     let listing = json(&listed)?;
-    let queries = listing.get("queries").and_then(Value::as_array).ok_or("queries missing")?;
+    let queries = listing
+        .get("queries")
+        .and_then(Value::as_array)
+        .ok_or("queries missing")?;
     if queries.len() != 2 {
         return Err(format!("expected two local queries, got {}", queries.len()).into());
     }
@@ -42,13 +49,20 @@ fn list_and_show_named_sample_are_offline_and_explain_the_plan() -> TestResult {
 
     let shown = cli(&["query", "show", "Q1"])?;
     if !shown.status.success() {
-        return Err(format!("query show failed: {}", String::from_utf8_lossy(&shown.stderr)).into());
+        return Err(format!(
+            "query show failed: {}",
+            String::from_utf8_lossy(&shown.stderr)
+        )
+        .into());
     }
     let query = json(&shown)?;
     if query.get("id").and_then(Value::as_str) != Some("Q1")
         || query.get("name").and_then(Value::as_str) != Some("sample_resources")
         || query.get("required_relations") != Some(&serde_json::json!(vec!["resources"]))
-        || query.get("plan_hash").and_then(Value::as_str).is_none_or(|hash| hash.len() != 64)
+        || query
+            .get("plan_hash")
+            .and_then(Value::as_str)
+            .is_none_or(|hash| hash.len() != 64)
         || query.get("sql").and_then(Value::as_str) != Some("SELECT id FROM resources ORDER BY id")
     {
         return Err(format!("unexpected query definition: {query}").into());
@@ -57,7 +71,11 @@ fn list_and_show_named_sample_are_offline_and_explain_the_plan() -> TestResult {
     let second = cli(&["query", "show", "Q2"])?;
     let named_first = cli(&["query", "show", "sample_resources"])?;
     if !named_first.status.success() {
-        return Err(format!("query show by name failed: {}", String::from_utf8_lossy(&named_first.stderr)).into());
+        return Err(format!(
+            "query show by name failed: {}",
+            String::from_utf8_lossy(&named_first.stderr)
+        )
+        .into());
     }
     let named_first_query = json(&named_first)?;
     if named_first_query.get("id").and_then(Value::as_str) != Some("Q1")
@@ -66,7 +84,11 @@ fn list_and_show_named_sample_are_offline_and_explain_the_plan() -> TestResult {
         return Err(format!("unexpected query resolved by name: {named_first_query}").into());
     }
     if !second.status.success() {
-        return Err(format!("query show Q2 failed: {}", String::from_utf8_lossy(&second.stderr)).into());
+        return Err(format!(
+            "query show Q2 failed: {}",
+            String::from_utf8_lossy(&second.stderr)
+        )
+        .into());
     }
     let second_query = json(&second)?;
     if second_query.get("id").and_then(Value::as_str) != Some("Q2")
@@ -75,8 +97,12 @@ fn list_and_show_named_sample_are_offline_and_explain_the_plan() -> TestResult {
         return Err(format!("unexpected second query definition: {second_query}").into());
     }
     if second_query.get("required_relations") != Some(&serde_json::json!(vec!["resources"]))
-        || second_query.get("plan_hash").and_then(Value::as_str).is_none_or(|hash| hash.len() != 64)
-        || second_query.get("sql").and_then(Value::as_str) != Some("SELECT id, region FROM resources ORDER BY id")
+        || second_query
+            .get("plan_hash")
+            .and_then(Value::as_str)
+            .is_none_or(|hash| hash.len() != 64)
+        || second_query.get("sql").and_then(Value::as_str)
+            != Some("SELECT id, region FROM resources ORDER BY id")
     {
         return Err(format!("unexpected second query plan: {second_query}").into());
     }
@@ -84,50 +110,101 @@ fn list_and_show_named_sample_are_offline_and_explain_the_plan() -> TestResult {
 }
 
 #[test]
-fn execute_returns_observed_identities_and_snapshot_provenance_without_provider_configuration() -> TestResult {
+fn execute_returns_observed_identities_and_snapshot_provenance_without_provider_configuration()
+-> TestResult {
     let output = cli(&["query", "execute", "Q1"])?;
     if !output.status.success() {
-        return Err(format!("query execution failed: {}", String::from_utf8_lossy(&output.stderr)).into());
+        return Err(format!(
+            "query execution failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
     }
     let locations = cli(&["query", "execute", "sample_resource_locations"])?;
     if !locations.status.success() {
-        return Err(format!("query execution Q2 failed: {}", String::from_utf8_lossy(&locations.stderr)).into());
+        return Err(format!(
+            "query execution Q2 failed: {}",
+            String::from_utf8_lossy(&locations.stderr)
+        )
+        .into());
     }
     let locations_report = json(&locations)?;
     if locations_report.get("status").and_then(Value::as_str) != Some("complete")
-        || locations_report.get("query").and_then(|query| query.get("id")).and_then(Value::as_str) != Some("Q2")
-        || locations_report.get("provenance").and_then(|provenance| provenance.get("revision_time_ms")) != Some(&serde_json::json!(1))
-        || locations_report.get("provenance").and_then(|provenance| provenance.get("catalog_digest")).and_then(Value::as_str)
-            != Some(hex_digest(Sha256::digest(
-                b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1",
-            ).into()).as_str())
-        || locations_report.get("rows") != Some(&serde_json::json!([
-            ["i-1", "us-east-1"],
-            ["i-2", "us-east-1"]
-        ]))
-        || locations_report.get("provenance").and_then(|provenance| provenance.get("revision_id")).and_then(Value::as_str)
+        || locations_report
+            .get("query")
+            .and_then(|query| query.get("id"))
+            .and_then(Value::as_str)
+            != Some("Q2")
+        || locations_report
+            .get("provenance")
+            .and_then(|provenance| provenance.get("revision_time_ms"))
+            != Some(&serde_json::json!(1))
+        || locations_report
+            .get("provenance")
+            .and_then(|provenance| provenance.get("catalog_digest"))
+            .and_then(Value::as_str)
+            != Some(
+                hex_digest(
+                    Sha256::digest(b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1")
+                        .into(),
+                )
+                .as_str(),
+            )
+        || locations_report.get("rows")
+            != Some(&serde_json::json!([
+                ["i-1", "us-east-1"],
+                ["i-2", "us-east-1"]
+            ]))
+        || locations_report
+            .get("provenance")
+            .and_then(|provenance| provenance.get("revision_id"))
+            .and_then(Value::as_str)
             != Some("sample-revision-1")
     {
         return Err(format!("unexpected location query result: {locations_report}").into());
     }
     if !output.status.success() {
-        return Err(format!("query execution failed: {}", String::from_utf8_lossy(&output.stderr)).into());
+        return Err(format!(
+            "query execution failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
     }
     let report = json(&output)?;
-    let rows = report.get("rows").and_then(Value::as_array).ok_or("rows missing")?;
+    let rows = report
+        .get("rows")
+        .and_then(Value::as_array)
+        .ok_or("rows missing")?;
     let ids: Vec<Option<&str>> = rows
         .iter()
-        .map(|row| row.as_array().and_then(|values| values.first()).and_then(Value::as_str))
+        .map(|row| {
+            row.as_array()
+                .and_then(|values| values.first())
+                .and_then(Value::as_str)
+        })
         .collect();
     if report.get("status").and_then(Value::as_str) != Some("complete")
         || ids != [Some("i-1"), Some("i-2")]
-        || report.get("provenance").and_then(|provenance| provenance.get("revision_id")).and_then(Value::as_str)
+        || report
+            .get("provenance")
+            .and_then(|provenance| provenance.get("revision_id"))
+            .and_then(Value::as_str)
             != Some("sample-revision-1")
-        || report.get("provenance").and_then(|provenance| provenance.get("revision_time_ms")) != Some(&serde_json::json!(1))
-        || report.get("provenance").and_then(|provenance| provenance.get("catalog_digest")).and_then(Value::as_str)
-            != Some(hex_digest(Sha256::digest(
-                b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1",
-            ).into()).as_str())
+        || report
+            .get("provenance")
+            .and_then(|provenance| provenance.get("revision_time_ms"))
+            != Some(&serde_json::json!(1))
+        || report
+            .get("provenance")
+            .and_then(|provenance| provenance.get("catalog_digest"))
+            .and_then(Value::as_str)
+            != Some(
+                hex_digest(
+                    Sha256::digest(b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1")
+                        .into(),
+                )
+                .as_str(),
+            )
     {
         return Err(format!("unexpected query result or provenance: {report}").into());
     }
@@ -153,7 +230,10 @@ fn unknown_or_malformed_ids_fail_nonzero_with_empty_stdout_before_any_connection
             } else {
                 "invalid syntax"
             };
-            if output.status.success() || !output.stdout.is_empty() || !stderr.contains(expected_diagnostic) {
+            if output.status.success()
+                || !output.stdout.is_empty()
+                || !stderr.contains(expected_diagnostic)
+            {
                 return Err(format!(
                     "query {action} {id:?} must return {expected_diagnostic:?} without an output envelope; code={:?}, stdout={:?}, stderr={stderr:?}",
                     output.status.code(), output.stdout
@@ -162,40 +242,81 @@ fn unknown_or_malformed_ids_fail_nonzero_with_empty_stdout_before_any_connection
         }
     }
     let missing = cli(&["query", "show", "missing_sample"])?;
-    if missing.status.success() || !missing.stdout.is_empty()
+    if missing.status.success()
+        || !missing.stdout.is_empty()
         || !String::from_utf8_lossy(&missing.stderr).contains("unknown local query name")
     {
-        return Err(format!("unknown query name must fail without output: code={:?}, stdout={:?}, stderr={:?}", missing.status.code(), missing.stdout, missing.stderr).into());
+        return Err(format!(
+            "unknown query name must fail without output: code={:?}, stdout={:?}, stderr={:?}",
+            missing.status.code(),
+            missing.stdout,
+            missing.stderr
+        )
+        .into());
     }
     let named = cli(&["query", "execute", "sample_resources"])?;
     if !named.status.success() {
-        return Err(format!("known query name failed: {}", String::from_utf8_lossy(&named.stderr)).into());
+        return Err(format!(
+            "known query name failed: {}",
+            String::from_utf8_lossy(&named.stderr)
+        )
+        .into());
     }
     let named_report = json(&named)?;
-    if named_report.get("query").and_then(|query| query.get("id")).and_then(Value::as_str) != Some("Q1")
+    if named_report
+        .get("query")
+        .and_then(|query| query.get("id"))
+        .and_then(Value::as_str)
+        != Some("Q1")
         || named_report.get("rows") != Some(&serde_json::json!([["i-1"], ["i-2"]]))
-        || named_report.get("provenance").and_then(|value| value.get("revision_id")).and_then(Value::as_str) != Some("sample-revision-1")
+        || named_report
+            .get("provenance")
+            .and_then(|value| value.get("revision_id"))
+            .and_then(Value::as_str)
+            != Some("sample-revision-1")
     {
         return Err(format!("known name returned the wrong query result: {named_report}").into());
     }
 
     let missing_after_success = cli(&["query", "execute", "missing_sample"])?;
-    if missing_after_success.status.success() || !missing_after_success.stdout.is_empty()
-        || !String::from_utf8_lossy(&missing_after_success.stderr).contains("unknown local query name")
+    if missing_after_success.status.success()
+        || !missing_after_success.stdout.is_empty()
+        || !String::from_utf8_lossy(&missing_after_success.stderr)
+            .contains("unknown local query name")
     {
         return Err(format!("unknown query execution after success must fail without output: code={:?}, stdout={:?}, stderr={:?}", missing_after_success.status.code(), missing_after_success.stdout, missing_after_success.stderr).into());
     }
     let recovered = cli(&["query", "execute", "Q1"])?;
     if !recovered.status.success() {
-        return Err(format!("valid offline query did not recover after unknown-ID calls: {}", String::from_utf8_lossy(&recovered.stderr)).into());
+        return Err(format!(
+            "valid offline query did not recover after unknown-ID calls: {}",
+            String::from_utf8_lossy(&recovered.stderr)
+        )
+        .into());
     }
     let report = json(&recovered)?;
     if report.get("status").and_then(Value::as_str) != Some("complete")
         || report.get("rows") != Some(&serde_json::json!([["i-1"], ["i-2"]]))
-        || report.get("provenance").and_then(|value| value.get("revision_id")).and_then(Value::as_str) != Some("sample-revision-1")
-        || report.get("provenance").and_then(|value| value.get("revision_time_ms")) != Some(&serde_json::json!(1))
-        || report.get("provenance").and_then(|value| value.get("catalog_digest")).and_then(Value::as_str)
-            != Some(hex_digest(Sha256::digest(b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1").into()).as_str())
+        || report
+            .get("provenance")
+            .and_then(|value| value.get("revision_id"))
+            .and_then(Value::as_str)
+            != Some("sample-revision-1")
+        || report
+            .get("provenance")
+            .and_then(|value| value.get("revision_time_ms"))
+            != Some(&serde_json::json!(1))
+        || report
+            .get("provenance")
+            .and_then(|value| value.get("catalog_digest"))
+            .and_then(Value::as_str)
+            != Some(
+                hex_digest(
+                    Sha256::digest(b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1")
+                        .into(),
+                )
+                .as_str(),
+            )
     {
         return Err(format!("valid offline query failed after unknown-ID calls: {report}").into());
     }

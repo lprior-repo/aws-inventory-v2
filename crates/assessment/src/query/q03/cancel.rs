@@ -1,7 +1,7 @@
 use std::sync::mpsc;
 
 use super::{
-    eval::EvaluationCheckpoint, CompiledReadPlan, QueryBudget, QueryOutcome, SnapshotTables,
+    CompiledReadPlan, QueryBudget, QueryOutcome, SnapshotTables, eval::EvaluationCheckpoint,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -21,6 +21,11 @@ pub async fn execute_snapshot_with_checkpoint(
         budget,
         cancel,
         &super::EVAL_PERMITS,
-        Some(EvaluationCheckpoint { after_work, reached, release }),
-    ).await
+        Some(EvaluationCheckpoint {
+            after_work,
+            reached,
+            release,
+        }),
+    )
+    .await
 }

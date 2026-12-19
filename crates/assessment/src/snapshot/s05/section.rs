@@ -204,7 +204,6 @@ impl<'a> ReferenceSection<'a> {
         section.revalidate_snapshot(evidence)
     }
 
-
     pub fn decode(input: &'a [u8]) -> Result<Self, CodecError> {
         check_size(input.len())?;
         let mut decoder = Decoder::new(input);

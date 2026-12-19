@@ -12,7 +12,10 @@ fn public_parser_bridges_omission_null_and_boolean_dispatch() {
     let (present, is_null, scalar): (bool, bool, bool) = kani::any();
     kani::cover!(!present, "omitted property input reachable");
     kani::cover!(present && is_null, "explicit null input reachable");
-    kani::cover!(present && !is_null && !scalar, "false scalar input reachable");
+    kani::cover!(
+        present && !is_null && !scalar,
+        "false scalar input reachable"
+    );
     kani::cover!(present && !is_null && scalar, "true scalar input reachable");
     let dispatched = if !present {
         ConfiguredValue::Absent

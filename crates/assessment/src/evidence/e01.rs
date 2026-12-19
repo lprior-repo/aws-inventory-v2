@@ -1,4 +1,7 @@
-use super::{e04::{ResourceEligibility, ScopeEvidence}, estate::{EstateDisposition, EstateRecord}};
+use super::{
+    e04::{ResourceEligibility, ScopeEvidence},
+    estate::{EstateDisposition, EstateRecord},
+};
 use decision::AbsenceGate;
 use inventory_core::inventory::{ResourceKey, ScopeKey, ScopeOutcome, TagCoverage, TagObservation};
 
@@ -73,7 +76,10 @@ impl<'a> SubjectFieldSource<'a> {
             observation,
             sweep_digest: (!stored.sweep_id.is_empty())
                 .then(|| *blake3::hash(stored.sweep_id.as_bytes()).as_bytes()),
-            scope_digest: stored.scope_key.as_deref().map(|bytes| *blake3::hash(bytes).as_bytes()),
+            scope_digest: stored
+                .scope_key
+                .as_deref()
+                .map(|bytes| *blake3::hash(bytes).as_bytes()),
         })
     }
 }
@@ -148,7 +154,10 @@ impl<'a> ScopeCoverageSource<'a> {
         self.sweep_digest == *sweep_digest
     }
 
-    pub fn from_latest(scope: &'a ScopeKey, latest: &inventory_read::pg::LatestScopeObservation) -> Result<Self, AbsenceReason> {
+    pub fn from_latest(
+        scope: &'a ScopeKey,
+        latest: &inventory_read::pg::LatestScopeObservation,
+    ) -> Result<Self, AbsenceReason> {
         Self::new(
             scope,
             latest.outcome,
@@ -166,7 +175,6 @@ impl<'a> ScopeCoverageSource<'a> {
         self.last_complete_at_ms
     }
 }
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AbsenceEvidence<'a> {
@@ -243,7 +251,8 @@ pub fn classify_item_absence(
     if presence == ItemPresence::Present {
         return AbsenceDecision::Unknown(AbsenceReason::ItemPresent);
     }
-    if expected_scope.account() != &resource.account || expected_scope.region() != &resource.region {
+    if expected_scope.account() != &resource.account || expected_scope.region() != &resource.region
+    {
         return AbsenceDecision::Unknown(AbsenceReason::ScopeMismatch);
     }
     let Some(source) = scope_source else {
@@ -259,11 +268,9 @@ pub fn classify_item_absence(
         return AbsenceDecision::Unknown(AbsenceReason::MissingScopeObservation);
     };
     for observed_at_ms in [source.observed_at_ms, last_complete_at_ms] {
-        if let Err(reason) = validate_freshness(
-            observed_at_ms,
-            freshness.as_of_ms,
-            freshness.maximum_age_ms,
-        ) {
+        if let Err(reason) =
+            validate_freshness(observed_at_ms, freshness.as_of_ms, freshness.maximum_age_ms)
+        {
             return AbsenceDecision::Unknown(reason);
         }
     }
@@ -324,7 +331,9 @@ fn validate_absence(evidence: ValidationEvidence<'_, '_, '_>) -> Result<(), Abse
     let Some(source) = exact_field_source(absence.field_sources, resource) else {
         return Err(source_reason(absence.field_sources, resource));
     };
-    let scope = absence.scope_source.ok_or(AbsenceReason::MissingScopeObservation)?;
+    let scope = absence
+        .scope_source
+        .ok_or(AbsenceReason::MissingScopeObservation)?;
     let provenance_bound = source.sweep_digest.is_some() && source.scope_digest.is_some();
     let sweep_matches = source
         .sweep_digest
@@ -337,7 +346,8 @@ fn validate_absence(evidence: ValidationEvidence<'_, '_, '_>) -> Result<(), Abse
             AbsenceReason::UnboundObservation
         });
     }
-    let (source_matches, field_complete) = validate_source(source, resource, observation, expected_scope)?;
+    let (source_matches, field_complete) =
+        validate_source(source, resource, observation, expected_scope)?;
     let scope_complete = validate_scope_authority(
         scopes,
         expected_scope,
@@ -345,7 +355,11 @@ fn validate_absence(evidence: ValidationEvidence<'_, '_, '_>) -> Result<(), Abse
         freshness.as_of_ms,
         freshness.maximum_age_ms,
     )?;
-    let fresh = match validate_freshness(source.observed_at_ms, freshness.as_of_ms, freshness.maximum_age_ms) {
+    let fresh = match validate_freshness(
+        source.observed_at_ms,
+        freshness.as_of_ms,
+        freshness.maximum_age_ms,
+    ) {
         Ok(()) => true,
         Err(reason) => return Err(reason),
     };
@@ -368,7 +382,10 @@ fn validate_absence(evidence: ValidationEvidence<'_, '_, '_>) -> Result<(), Abse
     }
 }
 
-fn deployment_status(deployment: &EstateRecord, resource: &ResourceKey) -> Result<(), AbsenceReason> {
+fn deployment_status(
+    deployment: &EstateRecord,
+    resource: &ResourceKey,
+) -> Result<(), AbsenceReason> {
     match deployment.disposition {
         EstateDisposition::Excluded => return Err(AbsenceReason::ExcludedSubject),
         EstateDisposition::Unknown | EstateDisposition::Unreadable => {
@@ -438,8 +455,9 @@ fn validate_source(
     if source.observation != observation || observation.resource() != resource {
         return Err(AbsenceReason::ObservationMismatch);
     }
-    let expected_scope_bytes = inventory_core::inventory::page_charge::encode_scope_key(expected_scope)
-        .map_err(|_| AbsenceReason::ScopeMismatch)?;
+    let expected_scope_bytes =
+        inventory_core::inventory::page_charge::encode_scope_key(expected_scope)
+            .map_err(|_| AbsenceReason::ScopeMismatch)?;
     let expected_scope_digest = *blake3::hash(&expected_scope_bytes).as_bytes();
     if source.scope_digest != Some(expected_scope_digest) {
         return Err(AbsenceReason::ScopeMismatch);
@@ -452,12 +470,15 @@ fn validate_source(
     }
     match (source.coverage, observation.coverage()) {
         (FieldCoverage::Complete, TagCoverage::Complete) => Ok((true, true)),
-        (FieldCoverage::Complete, TagCoverage::Partial)
-        | (FieldCoverage::Partial, _) => Err(AbsenceReason::PartialField),
-        (FieldCoverage::Complete, TagCoverage::Failed)
-        | (FieldCoverage::Failed, _) => Err(AbsenceReason::FailedField),
-        (FieldCoverage::Complete, TagCoverage::Unobserved)
-        | (FieldCoverage::Unobserved, _) => Err(AbsenceReason::UnobservedField),
+        (FieldCoverage::Complete, TagCoverage::Partial) | (FieldCoverage::Partial, _) => {
+            Err(AbsenceReason::PartialField)
+        }
+        (FieldCoverage::Complete, TagCoverage::Failed) | (FieldCoverage::Failed, _) => {
+            Err(AbsenceReason::FailedField)
+        }
+        (FieldCoverage::Complete, TagCoverage::Unobserved) | (FieldCoverage::Unobserved, _) => {
+            Err(AbsenceReason::UnobservedField)
+        }
     }
 }
 
@@ -503,7 +524,11 @@ fn validate_scope_authority(
     Ok(true)
 }
 
-fn validate_freshness(observed_at_ms: i64, as_of_ms: i64, maximum_age_ms: i64) -> Result<(), AbsenceReason> {
+fn validate_freshness(
+    observed_at_ms: i64,
+    as_of_ms: i64,
+    maximum_age_ms: i64,
+) -> Result<(), AbsenceReason> {
     if observed_at_ms < 0 || as_of_ms < 0 || maximum_age_ms < 0 {
         return Err(AbsenceReason::InvalidTime);
     }

@@ -1,3 +1,4 @@
+use super::decision;
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Finding, NextAction, ReasonCode, ResourceScope,
     ScopeId,
@@ -6,7 +7,6 @@ use crate::evidence::view::{
     AssessmentView, ResourceDenominator, ScopeDenominator, SectionStatus, SectionView,
 };
 use inventory_core::inventory::ResourceKey;
-use super::decision;
 
 pub const MAX_SCHEMA_COLUMNS: usize = decision::MAX_SCHEMA_COLUMNS;
 pub const MAX_PARQUET_BATCH_ROWS: usize = decision::MAX_PARQUET_BATCH_ROWS;
@@ -91,19 +91,12 @@ impl<'a> Schema<'a> {
                 max: MAX_SCHEMA_COLUMNS,
             });
         }
-        if let Some(column) = columns
-            .iter()
-            .find(|column| {
-                let admitted = decision::unknown_field_is_nullable(
-                    column.nullable,
-                    column.unknown_capable,
-                );
-                !admitted
-            })
-        {
-            return Err(SchemaError::UnknownFieldMustBeNullable {
-                field: column.name,
-            });
+        if let Some(column) = columns.iter().find(|column| {
+            let admitted =
+                decision::unknown_field_is_nullable(column.nullable, column.unknown_capable);
+            !admitted
+        }) {
+            return Err(SchemaError::UnknownFieldMustBeNullable { field: column.name });
         }
         Ok(Self { columns })
     }
@@ -169,11 +162,21 @@ const FINDING_COLUMNS: [Column; 19] = [
     Column::new("finding.rule_id", ColumnType::Binary, false, false),
     Column::new("finding.rule_version", ColumnType::Binary, false, false),
     Column::new("finding.subject_key", ColumnType::Binary, false, false),
-    Column::new("finding.stable_id", ColumnType::FixedSizeBinary32, false, false),
+    Column::new(
+        "finding.stable_id",
+        ColumnType::FixedSizeBinary32,
+        false,
+        false,
+    ),
     Column::new("finding.period", ColumnType::UInt64, false, false),
     Column::new("finding.coverage_class", ColumnType::Utf8, false, false),
     Column::new("finding.reason_code", ColumnType::Utf8, false, false),
-    Column::new("finding.confidence_permille", ColumnType::UInt16, false, false),
+    Column::new(
+        "finding.confidence_permille",
+        ColumnType::UInt16,
+        false,
+        false,
+    ),
     Column::new("finding.amount_basis", ColumnType::Utf8, false, false),
     Column::new("finding.amount_micros", ColumnType::UInt64, true, true),
     Column::new("finding.eligibility", ColumnType::Utf8, true, true),
@@ -195,15 +198,40 @@ const FINDING_SUMMARY_COLUMNS: [Column; 7] = [
 
 const COVERAGE_COLUMNS: [Column; 14] = [
     Column::new("coverage.section_id", ColumnType::Utf8, false, false),
-    Column::new("coverage.eligible_resources", ColumnType::UInt32, true, true),
-    Column::new("coverage.observed_resources", ColumnType::UInt32, true, true),
+    Column::new(
+        "coverage.eligible_resources",
+        ColumnType::UInt32,
+        true,
+        true,
+    ),
+    Column::new(
+        "coverage.observed_resources",
+        ColumnType::UInt32,
+        true,
+        true,
+    ),
     Column::new("coverage.default_resources", ColumnType::UInt32, true, true),
-    Column::new("coverage.observed_default_resources", ColumnType::UInt32, true, true),
-    Column::new("coverage.unknown_resources", ColumnType::UInt32, false, false),
+    Column::new(
+        "coverage.observed_default_resources",
+        ColumnType::UInt32,
+        true,
+        true,
+    ),
+    Column::new(
+        "coverage.unknown_resources",
+        ColumnType::UInt32,
+        false,
+        false,
+    ),
     Column::new("coverage.expected_scopes", ColumnType::UInt32, true, true),
     Column::new("coverage.complete_scopes", ColumnType::UInt32, false, false),
     Column::new("coverage.partial_scopes", ColumnType::UInt32, false, false),
-    Column::new("coverage.unavailable_scopes", ColumnType::UInt32, false, false),
+    Column::new(
+        "coverage.unavailable_scopes",
+        ColumnType::UInt32,
+        false,
+        false,
+    ),
     Column::new("coverage.unknown_scopes", ColumnType::UInt32, false, false),
     Column::new("coverage.observed_at_ms", ColumnType::UInt64, false, false),
     Column::new("coverage.complete", ColumnType::Boolean, true, true),
@@ -252,10 +280,18 @@ impl ParquetSchemaSpec {
 
 pub const PARQUET_SCHEMA_V1: ParquetSchemaSpec = ParquetSchemaSpec {
     version: ParquetSchemaVersion::V1,
-    resource: Schema { columns: &RESOURCE_COLUMNS },
-    finding: Schema { columns: &FINDING_COLUMNS },
-    finding_summary: Schema { columns: &FINDING_SUMMARY_COLUMNS },
-    coverage: Schema { columns: &COVERAGE_COLUMNS },
+    resource: Schema {
+        columns: &RESOURCE_COLUMNS,
+    },
+    finding: Schema {
+        columns: &FINDING_COLUMNS,
+    },
+    finding_summary: Schema {
+        columns: &FINDING_SUMMARY_COLUMNS,
+    },
+    coverage: Schema {
+        columns: &COVERAGE_COLUMNS,
+    },
 };
 
 pub const CURRENT_PARQUET_SCHEMA: ParquetSchemaSpec = PARQUET_SCHEMA_V1;
@@ -297,12 +333,12 @@ fn validate_batch_rows(view: &AssessmentView<'_>) -> Result<(), SchemaError> {
     validate_section_rows(sections)
 }
 
-fn validate_resource_and_finding_rows(
-    sections: &[SectionView<'_>],
-) -> Result<(), SchemaError> {
+fn validate_resource_and_finding_rows(sections: &[SectionView<'_>]) -> Result<(), SchemaError> {
     count_batch_rows(
         SchemaFamily::Resource,
-        sections.iter().flat_map(|section| section.resource_coverage()),
+        sections
+            .iter()
+            .flat_map(|section| section.resource_coverage()),
     )?;
     count_batch_rows(
         SchemaFamily::Finding,
@@ -341,10 +377,18 @@ pub fn project_view_with_resource_metadata<'view, 'data>(
         .zip(resource_metadata.iter())
         .all(|(resource, metadata)| {
             resource == metadata.resource
-                && metadata.account_id.is_none_or(|value| value == resource.account.as_str())
-                && metadata.region.is_none_or(|value| value == resource.region.as_str())
-                && metadata.kind.is_none_or(|value| value == resource.kind.as_str())
-                && metadata.id.is_none_or(|value| value == resource.id.as_str())
+                && metadata
+                    .account_id
+                    .is_none_or(|value| value == resource.account.as_str())
+                && metadata
+                    .region
+                    .is_none_or(|value| value == resource.region.as_str())
+                && metadata
+                    .kind
+                    .is_none_or(|value| value == resource.kind.as_str())
+                && metadata
+                    .id
+                    .is_none_or(|value| value == resource.id.as_str())
         })
         || view
             .sections()
@@ -400,10 +444,13 @@ impl<'view, 'data> ParquetBatch<'view, 'data> {
     pub fn finding_rows(&self) -> impl Iterator<Item = ParquetFindingRow<'data>> + '_ {
         self.view.sections().iter().flat_map(|section| {
             let section_id: &'data str = section.id();
-            section.findings().iter().map(move |finding| ParquetFindingRow {
-                section_id,
-                finding: *finding,
-            })
+            section
+                .findings()
+                .iter()
+                .map(move |finding| ParquetFindingRow {
+                    section_id,
+                    finding: *finding,
+                })
         })
     }
 
@@ -451,13 +498,27 @@ impl<'a> ParquetFindingSummaryRow<'a> {
         }
     }
 
-    pub const fn section_id(&self) -> &'a str { self.section_id }
-    pub const fn count(&self) -> Option<u32> { self.count }
-    pub const fn fresh_count(&self) -> Option<u32> { self.fresh_count }
-    pub const fn partial_count(&self) -> Option<u32> { self.partial_count }
-    pub const fn stale_count(&self) -> Option<u32> { self.stale_count }
-    pub const fn no_coverage_count(&self) -> Option<u32> { self.no_coverage_count }
-    pub const fn unreadable_count(&self) -> Option<u32> { self.unreadable_count }
+    pub const fn section_id(&self) -> &'a str {
+        self.section_id
+    }
+    pub const fn count(&self) -> Option<u32> {
+        self.count
+    }
+    pub const fn fresh_count(&self) -> Option<u32> {
+        self.fresh_count
+    }
+    pub const fn partial_count(&self) -> Option<u32> {
+        self.partial_count
+    }
+    pub const fn stale_count(&self) -> Option<u32> {
+        self.stale_count
+    }
+    pub const fn no_coverage_count(&self) -> Option<u32> {
+        self.no_coverage_count
+    }
+    pub const fn unreadable_count(&self) -> Option<u32> {
+        self.unreadable_count
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -480,9 +541,14 @@ pub struct ParquetCoverageRow<'a> {
 
 impl<'a> ParquetCoverageRow<'a> {
     fn from_section(section: &SectionView<'a>) -> Self {
-        let denominators_known = matches!(section.eligible_resources(), ResourceDenominator::Known { .. })
-            && matches!(section.default_resources(), ResourceDenominator::Known { .. })
-            && matches!(section.expected_scopes(), ScopeDenominator::Known { .. });
+        let denominators_known =
+            matches!(
+                section.eligible_resources(),
+                ResourceDenominator::Known { .. }
+            ) && matches!(
+                section.default_resources(),
+                ResourceDenominator::Known { .. }
+            ) && matches!(section.expected_scopes(), ScopeDenominator::Known { .. });
         Self {
             section_id: section.id(),
             eligible_resources: resource_total(section.eligible_resources()),
@@ -501,20 +567,48 @@ impl<'a> ParquetCoverageRow<'a> {
         }
     }
 
-    pub const fn section_id(&self) -> &'a str { self.section_id }
-    pub const fn eligible_resources(&self) -> Option<u32> { self.eligible_resources }
-    pub const fn observed_resources(&self) -> Option<u32> { self.observed_resources }
-    pub const fn default_resources(&self) -> Option<u32> { self.default_resources }
-    pub const fn observed_default_resources(&self) -> Option<u32> { self.observed_default_resources }
-    pub const fn unknown_resources(&self) -> u32 { self.unknown_resources }
-    pub const fn expected_scopes(&self) -> Option<u32> { self.expected_scopes }
-    pub const fn complete_scopes(&self) -> u32 { self.complete_scopes }
-    pub const fn partial_scopes(&self) -> u32 { self.partial_scopes }
-    pub const fn unavailable_scopes(&self) -> u32 { self.unavailable_scopes }
-    pub const fn unknown_scopes(&self) -> u32 { self.unknown_scopes }
-    pub const fn observed_at_ms(&self) -> u64 { self.observed_at_ms }
-    pub const fn complete(&self) -> Option<bool> { self.complete }
-    pub const fn status(&self) -> Option<&'static str> { self.status }
+    pub const fn section_id(&self) -> &'a str {
+        self.section_id
+    }
+    pub const fn eligible_resources(&self) -> Option<u32> {
+        self.eligible_resources
+    }
+    pub const fn observed_resources(&self) -> Option<u32> {
+        self.observed_resources
+    }
+    pub const fn default_resources(&self) -> Option<u32> {
+        self.default_resources
+    }
+    pub const fn observed_default_resources(&self) -> Option<u32> {
+        self.observed_default_resources
+    }
+    pub const fn unknown_resources(&self) -> u32 {
+        self.unknown_resources
+    }
+    pub const fn expected_scopes(&self) -> Option<u32> {
+        self.expected_scopes
+    }
+    pub const fn complete_scopes(&self) -> u32 {
+        self.complete_scopes
+    }
+    pub const fn partial_scopes(&self) -> u32 {
+        self.partial_scopes
+    }
+    pub const fn unavailable_scopes(&self) -> u32 {
+        self.unavailable_scopes
+    }
+    pub const fn unknown_scopes(&self) -> u32 {
+        self.unknown_scopes
+    }
+    pub const fn observed_at_ms(&self) -> u64 {
+        self.observed_at_ms
+    }
+    pub const fn complete(&self) -> Option<bool> {
+        self.complete
+    }
+    pub const fn status(&self) -> Option<&'static str> {
+        self.status
+    }
 }
 
 fn count_findings(
@@ -582,7 +676,12 @@ impl<'a> ResourceIdentityMetadata<'a> {
         kind: Option<&'a str>,
         id: Option<&'a str>,
     ) -> Self {
-        Self { account_id, region, kind, id }
+        Self {
+            account_id,
+            region,
+            kind,
+            id,
+        }
     }
 }
 
@@ -601,7 +700,12 @@ impl<'a> ResourceLifecycleMetadata<'a> {
         lifecycle_status: Option<&'a str>,
         lifecycle_observed_at_ms: Option<u64>,
     ) -> Self {
-        Self { owner, ownership_status, lifecycle_status, lifecycle_observed_at_ms }
+        Self {
+            owner,
+            ownership_status,
+            lifecycle_status,
+            lifecycle_observed_at_ms,
+        }
     }
 }
 
@@ -659,18 +763,42 @@ pub struct ParquetResourceRow<'a> {
 }
 
 impl<'a> ParquetResourceRow<'a> {
-    pub const fn section_id(&self) -> &'a str { self.section_id }
-    pub const fn resource(&self) -> &'a ResourceKey { self.resource }
-    pub const fn account_id(&self) -> &'a str { self.account_id }
-    pub const fn region(&self) -> &'a str { self.region }
-    pub const fn kind(&self) -> &'a str { self.kind }
-    pub const fn id(&self) -> &'a str { self.id }
-    pub const fn owner(&self) -> Option<&'a str> { self.owner }
-    pub const fn ownership_status(&self) -> Option<&'a str> { self.ownership_status }
-    pub const fn lifecycle_status(&self) -> Option<&'a str> { self.lifecycle_status }
-    pub const fn lifecycle_observed_at_ms(&self) -> Option<u64> { self.lifecycle_observed_at_ms }
-    pub const fn eligibility(&self) -> Option<Eligibility> { self.eligibility }
-    pub const fn observed(&self) -> bool { self.observed }
+    pub const fn section_id(&self) -> &'a str {
+        self.section_id
+    }
+    pub const fn resource(&self) -> &'a ResourceKey {
+        self.resource
+    }
+    pub const fn account_id(&self) -> &'a str {
+        self.account_id
+    }
+    pub const fn region(&self) -> &'a str {
+        self.region
+    }
+    pub const fn kind(&self) -> &'a str {
+        self.kind
+    }
+    pub const fn id(&self) -> &'a str {
+        self.id
+    }
+    pub const fn owner(&self) -> Option<&'a str> {
+        self.owner
+    }
+    pub const fn ownership_status(&self) -> Option<&'a str> {
+        self.ownership_status
+    }
+    pub const fn lifecycle_status(&self) -> Option<&'a str> {
+        self.lifecycle_status
+    }
+    pub const fn lifecycle_observed_at_ms(&self) -> Option<u64> {
+        self.lifecycle_observed_at_ms
+    }
+    pub const fn eligibility(&self) -> Option<Eligibility> {
+        self.eligibility
+    }
+    pub const fn observed(&self) -> bool {
+        self.observed
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -680,22 +808,54 @@ pub struct ParquetFindingRow<'a> {
 }
 
 impl<'a> ParquetFindingRow<'a> {
-    pub const fn section_id(&self) -> &'a str { self.section_id }
-    pub fn resource(&self) -> &'a ResourceKey { self.finding.resource() }
-    pub fn resource_account_id(&self) -> &'a str { self.resource().account.as_str() }
-    pub fn resource_region(&self) -> &'a str { self.resource().region.as_str() }
-    pub fn resource_kind(&self) -> &'a str { self.resource().kind.as_str() }
-    pub fn resource_id(&self) -> &'a str { self.resource().id.as_str() }
-    pub fn finding(&self) -> &'a Finding { self.finding.finding() }
-    pub fn rule_id(&self) -> &'a [u8] { self.finding.finding().rule_id() }
-    pub fn rule_version(&self) -> &'a [u8] { self.finding.finding().rule_version() }
-    pub fn subject_key(&self) -> &'a [u8] { self.finding.finding().subject_key() }
-    pub fn stable_id(&self) -> [u8; 32] { *self.finding.stable_id().as_bytes() }
-    pub fn period(&self) -> u64 { self.finding.finding().period() }
-    pub fn coverage_class(&self) -> CoverageClass { self.finding.coverage_class() }
-    pub fn reason_code(&self) -> ReasonCode { self.finding.finding().envelope().reason_code() }
-    pub fn confidence_permille(&self) -> u16 { self.finding.finding().envelope().confidence_permille() }
-    pub fn amount_basis(&self) -> AmountBasis { self.finding.amount_basis() }
+    pub const fn section_id(&self) -> &'a str {
+        self.section_id
+    }
+    pub fn resource(&self) -> &'a ResourceKey {
+        self.finding.resource()
+    }
+    pub fn resource_account_id(&self) -> &'a str {
+        self.resource().account.as_str()
+    }
+    pub fn resource_region(&self) -> &'a str {
+        self.resource().region.as_str()
+    }
+    pub fn resource_kind(&self) -> &'a str {
+        self.resource().kind.as_str()
+    }
+    pub fn resource_id(&self) -> &'a str {
+        self.resource().id.as_str()
+    }
+    pub fn finding(&self) -> &'a Finding {
+        self.finding.finding()
+    }
+    pub fn rule_id(&self) -> &'a [u8] {
+        self.finding.finding().rule_id()
+    }
+    pub fn rule_version(&self) -> &'a [u8] {
+        self.finding.finding().rule_version()
+    }
+    pub fn subject_key(&self) -> &'a [u8] {
+        self.finding.finding().subject_key()
+    }
+    pub fn stable_id(&self) -> [u8; 32] {
+        *self.finding.stable_id().as_bytes()
+    }
+    pub fn period(&self) -> u64 {
+        self.finding.finding().period()
+    }
+    pub fn coverage_class(&self) -> CoverageClass {
+        self.finding.coverage_class()
+    }
+    pub fn reason_code(&self) -> ReasonCode {
+        self.finding.finding().envelope().reason_code()
+    }
+    pub fn confidence_permille(&self) -> u16 {
+        self.finding.finding().envelope().confidence_permille()
+    }
+    pub fn amount_basis(&self) -> AmountBasis {
+        self.finding.amount_basis()
+    }
     pub fn amount_micros(&self) -> Option<u64> {
         match self.amount_basis() {
             AmountBasis::Gross { usd_micros }
@@ -714,7 +874,13 @@ impl<'a> ParquetFindingRow<'a> {
             ResourceScope::Unknown => None,
         }
     }
-    pub fn evidence_source(&self) -> &'a [u8] { self.finding.finding().evidence_source() }
-    pub fn observed_at_ms(&self) -> u64 { self.finding.finding().envelope().observed_at_ms() }
-    pub fn next_action(&self) -> NextAction { self.finding.next_action() }
+    pub fn evidence_source(&self) -> &'a [u8] {
+        self.finding.finding().evidence_source()
+    }
+    pub fn observed_at_ms(&self) -> u64 {
+        self.finding.finding().envelope().observed_at_ms()
+    }
+    pub fn next_action(&self) -> NextAction {
+        self.finding.next_action()
+    }
 }

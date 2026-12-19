@@ -63,52 +63,55 @@ fn public_rate_boundary_selects_adjacent_effective_terms_and_rejects_invalid_dat
     }
     let at = parsed.unwrap();
     let result = match date_case {
-        0 | 3 => rate_for(
-            &index,
-            &region,
-            at,
-            "S.t2.S.t2.hourly",
-            &dimensions,
-        ),
-        1 => rate_for(
-            &index,
-            &region,
-            at,
-            "S.t1.S.t1.hourly",
-            &dimensions,
-        ),
-        _ => rate_for(
-            &index,
-            &region,
-            at,
-            "S.t2.S.t2.hourly",
-            &dimensions,
-        ),
+        0 | 3 => rate_for(&index, &region, at, "S.t2.S.t2.hourly", &dimensions),
+        1 => rate_for(&index, &region, at, "S.t1.S.t1.hourly", &dimensions),
+        _ => rate_for(&index, &region, at, "S.t2.S.t2.hourly", &dimensions),
     };
     match date_case {
         0 => {
             assert!(matches!(result, Err(RateResolveError::Unpriced)));
-            kani::cover!(date_case == 0, "day before first effective term is unpriced");
+            kani::cover!(
+                date_case == 0,
+                "day before first effective term is unpriced"
+            );
         }
         1 => {
             let resolved = result.unwrap();
-            assert_eq!(resolved.rate().amount(), Money::new(960_000_000, Currency::USD));
+            assert_eq!(
+                resolved.rate().amount(),
+                Money::new(960_000_000, Currency::USD)
+            );
             assert_eq!(resolved.rate().rate_code(), "S.t1.S.t1.hourly");
-            assert_eq!(resolved.source().source_date(), PriceDate::new(2026, 3, 1).unwrap());
-            kani::cover!(date_case == 1, "first effective date selects its local price");
+            assert_eq!(
+                resolved.source().source_date(),
+                PriceDate::new(2026, 3, 1).unwrap()
+            );
+            kani::cover!(
+                date_case == 1,
+                "first effective date selects its local price"
+            );
         }
         2 => {
             let resolved = result.unwrap();
-            assert_eq!(resolved.rate().amount(), Money::new(1_040_000_000, Currency::USD));
+            assert_eq!(
+                resolved.rate().amount(),
+                Money::new(1_040_000_000, Currency::USD)
+            );
             assert_eq!(resolved.rate().rate_code(), "S.t2.S.t2.hourly");
             assert_eq!(resolved.rate().effective_interval().starts_at(), at);
             kani::cover!(date_case == 2, "adjacent change date selects the new term");
         }
         _ => {
             let resolved = result.unwrap();
-            assert_eq!(resolved.rate().amount(), Money::new(1_040_000_000, Currency::USD));
+            assert_eq!(
+                resolved.rate().amount(),
+                Money::new(1_040_000_000, Currency::USD)
+            );
             assert_eq!(resolved.rate().rate_code(), "S.t2.S.t2.hourly");
-            assert_eq!(resolved.rate().effective_interval().starts_at(), PriceInstant::parse("2026-01-02").unwrap());
+            assert_eq!(
+                resolved.rate().effective_interval().starts_at(),
+                PriceInstant::parse("2026-01-02").unwrap()
+            );
             kani::cover!(date_case == 3, "new term remains selected after cutover");
         }
     }
@@ -121,20 +124,13 @@ fn public_rate_boundary_rejects_ambiguous_sku_dimensions_after_a_valid_result() 
     let region = Region::parse("us-east-1").unwrap();
     let at = PriceInstant::parse("2026-01-01").unwrap();
     let valid_dimensions = [("regionCode", "us-east-1")];
-    let valid = rate_for(
-        &index,
-        &region,
-        at,
-        "S.t1.S.t1.hourly",
-        &valid_dimensions,
-    )
-    .unwrap();
-    assert_eq!(valid.rate().amount(), Money::new(960_000_000, Currency::USD));
+    let valid = rate_for(&index, &region, at, "S.t1.S.t1.hourly", &valid_dimensions).unwrap();
+    assert_eq!(
+        valid.rate().amount(),
+        Money::new(960_000_000, Currency::USD)
+    );
 
-    let ambiguous_dimensions = [
-        ("regionCode", "us-east-1"),
-        ("regionCode", "us-east-1"),
-    ];
+    let ambiguous_dimensions = [("regionCode", "us-east-1"), ("regionCode", "us-east-1")];
     let rejected = rate_for(
         &index,
         &region,

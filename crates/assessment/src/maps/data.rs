@@ -2,13 +2,13 @@
 mod decision;
 #[path = "data/decision_match.rs"]
 mod decision_match;
+#[cfg(kani)]
+#[path = "data/proofs.rs"]
+mod proofs;
 #[path = "data/relation.rs"]
 mod relation;
 #[path = "data/topology.rs"]
 mod topology;
-#[cfg(kani)]
-#[path = "data/proofs.rs"]
-mod proofs;
 
 use crate::maps::graph::{
     CanonicalGraph, GraphError, GraphPublication, SnapshotCoverage, SnapshotEvidence,
@@ -172,14 +172,16 @@ impl<'a> DataView<'a> {
                 uncertain = true;
             }
         }
-        Ok(if topology::isolated_topology_admitted(
-            self.coverage == SnapshotCoverage::Complete,
-            uncertain,
-        ) {
-            DataTopology::Isolated
-        } else {
-            DataTopology::Unknown
-        })
+        Ok(
+            if topology::isolated_topology_admitted(
+                self.coverage == SnapshotCoverage::Complete,
+                uncertain,
+            ) {
+                DataTopology::Isolated
+            } else {
+                DataTopology::Unknown
+            },
+        )
     }
 
     pub fn stores(&self) -> &[&'a ResourceKey] {
@@ -279,7 +281,9 @@ fn configured_data_relations<'catalog>(
     let capacity = catalog
         .relationships()
         .iter()
-        .try_fold(0_usize, |count, plan| count.checked_add(plan.target_kinds.len()))
+        .try_fold(0_usize, |count, plan| {
+            count.checked_add(plan.target_kinds.len())
+        })
         .ok_or(ProjectionError::Allocation)?;
     let mut configured = Vec::new();
     configured
@@ -318,11 +322,9 @@ fn relation_for(
     configured: &[ConfiguredDataRelation<'_>],
 ) -> Option<DataRelation> {
     match outcome.claimed_resolution() {
-        Resolution::Resolved(target) => relation_for_kinds(
-            outcome,
-            configured,
-            std::iter::once(target.kind()),
-        ),
+        Resolution::Resolved(target) => {
+            relation_for_kinds(outcome, configured, std::iter::once(target.kind()))
+        }
         Resolution::Ambiguous(candidates) => relation_for_kinds(
             outcome,
             configured,
@@ -348,11 +350,8 @@ fn relation_for_kinds<'a>(
     let mut selected = None;
     for target_kind in target_kinds {
         let target_store = decision::is_data_store_kind(target_kind);
-        let classification = relation::classify_data_relation(
-            relation_name,
-            source_store,
-            target_store,
-        );
+        let classification =
+            relation::classify_data_relation(relation_name, source_store, target_store);
         let current = match classification {
             relation::ACCESS_RELATION => DataRelation::Access,
             relation::REPLICATION_RELATION => DataRelation::Replication,
@@ -378,12 +377,10 @@ fn configured_source_relation<'a>(
     relation: &str,
 ) -> &'a [ConfiguredDataRelation<'a>] {
     let key = (source_kind, relation);
-    let start = configured.partition_point(|row| {
-        (row.plan.source_kind.as_str(), row.plan.relation.as_str()) < key
-    });
-    let end = configured.partition_point(|row| {
-        (row.plan.source_kind.as_str(), row.plan.relation.as_str()) <= key
-    });
+    let start = configured
+        .partition_point(|row| (row.plan.source_kind.as_str(), row.plan.relation.as_str()) < key);
+    let end = configured
+        .partition_point(|row| (row.plan.source_kind.as_str(), row.plan.relation.as_str()) <= key);
     match configured.get(start..end) {
         Some(rows) => rows,
         None => &[],
@@ -395,9 +392,9 @@ fn configured_target_relation(
     outcome: &ReferenceOutcome<'_>,
     target_kind: &str,
 ) -> bool {
-    plans.iter().any(|row| {
-        row.target_kind == target_kind && configured_plan_matches(row.plan, outcome)
-    })
+    plans
+        .iter()
+        .any(|row| row.target_kind == target_kind && configured_plan_matches(row.plan, outcome))
 }
 
 fn configured_plan_matches(
@@ -407,9 +404,7 @@ fn configured_plan_matches(
     configured_reference_matches(plan, outcome)
         && configured_owner_scope(plan, outcome)
         && match outcome.claimed_resolution() {
-            Resolution::Resolved(endpoint) => {
-                configured_endpoint_matches(*endpoint, plan, outcome)
-            }
+            Resolution::Resolved(endpoint) => configured_endpoint_matches(*endpoint, plan, outcome),
             Resolution::Ambiguous(candidates) => {
                 !candidates.is_empty()
                     && candidates
@@ -437,18 +432,18 @@ fn configured_reference_matches(
         .iter()
         .copied()
         .eq(plan.target_kinds.iter().map(|kind| kind.as_str()));
-    let components_match = plan
-        .components
-        .iter()
-        .zip(target.components())
-        .all(|(expected, actual)| {
-            expected.target_mode == actual.mode()
-                && expected
-                    .target_path
-                    .iter()
-                    .map(|field| field.value())
-                    .eq(actual.path().iter().copied())
-        });
+    let components_match =
+        plan.components
+            .iter()
+            .zip(target.components())
+            .all(|(expected, actual)| {
+                expected.target_mode == actual.mode()
+                    && expected
+                        .target_path
+                        .iter()
+                        .map(|field| field.value())
+                        .eq(actual.path().iter().copied())
+            });
     source.kind() == plan.source_kind.as_str()
         && outcome.relation() == plan.relation.as_str()
         && outcome.provenance() == plan.edge_source
@@ -476,7 +471,9 @@ fn configured_owner_scope(
         ReferenceOwnerRule::Arn(owner) => source
             .resource_key()
             .ok()
-            .filter(|source_key| source_partition_matches(source, owner.partition.as_str(), source_key))
+            .filter(|source_key| {
+                source_partition_matches(source, owner.partition.as_str(), source_key)
+            })
             .and_then(|source_key| owner.owner(target.value(), &source_key.region).ok())
             .is_some_and(|(account, _)| account.as_str() == target.account()),
     };
@@ -503,7 +500,9 @@ fn configured_owner_scope(
         (ReferenceOwnerRule::Arn(owner), _) => source
             .resource_key()
             .ok()
-            .filter(|source_key| source_partition_matches(source, owner.partition.as_str(), source_key))
+            .filter(|source_key| {
+                source_partition_matches(source, owner.partition.as_str(), source_key)
+            })
             .and_then(|source_key| owner.owner(target.value(), &source_key.region).ok())
             .is_some_and(|(account, region)| {
                 account.as_str() == target.account() && region.as_str() == target.region()
@@ -565,9 +564,7 @@ fn execution_arn_matches(source: Endpoint<'_>, region: &str, value: &str) -> boo
     parts.next().is_some_and(|resource| {
         !resource.is_empty()
             && !resource.bytes().any(|byte| {
-                byte.is_ascii_control()
-                    || byte.is_ascii_whitespace()
-                    || matches!(byte, b'*' | b'?')
+                byte.is_ascii_control() || byte.is_ascii_whitespace() || matches!(byte, b'*' | b'?')
             })
     })
 }
@@ -579,8 +576,7 @@ fn target_arn_region_matches(source: Endpoint<'_>, region: &str, value: &str) ->
     let Some(arn_region) = value.split(':').nth(3) else {
         return false;
     };
-    inventory_core::inventory::RegionId::is_valid(arn_region)
-        && arn_region == region
+    inventory_core::inventory::RegionId::is_valid(arn_region) && arn_region == region
 }
 
 fn configured_endpoint_matches(
@@ -607,9 +603,7 @@ fn link_resolution<'a>(
     }
     let edge = outcome.edge();
     let source_store = decision::is_data_store_kind(outcome.from().kind());
-    let target_store = edge.is_some_and(|edge| {
-        decision::is_data_store_kind(edge.to().kind())
-    });
+    let target_store = edge.is_some_and(|edge| decision::is_data_store_kind(edge.to().kind()));
     if relation::observed_data_edge_admitted(
         outcome.relation(),
         source_store,
@@ -644,13 +638,18 @@ impl<'a> DataPublication<'a> {
         catalog: &RuntimeCatalog<'_>,
     ) -> Result<(), ProjectionError> {
         self.view = None;
-        let graph = publication.get().ok_or(ProjectionError::GraphNotPublished)?;
+        let graph = publication
+            .get()
+            .ok_or(ProjectionError::GraphNotPublished)?;
         self.view = Some(DataView::from_graph(graph, catalog)?);
         Ok(())
     }
 
     pub fn topology(&self, store: &ResourceKey) -> Result<Option<DataTopology>, ProjectionError> {
-        self.view.as_ref().map(|view| view.topology(store)).transpose()
+        self.view
+            .as_ref()
+            .map(|view| view.topology(store))
+            .transpose()
     }
 
     pub fn replace(

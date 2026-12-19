@@ -1,5 +1,5 @@
 use super::{FieldType, MappingField, ProjectionError, ServiceKind, SourceField};
-use inventory_core::catalog::{runtime::RuntimeCatalog, Service, Shape, Target};
+use inventory_core::catalog::{Service, Shape, Target, runtime::RuntimeCatalog};
 use inventory_core::record::FieldId;
 
 pub(super) fn mapping(kind: ServiceKind) -> &'static [MappingField] {
@@ -98,54 +98,163 @@ fn resolve_service_path(
     Ok(target)
 }
 
-
 const fn source_field(name: &'static str, id: u32) -> SourceField {
     SourceField { name, id }
 }
 
-static EC2_INSTANCE_STATE: &[SourceField] = &[
-    source_field("State", 26130),
-    source_field("Name", 17136),
-];
+static EC2_INSTANCE_STATE: &[SourceField] =
+    &[source_field("State", 26130), source_field("Name", 17136)];
 pub(super) static EC2_INSTANCE_FIELDS: [MappingField; 3] = [
-    MappingField { view_name: "id", source_path: &[source_field("InstanceId", 13214)], field_type: FieldType::Text },
-    MappingField { view_name: "type", source_path: &[source_field("InstanceType", 13296)], field_type: FieldType::Text },
-    MappingField { view_name: "state", source_path: EC2_INSTANCE_STATE, field_type: FieldType::Text },
+    MappingField {
+        view_name: "id",
+        source_path: &[source_field("InstanceId", 13214)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "type",
+        source_path: &[source_field("InstanceType", 13296)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "state",
+        source_path: EC2_INSTANCE_STATE,
+        field_type: FieldType::Text,
+    },
 ];
 pub(super) static EC2_VOLUME_FIELDS: [MappingField; 4] = [
-    MappingField { view_name: "id", source_path: &[source_field("VolumeId", 30011)], field_type: FieldType::Text },
-    MappingField { view_name: "size_gib", source_path: &[source_field("Size", 25098)], field_type: FieldType::Integer },
-    MappingField { view_name: "volume_type", source_path: &[source_field("VolumeType", 30036)], field_type: FieldType::Text },
-    MappingField { view_name: "availability_zone", source_path: &[source_field("AvailabilityZone", 2406)], field_type: FieldType::Text },
+    MappingField {
+        view_name: "id",
+        source_path: &[source_field("VolumeId", 30011)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "size_gib",
+        source_path: &[source_field("Size", 25098)],
+        field_type: FieldType::Integer,
+    },
+    MappingField {
+        view_name: "volume_type",
+        source_path: &[source_field("VolumeType", 30036)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "availability_zone",
+        source_path: &[source_field("AvailabilityZone", 2406)],
+        field_type: FieldType::Text,
+    },
 ];
 pub(super) static RDS_INSTANCE_FIELDS: [MappingField; 4] = [
-    MappingField { view_name: "id", source_path: &[source_field("DBInstanceIdentifier", 6439)], field_type: FieldType::Text },
-    MappingField { view_name: "class", source_path: &[source_field("DBInstanceClass", 6437)], field_type: FieldType::Text },
-    MappingField { view_name: "status", source_path: &[source_field("DBInstanceStatus", 6442)], field_type: FieldType::Text },
-    MappingField { view_name: "engine", source_path: &[source_field("Engine", 9225)], field_type: FieldType::Text },
+    MappingField {
+        view_name: "id",
+        source_path: &[source_field("DBInstanceIdentifier", 6439)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "class",
+        source_path: &[source_field("DBInstanceClass", 6437)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "status",
+        source_path: &[source_field("DBInstanceStatus", 6442)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "engine",
+        source_path: &[source_field("Engine", 9225)],
+        field_type: FieldType::Text,
+    },
 ];
 pub(super) static LAMBDA_FIELDS: [MappingField; 4] = [
-    MappingField { view_name: "name", source_path: &[source_field("FunctionName", 11194)], field_type: FieldType::Text },
-    MappingField { view_name: "arn", source_path: &[source_field("FunctionArn", 11174)], field_type: FieldType::Text },
-    MappingField { view_name: "runtime", source_path: &[source_field("Runtime", 23245)], field_type: FieldType::Text },
-    MappingField { view_name: "handler", source_path: &[source_field("Handler", 11731)], field_type: FieldType::Text },
+    MappingField {
+        view_name: "name",
+        source_path: &[source_field("FunctionName", 11194)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "arn",
+        source_path: &[source_field("FunctionArn", 11174)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "runtime",
+        source_path: &[source_field("Runtime", 23245)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "handler",
+        source_path: &[source_field("Handler", 11731)],
+        field_type: FieldType::Text,
+    },
 ];
 pub(super) static S3_FIELDS: [MappingField; 3] = [
-    MappingField { view_name: "name", source_path: &[source_field("Name", 17136)], field_type: FieldType::Text },
-    MappingField { view_name: "region", source_path: &[source_field("BucketRegion", 3222)], field_type: FieldType::Text },
-    MappingField { view_name: "creation_date", source_path: &[source_field("CreationDate", 5994)], field_type: FieldType::Timestamp },
+    MappingField {
+        view_name: "name",
+        source_path: &[source_field("Name", 17136)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "region",
+        source_path: &[source_field("BucketRegion", 3222)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "creation_date",
+        source_path: &[source_field("CreationDate", 5994)],
+        field_type: FieldType::Timestamp,
+    },
 ];
 pub(super) static VPC_FIELDS: [MappingField; 4] = [
-    MappingField { view_name: "id", source_path: &[source_field("VpcId", 30111)], field_type: FieldType::Text },
-    MappingField { view_name: "state", source_path: &[source_field("State", 26130)], field_type: FieldType::Text },
-    MappingField { view_name: "cidr_block", source_path: &[source_field("CidrBlock", 4155)], field_type: FieldType::Text },
-    MappingField { view_name: "is_default", source_path: &[source_field("IsDefault", 13748)], field_type: FieldType::Boolean },
+    MappingField {
+        view_name: "id",
+        source_path: &[source_field("VpcId", 30111)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "state",
+        source_path: &[source_field("State", 26130)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "cidr_block",
+        source_path: &[source_field("CidrBlock", 4155)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "is_default",
+        source_path: &[source_field("IsDefault", 13748)],
+        field_type: FieldType::Boolean,
+    },
 ];
 pub(super) static LOAD_BALANCER_FIELDS: [MappingField; 6] = [
-    MappingField { view_name: "arn", source_path: &[source_field("LoadBalancerArn", 15178)], field_type: FieldType::Text },
-    MappingField { view_name: "name", source_path: &[source_field("LoadBalancerName", 15183)], field_type: FieldType::Text },
-    MappingField { view_name: "dns_name", source_path: &[source_field("DNSName", 6514)], field_type: FieldType::Text },
-    MappingField { view_name: "scheme", source_path: &[source_field("Scheme", 23875)], field_type: FieldType::Text },
-    MappingField { view_name: "type", source_path: &[source_field("Type", 28770)], field_type: FieldType::Text },
-    MappingField { view_name: "vpc_id", source_path: &[source_field("VpcId", 30111)], field_type: FieldType::Text },
+    MappingField {
+        view_name: "arn",
+        source_path: &[source_field("LoadBalancerArn", 15178)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "name",
+        source_path: &[source_field("LoadBalancerName", 15183)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "dns_name",
+        source_path: &[source_field("DNSName", 6514)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "scheme",
+        source_path: &[source_field("Scheme", 23875)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "type",
+        source_path: &[source_field("Type", 28770)],
+        field_type: FieldType::Text,
+    },
+    MappingField {
+        view_name: "vpc_id",
+        source_path: &[source_field("VpcId", 30111)],
+        field_type: FieldType::Text,
+    },
 ];

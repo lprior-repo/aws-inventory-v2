@@ -16,8 +16,7 @@ fn identifier_start_byte(byte: u8) -> bool {
     result == ((48 <= byte && byte <= 57) || (65 <= byte && byte <= 90) || (97 <= byte && byte <= 122) || byte == 95),
 ))]
 fn identifier_tail_byte(byte: u8) -> bool {
-    matches!(byte, 65..=90) || matches!(byte, 97..=122)
-        || matches!(byte, 48..=57) || byte == 95
+    matches!(byte, 65..=90) || matches!(byte, 97..=122) || matches!(byte, 48..=57) || byte == 95
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -157,8 +156,6 @@ pub fn decide_parameter_binding(
     }
 }
 
-
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(value: u32) -> bool[value > 0]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (value > 0),))]
@@ -180,7 +177,9 @@ pub fn version_is_supported(version: u16) -> bool {
 ))]
 fn identifier_chars_valid(bytes: &[u8]) -> bool {
     let length = bytes.len();
-    let Some(first) = bytes.first() else { return false; };
+    let Some(first) = bytes.first() else {
+        return false;
+    };
     #[cfg(inventory_verus)]
     proof! { assert(*first == bytes@[0]); }
     if !identifier_start_byte(*first) {

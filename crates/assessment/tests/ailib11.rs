@@ -1,11 +1,14 @@
 use inventory_assessment::query::{
     library::{
-        self, ailib11, projection::{
+        self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib11,
+        projection::{
             CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
         },
-        InventoryLibrary, InventoryPack, LibraryRunError, Question,
     },
-    q03::{EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema, SnapshotTables},
+    q03::{
+        EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
+        SnapshotTables,
+    },
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -37,39 +40,67 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>, Vec<FieldId>)> 
         kind.clone(),
         inventory_core::inventory::SqlName::parse("bucket")?,
         vec![
-            inventory_core::inventory::Column::new(vec![FieldId::new(NAME_FIELD_ID)?], ScalarType::Text)?,
-            inventory_core::inventory::Column::new(vec![FieldId::new(REGION_FIELD_ID)?], ScalarType::Text)?,
+            inventory_core::inventory::Column::new(
+                vec![FieldId::new(NAME_FIELD_ID)?],
+                ScalarType::Text,
+            )?,
+            inventory_core::inventory::Column::new(
+                vec![FieldId::new(REGION_FIELD_ID)?],
+                ScalarType::Text,
+            )?,
         ],
     )?);
     if schema.kind().as_str() != Subject::Buckets.catalog_kind() {
-        return Err(std::io::Error::other("catalog S3 bucket kind differs from the production subject kind").into());
+        return Err(std::io::Error::other(
+            "catalog S3 bucket kind differs from the production subject kind",
+        )
+        .into());
     }
     let name = FieldId::new(NAME_FIELD_ID)?;
     let bucket_region = FieldId::new(REGION_FIELD_ID)?;
     if catalog.catalog().field_name(name)? != "Name"
         || catalog.catalog().field_name(bucket_region)? != ailib11::STATE_FIELD_NAME
     {
-        return Err(std::io::Error::other("catalog bucket field IDs do not identify Name and BucketRegion").into());
+        return Err(std::io::Error::other(
+            "catalog bucket field IDs do not identify Name and BucketRegion",
+        )
+        .into());
     }
     for field in [&name, &bucket_region] {
         if !schema.columns().iter().any(|column| {
-            column.path().len() == 1 && column.path().first() == Some(field)
+            column.path().len() == 1
+                && column.path().first() == Some(field)
                 && column.scalar() == ScalarType::Text
         }) {
-            return Err(std::io::Error::other("catalog S3 bucket schema lacks a required text field").into());
+            return Err(std::io::Error::other(
+                "catalog S3 bucket schema lacks a required text field",
+            )
+            .into());
         }
     }
     Ok((schema, vec![name], vec![bucket_region]))
 }
 
-fn bucket_record(name: &str, bucket_region: Option<&str>, name_path: &[FieldId], region_path: &[FieldId]) -> TestResult<Record> {
-    let name_field = name_path.first().ok_or_else(|| std::io::Error::other("bucket Name path is empty"))?;
-    let region_field = region_path.first().ok_or_else(|| std::io::Error::other("bucket BucketRegion path is empty"))?;
+fn bucket_record(
+    name: &str,
+    bucket_region: Option<&str>,
+    name_path: &[FieldId],
+    region_path: &[FieldId],
+) -> TestResult<Record> {
+    let name_field = name_path
+        .first()
+        .ok_or_else(|| std::io::Error::other("bucket Name path is empty"))?;
+    let region_field = region_path
+        .first()
+        .ok_or_else(|| std::io::Error::other("bucket BucketRegion path is empty"))?;
     let mut builder = RecordBuilder::new(1024, 8, 2)?;
     builder.begin_map(None)?;
     builder.scalar(Some(KeyRef::Field(*name_field)), ValueRef::Text(name))?;
     if let Some(bucket_region) = bucket_region {
-        builder.scalar(Some(KeyRef::Field(*region_field)), ValueRef::Text(bucket_region))?;
+        builder.scalar(
+            Some(KeyRef::Field(*region_field)),
+            ValueRef::Text(bucket_region),
+        )?;
     }
     builder.end()?;
     Ok(builder.finish()?)
@@ -90,17 +121,53 @@ fn resource(
         kind: kind.clone(),
         id: ResourceId::parse(id)?,
     };
-    Ok(CapturedResource::new(key, bucket_record(id, bucket_region, name_path, region_path)?, detail))
+    Ok(CapturedResource::new(
+        key,
+        bucket_record(id, bucket_region, name_path, region_path)?,
+        detail,
+    ))
 }
 
 fn fixture() -> FixtureResult<CapturedQuestionFixture> {
     let (schema, name_path, region_path) = native_schema()?;
     let kind = schema.kind();
     let rows = vec![
-        resource(ACCOUNT_A, "bucket-a-one", Some("us-east-1"), kind, &name_path, &region_path, CapturedDetail::Complete)?,
-        resource(ACCOUNT_A, "bucket-a-two", Some("us-west-2"), kind, &name_path, &region_path, CapturedDetail::Missing(DetailMissingReason::Truncated))?,
-        resource(ACCOUNT_B, "bucket-b-one", None, kind, &name_path, &region_path, CapturedDetail::Missing(DetailMissingReason::DecodeFailed))?,
-        resource(ACCOUNT_B, "bucket-b-two", Some("us-east-1"), kind, &name_path, &region_path, CapturedDetail::Complete)?,
+        resource(
+            ACCOUNT_A,
+            "bucket-a-one",
+            Some("us-east-1"),
+            kind,
+            &name_path,
+            &region_path,
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_A,
+            "bucket-a-two",
+            Some("us-west-2"),
+            kind,
+            &name_path,
+            &region_path,
+            CapturedDetail::Missing(DetailMissingReason::Truncated),
+        )?,
+        resource(
+            ACCOUNT_B,
+            "bucket-b-one",
+            None,
+            kind,
+            &name_path,
+            &region_path,
+            CapturedDetail::Missing(DetailMissingReason::DecodeFailed),
+        )?,
+        resource(
+            ACCOUNT_B,
+            "bucket-b-two",
+            Some("us-east-1"),
+            kind,
+            &name_path,
+            &region_path,
+            CapturedDetail::Complete,
+        )?,
     ];
     Ok(CapturedQuestionFixture::two_account(
         Subject::Buckets,
@@ -115,9 +182,15 @@ fn snapshot_schema() -> TestResult<SnapshotSchema> {
     Ok(library::inventory_snapshot_schema()?)
 }
 
-fn text(value: &str) -> Scalar { Scalar::Text(value.into()) }
-fn integer(value: i64) -> Scalar { Scalar::Integer(value) }
-fn row(values: Vec<Scalar>) -> EvalRow { EvalRow(values) }
+fn text(value: &str) -> Scalar {
+    Scalar::Text(value.into())
+}
+fn integer(value: i64) -> Scalar {
+    Scalar::Integer(value)
+}
+fn row(values: Vec<Scalar>) -> EvalRow {
+    EvalRow(values)
+}
 
 fn expected(question: Question) -> Vec<EvalRow> {
     match question {
@@ -133,13 +206,38 @@ fn expected(question: Question) -> Vec<EvalRow> {
         ],
         Question::CountByRegion => vec![row(vec![text(GLOBAL), integer(4)])],
         Question::ByState => vec![
-            row(vec![text(ACCOUNT_A), text(GLOBAL), text("us-east-1"), integer(1)]),
-            row(vec![text(ACCOUNT_A), text(GLOBAL), text("us-west-2"), integer(1)]),
-            row(vec![text(ACCOUNT_B), text(GLOBAL), text("us-east-1"), integer(1)]),
+            row(vec![
+                text(ACCOUNT_A),
+                text(GLOBAL),
+                text("us-east-1"),
+                integer(1),
+            ]),
+            row(vec![
+                text(ACCOUNT_A),
+                text(GLOBAL),
+                text("us-west-2"),
+                integer(1),
+            ]),
+            row(vec![
+                text(ACCOUNT_B),
+                text(GLOBAL),
+                text("us-east-1"),
+                integer(1),
+            ]),
         ],
         Question::MissingDetails => vec![
-            row(vec![text(ACCOUNT_A), text(GLOBAL), text("bucket-a-two"), text("truncated")]),
-            row(vec![text(ACCOUNT_B), text(GLOBAL), text("bucket-b-one"), text("decode_failed")]),
+            row(vec![
+                text(ACCOUNT_A),
+                text(GLOBAL),
+                text("bucket-a-two"),
+                text("truncated"),
+            ]),
+            row(vec![
+                text(ACCOUNT_B),
+                text(GLOBAL),
+                text("bucket-b-one"),
+                text("decode_failed"),
+            ]),
         ],
     }
 }
@@ -147,69 +245,150 @@ fn expected(question: Question) -> Vec<EvalRow> {
 fn expected_schema(question: Question) -> Vec<(&'static str, Q03ScalarType, bool)> {
     match question {
         Question::Identifiers => vec![
-            ("account_id", Q03ScalarType::Text, false), ("region", Q03ScalarType::Text, false), ("resource_id", Q03ScalarType::Text, false),
+            ("account_id", Q03ScalarType::Text, false),
+            ("region", Q03ScalarType::Text, false),
+            ("resource_id", Q03ScalarType::Text, false),
         ],
-        Question::CountByAccount => vec![("account_id", Q03ScalarType::Text, false), ("resource_count", Q03ScalarType::Integer, false)],
-        Question::CountByRegion => vec![("region", Q03ScalarType::Text, false), ("resource_count", Q03ScalarType::Integer, false)],
+        Question::CountByAccount => vec![
+            ("account_id", Q03ScalarType::Text, false),
+            ("resource_count", Q03ScalarType::Integer, false),
+        ],
+        Question::CountByRegion => vec![
+            ("region", Q03ScalarType::Text, false),
+            ("resource_count", Q03ScalarType::Integer, false),
+        ],
         Question::ByState => vec![
-            ("account_id", Q03ScalarType::Text, false), ("region", Q03ScalarType::Text, false),
-            ("state", Q03ScalarType::Text, true), ("resource_count", Q03ScalarType::Integer, false),
+            ("account_id", Q03ScalarType::Text, false),
+            ("region", Q03ScalarType::Text, false),
+            ("state", Q03ScalarType::Text, true),
+            ("resource_count", Q03ScalarType::Integer, false),
         ],
         Question::MissingDetails => vec![
-            ("account_id", Q03ScalarType::Text, false), ("region", Q03ScalarType::Text, false),
-            ("resource_id", Q03ScalarType::Text, false), ("detail_missing_reason", Q03ScalarType::Text, true),
+            ("account_id", Q03ScalarType::Text, false),
+            ("region", Q03ScalarType::Text, false),
+            ("resource_id", Q03ScalarType::Text, false),
+            ("detail_missing_reason", Q03ScalarType::Text, true),
         ],
     }
 }
 
-fn assert_rows(outcome: QueryOutcome, question: Question, expected_rows: Vec<EvalRow>) -> TestResult {
+fn assert_rows(
+    outcome: QueryOutcome,
+    question: Question,
+    expected_rows: Vec<EvalRow>,
+) -> TestResult {
     let expected_columns = expected_schema(question);
     match outcome {
         QueryOutcome::Complete { columns, rows, .. } => {
-            assert_eq!(columns.iter().map(|column| (column.name.as_str(), column.scalar_type)).collect::<Vec<_>>(), expected_columns.iter().map(|(name, scalar, _)| (*name, *scalar)).collect::<Vec<_>>());
+            assert_eq!(
+                columns
+                    .iter()
+                    .map(|column| (column.name.as_str(), column.scalar_type))
+                    .collect::<Vec<_>>(),
+                expected_columns
+                    .iter()
+                    .map(|(name, scalar, _)| (*name, *scalar))
+                    .collect::<Vec<_>>()
+            );
             assert_eq!(rows, expected_rows);
             Ok(())
         }
-        other => Err(std::io::Error::other(format!("expected complete {question:?} result, received {other:?}")).into()),
+        other => Err(std::io::Error::other(format!(
+            "expected complete {question:?} result, received {other:?}"
+        ))
+        .into()),
     }
 }
 
 async fn run_pack(
-    pack: &InventoryPack<'_>, question: Question, tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport, account: Option<&str>, region: Option<&str>,
+    pack: &InventoryPack<'_>,
+    question: Question,
+    tables: &SnapshotTables,
+    coverage: &library::projection::CoverageReport,
+    account: Option<&str>,
+    region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
-    pack.run(question, tables, coverage, account, region, QueryBudget::default(), &CancellationToken::new()).await
+    pack.run(
+        question,
+        tables,
+        coverage,
+        account,
+        region,
+        QueryBudget::default(),
+        &CancellationToken::new(),
+    )
+    .await
 }
 
 async fn run_consumer(
-    consumer: &InventoryLibrary<'_>, question: Question, tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport, account: Option<&str>, region: Option<&str>,
+    consumer: &InventoryLibrary<'_>,
+    question: Question,
+    tables: &SnapshotTables,
+    coverage: &library::projection::CoverageReport,
+    account: Option<&str>,
+    region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
-    consumer.run(
-        Subject::Buckets, question, tables, coverage, account, region,
-        QueryBudget::default(), &CancellationToken::new(),
-    ).await
+    consumer
+        .run(
+            Subject::Buckets,
+            question,
+            tables,
+            coverage,
+            account,
+            region,
+            QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await
 }
 
 fn assert_registration(direct: &InventoryPack<'_>, schema: &SnapshotSchema) -> TestResult {
     assert_eq!(direct.subject(), Subject::Buckets);
     assert_eq!(direct.definitions().len(), 5);
-    assert_eq!(direct.definitions().iter().map(|definition| definition.name()).collect::<Vec<_>>(), vec![
-        "ailib11.identifiers", "ailib11.count_by_account", "ailib11.count_by_region",
-        "ailib11.by_state", "ailib11.missing_details",
-    ]);
-    assert_eq!(direct.definitions().iter().map(|definition| definition.id().get()).collect::<Vec<_>>(), [111, 112, 113, 114, 115]);
+    assert_eq!(
+        direct
+            .definitions()
+            .iter()
+            .map(|definition| definition.name())
+            .collect::<Vec<_>>(),
+        vec![
+            "ailib11.identifiers",
+            "ailib11.count_by_account",
+            "ailib11.count_by_region",
+            "ailib11.by_state",
+            "ailib11.missing_details",
+        ]
+    );
+    assert_eq!(
+        direct
+            .definitions()
+            .iter()
+            .map(|definition| definition.id().get())
+            .collect::<Vec<_>>(),
+        [111, 112, 113, 114, 115]
+    );
     assert_eq!(ailib11::SUBJECT, Subject::Buckets);
     assert_eq!(ailib11::QUESTIONS, Question::ALL);
     assert_eq!(ailib11::STATE_FIELD_NAME, "BucketRegion");
     for definition in direct.definitions() {
         assert_eq!(definition.parameters().len(), 3);
-        assert!(definition.parameters().iter().all(|parameter|
-            parameter.value_type == inventory_assessment::query::q07::NamedParameterType::Text));
+        assert!(
+            definition
+                .parameters()
+                .iter()
+                .all(|parameter| parameter.value_type
+                    == inventory_assessment::query::q07::NamedParameterType::Text)
+        );
         assert!(definition.sql().contains("inventory_resources"));
-        assert!(definition.sql().contains("$1") && definition.sql().contains("$2") && definition.sql().contains("$3"));
+        assert!(
+            definition.sql().contains("$1")
+                && definition.sql().contains("$2")
+                && definition.sql().contains("$3")
+        );
         assert_eq!(definition.examples().len(), 1);
-        let example = definition.examples().first()
+        let example = definition
+            .examples()
+            .first()
             .ok_or_else(|| std::io::Error::other("bucket query has no catalog example"))?;
         assert!(example.description.contains(Subject::Buckets.native_kind()));
         assert!(example.description.contains("account_id: UTF-8"));
@@ -219,12 +398,28 @@ fn assert_registration(direct: &InventoryPack<'_>, schema: &SnapshotSchema) -> T
         assert!(example.description.contains("SQL result schema:"));
         if definition.name() == "ailib11.by_state" {
             assert!(example.description.contains("BucketRegion"));
-            assert!(example.description.to_ascii_lowercase().contains("location"));
-            assert!(example.description.to_ascii_lowercase().contains("not lifecycle state"));
-            assert!(example.description.contains("state TEXT NULL, resource_count INTEGER NOT NULL"));
+            assert!(
+                example
+                    .description
+                    .to_ascii_lowercase()
+                    .contains("location")
+            );
+            assert!(
+                example
+                    .description
+                    .to_ascii_lowercase()
+                    .contains("not lifecycle state")
+            );
+            assert!(
+                example
+                    .description
+                    .contains("state TEXT NULL, resource_count INTEGER NOT NULL")
+            );
         }
     }
-    let by_state = direct.definitions().iter()
+    let by_state = direct
+        .definitions()
+        .iter()
         .find(|definition| definition.name() == "ailib11.by_state")
         .ok_or_else(|| std::io::Error::other("bucket ByState query is not registered"))?;
     assert!(by_state.sql().contains("state_observed = TRUE"));
@@ -252,16 +447,44 @@ async fn all_five_bucket_questions_match_independent_native_fixture_answers() ->
         assert!(documentation.input_units.contains("UTF-8"));
         assert!(!documentation.eligibility.is_empty());
         if question == Question::ByState {
-            assert!(documentation.eligibility.contains("BucketRegion location classification"));
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("BucketRegion location classification")
+            );
             assert!(documentation.eligibility.contains("not lifecycle state"));
-            assert!(documentation.eligibility.contains("unavailable classification evidence are excluded"));
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("unavailable classification evidence are excluded")
+            );
         }
-        let result_schema = documentation.result_schema.iter()
-            .map(|column| (column.name, match column.scalar_type { "integer" => Q03ScalarType::Integer, _ => Q03ScalarType::Text }, column.nullable)).collect::<Vec<_>>();
+        let result_schema = documentation
+            .result_schema
+            .iter()
+            .map(|column| {
+                (
+                    column.name,
+                    match column.scalar_type {
+                        "integer" => Q03ScalarType::Integer,
+                        _ => Q03ScalarType::Text,
+                    },
+                    column.nullable,
+                )
+            })
+            .collect::<Vec<_>>();
         assert_eq!(result_schema, expected_schema(question));
         let rows = expected(question);
-        assert_rows(run_pack(&direct, question, &tables, &coverage, None, None).await?, question, rows.clone())?;
-        assert_rows(run_consumer(&library, question, &tables, &coverage, None, None).await?, question, rows)?;
+        assert_rows(
+            run_pack(&direct, question, &tables, &coverage, None, None).await?,
+            question,
+            rows.clone(),
+        )?;
+        assert_rows(
+            run_consumer(&library, question, &tables, &coverage, None, None).await?,
+            question,
+            rows,
+        )?;
     }
     Ok(())
 }
@@ -277,7 +500,8 @@ fn expected_name(question: Question) -> &'static str {
 }
 
 #[tokio::test]
-async fn missing_bucket_scope_is_rejected_without_zero_or_cross_account_results_then_recovers() -> TestResult {
+async fn missing_bucket_scope_is_rejected_without_zero_or_cross_account_results_then_recovers()
+-> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
     let direct = ailib11::new(&schema)?;
@@ -285,34 +509,112 @@ async fn missing_bucket_scope_is_rejected_without_zero_or_cross_account_results_
     assert!(library.pack(Subject::Buckets).is_some());
     let baseline = fixture.project(Subject::Buckets)?.into_parts();
 
-    assert_rows(run_consumer(&library, Question::CountByAccount, &baseline.0, &baseline.1, Some(ACCOUNT_A), None).await?,
-        Question::CountByAccount, vec![row(vec![text(ACCOUNT_A), integer(2)])])?;
-    let adverse = fixture.without_coverage(ACCOUNT_A)?.project(Subject::Buckets)?.into_parts();
+    assert_rows(
+        run_consumer(
+            &library,
+            Question::CountByAccount,
+            &baseline.0,
+            &baseline.1,
+            Some(ACCOUNT_A),
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![row(vec![text(ACCOUNT_A), integer(2)])],
+    )?;
+    let adverse = fixture
+        .without_coverage(ACCOUNT_A)?
+        .project(Subject::Buckets)?
+        .into_parts();
     for question in Question::ALL {
-        assert!(matches!(run_consumer(&library, question, &adverse.0, &adverse.1, None, None).await,
-            Err(LibraryRunError::CoverageIncomplete)));
-        assert!(matches!(run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
-            Err(LibraryRunError::CoverageIncomplete)));
+        assert!(matches!(
+            run_consumer(&library, question, &adverse.0, &adverse.1, None, None).await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
+        assert!(matches!(
+            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
     }
-    assert!(matches!(run_consumer(&library, Question::CountByAccount, &adverse.0, &adverse.1, Some(ACCOUNT_A), None).await,
-        Err(LibraryRunError::CoverageIncomplete)));
-    assert!(matches!(run_consumer(&library, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_A), Some(GLOBAL)).await,
-        Err(LibraryRunError::CoverageIncomplete)));
-    assert!(matches!(run_consumer(&library, Question::Identifiers, &baseline.0, &baseline.1, Some(ACCOUNT_A), Some("us-east-1")).await,
-        Err(LibraryRunError::CoverageIncomplete)));
-    assert_rows(run_consumer(&library, Question::CountByAccount, &adverse.0, &adverse.1, Some(ACCOUNT_B), None).await?,
-        Question::CountByAccount, vec![row(vec![text(ACCOUNT_B), integer(2)])])?;
-    assert_rows(run_consumer(&library, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_B), Some(GLOBAL)).await?,
-        Question::Identifiers, vec![
+    assert!(matches!(
+        run_consumer(
+            &library,
+            Question::CountByAccount,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_A),
+            None
+        )
+        .await,
+        Err(LibraryRunError::CoverageIncomplete)
+    ));
+    assert!(matches!(
+        run_consumer(
+            &library,
+            Question::Identifiers,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_A),
+            Some(GLOBAL)
+        )
+        .await,
+        Err(LibraryRunError::CoverageIncomplete)
+    ));
+    assert!(matches!(
+        run_consumer(
+            &library,
+            Question::Identifiers,
+            &baseline.0,
+            &baseline.1,
+            Some(ACCOUNT_A),
+            Some("us-east-1")
+        )
+        .await,
+        Err(LibraryRunError::CoverageIncomplete)
+    ));
+    assert_rows(
+        run_consumer(
+            &library,
+            Question::CountByAccount,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_B),
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![row(vec![text(ACCOUNT_B), integer(2)])],
+    )?;
+    assert_rows(
+        run_consumer(
+            &library,
+            Question::Identifiers,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_B),
+            Some(GLOBAL),
+        )
+        .await?,
+        Question::Identifiers,
+        vec![
             row(vec![text(ACCOUNT_B), text(GLOBAL), text("bucket-b-one")]),
             row(vec![text(ACCOUNT_B), text(GLOBAL), text("bucket-b-two")]),
-        ])?;
+        ],
+    )?;
 
     let recovered = fixture.recovered().project(Subject::Buckets)?.into_parts();
     for question in Question::ALL {
         let rows = expected(question);
-        assert_rows(run_consumer(&library, question, &recovered.0, &recovered.1, None, None).await?, question, rows.clone())?;
-        assert_rows(run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?, question, rows)?;
+        assert_rows(
+            run_consumer(&library, question, &recovered.0, &recovered.1, None, None).await?,
+            question,
+            rows.clone(),
+        )?;
+        assert_rows(
+            run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?,
+            question,
+            rows,
+        )?;
     }
     Ok(())
 }

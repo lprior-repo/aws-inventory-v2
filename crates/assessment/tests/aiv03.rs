@@ -1,6 +1,4 @@
-use inventory_assessment::maps::global::{
-    EdgeTopology, GlobalView, edge_topology, project_global,
-};
+use inventory_assessment::maps::global::{EdgeTopology, GlobalView, edge_topology, project_global};
 use inventory_assessment::maps::graph::{
     CanonicalGraph, GraphError, GraphPublication, SnapshotCoverage, SnapshotEvidence,
 };
@@ -10,7 +8,9 @@ use inventory_assessment::snapshot::s05::{
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
-use inventory_core::inventory::{AccountId, EdgeSource, Kind, Observation, Region, ResourceId, ResourceKey};
+use inventory_core::inventory::{
+    AccountId, EdgeSource, Kind, Observation, Region, ResourceId, ResourceKey,
+};
 use inventory_core::record::Exclusions;
 
 #[path = "../test_support/reference_records.rs"]
@@ -61,8 +61,8 @@ fn reference<'a>(
     )
 }
 
-fn missing_resolved_claim_edge(
-) -> Result<ReferenceOutcome<'static>, inventory_assessment::snapshot::s05::CodecError> {
+fn missing_resolved_claim_edge()
+-> Result<ReferenceOutcome<'static>, inventory_assessment::snapshot::s05::CodecError> {
     let from = endpoint("123456789012", "us-west-2", "aws::ec2::instance", "source")?;
     let to = endpoint("222222222222", "eu-west-1", "aws::ec2::volume", "missing")?;
     ReferenceOutcome::resolved(
@@ -75,8 +75,8 @@ fn missing_resolved_claim_edge(
     )
 }
 
-fn cross_region_edge(
-) -> Result<ReferenceOutcome<'static>, inventory_assessment::snapshot::s05::CodecError> {
+fn cross_region_edge()
+-> Result<ReferenceOutcome<'static>, inventory_assessment::snapshot::s05::CodecError> {
     let from = endpoint("123456789012", "us-west-2", "aws::ec2::instance", "source")?;
     let to = endpoint("210987654321", "us-east-1", "aws::ec2::volume", "target")?;
     ReferenceOutcome::resolved(
@@ -105,21 +105,25 @@ fn verified_same_region_edge() -> Result<ReferenceOutcome<'static>, Box<dyn std:
         "target-value",
         &[to.kind()],
     )?;
-    let source_record = reference_records::record_for_term(
-        RelationTargetMode::SelectedRootText,
-        &[],
-        "source",
-    )?;
+    let source_record =
+        reference_records::record_for_term(RelationTargetMode::SelectedRootText, &[], "source")?;
     let target_record = reference_records::record_for_term(
         RelationTargetMode::SelectedFields,
         &[101],
         "target-value",
     )?;
     let observations = [
-        Observation::new(from.resource_key()?, source_record, &Exclusions::none(), None)?,
+        Observation::new(
+            from.resource_key()?,
+            source_record,
+            &Exclusions::none(),
+            None,
+        )?,
         Observation::new(to.resource_key()?, target_record, &Exclusions::none(), None)?,
     ];
-    let mut entries = observations.each_ref().map(|observation| EndpointEvidence::new(observation, &[]));
+    let mut entries = observations
+        .each_ref()
+        .map(|observation| EndpointEvidence::new(observation, &[]));
     entries.sort_by_key(EndpointEvidence::endpoint);
     let authority = reference_records::authority_for(&entries)?;
     let (directory, file) = reference_records::committed_file(
@@ -154,7 +158,9 @@ fn verified_ambiguous_edge(
         reference_records::observation_for_endpoint(*second, &target)?,
         reference_records::observation_for_endpoint(from, &target)?,
     ];
-    let mut entries = observations.each_ref().map(|observation| EndpointEvidence::new(observation, &[]));
+    let mut entries = observations
+        .each_ref()
+        .map(|observation| EndpointEvidence::new(observation, &[]));
     entries.sort_by_key(EndpointEvidence::endpoint);
     let authority = reference_records::authority_for(&entries)?;
     let (directory, file) = reference_records::committed_file(
@@ -191,11 +197,8 @@ fn verified_cross_region_edge_with(
         "target-value",
         &[to.kind()],
     )?;
-    let source_record = reference_records::record_for_term(
-        RelationTargetMode::SelectedRootText,
-        &[],
-        "source",
-    )?;
+    let source_record =
+        reference_records::record_for_term(RelationTargetMode::SelectedRootText, &[], "source")?;
     let target_record = reference_records::record_for_term(
         RelationTargetMode::SelectedFields,
         &[101],
@@ -207,12 +210,8 @@ fn verified_cross_region_edge_with(
         &Exclusions::none(),
         None,
     )?;
-    let target_observation = Observation::new(
-        to.resource_key()?,
-        target_record,
-        &Exclusions::none(),
-        None,
-    )?;
+    let target_observation =
+        Observation::new(to.resource_key()?, target_record, &Exclusions::none(), None)?;
     let mut entries = [
         EndpointEvidence::new(&source_observation, &[]),
         EndpointEvidence::new(&target_observation, &[]),
@@ -238,8 +237,8 @@ fn verified_cross_region_edge_with(
     )?)
 }
 
-fn unknown_edge(
-) -> Result<ReferenceOutcome<'static>, inventory_assessment::snapshot::s05::CodecError> {
+fn unknown_edge()
+-> Result<ReferenceOutcome<'static>, inventory_assessment::snapshot::s05::CodecError> {
     let from = endpoint("123456789012", "us-west-2", "aws::ec2::instance", "source")?;
     ReferenceOutcome::unresolved(
         from,
@@ -254,7 +253,12 @@ fn cross_region_nodes() -> Result<[ResourceKey; 3], inventory_core::inventory::I
     Ok([
         key("123456789012", "us-west-2", "aws::ec2::instance", "source")?,
         key("210987654321", "us-east-1", "aws::ec2::volume", "target")?,
-        key("333333333333", "eu-west-1", "aws::s3::bucket", "unconnected")?,
+        key(
+            "333333333333",
+            "eu-west-1",
+            "aws::s3::bucket",
+            "unconnected",
+        )?,
     ])
 }
 
@@ -277,7 +281,12 @@ fn assert_cross_region_projection(
         [
             ("123456789012", "us-west-2", "aws::ec2::instance", "source"),
             ("210987654321", "us-east-1", "aws::ec2::volume", "target"),
-            ("333333333333", "eu-west-1", "aws::s3::bucket", "unconnected"),
+            (
+                "333333333333",
+                "eu-west-1",
+                "aws::s3::bucket",
+                "unconnected"
+            ),
         ]
     );
     let edges = view.edges().collect::<Vec<_>>();

@@ -3,8 +3,8 @@ mod decision;
 #[cfg(kani)]
 mod proofs;
 
-use decision::{accept_batch, request_admitted, retain, settle};
 pub(crate) use decision::Settlement;
+use decision::{accept_batch, request_admitted, retain, settle};
 use inventory_read::{
     StoreError,
     pg::{ScopedObservation, Snapshot, SweepMetadata},

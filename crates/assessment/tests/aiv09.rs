@@ -43,11 +43,15 @@ fn target<'a>(endpoint: Endpoint<'a>) -> TestResult<Reference<'a>> {
 }
 
 fn nodes(ids: &[&str]) -> TestResult<Vec<ResourceKey>> {
-    ids.iter().map(|id| endpoint(id).and_then(|row| row.resource_key().map_err(Into::into))).collect()
+    ids.iter()
+        .map(|id| endpoint(id).and_then(|row| row.resource_key().map_err(Into::into)))
+        .collect()
 }
 
 fn load_catalog() -> TestResult<RuntimeCatalog<'static>> {
-    Ok(RuntimeCatalog::from_bytes(include_bytes!("../../../catalog/aws-api.catalog"))?)
+    Ok(RuntimeCatalog::from_bytes(include_bytes!(
+        "../../../catalog/aws-api.catalog"
+    ))?)
 }
 
 fn input<'a>(
@@ -68,7 +72,12 @@ fn observed_replication_is_directional_and_keeps_both_store_keys() -> TestResult
     let destination = endpoint("destination-store")?;
     let source = endpoint("source-store")?;
     let nodes = nodes(&["source-store", "destination-store"])?;
-    let edge = support::verified_relation(destination, source, "REPLICATES_FROM", EdgeSource::ReviewedRule)?;
+    let edge = support::verified_relation(
+        destination,
+        source,
+        "REPLICATES_FROM",
+        EdgeSource::ReviewedRule,
+    )?;
     let edges = [edge];
     let snapshot = input(SnapshotCoverage::Complete, &nodes, &edges);
     let catalog = load_catalog()?;
@@ -76,7 +85,9 @@ fn observed_replication_is_directional_and_keeps_both_store_keys() -> TestResult
     graph_publication.replace(&snapshot)?;
     let mut data_publication = DataPublication::default();
     data_publication.replace_graph_publication(&graph_publication, &catalog)?;
-    let view = data_publication.get().ok_or("data view was not published")?;
+    let view = data_publication
+        .get()
+        .ok_or("data view was not published")?;
 
     let [source_key, destination_key] = nodes.as_slice() else {
         return Err("two store keys were not constructed".into());
@@ -85,7 +96,9 @@ fn observed_replication_is_directional_and_keeps_both_store_keys() -> TestResult
     assert!(view.stores().contains(&source_key));
     assert!(view.stores().contains(&destination_key));
     let mut observed_edges = view.resolved_replications();
-    let observed = observed_edges.next().ok_or("verified replication was not projected")?;
+    let observed = observed_edges
+        .next()
+        .ok_or("verified replication was not projected")?;
     assert!(observed_edges.next().is_none());
     assert_eq!(observed.from(), destination);
     assert_eq!(observed.to(), source);
@@ -122,10 +135,7 @@ fn replication_configuration_is_not_projected_as_a_store() -> TestResult {
         "aws::apionly::efsreplicationconfiguration",
         "replication-configuration",
     )?;
-    let nodes = [
-        configuration.resource_key()?,
-        store.resource_key()?,
-    ];
+    let nodes = [configuration.resource_key()?, store.resource_key()?];
     let edge = support::verified_relation(
         configuration,
         store,
@@ -134,15 +144,13 @@ fn replication_configuration_is_not_projected_as_a_store() -> TestResult {
     )?;
     let edges = [edge];
     let mut graph_publication = GraphPublication::default();
-    graph_publication.replace(&input(
-        SnapshotCoverage::Complete,
-        &nodes,
-        &edges,
-    ))?;
+    graph_publication.replace(&input(SnapshotCoverage::Complete, &nodes, &edges))?;
     let catalog = load_catalog()?;
     let mut data_publication = DataPublication::default();
     data_publication.replace_graph_publication(&graph_publication, &catalog)?;
-    let view = data_publication.get().ok_or("unsupported data view was not published")?;
+    let view = data_publication
+        .get()
+        .ok_or("unsupported data view was not published")?;
 
     let [_, store_key] = nodes.as_slice() else {
         return Err("store and replication configuration keys were not constructed".into());
@@ -168,17 +176,17 @@ fn replication_configuration_is_not_projected_as_a_store() -> TestResult {
         view.resolved_replications().count() + view.resolved_accesses().count(),
         0
     );
-    assert_eq!(link.evidence_keys(), &["data-topology-source", "data-topology-target"]);
+    assert_eq!(
+        link.evidence_keys(),
+        &["data-topology-source", "data-topology-target"]
+    );
     assert!(link.typed_edge().is_none());
     assert!(view.links().iter().all(|link| link.typed_edge().is_none()));
     assert_eq!(view.topology(store_key)?, DataTopology::Unknown);
     Ok(())
 }
 
-fn assert_ambiguous_projection(
-    view: &DataView<'_>,
-    candidates: &[Endpoint<'_>],
-) -> TestResult {
+fn assert_ambiguous_projection(view: &DataView<'_>, candidates: &[Endpoint<'_>]) -> TestResult {
     let link = view
         .replication_links()
         .next()
@@ -238,7 +246,9 @@ fn ambiguous_replication_keeps_authenticated_candidates_without_inventing_edges(
     ))?;
     let mut data_publication = DataPublication::default();
     data_publication.replace_graph_publication(&publication, &catalog)?;
-    let view = data_publication.get().ok_or("ambiguous data view was not published")?;
+    let view = data_publication
+        .get()
+        .ok_or("ambiguous data view was not published")?;
     assert_ambiguous_projection(view, &candidates)
 }
 
@@ -250,11 +260,14 @@ fn explicit_access_preserves_direction_without_synthesizing_reverse_edge() -> Te
     let edge = support::verified_relation(reader, source, "ACCESSES", EdgeSource::Model)?;
     let edges = [edge];
     let catalog = load_catalog()?;
-    let view = DataView::from_snapshot(&input(SnapshotCoverage::Complete, &nodes, &edges), &catalog)?;
+    let view =
+        DataView::from_snapshot(&input(SnapshotCoverage::Complete, &nodes, &edges), &catalog)?;
 
     assert_eq!(view.access_links().count(), 1);
     let mut observed_edges = view.resolved_accesses();
-    let observed_edge = observed_edges.next().ok_or("verified access was not projected")?;
+    let observed_edge = observed_edges
+        .next()
+        .ok_or("verified access was not projected")?;
     assert!(observed_edges.next().is_none());
     assert_eq!(observed_edge.from(), reader);
     assert_eq!(observed_edge.to(), source);
@@ -268,8 +281,14 @@ fn unverified_or_unresolved_links_never_become_successful_relationships() -> Tes
     let source = endpoint("source-store")?;
     let target_endpoint = endpoint("target-store")?;
     let nodes = nodes(&["source-store", "target-store"])?;
-    let source_key = nodes.iter().find(|key| key.id.as_str() == "source-store").ok_or("source key missing")?;
-    let target_key = nodes.iter().find(|key| key.id.as_str() == "target-store").ok_or("target key missing")?;
+    let source_key = nodes
+        .iter()
+        .find(|key| key.id.as_str() == "source-store")
+        .ok_or("source key missing")?;
+    let target_key = nodes
+        .iter()
+        .find(|key| key.id.as_str() == "target-store")
+        .ok_or("target key missing")?;
     let unverified = ReferenceOutcome::resolved(
         source,
         "REPLICATES_FROM",
@@ -286,7 +305,9 @@ fn unverified_or_unresolved_links_never_become_successful_relationships() -> Tes
     let catalog = load_catalog()?;
     let view = DataView::from_graph(&graph, &catalog)?;
     assert!(matches!(
-        view.replication_links().next().map(|link| link.resolution()),
+        view.replication_links()
+            .next()
+            .map(|link| link.resolution()),
         Some(DataLinkResolution::UnverifiedClaim)
     ));
     assert_eq!(view.resolved_replications().count(), 0);
@@ -314,15 +335,12 @@ fn unverified_or_unresolved_links_never_become_successful_relationships() -> Tes
 }
 
 #[test]
-fn only_complete_empty_relationships_prove_isolation_and_foreign_identity_is_not_a_match() -> TestResult {
+fn only_complete_empty_relationships_prove_isolation_and_foreign_identity_is_not_a_match()
+-> TestResult {
     let foreign = key_at("210987654321", "us-west-2", STORE_KIND, "shared-id")?;
     let local = key_at(ACCOUNT, REGION, STORE_KIND, "shared-id")?;
     let nodes = [foreign, local];
-    let graph = CanonicalGraph::from_snapshot(&input(
-        SnapshotCoverage::Complete,
-        &nodes,
-        &[],
-    ))?;
+    let graph = CanonicalGraph::from_snapshot(&input(SnapshotCoverage::Complete, &nodes, &[]))?;
     let catalog = load_catalog()?;
     let view = DataView::from_graph(&graph, &catalog)?;
     let [foreign_key, local_key] = nodes.as_slice() else {
@@ -331,11 +349,7 @@ fn only_complete_empty_relationships_prove_isolation_and_foreign_identity_is_not
     assert_eq!(view.topology(foreign_key)?, DataTopology::Isolated);
     assert_eq!(view.topology(local_key)?, DataTopology::Isolated);
 
-    let partial = CanonicalGraph::from_snapshot(&input(
-        SnapshotCoverage::Partial,
-        &nodes,
-        &[],
-    ))?;
+    let partial = CanonicalGraph::from_snapshot(&input(SnapshotCoverage::Partial, &nodes, &[]))?;
     let view = DataView::from_graph(&partial, &load_catalog()?)?;
     assert_eq!(view.coverage(), SnapshotCoverage::Partial);
     assert!(!view.relationships_complete());
@@ -369,11 +383,7 @@ fn equal_ids_in_other_account_and_region_do_not_connect_local_stores() -> TestRe
         &["unverified-foreign-claim"],
     )?;
     let edges = [claim];
-    let graph = CanonicalGraph::from_snapshot(&input(
-        SnapshotCoverage::Complete,
-        &nodes,
-        &edges,
-    ))?;
+    let graph = CanonicalGraph::from_snapshot(&input(SnapshotCoverage::Complete, &nodes, &edges))?;
     let catalog = load_catalog()?;
     let view = DataView::from_graph(&graph, &catalog)?;
 
@@ -396,7 +406,10 @@ fn graph_publication_consumes_data_view_and_clears_stale_projection_on_rejection
     let catalog = load_catalog()?;
     let mut data_publication = DataPublication::default();
     data_publication.replace_graph_publication(&graph_publication, &catalog)?;
-    assert_eq!(data_publication.topology(store_node)?, Some(DataTopology::Isolated));
+    assert_eq!(
+        data_publication.topology(store_node)?,
+        Some(DataTopology::Isolated)
+    );
 
     let store = endpoint("isolated-store")?;
     let unverified = ReferenceOutcome::resolved(
@@ -411,7 +424,9 @@ fn graph_publication_consumes_data_view_and_clears_stale_projection_on_rejection
     let unverified_snapshot = input(SnapshotCoverage::Complete, &store_nodes, &unverified_edges);
     graph_publication.replace(&unverified_snapshot)?;
     data_publication.replace_graph_publication(&graph_publication, &catalog)?;
-    let view = data_publication.get().ok_or("unverified view was not published")?;
+    let view = data_publication
+        .get()
+        .ok_or("unverified view was not published")?;
     assert_eq!(view.access_links().count(), 1);
     assert_eq!(view.resolved_accesses().count(), 0);
     assert_eq!(view.topology(store_node)?, DataTopology::Unknown);
@@ -430,7 +445,10 @@ fn graph_publication_consumes_data_view_and_clears_stale_projection_on_rejection
     )?;
     let invalid_edges = [invalid];
     let invalid_snapshot = input(SnapshotCoverage::Complete, &store_nodes, &invalid_edges);
-    assert_eq!(graph_publication.replace(&invalid_snapshot), Err(GraphError::EdgeSourceMissing));
+    assert_eq!(
+        graph_publication.replace(&invalid_snapshot),
+        Err(GraphError::EdgeSourceMissing)
+    );
     assert!(matches!(
         data_publication.replace_graph_publication(&graph_publication, &catalog),
         Err(inventory_assessment::maps::data::ProjectionError::GraphNotPublished)
@@ -440,10 +458,16 @@ fn graph_publication_consumes_data_view_and_clears_stale_projection_on_rejection
     let partial_snapshot = input(SnapshotCoverage::Partial, &store_nodes, &[]);
     graph_publication.replace(&partial_snapshot)?;
     data_publication.replace_graph_publication(&graph_publication, &catalog)?;
-    assert_eq!(data_publication.topology(store_node)?, Some(DataTopology::Unknown));
+    assert_eq!(
+        data_publication.topology(store_node)?,
+        Some(DataTopology::Unknown)
+    );
 
     graph_publication.replace(&snapshot)?;
     data_publication.replace_graph_publication(&graph_publication, &catalog)?;
-    assert_eq!(data_publication.topology(store_node)?, Some(DataTopology::Isolated));
+    assert_eq!(
+        data_publication.topology(store_node)?,
+        Some(DataTopology::Isolated)
+    );
     Ok(())
 }

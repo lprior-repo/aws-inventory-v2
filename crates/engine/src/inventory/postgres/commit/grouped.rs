@@ -135,11 +135,15 @@ async fn observe(
     let parents = contexts.clone().map(|c| c.page.lease.scope().parent());
     let work_scopes = contexts
         .clone()
-        .map(|context| crate::inventory::work::transitions::encode_scope(context.page.lease.scope()))
+        .map(|context| {
+            crate::inventory::work::transitions::encode_scope(context.page.lease.scope())
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let mut lineages = Vec::with_capacity(owners.len());
     for (index, (_, context)) in owners.iter().enumerate() {
-        let work_scope = work_scopes.get(index).ok_or(StoreError::Invalid("missing encoded work scope"))?;
+        let work_scope = work_scopes
+            .get(index)
+            .ok_or(StoreError::Invalid("missing encoded work scope"))?;
         lineages.push(
             crate::inventory::postgres::work::load_work_scope_lineage(
                 tx,
@@ -195,8 +199,22 @@ async fn observe(
                 .collect::<Vec<_>>(),
         )
         .bind(work_scopes)
-        .bind(lineages.iter().map(|lineage| lineage.as_ref().map(|(_, root)| root.as_slice())).collect::<Vec<_>>())
-        .bind(lineages.iter().map(|lineage| lineage.as_ref().map(|(fingerprint, _)| fingerprint.to_vec())).collect::<Vec<_>>())
+        .bind(
+            lineages
+                .iter()
+                .map(|lineage| lineage.as_ref().map(|(_, root)| root.as_slice()))
+                .collect::<Vec<_>>(),
+        )
+        .bind(
+            lineages
+                .iter()
+                .map(|lineage| {
+                    lineage
+                        .as_ref()
+                        .map(|(fingerprint, _)| fingerprint.to_vec())
+                })
+                .collect::<Vec<_>>(),
+        )
         .execute(&mut **tx)
         .await?;
     Ok(())

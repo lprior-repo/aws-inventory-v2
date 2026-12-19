@@ -1,11 +1,15 @@
+use super::{
+    ENTITIES_OPERATION, ENTITIES_RULE_ID, EVENTS_OPERATION, EVENTS_RULE_ID, HEALTH_SERVICE,
+    OrganizationHealthError, OrganizationHealthScope, organization_scope_count_admitted,
+};
 use crate::evidence::e02::{
-    self, EvidenceRequestPlan, OperationKinds, RuleRequirements, ScopeEvidence, ScopeState, UnknownReason,
+    self, EvidenceRequestPlan, OperationKinds, RuleRequirements, ScopeEvidence, ScopeState,
+    UnknownReason,
 };
-use super::{organization_scope_count_admitted, OrganizationHealthError,
-    OrganizationHealthScope, EVENTS_OPERATION, ENTITIES_OPERATION, EVENTS_RULE_ID, ENTITIES_RULE_ID, HEALTH_SERVICE,
-};
-use inventory_core::inventory::{AccountId, Kind, OperationId, Region, ScopeKey, ScopeOutcome, ServiceId};
 use crate::snapshot::s02::SweepSnapshot;
+use inventory_core::inventory::{
+    AccountId, Kind, OperationId, Region, ScopeKey, ScopeOutcome, ServiceId,
+};
 
 struct ScopeOnlyOperations;
 
@@ -29,7 +33,9 @@ pub(super) fn assess(
     if !organization_scope_count_admitted(accounts.len(), regions.len()) {
         return Err(OrganizationHealthError::ScopeLimit);
     }
-    let count = accounts.len().checked_mul(regions.len())
+    let count = accounts
+        .len()
+        .checked_mul(regions.len())
         .ok_or(OrganizationHealthError::ScopeLimit)?;
     if count > e02::MAX_SCOPE_EVIDENCE || count > e02::MAX_OPERATIONS {
         return Err(OrganizationHealthError::QueryLimit);
@@ -39,15 +45,27 @@ pub(super) fn assess(
     let entity_evidence = scope_evidence(snapshot, &keys.entities)?;
     let event_rule = [rule(EVENTS_RULE_ID, &keys.events)];
     let entity_rule = [rule(ENTITIES_RULE_ID, &keys.entities)];
-    let event_plan = e02::compile_requests(&ScopeOnlyOperations, &event_rule, &[], &event_evidence, &[])
-        .map_err(map_plan_error)?;
-    let entity_plan = e02::compile_requests(&ScopeOnlyOperations, &entity_rule, &[], &entity_evidence, &[])
-        .map_err(map_plan_error)?;
+    let event_plan =
+        e02::compile_requests(&ScopeOnlyOperations, &event_rule, &[], &event_evidence, &[])
+            .map_err(map_plan_error)?;
+    let entity_plan = e02::compile_requests(
+        &ScopeOnlyOperations,
+        &entity_rule,
+        &[],
+        &entity_evidence,
+        &[],
+    )
+    .map_err(map_plan_error)?;
     collect_scopes(&event_plan, &entity_plan, &keys, accounts, regions, count)
 }
 
 fn rule<'a>(rule_id: &'a str, operations: &'a [ScopeKey]) -> RuleRequirements<'a> {
-    RuleRequirements { rule_id, fields: &[], operations, details: &[] }
+    RuleRequirements {
+        rule_id,
+        fields: &[],
+        operations,
+        details: &[],
+    }
 }
 
 fn scope_keys(
@@ -59,8 +77,12 @@ fn scope_keys(
         .map_err(|_| OrganizationHealthError::InvalidScopeEvidence)?;
     let mut events = Vec::new();
     let mut entities = Vec::new();
-    events.try_reserve_exact(count).map_err(|_| OrganizationHealthError::Allocation)?;
-    entities.try_reserve_exact(count).map_err(|_| OrganizationHealthError::Allocation)?;
+    events
+        .try_reserve_exact(count)
+        .map_err(|_| OrganizationHealthError::Allocation)?;
+    entities
+        .try_reserve_exact(count)
+        .map_err(|_| OrganizationHealthError::Allocation)?;
     for account in accounts {
         for region in regions {
             events.push(scope_key(account, region, &service, EVENTS_OPERATION)?);
@@ -78,8 +100,14 @@ fn scope_key(
 ) -> Result<ScopeKey, OrganizationHealthError> {
     let operation = OperationId::parse(operation_name)
         .map_err(|_| OrganizationHealthError::InvalidScopeEvidence)?;
-    ScopeKey::new(account.clone(), region.clone(), service.clone(), operation, None)
-        .map_err(|_| OrganizationHealthError::InvalidScopeEvidence)
+    ScopeKey::new(
+        account.clone(),
+        region.clone(),
+        service.clone(),
+        operation,
+        None,
+    )
+    .map_err(|_| OrganizationHealthError::InvalidScopeEvidence)
 }
 
 fn scope_evidence<'a>(
@@ -87,9 +115,14 @@ fn scope_evidence<'a>(
     keys: &'a [ScopeKey],
 ) -> Result<Vec<ScopeEvidence<'a>>, OrganizationHealthError> {
     let identity = snapshot.identity();
-    let has_service = identity.services().iter().any(|service| service.as_str() == HEALTH_SERVICE);
+    let has_service = identity
+        .services()
+        .iter()
+        .any(|service| service.as_str() == HEALTH_SERVICE);
     let mut evidence = Vec::new();
-    evidence.try_reserve_exact(keys.len()).map_err(|_| OrganizationHealthError::Allocation)?;
+    evidence
+        .try_reserve_exact(keys.len())
+        .map_err(|_| OrganizationHealthError::Allocation)?;
     append_scope_evidence(snapshot, keys, has_service, &mut evidence)?;
     Ok(evidence)
 }
@@ -103,18 +136,28 @@ fn append_scope_evidence<'a>(
     let identity = snapshot.identity();
     for key in keys {
         let observed = has_service
-            && identity.operations().iter().any(|operation| operation == key.operation());
+            && identity
+                .operations()
+                .iter()
+                .any(|operation| operation == key.operation());
         let outcome = if observed {
-            snapshot.coverage().iter().find(|entry| {
-                entry.account() == key.account()
-                    && entry.region() == key.region()
-                    && entry.service() == key.service()
-                    && entry.operation() == key.operation()
-            }).map_or(ScopeOutcome::Unobserved, |entry| entry.outcome())
+            snapshot
+                .coverage()
+                .iter()
+                .find(|entry| {
+                    entry.account() == key.account()
+                        && entry.region() == key.region()
+                        && entry.service() == key.service()
+                        && entry.operation() == key.operation()
+                })
+                .map_or(ScopeOutcome::Unobserved, |entry| entry.outcome())
         } else {
             ScopeOutcome::Unobserved
         };
-        evidence.push(ScopeEvidence { scope: key, outcome });
+        evidence.push(ScopeEvidence {
+            scope: key,
+            outcome,
+        });
     }
     Ok(())
 }
@@ -128,12 +171,20 @@ fn collect_scopes(
     count: usize,
 ) -> Result<Vec<OrganizationHealthScope>, OrganizationHealthError> {
     let mut scopes = Vec::new();
-    scopes.try_reserve_exact(count).map_err(|_| OrganizationHealthError::Allocation)?;
+    scopes
+        .try_reserve_exact(count)
+        .map_err(|_| OrganizationHealthError::Allocation)?;
     let mut index = 0usize;
     for account in accounts {
         for region in regions {
-            let events_key = keys.events.get(index).ok_or(OrganizationHealthError::InvalidScopeEvidence)?;
-            let entities_key = keys.entities.get(index).ok_or(OrganizationHealthError::InvalidScopeEvidence)?;
+            let events_key = keys
+                .events
+                .get(index)
+                .ok_or(OrganizationHealthError::InvalidScopeEvidence)?;
+            let entities_key = keys
+                .entities
+                .get(index)
+                .ok_or(OrganizationHealthError::InvalidScopeEvidence)?;
             let events = planned_outcome(event_plan, events_key)?;
             let entities = planned_outcome(entity_plan, entities_key)?;
             let outcome = combine_scope_outcomes(events, entities);
@@ -143,7 +194,9 @@ fn collect_scopes(
                 outcome,
                 status: super::decision::initial_scope_status(outcome),
             });
-            index = index.checked_add(1).ok_or(OrganizationHealthError::InvalidScopeEvidence)?;
+            index = index
+                .checked_add(1)
+                .ok_or(OrganizationHealthError::InvalidScopeEvidence)?;
         }
     }
     Ok(scopes)
@@ -164,7 +217,10 @@ fn planned_outcome(
     plan: &EvidenceRequestPlan<'_>,
     key: &ScopeKey,
 ) -> Result<ScopeOutcome, OrganizationHealthError> {
-    let scope = plan.scopes.iter().find(|assessment| assessment.scope == key)
+    let scope = plan
+        .scopes
+        .iter()
+        .find(|assessment| assessment.scope == key)
         .ok_or(OrganizationHealthError::InvalidScopeEvidence)?;
     Ok(match scope.state {
         ScopeState::Verified => ScopeOutcome::Complete,
@@ -174,11 +230,12 @@ fn planned_outcome(
             UnknownReason::Unsupported => ScopeOutcome::Unsupported,
             UnknownReason::Inaccessible => ScopeOutcome::Inaccessible,
             UnknownReason::Failed => ScopeOutcome::Failed,
-            UnknownReason::Unobserved | UnknownReason::ConflictingScopeEvidence => ScopeOutcome::Unobserved,
+            UnknownReason::Unobserved | UnknownReason::ConflictingScopeEvidence => {
+                ScopeOutcome::Unobserved
+            }
         },
     })
 }
-
 
 fn map_plan_error(error: e02::PlanError) -> OrganizationHealthError {
     match error {

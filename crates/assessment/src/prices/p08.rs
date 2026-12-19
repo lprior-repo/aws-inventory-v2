@@ -1,6 +1,6 @@
 use super::p01::{DecimalScaled, Money, PriceError, Unit, UsageQuantity};
 use super::p02::{MAX_RATES, PriceIndex};
-use super::p03::{price_tiered_usage, TieredPrice, TieredPriceError};
+use super::p03::{TieredPrice, TieredPriceError, price_tiered_usage};
 use super::rate::ResolvedRate;
 use thiserror::Error;
 
@@ -33,7 +33,12 @@ impl<'sku> UnitConversion<'sku> {
         if !decision::conversion_is_positive(numerator, denominator) {
             return Err(CapacityPriceError::InvalidConversion);
         }
-        Ok(Self { sku, dimension, numerator, denominator })
+        Ok(Self {
+            sku,
+            dimension,
+            numerator,
+            denominator,
+        })
     }
 }
 
@@ -86,7 +91,10 @@ impl<'reservations, 'resource, 'sku> ProvisionedCapacityQuery<'reservations, 're
         conversion: UnitConversion<'sku>,
         reservations: &'reservations [ReservedHours<'resource>],
     ) -> Self {
-        Self { conversion, reservations }
+        Self {
+            conversion,
+            reservations,
+        }
     }
 }
 
@@ -226,7 +234,15 @@ fn price_reservations<'rates, 'reservations, 'input, 'sku>(
     let mut position = 0usize;
     while let Some(first) = ordered.get(position).copied() {
         let (start, end, capacity, next_position) = merged_interval(&ordered, position, first)?;
-        total = append_charge(&mut charges, &pricing, first.resource_id, start, end, capacity, total)?;
+        total = append_charge(
+            &mut charges,
+            &pricing,
+            first.resource_id,
+            start,
+            end,
+            capacity,
+            total,
+        )?;
         position = next_position;
     }
     Ok(ProvisionedCapacityPrice {
@@ -253,7 +269,6 @@ fn reservation_order<'reservations, 'input>(
     });
     Ok(ordered)
 }
-
 
 fn validate_capacity_rates<'sku>(
     rates: &[ResolvedRate<'_>],
@@ -295,7 +310,6 @@ fn usage_unit(dimension: CapacityDimension) -> Unit {
         CapacityDimension::DatabaseThroughput => Unit::DatabaseThroughputUnits,
     }
 }
-
 
 #[cfg_attr(flux, flux::sig(fn<'a>(reservations: &[&'a ReservedHours<'_>], position: usize, first: &'a ReservedHours<'_>) -> Result<(i64, i64, DecimalScaled, usize), CapacityPriceError>))]
 fn merged_interval(

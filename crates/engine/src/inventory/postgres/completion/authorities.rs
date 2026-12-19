@@ -168,7 +168,9 @@ pub(super) async fn misses(
     sweep: &SweepId,
 ) -> Result<(), StoreError> {
     if !roster.belongs_to(sweep) {
-        return Err(StoreError::Invalid("completion roster belongs to another sweep"));
+        return Err(StoreError::Invalid(
+            "completion roster belongs to another sweep",
+        ));
     }
     if !roster.history_authoritative {
         return Ok(());
@@ -190,7 +192,9 @@ pub(super) async fn member_misses(
     sweep: &SweepId,
 ) -> Result<(), StoreError> {
     if !roster.belongs_to(sweep) {
-        return Err(StoreError::Invalid("completion roster belongs to another sweep"));
+        return Err(StoreError::Invalid(
+            "completion roster belongs to another sweep",
+        ));
     }
     if !roster.history_authoritative {
         return Ok(());

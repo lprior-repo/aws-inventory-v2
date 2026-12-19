@@ -150,11 +150,18 @@ fn mark_incomplete_owned(
             .try_reserve(1)
             .map_err(|_| EstateError::AllocationFailed)?;
     }
-    let regions = incomplete_evidence.entry(stored.account.to_owned()).or_default();
+    let regions = incomplete_evidence
+        .entry(stored.account.to_owned())
+        .or_default();
     if !regions.contains_key(stored.region) {
-        regions.try_reserve(1).map_err(|_| EstateError::AllocationFailed)?;
+        regions
+            .try_reserve(1)
+            .map_err(|_| EstateError::AllocationFailed)?;
     }
-    regions.entry(stored.region.to_owned()).or_default().mark_incomplete(family);
+    regions
+        .entry(stored.region.to_owned())
+        .or_default()
+        .mark_incomplete(family);
     Ok(())
 }
 
@@ -212,16 +219,30 @@ impl InputBudget {
             max: MAX_ESTATE_ROWS,
         })?;
         if rows > MAX_ESTATE_ROWS {
-            return Err(EstateError::TooManyRows { actual: rows, max: MAX_ESTATE_ROWS });
+            return Err(EstateError::TooManyRows {
+                actual: rows,
+                max: MAX_ESTATE_ROWS,
+            });
         }
         if stored.record.len() > MAX_RECORD_BYTES {
-            return Err(EstateError::RecordTooLarge { actual: stored.record.len(), max: MAX_RECORD_BYTES });
+            return Err(EstateError::RecordTooLarge {
+                actual: stored.record.len(),
+                max: MAX_RECORD_BYTES,
+            });
         }
-        let bytes = [stored.account.len(), stored.region.len(), stored.kind.len(), stored.id.len(), stored.record.len()]
-            .into_iter()
-            .try_fold(self.bytes, |total, length| total.checked_add(length))
-            .filter(|&total| total <= MAX_ESTATE_INPUT_BYTES)
-            .ok_or(EstateError::InputBytesExceeded { max: MAX_ESTATE_INPUT_BYTES })?;
+        let bytes = [
+            stored.account.len(),
+            stored.region.len(),
+            stored.kind.len(),
+            stored.id.len(),
+            stored.record.len(),
+        ]
+        .into_iter()
+        .try_fold(self.bytes, |total, length| total.checked_add(length))
+        .filter(|&total| total <= MAX_ESTATE_INPUT_BYTES)
+        .ok_or(EstateError::InputBytesExceeded {
+            max: MAX_ESTATE_INPUT_BYTES,
+        })?;
         self.rows = rows;
         self.bytes = bytes;
         Ok(())
@@ -238,7 +259,11 @@ pub struct EstateClassifier {
     input_fingerprints: HashMap<[String; 4], ObservedInput>,
     input_verified: bool,
     input_failed: bool,
-    rule: fn(Stored<'_>, Catalog<'_>, &Evidence) -> Result<Deployment, inventory_deployment::ClassifyError>,
+    rule: fn(
+        Stored<'_>,
+        Catalog<'_>,
+        &Evidence,
+    ) -> Result<Deployment, inventory_deployment::ClassifyError>,
 }
 
 impl Default for EstateClassifier {
@@ -249,7 +274,11 @@ impl Default for EstateClassifier {
 
 impl EstateClassifier {
     pub fn with_rule(
-        rule: fn(Stored<'_>, Catalog<'_>, &Evidence) -> Result<Deployment, inventory_deployment::ClassifyError>,
+        rule: fn(
+            Stored<'_>,
+            Catalog<'_>,
+            &Evidence,
+        ) -> Result<Deployment, inventory_deployment::ClassifyError>,
     ) -> Self {
         Self {
             evidence: Evidence::default(),
@@ -265,11 +294,7 @@ impl EstateClassifier {
         }
     }
 
-    pub fn observe(
-        &mut self,
-        stored: Stored<'_>,
-        catalog: Catalog<'_>,
-    ) -> Result<(), EstateError> {
+    pub fn observe(&mut self, stored: Stored<'_>, catalog: Catalog<'_>) -> Result<(), EstateError> {
         self.observe_within_bounds(stored)?;
         self.input_verified = false;
         let identity = record_identity(stored);
@@ -319,7 +344,10 @@ impl EstateClassifier {
     pub fn verify_classification_input(&mut self, stored: Stored<'_>) -> Result<(), EstateError> {
         self.verified.include(stored)?;
         let identity = record_identity(stored);
-        let duplicate = self.input_fingerprints.get(&identity).is_some_and(|observed| observed.verified);
+        let duplicate = self
+            .input_fingerprints
+            .get(&identity)
+            .is_some_and(|observed| observed.verified);
         let fingerprint: [u8; 32] = Sha256::digest(stored.record).into();
         let consistent = match self.input_fingerprints.get_mut(&identity) {
             Some(observed) => {
@@ -355,7 +383,9 @@ impl EstateClassifier {
         let complete_passes = self.verified.rows == self.observed.rows
             && self.verified.bytes == self.observed.bytes
             && self.input_fingerprints.len() == self.observed.rows
-            && self.input_fingerprints.values().all(|observed| observed.verified && !observed.classified && !observed.inconsistent);
+            && self.input_fingerprints.values().all(|observed| {
+                observed.verified && !observed.classified && !observed.inconsistent
+            });
         if !complete_passes {
             self.input_failed = true;
             return Err(EstateError::InputChanged);
@@ -370,7 +400,10 @@ impl EstateClassifier {
             && self.classified.rows == self.observed.rows
             && self.classified.bytes == self.observed.bytes
             && self.input_fingerprints.len() == self.observed.rows
-            && self.input_fingerprints.values().all(|observed| observed.classified);
+            && self
+                .input_fingerprints
+                .values()
+                .all(|observed| observed.classified);
         if complete {
             Ok(())
         } else {
@@ -379,16 +412,28 @@ impl EstateClassifier {
     }
 
     fn mark_incomplete(&mut self, identity: &[String; 4]) -> Result<(), EstateError> {
-        if let Some(family) = self.input_fingerprints.get(identity).and_then(|input| input.family) {
+        if let Some(family) = self
+            .input_fingerprints
+            .get(identity)
+            .and_then(|input| input.family)
+        {
             let [account, region, kind, id] = identity;
-            let stored = Stored { account, region, kind, id, record: &[] };
+            let stored = Stored {
+                account,
+                region,
+                kind,
+                id,
+                record: &[],
+            };
             mark_incomplete_owned(&mut self.incomplete_evidence, stored, family)?;
         }
         Ok(())
     }
 
     fn mark_unreadable(&mut self, identity: [String; 4]) -> Result<(), EstateError> {
-        self.unreadable_evidence_rows.try_reserve(1).map_err(|_| EstateError::AllocationFailed)?;
+        self.unreadable_evidence_rows
+            .try_reserve(1)
+            .map_err(|_| EstateError::AllocationFailed)?;
         self.unreadable_evidence_rows.insert(identity);
         Ok(())
     }
@@ -415,28 +460,33 @@ impl EstateClassifier {
         let fingerprint: [u8; 32] = Sha256::digest(stored.record).into();
         let input_matches = self.input_verified
             && !self.input_failed
-            && self.input_fingerprints.get(&identity).is_some_and(|observed| {
-                observed.verified && !observed.classified && !observed.inconsistent && observed.fingerprint == fingerprint
-            });
+            && self
+                .input_fingerprints
+                .get(&identity)
+                .is_some_and(|observed| {
+                    observed.verified
+                        && !observed.classified
+                        && !observed.inconsistent
+                        && observed.fingerprint == fingerprint
+                });
         if !input_matches {
             return Err(EstateError::InputChanged);
         }
         if let Some(observed) = self.input_fingerprints.get_mut(&identity) {
             observed.classified = true;
         }
-        let unreadable_evidence_row = Evidence::observes(stored.kind)
-            && self.unreadable_evidence_rows.contains(&identity);
+        let unreadable_evidence_row =
+            Evidence::observes(stored.kind) && self.unreadable_evidence_rows.contains(&identity);
         let (classified, row_readable) = if unreadable_evidence_row {
             (EstateDecision::Unreadable, false)
         } else {
             classify_row_with_rule(stored, catalog, &self.evidence, self.rule)
         };
-        let evidence_complete = self.input_verified
-            && evidence_complete_for_owned(&self.incomplete_evidence, stored);
+        let evidence_complete =
+            self.input_verified && evidence_complete_for_owned(&self.incomplete_evidence, stored);
         let evidence = self.evidence.provenance(stored, catalog);
-        let row_readable = row_readable
-            && MapRef::from_bytes(stored.record).is_ok()
-            && !evidence.unresolved_field;
+        let row_readable =
+            row_readable && MapRef::from_bytes(stored.record).is_ok() && !evidence.unresolved_field;
         let requires_evidence = needs_evidence(stored.kind);
         let decision = decide(
             classified,
@@ -474,7 +524,11 @@ fn classify_row_with_rule(
     stored: Stored<'_>,
     catalog: Catalog<'_>,
     evidence: &Evidence,
-    rule: fn(Stored<'_>, Catalog<'_>, &Evidence) -> Result<Deployment, inventory_deployment::ClassifyError>,
+    rule: fn(
+        Stored<'_>,
+        Catalog<'_>,
+        &Evidence,
+    ) -> Result<Deployment, inventory_deployment::ClassifyError>,
 ) -> (EstateDecision, bool) {
     match rule(stored, catalog, evidence) {
         Ok(Deployment::Deployed) => (EstateDecision::Deployed, true),
@@ -491,13 +545,18 @@ pub fn classify_estate(
     validate_bounds(rows)?;
     let catalog = Catalog::borrow(catalog_bytes)?;
     let mut classifier = observed_estate(rows, catalog)?;
-    let mut counts = EstateCounts { total: rows.len(), ..EstateCounts::default() };
+    let mut counts = EstateCounts {
+        total: rows.len(),
+        ..EstateCounts::default()
+    };
     for stored in rows.iter().copied() {
         match classifier.classify(stored, catalog)?.disposition {
             EstateDisposition::Deployed => counts.deployed = counts.deployed.saturating_add(1),
             EstateDisposition::Excluded => counts.excluded = counts.excluded.saturating_add(1),
             EstateDisposition::Unknown => counts.unknown = counts.unknown.saturating_add(1),
-            EstateDisposition::Unreadable => counts.unreadable = counts.unreadable.saturating_add(1),
+            EstateDisposition::Unreadable => {
+                counts.unreadable = counts.unreadable.saturating_add(1)
+            }
         }
     }
     classifier.finish_classification()?;
@@ -511,9 +570,14 @@ pub fn classify_estate_report(
     validate_bounds(rows)?;
     let catalog = Catalog::borrow(catalog_bytes)?;
     let mut classifier = observed_estate(rows, catalog)?;
-    let mut counts = EstateCounts { total: rows.len(), ..EstateCounts::default() };
+    let mut counts = EstateCounts {
+        total: rows.len(),
+        ..EstateCounts::default()
+    };
     let mut records = Vec::new();
-    records.try_reserve_exact(rows.len()).map_err(|_| EstateError::AllocationFailed)?;
+    records
+        .try_reserve_exact(rows.len())
+        .map_err(|_| EstateError::AllocationFailed)?;
     for stored in rows.iter().copied() {
         let record = classifier.classify(stored, catalog)?;
         let bucket = match record.disposition {
@@ -581,10 +645,16 @@ fn reason(
     }
     if evidence.missing {
         return match evidence.family {
-            Some(inventory_deployment::EvidenceFamily::SecurityGroup) => EstateReason::MissingSecurityGroupEvidence,
+            Some(inventory_deployment::EvidenceFamily::SecurityGroup) => {
+                EstateReason::MissingSecurityGroupEvidence
+            }
             Some(inventory_deployment::EvidenceFamily::Role) => EstateReason::MissingRoleEvidence,
-            Some(inventory_deployment::EvidenceFamily::KmsAlias) => EstateReason::MissingKmsAliasEvidence,
-            Some(inventory_deployment::EvidenceFamily::Vpc) | None => EstateReason::MissingVpcEvidence,
+            Some(inventory_deployment::EvidenceFamily::KmsAlias) => {
+                EstateReason::MissingKmsAliasEvidence
+            }
+            Some(inventory_deployment::EvidenceFamily::Vpc) | None => {
+                EstateReason::MissingVpcEvidence
+            }
         };
     }
     if decision == EstateDecision::Unknown {
@@ -632,4 +702,3 @@ fn validate_bounds(rows: &[Stored<'_>]) -> Result<(), EstateError> {
     }
     Ok(())
 }
-

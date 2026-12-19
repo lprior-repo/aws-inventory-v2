@@ -6,8 +6,8 @@ use crate::prices::p01::Money;
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
-mod target_decision;
 mod decision;
+mod target_decision;
 
 pub use decision::{AllocationScope, ExportCompleteness, UnallocatedReason};
 
@@ -105,7 +105,6 @@ impl DeclaredDiscountAllocations {
         &self.outcomes
     }
 }
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct LinkageKey<'data> {
@@ -340,7 +339,8 @@ fn publish_unallocated(
     amount: Money,
     reason: UnallocatedReason,
 ) -> DeclaredDiscountOutcome {
-    let decision = target_decision::unallocated_decision(source_row_number, amount.scaled_units(), reason);
+    let decision =
+        target_decision::unallocated_decision(source_row_number, amount.scaled_units(), reason);
     DeclaredDiscountOutcome::Unallocated {
         source_row_number: decision.source_row_number,
         amount: Money::new(decision.amount, amount.currency()),

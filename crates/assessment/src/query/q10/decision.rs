@@ -128,6 +128,6 @@ pub fn plan_outcome_state(
             } else {
                 PlanState::ReadyWithoutBilling
             }
-        },
+        }
     }
 }

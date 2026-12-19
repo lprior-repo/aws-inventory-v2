@@ -1,8 +1,8 @@
+use super::super::expected_rds_entry;
 use super::{
     Date, LifecycleInputError, MilestoneKind, Month, PublishedRdsEntry, ReplayError,
     row_with_source,
 };
-use super::super::expected_rds_entry;
 use inventory_assessment::ops::maintenance_calendar::LifecycleSignal;
 use inventory_assessment::ops::rds_lifecycle::{RdsCalendarRow, parse_rds_milestone};
 use proptest::prelude::*;
@@ -58,7 +58,10 @@ fn custom_oracle_displaced_release_tags_rollback_and_recover_through_adapter()
     );
     let mut published = Vec::new();
 
-    assert_eq!(super::super::rds_adapter::consume_rds_row(&accepted, &mut published), Ok(()));
+    assert_eq!(
+        super::super::rds_adapter::consume_rds_row(&accepted, &mut published),
+        Ok(())
+    );
     assert_eq!(published, [expected_standard.clone()]);
 
     for (version, source_id) in [
@@ -106,14 +109,17 @@ fn custom_oracle_displaced_release_tags_rollback_and_recover_through_adapter()
         "custom-oracle-ee",
         recovery.version,
     );
-    assert_eq!(super::super::rds_adapter::consume_rds_row(&recovery, &mut published), Ok(()));
+    assert_eq!(
+        super::super::rds_adapter::consume_rds_row(&recovery, &mut published),
+        Ok(())
+    );
     assert_eq!(published, [expected_standard, expected_extended]);
     Ok(())
 }
 
 #[test]
-fn oracle_short_cev_rejects_adjacent_long_key_and_recovers_consumer()
--> Result<(), Box<dyn Error>> {
+fn oracle_short_cev_rejects_adjacent_long_key_and_recovers_consumer() -> Result<(), Box<dyn Error>>
+{
     let accepted = row_with_source(
         "custom-oracle-ee",
         "19.0.0.ru-2024-04",

@@ -1,8 +1,8 @@
 use sha2::{Digest, Sha256};
 
 use super::{
-    DIGEST_BYTES, MAX_SCOPE_BYTES, Outcome, QualifiedRestoreManifest, RestoreManifest, ScopeAddress,
-    ScopeState, Scopes, SweepError,
+    DIGEST_BYTES, MAX_SCOPE_BYTES, Outcome, QualifiedRestoreManifest, RestoreManifest,
+    ScopeAddress, ScopeState, Scopes, SweepError,
 };
 
 pub(super) fn validate_restore_limits(

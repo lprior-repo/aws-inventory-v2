@@ -9,11 +9,7 @@ pub(super) fn pdf_text(value: &str, field: &'static str) -> Result<String, PdfEr
     pdf_text_bounded(value, field, MAX_PDF_FIELD_BYTES)
 }
 
-fn pdf_text_bounded(
-    value: &str,
-    field: &'static str,
-    maximum: usize,
-) -> Result<String, PdfError> {
+fn pdf_text_bounded(value: &str, field: &'static str, maximum: usize) -> Result<String, PdfError> {
     if !decision::field_fits(value.len(), maximum) {
         return Err(PdfError::FieldTooLong { field });
     }

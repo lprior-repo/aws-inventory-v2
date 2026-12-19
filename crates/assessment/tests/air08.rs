@@ -9,8 +9,8 @@ use inventory_assessment::report::csv::field::{
     MAX_CSV_FIELD_BYTES, append_field, encoded_field_len,
 };
 use inventory_assessment::report::csv::inventory::{
-    INVENTORY_CSV_HEADER, InventoryCsvError, MAX_INVENTORY_CSV_RESOURCES,
-    MAX_INVENTORY_CSV_OUTPUT_BYTES, encode_inventory_csv, encode_inventory_csv_with_limit,
+    INVENTORY_CSV_HEADER, InventoryCsvError, MAX_INVENTORY_CSV_OUTPUT_BYTES,
+    MAX_INVENTORY_CSV_RESOURCES, encode_inventory_csv, encode_inventory_csv_with_limit,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_core::inventory::{
@@ -128,8 +128,8 @@ fn build_view<'a>(
 }
 
 #[test]
-fn complete_inventory_emits_fixed_header_identity_and_only_bound_metrics(
-) -> Result<(), Box<dyn Error>> {
+fn complete_inventory_emits_fixed_header_identity_and_only_bound_metrics()
+-> Result<(), Box<dyn Error>> {
     let first = resource("us-east-1", "i-2")?;
     let second = resource("us-east-1", "disk,\"blue\"雪")?;
     let source = b"resource-evidence";
@@ -165,8 +165,8 @@ fn complete_inventory_emits_fixed_header_identity_and_only_bound_metrics(
 }
 
 #[test]
-fn empty_complete_is_header_only_and_incomplete_empty_coverage_is_explicit(
-) -> Result<(), Box<dyn Error>> {
+fn empty_complete_is_header_only_and_incomplete_empty_coverage_is_explicit()
+-> Result<(), Box<dyn Error>> {
     let scope = complete_scope()?;
     let empty = build_view(SectionStatus::Complete, &[], &[], Some(&scope))?;
     let empty = share(&empty)?;
@@ -181,7 +181,12 @@ fn empty_complete_is_header_only_and_incomplete_empty_coverage_is_explicit(
         partial_source,
     )];
     let partial_links = [(&partial_key, partial_source.as_slice())];
-    let partial_view = build_view(SectionStatus::Partial, &partial_coverage, &partial_links, None)?;
+    let partial_view = build_view(
+        SectionStatus::Partial,
+        &partial_coverage,
+        &partial_links,
+        None,
+    )?;
     let partial = share(&partial_view)?;
     assert_eq!(
         encode_inventory_csv(&partial)?,
@@ -236,8 +241,8 @@ fn empty_complete_is_header_only_and_incomplete_empty_coverage_is_explicit(
 }
 
 #[test]
-fn partial_status_remains_visible_after_all_listed_resources_are_observed(
-) -> Result<(), Box<dyn Error>> {
+fn partial_status_remains_visible_after_all_listed_resources_are_observed()
+-> Result<(), Box<dyn Error>> {
     let key = resource("us-east-1", "i-observed-partial")?;
     let source = b"complete-resource-evidence";
     let coverage = [ResourceCoverageEvidence::new(
@@ -256,7 +261,10 @@ fn partial_status_remains_visible_after_all_listed_resources_are_observed(
     );
     let encoded = encode_inventory_csv(&report)?;
     assert_eq!(encoded, expected);
-    assert_eq!(encode_inventory_csv_with_limit(&report, encoded.len())?, encoded);
+    assert_eq!(
+        encode_inventory_csv_with_limit(&report, encoded.len())?,
+        encoded
+    );
     let below_limit = encoded
         .len()
         .checked_sub(1)
@@ -360,17 +368,15 @@ fn formula_like_identifier_is_spreadsheet_safe() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn maximum_resource_count_reaches_csv_consumer_and_one_over_is_rejected_by_view_builder(
-) -> Result<(), Box<dyn Error>> {
+fn maximum_resource_count_reaches_csv_consumer_and_one_over_is_rejected_by_view_builder()
+-> Result<(), Box<dyn Error>> {
     let keys = (0..MAX_INVENTORY_CSV_RESOURCES)
         .map(|index| resource("us-east-1", &format!("resource-{index}")))
         .collect::<Result<Vec<_>, _>>()?;
     let source = b"resource-evidence";
     let coverage = keys
         .iter()
-        .map(|key| {
-            ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, source)
-        })
+        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, source))
         .collect::<Vec<_>>();
     let links = keys
         .iter()
@@ -418,8 +424,8 @@ fn maximum_resource_count_reaches_csv_consumer_and_one_over_is_rejected_by_view_
 }
 
 #[test]
-fn mismatched_full_resource_identity_fails_then_a_fresh_success_recovers(
-) -> Result<(), Box<dyn Error>> {
+fn mismatched_full_resource_identity_fails_then_a_fresh_success_recovers()
+-> Result<(), Box<dyn Error>> {
     let key = resource("us-east-1", "i-1")?;
     let mismatched_link_key = resource("us-west-2", "i-1")?;
     let source = b"resource-evidence";
@@ -430,15 +436,10 @@ fn mismatched_full_resource_identity_fails_then_a_fresh_success_recovers(
         source,
     )];
     let mismatched_links = [(&mismatched_link_key, source.as_slice())];
-    let mismatch = build_view(
-        SectionStatus::Complete,
-        &coverage,
-        &mismatched_links,
-        None,
-    )
-    .err()
-    .and_then(|error| error.downcast::<ViewError>().ok())
-    .map(|error| *error);
+    let mismatch = build_view(SectionStatus::Complete, &coverage, &mismatched_links, None)
+        .err()
+        .and_then(|error| error.downcast::<ViewError>().ok())
+        .map(|error| *error);
     assert_eq!(mismatch, Some(ViewError::ResourceCoverageWithoutLink));
 
     let links = [(&key, source.as_slice())];
@@ -466,7 +467,9 @@ fn public_field_expansion_length_matches_escaped_bytes() {
     assert_eq!(append_field(&mut output, &value), Ok(()));
     assert_eq!(encoded_field_len(&value), Ok(output.len()));
     assert_eq!(
-        MAX_CSV_FIELD_BYTES.checked_mul(2).and_then(|length| length.checked_add(2)),
+        MAX_CSV_FIELD_BYTES
+            .checked_mul(2)
+            .and_then(|length| length.checked_add(2)),
         Some(output.len())
     );
     assert!(output.starts_with("\"\"\""));

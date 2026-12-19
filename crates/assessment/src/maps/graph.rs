@@ -91,15 +91,12 @@ impl<'a> GraphPublication<'a> {
     }
 }
 
-
 pub struct NeighborhoodAssessmentIndex<'graph, 'data, 'scope> {
     graph: &'graph CanonicalGraph<'data>,
     index: EdgeIndex<'data, 'data, 'scope>,
 }
 
-impl<'graph, 'data, 'scope>
-    NeighborhoodAssessmentIndex<'graph, 'data, 'scope>
-{
+impl<'graph, 'data, 'scope> NeighborhoodAssessmentIndex<'graph, 'data, 'scope> {
     pub fn is_bound_to_graph(&self, graph: &CanonicalGraph<'data>) -> bool {
         std::ptr::eq(self.graph, graph)
     }
@@ -132,10 +129,7 @@ impl<'a> CanonicalGraph<'a> {
             }
         }
         let index = EdgeIndex::build_from_borrowed_outcomes(self.edges().iter().copied(), scopes)?;
-        Ok(NeighborhoodAssessmentIndex {
-            graph: self,
-            index,
-        })
+        Ok(NeighborhoodAssessmentIndex { graph: self, index })
     }
 }
 
@@ -246,7 +240,10 @@ pub(crate) fn endpoint_identity(
     )
 }
 
-fn contains_endpoint_sorted(nodes: &[&ResourceKey], endpoint: crate::snapshot::s05::Endpoint<'_>) -> bool {
+fn contains_endpoint_sorted(
+    nodes: &[&ResourceKey],
+    endpoint: crate::snapshot::s05::Endpoint<'_>,
+) -> bool {
     decision::verified_target_index(
         nodes,
         Some(endpoint_identity(endpoint)),

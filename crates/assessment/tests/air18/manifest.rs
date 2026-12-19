@@ -100,9 +100,21 @@ fn share_for_mask(mask: u8) -> Result<ShareReport, Box<dyn Error>> {
     .concat();
     let finding = finding(&source, resource.as_str().as_bytes())?;
     let view = populated_view(&finding, &report_resource, &source)?;
-    let accounts = if mask & 1 != 0 { vec![account] } else { Vec::new() };
-    let resources = if mask & 2 != 0 { vec![resource] } else { Vec::new() };
-    let contacts = if mask & 4 != 0 { vec![CONTACT_TEXT] } else { Vec::new() };
+    let accounts = if mask & 1 != 0 {
+        vec![account]
+    } else {
+        Vec::new()
+    };
+    let resources = if mask & 2 != 0 {
+        vec![resource]
+    } else {
+        Vec::new()
+    };
+    let contacts = if mask & 4 != 0 {
+        vec![CONTACT_TEXT]
+    } else {
+        Vec::new()
+    };
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
     Ok(share_report(&view, &policy)?)
 }
@@ -133,9 +145,15 @@ fn contains_bytes_recursive(value: &serde_json::Value, expected: &[u8]) -> bool 
             .values()
             .any(|value| contains_bytes_recursive(value, expected)),
         serde_json::Value::String(value) => {
-            !expected.is_empty() && value.as_bytes().windows(expected.len()).any(|window| window == expected)
+            !expected.is_empty()
+                && value
+                    .as_bytes()
+                    .windows(expected.len())
+                    .any(|window| window == expected)
         }
-        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => false,
+        serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
+            false
+        }
     }
 }
 fn contains_key_recursive(value: &serde_json::Value, name: &str) -> bool {
@@ -176,10 +194,19 @@ fn real_share_boundary_lists_only_applied_account_and_resource_redactions()
         assert!(!serialized.contains(raw));
         assert!(!safe_view.contains(raw));
     }
-    assert!(!contains_bytes_recursive(shared.safe_view(), ACCOUNT_TEXT.as_bytes()));
-    assert!(!contains_bytes_recursive(shared.safe_view(), RESOURCE_TEXT.as_bytes()));
+    assert!(!contains_bytes_recursive(
+        shared.safe_view(),
+        ACCOUNT_TEXT.as_bytes()
+    ));
+    assert!(!contains_bytes_recursive(
+        shared.safe_view(),
+        RESOURCE_TEXT.as_bytes()
+    ));
     assert!(!serialized.contains(CONTACT_TEXT));
-    assert!(contains_bytes_recursive(shared.safe_view(), CONTACT_TEXT.as_bytes()));
+    assert!(contains_bytes_recursive(
+        shared.safe_view(),
+        CONTACT_TEXT.as_bytes()
+    ));
     let repeated = share_for_mask(3)?;
     assert_eq!(repeated.manifest(), shared.manifest());
     assert_eq!(repeated.safe_view(), shared.safe_view());
@@ -214,7 +241,10 @@ fn manifest_and_safe_view_never_contain_configured_contact_values() -> Result<()
         assert!(!manifest.contains(raw));
         assert!(!safe_view.contains(raw));
     }
-    assert!(!contains_bytes_recursive(shared.safe_view(), CONTACT_TEXT.as_bytes()));
+    assert!(!contains_bytes_recursive(
+        shared.safe_view(),
+        CONTACT_TEXT.as_bytes()
+    ));
     Ok(())
 }
 
@@ -243,7 +273,6 @@ fn overlapping_account_and_contact_values_record_both_applied_categories()
     Ok(())
 }
 
-
 #[test]
 fn actual_json_emission_matches_every_redaction_mask() -> Result<(), Box<dyn Error>> {
     for mask in 0_u8..8 {
@@ -257,10 +286,7 @@ fn actual_json_emission_matches_every_redaction_mask() -> Result<(), Box<dyn Err
         .flatten()
         .collect::<Vec<_>>();
         assert_eq!(manifest_names(shared.manifest()), expected);
-        assert_eq!(
-            shared.manifest().to_json(),
-            json!({"redactions": expected}),
-        );
+        assert_eq!(shared.manifest().to_json(), json!({"redactions": expected}),);
     }
     Ok(())
 }
@@ -321,7 +347,8 @@ fn cost_requires_its_own_explicit_consent() -> Result<(), Box<dyn Error>> {
     )?;
     let allowed_accounts = [account];
     let allowed_resources = [resource];
-    let allowed_policy = RedactionPolicy::new(&allowed_accounts, &allowed_resources, &[]).with_cost_consent();
+    let allowed_policy =
+        RedactionPolicy::new(&allowed_accounts, &allowed_resources, &[]).with_cost_consent();
     let allowed = share_report(&view, &allowed_policy)?;
     let denied_json = denied.safe_view();
     let allowed_json = allowed.safe_view();

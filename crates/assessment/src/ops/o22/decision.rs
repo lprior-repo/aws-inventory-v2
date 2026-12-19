@@ -99,7 +99,14 @@ pub(super) fn initial_scope_status(outcome: ScopeOutcome) -> OrganizationHealthS
     if outcome == ScopeOutcome::Complete {
         OrganizationHealthStatus::Unknown(OrganizationHealthUnknownReason::Unobserved)
     } else {
-        status_for_decision(listing_decision(scope_class(outcome), true, false, false, false, false))
+        status_for_decision(listing_decision(
+            scope_class(outcome),
+            true,
+            false,
+            false,
+            false,
+            false,
+        ))
     }
 }
 
@@ -138,12 +145,20 @@ pub fn listing_decision(
     match outcome {
         ScopeClass::Complete if complete && observed => ListingDecision::Observed,
         ScopeClass::Complete if complete => ListingDecision::Clear,
-        ScopeClass::Complete => ListingDecision::Unknown(OrganizationHealthUnknownReason::Unobserved),
+        ScopeClass::Complete => {
+            ListingDecision::Unknown(OrganizationHealthUnknownReason::Unobserved)
+        }
         ScopeClass::Partial => ListingDecision::Unknown(OrganizationHealthUnknownReason::Partial),
-        ScopeClass::Inaccessible => ListingDecision::Unknown(OrganizationHealthUnknownReason::Inaccessible),
-        ScopeClass::Unsupported => ListingDecision::Unknown(OrganizationHealthUnknownReason::Unsupported),
+        ScopeClass::Inaccessible => {
+            ListingDecision::Unknown(OrganizationHealthUnknownReason::Inaccessible)
+        }
+        ScopeClass::Unsupported => {
+            ListingDecision::Unknown(OrganizationHealthUnknownReason::Unsupported)
+        }
         ScopeClass::Failed => ListingDecision::Unknown(OrganizationHealthUnknownReason::Failed),
-        ScopeClass::Unobserved => ListingDecision::Unknown(OrganizationHealthUnknownReason::Unobserved),
+        ScopeClass::Unobserved => {
+            ListingDecision::Unknown(OrganizationHealthUnknownReason::Unobserved)
+        }
     }
 }
 
@@ -204,14 +219,17 @@ pub fn page_report_consistent(complete: bool, page_count: usize) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const MAX_ORGANIZATION_HEALTH_PAGES: usize = 64;
 
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(previous: usize, current: usize) -> usize[if previous < current { current } else { previous }]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result >= previous && result >= current && (result == previous || result == current),
 ))]
 pub fn later_event_index(previous: usize, current: usize) -> usize {
-    if previous < current { current } else { previous }
+    if previous < current {
+        current
+    } else {
+        previous
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -236,4 +254,3 @@ pub fn bounded_total(first: usize, second: usize, maximum: usize) -> Option<usiz
         _ => None,
     }
 }
-

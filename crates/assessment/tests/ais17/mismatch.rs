@@ -94,10 +94,7 @@ fn resource_mismatch_does_not_poison_a_later_valid_pair() -> TestResult {
         account: AccountId::parse("210987654321")?,
         ..rejected_listing_resource.clone()
     };
-    assert_resource_mismatch(
-        &rejected_listing_resource,
-        &rejected_dedicated_resource,
-    )?;
+    assert_resource_mismatch(&rejected_listing_resource, &rejected_dedicated_resource)?;
 
     let valid_resource = ResourceKey {
         account: AccountId::parse("999999999999")?,

@@ -13,4 +13,3 @@ use vstd::prelude::*;
 pub(crate) fn isolated_topology_admitted(coverage_complete: bool, uncertain: bool) -> bool {
     coverage_complete && !uncertain
 }
-

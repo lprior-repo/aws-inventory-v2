@@ -1,14 +1,13 @@
 use inventory_assessment::finance::account_allocation::{
-    AccountAggregationObservation, AccountAllocationError, AccountCategoryTotals,
-    AccountCharge, AccountChargeInput, AccountIdentity, AccountSourceIdentity,
-    MAX_ACCOUNT_ALLOCATION_LINES, MAX_ACCOUNT_SNAPSHOT_BYTES, MAX_ACCOUNT_SOURCE_ID_BYTES,
-    allocate_account_charges_snapshot,
-    allocate_account_charges, allocate_accounts,
+    AccountAggregationObservation, AccountAllocationError, AccountCategoryTotals, AccountCharge,
+    AccountChargeInput, AccountIdentity, AccountSourceIdentity, MAX_ACCOUNT_ALLOCATION_LINES,
+    MAX_ACCOUNT_SNAPSHOT_BYTES, MAX_ACCOUNT_SOURCE_ID_BYTES, allocate_account_charges,
+    allocate_account_charges_snapshot, allocate_accounts,
 };
-use inventory_assessment::finance::charge_category::ChargeCategory;
 use inventory_assessment::finance::bill::{BillFile, reconcile_bill};
-use inventory_assessment::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow};
+use inventory_assessment::finance::charge_category::ChargeCategory;
 use inventory_assessment::finance::cur_line::BillingPeriod;
+use inventory_assessment::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow};
 use inventory_assessment::prices::p01::{Currency, Money};
 use proptest::prelude::*;
 use std::collections::BTreeMap;
@@ -37,8 +36,8 @@ fn row<'a>(
         amount: Some(amount),
         currency: Some(currency),
         resource_id: None,
-    
-bedrock_model: None,
+
+        bedrock_model: None,
     }
 }
 
@@ -48,7 +47,11 @@ fn bucket<'a, 'data, 'source>(
     category: ChargeCategory,
     currency: Currency,
 ) -> &'a inventory_assessment::finance::account_allocation::AccountCategoryTotal<'data, 'source> {
-    let month = if category == ChargeCategory::Refund && currency == Currency::USD { 2 } else { 1 };
+    let month = if category == ChargeCategory::Refund && currency == Currency::USD {
+        2
+    } else {
+        1
+    };
     totals.categories().iter().find(|total| {
         total.account() == account
             && total.category() == category
@@ -99,12 +102,16 @@ struct AllocationOracle {
 }
 
 fn add_oracle_amount(total: &mut i128, amount: i128) -> Result<(), TestCaseError> {
-    *total = total.checked_add(amount).ok_or_else(|| TestCaseError::fail("oracle sum overflow"))?;
+    *total = total
+        .checked_add(amount)
+        .ok_or_else(|| TestCaseError::fail("oracle sum overflow"))?;
     Ok(())
 }
 
 fn add_oracle_count(total: &mut usize) -> Result<(), TestCaseError> {
-    *total = total.checked_add(1).ok_or_else(|| TestCaseError::fail("oracle count overflow"))?;
+    *total = total
+        .checked_add(1)
+        .ok_or_else(|| TestCaseError::fail("oracle count overflow"))?;
     Ok(())
 }
 
@@ -168,37 +175,47 @@ fn decimal_for_units(units: i16) -> String {
     format!("{sign}0.{magnitude:010}")
 }
 
-fn generated_rows<'a>(charges: &[GeneratedCharge], amounts: &'a [String]) -> Vec<Cur2ExportRow<'a>> {
-    charges.iter().zip(amounts).enumerate().map(|(index, (charge, amount))| {
-        let (line_item_type, _) = category_from_case(charge.category);
-        let (usage_account, _) = account_from_case(charge.account);
-        Cur2ExportRow {
-            row_number: index.saturating_add(1),
-            line_item_type: Some(line_item_type),
-            reservation_arn: None,
-            bill_billing_period_start_date: Some(period_from_case(charge.period)),
-            payer_account: Some("123456789012"),
-            usage_account,
-            region: Some("us-east-1"),
-            service: Some("AmazonEC2"),
-            usage: Some("BoxUsage:m7i.large"),
-            usage_start: Some("2026-01-05T12:00:00Z"),
-            usage_end: Some("2026-01-05T13:00:00Z"),
-            usage_amount: Some("1"),
-            amount: Some(amount),
-            currency: Some(currency_from_case(charge.currency)),
-            resource_id: None,
-        
-bedrock_model: None,
-    }
-    }).collect()
+fn generated_rows<'a>(
+    charges: &[GeneratedCharge],
+    amounts: &'a [String],
+) -> Vec<Cur2ExportRow<'a>> {
+    charges
+        .iter()
+        .zip(amounts)
+        .enumerate()
+        .map(|(index, (charge, amount))| {
+            let (line_item_type, _) = category_from_case(charge.category);
+            let (usage_account, _) = account_from_case(charge.account);
+            Cur2ExportRow {
+                row_number: index.saturating_add(1),
+                line_item_type: Some(line_item_type),
+                reservation_arn: None,
+                bill_billing_period_start_date: Some(period_from_case(charge.period)),
+                payer_account: Some("123456789012"),
+                usage_account,
+                region: Some("us-east-1"),
+                service: Some("AmazonEC2"),
+                usage: Some("BoxUsage:m7i.large"),
+                usage_start: Some("2026-01-05T12:00:00Z"),
+                usage_end: Some("2026-01-05T13:00:00Z"),
+                usage_amount: Some("1"),
+                amount: Some(amount),
+                currency: Some(currency_from_case(charge.currency)),
+                resource_id: None,
+
+                bedrock_model: None,
+            }
+        })
+        .collect()
 }
 
-fn public_allocation<'data>(rows: &[Cur2ExportRow<'data>]) -> Result<AccountCategoryTotals<'data, 'static>, TestCaseError> {
+fn public_allocation<'data>(
+    rows: &[Cur2ExportRow<'data>],
+) -> Result<AccountCategoryTotals<'data, 'static>, TestCaseError> {
     let file = BillFile::ingest("generated-ledger", rows)
         .map_err(|error| TestCaseError::fail(error.to_string()))?;
-    let reconciliation = reconcile_bill(&[file])
-        .map_err(|error| TestCaseError::fail(error.to_string()))?;
+    let reconciliation =
+        reconcile_bill(&[file]).map_err(|error| TestCaseError::fail(error.to_string()))?;
     allocate_accounts(&reconciliation).map_err(|error| TestCaseError::fail(error.to_string()))
 }
 
@@ -288,27 +305,62 @@ fn record_oracle(
     Ok(())
 }
 
-fn bucket_signature(totals: &AccountCategoryTotals<'_, '_>) -> Vec<(u8, u8, [u8; 3], u8, i128, usize)> {
-    totals.categories().iter().map(|total| (
-        account_oracle_code(total.account()), category_oracle_code(total.category()),
-        total.currency().code(), period_code(total.period().month()),
-        total.amount().scaled_units(), total.line_count(),
-    )).collect()
+fn bucket_signature(
+    totals: &AccountCategoryTotals<'_, '_>,
+) -> Vec<(u8, u8, [u8; 3], u8, i128, usize)> {
+    totals
+        .categories()
+        .iter()
+        .map(|total| {
+            (
+                account_oracle_code(total.account()),
+                category_oracle_code(total.category()),
+                total.currency().code(),
+                period_code(total.period().month()),
+                total.amount().scaled_units(),
+                total.line_count(),
+            )
+        })
+        .collect()
 }
 
-fn account_signature(totals: &AccountCategoryTotals<'_, '_>) -> Vec<(u8, [u8; 3], u8, i128, usize)> {
-    totals.accounts().iter().map(|total| (
-        account_oracle_code(total.account()), total.currency().code(), period_code(total.period().month()),
-        total.amount().scaled_units(), total.line_count(),
-    )).collect()
+fn account_signature(
+    totals: &AccountCategoryTotals<'_, '_>,
+) -> Vec<(u8, [u8; 3], u8, i128, usize)> {
+    totals
+        .accounts()
+        .iter()
+        .map(|total| {
+            (
+                account_oracle_code(total.account()),
+                total.currency().code(),
+                period_code(total.period().month()),
+                total.amount().scaled_units(),
+                total.line_count(),
+            )
+        })
+        .collect()
 }
 
-fn scope_signature(totals: &AccountCategoryTotals<'_, '_>) -> Vec<([u8; 3], u8, i128, i128, i128, usize, usize, usize)> {
-    totals.scopes().iter().map(|total| (
-        total.currency().code(), period_code(total.period().month()), total.source_total().scaled_units(),
-        total.attributed_total().scaled_units(), total.unallocated_total().scaled_units(),
-        total.source_line_count(), total.attributed_line_count(), total.unallocated_line_count(),
-    )).collect()
+fn scope_signature(
+    totals: &AccountCategoryTotals<'_, '_>,
+) -> Vec<([u8; 3], u8, i128, i128, i128, usize, usize, usize)> {
+    totals
+        .scopes()
+        .iter()
+        .map(|total| {
+            (
+                total.currency().code(),
+                period_code(total.period().month()),
+                total.source_total().scaled_units(),
+                total.attributed_total().scaled_units(),
+                total.unallocated_total().scaled_units(),
+                total.source_line_count(),
+                total.attributed_line_count(),
+                total.unallocated_line_count(),
+            )
+        })
+        .collect()
 }
 
 fn assert_generated_matches_oracle(
@@ -317,8 +369,12 @@ fn assert_generated_matches_oracle(
 ) -> Result<(), TestCaseError> {
     prop_assert_eq!(totals.categories().len(), oracle.buckets.len());
     for total in totals.categories() {
-        let key = (account_oracle_code(total.account()), category_oracle_code(total.category()),
-            total.currency().code(), period_code(total.period().month()));
+        let key = (
+            account_oracle_code(total.account()),
+            category_oracle_code(total.category()),
+            total.currency().code(),
+            period_code(total.period().month()),
+        );
         let Some(expected_amount) = oracle.buckets.get(&key) else {
             return Err(TestCaseError::fail("unexpected public CUR category bucket"));
         };
@@ -329,15 +385,22 @@ fn assert_generated_matches_oracle(
         prop_assert_eq!(total.line_count(), expected_sources.len());
         prop_assert_eq!(total.source_ids().len(), expected_sources.len());
         for (source_id, expected_index) in total.source_ids().iter().zip(expected_sources) {
-            prop_assert_eq!(source_id, &AccountSourceIdentity::CurRow {
-                source_file_id: "generated-ledger", source_line_index: *expected_index,
-            });
+            prop_assert_eq!(
+                source_id,
+                &AccountSourceIdentity::CurRow {
+                    source_file_id: "generated-ledger",
+                    source_line_index: *expected_index,
+                }
+            );
         }
     }
     prop_assert_eq!(totals.accounts().len(), oracle.accounts.len());
     for total in totals.accounts() {
-        let key = (account_oracle_code(total.account()), total.currency().code(),
-            period_code(total.period().month()));
+        let key = (
+            account_oracle_code(total.account()),
+            total.currency().code(),
+            period_code(total.period().month()),
+        );
         let Some(expected_amount) = oracle.accounts.get(&key) else {
             return Err(TestCaseError::fail("unexpected public CUR account total"));
         };
@@ -349,15 +412,27 @@ fn assert_generated_matches_oracle(
     }
     prop_assert_eq!(totals.scopes().len(), oracle.scopes.len());
     for total in totals.scopes() {
-        let Some(expected) = oracle.scopes.get(&(total.currency().code(), period_code(total.period().month()))) else {
+        let Some(expected) = oracle
+            .scopes
+            .get(&(total.currency().code(), period_code(total.period().month())))
+        else {
             return Err(TestCaseError::fail("unexpected public CUR scope total"));
         };
         prop_assert_eq!(total.source_total().scaled_units(), expected.source);
         prop_assert_eq!(total.attributed_total().scaled_units(), expected.attributed);
-        prop_assert_eq!(total.unallocated_total().scaled_units(), expected.unallocated);
+        prop_assert_eq!(
+            total.unallocated_total().scaled_units(),
+            expected.unallocated
+        );
         prop_assert_eq!(total.source_line_count(), expected.line_count);
-        prop_assert_eq!(total.attributed_line_count(), expected.attributed_line_count);
-        prop_assert_eq!(total.unallocated_line_count(), expected.unallocated_line_count);
+        prop_assert_eq!(
+            total.attributed_line_count(),
+            expected.attributed_line_count
+        );
+        prop_assert_eq!(
+            total.unallocated_line_count(),
+            expected.unallocated_line_count
+        );
         let Some(reconciled_total) = expected.attributed.checked_add(expected.unallocated) else {
             return Err(TestCaseError::fail("oracle attribution sum overflow"));
         };
@@ -368,17 +443,66 @@ fn assert_generated_matches_oracle(
 
 fn cur_fixture() -> [Cur2ExportRow<'static>; 7] {
     [
-        row(1, "123456789012", "Usage", "0.0000000010", "USD", "2026-01-01T00:00:00Z"),
-        row(2, "123456789012", "Credit", "-0.0000000002", "USD", "2026-01-01T00:00:00Z"),
-        row(3, "210987654321", "Tax", "0.0000000003", "USD", "2026-01-01T00:00:00Z"),
-        row(4, "123456789012", "Refund", "-0.0000000001", "USD", "2026-02-01T00:00:00Z"),
-        row(5, "210987654321", "Usage", "0.0000000004", "EUR", "2026-01-01T00:00:00Z"),
-        row(6, "123456789012", "Usage", "0.0000000005", "USD", "2026-01-01T00:00:00Z"),
+        row(
+            1,
+            "123456789012",
+            "Usage",
+            "0.0000000010",
+            "USD",
+            "2026-01-01T00:00:00Z",
+        ),
+        row(
+            2,
+            "123456789012",
+            "Credit",
+            "-0.0000000002",
+            "USD",
+            "2026-01-01T00:00:00Z",
+        ),
+        row(
+            3,
+            "210987654321",
+            "Tax",
+            "0.0000000003",
+            "USD",
+            "2026-01-01T00:00:00Z",
+        ),
+        row(
+            4,
+            "123456789012",
+            "Refund",
+            "-0.0000000001",
+            "USD",
+            "2026-02-01T00:00:00Z",
+        ),
+        row(
+            5,
+            "210987654321",
+            "Usage",
+            "0.0000000004",
+            "EUR",
+            "2026-01-01T00:00:00Z",
+        ),
+        row(
+            6,
+            "123456789012",
+            "Usage",
+            "0.0000000005",
+            "USD",
+            "2026-01-01T00:00:00Z",
+        ),
         Cur2ExportRow {
             payer_account: Some("999999999999"),
             service: Some("AWSLambda"),
             region: Some("us-west-2"),
-            ..row(7, "123456789012", "Usage", "0.0000000002", "USD", "2026-01-01T00:00:00Z")
+            ..row(
+                7,
+                "123456789012",
+                "Usage",
+                "0.0000000002",
+                "USD",
+                "2026-01-01T00:00:00Z",
+            )
         },
     ]
 }
@@ -389,123 +513,357 @@ fn public_cur_consumer_reconciles_category_and_account_totals_independent_of_inp
     let file = BillFile::ingest("allocation-fixture", &rows).expect("CUR file ingests");
     let reconciliation = reconcile_bill(&[file]).expect("ledger reconciles");
     let totals = allocate_accounts(&reconciliation).expect("account aggregation succeeds");
-    assert_eq!(totals.observation(), AccountAggregationObservation::ObservedLines);
-    assert_eq!(bucket(&totals, AccountIdentity::Account("123456789012"), ChargeCategory::Usage, Currency::USD).amount().scaled_units(), 15);
-    assert_eq!(bucket(&totals, AccountIdentity::Account("123456789012"), ChargeCategory::Credit, Currency::USD).amount().scaled_units(), -2);
-    assert_eq!(bucket(&totals, AccountIdentity::Account("210987654321"), ChargeCategory::Tax, Currency::USD).amount().scaled_units(), 3);
-    assert_eq!(bucket(&totals, AccountIdentity::Account("123456789012"), ChargeCategory::Refund, Currency::USD).amount().scaled_units(), -1);
-    assert_eq!(bucket(&totals, AccountIdentity::Account("210987654321"), ChargeCategory::Usage, Currency::EUR).amount().scaled_units(), 4);
-    assert_eq!(bucket(&totals, AccountIdentity::Account("123456789012"), ChargeCategory::Refund, Currency::USD).line_count(), 1);
-    assert_eq!(bucket(&totals, AccountIdentity::Account("210987654321"), ChargeCategory::Usage, Currency::EUR).line_count(), 1);
-    assert_eq!(bucket(&totals, AccountIdentity::Account("123456789012"), ChargeCategory::Usage, Currency::USD).service(), "AmazonEC2");
-    assert_eq!(bucket(&totals, AccountIdentity::Account("123456789012"), ChargeCategory::Usage, Currency::USD).region(), "us-east-1");
-    let account_a = totals.accounts().iter().find(|total| {
-        total.account() == AccountIdentity::Account("123456789012")
-            && total.payer_account() == "123456789012"
-            && total.currency() == Currency::USD
-            && total.period().year() == 2026
-            && total.period().month() == 1
-    }).expect("account subtotal is scoped");
+    assert_eq!(
+        totals.observation(),
+        AccountAggregationObservation::ObservedLines
+    );
+    assert_eq!(
+        bucket(
+            &totals,
+            AccountIdentity::Account("123456789012"),
+            ChargeCategory::Usage,
+            Currency::USD
+        )
+        .amount()
+        .scaled_units(),
+        15
+    );
+    assert_eq!(
+        bucket(
+            &totals,
+            AccountIdentity::Account("123456789012"),
+            ChargeCategory::Credit,
+            Currency::USD
+        )
+        .amount()
+        .scaled_units(),
+        -2
+    );
+    assert_eq!(
+        bucket(
+            &totals,
+            AccountIdentity::Account("210987654321"),
+            ChargeCategory::Tax,
+            Currency::USD
+        )
+        .amount()
+        .scaled_units(),
+        3
+    );
+    assert_eq!(
+        bucket(
+            &totals,
+            AccountIdentity::Account("123456789012"),
+            ChargeCategory::Refund,
+            Currency::USD
+        )
+        .amount()
+        .scaled_units(),
+        -1
+    );
+    assert_eq!(
+        bucket(
+            &totals,
+            AccountIdentity::Account("210987654321"),
+            ChargeCategory::Usage,
+            Currency::EUR
+        )
+        .amount()
+        .scaled_units(),
+        4
+    );
+    assert_eq!(
+        bucket(
+            &totals,
+            AccountIdentity::Account("123456789012"),
+            ChargeCategory::Refund,
+            Currency::USD
+        )
+        .line_count(),
+        1
+    );
+    assert_eq!(
+        bucket(
+            &totals,
+            AccountIdentity::Account("210987654321"),
+            ChargeCategory::Usage,
+            Currency::EUR
+        )
+        .line_count(),
+        1
+    );
+    assert_eq!(
+        bucket(
+            &totals,
+            AccountIdentity::Account("123456789012"),
+            ChargeCategory::Usage,
+            Currency::USD
+        )
+        .service(),
+        "AmazonEC2"
+    );
+    assert_eq!(
+        bucket(
+            &totals,
+            AccountIdentity::Account("123456789012"),
+            ChargeCategory::Usage,
+            Currency::USD
+        )
+        .region(),
+        "us-east-1"
+    );
+    let account_a = totals
+        .accounts()
+        .iter()
+        .find(|total| {
+            total.account() == AccountIdentity::Account("123456789012")
+                && total.payer_account() == "123456789012"
+                && total.currency() == Currency::USD
+                && total.period().year() == 2026
+                && total.period().month() == 1
+        })
+        .expect("account subtotal is scoped");
     assert_eq!(account_a.amount().scaled_units(), 13);
     assert_eq!(account_a.payer_account(), "123456789012");
-    let account_b = totals.accounts().iter().find(|total| {
-        total.account() == AccountIdentity::Account("210987654321")
-            && total.payer_account() == "123456789012"
-            && total.currency() == Currency::USD
-            && total.period().year() == 2026
-            && total.period().month() == 1
-    }).expect("second account subtotal is scoped");
+    let account_b = totals
+        .accounts()
+        .iter()
+        .find(|total| {
+            total.account() == AccountIdentity::Account("210987654321")
+                && total.payer_account() == "123456789012"
+                && total.currency() == Currency::USD
+                && total.period().year() == 2026
+                && total.period().month() == 1
+        })
+        .expect("second account subtotal is scoped");
     assert_eq!(account_b.amount().scaled_units(), 3);
-    let usd_january = totals.scopes().iter().find(|total| {
-        total.payer_account() == "123456789012"
-            && total.currency() == Currency::USD
-            && total.period().year() == 2026
-            && total.period().month() == 1
-    }).expect("USD January scope exists");
+    let usd_january = totals
+        .scopes()
+        .iter()
+        .find(|total| {
+            total.payer_account() == "123456789012"
+                && total.currency() == Currency::USD
+                && total.period().year() == 2026
+                && total.period().month() == 1
+        })
+        .expect("USD January scope exists");
     assert_eq!(usd_january.source_total().scaled_units(), 16);
     assert_eq!(usd_january.attributed_total().scaled_units(), 16);
     assert_eq!(usd_january.unallocated_total().scaled_units(), 0);
     assert_eq!(usd_january.source_line_count(), 4);
-    let february_refund = totals.scopes().iter().find(|total| {
-        total.payer_account() == "123456789012"
-            && total.currency() == Currency::USD
-            && total.period().year() == 2026
-            && total.period().month() == 2
-    }).expect("February scope preserves the signed refund");
+    let february_refund = totals
+        .scopes()
+        .iter()
+        .find(|total| {
+            total.payer_account() == "123456789012"
+                && total.currency() == Currency::USD
+                && total.period().year() == 2026
+                && total.period().month() == 2
+        })
+        .expect("February scope preserves the signed refund");
     assert_eq!(february_refund.source_total().scaled_units(), -1);
     assert_eq!(february_refund.attributed_total().scaled_units(), -1);
     assert_eq!(february_refund.unallocated_total().scaled_units(), 0);
     assert_eq!(february_refund.source_line_count(), 1);
-    let eur_scope = totals.scopes().iter().find(|total| {
-        total.payer_account() == "123456789012"
-            && total.service() == "AmazonEC2"
-            && total.region() == "us-east-1"
-            && total.currency() == Currency::EUR
-            && total.period().year() == 2026
-            && total.period().month() == 1
-    }).expect("EUR scope is kept distinct");
+    let eur_scope = totals
+        .scopes()
+        .iter()
+        .find(|total| {
+            total.payer_account() == "123456789012"
+                && total.service() == "AmazonEC2"
+                && total.region() == "us-east-1"
+                && total.currency() == Currency::EUR
+                && total.period().year() == 2026
+                && total.period().month() == 1
+        })
+        .expect("EUR scope is kept distinct");
     assert_eq!(eur_scope.source_total().scaled_units(), 4);
     assert_eq!(eur_scope.source_line_count(), 1);
     assert_eq!(eur_scope.attributed_total().scaled_units(), 4);
     assert_eq!(eur_scope.unallocated_total().scaled_units(), 0);
-    let lambda = totals.scopes().iter().find(|total| {
-        total.payer_account() == "999999999999"
-            && total.service() == "AWSLambda"
-            && total.region() == "us-west-2"
-            && total.currency() == Currency::USD
-            && total.period().year() == 2026
-            && total.period().month() == 1
-    }).expect("separate payer and service scope is retained");
+    let lambda = totals
+        .scopes()
+        .iter()
+        .find(|total| {
+            total.payer_account() == "999999999999"
+                && total.service() == "AWSLambda"
+                && total.region() == "us-west-2"
+                && total.currency() == Currency::USD
+                && total.period().year() == 2026
+                && total.period().month() == 1
+        })
+        .expect("separate payer and service scope is retained");
     assert_eq!(lambda.source_total().scaled_units(), 2);
     assert_eq!(lambda.source_line_count(), 1);
-    assert_eq!(bucket(&totals, AccountIdentity::Account("123456789012"), ChargeCategory::Usage, Currency::USD).line_count(), 2);
-    assert_eq!(bucket(&totals, AccountIdentity::Account("123456789012"), ChargeCategory::Refund, Currency::USD).source_ids(), &[AccountSourceIdentity::CurRow { source_file_id: "allocation-fixture", source_line_index: 3 }]);
-    assert_eq!(bucket(&totals, AccountIdentity::Account("210987654321"), ChargeCategory::Usage, Currency::EUR).source_ids(), &[AccountSourceIdentity::CurRow { source_file_id: "allocation-fixture", source_line_index: 4 }]);
     assert_eq!(
-        bucket(&totals, AccountIdentity::Account("123456789012"), ChargeCategory::Usage, Currency::USD).source_ids(),
+        bucket(
+            &totals,
+            AccountIdentity::Account("123456789012"),
+            ChargeCategory::Usage,
+            Currency::USD
+        )
+        .line_count(),
+        2
+    );
+    assert_eq!(
+        bucket(
+            &totals,
+            AccountIdentity::Account("123456789012"),
+            ChargeCategory::Refund,
+            Currency::USD
+        )
+        .source_ids(),
+        &[AccountSourceIdentity::CurRow {
+            source_file_id: "allocation-fixture",
+            source_line_index: 3
+        }]
+    );
+    assert_eq!(
+        bucket(
+            &totals,
+            AccountIdentity::Account("210987654321"),
+            ChargeCategory::Usage,
+            Currency::EUR
+        )
+        .source_ids(),
+        &[AccountSourceIdentity::CurRow {
+            source_file_id: "allocation-fixture",
+            source_line_index: 4
+        }]
+    );
+    assert_eq!(
+        bucket(
+            &totals,
+            AccountIdentity::Account("123456789012"),
+            ChargeCategory::Usage,
+            Currency::USD
+        )
+        .source_ids(),
         &[
-            AccountSourceIdentity::CurRow { source_file_id: "allocation-fixture", source_line_index: 0 },
-            AccountSourceIdentity::CurRow { source_file_id: "allocation-fixture", source_line_index: 5 },
+            AccountSourceIdentity::CurRow {
+                source_file_id: "allocation-fixture",
+                source_line_index: 0
+            },
+            AccountSourceIdentity::CurRow {
+                source_file_id: "allocation-fixture",
+                source_line_index: 5
+            },
         ],
     );
 
     let reversed_rows: Vec<_> = rows.iter().rev().copied().collect();
-    let reversed_file = BillFile::ingest("allocation-reversed", &reversed_rows).expect("reversed CUR ingests");
-    let reordered = allocate_accounts(&reconcile_bill(&[reversed_file]).expect("reversed ledger reconciles"))
-        .expect("reverse input order gives the same aggregation");
-    let category_totals: Vec<_> = totals.categories().iter()
-        .map(|total| (total.account().account_id().map(str::to_owned), total.account().is_unallocated(),
-            total.category(), total.amount(), total.line_count(), total.currency(),
-            total.payer_account().to_owned(), total.service().to_owned(), total.region().to_owned(),
-            total.period().as_str().to_owned()))
+    let reversed_file =
+        BillFile::ingest("allocation-reversed", &reversed_rows).expect("reversed CUR ingests");
+    let reordered =
+        allocate_accounts(&reconcile_bill(&[reversed_file]).expect("reversed ledger reconciles"))
+            .expect("reverse input order gives the same aggregation");
+    let category_totals: Vec<_> = totals
+        .categories()
+        .iter()
+        .map(|total| {
+            (
+                total.account().account_id().map(str::to_owned),
+                total.account().is_unallocated(),
+                total.category(),
+                total.amount(),
+                total.line_count(),
+                total.currency(),
+                total.payer_account().to_owned(),
+                total.service().to_owned(),
+                total.region().to_owned(),
+                total.period().as_str().to_owned(),
+            )
+        })
         .collect();
-    let reordered_category_totals: Vec<_> = reordered.categories().iter()
-        .map(|total| (total.account().account_id().map(str::to_owned), total.account().is_unallocated(),
-            total.category(), total.amount(), total.line_count(), total.currency(),
-            total.payer_account().to_owned(), total.service().to_owned(), total.region().to_owned(),
-            total.period().as_str().to_owned()))
+    let reordered_category_totals: Vec<_> = reordered
+        .categories()
+        .iter()
+        .map(|total| {
+            (
+                total.account().account_id().map(str::to_owned),
+                total.account().is_unallocated(),
+                total.category(),
+                total.amount(),
+                total.line_count(),
+                total.currency(),
+                total.payer_account().to_owned(),
+                total.service().to_owned(),
+                total.region().to_owned(),
+                total.period().as_str().to_owned(),
+            )
+        })
         .collect();
-    let account_totals: Vec<_> = totals.accounts().iter()
-        .map(|total| (total.account().account_id().map(str::to_owned), total.account().is_unallocated(),
-            total.amount(), total.line_count(), total.currency(), total.payer_account().to_owned(),
-            total.service().to_owned(), total.region().to_owned(), total.period().as_str().to_owned()))
+    let account_totals: Vec<_> = totals
+        .accounts()
+        .iter()
+        .map(|total| {
+            (
+                total.account().account_id().map(str::to_owned),
+                total.account().is_unallocated(),
+                total.amount(),
+                total.line_count(),
+                total.currency(),
+                total.payer_account().to_owned(),
+                total.service().to_owned(),
+                total.region().to_owned(),
+                total.period().as_str().to_owned(),
+            )
+        })
         .collect();
-    let reordered_account_totals: Vec<_> = reordered.accounts().iter()
-        .map(|total| (total.account().account_id().map(str::to_owned), total.account().is_unallocated(),
-            total.amount(), total.line_count(), total.currency(), total.payer_account().to_owned(),
-            total.service().to_owned(), total.region().to_owned(), total.period().as_str().to_owned()))
+    let reordered_account_totals: Vec<_> = reordered
+        .accounts()
+        .iter()
+        .map(|total| {
+            (
+                total.account().account_id().map(str::to_owned),
+                total.account().is_unallocated(),
+                total.amount(),
+                total.line_count(),
+                total.currency(),
+                total.payer_account().to_owned(),
+                total.service().to_owned(),
+                total.region().to_owned(),
+                total.period().as_str().to_owned(),
+            )
+        })
         .collect();
-    let scope_totals: Vec<_> = totals.scopes().iter()
-        .map(|total| (total.source_total(), total.attributed_total(), total.unallocated_total(),
-            total.source_line_count(), total.attributed_line_count(), total.unallocated_line_count(),
-            total.currency(), total.payer_account().to_owned(), total.service().to_owned(),
-            total.region().to_owned(), total.period().as_str().to_owned()))
+    let scope_totals: Vec<_> = totals
+        .scopes()
+        .iter()
+        .map(|total| {
+            (
+                total.source_total(),
+                total.attributed_total(),
+                total.unallocated_total(),
+                total.source_line_count(),
+                total.attributed_line_count(),
+                total.unallocated_line_count(),
+                total.currency(),
+                total.payer_account().to_owned(),
+                total.service().to_owned(),
+                total.region().to_owned(),
+                total.period().as_str().to_owned(),
+            )
+        })
         .collect();
-    let reordered_scope_totals: Vec<_> = reordered.scopes().iter()
-        .map(|total| (total.source_total(), total.attributed_total(), total.unallocated_total(),
-            total.source_line_count(), total.attributed_line_count(), total.unallocated_line_count(),
-            total.currency(), total.payer_account().to_owned(), total.service().to_owned(),
-            total.region().to_owned(), total.period().as_str().to_owned()))
+    let reordered_scope_totals: Vec<_> = reordered
+        .scopes()
+        .iter()
+        .map(|total| {
+            (
+                total.source_total(),
+                total.attributed_total(),
+                total.unallocated_total(),
+                total.source_line_count(),
+                total.attributed_line_count(),
+                total.unallocated_line_count(),
+                total.currency(),
+                total.payer_account().to_owned(),
+                total.service().to_owned(),
+                total.region().to_owned(),
+                total.period().as_str().to_owned(),
+            )
+        })
         .collect();
     assert_eq!(category_totals, reordered_category_totals);
     assert_eq!(account_totals, reordered_account_totals);
@@ -516,43 +874,107 @@ fn public_cur_consumer_reconciles_category_and_account_totals_independent_of_inp
 fn missing_identity_stays_unallocated_and_absent_ledger_is_rejected() {
     let missing_rows = [Cur2ExportRow {
         usage_account: None,
-        ..row(30, "123456789012", "Usage", "0.0000000004", "USD", "2026-01-01T00:00:00Z")
+        ..row(
+            30,
+            "123456789012",
+            "Usage",
+            "0.0000000004",
+            "USD",
+            "2026-01-01T00:00:00Z",
+        )
     }];
-    let valid_rows = [row(30, "123456789012", "Usage", "0.0000000010", "USD", "2026-01-01T00:00:00Z")];
-    let valid_file = BillFile::ingest("valid-adjacent", &valid_rows).expect("valid source row ingests");
+    let valid_rows = [row(
+        30,
+        "123456789012",
+        "Usage",
+        "0.0000000010",
+        "USD",
+        "2026-01-01T00:00:00Z",
+    )];
+    let valid_file =
+        BillFile::ingest("valid-adjacent", &valid_rows).expect("valid source row ingests");
     let valid_reconciliation = reconcile_bill(&[valid_file]).expect("valid ledger reconciles");
     let valid_totals = allocate_accounts(&valid_reconciliation).expect("valid allocation succeeds");
     assert_eq!(valid_totals.scopes()[0].source_total().scaled_units(), 10);
 
-    let missing_file = BillFile::ingest("missing-adjacent", &missing_rows).expect("missing account remains observable");
-    let missing_reconciliation = reconcile_bill(&[missing_file]).expect("missing-account ledger reconciles");
-    let missing_totals = allocate_accounts(&missing_reconciliation).expect("missing account is unallocated");
-    let recovered_totals = allocate_accounts(&valid_reconciliation).expect("fresh call recovers after missing identity");
+    let missing_file = BillFile::ingest("missing-adjacent", &missing_rows)
+        .expect("missing account remains observable");
+    let missing_reconciliation =
+        reconcile_bill(&[missing_file]).expect("missing-account ledger reconciles");
+    let missing_totals =
+        allocate_accounts(&missing_reconciliation).expect("missing account is unallocated");
+    let recovered_totals = allocate_accounts(&valid_reconciliation)
+        .expect("fresh call recovers after missing identity");
     assert_eq!(recovered_totals, valid_totals);
-    let missing_bucket = bucket(&missing_totals, AccountIdentity::UnallocatedAccount, ChargeCategory::Usage, Currency::USD);
+    let missing_bucket = bucket(
+        &missing_totals,
+        AccountIdentity::UnallocatedAccount,
+        ChargeCategory::Usage,
+        Currency::USD,
+    );
     assert_eq!(missing_bucket.amount().scaled_units(), 4);
     assert_eq!(missing_bucket.line_count(), 1);
-    assert_eq!(missing_bucket.source_ids(), &[AccountSourceIdentity::CurRow { source_file_id: "missing-adjacent", source_line_index: 0 }]);
+    assert_eq!(
+        missing_bucket.source_ids(),
+        &[AccountSourceIdentity::CurRow {
+            source_file_id: "missing-adjacent",
+            source_line_index: 0
+        }]
+    );
     assert_eq!(missing_totals.scopes()[0].source_total().scaled_units(), 4);
-    assert_eq!(missing_totals.scopes()[0].unallocated_total().scaled_units(), 4);
+    assert_eq!(
+        missing_totals.scopes()[0]
+            .unallocated_total()
+            .scaled_units(),
+        4
+    );
 
     let duplicate_rows = [
-        row(31, "210987654321", "Usage", "0.0000000002", "USD", "2026-01-01T00:00:00Z"),
-        row(31, "210987654321", "Usage", "0.0000000003", "USD", "2026-01-01T00:00:00Z"),
+        row(
+            31,
+            "210987654321",
+            "Usage",
+            "0.0000000002",
+            "USD",
+            "2026-01-01T00:00:00Z",
+        ),
+        row(
+            31,
+            "210987654321",
+            "Usage",
+            "0.0000000003",
+            "USD",
+            "2026-01-01T00:00:00Z",
+        ),
     ];
     let files = [
         BillFile::ingest("same-payer-file-a", &duplicate_rows[..1]).expect("first file ingests"),
         BillFile::ingest("same-payer-file-b", &duplicate_rows[1..]).expect("second file ingests"),
     ];
-    let distinct_totals = allocate_accounts(&reconcile_bill(&files).expect("both source files reconcile"))
-        .expect("same row number does not collide across files");
-    let distinct_bucket = bucket(&distinct_totals, AccountIdentity::Account("210987654321"), ChargeCategory::Usage, Currency::USD);
+    let distinct_totals =
+        allocate_accounts(&reconcile_bill(&files).expect("both source files reconcile"))
+            .expect("same row number does not collide across files");
+    let distinct_bucket = bucket(
+        &distinct_totals,
+        AccountIdentity::Account("210987654321"),
+        ChargeCategory::Usage,
+        Currency::USD,
+    );
     assert_eq!(distinct_bucket.amount().scaled_units(), 5);
     assert_eq!(distinct_bucket.line_count(), 2);
-    assert_eq!(distinct_bucket.source_ids(), &[
-        AccountSourceIdentity::CurRow { source_file_id: "same-payer-file-a", source_line_index: 0 },
-        AccountSourceIdentity::CurRow { source_file_id: "same-payer-file-b", source_line_index: 0 },
-    ]);
+    assert_eq!(
+        distinct_bucket.source_ids(),
+        &[
+            AccountSourceIdentity::CurRow {
+                source_file_id: "same-payer-file-a",
+                source_line_index: 0
+            },
+            AccountSourceIdentity::CurRow {
+                source_file_id: "same-payer-file-b",
+                source_line_index: 0
+            },
+        ]
+    );
 
     let period = BillingPeriod::parse("2026-01").expect("valid month");
     let missing = AccountCharge::new(AccountChargeInput {
@@ -564,7 +986,8 @@ fn missing_identity_stays_unallocated_and_absent_ledger_is_rejected() {
         region: "us-east-1",
         amount: Money::new(4, Currency::USD),
         category: ChargeCategory::Unclassified,
-    }).expect("missing account is valid evidence for unallocated bucket");
+    })
+    .expect("missing account is valid evidence for unallocated bucket");
     let known = AccountCharge::new(AccountChargeInput {
         source_id: "row-known-account",
         account_id: Some("123456789012"),
@@ -574,15 +997,30 @@ fn missing_identity_stays_unallocated_and_absent_ledger_is_rejected() {
         region: "us-east-1",
         amount: Money::new(10, Currency::USD),
         category: ChargeCategory::Usage,
-    }).expect("valid account identity");
+    })
+    .expect("valid account identity");
     let totals = allocate_account_charges(&[missing, known]).expect("both charges retained");
-    assert_eq!(totals.categories().iter().find(|total| total.category() == ChargeCategory::Usage)
-        .expect("account usage category retained").source_ids(),
-        &[AccountSourceIdentity::External("row-known-account")]);
-    let unallocated = bucket(&totals, AccountIdentity::UnallocatedAccount, ChargeCategory::Unclassified, Currency::USD);
+    assert_eq!(
+        totals
+            .categories()
+            .iter()
+            .find(|total| total.category() == ChargeCategory::Usage)
+            .expect("account usage category retained")
+            .source_ids(),
+        &[AccountSourceIdentity::External("row-known-account")]
+    );
+    let unallocated = bucket(
+        &totals,
+        AccountIdentity::UnallocatedAccount,
+        ChargeCategory::Unclassified,
+        Currency::USD,
+    );
     assert_eq!(unallocated.amount().scaled_units(), 4);
     assert_eq!(unallocated.line_count(), 1);
-    assert_eq!(unallocated.source_ids(), &[AccountSourceIdentity::External("row-missing-account")]);
+    assert_eq!(
+        unallocated.source_ids(),
+        &[AccountSourceIdentity::External("row-missing-account")]
+    );
     let scope = totals.scopes().first().expect("scope exists");
     assert_eq!(scope.service(), "AmazonEC2");
     assert_eq!(scope.region(), "us-east-1");
@@ -600,12 +1038,14 @@ fn missing_identity_stays_unallocated_and_absent_ledger_is_rejected() {
     );
 
     let empty = allocate_account_charges(&[]).expect("empty public allocation is observed");
-    assert_eq!(empty.observation(), AccountAggregationObservation::ObservedEmpty);
+    assert_eq!(
+        empty.observation(),
+        AccountAggregationObservation::ObservedEmpty
+    );
     assert!(empty.categories().is_empty());
     assert!(empty.accounts().is_empty());
     assert!(empty.scopes().is_empty());
 }
-
 
 #[test]
 fn repeated_provenance_is_bounded_before_snapshot_copy() -> Result<(), AccountAllocationError> {
@@ -634,30 +1074,58 @@ fn repeated_provenance_is_bounded_before_snapshot_copy() -> Result<(), AccountAl
 fn source_provenance_is_sorted_and_keeps_duplicate_references() {
     let period = BillingPeriod::parse("2026-01").expect("valid month");
     let later = AccountCharge::new(AccountChargeInput {
-        source_id: "row-z", account_id: Some("123456789012"), period,
-        payer_account: "123456789012", service: "AmazonEC2", region: "us-east-1",
-        amount: Money::new(4, Currency::USD), category: ChargeCategory::Usage,
-    }).expect("valid charge");
+        source_id: "row-z",
+        account_id: Some("123456789012"),
+        period,
+        payer_account: "123456789012",
+        service: "AmazonEC2",
+        region: "us-east-1",
+        amount: Money::new(4, Currency::USD),
+        category: ChargeCategory::Usage,
+    })
+    .expect("valid charge");
     let earlier = AccountCharge::new(AccountChargeInput {
-        source_id: "row-a", account_id: Some("123456789012"), period,
-        payer_account: "123456789012", service: "AmazonEC2", region: "us-east-1",
-        amount: Money::new(-3, Currency::USD), category: ChargeCategory::Usage,
-    }).expect("valid reversal");
+        source_id: "row-a",
+        account_id: Some("123456789012"),
+        period,
+        payer_account: "123456789012",
+        service: "AmazonEC2",
+        region: "us-east-1",
+        amount: Money::new(-3, Currency::USD),
+        category: ChargeCategory::Usage,
+    })
+    .expect("valid reversal");
     let duplicate = AccountCharge::new(AccountChargeInput {
-        source_id: "row-z", account_id: Some("123456789012"), period,
-        payer_account: "123456789012", service: "AmazonEC2", region: "us-east-1",
-        amount: Money::new(4, Currency::USD), category: ChargeCategory::Usage,
-    }).expect("repeated source reference remains explicit");
-    let totals = allocate_account_charges(&[later, earlier, duplicate]).expect("signed total reconciles");
-    let usage = bucket(&totals, AccountIdentity::Account("123456789012"), ChargeCategory::Usage, Currency::USD);
+        source_id: "row-z",
+        account_id: Some("123456789012"),
+        period,
+        payer_account: "123456789012",
+        service: "AmazonEC2",
+        region: "us-east-1",
+        amount: Money::new(4, Currency::USD),
+        category: ChargeCategory::Usage,
+    })
+    .expect("repeated source reference remains explicit");
+    let totals =
+        allocate_account_charges(&[later, earlier, duplicate]).expect("signed total reconciles");
+    let usage = bucket(
+        &totals,
+        AccountIdentity::Account("123456789012"),
+        ChargeCategory::Usage,
+        Currency::USD,
+    );
     assert_eq!(usage.amount().scaled_units(), 5);
     assert_eq!(usage.line_count(), 3);
-    assert_eq!(usage.source_ids(), &[
-        AccountSourceIdentity::External("row-a"),
-        AccountSourceIdentity::External("row-z"),
-        AccountSourceIdentity::External("row-z"),
-    ]);
-    let reversed = allocate_account_charges(&[duplicate, earlier, later]).expect("permutation remains canonical");
+    assert_eq!(
+        usage.source_ids(),
+        &[
+            AccountSourceIdentity::External("row-a"),
+            AccountSourceIdentity::External("row-z"),
+            AccountSourceIdentity::External("row-z"),
+        ]
+    );
+    let reversed = allocate_account_charges(&[duplicate, earlier, later])
+        .expect("permutation remains canonical");
     assert_eq!(totals, reversed);
 }
 
@@ -665,24 +1133,46 @@ fn source_provenance_is_sorted_and_keeps_duplicate_references() {
 fn source_provenance_retains_duplicate_references_and_signed_reversals() {
     let period = BillingPeriod::parse("2026-01").expect("valid month");
     let positive = AccountCharge::new(AccountChargeInput {
-        source_id: "same-row", account_id: Some("123456789012"), period,
-        payer_account: "123456789012", service: "AmazonEC2", region: "us-east-1",
-        amount: Money::new(4, Currency::USD), category: ChargeCategory::Usage,
-    }).expect("valid charge");
+        source_id: "same-row",
+        account_id: Some("123456789012"),
+        period,
+        payer_account: "123456789012",
+        service: "AmazonEC2",
+        region: "us-east-1",
+        amount: Money::new(4, Currency::USD),
+        category: ChargeCategory::Usage,
+    })
+    .expect("valid charge");
     let reversal = AccountCharge::new(AccountChargeInput {
-        source_id: "same-row", account_id: Some("123456789012"), period,
-        payer_account: "123456789012", service: "AmazonEC2", region: "us-east-1",
-        amount: Money::new(-3, Currency::USD), category: ChargeCategory::Usage,
-    }).expect("valid reversal");
-    let totals = allocate_account_charges(&[positive, reversal]).expect("signed source total is representable");
-    let usage = bucket(&totals, AccountIdentity::Account("123456789012"), ChargeCategory::Usage, Currency::USD);
+        source_id: "same-row",
+        account_id: Some("123456789012"),
+        period,
+        payer_account: "123456789012",
+        service: "AmazonEC2",
+        region: "us-east-1",
+        amount: Money::new(-3, Currency::USD),
+        category: ChargeCategory::Usage,
+    })
+    .expect("valid reversal");
+    let totals = allocate_account_charges(&[positive, reversal])
+        .expect("signed source total is representable");
+    let usage = bucket(
+        &totals,
+        AccountIdentity::Account("123456789012"),
+        ChargeCategory::Usage,
+        Currency::USD,
+    );
     assert_eq!(usage.amount().scaled_units(), 1);
     assert_eq!(usage.line_count(), 2);
-    assert_eq!(usage.source_ids(), &[
-        AccountSourceIdentity::External("same-row"),
-        AccountSourceIdentity::External("same-row"),
-    ]);
-    let reordered = allocate_account_charges(&[reversal, positive]).expect("reordering is canonical");
+    assert_eq!(
+        usage.source_ids(),
+        &[
+            AccountSourceIdentity::External("same-row"),
+            AccountSourceIdentity::External("same-row"),
+        ]
+    );
+    let reordered =
+        allocate_account_charges(&[reversal, positive]).expect("reordering is canonical");
     assert_eq!(totals, reordered);
 }
 
@@ -690,7 +1180,14 @@ fn source_provenance_retains_duplicate_references_and_signed_reversals() {
 fn invalid_usage_account_is_rejected_before_bill_ingest() {
     let rows = [Cur2ExportRow {
         usage_account: Some("not-an-aws-id"),
-        ..row(80, "123456789012", "Usage", "4", "USD", "2026-01-01T00:00:00Z")
+        ..row(
+            80,
+            "123456789012",
+            "Usage",
+            "4",
+            "USD",
+            "2026-01-01T00:00:00Z",
+        )
     }];
     assert!(matches!(
         BillFile::ingest("invalid-normalized-account", &rows),
@@ -715,28 +1212,50 @@ fn account_line_limit_rejects_excess_and_accepts_the_limit() {
         region: "us-east-1",
         amount: Money::new(1, Currency::USD),
         category: ChargeCategory::Usage,
-    }).expect("valid allocation input");
+    })
+    .expect("valid allocation input");
     let at_limit = vec![line; MAX_ACCOUNT_ALLOCATION_LINES];
     let allocated = allocate_account_charges(&at_limit).expect("configured line limit is accepted");
-    assert_eq!(allocated.categories()[0].line_count(), MAX_ACCOUNT_ALLOCATION_LINES);
-    assert_eq!(allocated.categories()[0].amount().scaled_units(), MAX_ACCOUNT_ALLOCATION_LINES as i128);
+    assert_eq!(
+        allocated.categories()[0].line_count(),
+        MAX_ACCOUNT_ALLOCATION_LINES
+    );
+    assert_eq!(
+        allocated.categories()[0].amount().scaled_units(),
+        MAX_ACCOUNT_ALLOCATION_LINES as i128
+    );
     let over_limit = vec![line; MAX_ACCOUNT_ALLOCATION_LINES + 1];
-    assert_eq!(allocate_account_charges(&over_limit), Err(AccountAllocationError::TooManyLines));
+    assert_eq!(
+        allocate_account_charges(&over_limit),
+        Err(AccountAllocationError::TooManyLines)
+    );
 }
 
 #[test]
 fn overflow_rejects_without_state_and_a_fresh_call_recovers() {
     let period = BillingPeriod::parse("2026-01").expect("valid month");
     let maximum = AccountCharge::new(AccountChargeInput {
-        source_id: "row-overflow", account_id: Some("123456789012"), period,
-        payer_account: "123456789012", service: "AmazonEC2", region: "us-east-1",
-        amount: Money::new(i128::MAX, Currency::USD), category: ChargeCategory::Usage,
-    }).expect("valid max amount");
+        source_id: "row-overflow",
+        account_id: Some("123456789012"),
+        period,
+        payer_account: "123456789012",
+        service: "AmazonEC2",
+        region: "us-east-1",
+        amount: Money::new(i128::MAX, Currency::USD),
+        category: ChargeCategory::Usage,
+    })
+    .expect("valid max amount");
     let one = AccountCharge::new(AccountChargeInput {
-        source_id: "row-recovery", account_id: Some("123456789012"), period,
-        payer_account: "123456789012", service: "AmazonEC2", region: "us-east-1",
-        amount: Money::new(1, Currency::USD), category: ChargeCategory::Usage,
-    }).expect("valid amount");
+        source_id: "row-recovery",
+        account_id: Some("123456789012"),
+        period,
+        payer_account: "123456789012",
+        service: "AmazonEC2",
+        region: "us-east-1",
+        amount: Money::new(1, Currency::USD),
+        category: ChargeCategory::Usage,
+    })
+    .expect("valid amount");
     assert_eq!(
         allocate_account_charges(&[maximum, one]),
         Err(AccountAllocationError::Overflow),
@@ -760,24 +1279,48 @@ fn overflow_rejects_without_state_and_a_fresh_call_recovers() {
     assert_eq!(recovered.categories()[0].amount().scaled_units(), 1);
 
     let positive = AccountCharge::new(AccountChargeInput {
-        source_id: "row-edge-max", account_id: Some("123456789012"), period,
-        payer_account: "123456789012", service: "AmazonEC2", region: "us-east-1",
-        amount: Money::new(i128::MAX, Currency::USD), category: ChargeCategory::Usage,
-    }).expect("valid maximum amount");
+        source_id: "row-edge-max",
+        account_id: Some("123456789012"),
+        period,
+        payer_account: "123456789012",
+        service: "AmazonEC2",
+        region: "us-east-1",
+        amount: Money::new(i128::MAX, Currency::USD),
+        category: ChargeCategory::Usage,
+    })
+    .expect("valid maximum amount");
     let offset = AccountCharge::new(AccountChargeInput {
-        source_id: "row-edge-plus", account_id: Some("123456789012"), period,
-        payer_account: "123456789012", service: "AmazonEC2", region: "us-east-1",
-        amount: Money::new(1, Currency::USD), category: ChargeCategory::Credit,
-    }).expect("valid positive offset");
+        source_id: "row-edge-plus",
+        account_id: Some("123456789012"),
+        period,
+        payer_account: "123456789012",
+        service: "AmazonEC2",
+        region: "us-east-1",
+        amount: Money::new(1, Currency::USD),
+        category: ChargeCategory::Credit,
+    })
+    .expect("valid positive offset");
     let correction = AccountCharge::new(AccountChargeInput {
-        source_id: "row-edge-negative", account_id: Some("123456789012"), period,
-        payer_account: "123456789012", service: "AmazonEC2", region: "us-east-1",
-        amount: Money::new(-1, Currency::USD), category: ChargeCategory::Refund,
-    }).expect("valid negative correction");
+        source_id: "row-edge-negative",
+        account_id: Some("123456789012"),
+        period,
+        payer_account: "123456789012",
+        service: "AmazonEC2",
+        region: "us-east-1",
+        amount: Money::new(-1, Currency::USD),
+        category: ChargeCategory::Refund,
+    })
+    .expect("valid negative correction");
     let reconciled = allocate_account_charges(&[positive, offset, correction])
         .expect("intermediate category sums must not overflow a representable total");
     assert_eq!(reconciled.accounts()[0].amount().scaled_units(), i128::MAX);
-    assert_eq!(reconciled.scopes()[0].source_total().scaled_units(), i128::MAX);
-    assert_eq!(reconciled.scopes()[0].attributed_total().scaled_units(), i128::MAX);
+    assert_eq!(
+        reconciled.scopes()[0].source_total().scaled_units(),
+        i128::MAX
+    );
+    assert_eq!(
+        reconciled.scopes()[0].attributed_total().scaled_units(),
+        i128::MAX
+    );
     assert_eq!(reconciled.scopes()[0].unallocated_total().scaled_units(), 0);
 }

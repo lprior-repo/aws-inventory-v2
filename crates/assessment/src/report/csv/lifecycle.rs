@@ -21,12 +21,18 @@ pub const LIFECYCLE_CSV_HEADER: &str = "resource_id,state,observed_at,coverage\r
 pub enum LifecycleStateError {
     #[cfg_attr(not(inventory_verus), error("lifecycle state must not be empty"))]
     Empty,
-    #[cfg_attr(not(inventory_verus), error("lifecycle state has {actual_bytes} bytes, max {max_bytes}"))]
+    #[cfg_attr(
+        not(inventory_verus),
+        error("lifecycle state has {actual_bytes} bytes, max {max_bytes}")
+    )]
     TooLong {
         actual_bytes: usize,
         max_bytes: usize,
     },
-    #[cfg_attr(not(inventory_verus), error("lifecycle state contains a control character"))]
+    #[cfg_attr(
+        not(inventory_verus),
+        error("lifecycle state contains a control character")
+    )]
     ControlCharacter,
 }
 
@@ -65,9 +71,17 @@ impl<'a> LifecycleState<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(inventory_verus), derive(Error))]
 pub enum LifecycleObservationError {
-    #[cfg_attr(not(inventory_verus), error("unknown lifecycle state must have unknown coverage and known state must have known coverage"))]
+    #[cfg_attr(
+        not(inventory_verus),
+        error(
+            "unknown lifecycle state must have unknown coverage and known state must have known coverage"
+        )
+    )]
     StateCoverageMismatch,
-    #[cfg_attr(not(inventory_verus), error("lifecycle evidence source is empty or too long"))]
+    #[cfg_attr(
+        not(inventory_verus),
+        error("lifecycle evidence source is empty or too long")
+    )]
     UnlinkedEvidenceSource,
 }
 
@@ -258,13 +272,10 @@ pub fn encode_lifecycle_csv(
 
 fn ordered_observations<'observations, 'resource, 'source, 'state>(
     observations: &'observations [LifecycleObservation<'resource, 'source, 'state>],
-) -> Result<
-    Vec<&'observations LifecycleObservation<'resource, 'source, 'state>>,
-    LifecycleCsvError,
-> {
-    let mut ordered: Vec<
-        &'observations LifecycleObservation<'resource, 'source, 'state>,
-    > = Vec::new();
+) -> Result<Vec<&'observations LifecycleObservation<'resource, 'source, 'state>>, LifecycleCsvError>
+{
+    let mut ordered: Vec<&'observations LifecycleObservation<'resource, 'source, 'state>> =
+        Vec::new();
     ordered
         .try_reserve_exact(observations.len())
         .map_err(|_| LifecycleCsvError::Allocation)?;
@@ -305,7 +316,8 @@ fn validate_observations_match_view(
             return Err(LifecycleCsvError::UnlinkedLifecycleEvidence);
         }
         if observation.observed_at.is_some_and(|timestamp| {
-            u64::try_from(timestamp.value()).map_or(true, |value| value > observation.source_as_of_ms)
+            u64::try_from(timestamp.value())
+                .map_or(true, |value| value > observation.source_as_of_ms)
         }) {
             return Err(LifecycleCsvError::FutureObservation);
         }
@@ -326,14 +338,15 @@ fn build_rows<'safe, 'state>(
     for (resource, resource_id) in resources.iter().zip(resource_ids) {
         let resource_key = resource.resource();
         let observation = match next_observation.peek() {
-            Some(candidate) if candidate.resource == resource_key => next_observation.next().copied(),
+            Some(candidate) if candidate.resource == resource_key => {
+                next_observation.next().copied()
+            }
             _ => None,
         };
         let resource_complete = section_complete
             && resource.observed()
-            && observation.is_some_and(|value| {
-                value.coverage == LifecycleCoverageAssertion::Complete
-            });
+            && observation
+                .is_some_and(|value| value.coverage == LifecycleCoverageAssertion::Complete);
         rows.push(project_row(resource_id, observation, resource_complete));
     }
     Ok(rows)
@@ -376,13 +389,14 @@ fn project_row<'resource, 'state>(
 }
 
 fn output_capacity(rows: &[LifecycleRow<'_, '_>]) -> Result<usize, LifecycleCsvError> {
-    rows.iter().try_fold(LIFECYCLE_CSV_HEADER.len(), |total, row| {
-        let row_length = record_length(row)?;
-        total
-            .checked_add(row_length)
-            .filter(|length| *length <= MAX_LIFECYCLE_CSV_OUTPUT_BYTES)
-            .ok_or(LifecycleCsvError::OutputTooLarge)
-    })
+    rows.iter()
+        .try_fold(LIFECYCLE_CSV_HEADER.len(), |total, row| {
+            let row_length = record_length(row)?;
+            total
+                .checked_add(row_length)
+                .filter(|length| *length <= MAX_LIFECYCLE_CSV_OUTPUT_BYTES)
+                .ok_or(LifecycleCsvError::OutputTooLarge)
+        })
 }
 
 fn record_length(row: &LifecycleRow<'_, '_>) -> Result<usize, LifecycleCsvError> {
@@ -406,16 +420,17 @@ fn record_length(row: &LifecycleRow<'_, '_>) -> Result<usize, LifecycleCsvError>
         .ok_or(LifecycleCsvError::OutputTooLarge)
 }
 
-fn append_row(
-    output: &mut String,
-    row: &LifecycleRow<'_, '_>,
-) -> Result<(), LifecycleCsvError> {
+fn append_row(output: &mut String, row: &LifecycleRow<'_, '_>) -> Result<(), LifecycleCsvError> {
     append_field(output, row.resource_id)?;
     output.push(',');
-    append_field(output, decision::state_text(row.state.map(LifecycleState::as_str)))?;
+    append_field(
+        output,
+        decision::state_text(row.state.map(LifecycleState::as_str)),
+    )?;
     output.push(',');
     if let Some(timestamp) = row.observed_at {
-        write!(output, "{}", timestamp.value()).map_err(|_| LifecycleCsvError::NumericFormatting)?;
+        write!(output, "{}", timestamp.value())
+            .map_err(|_| LifecycleCsvError::NumericFormatting)?;
     }
     output.push(',');
     append_field(output, row.coverage.as_str())?;
@@ -520,7 +535,11 @@ fn validate_unique_resource_ids(
     let mut ids = Vec::new();
     ids.try_reserve_exact(resources.len())
         .map_err(|_| LifecycleCsvError::Allocation)?;
-    ids.extend(resources.iter().map(|resource| resource.resource().id.as_str()));
+    ids.extend(
+        resources
+            .iter()
+            .map(|resource| resource.resource().id.as_str()),
+    );
     ids.sort_unstable();
     if ids.windows(2).any(|pair| pair.first() == pair.get(1)) {
         return Err(LifecycleCsvError::AmbiguousResourceIds);
@@ -538,8 +557,8 @@ fn same_resource_identity(left: &ResourceKey, right: &ResourceKey) -> bool {
 }
 
 fn epoch_millis_length(value: EpochMillis) -> Result<usize, LifecycleCsvError> {
-    let mut remaining = u64::try_from(value.value())
-        .map_err(|_| LifecycleCsvError::NumericFormatting)?;
+    let mut remaining =
+        u64::try_from(value.value()).map_err(|_| LifecycleCsvError::NumericFormatting)?;
     let mut digits = 1usize;
     while remaining >= 10 {
         remaining /= 10;

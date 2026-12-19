@@ -217,7 +217,11 @@ fn expected_eligibility_code(check: RuleCheck) -> u8 {
      kind == 2 ||
      (kind == 3 && expected_eligibility == eligibility))
 ]))]
-pub(crate) fn check_matches(check: RuleCheck, eligibility: ResourceEligibility, status: FindingStatus) -> bool {
+pub(crate) fn check_matches(
+    check: RuleCheck,
+    eligibility: ResourceEligibility,
+    status: FindingStatus,
+) -> bool {
     let rule_kind_code = check_kind(check);
     let expected_eligibility_code = expected_eligibility_code(check);
     let eligibility_code = eligibility_code(eligibility);

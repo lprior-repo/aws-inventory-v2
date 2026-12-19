@@ -243,12 +243,9 @@ impl AssessmentJson {
             .map(String::as_str)
     }
 
-    pub fn raw_extension_numbers(
-        &self,
-    ) -> impl Iterator<Item = (&[JsonPathSegment], &str)> + '_ {
+    pub fn raw_extension_numbers(&self) -> impl Iterator<Item = (&[JsonPathSegment], &str)> + '_ {
         self.raw_numbers.iter().filter_map(|(path, lexeme)| {
-            (!is_known_report_path(path))
-                .then_some((path.as_slice(), lexeme.as_str()))
+            (!is_known_report_path(path)).then_some((path.as_slice(), lexeme.as_str()))
         })
     }
 
@@ -321,7 +318,9 @@ fn canonicalize_unknown_denominators_in_document(value: &mut Value) {
     };
     for field in ["sections", "historical_sections"] {
         if let Some(sections) = root.get_mut(field).and_then(Value::as_array_mut) {
-            sections.iter_mut().for_each(canonicalize_unknown_denominators);
+            sections
+                .iter_mut()
+                .for_each(canonicalize_unknown_denominators);
         }
     }
 }
@@ -457,7 +456,6 @@ fn write_canonical_json_object(
     output.push('}');
     Ok(())
 }
-
 
 fn checked_schema_version(version: u64) -> Result<(), JsonError> {
     if decision::schema_version_supported(version) {
@@ -800,16 +798,19 @@ fn decode_internal(
     if sections.len() > MAX_SECTIONS || historical_sections.len() > MAX_SECTION_HISTORY {
         return Err(JsonError::InvalidField("sections"));
     }
-    sections.iter().enumerate().try_for_each(|(index, section)| {
-        validate_section(
-            section,
-            &[
-                JsonPathSegment::Key("sections".to_owned()),
-                JsonPathSegment::Index(index),
-            ],
-            &raw_numbers,
-        )
-    })?;
+    sections
+        .iter()
+        .enumerate()
+        .try_for_each(|(index, section)| {
+            validate_section(
+                section,
+                &[
+                    JsonPathSegment::Key("sections".to_owned()),
+                    JsonPathSegment::Index(index),
+                ],
+                &raw_numbers,
+            )
+        })?;
     validate_unique_active_section_ids(sections)?;
     historical_sections
         .iter()
@@ -929,9 +930,7 @@ fn build_raw_extensions(
             .get(key)
             .copied()
             .ok_or(JsonError::InvalidField("extensions"))?;
-        let raw = input
-            .get(start..end)
-            .ok_or_else(invalid_json_structure)?;
+        let raw = input.get(start..end).ok_or_else(invalid_json_structure)?;
         let raw = copy_raw_json_value(raw)?;
         extensions.insert(key.clone(), raw);
     }
@@ -959,7 +958,11 @@ fn parse_json_value(input: &str, scan: &JsonNumberScan) -> Result<Value, JsonErr
         .map_err(|_| JsonError::InvalidField("json_memory"))?;
     let mut cursor = 0;
     for (start, end) in &scan.inexact_extensions {
-        normalized.push_str(input.get(cursor..*start).ok_or_else(invalid_json_structure)?);
+        normalized.push_str(
+            input
+                .get(cursor..*start)
+                .ok_or_else(invalid_json_structure)?,
+        );
         normalized.push_str("null");
         cursor = *end;
     }
@@ -1023,7 +1026,9 @@ fn scan_json_object(
         skip_json_whitespace(input, cursor);
         let key = scan_json_object_key(input, cursor)?;
         if key == "$serde_json::private::Number" {
-            return Err(JsonError::Serde("reserved JSON number representation".to_owned()));
+            return Err(JsonError::Serde(
+                "reserved JSON number representation".to_owned(),
+            ));
         }
         let key = key.into_owned();
         let extension_key = (path.is_empty() && !is_known_root_field(&key)).then_some(key.as_str());
@@ -1042,7 +1047,9 @@ fn scan_json_object(
         scan_json_value(
             input,
             cursor,
-            depth.checked_add(1).ok_or(JsonError::InvalidField("json_depth"))?,
+            depth
+                .checked_add(1)
+                .ok_or(JsonError::InvalidField("json_depth"))?,
             path,
             numbers,
             budget,
@@ -1081,18 +1088,15 @@ fn record_extension_value_span(
     Ok(())
 }
 
-fn scan_json_object_key<'a>(
-    input: &'a str,
-    cursor: &mut usize,
-) -> Result<Cow<'a, str>, JsonError> {
+fn scan_json_object_key<'a>(input: &'a str, cursor: &mut usize) -> Result<Cow<'a, str>, JsonError> {
     let start = *cursor;
     scan_json_string(input, cursor)?;
     let raw_key_bytes = input
         .as_bytes()
         .get(start..*cursor)
         .ok_or_else(invalid_json_structure)?;
-    let raw_key = std::str::from_utf8(raw_key_bytes)
-        .map_err(|error| JsonError::Serde(error.to_string()))?;
+    let raw_key =
+        std::str::from_utf8(raw_key_bytes).map_err(|error| JsonError::Serde(error.to_string()))?;
     if raw_key_bytes.contains(&b'\\') {
         serde_json::from_str(raw_key)
             .map(Cow::Owned)
@@ -1130,7 +1134,9 @@ fn scan_json_array(
         scan_json_value(
             input,
             cursor,
-            depth.checked_add(1).ok_or(JsonError::InvalidField("json_depth"))?,
+            depth
+                .checked_add(1)
+                .ok_or(JsonError::InvalidField("json_depth"))?,
             path,
             numbers,
             budget,
@@ -1329,8 +1335,7 @@ fn is_known_report_path(path: &[JsonPathSegment]) -> bool {
 }
 
 fn is_section_byte_array_path(path: &[JsonPathSegment]) -> bool {
-    let section_root = (path_key(path, 0, "sections")
-        || path_key(path, 0, "historical_sections"))
+    let section_root = (path_key(path, 0, "sections") || path_key(path, 0, "historical_sections"))
         && path_index(path, 1);
     if !section_root {
         return false;
@@ -1361,7 +1366,10 @@ fn is_coverage_byte_array_path(path: &[JsonPathSegment]) -> bool {
     matches!(
         (key_at(path, 3), key_at(path, 5)),
         (Some("resources" | "scopes"), Some("evidence_source"))
-            | (Some("explanations"), Some("evidence_source" | "explanation"))
+            | (
+                Some("explanations"),
+                Some("evidence_source" | "explanation")
+            )
     )
 }
 
@@ -1379,23 +1387,29 @@ fn is_coverage_number_path(path: &[JsonPathSegment]) -> bool {
     if path.len() == 4 && path_key(path, 2, "coverage") {
         return matches!(
             key_at(path, 3),
-            Some("unknown_resources" | "complete_scopes" | "partial_scopes" | "unavailable_scopes" | "unknown_scopes")
+            Some(
+                "unknown_resources"
+                    | "complete_scopes"
+                    | "partial_scopes"
+                    | "unavailable_scopes"
+                    | "unknown_scopes"
+            )
         );
     }
     if path.len() == 5 && path_key(path, 2, "coverage") {
         return matches!(
             (key_at(path, 3), key_at(path, 4)),
-            (Some("eligible_resources" | "default_resources"), Some("eligible" | "observed"))
-                | (Some("expected_scopes"), Some("expected"))
+            (
+                Some("eligible_resources" | "default_resources"),
+                Some("eligible" | "observed")
+            ) | (Some("expected_scopes"), Some("expected"))
         );
     }
     false
 }
 
 fn is_finding_number_path(path: &[JsonPathSegment]) -> bool {
-    let finding_root = path.len() >= 5
-        && path_key(path, 2, "findings")
-        && path_index(path, 3);
+    let finding_root = path.len() >= 5 && path_key(path, 2, "findings") && path_index(path, 3);
     finding_root
         && ((path.len() == 5 && matches!(key_at(path, 4), Some("rank" | "period")))
             || is_finding_envelope_number_path(path)
@@ -1406,7 +1420,10 @@ fn is_finding_number_path(path: &[JsonPathSegment]) -> bool {
 fn is_finding_envelope_number_path(path: &[JsonPathSegment]) -> bool {
     (path.len() == 6
         && path_key(path, 4, "envelope")
-        && matches!(key_at(path, 5), Some("observed_at_ms" | "confidence_permille")))
+        && matches!(
+            key_at(path, 5),
+            Some("observed_at_ms" | "confidence_permille")
+        ))
         || (path.len() == 7
             && path_key(path, 4, "envelope")
             && path_key(path, 5, "amount_basis")
@@ -1418,7 +1435,10 @@ fn is_finding_provenance_number_path(path: &[JsonPathSegment]) -> bool {
         && path_key(path, 4, "provenance")
         && path_index(path, 5)
         && path_key(path, 6, "observation")
-        && matches!(key_at(path, 7), Some("observed_at_ms" | "confidence_permille")))
+        && matches!(
+            key_at(path, 7),
+            Some("observed_at_ms" | "confidence_permille")
+        ))
         || (path.len() == 9
             && path_key(path, 4, "provenance")
             && path_index(path, 5)
@@ -1492,7 +1512,9 @@ fn json_path_bytes(path: &[JsonPathSegment]) -> Result<usize, JsonError> {
             JsonPathSegment::Key(key) => key.len(),
             JsonPathSegment::Index(index) => decimal_digits(*index),
         };
-        total.checked_add(bytes).ok_or(JsonError::InvalidField("json_number_bytes"))
+        total
+            .checked_add(bytes)
+            .ok_or(JsonError::InvalidField("json_number_bytes"))
     })
 }
 
@@ -1665,10 +1687,7 @@ fn finding_path(section_path: &[JsonPathSegment], index: usize) -> JsonPath {
     path
 }
 
-fn finding_component_path(
-    finding_path: &[JsonPathSegment],
-    keys: &[&str],
-) -> JsonPath {
+fn finding_component_path(finding_path: &[JsonPathSegment], keys: &[&str]) -> JsonPath {
     let mut path = finding_path.to_vec();
     path.extend(
         keys.iter()
@@ -1677,11 +1696,7 @@ fn finding_component_path(
     path
 }
 
-fn finding_index_path(
-    finding_path: &[JsonPathSegment],
-    index: usize,
-    key: &str,
-) -> JsonPath {
+fn finding_index_path(finding_path: &[JsonPathSegment], index: usize, key: &str) -> JsonPath {
     let mut path = finding_path.to_vec();
     path.push(JsonPathSegment::Key("provenance".to_owned()));
     path.push(JsonPathSegment::Index(index));
@@ -1738,13 +1753,9 @@ fn serialize_canonical_json_value_at_path(
     path.extend_from_slice(initial_path);
     let mut output = String::new();
     match value {
-        Value::Object(object) => write_canonical_json_object(
-            object,
-            raw_numbers,
-            &mut path,
-            &mut output,
-            skip_field,
-        )?,
+        Value::Object(object) => {
+            write_canonical_json_object(object, raw_numbers, &mut path, &mut output, skip_field)?
+        }
         _ => write_canonical_json_value(value, raw_numbers, &mut path, &mut output)?,
     }
     Ok(output)
@@ -1807,7 +1818,6 @@ fn compare_json_extension_at_paths(
     let right = serialize_canonical_json_value_at_path(right, raw_numbers, right_path, None)?;
     Ok(left.cmp(&right))
 }
-
 
 fn compare_json_envelopes(
     left: &Value,
@@ -1884,10 +1894,8 @@ fn compare_json_context(
         3,
     );
     compare_then(order, || {
-        let scope_order = compare_json_scopes(
-            json_field(left, "scope")?,
-            json_field(right, "scope")?,
-        )?;
+        let scope_order =
+            compare_json_scopes(json_field(left, "scope")?, json_field(right, "scope")?)?;
         let left_scope_path = finding_component_path(left_path, &["scope"]);
         let right_scope_path = finding_component_path(right_path, &["scope"]);
         let scope_order = compare_then(scope_order, || {
@@ -2258,7 +2266,10 @@ fn finding_coverage_is_complete(
             Ok(key) => key,
             Err(_) => return false,
         },
-        None => match indexes.finding_links.get(&(source.clone(), subject.clone())) {
+        None => match indexes
+            .finding_links
+            .get(&(source.clone(), subject.clone()))
+        {
             Some((key, false)) => key.clone(),
             _ => return false,
         },
@@ -2271,11 +2282,17 @@ fn finding_coverage_is_complete(
     };
     if subject != key.id.as_str().as_bytes()
         || !finding_resource_account_matches(finding, resource_key)
-        || !indexes.source_links.contains(&(key.clone(), source.clone()))
+        || !indexes
+            .source_links
+            .contains(&(key.clone(), source.clone()))
     {
         return false;
     }
-    resource.get("evidence_source").and_then(json_bytes).as_ref() == Some(&source)
+    resource
+        .get("evidence_source")
+        .and_then(json_bytes)
+        .as_ref()
+        == Some(&source)
         && (!require_observed || resource.get("observed").and_then(Value::as_bool) == Some(true))
         && resource.get("eligibility")
             == finding
@@ -2391,7 +2408,7 @@ fn coverage_is_complete(
     )
 }
 
- type SourceLinkIndex = HashSet<(ResourceKey, Vec<u8>)>;
+type SourceLinkIndex = HashSet<(ResourceKey, Vec<u8>)>;
 type FindingLinkIndex = HashMap<(Vec<u8>, Vec<u8>), (ResourceKey, bool)>;
 
 struct CoverageIndexes<'a> {
@@ -2426,9 +2443,7 @@ fn validate_coverage_rows<'a>(
     })
 }
 
-fn index_resources(
-    resources: &[Value],
-) -> Result<HashMap<ResourceKey, &Value>, JsonError> {
+fn index_resources(resources: &[Value]) -> Result<HashMap<ResourceKey, &Value>, JsonError> {
     let mut index = HashMap::with_capacity(resources.len());
     for resource in resources {
         let value = resource
@@ -2441,7 +2456,6 @@ fn index_resources(
     }
     Ok(index)
 }
-
 
 fn index_source_links(
     source_links: &[Value],
@@ -2497,11 +2511,8 @@ fn validate_scope_parents<'a>(
     let mut unique = HashSet::with_capacity(scopes.len());
     let mut incomplete = Vec::new();
     for scope in scopes {
-        let scope_key = parse_scope_key(
-            scope
-                .get("scope")
-                .ok_or(JsonError::InvalidField("scope"))?,
-        )?;
+        let scope_key =
+            parse_scope_key(scope.get("scope").ok_or(JsonError::InvalidField("scope"))?)?;
         if !unique.insert(scope_key.clone()) {
             return Err(JsonError::InvalidField("scopes"));
         }
@@ -2536,17 +2547,10 @@ fn validate_scope_parent(
     }
 }
 
-fn validate_scope_explanations(
-    scopes: &[&Value],
-    explanations: &[Value],
-) -> Result<(), JsonError> {
+fn validate_scope_explanations(scopes: &[&Value], explanations: &[Value]) -> Result<(), JsonError> {
     let mut expected = HashSet::with_capacity(explanations.len());
     for scope in scopes {
-        let key = parse_scope_key(
-            scope
-                .get("scope")
-                .ok_or(JsonError::InvalidField("scope"))?,
-        )?;
+        let key = parse_scope_key(scope.get("scope").ok_or(JsonError::InvalidField("scope"))?)?;
         let outcome = scope
             .get("outcome")
             .and_then(Value::as_str)
@@ -2641,9 +2645,7 @@ fn resource_denominator_counts(
     coverage: &Map<String, Value>,
     field: &'static str,
 ) -> Result<Option<(u64, u64)>, JsonError> {
-    let value = coverage
-        .get(field)
-        .ok_or(JsonError::InvalidField(field))?;
+    let value = coverage.get(field).ok_or(JsonError::InvalidField(field))?;
     if value.is_null() {
         return Ok(None);
     }

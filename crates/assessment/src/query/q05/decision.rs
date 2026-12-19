@@ -108,18 +108,29 @@ pub(super) fn period_byte_equal(left: u8, right: u8) -> bool {
             || (month_tens == 49 && 48 <= month_ones && month_ones <= 50))),
 ))]
 pub(super) fn valid_period_core(year_nonzero: bool, month_tens: u8, month_ones: u8) -> bool {
-    year_nonzero && matches!(
-        (month_tens, month_ones),
-        (b'0', b'1') | (b'0', b'2') | (b'0', b'3') | (b'0', b'4')
-            | (b'0', b'5') | (b'0', b'6') | (b'0', b'7') | (b'0', b'8')
-            | (b'0', b'9') | (b'1', b'0') | (b'1', b'1') | (b'1', b'2')
-    )
+    year_nonzero
+        && matches!(
+            (month_tens, month_ones),
+            (b'0', b'1')
+                | (b'0', b'2')
+                | (b'0', b'3')
+                | (b'0', b'4')
+                | (b'0', b'5')
+                | (b'0', b'6')
+                | (b'0', b'7')
+                | (b'0', b'8')
+                | (b'0', b'9')
+                | (b'1', b'0')
+                | (b'1', b'1')
+                | (b'1', b'2')
+        )
 }
-
 
 #[cfg(test)]
 mod tests {
-    use super::{CostRoute, OwnerRoute, cost_route, owner_route, period_selected, valid_period_core};
+    use super::{
+        CostRoute, OwnerRoute, cost_route, owner_route, period_selected, valid_period_core,
+    };
 
     #[test]
     fn routes_preserve_period_and_join_cardinality() {

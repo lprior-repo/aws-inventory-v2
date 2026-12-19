@@ -2135,29 +2135,28 @@ fn equal_time_absences_merge_after_gross_conflict_in_both_orders() -> TestResult
 
 #[test]
 fn retained_cutoff_absence_survives_conflicting_scope_loss_in_both_orders() -> TestResult {
-    let scoped_observation =
-        |source: &'static [u8],
-         scope: &'static [u8],
-         observed_at_ms,
-         coverage_class,
-         reason_code,
-         confidence_permille,
-         amount_basis| {
-            Ok::<ObservationInput<'static>, FactError>(ObservationInput {
-                rule_id: RULE,
-                rule_version: VERSION,
-                subject_key: SUBJECT,
-                evidence_source: source,
-                evidence_reference: evidence_reference(source),
-                period: 7,
-                context: EvidenceContext::known(Eligibility::Eligible, scope)?,
-                coverage_class,
-                reason_code,
-                observed_at_ms,
-                confidence_permille,
-                amount_basis,
-            })
-        };
+    let scoped_observation = |source: &'static [u8],
+                              scope: &'static [u8],
+                              observed_at_ms,
+                              coverage_class,
+                              reason_code,
+                              confidence_permille,
+                              amount_basis| {
+        Ok::<ObservationInput<'static>, FactError>(ObservationInput {
+            rule_id: RULE,
+            rule_version: VERSION,
+            subject_key: SUBJECT,
+            evidence_source: source,
+            evidence_reference: evidence_reference(source),
+            period: 7,
+            context: EvidenceContext::known(Eligibility::Eligible, scope)?,
+            coverage_class,
+            reason_code,
+            observed_at_ms,
+            confidence_permille,
+            amount_basis,
+        })
+    };
     let scope_a = EvidenceContext::known(Eligibility::Eligible, b"aws/account-a")?;
     let initial = ObservationInput {
         period: 7,
@@ -2286,7 +2285,11 @@ fn retained_cutoff_absence_survives_conflicting_scope_loss_in_both_orders() -> T
                 Some(&adjacent_snapshot),
                 "scope conflict preserves the adjacent finding",
             )?;
-            eq(retained.observation_key(), key, "conflict preserves identity")?;
+            eq(
+                retained.observation_key(),
+                key,
+                "conflict preserves identity",
+            )?;
             eq(retained.period(), 7, "conflict preserves period")?;
             eq(
                 retained.stable_id().as_bytes(),

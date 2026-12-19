@@ -109,8 +109,14 @@ fn supported_kinds_reject_invalid_february_dates_after_success() {
         case == 3 && rejected_date,
         "February 30 rejected even in a leap year"
     );
-    kani::cover!(case == 0 && result.is_ok(), "day before leap day is admitted");
-    kani::cover!(case == 1 && result.is_ok(), "common-century February 28 is admitted");
+    kani::cover!(
+        case == 0 && result.is_ok(),
+        "day before leap day is admitted"
+    );
+    kani::cover!(
+        case == 1 && result.is_ok(),
+        "common-century February 28 is admitted"
+    );
 }
 
 #[kani::proof]
@@ -133,18 +139,36 @@ fn symbolic_date_component_mutations_round_trip_through_time_adapter() {
     }
 
     let admitted = observed.is_some();
-    kani::cover!(input == (2032, 4, 5) && admitted, "changed year round-trips");
-    kani::cover!(input == (2031, 5, 5) && admitted, "changed month round-trips");
+    kani::cover!(
+        input == (2032, 4, 5) && admitted,
+        "changed year round-trips"
+    );
+    kani::cover!(
+        input == (2031, 5, 5) && admitted,
+        "changed month round-trips"
+    );
     kani::cover!(input == (2031, 4, 6) && admitted, "changed day round-trips");
     kani::cover!(
         input == (10_000, 4, 5) && !admitted,
         "out-of-range year is rejected"
     );
-    kani::cover!(input == (2031, 0, 5) && !admitted, "invalid month is rejected");
-    kani::cover!(input == (2031, 4, 0) && !admitted, "invalid day is rejected");
+    kani::cover!(
+        input == (2031, 0, 5) && !admitted,
+        "invalid month is rejected"
+    );
+    kani::cover!(
+        input == (2031, 4, 0) && !admitted,
+        "invalid day is rejected"
+    );
     kani::cover!(input == (2031, 4, 31) && !admitted, "April has no day 31");
-    kani::cover!(input == (2000, 2, 29) && admitted, "leap century is admitted");
-    kani::cover!(input == (2100, 2, 29) && !admitted, "common century is rejected");
+    kani::cover!(
+        input == (2000, 2, 29) && admitted,
+        "leap century is admitted"
+    );
+    kani::cover!(
+        input == (2100, 2, 29) && !admitted,
+        "common century is rejected"
+    );
 
     let leap_day = super::observe_time_date((2000, 2, 29));
     assert!(matches!(leap_day, Some((date, components))
@@ -858,12 +882,21 @@ fn public_parser_preserves_custom_sqlserver_cevs_and_rejects_malformed_suffix_af
         if is_sqlserver_standard_milestone(value, &second_row, expected_date));
     assert!(first_is_exact);
     assert!(second_is_exact);
-    kani::cover!(first_is_exact, "custom SQL Server accepts the 15.x CEV exactly");
-    kani::cover!(second_is_exact, "custom SQL Server accepts the 16.x CEV exactly");
+    kani::cover!(
+        first_is_exact,
+        "custom SQL Server accepts the 15.x CEV exactly"
+    );
+    kani::cover!(
+        second_is_exact,
+        "custom SQL Server accepts the 16.x CEV exactly"
+    );
     let distinct_versions = matches!((&first, &second), (Ok(first), Ok(second))
         if first.version() != second.version() && first != second);
     assert!(distinct_versions);
-    kani::cover!(distinct_versions, "custom SQL Server CEV keys remain distinct");
+    kani::cover!(
+        distinct_versions,
+        "custom SQL Server CEV keys remain distinct"
+    );
 
     let malformed = parse_rds_milestone(&RdsCalendarRow {
         version: "16.00.4215.2.my_cev1.",
@@ -883,7 +916,10 @@ fn public_parser_preserves_custom_sqlserver_cevs_and_rejects_malformed_suffix_af
         Err(LifecycleInputError::InvalidEngineVersion)
     );
     assert!(standard_engine_rejects_cev);
-    kani::cover!(standard_engine_rejects_cev, "CEV suffix is custom-engine scoped");
+    kani::cover!(
+        standard_engine_rejects_cev,
+        "CEV suffix is custom-engine scoped"
+    );
     assert!(matches!(&second, Ok(value)
         if is_sqlserver_standard_milestone(value, &second_row, expected_date)));
 }
@@ -919,7 +955,10 @@ fn public_parser_preserves_documented_sqlserver_dev_ee_cev_across_adjacent_engin
     let documented_is_exact = matches!(&documented, Ok(value)
         if is_sqlserver_standard_milestone(value, &documented_row, expected_date));
     assert!(documented_is_exact);
-    kani::cover!(documented_is_exact, "documented SQL Server Developer EE CEV is preserved");
+    kani::cover!(
+        documented_is_exact,
+        "documented SQL Server Developer EE CEV is preserved"
+    );
 
     let custom_prefix_row = RdsCalendarRow {
         engine: "custom-sqlserver-dev",
@@ -930,7 +969,10 @@ fn public_parser_preserves_documented_sqlserver_dev_ee_cev_across_adjacent_engin
     let custom_prefix_is_exact = matches!(&custom_prefix, Ok(value)
         if is_sqlserver_standard_milestone(value, &custom_prefix_row, expected_date));
     assert!(custom_prefix_is_exact);
-    kani::cover!(custom_prefix_is_exact, "adjacent custom Developer prefix preserves the CEV");
+    kani::cover!(
+        custom_prefix_is_exact,
+        "adjacent custom Developer prefix preserves the CEV"
+    );
 
     let tagged_dev_row = RdsCalendarRow {
         version: SQLSERVER_DEV_EE_TAGGED_VERSION_OVER_CEV_LIMIT,
@@ -941,7 +983,10 @@ fn public_parser_preserves_documented_sqlserver_dev_ee_cev_across_adjacent_engin
     let tagged_dev_is_exact = matches!(&tagged_dev, Ok(value)
         if is_sqlserver_standard_milestone(value, &tagged_dev_row, expected_date));
     assert!(tagged_dev_is_exact);
-    kani::cover!(tagged_dev_is_exact, "Developer EE preserves a 51-byte tagged version");
+    kani::cover!(
+        tagged_dev_is_exact,
+        "Developer EE preserves a 51-byte tagged version"
+    );
 
     let tagged_standard_row = RdsCalendarRow {
         engine: "sqlserver-ee",
@@ -952,17 +997,25 @@ fn public_parser_preserves_documented_sqlserver_dev_ee_cev_across_adjacent_engin
     let tagged_standard_is_exact = matches!(&tagged_standard, Ok(value)
         if is_sqlserver_standard_milestone(value, &tagged_standard_row, expected_date));
     assert!(tagged_standard_is_exact);
-    kani::cover!(tagged_standard_is_exact, "standard EE preserves the adjacent 51-byte tag");
+    kani::cover!(
+        tagged_standard_is_exact,
+        "standard EE preserves the adjacent 51-byte tag"
+    );
 
     let tagged_custom = parse_rds_milestone(&RdsCalendarRow {
         engine: "custom-sqlserver-dev",
         source_id: "source:custom-sqlserver-dev:16.00.4215.2.v[37 digits]:standard",
         ..tagged_dev_row
     });
-    assert_eq!(tagged_custom, Err(LifecycleInputError::InvalidEngineVersion));
+    assert_eq!(
+        tagged_custom,
+        Err(LifecycleInputError::InvalidEngineVersion)
+    );
     kani::cover!(
-        matches!(tagged_custom, Err(LifecycleInputError::InvalidEngineVersion))
-            && tagged_dev_is_exact
+        matches!(
+            tagged_custom,
+            Err(LifecycleInputError::InvalidEngineVersion)
+        ) && tagged_dev_is_exact
             && custom_prefix_is_exact,
         "custom rejects the over-limit tag after distinct Developer and custom CEV successes"
     );
@@ -971,9 +1024,15 @@ fn public_parser_preserves_documented_sqlserver_dev_ee_cev_across_adjacent_engin
         engine: "sqlserver-ee",
         ..documented_row
     });
-    assert_eq!(standard_prefix, Err(LifecycleInputError::InvalidEngineVersion));
+    assert_eq!(
+        standard_prefix,
+        Err(LifecycleInputError::InvalidEngineVersion)
+    );
     kani::cover!(
-        matches!(standard_prefix, Err(LifecycleInputError::InvalidEngineVersion)),
+        matches!(
+            standard_prefix,
+            Err(LifecycleInputError::InvalidEngineVersion)
+        ),
         "standard SQL Server EE prefix rejects a Developer CEV"
     );
 
@@ -983,8 +1042,7 @@ fn public_parser_preserves_documented_sqlserver_dev_ee_cev_across_adjacent_engin
     });
     assert_eq!(malformed, Err(LifecycleInputError::InvalidEngineVersion));
     kani::cover!(
-        matches!(malformed, Err(LifecycleInputError::InvalidEngineVersion))
-            && documented_is_exact,
+        matches!(malformed, Err(LifecycleInputError::InvalidEngineVersion)) && documented_is_exact,
         "malformed adjacent CEV suffix is rejected after documented success"
     );
     assert!(matches!(&documented, Ok(value)
@@ -1037,7 +1095,10 @@ fn public_parser_preserves_sqlserver_developer_edition_cevs() {
     };
     let row = sqlserver_standard_support_row(developer, version);
     let parsed = parse_rds_milestone(&row);
-    let rejected = parse_rds_milestone(&RdsCalendarRow { engine: ordinary, ..row });
+    let rejected = parse_rds_milestone(&RdsCalendarRow {
+        engine: ordinary,
+        ..row
+    });
     assert_eq!(rejected, Err(LifecycleInputError::InvalidEngineVersion));
     let preserved = is_exact_sqlserver_milestone(&parsed, &row);
     assert!(preserved);
@@ -1158,11 +1219,17 @@ fn public_parser_enforces_custom_sqlserver_cev_version_limit() {
     };
     let row = sqlserver_standard_support_row("custom-sqlserver-ee", at_limit);
     let admitted = parse_rds_milestone(&row);
-    let rejected = parse_rds_milestone(&RdsCalendarRow { version: over_limit, ..row });
+    let rejected = parse_rds_milestone(&RdsCalendarRow {
+        version: over_limit,
+        ..row
+    });
     let exact = is_exact_sqlserver_milestone(&admitted, &row);
     assert!(exact);
     assert_eq!(rejected, Err(LifecycleInputError::InvalidEngineVersion));
-    kani::cover!(exact && rejected.is_err(), "Custom keeps the 50-byte CEV but rejects 51 bytes");
+    kani::cover!(
+        exact && rejected.is_err(),
+        "Custom keeps the 50-byte CEV but rejects 51 bytes"
+    );
 }
 
 const SQLSERVER_TAGGED_VERSION_61_BYTES: &str = concat!(
@@ -1176,7 +1243,8 @@ fn public_parser_keeps_sqlserver_numeric_tags_separate_from_cev_limits() {
     assert_eq!(SQLSERVER_TAGGED_VERSION_61_BYTES.len(), 61);
     let developer_se: bool = kani::any();
     let (developer, ordinary) = sqlserver_edition_pair(developer_se);
-    let developer_row = sqlserver_standard_support_row(developer, SQLSERVER_TAGGED_VERSION_61_BYTES);
+    let developer_row =
+        sqlserver_standard_support_row(developer, SQLSERVER_TAGGED_VERSION_61_BYTES);
     let ordinary_row = RdsCalendarRow {
         engine: ordinary,
         ..developer_row
@@ -1229,7 +1297,10 @@ fn public_parser_enforces_calendar_length_cap_on_sqlserver_numeric_tag() {
     let exact = is_exact_sqlserver_milestone(&admitted, &row);
     assert!(exact);
     assert_eq!(rejected, Err(LifecycleInputError::InvalidEngineVersion));
-    kani::cover!(exact && rejected.is_err(), "numeric tag reaches 256 bytes but not 257");
+    kani::cover!(
+        exact && rejected.is_err(),
+        "numeric tag reaches 256 bytes but not 257"
+    );
 }
 
 const ORACLE_CEV_VERSION_AT_LIMIT: &str = concat!(
@@ -1315,8 +1386,14 @@ fn public_parser_accepts_custom_oracle_cevs_and_preserves_numeric_ru() {
     assert!(custom_numeric_is_exact);
     assert!(maximum_is_exact);
     kani::cover!(my_cev_is_exact, "custom Oracle accepts 19.my_cev1 exactly");
-    kani::cover!(cdb_cev_is_exact, "custom Oracle CDB accepts 19.cdb_cev1 exactly");
-    kani::cover!(custom_numeric_is_exact, "custom Oracle accepts 19.0.0 exactly");
+    kani::cover!(
+        cdb_cev_is_exact,
+        "custom Oracle CDB accepts 19.cdb_cev1 exactly"
+    );
+    kani::cover!(
+        custom_numeric_is_exact,
+        "custom Oracle accepts 19.0.0 exactly"
+    );
     kani::cover!(maximum_is_exact, "custom Oracle accepts a 50-byte CEV");
 
     let standard_oracle_rejects_my_cev = oracle_cev_is_rejected(&RdsCalendarRow {
@@ -1364,7 +1441,10 @@ fn public_parser_accepts_custom_oracle_cevs_and_preserves_numeric_ru() {
             && value.extended_support_end() == Some(expected_extended_date)
             && value.source_id() == numeric_ru_row.source_id);
     assert!(numeric_ru_is_exact);
-    kani::cover!(numeric_ru_is_exact, "numeric Oracle RU release remains accepted exactly");
+    kani::cover!(
+        numeric_ru_is_exact,
+        "numeric Oracle RU release remains accepted exactly"
+    );
 }
 
 #[kani::proof]
@@ -1388,7 +1468,10 @@ fn public_parser_rejects_malformed_custom_oracle_cevs_after_success() {
     let valid_is_exact = matches!(&valid, Ok(value)
         if is_oracle_cev_standard_milestone(value, &valid_row, expected_date));
     assert!(valid_is_exact);
-    kani::cover!(valid_is_exact, "valid custom Oracle CEV precedes malformed keys");
+    kani::cover!(
+        valid_is_exact,
+        "valid custom Oracle CEV precedes malformed keys"
+    );
 
     let consecutive_periods = oracle_cev_is_rejected(&RdsCalendarRow {
         version: "19..cdb_cev1",
@@ -1420,13 +1503,22 @@ fn public_parser_rejects_malformed_custom_oracle_cevs_after_success() {
     assert!(uppercase_custom_string);
     assert!(oversized_custom_string);
     assert!(customized_string_over_limit);
-    kani::cover!(consecutive_periods, "consecutive Oracle CEV periods are rejected");
-    kani::cover!(empty_custom_string, "empty Oracle CEV customized string is rejected");
+    kani::cover!(
+        consecutive_periods,
+        "consecutive Oracle CEV periods are rejected"
+    );
+    kani::cover!(
+        empty_custom_string,
+        "empty Oracle CEV customized string is rejected"
+    );
     kani::cover!(
         terminal_dot_after_nonempty_custom_string,
         "Oracle CEV with a terminal dot after a nonempty string is rejected"
     );
-    kani::cover!(uppercase_custom_string, "uppercase Oracle CEV characters are rejected");
+    kani::cover!(
+        uppercase_custom_string,
+        "uppercase Oracle CEV characters are rejected"
+    );
     kani::cover!(oversized_custom_string, "a 51-byte Oracle CEV is rejected");
     kani::cover!(
         customized_string_over_limit,
@@ -1634,8 +1726,10 @@ fn public_parser_preserves_adjacent_aurora_mysql_84_keys_and_rejects_neighbors()
     } else {
         (&eight_row, &seven_row)
     };
-    let (Ok(first), Ok(second)) = (parse_rds_milestone(first_row), parse_rds_milestone(second_row))
-    else {
+    let (Ok(first), Ok(second)) = (
+        parse_rds_milestone(first_row),
+        parse_rds_milestone(second_row),
+    ) else {
         assert!(false, "both adjacent Aurora releases must be admitted");
         return;
     };
@@ -1644,8 +1738,14 @@ fn public_parser_preserves_adjacent_aurora_mysql_84_keys_and_rejects_neighbors()
         [(&seven_row, expected_date), (&eight_row, expected_date)],
     );
     assert!(projected);
-    kani::cover!(forward && projected, "forward input publishes both exact Aurora releases");
-    kani::cover!(!forward && projected, "reversed input publishes both exact Aurora releases");
+    kani::cover!(
+        forward && projected,
+        "forward input publishes both exact Aurora releases"
+    );
+    kani::cover!(
+        !forward && projected,
+        "reversed input publishes both exact Aurora releases"
+    );
 
     let bare_revision_one_row = RdsCalendarRow {
         version: "8.4.7.1",
@@ -1661,7 +1761,10 @@ fn public_parser_preserves_adjacent_aurora_mysql_84_keys_and_rejects_neighbors()
         parse_rds_milestone(&bare_revision_one_row),
         parse_rds_milestone(&bare_revision_two_row),
     ) else {
-        assert!(false, "adjacent bare Aurora MySQL revisions must be admitted");
+        assert!(
+            false,
+            "adjacent bare Aurora MySQL revisions must be admitted"
+        );
         return;
     };
     let bare_revision_projection = rds_calendar_projects_exactly(
@@ -1731,12 +1834,27 @@ fn public_parser_preserves_adjacent_aurora_mysql_84_keys_and_rejects_neighbors()
         "zero bare Aurora MySQL revision rejected after exact adjacent entries"
     );
     let (version, error) = match case {
-        0 => ("8.4.mysql_aurora.8.5.7", LifecycleInputError::InvalidEngineVersion),
-        1 => ("8.4.mysql_aurora.8.4.07", LifecycleInputError::InvalidEngineVersion),
-        2 => ("8.4.mysql_aurora.8.4.x", LifecycleInputError::AmbiguousEngineVersion),
-        _ => ("8.4.mysql_aurora.8.4.*", LifecycleInputError::AmbiguousEngineVersion),
+        0 => (
+            "8.4.mysql_aurora.8.5.7",
+            LifecycleInputError::InvalidEngineVersion,
+        ),
+        1 => (
+            "8.4.mysql_aurora.8.4.07",
+            LifecycleInputError::InvalidEngineVersion,
+        ),
+        2 => (
+            "8.4.mysql_aurora.8.4.x",
+            LifecycleInputError::AmbiguousEngineVersion,
+        ),
+        _ => (
+            "8.4.mysql_aurora.8.4.*",
+            LifecycleInputError::AmbiguousEngineVersion,
+        ),
     };
-    let rejected = parse_rds_milestone(&RdsCalendarRow { version, ..seven_row });
+    let rejected = parse_rds_milestone(&RdsCalendarRow {
+        version,
+        ..seven_row
+    });
     assert_eq!(rejected, Err(error));
     assert!(is_exact_rds_milestone(&first, first_row, expected_date));
     assert!(is_exact_rds_milestone(&second, second_row, expected_date));
@@ -2008,10 +2126,22 @@ fn public_parser_classifies_symbolic_ascii_byte_mutations_of_bare_aurora_mysql_2
     let invalid = outcome == Some(Err(LifecycleInputError::InvalidEngineVersion));
     let ambiguous = outcome == Some(Err(LifecycleInputError::AmbiguousEngineVersion));
     kani::cover!(unchanged && accepted, "exact bare 2.12.0.1 accepted");
-    kani::cover!(index == 1 && replacement == b'4' && accepted, "2412.0.1 accepted");
-    kani::cover!(index == 4 && replacement == b'4' && accepted, "2.1240.1 accepted");
-    kani::cover!(index == 7 && replacement == b'2' && invalid, "2.12.0.2 rejected");
-    kani::cover!(index == 5 && replacement == b'x' && ambiguous, "2.12.x.1 ambiguous");
+    kani::cover!(
+        index == 1 && replacement == b'4' && accepted,
+        "2412.0.1 accepted"
+    );
+    kani::cover!(
+        index == 4 && replacement == b'4' && accepted,
+        "2.1240.1 accepted"
+    );
+    kani::cover!(
+        index == 7 && replacement == b'2' && invalid,
+        "2.12.0.2 rejected"
+    );
+    kani::cover!(
+        index == 5 && replacement == b'x' && ambiguous,
+        "2.12.x.1 ambiguous"
+    );
 }
 
 #[kani::proof]
@@ -2024,7 +2154,9 @@ fn public_parser_classifies_symbolic_ascii_byte_mutations_of_prefixed_aurora_mys
     let expected = match (index, replacement) {
         _ if unchanged => Ok(()),
         (21, b'0'..=b'9') => Ok(()),
-        (0 | 2 | 17 | 22 | 24, b'x' | b'X' | b'*') => Err(LifecycleInputError::AmbiguousEngineVersion),
+        (0 | 2 | 17 | 22 | 24, b'x' | b'X' | b'*') => {
+            Err(LifecycleInputError::AmbiguousEngineVersion)
+        }
         _ => Err(LifecycleInputError::InvalidEngineVersion),
     };
     let outcome = assert_aurora_mysql_version_change(
@@ -2073,10 +2205,22 @@ fn public_parser_classifies_adjacent_aurora_mysql_21201_versions_after_success()
         version.as_bytes(),
         expected,
     );
-    kani::cover!(case == 1 && outcome == Some(Ok(())), "adjacent prefixed 2.12.0 accepted");
-    kani::cover!(case == 2 && outcome == Some(invalid), "8.0 prefix crossed with 2.12.0.1");
-    kani::cover!(case == 3 && outcome == Some(invalid), "8.4 prefix crossed with 2.12.0.1");
-    kani::cover!(case == 6 && outcome == Some(invalid), "padded hotfix revision rejected");
+    kani::cover!(
+        case == 1 && outcome == Some(Ok(())),
+        "adjacent prefixed 2.12.0 accepted"
+    );
+    kani::cover!(
+        case == 2 && outcome == Some(invalid),
+        "8.0 prefix crossed with 2.12.0.1"
+    );
+    kani::cover!(
+        case == 3 && outcome == Some(invalid),
+        "8.4 prefix crossed with 2.12.0.1"
+    );
+    kani::cover!(
+        case == 6 && outcome == Some(invalid),
+        "padded hotfix revision rejected"
+    );
     kani::cover!(
         case == 7 && outcome == Some(ambiguous),
         "wildcard rejected as ambiguous even on a crossed prefix"
@@ -2395,13 +2539,14 @@ fn public_parser_rejects_unsupported_kinds_after_success_before_invalid_date() {
     };
     let expected_date = (2031, Month::April, 5);
     let Ok(admitted) = parse_rds_milestone(&row) else {
-        assert!(false, "supported row must be admitted before the unsupported kind");
+        assert!(
+            false,
+            "supported row must be admitted before the unsupported kind"
+        );
         return;
     };
-    let published = rds_calendar_projects_exactly(
-        &[LifecycleSignal::Rds(&admitted)],
-        [(&row, expected_date)],
-    );
+    let published =
+        rds_calendar_projects_exactly(&[LifecycleSignal::Rds(&admitted)], [(&row, expected_date)]);
     assert!(published);
 
     let block: bool = kani::any();

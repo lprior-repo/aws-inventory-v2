@@ -85,10 +85,7 @@ pub(super) fn is_aws_custom_resource_type(resource_type: &str) -> bool {
     let Some((module, name)) = qualified_name.split_once(':') else {
         return false;
     };
-    !service.is_empty()
-        && !module.is_empty()
-        && !name.is_empty()
-        && !name.contains(':')
+    !service.is_empty() && !module.is_empty() && !name.is_empty() && !name.contains(':')
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -134,10 +131,7 @@ pub(super) fn aws_resource_type_components(resource_type: &str) -> Option<(&str,
     let rest = resource_type.strip_prefix("aws:")?;
     let (service, qualified_name) = rest.split_once('/')?;
     let (module, name) = qualified_name.split_once(':')?;
-    (!service.is_empty()
-        && !module.is_empty()
-        && !name.is_empty()
-        && !name.contains(':'))
+    (!service.is_empty() && !module.is_empty() && !name.is_empty() && !name.contains(':'))
         .then_some((service, name))
 }
 
@@ -202,7 +196,6 @@ pub(super) fn observe_identity(prior: IdentityObservation) -> IdentityObservatio
         }
     }
 }
-
 
 #[cfg_attr(flux, flux::sig(fn(
     has_exact_candidate: bool,

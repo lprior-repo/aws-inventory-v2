@@ -45,7 +45,6 @@ pub(crate) fn exclusion_overridable(complete: bool, grant_covers: bool) -> bool 
     complete && grant_covers
 }
 
-
 #[cfg_attr(flux, flux::sig(fn(existing_is_map: bool, incoming_is_map: bool) -> bool[existing_is_map && incoming_is_map]))]
 #[cfg_attr(inventory_verus, verus_spec(preserve => ensures
     preserve == (existing_is_map && incoming_is_map),
@@ -164,8 +163,8 @@ pub(crate) fn checked_total_within(current: usize, additional: usize, limit: usi
 #[cfg(kani)]
 mod kani_proofs {
     use super::{
-        admit_facet, checked_total_within, field_update, left_first,
-        preserve_existing, remove_descendants, within_limit, FieldUpdate,
+        FieldUpdate, admit_facet, checked_total_within, field_update, left_first,
+        preserve_existing, remove_descendants, within_limit,
     };
 
     #[kani::proof]
@@ -265,15 +264,24 @@ mod kani_proofs {
         assert_eq!(action == FieldUpdate::Reject, !admitted);
         if !authorized && existing_present && existing_is_map != incoming_is_map {
             assert_eq!(action, FieldUpdate::Reject);
-            kani::cover!(action == FieldUpdate::Reject, "unauthorized map/scalar overwrite is rejected");
+            kani::cover!(
+                action == FieldUpdate::Reject,
+                "unauthorized map/scalar overwrite is rejected"
+            );
         }
         if existing_present && existing_is_map && incoming_is_map && admitted {
             assert_eq!(action, FieldUpdate::PreserveMap);
-            kani::cover!(action == FieldUpdate::PreserveMap, "admitted map detail preserves existing list contributions");
+            kani::cover!(
+                action == FieldUpdate::PreserveMap,
+                "admitted map detail preserves existing list contributions"
+            );
         }
         if action == FieldUpdate::Replace {
             assert!(admitted);
-            kani::cover!(authorized && action == FieldUpdate::Replace, "authorized value replacement");
+            kani::cover!(
+                authorized && action == FieldUpdate::Replace,
+                "authorized value replacement"
+            );
         }
     }
 

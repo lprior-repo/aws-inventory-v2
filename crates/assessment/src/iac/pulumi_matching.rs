@@ -1,4 +1,4 @@
-use crate::maps::graph::{CanonicalGraph, SnapshotCoverage, MAX_GRAPH_NODES};
+use crate::maps::graph::{CanonicalGraph, MAX_GRAPH_NODES, SnapshotCoverage};
 use crate::snapshot::s05::{Endpoint, EvidenceEdge};
 use inventory_core::inventory::{AccountId, Region, ResourceKey};
 use std::collections::{HashMap, HashSet};
@@ -107,7 +107,13 @@ pub fn match_pulumi_export<'declaration, 'inventory, 'scope, 'provider>(
     graph: &CanonicalGraph<'inventory>,
     provider_scopes: &'scope [PulumiProviderScope<'provider>],
 ) -> Result<Vec<PulumiResourceMatch<'declaration, 'inventory>>, PulumiMatchError> {
-    collect_pulumi_matches(export, graph, provider_scopes, graph.nodes().iter().copied(), graph.nodes().len())
+    collect_pulumi_matches(
+        export,
+        graph,
+        provider_scopes,
+        graph.nodes().iter().copied(),
+        graph.nodes().len(),
+    )
 }
 
 pub fn match_pulumi_export_with_candidates<'declaration, 'inventory, 'scope, 'provider>(
@@ -116,7 +122,13 @@ pub fn match_pulumi_export_with_candidates<'declaration, 'inventory, 'scope, 'pr
     candidates: PulumiInventoryCandidates<'inventory>,
     provider_scopes: &'scope [PulumiProviderScope<'provider>],
 ) -> Result<Vec<PulumiResourceMatch<'declaration, 'inventory>>, PulumiMatchError> {
-    collect_pulumi_matches(export, graph, provider_scopes, candidates.rows.iter(), candidates.rows.len())
+    collect_pulumi_matches(
+        export,
+        graph,
+        provider_scopes,
+        candidates.rows.iter(),
+        candidates.rows.len(),
+    )
 }
 
 fn collect_pulumi_matches<'declaration, 'inventory, 'scope, 'provider>(
@@ -193,7 +205,9 @@ fn try_visit_pulumi_matches_from_rows<'declaration, 'inventory, 'scope, 'provide
         return Err(MatchVisitError::Matching(PulumiMatchError::ScopeLimit));
     }
     if export.resources().len() > MAX_MATCH_DECLARATIONS {
-        return Err(MatchVisitError::Matching(PulumiMatchError::DeclarationLimit));
+        return Err(MatchVisitError::Matching(
+            PulumiMatchError::DeclarationLimit,
+        ));
     }
     let scopes = index_provider_scopes(provider_scopes).map_err(MatchVisitError::Matching)?;
     let inventory = index_inventory(graph, inventory_rows, inventory_count)
@@ -271,9 +285,7 @@ fn match_scoped_identity<'declaration, 'inventory, 'data>(
     else {
         return unresolved(declaration, PulumiUnresolvedReason::UnsupportedResourceType);
     };
-    match_scoped_candidate(
-        declaration, id, service, kind_name, scope, graph, inventory,
-    )
+    match_scoped_candidate(declaration, id, service, kind_name, scope, graph, inventory)
 }
 
 fn match_scoped_candidate<'declaration, 'inventory, 'data>(
@@ -437,8 +449,12 @@ fn index_verified_edges<'inventory>(
         let Some(edge) = outcome.edge() else {
             continue;
         };
-        verified_edges.entry(endpoint_identity(edge.from())).or_insert(edge);
-        verified_edges.entry(endpoint_identity(edge.to())).or_insert(edge);
+        verified_edges
+            .entry(endpoint_identity(edge.from()))
+            .or_insert(edge);
+        verified_edges
+            .entry(endpoint_identity(edge.to()))
+            .or_insert(edge);
     }
 }
 
@@ -469,4 +485,3 @@ fn unresolved<'declaration, 'inventory>(
         reason,
     }
 }
-

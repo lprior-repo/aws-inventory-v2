@@ -133,12 +133,9 @@ async fn validate_regional_route_file(
     for (upstream, front) in upstreams.iter().zip(fronts) {
         let line = lines.next().ok_or("regional route row is missing")?;
         let mut fields = line.split('\t');
-        let (Some(region), Some(endpoint), Some(ca), Some(credentials)) = (
-            fields.next(),
-            fields.next(),
-            fields.next(),
-            fields.next(),
-        ) else {
+        let (Some(region), Some(endpoint), Some(ca), Some(credentials)) =
+            (fields.next(), fields.next(), fields.next(), fields.next())
+        else {
             return Err("regional route row has the wrong field count".into());
         };
         if fields.next().is_some()
@@ -163,8 +160,14 @@ async fn regional_collection_traffic(fronts: &[Front]) -> Result<Vec<series::Sam
     if fronts.len() != 2 {
         return Err("regional collection must expose both routes".into());
     }
-    let home_observer = fronts.first().ok_or("home observer missing")?.snapshot_handle();
-    let west_observer = fronts.get(1).ok_or("west observer missing")?.snapshot_handle();
+    let home_observer = fronts
+        .first()
+        .ok_or("home observer missing")?
+        .snapshot_handle();
+    let west_observer = fronts
+        .get(1)
+        .ok_or("west observer missing")?
+        .snapshot_handle();
     let observers = vec![home_observer.clone(), west_observer.clone()];
     let cancel = CancellationToken::new();
     let traffic = async {
@@ -172,7 +175,10 @@ async fn regional_collection_traffic(fronts: &[Front]) -> Result<Vec<series::Sam
         let west = fronts.get(1).ok_or("west route missing")?;
         assert_eq!(within(exchange(home)).await.map_err(text)?, HOME_RESPONSE);
         let throttled = within(exchange(west)).await.map_err(text)?;
-        if !String::from_utf8(throttled).map_err(text)?.contains("ThrottlingException") {
+        if !String::from_utf8(throttled)
+            .map_err(text)?
+            .contains("ThrottlingException")
+        {
             return Err("regional shared quota did not throttle the second request".into());
         }
         tokio::time::advance(Duration::from_secs(1)).await;
@@ -204,11 +210,13 @@ async fn regional_collection_builds_per_region_fronts_with_one_shared_quota() ->
     let home = within(Upstream::start_with_response(
         &directory.path().join("home-upstream"),
         HOME_RESPONSE,
-    )).await?;
+    ))
+    .await?;
     let west = within(Upstream::start_with_response(
         &directory.path().join("west-upstream"),
         WEST_RESPONSE,
-    )).await?;
+    ))
+    .await?;
     let home_credentials = directory.path().join("home-credentials");
     let west_credentials = directory.path().join("west-credentials");
     let home_credential_text =
@@ -238,7 +246,10 @@ async fn regional_collection_builds_per_region_fronts_with_one_shared_quota() ->
     let result = within(collect_regional(
         &upstreams,
         "us-east-1",
-        ProxySpec { latency_ms: 0, rps: 1 },
+        ProxySpec {
+            latency_ms: 0,
+            rps: 1,
+        },
         &work,
         async |fronts, route_file| {
             validate_regional_route_file(fronts, &upstreams_for_operation, route_file).await?;
@@ -250,7 +261,8 @@ async fn regional_collection_builds_per_region_fronts_with_one_shared_quota() ->
             }
             Ok(())
         },
-    )).await;
+    ))
+    .await;
     let home_count = home.count.clone();
     let west_count = west.count.clone();
     let home_stopped = within(home.finish()).await;
@@ -347,7 +359,10 @@ async fn two_live_fronts_share_one_quota_after_one_front_drains() -> TestResult 
     let directory = tempfile::tempdir()?;
     let upstream = within(Upstream::start(&directory.path().join("upstream"))).await?;
     let admission = inventory_harness::proxy::SharedAdmission::new();
-    let spec = ProxySpec { latency_ms: 0, rps: 2 };
+    let spec = ProxySpec {
+        latency_ms: 0,
+        rps: 2,
+    };
     let first = within(Front::start_shared(
         &upstream.endpoint,
         &upstream.ca,
@@ -369,10 +384,8 @@ async fn two_live_fronts_share_one_quota_after_one_front_drains() -> TestResult 
     let observers = vec![first_observer.clone(), second_observer.clone()];
     let cancel = CancellationToken::new();
     let traffic = async {
-        let (first_response, second_response) = tokio::join!(
-            within(exchange(&first)),
-            within(exchange(&second)),
-        );
+        let (first_response, second_response) =
+            tokio::join!(within(exchange(&first)), within(exchange(&second)),);
         assert_eq!(first_response?, RESPONSE);
         assert_eq!(second_response?, RESPONSE);
         let throttled = within(exchange(&second)).await?;
@@ -389,14 +402,8 @@ async fn two_live_fronts_share_one_quota_after_one_front_drains() -> TestResult 
         let second_snapshot = second_observer.snapshot()?;
         assert_eq!(first_snapshot.counters.requests, 1);
         assert_eq!(second_snapshot.counters.requests, 4);
-        assert_eq!(
-            first_snapshot.counters.rate_limited,
-            0,
-        );
-        assert_eq!(
-            second_snapshot.counters.rate_limited,
-            2,
-        );
+        assert_eq!(first_snapshot.counters.rate_limited, 0,);
+        assert_eq!(second_snapshot.counters.rate_limited, 2,);
         Ok::<_, Box<dyn Error>>(())
     };
     let collect = async {
@@ -412,7 +419,10 @@ async fn two_live_fronts_share_one_quota_after_one_front_drains() -> TestResult 
     drained_second?;
     stopped?;
     assert_eq!(samples.first(), Some(&(0, 0, 0)));
-    assert_eq!(samples.last().map(|sample| (sample.1, sample.2)), Some((5, 2)));
+    assert_eq!(
+        samples.last().map(|sample| (sample.1, sample.2)),
+        Some((5, 2))
+    );
     Ok(())
 }
 
@@ -421,21 +431,26 @@ async fn interleaved_two_front_traffic_records_one_shared_quota_window() -> Test
     let directory = tempfile::tempdir()?;
     let upstream = within(Upstream::start(&directory.path().join("upstream"))).await?;
     let admission = inventory_harness::proxy::SharedAdmission::new();
-    let spec = ProxySpec { latency_ms: 0, rps: 4 };
+    let spec = ProxySpec {
+        latency_ms: 0,
+        rps: 4,
+    };
     let east = within(Front::start_shared(
         &upstream.endpoint,
         &upstream.ca,
         spec,
         &directory.path().join("east"),
         admission.clone(),
-    )).await?;
+    ))
+    .await?;
     let west = within(Front::start_shared(
         &upstream.endpoint,
         &upstream.ca,
         spec,
         &directory.path().join("west"),
         admission,
-    )).await?;
+    ))
+    .await?;
     let cancel = CancellationToken::new();
     let traffic = async {
         assert_eq!(within(exchange(&east)).await?, RESPONSE);
@@ -456,10 +471,13 @@ async fn interleaved_two_front_traffic_records_one_shared_quota_window() -> Test
         cancel.cancel();
         result
     };
-    let (result, samples) = tokio::join!(collect, record_all(
-        vec![east.snapshot_handle(), west.snapshot_handle()],
-        cancel.clone(),
-    ));
+    let (result, samples) = tokio::join!(
+        collect,
+        record_all(
+            vec![east.snapshot_handle(), west.snapshot_handle()],
+            cancel.clone(),
+        )
+    );
     let drained_east = within(east.shutdown()).await;
     let drained_west = within(west.shutdown()).await;
     let stopped = within(upstream.finish()).await;
@@ -469,7 +487,10 @@ async fn interleaved_two_front_traffic_records_one_shared_quota_window() -> Test
     drained_west?;
     stopped?;
     assert_eq!(samples.first(), Some(&(0, 0, 0)));
-    assert_eq!(samples.last().map(|sample| (sample.1, sample.2)), Some((7, 2)));
+    assert_eq!(
+        samples.last().map(|sample| (sample.1, sample.2)),
+        Some((7, 2))
+    );
     Ok(())
 }
 

@@ -8,13 +8,13 @@ use inventory_assessment::evidence::view::{
 };
 use inventory_assessment::report::parquet::{
     CURRENT_PARQUET_SCHEMA, ColumnType, MAX_PARQUET_BATCH_ROWS, ParquetPrivateRowsBatch,
-    ParquetResourceMetadata,
-    ParquetRowsAudience, ParquetRowsError, ResourceIdentityMetadata, ResourceLifecycleMetadata,
-    Schema, SchemaError, SchemaFamily, project_private_rows, project_rows_for_audience,
-    project_rows_for_audience_with_resource_metadata,
+    ParquetResourceMetadata, ParquetRowsAudience, ParquetRowsError, ResourceIdentityMetadata,
+    ResourceLifecycleMetadata, Schema, SchemaError, SchemaFamily, project_private_rows,
+    project_rows_for_audience, project_rows_for_audience_with_resource_metadata,
 };
 use inventory_core::inventory::{
-    AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome, ServiceId,
+    AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome,
+    ServiceId,
 };
 use parquet::data_type::{ByteArray, ByteArrayType, FixedLenByteArray, Int32Type};
 use parquet::errors::ParquetError;
@@ -214,7 +214,10 @@ fn assert_parquet_resource_roundtrip(
         if let Some(status) = expected.lifecycle_status() {
             assert_eq!(actual.get_string(6)?, status);
         }
-        assert_eq!(actual.is_null(7)?, expected.lifecycle_observed_at_ms().is_none());
+        assert_eq!(
+            actual.is_null(7)?,
+            expected.lifecycle_observed_at_ms().is_none()
+        );
         if let Some(value) = expected.lifecycle_observed_at_ms() {
             assert_eq!(actual.get_ulong(7)?, value);
         }
@@ -228,7 +231,10 @@ fn assert_parquet_resource_roundtrip(
     Ok(())
 }
 
-fn assert_parquet_finding_rows(rows: &[Row], batch: &ParquetPrivateRowsBatch<'_>) -> Result<(), Box<dyn Error>> {
+fn assert_parquet_finding_rows(
+    rows: &[Row],
+    batch: &ParquetPrivateRowsBatch<'_>,
+) -> Result<(), Box<dyn Error>> {
     assert_eq!(rows.len(), batch.finding_rows().len());
     for (actual, expected) in rows.iter().zip(batch.finding_rows()) {
         assert_eq!(actual.get_string(0)?, expected.resource_account_id());
@@ -240,10 +246,16 @@ fn assert_parquet_finding_rows(rows: &[Row], batch: &ParquetPrivateRowsBatch<'_>
         assert_eq!(actual.get_bytes(6)?.data(), expected.subject_key());
         assert_eq!(actual.get_bytes(7)?.data(), expected.stable_id());
         assert_eq!(actual.get_ulong(8)?, expected.period());
-        assert_eq!(actual.get_string(9)?, coverage_name(expected.coverage_class()));
+        assert_eq!(
+            actual.get_string(9)?,
+            coverage_name(expected.coverage_class())
+        );
         assert_eq!(actual.get_string(10)?, reason_name(expected.reason_code()));
         assert_eq!(actual.get_ushort(11)?, expected.confidence_permille());
-        assert_eq!(actual.get_string(12)?, amount_basis_name(expected.amount_basis()));
+        assert_eq!(
+            actual.get_string(12)?,
+            amount_basis_name(expected.amount_basis())
+        );
         assert_eq!(actual.is_null(13)?, expected.amount_micros().is_none());
         if let Some(value) = expected.amount_micros() {
             assert_eq!(actual.get_ulong(13)?, value);
@@ -258,19 +270,30 @@ fn assert_parquet_finding_rows(rows: &[Row], batch: &ParquetPrivateRowsBatch<'_>
         }
         assert_eq!(actual.get_bytes(16)?.data(), expected.evidence_source());
         assert_eq!(actual.get_ulong(17)?, expected.observed_at_ms());
-        assert_eq!(actual.get_string(18)?, next_action_name(expected.next_action()));
-        assert_eq!(actual.get_string(19)?, expected.section_id());
+        assert_eq!(
+            actual.get_string(18)?,
+            next_action_name(expected.next_action())
+        );
     }
     Ok(())
 }
 
 fn assert_parquet_summary_rows(rows: &[Row]) -> Result<(), Box<dyn Error>> {
     assert_eq!(rows.len(), 2);
-    let unknown = rows.iter().find(|row| row.get_string(0).is_ok_and(|value| value == "unknown")).ok_or("missing serialized unknown summary")?;
+    let unknown = rows
+        .iter()
+        .find(|row| row.get_string(0).is_ok_and(|value| value == "unknown"))
+        .ok_or("missing serialized unknown summary")?;
     for column in 1..7 {
-        assert!(unknown.is_null(column)?, "unknown summary column {column} must stay null");
+        assert!(
+            unknown.is_null(column)?,
+            "unknown summary column {column} must stay null"
+        );
     }
-    let known = rows.iter().find(|row| row.get_string(0).is_ok_and(|value| value == "known")).ok_or("missing serialized known summary")?;
+    let known = rows
+        .iter()
+        .find(|row| row.get_string(0).is_ok_and(|value| value == "known"))
+        .ok_or("missing serialized known summary")?;
     assert_eq!(known.get_uint(1)?, 2);
     assert_eq!(known.get_uint(2)?, 2);
     assert_eq!(known.get_uint(3)?, 0);
@@ -281,9 +304,15 @@ fn assert_parquet_summary_rows(rows: &[Row]) -> Result<(), Box<dyn Error>> {
 }
 fn assert_parquet_coverage_rows(rows: &[Row]) -> Result<(), Box<dyn Error>> {
     assert_eq!(rows.len(), 2);
-    let unknown = rows.iter().find(|row| row.get_string(0).is_ok_and(|value| value == "unknown")).ok_or("missing serialized unknown coverage")?;
+    let unknown = rows
+        .iter()
+        .find(|row| row.get_string(0).is_ok_and(|value| value == "unknown"))
+        .ok_or("missing serialized unknown coverage")?;
     for column in [1, 2, 3, 4, 6, 12, 13] {
-        assert!(unknown.is_null(column)?, "unknown coverage column {column} must stay null");
+        assert!(
+            unknown.is_null(column)?,
+            "unknown coverage column {column} must stay null"
+        );
     }
     assert_eq!(unknown.get_uint(5)?, 1);
     assert_eq!(unknown.get_uint(7)?, 0);
@@ -292,7 +321,10 @@ fn assert_parquet_coverage_rows(rows: &[Row]) -> Result<(), Box<dyn Error>> {
     assert_eq!(unknown.get_uint(10)?, 0);
     assert_eq!(unknown.get_ulong(11)?, 1_735_689_600_001);
 
-    let known = rows.iter().find(|row| row.get_string(0).is_ok_and(|value| value == "known")).ok_or("missing serialized known coverage")?;
+    let known = rows
+        .iter()
+        .find(|row| row.get_string(0).is_ok_and(|value| value == "known"))
+        .ok_or("missing serialized known coverage")?;
     assert_eq!(known.get_uint(1)?, 2);
     assert_eq!(known.get_uint(2)?, 2);
     assert_eq!(known.get_uint(3)?, 0);
@@ -311,13 +343,19 @@ fn assert_parquet_coverage_rows(rows: &[Row]) -> Result<(), Box<dyn Error>> {
 
 fn assert_partial_and_unavailable_coverage_rows(rows: &[Row]) -> Result<(), Box<dyn Error>> {
     assert_eq!(rows.len(), 2);
-    let partial = rows.iter().find(|row| row.get_string(0).is_ok_and(|value| value == "partial")).ok_or("missing serialized partial coverage")?;
+    let partial = rows
+        .iter()
+        .find(|row| row.get_string(0).is_ok_and(|value| value == "partial"))
+        .ok_or("missing serialized partial coverage")?;
     assert_eq!(partial.is_null(1)?, false);
     assert_eq!(partial.get_uint(8)?, 1);
     assert_eq!(partial.get_uint(9)?, 0);
     assert_eq!(partial.get_uint(10)?, 0);
     assert_eq!(partial.get_string(13)?, "partial");
-    let unavailable = rows.iter().find(|row| row.get_string(0).is_ok_and(|value| value == "unavailable")).ok_or("missing serialized unavailable coverage")?;
+    let unavailable = rows
+        .iter()
+        .find(|row| row.get_string(0).is_ok_and(|value| value == "unavailable"))
+        .ok_or("missing serialized unavailable coverage")?;
     assert!(unavailable.is_null(1)?);
     assert!(unavailable.is_null(2)?);
     assert_eq!(unavailable.get_uint(9)?, 1);
@@ -331,20 +369,85 @@ fn assert_resource_rows(
     unknown_key: &ResourceKey,
 ) -> Result<(), Box<dyn Error>> {
     assert_eq!(batch.resource_rows().len(), 3);
-    let first = batch.resource_rows().iter().find(|row| row.resource() == first_key).ok_or("missing first resource")?;
-    assert_eq!((first.section_id(), first.account_id(), first.region(), first.kind(), first.id()), ("known", "123456789012", "us-east-1", "AWS::EC2::Instance", "i-0abc1234"));
-    assert_eq!((first.owner(), first.ownership_status(), first.lifecycle_status(), first.lifecycle_observed_at_ms()), (Some("team-a"), Some("owned"), Some("active"), Some(1_735_689_600_100)));
-    let unknown = batch.resource_rows().iter().find(|row| row.resource() == unknown_key).ok_or("missing unknown resource")?;
-    assert_eq!((unknown.eligibility(), unknown.observed(), unknown.owner(), unknown.lifecycle_status()), (None, false, None, None));
+    let first = batch
+        .resource_rows()
+        .iter()
+        .find(|row| row.resource() == first_key)
+        .ok_or("missing first resource")?;
+    assert_eq!(
+        (
+            first.section_id(),
+            first.account_id(),
+            first.region(),
+            first.kind(),
+            first.id()
+        ),
+        (
+            "known",
+            "123456789012",
+            "us-east-1",
+            "AWS::EC2::Instance",
+            "i-0abc1234"
+        )
+    );
+    assert_eq!(
+        (
+            first.owner(),
+            first.ownership_status(),
+            first.lifecycle_status(),
+            first.lifecycle_observed_at_ms()
+        ),
+        (
+            Some("team-a"),
+            Some("owned"),
+            Some("active"),
+            Some(1_735_689_600_100)
+        )
+    );
+    let unknown = batch
+        .resource_rows()
+        .iter()
+        .find(|row| row.resource() == unknown_key)
+        .ok_or("missing unknown resource")?;
+    assert_eq!(
+        (
+            unknown.eligibility(),
+            unknown.observed(),
+            unknown.owner(),
+            unknown.lifecycle_status()
+        ),
+        (None, false, None, None)
+    );
     Ok(())
 }
 
 fn assert_coverage_rows(batch: &ParquetPrivateRowsBatch<'_>) -> Result<(), Box<dyn Error>> {
     assert_eq!(batch.coverage_rows().len(), 2);
-    let unknown = batch.coverage_rows().iter().find(|row| row.section_id() == "unknown").ok_or("missing unknown coverage")?;
-    assert_eq!((unknown.eligible_resources(), unknown.observed_resources(), unknown.expected_scopes(), unknown.complete(), unknown.status()), (None, None, None, None, None));
+    let unknown = batch
+        .coverage_rows()
+        .iter()
+        .find(|row| row.section_id() == "unknown")
+        .ok_or("missing unknown coverage")?;
+    assert_eq!(
+        (
+            unknown.eligible_resources(),
+            unknown.observed_resources(),
+            unknown.expected_scopes(),
+            unknown.complete(),
+            unknown.status()
+        ),
+        (None, None, None, None, None)
+    );
     assert_eq!(unknown.unknown_resources(), 1);
-    assert_eq!((unknown.complete_scopes(), unknown.partial_scopes(), unknown.unavailable_scopes(), unknown.unknown_scopes()), (0, 0, 0, 0));
+    assert_eq!(
+        (
+            unknown.complete_scopes(),
+            unknown.partial_scopes(),
+            unknown.unavailable_scopes(),
+            unknown.unknown_scopes()
+        ),
+        (0, 0, 0, 0)
+    );
     Ok(())
 }
 
@@ -364,7 +467,12 @@ fn assert_finding_rows(
     assert_eq!(first.coverage_class(), CoverageClass::Fresh);
     assert_eq!(first.reason_code(), ReasonCode::None);
     assert_eq!(first.confidence_permille(), 1000);
-    assert_eq!(first.amount_basis(), AmountBasis::Gross { usd_micros: 125_000_000 });
+    assert_eq!(
+        first.amount_basis(),
+        AmountBasis::Gross {
+            usd_micros: 125_000_000
+        }
+    );
     assert_eq!(first.eligibility(), Some(Eligibility::Eligible));
     let scope = first.scope_id().ok_or("missing finding scope")?;
     assert_eq!(scope.as_bytes(), b"aws/account-a");
@@ -376,7 +484,11 @@ fn assert_finding_rows(
 
 fn assert_summary_rows(batch: &ParquetPrivateRowsBatch<'_>) -> Result<(), Box<dyn Error>> {
     assert_eq!(batch.finding_summaries().len(), 2);
-    let unknown = batch.finding_summaries().iter().find(|row| row.section_id() == "unknown").ok_or("missing unknown summary")?;
+    let unknown = batch
+        .finding_summaries()
+        .iter()
+        .find(|row| row.section_id() == "unknown")
+        .ok_or("missing unknown summary")?;
     assert_eq!(
         (
             unknown.count(),
@@ -396,7 +508,11 @@ fn parquet_message(schema: Schema<'_>, family: &str) -> String {
         .columns()
         .iter()
         .map(|column| {
-            let repetition = if column.is_nullable() { "OPTIONAL" } else { "REQUIRED" };
+            let repetition = if column.is_nullable() {
+                "OPTIONAL"
+            } else {
+                "REQUIRED"
+            };
             let (physical, logical) = match column.data_type() {
                 ColumnType::Utf8 => ("BINARY", " (UTF8)"),
                 ColumnType::Binary => ("BINARY", ""),
@@ -460,11 +576,16 @@ fn write_required_u16<W: Write + Send>(
     group: &mut SerializedRowGroupWriter<'_, W>,
     values: &[u16],
 ) -> Result<(), ParquetError> {
-    let encoded = values.iter().map(|value| i32::from(*value)).collect::<Vec<_>>();
+    let encoded = values
+        .iter()
+        .map(|value| i32::from(*value))
+        .collect::<Vec<_>>();
     let mut column = group
         .next_column()?
         .ok_or_else(|| ParquetError::General("missing integer column".into()))?;
-    column.typed::<Int32Type>().write_batch(&encoded, None, None)?;
+    column
+        .typed::<Int32Type>()
+        .write_batch(&encoded, None, None)?;
     column.close()
 }
 fn write_required_u32<W: Write + Send>(
@@ -478,7 +599,9 @@ fn write_required_u32<W: Write + Send>(
     let mut column = group
         .next_column()?
         .ok_or_else(|| ParquetError::General("missing integer column".into()))?;
-    column.typed::<Int32Type>().write_batch(&encoded, None, None)?;
+    column
+        .typed::<Int32Type>()
+        .write_batch(&encoded, None, None)?;
     column.close()
 }
 
@@ -486,11 +609,16 @@ fn write_required_strings<W: Write + Send>(
     group: &mut SerializedRowGroupWriter<'_, W>,
     values: &[&str],
 ) -> Result<(), ParquetError> {
-    let encoded = values.iter().map(|value| ByteArray::from(*value)).collect::<Vec<_>>();
+    let encoded = values
+        .iter()
+        .map(|value| ByteArray::from(*value))
+        .collect::<Vec<_>>();
     let mut column = group
         .next_column()?
         .ok_or_else(|| ParquetError::General("missing string column".into()))?;
-    column.typed::<ByteArrayType>().write_batch(&encoded, None, None)?;
+    column
+        .typed::<ByteArrayType>()
+        .write_batch(&encoded, None, None)?;
     column.close()
 }
 
@@ -540,11 +668,16 @@ fn write_required_bytes<W: Write + Send>(
     group: &mut SerializedRowGroupWriter<'_, W>,
     values: &[&[u8]],
 ) -> Result<(), ParquetError> {
-    let encoded = values.iter().map(|value| ByteArray::from(*value)).collect::<Vec<_>>();
+    let encoded = values
+        .iter()
+        .map(|value| ByteArray::from(*value))
+        .collect::<Vec<_>>();
     let mut column = group
         .next_column()?
         .ok_or_else(|| ParquetError::General("missing binary column".into()))?;
-    column.typed::<ByteArrayType>().write_batch(&encoded, None, None)?;
+    column
+        .typed::<ByteArrayType>()
+        .write_batch(&encoded, None, None)?;
     column.close()
 }
 
@@ -607,9 +740,11 @@ fn write_optional_bools<W: Write + Send>(
     let mut column = group
         .next_column()?
         .ok_or_else(|| ParquetError::General("missing boolean column".into()))?;
-    column
-        .typed::<parquet::data_type::BoolType>()
-        .write_batch(&encoded, Some(&definitions), None)?;
+    column.typed::<parquet::data_type::BoolType>().write_batch(
+        &encoded,
+        Some(&definitions),
+        None,
+    )?;
     column.close()
 }
 
@@ -618,26 +753,127 @@ fn write_finding_columns(
     batch: &ParquetPrivateRowsBatch<'_>,
 ) -> Result<(), ParquetError> {
     let rows = batch.finding_rows();
-    write_optional_strings(group, &rows.iter().map(|row| Some(row.resource_account_id())).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| Some(row.resource_region())).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| Some(row.resource_kind())).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| Some(row.resource_id())).collect::<Vec<_>>())?;
-    write_required_bytes(group, &rows.iter().map(|row| row.rule_id()).collect::<Vec<_>>())?;
-    write_required_bytes(group, &rows.iter().map(|row| row.rule_version()).collect::<Vec<_>>())?;
-    write_required_bytes(group, &rows.iter().map(|row| row.subject_key()).collect::<Vec<_>>())?;
-    write_required_fixed32(group, &rows.iter().map(|row| row.stable_id()).collect::<Vec<_>>())?;
-    write_required_u64(group, &rows.iter().map(|row| row.period()).collect::<Vec<_>>())?;
-    write_required_strings(group, &rows.iter().map(|row| coverage_name(row.coverage_class())).collect::<Vec<_>>())?;
-    write_required_strings(group, &rows.iter().map(|row| reason_name(row.reason_code())).collect::<Vec<_>>())?;
-    write_required_u16(group, &rows.iter().map(|row| row.confidence_permille()).collect::<Vec<_>>())?;
-    write_required_strings(group, &rows.iter().map(|row| amount_basis_name(row.amount_basis())).collect::<Vec<_>>())?;
-    write_optional_u64(group, &rows.iter().map(|row| row.amount_micros()).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| row.eligibility().map(eligibility_name)).collect::<Vec<_>>())?;
-    write_optional_bytes(group, &rows.iter().map(|row| row.scope_id().map(|scope| scope.as_bytes().to_vec())).collect::<Vec<_>>())?;
-    write_required_bytes(group, &rows.iter().map(|row| row.evidence_source()).collect::<Vec<_>>())?;
-    write_required_u64(group, &rows.iter().map(|row| row.observed_at_ms()).collect::<Vec<_>>())?;
-    write_required_strings(group, &rows.iter().map(|row| next_action_name(row.next_action())).collect::<Vec<_>>())?;
-    write_required_strings(group, &rows.iter().map(|row| row.section_id()).collect::<Vec<_>>())
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| Some(row.resource_account_id()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| Some(row.resource_region()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| Some(row.resource_kind()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| Some(row.resource_id()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_bytes(
+        group,
+        &rows.iter().map(|row| row.rule_id()).collect::<Vec<_>>(),
+    )?;
+    write_required_bytes(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.rule_version())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_bytes(
+        group,
+        &rows.iter().map(|row| row.subject_key()).collect::<Vec<_>>(),
+    )?;
+    write_required_fixed32(
+        group,
+        &rows.iter().map(|row| row.stable_id()).collect::<Vec<_>>(),
+    )?;
+    write_required_u64(
+        group,
+        &rows.iter().map(|row| row.period()).collect::<Vec<_>>(),
+    )?;
+    write_required_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| coverage_name(row.coverage_class()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| reason_name(row.reason_code()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_u16(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.confidence_permille())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| amount_basis_name(row.amount_basis()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_u64(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.amount_micros())
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.eligibility().map(eligibility_name))
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_bytes(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.scope_id().map(|scope| scope.as_bytes().to_vec()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_bytes(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.evidence_source())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_u64(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.observed_at_ms())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| next_action_name(row.next_action()))
+            .collect::<Vec<_>>(),
+    )
 }
 
 fn write_finding_summary_columns(
@@ -645,13 +881,43 @@ fn write_finding_summary_columns(
     batch: &ParquetPrivateRowsBatch<'_>,
 ) -> Result<(), ParquetError> {
     let rows = batch.finding_summaries();
-    write_required_strings(group, &rows.iter().map(|row| row.section_id()).collect::<Vec<_>>())?;
-    write_optional_u32(group, &rows.iter().map(|row| row.count()).collect::<Vec<_>>())?;
-    write_optional_u32(group, &rows.iter().map(|row| row.fresh_count()).collect::<Vec<_>>())?;
-    write_optional_u32(group, &rows.iter().map(|row| row.partial_count()).collect::<Vec<_>>())?;
-    write_optional_u32(group, &rows.iter().map(|row| row.stale_count()).collect::<Vec<_>>())?;
-    write_optional_u32(group, &rows.iter().map(|row| row.no_coverage_count()).collect::<Vec<_>>())?;
-    write_optional_u32(group, &rows.iter().map(|row| row.unreadable_count()).collect::<Vec<_>>())
+    write_required_strings(
+        group,
+        &rows.iter().map(|row| row.section_id()).collect::<Vec<_>>(),
+    )?;
+    write_optional_u32(
+        group,
+        &rows.iter().map(|row| row.count()).collect::<Vec<_>>(),
+    )?;
+    write_optional_u32(
+        group,
+        &rows.iter().map(|row| row.fresh_count()).collect::<Vec<_>>(),
+    )?;
+    write_optional_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.partial_count())
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_u32(
+        group,
+        &rows.iter().map(|row| row.stale_count()).collect::<Vec<_>>(),
+    )?;
+    write_optional_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.no_coverage_count())
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.unreadable_count())
+            .collect::<Vec<_>>(),
+    )
 }
 
 fn write_resource_columns(
@@ -659,21 +925,74 @@ fn write_resource_columns(
     batch: &ParquetPrivateRowsBatch<'_>,
 ) -> Result<(), ParquetError> {
     let rows = batch.resource_rows();
-    write_optional_strings(group, &rows.iter().map(|row| Some(row.account_id())).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| Some(row.region())).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| Some(row.kind())).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| Some(row.id())).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| row.owner()).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| row.ownership_status()).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| row.lifecycle_status()).collect::<Vec<_>>())?;
-    write_optional_u64(group, &rows.iter().map(|row| row.lifecycle_observed_at_ms()).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| row.eligibility().map(|value| match value {
-        inventory_assessment::evidence::fact::Eligibility::Eligible => "eligible",
-        inventory_assessment::evidence::fact::Eligibility::DefaultResource => "default",
-        inventory_assessment::evidence::fact::Eligibility::Unknown => "unknown",
-    })).collect::<Vec<_>>())?;
-    write_required_bool(group, &rows.iter().map(|row| row.observed()).collect::<Vec<_>>())?;
-    write_required_strings(group, &rows.iter().map(|row| row.section_id()).collect::<Vec<_>>())
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| Some(row.account_id()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| Some(row.region()))
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows.iter().map(|row| Some(row.kind())).collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows.iter().map(|row| Some(row.id())).collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows.iter().map(|row| row.owner()).collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.ownership_status())
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.lifecycle_status())
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_u64(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.lifecycle_observed_at_ms())
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows
+            .iter()
+            .map(|row| {
+                row.eligibility().map(|value| match value {
+                    inventory_assessment::evidence::fact::Eligibility::Eligible => "eligible",
+                    inventory_assessment::evidence::fact::Eligibility::DefaultResource => "default",
+                    inventory_assessment::evidence::fact::Eligibility::Unknown => "unknown",
+                })
+            })
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_bool(
+        group,
+        &rows.iter().map(|row| row.observed()).collect::<Vec<_>>(),
+    )?;
+    write_required_strings(
+        group,
+        &rows.iter().map(|row| row.section_id()).collect::<Vec<_>>(),
+    )
 }
 
 fn write_coverage_columns(
@@ -681,22 +1000,96 @@ fn write_coverage_columns(
     batch: &ParquetPrivateRowsBatch<'_>,
 ) -> Result<(), ParquetError> {
     let rows = batch.coverage_rows();
-    write_required_strings(group, &rows.iter().map(|row| row.section_id()).collect::<Vec<_>>())?;
-    write_optional_u32(group, &rows.iter().map(|row| row.eligible_resources()).collect::<Vec<_>>())?;
-    write_optional_u32(group, &rows.iter().map(|row| row.observed_resources()).collect::<Vec<_>>())?;
-    write_optional_u32(group, &rows.iter().map(|row| row.default_resources()).collect::<Vec<_>>())?;
-    write_optional_u32(group, &rows.iter().map(|row| row.observed_default_resources()).collect::<Vec<_>>())?;
-    write_required_u32(group, &rows.iter().map(|row| row.unknown_resources()).collect::<Vec<_>>())?;
-    write_optional_u32(group, &rows.iter().map(|row| row.expected_scopes()).collect::<Vec<_>>())?;
-    write_required_u32(group, &rows.iter().map(|row| row.complete_scopes()).collect::<Vec<_>>())?;
-    write_required_u32(group, &rows.iter().map(|row| row.partial_scopes()).collect::<Vec<_>>())?;
-    write_required_u32(group, &rows.iter().map(|row| row.unavailable_scopes()).collect::<Vec<_>>())?;
-    write_required_u32(group, &rows.iter().map(|row| row.unknown_scopes()).collect::<Vec<_>>())?;
-    write_required_u64(group, &rows.iter().map(|row| row.observed_at_ms()).collect::<Vec<_>>())?;
-    write_optional_bools(group, &rows.iter().map(|row| row.complete()).collect::<Vec<_>>())?;
-    write_optional_strings(group, &rows.iter().map(|row| row.status()).collect::<Vec<_>>())
+    write_required_strings(
+        group,
+        &rows.iter().map(|row| row.section_id()).collect::<Vec<_>>(),
+    )?;
+    write_optional_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.eligible_resources())
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.observed_resources())
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.default_resources())
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.observed_default_resources())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.unknown_resources())
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.expected_scopes())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.complete_scopes())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.partial_scopes())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.unavailable_scopes())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_u32(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.unknown_scopes())
+            .collect::<Vec<_>>(),
+    )?;
+    write_required_u64(
+        group,
+        &rows
+            .iter()
+            .map(|row| row.observed_at_ms())
+            .collect::<Vec<_>>(),
+    )?;
+    write_optional_bools(
+        group,
+        &rows.iter().map(|row| row.complete()).collect::<Vec<_>>(),
+    )?;
+    write_optional_strings(
+        group,
+        &rows.iter().map(|row| row.status()).collect::<Vec<_>>(),
+    )
 }
-
 
 fn coverage_name(value: CoverageClass) -> &'static str {
     match value {
@@ -751,36 +1144,38 @@ fn next_action_name(value: NextAction) -> &'static str {
     }
 }
 
-fn parquet_resource_rows(
-    batch: &ParquetPrivateRowsBatch<'_>,
-) -> Result<Vec<Row>, Box<dyn Error>> {
-    parquet_rows_from_file(batch.schema(SchemaFamily::Resource), "air14_resource", |group| {
-        write_resource_columns(group, batch)
-    })
+fn parquet_resource_rows(batch: &ParquetPrivateRowsBatch<'_>) -> Result<Vec<Row>, Box<dyn Error>> {
+    parquet_rows_from_file(
+        batch.schema(SchemaFamily::Resource),
+        "air14_resource",
+        |group| write_resource_columns(group, batch),
+    )
 }
 
-fn parquet_finding_rows(
-    batch: &ParquetPrivateRowsBatch<'_>,
-) -> Result<Vec<Row>, Box<dyn Error>> {
-    parquet_rows_from_file(batch.schema(SchemaFamily::Finding), "air14_finding", |group| {
-        write_finding_columns(group, batch)
-    })
+fn parquet_finding_rows(batch: &ParquetPrivateRowsBatch<'_>) -> Result<Vec<Row>, Box<dyn Error>> {
+    parquet_rows_from_file(
+        batch.schema(SchemaFamily::Finding),
+        "air14_finding",
+        |group| write_finding_columns(group, batch),
+    )
 }
 
 fn parquet_finding_summary_rows(
     batch: &ParquetPrivateRowsBatch<'_>,
 ) -> Result<Vec<Row>, Box<dyn Error>> {
-    parquet_rows_from_file(batch.schema(SchemaFamily::FindingSummary), "air14_finding_summary", |group| {
-        write_finding_summary_columns(group, batch)
-    })
+    parquet_rows_from_file(
+        batch.schema(SchemaFamily::FindingSummary),
+        "air14_finding_summary",
+        |group| write_finding_summary_columns(group, batch),
+    )
 }
 
-fn parquet_coverage_rows(
-    batch: &ParquetPrivateRowsBatch<'_>,
-) -> Result<Vec<Row>, Box<dyn Error>> {
-    parquet_rows_from_file(batch.schema(SchemaFamily::Coverage), "air14_coverage", |group| {
-        write_coverage_columns(group, batch)
-    })
+fn parquet_coverage_rows(batch: &ParquetPrivateRowsBatch<'_>) -> Result<Vec<Row>, Box<dyn Error>> {
+    parquet_rows_from_file(
+        batch.schema(SchemaFamily::Coverage),
+        "air14_coverage",
+        |group| write_coverage_columns(group, batch),
+    )
 }
 
 fn parquet_rows_from_file(
@@ -892,7 +1287,9 @@ fn rejected_conversion_after_success_returns_no_batch_and_recovers() -> Result<(
             &invalid,
             ParquetRowsAudience::Private,
         ),
-        Err(ParquetRowsError::Schema(SchemaError::ResourceMetadataMismatch))
+        Err(ParquetRowsError::Schema(
+            SchemaError::ResourceMetadataMismatch
+        ))
     ));
     assert_eq!(accepted.resource_rows().len(), 3);
 
@@ -903,7 +1300,10 @@ fn rejected_conversion_after_success_returns_no_batch_and_recovers() -> Result<(
     )?;
     assert_eq!(recovered.resource_rows().len(), 3);
     assert_eq!(recovered.finding_rows().len(), 2);
-    assert_eq!(recovered.resource_rows().get(1).map(|row| row.id()), Some("i-0def5678"),);
+    assert_eq!(
+        recovered.resource_rows().get(1).map(|row| row.id()),
+        Some("i-0def5678"),
+    );
     assert_parquet_finding_rows(&parquet_finding_rows(&recovered)?, &recovered)?;
     Ok(())
 }
@@ -915,7 +1315,6 @@ fn assert_empty_batch(batch: &ParquetPrivateRowsBatch<'_>) {
     assert!(batch.finding_summaries().is_empty());
     assert!(batch.coverage_rows().is_empty());
 }
-
 
 #[test]
 fn empty_consumer_batch_has_zero_rows_and_stable_schema() -> Result<(), Box<dyn Error>> {

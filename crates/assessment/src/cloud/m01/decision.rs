@@ -81,7 +81,6 @@ pub fn admit_provider_pair(
     }
 }
 
-
 impl std::str::FromStr for CloudProvider {
     type Err = CloudKeyError;
 
@@ -444,7 +443,8 @@ pub(super) fn gcp_location_valid(location: &str) -> bool {
         let Some(byte) = bytes.get(index) else {
             return false;
         };
-        if !((*byte >= b'a' && *byte <= b'z') || (*byte >= b'0' && *byte <= b'9') || *byte == b'-') {
+        if !((*byte >= b'a' && *byte <= b'z') || (*byte >= b'0' && *byte <= b'9') || *byte == b'-')
+        {
             return false;
         }
         index = index.saturating_add(1);

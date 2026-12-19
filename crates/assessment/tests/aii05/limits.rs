@@ -89,11 +89,8 @@ fn provider_and_module_segment_limits_are_enforced() -> Result<(), String> {
     let max_raw =
         format!("provider[\"registry.terraform.io/{max_namespace}/{max_provider}.{max_alias}\"]");
     let max_expected = format!("registry.terraform.io/{max_namespace}/{max_provider}.{max_alias}");
-    let max_provider_length = "provider[\"".len()
-        + "registry.terraform.io/".len()
-        + 3 * 128
-        + "/.".len()
-        + "\"]".len();
+    let max_provider_length =
+        "provider[\"".len() + "registry.terraform.io/".len() + 3 * 128 + "/.".len() + "\"]".len();
     assert_eq!(max_raw.len(), max_provider_length);
     let bytes = encode_state(json!({
         "mode": "managed", "type": "aws_s3_bucket", "name": "b",
@@ -118,20 +115,25 @@ fn provider_and_module_segment_limits_are_enforced() -> Result<(), String> {
     let boundary_raw = format!(
         "provider[\"registry.terraform.io/{boundary_namespace}/{max_provider}.{max_alias}\"]"
     );
-    let boundary_expected = format!(
-        "registry.terraform.io/{boundary_namespace}/{max_provider}.{max_alias}"
-    );
+    let boundary_expected =
+        format!("registry.terraform.io/{boundary_namespace}/{max_provider}.{max_alias}");
     let bytes = encode_state(json!({
         "mode": "managed", "type": "aws_s3_bucket", "name": "b",
         "provider": boundary_raw, "instances": [{"id": "b-1"}],
     }))?;
-    expect_parsed(parse_tf_state(&bytes), single_managed_state(&boundary_expected))?;
+    expect_parsed(
+        parse_tf_state(&bytes),
+        single_managed_state(&boundary_expected),
+    )?;
     let bytes = encode_state(json!({
         "mode": "managed", "type": "aws_s3_bucket", "name": "b",
         "provider": r#"provider["registry.terraform.io/hashicorp/aws"]"#,
         "instances": [{"id": "b-1"}],
     }))?;
-    expect_parsed(parse_tf_state(&bytes), single_managed_state("registry.terraform.io/hashicorp/aws"))?;
+    expect_parsed(
+        parse_tf_state(&bytes),
+        single_managed_state("registry.terraform.io/hashicorp/aws"),
+    )?;
 
     let over_segment = format!(
         "provider[\"registry.terraform.io/{}/{max_provider}\"]",

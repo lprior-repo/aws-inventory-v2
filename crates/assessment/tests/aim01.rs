@@ -7,13 +7,26 @@ use inventory_fleet_core::Partition;
 #[test]
 fn provider_key_namespace_preserves_cloud_identity_dimensions() -> Result<(), CloudKeyError> {
     let id = "same-resource-id";
-    let aws = key_from_parts(Some("aws"), "123456789012", "us-east-1", "AWS::EC2::VPC", id)?;
+    let aws = key_from_parts(
+        Some("aws"),
+        "123456789012",
+        "us-east-1",
+        "AWS::EC2::VPC",
+        id,
+    )?;
     let azure = key_from_parts(
-        Some("azure"), "6f1c2a3e-0000-4000-8000-000000000001", "eastus",
-        "Microsoft.Compute/virtualMachines", id,
+        Some("azure"),
+        "6f1c2a3e-0000-4000-8000-000000000001",
+        "eastus",
+        "Microsoft.Compute/virtualMachines",
+        id,
     )?;
     let gcp = key_from_parts(
-        Some("gcp"), "123456789012", "us-central1", "compute.googleapis.com/Instance", id,
+        Some("gcp"),
+        "123456789012",
+        "us-central1",
+        "compute.googleapis.com/Instance",
+        id,
     )?;
     assert_eq!(aws.provider(), CloudProvider::Aws);
     assert_eq!(azure.provider(), CloudProvider::Azure);
@@ -35,11 +48,18 @@ fn aws_constructor_paths_share_default_global_identity_and_digest() -> Result<()
     let id = "same-resource-id";
     let public = key_from_parts(Some("aws"), scope, "global", kind, id)?;
     let default_partition = CloudResourceKey::from_parts_in_partition(
-        Some("aws"), Partition::Aws, scope, "global", kind, id,
+        Some("aws"),
+        Partition::Aws,
+        scope,
+        "global",
+        kind,
+        id,
     )?;
     let legacy = CloudResourceKey::from_legacy_aws(inventory_core::inventory::ResourceKey {
-        account: inventory_core::inventory::AccountId::parse(scope).map_err(|_| CloudKeyError::Scope)?,
-        region: inventory_core::inventory::Region::parse("global").map_err(|_| CloudKeyError::Location)?,
+        account: inventory_core::inventory::AccountId::parse(scope)
+            .map_err(|_| CloudKeyError::Scope)?,
+        region: inventory_core::inventory::Region::parse("global")
+            .map_err(|_| CloudKeyError::Location)?,
         kind: inventory_core::inventory::Kind::parse(kind).map_err(|_| CloudKeyError::Kind)?,
         id: inventory_core::inventory::ResourceId::parse(id).map_err(|_| CloudKeyError::Id)?,
     });
@@ -50,8 +70,10 @@ fn aws_constructor_paths_share_default_global_identity_and_digest() -> Result<()
     let mut index = CloudResourceIndex::default();
     index.insert_legacy_aws(
         inventory_core::inventory::ResourceKey {
-            account: inventory_core::inventory::AccountId::parse(scope).map_err(|_| CloudKeyError::Scope)?,
-            region: inventory_core::inventory::Region::parse("global").map_err(|_| CloudKeyError::Location)?,
+            account: inventory_core::inventory::AccountId::parse(scope)
+                .map_err(|_| CloudKeyError::Scope)?,
+            region: inventory_core::inventory::Region::parse("global")
+                .map_err(|_| CloudKeyError::Location)?,
             kind: inventory_core::inventory::Kind::parse(kind).map_err(|_| CloudKeyError::Kind)?,
             id: inventory_core::inventory::ResourceId::parse(id).map_err(|_| CloudKeyError::Id)?,
         },
@@ -64,7 +86,12 @@ fn aws_constructor_paths_share_default_global_identity_and_digest() -> Result<()
     );
 
     let china = CloudResourceKey::from_parts_in_partition(
-        Some("aws"), Partition::AwsCn, scope, "global", kind, id,
+        Some("aws"),
+        Partition::AwsCn,
+        scope,
+        "global",
+        kind,
+        id,
     )?;
     assert_ne!(china, legacy);
     assert_ne!(china.digest(), legacy.digest());
@@ -82,13 +109,28 @@ fn public_index_lookup_keeps_aws_global_partitions_distinct() -> Result<(), Clou
     let id = "same-resource-id";
     let keys = [
         CloudResourceKey::from_parts_in_partition(
-            Some("aws"), Partition::Aws, "123456789012", "global", "AWS::EC2::VPC", id,
+            Some("aws"),
+            Partition::Aws,
+            "123456789012",
+            "global",
+            "AWS::EC2::VPC",
+            id,
         )?,
         CloudResourceKey::from_parts_in_partition(
-            Some("aws"), Partition::AwsCn, "123456789012", "global", "AWS::EC2::VPC", id,
+            Some("aws"),
+            Partition::AwsCn,
+            "123456789012",
+            "global",
+            "AWS::EC2::VPC",
+            id,
         )?,
         CloudResourceKey::from_parts_in_partition(
-            Some("aws"), Partition::AwsUsGov, "123456789012", "global", "AWS::EC2::VPC", id,
+            Some("aws"),
+            Partition::AwsUsGov,
+            "123456789012",
+            "global",
+            "AWS::EC2::VPC",
+            id,
         )?,
     ];
     let [aws, china, gov] = keys;
@@ -110,7 +152,12 @@ fn public_index_lookup_keeps_aws_global_partitions_distinct() -> Result<(), Clou
     ] {
         assert_eq!(
             index.get_parts(
-                Some("aws"), partition, "123456789012", "global", "AWS::EC2::VPC", id,
+                Some("aws"),
+                partition,
+                "123456789012",
+                "global",
+                "AWS::EC2::VPC",
+                id,
             )?,
             Some(&expected)
         );
@@ -179,7 +226,10 @@ fn rejected_public_insert_preserves_previous_value() -> Result<(), CloudKeyError
 fn malformed_provider_and_missing_provider_are_publicly_rejected() {
     assert_eq!(decide_provider(None), Err(CloudKeyError::MissingProvider));
     for provider in ["AWS", "", "unknown", " aws"] {
-        assert_eq!(decide_provider(Some(provider)), Err(CloudKeyError::UnknownProvider));
+        assert_eq!(
+            decide_provider(Some(provider)),
+            Err(CloudKeyError::UnknownProvider)
+        );
     }
 }
 

@@ -72,9 +72,12 @@ fn module_provider_name_and_index_do_not_shadow_provider_scope() {
     let state = captured.state();
     assert!(
         state.resources()[0].address() == "module.provider[\"west\"].aws_s3_bucket.bucket"
-            && state.resources()[0].provider() == "module.provider[\"west\"].provider[\"registry.terraform.io/hashicorp/aws\"].regional"
-            && state.resources()[1].address() == "module.network.module.provider[\"east\"].aws_s3_bucket.nested"
-            && state.resources()[1].provider() == "module.network.module.provider[\"east\"].provider[\"registry.opentofu.org/hashicorp/aws\"].regional"
+            && state.resources()[0].provider()
+                == "module.provider[\"west\"].provider[\"registry.terraform.io/hashicorp/aws\"].regional"
+            && state.resources()[1].address()
+                == "module.network.module.provider[\"east\"].aws_s3_bucket.nested"
+            && state.resources()[1].provider()
+                == "module.network.module.provider[\"east\"].provider[\"registry.opentofu.org/hashicorp/aws\"].regional"
     );
     assert!(matches!(
         captured.lookup_resource("module.provider[\"west\"].aws_s3_bucket.bucket"),
@@ -166,19 +169,29 @@ fn provider_aliases_preserve_registry_authority_and_short_inputs() {
         }"#,
     );
     let state = parsed.expect("mixed provider sources parse");
-    assert!(state.resources().iter().map(|resource| {
-        (resource.address().as_str(), resource.provider().as_str(), resource.mode())
-    }).eq([
-        (
-            "aws_s3_bucket.primary",
-            "registry.terraform.io/hashicorp/aws.west",
-            TfMode::Managed,
-        ),
-        (
-            "data.aws_s3_bucket.secondary",
-            "registry.opentofu.org/hashicorp/aws.east",
-            TfMode::DataSource,
-        ),
-        ("aws_s3_bucket.plain", "hashicorp/aws.west", TfMode::Managed),
-    ]));
+    assert!(
+        state
+            .resources()
+            .iter()
+            .map(|resource| {
+                (
+                    resource.address().as_str(),
+                    resource.provider().as_str(),
+                    resource.mode(),
+                )
+            })
+            .eq([
+                (
+                    "aws_s3_bucket.primary",
+                    "registry.terraform.io/hashicorp/aws.west",
+                    TfMode::Managed,
+                ),
+                (
+                    "data.aws_s3_bucket.secondary",
+                    "registry.opentofu.org/hashicorp/aws.east",
+                    TfMode::DataSource,
+                ),
+                ("aws_s3_bucket.plain", "hashicorp/aws.west", TfMode::Managed),
+            ])
+    );
 }

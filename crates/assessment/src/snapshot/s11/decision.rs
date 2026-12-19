@@ -122,10 +122,7 @@ pub(super) fn cursor_wire_bytes(source: u64, edge: u64) -> ([u8; 8], [u8; 8]) {
     decoded.1 == u64_from_wire_bytes_spec(edge),
 ))]
 pub(super) fn cursor_from_wire_bytes(source: [u8; 8], edge: [u8; 8]) -> (u64, u64) {
-    (
-        u64_from_wire_bytes(source),
-        u64_from_wire_bytes(edge),
-    )
+    (u64_from_wire_bytes(source), u64_from_wire_bytes(edge))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -230,7 +227,6 @@ pub(super) fn decode_wire_text_field<'a>(
     Some(WireTextField { length, text })
 }
 
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(frame => ensures
     frame.is_some() == (
@@ -306,8 +302,18 @@ pub(super) fn decode_edge_frame_fields<'a>(
     source: u8,
 ) -> EdgeWireIdentity<'a> {
     edge_wire_identity_from_parts(
-        [fields[0].text(), fields[1].text(), fields[2].text(), fields[3].text()],
-        [fields[4].text(), fields[5].text(), fields[6].text(), fields[7].text()],
+        [
+            fields[0].text(),
+            fields[1].text(),
+            fields[2].text(),
+            fields[3].text(),
+        ],
+        [
+            fields[4].text(),
+            fields[5].text(),
+            fields[6].text(),
+            fields[7].text(),
+        ],
         fields[8].text(),
         source,
     )
@@ -352,7 +358,6 @@ verus! {
     }
 }
 
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {
@@ -372,8 +377,6 @@ pub(super) fn edge_wire_identity_roundtrip<'a>(
 pub(super) fn wire_text_bytes(value: &str) -> &[u8] {
     value.as_bytes()
 }
-
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(fields => ensures
@@ -406,7 +409,6 @@ pub(super) fn edge_wire_text_fields<'a>(
         relation,
     ]
 }
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(identity => ensures
@@ -455,9 +457,7 @@ pub(super) fn edge_wire_identity_from_parts<'a>(
     parts.1@[3]@ == fields@[7]@,
     parts.2@ == fields@[8]@,
 ))]
-pub(super) fn edge_wire_key_fields(
-    fields: [&str; 9],
-) -> ([&str; 4], [&str; 4], &str) {
+pub(super) fn edge_wire_key_fields(fields: [&str; 9]) -> ([&str; 4], [&str; 4], &str) {
     let [
         from_account,
         from_region,
@@ -597,16 +597,10 @@ impl<'a> EdgeWireIdentity<'a> {
                 self.from_kind,
                 self.from_id,
             ],
-            [
-                self.to_account,
-                self.to_region,
-                self.to_kind,
-                self.to_id,
-            ],
+            [self.to_account, self.to_region, self.to_kind, self.to_id],
             self.relation,
         )
     }
-
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -635,21 +629,13 @@ impl<'a> AdmittedStreamRow<'a> {
     pub(super) fn next_state(&self) -> StreamAdmissionState {
         self.next_state
     }
-
-
 }
-
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == stream_cursor_admitted_spec(previous, source, edge),
 ))]
-pub(super) fn stream_cursor_admitted(
-    previous: Option<(u64, u64)>,
-    source: u64,
-    edge: u64,
-) -> bool {
+pub(super) fn stream_cursor_admitted(previous: Option<(u64, u64)>, source: u64, edge: u64) -> bool {
     if source == 0 {
         return false;
     }
@@ -758,13 +744,15 @@ pub(super) fn admit_stream_row<'a>(
     Ok(AdmittedStreamRow {
         next_state: StreamAdmissionState {
             previous: Some((source, edge)),
-            row_count: state.row_count.checked_add(1).ok_or(StreamRowError::RowLimit)?,
+            row_count: state
+                .row_count
+                .checked_add(1)
+                .ok_or(StreamRowError::RowLimit)?,
             frame_bytes,
         },
         identity,
     })
 }
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(consumed => ensures

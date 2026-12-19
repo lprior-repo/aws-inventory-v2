@@ -109,7 +109,9 @@ impl RunningCli {
         let status = self.child.0.try_wait()?;
         let stdout = read_output_snapshot(&self.stdout)?;
         let stderr = read_output_snapshot(&self.stderr)?;
-        Ok(format!("CLI status={status:?}, stdout={stdout:?}, stderr={stderr:?}"))
+        Ok(format!(
+            "CLI status={status:?}, stdout={stdout:?}, stderr={stderr:?}"
+        ))
     }
 }
 

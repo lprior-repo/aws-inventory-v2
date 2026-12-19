@@ -1016,8 +1016,8 @@ mod tests {
     }
 
     #[test]
-    fn comparison_text_says_when_tags_could_not_be_compared_or_show_no_change(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn comparison_text_says_when_tags_could_not_be_compared_or_show_no_change()
+    -> Result<(), Box<dyn std::error::Error>> {
         let row = row_with_id("bucket/a");
         // Tags were never observed, so nothing can be claimed about them.
         let unobserved = comparison_text(Some(&Bookmark::from(&row)), Some(&row));
@@ -1034,11 +1034,9 @@ mod tests {
                 observed_at_ms: 0,
                 last_complete_at_ms: Some(0),
                 sweep_id: "ui-fixture".into(),
-                scope_key: Some(
-                    inventory_core::inventory::page_charge::encode_scope_key(
-                        &ui_fixture_scope()?,
-                    )?,
-                ),
+                scope_key: Some(inventory_core::inventory::page_charge::encode_scope_key(
+                    &ui_fixture_scope()?,
+                )?),
             }),
             ..row.clone()
         };

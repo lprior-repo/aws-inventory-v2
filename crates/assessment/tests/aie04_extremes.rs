@@ -3,8 +3,8 @@ use inventory_assessment::evidence::e04::{
     ResourceInput, ScopeEvidence, SuppressionAllowance, TagEvidence, compile_intake,
 };
 use inventory_core::inventory::{
-    AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome, ServiceId,
-    Tag, TagCoverage, TagObservation,
+    AccountId, Kind, OperationId, Region, ResourceId, ResourceKey, ScopeKey, ScopeOutcome,
+    ServiceId, Tag, TagCoverage, TagObservation,
 };
 
 const UTC_DAY_MS: i64 = 86_400_000;
@@ -83,16 +83,11 @@ fn default_minimum_age_uses_elapsed_time_across_utc_midnight_and_missing_input_s
             .map(|finding| (finding.status, finding.reason)),
         Some((
             FindingStatus::Held,
-            FindingReason::Age(
-                inventory_assessment::evidence::e04::HoldReason::WithinGracePeriod
-            )
+            FindingReason::Age(inventory_assessment::evidence::e04::HoldReason::WithinGracePeriod)
         ))
     );
     assert_eq!(
-        before_threshold.reason_count_by_category(
-            ReasonCategory::Age,
-            "within_grace_period"
-        ),
+        before_threshold.reason_count_by_category(ReasonCategory::Age, "within_grace_period"),
         Some(1)
     );
 
@@ -173,23 +168,15 @@ fn replaying_the_same_suppressed_input_with_mixed_age_policies_recomputes_reason
         expires_at_ms: Some(evaluated_at_ms + 1),
     }];
 
-    let strict = compile_intake(
-        AgePolicy::default(),
-        &[resource],
-        &[],
-        &allowances,
-        &scopes,
-    )
-    .expect("strict-policy intake");
+    let strict = compile_intake(AgePolicy::default(), &[resource], &[], &allowances, &scopes)
+        .expect("strict-policy intake");
     assert_eq!(
         strict
             .finding_for(&key)
             .map(|finding| (finding.status, finding.reason)),
         Some((
             FindingStatus::Held,
-            FindingReason::Age(
-                inventory_assessment::evidence::e04::HoldReason::WithinGracePeriod
-            )
+            FindingReason::Age(inventory_assessment::evidence::e04::HoldReason::WithinGracePeriod)
         ))
     );
     assert_eq!(
@@ -252,10 +239,8 @@ fn replaying_the_same_suppressed_input_with_mixed_age_policies_recomputes_reason
         ))
     );
     assert_eq!(
-        expiry_boundary.reason_count_by_category(
-            ReasonCategory::SuppressionExpiry,
-            "suppression_expired"
-        ),
+        expiry_boundary
+            .reason_count_by_category(ReasonCategory::SuppressionExpiry, "suppression_expired"),
         Some(1)
     );
     assert_eq!(
@@ -263,13 +248,8 @@ fn replaying_the_same_suppressed_input_with_mixed_age_policies_recomputes_reason
         None
     );
 
-    let strict_replay = compile_intake(
-        AgePolicy::default(),
-        &[resource],
-        &[],
-        &allowances,
-        &scopes,
-    )
-    .expect("replayed strict-policy intake");
+    let strict_replay =
+        compile_intake(AgePolicy::default(), &[resource], &[], &allowances, &scopes)
+            .expect("replayed strict-policy intake");
     assert_eq!(strict_replay, strict);
 }

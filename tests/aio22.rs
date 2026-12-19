@@ -1,20 +1,19 @@
 use inventory_assessment::{
     evidence::e03::{
-        self, PageQuery, PageQueryStatus, PageReader, ReadBudget, ReadConsent, ReadNeed, SourceFailure,
-        SourcePage, SourceProvenance,
+        self, PageQuery, PageQueryStatus, PageReader, ReadBudget, ReadConsent, ReadNeed,
+        SourceFailure, SourcePage, SourceProvenance,
     },
     ops::{
         health_change::{HealthEventCategory, HealthEventRecord, HealthEventStatus},
         o22::{
-            fetch_organization_health, OrganizationHealthError, OrganizationHealthOperation,
-            OrganizationHealthQuery, OrganizationHealthStatus, OrganizationHealthUnknownReason,
-            OrganizationHealthValue, ENTITIES_OPERATION, EVENTS_OPERATION,
-            MAX_ORGANIZATION_HEALTH_PAGES,
+            ENTITIES_OPERATION, EVENTS_OPERATION, MAX_ORGANIZATION_HEALTH_PAGES,
+            OrganizationHealthError, OrganizationHealthOperation, OrganizationHealthQuery,
+            OrganizationHealthStatus, OrganizationHealthUnknownReason, OrganizationHealthValue,
+            fetch_organization_health,
         },
     },
     snapshot::s02::{
-        ScopeCoverage, SweepCompletion, SweepIdentity, SweepIdentityInput, SweepMode,
-        SweepSnapshot,
+        ScopeCoverage, SweepCompletion, SweepIdentity, SweepIdentityInput, SweepMode, SweepSnapshot,
     },
 };
 use inventory_core::inventory::{
@@ -104,7 +103,11 @@ fn snapshot_without_operation(operation_name: &str) -> SweepSnapshot {
 }
 
 fn event(status: HealthEventStatus) -> HealthEventRecord {
-    event_with_arn("arn:aws:health:us-east-1::event/EC2/MAINTENANCE/abc", REGION, status)
+    event_with_arn(
+        "arn:aws:health:us-east-1::event/EC2/MAINTENANCE/abc",
+        REGION,
+        status,
+    )
 }
 
 fn event_with_arn(arn: &str, region: &str, status: HealthEventStatus) -> HealthEventRecord {
@@ -130,11 +133,18 @@ fn status_from_byte(value: u8) -> HealthEventStatus {
     }
 }
 
-fn provenance_for_scope(step: usize, source_id: &str, account: &str, region: &str) -> SourceProvenance {
+fn provenance_for_scope(
+    step: usize,
+    source_id: &str,
+    account: &str,
+    region: &str,
+) -> SourceProvenance {
     SourceProvenance {
         source_id: String::from(source_id),
         evidence_id: format!("page-{step}"),
-        observed_at_ms: i64::try_from(step).ok().and_then(|value| value.checked_add(10_000)),
+        observed_at_ms: i64::try_from(step)
+            .ok()
+            .and_then(|value| value.checked_add(10_000)),
         scope_id: format!("{account}/{region}"),
     }
 }
@@ -182,7 +192,10 @@ impl PageReader<OrganizationHealthQuery> for ScriptedReader {
             if max_bytes < 64 {
                 return Err(SourceFailure::Failed);
             }
-            let query = needs.first().map(|need| need.query.clone()).ok_or(SourceFailure::Failed)?;
+            let query = needs
+                .first()
+                .map(|need| need.query.clone())
+                .ok_or(SourceFailure::Failed)?;
             self.operations.push(query.operation());
             if next_token.is_none() {
                 self.expected_token = None;
@@ -193,7 +206,11 @@ impl PageReader<OrganizationHealthQuery> for ScriptedReader {
             let (values, next) = self.pages.pop_front().ok_or(SourceFailure::Failed)??;
             self.expected_token = next.clone();
             Ok(SourcePage {
-                queries: vec![PageQuery { query_index: 0, status: PageQueryStatus::Complete, values }],
+                queries: vec![PageQuery {
+                    query_index: 0,
+                    status: PageQueryStatus::Complete,
+                    values,
+                }],
                 next_token: next,
                 response_bytes: 64,
                 provenance: provenance_for_scope(
@@ -208,7 +225,12 @@ impl PageReader<OrganizationHealthQuery> for ScriptedReader {
 }
 
 fn budget() -> ReadBudget {
-    ReadBudget::new(Duration::from_secs(30), 20_000_000, 256, e03::MAX_RESPONSE_BYTES)
+    ReadBudget::new(
+        Duration::from_secs(30),
+        20_000_000,
+        256,
+        e03::MAX_RESPONSE_BYTES,
+    )
 }
 
 fn page(values: Vec<OrganizationHealthValue>, next: Option<&str>) -> Page {
@@ -222,8 +244,8 @@ fn entity_page(values: Vec<OrganizationHealthValue>, next: Option<&str>) -> Page
 fn paged_empty_entity_chain(limit: usize, continue_after_limit: bool) -> Vec<Page> {
     let mut pages = Vec::new();
     for index in 0..limit {
-        let token = (index + 1 < limit || continue_after_limit)
-            .then(|| format!("cursor-{}", index + 1));
+        let token =
+            (index + 1 < limit || continue_after_limit).then(|| format!("cursor-{}", index + 1));
         pages.push(entity_page(Vec::new(), token.as_deref()));
     }
     pages
@@ -232,10 +254,12 @@ fn paged_empty_entity_chain(limit: usize, continue_after_limit: bool) -> Vec<Pag
 fn paged_event_chain(limit: usize, continue_after_limit: bool) -> Vec<Page> {
     let mut pages = Vec::new();
     for index in 0..limit {
-        let token = (index + 1 < limit || continue_after_limit)
-            .then(|| format!("cursor-{}", index + 1));
+        let token =
+            (index + 1 < limit || continue_after_limit).then(|| format!("cursor-{}", index + 1));
         let values = if index == 0 {
-            vec![OrganizationHealthValue::Event(event(HealthEventStatus::Scheduled))]
+            vec![OrganizationHealthValue::Event(event(
+                HealthEventStatus::Scheduled,
+            ))]
         } else {
             Vec::new()
         };
@@ -296,17 +320,40 @@ fn snapshot_with_region_outcomes() -> SweepSnapshot {
         finished_at: EpochMillis::new(2_000).unwrap(),
         completion: SweepCompletion::Incomplete,
         sweep_id: ResourceId::parse("aio22-region-outcomes").unwrap(),
-    }).unwrap();
+    })
+    .unwrap();
     let coverage = vec![
-        ScopeCoverage::new(account.clone(), east.clone(), service.clone(), OperationId::parse(EVENTS_OPERATION).unwrap(), ScopeOutcome::Complete),
-        ScopeCoverage::new(account.clone(), east.clone(), service.clone(), OperationId::parse(ENTITIES_OPERATION).unwrap(), ScopeOutcome::Complete),
-        ScopeCoverage::new(account.clone(), west.clone(), service.clone(), OperationId::parse(EVENTS_OPERATION).unwrap(), ScopeOutcome::Complete),
-        ScopeCoverage::new(account, west, service, OperationId::parse(ENTITIES_OPERATION).unwrap(), ScopeOutcome::Complete),
+        ScopeCoverage::new(
+            account.clone(),
+            east.clone(),
+            service.clone(),
+            OperationId::parse(EVENTS_OPERATION).unwrap(),
+            ScopeOutcome::Complete,
+        ),
+        ScopeCoverage::new(
+            account.clone(),
+            east.clone(),
+            service.clone(),
+            OperationId::parse(ENTITIES_OPERATION).unwrap(),
+            ScopeOutcome::Complete,
+        ),
+        ScopeCoverage::new(
+            account.clone(),
+            west.clone(),
+            service.clone(),
+            OperationId::parse(EVENTS_OPERATION).unwrap(),
+            ScopeOutcome::Complete,
+        ),
+        ScopeCoverage::new(
+            account,
+            west,
+            service,
+            OperationId::parse(ENTITIES_OPERATION).unwrap(),
+            ScopeOutcome::Complete,
+        ),
     ];
     SweepSnapshot::new(identity, coverage).unwrap()
 }
-
-
 
 #[test]
 fn scope_count_bounds_reject_overflow_and_coverage_excess() {
@@ -322,13 +369,31 @@ fn scope_count_bounds_reject_overflow_and_coverage_excess() {
 #[tokio::test]
 async fn public_fetch_retains_two_pages_and_supersedes_status_before_entity_lookup() {
     let mut reader = ScriptedReader::new([
-        page(vec![OrganizationHealthValue::Event(event(HealthEventStatus::Scheduled))], Some("cursor")),
-        page(vec![
-            OrganizationHealthValue::Event(event(HealthEventStatus::Ongoing)),
-            OrganizationHealthValue::Event(event(HealthEventStatus::Upcoming)),
-        ], None),
-        entity_page(vec![OrganizationHealthValue::Entity(entity("node-1", ACCOUNT, REGION))], Some("cursor")),
-        entity_page(vec![OrganizationHealthValue::Entity(entity("node-1", ACCOUNT, REGION))], None),
+        page(
+            vec![OrganizationHealthValue::Event(event(
+                HealthEventStatus::Scheduled,
+            ))],
+            Some("cursor"),
+        ),
+        page(
+            vec![
+                OrganizationHealthValue::Event(event(HealthEventStatus::Ongoing)),
+                OrganizationHealthValue::Event(event(HealthEventStatus::Upcoming)),
+            ],
+            None,
+        ),
+        entity_page(
+            vec![OrganizationHealthValue::Entity(entity(
+                "node-1", ACCOUNT, REGION,
+            ))],
+            Some("cursor"),
+        ),
+        entity_page(
+            vec![OrganizationHealthValue::Entity(entity(
+                "node-1", ACCOUNT, REGION,
+            ))],
+            None,
+        ),
     ]);
     let result = fetch_organization_health(
         &mut reader,
@@ -340,17 +405,65 @@ async fn public_fetch_retains_two_pages_and_supersedes_status_before_entity_look
     .await
     .unwrap();
     assert_eq!(result.events().len(), 1);
-    assert_eq!(result.events().first().map(|event| event.change().status()), Some(HealthEventStatus::Upcoming));
+    assert_eq!(
+        result.events().first().map(|event| event.change().status()),
+        Some(HealthEventStatus::Upcoming)
+    );
     assert_eq!(reader.operations.len(), 4);
-    let retained_arn = result.events().first().map(|event| event.change().event_arn());
-    assert_eq!(retained_arn, Some("arn:aws:health:us-east-1::event/EC2/MAINTENANCE/abc"));
+    let retained_arn = result
+        .events()
+        .first()
+        .map(|event| event.change().event_arn());
+    assert_eq!(
+        retained_arn,
+        Some("arn:aws:health:us-east-1::event/EC2/MAINTENANCE/abc")
+    );
     assert_eq!(result.pages().len(), 4);
-    assert_eq!(result.pages().iter().filter(|page| page.operation() == OrganizationHealthOperation::Events && page.page_index() < 2).count(), 2);
-    assert_eq!(result.pages().iter().filter(|page| page.operation() == OrganizationHealthOperation::AffectedEntities && page.page_index() < 2).count(), 2);
-    assert_eq!(result.events().first().map(|event| event.entities().len()), Some(1));
-    assert_eq!(result.events().first().and_then(|event| event.entities().first()).map(|key| key.id.as_str()), Some("node-1"));
-    assert_eq!(result.pages().get(1).and_then(|page| page.provenance().observed_at_ms), Some(10_002));
-    assert_eq!(result.scopes().first().map(|scope| scope.status()), Some(OrganizationHealthStatus::EventsObserved));
+    assert_eq!(
+        result
+            .pages()
+            .iter()
+            .filter(
+                |page| page.operation() == OrganizationHealthOperation::Events
+                    && page.page_index() < 2
+            )
+            .count(),
+        2
+    );
+    assert_eq!(
+        result
+            .pages()
+            .iter()
+            .filter(
+                |page| page.operation() == OrganizationHealthOperation::AffectedEntities
+                    && page.page_index() < 2
+            )
+            .count(),
+        2
+    );
+    assert_eq!(
+        result.events().first().map(|event| event.entities().len()),
+        Some(1)
+    );
+    assert_eq!(
+        result
+            .events()
+            .first()
+            .and_then(|event| event.entities().first())
+            .map(|key| key.id.as_str()),
+        Some("node-1")
+    );
+    assert_eq!(
+        result
+            .pages()
+            .get(1)
+            .and_then(|page| page.provenance().observed_at_ms),
+        Some(10_002)
+    );
+    assert_eq!(
+        result.scopes().first().map(|scope| scope.status()),
+        Some(OrganizationHealthStatus::EventsObserved)
+    );
 }
 
 #[tokio::test]
@@ -367,7 +480,14 @@ async fn event_page_count_accepts_exact_limit_and_rejects_overrun_without_public
     )
     .await
     .unwrap();
-    assert_eq!(result.pages().iter().filter(|page| page.operation() == OrganizationHealthOperation::Events).count(), MAX_ORGANIZATION_HEALTH_PAGES);
+    assert_eq!(
+        result
+            .pages()
+            .iter()
+            .filter(|page| page.operation() == OrganizationHealthOperation::Events)
+            .count(),
+        MAX_ORGANIZATION_HEALTH_PAGES
+    );
     assert_eq!(result.events().len(), 1);
 
     let mut pages = paged_event_chain(MAX_ORGANIZATION_HEALTH_PAGES, true);
@@ -383,16 +503,26 @@ async fn event_page_count_accepts_exact_limit_and_rejects_overrun_without_public
     .await
     .unwrap();
     assert!(result.events().is_empty());
-    assert_eq!(result.scopes().first().map(|scope| scope.status()), Some(OrganizationHealthStatus::Unknown(OrganizationHealthUnknownReason::InvalidResponse)));
+    assert_eq!(
+        result.scopes().first().map(|scope| scope.status()),
+        Some(OrganizationHealthStatus::Unknown(
+            OrganizationHealthUnknownReason::InvalidResponse
+        ))
+    );
 }
 
 #[tokio::test]
 async fn entity_page_count_accepts_exact_limit_and_rejects_overrun_without_publication() {
     let mut pages = vec![page(
-        vec![OrganizationHealthValue::Event(event(HealthEventStatus::Scheduled))],
+        vec![OrganizationHealthValue::Event(event(
+            HealthEventStatus::Scheduled,
+        ))],
         None,
     )];
-    pages.extend(paged_empty_entity_chain(MAX_ORGANIZATION_HEALTH_PAGES, false));
+    pages.extend(paged_empty_entity_chain(
+        MAX_ORGANIZATION_HEALTH_PAGES,
+        false,
+    ));
     let mut reader = ScriptedReader::new(pages);
     let result = fetch_organization_health(
         &mut reader,
@@ -404,13 +534,25 @@ async fn entity_page_count_accepts_exact_limit_and_rejects_overrun_without_publi
     .await
     .unwrap();
     assert_eq!(result.events().len(), 1);
-    assert_eq!(result.pages().iter().filter(|page| page.operation() == OrganizationHealthOperation::AffectedEntities).count(), MAX_ORGANIZATION_HEALTH_PAGES);
+    assert_eq!(
+        result
+            .pages()
+            .iter()
+            .filter(|page| page.operation() == OrganizationHealthOperation::AffectedEntities)
+            .count(),
+        MAX_ORGANIZATION_HEALTH_PAGES
+    );
 
     let mut pages = vec![page(
-        vec![OrganizationHealthValue::Event(event(HealthEventStatus::Scheduled))],
+        vec![OrganizationHealthValue::Event(event(
+            HealthEventStatus::Scheduled,
+        ))],
         None,
     )];
-    pages.extend(paged_empty_entity_chain(MAX_ORGANIZATION_HEALTH_PAGES, true));
+    pages.extend(paged_empty_entity_chain(
+        MAX_ORGANIZATION_HEALTH_PAGES,
+        true,
+    ));
     let mut reader = ScriptedReader::new(pages);
     let result = fetch_organization_health(
         &mut reader,
@@ -422,21 +564,56 @@ async fn entity_page_count_accepts_exact_limit_and_rejects_overrun_without_publi
     .await
     .unwrap();
     assert!(result.events().is_empty());
-    assert_eq!(result.scopes().first().map(|scope| scope.status()), Some(OrganizationHealthStatus::Unknown(OrganizationHealthUnknownReason::InvalidResponse)));
+    assert_eq!(
+        result.scopes().first().map(|scope| scope.status()),
+        Some(OrganizationHealthStatus::Unknown(
+            OrganizationHealthUnknownReason::InvalidResponse
+        ))
+    );
 }
 
 #[tokio::test]
 async fn multi_scope_events_keep_scope_and_event_provenance_ordered() {
     let mut reader = ScriptedReader::new([
-        page(vec![
-            OrganizationHealthValue::Event(event_for_region("us-east-1", "two", HealthEventStatus::Scheduled)),
-            OrganizationHealthValue::Event(event_for_region("us-east-1", "two", HealthEventStatus::Ongoing)),
-        ], None),
-        page(vec![
-            OrganizationHealthValue::Event(event_for_region("us-west-2", "three", HealthEventStatus::Upcoming)),
-        ], None),
-        entity_page(vec![OrganizationHealthValue::Entity(entity("east", ACCOUNT, "us-east-1"))], None),
-        entity_page(vec![OrganizationHealthValue::Entity(entity("west", ACCOUNT, "us-west-2"))], None),
+        page(
+            vec![
+                OrganizationHealthValue::Event(event_for_region(
+                    "us-east-1",
+                    "two",
+                    HealthEventStatus::Scheduled,
+                )),
+                OrganizationHealthValue::Event(event_for_region(
+                    "us-east-1",
+                    "two",
+                    HealthEventStatus::Ongoing,
+                )),
+            ],
+            None,
+        ),
+        page(
+            vec![OrganizationHealthValue::Event(event_for_region(
+                "us-west-2",
+                "three",
+                HealthEventStatus::Upcoming,
+            ))],
+            None,
+        ),
+        entity_page(
+            vec![OrganizationHealthValue::Entity(entity(
+                "east",
+                ACCOUNT,
+                "us-east-1",
+            ))],
+            None,
+        ),
+        entity_page(
+            vec![OrganizationHealthValue::Entity(entity(
+                "west",
+                ACCOUNT,
+                "us-west-2",
+            ))],
+            None,
+        ),
     ]);
     let result = fetch_organization_health(
         &mut reader,
@@ -444,36 +621,101 @@ async fn multi_scope_events_keep_scope_and_event_provenance_ordered() {
         ReadConsent::Granted,
         budget(),
         &CancellationToken::new(),
-    ).await.unwrap();
+    )
+    .await
+    .unwrap();
     assert_eq!(result.scopes().len(), 2);
-    assert_eq!(result.scopes().first().map(|scope| scope.status()), Some(OrganizationHealthStatus::EventsObserved));
-    assert_eq!(result.scopes().get(1).map(|scope| scope.status()), Some(OrganizationHealthStatus::EventsObserved));
+    assert_eq!(
+        result.scopes().first().map(|scope| scope.status()),
+        Some(OrganizationHealthStatus::EventsObserved)
+    );
+    assert_eq!(
+        result.scopes().get(1).map(|scope| scope.status()),
+        Some(OrganizationHealthStatus::EventsObserved)
+    );
     assert_eq!(reader.operations.len(), 4);
-    assert_eq!(reader.operations.first(), Some(&OrganizationHealthOperation::Events));
-    assert_eq!(reader.operations.get(1), Some(&OrganizationHealthOperation::Events));
-    assert_eq!(reader.operations.get(2), Some(&OrganizationHealthOperation::AffectedEntities));
-    assert_eq!(reader.operations.get(3), Some(&OrganizationHealthOperation::AffectedEntities));
+    assert_eq!(
+        reader.operations.first(),
+        Some(&OrganizationHealthOperation::Events)
+    );
+    assert_eq!(
+        reader.operations.get(1),
+        Some(&OrganizationHealthOperation::Events)
+    );
+    assert_eq!(
+        reader.operations.get(2),
+        Some(&OrganizationHealthOperation::AffectedEntities)
+    );
+    assert_eq!(
+        reader.operations.get(3),
+        Some(&OrganizationHealthOperation::AffectedEntities)
+    );
     assert_eq!(result.pages().len(), 4);
     assert_eq!(result.events().len(), 2);
-    assert_eq!(result.events().first().map(|event| event.change().event_arn()), Some("arn:aws:health:us-east-1::event/EC2/MAINTENANCE/two"));
-    assert_eq!(result.events().first().and_then(|event| event.entities().first()).map(|key| key.id.as_str()), Some("east"));
-    assert_eq!(result.events().first().map(|event| event.entities().len()), Some(1));
-    assert_eq!(result.events().get(1).map(|event| event.change().event_arn()), Some("arn:aws:health:us-west-2::event/EC2/MAINTENANCE/three"));
-    assert_eq!(result.events().get(1).and_then(|event| event.entities().first()).map(|key| key.id.as_str()), Some("west"));
+    assert_eq!(
+        result
+            .events()
+            .first()
+            .map(|event| event.change().event_arn()),
+        Some("arn:aws:health:us-east-1::event/EC2/MAINTENANCE/two")
+    );
+    assert_eq!(
+        result
+            .events()
+            .first()
+            .and_then(|event| event.entities().first())
+            .map(|key| key.id.as_str()),
+        Some("east")
+    );
+    assert_eq!(
+        result.events().first().map(|event| event.entities().len()),
+        Some(1)
+    );
+    assert_eq!(
+        result
+            .events()
+            .get(1)
+            .map(|event| event.change().event_arn()),
+        Some("arn:aws:health:us-west-2::event/EC2/MAINTENANCE/three")
+    );
+    assert_eq!(
+        result
+            .events()
+            .get(1)
+            .and_then(|event| event.entities().first())
+            .map(|key| key.id.as_str()),
+        Some("west")
+    );
 }
 
 #[tokio::test]
 async fn inaccessible_health_plan_after_success_is_unavailable_and_recovers_cleanly() {
     let mut reader = ScriptedReader::new([
-        page(vec![OrganizationHealthValue::Event(event(HealthEventStatus::Scheduled))], None),
+        page(
+            vec![OrganizationHealthValue::Event(event(
+                HealthEventStatus::Scheduled,
+            ))],
+            None,
+        ),
         page(Vec::new(), None),
-        page(vec![OrganizationHealthValue::Event(event(HealthEventStatus::Upcoming))], None),
+        page(
+            vec![OrganizationHealthValue::Event(event(
+                HealthEventStatus::Upcoming,
+            ))],
+            None,
+        ),
         page(Vec::new(), None),
     ]);
     let cancel = CancellationToken::new();
-    let first = fetch_organization_health(&mut reader, &snapshot(), ReadConsent::Granted, budget(), &cancel)
-        .await
-        .unwrap();
+    let first = fetch_organization_health(
+        &mut reader,
+        &snapshot(),
+        ReadConsent::Granted,
+        budget(),
+        &cancel,
+    )
+    .await
+    .unwrap();
     assert_eq!(first.events().len(), 1);
     let inaccessible = fetch_organization_health(
         &mut reader,
@@ -485,93 +727,238 @@ async fn inaccessible_health_plan_after_success_is_unavailable_and_recovers_clea
     .await
     .unwrap();
     assert!(inaccessible.events().is_empty());
-    assert_eq!(inaccessible.scopes().first().map(|scope| scope.status()), Some(OrganizationHealthStatus::Unknown(OrganizationHealthUnknownReason::Inaccessible)));
+    assert_eq!(
+        inaccessible.scopes().first().map(|scope| scope.status()),
+        Some(OrganizationHealthStatus::Unknown(
+            OrganizationHealthUnknownReason::Inaccessible
+        ))
+    );
     assert_eq!(reader.operations.len(), 2);
-    let recovered = fetch_organization_health(&mut reader, &snapshot(), ReadConsent::Granted, budget(), &cancel)
-        .await
-        .unwrap();
-    assert_eq!(recovered.events().first().map(|event| event.change().status()), Some(HealthEventStatus::Upcoming));
+    let recovered = fetch_organization_health(
+        &mut reader,
+        &snapshot(),
+        ReadConsent::Granted,
+        budget(),
+        &cancel,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        recovered
+            .events()
+            .first()
+            .map(|event| event.change().status()),
+        Some(HealthEventStatus::Upcoming)
+    );
     assert_eq!(reader.operations.len(), 4);
 }
 
 #[tokio::test]
 async fn entity_cursor_failure_discards_event_prefix_and_recovers_on_next_call() {
     let mut reader = ScriptedReader::new([
-        page(vec![OrganizationHealthValue::Event(event(HealthEventStatus::Scheduled))], None),
-        entity_page(vec![OrganizationHealthValue::Entity(entity("node-1", ACCOUNT, REGION))], Some("cursor")),
+        page(
+            vec![OrganizationHealthValue::Event(event(
+                HealthEventStatus::Scheduled,
+            ))],
+            None,
+        ),
+        entity_page(
+            vec![OrganizationHealthValue::Entity(entity(
+                "node-1", ACCOUNT, REGION,
+            ))],
+            Some("cursor"),
+        ),
         Err(SourceFailure::Denied),
-        page(vec![OrganizationHealthValue::Event(event(HealthEventStatus::Upcoming))], None),
+        page(
+            vec![OrganizationHealthValue::Event(event(
+                HealthEventStatus::Upcoming,
+            ))],
+            None,
+        ),
         entity_page(Vec::new(), None),
     ]);
     let cancel = CancellationToken::new();
-    let failed = fetch_organization_health(&mut reader, &snapshot(), ReadConsent::Granted, budget(), &cancel)
-        .await.unwrap();
+    let failed = fetch_organization_health(
+        &mut reader,
+        &snapshot(),
+        ReadConsent::Granted,
+        budget(),
+        &cancel,
+    )
+    .await
+    .unwrap();
     assert!(failed.events().is_empty());
-    assert_eq!(failed.scopes().first().map(|scope| scope.status()), Some(OrganizationHealthStatus::Unknown(OrganizationHealthUnknownReason::Denied)));
-    let recovered = fetch_organization_health(&mut reader, &snapshot(), ReadConsent::Granted, budget(), &cancel)
-        .await.unwrap();
-    assert_eq!(recovered.events().first().map(|event| event.change().status()), Some(HealthEventStatus::Upcoming));
+    assert_eq!(
+        failed.scopes().first().map(|scope| scope.status()),
+        Some(OrganizationHealthStatus::Unknown(
+            OrganizationHealthUnknownReason::Denied
+        ))
+    );
+    let recovered = fetch_organization_health(
+        &mut reader,
+        &snapshot(),
+        ReadConsent::Granted,
+        budget(),
+        &cancel,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        recovered
+            .events()
+            .first()
+            .map(|event| event.change().status()),
+        Some(HealthEventStatus::Upcoming)
+    );
 }
 
 #[tokio::test]
 async fn source_denial_after_success_is_unavailable_and_does_not_republish_stale_events() {
     let mut reader = ScriptedReader::new([
-        page(vec![OrganizationHealthValue::Event(event(HealthEventStatus::Scheduled))], Some("cursor")),
-        page(vec![
-            OrganizationHealthValue::Event(event(HealthEventStatus::Ongoing)),
-            OrganizationHealthValue::Event(event(HealthEventStatus::Upcoming)),
-        ], None),
-        entity_page(vec![OrganizationHealthValue::Entity(entity("node-1", ACCOUNT, REGION))], Some("cursor")),
-        entity_page(vec![OrganizationHealthValue::Entity(entity("node-1", ACCOUNT, REGION))], None),
+        page(
+            vec![OrganizationHealthValue::Event(event(
+                HealthEventStatus::Scheduled,
+            ))],
+            Some("cursor"),
+        ),
+        page(
+            vec![
+                OrganizationHealthValue::Event(event(HealthEventStatus::Ongoing)),
+                OrganizationHealthValue::Event(event(HealthEventStatus::Upcoming)),
+            ],
+            None,
+        ),
+        entity_page(
+            vec![OrganizationHealthValue::Entity(entity(
+                "node-1", ACCOUNT, REGION,
+            ))],
+            Some("cursor"),
+        ),
+        entity_page(
+            vec![OrganizationHealthValue::Entity(entity(
+                "node-1", ACCOUNT, REGION,
+            ))],
+            None,
+        ),
         Err(SourceFailure::Denied),
-        page(vec![OrganizationHealthValue::Event(event(HealthEventStatus::Upcoming))], None),
+        page(
+            vec![OrganizationHealthValue::Event(event(
+                HealthEventStatus::Upcoming,
+            ))],
+            None,
+        ),
         entity_page(Vec::new(), None),
     ]);
     let cancel = CancellationToken::new();
-    let first = fetch_organization_health(&mut reader, &snapshot(), ReadConsent::Granted, budget(), &cancel)
-        .await
-        .unwrap();
+    let first = fetch_organization_health(
+        &mut reader,
+        &snapshot(),
+        ReadConsent::Granted,
+        budget(),
+        &cancel,
+    )
+    .await
+    .unwrap();
     assert_eq!(first.events().len(), 1);
     assert_eq!(first.pages().len(), 4);
-    let denied = fetch_organization_health(&mut reader, &snapshot(), ReadConsent::Granted, budget(), &cancel)
-        .await
-        .unwrap();
+    let denied = fetch_organization_health(
+        &mut reader,
+        &snapshot(),
+        ReadConsent::Granted,
+        budget(),
+        &cancel,
+    )
+    .await
+    .unwrap();
     assert!(denied.events().is_empty());
-    assert_eq!(denied.scopes().first().map(|scope| scope.status()), Some(OrganizationHealthStatus::Unknown(OrganizationHealthUnknownReason::Denied)));
+    assert_eq!(
+        denied.scopes().first().map(|scope| scope.status()),
+        Some(OrganizationHealthStatus::Unknown(
+            OrganizationHealthUnknownReason::Denied
+        ))
+    );
     assert_eq!(reader.operations.len(), 5);
-    let recovered = fetch_organization_health(&mut reader, &snapshot(), ReadConsent::Granted, budget(), &cancel)
-        .await
-        .unwrap();
-    assert_eq!(recovered.events().first().map(|event| event.change().status()), Some(HealthEventStatus::Upcoming));
+    let recovered = fetch_organization_health(
+        &mut reader,
+        &snapshot(),
+        ReadConsent::Granted,
+        budget(),
+        &cancel,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        recovered
+            .events()
+            .first()
+            .map(|event| event.change().status()),
+        Some(HealthEventStatus::Upcoming)
+    );
     assert_eq!(reader.operations.len(), 7);
 }
 
 #[tokio::test]
 async fn cursor_failure_discards_event_prefix_and_recovers_on_next_call() {
     let mut reader = ScriptedReader::new([
-        page(vec![OrganizationHealthValue::Event(event(HealthEventStatus::Scheduled))], Some("cursor")),
+        page(
+            vec![OrganizationHealthValue::Event(event(
+                HealthEventStatus::Scheduled,
+            ))],
+            Some("cursor"),
+        ),
         Err(SourceFailure::Denied),
-        page(vec![OrganizationHealthValue::Event(event(HealthEventStatus::Upcoming))], None),
+        page(
+            vec![OrganizationHealthValue::Event(event(
+                HealthEventStatus::Upcoming,
+            ))],
+            None,
+        ),
         entity_page(Vec::new(), None),
     ]);
     let cancel = CancellationToken::new();
-    let failed = fetch_organization_health(&mut reader, &snapshot(), ReadConsent::Granted, budget(), &cancel)
-        .await
-        .unwrap();
+    let failed = fetch_organization_health(
+        &mut reader,
+        &snapshot(),
+        ReadConsent::Granted,
+        budget(),
+        &cancel,
+    )
+    .await
+    .unwrap();
     assert!(failed.events().is_empty());
-    assert_eq!(failed.scopes().first().map(|scope| scope.status()), Some(OrganizationHealthStatus::Unknown(OrganizationHealthUnknownReason::Denied)));
-    let recovered = fetch_organization_health(&mut reader, &snapshot(), ReadConsent::Granted, budget(), &cancel)
-        .await
-        .unwrap();
+    assert_eq!(
+        failed.scopes().first().map(|scope| scope.status()),
+        Some(OrganizationHealthStatus::Unknown(
+            OrganizationHealthUnknownReason::Denied
+        ))
+    );
+    let recovered = fetch_organization_health(
+        &mut reader,
+        &snapshot(),
+        ReadConsent::Granted,
+        budget(),
+        &cancel,
+    )
+    .await
+    .unwrap();
     assert_eq!(recovered.events().len(), 1);
-    assert_eq!(recovered.events().first().map(|event| event.change().status()), Some(HealthEventStatus::Upcoming));
+    assert_eq!(
+        recovered
+            .events()
+            .first()
+            .map(|event| event.change().status()),
+        Some(HealthEventStatus::Upcoming)
+    );
 }
 
 #[tokio::test]
 async fn foreign_health_source_provenance_is_rejected_without_publication() {
-    let mut reader = ScriptedReader::new([
-        page(vec![OrganizationHealthValue::Event(event(HealthEventStatus::Upcoming))], None),
-    ])
+    let mut reader = ScriptedReader::new([page(
+        vec![OrganizationHealthValue::Event(event(
+            HealthEventStatus::Upcoming,
+        ))],
+        None,
+    )])
     .with_source("foreign-health-source");
     let result = fetch_organization_health(
         &mut reader,
@@ -581,13 +968,21 @@ async fn foreign_health_source_provenance_is_rejected_without_publication() {
         &CancellationToken::new(),
     )
     .await;
-    assert!(matches!(result, Err(OrganizationHealthError::InvalidResponse)));
+    assert!(matches!(
+        result,
+        Err(OrganizationHealthError::InvalidResponse)
+    ));
 }
 
 #[tokio::test]
 async fn incomplete_event_operation_coverage_prevents_all_reads() {
     let mut reader = ScriptedReader::new([
-        page(vec![OrganizationHealthValue::Event(event(HealthEventStatus::Upcoming))], None),
+        page(
+            vec![OrganizationHealthValue::Event(event(
+                HealthEventStatus::Upcoming,
+            ))],
+            None,
+        ),
         page(Vec::new(), None),
     ]);
     let result = fetch_organization_health(
@@ -601,8 +996,16 @@ async fn incomplete_event_operation_coverage_prevents_all_reads() {
     .unwrap();
     assert!(reader.operations.is_empty());
     assert!(result.events().is_empty());
-    assert_eq!(result.scopes().first().map(|scope| scope.outcome()), Some(ScopeOutcome::Unobserved));
-    assert_eq!(result.scopes().first().map(|scope| scope.status()), Some(OrganizationHealthStatus::Unknown(OrganizationHealthUnknownReason::Unobserved)));
+    assert_eq!(
+        result.scopes().first().map(|scope| scope.outcome()),
+        Some(ScopeOutcome::Unobserved)
+    );
+    assert_eq!(
+        result.scopes().first().map(|scope| scope.status()),
+        Some(OrganizationHealthStatus::Unknown(
+            OrganizationHealthUnknownReason::Unobserved
+        ))
+    );
 }
 
 #[tokio::test]
@@ -619,7 +1022,12 @@ async fn explicit_plan_denial_never_calls_reader_and_marks_scope_unavailable() {
     .unwrap();
     assert!(reader.operations.is_empty());
     assert!(result.events().is_empty());
-    assert_eq!(result.scopes().first().map(|scope| scope.status()), Some(OrganizationHealthStatus::Unknown(OrganizationHealthUnknownReason::Denied)));
+    assert_eq!(
+        result.scopes().first().map(|scope| scope.status()),
+        Some(OrganizationHealthStatus::Unknown(
+            OrganizationHealthUnknownReason::Denied
+        ))
+    );
 }
 
 #[tokio::test]
@@ -631,7 +1039,12 @@ async fn malformed_entity_is_unavailable_without_publishing_event() {
         id: ResourceId::parse("node-1").unwrap(),
     };
     let mut reader = ScriptedReader::new([
-        page(vec![OrganizationHealthValue::Event(event(HealthEventStatus::Scheduled))], None),
+        page(
+            vec![OrganizationHealthValue::Event(event(
+                HealthEventStatus::Scheduled,
+            ))],
+            None,
+        ),
         page(vec![OrganizationHealthValue::Entity(mismatched)], None),
     ]);
     let result = fetch_organization_health(
@@ -644,7 +1057,12 @@ async fn malformed_entity_is_unavailable_without_publishing_event() {
     .await
     .unwrap();
     assert!(result.events().is_empty());
-    assert_eq!(result.scopes().first().map(|scope| scope.status()), Some(OrganizationHealthStatus::Unknown(OrganizationHealthUnknownReason::InvalidResponse)));
+    assert_eq!(
+        result.scopes().first().map(|scope| scope.status()),
+        Some(OrganizationHealthStatus::Unknown(
+            OrganizationHealthUnknownReason::InvalidResponse
+        ))
+    );
 }
 
 #[tokio::test]
@@ -658,7 +1076,10 @@ async fn invalid_budget_is_rejected_before_source_access() {
         &CancellationToken::new(),
     )
     .await;
-    assert!(matches!(result, Err(OrganizationHealthError::InvalidBudget)));
+    assert!(matches!(
+        result,
+        Err(OrganizationHealthError::InvalidBudget)
+    ));
     assert!(reader.operations.is_empty());
 }
 

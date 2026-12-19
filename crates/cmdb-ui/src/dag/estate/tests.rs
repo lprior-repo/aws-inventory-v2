@@ -360,7 +360,8 @@ fn layout_work_grows_linearly_with_the_estate() {
 }
 
 #[test]
-fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Result<(), &'static str> {
+fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Result<(), &'static str>
+{
     use inventory_assessment::evidence::estate::{EstateDisposition, EstateReason, EstateRecord};
     use inventory_deployment::EvidenceSource;
 
@@ -416,7 +417,8 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
                 evidence: Default::default(),
             },
             catalog_only,
-        ].into(),
+        ]
+        .into(),
         ..Estate::default()
     };
     let model = EstateModel::build(&estate);
@@ -426,22 +428,49 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
         ("EC2", 1, 1, 1)
     );
     assert_eq!(
-        super::scope::service_chips(model.services()).first().map(|chip| chip.text.as_str()),
+        super::scope::service_chips(model.services())
+            .first()
+            .map(|chip| chip.text.as_str()),
         Some("EC2 · 1 · 1 unknown · 1 unreadable")
     );
-    let s3 = model.services().iter().find(|service| service.name == "S3").ok_or("missing S3 service")?;
+    let s3 = model
+        .services()
+        .iter()
+        .find(|service| service.name == "S3")
+        .ok_or("missing S3 service")?;
     assert_eq!((s3.count, s3.excluded), (0, 1));
-    assert!(s3.explanations.iter().any(|line| line.contains("catalog-bucket") && line.contains("deployment rule excluded it")));
+    assert!(s3.explanations.iter().any(
+        |line| line.contains("catalog-bucket") && line.contains("deployment rule excluded it")
+    ));
     assert_eq!(
-        super::scope::service_chips(model.services()).iter().find(|chip| chip.text.starts_with("S3")).map(|chip| chip.text.as_str()),
+        super::scope::service_chips(model.services())
+            .iter()
+            .find(|chip| chip.text.starts_with("S3"))
+            .map(|chip| chip.text.as_str()),
         Some("S3 · 1 excluded")
     );
-    assert!(ec2.explanations.iter().any(|line| line.contains("incomplete resource") && line.contains("route-table") && line.contains("evidence: AWS::EC2::VPC vpc-1")));
-    assert!(ec2.explanations.iter().any(|line| line.contains("unresolved field") && line.contains("bad-route-table")));
+    assert!(
+        ec2.explanations
+            .iter()
+            .any(|line| line.contains("incomplete resource")
+                && line.contains("route-table")
+                && line.contains("evidence: AWS::EC2::VPC vpc-1"))
+    );
+    assert!(
+        ec2.explanations
+            .iter()
+            .any(|line| line.contains("unresolved field") && line.contains("bad-route-table"))
+    );
     assert_eq!(
         super::estate_message(
-            super::EstateState::ReadyWithUnverified { unknown: 1, unreadable: 1 },
-            &Estate { nodes: Vec::new().into(), ..estate },
+            super::EstateState::ReadyWithUnverified {
+                unknown: 1,
+                unreadable: 1
+            },
+            &Estate {
+                nodes: Vec::new().into(),
+                ..estate
+            },
         ),
         "No deployed resources verified in this snapshot · 1 unknown · 1 unreadable · 1 excluded"
     );
@@ -453,7 +482,8 @@ fn service_chips_and_status_include_unknown_and_unreadable_denominators() -> Res
 }
 
 #[test]
-fn given_the_same_classification_with_new_evidence_sources_when_fingerprinted_then_the_estate_refreshes() -> Result<(), Box<dyn std::error::Error>> {
+fn given_the_same_classification_with_new_evidence_sources_when_fingerprinted_then_the_estate_refreshes()
+-> Result<(), Box<dyn std::error::Error>> {
     use inventory_assessment::evidence::estate::{EstateDisposition, EstateReason, EstateRecord};
     use inventory_deployment::{EvidenceProvenance, EvidenceSource};
 
@@ -470,7 +500,10 @@ fn given_the_same_classification_with_new_evidence_sources_when_fingerprinted_th
         id: "route-table".to_owned(),
         disposition: EstateDisposition::Unknown,
         reason,
-        evidence: EvidenceProvenance { sources: vec![source(id)], ..Default::default() },
+        evidence: EvidenceProvenance {
+            sources: vec![source(id)],
+            ..Default::default()
+        },
     };
     let first = Estate {
         records: vec![record(EstateReason::AmbiguousVpcEvidence, "vpc-a")].into(),
@@ -487,14 +520,21 @@ fn given_the_same_classification_with_new_evidence_sources_when_fingerprinted_th
     assert_ne!(fingerprint(&first), fingerprint(&next));
     let first_model = EstateModel::build(&first);
     let next_model = EstateModel::build(&next);
-    let first_service = first_model.services().first().ok_or("missing first service")?;
-    let next_service = next_model.services().first().ok_or("missing next service")?;
+    let first_service = first_model
+        .services()
+        .first()
+        .ok_or("missing first service")?;
+    let next_service = next_model
+        .services()
+        .first()
+        .ok_or("missing next service")?;
     assert_ne!(first_service.explanations, next_service.explanations);
     Ok(())
 }
 
 #[test]
-fn given_estate_reasons_and_evidence_when_service_explanations_are_built_then_linked_mismatches_remain_distinct_from_missing_evidence() -> Result<(), &'static str> {
+fn given_estate_reasons_and_evidence_when_service_explanations_are_built_then_linked_mismatches_remain_distinct_from_missing_evidence()
+-> Result<(), &'static str> {
     use inventory_assessment::evidence::estate::{EstateDisposition, EstateReason, EstateRecord};
     use inventory_deployment::{EvidenceProvenance, EvidenceSource};
 
@@ -511,7 +551,10 @@ fn given_estate_reasons_and_evidence_when_service_explanations_are_built_then_li
         id: "10:owner-role|6:other".to_owned(),
         disposition: EstateDisposition::Unknown,
         reason: EstateReason::IdentityMismatch,
-        evidence: EvidenceProvenance { sources: vec![source], ..Default::default() },
+        evidence: EvidenceProvenance {
+            sources: vec![source],
+            ..Default::default()
+        },
     };
     let missing = EstateRecord {
         account: "111111111111".to_owned(),
@@ -520,18 +563,28 @@ fn given_estate_reasons_and_evidence_when_service_explanations_are_built_then_li
         id: "10:absent-role|5:other".to_owned(),
         disposition: EstateDisposition::Unknown,
         reason: EstateReason::MissingRoleEvidence,
-        evidence: EvidenceProvenance { missing: true, ..Default::default() },
+        evidence: EvidenceProvenance {
+            missing: true,
+            ..Default::default()
+        },
     };
     let model = EstateModel::build(&Estate {
         records: vec![mismatch, missing].into(),
         ..Estate::default()
     });
-    let service = model.services().first().ok_or("missing IAM service summary")?;
+    let service = model
+        .services()
+        .first()
+        .ok_or("missing IAM service summary")?;
 
     assert_eq!(service.name, "IAM");
     assert_eq!(service.unknown, 2);
     assert_eq!(
-        service.explanations.iter().map(String::as_str).collect::<Vec<_>>(),
+        service
+            .explanations
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>(),
         [
             "AWS::IAM::RolePolicy 10:owner-role|6:other: unknown (linked identity mismatch) · evidence: AWS::IAM::Role owner-role (111111111111/us-east-1)",
             "AWS::IAM::RolePolicy 10:absent-role|5:other: unknown (missing role evidence)"

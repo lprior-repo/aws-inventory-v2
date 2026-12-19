@@ -1,9 +1,7 @@
 use crate::finance::attribution_coverage::{
     AttributionCoverage, AttributionCoverageEvidence, AttributionCoverageState, BillKeyCoverage,
 };
-use crate::finance::bill::{
-    BillCalculationStatus, BillEvidenceQualification, BillSourceEvidence,
-};
+use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification, BillSourceEvidence};
 use crate::maps::graph::SnapshotCoverage;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -92,7 +90,12 @@ impl<'key> FinanceAttributionReport<'key> {
         let mut keys = Vec::new();
         keys.try_reserve_exact(coverage.key_totals().len())
             .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
-        keys.extend(coverage.key_totals().iter().map(FinanceAttributionKey::from));
+        keys.extend(
+            coverage
+                .key_totals()
+                .iter()
+                .map(FinanceAttributionKey::from),
+        );
         let source = report_source(coverage)?;
         Ok(FinanceAttributionReport {
             state: coverage.state(),
@@ -172,9 +175,9 @@ fn report_source<'source, 'rows, 'line>(
             .try_reserve_exact(bill.source_evidence().len())
             .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
         for index in 0..bill.source_evidence().len() {
-            let (evidence, rows) = bill
-                .source_rows(index)
-                .ok_or_else(|| report_error(FinanceAttributionReportErrorKind::InconsistentSourceEvidence))?;
+            let (evidence, rows) = bill.source_rows(index).ok_or_else(|| {
+                report_error(FinanceAttributionReportErrorKind::InconsistentSourceEvidence)
+            })?;
             files.push(source_file(evidence, rows)?);
         }
         return Ok(FinanceAttributionSource::Reconciled {

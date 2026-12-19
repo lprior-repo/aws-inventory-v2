@@ -85,13 +85,21 @@ fn assert_health_publication(
             entry.date,
             parse_date("2031-04-05").expect("valid expected Health date")
         );
-        assert!(matches!(&entry.kind, CalendarSignalKind::HealthChange { .. }));
+        assert!(matches!(
+            &entry.kind,
+            CalendarSignalKind::HealthChange { .. }
+        ));
         let CalendarTarget::HealthChange { event_arn, .. } = &entry.target else {
             panic!("expected Health change target");
         };
         assert_eq!(*event_arn, HEALTH_ARN);
     }
-    assert!(calendar.dated().windows(2).all(|entries| entries[0].date == entries[1].date));
+    assert!(
+        calendar
+            .dated()
+            .windows(2)
+            .all(|entries| entries[0].date == entries[1].date)
+    );
 }
 
 fn assert_undated_unknown(

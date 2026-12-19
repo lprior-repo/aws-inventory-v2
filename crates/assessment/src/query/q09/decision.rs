@@ -65,11 +65,19 @@ fn valid_limits(method: u8, max_rows: usize, max_bytes: usize, deadline_ms: u64)
         METHOD_SEARCH => (MAX_SEARCH_ROWS, MAX_SEARCH_BYTES, MAX_SEARCH_DEADLINE_MS),
         METHOD_PATH => (MAX_PATH_ROWS, MAX_PATH_BYTES, MAX_PATH_DEADLINE_MS),
         METHOD_HISTORY => (MAX_HISTORY_ROWS, MAX_HISTORY_BYTES, MAX_HISTORY_DEADLINE_MS),
-        METHOD_NAMED_QUERY => (MAX_NAMED_QUERY_ROWS, MAX_NAMED_QUERY_BYTES, MAX_NAMED_QUERY_DEADLINE_MS),
+        METHOD_NAMED_QUERY => (
+            MAX_NAMED_QUERY_ROWS,
+            MAX_NAMED_QUERY_BYTES,
+            MAX_NAMED_QUERY_DEADLINE_MS,
+        ),
         _ => return false,
     };
-    max_rows > 0 && max_rows <= row_limit && max_bytes >= MIN_RESULT_BYTES
-        && max_bytes <= byte_limit && deadline_ms > 0 && deadline_ms <= deadline_limit
+    max_rows > 0
+        && max_rows <= row_limit
+        && max_bytes >= MIN_RESULT_BYTES
+        && max_bytes <= byte_limit
+        && deadline_ms > 0
+        && deadline_ms <= deadline_limit
 }
 
 #[cfg_attr(flux, flux::sig(fn(method: u8, max_rows: usize, max_bytes: usize, deadline_ms: u64) -> bool[authorize_limits(method, max_rows, max_bytes, deadline_ms).is_some() == valid_limits(method, max_rows, max_bytes, deadline_ms)]))]

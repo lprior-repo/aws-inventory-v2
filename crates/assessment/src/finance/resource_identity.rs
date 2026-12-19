@@ -188,11 +188,7 @@ fn resource_id_is_valid(id: &str) -> bool {
     requires scoped_elb_generation.requires((account, region, identifier)),
     ensures scoped_elb_generation.ensures((account, region, identifier), result),
 ))]
-fn generation_boundary(
-    account: &str,
-    region: &str,
-    identifier: &str,
-) -> Option<ElbGeneration> {
+fn generation_boundary(account: &str, region: &str, identifier: &str) -> Option<ElbGeneration> {
     scoped_elb_generation(account, region, identifier)
 }
 
@@ -548,8 +544,18 @@ fn production_rds_scope_rejects_conflicts_and_replays_all_typed_fields() {
             "AmazonRDS",
             "arn:aws-cn:rds:us-east-1:123456789012:db:ProdDB",
         ),
-        5 => (ACCOUNT, REGION, "AmazonRDS", "arn:aws:rds:us-east-1::db:ProdDB"),
-        6 => (ACCOUNT, REGION, "AmazonRDS", "arn:aws:rds::123456789012:db:ProdDB"),
+        5 => (
+            ACCOUNT,
+            REGION,
+            "AmazonRDS",
+            "arn:aws:rds:us-east-1::db:ProdDB",
+        ),
+        6 => (
+            ACCOUNT,
+            REGION,
+            "AmazonRDS",
+            "arn:aws:rds::123456789012:db:ProdDB",
+        ),
         7 => (
             ACCOUNT,
             REGION,
@@ -675,7 +681,12 @@ mod tests {
     #[test]
     fn exact_cur_aliases_use_catalog_scopes_without_rewriting_id_or_region() {
         assert_key("EC2", "i-1", "ec2", REGION);
-        assert_key("Amazon CloudFront", "E1ABCD23EFGHIJ", "cloudfront", "global");
+        assert_key(
+            "Amazon CloudFront",
+            "E1ABCD23EFGHIJ",
+            "cloudfront",
+            "global",
+        );
         assert_key("AmazonCloudFront", "E1ABCD23EFGHIJ", "cloudfront", "global");
         assert_key("Amazon Route 53", "/hostedzone/Z123", "route-53", "global");
         assert_key("AmazonRoute53", "Z123", "route-53", REGION);
@@ -967,15 +978,31 @@ mod tests {
         }
         for (service, id, region) in [
             ("AmazonS3", "arn:aws-cn:s3:::CostData/CurReport.csv", REGION),
-            ("AmazonS3", "arn:aws:s3:us-west-2::accesspoint/Example", REGION),
+            (
+                "AmazonS3",
+                "arn:aws:s3:us-west-2::accesspoint/Example",
+                REGION,
+            ),
             (
                 "AmazonS3",
                 "arn:aws:s3::123456789012:accesspoint/Example",
                 REGION,
             ),
-            ("AmazonS3", "arn:aws:s3::123456789012:accesspoint:Example", REGION),
-            ("AmazonS3", "arn:aws:s3::123456789012:accesspoint:.mrap", REGION),
-            ("AmazonEC2", "arn:aws:ec2:us-west-2::instance/i-Example", REGION),
+            (
+                "AmazonS3",
+                "arn:aws:s3::123456789012:accesspoint:Example",
+                REGION,
+            ),
+            (
+                "AmazonS3",
+                "arn:aws:s3::123456789012:accesspoint:.mrap",
+                REGION,
+            ),
+            (
+                "AmazonEC2",
+                "arn:aws:ec2:us-west-2::instance/i-Example",
+                REGION,
+            ),
             (
                 "AmazonCloudFront",
                 "arn:aws:cloudfront::210987654321:distribution/EAbC",
@@ -1002,7 +1029,11 @@ mod tests {
                 REGION,
             ),
             ("AmazonRoute53", "arn::route53:::hostedzone/ZAbC", "global"),
-            ("AmazonRoute53", "arn:aws:route53:::hostedzone/ZAbC", "cn-north-1"),
+            (
+                "AmazonRoute53",
+                "arn:aws:route53:::hostedzone/ZAbC",
+                "cn-north-1",
+            ),
         ] {
             assert_eq!(
                 normalize_cur_resource_identity(ACCOUNT, region, service, Some(id)),

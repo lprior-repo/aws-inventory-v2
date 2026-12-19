@@ -84,12 +84,7 @@ fn resolved<'a>(index: &'a PriceIndex) -> Result<ResolvedRate<'a>, RateResolveEr
     )
 }
 
-fn reservation<'a>(
-    id: &'a str,
-    start: i64,
-    end: i64,
-    units: i128,
-) -> ReservedHours<'a> {
+fn reservation<'a>(id: &'a str, start: i64, end: i64, units: i128) -> ReservedHours<'a> {
     ReservedHours::new(id, start, end, DecimalScaled::from_scaled(units))
         .expect("fixture reservation is valid")
 }
@@ -98,7 +93,10 @@ fn price<'rates, 'reservations, 'input, 'sku>(
     rate: ResolvedRate<'rates>,
     conversion: UnitConversion<'sku>,
     reservations: &'reservations [ReservedHours<'input>],
-) -> Result<inventory_assessment::prices::p08::ProvisionedCapacityPrice<'rates, 'input>, CapacityPriceError> {
+) -> Result<
+    inventory_assessment::prices::p08::ProvisionedCapacityPrice<'rates, 'input>,
+    CapacityPriceError,
+> {
     price_provisioned_capacity(
         std::slice::from_ref(&rate),
         ProvisionedCapacityQuery::new(conversion, reservations),
@@ -126,9 +124,17 @@ fn conversion_for(
 #[test]
 fn capacity_dimensions_price_independently_and_requests_are_not_capacity() {
     let cases = [
-        ("Concurrency", CapacityDimension::Concurrency, Unit::ProvisionedConcurrency),
+        (
+            "Concurrency",
+            CapacityDimension::Concurrency,
+            Unit::ProvisionedConcurrency,
+        ),
         ("Cache", CapacityDimension::Cache, Unit::CacheUnits),
-        ("Inference", CapacityDimension::Inference, Unit::InferenceUnits),
+        (
+            "Inference",
+            CapacityDimension::Inference,
+            Unit::InferenceUnits,
+        ),
         (
             "DatabaseThroughput",
             CapacityDimension::DatabaseThroughput,
@@ -142,7 +148,10 @@ fn capacity_dimensions_price_independently_and_requests_are_not_capacity() {
         let result = price(rate, conversion(dimension, 1, 1), &[reservation])
             .expect("each declared capacity dimension prices");
         assert_eq!(result.total().scaled_units(), 1_000_000_000);
-        let charge = result.charges().first().expect("one reservation produces one charge");
+        let charge = result
+            .charges()
+            .first()
+            .expect("one reservation produces one charge");
         assert_eq!(charge.resource_id(), "resource-1");
         assert_eq!(charge.quantity().unit(), expected_unit);
         assert_eq!(charge.quantity().amount().scaled_units(), 10_000_000_000);
@@ -166,20 +175,32 @@ fn capacity_dimensions_price_independently_and_requests_are_not_capacity() {
     let rate = resolved(&index).expect("the request SKU resolves as a real request rate");
     let reservation = reservation("resource-1", 0, 3_600, 10_000_000_000);
     assert_eq!(
-        price(rate, conversion(CapacityDimension::Concurrency, 1, 1), &[reservation])
-            .err(),
+        price(
+            rate,
+            conversion(CapacityDimension::Concurrency, 1, 1),
+            &[reservation]
+        )
+        .err(),
         Some(CapacityPriceError::UnitMismatch)
     );
     let unknown_index = indexed("Quantum");
     let unknown_rate = resolved(&unknown_index).expect("unknown unit has a valid resolved offer");
     assert_eq!(
-        price(unknown_rate, conversion(CapacityDimension::Concurrency, 1, 1), &[reservation])
-            .err(),
+        price(
+            unknown_rate,
+            conversion(CapacityDimension::Concurrency, 1, 1),
+            &[reservation]
+        )
+        .err(),
         Some(CapacityPriceError::UnknownDimension)
     );
     assert_eq!(
-        price(rate, conversion(CapacityDimension::Concurrency, 1, 1), &[reservation])
-            .err(),
+        price(
+            rate,
+            conversion(CapacityDimension::Concurrency, 1, 1),
+            &[reservation]
+        )
+        .err(),
         Some(CapacityPriceError::UnitMismatch)
     );
 }
@@ -206,13 +227,24 @@ fn doubled_capacity_doubles_price_and_exact_conversion_thresholds_hold() {
     let rate = resolved(&index).expect("the concurrency SKU resolves");
     let one = reservation("resource-1", 0, 3_600, 10_000_000_000);
     let two = reservation("resource-1", 0, 3_600, 20_000_000_000);
-    let one_price = price(rate, conversion(CapacityDimension::Concurrency, 1, 1), &[one])
-        .expect("one provisioned unit prices");
-    let two_price = price(rate, conversion(CapacityDimension::Concurrency, 1, 1), &[two])
-        .expect("two provisioned units price");
+    let one_price = price(
+        rate,
+        conversion(CapacityDimension::Concurrency, 1, 1),
+        &[one],
+    )
+    .expect("one provisioned unit prices");
+    let two_price = price(
+        rate,
+        conversion(CapacityDimension::Concurrency, 1, 1),
+        &[two],
+    )
+    .expect("two provisioned units price");
     assert_eq!(one_price.total().scaled_units(), 1_000_000_000);
     assert_eq!(two_price.total().scaled_units(), 2_000_000_000);
-    assert_eq!(two_price.total().scaled_units(), 2 * one_price.total().scaled_units());
+    assert_eq!(
+        two_price.total().scaled_units(),
+        2 * one_price.total().scaled_units()
+    );
 
     let half_hour = reservation("resource-2", 0, 1_800, 10_000_000_000);
     let exact_factor = price(
@@ -247,7 +279,10 @@ fn exact_capacity_conversion_thresholds_accept_only_exact_values() {
     .expect("factor-adjusted one-second capacity converts exactly to one capacity-hour");
     assert_eq!(exact_second.total().scaled_units(), 1_000_000_000);
     assert_eq!(
-        exact_second.charges().first().map(|charge| charge.quantity().amount().scaled_units()),
+        exact_second
+            .charges()
+            .first()
+            .map(|charge| charge.quantity().amount().scaled_units()),
         Some(10_000_000_000),
     );
 }
@@ -262,7 +297,10 @@ fn equal_large_conversion_factors_cancel_exactly_at_the_public_boundary() {
         .expect("equal large factors preserve the exact one-to-one ratio");
     assert_eq!(priced.total().scaled_units(), 1_000_000_000);
     assert_eq!(
-        priced.charges().first().map(|charge| charge.quantity().amount().scaled_units()),
+        priced
+            .charges()
+            .first()
+            .map(|charge| charge.quantity().amount().scaled_units()),
         Some(10_000_000_000),
     );
 }
@@ -277,7 +315,10 @@ fn maximum_equal_conversion_factors_preserve_the_public_quantity() {
         .expect("equal maximum factors cancel to an exact one-to-one conversion");
     assert_eq!(priced.total().scaled_units(), 1_000_000_000);
     assert_eq!(
-        priced.charges().first().map(|charge| charge.quantity().amount().scaled_units()),
+        priced
+            .charges()
+            .first()
+            .map(|charge| charge.quantity().amount().scaled_units()),
         Some(10_000_000_000),
     );
 }
@@ -293,8 +334,14 @@ fn overlapping_and_duplicate_reserved_hours_are_union_charged_once() {
     let overlap_price = price(rate, conversion(CapacityDimension::Cache, 1, 1), &overlap)
         .expect("overlapping intervals are priced as their union");
     assert_eq!(overlap_price.total().scaled_units(), 3_000_000_000);
-    let overlap_charge = overlap_price.charges().first().expect("one interval union produces one charge");
-    assert_eq!(overlap_charge.quantity().amount().scaled_units(), 30_000_000_000);
+    let overlap_charge = overlap_price
+        .charges()
+        .first()
+        .expect("one interval union produces one charge");
+    assert_eq!(
+        overlap_charge.quantity().amount().scaled_units(),
+        30_000_000_000
+    );
     assert_eq!(overlap_price.charges().len(), 1);
 
     let duplicate = [
@@ -313,7 +360,8 @@ fn overlapping_and_duplicate_reserved_hours_are_union_charged_once() {
     assert_eq!(
         price(rate, conversion(CapacityDimension::Cache, 1, 1), &adjacent)
             .expect("adjacent intervals have an exact two-hour union")
-            .total().scaled_units(),
+            .total()
+            .scaled_units(),
         2_000_000_000,
     );
 }
@@ -327,7 +375,12 @@ fn overlapping_capacity_conflicts_reject_and_distinct_capacities_price_separatel
         reservation("cache-1", 1_800, 5_400, 20_000_000_000),
     ];
     assert_eq!(
-        price(rate, conversion(CapacityDimension::Cache, 1, 1), &conflicting).err(),
+        price(
+            rate,
+            conversion(CapacityDimension::Cache, 1, 1),
+            &conflicting
+        )
+        .err(),
         Some(CapacityPriceError::OverlappingCapacityConflict)
     );
     let adjacent = [
@@ -361,8 +414,12 @@ fn separate_resource_ids_do_not_merge_capacity_hours() {
         reservation("cache-1", 0, 3_600, 10_000_000_000),
         reservation("cache-2", 0, 3_600, 10_000_000_000),
     ];
-    let priced = price(rate, conversion(CapacityDimension::Cache, 1, 1), &reservations)
-        .expect("separate resource identities keep independent charges");
+    let priced = price(
+        rate,
+        conversion(CapacityDimension::Cache, 1, 1),
+        &reservations,
+    )
+    .expect("separate resource identities keep independent charges");
     assert_eq!(priced.total().scaled_units(), 2_000_000_000);
     assert_eq!(priced.charges().len(), 2);
 }
@@ -415,12 +472,7 @@ fn invalid_intervals_factors_and_negative_capacity_are_rejected() {
         UnitConversion::new(SKU, CapacityDimension::Concurrency, 1, 0).err(),
         Some(CapacityPriceError::InvalidConversion)
     );
-    assert!(UnitConversion::new(
-        SKU,
-        CapacityDimension::Concurrency,
-        u64::MAX,
-        u64::MAX,
-    ).is_ok());
+    assert!(UnitConversion::new(SKU, CapacityDimension::Concurrency, u64::MAX, u64::MAX,).is_ok());
     assert_eq!(
         ReservedHours::new("resource", 4, 4, DecimalScaled::from_scaled(1)).err(),
         Some(CapacityPriceError::InvalidInterval)
@@ -430,7 +482,13 @@ fn invalid_intervals_factors_and_negative_capacity_are_rejected() {
         Some(CapacityPriceError::NegativeQuantity)
     );
     assert_eq!(
-        ReservedHours::new("resource", 0, 1, DecimalScaled::from_scaled(1_000_000_000_000_001)).err(),
+        ReservedHours::new(
+            "resource",
+            0,
+            1,
+            DecimalScaled::from_scaled(1_000_000_000_000_001)
+        )
+        .err(),
         Some(CapacityPriceError::QuantityTooLarge)
     );
     assert_eq!(
@@ -448,7 +506,13 @@ fn invalid_intervals_factors_and_negative_capacity_are_rejected() {
     .expect("observed zero provisioned capacity is explicitly priceable");
     assert_eq!(zero_price.total().scaled_units(), 0);
     assert_eq!(zero_price.charges().len(), 1);
-    assert_eq!(zero_price.charges().first().map(|charge| charge.quantity().amount().scaled_units()), Some(0));
+    assert_eq!(
+        zero_price
+            .charges()
+            .first()
+            .map(|charge| charge.quantity().amount().scaled_units()),
+        Some(0)
+    );
 }
 
 proptest::proptest! {

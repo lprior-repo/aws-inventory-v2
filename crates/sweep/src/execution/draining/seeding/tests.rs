@@ -54,7 +54,8 @@ fn plan_roots(
         .collect::<Option<std::collections::HashSet<_>>>()
         .ok_or("priority index outside planned roots")?;
     prioritize_roots(&mut plan.work, plan.priorities, page_slots.is_none())?;
-    Ok(plan.work
+    Ok(plan
+        .work
         .into_iter()
         .map(|root| {
             let is_hint = hinted.contains(root.scope());
@@ -152,10 +153,7 @@ fn paged_sagemaker_roots_are_cold_standalone_but_not_fleet_hinted() -> TestResul
             .iter()
             .map(|(scope, hint)| (scope.operation().as_str(), *hint))
             .collect();
-        assert_eq!(
-            observed,
-            expected.map(|operation| (operation, standalone)),
-        );
+        assert_eq!(observed, expected.map(|operation| (operation, standalone)),);
         assert_eq!(
             work.iter().filter(|(_, hint)| *hint).count(),
             expected_hints,
@@ -186,7 +184,11 @@ async fn seeded_history_and_resume_keep_actual_claim_priority_and_complete_work(
 async fn run_seeded_history_scenarios(catalog: &RuntimeCatalog<'_>) -> TestResult {
     let resources = Resources::new("us-east-1").await?;
     let progress = crate::control::Progress::new(None);
-    for scenario in [HistoryScenario::Fleet, HistoryScenario::Bounded, HistoryScenario::Standalone] {
+    for scenario in [
+        HistoryScenario::Fleet,
+        HistoryScenario::Bounded,
+        HistoryScenario::Standalone,
+    ] {
         run_history_fixture(catalog, &resources, &progress, scenario).await?;
     }
     Ok(())
@@ -208,7 +210,8 @@ async fn run_history_fixture(
     let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
     let (database, store) = crate::test_store::create(registry).await?;
     let pool = crate::test_store::reader(&database).await?;
-    let result = exercise_history_scenario(catalog, resources, &store, progress, &pool, scenario).await;
+    let result =
+        exercise_history_scenario(catalog, resources, &store, progress, &pool, scenario).await;
     pool.close().await;
     store.close().await;
     let cleanup = database.finish().await;
@@ -236,9 +239,7 @@ async fn seed_prior_outcomes(
         .lookup("ec2", "DescribeAccountAttributes")
         .ok_or("missing failed unhinted history root")?;
     let failed_unhinted_scope = scope_key(failed_unhinted_plan, account, region)?;
-    store
-        .create_sweep_manifest(sweep, account.as_str())
-        .await?;
+    store.create_sweep_manifest(sweep, account.as_str()).await?;
     seed_history(
         store,
         sweep,
@@ -329,7 +330,9 @@ async fn seed_fleet_scenario(
     failed_unhinted_scope: &ScopeKey,
 ) -> TestResult {
     let sweep = SweepId::new("order-fleet".to_owned())?;
-    store.create_sweep_manifest(&sweep, account.as_str()).await?;
+    store
+        .create_sweep_manifest(&sweep, account.as_str())
+        .await?;
     seed_fleet_roots(
         catalog,
         resources,
@@ -481,7 +484,6 @@ async fn seed_manifest_scenario(
     .await
 }
 
-
 async fn seed_fleet_roots(
     catalog: &RuntimeCatalog<'_>,
     resources: &Resources,
@@ -555,10 +557,7 @@ fn expected_seed_rows(
     Ok(rows)
 }
 
-async fn work_rows(
-    pool: &sqlx::PgPool,
-    sweep: &SweepId,
-) -> TestResult<Vec<(ScopeKey, i64, bool)>> {
+async fn work_rows(pool: &sqlx::PgPool, sweep: &SweepId) -> TestResult<Vec<(ScopeKey, i64, bool)>> {
     let rows: Vec<(Vec<u8>, i64, bool)> = sqlx::query_as(
         "SELECT scope_key,last_complete,early_start FROM work_queue WHERE sweep_id=$1",
     )
@@ -619,7 +618,12 @@ async fn seed_history(
     let works = [
         WorkSpec::new(sweep.clone(), completed_scope.clone(), None, Vec::new())?,
         WorkSpec::new(sweep.clone(), failed_scope.clone(), None, Vec::new())?,
-        WorkSpec::new(sweep.clone(), failed_unhinted_scope.clone(), None, Vec::new())?,
+        WorkSpec::new(
+            sweep.clone(),
+            failed_unhinted_scope.clone(),
+            None,
+            Vec::new(),
+        )?,
     ];
     store.seed_works(&works).await?;
     for _ in 0..works.len() {
@@ -629,21 +633,11 @@ async fn seed_history(
             .ok_or("missing history claim")?;
         if lease.scope() == &completed_scope {
             store
-                .finish_scope(
-                    lease,
-                    ScopeOutcome::Complete,
-                    1_000,
-                    None,
-                )
+                .finish_scope(lease, ScopeOutcome::Complete, 1_000, None)
                 .await?;
         } else if lease.scope() == &failed_scope || lease.scope() == &failed_unhinted_scope {
             store
-                .finish_scope(
-                    lease,
-                    ScopeOutcome::Failed,
-                    1_000,
-                    None,
-                )
+                .finish_scope(lease, ScopeOutcome::Failed, 1_000, None)
                 .await?;
         } else {
             return Err("claimed an unexpected history scope".into());
@@ -692,12 +686,7 @@ async fn verify_seeded_claim_order(
             failed_unhinted_scope,
         )?,
     );
-    verify_seeded_roots(
-        &rows,
-        completed_scope,
-        failed_scope,
-        failed_unhinted_scope,
-    )?;
+    verify_seeded_roots(&rows, completed_scope, failed_scope, failed_unhinted_scope)?;
     verify_initial_claim_order(pool, store, sweep, &rows).await?;
     let expected = queue_claim_order(pool, sweep).await?;
     let expired = sqlx::query("UPDATE work_queue SET lease_until=0 WHERE sweep_id=$1 AND state=1")
@@ -820,22 +809,13 @@ async fn claim_and_complete_all(
         let lease = store.claim(sweep, 1, 60_000).await?.ok_or("missing root")?;
         scopes.push(lease.scope().clone());
         store
-            .finish_scope(
-                lease,
-                ScopeOutcome::Complete,
-                1,
-                None,
-            )
+            .finish_scope(lease, ScopeOutcome::Complete, 1, None)
             .await?;
     }
     Ok(scopes)
 }
 
-async fn claim_all(
-    store: &PgStore,
-    sweep: &SweepId,
-    expected: usize,
-) -> TestResult<Vec<ScopeKey>> {
+async fn claim_all(store: &PgStore, sweep: &SweepId, expected: usize) -> TestResult<Vec<ScopeKey>> {
     let mut scopes = Vec::with_capacity(expected);
     for _ in 0..expected {
         let lease = store.claim(sweep, 1, 60_000).await?.ok_or("missing root")?;

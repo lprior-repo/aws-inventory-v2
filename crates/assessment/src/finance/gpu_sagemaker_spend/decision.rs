@@ -124,8 +124,21 @@ fn is_gpu_instance_type(value: &str) -> bool {
         "p4d" | "p4de" => size == "24xlarge",
         "p5" | "p5e" | "p5en" | "p6-b200" => size == "48xlarge",
         "g3" => matches!(size, "4xlarge" | "8xlarge" | "16xlarge"),
-        "g4dn" => matches!(size, "xlarge" | "2xlarge" | "4xlarge" | "8xlarge" | "12xlarge" | "16xlarge"),
-        "g5" | "g6" | "g6e" => matches!(size, "xlarge" | "2xlarge" | "4xlarge" | "8xlarge" | "12xlarge" | "16xlarge" | "24xlarge" | "48xlarge"),
+        "g4dn" => matches!(
+            size,
+            "xlarge" | "2xlarge" | "4xlarge" | "8xlarge" | "12xlarge" | "16xlarge"
+        ),
+        "g5" | "g6" | "g6e" => matches!(
+            size,
+            "xlarge"
+                | "2xlarge"
+                | "4xlarge"
+                | "8xlarge"
+                | "12xlarge"
+                | "16xlarge"
+                | "24xlarge"
+                | "48xlarge"
+        ),
         "g5g" => matches!(size, "xlarge" | "2xlarge" | "4xlarge" | "8xlarge"),
         "gr6" => matches!(size, "xlarge" | "2xlarge"),
         _ => false,
@@ -147,7 +160,10 @@ mod tests {
         assert_eq!(gpu_usage_product_code(1, "USE1-BoxUsage:p3.fake"), 0);
         assert_eq!(gpu_usage_product_code(1, "xUSE1-BoxUsage:p3.2xlarge"), 0);
         assert_eq!(gpu_usage_product_code(1, "prefix BoxUsage:p3.2xlarge"), 0);
-        assert_eq!(gpu_usage_product_code(2, "UnknownOperation:ml.p3.2xlarge"), 0);
+        assert_eq!(
+            gpu_usage_product_code(2, "UnknownOperation:ml.p3.2xlarge"),
+            0
+        );
         assert_eq!(gpu_usage_product_code(2, "ml.m7i.large"), 0);
         assert_eq!(gpu_usage_product_code(3, "ml.p3.2xlarge"), 0);
     }

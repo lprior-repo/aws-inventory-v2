@@ -39,7 +39,10 @@ fn input_permutation_produces_the_same_canonical_records() -> Result<(), Box<dyn
         .filter(|finding| finding.subject_key() == b"same-source")
         .collect::<Vec<_>>();
     assert_eq!(different_source.len(), 2);
-    assert_eq!(different_source[0].stable_id(), different_source[1].stable_id());
+    assert_eq!(
+        different_source[0].stable_id(),
+        different_source[1].stable_id()
+    );
     assert_ne!(different_source[0].stable_id(), same_source[0].stable_id());
     assert_eq!(different_source[0].period(), 0);
     assert_eq!(different_source[1].period(), 1);
@@ -78,25 +81,28 @@ fn same_subject_period_with_different_sources_survives_permutation()
     let evidence = [first, second];
     let reversed_evidence = [second, first];
     let normal = CanonicalGraph::from_snapshot(&graph_input(&nodes, &[], &evidence))?;
-    let permuted =
-        CanonicalGraph::from_snapshot(&graph_input(&nodes, &[], &reversed_evidence))?;
+    let permuted = CanonicalGraph::from_snapshot(&graph_input(&nodes, &[], &reversed_evidence))?;
 
     assert_eq!(normal, permuted);
     assert_eq!(permuted.evidence().len(), 2);
-    assert!(permuted
-        .evidence()
-        .iter()
-        .any(|finding| finding.evidence_source() == b"source-a"));
-    assert!(permuted
-        .evidence()
-        .iter()
-        .any(|finding| finding.evidence_source() == b"source-b"));
+    assert!(
+        permuted
+            .evidence()
+            .iter()
+            .any(|finding| finding.evidence_source() == b"source-a")
+    );
+    assert!(
+        permuted
+            .evidence()
+            .iter()
+            .any(|finding| finding.evidence_source() == b"source-b")
+    );
     Ok(())
 }
 
 #[test]
-fn missing_edge_source_precedes_duplicate_evidence_error()
--> Result<(), Box<dyn std::error::Error>> {
+fn missing_edge_source_precedes_duplicate_evidence_error() -> Result<(), Box<dyn std::error::Error>>
+{
     let nodes = [key("r1")?];
     let edge_keys = ["e1"];
     let edges = [unresolved_edge(

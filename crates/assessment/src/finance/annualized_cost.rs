@@ -1,5 +1,7 @@
+use crate::finance::cost_trend::{
+    CostTrend, PeriodCoverage, PointValue, TrendPoint, TrendScope, TrendSeries,
+};
 use crate::finance::cur_line::BillingPeriod;
-use crate::finance::cost_trend::{CostTrend, PeriodCoverage, PointValue, TrendPoint, TrendScope, TrendSeries};
 use crate::prices::p01::{Currency, DecimalScaled, Money, PriceError};
 use std::ops::{AddAssign, Mul, Neg};
 use thiserror::Error;
@@ -21,23 +23,43 @@ pub struct ObservationWindow<'a> {
 
 impl<'a> ObservationWindow<'a> {
     pub const fn new(start: BillingPeriod<'a>, end: BillingPeriod<'a>) -> Self {
-        Self { start, end, zero_duration: false }
+        Self {
+            start,
+            end,
+            zero_duration: false,
+        }
     }
 
     pub const fn zero_duration(at: BillingPeriod<'a>) -> Self {
-        Self { start: at, end: at, zero_duration: true }
+        Self {
+            start: at,
+            end: at,
+            zero_duration: true,
+        }
     }
 
-    pub const fn start(self) -> BillingPeriod<'a> { self.start }
-    pub const fn end(self) -> BillingPeriod<'a> { self.end }
+    pub const fn start(self) -> BillingPeriod<'a> {
+        self.start
+    }
+    pub const fn end(self) -> BillingPeriod<'a> {
+        self.end
+    }
 
-    pub const fn is_zero_duration(self) -> bool { self.zero_duration }
+    pub const fn is_zero_duration(self) -> bool {
+        self.zero_duration
+    }
 
-    pub const fn is_empty(self) -> bool { self.zero_duration }
+    pub const fn is_empty(self) -> bool {
+        self.zero_duration
+    }
 
     pub fn months(self) -> Option<u8> {
         decision::window_months(
-            self.start.year(), self.start.month(), self.end.year(), self.end.month(), self.zero_duration,
+            self.start.year(),
+            self.start.month(),
+            self.end.year(),
+            self.end.month(),
+            self.zero_duration,
         )
     }
 }
@@ -91,16 +113,38 @@ impl<'a> RegionalFxRate<'a> {
         if rate.scaled_units() <= 0 {
             return Err(FxRateError::InvalidRate);
         }
-        Ok(Self { region, source, destination, effective_start, effective_end, rate, provenance })
+        Ok(Self {
+            region,
+            source,
+            destination,
+            effective_start,
+            effective_end,
+            rate,
+            provenance,
+        })
     }
 
-    pub const fn region(self) -> &'a str { self.region }
-    pub const fn source(self) -> Currency { self.source }
-    pub const fn destination(self) -> Currency { self.destination }
-    pub const fn effective_start(self) -> BillingPeriod<'a> { self.effective_start }
-    pub const fn effective_end(self) -> BillingPeriod<'a> { self.effective_end }
-    pub const fn rate(self) -> DecimalScaled { self.rate }
-    pub const fn provenance(self) -> &'a str { self.provenance }
+    pub const fn region(self) -> &'a str {
+        self.region
+    }
+    pub const fn source(self) -> Currency {
+        self.source
+    }
+    pub const fn destination(self) -> Currency {
+        self.destination
+    }
+    pub const fn effective_start(self) -> BillingPeriod<'a> {
+        self.effective_start
+    }
+    pub const fn effective_end(self) -> BillingPeriod<'a> {
+        self.effective_end
+    }
+    pub const fn rate(self) -> DecimalScaled {
+        self.rate
+    }
+    pub const fn provenance(self) -> &'a str {
+        self.provenance
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,9 +155,15 @@ pub enum FxRate<'a> {
 }
 
 impl<'a> FxRate<'a> {
-    pub const fn not_required() -> Self { Self::NotRequired }
-    pub const fn missing(destination: Currency) -> Self { Self::Missing { destination } }
-    pub const fn declared(rates: &'a [RegionalFxRate<'a>]) -> Self { Self::Declared(rates) }
+    pub const fn not_required() -> Self {
+        Self::NotRequired
+    }
+    pub const fn missing(destination: Currency) -> Self {
+        Self::Missing { destination }
+    }
+    pub const fn declared(rates: &'a [RegionalFxRate<'a>]) -> Self {
+        Self::Declared(rates)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
@@ -153,19 +203,37 @@ pub struct AnnualizedEstimate<'a> {
 }
 
 impl<'a> AnnualizedEstimate<'a> {
-    pub const fn scope(&self) -> TrendScope<'a> { self.scope }
-    pub const fn window(&self) -> ObservationWindow<'a> { self.window }
-    pub const fn source_total(&self) -> Money { self.source_total }
-    pub const fn annualized(&self) -> Money { self.annualized }
-    pub const fn months(&self) -> u8 { self.months }
-    pub fn fx_provenance(&self) -> &[&'a str] { &self.fx_provenance }
+    pub const fn scope(&self) -> TrendScope<'a> {
+        self.scope
+    }
+    pub const fn window(&self) -> ObservationWindow<'a> {
+        self.window
+    }
+    pub const fn source_total(&self) -> Money {
+        self.source_total
+    }
+    pub const fn annualized(&self) -> Money {
+        self.annualized
+    }
+    pub const fn months(&self) -> u8 {
+        self.months
+    }
+    pub fn fx_provenance(&self) -> &[&'a str] {
+        &self.fx_provenance
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SeriesAnnualization<'a> {
     Estimate(AnnualizedEstimate<'a>),
-    Unavailable { scope: TrendScope<'a>, reason: SeriesUnavailable },
-    Incomparable { scope: TrendScope<'a>, reason: SeriesUnavailable },
+    Unavailable {
+        scope: TrendScope<'a>,
+        reason: SeriesUnavailable,
+    },
+    Incomparable {
+        scope: TrendScope<'a>,
+        reason: SeriesUnavailable,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -175,11 +243,7 @@ pub enum Annualization<'a> {
 }
 
 impl<'a> CostTrend<'a> {
-    pub fn annualize(
-        &self,
-        window: &ObservationWindow<'a>,
-        fx: &FxRate<'a>,
-    ) -> Annualization<'a> {
+    pub fn annualize(&self, window: &ObservationWindow<'a>, fx: &FxRate<'a>) -> Annualization<'a> {
         annualize(self, window, fx)
     }
 }
@@ -211,7 +275,10 @@ pub fn annualize<'a>(
 }
 
 fn annualize_series<'a>(
-    series: &TrendSeries<'a>, window: ObservationWindow<'a>, fx: FxRate<'a>, months: u8,
+    series: &TrendSeries<'a>,
+    window: ObservationWindow<'a>,
+    fx: FxRate<'a>,
+    months: u8,
 ) -> SeriesAnnualization<'a> {
     let scope = series.scope();
     let data = match collect_window(series.points(), scope, window, fx, months) {
@@ -219,10 +286,18 @@ fn annualize_series<'a>(
         Err(reason) => return classify_unavailability(scope, reason),
     };
     let Some(candidate) = annualized_units(&data.period_rates, months) else {
-        return SeriesAnnualization::Unavailable { scope, reason: SeriesUnavailable::Overflow };
+        return SeriesAnnualization::Unavailable {
+            scope,
+            reason: SeriesUnavailable::Overflow,
+        };
     };
-    let Some(units) = decision::publication_candidate(data.period_rates.len(), months, Some(candidate)) else {
-        return SeriesAnnualization::Unavailable { scope, reason: SeriesUnavailable::IncompleteWindow };
+    let Some(units) =
+        decision::publication_candidate(data.period_rates.len(), months, Some(candidate))
+    else {
+        return SeriesAnnualization::Unavailable {
+            scope,
+            reason: SeriesUnavailable::IncompleteWindow,
+        };
     };
     SeriesAnnualization::Estimate(AnnualizedEstimate {
         scope,
@@ -242,19 +317,29 @@ struct WindowData<'a> {
 }
 
 fn collect_window<'a>(
-    points: &[TrendPoint<'a>], scope: TrendScope<'a>, window: ObservationWindow<'a>,
-    fx: FxRate<'a>, months: u8,
+    points: &[TrendPoint<'a>],
+    scope: TrendScope<'a>,
+    window: ObservationWindow<'a>,
+    fx: FxRate<'a>,
+    months: u8,
 ) -> Result<WindowData<'a>, SeriesUnavailable> {
     let mut source_total = Money::new(0, scope.currency());
     let mut period_rates = Vec::new();
-    period_rates.try_reserve_exact(usize::from(months)).map_err(|_| SeriesUnavailable::AllocationFailure)?;
+    period_rates
+        .try_reserve_exact(usize::from(months))
+        .map_err(|_| SeriesUnavailable::AllocationFailure)?;
     let mut provenance = Vec::new();
-    provenance.try_reserve_exact(usize::from(months)).map_err(|_| SeriesUnavailable::AllocationFailure)?;
+    provenance
+        .try_reserve_exact(usize::from(months))
+        .map_err(|_| SeriesUnavailable::AllocationFailure)?;
     let mut cursor = first_point(points, window.start())?;
     let mut destination = None;
     for offset in 0..months {
-        let point = points.get(cursor).ok_or(SeriesUnavailable::IncompleteWindow)?;
-        let (year, month) = period_at(window.start(), offset).ok_or(SeriesUnavailable::IncompleteWindow)?;
+        let point = points
+            .get(cursor)
+            .ok_or(SeriesUnavailable::IncompleteWindow)?;
+        let (year, month) =
+            period_at(window.start(), offset).ok_or(SeriesUnavailable::IncompleteWindow)?;
         let period_matches = point.period().year() == year && point.period().month() == month;
         let has_value = matches!(point.value(), PointValue::Observed(_));
         if !decision::accept_month(
@@ -278,14 +363,18 @@ fn collect_window<'a>(
             return Err(SeriesUnavailable::FxScopeMismatch);
         }
         destination = Some(rate.destination);
-        source_total = source_total.checked_add(amount).map_err(|_| SeriesUnavailable::Overflow)?;
+        source_total = source_total
+            .checked_add(amount)
+            .map_err(|_| SeriesUnavailable::Overflow)?;
         period_rates.push((amount.scaled_units(), rate.factor));
         if let Some(source) = rate.provenance
             && !provenance.contains(&source)
         {
             provenance.push(source);
         }
-        cursor = cursor.checked_add(1).ok_or(SeriesUnavailable::IncompleteWindow)?;
+        cursor = cursor
+            .checked_add(1)
+            .ok_or(SeriesUnavailable::IncompleteWindow)?;
     }
     Ok(WindowData {
         source_total,
@@ -315,14 +404,21 @@ fn annualized_units(periods: &[(i128, i128)], months: u8) -> Option<i128> {
         num_bigint::BigInt::from(months),
     );
     let negative = numerator < num_bigint::BigInt::from(0u8);
-    let magnitude = if negative { Neg::neg(numerator) } else { numerator };
+    let magnitude = if negative {
+        Neg::neg(numerator)
+    } else {
+        numerator
+    };
     let (quotient, remainder) = num_integer::Integer::div_rem(&magnitude, &denominator);
     let quotient = u128::try_from(quotient).ok()?;
     let remainder = u128::try_from(remainder).ok()?;
     let denominator = u128::try_from(denominator).ok()?;
     decision::round_rational(quotient, remainder, denominator, negative)
 }
-fn first_point(points: &[TrendPoint<'_>], start: BillingPeriod<'_>) -> Result<usize, SeriesUnavailable> {
+fn first_point(
+    points: &[TrendPoint<'_>],
+    start: BillingPeriod<'_>,
+) -> Result<usize, SeriesUnavailable> {
     let cursor = points.partition_point(|point| compare_period(point.period(), start).is_lt());
     if cursor < points.len() {
         Ok(cursor)
@@ -338,7 +434,9 @@ struct PeriodRate<'a> {
 }
 
 fn period_rate<'a>(
-    scope: TrendScope<'a>, period: (u16, u8), fx: FxRate<'a>,
+    scope: TrendScope<'a>,
+    period: (u16, u8),
+    fx: FxRate<'a>,
 ) -> Result<PeriodRate<'a>, SeriesUnavailable> {
     if !supported_currency(scope.currency()) {
         return Err(SeriesUnavailable::UnsupportedCurrency);
@@ -373,15 +471,22 @@ fn supported_currency(currency: Currency) -> bool {
 }
 
 fn identity_rate(currency: Currency) -> PeriodRate<'static> {
-    PeriodRate { destination: currency, factor: decision::FX_SCALE, provenance: None }
+    PeriodRate {
+        destination: currency,
+        factor: decision::FX_SCALE,
+        provenance: None,
+    }
 }
 
 fn declared_period_rate<'a>(
-    scope: TrendScope<'a>, period: (u16, u8), rates: &'a [RegionalFxRate<'a>],
+    scope: TrendScope<'a>,
+    period: (u16, u8),
+    rates: &'a [RegionalFxRate<'a>],
 ) -> Result<PeriodRate<'a>, SeriesUnavailable> {
     let mut selected: Option<&RegionalFxRate<'a>> = None;
     let mut matching_scope = false;
-    let period_cmp = |candidate: BillingPeriod<'_>| (candidate.year(), candidate.month()).cmp(&period);
+    let period_cmp =
+        |candidate: BillingPeriod<'_>| (candidate.year(), candidate.month()).cmp(&period);
     for rate in rates {
         if rate.region != scope.region() || rate.source != scope.currency() {
             continue;
@@ -391,7 +496,8 @@ fn declared_period_rate<'a>(
             continue;
         }
         if let Some(previous) = selected {
-            if previous.destination != rate.destination || previous.rate != rate.rate
+            if previous.destination != rate.destination
+                || previous.rate != rate.rate
                 || previous.provenance != rate.provenance
             {
                 return Err(SeriesUnavailable::ConflictingFxRate);
@@ -401,17 +507,26 @@ fn declared_period_rate<'a>(
         }
     }
     let Some(rate) = selected else {
-        return Err(if matching_scope { SeriesUnavailable::FxPeriodMismatch } else { SeriesUnavailable::FxScopeMismatch });
+        return Err(if matching_scope {
+            SeriesUnavailable::FxPeriodMismatch
+        } else {
+            SeriesUnavailable::FxScopeMismatch
+        });
     };
     let factor = rate.rate.scaled_units();
     if factor <= 0 || (rate.source == rate.destination && factor != decision::FX_SCALE) {
         return Err(SeriesUnavailable::InvalidFxRate);
     }
-    Ok(PeriodRate { destination: rate.destination, factor, provenance: Some(rate.provenance) })
+    Ok(PeriodRate {
+        destination: rate.destination,
+        factor,
+        provenance: Some(rate.provenance),
+    })
 }
 
 fn period_at(start: BillingPeriod<'_>, offset: u8) -> Option<(u16, u8)> {
-    let month_index = u32::from(start.year()).checked_mul(12)?
+    let month_index = u32::from(start.year())
+        .checked_mul(12)?
         .checked_add(u32::from(start.month().checked_sub(1)?))?
         .checked_add(u32::from(offset))?;
     Some((
@@ -420,10 +535,16 @@ fn period_at(start: BillingPeriod<'_>, offset: u8) -> Option<(u16, u8)> {
     ))
 }
 
-fn classify_unavailability<'a>(scope: TrendScope<'a>, reason: SeriesUnavailable) -> SeriesAnnualization<'a> {
+fn classify_unavailability<'a>(
+    scope: TrendScope<'a>,
+    reason: SeriesUnavailable,
+) -> SeriesAnnualization<'a> {
     match reason {
-        SeriesUnavailable::FxScopeMismatch | SeriesUnavailable::FxPeriodMismatch
-        | SeriesUnavailable::ConflictingFxRate => SeriesAnnualization::Incomparable { scope, reason },
+        SeriesUnavailable::FxScopeMismatch
+        | SeriesUnavailable::FxPeriodMismatch
+        | SeriesUnavailable::ConflictingFxRate => {
+            SeriesAnnualization::Incomparable { scope, reason }
+        }
         _ => SeriesAnnualization::Unavailable { scope, reason },
     }
 }
@@ -431,4 +552,3 @@ fn classify_unavailability<'a>(scope: TrendScope<'a>, reason: SeriesUnavailable)
 fn compare_period(left: BillingPeriod<'_>, right: BillingPeriod<'_>) -> std::cmp::Ordering {
     (left.year(), left.month()).cmp(&(right.year(), right.month()))
 }
-

@@ -167,8 +167,8 @@ mod verification {
             _ => i64::MAX,
         };
         let start = EpochMillis::new(millis).expect("nonnegative epoch fixture");
-        let deadline = kani::any::<bool>()
-            .then(|| EpochMillis::new(i64::MAX).expect("valid epoch"));
+        let deadline =
+            kani::any::<bool>().then(|| EpochMillis::new(i64::MAX).expect("valid epoch"));
         let projection = project_from_start(start, deadline);
         let expected = OffsetDateTime::from_unix_timestamp(millis.div_euclid(1_000))
             .ok()

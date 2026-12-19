@@ -30,11 +30,7 @@ pub(super) fn bulk_version_field(
     if selected("ListVersionsByFunction") {
         return Ok(None);
     }
-    if !selected("ListFunctions")
-        && catalog
-            .lookup("lambda", "ListVersionsByFunction")
-            .is_none()
-    {
+    if !selected("ListFunctions") && catalog.lookup("lambda", "ListVersionsByFunction").is_none() {
         return Ok(None);
     }
     catalog
@@ -51,8 +47,7 @@ pub(super) fn uses_version_evidence(
     custom_endpoint: bool,
     page_limited: bool,
 ) -> bool {
-    bulk
-        && !resume
+    bulk && !resume
         && !custom_endpoint
         && !page_limited
         && catalog

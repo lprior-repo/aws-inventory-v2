@@ -84,7 +84,14 @@ fn offer_bytes(rates: &[FixtureRate<'_>], include_second_sku: bool) -> Vec<u8> {
             SECOND_SKU.to_owned(),
             sku_terms(
                 SECOND_SKU,
-                &[(EARLY_CODE, "2026-01-01T00:00:00Z", "0.096", "Requests", "0", "Inf")],
+                &[(
+                    EARLY_CODE,
+                    "2026-01-01T00:00:00Z",
+                    "0.096",
+                    "Requests",
+                    "0",
+                    "Inf",
+                )],
             ),
         );
     }
@@ -152,7 +159,14 @@ fn quantity(unit: Unit) -> UsageQuantity {
 
 #[test]
 fn item_price_uses_local_rate_and_recovers_after_rejections() {
-    let rates = [(EARLY_CODE, "2026-01-01T00:00:00Z", "0.096", "Requests", "0", "Inf")];
+    let rates = [(
+        EARLY_CODE,
+        "2026-01-01T00:00:00Z",
+        "0.096",
+        "Requests",
+        "0",
+        "Inf",
+    )];
     let (index, source) = index_for(&rates, true);
     let region = Region::parse(REGION).expect("fixture region is valid");
     let candidates = candidates();
@@ -160,7 +174,10 @@ fn item_price_uses_local_rate_and_recovers_after_rejections() {
     let priced = price_item_quantity(&index, valid, quantity(Unit::Requests))
         .expect("the known regional tier prices one request");
     assert_eq!(priced.selected().rate().dimension_code(), EARLY_DIMENSION);
-    assert_eq!(priced.priced().amount(), Money::new(960_000_000, Currency::USD));
+    assert_eq!(
+        priced.priced().amount(),
+        Money::new(960_000_000, Currency::USD)
+    );
     assert_eq!(priced.source().region(), &region);
     assert_eq!(
         priced.source().source_date(),
@@ -184,7 +201,10 @@ fn item_price_uses_local_rate_and_recovers_after_rejections() {
     );
     let recovered = price_item_quantity(&index, valid, quantity(Unit::Requests))
         .expect("valid pricing recovers after an invalid term query");
-    assert_eq!(recovered.priced().amount(), Money::new(960_000_000, Currency::USD));
+    assert_eq!(
+        recovered.priced().amount(),
+        Money::new(960_000_000, Currency::USD)
+    );
 
     assert_eq!(
         price_item_quantity(
@@ -197,9 +217,8 @@ fn item_price_uses_local_rate_and_recovers_after_rejections() {
             UnpricedReason::AmbiguousSku
         )))
     );
-    let recovered_after_ambiguity =
-        price_item_quantity(&index, valid, quantity(Unit::Requests))
-            .expect("valid pricing recovers after ambiguous SKU rejection");
+    let recovered_after_ambiguity = price_item_quantity(&index, valid, quantity(Unit::Requests))
+        .expect("valid pricing recovers after ambiguous SKU rejection");
     assert_eq!(
         recovered_after_ambiguity.priced().amount(),
         Money::new(960_000_000, Currency::USD)
@@ -208,7 +227,14 @@ fn item_price_uses_local_rate_and_recovers_after_rejections() {
 
 #[test]
 fn item_price_preserves_typed_partition_region_and_missing_rate_failures() {
-    let rates = [(EARLY_CODE, "2026-01-01T00:00:00Z", "0.096", "Requests", "0", "10")];
+    let rates = [(
+        EARLY_CODE,
+        "2026-01-01T00:00:00Z",
+        "0.096",
+        "Requests",
+        "0",
+        "10",
+    )];
     let (index, _) = index_for(&rates, false);
     let region = Region::parse(REGION).expect("fixture region is valid");
     let candidate = candidates()[0];
@@ -219,55 +245,101 @@ fn item_price_preserves_typed_partition_region_and_missing_rate_failures() {
     wrong_partition.partition = Partition::AwsCn;
     assert_eq!(
         price_item_quantity(&index, wrong_partition, quantity(Unit::Requests)).map(|_| ()),
-        Err(ItemPricingError::Selection(ItemRateError::PartitionMismatch))
+        Err(ItemPricingError::Selection(
+            ItemRateError::PartitionMismatch
+        ))
     );
     let wrong_region = Region::parse("us-east-2").expect("fixture region is valid");
     assert_eq!(
-        price_item_quantity(&index, query(&wrong_region, &[candidate], at), quantity(Unit::Requests)).map(|_| ()),
+        price_item_quantity(
+            &index,
+            query(&wrong_region, &[candidate], at),
+            quantity(Unit::Requests)
+        )
+        .map(|_| ()),
         Err(ItemPricingError::Selection(ItemRateError::RegionAbsent))
     );
-    let unknown_sku = [RateCandidate { sku: "UNKNOWN", ..candidate }];
+    let unknown_sku = [RateCandidate {
+        sku: "UNKNOWN",
+        ..candidate
+    }];
     assert_eq!(
-        price_item_quantity(&index, query(&region, &unknown_sku, at), quantity(Unit::Requests)).map(|_| ()),
-        Err(ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::SkuAbsent)))
+        price_item_quantity(
+            &index,
+            query(&region, &unknown_sku, at),
+            quantity(Unit::Requests)
+        )
+        .map(|_| ()),
+        Err(ItemPricingError::Selection(ItemRateError::Unpriced(
+            UnpricedReason::SkuAbsent
+        )))
     );
-    let unknown_dimension = [RateCandidate { dimension_code: "UNKNOWN.RATE", ..candidate }];
+    let unknown_dimension = [RateCandidate {
+        dimension_code: "UNKNOWN.RATE",
+        ..candidate
+    }];
     assert_eq!(
-        price_item_quantity(&index, query(&region, &unknown_dimension, at), quantity(Unit::Requests)).map(|_| ()),
-        Err(ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::UnknownDimension)))
+        price_item_quantity(
+            &index,
+            query(&region, &unknown_dimension, at),
+            quantity(Unit::Requests)
+        )
+        .map(|_| ()),
+        Err(ItemPricingError::Selection(ItemRateError::Unpriced(
+            UnpricedReason::UnknownDimension
+        )))
     );
     let mut unknown_term = valid;
     unknown_term.term_type = "Reserved";
     assert_eq!(
         price_item_quantity(&index, unknown_term, quantity(Unit::Requests)).map(|_| ()),
-        Err(ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::TermAbsent)))
+        Err(ItemPricingError::Selection(ItemRateError::Unpriced(
+            UnpricedReason::TermAbsent
+        )))
     );
     let mut unknown_currency = valid;
     unknown_currency.currency = Currency::EUR;
     assert_eq!(
         price_item_quantity(&index, unknown_currency, quantity(Unit::Requests)).map(|_| ()),
-        Err(ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::CurrencyAbsent)))
+        Err(ItemPricingError::Selection(ItemRateError::Unpriced(
+            UnpricedReason::CurrencyAbsent
+        )))
     );
     let mut unknown_tier = valid;
     unknown_tier.tier = 10;
     assert_eq!(
         price_item_quantity(&index, unknown_tier, quantity(Unit::Requests)).map(|_| ()),
-        Err(ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::TierAbsent)))
+        Err(ItemPricingError::Selection(ItemRateError::Unpriced(
+            UnpricedReason::TierAbsent
+        )))
     );
     let before_effective = query(&region, &only_candidate, instant("2025-12-31T23:59:59Z"));
     assert_eq!(
         price_item_quantity(&index, before_effective, quantity(Unit::Requests)).map(|_| ()),
-        Err(ItemPricingError::Selection(ItemRateError::Unpriced(UnpricedReason::EffectiveDateAbsent)))
+        Err(ItemPricingError::Selection(ItemRateError::Unpriced(
+            UnpricedReason::EffectiveDateAbsent
+        )))
     );
 }
 
 #[test]
 fn item_price_rejects_empty_or_oversized_candidate_sets() {
-    let rates = [(EARLY_CODE, "2026-01-01T00:00:00Z", "0.096", "Requests", "0", "Inf")];
+    let rates = [(
+        EARLY_CODE,
+        "2026-01-01T00:00:00Z",
+        "0.096",
+        "Requests",
+        "0",
+        "Inf",
+    )];
     let (index, _) = index_for(&rates, false);
     let region = Region::parse(REGION).expect("fixture region is valid");
     let candidate_pool = candidates();
-    let valid = query(&region, &candidate_pool[..1], instant("2026-01-15T00:00:00Z"));
+    let valid = query(
+        &region,
+        &candidate_pool[..1],
+        instant("2026-01-15T00:00:00Z"),
+    );
     let no_candidates = [];
     assert_eq!(
         price_item_quantity(
@@ -283,8 +355,14 @@ fn item_price_rejects_empty_or_oversized_candidate_sets() {
     let too_many = [
         candidates()[0],
         candidates()[1],
-        RateCandidate { sku: "THIRD", dimension_code: "THIRD.RATE" },
-        RateCandidate { sku: "FOURTH", dimension_code: "FOURTH.RATE" },
+        RateCandidate {
+            sku: "THIRD",
+            dimension_code: "THIRD.RATE",
+        },
+        RateCandidate {
+            sku: "FOURTH",
+            dimension_code: "FOURTH.RATE",
+        },
     ];
     assert_eq!(
         price_item_quantity(
@@ -293,13 +371,22 @@ fn item_price_rejects_empty_or_oversized_candidate_sets() {
             quantity(Unit::Requests),
         )
         .map(|_| ()),
-        Err(ItemPricingError::Selection(ItemRateError::TooManyCandidates))
+        Err(ItemPricingError::Selection(
+            ItemRateError::TooManyCandidates
+        ))
     );
 }
 
 #[test]
 fn item_price_rejects_negative_quantity_then_recovers() {
-    let rates = [(EARLY_CODE, "2026-01-01T00:00:00Z", "0.096", "Requests", "0", "Inf")];
+    let rates = [(
+        EARLY_CODE,
+        "2026-01-01T00:00:00Z",
+        "0.096",
+        "Requests",
+        "0",
+        "Inf",
+    )];
     let (index, _) = index_for(&rates, false);
     let region = Region::parse(REGION).expect("fixture region is valid");
     let candidate = [candidates()[0]];
@@ -310,45 +397,97 @@ fn item_price_rejects_negative_quantity_then_recovers() {
     );
     let priced = price_item_quantity(&index, valid, quantity(Unit::Requests))
         .expect("a valid request prices after negative usage is rejected");
-    assert_eq!(priced.priced().amount(), Money::new(960_000_000, Currency::USD));
+    assert_eq!(
+        priced.priced().amount(),
+        Money::new(960_000_000, Currency::USD)
+    );
 }
 
 #[test]
 fn item_pricing_selects_coeffective_same_sku_dimension_by_quantity_unit() {
     let rates = [
-        (EARLY_CODE, "2026-01-01T00:00:00Z", "0.096", "Hrs", "0", "Inf"),
-        (LATE_CODE, "2026-01-01T00:00:00Z", "0.104", "Requests", "0", "Inf"),
+        (
+            EARLY_CODE,
+            "2026-01-01T00:00:00Z",
+            "0.096",
+            "Hrs",
+            "0",
+            "Inf",
+        ),
+        (
+            LATE_CODE,
+            "2026-01-01T00:00:00Z",
+            "0.104",
+            "Requests",
+            "0",
+            "Inf",
+        ),
     ];
     let (index, _) = index_for(&rates, false);
     assert_eq!(index.rate_count(), 2);
     let region = Region::parse(REGION).expect("fixture region is valid");
     let dimensions = [
-        RateCandidate { sku: SKU, dimension_code: EARLY_DIMENSION },
-        RateCandidate { sku: SKU, dimension_code: LATE_DIMENSION },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: EARLY_DIMENSION,
+        },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: LATE_DIMENSION,
+        },
     ];
     let request = query(&region, &dimensions, instant("2026-01-15T00:00:00Z"));
     let request_price = price_item_quantity(&index, request, quantity(Unit::Requests))
         .expect("request units select the compatible co-effective dimension");
-    assert_eq!(request_price.selected().candidate().dimension_code, LATE_DIMENSION);
-    assert_eq!(request_price.priced().amount(), Money::new(1_040_000_000, Currency::USD));
+    assert_eq!(
+        request_price.selected().candidate().dimension_code,
+        LATE_DIMENSION
+    );
+    assert_eq!(
+        request_price.priced().amount(),
+        Money::new(1_040_000_000, Currency::USD)
+    );
     let hours_price = price_item_quantity(&index, request, quantity(Unit::Hours))
         .expect("hour units select the other compatible co-effective dimension");
-    assert_eq!(hours_price.selected().candidate().dimension_code, EARLY_DIMENSION);
+    assert_eq!(
+        hours_price.selected().candidate().dimension_code,
+        EARLY_DIMENSION
+    );
     assert_eq!(hours_price.priced().unit(), Unit::Hours);
 }
 
 #[test]
 fn item_pricing_selects_unit_compatible_tier_at_both_range_boundaries() {
     let rates = [
-        (EARLY_CODE, "2026-01-01T00:00:00Z", "0.096", "Hrs", "0", "10"),
-        (LATE_CODE, "2026-01-01T00:00:00Z", "0.104", "Requests", "10", "Inf"),
+        (
+            EARLY_CODE,
+            "2026-01-01T00:00:00Z",
+            "0.096",
+            "Hrs",
+            "0",
+            "10",
+        ),
+        (
+            LATE_CODE,
+            "2026-01-01T00:00:00Z",
+            "0.104",
+            "Requests",
+            "10",
+            "Inf",
+        ),
     ];
     let (index, _) = index_for(&rates, false);
     assert_eq!(index.rate_count(), 2);
     let region = Region::parse(REGION).expect("fixture region is valid");
     let dimensions = [
-        RateCandidate { sku: SKU, dimension_code: EARLY_DIMENSION },
-        RateCandidate { sku: SKU, dimension_code: LATE_DIMENSION },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: EARLY_DIMENSION,
+        },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: LATE_DIMENSION,
+        },
     ];
     let base = query(&region, &dimensions, instant("2026-01-15T00:00:00Z"));
     let at_tier = |tier| ItemRateQuery { tier, ..base };
@@ -383,14 +522,34 @@ fn item_pricing_selects_unit_compatible_tier_at_both_range_boundaries() {
 #[test]
 fn item_pricing_switches_terms_at_cutover() {
     let rates = [
-        (EARLY_CODE, "2026-01-01T00:00:00Z", "0.096", "Requests", "0", "Inf"),
-        (LATE_CODE, "2026-02-01T12:00:00Z", "0.104", "Requests", "0", "Inf"),
+        (
+            EARLY_CODE,
+            "2026-01-01T00:00:00Z",
+            "0.096",
+            "Requests",
+            "0",
+            "Inf",
+        ),
+        (
+            LATE_CODE,
+            "2026-02-01T12:00:00Z",
+            "0.104",
+            "Requests",
+            "0",
+            "Inf",
+        ),
     ];
     let (index, _) = index_for(&rates, false);
     let region = Region::parse(REGION).expect("fixture region is valid");
     let dimensions = [
-        RateCandidate { sku: SKU, dimension_code: EARLY_DIMENSION },
-        RateCandidate { sku: SKU, dimension_code: LATE_DIMENSION },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: EARLY_DIMENSION,
+        },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: LATE_DIMENSION,
+        },
     ];
     let before = price_item_quantity(
         &index,
@@ -406,7 +565,10 @@ fn item_pricing_switches_terms_at_cutover() {
     )
     .expect("late rate starts inclusively at cutover");
     assert_eq!(at.selected().rate().offer_term_code(), LATE_CODE);
-    assert_eq!(at.priced().amount(), Money::new(1_040_000_000, Currency::USD));
+    assert_eq!(
+        at.priced().amount(),
+        Money::new(1_040_000_000, Currency::USD)
+    );
     let after = price_item_quantity(
         &index,
         query(&region, &dimensions[1..], instant("2026-02-01T12:00:01Z")),
@@ -419,16 +581,30 @@ fn item_pricing_switches_terms_at_cutover() {
 #[test]
 fn item_pricing_rejects_same_sku_dimension_ambiguity_in_both_orders() {
     let rates = [
-        (EARLY_CODE, "2026-01-01T00:00:00Z", "0.096", "Requests", "0", "Inf"),
-        (LATE_CODE, "2026-01-01T00:00:00Z", "0.104", "Requests", "0", "Inf"),
+        (
+            EARLY_CODE,
+            "2026-01-01T00:00:00Z",
+            "0.096",
+            "Requests",
+            "0",
+            "Inf",
+        ),
+        (
+            LATE_CODE,
+            "2026-01-01T00:00:00Z",
+            "0.104",
+            "Requests",
+            "0",
+            "Inf",
+        ),
     ];
     let mut source = serde_json::from_slice::<Value>(&offer_bytes(&rates, false))
         .expect("fixture offer bytes parse");
     for (code, applies_to) in [(EARLY_CODE, "Linux"), (LATE_CODE, "Windows")] {
         let term_key = format!("{SKU}.{code}");
         let dimension_key = format!("{term_key}.SharedRate");
-        source["terms"]["OnDemand"][SKU][&term_key]["priceDimensions"][&dimension_key]
-            ["appliesTo"] = json!([applies_to]);
+        source["terms"]["OnDemand"][SKU][&term_key]["priceDimensions"][&dimension_key]["appliesTo"] =
+            json!([applies_to]);
     }
     let bytes = serde_json::to_vec(&source).expect("fixture offer serializes");
     let index = ingest_offer_file(
@@ -440,20 +616,21 @@ fn item_pricing_rejects_same_sku_dimension_ambiguity_in_both_orders() {
     assert_eq!(index.rate_count(), 2);
     let region = Region::parse(REGION).expect("fixture region is valid");
     let ordered = [
-        RateCandidate { sku: SKU, dimension_code: EARLY_DIMENSION },
-        RateCandidate { sku: SKU, dimension_code: LATE_DIMENSION },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: EARLY_DIMENSION,
+        },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: LATE_DIMENSION,
+        },
     ];
     let applicable_to = ["Linux", "Windows"];
     for candidates in [ordered, [ordered[1], ordered[0]]] {
         let mut request = query(&region, &candidates, instant("2026-01-15T00:00:00Z"));
         request.applicable_to = &applicable_to;
         assert_eq!(
-            price_item_quantity(
-                &index,
-                request,
-                quantity(Unit::Requests),
-            )
-            .map(|_| ()),
+            price_item_quantity(&index, request, quantity(Unit::Requests),).map(|_| ()),
             Err(ItemPricingError::Selection(ItemRateError::Unpriced(
                 UnpricedReason::AmbiguousDimension
             )))

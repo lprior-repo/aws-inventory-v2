@@ -745,7 +745,10 @@ mod kani_proofs {
         }
         kani::cover!(choice == 0, "absent resource keeps the line");
         kani::cover!(choice == 1, "empty export resource remains unallocated");
-        kani::cover!(choice == 2, "resource just below the byte limit is retained");
+        kani::cover!(
+            choice == 2,
+            "resource just below the byte limit is retained"
+        );
         kani::cover!(choice == 3, "maximum resource size is retained");
         kani::cover!(choice == 4, "one byte above resource limit is rejected");
     }
@@ -784,10 +787,16 @@ mod kani_proofs {
         kani::cover!(choice == 0, "ASCII whitespace control is rejected");
         kani::cover!(choice == 1, "Unicode whitespace control alone is rejected");
         kani::cover!(choice == 2, "mixed Unicode whitespace is absent");
-        kani::cover!(choice == 3, "whitespace padding is retained on a visible identifier");
+        kani::cover!(
+            choice == 3,
+            "whitespace padding is retained on a visible identifier"
+        );
         kani::cover!(choice == 4, "zero-width space is not Unicode whitespace");
         kani::cover!(choice == 5, "four-byte scalar is retained");
-        kani::cover!(choice == 6, "whitespace control in a visible identifier is rejected");
+        kani::cover!(
+            choice == 6,
+            "whitespace control in a visible identifier is rejected"
+        );
         kani::cover!(choice == 7, "non-whitespace control is rejected");
     }
 
@@ -1033,7 +1042,11 @@ mod kani_proofs {
                 ..valid(Some(RESOURCE))
             },
             _ => Cur2ExportRow {
-                line_item_type: Some(if choice == 4 { "\u{2003}" } else { "Usage\u{85}" }),
+                line_item_type: Some(if choice == 4 {
+                    "\u{2003}"
+                } else {
+                    "Usage\u{85}"
+                }),
                 ..valid(Some(RESOURCE))
             },
         };
@@ -1042,8 +1055,10 @@ mod kani_proofs {
             ..valid(Some(RESOURCE))
         };
         let baseline = adapt_cur2_rows(&[accepted]);
-        assert!(matches!(baseline.as_deref(), Ok([line]) if line.row_number() == 90
-            && line.normalized().resource_id() == Some(RESOURCE)));
+        assert!(
+            matches!(baseline.as_deref(), Ok([line]) if line.row_number() == 90
+            && line.normalized().resource_id() == Some(RESOURCE))
+        );
         let result = if choice == 0 {
             adapt_cur2_rows(&[row])
         } else {
@@ -1108,11 +1123,26 @@ mod kani_proofs {
             ),
         }
         assert_eq!(adapt_cur2_rows(&[accepted]), baseline);
-        kani::cover!(choice == 1, "required-field error rejects a batch after a valid row");
-        kani::cover!(choice == 2, "semantic usage amount error rejects a batch after a valid row");
-        kani::cover!(choice == 3, "publication amount error rejects a batch after a valid row");
-        kani::cover!(choice == 4, "Unicode blank line item type rejects the batch");
-        kani::cover!(choice == 5, "Unicode control in line item type rejects the batch");
+        kani::cover!(
+            choice == 1,
+            "required-field error rejects a batch after a valid row"
+        );
+        kani::cover!(
+            choice == 2,
+            "semantic usage amount error rejects a batch after a valid row"
+        );
+        kani::cover!(
+            choice == 3,
+            "publication amount error rejects a batch after a valid row"
+        );
+        kani::cover!(
+            choice == 4,
+            "Unicode blank line item type rejects the batch"
+        );
+        kani::cover!(
+            choice == 5,
+            "Unicode control in line item type rejects the batch"
+        );
     }
 
     fn assert_leap_day_output(lines: &[Cur2Line<'_>], rollover_first: bool) {
@@ -1236,7 +1266,13 @@ mod kani_proofs {
         tail.usage_start = valid_start;
         let replayed = adapt_cur2_rows(&rows);
         assert_eq!(replayed, published);
-        kani::cover!(rollover_first && replayed.is_ok(), "rollover-first replay succeeds");
-        kani::cover!(!rollover_first && replayed.is_ok(), "morning-first replay succeeds");
+        kani::cover!(
+            rollover_first && replayed.is_ok(),
+            "rollover-first replay succeeds"
+        );
+        kani::cover!(
+            !rollover_first && replayed.is_ok(),
+            "morning-first replay succeeds"
+        );
     }
 }

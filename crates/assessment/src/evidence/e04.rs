@@ -337,7 +337,7 @@ pub fn compile_intake<'a>(
             ScopeResult::Conflicting => (FindingStatus::Unknown, FindingReason::ConflictingScope),
             ScopeResult::Mismatch => (FindingStatus::Unknown, FindingReason::ScopeMismatch),
             ScopeResult::Outcome(ScopeOutcome::Complete) => {
-                    evaluate_resource(policy, resource, suppressions, &sorted_scopes)
+                evaluate_resource(policy, resource, suppressions, &sorted_scopes)
             }
             ScopeResult::Outcome(outcome) => {
                 (FindingStatus::Unknown, FindingReason::Scope(outcome))
@@ -443,7 +443,9 @@ fn absence_decision<'a>(
         },
     }) {
         AbsenceDecision::Permit => selected_status(resource.eligibility),
-        AbsenceDecision::Unknown(reason) => (FindingStatus::Unknown, FindingReason::Deployment(reason)),
+        AbsenceDecision::Unknown(reason) => {
+            (FindingStatus::Unknown, FindingReason::Deployment(reason))
+        }
     }
 }
 
@@ -766,9 +768,10 @@ fn validate_inputs<'s, 'a>(
         return Err(IntakeError::DuplicateInput);
     }
     for resource in resources {
-        if resource.absence.is_some_and(|absence| {
-            absence.field_sources.len() > super::e01::MAX_FIELD_SOURCES
-        }) {
+        if resource
+            .absence
+            .is_some_and(|absence| absence.field_sources.len() > super::e01::MAX_FIELD_SOURCES)
+        {
             return Err(IntakeError::InvalidDeploymentEvidence);
         }
         if let TagEvidence::Observed(tags) = resource.tags

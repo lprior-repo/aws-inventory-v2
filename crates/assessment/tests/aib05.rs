@@ -1,26 +1,28 @@
 use inventory_assessment::evidence::edge::{NativeAuthorityEvidence, ScopeEvidence};
 use inventory_assessment::finance::bill::{BillExport, reconcile_bill_exports};
-use inventory_assessment::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow};
-use inventory_assessment::finance::cur_line::{CurField, CurParseError};
 use inventory_assessment::finance::cur_attribution::{
-    attribute_reconciliation, attribute_reconciliation_with_inventory, Attribution, AttributionError,
-    AttributionReport, InventoryFreshness, UnresolvedReason,
+    Attribution, AttributionError, AttributionReport, InventoryFreshness, UnresolvedReason,
+    attribute_reconciliation, attribute_reconciliation_with_inventory,
 };
-use inventory_assessment::prices::p01::Currency;
+use inventory_assessment::finance::cur_line::{CurField, CurParseError};
+use inventory_assessment::finance::cur2_adapter::{Cur2AdapterError, Cur2ExportRow};
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
-use inventory_assessment::snapshot::s01::{SectionCodec, SectionDirectory, SectionFrame, SectionKind};
+use inventory_assessment::prices::p01::Currency;
+use inventory_assessment::snapshot::SnapshotIdentity;
+use inventory_assessment::snapshot::s01::{
+    SectionCodec, SectionDirectory, SectionFrame, SectionKind,
+};
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, ResolutionStatus,
 };
 use inventory_assessment::snapshot::s06;
 use inventory_assessment::snapshot::s18::CompleteInventory;
 use inventory_assessment::snapshot::snap;
-use inventory_assessment::snapshot::SnapshotIdentity;
-use inventory_fleet_core::Partition;
-use inventory_core::inventory::EpochMillis;
 use inventory_core::catalog::runtime::{RelationTargetMode, RuntimeCatalog};
+use inventory_core::inventory::EpochMillis;
 use inventory_core::inventory::{EdgeSource, Observation, ResourceKey, ScopeOutcome};
 use inventory_core::record::{Exclusions, FieldId, KeyRef, RecordBuilder, ValueRef};
+use inventory_fleet_core::Partition;
 use sha2::{Digest, Sha256};
 use std::error::Error;
 
@@ -36,7 +38,9 @@ mod census;
 mod inventory_committed_fixture;
 
 fn catalog() -> Result<RuntimeCatalog<'static>, Box<dyn Error>> {
-    Ok(RuntimeCatalog::from_bytes(include_bytes!("../../../catalog/aws-api.catalog"))?)
+    Ok(RuntimeCatalog::from_bytes(include_bytes!(
+        "../../../catalog/aws-api.catalog"
+    ))?)
 }
 
 fn endpoint(id: &str) -> Result<Endpoint<'_>, inventory_assessment::snapshot::s05::CodecError> {
@@ -140,14 +144,19 @@ fn assert_missing_evidence_conserves_sources(
         assert_eq!(attributed.amount(), source.amount());
         assert_eq!(attributed.source_file_index(), source.source_file_index());
         assert_eq!(attributed.source_line_index(), source.source_line_index());
-        assert_eq!(attributed.source_row_number(), source.source_line().row_number());
+        assert_eq!(
+            attributed.source_row_number(),
+            source.source_line().row_number()
+        );
         match attributed.key().currency() {
             Currency::USD => {
-                usd = usd.checked_add(attributed.amount().scaled_units())
+                usd = usd
+                    .checked_add(attributed.amount().scaled_units())
                     .ok_or("USD source amount total overflow")?;
             }
             Currency::EUR => {
-                eur = eur.checked_add(attributed.amount().scaled_units())
+                eur = eur
+                    .checked_add(attributed.amount().scaled_units())
                     .ok_or("EUR source amount total overflow")?;
             }
             currency => return Err(format!("unexpected currency {currency:?}").into()),
@@ -159,15 +168,16 @@ fn assert_missing_evidence_conserves_sources(
     Ok(())
 }
 
-fn assert_ambiguous_spend(
-    report: &AttributionReport<'_, '_, '_>,
-) -> Result<(), Box<dyn Error>> {
+fn assert_ambiguous_spend(report: &AttributionReport<'_, '_, '_>) -> Result<(), Box<dyn Error>> {
     assert_eq!(report.line_count(), 1);
     assert_eq!(report.matched_count(), 0);
     assert_eq!(report.unresolved_count(), 1);
     assert_eq!(report.totals().len(), 1);
     assert_eq!(report.totals()[0].net().scaled_units(), 20_000_000_000);
-    assert_eq!(report.contributions()[0].amount().scaled_units(), 20_000_000_000);
+    assert_eq!(
+        report.contributions()[0].amount().scaled_units(),
+        20_000_000_000
+    );
     assert_eq!(
         report.contributions()[0].attribution(),
         &Attribution::Unresolved(UnresolvedReason::AmbiguousRelationship),
@@ -176,14 +186,21 @@ fn assert_ambiguous_spend(
 }
 
 #[test]
-fn inventory_attribution_rejects_index_from_a_distinct_same_node_graph() -> Result<(), Box<dyn Error>> {
+fn inventory_attribution_rejects_index_from_a_distinct_same_node_graph()
+-> Result<(), Box<dyn Error>> {
     let catalog = catalog()?;
     let observed = endpoint("i-inventory")?;
     let key = observed.resource_key()?;
-    let observation = Observation::new(key.clone(), observation_record("i-inventory")?, &Exclusions::none(), None)?;
+    let observation = Observation::new(
+        key.clone(),
+        observation_record("i-inventory")?,
+        &Exclusions::none(),
+        None,
+    )?;
     let entries = [EndpointEvidence::new(&observation, &[])];
     let expected = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
-    let snapshot_bytes = inventory_committed_fixture::committed_snapshot(&entries, expected.catalog_digest)?;
+    let snapshot_bytes =
+        inventory_committed_fixture::committed_snapshot(&entries, expected.catalog_digest)?;
     let snapshot = snap::open(&expected, &snapshot_bytes)?;
     let inventory = CompleteInventory::open(&expected, &catalog, &snapshot_bytes, &entries)?;
     let nodes = [key];
@@ -249,15 +266,33 @@ fn assert_inventory_graph_binding(
     assert!(index.is_bound_to_graph(indexed_graph));
     assert!(!index.is_bound_to_graph(supplied_graph));
     let report = attribute_reconciliation_with_inventory(
-        bill, catalog, indexed_graph, index, snapshot, inventory, freshness,
+        bill,
+        catalog,
+        indexed_graph,
+        index,
+        snapshot,
+        inventory,
+        freshness,
     )?;
     assert_eq!(report.inventory_generation(), Some(snapshot.generation()));
     assert_eq!(report.line_count(), bill.line_count());
-    assert_eq!(report.contributions()[0].contribution(), &bill.contributions()[0]);
-    assert!(!matches!(report.contributions()[0].attribution(), Attribution::Matched(_)));
+    assert_eq!(
+        report.contributions()[0].contribution(),
+        &bill.contributions()[0]
+    );
+    assert!(!matches!(
+        report.contributions()[0].attribution(),
+        Attribution::Matched(_)
+    ));
     assert!(matches!(
         attribute_reconciliation_with_inventory(
-            bill, catalog, supplied_graph, index, snapshot, inventory, freshness,
+            bill,
+            catalog,
+            supplied_graph,
+            index,
+            snapshot,
+            inventory,
+            freshness,
         ),
         Err(AttributionError::GraphIndexMismatch),
     ));
@@ -265,14 +300,21 @@ fn assert_inventory_graph_binding(
 }
 
 #[test]
-fn regional_census_preserves_unmatched_signed_spend_without_exact_catalog_authority() -> Result<(), Box<dyn Error>> {
+fn regional_census_preserves_unmatched_signed_spend_without_exact_catalog_authority()
+-> Result<(), Box<dyn Error>> {
     let catalog = catalog()?;
     let observed = endpoint("i-inventory")?;
     let key = observed.resource_key()?;
-    let observation = Observation::new(key.clone(), observation_record("i-inventory")?, &Exclusions::none(), None)?;
+    let observation = Observation::new(
+        key.clone(),
+        observation_record("i-inventory")?,
+        &Exclusions::none(),
+        None,
+    )?;
     let entries = [EndpointEvidence::new(&observation, &[])];
     let expected = SnapshotIdentity::for_catalog(Partition::Aws, &catalog);
-    let snapshot_bytes = inventory_committed_fixture::committed_snapshot(&entries, expected.catalog_digest)?;
+    let snapshot_bytes =
+        inventory_committed_fixture::committed_snapshot(&entries, expected.catalog_digest)?;
     let snapshot = snap::open(&expected, &snapshot_bytes)?;
     let inventory = CompleteInventory::open(&expected, &catalog, &snapshot_bytes, &entries)?;
     let nodes = [key];
@@ -289,11 +331,18 @@ fn regional_census_preserves_unmatched_signed_spend_without_exact_catalog_author
     unmatched.usage_start = Some("1970-01-01T00:00:00Z");
     unmatched.usage_end = Some("1970-01-01T00:00:00.001Z");
     let unmatched_rows = [unmatched];
-    let exports = [BillExport::new("regional-incomplete-census-source", &unmatched_rows)];
+    let exports = [BillExport::new(
+        "regional-incomplete-census-source",
+        &unmatched_rows,
+    )];
     let bill = reconcile_bill_exports(&exports)?;
-    let volume = Endpoint::new(ACCOUNT, REGION, "AWS::EC2::Volume", "vol-0123456789abcdef0")?.resource_key()?;
+    let volume = Endpoint::new(ACCOUNT, REGION, "AWS::EC2::Volume", "vol-0123456789abcdef0")?
+        .resource_key()?;
     assert!(!inventory.has_complete_enumeration(&volume.account, &volume.region, &volume.kind));
-    assert!(inventory.membership(&volume) == inventory_assessment::snapshot::s18::InventoryMembership::Unobserved);
+    assert!(
+        inventory.membership(&volume)
+            == inventory_assessment::snapshot::s18::InventoryMembership::Unobserved
+    );
     let report = attribute_reconciliation_with_inventory(
         &bill,
         &catalog,
@@ -307,8 +356,14 @@ fn regional_census_preserves_unmatched_signed_spend_without_exact_catalog_author
     assert_eq!(report.unresolved_count(), 1);
     assert_eq!(report.contributions().len(), 1);
     assert_eq!(report.contributions()[0].source_row_number(), 41);
-    assert_eq!(report.contributions()[0].amount().scaled_units(), -2_300_000_000);
-    assert_eq!(report.contributions()[0].attribution(), &Attribution::Unresolved(UnresolvedReason::IncompleteNeighborhood));
+    assert_eq!(
+        report.contributions()[0].amount().scaled_units(),
+        -2_300_000_000
+    );
+    assert_eq!(
+        report.contributions()[0].attribution(),
+        &Attribution::Unresolved(UnresolvedReason::IncompleteNeighborhood)
+    );
     assert_eq!(report.totals()[0].net().scaled_units(), -2_300_000_000);
     assert_eq!(report.inventory_generation(), Some(snapshot.generation()));
     assert!(!report.is_complete_attribution());
@@ -324,7 +379,9 @@ fn verified_ambiguous_relationship_never_arbitrarily_attributes() -> Result<(), 
     let candidate_key_a = candidate_a.resource_key()?;
     let candidate_key_b = candidate_b.resource_key()?;
     let observations = ambiguity_observations(&source_key, &candidate_key_a, &candidate_key_b)?;
-    let mut entries = observations.each_ref().map(|observation| EndpointEvidence::new(observation, &[]));
+    let mut entries = observations
+        .each_ref()
+        .map(|observation| EndpointEvidence::new(observation, &[]));
     entries.sort_by_key(EndpointEvidence::endpoint);
     let authority = census::complete(3, 1);
     authority.validate()?;
@@ -352,7 +409,10 @@ fn verified_ambiguous_relationship_never_arbitrarily_attributes() -> Result<(), 
         &census,
         EVIDENCE_KEY,
     )?;
-    assert_eq!(candidate_reference.resolution(), ResolutionStatus::VerifiedResolved);
+    assert_eq!(
+        candidate_reference.resolution(),
+        ResolutionStatus::VerifiedResolved
+    );
     let references = [ambiguous, candidate_reference];
     let nodes = [source_key, candidate_key_a, candidate_key_b];
     let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
@@ -378,7 +438,8 @@ fn verified_ambiguous_relationship_never_arbitrarily_attributes() -> Result<(), 
 }
 
 #[test]
-fn cur2_parser_rejects_control_bearing_resource_id_before_attribution() -> Result<(), Box<dyn Error>> {
+fn cur2_parser_rejects_control_bearing_resource_id_before_attribution() -> Result<(), Box<dyn Error>>
+{
     let row = row(20, "visible\u{0085}control", "Usage", "1.0000000000");
     assert_eq!(
         inventory_assessment::finance::cur2_adapter::adapt_cur2_row(&row),
@@ -391,13 +452,17 @@ fn cur2_parser_rejects_control_bearing_resource_id_before_attribution() -> Resul
 }
 
 #[test]
-fn missing_usage_account_stays_unresolved_and_recovery_attributes_next_call() -> Result<(), Box<dyn Error>> {
+fn missing_usage_account_stays_unresolved_and_recovery_attributes_next_call()
+-> Result<(), Box<dyn Error>> {
     let missing_account = Cur2ExportRow {
         usage_account: None,
         ..row(51, ID, "Usage", "2.0000000000")
     };
     let missing_account_rows = [missing_account];
-    let exports = [BillExport::new("missing-usage-account", &missing_account_rows)];
+    let exports = [BillExport::new(
+        "missing-usage-account",
+        &missing_account_rows,
+    )];
     let bill = reconcile_bill_exports(&exports)?;
     let catalog = catalog()?;
     with_complete_scoped_graph(|graph, index, nodes| {
@@ -444,11 +509,20 @@ fn missing_usage_account_stays_unresolved_and_recovery_attributes_next_call() ->
 }
 
 #[test]
-fn public_attribution_conserves_scoped_signed_spend_and_recovers_between_calls() -> Result<(), Box<dyn Error>> {
+fn public_attribution_conserves_scoped_signed_spend_and_recovers_between_calls()
+-> Result<(), Box<dyn Error>> {
     let first_rows = full_flow_first_rows();
     let second_rows = [
         row(17, ID, "Usage", "0.5000000000"),
-        row_with(18, Some(ID), ACCOUNT, REGION, "EUR", "Usage", "0.5000000000"),
+        row_with(
+            18,
+            Some(ID),
+            ACCOUNT,
+            REGION,
+            "EUR",
+            "Usage",
+            "0.5000000000",
+        ),
     ];
     let exports = [
         BillExport::new("attribution-source-a", &first_rows),
@@ -470,9 +544,33 @@ fn full_flow_first_rows() -> [Cur2ExportRow<'static>; 6] {
         row(11, ID, "Usage", "1.2300000000"),
         row(12, "i-missing", "Credit", "-0.2300000000"),
         row_with(13, None, ACCOUNT, REGION, "USD", "Usage", "0.0100000000"),
-        row_with(14, Some(""), ACCOUNT, REGION, "USD", "Usage", "0.0200000000"),
-        row_with(15, Some("arn:aws:ec2:us-east-1:123456789012:instance/"), ACCOUNT, REGION, "USD", "Usage", "0.0300000000"),
-        row_with(16, Some(ID), "999999999999", REGION, "USD", "Usage", "0.0400000000"),
+        row_with(
+            14,
+            Some(""),
+            ACCOUNT,
+            REGION,
+            "USD",
+            "Usage",
+            "0.0200000000",
+        ),
+        row_with(
+            15,
+            Some("arn:aws:ec2:us-east-1:123456789012:instance/"),
+            ACCOUNT,
+            REGION,
+            "USD",
+            "Usage",
+            "0.0300000000",
+        ),
+        row_with(
+            16,
+            Some(ID),
+            "999999999999",
+            REGION,
+            "USD",
+            "Usage",
+            "0.0400000000",
+        ),
     ]
 }
 
@@ -486,7 +584,10 @@ fn with_complete_scoped_graph<T>(
     let target = endpoint(ID)?;
     let key = target.resource_key()?;
     let observation = Observation::new(
-        key.clone(), observation_record(ID)?, &Exclusions::none(), None,
+        key.clone(),
+        observation_record(ID)?,
+        &Exclusions::none(),
+        None,
     )?;
     let entries = [EndpointEvidence::new(&observation, &[])];
     let authority = census::complete(1, 1);
@@ -497,7 +598,10 @@ fn with_complete_scoped_graph<T>(
     let references = [resolved_reference(target, &census)?];
     let nodes = [key];
     let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
-        coverage: SnapshotCoverage::Complete, nodes: &nodes, edges: &references, evidence: &[],
+        coverage: SnapshotCoverage::Complete,
+        nodes: &nodes,
+        edges: &references,
+        evidence: &[],
     })?;
     let outcomes = [ScopeOutcome::Complete];
     let scope = ScopeEvidence::new(target, 1, &outcomes, &references[0])?
@@ -516,7 +620,13 @@ fn resolved_reference<'a>(
         "attached-to",
         EdgeSource::ReviewedRule,
         Reference::new(
-            ACCOUNT, REGION, KIND, RelationTargetMode::SelectedFields, &[101], ID, &[KIND],
+            ACCOUNT,
+            REGION,
+            KIND,
+            RelationTargetMode::SelectedFields,
+            &[101],
+            ID,
+            &[KIND],
         )?,
         target,
         census,
@@ -534,7 +644,14 @@ fn assert_complete_report(
     assert_eq!(report.unresolved_count(), 5);
     assert_eq!(report.source_bill().file_count(), 2);
     assert_eq!(report.source_bill().line_count(), 8);
-    assert_eq!(report.source_evidence().iter().map(|evidence| evidence.source_row_count()).sum::<usize>(), 8);
+    assert_eq!(
+        report
+            .source_evidence()
+            .iter()
+            .map(|evidence| evidence.source_row_count())
+            .sum::<usize>(),
+        8
+    );
     assert_eq!(report.totals().len(), 6);
     assert_eq!(currency_total(report, Currency::USD)?, 16_000_000_000);
     assert_eq!(currency_total(report, Currency::EUR)?, 5_000_000_000);
@@ -550,9 +667,14 @@ fn currency_total(
 ) -> Result<i128, Box<dyn Error>> {
     let mut found = false;
     let mut total = 0_i128;
-    for entry in report.totals().iter().filter(|entry| entry.key().currency() == currency) {
+    for entry in report
+        .totals()
+        .iter()
+        .filter(|entry| entry.key().currency() == currency)
+    {
         found = true;
-        total = total.checked_add(entry.net().scaled_units())
+        total = total
+            .checked_add(entry.net().scaled_units())
             .ok_or("currency source total overflow")?;
     }
     if found {
@@ -580,7 +702,8 @@ fn assert_line_results_conserve_currency(
             Currency::EUR => &mut eur,
             currency => return Err(format!("unexpected currency {currency:?}").into()),
         };
-        *total = total.checked_add(attributed.amount().scaled_units())
+        *total = total
+            .checked_add(attributed.amount().scaled_units())
             .ok_or("attributed source amount overflow")?;
     }
     assert_eq!(usd, currency_total(report, Currency::USD)?);
@@ -612,7 +735,10 @@ fn assert_foreign_index_rejected(
     nodes: &[ResourceKey],
 ) -> Result<(), Box<dyn Error>> {
     let foreign = CanonicalGraph::from_snapshot(&SnapshotEvidence {
-        coverage: SnapshotCoverage::Complete, nodes, edges: &[], evidence: &[],
+        coverage: SnapshotCoverage::Complete,
+        nodes,
+        edges: &[],
+        evidence: &[],
     })?;
     assert!(matches!(
         attribute_reconciliation(bill, catalog, &foreign, index),
@@ -631,12 +757,16 @@ fn assert_missing_scope_keeps_lines(
     let report = attribute_reconciliation(bill, catalog, graph, &index)?;
     assert_eq!(report.matched_count(), 0);
     assert_missing_evidence_conserves_sources(&report, bill)?;
-    assert!(report.contributions().iter().all(|line| {
-        !matches!(line.attribution(), Attribution::Matched(_))
-    }));
+    assert!(
+        report
+            .contributions()
+            .iter()
+            .all(|line| { !matches!(line.attribution(), Attribution::Matched(_)) })
+    );
     assert!(report.contributions().iter().all(|line| {
         line.source_row_number() != 11
-            || line.attribution() == &Attribution::Unresolved(UnresolvedReason::IncompleteScopeEvidence)
+            || line.attribution()
+                == &Attribution::Unresolved(UnresolvedReason::IncompleteScopeEvidence)
     }));
     Ok(())
 }
@@ -655,7 +785,9 @@ fn assert_recovery_after_adverse_line(
     assert_eq!(report.matched_count(), 1);
     assert_eq!(report.unresolved_count(), 0);
     assert_eq!(report.contributions()[0].source_row_number(), 101);
-    assert!(matches!(report.contributions()[0].attribution(), Attribution::Matched(resource) if *resource == &nodes[0]));
+    assert!(
+        matches!(report.contributions()[0].attribution(), Attribution::Matched(resource) if *resource == &nodes[0])
+    );
     Ok(())
 }
 
@@ -681,7 +813,12 @@ fn census_image(
     let mut file = vec![0; 256];
     let records_offset = file.len();
     file.extend_from_slice(&records);
-    let records_frame = frame(SectionKind::Records, u32::try_from(entries.len())?, records_offset, &records)?;
+    let records_frame = frame(
+        SectionKind::Records,
+        u32::try_from(entries.len())?,
+        records_offset,
+        &records,
+    )?;
     let authority_offset = file.len();
     file.extend_from_slice(&authority_bytes);
     let authority_frame = frame(
@@ -698,7 +835,9 @@ fn census_image(
         u64::try_from(file.len())?,
     )?;
     let header = directory.encode()?;
-    file.get_mut(..header.len()).ok_or("header exceeds fixture prefix")?.copy_from_slice(&header);
+    file.get_mut(..header.len())
+        .ok_or("header exceeds fixture prefix")?
+        .copy_from_slice(&header);
     Ok((directory, file))
 }
 

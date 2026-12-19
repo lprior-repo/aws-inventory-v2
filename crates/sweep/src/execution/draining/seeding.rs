@@ -319,9 +319,11 @@ fn prioritize_roots(
         leads.try_reserve(priorities.len())?;
     }
     for candidate in priorities.drain(..) {
-        let root = work.get_mut(candidate.root_index).ok_or(SweepError::Operation(
-            "priority root index exceeds planned work",
-        ))?;
+        let root = work
+            .get_mut(candidate.root_index)
+            .ok_or(SweepError::Operation(
+                "priority root index exceeds planned work",
+            ))?;
         root.prioritize_cold_start();
         if dispatch_leads {
             leads.insert(root.scope().clone());
@@ -492,7 +494,6 @@ pub(in crate::execution) mod tests {
     use crate::execution::test_transport::{Resources, TestResult};
     use inventory_engine::inventory::SchemaRegistry;
 
-
     #[test]
     fn planned_regions_preserve_order_and_scope_routing() -> TestResult {
         let regions = [Region::parse("us-east-1")?, Region::parse("us-west-2")?];
@@ -605,7 +606,11 @@ pub(in crate::execution) mod tests {
             .iter()
             .map(|lease| lease.scope().operation().as_str())
             .collect::<Vec<_>>();
-        let prioritized = claimed.iter().take(3).copied().collect::<std::collections::BTreeSet<_>>();
+        let prioritized = claimed
+            .iter()
+            .take(3)
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
             prioritized,
             std::collections::BTreeSet::from([
@@ -624,13 +629,20 @@ pub(in crate::execution) mod tests {
     async fn memory_queue(
         roots: Vec<WorkSpec>,
         catalog: &RuntimeCatalog<'_>,
-    ) -> TestResult<(inventory_engine::inventory::MemorySweep, std::collections::BTreeSet<ScopeKey>)> {
+    ) -> TestResult<(
+        inventory_engine::inventory::MemorySweep,
+        std::collections::BTreeSet<ScopeKey>,
+    )> {
         use inventory_engine::inventory::{MemorySweep, MemorySweepLimits, StageLimits};
         use std::num::NonZeroUsize;
         use tokio_util::sync::CancellationToken;
         let registry = SchemaRegistry::new(catalog.raw_bytes(), catalog.schemas().to_vec())?;
         let account = AccountId::parse("111111111111")?;
-        let sweep = roots.first().ok_or("cold fixture roots absent")?.sweep().clone();
+        let sweep = roots
+            .first()
+            .ok_or("cold fixture roots absent")?
+            .sweep()
+            .clone();
         let limits = MemorySweepLimits {
             queue_scopes: NonZeroUsize::new(16).ok_or("zero queue scope limit")?,
             queue_tokens: NonZeroUsize::new(16).ok_or("zero queue token limit")?,

@@ -19,17 +19,22 @@ fn public_coverage_publishes_typed_output_only_after_state_parse_succeeds() {
         _ => false,
     };
     assert!(exact);
-    kani::cover!(exact, "typed output acceptance preserves the ordered capture");
+    kani::cover!(
+        exact,
+        "typed output acceptance preserves the ordered capture"
+    );
 }
 
 #[kani::proof]
 fn public_coverage_rejects_invalid_typed_output_without_stale_success() {
     let accepted = br#"{"version":4,"serial":42,"lineage":"kani-lineage","outputs":{"coerced":{"value":true,"type":"string"}},"resources":[]}"#;
     let accepted_coverage = classify_state_source(StateFileEvidence::Readable(accepted));
-    assert!(matches!(&accepted_coverage, TerraformCoverage::Complete(state)
+    assert!(
+        matches!(&accepted_coverage, TerraformCoverage::Complete(state)
         if state.state().serial == 42
             && state.state().lineage == "kani-lineage"
-            && state.state().resources.is_empty()));
+            && state.state().resources.is_empty())
+    );
 
     let invalid_output = br#"{"version":4,"serial":43,"lineage":"kani-lineage","outputs":{"coerced":{"value":{},"type":"string"}},"resources":[]}"#;
     assert_eq!(
@@ -38,9 +43,7 @@ fn public_coverage_rejects_invalid_typed_output_without_stale_success() {
     );
     assert_eq!(
         classify_state_source(StateFileEvidence::Readable(invalid_output)),
-        TerraformCoverage::Failed(CoverageFailure::InvalidState(
-            TfStateError::MalformedState
-        ))
+        TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState))
     );
     assert_eq!(
         classify_state_source(StateFileEvidence::Readable(accepted)),
@@ -60,9 +63,7 @@ fn public_coverage_requires_lineage_and_serial_from_the_parsed_artifact() {
         );
         assert_eq!(
             classify_state_source(StateFileEvidence::Readable(bytes)),
-            TerraformCoverage::Failed(CoverageFailure::InvalidState(
-                TfStateError::MalformedState
-            ))
+            TerraformCoverage::Failed(CoverageFailure::InvalidState(TfStateError::MalformedState))
         );
     }
 }

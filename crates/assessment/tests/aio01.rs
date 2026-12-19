@@ -15,10 +15,10 @@ mod checks;
 mod batch;
 #[path = "aio01/limits.rs"]
 mod limits;
-#[path = "aio01/target_order.rs"]
-mod target_order;
 #[path = "aio01/target_capacity.rs"]
 mod target_capacity;
+#[path = "aio01/target_order.rs"]
+mod target_order;
 #[path = "aio01/timestamps.rs"]
 mod timestamps;
 
@@ -844,8 +844,14 @@ fn calendar_normalizes_cross_midnight_offset_instants_and_preserves_identity_on_
     for entry in calendar.dated() {
         assert_eq!(entry.date, expected_date);
         assert_eq!(entry.source_id, "health:record:cross-midnight-replay");
-        assert_eq!(entry.instant.map(EpochMillis::value), Some(1_933_205_400_000));
-        assert_eq!(entry.end_instant.map(EpochMillis::value), Some(1_933_207_200_000));
+        assert_eq!(
+            entry.instant.map(EpochMillis::value),
+            Some(1_933_205_400_000)
+        );
+        assert_eq!(
+            entry.end_instant.map(EpochMillis::value),
+            Some(1_933_207_200_000)
+        );
         match &entry.target {
             CalendarTarget::HealthChange { event_arn, .. } => {
                 assert_eq!(*event_arn, expected_arn);
@@ -865,13 +871,22 @@ fn calendar_normalizes_cross_midnight_offset_instants_and_preserves_identity_on_
     for entry in calendar.dated() {
         assert_eq!(entry.date, expected_date);
         assert_eq!(entry.source_id, "health:record:cross-midnight-replay");
-        assert_eq!(entry.instant.map(EpochMillis::value), Some(1_933_205_400_000));
-        assert_eq!(entry.end_instant.map(EpochMillis::value), Some(1_933_207_200_000));
+        assert_eq!(
+            entry.instant.map(EpochMillis::value),
+            Some(1_933_205_400_000)
+        );
+        assert_eq!(
+            entry.end_instant.map(EpochMillis::value),
+            Some(1_933_207_200_000)
+        );
         match &entry.target {
             CalendarTarget::HealthChange { event_arn, .. } => {
                 assert_eq!(*event_arn, expected_arn);
             }
-            _ => assert!(false, "calendar changed the scheduled-health identity on replay"),
+            _ => assert!(
+                false,
+                "calendar changed the scheduled-health identity on replay"
+            ),
         }
     }
     assert_eq!(calendar.dated().len(), 1);

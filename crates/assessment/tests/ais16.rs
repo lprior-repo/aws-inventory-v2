@@ -229,9 +229,8 @@ fn partial_same_source_update_preserves_omitted_map_key_exclusion()
     let key = resource()?;
     let source = b"ec2:describe-instances";
     let authority = [27; 32];
-    let previous_exclusions = Exclusions::none().with_map_keys(vec![
-        MapKeyExclusion::new(vec![id(1)?], "state")?,
-    ])?;
+    let previous_exclusions =
+        Exclusions::none().with_map_keys(vec![MapKeyExclusion::new(vec![id(1)?], "state")?])?;
     let previous = Observation::new(
         key.clone(),
         Record::encode(&Value::Map(BTreeMap::from([(
@@ -245,9 +244,8 @@ fn partial_same_source_update_preserves_omitted_map_key_exclusion()
         None,
     )?
     .with_facet_precedence(1);
-    let partial_exclusions = Exclusions::none().with_map_keys(vec![
-        MapKeyExclusion::new(vec![id(1)?], "image")?,
-    ])?;
+    let partial_exclusions =
+        Exclusions::none().with_map_keys(vec![MapKeyExclusion::new(vec![id(1)?], "image")?])?;
     let partial = Observation::new(
         key.clone(),
         Record::encode(&Value::Map(BTreeMap::from([(
@@ -259,7 +257,7 @@ fn partial_same_source_update_preserves_omitted_map_key_exclusion()
     )?
     .with_facet_precedence(2);
     let previous_grant =
-        FacetGrant::new(&previous, source, authority, vec![vec![Key::Field(id(1)?)]] )?;
+        FacetGrant::new(&previous, source, authority, vec![vec![Key::Field(id(1)?)]])?;
     let partial_grant = FacetGrant::new(
         &partial,
         source,
@@ -300,9 +298,8 @@ fn partial_same_source_map_update_preserves_excluded_nested_sibling_hashes()
     let key = resource()?;
     let source = b"ec2:describe-instances";
     let authority = [28; 32];
-    let previous_exclusions = Exclusions::none().with_map_keys(vec![
-        MapKeyExclusion::new(vec![id(1)?], "state")?,
-    ])?;
+    let previous_exclusions =
+        Exclusions::none().with_map_keys(vec![MapKeyExclusion::new(vec![id(1)?], "state")?])?;
     let previous = Observation::new(
         key.clone(),
         Record::encode(&Value::Map(BTreeMap::from([(
@@ -334,9 +331,9 @@ fn partial_same_source_map_update_preserves_excluded_nested_sibling_hashes()
         2,
     )?;
     let previous_grant =
-        FacetGrant::new(&previous, source, authority, vec![vec![Key::Field(id(1)?)]] )?;
+        FacetGrant::new(&previous, source, authority, vec![vec![Key::Field(id(1)?)]])?;
     let partial_grant =
-        FacetGrant::new(&partial, source, authority, vec![vec![Key::Field(id(1)?)]] )?;
+        FacetGrant::new(&partial, source, authority, vec![vec![Key::Field(id(1)?)]])?;
     let previous_facet = RecordFacet::new(&previous, source, Some(&authority), &previous_grant);
     let partial_facet = RecordFacet::new(&partial, source, Some(&authority), &partial_grant);
     let expected_record = Record::encode(&Value::Map(BTreeMap::from([(
@@ -352,9 +349,8 @@ fn partial_same_source_map_update_preserves_excluded_nested_sibling_hashes()
             ("image", Value::Text("ami-old".to_owned())),
         ]),
     )])))?;
-    let expected_exclusions = Exclusions::none().with_map_keys(vec![
-        MapKeyExclusion::new(vec![id(1)?], "state")?,
-    ])?;
+    let expected_exclusions =
+        Exclusions::none().with_map_keys(vec![MapKeyExclusion::new(vec![id(1)?], "state")?])?;
     let expected_hash = expected_record.content_hash(&expected_exclusions)?;
     let forward = merge_facets(&[previous_facet, partial_facet])?;
     let reverse = merge_facets(&[partial_facet, previous_facet])?;
@@ -366,7 +362,10 @@ fn partial_same_source_map_update_preserves_excluded_nested_sibling_hashes()
         );
         assert_eq!(merged.observation().content_hash(), expected_hash);
     }
-    assert_ne!(expected_hash, expected_record.content_hash(&Exclusions::none())?);
+    assert_ne!(
+        expected_hash,
+        expected_record.content_hash(&Exclusions::none())?
+    );
     Ok(())
 }
 
@@ -408,9 +407,9 @@ fn partial_same_source_map_field_preserves_exclusion_over_omitted_nested_sibling
         2,
     )?;
     let previous_grant =
-        FacetGrant::new(&previous, source, authority, vec![vec![Key::Field(id(1)?)]] )?;
+        FacetGrant::new(&previous, source, authority, vec![vec![Key::Field(id(1)?)]])?;
     let partial_grant =
-        FacetGrant::new(&partial, source, authority, vec![vec![Key::Field(id(1)?)]] )?;
+        FacetGrant::new(&partial, source, authority, vec![vec![Key::Field(id(1)?)]])?;
     let previous_facet = RecordFacet::new(&previous, source, Some(&authority), &previous_grant);
     let partial_facet = RecordFacet::new(&partial, source, Some(&authority), &partial_grant);
     let expected_record = Record::encode(&Value::Map(BTreeMap::from([(
@@ -438,7 +437,10 @@ fn partial_same_source_map_field_preserves_exclusion_over_omitted_nested_sibling
         );
         assert_eq!(merged.observation().content_hash(), expected_hash);
     }
-    assert_ne!(expected_hash, expected_record.content_hash(&Exclusions::none())?);
+    assert_ne!(
+        expected_hash,
+        expected_record.content_hash(&Exclusions::none())?
+    );
     Ok(())
 }
 
@@ -446,9 +448,8 @@ fn partial_same_source_map_field_preserves_exclusion_over_omitted_nested_sibling
 fn same_source_replacement_replaces_stale_hash_exclusions() -> Result<(), Box<dyn std::error::Error>>
 {
     let key = resource()?;
-    let masked_exclusion = Exclusions::new([vec![id(1)?]])?.with_map_keys(vec![
-        MapKeyExclusion::new(vec![id(1)?], "state")?,
-    ])?;
+    let masked_exclusion = Exclusions::new([vec![id(1)?]])?
+        .with_map_keys(vec![MapKeyExclusion::new(vec![id(1)?], "state")?])?;
     let previous = Observation::new(
         key.clone(),
         Record::encode(&Value::Map(BTreeMap::from([(
@@ -469,7 +470,7 @@ fn same_source_replacement_replaces_stale_hash_exclusions() -> Result<(), Box<dy
     let authority = [23; 32];
     let source = b"ec2:describe-instances";
     let previous_grant =
-        FacetGrant::new(&previous, source, authority, vec![vec![Key::Field(id(1)?)]] )?;
+        FacetGrant::new(&previous, source, authority, vec![vec![Key::Field(id(1)?)]])?;
     let replacement_grant = FacetGrant::new_complete(
         &replacement,
         source,
@@ -541,12 +542,7 @@ fn cross_source_partial_grant_replaces_only_overlapping_hash_exclusion()
         detail_authority,
         vec![vec![Key::Field(id(1)?), Key::Name("image".to_owned())]],
     )?;
-    let listed_facet = RecordFacet::new(
-        &listed,
-        list_source,
-        Some(&list_authority),
-        &listed_grant,
-    );
+    let listed_facet = RecordFacet::new(&listed, list_source, Some(&list_authority), &listed_grant);
     let detail_facet = RecordFacet::new(
         &detail,
         detail_source,
@@ -560,9 +556,8 @@ fn cross_source_partial_grant_replaces_only_overlapping_hash_exclusion()
             ("state", Value::Text("listed".to_owned())),
         ]),
     )])))?;
-    let expected_exclusions = Exclusions::none().with_map_keys(vec![
-        MapKeyExclusion::new(vec![id(1)?], "state")?,
-    ])?;
+    let expected_exclusions =
+        Exclusions::none().with_map_keys(vec![MapKeyExclusion::new(vec![id(1)?], "state")?])?;
     let expected_hash = expected_record.content_hash(&expected_exclusions)?;
 
     let forward = merge_facets(&[listed_facet, detail_facet])?;
@@ -590,9 +585,8 @@ fn cross_source_facet_without_excluded_path_grant_preserves_hash_exclusion()
     let detail_source = b"ec2:describe-instances";
     let list_authority = [43; 32];
     let detail_authority = [44; 32];
-    let previous_exclusions = Exclusions::none().with_map_keys(vec![
-        MapKeyExclusion::new(vec![id(1)?], "image")?,
-    ])?;
+    let previous_exclusions =
+        Exclusions::none().with_map_keys(vec![MapKeyExclusion::new(vec![id(1)?], "image")?])?;
     let listed = Observation::new(
         key.clone(),
         Record::encode(&Value::Map(BTreeMap::from([(
@@ -623,12 +617,7 @@ fn cross_source_facet_without_excluded_path_grant_preserves_hash_exclusion()
         detail_authority,
         vec![vec![Key::Field(id(2)?)]],
     )?;
-    let listed_facet = RecordFacet::new(
-        &listed,
-        list_source,
-        Some(&list_authority),
-        &listed_grant,
-    );
+    let listed_facet = RecordFacet::new(&listed, list_source, Some(&list_authority), &listed_grant);
     let detail_facet = RecordFacet::new(
         &detail,
         detail_source,
@@ -698,9 +687,8 @@ fn partial_same_source_update_preserves_omitted_hash_exclusion()
     let key = resource()?;
     let source = b"ec2:describe-instances";
     let authority = [25; 32];
-    let previous_exclusions = Exclusions::new([vec![id(1)?]])?.with_map_keys(vec![
-        MapKeyExclusion::new(vec![id(1)?], "state")?,
-    ])?;
+    let previous_exclusions = Exclusions::new([vec![id(1)?]])?
+        .with_map_keys(vec![MapKeyExclusion::new(vec![id(1)?], "state")?])?;
     let previous = Observation::new(
         key.clone(),
         Record::encode(&Value::Map(BTreeMap::from([
@@ -737,8 +725,7 @@ fn partial_same_source_update_preserves_omitted_hash_exclusion()
         authority,
         vec![vec![Key::Field(id(2)?)]],
     )?;
-    let previous_facet =
-        RecordFacet::new(&previous, source, Some(&authority), &previous_grant);
+    let previous_facet = RecordFacet::new(&previous, source, Some(&authority), &previous_grant);
     let replacement_facet =
         RecordFacet::new(&replacement, source, Some(&authority), &replacement_grant);
     let expected_record = Record::encode(&Value::Map(BTreeMap::from([
@@ -751,9 +738,8 @@ fn partial_same_source_update_preserves_omitted_hash_exclusion()
             nested([("state", Value::Text("updated".to_owned()))]),
         ),
     ])))?;
-    let expected_exclusions = Exclusions::new([vec![id(1)?]])?.with_map_keys(vec![
-        MapKeyExclusion::new(vec![id(1)?], "state")?,
-    ])?;
+    let expected_exclusions = Exclusions::new([vec![id(1)?]])?
+        .with_map_keys(vec![MapKeyExclusion::new(vec![id(1)?], "state")?])?;
     let expected_hash = expected_record.content_hash(&expected_exclusions)?;
 
     let forward = merge_facets(&[previous_facet, replacement_facet])?;
@@ -774,8 +760,8 @@ fn partial_same_source_update_preserves_omitted_hash_exclusion()
 }
 
 #[test]
-fn complete_same_source_deletion_prunes_nested_scaffolds()
--> Result<(), Box<dyn std::error::Error>> {
+fn complete_same_source_deletion_prunes_nested_scaffolds() -> Result<(), Box<dyn std::error::Error>>
+{
     let key = resource()?;
     let source = b"ec2:describe-instances";
     let authority = [26; 32];
@@ -783,10 +769,7 @@ fn complete_same_source_deletion_prunes_nested_scaffolds()
         &key,
         BTreeMap::from([(
             Key::Field(id(1)?),
-            nested([(
-                "x",
-                nested([("leaf", Value::Text("remove-me".to_owned()))]),
-            )]),
+            nested([("x", nested([("leaf", Value::Text("remove-me".to_owned()))]))]),
         )]),
         1,
     )?;
@@ -807,8 +790,7 @@ fn complete_same_source_deletion_prunes_nested_scaffolds()
         authority,
         vec![vec![Key::Field(id(1)?)]],
     )?;
-    let previous_facet =
-        RecordFacet::new(&previous, source, Some(&authority), &previous_grant);
+    let previous_facet = RecordFacet::new(&previous, source, Some(&authority), &previous_grant);
     let replacement_facet =
         RecordFacet::new(&replacement, source, Some(&authority), &replacement_grant);
     let expected_record = Record::encode(&Value::Map(BTreeMap::new()))?;

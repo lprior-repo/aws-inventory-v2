@@ -283,11 +283,14 @@ pub(super) fn live_observations<'entries, 'set>(
 where
     'entries: 'set,
 {
-    evidence.entries.iter().enumerate().filter_map(move |(index, entry)| {
-        evidence.retired.is_live(index).then_some(entry.observation)
-    })
+    evidence
+        .entries
+        .iter()
+        .enumerate()
+        .filter_map(move |(index, entry)| {
+            evidence.retired.is_live(index).then_some(entry.observation)
+        })
 }
-
 
 fn verify_coverage(
     authority: &super::super::s06::AuthoritySnapshot<'_>,
@@ -435,10 +438,12 @@ impl<'a> EndpointEvidenceSet<'a> {
         self.retired.is_live(index)
     }
 
-    pub(crate) fn resource_presence(&self, key: &ResourceKey) -> super::super::s18::ResourcePresence {
+    pub(crate) fn resource_presence(
+        &self,
+        key: &ResourceKey,
+    ) -> super::super::s18::ResourcePresence {
         resource_presence(self, key)
     }
-
 
     pub fn new_with_grants(
         entries: &'a [EndpointEvidence<'a>],

@@ -7,7 +7,9 @@ use inventory_assessment::iac::pulumi_ingest::{
 };
 use inventory_assessment::iac::pulumi_matching::PulumiProviderScope;
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
-use inventory_assessment::snapshot::s01::{SectionCodec, SectionDirectory, SectionFrame, SectionKind};
+use inventory_assessment::snapshot::s01::{
+    SectionCodec, SectionDirectory, SectionFrame, SectionKind,
+};
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
 };
@@ -19,8 +21,8 @@ use inventory_core::inventory::{
     AccountId, EdgeSource, Kind, Observation, Region, ResourceId, ResourceKey, ScopeOutcome,
 };
 use inventory_core::record::{Exclusions, ValueRef, scalar_record};
-use std::error::Error;
 use sha2::{Digest, Sha256};
+use std::error::Error;
 
 const REPOSITORY: &str = "https://example.com/iac";
 const REVISION: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -39,7 +41,8 @@ fn graph() -> Result<CanonicalGraph<'static>, Box<dyn Error>> {
     .map_err(Into::into)
 }
 
-fn source() -> Result<inventory_assessment::iac::git_source::SourceProvenance<'static>, Box<dyn Error>> {
+fn source()
+-> Result<inventory_assessment::iac::git_source::SourceProvenance<'static>, Box<dyn Error>> {
     parse_source_provenance(REPOSITORY, REVISION, PATH, SourceKind::Pulumi).map_err(Into::into)
 }
 
@@ -72,7 +75,10 @@ fn public_projection_rejects_malformed_replacement_and_recovers() -> Result<(), 
 
     publication.replace(evidence(INVALID, key, &provenance), &graph, &[]);
     assert_eq!(publication.outcome().coverage(), ScopeOutcome::Failed);
-    assert!(matches!(publication.outcome(), PulumiImportOutcome::Failed(PulumiIngestError::Export(PulumiError::InvalidUrn))));
+    assert!(matches!(
+        publication.outcome(),
+        PulumiImportOutcome::Failed(PulumiIngestError::Export(PulumiError::InvalidUrn))
+    ));
 
     publication.replace(evidence(VALID, key, &provenance), &graph, &[]);
     let PulumiImportOutcome::Complete(import) = publication.outcome() else {
@@ -99,9 +105,12 @@ fn linked_component_projection(
             inventory_resource,
             ..
         }) if *inventory_resource == target)
-        && matches!(import.matches().get(1), Some(PulumiImportMatch::NonCloud {
-            declaration_index: 1,
-        }))
+        && matches!(
+            import.matches().get(1),
+            Some(PulumiImportMatch::NonCloud {
+                declaration_index: 1,
+            })
+        )
         && import.declaration(1).is_some_and(|declaration| {
             declaration.urn().as_str() == "urn:pulumi:dev::proj::Group::component"
                 && declaration.provider().is_none()
@@ -124,19 +133,40 @@ fn public_link_clears_on_invalid_replacement_recovers_and_keeps_components_noncl
         )?;
         let account = AccountId::parse("123456789012")?;
         let region = Region::parse("us-east-1")?;
-        let scopes = [PulumiProviderScope { provider: &provider, account: &account, region: &region }];
+        let scopes = [PulumiProviderScope {
+            provider: &provider,
+            account: &account,
+            region: &region,
+        }];
         let mut publication = PulumiImportPublication::default();
-        publication.replace(evidence(VALID_WITH_COMPONENT, key, &provenance), graph, &scopes);
-        assert!(linked_component_projection(publication.outcome(), target, key));
+        publication.replace(
+            evidence(VALID_WITH_COMPONENT, key, &provenance),
+            graph,
+            &scopes,
+        );
+        assert!(linked_component_projection(
+            publication.outcome(),
+            target,
+            key
+        ));
 
         publication.replace(evidence(INVALID, key, &provenance), graph, &scopes);
         assert_eq!(publication.outcome().coverage(), ScopeOutcome::Failed);
-        assert!(matches!(publication.outcome(), PulumiImportOutcome::Failed(
-            PulumiIngestError::Export(PulumiError::InvalidUrn)
-        )));
+        assert!(matches!(
+            publication.outcome(),
+            PulumiImportOutcome::Failed(PulumiIngestError::Export(PulumiError::InvalidUrn))
+        ));
 
-        publication.replace(evidence(VALID_WITH_COMPONENT, key, &provenance), graph, &scopes);
-        assert!(linked_component_projection(publication.outcome(), target, key));
+        publication.replace(
+            evidence(VALID_WITH_COMPONENT, key, &provenance),
+            graph,
+            &scopes,
+        );
+        assert!(linked_component_projection(
+            publication.outcome(),
+            target,
+            key
+        ));
         Ok::<(), Box<dyn Error>>(())
     })
 }
@@ -155,7 +185,10 @@ fn no_artifact_is_unobserved_and_wrong_source_identity_is_failed() -> Result<(),
     let mut publication = PulumiImportPublication::default();
     publication.replace(evidence(VALID, wrong_key, &provenance), &graph, &[]);
     assert_eq!(publication.outcome().coverage(), ScopeOutcome::Failed);
-    assert!(matches!(publication.outcome(), PulumiImportOutcome::Failed(PulumiIngestError::ArtifactIdentityMismatch)));
+    assert!(matches!(
+        publication.outcome(),
+        PulumiImportOutcome::Failed(PulumiIngestError::ArtifactIdentityMismatch)
+    ));
     Ok(())
 }
 
@@ -173,9 +206,17 @@ fn verified_pulumi_identity_reaches_public_consumer_boundary() -> Result<(), Box
         )?;
         let account = AccountId::parse("123456789012")?;
         let region = Region::parse("us-east-1")?;
-        let scope = PulumiProviderScope { provider: &provider, account: &account, region: &region };
+        let scope = PulumiProviderScope {
+            provider: &provider,
+            account: &account,
+            region: &region,
+        };
         let mut publication = PulumiImportPublication::default();
-        publication.replace(evidence(VALID, provenance.key(), &provenance), graph, &[scope]);
+        publication.replace(
+            evidence(VALID, provenance.key(), &provenance),
+            graph,
+            &[scope],
+        );
         Ok::<bool, Box<dyn Error>>(matches!(
             publication.outcome(),
             PulumiImportOutcome::Complete(import)
@@ -233,7 +274,12 @@ fn with_verified_graph<R>(
         &["aws::s3::Bucket"],
     )?;
     let edge = ReferenceOutcome::resolved_with_evidence(
-        Endpoint::new("123456789012", "us-east-1", "aws::ec2::Instance", "instance-1")?,
+        Endpoint::new(
+            "123456789012",
+            "us-east-1",
+            "aws::ec2::Instance",
+            "instance-1",
+        )?,
         "owns",
         EdgeSource::ReviewedRule,
         reference,
@@ -263,7 +309,12 @@ fn committed_census(
         RecordOutcome::Complete,
         &mut minicbor::Encoder::new(&mut file),
     )?;
-    let records = frame(SectionKind::Records, u32::try_from(entries.len())?, HEADER_SIZE, &file)?;
+    let records = frame(
+        SectionKind::Records,
+        u32::try_from(entries.len())?,
+        HEADER_SIZE,
+        &file,
+    )?;
     let authority = complete_live_authority(u32::try_from(entries.len())?);
     let offset = file.len();
     file.extend_from_slice(&authority.encode()?);
@@ -326,7 +377,9 @@ fn frame(
     offset: usize,
     file: &[u8],
 ) -> Result<SectionFrame, Box<dyn Error>> {
-    let bytes = file.get(offset..).ok_or("snapshot section offset exceeds file")?;
+    let bytes = file
+        .get(offset..)
+        .ok_or("snapshot section offset exceeds file")?;
     Ok(SectionFrame {
         kind,
         version: 1,
@@ -337,4 +390,3 @@ fn frame(
         digest: Sha256::digest(bytes).into(),
     })
 }
-

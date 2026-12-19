@@ -3,10 +3,10 @@ use inventory_assessment::snapshot::s11::{
     read_assessment_evidence,
 };
 use inventory_core::inventory::EdgeSource;
-use inventory_read::pg::Database;
 use inventory_core::inventory::{
     AccountId, Edge, Kind, Region, Relation, ResourceId, ResourceKey, ScopeOutcome,
 };
+use inventory_read::pg::Database;
 use std::error::Error;
 use std::io::{Error as IoError, ErrorKind};
 use std::time::Duration;
@@ -65,7 +65,12 @@ mod previous_stream_contract {
     fn cycle_rows() -> Result<[(Cursor, Edge); 3], Box<dyn Error>> {
         let a = key_with_metadata("123456789012", "us-east-1", "aws::s3::bucket", "node-a")?;
         let b = key_with_metadata("210987654321", "eu-west-1", "aws::ec2::instance", "node-b")?;
-        let c = key_with_metadata("111122223333", "ap-southeast-2", "AWS::RDS::DBInstance", "node-c")?;
+        let c = key_with_metadata(
+            "111122223333",
+            "ap-southeast-2",
+            "AWS::RDS::DBInstance",
+            "node-c",
+        )?;
         Ok([
             (
                 Cursor::new(10, 2)?,
@@ -116,7 +121,9 @@ mod previous_stream_contract {
         let decoded = EdgeFrame::decode(&encoded)?;
         assert_eq!(decoded, frame);
         assert_eq!(
-            decoded.edges().map(|edge| (edge.from.id.as_str(), edge.to.id.as_str(), edge.source))
+            decoded
+                .edges()
+                .map(|edge| (edge.from.id.as_str(), edge.to.id.as_str(), edge.source))
                 .collect::<Vec<_>>(),
             vec![
                 ("node-a", "node-b", EdgeSource::Model),
@@ -131,30 +138,40 @@ mod previous_stream_contract {
     }
 
     #[test]
-    fn same_source_cursor_order_accepts_increasing_and_rejects_ties_or_descents() -> Result<(), Box<dyn Error>> {
+    fn same_source_cursor_order_accepts_increasing_and_rejects_ties_or_descents()
+    -> Result<(), Box<dyn Error>> {
         let rows = cycle_rows()?;
         let first = Cursor::new(10, 1)?;
         let next = Cursor::new(10, 2)?;
         assert!(first.same_source(&next));
         assert!(next.is_after(&first));
         let accepted = [(first, rows[0].1.clone()), (next, rows[1].1.clone())];
-        let decoded = EdgeFrame::decode(&frame(accepted.clone().into_iter().map(Ok::<_, IoError>))?.encode_to_vec()?)?;
+        let decoded = EdgeFrame::decode(
+            &frame(accepted.clone().into_iter().map(Ok::<_, IoError>))?.encode_to_vec()?,
+        )?;
         assert_eq!(decoded.rows(), accepted.as_slice());
         assert!(matches!(
-            frame([(first, rows[0].1.clone()), (first, rows[1].1.clone())]
-                .into_iter().map(Ok::<_, IoError>)),
+            frame(
+                [(first, rows[0].1.clone()), (first, rows[1].1.clone())]
+                    .into_iter()
+                    .map(Ok::<_, IoError>)
+            ),
             Err(StreamError::CursorOrder)
         ));
         assert!(matches!(
-            frame([(next, rows[0].1.clone()), (first, rows[1].1.clone())]
-                .into_iter().map(Ok::<_, IoError>)),
+            frame(
+                [(next, rows[0].1.clone()), (first, rows[1].1.clone())]
+                    .into_iter()
+                    .map(Ok::<_, IoError>)
+            ),
             Err(StreamError::CursorOrder)
         ));
         Ok(())
     }
 
     #[test]
-    fn frame_bounds_and_long_resource_ids_roundtrip_without_truncation() -> Result<(), Box<dyn Error>> {
+    fn frame_bounds_and_long_resource_ids_roundtrip_without_truncation()
+    -> Result<(), Box<dyn Error>> {
         let minimum = key_with_metadata("123456789012", "a-0", "a::b::c", "x")?;
         let minimum_edge = Edge {
             from: minimum.clone(),
@@ -162,8 +179,11 @@ mod previous_stream_contract {
             relation: Relation::parse("x")?,
             source: EdgeSource::Model,
         };
-        let minimum_frame = frame([(Cursor::new(1, 1)?, minimum_edge)]
-            .into_iter().map(Ok::<_, IoError>))?;
+        let minimum_frame = frame(
+            [(Cursor::new(1, 1)?, minimum_edge)]
+                .into_iter()
+                .map(Ok::<_, IoError>),
+        )?;
         let minimum_bytes = minimum_frame.encode_to_vec()?;
         assert_eq!(minimum_bytes.len(), 135);
         assert_eq!(EdgeFrame::decode(&minimum_bytes)?, minimum_frame);
@@ -175,13 +195,22 @@ mod previous_stream_contract {
             relation: Relation::parse("depends-on")?,
             source: EdgeSource::Model,
         };
-        let long_frame = frame([(Cursor::new(13, 1)?, long_edge)]
-            .into_iter().map(Ok::<_, IoError>))?;
+        let long_frame = frame(
+            [(Cursor::new(13, 1)?, long_edge)]
+                .into_iter()
+                .map(Ok::<_, IoError>),
+        )?;
         let encoded = long_frame.encode_to_vec()?;
         let decoded = EdgeFrame::decode(&encoded)?;
         assert_eq!(decoded, long_frame);
-        assert_eq!(decoded.edges().next().map(|edge| edge.from.id.as_str()), Some(resource_id.as_str()));
-        assert_eq!(EdgeFrame::decode(&encoded[..encoded.len() - 1]), Err(FrameError::Malformed));
+        assert_eq!(
+            decoded.edges().next().map(|edge| edge.from.id.as_str()),
+            Some(resource_id.as_str())
+        );
+        assert_eq!(
+            EdgeFrame::decode(&encoded[..encoded.len() - 1]),
+            Err(FrameError::Malformed)
+        );
         Ok(())
     }
 
@@ -251,9 +280,12 @@ fn main_api_stream_contract_roundtrips_and_rejects_bad_status() -> Result<(), Bo
         Err(StreamError::CursorOrder)
     ));
     assert!(matches!(
-        stream(std::iter::once(Ok(rows[0].clone())).chain(std::iter::once(Err(
-            IoError::new(ErrorKind::Other, "broken stream")
-        )))),
+        stream(
+            std::iter::once(Ok(rows[0].clone())).chain(std::iter::once(Err(IoError::new(
+                ErrorKind::Other,
+                "broken stream"
+            ))))
+        ),
         Err(StreamError::Stream(_))
     ));
     assert_eq!(Cursor::new(0, 0).err(), Some(CursorError::InvalidSource));
@@ -336,13 +368,7 @@ async fn assert_source_failure_then_recovery(
         .await?;
     let requested = [b"requested-scope".to_vec()];
     let cancel = tokio_util::sync::CancellationToken::new();
-    let recovered = read_assessment_evidence(
-        reader,
-        "ais11-cycle",
-        &requested,
-        &cancel,
-    )
-    .await?;
+    let recovered = read_assessment_evidence(reader, "ais11-cycle", &requested, &cancel).await?;
     assert!(recovered.edges.edges().eq(original.edges()));
     Ok(())
 }
@@ -356,9 +382,11 @@ async fn assert_incomplete_evidence_rejected(reader: &Database) -> Result<(), Bo
             &tokio_util::sync::CancellationToken::new(),
         )
         .await,
-        Err(inventory_assessment::snapshot::s11::AssessmentEvidenceError::Edges(
-            SnapshotReadError::Stream(StreamError::IncompleteEvidence)
-        ))
+        Err(
+            inventory_assessment::snapshot::s11::AssessmentEvidenceError::Edges(
+                SnapshotReadError::Stream(StreamError::IncompleteEvidence)
+            )
+        )
     ));
     assert!(matches!(
         EdgeFrame::from_postgres_database(reader).await,
@@ -381,14 +409,12 @@ async fn assert_recovery_after_reference_removal(
     .await?;
     let requested = [b"requested-scope".to_vec()];
     let cancel = tokio_util::sync::CancellationToken::new();
-    let updated = read_assessment_evidence(
-        reader,
-        "ais11-cycle",
-        &requested,
-        &cancel,
-    )
-    .await?;
-    let first = updated.edges.edges().next().ok_or("updated frame has no edges")?;
+    let updated = read_assessment_evidence(reader, "ais11-cycle", &requested, &cancel).await?;
+    let first = updated
+        .edges
+        .edges()
+        .next()
+        .ok_or("updated frame has no edges")?;
     assert_eq!(first.relation.as_str(), "attached-to");
     assert_eq!(updated.edges.edges().count(), original.edges().count());
     Ok(())
@@ -405,12 +431,7 @@ async fn assert_shared_snapshot_visibility(
         .await?;
     let requested = [b"requested-scope".to_vec()];
     let cancel = tokio_util::sync::CancellationToken::new();
-    let read = read_assessment_evidence(
-        reader,
-        "ais11-cycle",
-        &requested,
-        &cancel,
-    );
+    let read = read_assessment_evidence(reader, "ais11-cycle", &requested, &cancel);
     let mutate = async {
         wait_for_scope_read(writer).await?;
         sqlx::query(
@@ -428,15 +449,18 @@ async fn assert_shared_snapshot_visibility(
         blocker.commit().await?;
         Ok::<(), Box<dyn Error>>(())
     };
-    let (frame, mutation) = tokio::time::timeout(
-        Duration::from_secs(10),
-        async { tokio::join!(read, mutate) },
-    )
+    let (frame, mutation) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(read, mutate)
+    })
     .await?;
     mutation?;
     let evidence = frame?;
     assert_eq!(evidence.scopes.metadata.sweep_id, "ais11-cycle");
-    let scope = evidence.scopes.rows.first().ok_or("scope evidence is empty")?;
+    let scope = evidence
+        .scopes
+        .rows
+        .first()
+        .ok_or("scope evidence is empty")?;
     assert_eq!(scope.key, b"requested-scope");
     assert_eq!(
         scope.observation.as_ref().map(|row| row.outcome),
@@ -467,24 +491,52 @@ fn assert_cycle_edges(frame: &EdgeFrame) {
             .collect::<Vec<_>>(),
         vec![
             (
-                "111111111111", "us-east-1", "AWS::Example::Kind0", "node-a",
-                "111111111111", "us-east-1", "AWS::Example::Kind0", "node-b",
-                "depends-on", EdgeSource::Model,
+                "111111111111",
+                "us-east-1",
+                "AWS::Example::Kind0",
+                "node-a",
+                "111111111111",
+                "us-east-1",
+                "AWS::Example::Kind0",
+                "node-b",
+                "depends-on",
+                EdgeSource::Model,
             ),
             (
-                "111111111111", "us-east-1", "AWS::Example::Kind0", "node-b",
-                "111111111111", "us-east-1", "AWS::Example::Kind0", "node-c",
-                "contains", EdgeSource::ReviewedRule,
+                "111111111111",
+                "us-east-1",
+                "AWS::Example::Kind0",
+                "node-b",
+                "111111111111",
+                "us-east-1",
+                "AWS::Example::Kind0",
+                "node-c",
+                "contains",
+                EdgeSource::ReviewedRule,
             ),
             (
-                "111111111111", "us-east-1", "AWS::Example::Kind0", "node-c",
-                "111111111111", "us-east-1", "AWS::Example::Kind0", "node-a",
-                "protects", EdgeSource::InferredExact,
+                "111111111111",
+                "us-east-1",
+                "AWS::Example::Kind0",
+                "node-c",
+                "111111111111",
+                "us-east-1",
+                "AWS::Example::Kind0",
+                "node-a",
+                "protects",
+                EdgeSource::InferredExact,
             ),
             (
-                "111111111111", "us-east-1", "AWS::Example::Kind0", "node-c",
-                "111111111111", "us-east-1", "AWS::Example::Kind0", "node-c",
-                "self-link", EdgeSource::Model,
+                "111111111111",
+                "us-east-1",
+                "AWS::Example::Kind0",
+                "node-c",
+                "111111111111",
+                "us-east-1",
+                "AWS::Example::Kind0",
+                "node-c",
+                "self-link",
+                EdgeSource::Model,
             ),
         ],
     );

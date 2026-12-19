@@ -17,9 +17,7 @@ mod outputs {
         match (fields.get("type"), fields.get("value")) {
             (Some(Value::String(kind)), Some(value)) => match (kind.as_ref(), value) {
                 ("string", Value::String(_)) | ("bool", Value::Boolean) => true,
-                ("number", Value::Number(token) | Value::String(token)) => {
-                    valid_cty_number(token)
-                }
+                ("number", Value::Number(token) | Value::String(token)) => valid_cty_number(token),
                 _ => false,
             },
             (
@@ -427,10 +425,15 @@ fn validated_base<'a>(
         + parts.fragments[4]@ + parts.fragments[5]@,
 ))]
 #[cfg_attr(inventory_verus, verus_verify)]
-fn render_base_address(
-    parts: &decision::BaseAddressParts<'_>,
-) -> Result<String, TfStateError> {
-    let [module, module_separator, mode_prefix, resource_type, separator, name] = parts.fragments;
+fn render_base_address(parts: &decision::BaseAddressParts<'_>) -> Result<String, TfStateError> {
+    let [
+        module,
+        module_separator,
+        mode_prefix,
+        resource_type,
+        separator,
+        name,
+    ] = parts.fragments;
     let base_length = module
         .len()
         .checked_add(module_separator.len())
@@ -1040,10 +1043,15 @@ mod tests {
 
         for value in ["+.1e+401", "01."] {
             let (parsed, coverage) = capture(value);
-            assert!(matches!(&parsed, Ok(state)
+            assert!(
+                matches!(&parsed, Ok(state)
                 if state.resources.len() == 1 && state.resources[0].id.as_deref() == Some("secret")),
-                "{value:?}");
-            assert!(matches!(coverage, TerraformCoverage::Complete(_)), "{value:?}");
+                "{value:?}"
+            );
+            assert!(
+                matches!(coverage, TerraformCoverage::Complete(_)),
+                "{value:?}"
+            );
         }
 
         let (parsed, coverage) = capture("1e646456991");

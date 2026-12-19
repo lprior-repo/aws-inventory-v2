@@ -31,7 +31,15 @@ async fn planned_integer_continuation_rejects_text_without_real_publication() ->
     let page_plan = planned_page_plan(TokenType::Integer)?;
     let integer_checkpoint = planned_checkpoint(1, Value::Int(7))?;
 
-    accept_and_replay_planned_success(&queue, &sweep, &accepted, &child, &integer_checkpoint, &page_plan).await?;
+    accept_and_replay_planned_success(
+        &queue,
+        &sweep,
+        &accepted,
+        &child,
+        &integer_checkpoint,
+        &page_plan,
+    )
+    .await?;
 
     let wrong_type_checkpoint = planned_checkpoint(2, Value::Text("7".to_owned()))?;
     let mut invalid = SnapshotSession::new_with_page_plan(
@@ -40,7 +48,14 @@ async fn planned_integer_continuation_rejects_text_without_real_publication() ->
         &page_plan,
     )?;
     assert_eq!(
-        invalid.accept_page(page(&rejected, None, Some(&integer_checkpoint), &[], true, false))?,
+        invalid.accept_page(page(
+            &rejected,
+            None,
+            Some(&integer_checkpoint),
+            &[],
+            true,
+            false
+        ))?,
         PageProgress::Advanced { accepted_pages: 1 }
     );
     assert!(!deliver(&queue, &sweep, &mut invalid).await?);
@@ -62,11 +77,21 @@ async fn planned_integer_continuation_rejects_text_without_real_publication() ->
     );
     assert_eq!(invalid.accepted_pages(), 1);
     assert_eq!(invalid.status(), SessionStatus::Incomplete);
-    assert_eq!(invalid.child_readiness(&rejected_child), Some(ChildReadiness::Pending));
+    assert_eq!(
+        invalid.child_readiness(&rejected_child),
+        Some(ChildReadiness::Pending)
+    );
     assert_eq!(invalid.take_publication()?, None);
     assert!(!deliver(&queue, &sweep, &mut invalid).await?);
     assert_eq!(
-        invalid.accept_page(page(&rejected, Some(&integer_checkpoint), None, &update, true, true,)),
+        invalid.accept_page(page(
+            &rejected,
+            Some(&integer_checkpoint),
+            None,
+            &update,
+            true,
+            true,
+        )),
         Err(SnapshotError::Blocked)
     );
     assert_eq!(invalid.accepted_pages(), 1);
@@ -80,7 +105,14 @@ async fn planned_integer_continuation_rejects_text_without_real_publication() ->
     assert_eq!(queue.sweep_summary(&sweep).await?, completed);
     let trace = queue.freeze()?;
     assert_eq!(trace.summary(), completed);
-    assert!(trace.seeds().iter().flat_map(|seed| seed.work()).map(WorkSpec::scope).eq([&child, &child]));
+    assert!(
+        trace
+            .seeds()
+            .iter()
+            .flat_map(|seed| seed.work())
+            .map(WorkSpec::scope)
+            .eq([&child, &child])
+    );
     Ok(())
 }
 
@@ -98,7 +130,9 @@ async fn accept_and_replay_planned_success(
         .await?
         .ok_or("missing planned child work")?;
     assert_eq!(lease.scope(), child);
-    queue.finish_scope(lease, ScopeOutcome::Complete, AT, None).await?;
+    queue
+        .finish_scope(lease, ScopeOutcome::Complete, AT, None)
+        .await?;
     let completed = SweepSummary {
         complete_scopes: 1,
         ..SweepSummary::default()
@@ -152,15 +186,8 @@ async fn planned_string_continuation_completes_and_rejects_repeated_digest() -> 
     let page_plan = planned_page_plan(TokenType::String)?;
     let checkpoint = planned_checkpoint(1, Value::Text("next-page".to_owned()))?;
 
-    accept_and_replay_planned_success(
-        &queue,
-        &sweep,
-        &accepted,
-        &child,
-        &checkpoint,
-        &page_plan,
-    )
-    .await?;
+    accept_and_replay_planned_success(&queue, &sweep, &accepted, &child, &checkpoint, &page_plan)
+        .await?;
 
     let first = planned_checkpoint(1, Value::Text("same-token".to_owned()))?;
     let repeated = planned_checkpoint(2, Value::Text("same-token".to_owned()))?;
@@ -194,7 +221,10 @@ async fn planned_string_continuation_completes_and_rejects_repeated_digest() -> 
     );
     assert_eq!(invalid.accepted_pages(), 1);
     assert_eq!(invalid.status(), SessionStatus::Incomplete);
-    assert_eq!(invalid.child_readiness(&rejected_child), Some(ChildReadiness::Pending));
+    assert_eq!(
+        invalid.child_readiness(&rejected_child),
+        Some(ChildReadiness::Pending)
+    );
     assert_eq!(invalid.take_publication()?, None);
     assert!(!deliver(&queue, &sweep, &mut invalid).await?);
     assert_eq!(
@@ -212,7 +242,14 @@ async fn planned_string_continuation_completes_and_rejects_repeated_digest() -> 
     assert_eq!(queue.sweep_summary(&sweep).await?, completed);
     let trace = queue.freeze()?;
     assert_eq!(trace.summary(), completed);
-    assert!(trace.seeds().iter().flat_map(|seed| seed.work()).map(WorkSpec::scope).eq([&child, &child]));
+    assert!(
+        trace
+            .seeds()
+            .iter()
+            .flat_map(|seed| seed.work())
+            .map(WorkSpec::scope)
+            .eq([&child, &child])
+    );
     Ok(())
 }
 
@@ -235,18 +272,12 @@ async fn failed_queue_seed_keeps_publication_available_for_retry() -> TestResult
     );
 
     assert!(deliver(&queue, &wrong_sweep, &mut session).await.is_err());
-    assert_eq!(
-        queue.sweep_summary(&sweep).await?,
-        SweepSummary::default()
-    );
+    assert_eq!(queue.sweep_summary(&sweep).await?, SweepSummary::default());
     let publication = session
         .take_publication()?
         .expect("publication must be pending after seed failure");
     assert_eq!(publication.native_children()?, vec![child.clone()]);
-    assert_eq!(
-        queue.sweep_summary(&sweep).await?,
-        SweepSummary::default()
-    );
+    assert_eq!(queue.sweep_summary(&sweep).await?, SweepSummary::default());
 
     assert!(deliver(&queue, &sweep, &mut session).await?);
     assert!(!deliver(&queue, &sweep, &mut session).await?);
@@ -262,9 +293,18 @@ async fn failed_queue_seed_keeps_publication_available_for_retry() -> TestResult
         .await?
         .ok_or("missing retried child work")?;
     assert_eq!(lease.scope(), &child);
-    queue.finish_scope(lease, ScopeOutcome::Complete, AT, None).await?;
+    queue
+        .finish_scope(lease, ScopeOutcome::Complete, AT, None)
+        .await?;
     let trace = queue.freeze()?;
-    assert!(trace.seeds().iter().flat_map(|seed| seed.work()).map(WorkSpec::scope).eq([&child]));
+    assert!(
+        trace
+            .seeds()
+            .iter()
+            .flat_map(|seed| seed.work())
+            .map(WorkSpec::scope)
+            .eq([&child])
+    );
     Ok(())
 }
 

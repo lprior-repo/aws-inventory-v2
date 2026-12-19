@@ -22,10 +22,7 @@ pub(crate) enum SelectionDecision {
         SelectionDecision::Ready => source_present && target_present,
     },
 ))]
-pub(crate) fn classify_selection(
-    source_present: bool,
-    target_present: bool,
-) -> SelectionDecision {
+pub(crate) fn classify_selection(source_present: bool, target_present: bool) -> SelectionDecision {
     if !source_present {
         SelectionDecision::MissingSource
     } else if !target_present {

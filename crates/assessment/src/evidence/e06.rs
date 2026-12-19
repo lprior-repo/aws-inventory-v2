@@ -46,9 +46,7 @@ pub struct RuleRegistry<'r, 'text> {
 impl<'r, 'text> RuleRegistry<'r, 'text> {
     pub fn new(definitions: &'r [RuleDefinition<'text>]) -> Result<Self, RegistryError> {
         if definitions.len() > MAX_RULES {
-            return Err(RegistryError::TooManyRules {
-                maximum: MAX_RULES,
-            });
+            return Err(RegistryError::TooManyRules { maximum: MAX_RULES });
         }
         let mut rules: Vec<&'r RuleDefinition<'text>> = Vec::new();
         rules
@@ -491,7 +489,6 @@ fn evaluate_rule<'p, 'data>(
     Ok(result)
 }
 
-
 #[cfg(kani)]
 mod proofs {
     use super::{RegistryError, RuleCheck, RuleDefinition, RuleRegistry};
@@ -516,15 +513,14 @@ mod proofs {
         let eligibility: u8 = kani::any();
         let expected_eligibility: u8 = kani::any();
         let status: u8 = kani::any();
-        let matched = super::decision::check_matches(
-            check,
-            eligibility,
-            expected_eligibility,
-            status,
-        );
+        let matched =
+            super::decision::check_matches(check, eligibility, expected_eligibility, status);
         assert(!matched || super::decision::selected(status));
         kani::cover!(status == super::decision::HELD, "held status covered");
-        kani::cover!(status == super::decision::SUPPRESSED, "suppressed status covered");
+        kani::cover!(
+            status == super::decision::SUPPRESSED,
+            "suppressed status covered"
+        );
         kani::cover!(status == super::decision::UNKNOWN, "unknown status covered");
     }
 
@@ -545,8 +541,7 @@ mod proofs {
         );
         kani::cover!(matched, "selected default state matched");
         kani::cover!(
-            eligibility == super::decision::ELIGIBLE
-                && status == super::decision::SELECTED_DEFAULT,
+            eligibility == super::decision::ELIGIBLE && status == super::decision::SELECTED_DEFAULT,
             "eligible status does not match default check",
         );
     }
@@ -567,4 +562,3 @@ mod proofs {
         assert_eq!(long_id.err(), Some(RegistryError::InvalidRuleId));
     }
 }
-

@@ -21,7 +21,8 @@ pub const MAX_MERMAID_LABEL_BYTES: usize = 1_048_576;
 pub const MAX_MERMAID_OUTPUT_BYTES: usize = 8_388_608;
 
 const FLOWCHART_HEADER: &str = "flowchart LR\n";
-const UNKNOWN_STYLE: &str = "%% UNKNOWN_STYLE: unresolved claims are comments, never confirmed relationships\n";
+const UNKNOWN_STYLE: &str =
+    "%% UNKNOWN_STYLE: unresolved claims are comments, never confirmed relationships\n";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RenderLimits {
@@ -145,17 +146,26 @@ fn map_budget_error(error: BudgetError) -> RenderError {
             resource: BudgetResource::Nodes,
             estimate,
             limit,
-        } => RenderError::NodeLimitExceeded { actual: estimate, limit },
+        } => RenderError::NodeLimitExceeded {
+            actual: estimate,
+            limit,
+        },
         BudgetError::LimitExceeded {
             resource: BudgetResource::Edges,
             estimate,
             limit,
-        } => RenderError::EdgeLimitExceeded { actual: estimate, limit },
+        } => RenderError::EdgeLimitExceeded {
+            actual: estimate,
+            limit,
+        },
         BudgetError::LimitExceeded {
             resource: BudgetResource::Labels,
             estimate,
             limit,
-        } => RenderError::LabelLimitExceeded { actual: estimate, limit },
+        } => RenderError::LabelLimitExceeded {
+            actual: estimate,
+            limit,
+        },
         BudgetError::LimitExceeded { .. } => RenderError::SizeOverflow,
         BudgetError::ArithmeticOverflow => RenderError::SizeOverflow,
     }
@@ -164,10 +174,8 @@ fn map_budget_error(error: BudgetError) -> RenderError {
 fn check_routes(scene: &ExportScene<'_>) -> Result<(), RenderError> {
     for route in scene.routes() {
         route.source().ok_or(RenderError::InvalidScene)?;
-        if !decision::route_endpoints_consistent(
-            route.resolution(),
-            route.destination().is_some(),
-        ) {
+        if !decision::route_endpoints_consistent(route.resolution(), route.destination().is_some())
+        {
             return Err(RenderError::InvalidScene);
         }
     }
@@ -238,16 +246,24 @@ fn reference_bytes(reference: &Reference<'_>) -> Result<usize, RenderError> {
     let path = reference.path().iter().try_fold(0usize, |total, field| {
         add_bytes(total, decimal_digits(*field))
     })?;
-    let candidates = reference.candidate_kinds().iter().try_fold(0usize, |total, kind| {
-        add_bytes(total, kind.len())
-    })?;
-    let components = reference.components().iter().try_fold(0usize, |total, term| {
-        let fields = term.path().iter().try_fold(0usize, |sum, field| {
-            add_bytes(sum, decimal_digits(*field))
+    let candidates = reference
+        .candidate_kinds()
+        .iter()
+        .try_fold(0usize, |total, kind| add_bytes(total, kind.len()))?;
+    let components = reference
+        .components()
+        .iter()
+        .try_fold(0usize, |total, term| {
+            let fields = term
+                .path()
+                .iter()
+                .try_fold(0usize, |sum, field| add_bytes(sum, decimal_digits(*field)))?;
+            let mode = reference_mode_label(term.mode()).len();
+            add_bytes(
+                add_bytes(add_bytes(total, term.value().len())?, fields)?,
+                mode,
+            )
         })?;
-        let mode = reference_mode_label(term.mode()).len();
-        add_bytes(add_bytes(add_bytes(total, term.value().len())?, fields)?, mode)
-    })?;
     add_bytes(add_bytes(add_bytes(scope, path)?, candidates)?, components)
 }
 
@@ -349,7 +365,6 @@ fn write_text(output: &mut impl FmtWrite, value: &str) -> fmt::Result {
     Ok(())
 }
 
-
 fn render_route(
     output: &mut impl FmtWrite,
     scene: &ExportScene<'_>,
@@ -399,7 +414,10 @@ fn render_unknown_route(
     Ok(0)
 }
 
-fn scene_contains_endpoint(scene: &ExportScene<'_>, endpoint: crate::snapshot::s05::Endpoint<'_>) -> bool {
+fn scene_contains_endpoint(
+    scene: &ExportScene<'_>,
+    endpoint: crate::snapshot::s05::Endpoint<'_>,
+) -> bool {
     scene.nodes().any(|node| {
         let key = node.identity();
         key.account.as_str() == endpoint.account()
@@ -422,11 +440,22 @@ fn write_unknown_arrow(
     write_unknown_label(output, route)?;
     output.write_str("| n")?;
     write_endpoint_id(output, target)?;
-    write!(output, "\nlinkStyle {link_index} stroke:#777,stroke-dasharray:5 5;\n")
+    write!(
+        output,
+        "\nlinkStyle {link_index} stroke:#777,stroke-dasharray:5 5;\n"
+    )
 }
 
-fn write_endpoint_id(output: &mut impl FmtWrite, endpoint: crate::snapshot::s05::Endpoint<'_>) -> fmt::Result {
-    for value in [endpoint.account(), endpoint.region(), endpoint.kind(), endpoint.id()] {
+fn write_endpoint_id(
+    output: &mut impl FmtWrite,
+    endpoint: crate::snapshot::s05::Endpoint<'_>,
+) -> fmt::Result {
+    for value in [
+        endpoint.account(),
+        endpoint.region(),
+        endpoint.kind(),
+        endpoint.id(),
+    ] {
         output.write_char('_')?;
         write_hex(output, value.as_bytes())?;
     }
@@ -463,7 +492,10 @@ fn write_unknown_label(output: &mut impl FmtWrite, route: SceneRoute<'_, '_>) ->
     Ok(())
 }
 
-fn write_endpoint_label(output: &mut impl FmtWrite, endpoint: crate::snapshot::s05::Endpoint<'_>) -> fmt::Result {
+fn write_endpoint_label(
+    output: &mut impl FmtWrite,
+    endpoint: crate::snapshot::s05::Endpoint<'_>,
+) -> fmt::Result {
     write_text(output, endpoint.account())?;
     output.write_char('/')?;
     write_text(output, endpoint.region())?;
@@ -523,12 +555,28 @@ fn write_reference_label(output: &mut impl FmtWrite, reference: &Reference<'_>) 
     Ok(())
 }
 
-
 fn decimal_digits(value: u32) -> usize {
-    if value < 10 { 1 } else if value < 100 { 2 } else if value < 1_000 { 3 }
-    else if value < 10_000 { 4 } else if value < 100_000 { 5 } else if value < 1_000_000 { 6 }
-    else if value < 10_000_000 { 7 } else if value < 100_000_000 { 8 } else if value < 1_000_000_000 { 9 }
-    else { 10 }
+    if value < 10 {
+        1
+    } else if value < 100 {
+        2
+    } else if value < 1_000 {
+        3
+    } else if value < 10_000 {
+        4
+    } else if value < 100_000 {
+        5
+    } else if value < 1_000_000 {
+        6
+    } else if value < 10_000_000 {
+        7
+    } else if value < 100_000_000 {
+        8
+    } else if value < 1_000_000_000 {
+        9
+    } else {
+        10
+    }
 }
 
 fn write_reference_path(output: &mut impl FmtWrite, path: &[u32]) -> fmt::Result {
@@ -541,12 +589,20 @@ fn write_reference_path(output: &mut impl FmtWrite, path: &[u32]) -> fmt::Result
     Ok(())
 }
 
-fn reference_mode_label(mode: inventory_core::catalog::runtime::RelationTargetMode) -> &'static str {
+fn reference_mode_label(
+    mode: inventory_core::catalog::runtime::RelationTargetMode,
+) -> &'static str {
     match mode {
         inventory_core::catalog::runtime::RelationTargetMode::SelectedFields => "selected-fields",
-        inventory_core::catalog::runtime::RelationTargetMode::SelectedRootText => "selected-root-text",
-        inventory_core::catalog::runtime::RelationTargetMode::BoundContextFields => "bound-context-fields",
-        inventory_core::catalog::runtime::RelationTargetMode::BoundContextRootText => "bound-context-root-text",
+        inventory_core::catalog::runtime::RelationTargetMode::SelectedRootText => {
+            "selected-root-text"
+        }
+        inventory_core::catalog::runtime::RelationTargetMode::BoundContextFields => {
+            "bound-context-fields"
+        }
+        inventory_core::catalog::runtime::RelationTargetMode::BoundContextRootText => {
+            "bound-context-root-text"
+        }
         inventory_core::catalog::runtime::RelationTargetMode::CanonicalId => "canonical-id",
     }
 }

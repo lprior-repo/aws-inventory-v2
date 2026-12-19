@@ -72,11 +72,9 @@ impl ChargeChild for WorkSpec {
     }
 }
 
-pub(super) fn page(
-    page: &PageCommit,
-    expected_children: &[ScopeKey],
-) -> Result<usize, StoreError> {
-    let mut size = page.page_charge()
+pub(super) fn page(page: &PageCommit, expected_children: &[ScopeKey]) -> Result<usize, StoreError> {
+    let mut size = page
+        .page_charge()
         .payload_bytes()
         .map_err(|_| StoreError::Invalid("commit batch size overflow"))?;
     for scope in expected_children {

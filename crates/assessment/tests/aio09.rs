@@ -1,13 +1,11 @@
-use inventory_assessment::ops::calendar::{parse_date, CalendarDate};
-use inventory_assessment::ops::eks_exposure::{
-    EksExposure, EksExposureUnknownReason,
-};
-use inventory_assessment::ops::eks_lifecycle::{EksCalendarRow, EksMilestone, parse_eks_milestone};
+use inventory_assessment::ops::calendar::{CalendarDate, parse_date};
+use inventory_assessment::ops::eks_exposure::{EksExposure, EksExposureUnknownReason};
 use inventory_assessment::ops::eks_extended_cost::{
-    assess_eks_extended_support_cost, BillingPeriod, CostConclusion, CostInputError,
-    CoverageProvenance, EksClusterIdentity, EksExtendedSupportCostInput, ExtendedCostEvidence,
+    BillingPeriod, CostConclusion, CostInputError, CoverageProvenance, EksClusterIdentity,
+    EksExtendedSupportCostInput, ExtendedCostEvidence, assess_eks_extended_support_cost,
     estimate_eks_extended_cost,
 };
+use inventory_assessment::ops::eks_lifecycle::{EksCalendarRow, EksMilestone, parse_eks_milestone};
 use inventory_assessment::prices::p01::{Currency, Money, PriceDate};
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::rate::RateQuery;
@@ -39,7 +37,10 @@ const DIMENSIONS: &[(&str, &str)] = &[
     ("operation", "ExtendedSupport"),
     ("regionCode", "us-east-1"),
     ("servicecode", "AmazonEKS"),
-    ("servicename", "Amazon Elastic Container Service for Kubernetes"),
+    (
+        "servicename",
+        "Amazon Elastic Container Service for Kubernetes",
+    ),
     ("tiertype", "HAExtended"),
     ("usagetype", "USE1-AmazonEKS-Hours:extendedSupport"),
 ];
@@ -52,7 +53,11 @@ fn calendar_date(value: &str) -> Result<CalendarDate, Box<dyn Error>> {
 }
 
 fn epoch(value: &str) -> Result<EpochMillis, Box<dyn Error>> {
-    let timestamp = calendar_date(value)?.midnight().assume_utc().unix_timestamp_nanos() / 1_000_000;
+    let timestamp = calendar_date(value)?
+        .midnight()
+        .assume_utc()
+        .unix_timestamp_nanos()
+        / 1_000_000;
     Ok(EpochMillis::new(i64::try_from(timestamp)?)?)
 }
 
@@ -71,7 +76,8 @@ fn make_synthetic_cluster(region: Region, id: &str) -> Result<EksClusterIdentity
         version: "1.99",
         standard_support_end: "2026-12-14",
         extended_support_end: Some("2027-06-14"),
-    })?.version();
+    })?
+    .version();
     Ok(EksClusterIdentity::new(key, version)?)
 }
 
@@ -89,7 +95,10 @@ fn price_index(region: Region) -> Result<PriceIndex, Box<dyn Error>> {
     Ok(ingest_offer_file(Partition::Aws, region, OFFER)?)
 }
 
-fn make_synthetic_milestones(standard_end: &str, extended_end: Option<&str>) -> Result<Vec<EksMilestone>, Box<dyn Error>> {
+fn make_synthetic_milestones(
+    standard_end: &str,
+    extended_end: Option<&str>,
+) -> Result<Vec<EksMilestone>, Box<dyn Error>> {
     Ok(vec![parse_eks_milestone(&EksCalendarRow {
         version: "1.99",
         standard_support_end: standard_end,
@@ -97,8 +106,16 @@ fn make_synthetic_milestones(standard_end: &str, extended_end: Option<&str>) -> 
     })?])
 }
 
-fn complete_coverage<'a>(scope: &'a ScopeKey, cluster: &EksClusterIdentity) -> CoverageProvenance<'a> {
-    CoverageProvenance::new(scope, cluster, ScopeOutcome::Complete, b"eks:DescribeCluster lifecycle source")
+fn complete_coverage<'a>(
+    scope: &'a ScopeKey,
+    cluster: &EksClusterIdentity,
+) -> CoverageProvenance<'a> {
+    CoverageProvenance::new(
+        scope,
+        cluster,
+        ScopeOutcome::Complete,
+        b"eks:DescribeCluster lifecycle source",
+    )
 }
 
 fn assess_via_ops_boundary<'a>(
@@ -110,8 +127,14 @@ fn assess_via_ops_boundary<'a>(
     milestones: &'a [EksMilestone],
     coverage: CoverageProvenance<'a>,
     rate_at: PriceInstant,
-) -> Result<inventory_assessment::ops::eks_extended_cost::EksExtendedSupportAssessment<'a>, Box<dyn Error>> {
-    if !milestones.iter().any(|item| item.version() == cluster.version()) {
+) -> Result<
+    inventory_assessment::ops::eks_extended_cost::EksExtendedSupportAssessment<'a>,
+    Box<dyn Error>,
+> {
+    if !milestones
+        .iter()
+        .any(|item| item.version() == cluster.version())
+    {
         return Err("cluster version not present in supplied lifecycle evidence".into());
     }
     let rate_query = RateQuery {
@@ -124,15 +147,18 @@ fn assess_via_ops_boundary<'a>(
         at: rate_at,
         tier: 0,
     };
-    Ok(assess_eks_extended_support_cost(index, EksExtendedSupportCostInput {
-        cluster,
-        release_date: Some(calendar_date("2025-01-23")?),
-        milestones,
-        assessment_date: calendar_date("2026-12-16")?,
-        period: BillingPeriod::new(start, end)?,
-        coverage,
-        rate_query,
-    })?)
+    Ok(assess_eks_extended_support_cost(
+        index,
+        EksExtendedSupportCostInput {
+            cluster,
+            release_date: Some(calendar_date("2025-01-23")?),
+            milestones,
+            assessment_date: calendar_date("2026-12-16")?,
+            period: BillingPeriod::new(start, end)?,
+            coverage,
+            rate_query,
+        },
+    )?)
 }
 
 fn evidence<'a>(
@@ -176,7 +202,8 @@ fn exposure(standard_end: &str, extended_end: &str) -> Result<EksExposure, Box<d
 }
 
 #[test]
-fn estimates_exact_extended_support_overlap_from_the_regional_local_rate() -> Result<(), Box<dyn Error>> {
+fn estimates_exact_extended_support_overlap_from_the_regional_local_rate()
+-> Result<(), Box<dyn Error>> {
     let region = region()?;
     let cluster = make_synthetic_cluster(region.clone(), "cluster-a")?;
     let scope = make_scope(&cluster)?;
@@ -204,7 +231,10 @@ fn estimates_exact_extended_support_overlap_from_the_regional_local_rate() -> Re
     assert_eq!(RATE_CODE, "M7977BSVFGDUJZ67.JRTCKXETXF.6YS6EN2CT7");
     assert_eq!(result.conclusion(), CostConclusion::Estimated);
     assert_eq!(result.billable_millis(), Some(86_400_000));
-    assert_eq!(result.amount(), Some(Money::new(120_000_000_000, Currency::USD)));
+    assert_eq!(
+        result.amount(),
+        Some(Money::new(120_000_000_000, Currency::USD))
+    );
     assert_eq!(result.rate_date(), Some(PriceDate::parse("2026-12-01")?));
     assert_eq!(result.coverage(), ScopeOutcome::Complete);
     assert_eq!(
@@ -212,9 +242,14 @@ fn estimates_exact_extended_support_overlap_from_the_regional_local_rate() -> Re
         b"eks:DescribeCluster lifecycle source"
     );
     assert_eq!(result.coverage_provenance().scope(), &scope);
-    assert_eq!(result.coverage_provenance().cluster_hash(), cluster.key_hash());
+    assert_eq!(
+        result.coverage_provenance().cluster_hash(),
+        cluster.key_hash()
+    );
     assert!(result.rate_source_digest().is_some());
-    let rate = result.rate_provenance().ok_or("resolved rate provenance was absent")?;
+    let rate = result
+        .rate_provenance()
+        .ok_or("resolved rate provenance was absent")?;
     assert_eq!(rate.region(), &region);
     assert_eq!(rate.sku(), RATE_SKU);
     assert_eq!(rate.term_type(), "OnDemand");
@@ -223,14 +258,23 @@ fn estimates_exact_extended_support_overlap_from_the_regional_local_rate() -> Re
     assert_eq!(rate.tier(), 0);
     assert_eq!(rate.currency(), Currency::USD);
     assert_eq!(rate.evaluated_at(), PriceInstant::parse("2026-12-16")?);
-    assert_eq!(rate.effective_start(), PriceInstant::parse(RATE_EFFECTIVE_START)?);
+    assert_eq!(
+        rate.effective_start(),
+        PriceInstant::parse(RATE_EFFECTIVE_START)?
+    );
     assert_eq!(rate.effective_end(), None);
-    assert_eq!(rate.source_sha256(), index.source_sha256(), "PriceIndex SHA covers the embedded subset; published whole-payload SHA label: {}", PUBLISHED_SOURCE.whole_payload_sha256);
+    assert_eq!(
+        rate.source_sha256(),
+        index.source_sha256(),
+        "PriceIndex SHA covers the embedded subset; published whole-payload SHA label: {}",
+        PUBLISHED_SOURCE.whole_payload_sha256
+    );
     Ok(())
 }
 
 #[test]
-fn excludes_the_exclusive_extended_end_and_withholds_unknown_exposure() -> Result<(), Box<dyn Error>> {
+fn excludes_the_exclusive_extended_end_and_withholds_unknown_exposure() -> Result<(), Box<dyn Error>>
+{
     let region = region()?;
     let cluster = make_synthetic_cluster(region.clone(), "cluster-a")?;
     let scope = make_scope(&cluster)?;
@@ -289,9 +333,15 @@ fn excludes_the_exclusive_extended_end_and_withholds_unknown_exposure() -> Resul
         complete_coverage(&scope, &cluster),
         PriceInstant::parse("2026-12-16")?,
     )?;
-    assert_eq!(partial_hour_result.cost.conclusion(), CostConclusion::Estimated);
+    assert_eq!(
+        partial_hour_result.cost.conclusion(),
+        CostConclusion::Estimated
+    );
     assert_eq!(partial_hour_result.cost.billable_millis(), Some(1_800_000));
-    assert_eq!(partial_hour_result.cost.amount(), Some(Money::new(2_500_000_000, Currency::USD)));
+    assert_eq!(
+        partial_hour_result.cost.amount(),
+        Some(Money::new(2_500_000_000, Currency::USD))
+    );
 
     let unknown_input = evidence(
         &region,
@@ -316,7 +366,8 @@ fn excludes_the_exclusive_extended_end_and_withholds_unknown_exposure() -> Resul
         exposure("2026-12-14", "2027-06-14")?,
         PriceInstant::parse("2026-12-16")?,
     )?;
-    incomplete_input.coverage = CoverageProvenance::new(&scope, &cluster, ScopeOutcome::Partial, b"partial source");
+    incomplete_input.coverage =
+        CoverageProvenance::new(&scope, &cluster, ScopeOutcome::Partial, b"partial source");
     let incomplete = estimate_eks_extended_cost(&index, incomplete_input)?;
     assert_eq!(incomplete.conclusion(), CostConclusion::Unknown);
     assert_eq!(incomplete.amount(), None);
@@ -376,23 +427,34 @@ fn stale_date_and_missing_rate_after_success_are_unknown() -> Result<(), Box<dyn
     let index = price_index(region.clone())?;
     let valid_milestones = make_synthetic_milestones("2026-12-14", Some("2027-06-14"))?;
     let valid = assess_via_ops_boundary(
-        &index, &cluster, &region,
-        epoch("2026-12-16")?, epoch("2026-12-17")?, &valid_milestones,
-        complete_coverage(&scope, &cluster), PriceInstant::parse("2026-12-16")?,
+        &index,
+        &cluster,
+        &region,
+        epoch("2026-12-16")?,
+        epoch("2026-12-17")?,
+        &valid_milestones,
+        complete_coverage(&scope, &cluster),
+        PriceInstant::parse("2026-12-16")?,
     )?;
     assert_eq!(valid.cost.conclusion(), CostConclusion::Estimated);
     assert!(valid.lifecycle.is_some());
-    assert_eq!(valid.cost.amount(), Some(Money::new(120_000_000_000, Currency::USD)));
+    assert_eq!(
+        valid.cost.amount(),
+        Some(Money::new(120_000_000_000, Currency::USD))
+    );
 
-    let stale = estimate_eks_extended_cost(&index, evidence(
-        &region,
-        &scope,
-        &cluster,
-        epoch("2026-12-15")?,
-        epoch("2026-12-16")?,
-        exposure("2026-12-14", "2027-06-14")?,
-        PriceInstant::parse("2026-12-16")?,
-    )?)?;
+    let stale = estimate_eks_extended_cost(
+        &index,
+        evidence(
+            &region,
+            &scope,
+            &cluster,
+            epoch("2026-12-15")?,
+            epoch("2026-12-16")?,
+            exposure("2026-12-14", "2027-06-14")?,
+            PriceInstant::parse("2026-12-16")?,
+        )?,
+    )?;
     assert_eq!(stale.conclusion(), CostConclusion::Unknown);
     assert_eq!(stale.amount(), None);
 
@@ -416,19 +478,39 @@ fn stale_date_and_missing_rate_after_success_are_unknown() -> Result<(), Box<dyn
         br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"UNRELATED":{"sku":"UNRELATED","attributes":{"regionCode":"us-east-1"}}},"terms":{"OnDemand":{"UNRELATED":{"UNRELATED.hourly":{"sku":"UNRELATED","offerTermCode":"hourly","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"UNRELATED.hourly.amount":{"rateCode":"UNRELATED.hourly.amount","description":"unrelated rate","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"4.00"}}}}}}}}"#,
     )?;
     let missing_rate = assess_via_ops_boundary(
-        &missing_index, &cluster, &region,
-        epoch("2026-12-16")?, epoch("2026-12-17")?, &valid_milestones,
-        complete_coverage(&scope, &cluster), PriceInstant::parse("2026-12-16")?,
+        &missing_index,
+        &cluster,
+        &region,
+        epoch("2026-12-16")?,
+        epoch("2026-12-17")?,
+        &valid_milestones,
+        complete_coverage(&scope, &cluster),
+        PriceInstant::parse("2026-12-16")?,
     )?;
     assert_eq!(missing_rate.cost.conclusion(), CostConclusion::Unknown);
-    let lifecycle = missing_rate.lifecycle.as_ref().ok_or("lifecycle result was absent")?;
-    assert!(matches!(lifecycle.exposure, EksExposure::ExtendedSupport { .. }));
-    assert_eq!(lifecycle.dates.standard_support_end, Some(calendar_date("2026-12-14")?));
-    assert_eq!(lifecycle.dates.extended_support_end, Some(calendar_date("2027-06-14")?));
+    let lifecycle = missing_rate
+        .lifecycle
+        .as_ref()
+        .ok_or("lifecycle result was absent")?;
+    assert!(matches!(
+        lifecycle.exposure,
+        EksExposure::ExtendedSupport { .. }
+    ));
+    assert_eq!(
+        lifecycle.dates.standard_support_end,
+        Some(calendar_date("2026-12-14")?)
+    );
+    assert_eq!(
+        lifecycle.dates.extended_support_end,
+        Some(calendar_date("2027-06-14")?)
+    );
     assert_eq!(missing_rate.cost.amount(), None);
     assert_eq!(missing_rate.cost.billable_millis(), None);
     assert_eq!(missing_rate.cost.coverage_provenance().scope(), &scope);
-    assert_eq!(missing_rate.cost.coverage_provenance().cluster_hash(), cluster.key_hash());
+    assert_eq!(
+        missing_rate.cost.coverage_provenance().cluster_hash(),
+        cluster.key_hash()
+    );
 
     let incomplete_milestones = make_synthetic_milestones("2026-12-15", None)?;
     let support_unknown = assess_via_ops_boundary(
@@ -444,7 +526,9 @@ fn stale_date_and_missing_rate_after_success_are_unknown() -> Result<(), Box<dyn
     assert_eq!(support_unknown.cost.conclusion(), CostConclusion::Unknown);
     assert_eq!(support_unknown.cost.amount(), None);
     assert_eq!(support_unknown.cost.billable_millis(), None);
-    let lifecycle = support_unknown.lifecycle.ok_or("lifecycle result was absent")?;
+    let lifecycle = support_unknown
+        .lifecycle
+        .ok_or("lifecycle result was absent")?;
     assert!(matches!(
         lifecycle.exposure,
         EksExposure::Unknown(EksExposureUnknownReason::IncompleteSupportCalendar)
@@ -452,13 +536,21 @@ fn stale_date_and_missing_rate_after_success_are_unknown() -> Result<(), Box<dyn
     assert_eq!(lifecycle.dates.extended_support_end, None);
 
     let recovered = assess_via_ops_boundary(
-        &index, &cluster, &region,
-        epoch("2026-12-16")?, epoch("2026-12-17")?, &valid_milestones,
-        complete_coverage(&scope, &cluster), PriceInstant::parse("2026-12-16")?,
+        &index,
+        &cluster,
+        &region,
+        epoch("2026-12-16")?,
+        epoch("2026-12-17")?,
+        &valid_milestones,
+        complete_coverage(&scope, &cluster),
+        PriceInstant::parse("2026-12-16")?,
     )?;
     assert_eq!(recovered.cost.conclusion(), CostConclusion::Estimated);
     assert!(recovered.lifecycle.is_some());
-    assert_eq!(recovered.cost.amount(), Some(Money::new(120_000_000_000, Currency::USD)));
+    assert_eq!(
+        recovered.cost.amount(),
+        Some(Money::new(120_000_000_000, Currency::USD))
+    );
     Ok(())
 }
 
@@ -470,35 +562,68 @@ fn mismatched_region_and_support_dates_withhold_cost() -> Result<(), Box<dyn Err
     let index = price_index(region.clone())?;
     let valid_milestones = make_synthetic_milestones("2026-12-14", Some("2027-06-14"))?;
     let valid = assess_via_ops_boundary(
-        &index, &cluster, &region,
-        epoch("2026-12-16")?, epoch("2026-12-17")?, &valid_milestones,
-        complete_coverage(&scope, &cluster), PriceInstant::parse("2026-12-16")?,
+        &index,
+        &cluster,
+        &region,
+        epoch("2026-12-16")?,
+        epoch("2026-12-17")?,
+        &valid_milestones,
+        complete_coverage(&scope, &cluster),
+        PriceInstant::parse("2026-12-16")?,
     )?;
     assert_eq!(valid.cost.conclusion(), CostConclusion::Estimated);
-    assert_eq!(valid.cost.amount(), Some(Money::new(120_000_000_000, Currency::USD)));
+    assert_eq!(
+        valid.cost.amount(),
+        Some(Money::new(120_000_000_000, Currency::USD))
+    );
 
     let unusable_price_file = ingest_offer_file(
         Partition::Aws, region.clone(), br#"{"formatVersion":"v1.0","publicationDate":"2026-12-15T23:10:41Z","products":{"UNRELATED":{"sku":"UNRELATED","attributes":{"regionCode":"us-east-1"}}},"terms":{"OnDemand":{"UNRELATED":{"UNRELATED.hourly":{"sku":"UNRELATED","offerTermCode":"hourly","effectiveDate":"2026-12-01T00:00:00Z","termAttributes":{},"priceDimensions":{"UNRELATED.hourly.amount":{"rateCode":"UNRELATED.hourly.amount","description":"unrelated rate","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"4.00"}}}}}}}}"#,
     )?;
     let unavailable = assess_via_ops_boundary(
-        &unusable_price_file, &cluster, &region,
-        epoch("2026-12-15")?, epoch("2026-12-16")?, &valid_milestones,
-        complete_coverage(&scope, &cluster), PriceInstant::parse("2026-12-15")?,
+        &unusable_price_file,
+        &cluster,
+        &region,
+        epoch("2026-12-15")?,
+        epoch("2026-12-16")?,
+        &valid_milestones,
+        complete_coverage(&scope, &cluster),
+        PriceInstant::parse("2026-12-15")?,
     )?;
-    let lifecycle = unavailable.lifecycle.as_ref().ok_or("lifecycle result was absent")?;
-    assert!(matches!(lifecycle.exposure, EksExposure::ExtendedSupport { .. }));
-    assert_eq!(lifecycle.dates.standard_support_end, Some(calendar_date("2026-12-14")?));
-    assert_eq!(lifecycle.dates.extended_support_end, Some(calendar_date("2027-06-14")?));
+    let lifecycle = unavailable
+        .lifecycle
+        .as_ref()
+        .ok_or("lifecycle result was absent")?;
+    assert!(matches!(
+        lifecycle.exposure,
+        EksExposure::ExtendedSupport { .. }
+    ));
+    assert_eq!(
+        lifecycle.dates.standard_support_end,
+        Some(calendar_date("2026-12-14")?)
+    );
+    assert_eq!(
+        lifecycle.dates.extended_support_end,
+        Some(calendar_date("2027-06-14")?)
+    );
     assert_eq!(unavailable.cost.conclusion(), CostConclusion::Unknown);
     assert_eq!(unavailable.cost.amount(), None);
 
     let recovered = assess_via_ops_boundary(
-        &index, &cluster, &region,
-        epoch("2026-12-15")?, epoch("2026-12-16")?, &valid_milestones,
-        complete_coverage(&scope, &cluster), PriceInstant::parse("2026-12-15")?,
+        &index,
+        &cluster,
+        &region,
+        epoch("2026-12-15")?,
+        epoch("2026-12-16")?,
+        &valid_milestones,
+        complete_coverage(&scope, &cluster),
+        PriceInstant::parse("2026-12-15")?,
     )?;
     assert_eq!(recovered.cost.conclusion(), CostConclusion::Estimated);
-    assert_eq!(recovered.cost.amount(), Some(Money::new(120_000_000_000, Currency::USD)));
+    assert_eq!(
+        recovered.cost.amount(),
+        Some(Money::new(120_000_000_000, Currency::USD))
+    );
     assert_eq!(valid.cost.conclusion(), CostConclusion::Estimated);
 
     let other_region = Region::parse("us-west-2")?;
@@ -546,7 +671,12 @@ fn mismatched_region_and_support_dates_withhold_cost() -> Result<(), Box<dyn Err
         Err(CostInputError::InvalidSupportPeriod)
     ));
 
-    let partial = CoverageProvenance::new(&scope, &cluster, ScopeOutcome::Partial, b"partial lifecycle source");
+    let partial = CoverageProvenance::new(
+        &scope,
+        &cluster,
+        ScopeOutcome::Partial,
+        b"partial lifecycle source",
+    );
     let mut incomplete_input = evidence(
         &region,
         &scope,

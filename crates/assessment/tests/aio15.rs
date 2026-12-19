@@ -41,7 +41,11 @@ fn ordered_builder_preserves_equal_keys_and_interleaves_expiries() -> Result<(),
         EpochMillis::new(start)?,
         Some(EpochMillis::new(start + 7_200_000)?),
     )?;
-    let changes = [long, event("same-b-short", start)?, event("later", start + 2)?];
+    let changes = [
+        long,
+        event("same-b-short", start)?,
+        event("later", start + 2)?,
+    ];
     let instant = EpochMillis::new(start + 1)?;
     let known = [parse_certificate_expiry(CertificateEvidence {
         certificate_id: "cert".to_owned(),
@@ -93,7 +97,10 @@ fn ordered_builder_preserves_equal_keys_and_interleaves_expiries() -> Result<(),
     assert_eq!(next.undated()[0].source_id, "unknown");
     assert_eq!(next.undated()[0].cause, UndatedCause::UnknownExpiry);
     assert_eq!(next.undated()[1].source_id, "unrepresentable");
-    assert_eq!(next.undated()[1].cause, UndatedCause::UnrepresentableInstant);
+    assert_eq!(
+        next.undated()[1].cause,
+        UndatedCause::UnrepresentableInstant
+    );
     assert!(next.rejected().is_empty());
     Ok(())
 }
@@ -199,7 +206,10 @@ fn normalized_entries_order_by_utc_instant_across_dates() -> Result<(), Box<dyn 
     assert_eq!(calendar.dated().len(), 2);
     assert_eq!(calendar.dated()[0].source_id, "z-earlier-date");
     assert_eq!(calendar.dated()[0].date, parse_date("2031-04-05")?);
-    assert_eq!(calendar.dated()[0].instant, Some(EpochMillis::new(FIRST_MILLIS)?));
+    assert_eq!(
+        calendar.dated()[0].instant,
+        Some(EpochMillis::new(FIRST_MILLIS)?)
+    );
     assert_eq!(calendar.dated()[1].source_id, "a-later-date");
     assert_eq!(calendar.dated()[1].date, parse_date("2031-04-06")?);
     assert_eq!(
@@ -286,7 +296,10 @@ fn public_calendar_builder_orders_instants_and_recovers_after_unusable_dates()
     assert_eq!(successful.undated()[1].cause, UndatedCause::UnknownDate);
     assert_eq!(successful.rejected().len(), 1);
     assert_eq!(successful.rejected()[0].source_id, "");
-    assert_eq!(successful.rejected()[0].cause, RejectedCause::MissingSourceId);
+    assert_eq!(
+        successful.rejected()[0].cause,
+        RejectedCause::MissingSourceId
+    );
 
     let adverse = [
         LifecycleSignal::Unknown {
@@ -319,7 +332,10 @@ fn public_calendar_builder_orders_instants_and_recovers_after_unusable_dates()
     assert_eq!(rejected.rejected().len(), 1);
     assert_eq!(rejected.rejected()[0].cause, RejectedCause::MissingSourceId);
     assert_eq!(rejected, repeated_rejected);
-    assert_eq!(build_calendar_entries(&events, &lifecycle, &[], &[])?, successful);
+    assert_eq!(
+        build_calendar_entries(&events, &lifecycle, &[], &[])?,
+        successful
+    );
     Ok(())
 }
 
@@ -392,7 +408,10 @@ fn malformed_date_is_rejected_and_absent_dates_after_success_stay_undated()
     assert_eq!(mixed_result.undated().len(), 2);
     assert_eq!(mixed_result.undated()[0].source_id, "lifecycle:absent-date");
     assert_eq!(mixed_result.undated()[0].cause, UndatedCause::UnknownDate);
-    assert_eq!(mixed_result.undated()[1].source_id, "lifecycle:invalid-date");
+    assert_eq!(
+        mixed_result.undated()[1].source_id,
+        "lifecycle:invalid-date"
+    );
     assert_eq!(mixed_result.undated()[1].cause, UndatedCause::UnknownDate);
     assert!(mixed_result.rejected().is_empty());
 
@@ -434,16 +453,26 @@ fn entry_limit_is_inclusive_and_oversized_public_input_is_rejected() -> Result<(
     let expected_date = parse_date("2031-04-05")?;
     let expected_instant = Some(EpochMillis::new(INSTANT)?);
     assert_eq!(exact.dated().len(), MAX_CALENDAR_ENTRIES);
-    assert_eq!(exact.dated().first().map(|entry| entry.source_id), Some("health:0000"));
-    assert_eq!(exact.dated().last().map(|entry| entry.source_id), Some("health:4095"));
-    assert!(exact
-        .dated()
-        .windows(2)
-        .all(|pair| pair[0].source_id < pair[1].source_id));
-    assert!(exact
-        .dated()
-        .iter()
-        .all(|entry| entry.date == expected_date && entry.instant == expected_instant));
+    assert_eq!(
+        exact.dated().first().map(|entry| entry.source_id),
+        Some("health:0000")
+    );
+    assert_eq!(
+        exact.dated().last().map(|entry| entry.source_id),
+        Some("health:4095")
+    );
+    assert!(
+        exact
+            .dated()
+            .windows(2)
+            .all(|pair| pair[0].source_id < pair[1].source_id)
+    );
+    assert!(
+        exact
+            .dated()
+            .iter()
+            .all(|entry| entry.date == expected_date && entry.instant == expected_instant)
+    );
     assert!(exact.undated().is_empty());
     assert!(exact.rejected().is_empty());
 
@@ -459,8 +488,7 @@ fn entry_limit_is_inclusive_and_oversized_public_input_is_rejected() -> Result<(
             limit: MAX_CALENDAR_ENTRIES,
         })
     );
-    let exact_with_undated =
-        build_calendar_entries(&oversized[2..], &undated_lifecycle, &[], &[])?;
+    let exact_with_undated = build_calendar_entries(&oversized[2..], &undated_lifecycle, &[], &[])?;
     assert_eq!(exact_with_undated.dated().len(), MAX_CALENDAR_ENTRIES - 1);
     assert_eq!(exact_with_undated.undated().len(), 1);
     assert_eq!(
@@ -507,7 +535,10 @@ fn entry_limit_is_inclusive_and_oversized_public_input_is_rejected() -> Result<(
         MAX_CALENDAR_ENTRIES - 1
     );
     assert_eq!(
-        across_categories.dated().last().map(|entry| entry.source_id),
+        across_categories
+            .dated()
+            .last()
+            .map(|entry| entry.source_id),
         Some("retirement:limit-boundary")
     );
     assert!(across_categories.dated().iter().any(|entry| {
@@ -586,18 +617,10 @@ fn eks_expansion_observes_the_ordered_entry_limit() -> Result<(), Box<dyn Error>
         .iter()
         .map(|source_id| EksLifecycleSignal::new(&dual_date_milestone, source_id))
         .collect::<Result<_, _>>()?;
-    let dual_date_lifecycle: Vec<_> = dual_date_signals
-        .iter()
-        .map(LifecycleSignal::Eks)
-        .collect();
+    let dual_date_lifecycle: Vec<_> = dual_date_signals.iter().map(LifecycleSignal::Eks).collect();
 
     assert_eq!(
-        build_calendar_entries(
-            &[],
-            &dual_date_lifecycle,
-            &[],
-            &[],
-        ),
+        build_calendar_entries(&[], &dual_date_lifecycle, &[], &[],),
         Err(CalendarBuildError::EntryLimitExceeded {
             limit: MAX_CALENDAR_ENTRIES,
         })
@@ -611,26 +634,33 @@ fn eks_expansion_observes_the_ordered_entry_limit() -> Result<(), Box<dyn Error>
     let standard_end = parse_date("2031-04-05")?;
     let extended_end = parse_date("2031-10-05")?;
     assert_eq!(exact_dual_date.dated().len(), MAX_CALENDAR_ENTRIES);
-    assert!(exact_dual_date.dated()[..MAX_CALENDAR_ENTRIES / 2]
-        .iter()
-        .all(|entry| entry.date == standard_end
-            && matches!(
-                &entry.kind,
-                CalendarSignalKind::EksLifecycle(MilestoneKind::StandardSupportEnd)
-            )));
-    assert!(exact_dual_date.dated()[MAX_CALENDAR_ENTRIES / 2..]
-        .iter()
-        .all(|entry| entry.date == extended_end
-            && matches!(
-                &entry.kind,
-                CalendarSignalKind::EksLifecycle(MilestoneKind::ExtendedSupportEnd)
-            )));
+    assert!(
+        exact_dual_date.dated()[..MAX_CALENDAR_ENTRIES / 2]
+            .iter()
+            .all(|entry| entry.date == standard_end
+                && matches!(
+                    &entry.kind,
+                    CalendarSignalKind::EksLifecycle(MilestoneKind::StandardSupportEnd)
+                ))
+    );
+    assert!(
+        exact_dual_date.dated()[MAX_CALENDAR_ENTRIES / 2..]
+            .iter()
+            .all(|entry| entry.date == extended_end
+                && matches!(
+                    &entry.kind,
+                    CalendarSignalKind::EksLifecycle(MilestoneKind::ExtendedSupportEnd)
+                ))
+    );
     assert_eq!(exact_dual_date.dated()[0].source_id, "eks:0000");
     assert_eq!(
         exact_dual_date.dated()[MAX_CALENDAR_ENTRIES / 2 - 1].source_id,
         "eks:2047"
     );
-    assert_eq!(exact_dual_date.dated()[MAX_CALENDAR_ENTRIES / 2].source_id, "eks:0000");
+    assert_eq!(
+        exact_dual_date.dated()[MAX_CALENDAR_ENTRIES / 2].source_id,
+        "eks:0000"
+    );
     assert!(exact_dual_date.undated().is_empty());
     assert!(exact_dual_date.rejected().is_empty());
 
@@ -650,8 +680,7 @@ fn eks_expansion_observes_the_ordered_entry_limit() -> Result<(), Box<dyn Error>
         .iter()
         .map(LifecycleSignal::Eks)
         .collect();
-    let exact_single_date =
-        build_calendar_entries(&[], &single_date_lifecycle, &[], &[])?;
+    let exact_single_date = build_calendar_entries(&[], &single_date_lifecycle, &[], &[])?;
     assert_eq!(exact_single_date.dated().len(), MAX_CALENDAR_ENTRIES / 2);
     assert!(exact_single_date.dated().iter().all(|entry| {
         entry.date == standard_end
@@ -661,11 +690,17 @@ fn eks_expansion_observes_the_ordered_entry_limit() -> Result<(), Box<dyn Error>
             )
     }));
     assert_eq!(
-        exact_single_date.dated().first().map(|entry| entry.source_id),
+        exact_single_date
+            .dated()
+            .first()
+            .map(|entry| entry.source_id),
         Some("eks-single:0000")
     );
     assert_eq!(
-        exact_single_date.dated().last().map(|entry| entry.source_id),
+        exact_single_date
+            .dated()
+            .last()
+            .map(|entry| entry.source_id),
         Some("eks-single:2047")
     );
     assert_eq!(exact_single_date.undated().len(), MAX_CALENDAR_ENTRIES / 2);

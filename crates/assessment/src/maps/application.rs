@@ -3,10 +3,10 @@ mod decision;
 
 use crate::maps::graph::{CanonicalGraph, SnapshotCoverage};
 use crate::ownership::app::{
-    AppError, ApplicationGroup, ApplicationGroupingOutcome,
-    ApplicationMatch, ApplicationMembershipInput, ApplicationMember, ApplicationProvenance,
-    ApplicationEvidenceSource, ApplicationRejection, ApprovedMapping, CatalogCoverage,
-    EvidenceCoverage, ServiceCatalogRef, StackRelationship, group_applications,
+    AppError, ApplicationEvidenceSource, ApplicationGroup, ApplicationGroupingOutcome,
+    ApplicationMatch, ApplicationMember, ApplicationMembershipInput, ApplicationProvenance,
+    ApplicationRejection, ApprovedMapping, CatalogCoverage, EvidenceCoverage, ServiceCatalogRef,
+    StackRelationship, group_applications,
 };
 use crate::ownership::u01::OwnershipPolicy;
 use crate::snapshot::s05::{Endpoint, EvidenceEdge, ReferenceOutcome};
@@ -93,7 +93,9 @@ impl<'a> ApplicationDependencyEdge<'a> {
 pub enum ApplicationViewError {
     #[error(transparent)]
     Grouping(#[from] AppError),
-    #[error("application membership evidence references a resource outside the canonical graph: {0:?}")]
+    #[error(
+        "application membership evidence references a resource outside the canonical graph: {0:?}"
+    )]
     ResourceOutsideGraph(ResourceKey),
     #[error("complete application membership evidence omits canonical graph resource: {0:?}")]
     MissingInput(ResourceKey),
@@ -191,9 +193,7 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
         self.grouping.groups()
     }
 
-    pub fn membership_edges(
-        &self,
-    ) -> impl Iterator<Item = ApplicationMembershipEdge<'_>> + '_ {
+    pub fn membership_edges(&self) -> impl Iterator<Item = ApplicationMembershipEdge<'_>> + '_ {
         self.grouping.groups().iter().flat_map(|group| {
             group
                 .members()
@@ -202,18 +202,17 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
         })
     }
 
-    pub fn dependencies(
-        &self,
-    ) -> impl Iterator<Item = ApplicationDependency<'_, 'data>> + '_ {
-        self.graph.edges().iter().map(|outcome| ApplicationDependency {
-            verified: verified_dependency(outcome),
-            outcome,
-        })
+    pub fn dependencies(&self) -> impl Iterator<Item = ApplicationDependency<'_, 'data>> + '_ {
+        self.graph
+            .edges()
+            .iter()
+            .map(|outcome| ApplicationDependency {
+                verified: verified_dependency(outcome),
+                outcome,
+            })
     }
 
-    pub fn dependency_edges(
-        &self,
-    ) -> impl Iterator<Item = ApplicationDependencyEdge<'_>> + '_ {
+    pub fn dependency_edges(&self) -> impl Iterator<Item = ApplicationDependencyEdge<'_>> + '_ {
         self.graph
             .edges()
             .iter()
@@ -227,10 +226,7 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
             .any(|gap| gap.resource() == resource)
     }
 
-    pub fn status_for(
-        &self,
-        resource: &ResourceKey,
-    ) -> Option<ApplicationResourceStatus<'_>> {
+    pub fn status_for(&self, resource: &ResourceKey) -> Option<ApplicationResourceStatus<'_>> {
         if self
             .graph
             .nodes()
@@ -281,9 +277,10 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
     pub fn resource_statuses(
         &self,
     ) -> impl Iterator<Item = (&ResourceKey, ApplicationResourceStatus<'_>)> + '_ {
-        self.graph.nodes().iter().filter_map(move |resource| {
-            self.status_for(resource).map(|status| (*resource, status))
-        })
+        self.graph
+            .nodes()
+            .iter()
+            .filter_map(move |resource| self.status_for(resource).map(|status| (*resource, status)))
     }
 
     pub fn nonmembers(
@@ -302,28 +299,36 @@ impl<'graph, 'data> ApplicationView<'graph, 'data> {
         if self.graph.coverage() == SnapshotCoverage::Failed
             || self.membership_coverage == SnapshotCoverage::Failed
             || *self.grouping.catalog_coverage() == CatalogCoverage::Failed
-            || gaps.iter().any(|gap| gap.coverage() == EvidenceCoverage::Failed)
+            || gaps
+                .iter()
+                .any(|gap| gap.coverage() == EvidenceCoverage::Failed)
         {
             return ApplicationViewCoverage::Failed;
         }
         if self.membership_coverage == SnapshotCoverage::Unobserved
             || *self.grouping.catalog_coverage() == CatalogCoverage::Unobserved
-            || gaps.iter().any(|gap| gap.coverage() == EvidenceCoverage::Unobserved)
+            || gaps
+                .iter()
+                .any(|gap| gap.coverage() == EvidenceCoverage::Unobserved)
         {
             return ApplicationViewCoverage::Unobserved;
         }
         if self.graph.coverage() != SnapshotCoverage::Complete
             || self.membership_coverage != SnapshotCoverage::Complete
             || *self.grouping.catalog_coverage() != CatalogCoverage::Complete
-            || gaps.iter().any(|gap| gap.coverage() == EvidenceCoverage::Partial)
+            || gaps
+                .iter()
+                .any(|gap| gap.coverage() == EvidenceCoverage::Partial)
         {
             return ApplicationViewCoverage::Partial;
         }
         if self.graph.nodes().iter().all(|resource| {
             matches!(
                 self.status_for(resource),
-                Some(ApplicationResourceStatus::Grouped(_)
-                    | ApplicationResourceStatus::OutsideApplicationGroups)
+                Some(
+                    ApplicationResourceStatus::Grouped(_)
+                        | ApplicationResourceStatus::OutsideApplicationGroups
+                )
             )
         }) {
             ApplicationViewCoverage::Complete
@@ -392,7 +397,9 @@ fn merge_coverage(current: EvidenceCoverage, next: EvidenceCoverage) -> Evidence
         (EvidenceCoverage::Unobserved, _) | (_, EvidenceCoverage::Unobserved) => {
             EvidenceCoverage::Unobserved
         }
-        (EvidenceCoverage::Partial, _) | (_, EvidenceCoverage::Partial) => EvidenceCoverage::Partial,
+        (EvidenceCoverage::Partial, _) | (_, EvidenceCoverage::Partial) => {
+            EvidenceCoverage::Partial
+        }
         _ => EvidenceCoverage::Complete,
     }
 }
@@ -440,7 +447,6 @@ impl<'edge, 'data> ApplicationDependency<'edge, 'data> {
         self.outcome.claimed_resolution()
     }
 
-
     pub fn relation(&self) -> &'edge str {
         self.outcome.relation()
     }
@@ -468,16 +474,23 @@ fn rejection_blocks_nonmembership(
 ) -> bool {
     match rejection {
         ApplicationRejection::SimilarNameOnly { .. } => false,
-        ApplicationRejection::UnverifiedMapping { resource: rejected, .. }
-        | ApplicationRejection::UnverifiedStackRelation { resource: rejected, .. }
-        | ApplicationRejection::UndeclaredCatalogEntry { resource: rejected, .. }
-        | ApplicationRejection::ConflictingCatalogDeclaration { resource: rejected, .. }
-        | ApplicationRejection::ConflictingMembershipCandidates { resource: rejected, .. } => {
-            rejected == resource
+        ApplicationRejection::UnverifiedMapping {
+            resource: rejected, ..
         }
+        | ApplicationRejection::UnverifiedStackRelation {
+            resource: rejected, ..
+        }
+        | ApplicationRejection::UndeclaredCatalogEntry {
+            resource: rejected, ..
+        }
+        | ApplicationRejection::ConflictingCatalogDeclaration {
+            resource: rejected, ..
+        }
+        | ApplicationRejection::ConflictingMembershipCandidates {
+            resource: rejected, ..
+        } => rejected == resource,
         ApplicationRejection::ConflictingServiceMembership { resources, .. } => {
             resources.iter().any(|rejected| rejected == resource)
         }
     }
 }
-

@@ -108,7 +108,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     }
 }
 
-
 fn origin_key(uri: &Uri) -> Option<Box<str>> {
     let scheme = uri.scheme_str()?;
     let authority = uri.authority()?.as_str();
@@ -235,10 +234,8 @@ struct ClientFactory {
 
 impl ClientFactory {
     fn build(&self, eviction: Option<(Weak<IdleRegistry>, Arc<PoolGeneration>)>) -> HyperClient {
-        let (idle, pool) = eviction.map_or_else(
-            || (None, None),
-            |(idle, pool)| (Some(idle), Some(pool)),
-        );
+        let (idle, pool) =
+            eviction.map_or_else(|| (None, None), |(idle, pool)| (Some(idle), Some(pool)));
         self.build_with_dials(idle, pool, self.dials.as_ref().map(Arc::clone))
     }
     fn build_with_dials(
@@ -425,9 +422,7 @@ impl HttpConnector for SdkConnector {
             let host = request_origin(uri, &mut storage).ok_or_else(missing_origin)?;
             let (client, activity) = if shared {
                 (
-                    std::borrow::Cow::Borrowed(
-                        factory.shared.get_or_init(|| factory.build(None)),
-                    ),
+                    std::borrow::Cow::Borrowed(factory.shared.get_or_init(|| factory.build(None))),
                     None,
                 )
             } else {

@@ -1,14 +1,18 @@
-use inventory_assessment::maps::graph::{CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence};
+use inventory_assessment::maps::graph::{
+    CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence,
+};
+use inventory_assessment::maps::html::{RenderError, RenderLimits, render_html_with_path_panel};
 use inventory_assessment::maps::html_path::{
     HtmlPathPublication, HtmlPathSelection, PathEndpoint, render_path_panel, select_path,
 };
-use inventory_assessment::maps::html::{RenderError, RenderLimits, render_html_with_path_panel};
-use inventory_assessment::maps::scene::prepare_scene;
 use inventory_assessment::maps::path::{
-    PathBound, PathError, PathLimits, PathSearch, MAX_PATH_DEPTH, MAX_PATH_EDGES,
-    MAX_PATH_NODES, MAX_PATH_RESULTS, MAX_PATH_VISITS,
+    MAX_PATH_DEPTH, MAX_PATH_EDGES, MAX_PATH_NODES, MAX_PATH_RESULTS, MAX_PATH_VISITS, PathBound,
+    PathError, PathLimits, PathSearch,
 };
-use inventory_assessment::snapshot::s05::{Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome};
+use inventory_assessment::maps::scene::prepare_scene;
+use inventory_assessment::snapshot::s05::{
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome,
+};
 use inventory_assessment::snapshot::s06::RecordOutcome;
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
@@ -16,10 +20,10 @@ use std::error::Error;
 
 #[path = "aiv18/consumer.rs"]
 mod consumer;
-#[path = "aiv18/properties.rs"]
-mod properties;
 #[path = "aiv18/panel_bounds.rs"]
 mod panel_bounds;
+#[path = "aiv18/properties.rs"]
+mod properties;
 
 const ACCOUNT: &str = "123456789012";
 const REGION: &str = "us-east-1";
@@ -29,11 +33,15 @@ const KIND: &str = "aws::ec2::instance";
 mod reference_records;
 
 fn node(nodes: &[ResourceKey], index: usize) -> Result<&ResourceKey, Box<dyn Error>> {
-    nodes.get(index).ok_or_else(|| "fixture node is missing".into())
+    nodes
+        .get(index)
+        .ok_or_else(|| "fixture node is missing".into())
 }
 
 fn one_below(value: usize) -> Result<usize, Box<dyn Error>> {
-    value.checked_sub(1).ok_or_else(|| "fixture bound must be positive".into())
+    value
+        .checked_sub(1)
+        .ok_or_else(|| "fixture bound must be positive".into())
 }
 
 fn key(id: &str) -> Result<ResourceKey, Box<dyn Error>> {
@@ -76,9 +84,9 @@ fn verified_edge<'a>(
         reference_records::observation_for_endpoint(from, &target)?,
         reference_records::observation_for_endpoint(to, &target)?,
     ];
-    let mut endpoint_rows = observations.each_ref().map(|observation| {
-        EndpointEvidence::new(observation, &[])
-    });
+    let mut endpoint_rows = observations
+        .each_ref()
+        .map(|observation| EndpointEvidence::new(observation, &[]));
     endpoint_rows.sort_unstable_by_key(EndpointEvidence::endpoint);
     let authority = reference_records::authority_for(&endpoint_rows)?;
     let (directory, file) = reference_records::committed_file(
@@ -126,13 +134,8 @@ fn unresolved_panel(evidence: &[&str]) -> Result<String, Box<dyn Error>> {
         target_endpoint.id(),
         &[target_endpoint.kind()],
     )?;
-    let edge = ReferenceOutcome::unresolved(
-        source,
-        "connects",
-        EdgeSource::Model,
-        target,
-        evidence,
-    )?;
+    let edge =
+        ReferenceOutcome::unresolved(source, "connects", EdgeSource::Model, target, evidence)?;
     let edges = [edge];
     let graph = graph(&nodes, &edges, SnapshotCoverage::Partial)?;
     let selection = select_for_test(&graph, nodes.first(), nodes.get(1))?;
@@ -144,13 +147,20 @@ fn render_document(
     selection: &HtmlPathSelection<'_>,
 ) -> Result<String, Box<dyn Error>> {
     let scene = prepare_scene(graph)?;
-    Ok(render_html_with_path_panel(&scene, RenderLimits::default(), selection)?)
+    Ok(render_html_with_path_panel(
+        &scene,
+        RenderLimits::default(),
+        selection,
+    )?)
 }
 
 fn emit_html_fixture(document: &str) -> Result<(), Box<dyn Error>> {
     if let Some(path) = std::env::var_os("AIV18_HTML_FIXTURE_PATH") {
         std::fs::write(&path, document)?;
-        println!("AIV18_HTML_FIXTURE_PATH={}", std::path::Path::new(&path).display());
+        println!(
+            "AIV18_HTML_FIXTURE_PATH={}",
+            std::path::Path::new(&path).display()
+        );
     }
     Ok(())
 }
@@ -191,7 +201,8 @@ fn path_panel(document: &str) -> Result<&str, Box<dyn Error>> {
 }
 
 #[test]
-fn connected_html_selection_shows_ordered_verified_edge_provenance_and_evidence() -> Result<(), Box<dyn Error>> {
+fn connected_html_selection_shows_ordered_verified_edge_provenance_and_evidence()
+-> Result<(), Box<dyn Error>> {
     let nodes = [key("a")?, key("b")?, key("c")?];
     let evidence_one = ["inventory-record-a"];
     let evidence_two = ["inventory-record-b"];
@@ -209,13 +220,22 @@ fn connected_html_selection_shows_ordered_verified_edge_provenance_and_evidence(
     let source_identity = "123456789012 / us-east-1 / aws::ec2::instance / a";
     let middle_identity = "123456789012 / us-east-1 / aws::ec2::instance / b";
     let target_identity = "123456789012 / us-east-1 / aws::ec2::instance / c";
-    assert!(html.starts_with("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">"));
-    assert!(html.contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"));
+    assert!(
+        html.starts_with("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">")
+    );
+    assert!(
+        html.contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+    );
     assert!(html.contains("<title>Inventory map</title>"));
     assert!(html.contains("</head>\n<body><main><h1>Inventory map</h1>\n"));
     assert!(html.ends_with("</main></body>\n</html>\n"));
     assert_eq!(panel.matches("class=\"path-edge\"").count(), 2);
-    assert_eq!(panel.matches("class=\"path-provenance\">Provenance: reviewed-rule</span>").count(), 2);
+    assert_eq!(
+        panel
+            .matches("class=\"path-provenance\">Provenance: reviewed-rule</span>")
+            .count(),
+        2
+    );
     assert_eq!(panel.matches("class=\"path-evidence\">").count(), 2);
     assert!(panel.contains("class=\"path-status known-path\""));
     assert_eq!(panel.matches("Relation: attached-to").count(), 1);
@@ -238,20 +258,30 @@ fn connected_html_selection_shows_ordered_verified_edge_provenance_and_evidence(
     let source_anchor = anchor_fragment(source);
     let target_anchor = anchor_fragment(target);
     assert!(html.contains(&format!("<li id=\"{source_anchor}\" class=\"node\"")));
-    assert!(html.contains(&format!("<a href=\"#{source_anchor}\">{source_identity}</a>")));
+    assert!(html.contains(&format!(
+        "<a href=\"#{source_anchor}\">{source_identity}</a>"
+    )));
     assert!(html.contains(&format!("<li id=\"{target_anchor}\" class=\"node\"")));
-    assert!(html.contains(&format!("<a href=\"#{target_anchor}\">{target_identity}</a>")));
+    assert!(html.contains(&format!(
+        "<a href=\"#{target_anchor}\">{target_identity}</a>"
+    )));
     println!("AIV18_HTML_PATH_BEGIN\n{html}AIV18_HTML_PATH_END");
     Ok(())
 }
 
 #[test]
-fn disconnected_and_partial_selections_never_claim_no_path_from_unknown_evidence() -> Result<(), Box<dyn Error>> {
+fn disconnected_and_partial_selections_never_claim_no_path_from_unknown_evidence()
+-> Result<(), Box<dyn Error>> {
     let nodes = [key("a")?, key("c")?];
     let complete = graph(&nodes, &[], SnapshotCoverage::Complete)?;
     let disconnected = select_for_test(&complete, Some(node(&nodes, 0)?), Some(node(&nodes, 1)?))?;
     let disconnected_html = render_path_panel(&disconnected)?;
-    assert!(matches!(disconnected.result(), Some(PathSearch::NoKnownPath { coverage: SnapshotCoverage::Complete })));
+    assert!(matches!(
+        disconnected.result(),
+        Some(PathSearch::NoKnownPath {
+            coverage: SnapshotCoverage::Complete
+        })
+    ));
     assert!(disconnected_html.contains("class=\"path-status no-known-path\""));
     assert!(disconnected_html.contains("No known path"));
     let full_html = render_document(&complete, &disconnected)?;
@@ -264,15 +294,24 @@ fn disconnected_and_partial_selections_never_claim_no_path_from_unknown_evidence
     assert!(unresolved_html.contains("Evidence: unresolved-record"));
     assert!(!unresolved_html.contains("class=\"path-status known-path\""));
     let partial = graph(&nodes, &[], SnapshotCoverage::Partial)?;
-    let partial_selection = select_for_test(&partial, Some(node(&nodes, 0)?), Some(node(&nodes, 1)?))?;
+    let partial_selection =
+        select_for_test(&partial, Some(node(&nodes, 0)?), Some(node(&nodes, 1)?))?;
     assert!(matches!(
         prepare_scene(&partial),
-        Err(inventory_assessment::maps::layout::LayoutError::CoverageUnavailable(
-            SnapshotCoverage::Partial
-        ))
+        Err(
+            inventory_assessment::maps::layout::LayoutError::CoverageUnavailable(
+                SnapshotCoverage::Partial
+            )
+        )
     ));
     let partial_html = render_path_panel(&partial_selection)?;
-    assert!(matches!(partial_selection.result(), Some(PathSearch::Unknown { coverage: SnapshotCoverage::Partial, .. })));
+    assert!(matches!(
+        partial_selection.result(),
+        Some(PathSearch::Unknown {
+            coverage: SnapshotCoverage::Partial,
+            ..
+        })
+    ));
     assert!(partial_html.contains("class=\"path-status unknown-path\""));
     assert!(partial_html.contains("not a negative finding"));
     assert!(!partial_html.contains("class=\"path-status no-known-path\""));
@@ -280,33 +319,46 @@ fn disconnected_and_partial_selections_never_claim_no_path_from_unknown_evidence
 }
 
 #[test]
-fn absent_and_out_of_graph_selections_are_stable_and_do_not_query_paths() -> Result<(), Box<dyn Error>> {
+fn absent_and_out_of_graph_selections_are_stable_and_do_not_query_paths()
+-> Result<(), Box<dyn Error>> {
     let nodes = [key("a")?, key("b")?];
     let evidence = ["current-path-evidence"];
-    let edges = [verified_edge(endpoint("a")?, endpoint("b")?, "connects", &evidence)?];
+    let edges = [verified_edge(
+        endpoint("a")?,
+        endpoint("b")?,
+        "connects",
+        &evidence,
+    )?];
     let graph = graph(&nodes, &edges, SnapshotCoverage::Complete)?;
     let scene = prepare_scene(&graph)?;
-    let valid_before_invalid = select_for_test(
+    let valid_before_invalid =
+        select_for_test(&graph, Some(node(&nodes, 0)?), Some(node(&nodes, 1)?))?;
+    let mut publication = HtmlPathPublication::default();
+    publication.replace(
         &graph,
         Some(node(&nodes, 0)?),
         Some(node(&nodes, 1)?),
+        PathLimits::DEFAULT,
     )?;
-    let mut publication = HtmlPathPublication::default();
-    publication.replace(&graph, Some(node(&nodes, 0)?), Some(node(&nodes, 1)?), PathLimits::DEFAULT)?;
-    assert!(publication
-        .get()
-        .and_then(HtmlPathSelection::result)
-        .is_some());
+    assert!(
+        publication
+            .get()
+            .and_then(HtmlPathSelection::result)
+            .is_some()
+    );
     publication.replace(
         &graph,
         None,
         Some(node(&nodes, 1)?),
         PathLimits::new(0, 0, 0, 0, 0)?,
     )?;
-    let cleared = publication.get().ok_or("invalid selection was not published")?;
+    let cleared = publication
+        .get()
+        .ok_or("invalid selection was not published")?;
     assert_eq!(cleared.invalid_endpoint(), Some(PathEndpoint::Source));
     assert!(cleared.result().is_none());
-    let valid_html = render_html_with_path_panel(&scene, RenderLimits::default(), &valid_before_invalid)?;
+    let valid_html =
+        render_html_with_path_panel(&scene, RenderLimits::default(), &valid_before_invalid)?;
     assert!(valid_html.contains("current-path-evidence"));
     assert!(valid_html.contains("class=\"path-status known-path\""));
     let invalid_html = render_html_with_path_panel(&scene, RenderLimits::default(), cleared)?;
@@ -330,7 +382,6 @@ fn absent_and_out_of_graph_selections_are_stable_and_do_not_query_paths() -> Res
     Ok(())
 }
 
-
 #[test]
 fn depth_bound_is_visible_as_non_exhaustive_not_as_no_path() -> Result<(), Box<dyn Error>> {
     let nodes = [key("a")?, key("b")?, key("c")?, key("d")?, key("e")?];
@@ -345,7 +396,13 @@ fn depth_bound_is_visible_as_non_exhaustive_not_as_no_path() -> Result<(), Box<d
     let selection = select_for_test(&graph, Some(node(&nodes, 0)?), Some(node(&nodes, 4)?))?;
     let html = render_path_panel(&selection)?;
     let document = render_document(&graph, &selection)?;
-    assert!(matches!(selection.result(), Some(PathSearch::Truncated { bound: PathBound::Depth, .. })));
+    assert!(matches!(
+        selection.result(),
+        Some(PathSearch::Truncated {
+            bound: PathBound::Depth,
+            ..
+        })
+    ));
     assert!(html.contains("class=\"path-status bounded-path\""));
     assert!(html.contains("data-bound=\"depth\""));
     assert!(html.contains("not exhaustive"));
@@ -369,7 +426,10 @@ fn assert_document_count_limits(
         max_label_bytes: inventory_assessment::maps::html::MAX_HTML_LABEL_BYTES,
         max_output_bytes: inventory_assessment::maps::html::MAX_HTML_OUTPUT_BYTES,
     };
-    assert_eq!(render_html_with_path_panel(scene, limits, selection)?, document);
+    assert_eq!(
+        render_html_with_path_panel(scene, limits, selection)?,
+        document
+    );
     assert!(matches!(
         render_html_with_path_panel(
             scene,
@@ -406,7 +466,10 @@ fn assert_document_label_and_output_limits(
     };
     let label_count = match render_html_with_path_panel(
         scene,
-        RenderLimits { max_label_bytes: 0, ..base },
+        RenderLimits {
+            max_label_bytes: 0,
+            ..base
+        },
         selection,
     ) {
         Err(RenderError::LabelLimitExceeded { actual, .. }) => actual,
@@ -416,7 +479,10 @@ fn assert_document_label_and_output_limits(
     assert_eq!(
         render_html_with_path_panel(
             scene,
-            RenderLimits { max_label_bytes: label_count, ..base },
+            RenderLimits {
+                max_label_bytes: label_count,
+                ..base
+            },
             selection,
         )?,
         document,
@@ -433,7 +499,10 @@ fn assert_document_label_and_output_limits(
     assert_eq!(
         render_html_with_path_panel(
             scene,
-            RenderLimits { max_output_bytes: document.len(), ..base },
+            RenderLimits {
+                max_output_bytes: document.len(),
+                ..base
+            },
             selection,
         )?,
         document,
@@ -451,7 +520,8 @@ fn assert_document_label_and_output_limits(
 }
 
 #[test]
-fn path_limit_configuration_accepts_exact_caps_and_rejects_each_cap_plus_one() -> Result<(), Box<dyn Error>> {
+fn path_limit_configuration_accepts_exact_caps_and_rejects_each_cap_plus_one()
+-> Result<(), Box<dyn Error>> {
     let exact = PathLimits::new(
         MAX_PATH_DEPTH,
         MAX_PATH_NODES,
@@ -465,11 +535,21 @@ fn path_limit_configuration_accepts_exact_caps_and_rejects_each_cap_plus_one() -
     assert_eq!(exact.max_visits(), MAX_PATH_VISITS);
     assert_eq!(exact.max_results(), MAX_PATH_RESULTS);
 
-    let depth = MAX_PATH_DEPTH.checked_add(1).ok_or("depth test value overflow")?;
-    let nodes = MAX_PATH_NODES.checked_add(1).ok_or("node test value overflow")?;
-    let edges = MAX_PATH_EDGES.checked_add(1).ok_or("edge test value overflow")?;
-    let visits = MAX_PATH_VISITS.checked_add(1).ok_or("visit test value overflow")?;
-    let results = MAX_PATH_RESULTS.checked_add(1).ok_or("result test value overflow")?;
+    let depth = MAX_PATH_DEPTH
+        .checked_add(1)
+        .ok_or("depth test value overflow")?;
+    let nodes = MAX_PATH_NODES
+        .checked_add(1)
+        .ok_or("node test value overflow")?;
+    let edges = MAX_PATH_EDGES
+        .checked_add(1)
+        .ok_or("edge test value overflow")?;
+    let visits = MAX_PATH_VISITS
+        .checked_add(1)
+        .ok_or("visit test value overflow")?;
+    let results = MAX_PATH_RESULTS
+        .checked_add(1)
+        .ok_or("result test value overflow")?;
     assert!(matches!(
         PathLimits::new(depth, MAX_PATH_NODES, MAX_PATH_EDGES, MAX_PATH_VISITS, MAX_PATH_RESULTS),
         Err(PathError::InvalidLimit { bound: PathBound::Depth, actual, maximum })
@@ -503,7 +583,12 @@ fn hostile_ids_and_evidence_are_escaped_and_output_limit_is_exact() -> Result<()
     let hostile_id = "&lt;script&gt;";
     let nodes = [key(hostile_id)?, key("safe")?];
     let evidence = ["evidence<&\"'"];
-    let edge = verified_edge(endpoint(hostile_id)?, endpoint("safe")?, "connects", &evidence)?;
+    let edge = verified_edge(
+        endpoint(hostile_id)?,
+        endpoint("safe")?,
+        "connects",
+        &evidence,
+    )?;
     let edges = [edge];
     let graph = graph(&nodes, &edges, SnapshotCoverage::Complete)?;
     let selection = select_for_test(&graph, Some(node(&nodes, 0)?), Some(node(&nodes, 1)?))?;

@@ -106,7 +106,12 @@ pub(crate) fn account_coverage(
 ) -> AccountCoverage {
     if !account_observed {
         AccountCoverage::Unobserved
-    } else if coverage_is_complete(account_complete, account_observed, graph_complete, incomplete_scopes) {
+    } else if coverage_is_complete(
+        account_complete,
+        account_observed,
+        graph_complete,
+        incomplete_scopes,
+    ) {
         AccountCoverage::Complete
     } else {
         AccountCoverage::Incomplete

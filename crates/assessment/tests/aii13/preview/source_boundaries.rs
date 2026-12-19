@@ -310,9 +310,7 @@ fn iac_i13_nested_previews_preserve_integer_and_unsupported_expression_reasons()
         );
 
         let encoded_expression = match source {
-            Source::CloudFormation | Source::Cdk => {
-                r#"{"nested":{"Fn::Join":["",["a","b"]]}}"#
-            }
+            Source::CloudFormation | Source::Cdk => r#"{"nested":{"Fn::Join":["",["a","b"]]}}"#,
             Source::Pulumi => {
                 r#"{"nested":{"4dabf18193072939515e22adb298388d":"d0e6a833031e9bbcd3f4e8bde6ca49a4","known":false}}"#
             }
@@ -320,7 +318,9 @@ fn iac_i13_nested_previews_preserve_integer_and_unsupported_expression_reasons()
         };
         let unsupported_document = source.document(
             source.resource_type(),
-            &format!(r#"{{"settings":{{"count":7}},"computed":{encoded_expression},"enabled":true}}"#),
+            &format!(
+                r#"{{"settings":{{"count":7}},"computed":{encoded_expression},"enabled":true}}"#
+            ),
         );
         let unsupported = source.preview(unsupported_document.as_bytes())?;
         let unsupported_configuration = source.configuration(&unsupported)?;
@@ -362,8 +362,12 @@ fn iac_i13_preview_rejects_a_malformed_late_batch_row_and_recovers() -> Result<(
     let malformed_pulumi = br#"{"version":3,"deployment":{"resources":[{"urn":"urn:pulumi:dev::project::aws:s3/bucket:Bucket::first","type":"aws:s3/bucket:Bucket","custom":true,"inputs":{"enabled":true}},{"urn":"urn:pulumi:dev::project::aws:s3/bucket:Bucket::second","type":"aws:s3/bucket:Bucket","custom":true,"inputs":{"Settings.Value":true,"Settings . Value":false}}]}}"#;
     for source in Source::ALL {
         let expected_error = match source {
-            Source::Terraform => Err(DeclaredConfigPreviewError::Terraform(TfStateError::MalformedState)),
-            Source::OpenTofu => Err(DeclaredConfigPreviewError::OpenTofu(TfStateError::MalformedState)),
+            Source::Terraform => Err(DeclaredConfigPreviewError::Terraform(
+                TfStateError::MalformedState,
+            )),
+            Source::OpenTofu => Err(DeclaredConfigPreviewError::OpenTofu(
+                TfStateError::MalformedState,
+            )),
             _ => Err(DeclaredConfigPreviewError::Configuration(
                 DeclaredConfigError::DuplicatePropertyPath,
             )),
@@ -797,7 +801,8 @@ fn iac_i13_preview_unsupported_numbers_only_invalidate_the_containing_property()
 }
 
 #[test]
-fn iac_i13_preview_ignores_unsupported_numbers_outside_configuration() -> Result<(), Box<dyn Error>> {
+fn iac_i13_preview_ignores_unsupported_numbers_outside_configuration() -> Result<(), Box<dyn Error>>
+{
     for source in Source::ALL {
         let mut document = source.document(source.resource_type(), ENABLED);
         let accepted = source.preview(document.as_bytes())?;
@@ -859,7 +864,10 @@ fn iac_i13_preview_charges_unsupported_number_tokens_at_the_configuration_byte_l
         unsupported_token.pop();
 
         let recovered = source.preview(valid.as_bytes())?;
-        assert_eq!(recovered, accepted, "{source:?}: valid result recovers after rejection");
+        assert_eq!(
+            recovered, accepted,
+            "{source:?}: valid result recovers after rejection"
+        );
         assert_eq!(
             source.configuration(&recovered)?.property(PROPERTY),
             Ok(DeclaredPropertyValue::Known(&known_number)),
@@ -891,8 +899,7 @@ fn iac_i13_preview_charges_supported_number_source_lexemes_at_the_configuration_
     exact_token.extend(std::iter::repeat_n('0', exponent_zeros));
 
     let zero = DeclaredValue::Number(Number::from_f64(0.0).ok_or("finite zero")?);
-    let valid_properties =
-        r#"{"number":0.0,"sibling":true,"nullable":null,"unsupported":1e400}"#;
+    let valid_properties = r#"{"number":0.0,"sibling":true,"nullable":null,"unsupported":1e400}"#;
 
     for source in Source::CONFIGURED {
         let valid = source.document(source.resource_type(), valid_properties);
@@ -982,7 +989,10 @@ fn iac_i13_preview_charges_supported_number_source_lexemes_at_the_configuration_
         exact_token.pop();
 
         let recovered = source.preview(valid.as_bytes())?;
-        assert_eq!(recovered, accepted, "{source:?}: valid values recover after spill rejection");
+        assert_eq!(
+            recovered, accepted,
+            "{source:?}: valid values recover after spill rejection"
+        );
         assert_eq!(
             source.configuration(&recovered)?.property("sibling"),
             Ok(DeclaredPropertyValue::Known(&DeclaredValue::Boolean(true))),

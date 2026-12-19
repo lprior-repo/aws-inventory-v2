@@ -277,7 +277,13 @@ fn verified_typed_relationship_is_an_exact_impact() -> TestResult {
     let kind = Kind::parse(TARGET_KIND)?;
     let mappings = [mapping(&notice, &relation, &kind)];
     let assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &snapshot,
+        &[],
     )?;
     let report = assessment
         .retirement_impact(notice.notice_id().as_str())
@@ -313,7 +319,13 @@ fn service_wide_notice_matches_all_verified_mapped_relationships() -> TestResult
     let kind = Kind::parse(TARGET_KIND)?;
     let mappings = [mapping(&notice, &relation, &kind)];
     let assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &snapshot,
+        &[],
     )?;
     let report = assessment
         .retirement_impact(notice.notice_id().as_str())
@@ -344,7 +356,13 @@ fn adjacent_identifier_is_not_an_impact() -> TestResult {
     let kind = Kind::parse(TARGET_KIND)?;
     let mappings = [mapping(&notice, &relation, &kind)];
     let assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &snapshot,
+        &[],
     )?;
     let report = assessment
         .retirement_impact(notice.notice_id().as_str())
@@ -374,7 +392,13 @@ fn duplicate_resource_id_across_regions_is_explicitly_ambiguous() -> TestResult 
     let kind = Kind::parse(TARGET_KIND)?;
     let mappings = [mapping(&notice, &relation, &kind)];
     let assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &snapshot,
+        &[],
     )?;
     let report = assessment
         .retirement_impact(notice.notice_id().as_str())
@@ -404,15 +428,31 @@ fn wrong_service_or_feature_version_is_unmapped() -> TestResult {
     let foreign_service = notice_with_fields("s3", "v1", Some("vol-1"))?;
     let foreign_version = notice_with_fields("ec2", "v2", Some("vol-1"))?;
     let mappings = [
-        mapping_fields(foreign_service.service(), notice.feature_version(), &relation,
-                       RelationshipEndpoint::To, &kind),
-        mapping_fields(notice.service(), foreign_version.feature_version(), &relation,
-                       RelationshipEndpoint::To, &kind),
+        mapping_fields(
+            foreign_service.service(),
+            notice.feature_version(),
+            &relation,
+            RelationshipEndpoint::To,
+            &kind,
+        ),
+        mapping_fields(
+            notice.service(),
+            foreign_version.feature_version(),
+            &relation,
+            RelationshipEndpoint::To,
+            &kind,
+        ),
     ];
 
     for mapping in mappings {
         let assessment = build_maintenance_calendar_with_retirement_impacts(
-            &[], &[], &[], std::slice::from_ref(&notice), &[mapping], &snapshot, &[],
+            &[],
+            &[],
+            &[],
+            std::slice::from_ref(&notice),
+            &[mapping],
+            &snapshot,
+            &[],
         )?;
         let report = assessment
             .retirement_impact(notice.notice_id().as_str())
@@ -439,17 +479,38 @@ fn wrong_relation_direction_or_kind_cannot_impact_or_clear() -> TestResult {
     let kind = Kind::parse(TARGET_KIND)?;
     let wrong_kind = Kind::parse(SOURCE_KIND)?;
     let mappings = [
-        mapping_fields(notice.service(), notice.feature_version(), &wrong_relation,
-                       RelationshipEndpoint::To, &kind),
-        mapping_fields(notice.service(), notice.feature_version(), &relation,
-                       RelationshipEndpoint::From, &kind),
-        mapping_fields(notice.service(), notice.feature_version(), &relation,
-                       RelationshipEndpoint::To, &wrong_kind),
+        mapping_fields(
+            notice.service(),
+            notice.feature_version(),
+            &wrong_relation,
+            RelationshipEndpoint::To,
+            &kind,
+        ),
+        mapping_fields(
+            notice.service(),
+            notice.feature_version(),
+            &relation,
+            RelationshipEndpoint::From,
+            &kind,
+        ),
+        mapping_fields(
+            notice.service(),
+            notice.feature_version(),
+            &relation,
+            RelationshipEndpoint::To,
+            &wrong_kind,
+        ),
     ];
 
     for mapping in mappings {
         let assessment = build_maintenance_calendar_with_retirement_impacts(
-            &[], &[], &[], std::slice::from_ref(&notice), &[mapping], &snapshot, &[],
+            &[],
+            &[],
+            &[],
+            std::slice::from_ref(&notice),
+            &[mapping],
+            &snapshot,
+            &[],
         )?;
         let report = assessment
             .retirement_impact(notice.notice_id().as_str())
@@ -477,7 +538,13 @@ fn duplicate_resource_id_across_accounts_is_explicitly_ambiguous() -> TestResult
     let kind = Kind::parse(TARGET_KIND)?;
     let mappings = [mapping(&notice, &relation, &kind)];
     let assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &snapshot,
+        &[],
     )?;
     let report = assessment
         .retirement_impact(notice.notice_id().as_str())
@@ -507,7 +574,13 @@ fn identical_resource_id_collision_across_accounts_is_not_a_qualifying_hit() -> 
     let kind = Kind::parse(TARGET_KIND)?;
     let mapping = mapping(&notice, &relation, &kind);
     let assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &[mapping], &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &[mapping],
+        &snapshot,
+        &[],
     )?;
     let report = assessment
         .retirement_impact(notice.notice_id().as_str())
@@ -531,7 +604,13 @@ fn assert_typed_mapping_sequence(
     scopes: &[ScopeEvidence<'_, '_>],
 ) -> TestResult {
     let prior = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(notice), &[correct_mapping], snapshot, scopes,
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(notice),
+        &[correct_mapping],
+        snapshot,
+        scopes,
     )?;
     let prior_report = prior
         .retirement_impact(notice.notice_id().as_str())
@@ -545,7 +624,13 @@ fn assert_typed_mapping_sequence(
     assert_eq!(prior_impact.endpoint, expected_impact_endpoint);
 
     let rejected = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(notice), &[incompatible_mapping], snapshot, scopes,
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(notice),
+        &[incompatible_mapping],
+        snapshot,
+        scopes,
     )?;
     let rejected_report = rejected
         .retirement_impact(notice.notice_id().as_str())
@@ -557,7 +642,13 @@ fn assert_typed_mapping_sequence(
     assert!(!rejected_report.absence_asserted);
 
     let restored = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(notice), &[correct_mapping], snapshot, scopes,
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(notice),
+        &[correct_mapping],
+        snapshot,
+        scopes,
     )?;
     let restored_report = restored
         .retirement_impact(notice.notice_id().as_str())
@@ -587,17 +678,30 @@ fn complete_scope_mapping_mismatch_then_correction_is_fresh() -> TestResult {
         reference_records::endpoint_evidence(&target_observation, &[]),
     ];
     let grants = [reference_records::wildcard_grant(
-        source, "attached-to", EdgeSource::ReviewedRule, &target_ref,
+        source,
+        "attached-to",
+        EdgeSource::ReviewedRule,
+        &target_ref,
     )?];
     let authority = reference_records::authority_for(&entries)?;
     let (directory, file) = reference_records::committed_file(
-        &entries, RecordOutcome::Complete, Some(&grants), None, Some(&authority),
+        &entries,
+        RecordOutcome::Complete,
+        Some(&grants),
+        None,
+        Some(&authority),
     )?;
     let pins = reference_records::census_digests(&directory)?;
     let evidence = EndpointEvidenceSet::new_with_grants(&entries, &directory, &file, &pins)?;
     let native = NativeAuthorityEvidence::new(&evidence)?;
     let outcome = ReferenceOutcome::resolved_with_evidence(
-        source, "attached-to", EdgeSource::ReviewedRule, target_ref, target, &evidence, EVIDENCE_KEYS,
+        source,
+        "attached-to",
+        EdgeSource::ReviewedRule,
+        target_ref,
+        target,
+        &evidence,
+        EVIDENCE_KEYS,
     )?;
     let outcomes = [outcome];
     let mut nodes = [key(source)?, key(target)?];
@@ -628,8 +732,11 @@ fn complete_scope_mapping_mismatch_then_correction_is_fresh() -> TestResult {
     let incompatible_mappings = [
         (
             mapping_fields(
-                notice.service(), notice.feature_version(), &wrong_relation,
-                RelationshipEndpoint::From, &source_kind,
+                notice.service(),
+                notice.feature_version(),
+                &wrong_relation,
+                RelationshipEndpoint::From,
+                &source_kind,
             ),
             1,
             1,
@@ -637,8 +744,11 @@ fn complete_scope_mapping_mismatch_then_correction_is_fresh() -> TestResult {
         ),
         (
             mapping_fields(
-                notice.service(), notice.feature_version(), &relation,
-                RelationshipEndpoint::To, &source_kind,
+                notice.service(),
+                notice.feature_version(),
+                &relation,
+                RelationshipEndpoint::To,
+                &source_kind,
             ),
             1,
             1,
@@ -646,8 +756,11 @@ fn complete_scope_mapping_mismatch_then_correction_is_fresh() -> TestResult {
         ),
         (
             mapping_fields(
-                notice.service(), notice.feature_version(), &relation,
-                RelationshipEndpoint::From, &kind,
+                notice.service(),
+                notice.feature_version(),
+                &relation,
+                RelationshipEndpoint::From,
+                &kind,
             ),
             0,
             0,
@@ -655,8 +768,11 @@ fn complete_scope_mapping_mismatch_then_correction_is_fresh() -> TestResult {
         ),
         (
             mapping_fields(
-                wrong_service.service(), notice.feature_version(), &relation,
-                RelationshipEndpoint::From, &source_kind,
+                wrong_service.service(),
+                notice.feature_version(),
+                &relation,
+                RelationshipEndpoint::From,
+                &source_kind,
             ),
             0,
             0,
@@ -664,15 +780,24 @@ fn complete_scope_mapping_mismatch_then_correction_is_fresh() -> TestResult {
         ),
         (
             mapping_fields(
-                notice.service(), wrong_version.feature_version(), &relation,
-                RelationshipEndpoint::From, &source_kind,
+                notice.service(),
+                wrong_version.feature_version(),
+                &relation,
+                RelationshipEndpoint::From,
+                &source_kind,
             ),
             0,
             0,
             unmapped,
         ),
     ];
-    for (incompatible_mapping, expected_relevant_scopes, expected_complete_scopes, expected_status) in incompatible_mappings {
+    for (
+        incompatible_mapping,
+        expected_relevant_scopes,
+        expected_complete_scopes,
+        expected_status,
+    ) in incompatible_mappings
+    {
         assert_typed_mapping_sequence(
             &notice,
             source,
@@ -731,12 +856,27 @@ fn no_relationships_clear_only_for_a_native_complete_target_scope() -> TestResul
     assert_eq!(adverse_report.complete_scopes, 0);
     assert!(adverse_report.impacts.is_empty());
     assert!(!adverse_report.absence_asserted);
-    assert_eq!(adverse.retirements.counts.no_impact_within_verified_scope, 0);
+    assert_eq!(
+        adverse.retirements.counts.no_impact_within_verified_scope,
+        0
+    );
 
     let assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &snapshot, &[scope],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &snapshot,
+        &[scope],
     )?;
-    assert_eq!(assessment.retirements.counts.no_impact_within_verified_scope, 1);
+    assert_eq!(
+        assessment
+            .retirements
+            .counts
+            .no_impact_within_verified_scope,
+        1
+    );
     assert_eq!(assessment.retirements.counts.impacted, 0);
     assert_eq!(assessment.calendar.dated().len(), 1);
     let entry = assessment
@@ -761,7 +901,10 @@ fn no_relationships_clear_only_for_a_native_complete_target_scope() -> TestResul
     let report = assessment
         .retirement_impact(notice.notice_id().as_str())
         .ok_or("maintenance calendar omitted the retirement impact finding")?;
-    assert_eq!(report.status, RetirementImpactStatus::NoImpactWithinVerifiedScope);
+    assert_eq!(
+        report.status,
+        RetirementImpactStatus::NoImpactWithinVerifiedScope
+    );
     assert!(report.impacts.is_empty());
     assert!(report.ambiguous_endpoints.is_empty());
     assert_eq!(report.relevant_scopes, 1);
@@ -787,7 +930,12 @@ fn verified_ambiguity_is_preserved_with_unrelated_claims() -> TestResult {
         unrelated_target,
         EVIDENCE_KEYS,
     )?;
-    let mut nodes = [key(source)?, key(selected)?, key(candidate)?, key(unrelated_target)?];
+    let mut nodes = [
+        key(source)?,
+        key(selected)?,
+        key(candidate)?,
+        key(unrelated_target)?,
+    ];
     sort_keys(&mut nodes);
     let edges = [ambiguous, unrelated];
     let ambiguous = edges.first().ok_or("missing ambiguous test edge")?;
@@ -803,7 +951,13 @@ fn verified_ambiguity_is_preserved_with_unrelated_claims() -> TestResult {
         &kind,
     );
     let assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &[mapping], &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &[mapping],
+        &snapshot,
+        &[],
     )?;
     let report = assessment
         .retirement_impact(notice.notice_id().as_str())
@@ -816,12 +970,29 @@ fn verified_ambiguity_is_preserved_with_unrelated_claims() -> TestResult {
     assert_eq!(report.complete_scopes, 0);
     assert!(report.impacts.is_empty());
     assert_eq!(report.ambiguous.len(), 1);
-    assert_eq!(report.ambiguous.first().map(|impact| impact.endpoint), Some(selected));
-    assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(ambiguous));
+    assert_eq!(
+        report.ambiguous.first().map(|impact| impact.endpoint),
+        Some(selected)
+    );
+    assert_eq!(
+        report.ambiguous.first().map(|impact| impact.relationship),
+        Some(ambiguous)
+    );
     assert_eq!(report.uncertain.len(), 1);
-    assert!(report.uncertain.iter().all(|row| !std::ptr::eq(row.relationship, unrelated)));
-    assert_eq!(report.uncertain.first().map(|row| row.relationship), Some(ambiguous));
-    assert_eq!(report.uncertain.first().map(|row| row.scope_endpoint), Some(Some(selected)));
+    assert!(
+        report
+            .uncertain
+            .iter()
+            .all(|row| !std::ptr::eq(row.relationship, unrelated))
+    );
+    assert_eq!(
+        report.uncertain.first().map(|row| row.relationship),
+        Some(ambiguous)
+    );
+    assert_eq!(
+        report.uncertain.first().map(|row| row.scope_endpoint),
+        Some(Some(selected))
+    );
     assert_eq!(
         report.uncertain.first().map(|row| row.reason),
         Some(RelationshipUncertainty::AmbiguousClaim),
@@ -850,7 +1021,13 @@ fn verified_ambiguity_and_unverified_claim_merge_to_unverified_scope() -> TestRe
     let kind = Kind::parse(TARGET_KIND)?;
     let mappings = [mapping(&notice, &relation, &kind)];
     let assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &snapshot,
+        &[],
     )?;
     let report = assessment
         .retirement_impact(notice.notice_id().as_str())
@@ -863,7 +1040,10 @@ fn verified_ambiguity_and_unverified_claim_merge_to_unverified_scope() -> TestRe
     assert_eq!(report.complete_scopes, 0);
     assert!(report.impacts.is_empty());
     assert_eq!(report.ambiguous.len(), 1);
-    assert_eq!(report.ambiguous.first().map(|impact| impact.endpoint), Some(selected));
+    assert_eq!(
+        report.ambiguous.first().map(|impact| impact.endpoint),
+        Some(selected)
+    );
     assert!(report.uncertain.iter().any(|row| {
         std::ptr::eq(row.relationship, verified)
             && row.reason == RelationshipUncertainty::AmbiguousClaim
@@ -884,11 +1064,14 @@ fn unverified_ambiguity_on_selected_target_is_not_verified() -> TestResult {
     let source = endpoint(SOURCE_ACCOUNT, REGION, SOURCE_KIND, "i-source")?;
     let selected = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-1")?;
     let candidate = endpoint(SOURCE_ACCOUNT, REGION, TARGET_KIND, "vol-2")?;
-    let unverified_ambiguous = unverified_ambiguous_outcome(source, [selected, candidate], TARGET_KIND)?;
+    let unverified_ambiguous =
+        unverified_ambiguous_outcome(source, [selected, candidate], TARGET_KIND)?;
     let mut nodes = [key(source)?, key(selected)?, key(candidate)?];
     sort_keys(&mut nodes);
     let edges = [unverified_ambiguous];
-    let unverified_ambiguous = edges.first().ok_or("missing unverified ambiguous test edge")?;
+    let unverified_ambiguous = edges
+        .first()
+        .ok_or("missing unverified ambiguous test edge")?;
     let snapshot = graph(SnapshotCoverage::Complete, &nodes, &edges)?;
     let relation = Relation::parse("attached-to")?;
     let kind = Kind::parse(TARGET_KIND)?;
@@ -900,7 +1083,13 @@ fn unverified_ambiguity_on_selected_target_is_not_verified() -> TestResult {
         &kind,
     );
     let assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &[mapping], &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &[mapping],
+        &snapshot,
+        &[],
     )?;
     let report = assessment
         .retirement_impact(notice.notice_id().as_str())
@@ -947,7 +1136,13 @@ fn unverified_ambiguous_claim_has_same_status_in_both_mapping_directions() -> Te
         &instance_kind,
     );
     let from_assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&from_notice), &[from_mapping], &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&from_notice),
+        &[from_mapping],
+        &snapshot,
+        &[],
     )?;
     let from_report = from_assessment
         .retirement_impact(from_notice.notice_id().as_str())
@@ -973,7 +1168,13 @@ fn unverified_ambiguous_claim_has_same_status_in_both_mapping_directions() -> Te
         &volume_kind,
     );
     let to_assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&to_notice), &[to_mapping], &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&to_notice),
+        &[to_mapping],
+        &snapshot,
+        &[],
     )?;
     let to_report = to_assessment
         .retirement_impact(to_notice.notice_id().as_str())
@@ -1009,7 +1210,13 @@ fn matching_ambiguous_relationship_is_never_reported_as_absence() -> TestResult 
     let kind = Kind::parse(TARGET_KIND)?;
     let mappings = [mapping(&notice, &relation, &kind)];
     let assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &snapshot,
+        &[],
     )?;
     let report = assessment
         .retirement_impact(notice.notice_id().as_str())
@@ -1021,10 +1228,19 @@ fn matching_ambiguous_relationship_is_never_reported_as_absence() -> TestResult 
         report.ambiguous.first().map(|impact| impact.endpoint),
         Some(selected),
     );
-    assert_eq!(report.ambiguous.first().map(|impact| impact.relationship), Some(ambiguous));
+    assert_eq!(
+        report.ambiguous.first().map(|impact| impact.relationship),
+        Some(ambiguous)
+    );
     assert_eq!(report.uncertain.len(), 1);
-    assert_eq!(report.uncertain.first().map(|row| row.relationship), Some(ambiguous));
-    assert_eq!(report.uncertain.first().map(|row| row.scope_endpoint), Some(Some(selected)));
+    assert_eq!(
+        report.uncertain.first().map(|row| row.relationship),
+        Some(ambiguous)
+    );
+    assert_eq!(
+        report.uncertain.first().map(|row| row.scope_endpoint),
+        Some(Some(selected))
+    );
     assert_eq!(
         report.uncertain.first().map(|row| row.reason),
         Some(RelationshipUncertainty::AmbiguousClaim),
@@ -1051,7 +1267,13 @@ fn unresolved_observation_replaces_success_and_restoration_is_fresh() -> TestRes
     let kind = Kind::parse(TARGET_KIND)?;
     let mappings = [mapping(&notice, &relation, &kind)];
     let prior_assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &successful_graph, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &successful_graph,
+        &[],
     )?;
     let prior_report = prior_assessment
         .retirement_impact(notice.notice_id().as_str())
@@ -1077,7 +1299,13 @@ fn unresolved_observation_replaces_success_and_restoration_is_fresh() -> TestRes
     )?;
     let adverse_notice = notice.notice_id().as_str();
     let adverse_calendar = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &unresolved_graph, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &unresolved_graph,
+        &[],
     )?;
     let adverse_report = adverse_calendar
         .retirement_impact(adverse_notice)
@@ -1097,7 +1325,13 @@ fn unresolved_observation_replaces_success_and_restoration_is_fresh() -> TestRes
     assert_eq!(prior_report.status, RetirementImpactStatus::Impacted);
 
     let restored_assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &successful_graph, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &successful_graph,
+        &[],
     )?;
     let restored = restored_assessment
         .retirement_impact(notice.notice_id().as_str())
@@ -1133,7 +1367,13 @@ fn unverified_claim_and_partial_snapshot_never_clear_absence() -> TestResult {
 
     let mappings = [mapping(&notice, &relation, &kind)];
     let assessment = build_maintenance_calendar_with_retirement_impacts(
-        &[], &[], &[], std::slice::from_ref(&notice), &mappings, &snapshot, &[],
+        &[],
+        &[],
+        &[],
+        std::slice::from_ref(&notice),
+        &mappings,
+        &snapshot,
+        &[],
     )?;
     let report = assessment
         .retirement_impact(notice.notice_id().as_str())

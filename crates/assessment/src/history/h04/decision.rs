@@ -100,10 +100,7 @@ pub(super) fn unresolved_reference_identity_admitted(canonical_ids_agree: bool) 
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
     matches == unresolved_reference_matches_spec(wildcard_match, canonical_match),
 ))]
-pub(super) fn unresolved_reference_matches(
-    wildcard_match: bool,
-    canonical_match: bool,
-) -> bool {
+pub(super) fn unresolved_reference_matches(wildcard_match: bool, canonical_match: bool) -> bool {
     wildcard_match || canonical_match
 }
 #[cfg_attr(flux, flux::sig(fn(edge_complete: bool, applicable: bool, scopes_complete: bool) -> bool[edge_complete && applicable && scopes_complete]))]

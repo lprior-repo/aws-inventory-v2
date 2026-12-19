@@ -28,7 +28,14 @@ fn quota(limit: &str, usage: Option<&str>) -> Result<QuotaValue, Box<dyn Error>>
 }
 
 fn point(nanoseconds: i128, usage: Option<&str>) -> Result<QuotaUsageObservation, Box<dyn Error>> {
-    observation(nanoseconds, usage, "123456789012", "us-west-2", "L-1", "Count")
+    observation(
+        nanoseconds,
+        usage,
+        "123456789012",
+        "us-west-2",
+        "L-1",
+        "Count",
+    )
 }
 
 fn forecast_input(quota: &QuotaValue) -> Result<QuotaForecastInput<'_>, Box<dyn Error>> {
@@ -48,7 +55,14 @@ fn observation(
     unit: &str,
 ) -> Result<QuotaUsageObservation, Box<dyn Error>> {
     observation_with_identity(
-        nanoseconds, usage, account, region, code, unit, "ec2", "2026-12",
+        nanoseconds,
+        usage,
+        account,
+        region,
+        code,
+        unit,
+        "ec2",
+        "2026-12",
     )
 }
 
@@ -87,7 +101,10 @@ fn evaluate(
         .map(|input| QuotaForecastPairing::new(input, observations))
         .transpose()?;
     Ok(forecast_quota_exhaustion(
-        pairing.as_ref(), start, end, coverage,
+        pairing.as_ref(),
+        start,
+        end,
+        coverage,
     )?)
 }
 
@@ -135,7 +152,13 @@ fn forecast_rejects_excess_evidence_instead_of_using_a_truncated_window()
     rows.push(point(2, Some("3"))?);
     rows.push(point(0, Some("1"))?);
     assert_eq!(
-        evaluate(Some(&limit), &rows, timestamp(0)?, timestamp(2)?, CoverageClass::Fresh)?,
+        evaluate(
+            Some(&limit),
+            &rows,
+            timestamp(0)?,
+            timestamp(2)?,
+            CoverageClass::Fresh
+        )?,
         forecast_at(4)?,
     );
     rows.push(point(2, None)?);
@@ -151,7 +174,13 @@ fn duplicate_endpoint_conflicts_are_order_independent_and_equal_decimals_are_acc
 -> Result<(), Box<dyn Error>> {
     let limit = quota("10", None)?;
     let run = |samples: &[QuotaUsageObservation]| {
-        evaluate(Some(&limit), samples, timestamp(0)?, timestamp(10)?, CoverageClass::Fresh)
+        evaluate(
+            Some(&limit),
+            samples,
+            timestamp(0)?,
+            timestamp(10)?,
+            CoverageClass::Fresh,
+        )
     };
     let mut rows = [
         point(0, Some("1"))?,
@@ -185,14 +214,21 @@ fn duplicate_endpoint_conflicts_are_order_independent_and_equal_decimals_are_acc
 }
 
 #[test]
-fn final_utc_nanosecond_is_representable_but_the_next_is_unknown()
--> Result<(), Box<dyn Error>> {
-    let max = time::PrimitiveDateTime::MAX.assume_utc().unix_timestamp_nanos();
+fn final_utc_nanosecond_is_representable_but_the_next_is_unknown() -> Result<(), Box<dyn Error>> {
+    let max = time::PrimitiveDateTime::MAX
+        .assume_utc()
+        .unix_timestamp_nanos();
     let start = max.checked_sub(2).ok_or("invalid upper bound")?;
     let end = max.checked_sub(1).ok_or("invalid upper bound")?;
     let rows = [point(start, Some("0"))?, point(end, Some("1"))?];
     let run = |capacity: &str| {
-        evaluate(Some(&quota(capacity, None)?), &rows, timestamp(start)?, timestamp(end)?, CoverageClass::Fresh)
+        evaluate(
+            Some(&quota(capacity, None)?),
+            &rows,
+            timestamp(start)?,
+            timestamp(end)?,
+            CoverageClass::Fresh,
+        )
     };
     assert_eq!(run("2")?, forecast_at(max)?);
     assert_eq!(run("3")?, QuotaForecast::Unknown);
@@ -207,7 +243,13 @@ fn wide_product_preserves_a_representable_date_but_not_an_unbounded_forecast()
     let first = point(-10, Some("0"))?;
     let last = point(0, Some("30000000000000000000000000000000000000"))?;
     let run = |samples: &[QuotaUsageObservation]| {
-        evaluate(Some(&limit), samples, timestamp(-10)?, timestamp(0)?, CoverageClass::Fresh)
+        evaluate(
+            Some(&limit),
+            samples,
+            timestamp(-10)?,
+            timestamp(0)?,
+            CoverageClass::Fresh,
+        )
     };
     assert_eq!(run(&[first, last])?, forecast_at(21)?);
     assert_eq!(
@@ -223,12 +265,30 @@ fn mixed_scale_overflow_preserves_exact_increase_and_remaining_capacity()
     let limit = quota("99999999999999999999999999999999999999", None)?;
     let run = |start: &str, end: &str| {
         let samples = [point(1, Some(end))?, point(0, Some(start))?];
-        evaluate(Some(&limit), &samples, timestamp(0)?, timestamp(1)?, CoverageClass::Fresh)
+        evaluate(
+            Some(&limit),
+            &samples,
+            timestamp(0)?,
+            timestamp(1)?,
+            CoverageClass::Fresh,
+        )
     };
-    assert_eq!(run("0.1", "90000000000000000000000000000000000000")?, forecast_at(2)?);
-    assert_eq!(run("0.000001", "50000000000000000000000000000000000000")?, forecast_at(2)?);
-    assert_eq!(run("90000000000000000000000000000000000000", "0.1")?, QuotaForecast::Unknown);
-    assert_eq!(run("0.1", "99999999999999999999999999999999999999")?, QuotaForecast::Unknown);
+    assert_eq!(
+        run("0.1", "90000000000000000000000000000000000000")?,
+        forecast_at(2)?
+    );
+    assert_eq!(
+        run("0.000001", "50000000000000000000000000000000000000")?,
+        forecast_at(2)?
+    );
+    assert_eq!(
+        run("90000000000000000000000000000000000000", "0.1")?,
+        QuotaForecast::Unknown
+    );
+    assert_eq!(
+        run("0.1", "99999999999999999999999999999999999999")?,
+        QuotaForecast::Unknown
+    );
     assert_eq!(run("0.1", "0.2")?, QuotaForecast::Unknown);
     Ok(())
 }
@@ -283,51 +343,26 @@ fn flat_and_decreasing_usage_after_success_return_unknown_without_stale_forecast
     let start = timestamp(0)?;
     let end = timestamp(2_000_000_000)?;
 
-    let accepted = evaluate(
-        Some(&limit),
-        &positive,
-        start,
-        end,
-        CoverageClass::Fresh,
-    )?;
+    let accepted = evaluate(Some(&limit), &positive, start, end, CoverageClass::Fresh)?;
     assert_eq!(accepted, forecast_at(6_000_000_000)?);
 
     assert_eq!(
-        evaluate(
-            Some(&limit),
-            &flat,
-            start,
-            end,
-            CoverageClass::Fresh,
-        )?,
+        evaluate(Some(&limit), &flat, start, end, CoverageClass::Fresh,)?,
         QuotaForecast::Unknown
     );
     assert_eq!(
-        evaluate(
-            Some(&limit),
-            &decreasing,
-            start,
-            end,
-            CoverageClass::Fresh,
-        )?,
+        evaluate(Some(&limit), &decreasing, start, end, CoverageClass::Fresh,)?,
         QuotaForecast::Unknown
     );
     assert_eq!(
-        evaluate(
-            Some(&limit),
-            &positive,
-            start,
-            end,
-            CoverageClass::Fresh,
-        )?,
+        evaluate(Some(&limit), &positive, start, end, CoverageClass::Fresh,)?,
         accepted
     );
     Ok(())
 }
 
 #[test]
-fn partial_or_missing_evidence_and_missing_quota_remain_unknown()
--> Result<(), Box<dyn Error>> {
+fn partial_or_missing_evidence_and_missing_quota_remain_unknown() -> Result<(), Box<dyn Error>> {
     let limit = quota("5", None)?;
     let complete = [point(0, Some("1"))?, point(2_000_000_000, Some("4"))?];
     let incomplete = [
@@ -340,62 +375,31 @@ fn partial_or_missing_evidence_and_missing_quota_remain_unknown()
     let end = timestamp(2_000_000_000)?;
 
     assert_eq!(
-        evaluate(
-            Some(&limit),
-            &complete,
-            start,
-            end,
-            CoverageClass::Partial,
-        )?,
+        evaluate(Some(&limit), &complete, start, end, CoverageClass::Partial,)?,
         QuotaForecast::Unknown
     );
     assert_eq!(
-        evaluate(
-            Some(&limit),
-            &incomplete,
-            start,
-            end,
-            CoverageClass::Fresh,
-        )?,
+        evaluate(Some(&limit), &incomplete, start, end, CoverageClass::Fresh,)?,
         QuotaForecast::Unknown
     );
     assert_eq!(
-        evaluate(
-            Some(&limit),
-            &single,
-            start,
-            end,
-            CoverageClass::Fresh,
-        )?,
+        evaluate(Some(&limit), &single, start, end, CoverageClass::Fresh,)?,
         QuotaForecast::Unknown
     );
     assert_eq!(
-        evaluate(
-            None,
-            &complete,
-            start,
-            end,
-            CoverageClass::Fresh,
-        )?,
+        evaluate(None, &complete, start, end, CoverageClass::Fresh,)?,
         QuotaForecast::Unknown
     );
     Ok(())
 }
 
 #[test]
-fn nonfresh_coverage_after_a_valid_forecast_remains_unknown()
--> Result<(), Box<dyn Error>> {
+fn nonfresh_coverage_after_a_valid_forecast_remains_unknown() -> Result<(), Box<dyn Error>> {
     let limit = quota("5", None)?;
     let points = [point(0, Some("1"))?, point(2_000_000_000, Some("4"))?];
     let start = timestamp(0)?;
     let end = timestamp(2_000_000_000)?;
-    let accepted = evaluate(
-        Some(&limit),
-        &points,
-        start,
-        end,
-        CoverageClass::Fresh,
-    )?;
+    let accepted = evaluate(Some(&limit), &points, start, end, CoverageClass::Fresh)?;
     assert_eq!(accepted, forecast_at(2_666_666_667)?);
 
     for coverage in [
@@ -409,13 +413,7 @@ fn nonfresh_coverage_after_a_valid_forecast_remains_unknown()
         );
     }
     assert_eq!(
-        evaluate(
-            Some(&limit),
-            &points,
-            start,
-            end,
-            CoverageClass::Fresh,
-        )?,
+        evaluate(Some(&limit), &points, start, end, CoverageClass::Fresh,)?,
         accepted
     );
     Ok(())
@@ -432,13 +430,7 @@ fn usage_at_or_above_the_quota_limit_cannot_forecast_a_future_exhaustion()
 
     for points in [&over_limit, &at_limit] {
         assert_eq!(
-            evaluate(
-                Some(&limit),
-                points,
-                start,
-                end,
-                CoverageClass::Fresh,
-            )?,
+            evaluate(Some(&limit), points, start, end, CoverageClass::Fresh,)?,
             QuotaForecast::Unknown
         );
     }
@@ -446,8 +438,7 @@ fn usage_at_or_above_the_quota_limit_cannot_forecast_a_future_exhaustion()
 }
 
 #[test]
-fn mismatched_observation_identity_is_rejected_before_forecasting()
--> Result<(), Box<dyn Error>> {
+fn mismatched_observation_identity_is_rejected_before_forecasting() -> Result<(), Box<dyn Error>> {
     let limit = quota("5", None)?;
     let input = forecast_input(&limit)?;
     let valid = [point(0, Some("1"))?, point(2_000_000_000, Some("4"))?];
@@ -462,7 +453,14 @@ fn mismatched_observation_identity_is_rejected_before_forecasting()
     let outside = [
         point(0, Some("1"))?,
         point(2_000_000_000, Some("4"))?,
-        observation(2_000_000_001, Some("4"), "210987654321", "us-west-2", "L-1", "Count")?,
+        observation(
+            2_000_000_001,
+            Some("4"),
+            "210987654321",
+            "us-west-2",
+            "L-1",
+            "Count",
+        )?,
     ];
     assert!(matches!(
         QuotaForecastPairing::new(&input, &outside),
@@ -494,13 +492,27 @@ fn mismatched_observation_identity_is_rejected_before_forecasting()
         ),
         (
             observation_with_identity(
-                0, Some("1"), "123456789012", "us-west-2", "L-1", "Count", "s3", "2026-12",
+                0,
+                Some("1"),
+                "123456789012",
+                "us-west-2",
+                "L-1",
+                "Count",
+                "s3",
+                "2026-12",
             )?,
             QuotaForecastPairingError::ServiceMismatch,
         ),
         (
             observation_with_identity(
-                0, Some("1"), "123456789012", "us-west-2", "L-1", "Count", "ec2", "2026-11",
+                0,
+                Some("1"),
+                "123456789012",
+                "us-west-2",
+                "L-1",
+                "Count",
+                "ec2",
+                "2026-11",
             )?,
             QuotaForecastPairingError::PeriodMismatch,
         ),
@@ -515,7 +527,14 @@ fn mismatched_observation_identity_is_rejected_before_forecasting()
 
     let foreign = [
         observation(0, Some("1"), "210987654321", "us-west-2", "L-1", "Count")?,
-        observation(2_000_000_000, Some("4"), "210987654321", "us-west-2", "L-1", "Count")?,
+        observation(
+            2_000_000_000,
+            Some("4"),
+            "210987654321",
+            "us-west-2",
+            "L-1",
+            "Count",
+        )?,
     ];
     assert!(matches!(
         QuotaForecastPairing::new(&input, &foreign),
@@ -569,8 +588,7 @@ fn mismatched_observation_identity_is_rejected_before_forecasting()
 }
 
 #[test]
-fn quota_identity_mismatches_are_rejected_even_when_units_match()
--> Result<(), Box<dyn Error>> {
+fn quota_identity_mismatches_are_rejected_even_when_units_match() -> Result<(), Box<dyn Error>> {
     let limit = quota("5", None)?;
     let input = forecast_input(&limit)?;
     let cases = [
@@ -597,7 +615,14 @@ fn quota_identity_mismatches_are_rejected_even_when_units_match()
 
     let foreign = [
         observation(0, Some("1"), "210987654321", "us-west-2", "L-1", "Count")?,
-        observation(2_000_000_000, Some("4"), "210987654321", "us-west-2", "L-1", "Count")?,
+        observation(
+            2_000_000_000,
+            Some("4"),
+            "210987654321",
+            "us-west-2",
+            "L-1",
+            "Count",
+        )?,
     ];
     assert!(matches!(
         QuotaForecastPairing::new(&input, &foreign),
@@ -607,13 +632,26 @@ fn quota_identity_mismatches_are_rejected_even_when_units_match()
 }
 
 #[test]
-fn mismatched_observation_unit_is_rejected_before_forecasting()
--> Result<(), Box<dyn Error>> {
+fn mismatched_observation_unit_is_rejected_before_forecasting() -> Result<(), Box<dyn Error>> {
     let limit = quota("5", None)?;
     let input = forecast_input(&limit)?;
     let mismatch = [
-        observation(0, Some("1"), "123456789012", "us-west-2", "L-1", "requests/second")?,
-        observation(2_000_000_000, Some("4"), "123456789012", "us-west-2", "L-1", "requests/second")?,
+        observation(
+            0,
+            Some("1"),
+            "123456789012",
+            "us-west-2",
+            "L-1",
+            "requests/second",
+        )?,
+        observation(
+            2_000_000_000,
+            Some("4"),
+            "123456789012",
+            "us-west-2",
+            "L-1",
+            "requests/second",
+        )?,
     ];
     assert!(matches!(
         QuotaForecastPairing::new(&input, &mismatch),

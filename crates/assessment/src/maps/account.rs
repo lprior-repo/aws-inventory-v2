@@ -6,8 +6,8 @@ mod decision;
 mod proofs;
 
 use crate::maps::graph::{
-    CanonicalGraph, GraphError, SnapshotEvidence, MAX_GRAPH_EDGES, MAX_GRAPH_EVIDENCE,
-    MAX_GRAPH_NODES,
+    CanonicalGraph, GraphError, MAX_GRAPH_EDGES, MAX_GRAPH_EVIDENCE, MAX_GRAPH_NODES,
+    SnapshotEvidence,
 };
 use crate::snapshot::s05::ReferenceOutcome;
 use inventory_core::inventory::{AccountId, ResourceKey, ScopeKey, ScopeOutcome};
@@ -170,17 +170,31 @@ pub fn project_account<'a, 'graph>(
         return Err(AccountError::OutcomeAccountMismatch);
     }
     let outcome = observation.status;
-    let graph_rows = input.graph.nodes().len()
+    let graph_rows = input
+        .graph
+        .nodes()
+        .len()
         .checked_add(input.graph.edges().len())
         .and_then(|rows| rows.checked_add(input.graph.evidence().len()))
-        .ok_or(AccountError::InputRowsLimitExceeded { limit: MAX_ACCOUNT_INPUT_ROWS })?;
-    let scope_limit = MAX_ACCOUNT_INPUT_ROWS.checked_sub(graph_rows)
-        .ok_or(AccountError::InputRowsLimitExceeded { limit: MAX_ACCOUNT_INPUT_ROWS })?;
+        .ok_or(AccountError::InputRowsLimitExceeded {
+            limit: MAX_ACCOUNT_INPUT_ROWS,
+        })?;
+    let scope_limit = MAX_ACCOUNT_INPUT_ROWS.checked_sub(graph_rows).ok_or(
+        AccountError::InputRowsLimitExceeded {
+            limit: MAX_ACCOUNT_INPUT_ROWS,
+        },
+    )?;
     if input.scopes.len() > scope_limit {
-        return Err(AccountError::InputRowsLimitExceeded { limit: MAX_ACCOUNT_INPUT_ROWS });
+        return Err(AccountError::InputRowsLimitExceeded {
+            limit: MAX_ACCOUNT_INPUT_ROWS,
+        });
     }
     let rows = project_rows(input)?;
-    let incomplete_count = rows.scopes.iter().filter(|scope| scope.1 != ScopeOutcome::Complete).count();
+    let incomplete_count = rows
+        .scopes
+        .iter()
+        .filter(|scope| scope.1 != ScopeOutcome::Complete)
+        .count();
     let coverage = decision::account_coverage(
         outcome == ScopeOutcome::Complete,
         outcome != ScopeOutcome::Unobserved,
@@ -203,7 +217,11 @@ fn project_rows<'a, 'graph>(
     let resources = collect_resources(input.graph.nodes(), input.account)?;
     let edges = collect_edges(input.graph.edges(), input.account)?;
     let scopes = collect_scopes(input.scopes, input.account)?;
-    Ok(ProjectedRows { resources, edges, scopes })
+    Ok(ProjectedRows {
+        resources,
+        edges,
+        scopes,
+    })
 }
 
 fn collect_resources<'a>(
@@ -214,7 +232,9 @@ fn collect_resources<'a>(
     for row in rows {
         if decision::belongs_to_account(row.account.as_str(), account.as_str()) {
             if selected.len() == selected.capacity() {
-                selected.try_reserve(1).map_err(|_| AccountError::Allocation)?;
+                selected
+                    .try_reserve(1)
+                    .map_err(|_| AccountError::Allocation)?;
             }
             selected.push(*row);
         }
@@ -230,7 +250,9 @@ fn collect_edges<'a>(
     for row in rows {
         if decision::belongs_to_account(row.from().account(), account.as_str()) {
             if selected.len() == selected.capacity() {
-                selected.try_reserve(1).map_err(|_| AccountError::Allocation)?;
+                selected
+                    .try_reserve(1)
+                    .map_err(|_| AccountError::Allocation)?;
             }
             selected.push(*row);
         }
@@ -261,7 +283,9 @@ fn collect_scopes<'a>(
             count = next_count;
             if selected.len() < MAX_ACCOUNT_SCOPES {
                 if selected.len() == selected.capacity() {
-                    selected.try_reserve(1).map_err(|_| AccountError::Allocation)?;
+                    selected
+                        .try_reserve(1)
+                        .map_err(|_| AccountError::Allocation)?;
                 }
                 selected.push(row);
             }
@@ -278,4 +302,3 @@ fn collect_scopes<'a>(
     }
     Ok(selected)
 }
-

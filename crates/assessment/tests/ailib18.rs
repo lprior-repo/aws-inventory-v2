@@ -1,11 +1,14 @@
 use inventory_assessment::query::{
     library::{
-        self, ailib18, projection::{
+        self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib18,
+        projection::{
             CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
         },
-        InventoryLibrary, InventoryPack, LibraryRunError, Question,
     },
-    q03::{EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema, SnapshotTables},
+    q03::{
+        EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
+        SnapshotTables,
+    },
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -28,11 +31,16 @@ const ACCOUNT_B: &str = "222222222222";
 const EAST: &str = "us-east-1";
 const WEST: &str = "us-west-2";
 const KIND: &str = "AWS::ACM::Certificate";
-const ARN_A_ISSUED: &str = "arn:aws:acm:us-east-1:111111111111:certificate/00000000-0000-0000-0000-000000000001";
-const ARN_A_PENDING: &str = "arn:aws:acm:us-east-1:111111111111:certificate/00000000-0000-0000-0000-000000000002";
-const ARN_B_ISSUED: &str = "arn:aws:acm:us-west-2:222222222222:certificate/00000000-0000-0000-0000-000000000003";
-const ARN_B_EXPIRED: &str = "arn:aws:acm:us-west-2:222222222222:certificate/00000000-0000-0000-0000-000000000004";
-const ARN_B_STATUS_UNAVAILABLE: &str = "arn:aws:acm:us-west-2:222222222222:certificate/00000000-0000-0000-0000-000000000005";
+const ARN_A_ISSUED: &str =
+    "arn:aws:acm:us-east-1:111111111111:certificate/00000000-0000-0000-0000-000000000001";
+const ARN_A_PENDING: &str =
+    "arn:aws:acm:us-east-1:111111111111:certificate/00000000-0000-0000-0000-000000000002";
+const ARN_B_ISSUED: &str =
+    "arn:aws:acm:us-west-2:222222222222:certificate/00000000-0000-0000-0000-000000000003";
+const ARN_B_EXPIRED: &str =
+    "arn:aws:acm:us-west-2:222222222222:certificate/00000000-0000-0000-0000-000000000004";
+const ARN_B_STATUS_UNAVAILABLE: &str =
+    "arn:aws:acm:us-west-2:222222222222:certificate/00000000-0000-0000-0000-000000000005";
 
 fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     let catalog = RuntimeCatalog::from_bytes(include_bytes!("../../../catalog/aws-api.catalog"))?;
@@ -46,18 +54,32 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
         )?],
     )?);
     if schema.kind().as_str() != Subject::Certificates.catalog_kind() {
-        return Err(std::io::Error::other("catalog ACM certificate kind differs from production subject kind").into());
+        return Err(std::io::Error::other(
+            "catalog ACM certificate kind differs from production subject kind",
+        )
+        .into());
     }
-    let status_path = schema.columns().iter().find_map(|column| {
-        let named_status = column.path().len() == 1
-            && column.path().first().and_then(|field| catalog.catalog().field_name(*field).ok()) == Some(ailib18::STATE_FIELD_NAME);
-        (named_status && column.scalar() == ScalarType::Text).then(|| column.path().to_vec())
-    }).ok_or_else(|| std::io::Error::other("pinned ACM certificate schema has no direct text Status field"))?;
+    let status_path = schema
+        .columns()
+        .iter()
+        .find_map(|column| {
+            let named_status = column.path().len() == 1
+                && column
+                    .path()
+                    .first()
+                    .and_then(|field| catalog.catalog().field_name(*field).ok())
+                    == Some(ailib18::STATE_FIELD_NAME);
+            (named_status && column.scalar() == ScalarType::Text).then(|| column.path().to_vec())
+        })
+        .ok_or_else(|| {
+            std::io::Error::other("pinned ACM certificate schema has no direct text Status field")
+        })?;
     Ok((schema, status_path))
 }
 
 fn certificate_record(status: Option<&str>, status_path: &[FieldId]) -> TestResult<Record> {
-    let status_field = status_path.first()
+    let status_field = status_path
+        .first()
         .ok_or_else(|| std::io::Error::other("ACM Status field path is empty"))?;
     let mut builder = RecordBuilder::new(1024, 8, 2)?;
     builder.begin_map(None)?;
@@ -83,22 +105,62 @@ fn resource(
         kind: kind.clone(),
         id: ResourceId::parse(arn)?,
     };
-    Ok(CapturedResource::new(key, certificate_record(status, status_path)?, detail))
+    Ok(CapturedResource::new(
+        key,
+        certificate_record(status, status_path)?,
+        detail,
+    ))
 }
 
 fn fixture() -> FixtureResult<CapturedQuestionFixture> {
     let (schema, status_path) = native_schema()?;
     let kind = schema.kind();
     let rows = vec![
-        resource(ACCOUNT_A, EAST, ARN_A_ISSUED, Some("ISSUED"), kind, &status_path, CapturedDetail::Complete)?,
-        resource(ACCOUNT_A, EAST, ARN_A_PENDING, Some("PENDING_VALIDATION"), kind, &status_path,
-            CapturedDetail::Missing(DetailMissingReason::Truncated))?,
-        resource(ACCOUNT_B, WEST, ARN_B_ISSUED, Some("ISSUED"), kind, &status_path,
-            CapturedDetail::Missing(DetailMissingReason::DecodeFailed))?,
-        resource(ACCOUNT_B, WEST, ARN_B_EXPIRED, Some("EXPIRED"), kind, &status_path,
-            CapturedDetail::Complete)?,
-        resource(ACCOUNT_B, WEST, ARN_B_STATUS_UNAVAILABLE, None, kind, &status_path,
-            CapturedDetail::Missing(DetailMissingReason::NotCaptured))?,
+        resource(
+            ACCOUNT_A,
+            EAST,
+            ARN_A_ISSUED,
+            Some("ISSUED"),
+            kind,
+            &status_path,
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_A,
+            EAST,
+            ARN_A_PENDING,
+            Some("PENDING_VALIDATION"),
+            kind,
+            &status_path,
+            CapturedDetail::Missing(DetailMissingReason::Truncated),
+        )?,
+        resource(
+            ACCOUNT_B,
+            WEST,
+            ARN_B_ISSUED,
+            Some("ISSUED"),
+            kind,
+            &status_path,
+            CapturedDetail::Missing(DetailMissingReason::DecodeFailed),
+        )?,
+        resource(
+            ACCOUNT_B,
+            WEST,
+            ARN_B_EXPIRED,
+            Some("EXPIRED"),
+            kind,
+            &status_path,
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_B,
+            WEST,
+            ARN_B_STATUS_UNAVAILABLE,
+            None,
+            kind,
+            &status_path,
+            CapturedDetail::Missing(DetailMissingReason::NotCaptured),
+        )?,
     ];
     Ok(CapturedQuestionFixture::two_account(
         Subject::Certificates,
@@ -113,9 +175,15 @@ fn snapshot_schema() -> TestResult<SnapshotSchema> {
     Ok(library::inventory_snapshot_schema()?)
 }
 
-fn text(value: &str) -> Scalar { Scalar::Text(value.into()) }
-fn integer(value: i64) -> Scalar { Scalar::Integer(value) }
-fn row(values: Vec<Scalar>) -> EvalRow { EvalRow(values) }
+fn text(value: &str) -> Scalar {
+    Scalar::Text(value.into())
+}
+fn integer(value: i64) -> Scalar {
+    Scalar::Integer(value)
+}
+fn row(values: Vec<Scalar>) -> EvalRow {
+    EvalRow(values)
+}
 
 fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
     match question {
@@ -126,32 +194,82 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
                 row(vec![text(ACCOUNT_A), text(EAST), text(ARN_A_PENDING)]),
                 row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_ISSUED)]),
                 row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_EXPIRED)]),
-                row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_STATUS_UNAVAILABLE)]),
+                row(vec![
+                    text(ACCOUNT_B),
+                    text(WEST),
+                    text(ARN_B_STATUS_UNAVAILABLE),
+                ]),
             ],
         ),
         Question::CountByAccount => (
             vec!["account_id", "resource_count"],
-            vec![row(vec![text(ACCOUNT_A), integer(2)]), row(vec![text(ACCOUNT_B), integer(3)])],
+            vec![
+                row(vec![text(ACCOUNT_A), integer(2)]),
+                row(vec![text(ACCOUNT_B), integer(3)]),
+            ],
         ),
         Question::CountByRegion => (
             vec!["region", "resource_count"],
-            vec![row(vec![text(EAST), integer(2)]), row(vec![text(WEST), integer(3)])],
+            vec![
+                row(vec![text(EAST), integer(2)]),
+                row(vec![text(WEST), integer(3)]),
+            ],
         ),
         Question::ByState => (
             vec!["account_id", "region", "state", "resource_count"],
             vec![
-                row(vec![text(ACCOUNT_A), text(EAST), text("ISSUED"), integer(1)]),
-                row(vec![text(ACCOUNT_A), text(EAST), text("PENDING_VALIDATION"), integer(1)]),
-                row(vec![text(ACCOUNT_B), text(WEST), text("EXPIRED"), integer(1)]),
-                row(vec![text(ACCOUNT_B), text(WEST), text("ISSUED"), integer(1)]),
+                row(vec![
+                    text(ACCOUNT_A),
+                    text(EAST),
+                    text("ISSUED"),
+                    integer(1),
+                ]),
+                row(vec![
+                    text(ACCOUNT_A),
+                    text(EAST),
+                    text("PENDING_VALIDATION"),
+                    integer(1),
+                ]),
+                row(vec![
+                    text(ACCOUNT_B),
+                    text(WEST),
+                    text("EXPIRED"),
+                    integer(1),
+                ]),
+                row(vec![
+                    text(ACCOUNT_B),
+                    text(WEST),
+                    text("ISSUED"),
+                    integer(1),
+                ]),
             ],
         ),
         Question::MissingDetails => (
-            vec!["account_id", "region", "resource_id", "detail_missing_reason"],
             vec![
-                row(vec![text(ACCOUNT_A), text(EAST), text(ARN_A_PENDING), text("truncated")]),
-                row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_ISSUED), text("decode_failed")]),
-                row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_STATUS_UNAVAILABLE), text("not_captured")]),
+                "account_id",
+                "region",
+                "resource_id",
+                "detail_missing_reason",
+            ],
+            vec![
+                row(vec![
+                    text(ACCOUNT_A),
+                    text(EAST),
+                    text(ARN_A_PENDING),
+                    text("truncated"),
+                ]),
+                row(vec![
+                    text(ACCOUNT_B),
+                    text(WEST),
+                    text(ARN_B_ISSUED),
+                    text("decode_failed"),
+                ]),
+                row(vec![
+                    text(ACCOUNT_B),
+                    text(WEST),
+                    text(ARN_B_STATUS_UNAVAILABLE),
+                    text("not_captured"),
+                ]),
             ],
         ),
     }
@@ -160,17 +278,29 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
 fn expected_schema(question: Question) -> Vec<(&'static str, Q03ScalarType, bool)> {
     match question {
         Question::Identifiers => vec![
-            ("account_id", Q03ScalarType::Text, false), ("region", Q03ScalarType::Text, false), ("resource_id", Q03ScalarType::Text, false),
+            ("account_id", Q03ScalarType::Text, false),
+            ("region", Q03ScalarType::Text, false),
+            ("resource_id", Q03ScalarType::Text, false),
         ],
-        Question::CountByAccount => vec![("account_id", Q03ScalarType::Text, false), ("resource_count", Q03ScalarType::Integer, false)],
-        Question::CountByRegion => vec![("region", Q03ScalarType::Text, false), ("resource_count", Q03ScalarType::Integer, false)],
+        Question::CountByAccount => vec![
+            ("account_id", Q03ScalarType::Text, false),
+            ("resource_count", Q03ScalarType::Integer, false),
+        ],
+        Question::CountByRegion => vec![
+            ("region", Q03ScalarType::Text, false),
+            ("resource_count", Q03ScalarType::Integer, false),
+        ],
         Question::ByState => vec![
-            ("account_id", Q03ScalarType::Text, false), ("region", Q03ScalarType::Text, false),
-            ("state", Q03ScalarType::Text, true), ("resource_count", Q03ScalarType::Integer, false),
+            ("account_id", Q03ScalarType::Text, false),
+            ("region", Q03ScalarType::Text, false),
+            ("state", Q03ScalarType::Text, true),
+            ("resource_count", Q03ScalarType::Integer, false),
         ],
         Question::MissingDetails => vec![
-            ("account_id", Q03ScalarType::Text, false), ("region", Q03ScalarType::Text, false),
-            ("resource_id", Q03ScalarType::Text, false), ("detail_missing_reason", Q03ScalarType::Text, true),
+            ("account_id", Q03ScalarType::Text, false),
+            ("region", Q03ScalarType::Text, false),
+            ("resource_id", Q03ScalarType::Text, false),
+            ("detail_missing_reason", Q03ScalarType::Text, true),
         ],
     }
 }
@@ -185,69 +315,176 @@ fn expected_name(question: Question) -> &'static str {
     }
 }
 
-fn assert_rows(outcome: QueryOutcome, question: Question, expected_rows: Vec<EvalRow>) -> TestResult {
+fn assert_rows(
+    outcome: QueryOutcome,
+    question: Question,
+    expected_rows: Vec<EvalRow>,
+) -> TestResult {
     let expected_columns = expected_schema(question);
     match outcome {
         QueryOutcome::Complete { columns, rows, .. } => {
-            assert_eq!(columns.iter().map(|column| (column.name.as_str(), column.scalar_type)).collect::<Vec<_>>(), expected_columns.iter().map(|(name, scalar, _)| (*name, *scalar)).collect::<Vec<_>>());
+            assert_eq!(
+                columns
+                    .iter()
+                    .map(|column| (column.name.as_str(), column.scalar_type))
+                    .collect::<Vec<_>>(),
+                expected_columns
+                    .iter()
+                    .map(|(name, scalar, _)| (*name, *scalar))
+                    .collect::<Vec<_>>()
+            );
             assert_eq!(rows, expected_rows);
             Ok(())
         }
-        other => Err(std::io::Error::other(format!("expected complete {question:?} result, received {other:?}")).into()),
+        other => Err(std::io::Error::other(format!(
+            "expected complete {question:?} result, received {other:?}"
+        ))
+        .into()),
     }
 }
 
 async fn run_pack(
-    pack: &InventoryPack<'_>, question: Question, tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport, account: Option<&str>, region: Option<&str>,
+    pack: &InventoryPack<'_>,
+    question: Question,
+    tables: &SnapshotTables,
+    coverage: &library::projection::CoverageReport,
+    account: Option<&str>,
+    region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
-    pack.run(question, tables, coverage, account, region, QueryBudget::default(), &CancellationToken::new()).await
+    pack.run(
+        question,
+        tables,
+        coverage,
+        account,
+        region,
+        QueryBudget::default(),
+        &CancellationToken::new(),
+    )
+    .await
 }
 
 async fn run_consumer(
-    consumer: &InventoryLibrary<'_>, question: Question, tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport, account: Option<&str>, region: Option<&str>,
+    consumer: &InventoryLibrary<'_>,
+    question: Question,
+    tables: &SnapshotTables,
+    coverage: &library::projection::CoverageReport,
+    account: Option<&str>,
+    region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
-    consumer.run(
-        Subject::Certificates, question, tables, coverage, account, region,
-        QueryBudget::default(), &CancellationToken::new(),
-    ).await
+    consumer
+        .run(
+            Subject::Certificates,
+            question,
+            tables,
+            coverage,
+            account,
+            region,
+            QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await
 }
 
 fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
     assert_eq!(pack.subject(), Subject::Certificates);
     assert_eq!(pack.definitions().len(), Question::ALL.len());
-    assert_eq!(pack.definitions().iter().map(|definition| definition.name()).collect::<Vec<_>>(), vec![
-        "ailib18.identifiers", "ailib18.count_by_account", "ailib18.count_by_region",
-        "ailib18.by_state", "ailib18.missing_details",
-    ]);
-    assert_eq!(pack.definitions().iter().map(|definition| definition.id().get()).collect::<Vec<_>>(), [181, 182, 183, 184, 185]);
+    assert_eq!(
+        pack.definitions()
+            .iter()
+            .map(|definition| definition.name())
+            .collect::<Vec<_>>(),
+        vec![
+            "ailib18.identifiers",
+            "ailib18.count_by_account",
+            "ailib18.count_by_region",
+            "ailib18.by_state",
+            "ailib18.missing_details",
+        ]
+    );
+    assert_eq!(
+        pack.definitions()
+            .iter()
+            .map(|definition| definition.id().get())
+            .collect::<Vec<_>>(),
+        [181, 182, 183, 184, 185]
+    );
     assert_eq!(ailib18::SUBJECT, Subject::Certificates);
     assert_eq!(ailib18::QUESTIONS, Question::ALL);
     assert_eq!(ailib18::STATE_FIELD_NAME, "Status");
     for (definition, question) in pack.definitions().iter().zip(Question::ALL) {
-        assert_eq!(definition.parameters().iter().map(|parameter| (parameter.name.as_str(), parameter.value_type)).collect::<Vec<_>>(), vec![
-            ("account_id", inventory_assessment::query::q07::NamedParameterType::Text),
-            ("region", inventory_assessment::query::q07::NamedParameterType::Text),
-            ("kind", inventory_assessment::query::q07::NamedParameterType::Text),
-        ]);
-        assert!(definition.required_relations().iter().any(|relation| relation.as_str() == library::INVENTORY_RELATION));
+        assert_eq!(
+            definition
+                .parameters()
+                .iter()
+                .map(|parameter| (parameter.name.as_str(), parameter.value_type))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    "account_id",
+                    inventory_assessment::query::q07::NamedParameterType::Text
+                ),
+                (
+                    "region",
+                    inventory_assessment::query::q07::NamedParameterType::Text
+                ),
+                (
+                    "kind",
+                    inventory_assessment::query::q07::NamedParameterType::Text
+                ),
+            ]
+        );
+        assert!(
+            definition
+                .required_relations()
+                .iter()
+                .any(|relation| relation.as_str() == library::INVENTORY_RELATION)
+        );
         assert!(definition.sql().contains("inventory_resources"));
-        assert!(definition.sql().contains("$1") && definition.sql().contains("$2") && definition.sql().contains("$3"));
+        assert!(
+            definition.sql().contains("$1")
+                && definition.sql().contains("$2")
+                && definition.sql().contains("$3")
+        );
         let documentation = question.documentation_for(Subject::Certificates);
         assert_eq!(definition.examples().len(), 1);
-        let example = definition.examples().first()
+        let example = definition
+            .examples()
+            .first()
             .ok_or_else(|| std::io::Error::other("ACM query has no catalog example"))?;
-        assert!(example.description.contains(Subject::Certificates.native_kind()));
+        assert!(
+            example
+                .description
+                .contains(Subject::Certificates.native_kind())
+        );
         assert!(example.description.contains("account_id: UTF-8"));
         assert!(example.description.contains("Eligibility:"));
         assert!(example.description.contains("SQL result schema:"));
-        let schema = documentation.result_schema.iter()
-            .map(|column| (column.name, match column.scalar_type { "integer" => Q03ScalarType::Integer, _ => Q03ScalarType::Text }, column.nullable)).collect::<Vec<_>>();
+        let schema = documentation
+            .result_schema
+            .iter()
+            .map(|column| {
+                (
+                    column.name,
+                    match column.scalar_type {
+                        "integer" => Q03ScalarType::Integer,
+                        _ => Q03ScalarType::Text,
+                    },
+                    column.nullable,
+                )
+            })
+            .collect::<Vec<_>>();
         assert_eq!(schema, expected_schema(question));
         if question == Question::ByState {
-            assert!(documentation.eligibility.contains("ACM certificate Status lifecycle values"));
-            assert!(documentation.eligibility.contains("absent or unavailable status evidence is excluded"));
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("ACM certificate Status lifecycle values")
+            );
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("absent or unavailable status evidence is excluded")
+            );
             assert!(example.description.contains("Status"));
         }
     }
@@ -255,7 +492,9 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
 }
 
 async fn assert_all_answers(
-    direct: &InventoryPack<'_>, registry: &InventoryLibrary<'_>, tables: &SnapshotTables,
+    direct: &InventoryPack<'_>,
+    registry: &InventoryLibrary<'_>,
+    tables: &SnapshotTables,
     coverage: &library::projection::CoverageReport,
 ) -> TestResult {
     for question in Question::ALL {
@@ -266,8 +505,16 @@ async fn assert_all_answers(
         assert!(documentation.input_units.contains("UTF-8"));
         assert!(!documentation.eligibility.is_empty());
         let rows = expected(question).1;
-        assert_rows(run_pack(direct, question, tables, coverage, None, None).await?, question, rows.clone())?;
-        assert_rows(run_consumer(registry, question, tables, coverage, None, None).await?, question, rows)?;
+        assert_rows(
+            run_pack(direct, question, tables, coverage, None, None).await?,
+            question,
+            rows.clone(),
+        )?;
+        assert_rows(
+            run_consumer(registry, question, tables, coverage, None, None).await?,
+            question,
+            rows,
+        )?;
     }
     Ok(())
 }
@@ -280,7 +527,8 @@ async fn all_five_certificate_questions_match_independent_native_fixture_answers
     let direct = ailib18::new(&schema)?;
     let registered = ailib18::register(&schema)?;
     let registry = InventoryLibrary::new(&schema)?;
-    let consumer = registry.pack(Subject::Certificates)
+    let consumer = registry
+        .pack(Subject::Certificates)
         .ok_or_else(|| std::io::Error::other("certificate pack not registered"))?;
     assert_registration(&direct)?;
     assert_registration(&registered)?;
@@ -289,39 +537,117 @@ async fn all_five_certificate_questions_match_independent_native_fixture_answers
 }
 
 #[tokio::test]
-async fn missing_certificate_scope_is_unknown_then_recovers_without_stale_or_cross_account_results() -> TestResult {
+async fn missing_certificate_scope_is_unknown_then_recovers_without_stale_or_cross_account_results()
+-> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
     let direct = ailib18::new(&schema)?;
     let registry = InventoryLibrary::new(&schema)?;
     let baseline = fixture.project(Subject::Certificates)?.into_parts();
     let account_a_rows = vec![row(vec![text(ACCOUNT_A), integer(2)])];
-    assert_rows(run_consumer(&registry, Question::CountByAccount, &baseline.0, &baseline.1, Some(ACCOUNT_A), None).await?,
-        Question::CountByAccount, account_a_rows)?;
+    assert_rows(
+        run_consumer(
+            &registry,
+            Question::CountByAccount,
+            &baseline.0,
+            &baseline.1,
+            Some(ACCOUNT_A),
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        account_a_rows,
+    )?;
 
-    let adverse = fixture.without_coverage(ACCOUNT_A)?.project(Subject::Certificates)?.into_parts();
+    let adverse = fixture
+        .without_coverage(ACCOUNT_A)?
+        .project(Subject::Certificates)?
+        .into_parts();
     for question in Question::ALL {
-        assert!(matches!(run_consumer(&registry, question, &adverse.0, &adverse.1, None, None).await,
-            Err(LibraryRunError::CoverageIncomplete)));
-        assert!(matches!(run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
-            Err(LibraryRunError::CoverageIncomplete)));
+        assert!(matches!(
+            run_consumer(&registry, question, &adverse.0, &adverse.1, None, None).await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
+        assert!(matches!(
+            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
     }
-    assert!(matches!(run_consumer(&registry, Question::CountByAccount, &adverse.0, &adverse.1, Some(ACCOUNT_A), None).await,
-        Err(LibraryRunError::CoverageIncomplete)));
-    assert!(matches!(run_consumer(&registry, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_A), Some(WEST)).await,
-        Err(LibraryRunError::CoverageIncomplete)));
-    assert!(matches!(run_consumer(&registry, Question::Identifiers, &baseline.0, &baseline.1, Some(ACCOUNT_A), Some(WEST)).await,
-        Err(LibraryRunError::CoverageIncomplete)));
-    assert_rows(run_consumer(&registry, Question::CountByAccount, &adverse.0, &adverse.1, Some(ACCOUNT_B), None).await?,
-        Question::CountByAccount, vec![row(vec![text(ACCOUNT_B), integer(3)])])?;
-    assert_rows(run_consumer(&registry, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_B), Some(WEST)).await?,
-        Question::Identifiers, vec![
+    assert!(matches!(
+        run_consumer(
+            &registry,
+            Question::CountByAccount,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_A),
+            None
+        )
+        .await,
+        Err(LibraryRunError::CoverageIncomplete)
+    ));
+    assert!(matches!(
+        run_consumer(
+            &registry,
+            Question::Identifiers,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_A),
+            Some(WEST)
+        )
+        .await,
+        Err(LibraryRunError::CoverageIncomplete)
+    ));
+    assert!(matches!(
+        run_consumer(
+            &registry,
+            Question::Identifiers,
+            &baseline.0,
+            &baseline.1,
+            Some(ACCOUNT_A),
+            Some(WEST)
+        )
+        .await,
+        Err(LibraryRunError::CoverageIncomplete)
+    ));
+    assert_rows(
+        run_consumer(
+            &registry,
+            Question::CountByAccount,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_B),
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![row(vec![text(ACCOUNT_B), integer(3)])],
+    )?;
+    assert_rows(
+        run_consumer(
+            &registry,
+            Question::Identifiers,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_B),
+            Some(WEST),
+        )
+        .await?,
+        Question::Identifiers,
+        vec![
             row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_ISSUED)]),
             row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_EXPIRED)]),
-            row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_STATUS_UNAVAILABLE)]),
-        ])?;
+            row(vec![
+                text(ACCOUNT_B),
+                text(WEST),
+                text(ARN_B_STATUS_UNAVAILABLE),
+            ]),
+        ],
+    )?;
 
-    let recovered = fixture.recovered().project(Subject::Certificates)?.into_parts();
+    let recovered = fixture
+        .recovered()
+        .project(Subject::Certificates)?
+        .into_parts();
     assert_all_answers(&direct, &registry, &recovered.0, &recovered.1).await
 }
 

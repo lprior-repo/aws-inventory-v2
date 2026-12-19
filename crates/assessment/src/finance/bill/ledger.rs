@@ -17,9 +17,7 @@ use crate::prices::p01::{Money, PriceError};
             && ordered_ids@[index - 1].1 == ordered_ids@[index].1
             && result->Some_0@ == ordered_ids@[index].1@,
 ))]
-pub(super) fn first_duplicate_file_id<'a>(
-    ordered_ids: &[(usize, &'a str)],
-) -> Option<&'a str> {
+pub(super) fn first_duplicate_file_id<'a>(ordered_ids: &[(usize, &'a str)]) -> Option<&'a str> {
     super::decision::first_adjacent_duplicate_id(ordered_ids)
 }
 

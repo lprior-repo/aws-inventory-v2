@@ -49,19 +49,17 @@ impl Estimate {
             Self::Gross(value) => (Some(value), None, None),
             Self::Incremental(value) => (None, Some(value), None),
             Self::Uncertain(value) => (None, None, Some(value)),
-            Self::Breakdown { gross, incremental, uncertain } => {
-                (Some(gross), Some(incremental), Some(uncertain))
-            }
+            Self::Breakdown {
+                gross,
+                incremental,
+                uncertain,
+            } => (Some(gross), Some(incremental), Some(uncertain)),
         }
     }
 
     fn priority(self) -> u8 {
         let (gross, incremental, uncertain) = self.parts();
-        decision::basis_priority(
-            gross.is_some(),
-            incremental.is_some(),
-            uncertain.is_some(),
-        )
+        decision::basis_priority(gross.is_some(), incremental.is_some(), uncertain.is_some())
     }
 }
 
@@ -145,10 +143,6 @@ pub struct DeduplicatedAmount {
     pub source_evidence: Box<[String]>,
     pub alternatives: Box<[AlternativeEvidence]>,
 }
-
-
-
-
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopeEvidence {
@@ -267,7 +261,10 @@ impl Assessment {
                 verified_gross.add(verified)?;
             }
             if item.incremental.is_some() {
-                let verified = if matches!(estimate_kind(item), EstimateBasis::Incremental | EstimateBasis::Mixed) {
+                let verified = if matches!(
+                    estimate_kind(item),
+                    EstimateBasis::Incremental | EstimateBasis::Mixed
+                ) {
                     verified_amount_basis(item)
                 } else {
                     None
@@ -328,8 +325,6 @@ pub struct BasisTotals {
     pub verified_incremental: Option<VerifiedTotal>,
     pub verified_uncertain: Option<VerifiedTotal>,
 }
-
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum AssessmentError {
@@ -562,9 +557,7 @@ fn rank(index: usize, candidate: &Recommendation<'_>) -> decision::Rank {
     )
 }
 
-fn reduce_rank_group(
-    group: &[&Recommendation<'_>],
-) -> Result<decision::Rank, AssessmentError> {
+fn reduce_rank_group(group: &[&Recommendation<'_>]) -> Result<decision::Rank, AssessmentError> {
     let first = group.first().ok_or(AssessmentError::InvalidIdentity)?;
     let currency = first.estimate.amount().currency().code();
     let mut candidates = group.iter().enumerate();
@@ -730,8 +723,8 @@ fn resource_identity_bytes(resource: &ResourceKey) -> Option<usize> {
 #[cfg(kani)]
 mod kani_proofs {
     use super::{
-        AssessmentError, BasisTotals, CandidateDisposition, Estimate, Recommendation, ResourceScope,
-        VerifiedTotal, deduplicate,
+        AssessmentError, BasisTotals, CandidateDisposition, Estimate, Recommendation,
+        ResourceScope, VerifiedTotal, deduplicate,
     };
     use crate::prices::p01::{Currency, Money};
     use inventory_core::inventory::{
@@ -821,10 +814,7 @@ mod kani_proofs {
             assessment.amounts()[0].verified_interval,
             Some(if left >= right { (10, 20) } else { (15, 25) })
         );
-        assert_eq!(
-            assessment.amounts()[0].alternatives.len(),
-            2
-        );
+        assert_eq!(assessment.amounts()[0].alternatives.len(), 2);
         if left > right {
             assert!(matches!(
                 assessment.amounts()[0].alternatives[0].disposition,
@@ -949,7 +939,10 @@ mod kani_proofs {
             Err(error) => panic!("mixed-basis alternatives were rejected early: {error}"),
         };
         assert_eq!(mixed_basis.estimate_basis(), super::EstimateBasis::Mixed);
-        assert_eq!(mixed_basis.checked_total(), Err(AssessmentError::MixedBasis));
+        assert_eq!(
+            mixed_basis.checked_total(),
+            Err(AssessmentError::MixedBasis)
+        );
         kani::cover!(left == 10 && right == 20, "first alternative is suppressed");
         kani::cover!(
             left == 20 && right == 10,
@@ -999,8 +992,7 @@ mod kani_proofs {
             },
         ];
         assert_eq!(
-            deduplicate(&eligible_wins, &scopes)
-                .map(|report| report.amounts()[0].amount),
+            deduplicate(&eligible_wins, &scopes).map(|report| report.amounts()[0].amount),
             Ok(Money::new(i128::from(left), Currency::USD))
         );
         let eligible_result = deduplicate(&eligible_wins, &scopes);
@@ -1071,7 +1063,10 @@ mod kani_proofs {
             Ok(assessment) => assessment,
             Err(error) => panic!("mixed-basis fixture was rejected: {error}"),
         };
-        assert_eq!(invalid_total.checked_total(), Err(AssessmentError::MixedBasis));
+        assert_eq!(
+            invalid_total.checked_total(),
+            Err(AssessmentError::MixedBasis)
+        );
         assert_eq!(invalid_total.estimate_basis(), super::EstimateBasis::Mixed);
         assert_eq!(
             invalid_total.checked_basis_totals(),
@@ -1101,12 +1096,11 @@ mod kani_proofs {
         ];
         let independent = match deduplicate(&independent_mixed, &scopes) {
             Ok(assessment) => assessment,
-            Err(error) => panic!("independent mixed-currency components were rejected early: {error}"),
+            Err(error) => {
+                panic!("independent mixed-currency components were rejected early: {error}")
+            }
         };
-        assert_eq!(
-            independent.amounts().len(),
-            2
-        );
+        assert_eq!(independent.amounts().len(), 2);
         assert_eq!(
             independent.amounts()[0].amount,
             Money::new(i128::from(left), Currency::USD)
@@ -1154,7 +1148,10 @@ mod kani_proofs {
             "independent currencies rejected by aggregate total"
         );
 
-        assert_eq!(mixed_basis.checked_total(), Err(AssessmentError::MixedBasis));
+        assert_eq!(
+            mixed_basis.checked_total(),
+            Err(AssessmentError::MixedBasis)
+        );
 
         let empty_amounts = match deduplicate(&[], &scopes) {
             Ok(assessment) => assessment,
@@ -1185,7 +1182,10 @@ mod kani_proofs {
             deduplicate(&mixed, &scopes),
             Err(AssessmentError::MixedCurrency)
         );
-        assert_eq!(deduplicate(&recommendations, &scopes), Ok(assessment.clone()));
+        assert_eq!(
+            deduplicate(&recommendations, &scopes),
+            Ok(assessment.clone())
+        );
         kani::cover!(
             left == 10 && right == 20,
             "mixed currency rejection is reachable"

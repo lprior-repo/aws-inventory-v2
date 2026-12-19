@@ -72,7 +72,8 @@ fn aggregate_budget_fixture() -> Result<(Value, usize), String> {
 }
 
 #[test]
-fn aggregate_retained_identity_budget_accepts_exact_limit_and_rejects_one_over() -> Result<(), String> {
+fn aggregate_retained_identity_budget_accepts_exact_limit_and_rejects_one_over()
+-> Result<(), String> {
     let (mut fixture, expected_retained_identity_bytes) = aggregate_budget_fixture()?;
     if expected_retained_identity_bytes != MAX_STATE_BYTES {
         return Err("fixture does not land exactly on the aggregate budget".to_owned());
@@ -81,7 +82,8 @@ fn aggregate_retained_identity_budget_accepts_exact_limit_and_rejects_one_over()
     if bytes.len() > MAX_STATE_BYTES {
         return Err("exact-budget fixture exceeds the input byte limit".to_owned());
     }
-    let state = parse_tf_state(&bytes).map_err(|error| format!("exact budget rejected: {error:?}"))?;
+    let state =
+        parse_tf_state(&bytes).map_err(|error| format!("exact budget rejected: {error:?}"))?;
     if state.resources().len() != INSTANCE_COUNT {
         return Err("exact-budget parse did not retain every instance".to_owned());
     }

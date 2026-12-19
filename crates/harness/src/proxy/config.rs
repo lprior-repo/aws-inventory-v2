@@ -1,10 +1,10 @@
+use super::shared_admission::SharedAdmission;
 use super::{
     Fault, MAX_DELAY, MAX_LOG_ENTRIES, MAX_RATE, MAX_RULES, MAX_SCOPES, Probability, ProxyError,
     Scope, ScopeName,
 };
 use std::path::PathBuf;
 use std::time::Duration;
-use super::shared_admission::SharedAdmission;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum BodyStyle {

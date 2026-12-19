@@ -1,5 +1,5 @@
-use inventory_core::inventory::{ResourceKey, ScopeKey};
 use inventory_core::inventory::miss_authority::RETIREMENT_THRESHOLD;
+use inventory_core::inventory::{ResourceKey, ScopeKey};
 mod decision;
 
 pub use decision::{MissState, ResourceObservation, SweepRelation};
@@ -102,9 +102,18 @@ pub enum CompletedSweepEvidence<'a> {
         authority: &'a ComparableAuthority,
         observation: ResourceObservation,
     },
-    Failed { sweep_id: &'a str, sequence: u64 },
-    Incomplete { sweep_id: &'a str, sequence: u64 },
-    NonComparable { sweep_id: &'a str, sequence: u64 },
+    Failed {
+        sweep_id: &'a str,
+        sequence: u64,
+    },
+    Incomplete {
+        sweep_id: &'a str,
+        sequence: u64,
+    },
+    NonComparable {
+        sweep_id: &'a str,
+        sequence: u64,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,11 +176,9 @@ impl MissTracker {
         {
             return Err(MissError::AuthorityProvenance);
         }
-        let retirement_threshold = usize::try_from(RETIREMENT_THRESHOLD)
-            .map_err(|_| MissError::AuthorityProvenance)?;
-        if state == MissState::Retired
-            && completed_sweep_ids.len() < retirement_threshold
-        {
+        let retirement_threshold =
+            usize::try_from(RETIREMENT_THRESHOLD).map_err(|_| MissError::AuthorityProvenance)?;
+        if state == MissState::Retired && completed_sweep_ids.len() < retirement_threshold {
             return Err(MissError::AuthorityProvenance);
         }
         let mut completed_sweeps = HashSet::new();
@@ -240,12 +247,17 @@ impl MissTracker {
         evidence: CompletedSweepEvidence<'_>,
     ) -> Result<MissTransition, MissError> {
         let (sweep_id, sequence, authoritative) = match evidence {
-            CompletedSweepEvidence::Authoritative { sweep_id, sequence, authority, observation } => {
-                (sweep_id, sequence, Some((authority, observation)))
-            }
+            CompletedSweepEvidence::Authoritative {
+                sweep_id,
+                sequence,
+                authority,
+                observation,
+            } => (sweep_id, sequence, Some((authority, observation))),
             CompletedSweepEvidence::Failed { sweep_id, sequence }
             | CompletedSweepEvidence::Incomplete { sweep_id, sequence }
-            | CompletedSweepEvidence::NonComparable { sweep_id, sequence } => (sweep_id, sequence, None),
+            | CompletedSweepEvidence::NonComparable { sweep_id, sequence } => {
+                (sweep_id, sequence, None)
+            }
         };
         if !valid_sweep_id(sweep_id) {
             return Err(MissError::SweepIdentity);
@@ -327,7 +339,10 @@ impl MissTracker {
                     previous.generation,
                     authority.generation,
                     previous.prefixes == authority.prefixes,
-                ) => SweepRelation::Comparable,
+                ) =>
+            {
+                SweepRelation::Comparable
+            }
             Some(_) => SweepRelation::Changed,
         }
     }
@@ -344,15 +359,19 @@ impl MissTracker {
         previous: MissState,
     ) -> MissTransition {
         match (relation, observation, previous) {
-            (SweepRelation::Initial | SweepRelation::Comparable, ResourceObservation::Present, MissState::Retired) => {
-                MissTransition::Recovered
-            }
+            (
+                SweepRelation::Initial | SweepRelation::Comparable,
+                ResourceObservation::Present,
+                MissState::Retired,
+            ) => MissTransition::Recovered,
             (SweepRelation::Changed, ResourceObservation::Present, _) => {
                 MissTransition::RebasedSighted
             }
-            (SweepRelation::Initial | SweepRelation::Comparable, ResourceObservation::Present, _) => {
-                MissTransition::Sighted
-            }
+            (
+                SweepRelation::Initial | SweepRelation::Comparable,
+                ResourceObservation::Present,
+                _,
+            ) => MissTransition::Sighted,
             (SweepRelation::Initial, ResourceObservation::Missing, _) => MissTransition::FirstMiss,
             (SweepRelation::Changed, ResourceObservation::Missing, _) => {
                 MissTransition::RebasedFirstMiss

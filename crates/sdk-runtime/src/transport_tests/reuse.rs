@@ -107,9 +107,7 @@ mod loopback {
             };
             let request = HttpRequest::get(format!("http://{address}/ok"))?;
             let mut response = connector.call(request).await?;
-            has_activity |= response
-                .extension::<Arc<RequestActivity>>()
-                .is_some();
+            has_activity |= response.extension::<Arc<RequestActivity>>().is_some();
             let body = response
                 .body_mut()
                 .collect()
@@ -250,7 +248,10 @@ mod loopback {
         let (gaps, over_timeout, reconnects) = connector.telemetry.idle_gap_metrics();
         ensure(gaps >= 1, "idle gap was not observed")?;
         ensure(over_timeout >= 1, "idle timeout threshold was not observed")?;
-        ensure(reconnects >= 1, "reconnected socket after idle timeout was not observed")?;
+        ensure(
+            reconnects >= 1,
+            "reconnected socket after idle timeout was not observed",
+        )?;
         Ok(())
     }
 

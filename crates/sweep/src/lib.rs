@@ -1,5 +1,5 @@
-use std::path::PathBuf;
 pub use inventory_core::inventory::ScopeOutcome;
+use std::path::PathBuf;
 use thiserror::Error;
 
 #[cfg(test)]
@@ -31,9 +31,9 @@ mod metrics;
 mod pinned_model;
 mod probe;
 mod record;
+mod regional_emulators;
 mod resource_projection;
 mod row_policy;
-mod regional_emulators;
 #[cfg(test)]
 mod sdk_test_support;
 #[cfg(test)]
@@ -48,20 +48,20 @@ mod test_store;
 pub use cold_start::cold_start_cost;
 pub use control::{ProgressEvent, SweepControl};
 pub use credentials::CredentialSource;
-pub use inventory_core::inventory::ScopeKey;
 #[cfg(feature = "memory-shadow")]
 pub use execution::run_fresh_collection;
 pub use execution::{
     AccountQuotaState, AccountSweepSummary, BootstrapCatalog, PreparedSweep, ResumeMode,
     SharedSweep, SharedSweepConfig, StandaloneTransport, SweepTarget, resolve_account, run,
 };
+pub use inventory_core::inventory::ScopeKey;
 pub use inventory_engine::limiter::BucketLimit;
 pub use metrics::{PhaseHistogramMetric, SlowScopeMetric, SweepMetrics, SweepPhaseTiming};
-pub use regional_emulators::{RegionalEmulator, RegionalEmulators, select_regional_emulator};
 pub use probe::{
     ChildProbeOutcome, ChildProbeSamples, ProbeAnswer, ProbeChildren, ProbePage, ProbeScope,
     ProbeSession, call_once, probe_children, probe_pair,
 };
+pub use regional_emulators::{RegionalEmulator, RegionalEmulators, select_regional_emulator};
 
 #[derive(Clone, Debug)]
 pub struct SweepConfig {
@@ -91,7 +91,6 @@ pub struct ScopeOutcomes {
     pub failed: u64,
     pub unobserved: u64,
 }
-
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChildScopeCensus {
@@ -133,25 +132,39 @@ impl ChildScopeCensus {
             hash.update([0]);
         }
         let digest: [u8; 32] = hash.finalize().into();
-        self.count = self.count.checked_add(1)
+        self.count = self
+            .count
+            .checked_add(1)
             .ok_or(SweepError::Operation("child scope census count overflow"))?;
         for (index, byte) in digest.into_iter().enumerate() {
-            if let Some(value) = self.xor.get_mut(index) { *value ^= byte; }
-            if let Some(value) = self.sum.get_mut(index) { *value = value.wrapping_add(byte); }
+            if let Some(value) = self.xor.get_mut(index) {
+                *value ^= byte;
+            }
+            if let Some(value) = self.sum.get_mut(index) {
+                *value = value.wrapping_add(byte);
+            }
         }
         Ok(())
     }
 
     pub fn merge(&mut self, other: &Self) -> Result<(), SweepError> {
-        self.count = self.count.checked_add(other.count)
+        self.count = self
+            .count
+            .checked_add(other.count)
             .ok_or(SweepError::Operation("child scope census count overflow"))?;
         for index in 0..32 {
-            let xor = other.xor.get(index).copied()
-                .ok_or(SweepError::Operation("child scope census index exceeds bound"))?;
-            let sum = other.sum.get(index).copied()
-                .ok_or(SweepError::Operation("child scope census index exceeds bound"))?;
-            if let Some(value) = self.xor.get_mut(index) { *value ^= xor; }
-            if let Some(value) = self.sum.get_mut(index) { *value = value.wrapping_add(sum); }
+            let xor = other.xor.get(index).copied().ok_or(SweepError::Operation(
+                "child scope census index exceeds bound",
+            ))?;
+            let sum = other.sum.get(index).copied().ok_or(SweepError::Operation(
+                "child scope census index exceeds bound",
+            ))?;
+            if let Some(value) = self.xor.get_mut(index) {
+                *value ^= xor;
+            }
+            if let Some(value) = self.sum.get_mut(index) {
+                *value = value.wrapping_add(sum);
+            }
         }
         Ok(())
     }

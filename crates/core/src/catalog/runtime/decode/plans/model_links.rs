@@ -392,13 +392,16 @@ fn optional_target(
 
 #[cfg(test)]
 mod tests {
+    use super::base_catalog;
     use super::*;
     use crate::{
-        catalog::{Target, runtime::{RelationSource, RuntimeCatalog}},
+        catalog::{
+            Target,
+            runtime::{RelationSource, RuntimeCatalog},
+        },
         inventory::Kind,
         record::FieldId,
     };
-    use super::base_catalog;
     use std::error::Error;
 
     fn named_path(
@@ -440,7 +443,8 @@ mod tests {
         Ok(path)
     }
 
-    fn describe_instances() -> Result<(RuntimeCatalog<'static>, Kind, Vec<FieldId>), Box<dyn Error>> {
+    fn describe_instances() -> Result<(RuntimeCatalog<'static>, Kind, Vec<FieldId>), Box<dyn Error>>
+    {
         let catalog = RuntimeCatalog::from_bytes(base_catalog::base()?)?;
         let plan = catalog
             .lookup("ec2", "DescribeInstances")

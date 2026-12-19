@@ -51,7 +51,10 @@ fn given_two_instance_mappings_when_volume_is_absent_or_siblings_are_joined_then
 
     let sibling_decoy = nested_source(
         &fixture,
-        vec![mapping(Some("vol-other"), None)?, mapping(None, Some("vol-a"))?],
+        vec![
+            mapping(Some("vol-other"), None)?,
+            mapping(None, Some("vol-a"))?,
+        ],
     )?;
     let joined = nested_target("vol-a", fixture.account.clone(), fixture.region.clone())?;
     assert!(fixture.authorize(&sibling_decoy, &joined)?.is_none());
@@ -59,8 +62,7 @@ fn given_two_instance_mappings_when_volume_is_absent_or_siblings_are_joined_then
 }
 
 #[test]
-fn given_malformed_mapping_when_rejected_then_valid_nested_authority_recovers()
--> TestResult {
+fn given_malformed_mapping_when_rejected_then_valid_nested_authority_recovers() -> TestResult {
     let fixture = NestedFixture::new()?;
     let malformed = nested_source(&fixture, vec![Value::Text("not a mapping".into())])?;
     let target = nested_target("vol-a", fixture.account.clone(), fixture.region.clone())?;
@@ -84,27 +86,32 @@ fn given_nested_volume_match_when_target_account_region_kind_or_source_path_diff
 -> TestResult {
     let fixture = NestedFixture::new()?;
     let source = nested_source(&fixture, vec![mapping(Some("vol-a"), None)?])?;
-    let wrong_path_fixture = NestedFixture::with_path(vec![
-        field(3013)?,
-        field(8567)?,
-        field(30012)?,
-    ])?;
-    let wrong_path_source = nested_source(
-        &wrong_path_fixture,
-        vec![mapping(Some("vol-a"), None)?],
-    )?;
+    let wrong_path_fixture =
+        NestedFixture::with_path(vec![field(3013)?, field(8567)?, field(30012)?])?;
+    let wrong_path_source =
+        nested_source(&wrong_path_fixture, vec![mapping(Some("vol-a"), None)?])?;
     let wrong_path_target = nested_target(
         "vol-a",
         wrong_path_fixture.account.clone(),
         wrong_path_fixture.region.clone(),
     )?;
-    assert!(wrong_path_fixture
-        .authorize(&wrong_path_source, &wrong_path_target)?
-        .is_none());
+    assert!(
+        wrong_path_fixture
+            .authorize(&wrong_path_source, &wrong_path_target)?
+            .is_none()
+    );
 
     for target in [
-        nested_target("vol-a", AccountId::parse("210987654321")?, fixture.region.clone())?,
-        nested_target("vol-a", fixture.account.clone(), Region::parse("us-west-2")?)?,
+        nested_target(
+            "vol-a",
+            AccountId::parse("210987654321")?,
+            fixture.region.clone(),
+        )?,
+        nested_target(
+            "vol-a",
+            fixture.account.clone(),
+            Region::parse("us-west-2")?,
+        )?,
         nested_target_kind(
             "vol-a",
             fixture.account.clone(),
@@ -253,4 +260,3 @@ fn nested_target_kind(
     )])))?;
     Ok(Observation::new(key, record, &Exclusions::none(), None)?)
 }
-

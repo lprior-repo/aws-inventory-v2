@@ -460,7 +460,9 @@ fn ec2_instance_volume_attachment_uses_the_exact_nested_output_path() -> TestRes
             && row.target_kinds.primary() == "AWS::EC2::Volume"
             && row.relation == "attached-to"
     });
-    let row = links.next().ok_or("missing EC2 instance volume attachment")?;
+    let row = links
+        .next()
+        .ok_or("missing EC2 instance volume attachment")?;
     assert!(matches!(
         row.source,
         ReviewedRelationSource::SelectedOutput(_)

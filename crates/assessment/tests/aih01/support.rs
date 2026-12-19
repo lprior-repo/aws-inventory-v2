@@ -2,8 +2,8 @@ use inventory_assessment::history::h01::{Completeness, IdentitySchema, Snapshot}
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
     inventory::{
-        AccountId, Edge, Kind, Observation, OperationId, Region, ResourceId, ResourceKey,
-        ScopeKey, ScopeOutcome, ServiceId,
+        AccountId, Edge, Kind, Observation, OperationId, Region, ResourceId, ResourceKey, ScopeKey,
+        ScopeOutcome, ServiceId,
     },
     record::{Exclusions, FieldId, KeyRef, RecordBuilder, ValueRef},
 };
@@ -38,9 +38,7 @@ pub(crate) fn scope() -> Result<ScopeKey, Box<dyn std::error::Error>> {
     scope_with_service("ec2")
 }
 
-pub(crate) fn scope_with_service(
-    service: &str,
-) -> Result<ScopeKey, Box<dyn std::error::Error>> {
+pub(crate) fn scope_with_service(service: &str) -> Result<ScopeKey, Box<dyn std::error::Error>> {
     scope_for_operation(service, "DescribeInstances", "us-east-1")
 }
 

@@ -44,14 +44,21 @@ fn public_dispatch_reports_the_rejected_row_and_publishes_fresh_fee_evidence() {
     );
     kani::cover!(fault == 1, "row recovers from invalid billing timestamp");
     kani::cover!(fault == 2, "row recovers from invalid usage start syntax");
-    kani::cover!(fault == 3 && end_choice == 0, "row recovers after second 60");
+    kani::cover!(
+        fault == 3 && end_choice == 0,
+        "row recovers after second 60"
+    );
     kani::cover!(
         fault == 3 && end_choice == 3 && row_number == 80 && alternate,
         "row 80 recovers after second 63"
     );
 }
 
-fn instant_fee<'a>(row_number: usize, resource: Option<&'a str>, amount: &'a str) -> Cur2ExportRow<'a> {
+fn instant_fee<'a>(
+    row_number: usize,
+    resource: Option<&'a str>,
+    amount: &'a str,
+) -> Cur2ExportRow<'a> {
     const INSTANT: &str = "2026-01-05T12:00:59Z";
     Cur2ExportRow {
         row_number,
@@ -63,7 +70,11 @@ fn instant_fee<'a>(row_number: usize, resource: Option<&'a str>, amount: &'a str
     }
 }
 
-fn reject_input<'a>(row: &mut Cur2ExportRow<'a>, fault: u8, invalid_end: &'a str) -> Cur2AdapterError {
+fn reject_input<'a>(
+    row: &mut Cur2ExportRow<'a>,
+    fault: u8,
+    invalid_end: &'a str,
+) -> Cur2AdapterError {
     let field = match fault {
         0 => {
             row.line_item_type = Some("Usage");

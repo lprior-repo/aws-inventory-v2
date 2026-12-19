@@ -35,7 +35,12 @@ pub(super) fn encode_document(pages: &[&[String]], limit: usize) -> Result<Vec<u
         .try_reserve_exact(object_count.checked_add(1).ok_or(PdfError::TooManyBytes)?)
         .map_err(|_| PdfError::Allocation)?;
     offsets.push(0u64);
-    write_object(&mut output, &mut offsets, 1, b"<< /Type /Catalog /Pages 2 0 R >>")?;
+    write_object(
+        &mut output,
+        &mut offsets,
+        1,
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+    )?;
     write_pages_object(&mut output, &mut offsets, pages.len())?;
     write_object(
         &mut output,
@@ -183,9 +188,7 @@ fn write_object(
     body: &[u8],
 ) -> Result<(), PdfError> {
     let offset = u64::try_from(output.len()).map_err(|_| PdfError::InvalidOffset)?;
-    offsets
-        .try_reserve(1)
-        .map_err(|_| PdfError::Allocation)?;
+    offsets.try_reserve(1).map_err(|_| PdfError::Allocation)?;
     offsets.push(offset);
     output.push(format!("{object_id} 0 obj\n").as_bytes())?;
     output.push(body)?;

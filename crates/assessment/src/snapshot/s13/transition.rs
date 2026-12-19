@@ -47,7 +47,8 @@ pub fn claim_source(
     now_ms: i64,
     lease_ms: i64,
 ) -> Result<Option<super::QualifiedClaim>, SweepError> {
-    let Some(claim) = claim_address(queue, Some(source), caller_selected_scope, now_ms, lease_ms)? else {
+    let Some(claim) = claim_address(queue, Some(source), caller_selected_scope, now_ms, lease_ms)?
+    else {
         return Ok(None);
     };
     let lease = queue
@@ -610,7 +611,12 @@ mod tests {
             let (mut single, single_generation) = claimed_root(64)?;
             let first = availability_seed(unavailable_first)?;
             let retry = availability_seed(!unavailable_first)?;
-            commit_with_children(&mut duplicate, b"r", root_page(generation), vec![first, retry])?;
+            commit_with_children(
+                &mut duplicate,
+                b"r",
+                root_page(generation),
+                vec![first, retry],
+            )?;
             commit_with_children(
                 &mut single,
                 b"r",
@@ -666,7 +672,10 @@ mod tests {
         );
         assert_eq!(queue.logical_bytes(), RETAINED_BYTES);
         assert_eq!(queue.history_len(), 1);
-        assert_eq!(queue.scope(b"c").ok_or(SweepError::Stale)?.token(), Some(b"1".as_slice()));
+        assert_eq!(
+            queue.scope(b"c").ok_or(SweepError::Stale)?.token(),
+            Some(b"1".as_slice())
+        );
         Ok(())
     }
 
@@ -687,7 +696,10 @@ mod tests {
         assert_eq!(child.bindings(), &[1, 2]);
         assert_eq!(child.context(), &[3]);
         assert_eq!(child.token(), Some(b"1".as_slice()));
-        assert_eq!(queue.scope(b"r").ok_or(SweepError::Stale)?.token(), Some(b"n".as_slice()));
+        assert_eq!(
+            queue.scope(b"r").ok_or(SweepError::Stale)?.token(),
+            Some(b"n".as_slice())
+        );
         Ok(())
     }
 
@@ -716,15 +728,29 @@ mod tests {
         assert_eq!(child.bindings(), &[1, 2]);
         assert_eq!(child.context(), &[3]);
         assert_eq!(child.token(), Some(b"1".as_slice()));
-        assert_eq!(queue.scope(b"r").ok_or(SweepError::Stale)?.token(), Some(b"n".as_slice()));
+        assert_eq!(
+            queue.scope(b"r").ok_or(SweepError::Stale)?.token(),
+            Some(b"n".as_slice())
+        );
         Ok(())
     }
 
     fn availability_seed(unavailable: bool) -> Result<Seed, SweepError> {
         let seed = Seed {
             identity: ScopeIdentity::new(b"c".to_vec(), vec![1], Vec::new())?,
-            token: Some(if unavailable { &b"second"[..] } else { &b"first"[..] }.to_vec()),
+            token: Some(
+                if unavailable {
+                    &b"second"[..]
+                } else {
+                    &b"first"[..]
+                }
+                .to_vec(),
+            ),
         };
-        Ok(if unavailable { seed.unavailable() } else { seed })
+        Ok(if unavailable {
+            seed.unavailable()
+        } else {
+            seed
+        })
     }
 }

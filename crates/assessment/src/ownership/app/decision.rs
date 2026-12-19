@@ -138,11 +138,7 @@ verus! {
 
 #[cfg_attr(flux, flux::sig(fn(left_member: bool, right_member: bool, conflict_free: bool) -> bool[left_member && right_member && conflict_free]))]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures matches == (left_member && right_member && conflict_free),))]
-pub fn group_contains_both(
-    left_member: bool,
-    right_member: bool,
-    conflict_free: bool,
-) -> bool {
+pub fn group_contains_both(left_member: bool, right_member: bool, conflict_free: bool) -> bool {
     left_member && right_member && conflict_free
 }
 
@@ -269,4 +265,3 @@ pub fn membership_decision(
         MembershipDecision::Unmatched
     }
 }
-

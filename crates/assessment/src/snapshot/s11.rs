@@ -5,9 +5,9 @@ use super::s09::{ScopeExport, ScopeExportError, read_scopes_in_snapshot};
 use inventory_core::inventory::{
     AccountId, Edge, EdgeSource, Kind, Region, Relation, ResourceId, ResourceKey, ScopeOutcome,
 };
+use inventory_read::StoreError;
 use inventory_read::model::GraphEdge;
 use inventory_read::pg::{Database as PostgresDatabase, Snapshot as PostgresSnapshot};
-use inventory_read::StoreError;
 use std::convert::Infallible;
 
 mod decision;
@@ -269,11 +269,8 @@ impl EdgeFrame {
         rows: impl IntoIterator<Item = Result<(Cursor, Edge), E>>,
     ) -> Result<Self, StreamError<E>> {
         validate_statuses(expected_snapshot_id, source_status, reference_status)?;
-        let mut builder = EdgeFrameBuilder::new(
-            expected_snapshot_id,
-            source_status,
-            reference_status,
-        );
+        let mut builder =
+            EdgeFrameBuilder::new(expected_snapshot_id, source_status, reference_status);
         for row in rows {
             builder.push(row)?;
         }
@@ -529,7 +526,9 @@ impl EdgeFrameBuilder {
                 });
             }
         };
-        self.rows.try_reserve(1).map_err(|_| StreamError::Allocation)?;
+        self.rows
+            .try_reserve(1)
+            .map_err(|_| StreamError::Allocation)?;
         self.admission = admitted.next_state();
         self.rows.push((cursor, edge));
         Ok(())
@@ -676,7 +675,6 @@ fn source_from_code(code: u8) -> Option<EdgeSource> {
     }
 }
 
-
 #[cfg_attr(flux, flux::sig(fn(row_count: usize, remaining: usize) -> bool[row_count <= MAX_EDGE_ROWS && row_count <= remaining / MIN_ROW_BYTES]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
@@ -812,10 +810,7 @@ impl Writer {
             + field.length()@
             + decision::wire_text_bytes(field.text())@,
     ))]
-    fn wire_text_field(
-        &mut self,
-        field: decision::WireTextField<'_>,
-    ) -> Result<(), FrameError> {
+    fn wire_text_field(&mut self, field: decision::WireTextField<'_>) -> Result<(), FrameError> {
         let length = field.length();
         let bytes = decision::wire_text_bytes(field.text());
         self.put(&length)?;
@@ -843,8 +838,8 @@ impl Writer {
         &mut self,
         identity: decision::EdgeWireIdentity<'_>,
     ) -> Result<(), FrameError> {
-        let (fields, source) = decision::encode_edge_frame_fields(identity)
-            .ok_or(FrameError::Limit)?;
+        let (fields, source) =
+            decision::encode_edge_frame_fields(identity).ok_or(FrameError::Limit)?;
         self.wire_text_field(fields[0])?;
         self.wire_text_field(fields[1])?;
         self.wire_text_field(fields[2])?;
@@ -901,10 +896,7 @@ impl<'a> Reader<'a> {
         },
     ))]
     fn u8(&mut self) -> Result<u8, FrameError> {
-        self.take(1)?
-            .first()
-            .copied()
-            .ok_or(FrameError::Malformed)
+        self.take(1)?.first().copied().ok_or(FrameError::Malformed)
     }
 
     fn u32(&mut self) -> Result<u32, FrameError> {
@@ -951,7 +943,10 @@ impl<'a> Reader<'a> {
     }
 
     fn wire_text_field(&mut self) -> Result<decision::WireTextField<'a>, FrameError> {
-        let length = self.take(4)?.try_into().map_err(|_| FrameError::Malformed)?;
+        let length = self
+            .take(4)?
+            .try_into()
+            .map_err(|_| FrameError::Malformed)?;
         let text_length = usize::try_from(decision::u32_from_wire_bytes(length))
             .map_err(|_| FrameError::Limit)?;
         let bytes = self.take(text_length)?;

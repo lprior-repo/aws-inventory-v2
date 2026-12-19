@@ -80,7 +80,8 @@ async fn in_flight_stays_at_the_configured_number_until_the_queue_empties() -> R
 }
 
 #[tokio::test]
-async fn result_waits_for_every_admitted_page_to_acknowledge_completion() -> Result<(), SweepError> {
+async fn result_waits_for_every_admitted_page_to_acknowledge_completion() -> Result<(), SweepError>
+{
     let admitted = RefCell::new(Vec::new());
     let completed = Rc::new(RefCell::new(Vec::new()));
     let (last_tx, last_rx) = tokio::sync::oneshot::channel();
@@ -108,7 +109,9 @@ async fn result_waits_for_every_admitted_page_to_acknowledge_completion() -> Res
                 if page == 1 {
                     last.borrow_mut()
                         .take()
-                        .ok_or(SweepError::Operation("last acknowledgement receiver absent"))?
+                        .ok_or(SweepError::Operation(
+                            "last acknowledgement receiver absent",
+                        ))?
                         .await
                         .map_err(|_| SweepError::Operation("last acknowledgement lost"))?;
                 }

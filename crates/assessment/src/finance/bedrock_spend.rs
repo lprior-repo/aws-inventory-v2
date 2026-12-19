@@ -4,8 +4,8 @@ extern crate flux_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-use crate::finance::cur2_adapter::{Cur2Line, MAX_CUR2_ROWS};
 use crate::finance::cur_line::BillingPeriod;
+use crate::finance::cur2_adapter::{Cur2Line, MAX_CUR2_ROWS};
 use crate::prices::p01::{Currency, DecimalScaled, Money, PriceError};
 use thiserror::Error;
 
@@ -58,11 +58,10 @@ impl<'row, 'data> BedrockModelEvidence<'row, 'data, 'data> {
                 row_number: line.row_number(),
             });
         }
-        let model_id = decision::observed_model_id(line).ok_or(
-            BedrockSpendError::InvalidModelId {
+        let model_id =
+            decision::observed_model_id(line).ok_or(BedrockSpendError::InvalidModelId {
                 row_number: line.row_number(),
-            },
-        )?;
+            })?;
         Ok(Self { line, model_id })
     }
 

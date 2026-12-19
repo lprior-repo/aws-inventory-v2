@@ -1,6 +1,6 @@
 use aws_smithy_runtime_api::client::http::telemetry::ConnectionUsage;
-use serde::{Serialize, Serializer};
 use http::Version;
+use serde::{Serialize, Serializer};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -250,7 +250,6 @@ impl SocketTelemetry {
             idle_gap_reconnects: self.idle_gap_reconnects.load(Ordering::Relaxed),
         }
     }
-
 }
 
 impl SharedStatistics {
@@ -259,9 +258,10 @@ impl SharedStatistics {
             Ok(scopes) => scopes,
             Err(poisoned) => poisoned.into_inner(),
         };
-        if let Some(scope) = scopes.iter().find(|scope| {
-            scope.service.as_ref() == service && scope.region.as_ref() == region
-        }) {
+        if let Some(scope) = scopes
+            .iter()
+            .find(|scope| scope.service.as_ref() == service && scope.region.as_ref() == region)
+        {
             return Arc::clone(scope);
         }
         let scope = Arc::new(TransportMetricScope {
@@ -455,29 +455,31 @@ impl SharedStatistics {
             Err(poisoned) => poisoned.into_inner(),
         };
         let mut summaries = Vec::with_capacity(endpoint_phases.len().saturating_mul(3));
-        endpoint_phases.iter().for_each(|((service, region), totals)| {
-            [
-                ("dns", &totals.dns),
-                ("tcp", &totals.tcp),
-                ("tls", &totals.tls),
-            ]
-            .into_iter()
-            .for_each(|(phase, histogram)| {
-                let summary = histogram.summary();
-                if summary.samples != 0 {
-                    summaries.push(EndpointPhaseHistogram {
-                        service: service.to_string().into_boxed_str(),
-                        region: region.to_string().into_boxed_str(),
-                        phase: phase.to_owned(),
-                        samples: summary.samples,
-                        p50_ns: summary.p50_ns,
-                        p99_ns: summary.p99_ns,
-                        max_ns: summary.max_ns,
-                        buckets: histogram.bucket_counts(),
-                    });
-                }
+        endpoint_phases
+            .iter()
+            .for_each(|((service, region), totals)| {
+                [
+                    ("dns", &totals.dns),
+                    ("tcp", &totals.tcp),
+                    ("tls", &totals.tls),
+                ]
+                .into_iter()
+                .for_each(|(phase, histogram)| {
+                    let summary = histogram.summary();
+                    if summary.samples != 0 {
+                        summaries.push(EndpointPhaseHistogram {
+                            service: service.to_string().into_boxed_str(),
+                            region: region.to_string().into_boxed_str(),
+                            phase: phase.to_owned(),
+                            samples: summary.samples,
+                            p50_ns: summary.p50_ns,
+                            p99_ns: summary.p99_ns,
+                            max_ns: summary.max_ns,
+                            buckets: histogram.bucket_counts(),
+                        });
+                    }
+                });
             });
-        });
         summaries.sort_unstable_by(|left, right| {
             left.service
                 .cmp(&right.service)
@@ -548,11 +550,9 @@ mod tests {
             return Err(std::io::Error::other("equivalent scopes were not interned").into());
         }
         let other = statistics.metric_scope("ec2", "us-west-2");
-        for (scope, dns_ns, tcp_ns, tls_ns) in [
-            (&first, 2, 4, 8),
-            (&first, 4, 8, 16),
-            (&other, 32, 64, 128),
-        ] {
+        for (scope, dns_ns, tcp_ns, tls_ns) in
+            [(&first, 2, 4, 8), (&first, 4, 8, 16), (&other, 32, 64, 128)]
+        {
             statistics.record_connection(
                 "service-host.example",
                 tls_ns,
@@ -566,7 +566,9 @@ mod tests {
         }
         let phases = statistics.snapshot().endpoint_phase_histograms;
         if phases.len() != 6 {
-            return Err(std::io::Error::other("scoped phase histograms were merged or omitted").into());
+            return Err(
+                std::io::Error::other("scoped phase histograms were merged or omitted").into(),
+            );
         }
         for (service, region, phase, samples) in [
             ("ec2", "us-west-2", "dns", 1),

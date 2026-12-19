@@ -1,6 +1,6 @@
 use super::*;
-use inventory_core::inventory::{AccountId, OperationId, Region, ServiceId};
 use crate::inventory::SweepPlan;
+use inventory_core::inventory::{AccountId, OperationId, Region, ServiceId};
 
 #[cfg(test)]
 mod tests;
@@ -315,23 +315,20 @@ pub(in crate::inventory::postgres) async fn load_full_sweep_plan_authority(
     if mode != "full" {
         return Ok(None);
     }
-    let expected_catalog: Vec<u8> = sqlx::query_scalar(
-        "SELECT catalog_digest FROM inventory.sweep_plans WHERE sweep_id=$1",
-    )
-    .bind(sweep.as_str())
-    .fetch_one(&mut **tx)
-    .await?;
-    let current_catalog: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT value FROM inventory.metadata WHERE key='catalog_digest'",
-    )
-    .fetch_optional(&mut **tx)
-    .await?;
+    let expected_catalog: Vec<u8> =
+        sqlx::query_scalar("SELECT catalog_digest FROM inventory.sweep_plans WHERE sweep_id=$1")
+            .bind(sweep.as_str())
+            .fetch_one(&mut **tx)
+            .await?;
+    let current_catalog: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT value FROM inventory.metadata WHERE key='catalog_digest'")
+            .fetch_optional(&mut **tx)
+            .await?;
     if current_catalog.as_deref() != Some(expected_catalog.as_slice()) {
         return Ok(None);
     }
     Ok(Some(fingerprint))
 }
-
 
 pub async fn load_work_scope_lineage(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -376,7 +373,6 @@ struct PersistedPlan {
     planned_count: usize,
 }
 
-
 async fn persisted_plan_header(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     sweep: &SweepId,
@@ -384,7 +380,8 @@ async fn persisted_plan_header(
     let Some(row) = sqlx::query(PLAN_HEADER_SQL)
         .bind(sweep.as_str())
         .fetch_optional(&mut **tx)
-        .await? else {
+        .await?
+    else {
         return Ok(None);
     };
     let Some(plan) = decode_plan_header(row)? else {
@@ -393,13 +390,12 @@ async fn persisted_plan_header(
     let Some(scopes) = read_plan_scope_keys(tx, sweep, &plan).await? else {
         return Ok(None);
     };
-    let expected = crate::inventory::sweep_plan_fingerprint(
-        crate::inventory::SweepPlanFingerprintInput {
+    let expected =
+        crate::inventory::sweep_plan_fingerprint(crate::inventory::SweepPlanFingerprintInput {
             selection: &plan.selection,
             catalog_digest: &plan.catalog_digest,
             encoded_scopes: &scopes,
-        },
-    );
+        });
     if !matches!(expected, Ok(value) if value == plan.fingerprint) {
         return Ok(None);
     }
@@ -419,15 +415,18 @@ fn decode_plan_header(row: sqlx::postgres::PgRow) -> Result<Option<PersistedPlan
     let version: i16 = sqlx::Row::try_get(&row, "plan_version")?;
     let complete: bool = sqlx::Row::try_get(&row, "plan_complete")?;
     let count = usize::try_from(sqlx::Row::try_get::<i64, _>(&row, "planned_count")?).ok();
-    if !complete || version != crate::inventory::SWEEP_PLAN_VERSION
+    if !complete
+        || version != crate::inventory::SWEEP_PLAN_VERSION
         || count.is_none_or(|count| count > crate::inventory::MAX_SWEEP_PLAN_SCOPES)
-        || fingerprint.len() != 32 || digest.len() != 32
+        || fingerprint.len() != 32
+        || digest.len() != 32
     {
         return Ok(None);
     }
-    let (Some(selection_mode), Some(partition)) =
-        (parse_selection_mode(&mode).ok(), parse_partition(&partition_text).ok())
-    else {
+    let (Some(selection_mode), Some(partition)) = (
+        parse_selection_mode(&mode).ok(),
+        parse_partition(&partition_text).ok(),
+    ) else {
         return Ok(None);
     };
     let Some(arrays) = read_plan_dimensions(&row)? else {
@@ -439,17 +438,23 @@ fn decode_plan_header(row: sqlx::postgres::PgRow) -> Result<Option<PersistedPlan
         return Ok(None);
     };
     Ok(Some(PersistedPlan {
-        fingerprint: fingerprint.try_into().map_err(|_| StoreError::Invalid("invalid sweep plan fingerprint"))?,
+        fingerprint: fingerprint
+            .try_into()
+            .map_err(|_| StoreError::Invalid("invalid sweep plan fingerprint"))?,
         mode,
         selection,
-        catalog_digest: digest.try_into().map_err(|_| StoreError::Invalid("invalid sweep plan catalog digest"))?,
+        catalog_digest: digest
+            .try_into()
+            .map_err(|_| StoreError::Invalid("invalid sweep plan catalog digest"))?,
         account,
         planned_count: count.ok_or(StoreError::Invalid("invalid sweep plan count"))?,
     }))
 }
 
 fn strictly_increasing<T: Ord>(values: &[T]) -> bool {
-    values.windows(2).all(|pair| matches!(pair, [left, right] if left < right))
+    values
+        .windows(2)
+        .all(|pair| matches!(pair, [left, right] if left < right))
 }
 
 fn decode_plan_dimensions(
@@ -463,7 +468,8 @@ fn decode_plan_dimensions(
     let selected_regions = parse_ids(arrays.1, Region::parse).ok()?;
     let selected_services = parse_ids(arrays.2, ServiceId::parse).ok()?;
     let selected_operations = parse_ids(arrays.3, OperationId::parse).ok()?;
-    if selected_accounts.len() != 1 || selected_accounts.first() != Some(&account)
+    if selected_accounts.len() != 1
+        || selected_accounts.first() != Some(&account)
         || !strictly_increasing(&selected_regions)
         || !strictly_increasing(&selected_services)
         || !strictly_increasing(&selected_operations)
@@ -477,7 +483,8 @@ fn decode_plan_dimensions(
         selected_regions,
         selected_services,
         selected_operations,
-    ).ok()?;
+    )
+    .ok()?;
     Some((account, selection))
 }
 
@@ -515,11 +522,17 @@ fn parse_partition(value: &str) -> Result<crate::inventory::SweepPartition, Stor
     }
 }
 
-fn parse_id<T>(parse: impl Fn(&str) -> Result<T, inventory_core::inventory::InventoryError>, value: &str) -> Result<T, StoreError> {
+fn parse_id<T>(
+    parse: impl Fn(&str) -> Result<T, inventory_core::inventory::InventoryError>,
+    value: &str,
+) -> Result<T, StoreError> {
     parse(value).map_err(StoreError::from)
 }
 
-fn parse_ids<T>(values: Vec<String>, parse: impl Fn(&str) -> Result<T, inventory_core::inventory::InventoryError>) -> Result<Vec<T>, StoreError> {
+fn parse_ids<T>(
+    values: Vec<String>,
+    parse: impl Fn(&str) -> Result<T, inventory_core::inventory::InventoryError>,
+) -> Result<Vec<T>, StoreError> {
     values.iter().map(|value| parse_id(&parse, value)).collect()
 }
 
@@ -529,10 +542,13 @@ async fn read_plan_scope_keys(
     plan: &PersistedPlan,
 ) -> Result<Option<Vec<Vec<u8>>>, StoreError> {
     use futures_util::TryStreamExt;
-    let limit = plan.planned_count.checked_add(1)
+    let limit = plan
+        .planned_count
+        .checked_add(1)
         .ok_or(StoreError::Invalid("sweep plan exceeds bounds"))?;
     let mut scopes = Vec::new();
-    scopes.try_reserve_exact(plan.planned_count)
+    scopes
+        .try_reserve_exact(plan.planned_count)
         .map_err(|_| StoreError::Invalid("sweep plan exceeds bounds"))?;
     let mut stream = sqlx::query_scalar::<_, Vec<u8>>(
         "SELECT scope_key FROM inventory.sweep_plan_scopes WHERE sweep_id=$1 ORDER BY scope_key LIMIT $2",
@@ -545,7 +561,8 @@ async fn read_plan_scope_keys(
         if scopes.len() >= plan.planned_count || key.len() > 16_384 {
             return Ok(None);
         }
-        total = total.checked_add(key.len())
+        total = total
+            .checked_add(key.len())
             .filter(|bytes| *bytes <= crate::inventory::MAX_SWEEP_PLAN_BYTES)
             .ok_or(StoreError::Invalid("sweep plan exceeds byte bound"))?;
         let Ok(decoded) = super::super::decode_scope_key(&key) else {

@@ -153,7 +153,10 @@ fn validated_complete_region_is_clear_without_clearing_unobserved_region() {
     };
     assert_eq!(first.len(), 2);
     assert_eq!(first[0].region, &region("us-east-1"));
-    assert_eq!(first[0].status, HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::Unobserved));
+    assert_eq!(
+        first[0].status,
+        HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::Unobserved)
+    );
     assert_eq!(first[1].region, &region("us-west-2"));
     assert_eq!(first[1].status, HealthCoverageStatus::NoEventsObserved);
 
@@ -260,7 +263,9 @@ fn missing_operation_evidence_remains_unobserved() {
         result[0].status,
         HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::Unobserved),
     );
-    kani::cover!(result[0].status == HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::Unobserved));
+    kani::cover!(
+        result[0].status == HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::Unobserved)
+    );
 }
 
 #[kani::proof]
@@ -299,25 +304,23 @@ fn every_non_complete_snapshot_scope_remains_unknown() {
         3 => ScopeOutcome::Failed,
         _ => ScopeOutcome::Unobserved,
     };
-    let snapshot = snapshot(
-        &["us-west-2"],
-        &[("us-west-2", outcome)],
-        1_000,
-        2_000,
-    );
+    let snapshot = snapshot(&["us-west-2"], &[("us-west-2", outcome)], 1_000, 2_000);
     let result = match classify(&snapshot, &[]) {
         Ok(result) => result,
         Err(_) => kani::assert(false, "bounded snapshot coverage is accepted"),
     };
     assert_eq!(result.len(), 1);
-    assert_eq!(result[0].status, HealthCoverageStatus::Unknown(match outcome {
-        ScopeOutcome::Partial => HealthCoverageUnknownReason::Partial,
-        ScopeOutcome::Inaccessible => HealthCoverageUnknownReason::Inaccessible,
-        ScopeOutcome::Unsupported => HealthCoverageUnknownReason::Unsupported,
-        ScopeOutcome::Failed => HealthCoverageUnknownReason::Failed,
-        ScopeOutcome::Unobserved => HealthCoverageUnknownReason::Unobserved,
-        ScopeOutcome::Complete => kani::assert(false, "selected outcome is incomplete"),
-    }));
+    assert_eq!(
+        result[0].status,
+        HealthCoverageStatus::Unknown(match outcome {
+            ScopeOutcome::Partial => HealthCoverageUnknownReason::Partial,
+            ScopeOutcome::Inaccessible => HealthCoverageUnknownReason::Inaccessible,
+            ScopeOutcome::Unsupported => HealthCoverageUnknownReason::Unsupported,
+            ScopeOutcome::Failed => HealthCoverageUnknownReason::Failed,
+            ScopeOutcome::Unobserved => HealthCoverageUnknownReason::Unobserved,
+            ScopeOutcome::Complete => kani::assert(false, "selected outcome is incomplete"),
+        })
+    );
     kani::cover!(selector == 0);
     kani::cover!(selector == 1);
     kani::cover!(selector == 2);

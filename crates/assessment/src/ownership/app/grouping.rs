@@ -5,11 +5,11 @@ use self::rejections::{candidate_conflict, candidate_conflict_at_rank};
 use super::decision;
 use super::{
     AppError, ApplicationCandidateRef, ApplicationEvidenceGap, ApplicationEvidenceSource,
-    ApplicationGroupingOutcome, ApplicationMembershipInput,
-    ApplicationMember, ApplicationProvenance, ApplicationRejection, ApprovedMapping,
-    CatalogCoverage, EvidenceCoverage, EnvironmentId, MAX_APPLICATION_EVIDENCE_ITEMS,
-    MAX_APPLICATION_INPUTS, MAX_APPLICATIONS_PER_WORKLOAD,
-    MAX_SOURCE_REF_BYTES, ServiceCatalogRef, ServiceId, StackRelationship,
+    ApplicationGroupingOutcome, ApplicationMember, ApplicationMembershipInput,
+    ApplicationProvenance, ApplicationRejection, ApprovedMapping, CatalogCoverage, EnvironmentId,
+    EvidenceCoverage, MAX_APPLICATION_EVIDENCE_ITEMS, MAX_APPLICATION_INPUTS,
+    MAX_APPLICATIONS_PER_WORKLOAD, MAX_SOURCE_REF_BYTES, ServiceCatalogRef, ServiceId,
+    StackRelationship,
 };
 use crate::ownership::u01::{OwnershipPolicy, OwnershipStrategy};
 use inventory_core::inventory::ResourceKey;
@@ -57,12 +57,12 @@ impl GroupAccumulator {
             .retain(|(member_resource, _)| member_resource != resource);
     }
 
-    fn add(
-        &mut self,
-        member: ApplicationMember,
-        candidate: &Candidate,
-    ) -> Result<(), AppError> {
-        if self.members.iter().any(|existing| existing.resource == member.resource) {
+    fn add(&mut self, member: ApplicationMember, candidate: &Candidate) -> Result<(), AppError> {
+        if self
+            .members
+            .iter()
+            .any(|existing| existing.resource == member.resource)
+        {
             return Err(AppError::DuplicateMember);
         }
         let resource = member.resource.clone();
@@ -72,26 +72,24 @@ impl GroupAccumulator {
     }
 }
 
-
 fn insert_unique(
     provenance: &mut Vec<(ResourceKey, ApplicationProvenance)>,
     resource: ResourceKey,
     candidate: ApplicationProvenance,
 ) {
-    if !provenance
-        .iter()
-        .any(|(existing_resource, existing)| existing_resource == &resource && existing == &candidate)
-    {
+    if !provenance.iter().any(|(existing_resource, existing)| {
+        existing_resource == &resource && existing == &candidate
+    }) {
         provenance.push((resource, candidate));
     }
 }
 
- type ServiceEnvironment = (ServiceId, Option<EnvironmentId>);
- type SeenServiceMembers = Vec<(Candidate, Vec<ApplicationCandidateRef>, ResourceKey)>;
+type ServiceEnvironment = (ServiceId, Option<EnvironmentId>);
+type SeenServiceMembers = Vec<(Candidate, Vec<ApplicationCandidateRef>, ResourceKey)>;
 type SeenServiceApps = BTreeMap<ServiceEnvironment, SeenServiceMembers>;
 type ConflictingServiceCandidates = BTreeMap<ServiceEnvironment, BTreeSet<ApplicationCandidateRef>>;
 type ConflictingServiceResources = BTreeMap<ServiceEnvironment, BTreeSet<ResourceKey>>;
- 
+
 struct CatalogCandidates<'a> {
     rejected: &'a mut Vec<ApplicationRejection>,
     seen_conflicts: &'a mut BTreeSet<ServiceEnvironment>,
@@ -142,8 +140,16 @@ fn append_service_conflict_rejections(
         rejected.push(ApplicationRejection::ConflictingServiceMembership {
             service_id: service_environment.0.clone(),
             environment_id: service_environment.1.clone(),
-            resources: resources.iter().cloned().collect::<Vec<_>>().into_boxed_slice(),
-            candidates: references.iter().cloned().collect::<Vec<_>>().into_boxed_slice(),
+            resources: resources
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+            candidates: references
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
         });
     }
 }
@@ -158,11 +164,13 @@ fn select_for_input(
 ) -> Result<(Option<usize>, Vec<Candidate>), AppError> {
     let rejection_start = rejected.len();
     let mut candidates = collect_candidates(input, catalog, mappings, stacks, policy, rejected)?;
-    let catalog_conflict = rejected.iter().skip(rejection_start).any(|rejection| matches!(
-        rejection,
-        ApplicationRejection::ConflictingCatalogDeclaration { resource, .. }
-            if resource == &input.resource
-    ));
+    let catalog_conflict = rejected.iter().skip(rejection_start).any(|rejection| {
+        matches!(
+            rejection,
+            ApplicationRejection::ConflictingCatalogDeclaration { resource, .. }
+                if resource == &input.resource
+        )
+    });
     let catalog_conflict_rank = rank_for(policy, OwnershipStrategy::Application)?;
     if catalog_conflict
         && !candidates
@@ -231,15 +239,12 @@ impl GroupingState {
     ) -> Result<(), AppError> {
         collect_input_gaps(input, catalog.coverage, &mut self.evidence_gaps);
         let rejection_start = self.rejected.len();
-        let (selected_index, candidates) = select_for_input(
-            input,
-            catalog,
-            mappings,
-            stacks,
-            policy,
-            &mut self.rejected,
-        )?;
-        let rejections = self.rejected.get(rejection_start..).ok_or(AppError::InvalidPolicy)?;
+        let (selected_index, candidates) =
+            select_for_input(input, catalog, mappings, stacks, policy, &mut self.rejected)?;
+        let rejections = self
+            .rejected
+            .get(rejection_start..)
+            .ok_or(AppError::InvalidPolicy)?;
         track_candidate_applications(&mut self.applications, &candidates, rejections)?;
         if self.record_selection(input, selected_index, &candidates, catalog, policy)? {
             return Ok(());
@@ -282,9 +287,9 @@ impl GroupingState {
             | ApplicationRejection::ConflictingMembershipCandidates { resource, .. } => {
                 resource == &input.resource
             }
-            ApplicationRejection::ConflictingServiceMembership { resources, .. } => {
-                resources.iter().any(|candidate| candidate == &input.resource)
-            }
+            ApplicationRejection::ConflictingServiceMembership { resources, .. } => resources
+                .iter()
+                .any(|candidate| candidate == &input.resource),
             _ => false,
         });
         if has_conflict {
@@ -303,18 +308,16 @@ impl GroupingState {
             self.accumulate_service_conflict(input, selected, candidates, &service_environment)?;
             return Ok(());
         }
-        let conflicts = self.seen_service_apps.get(&service_environment).is_some_and(|members| {
-            members
-                .iter()
-                .any(|(previous, _, _)| previous.application_id != selected.application_id)
-        });
+        let conflicts = self
+            .seen_service_apps
+            .get(&service_environment)
+            .is_some_and(|members| {
+                members
+                    .iter()
+                    .any(|(previous, _, _)| previous.application_id != selected.application_id)
+            });
         if conflicts {
-            self.invalidate_service_group(
-                input,
-                selected,
-                candidates,
-                &service_environment,
-            )?;
+            self.invalidate_service_group(input, selected, candidates, &service_environment)?;
             return Ok(());
         }
         self.seen_service_apps
@@ -335,7 +338,8 @@ impl GroupingState {
         candidates: &[Candidate],
         service_environment: &ServiceEnvironment,
     ) -> Result<(), AppError> {
-        self.conflicting_service_keys.insert(service_environment.clone());
+        self.conflicting_service_keys
+            .insert(service_environment.clone());
         self.accumulate_service_conflict(input, selected, candidates, service_environment)
     }
 
@@ -349,13 +353,21 @@ impl GroupingState {
         let Some(members) = self.seen_service_apps.get_mut(service_environment) else {
             return Ok(());
         };
-        let is_new_resource = !members.iter().any(|(_, _, resource)| resource == &input.resource);
+        let is_new_resource = !members
+            .iter()
+            .any(|(_, _, resource)| resource == &input.resource);
         let member_candidates: Vec<ApplicationCandidateRef> =
             candidates.iter().map(Candidate::reference).collect();
         if is_new_resource {
-            members.push((selected.clone(), member_candidates.clone(), input.resource.clone()));
+            members.push((
+                selected.clone(),
+                member_candidates.clone(),
+                input.resource.clone(),
+            ));
         }
-        let is_first_conflict = !self.conflicting_service_candidates.contains_key(service_environment);
+        let is_first_conflict = !self
+            .conflicting_service_candidates
+            .contains_key(service_environment);
         let references = self
             .conflicting_service_candidates
             .entry(service_environment.clone())
@@ -460,7 +472,10 @@ pub fn group_applications(
 
 fn validate_unique_resources(inputs: &[ApplicationMembershipInput]) -> Result<(), AppError> {
     let mut seen_resources = BTreeSet::new();
-    if inputs.iter().any(|input| !seen_resources.insert(input.resource.clone())) {
+    if inputs
+        .iter()
+        .any(|input| !seen_resources.insert(input.resource.clone()))
+    {
         Err(AppError::DuplicateMember)
     } else {
         Ok(())
@@ -479,7 +494,10 @@ fn remove_member(
     if let Some(group) = groups.get_mut(&key) {
         group.remove(resource);
     }
-    if groups.get(&key).is_some_and(|group| group.members.is_empty()) {
+    if groups
+        .get(&key)
+        .is_some_and(|group| group.members.is_empty())
+    {
         groups.remove(&key);
     }
 }
@@ -621,8 +639,7 @@ fn catalog_candidates_for_entry(
         return Ok(());
     }
     let declarations = catalog.entries.iter().filter(|declared| {
-        declared.service_id == entry.service_id
-            && declared.environment_id == entry.environment_id
+        declared.service_id == entry.service_id && declared.environment_id == entry.environment_id
     });
     let has_competing_declaration = catalog.entries.iter().any(|declared| {
         declared.service_id == entry.service_id
@@ -632,10 +649,12 @@ fn catalog_candidates_for_entry(
     if has_competing_declaration {
         let key = (entry.service_id.clone(), entry.environment_id.clone());
         if state.seen_conflicts.insert(key) {
-            state.rejected.push(ApplicationRejection::ConflictingCatalogDeclaration {
-                resource: input.resource.clone(),
-                candidates: catalog_conflict_refs(input, catalog, entry).into_boxed_slice(),
-            });
+            state
+                .rejected
+                .push(ApplicationRejection::ConflictingCatalogDeclaration {
+                    resource: input.resource.clone(),
+                    candidates: catalog_conflict_refs(input, catalog, entry).into_boxed_slice(),
+                });
         }
         return Ok(());
     }
@@ -684,8 +703,7 @@ fn catalog_conflict_refs(
 ) -> Vec<ApplicationCandidateRef> {
     let mut references = catalog_candidate_refs(catalog, target);
     for entry in input.catalog_entries.iter().filter(|entry| {
-        entry.service_id == target.service_id
-            && entry.environment_id == target.environment_id
+        entry.service_id == target.service_id && entry.environment_id == target.environment_id
     }) {
         let reference = ApplicationCandidateRef {
             application_id: entry.application_id.clone(),
@@ -776,11 +794,13 @@ fn collect_stack_candidates(
             decision::stack_authorized(
                 relation.relation.as_str() == "ApplicationMember",
                 true,
-                stack.resources.iter().any(|resource| resource == &input.resource),
+                stack
+                    .resources
+                    .iter()
+                    .any(|resource| resource == &input.resource),
                 !stack.source_ref.as_str().is_empty()
                     && stack.source_ref.as_str().len() <= MAX_SOURCE_REF_BYTES,
-            )
-                && stack.stack_id == relation.stack_id
+            ) && stack.stack_id == relation.stack_id
                 && stack.application_id == relation.application_id
                 && stack.service_id == relation.service_id
                 && stack.environment_id == relation.environment_id
@@ -809,7 +829,6 @@ fn collect_stack_candidates(
     }
     Ok(())
 }
-
 
 fn rank_for(policy: &OwnershipPolicy, strategy: OwnershipStrategy) -> Result<u8, AppError> {
     policy
@@ -906,5 +925,3 @@ fn lower_candidate_conflicts(candidates: &[Candidate], selected: &Candidate) -> 
         .skip(1)
         .any(|candidate| !same_application_group(candidate, selected))
 }
-
-

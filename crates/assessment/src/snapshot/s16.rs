@@ -9,11 +9,7 @@ use inventory_core::{
         RecordError, Value, ValueRef,
     },
 };
-use std::{
-    cmp::Ordering,
-    collections::BTreeMap,
-    sync::Arc,
-};
+use std::{cmp::Ordering, collections::BTreeMap, sync::Arc};
 
 pub const MAX_FACETS: usize = 256;
 pub const MAX_SOURCE_KEY_BYTES: usize = 4096;
@@ -463,9 +459,7 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
     for source in &sources {
         excluded_fields.extend(source.exclusions.keys().cloned());
         excluded_map_keys.extend(source.map_key_exclusions.keys().cloned());
-        if let (Some(source_name), Some(precedence)) =
-            (&source.name, source.name_precedence)
-        {
+        if let (Some(source_name), Some(precedence)) = (&source.name, source.name_precedence) {
             let key = source.provenance.source_key.as_ref();
             if name.is_none_or(|(rank, previous, _)| (precedence, key) > (rank, previous)) {
                 name = Some((precedence, key, source_name));
@@ -481,10 +475,14 @@ pub fn merge_facets(facets: &[RecordFacet<'_>]) -> Result<MergedRecord, MergeErr
     field_owners
         .try_reserve_exact(owners.len())
         .map_err(|_| MergeError::ValueLimit)?;
-    field_owners.extend(owners.into_iter().map(|(path, provenance)| FacetFieldOwner {
-        path: path.into_boxed_slice(),
-        provenance,
-    }));
+    field_owners.extend(
+        owners
+            .into_iter()
+            .map(|(path, provenance)| FacetFieldOwner {
+                path: path.into_boxed_slice(),
+                provenance,
+            }),
+    );
     provenance.sort_unstable();
     provenance.dedup();
     let observation =
@@ -585,16 +583,14 @@ fn map_key_exclusion_overruled(
 fn complete_grant_covers_field(facet: &RecordFacet<'_>, path: &[FieldId]) -> bool {
     facet.grant.fields.iter().any(|grant| {
         grant.len() <= path.len()
-            && grant.iter().zip(path).all(|(key, field)| {
-                matches!(key, Key::Field(grant_field) if grant_field == field)
-            })
+            && grant
+                .iter()
+                .zip(path)
+                .all(|(key, field)| matches!(key, Key::Field(grant_field) if grant_field == field))
     })
 }
 
-fn complete_grant_covers_map_key(
-    facet: &RecordFacet<'_>,
-    exclusion: &MapKeyExclusion,
-) -> bool {
+fn complete_grant_covers_map_key(facet: &RecordFacet<'_>, exclusion: &MapKeyExclusion) -> bool {
     facet.grant.fields.iter().any(|grant| {
         grant.len() <= exclusion.path().len().saturating_add(1)
             && grant.iter().enumerate().all(|(index, key)| {
@@ -609,23 +605,27 @@ fn complete_grant_covers_map_key(
 
 fn fully_observes_field_path(facet: &RecordFacet<'_>, path: &[FieldId]) -> bool {
     let exclusions = facet.observation.hash_exclusions();
-    exclusions.paths().iter().all(|excluded| {
-        !path.starts_with(excluded.as_ref()) && !excluded.starts_with(path)
-    }) && exclusions
-        .map_keys()
+    exclusions
+        .paths()
         .iter()
-        .all(|excluded| !excluded.path().starts_with(path))
+        .all(|excluded| !path.starts_with(excluded.as_ref()) && !excluded.starts_with(path))
+        && exclusions
+            .map_keys()
+            .iter()
+            .all(|excluded| !excluded.path().starts_with(path))
 }
 
 fn fully_observes_map_key(facet: &RecordFacet<'_>, exclusion: &MapKeyExclusion) -> bool {
     let path = exclusion.path();
     let exclusions = facet.observation.hash_exclusions();
-    exclusions.paths().iter().all(|excluded| {
-        !path.starts_with(excluded.as_ref()) && !excluded.starts_with(path)
-    }) && exclusions.map_keys().iter().all(|excluded| {
-        !excluded.path().starts_with(path)
-            || (excluded.path() == path && excluded.key() != exclusion.key())
-    })
+    exclusions
+        .paths()
+        .iter()
+        .all(|excluded| !path.starts_with(excluded.as_ref()) && !excluded.starts_with(path))
+        && exclusions.map_keys().iter().all(|excluded| {
+            !excluded.path().starts_with(path)
+                || (excluded.path() == path && excluded.key() != exclusion.key())
+        })
 }
 
 fn record_field_value<'a>(
@@ -867,7 +867,6 @@ fn observations_equivalent(left: &Observation, right: &Observation) -> bool {
         && exclusions_equivalent(left.hash_exclusions(), right.hash_exclusions())
 }
 
-
 fn clone_path(path: &[Key]) -> Result<Path, MergeError> {
     let mut cloned = Vec::new();
     cloned
@@ -999,9 +998,7 @@ fn add_path_components(current: usize, additional: usize) -> Result<usize, Merge
 
 fn record_resource_counts(record: &Record) -> Result<(usize, usize, usize), MergeError> {
     let mut pending = Vec::new();
-    pending
-        .try_reserve(1)
-        .map_err(|_| MergeError::ValueLimit)?;
+    pending.try_reserve(1).map_err(|_| MergeError::ValueLimit)?;
     pending.push((ValueRef::Map(record.root()), 0usize, 0usize, true));
     let mut values = 0usize;
     let mut path_components = 0usize;

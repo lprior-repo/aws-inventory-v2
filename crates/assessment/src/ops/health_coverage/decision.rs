@@ -29,7 +29,11 @@ pub(super) fn inputs_within_limits(
     }
     let Some(target_count) = events.iter().try_fold(0usize, |count, event| {
         count
-            .checked_add(event.affected_resources().map_or(0, |resources| resources.len()))
+            .checked_add(
+                event
+                    .affected_resources()
+                    .map_or(0, |resources| resources.len()),
+            )
             .filter(|count| *count <= MAX_HEALTH_BATCH_TARGETS)
     }) else {
         return false;
@@ -83,12 +87,7 @@ pub(super) enum EventRelation {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (start <= end && event_start <= event_end && event_start <= end && start <= event_end),
 ))]
-pub(super) fn intervals_overlap(
-    start: i64,
-    end: i64,
-    event_start: i64,
-    event_end: i64,
-) -> bool {
+pub(super) fn intervals_overlap(start: i64, end: i64, event_start: i64, event_end: i64) -> bool {
     start <= end && event_start <= event_end && event_start <= end && start <= event_end
 }
 
@@ -101,9 +100,11 @@ pub(super) fn event_relation(
 ) -> EventRelation {
     let target_matches = match event.affected_resources() {
         None | Some([]) => None,
-        Some(resources) => Some(resources.iter().any(|resource| {
-            &resource.account == account && &resource.region == region
-        })),
+        Some(resources) => Some(
+            resources
+                .iter()
+                .any(|resource| &resource.account == account && &resource.region == region),
+        ),
     };
     let arn_region = event.event_arn().split(':').nth(3).unwrap_or_default();
     let arn_matches_event_region = match event.region() {
@@ -128,9 +129,7 @@ pub(super) fn event_relation(
         return EventRelation::Outside;
     }
     match event.end().map(|instant| instant.value()) {
-        Some(event_end)
-            if !intervals_overlap(start, end, event_start, event_end) =>
-        {
+        Some(event_end) if !intervals_overlap(start, end, event_start, event_end) => {
             EventRelation::Outside
         }
         Some(_) if region_conflict => EventRelation::Unknown,
@@ -156,7 +155,13 @@ pub(super) fn classify_event_listing_scope(
     if is_event_listing_operation {
         classify_scope(scope, events)
     } else {
-        coverage_status(scope.outcome, false, scope.start.value() <= scope.end.value(), false, false)
+        coverage_status(
+            scope.outcome,
+            false,
+            scope.start.value() <= scope.end.value(),
+            false,
+            false,
+        )
     }
 }
 
@@ -252,9 +257,7 @@ pub(super) fn coverage_status(
             if !listing {
                 HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::Unsupported)
             } else if event_scope_unknown {
-                HealthCoverageStatus::Unknown(
-                    HealthCoverageUnknownReason::UnscopedScheduledChange,
-                )
+                HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::UnscopedScheduledChange)
             } else if event_observed {
                 HealthCoverageStatus::EventsObserved
             } else {
@@ -270,12 +273,9 @@ pub(super) fn coverage_status(
         ScopeOutcome::Unsupported => {
             HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::Unsupported)
         }
-        ScopeOutcome::Failed => {
-            HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::Failed)
-        }
+        ScopeOutcome::Failed => HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::Failed),
         ScopeOutcome::Unobserved => {
             HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::Unobserved)
         }
     }
 }
-

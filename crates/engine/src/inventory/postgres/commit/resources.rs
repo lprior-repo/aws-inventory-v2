@@ -84,7 +84,9 @@ pub(super) async fn load(
         &context.identity.source,
         &work_scope,
         lineage.as_ref().map(|(_, root)| root.as_slice()),
-        lineage.as_ref().map(|(fingerprint, _)| fingerprint.as_slice()),
+        lineage
+            .as_ref()
+            .map(|(fingerprint, _)| fingerprint.as_slice()),
     )
     .fetch(&mut **tx);
     while let Some(row) = rows.try_next().await? {

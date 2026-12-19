@@ -88,8 +88,8 @@ fn assert_tag_metadata(
             coverage,
             observed_at_ms: observed,
             last_complete_at_ms: Some(10),
-        sweep_id: "legacy-fixture".into(),
-        scope_key: None,
+            sweep_id: "legacy-fixture".into(),
+            scope_key: None,
         })
     );
 }

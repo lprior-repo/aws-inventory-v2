@@ -7,13 +7,12 @@ use inventory_assessment::maps::graph::{
     MAX_GRAPH_NODES, SnapshotCoverage, SnapshotEvidence,
 };
 use inventory_assessment::snapshot::s05::{
-    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference,
-    ReferenceOutcome, Resolution,
+    Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, Resolution,
 };
 use inventory_assessment::snapshot::s06::RecordOutcome;
-use sha2::Digest;
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, Kind, Region, ResourceId, ResourceKey};
+use sha2::Digest;
 
 #[path = "aiv01/acceptance.rs"]
 mod acceptance;
@@ -161,9 +160,24 @@ fn finding_with_fields(
     basis: AmountBasis,
 ) -> Result<Finding, inventory_assessment::evidence::fact::FactError> {
     let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
-    let envelope = Envelope::new(context, coverage, reason, period.saturating_add(1), 1000, basis)?;
+    let envelope = Envelope::new(
+        context,
+        coverage,
+        reason,
+        period.saturating_add(1),
+        1000,
+        basis,
+    )?;
     let reference = EvidenceReference::from_bytes(sha2::Sha256::digest(source).into());
-    Finding::new(b"map.graph", b"v1", subject, source, reference, period, envelope)
+    Finding::new(
+        b"map.graph",
+        b"v1",
+        subject,
+        source,
+        reference,
+        period,
+        envelope,
+    )
 }
 
 fn nodes(count: usize) -> Result<Vec<ResourceKey>, inventory_core::inventory::InventoryError> {
@@ -193,30 +207,10 @@ fn graph_input<'a>(
 #[test]
 fn equal_resource_ids_across_account_region_and_kind_project_stably()
 -> Result<(), Box<dyn std::error::Error>> {
-    let base = key_with(
-        "111111111111",
-        "us-east-1",
-        "aws::ec2::instance",
-        "shared",
-    )?;
-    let account_variant = key_with(
-        "222222222222",
-        "us-east-1",
-        "aws::ec2::instance",
-        "shared",
-    )?;
-    let region_variant = key_with(
-        "111111111111",
-        "us-west-2",
-        "aws::ec2::instance",
-        "shared",
-    )?;
-    let kind_variant = key_with(
-        "111111111111",
-        "us-east-1",
-        "aws::s3::bucket",
-        "shared",
-    )?;
+    let base = key_with("111111111111", "us-east-1", "aws::ec2::instance", "shared")?;
+    let account_variant = key_with("222222222222", "us-east-1", "aws::ec2::instance", "shared")?;
+    let region_variant = key_with("111111111111", "us-west-2", "aws::ec2::instance", "shared")?;
+    let kind_variant = key_with("111111111111", "us-east-1", "aws::s3::bucket", "shared")?;
     let first_nodes = [
         region_variant.clone(),
         account_variant.clone(),
@@ -230,56 +224,16 @@ fn equal_resource_ids_across_account_region_and_kind_project_stably()
         kind_variant.clone(),
     ];
     let expected_nodes = [
-        key_with(
-            "111111111111",
-            "us-east-1",
-            "aws::ec2::instance",
-            "shared",
-        )?,
-        key_with(
-            "111111111111",
-            "us-east-1",
-            "aws::s3::bucket",
-            "shared",
-        )?,
-        key_with(
-            "111111111111",
-            "us-west-2",
-            "aws::ec2::instance",
-            "shared",
-        )?,
-        key_with(
-            "222222222222",
-            "us-east-1",
-            "aws::ec2::instance",
-            "shared",
-        )?,
+        key_with("111111111111", "us-east-1", "aws::ec2::instance", "shared")?,
+        key_with("111111111111", "us-east-1", "aws::s3::bucket", "shared")?,
+        key_with("111111111111", "us-west-2", "aws::ec2::instance", "shared")?,
+        key_with("222222222222", "us-east-1", "aws::ec2::instance", "shared")?,
     ];
 
-    let from_base = Endpoint::new(
-        "111111111111",
-        "us-east-1",
-        "aws::ec2::instance",
-        "shared",
-    )?;
-    let from_account = Endpoint::new(
-        "222222222222",
-        "us-east-1",
-        "aws::ec2::instance",
-        "shared",
-    )?;
-    let from_region = Endpoint::new(
-        "111111111111",
-        "us-west-2",
-        "aws::ec2::instance",
-        "shared",
-    )?;
-    let from_kind = Endpoint::new(
-        "111111111111",
-        "us-east-1",
-        "aws::s3::bucket",
-        "shared",
-    )?;
+    let from_base = Endpoint::new("111111111111", "us-east-1", "aws::ec2::instance", "shared")?;
+    let from_account = Endpoint::new("222222222222", "us-east-1", "aws::ec2::instance", "shared")?;
+    let from_region = Endpoint::new("111111111111", "us-west-2", "aws::ec2::instance", "shared")?;
+    let from_kind = Endpoint::new("111111111111", "us-east-1", "aws::s3::bucket", "shared")?;
     let base_to_account = ReferenceOutcome::resolved(
         from_base,
         "account-link",
@@ -357,16 +311,9 @@ fn equal_resource_ids_across_account_region_and_kind_project_stably()
     ];
     let evidence = [finding_for(b"shared-id-evidence", 31)?];
 
-    let graph = CanonicalGraph::from_snapshot(&graph_input(
-        &first_nodes,
-        &first_edges,
-        &evidence,
-    ))?;
-    let repeated_graph = CanonicalGraph::from_snapshot(&graph_input(
-        &repeated_nodes,
-        &repeated_edges,
-        &evidence,
-    ))?;
+    let graph = CanonicalGraph::from_snapshot(&graph_input(&first_nodes, &first_edges, &evidence))?;
+    let repeated_graph =
+        CanonicalGraph::from_snapshot(&graph_input(&repeated_nodes, &repeated_edges, &evidence))?;
 
     assert_eq!(graph.coverage(), SnapshotCoverage::Complete);
     assert_eq!(
@@ -387,7 +334,12 @@ fn equal_resource_ids_across_account_region_and_kind_project_stably()
             graph.edges()[2].relation(),
             graph.edges()[3].relation(),
         ],
-        ["account-link", "kind-link", "region-link", "unresolved-link"]
+        [
+            "account-link",
+            "kind-link",
+            "region-link",
+            "unresolved-link"
+        ]
     );
     assert_eq!(graph.edges()[0], &base_to_account);
     assert_eq!(
@@ -405,10 +357,7 @@ fn equal_resource_ids_across_account_region_and_kind_project_stably()
     );
     assert_eq!(graph.edges()[0].target().account(), "222222222222");
     assert_eq!(graph.edges()[0].target().region(), "us-east-1");
-    assert_eq!(
-        graph.edges()[0].target().kind(),
-        "aws::ec2::instance"
-    );
+    assert_eq!(graph.edges()[0].target().kind(), "aws::ec2::instance");
     assert_eq!(graph.edges()[0].target().value(), "shared");
     assert_eq!(graph.edges()[1], &kind_to_region);
     assert_eq!(
@@ -426,10 +375,7 @@ fn equal_resource_ids_across_account_region_and_kind_project_stably()
     );
     assert_eq!(graph.edges()[1].target().account(), "111111111111");
     assert_eq!(graph.edges()[1].target().region(), "us-west-2");
-    assert_eq!(
-        graph.edges()[1].target().kind(),
-        "aws::ec2::instance"
-    );
+    assert_eq!(graph.edges()[1].target().kind(), "aws::ec2::instance");
     assert_eq!(graph.edges()[1].target().value(), "shared");
     assert_eq!(graph.edges()[2], &region_to_base);
     assert_eq!(
@@ -447,29 +393,23 @@ fn equal_resource_ids_across_account_region_and_kind_project_stably()
     );
     assert_eq!(graph.edges()[2].target().account(), "111111111111");
     assert_eq!(graph.edges()[2].target().region(), "us-east-1");
-    assert_eq!(
-        graph.edges()[2].target().kind(),
-        "aws::ec2::instance"
-    );
+    assert_eq!(graph.edges()[2].target().kind(), "aws::ec2::instance");
     assert_eq!(graph.edges()[2].target().value(), "shared");
     assert_eq!(graph.edges()[3], &account_to_missing);
     assert_eq!(
         graph.edges()[3].from(),
         Endpoint::new("222222222222", "us-east-1", "aws::ec2::instance", "shared")?
     );
-    assert_eq!(graph.edges()[3].claimed_resolution(), &Resolution::Unresolved);
+    assert_eq!(
+        graph.edges()[3].claimed_resolution(),
+        &Resolution::Unresolved
+    );
     assert_eq!(graph.edges()[3].target().account(), "333333333333");
     assert_eq!(graph.edges()[3].target().region(), "ap-southeast-2");
-    assert_eq!(
-        graph.edges()[3].target().kind(),
-        "aws::lambda::function"
-    );
+    assert_eq!(graph.edges()[3].target().kind(), "aws::lambda::function");
     assert_eq!(graph.edges()[3].target().value(), "missing");
     assert_eq!(graph.evidence().len(), 1);
-    assert_eq!(
-        graph.evidence()[0].stable_id(),
-        evidence[0].stable_id()
-    );
+    assert_eq!(graph.evidence()[0].stable_id(), evidence[0].stable_id());
     assert_eq!(graph.evidence()[0].period(), 31);
     assert_eq!(repeated_graph.edges(), graph.edges());
     assert_eq!(repeated_graph.evidence(), graph.evidence());

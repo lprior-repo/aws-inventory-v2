@@ -113,7 +113,11 @@ impl Reader {
         query: &crate::model::ScopeFreshnessQuery,
         cancel: &CancellationToken,
     ) -> Result<crate::model::ScopeFreshnessReport, ReadError> {
-        cancel_read(cancel, self.native.scope_freshness_matching(now_ms, limit, query)).await
+        cancel_read(
+            cancel,
+            self.native.scope_freshness_matching(now_ms, limit, query),
+        )
+        .await
     }
 
     /// Report observed history and pending work separately on one snapshot.

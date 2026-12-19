@@ -101,8 +101,8 @@ fn failed_and_unobserved_empty_snapshots_are_not_accepted_as_graphs()
 }
 
 #[test]
-fn unavailable_replacements_clear_published_empty_graphs()
--> Result<(), Box<dyn std::error::Error>> {
+fn unavailable_replacements_clear_published_empty_graphs() -> Result<(), Box<dyn std::error::Error>>
+{
     let complete = SnapshotEvidence {
         coverage: SnapshotCoverage::Complete,
         nodes: &[],

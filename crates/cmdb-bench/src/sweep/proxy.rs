@@ -9,9 +9,7 @@ use super::{
     collector::{self, Finished},
 };
 use futures_util::{StreamExt, TryStreamExt, stream};
-use inventory_harness::proxy::{
-    Config, Proxy, ScopeFilter, SharedAdmission, SnapshotHandle,
-};
+use inventory_harness::proxy::{Config, Proxy, ScopeFilter, SharedAdmission, SnapshotHandle};
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -64,12 +62,12 @@ pub(crate) async fn collect_regional<T>(
     tokio::fs::create_dir_all(work).await.map_err(text)?;
     let work = tokio::fs::canonicalize(work).await.map_err(text)?;
     let admission = SharedAdmission::new();
-    let (fronts, credentials) =
-        start_regional_fronts(upstreams, spec, &work, admission).await?;
-    let route_path = match write_regional_routes(upstreams, home, &fronts, &credentials, &work).await {
-        Ok(path) => path,
-        Err(error) => return Err(cleanup_error(error, fronts).await),
-    };
+    let (fronts, credentials) = start_regional_fronts(upstreams, spec, &work, admission).await?;
+    let route_path =
+        match write_regional_routes(upstreams, home, &fronts, &credentials, &work).await {
+            Ok(path) => path,
+            Err(error) => return Err(cleanup_error(error, fronts).await),
+        };
     let result = operation(&fronts, &route_path).await;
     let cleanup = shutdown_all(fronts).await;
     super::combine(result, cleanup)
@@ -126,7 +124,10 @@ async fn start_regional_fronts(
             Err(error) => return Err(cleanup_error(error, fronts).await),
         }
         let path = directory.join("emulator-credentials");
-        if let Err(error) = tokio::fs::copy(&upstream.credentials, &path).await.map_err(text) {
+        if let Err(error) = tokio::fs::copy(&upstream.credentials, &path)
+            .await
+            .map_err(text)
+        {
             return Err(cleanup_error(error, fronts).await);
         }
         credentials.push(path);
@@ -264,7 +265,10 @@ impl Front {
         shutdown: &CancellationToken,
         complete_window: bool,
     ) -> Result<(Finished, Extra), String> {
-        let observers = fronts.iter().map(Front::snapshot_handle).collect::<Vec<_>>();
+        let observers = fronts
+            .iter()
+            .map(Front::snapshot_handle)
+            .collect::<Vec<_>>();
         if observers.is_empty() {
             return Err("regional proxy has no fronts".into());
         }
@@ -392,21 +396,29 @@ async fn record_all(
     append(&mut samples, capture_all(&observers, started)?)?;
     Ok(samples)
 }
-fn capture_all(
-    observers: &[SnapshotHandle],
-    started: Instant,
-) -> Result<series::Sample, String> {
-    let (requests, throttles) = observers.iter().try_fold((0_u64, 0_u64), |totals, observer| {
-        let snapshot = observer.snapshot().map_err(text)?;
-        Ok::<_, String>((
-            totals.0.checked_add(snapshot.counters.requests).ok_or("proxy request total overflow")?,
-            totals.1.checked_add(snapshot.counters.rate_limited).ok_or("proxy throttle total overflow")?,
-        ))
-    })?;
+fn capture_all(observers: &[SnapshotHandle], started: Instant) -> Result<series::Sample, String> {
+    let (requests, throttles) = observers
+        .iter()
+        .try_fold((0_u64, 0_u64), |totals, observer| {
+            let snapshot = observer.snapshot().map_err(text)?;
+            Ok::<_, String>((
+                totals
+                    .0
+                    .checked_add(snapshot.counters.requests)
+                    .ok_or("proxy request total overflow")?,
+                totals
+                    .1
+                    .checked_add(snapshot.counters.rate_limited)
+                    .ok_or("proxy throttle total overflow")?,
+            ))
+        })?;
     let elapsed = u64::try_from(started.elapsed().as_millis()).map_err(text)?;
     Ok((elapsed, requests, throttles))
 }
-pub(super) fn append(samples: &mut Vec<series::Sample>, sample: series::Sample) -> Result<(), String> {
+pub(super) fn append(
+    samples: &mut Vec<series::Sample>,
+    sample: series::Sample,
+) -> Result<(), String> {
     if let Some(last) = samples.last_mut() {
         if last.0 == sample.0 {
             *last = sample;

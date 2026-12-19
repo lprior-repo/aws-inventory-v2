@@ -1,7 +1,9 @@
 use inventory_assessment::prices::p01::{
     Currency, Money, PriceDate, PriceError, Unit, UsageQuantity, parse_decimal,
 };
-use inventory_assessment::prices::p02::{OfferListError, PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::p02::{
+    OfferListError, PriceIndex, PriceInstant, ingest_offer_file,
+};
 use inventory_assessment::prices::p03::{TieredPriceError, price_tiered_usage};
 use inventory_assessment::prices::quote::{
     ItemPricingError, ItemRateQuery, RateCandidate, price_item_tiered_quantity,
@@ -30,21 +32,24 @@ fn tiered_item_index() -> PriceIndex {
         ("TERM2", "100", "Inf", "0.0005"),
     ] {
         let code = format!("{SKU}.{term_code}.SharedRate");
-        terms.insert(format!("{SKU}.{term_code}"), json!({
-            "sku": SKU,
-            "offerTermCode": term_code,
-            "effectiveDate": "2025-01-01T00:00:00Z",
-            "termAttributes": {"purchaseOption": "Standard"},
-            "priceDimensions": {(code.clone()): {
-                "rateCode": code,
-                "description": "progressive metered requests",
-                "unit": "Requests",
-                "beginRange": begin,
-                "endRange": end,
-                "appliesTo": [],
-                "pricePerUnit": {"USD": amount}
-            }}
-        }));
+        terms.insert(
+            format!("{SKU}.{term_code}"),
+            json!({
+                "sku": SKU,
+                "offerTermCode": term_code,
+                "effectiveDate": "2025-01-01T00:00:00Z",
+                "termAttributes": {"purchaseOption": "Standard"},
+                "priceDimensions": {(code.clone()): {
+                    "rateCode": code,
+                    "description": "progressive metered requests",
+                    "unit": "Requests",
+                    "beginRange": begin,
+                    "endRange": end,
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": amount}
+                }}
+            }),
+        );
     }
     let bytes = serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
@@ -64,7 +69,12 @@ fn tiered_item_index() -> PriceIndex {
     .expect("item offer indexes progressive tier siblings")
 }
 
-fn fixture_bytes(first_unit: &str, second_unit: &str, first_amount: &str, second_amount: &str) -> Vec<u8> {
+fn fixture_bytes(
+    first_unit: &str,
+    second_unit: &str,
+    first_amount: &str,
+    second_amount: &str,
+) -> Vec<u8> {
     fixture_bytes_with_bounds(
         first_unit,
         second_unit,
@@ -85,8 +95,14 @@ fn fixture_bytes_with_bounds(
 ) -> Vec<u8> {
     let mut terms = Map::new();
     for (term_code, (unit, begin, end, amount)) in [
-        ("TERM1", (first_unit, first_bounds.0, first_bounds.1, first_amount)),
-        ("TERM2", (second_unit, second_bounds.0, second_bounds.1, second_amount)),
+        (
+            "TERM1",
+            (first_unit, first_bounds.0, first_bounds.1, first_amount),
+        ),
+        (
+            "TERM2",
+            (second_unit, second_bounds.0, second_bounds.1, second_amount),
+        ),
     ] {
         let dimension_code = format!("{SKU}.{term_code}.SharedRate");
         let term = json!({
@@ -119,34 +135,40 @@ fn fixture_bytes_with_bounds(
     .expect("test offer serializes")
 }
 
-fn dated_fixture_bytes(
-    early: (&str, &str),
-    late: (&str, &str),
-) -> Vec<u8> {
+fn dated_fixture_bytes(early: (&str, &str), late: (&str, &str)) -> Vec<u8> {
     let mut terms = Map::new();
     for (term_code, date, begin, end, amount) in [
         ("EARLY-FIRST", "2025-01-01T00:00:00Z", "0", "100", early.0),
-        ("EARLY-SECOND", "2025-01-01T00:00:00Z", "100", "Inf", early.1),
+        (
+            "EARLY-SECOND",
+            "2025-01-01T00:00:00Z",
+            "100",
+            "Inf",
+            early.1,
+        ),
         ("LATE-FIRST", "2026-01-01T00:00:00Z", "0", "100", late.0),
         ("LATE-SECOND", "2026-01-01T00:00:00Z", "100", "Inf", late.1),
     ] {
         let term_key = format!("{SKU}.{term_code}");
         let code = format!("{term_key}.SharedRate");
-        terms.insert(term_key, json!({
-            "sku": SKU,
-            "offerTermCode": term_code,
-            "effectiveDate": date,
-            "termAttributes": {"purchaseOption": "Standard"},
-            "priceDimensions": {(code.clone()): {
-                "rateCode": code,
-                "description": "dated progressive request rate",
-                "unit": "Requests",
-                "beginRange": begin,
-                "endRange": end,
-                "appliesTo": [],
-                "pricePerUnit": {"USD": amount}
-            }}
-        }));
+        terms.insert(
+            term_key,
+            json!({
+                "sku": SKU,
+                "offerTermCode": term_code,
+                "effectiveDate": date,
+                "termAttributes": {"purchaseOption": "Standard"},
+                "priceDimensions": {(code.clone()): {
+                    "rateCode": code,
+                    "description": "dated progressive request rate",
+                    "unit": "Requests",
+                    "beginRange": begin,
+                    "endRange": end,
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": amount}
+                }}
+            }),
+        );
     }
     serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
@@ -168,7 +190,12 @@ fn indexed_dates(early: (&str, &str), late: (&str, &str)) -> PriceIndex {
     )
     .expect("dated fixture offer is valid")
 }
-fn indexed(first_unit: &str, second_unit: &str, first_amount: &str, second_amount: &str) -> PriceIndex {
+fn indexed(
+    first_unit: &str,
+    second_unit: &str,
+    first_amount: &str,
+    second_amount: &str,
+) -> PriceIndex {
     ingest_offer_file(
         Partition::Aws,
         Region::parse(REGION).expect("fixture region is valid"),
@@ -185,12 +212,7 @@ fn resolved<'a>(index: &'a PriceIndex, code: &str, tier: u64) -> ResolvedRate<'a
     resolved_dimension(index, code, tier, "2025-06-01T00:00:00Z")
 }
 
-fn resolved_at<'a>(
-    index: &'a PriceIndex,
-    code: &str,
-    tier: u64,
-    at: &str,
-) -> ResolvedRate<'a> {
+fn resolved_at<'a>(index: &'a PriceIndex, code: &str, tier: u64, at: &str) -> ResolvedRate<'a> {
     let term_code = match (at.starts_with("2025-"), code == FIRST_CODE) {
         (true, true) => "EARLY-FIRST",
         (true, false) => "EARLY-SECOND",
@@ -235,12 +257,18 @@ fn resolved_dimension_with_dimensions<'a>(
 }
 
 fn quantity(unit: Unit, value: &str) -> UsageQuantity {
-    UsageQuantity::new(unit, parse_decimal(value).expect("fixture quantity is exact"))
-        .expect("fixture quantity is nonnegative")
+    UsageQuantity::new(
+        unit,
+        parse_decimal(value).expect("fixture quantity is exact"),
+    )
+    .expect("fixture quantity is nonnegative")
 }
 
 fn tiers<'a>(index: &'a PriceIndex) -> [ResolvedRate<'a>; 2] {
-    [resolved(index, FIRST_CODE, 0), resolved(index, SECOND_CODE, 100)]
+    [
+        resolved(index, FIRST_CODE, 0),
+        resolved(index, SECOND_CODE, 100),
+    ]
 }
 
 #[test]
@@ -264,35 +292,41 @@ fn item_quote_prices_indexed_tier_siblings_and_recovers_after_unit_mismatch() {
         at: instant("2025-06-01T00:00:00Z"),
         tier: 0,
     };
-    let priced = price_item_tiered_quantity(
-        &index,
-        query,
-        quantity(Unit::Requests, "150"),
-    )
-    .expect("item quote gathers and prices all matching indexed tier siblings");
+    let priced = price_item_tiered_quantity(&index, query, quantity(Unit::Requests, "150"))
+        .expect("item quote gathers and prices all matching indexed tier siblings");
     assert_eq!(priced.priced().unit(), Unit::Requests);
-    assert_eq!(priced.priced().total(), Money::new(1_250_000_000, Currency::USD));
+    assert_eq!(
+        priced.priced().total(),
+        Money::new(1_250_000_000, Currency::USD)
+    );
     assert_eq!(priced.source(), &index);
     assert_eq!(priced.selected().rate().dimension_code(), FIRST_CODE);
     assert_eq!(priced.priced().charges().len(), 2);
-    assert_eq!(priced.priced().charges()[0].rate().dimension_code(), FIRST_CODE);
-    assert_eq!(priced.priced().charges()[1].rate().dimension_code(), SECOND_CODE);
+    assert_eq!(
+        priced.priced().charges()[0].rate().dimension_code(),
+        FIRST_CODE
+    );
+    assert_eq!(
+        priced.priced().charges()[1].rate().dimension_code(),
+        SECOND_CODE
+    );
 
     assert_eq!(
-        price_item_tiered_quantity(&index, query, quantity(Unit::Hours, "150"))
-            .map(|_| ()),
+        price_item_tiered_quantity(&index, query, quantity(Unit::Hours, "150")).map(|_| ()),
         Err(ItemPricingError::Selection(
             inventory_assessment::prices::quote::ItemRateError::UnitMismatch,
         )),
     );
-    let recovered = price_item_tiered_quantity(
-        &index,
-        query,
-        quantity(Unit::Requests, "150"),
-    )
-    .expect("valid item quote recovers after mismatched unit rejection");
-    assert_eq!(recovered.priced().total(), Money::new(1_250_000_000, Currency::USD));
-    assert_eq!(recovered.source().source_sha256(), priced.source().source_sha256());
+    let recovered = price_item_tiered_quantity(&index, query, quantity(Unit::Requests, "150"))
+        .expect("valid item quote recovers after mismatched unit rejection");
+    assert_eq!(
+        recovered.priced().total(),
+        Money::new(1_250_000_000, Currency::USD)
+    );
+    assert_eq!(
+        recovered.source().source_sha256(),
+        priced.source().source_sha256()
+    );
 }
 
 #[test]
@@ -300,8 +334,14 @@ fn item_quote_uses_one_effective_interval_at_the_exact_rate_cutover() {
     let index = indexed_dates(("0.001", "0.0005"), ("0.002", "0.001"));
     let region = Region::parse(REGION).expect("region fixture is valid");
     let candidates = [
-        RateCandidate { sku: SKU, dimension_code: EARLY_FIRST_CODE },
-        RateCandidate { sku: SKU, dimension_code: LATE_FIRST_CODE },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: EARLY_FIRST_CODE,
+        },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: LATE_FIRST_CODE,
+        },
     ];
     let query = |at: &str| ItemRateQuery {
         partition: Partition::Aws,
@@ -328,7 +368,11 @@ fn item_quote_uses_one_effective_interval_at_the_exact_rate_cutover() {
             == Some(PriceDate::parse("2026-01-01").expect("valid date"))
     }));
     assert_eq!(
-        old.priced().charges().iter().map(|charge| charge.rate().dimension_code()).collect::<Vec<_>>(),
+        old.priced()
+            .charges()
+            .iter()
+            .map(|charge| charge.rate().dimension_code())
+            .collect::<Vec<_>>(),
         [EARLY_FIRST_CODE, EARLY_SECOND_CODE],
     );
     let at_cutover = price_item_tiered_quantity(
@@ -343,7 +387,12 @@ fn item_quote_uses_one_effective_interval_at_the_exact_rate_cutover() {
             == PriceDate::parse("2026-01-01").expect("valid date")
     }));
     assert_eq!(
-        at_cutover.priced().charges().iter().map(|charge| charge.rate().dimension_code()).collect::<Vec<_>>(),
+        at_cutover
+            .priced()
+            .charges()
+            .iter()
+            .map(|charge| charge.rate().dimension_code())
+            .collect::<Vec<_>>(),
         [LATE_FIRST_CODE, LATE_SECOND_CODE],
     );
 }
@@ -356,21 +405,24 @@ fn item_quote_indexes_and_prices_fractional_tier_siblings() {
         ("TERM2", "0.5", "Inf", "0.0005"),
     ] {
         let code = format!("{SKU}.{term_code}.SharedRate");
-        terms.insert(format!("{SKU}.{term_code}"), json!({
-            "sku": SKU,
-            "offerTermCode": term_code,
-            "effectiveDate": "2025-01-01T00:00:00Z",
-            "termAttributes": {"purchaseOption": "Standard"},
-            "priceDimensions": {(code.clone()): {
-                "rateCode": code,
-                "description": "fractional progressive request rate",
-                "unit": "Requests",
-                "beginRange": begin,
-                "endRange": end,
-                "appliesTo": [],
-                "pricePerUnit": {"USD": amount}
-            }}
-        }));
+        terms.insert(
+            format!("{SKU}.{term_code}"),
+            json!({
+                "sku": SKU,
+                "offerTermCode": term_code,
+                "effectiveDate": "2025-01-01T00:00:00Z",
+                "termAttributes": {"purchaseOption": "Standard"},
+                "priceDimensions": {(code.clone()): {
+                    "rateCode": code,
+                    "description": "fractional progressive request rate",
+                    "unit": "Requests",
+                    "beginRange": begin,
+                    "endRange": end,
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": amount}
+                }}
+            }),
+        );
     }
     let bytes = serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
@@ -389,7 +441,10 @@ fn item_quote_indexes_and_prices_fractional_tier_siblings() {
     )
     .expect("fractional indexed tiers ingest");
     let region = Region::parse(REGION).expect("fixture region is valid");
-    let candidates = [RateCandidate { sku: SKU, dimension_code: FIRST_CODE }];
+    let candidates = [RateCandidate {
+        sku: SKU,
+        dimension_code: FIRST_CODE,
+    }];
     let query = ItemRateQuery {
         partition: Partition::Aws,
         region: &region,
@@ -403,17 +458,22 @@ fn item_quote_indexes_and_prices_fractional_tier_siblings() {
         at: instant("2025-06-01T00:00:00Z"),
         tier: 0,
     };
-    let priced = price_item_tiered_quantity(
-        &index,
-        query,
-        quantity(Unit::Requests, "0.75"),
-    )
-    .expect("fractional boundary partitions the item usage");
+    let priced = price_item_tiered_quantity(&index, query, quantity(Unit::Requests, "0.75"))
+        .expect("fractional boundary partitions the item usage");
     assert_eq!(priced.priced().unit(), Unit::Requests);
-    assert_eq!(priced.priced().total(), Money::new(6_250_000, Currency::USD));
+    assert_eq!(
+        priced.priced().total(),
+        Money::new(6_250_000, Currency::USD)
+    );
     assert_eq!(priced.priced().charges().len(), 2);
-    assert_eq!(priced.priced().charges()[0].quantity().scaled_units(), 5_000_000_000);
-    assert_eq!(priced.priced().charges()[1].quantity().scaled_units(), 2_500_000_000);
+    assert_eq!(
+        priced.priced().charges()[0].quantity().scaled_units(),
+        5_000_000_000
+    );
+    assert_eq!(
+        priced.priced().charges()[1].quantity().scaled_units(),
+        2_500_000_000
+    );
 }
 
 #[test]
@@ -425,11 +485,20 @@ fn public_api_prices_two_request_tiers_exactly_and_preserves_source() {
 
     assert_eq!(priced.total(), Money::new(1_250_000_000, Currency::USD));
     assert_eq!(priced.source(), &index);
-    assert_eq!(priced.source().source_date(), PriceDate::parse("2026-03-01").expect("valid date"));
-    assert_eq!(priced.source().publication_timestamp(), "2026-03-01T12:30:45Z");
+    assert_eq!(
+        priced.source().source_date(),
+        PriceDate::parse("2026-03-01").expect("valid date")
+    );
+    assert_eq!(
+        priced.source().publication_timestamp(),
+        "2026-03-01T12:30:45Z"
+    );
     assert_eq!(priced.charges().len(), 2);
     assert_eq!(priced.charges()[0].rate().dimension_code(), FIRST_CODE);
-    assert_eq!(priced.charges()[0].quantity().scaled_units(), 1_000_000_000_000);
+    assert_eq!(
+        priced.charges()[0].quantity().scaled_units(),
+        1_000_000_000_000
+    );
     assert_eq!(
         priced.charges()[0]
             .amount()
@@ -438,7 +507,10 @@ fn public_api_prices_two_request_tiers_exactly_and_preserves_source() {
         1_000_000_000,
     );
     assert_eq!(priced.charges()[1].rate().dimension_code(), SECOND_CODE);
-    assert_eq!(priced.charges()[1].quantity().scaled_units(), 500_000_000_000);
+    assert_eq!(
+        priced.charges()[1].quantity().scaled_units(),
+        500_000_000_000
+    );
     assert_eq!(
         priced.charges()[1]
             .amount()
@@ -477,7 +549,10 @@ fn effective_rate_boundary_is_half_open_and_prices_only_one_date() {
         resolved_at(&index, FIRST_CODE, 0, "2026-01-01T00:00:00Z"),
         resolved_at(&index, SECOND_CODE, 100, "2026-01-01T00:00:00Z"),
     ];
-    assert_eq!(early[0].rate().effective_interval().ends_at(), Some(cutover));
+    assert_eq!(
+        early[0].rate().effective_interval().ends_at(),
+        Some(cutover)
+    );
     assert_eq!(late[0].rate().effective_interval().starts_at(), cutover);
     assert_eq!(
         price_tiered_usage(&early, quantity(Unit::Requests, "150"))
@@ -505,7 +580,12 @@ fn tier_fractions_are_carried_once_before_final_exactness_check() {
         Partition::Aws,
         Region::parse(REGION).expect("fixture region is valid"),
         &fixture_bytes_with_bounds(
-            "Requests", "Requests", "0.0000000001", "0.0000000001", ("0", "0.5"), ("0.5", "Inf"),
+            "Requests",
+            "Requests",
+            "0.0000000001",
+            "0.0000000001",
+            ("0", "0.5"),
+            ("0.5", "Inf"),
         ),
     )
     .expect("one-unit fractional tiers are valid");
@@ -543,16 +623,21 @@ fn fractional_tier_boundary_is_not_coerced_to_whole_units() {
         Partition::Aws,
         Region::parse(REGION).expect("fixture region is valid"),
         &fixture_bytes_with_bounds(
-            "Requests", "Requests", "0.001", "0.0005", ("0", "0.5"), ("0.5", "Inf"),
+            "Requests",
+            "Requests",
+            "0.001",
+            "0.0005",
+            ("0", "0.5"),
+            ("0.5", "Inf"),
         ),
     )
     .expect("fractional tier fixture is valid");
-    let fractional_rates = [resolved(&fractional, FIRST_CODE, 0), resolved(&fractional, SECOND_CODE, 1)];
-    let priced = price_tiered_usage(
-        &fractional_rates,
-        quantity(Unit::Requests, "0.75"),
-    )
-    .expect("fractional boundary partitions usage exactly");
+    let fractional_rates = [
+        resolved(&fractional, FIRST_CODE, 0),
+        resolved(&fractional, SECOND_CODE, 1),
+    ];
+    let priced = price_tiered_usage(&fractional_rates, quantity(Unit::Requests, "0.75"))
+        .expect("fractional boundary partitions usage exactly");
     assert_eq!(priced.total().scaled_units(), 6_250_000);
     assert_eq!(priced.charges()[0].quantity().scaled_units(), 5_000_000_000);
     assert_eq!(priced.charges()[1].quantity().scaled_units(), 2_500_000_000);
@@ -564,7 +649,12 @@ fn tier_sequences_must_be_ordered_contiguous_and_cover_usage() {
         Partition::Aws,
         Region::parse(REGION).expect("fixture region is valid"),
         &fixture_bytes_with_bounds(
-            "Requests", "Requests", "0.001", "0.0005", ("0", "90"), ("100", "Inf"),
+            "Requests",
+            "Requests",
+            "0.001",
+            "0.0005",
+            ("0", "90"),
+            ("100", "Inf"),
         ),
     )
     .expect("fixture offer is valid");
@@ -577,7 +667,12 @@ fn tier_sequences_must_be_ordered_contiguous_and_cover_usage() {
         Partition::Aws,
         Region::parse(REGION).expect("fixture region is valid"),
         &fixture_bytes_with_bounds(
-            "Requests", "Requests", "0.001", "0.0005", ("0", "101"), ("100", "Inf"),
+            "Requests",
+            "Requests",
+            "0.001",
+            "0.0005",
+            ("0", "101"),
+            ("100", "Inf"),
         ),
     );
     assert_eq!(overlap, Err(OfferListError::InvalidRange));
@@ -595,11 +690,8 @@ fn tier_sequences_must_be_ordered_contiguous_and_cover_usage() {
 fn monthly_storage_units_remain_distinct_and_recover_after_mismatch() {
     let iops = indexed("IOPS-Mo", "IOPS-Mo", "0.001", "0.0005");
     let iops_tiers = tiers(&iops);
-    let monthly_iops = price_tiered_usage(
-        &iops_tiers,
-        quantity(Unit::MonthlyIOPS, "150"),
-    )
-    .expect("monthly IOPS rates price monthly IOPS usage");
+    let monthly_iops = price_tiered_usage(&iops_tiers, quantity(Unit::MonthlyIOPS, "150"))
+        .expect("monthly IOPS rates price monthly IOPS usage");
     assert_eq!(monthly_iops.total().scaled_units(), 1_250_000_000);
     assert_eq!(
         price_tiered_usage(&iops_tiers, quantity(Unit::IOPS, "150")),
@@ -697,21 +789,24 @@ fn numeric_tier_item_index([first, second, third]: [&str; 3], mixed: bool) -> Pr
     let foreign = mixed.then_some(("ALTERNATE", "0", "Inf", "2", "GB-Mo"));
     for (term_code, begin, end, amount, unit) in tiers.into_iter().chain(foreign) {
         let code = format!("{SKU}.{term_code}.SharedRate");
-        terms.insert(format!("{SKU}.{term_code}"), json!({
-            "sku": SKU,
-            "offerTermCode": term_code,
-            "effectiveDate": "2025-01-01T00:00:00Z",
-            "termAttributes": {"purchaseOption": "Standard"},
-            "priceDimensions": {(code.clone()): {
-                "rateCode": code,
-                "description": "lexical order differs from numeric tiers",
-                "unit": unit,
-                "beginRange": begin,
-                "endRange": end,
-                "appliesTo": [],
-                "pricePerUnit": {"USD": amount}
-            }}
-        }));
+        terms.insert(
+            format!("{SKU}.{term_code}"),
+            json!({
+                "sku": SKU,
+                "offerTermCode": term_code,
+                "effectiveDate": "2025-01-01T00:00:00Z",
+                "termAttributes": {"purchaseOption": "Standard"},
+                "priceDimensions": {(code.clone()): {
+                    "rateCode": code,
+                    "description": "lexical order differs from numeric tiers",
+                    "unit": unit,
+                    "beginRange": begin,
+                    "endRange": end,
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": amount}
+                }}
+            }),
+        );
     }
     let bytes = serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
@@ -735,7 +830,10 @@ fn numeric_tier_item_index([first, second, third]: [&str; 3], mixed: bool) -> Pr
 fn item_quote_orders_numeric_tier_bounds_instead_of_lexical_rate_codes() {
     let index = numeric_tier_item_index(["Requests"; 3], false);
     let region = Region::parse(REGION).expect("fixture region is valid");
-    let candidates = [RateCandidate { sku: SKU, dimension_code: "AIP03-SKU.TERM0.SharedRate" }];
+    let candidates = [RateCandidate {
+        sku: SKU,
+        dimension_code: "AIP03-SKU.TERM0.SharedRate",
+    }];
     let query = ItemRateQuery {
         partition: Partition::Aws,
         region: &region,
@@ -749,20 +847,28 @@ fn item_quote_orders_numeric_tier_bounds_instead_of_lexical_rate_codes() {
         at: instant("2025-06-01T00:00:00Z"),
         tier: 0,
     };
-    let priced = price_item_tiered_quantity(
-        &index,
-        query,
-        quantity(Unit::Requests, "12"),
-    )
-    .expect("numeric tier bounds sort independently of lexical dimension codes");
-    assert_eq!(priced.priced().total(), Money::new(94_000_000, Currency::USD));
+    let priced = price_item_tiered_quantity(&index, query, quantity(Unit::Requests, "12"))
+        .expect("numeric tier bounds sort independently of lexical dimension codes");
+    assert_eq!(
+        priced.priced().total(),
+        Money::new(94_000_000, Currency::USD)
+    );
     assert_eq!(priced.priced().charges().len(), 3);
     assert_eq!(priced.priced().charges()[0].rate().begin_range(), "0");
-    assert_eq!(priced.priced().charges()[0].quantity().scaled_units(), 20_000_000_000);
+    assert_eq!(
+        priced.priced().charges()[0].quantity().scaled_units(),
+        20_000_000_000
+    );
     assert_eq!(priced.priced().charges()[1].rate().begin_range(), "2");
-    assert_eq!(priced.priced().charges()[1].quantity().scaled_units(), 80_000_000_000);
+    assert_eq!(
+        priced.priced().charges()[1].quantity().scaled_units(),
+        80_000_000_000
+    );
     assert_eq!(priced.priced().charges()[2].rate().begin_range(), "10");
-    assert_eq!(priced.priced().charges()[2].quantity().scaled_units(), 20_000_000_000);
+    assert_eq!(
+        priced.priced().charges()[2].quantity().scaled_units(),
+        20_000_000_000
+    );
 }
 
 #[test]
@@ -802,7 +908,10 @@ fn item_quote_ignores_foreign_unit_schedule_and_keeps_hour_alias_tiers() {
     );
     let hours = price_item_tiered_quantity(&index, query, quantity(Unit::Hours, "12"))
         .expect("the earlier foreign candidate must not shadow any hour tier");
-    assert_eq!(hours.priced().total(), Money::new(94_000_000, Currency::USD));
+    assert_eq!(
+        hours.priced().total(),
+        Money::new(94_000_000, Currency::USD)
+    );
     assert!(
         hours
             .priced()
@@ -820,21 +929,24 @@ fn different_tier_identities_bytes() -> Vec<u8> {
         ("TERM2", "UnrelatedRate", "100", "Inf", "0.0005"),
     ] {
         let code = format!("{SKU}.{term_code}.{suffix}");
-        terms.insert(format!("{SKU}.{term_code}"), json!({
-            "sku": SKU,
-            "offerTermCode": term_code,
-            "effectiveDate": "2025-01-01T00:00:00Z",
-            "termAttributes": {"purchaseOption": "Standard"},
-            "priceDimensions": {(code.clone()): {
-                "rateCode": code,
-                "description": "rate identity regression",
-                "unit": "Requests",
-                "beginRange": begin,
-                "endRange": end,
-                "appliesTo": [],
-                "pricePerUnit": {"USD": amount}
-            }}
-        }));
+        terms.insert(
+            format!("{SKU}.{term_code}"),
+            json!({
+                "sku": SKU,
+                "offerTermCode": term_code,
+                "effectiveDate": "2025-01-01T00:00:00Z",
+                "termAttributes": {"purchaseOption": "Standard"},
+                "priceDimensions": {(code.clone()): {
+                    "rateCode": code,
+                    "description": "rate identity regression",
+                    "unit": "Requests",
+                    "beginRange": begin,
+                    "endRange": end,
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": amount}
+                }}
+            }),
+        );
     }
     serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
@@ -856,7 +968,10 @@ fn different_normalized_rate_identities_cannot_form_one_tier_schedule() {
     let unrelated_code = format!("{SKU}.TERM2.UnrelatedRate");
     let unrelated = resolved_dimension(&index, &unrelated_code, 100, "2025-06-01T00:00:00Z");
     assert_eq!(
-        price_tiered_usage(&[resolved(&index, FIRST_CODE, 0), unrelated], quantity(Unit::Requests, "150")),
+        price_tiered_usage(
+            &[resolved(&index, FIRST_CODE, 0), unrelated],
+            quantity(Unit::Requests, "150")
+        ),
         Err(TieredPriceError::MixedRateIdentities),
     );
 }
@@ -865,7 +980,10 @@ fn different_normalized_rate_identities_cannot_form_one_tier_schedule() {
 fn resolved_rates_from_different_sources_cannot_form_one_tiered_price() {
     let first = indexed("Requests", "Requests", "0.001", "0.0005");
     let second = indexed("Requests", "Requests", "0.001", "0.0005");
-    let foreign = [resolved(&first, FIRST_CODE, 0), resolved(&second, SECOND_CODE, 100)];
+    let foreign = [
+        resolved(&first, FIRST_CODE, 0),
+        resolved(&second, SECOND_CODE, 100),
+    ];
     assert_eq!(
         price_tiered_usage(&foreign, quantity(Unit::Requests, "150")),
         Err(TieredPriceError::MixedSources),

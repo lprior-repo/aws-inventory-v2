@@ -55,7 +55,11 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    pub(super) fn next_item(&mut self, end: u8, comma_needed: bool) -> Result<bool, PreflightError> {
+    pub(super) fn next_item(
+        &mut self,
+        end: u8,
+        comma_needed: bool,
+    ) -> Result<bool, PreflightError> {
         if self.consume(end) {
             return Ok(false);
         }
@@ -160,7 +164,11 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn reserve_decoded(&mut self, text: &mut String, additional: usize) -> Result<(), PreflightError> {
+    fn reserve_decoded(
+        &mut self,
+        text: &mut String,
+        additional: usize,
+    ) -> Result<(), PreflightError> {
         self.owned_bytes_left = self
             .owned_bytes_left
             .checked_sub(additional)

@@ -1,7 +1,7 @@
 use super::decision::{
-    aggregate_count_step, authorize_aggregate_function, authorize_source_factor,
-    authorize_statement, parameter_binding_matches, AggregateKind, SourceFactorKind,
-    StatementClass,
+    AggregateKind, SourceFactorKind, StatementClass, aggregate_count_step,
+    authorize_aggregate_function, authorize_source_factor, authorize_statement,
+    parameter_binding_matches,
 };
 use vstd::prelude::*;
 

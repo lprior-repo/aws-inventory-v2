@@ -81,8 +81,7 @@ pub enum RetirementImpactError {
 }
 
 fn mapping_applies(mapping: &ServiceRelationKind<'_>, notice: &RetirementNotice) -> bool {
-    mapping.service == notice.service()
-        && mapping.feature_version == notice.feature_version()
+    mapping.service == notice.service() && mapping.feature_version == notice.feature_version()
 }
 
 fn same_mapping(left: &ServiceRelationKind<'_>, right: &ServiceRelationKind<'_>) -> bool {
@@ -97,9 +96,11 @@ fn first_mapping(index: usize, mappings: &[ServiceRelationKind<'_>]) -> bool {
     let Some(mapping) = mappings.get(index) else {
         return false;
     };
-    !mappings
-        .get(..index)
-        .is_some_and(|earlier| earlier.iter().any(|candidate| same_mapping(candidate, mapping)))
+    !mappings.get(..index).is_some_and(|earlier| {
+        earlier
+            .iter()
+            .any(|candidate| same_mapping(candidate, mapping))
+    })
 }
 
 fn mapping_matches_relation(
@@ -318,8 +319,7 @@ fn scope_coverage(
             complete_scopes = complete_scopes.saturating_add(1);
         }
     }
-    let incompatible_observed_mapping =
-        has_incompatible_observed_mapping(notice, mappings, graph);
+    let incompatible_observed_mapping = has_incompatible_observed_mapping(notice, mappings, graph);
     Ok(RetirementImpactScopeCoverage {
         mapped,
         snapshot_complete: graph.coverage() == SnapshotCoverage::Complete,
@@ -366,9 +366,11 @@ fn append_ambiguous_candidates<'data>(
     }
     let selector = notice.resource().map(|resource| resource.as_str());
     if let Resolution::Ambiguous(candidates) = relationship.claimed_resolution() {
-        for endpoint in candidates.iter().copied().filter(|endpoint| {
-            endpoint_matches(*endpoint, mapping.kind, selector)
-        }) {
+        for endpoint in candidates
+            .iter()
+            .copied()
+            .filter(|endpoint| endpoint_matches(*endpoint, mapping.kind, selector))
+        {
             push_unique_impact(
                 output,
                 RetirementImpact {
@@ -382,7 +384,6 @@ fn append_ambiguous_candidates<'data>(
     }
     Ok(())
 }
-
 
 fn selector_candidates<'data>(
     notice: &RetirementNotice,
@@ -402,8 +403,7 @@ fn selector_candidates<'data>(
         )
         .map_err(|_| GraphError::InvalidEndpoint)?;
         let mapped_target = mappings.iter().enumerate().any(|(mapping_index, mapping)| {
-            first_mapping(mapping_index, mappings)
-                && relevant_endpoint(mapping, notice, endpoint)
+            first_mapping(mapping_index, mappings) && relevant_endpoint(mapping, notice, endpoint)
         });
         if mapped_target && !output.contains(&endpoint) {
             push_bounded(output, endpoint)?;
@@ -412,14 +412,11 @@ fn selector_candidates<'data>(
     Ok(())
 }
 
-
-fn mapping_applies_any(
-    notice: &RetirementNotice,
-    mappings: &[ServiceRelationKind<'_>],
-) -> bool {
-    mappings.iter().enumerate().any(|(index, mapping)| {
-        first_mapping(index, mappings) && mapping_applies(mapping, notice)
-    })
+fn mapping_applies_any(notice: &RetirementNotice, mappings: &[ServiceRelationKind<'_>]) -> bool {
+    mappings
+        .iter()
+        .enumerate()
+        .any(|(index, mapping)| first_mapping(index, mappings) && mapping_applies(mapping, notice))
 }
 
 fn collect_relationship_results<'graph, 'data, 'scope>(
@@ -507,7 +504,11 @@ fn record_uncertainty<'data>(
     }
     push_bounded(
         uncertain,
-        UncertainRelationship { relationship, scope_endpoint, reason },
+        UncertainRelationship {
+            relationship,
+            scope_endpoint,
+            reason,
+        },
     )
 }
 
@@ -571,8 +572,6 @@ fn outcome_counts(uncertain: &[UncertainRelationship<'_>]) -> (usize, usize, usi
     (ambiguous, unresolved, unverified)
 }
 
-
-
 fn add_ambiguous_endpoints<'data>(
     ambiguous: &[RetirementImpact<'data>],
     endpoints: &mut Vec<Endpoint<'data>>,
@@ -600,8 +599,7 @@ fn build_report<'data>(
     };
     add_ambiguous_endpoints(&ambiguous, &mut ambiguous_endpoints)?;
     let (ambiguous_claims, unresolved, unverified) = outcome_counts(&uncertain);
-    let relationship_ambiguous = !ambiguous.is_empty()
-        && scope_coverage.ambiguous_references > 0;
+    let relationship_ambiguous = !ambiguous.is_empty() && scope_coverage.ambiguous_references > 0;
     let ambiguity_count = ambiguous_claims
         .saturating_add(usize::from(relationship_ambiguous))
         .saturating_add(usize::from(identity_ambiguity));
@@ -677,4 +675,3 @@ pub fn resolve_retirement_impact<'data>(
         scope_coverage,
     )
 }
-

@@ -5,8 +5,8 @@
 //! AssociationId, InstanceId, and NetworkInterfaceId evidence; when details are
 //! unavailable and no association evidence is present, state remains SQL NULL.
 
-use super::{InventoryPack, LibraryBuildError, Question};
 use super::projection::Subject;
+use super::{InventoryPack, LibraryBuildError, Question};
 use crate::query::q03::SnapshotSchema;
 
 pub use super::{InventoryPack as AddressPack, Question as AddressQuestion};

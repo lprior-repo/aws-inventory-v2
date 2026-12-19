@@ -85,13 +85,14 @@ pub(super) fn service_owner_decision_code(
     fact_present: bool,
     fact_complete: bool,
 ) -> u8 {
-    if !fact_present { 0u8 }
-    else if !assignment_evidence_allowed(edge_complete && fact_complete, true, true) {
+    if !fact_present {
+        0u8
+    } else if !assignment_evidence_allowed(edge_complete && fact_complete, true, true) {
         1u8
+    } else {
+        2u8
     }
-    else { 2u8 }
 }
-
 
 #[cfg_attr(flux, flux::sig(fn(shared: bool, opt_in: bool) -> u8[if shared && !opt_in { 0u8 } else if shared { 1u8 } else { 2u8 }]))]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -99,7 +100,13 @@ pub(super) fn service_owner_decision_code(
     result == (if shared && !opt_in { 0u8 } else if shared { 1u8 } else { 2u8 }),
 ))]
 pub(super) fn shared_assignment_code(shared: bool, opt_in: bool) -> u8 {
-    if shared && !opt_in { 0u8 } else if shared { 1u8 } else { 2u8 }
+    if shared && !opt_in {
+        0u8
+    } else if shared {
+        1u8
+    } else {
+        2u8
+    }
 }
 
 #[cfg(kani)]
@@ -112,17 +119,29 @@ mod kani_proofs {
         let new_target: bool = kani::any();
         let application: bool = kani::any();
         let application_proven: bool = kani::any();
-        let transition = walk_transition_code(complete, new_target, application, application_proven);
+        let transition =
+            walk_transition_code(complete, new_target, application, application_proven);
         assert_eq!(
             transition,
-            if !complete { TRANSITION_UNKNOWN }
-            else if !new_target { TRANSITION_CYCLE }
-            else if application && !application_proven { TRANSITION_UNKNOWN }
-            else { TRANSITION_FOLLOW },
+            if !complete {
+                TRANSITION_UNKNOWN
+            } else if !new_target {
+                TRANSITION_CYCLE
+            } else if application && !application_proven {
+                TRANSITION_UNKNOWN
+            } else {
+                TRANSITION_FOLLOW
+            },
         );
-        kani::cover!(transition == TRANSITION_UNKNOWN, "incomplete or unproven edge rejected");
+        kani::cover!(
+            transition == TRANSITION_UNKNOWN,
+            "incomplete or unproven edge rejected"
+        );
         kani::cover!(transition == TRANSITION_CYCLE, "cycle edge rejected");
-        kani::cover!(transition == TRANSITION_FOLLOW, "complete valid edge follows");
+        kani::cover!(
+            transition == TRANSITION_FOLLOW,
+            "complete valid edge follows"
+        );
     }
 
     #[kani::proof]
@@ -142,13 +161,25 @@ mod kani_proofs {
         let fact_present: bool = kani::any();
         let fact_complete: bool = kani::any();
         let result = service_owner_decision_code(edge_complete, fact_present, fact_complete);
-        assert_eq!(result,
-            if !fact_present { OWNER_FACT_MISSING }
-            else if !edge_complete || !fact_complete { OWNER_FACT_INCOMPLETE }
-            else { OWNER_FACT_COMPLETE });
+        assert_eq!(
+            result,
+            if !fact_present {
+                OWNER_FACT_MISSING
+            } else if !edge_complete || !fact_complete {
+                OWNER_FACT_INCOMPLETE
+            } else {
+                OWNER_FACT_COMPLETE
+            }
+        );
         kani::cover!(result == OWNER_FACT_MISSING, "missing owner fact rejected");
-        kani::cover!(result == OWNER_FACT_INCOMPLETE, "partial owner fact rejected");
-        kani::cover!(result == OWNER_FACT_COMPLETE, "complete owner fact accepted");
+        kani::cover!(
+            result == OWNER_FACT_INCOMPLETE,
+            "partial owner fact rejected"
+        );
+        kani::cover!(
+            result == OWNER_FACT_COMPLETE,
+            "complete owner fact accepted"
+        );
     }
 }
 

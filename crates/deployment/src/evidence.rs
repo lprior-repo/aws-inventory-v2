@@ -5,7 +5,10 @@
 //! applies within the account and Region it was observed in.
 
 use super::{ClassifyError, Deployment, Stored, field, flag, text};
-use inventory_core::{catalog::Catalog, record::{MapRef, ValueRef}};
+use inventory_core::{
+    catalog::Catalog,
+    record::{MapRef, ValueRef},
+};
 use std::collections::HashMap;
 
 const VPC: &str = "AWS::EC2::VPC";
@@ -115,7 +118,10 @@ pub(crate) struct Scope {
 
 impl Scope {
     pub(crate) fn vpc_state(&self, vpc: &str) -> VpcEvidenceState {
-        self.vpc_sources.get(vpc).map(vpc_state).unwrap_or(VpcEvidenceState::Missing)
+        self.vpc_sources
+            .get(vpc)
+            .map(vpc_state)
+            .unwrap_or(VpcEvidenceState::Missing)
     }
 }
 
@@ -163,7 +169,9 @@ fn observe_linked(
 fn evidence_family(kind: &str) -> Option<EvidenceFamily> {
     match kind {
         VPC | "AWS::EC2::RouteTable" | "AWS::EC2::InternetGateway" => Some(EvidenceFamily::Vpc),
-        SECURITY_GROUP | "AWS::ApiOnly::Ec2SecurityGroupRule" => Some(EvidenceFamily::SecurityGroup),
+        SECURITY_GROUP | "AWS::ApiOnly::Ec2SecurityGroupRule" => {
+            Some(EvidenceFamily::SecurityGroup)
+        }
         ROLE | "AWS::IAM::RolePolicy" => Some(EvidenceFamily::Role),
         ALIAS | "AWS::KMS::Key" => Some(EvidenceFamily::KmsAlias),
         _ => None,
@@ -186,7 +194,8 @@ fn linked_provenance(
 }
 
 fn vpc_state(sources: &VpcSources) -> VpcEvidenceState {
-    if sources.ambiguous.is_some() || (sources.default.is_some() && sources.owner_created.is_some()) {
+    if sources.ambiguous.is_some() || (sources.default.is_some() && sources.owner_created.is_some())
+    {
         VpcEvidenceState::Ambiguous
     } else if sources.incomplete.is_some() {
         VpcEvidenceState::Incomplete
@@ -206,11 +215,7 @@ impl Evidence {
     }
 
     /// Source records referenced by an evidence-dependent row.
-    pub fn provenance(
-        &self,
-        stored: Stored<'_>,
-        catalog: Catalog<'_>,
-    ) -> EvidenceProvenance {
+    pub fn provenance(&self, stored: Stored<'_>, catalog: Catalog<'_>) -> EvidenceProvenance {
         let mut result = EvidenceProvenance {
             family: evidence_family(stored.kind),
             ..EvidenceProvenance::default()
@@ -220,16 +225,26 @@ impl Evidence {
         };
         match stored.kind {
             VPC => self.vpc_provenance(root, stored, catalog, &mut result),
-            "AWS::EC2::RouteTable" => self.route_table_provenance(root, stored, catalog, &mut result),
-            "AWS::EC2::InternetGateway" => self.gateway_provenance(root, stored, catalog, &mut result),
+            "AWS::EC2::RouteTable" => {
+                self.route_table_provenance(root, stored, catalog, &mut result)
+            }
+            "AWS::EC2::InternetGateway" => {
+                self.gateway_provenance(root, stored, catalog, &mut result)
+            }
             SECURITY_GROUP => self.group_provenance(root, stored, catalog, &mut result),
             "AWS::ApiOnly::Ec2SecurityGroupRule" => {
-                linked_provenance(text(root, &["GroupId"], catalog), &self.scope(stored).security_groups, &mut result);
+                linked_provenance(
+                    text(root, &["GroupId"], catalog),
+                    &self.scope(stored).security_groups,
+                    &mut result,
+                );
             }
             ROLE => self.role_provenance(root, stored, catalog, &mut result),
             ALIAS => self.alias_provenance(root, stored, catalog, &mut result),
             "AWS::IAM::RolePolicy" => match components(stored.id) {
-                Some((role, _)) => linked_provenance(Ok(Some(role)), &self.scope(stored).roles, &mut result),
+                Some((role, _)) => {
+                    linked_provenance(Ok(Some(role)), &self.scope(stored).roles, &mut result)
+                }
                 None => result.missing = true,
             },
             "AWS::KMS::Key" => self.key_provenance(root, stored, catalog, &mut result),
@@ -247,7 +262,9 @@ impl Evidence {
         result: &mut EvidenceProvenance,
     ) {
         match text(root, &["GroupId"], catalog) {
-            Ok(Some(group)) => linked_provenance(Ok(Some(group)), &self.scope(stored).security_groups, result),
+            Ok(Some(group)) => {
+                linked_provenance(Ok(Some(group)), &self.scope(stored).security_groups, result)
+            }
             Ok(None) => result.missing = true,
             Err(_) => result.unresolved_field = true,
         }
@@ -383,16 +400,15 @@ impl Evidence {
         match text(root, &["KeyManager"], catalog) {
             Ok(Some("AWS" | "CUSTOMER")) => {}
             Err(_) => result.unresolved_field = true,
-            _ => linked_provenance(text(root, &["KeyId"], catalog), &self.scope(stored).keys, result),
+            _ => linked_provenance(
+                text(root, &["KeyId"], catalog),
+                &self.scope(stored).keys,
+                result,
+            ),
         }
     }
 
-    fn add_vpc_provenance(
-        &self,
-        stored: Stored<'_>,
-        vpc: &str,
-        result: &mut EvidenceProvenance,
-    ) {
+    fn add_vpc_provenance(&self, stored: Stored<'_>, vpc: &str, result: &mut EvidenceProvenance) {
         match self.vpc_state(stored, vpc) {
             VpcEvidenceState::Missing => result.missing = true,
             VpcEvidenceState::Default => result.default_vpc = true,
@@ -455,9 +471,15 @@ impl Evidence {
                         Some(false) if sources.default.is_some() => {
                             sources.ambiguous.get_or_insert(source);
                         }
-                        Some(true) => { sources.default.get_or_insert(source); }
-                        Some(false) => { sources.owner_created.get_or_insert(source); }
-                        None => { sources.incomplete.get_or_insert(source); }
+                        Some(true) => {
+                            sources.default.get_or_insert(source);
+                        }
+                        Some(false) => {
+                            sources.owner_created.get_or_insert(source);
+                        }
+                        None => {
+                            sources.incomplete.get_or_insert(source);
+                        }
                     }
                 }
             }
@@ -476,7 +498,8 @@ impl Evidence {
             }
             ROLE => {
                 let name = super::role_name(root, catalog)?;
-                let Some(path) = text(root, &["Path"], catalog)?.filter(|path| !path.is_empty()) else {
+                let Some(path) = text(root, &["Path"], catalog)?.filter(|path| !path.is_empty())
+                else {
                     return Ok(());
                 };
                 let aws = aws_role(name, path);
@@ -603,4 +626,3 @@ fn component(input: &str) -> Option<(&str, &str)> {
     }
     rest.split_at_checked(length.parse().ok()?)
 }
-

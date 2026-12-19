@@ -1,11 +1,9 @@
 use super::{
     Comparability, IdentityMismatch, RelationshipComparison, compare_relationship_revisions,
 };
-use crate::history::{
-    h03::{
-        compare_configuration_snapshots, ConfigurationComparison,
-        ConfigurationComparisonError, ConfigurationSnapshot, TagComparison,
-    },
+use crate::history::h03::{
+    ConfigurationComparison, ConfigurationComparisonError, ConfigurationSnapshot, TagComparison,
+    compare_configuration_snapshots,
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -21,9 +19,7 @@ pub struct RelationshipRevision<'revision, 'observations, 'catalog> {
     pub catalog: &'revision RuntimeCatalog<'catalog>,
 }
 
-impl<'revision, 'observations, 'catalog>
-    RelationshipRevision<'revision, 'observations, 'catalog>
-{
+impl<'revision, 'observations, 'catalog> RelationshipRevision<'revision, 'observations, 'catalog> {
     pub const fn plain(
         configuration: ConfigurationSnapshot<'revision, 'observations>,
         catalog: &'revision RuntimeCatalog<'catalog>,
@@ -42,7 +38,12 @@ impl<'revision, 'observations, 'catalog>
         unresolved: &'revision [UnresolvedReference],
         catalog: &'revision RuntimeCatalog<'catalog>,
     ) -> Self {
-        Self { configuration, tags, unresolved, catalog }
+        Self {
+            configuration,
+            tags,
+            unresolved,
+            catalog,
+        }
     }
 }
 
@@ -73,10 +74,7 @@ pub fn compare_revision_pair(
         current.catalog,
         &BTreeSet::new(),
     )?;
-    require_comparable(
-        &configuration.history.comparability,
-        &configuration.tags,
-    )?;
+    require_comparable(&configuration.history.comparability, &configuration.tags)?;
     let relationships = compare_relationship_revisions(
         prior.configuration.snapshot,
         prior.unresolved,
@@ -86,7 +84,10 @@ pub fn compare_revision_pair(
         current.catalog,
     );
     require_comparable(&relationships.comparability, &configuration.tags)?;
-    Ok(ComparableRevisionPair { configuration, relationships })
+    Ok(ComparableRevisionPair {
+        configuration,
+        relationships,
+    })
 }
 
 fn require_comparable(

@@ -12,10 +12,9 @@ use super::graph::{
     CanonicalGraph, GraphError, GraphPublication, SnapshotCoverage, SnapshotEvidence,
 };
 use crate::snapshot::s05::{ReferenceOutcome, Resolution, ResolutionStatus};
+pub use decision::{MAX_LAYOUT_COLUMNS, MAX_LAYOUT_EDGES, MAX_LAYOUT_NODES};
 #[cfg(inventory_verus)]
 use vstd::string::StringSliceAdditionalSpecFns;
-pub use decision::{MAX_LAYOUT_COLUMNS, MAX_LAYOUT_EDGES, MAX_LAYOUT_NODES};
-
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -117,7 +116,10 @@ fn layout_node_identity(
     key: &inventory_core::inventory::ResourceKey,
 ) -> super::graph::decision::ResourceIdentity<'_> {
     super::graph::decision::identity_from_parts(
-        key.account.as_str(), key.region.as_str(), key.kind.as_str(), key.id.as_str(),
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
     )
 }
 

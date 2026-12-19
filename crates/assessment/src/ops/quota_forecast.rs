@@ -241,7 +241,10 @@ fn usage_bounds(
         .map(|row| row.point)
         .filter(|point| range.contains(&point.timestamp()));
     let initial = selected.next()?;
-    let first = (initial.timestamp().unix_timestamp_nanos(), decimal(initial.usage()?));
+    let first = (
+        initial.timestamp().unix_timestamp_nanos(),
+        decimal(initial.usage()?),
+    );
     let mut bounds = decision::Bounds {
         first,
         last: first,
@@ -249,7 +252,10 @@ fn usage_bounds(
         last_conflict: false,
     };
     for point in selected {
-        let sample = (point.timestamp().unix_timestamp_nanos(), decimal(point.usage()?));
+        let sample = (
+            point.timestamp().unix_timestamp_nanos(),
+            decimal(point.usage()?),
+        );
         bounds = decision::include_sample(bounds, sample);
     }
     if bounds.first_conflict || bounds.last_conflict {

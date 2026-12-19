@@ -686,16 +686,50 @@ fn assert_fresh_recovery(
     stale: ObservationInput<'_>,
     fresh: ObservationInput<'_>,
 ) -> TestResult {
-    eq(recovered.observation_key(), key, "recovery preserves identity")?;
+    eq(
+        recovered.observation_key(),
+        key,
+        "recovery preserves identity",
+    )?;
     eq(recovered.envelope().observed_at_ms(), 4, "fresh wins")?;
-    eq(recovered.envelope().coverage_class(), Cov::Fresh, "fresh coverage wins")?;
-    eq(recovered.envelope().reason_code(), Why::None, "fresh reason wins")?;
-    eq(recovered.envelope().confidence_permille(), 900, "fresh confidence retained")?;
-    eq(recovered.envelope().amount_basis(), GROSS, "gross amount retained")?;
-    eq(recovered.envelope().next_action(), Next::Assess, "fresh result is assessable")?;
-    eq(recovered.provenance().len(), 2, "both recovery observations retained")?;
-    ok(retains_observation(recovered, stale), "stale provenance is exact")?;
-    ok(retains_observation(recovered, fresh), "fresh provenance is exact")?;
+    eq(
+        recovered.envelope().coverage_class(),
+        Cov::Fresh,
+        "fresh coverage wins",
+    )?;
+    eq(
+        recovered.envelope().reason_code(),
+        Why::None,
+        "fresh reason wins",
+    )?;
+    eq(
+        recovered.envelope().confidence_permille(),
+        900,
+        "fresh confidence retained",
+    )?;
+    eq(
+        recovered.envelope().amount_basis(),
+        GROSS,
+        "gross amount retained",
+    )?;
+    eq(
+        recovered.envelope().next_action(),
+        Next::Assess,
+        "fresh result is assessable",
+    )?;
+    eq(
+        recovered.provenance().len(),
+        2,
+        "both recovery observations retained",
+    )?;
+    ok(
+        retains_observation(recovered, stale),
+        "stale provenance is exact",
+    )?;
+    ok(
+        retains_observation(recovered, fresh),
+        "fresh provenance is exact",
+    )?;
     eq(
         recovered
             .selected_provenance()
@@ -790,7 +824,11 @@ fn recovery_snapshot_without_cutoff_absence(
     eq(log.len(), 2, "target recovery and adjacent finding remain")?;
     assert_fresh_recovery(&recovered, key, stale, fresh)?;
     let snapshot = public_snapshot(&log)?;
-    eq(snapshot, [recovered, adjacent], "whole public snapshot is retained")?;
+    eq(
+        snapshot,
+        [recovered, adjacent],
+        "whole public snapshot is retained",
+    )?;
     replay_recovery_snapshot(
         &mut log,
         snapshot,

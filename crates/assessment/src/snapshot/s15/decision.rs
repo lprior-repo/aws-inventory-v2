@@ -597,7 +597,7 @@ pub(crate) fn take_completion(
     }
 }
 
-    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
         result.0 == page_action_spec(
             progress,
             source_matches,
@@ -606,7 +606,7 @@ pub(crate) fn take_completion(
         ),
         result.1 == cursor_decision_spec(cursor).next_seen,
     ))]
-    pub(crate) fn page_decision(
+pub(crate) fn page_decision(
     progress: Progress,
     source_matches: bool,
     cursor: CursorInput<'_>,

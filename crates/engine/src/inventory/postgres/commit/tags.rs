@@ -1,8 +1,10 @@
 mod storage;
 
 use super::keys::Keys;
-use crate::inventory::{PageCommit, ScopeFinish, StoreError, SweepId, TagCoverage, TagObservation, TagSource, WorkLease};
 use crate::inventory::work::transitions::encode_scope;
+use crate::inventory::{
+    PageCommit, ScopeFinish, StoreError, SweepId, TagCoverage, TagObservation, TagSource, WorkLease,
+};
 use futures_util::TryStreamExt;
 use inventory_core::inventory::ResourceKey;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow};
@@ -207,7 +209,7 @@ pub(super) async fn persist<'a>(
                 && tag.coverage() == TagCoverage::Complete
                 && !state.shadowed
                 && (state.changed || state.count != tag.tags().len()))
-                .then_some(tag)
+            .then_some(tag)
         })
         .collect::<Vec<_>>();
     // Only complete, unshadowed observations can enter the selected set.
@@ -279,11 +281,15 @@ async fn observation_scopes(
             page.lease.scope(),
             page.lease.bindings(),
         )?),
-        Some(owner) => {
-            dedicated_producer_scope(tx, page.lease.sweep(), &page.lease, owner).await?.or_else(|| {
-                crate::inventory::work::ownership_scope_bytes(page.lease.scope(), page.lease.bindings()).ok()
-            })
-        }
+        Some(owner) => dedicated_producer_scope(tx, page.lease.sweep(), &page.lease, owner)
+            .await?
+            .or_else(|| {
+                crate::inventory::work::ownership_scope_bytes(
+                    page.lease.scope(),
+                    page.lease.bindings(),
+                )
+                .ok()
+            }),
     };
     let mut producers = Vec::with_capacity(page.tags.len());
     let mut scopes = Vec::with_capacity(page.tags.len());
@@ -308,8 +314,9 @@ async fn dedicated_producer_scope_for_tag(
         return Ok(None);
     }
     let sweep = match tag.observed_sweep() {
-        Some(sweep) => SweepId::new(sweep.as_str().to_owned())
-            .unwrap_or_else(|_| page.lease.sweep().clone()),
+        Some(sweep) => {
+            SweepId::new(sweep.as_str().to_owned()).unwrap_or_else(|_| page.lease.sweep().clone())
+        }
         None => page.lease.sweep().clone(),
     };
     if sweep == *page.lease.sweep() {
@@ -354,8 +361,7 @@ async fn dedicated_producer_scope(
         return Ok(None);
     }
     let child_key = encode_scope(lease.scope())?;
-    let Some((_, root_key)) =
-        super::super::load_work_scope_lineage(tx, sweep, &child_key).await?
+    let Some((_, root_key)) = super::super::load_work_scope_lineage(tx, sweep, &child_key).await?
     else {
         return Ok(None);
     };
@@ -371,7 +377,8 @@ async fn dedicated_producer_scope(
     };
     let root_scope = crate::inventory::decode_scope_key(&root_key)?;
     let root_source = crate::inventory::work::ownership_scope_bytes(&root_scope, &root_bindings)?;
-    let child_source = crate::inventory::work::ownership_scope_bytes(lease.scope(), lease.bindings())?;
+    let child_source =
+        crate::inventory::work::ownership_scope_bytes(lease.scope(), lease.bindings())?;
     let member_exists: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM inventory.scope_members WHERE account=$1 AND region=$2 \
          AND scope_key=$3 AND child_scope=$4 AND member_id=$5 AND observed_sweep=$6 \
@@ -400,7 +407,10 @@ async fn status(
     let keys = Keys::new(tags.iter().map(TagObservation::resource));
     let coverage: Vec<_> = tags.iter().map(|tag| tag.coverage().as_str()).collect();
     let sources: Vec<_> = tags.iter().map(|tag| tag.source().as_str()).collect();
-    let selected_at: Vec<_> = tags.iter().map(|tag| tag.observed_at_ms().unwrap_or(page.observed_at_ms)).collect();
+    let selected_at: Vec<_> = tags
+        .iter()
+        .map(|tag| tag.observed_at_ms().unwrap_or(page.observed_at_ms))
+        .collect();
     let selected_sweep: Vec<_> = tags
         .iter()
         .map(|tag| {
@@ -427,7 +437,9 @@ async fn status(
             .fetch(&mut **tx);
         while let Some(row) = rows.try_next().await? {
             let index = super::resources::ordinal(&row)?;
-            let slot = accepted.get_mut(index).ok_or(StoreError::Invalid("tag index exceeds bounds"))?;
+            let slot = accepted
+                .get_mut(index)
+                .ok_or(StoreError::Invalid("tag index exceeds bounds"))?;
             *slot = true;
         }
     }
@@ -454,7 +466,10 @@ async fn payload(
     let keys = Keys::new(tags.iter().map(|tag| tag.resource()));
     let coverage: Vec<_> = tags.iter().map(|tag| tag.coverage().as_str()).collect();
     let sources: Vec<_> = tags.iter().map(|tag| tag.source().as_str()).collect();
-    let selected_at: Vec<_> = tags.iter().map(|tag| tag.observed_at_ms().unwrap_or(page.observed_at_ms)).collect();
+    let selected_at: Vec<_> = tags
+        .iter()
+        .map(|tag| tag.observed_at_ms().unwrap_or(page.observed_at_ms))
+        .collect();
     let selected_sweep: Vec<_> = tags
         .iter()
         .map(|tag| {
@@ -483,10 +498,27 @@ async fn load(
     compared: &mut [Comparison],
 ) -> Result<(), StoreError> {
     let keys = Keys::new(page.tags.iter().map(TagObservation::resource));
-    let coverage: Vec<_> = page.tags.iter().map(|tag| tag.coverage().as_str()).collect();
+    let coverage: Vec<_> = page
+        .tags
+        .iter()
+        .map(|tag| tag.coverage().as_str())
+        .collect();
     let sources: Vec<_> = page.tags.iter().map(|tag| tag.source().as_str()).collect();
-    let selected_at: Vec<_> = page.tags.iter().map(|tag| tag.observed_at_ms().unwrap_or(page.observed_at_ms)).collect();
-    let selected_sweep: Vec<_> = page.tags.iter().map(|tag| tag.observed_sweep().map_or(page.lease.sweep().as_str(), inventory_core::inventory::ResourceId::as_str)).collect();
+    let selected_at: Vec<_> = page
+        .tags
+        .iter()
+        .map(|tag| tag.observed_at_ms().unwrap_or(page.observed_at_ms))
+        .collect();
+    let selected_sweep: Vec<_> = page
+        .tags
+        .iter()
+        .map(|tag| {
+            tag.observed_sweep().map_or(
+                page.lease.sweep().as_str(),
+                inventory_core::inventory::ResourceId::as_str,
+            )
+        })
+        .collect();
     let mut rows = sqlx::query(LOAD)
         .bind(&keys.accounts)
         .bind(&keys.regions)

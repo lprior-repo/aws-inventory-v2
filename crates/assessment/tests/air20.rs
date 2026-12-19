@@ -26,11 +26,23 @@ fn has_expected_path_error(
     expected: ExpectedPathError,
 ) -> bool {
     match expected {
-        ExpectedPathError::AbsolutePath => matches!(result, Err(DeliveryError::Path(PathError::AbsolutePath))),
-        ExpectedPathError::ParentTraversal => matches!(result, Err(DeliveryError::Path(PathError::ParentTraversal))),
-        ExpectedPathError::InvalidComponent => matches!(result, Err(DeliveryError::Path(PathError::InvalidComponent))),
-        ExpectedPathError::EmptyStem => matches!(result, Err(DeliveryError::Path(PathError::EmptyStem))),
-        ExpectedPathError::DisallowedExtension => matches!(result, Err(DeliveryError::Path(PathError::DisallowedExtension))),
+        ExpectedPathError::AbsolutePath => {
+            matches!(result, Err(DeliveryError::Path(PathError::AbsolutePath)))
+        }
+        ExpectedPathError::ParentTraversal => {
+            matches!(result, Err(DeliveryError::Path(PathError::ParentTraversal)))
+        }
+        ExpectedPathError::InvalidComponent => matches!(
+            result,
+            Err(DeliveryError::Path(PathError::InvalidComponent))
+        ),
+        ExpectedPathError::EmptyStem => {
+            matches!(result, Err(DeliveryError::Path(PathError::EmptyStem)))
+        }
+        ExpectedPathError::DisallowedExtension => matches!(
+            result,
+            Err(DeliveryError::Path(PathError::DisallowedExtension))
+        ),
     }
 }
 
@@ -66,7 +78,8 @@ fn write_existing(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 #[test]
-fn consumer_publishes_bounded_report_then_rejects_traversal_without_file_changes() -> io::Result<()> {
+fn consumer_publishes_bounded_report_then_rejects_traversal_without_file_changes() -> io::Result<()>
+{
     let destination = tempfile::tempdir()?;
     let remote = tempfile::tempdir()?;
     fs::create_dir(destination.path().join("quarterly"))?;
@@ -82,7 +95,9 @@ fn consumer_publishes_bounded_report_then_rejects_traversal_without_file_changes
         &view,
         OutputLimits::new(1024, 1),
     );
-    let receipt = published.as_ref().map_err(|error| io::Error::other(error.to_string()))?;
+    let receipt = published
+        .as_ref()
+        .map_err(|error| io::Error::other(error.to_string()))?;
     assert_eq!(receipt.file_name(), "executive.json");
     assert_eq!(
         u64::try_from(receipt.byte_len()).map_err(|_| io::ErrorKind::InvalidData)?,
@@ -94,7 +109,10 @@ fn consumer_publishes_bounded_report_then_rejects_traversal_without_file_changes
     opened.read_to_end(&mut receipt_bytes)?;
     assert_eq!(receipt_bytes, good);
     assert!(good.starts_with(b"Assessment summary\n"));
-    assert_eq!(fs::read_dir(destination.path().join("quarterly"))?.count(), 1);
+    assert_eq!(
+        fs::read_dir(destination.path().join("quarterly"))?.count(),
+        1
+    );
     let destination_entries = fs::read_dir(destination.path())?.count();
     let quarterly_entries = fs::read_dir(destination.path().join("quarterly"))?.count();
 
@@ -104,11 +122,20 @@ fn consumer_publishes_bounded_report_then_rejects_traversal_without_file_changes
         &view,
         OutputLimits::new(1024, 1),
     );
-    assert!(matches!(rejected, Err(DeliveryError::Path(PathError::ParentTraversal))));
+    assert!(matches!(
+        rejected,
+        Err(DeliveryError::Path(PathError::ParentTraversal))
+    ));
     assert_eq!(fs::read(&output)?, good);
     assert_eq!(fs::read(&outside)?, b"remote sentinel");
-    assert_eq!(fs::read_dir(destination.path())?.count(), destination_entries);
-    assert_eq!(fs::read_dir(destination.path().join("quarterly"))?.count(), quarterly_entries);
+    assert_eq!(
+        fs::read_dir(destination.path())?.count(),
+        destination_entries
+    );
+    assert_eq!(
+        fs::read_dir(destination.path().join("quarterly"))?.count(),
+        quarterly_entries
+    );
     let mut different = ViewBuilder::new();
     assert!(add_recovered_section(&mut different));
     let different = different.finish();
@@ -118,12 +145,17 @@ fn consumer_publishes_bounded_report_then_rejects_traversal_without_file_changes
         &different,
         OutputLimits::new(1024, 1),
     );
-    let recovered_receipt = recovered.as_ref().map_err(|error| io::Error::other(error.to_string()))?;
+    let recovered_receipt = recovered
+        .as_ref()
+        .map_err(|error| io::Error::other(error.to_string()))?;
     assert_eq!(recovered_receipt.file_name(), "executive.json");
     assert_ne!(recovered_receipt.file_identity(), receipt.file_identity());
     let recovered = fs::read(&output)?;
     assert_ne!(recovered, good);
-    assert_eq!(fs::read_dir(destination.path().join("quarterly"))?.count(), 1);
+    assert_eq!(
+        fs::read_dir(destination.path().join("quarterly"))?.count(),
+        1
+    );
     Ok(())
 }
 
@@ -139,15 +171,24 @@ fn shortest_allowed_stems_are_published_through_the_consumer() -> io::Result<()>
             OutputLimits::new(1024, 1),
         );
         let expected = destination.path().join(requested);
-        let receipt = published.as_ref().map_err(|error| io::Error::other(error.to_string()))?;
-        assert_eq!(receipt.file_name(), requested.rsplit('/').next().ok_or(io::ErrorKind::InvalidData)?);
+        let receipt = published
+            .as_ref()
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        assert_eq!(
+            receipt.file_name(),
+            requested
+                .rsplit('/')
+                .next()
+                .ok_or(io::ErrorKind::InvalidData)?
+        );
         assert!(fs::read(expected)?.starts_with(b"Assessment summary\n"));
     }
     Ok(())
 }
 
 #[test]
-fn invalid_extensions_empty_stems_absolute_and_windows_paths_are_rejected_without_changes() -> io::Result<()> {
+fn invalid_extensions_empty_stems_absolute_and_windows_paths_are_rejected_without_changes()
+-> io::Result<()> {
     let destination = tempfile::tempdir()?;
     let remote = tempfile::tempdir()?;
     let output = destination.path().join("summary.json");
@@ -161,7 +202,9 @@ fn invalid_extensions_empty_stems_absolute_and_windows_paths_are_rejected_withou
         &view,
         OutputLimits::new(1024, 1),
     );
-    let receipt = accepted.as_ref().map_err(|error| io::Error::other(error.to_string()))?;
+    let receipt = accepted
+        .as_ref()
+        .map_err(|error| io::Error::other(error.to_string()))?;
     assert_eq!(receipt.file_name(), "summary.json");
     let prior = fs::read(&output)?;
     for (requested, expected) in [
@@ -169,11 +212,26 @@ fn invalid_extensions_empty_stems_absolute_and_windows_paths_are_rejected_withou
         (".json", ExpectedPathError::EmptyStem),
         ("/tmp/report.json", ExpectedPathError::AbsolutePath),
         ("C:\\outside\\report.json", ExpectedPathError::AbsolutePath),
-        ("quarterly\\..\\report.json", ExpectedPathError::ParentTraversal),
-        ("quarterly\\CON\\report.json", ExpectedPathError::InvalidComponent),
-        ("quarterly\\report.json", ExpectedPathError::InvalidComponent),
-        ("quarterly//report.json", ExpectedPathError::InvalidComponent),
-        ("reports/../summary.json", ExpectedPathError::ParentTraversal),
+        (
+            "quarterly\\..\\report.json",
+            ExpectedPathError::ParentTraversal,
+        ),
+        (
+            "quarterly\\CON\\report.json",
+            ExpectedPathError::InvalidComponent,
+        ),
+        (
+            "quarterly\\report.json",
+            ExpectedPathError::InvalidComponent,
+        ),
+        (
+            "quarterly//report.json",
+            ExpectedPathError::InvalidComponent,
+        ),
+        (
+            "reports/../summary.json",
+            ExpectedPathError::ParentTraversal,
+        ),
         ("CON/report.json", ExpectedPathError::InvalidComponent),
     ] {
         let result = write_view_summary(
@@ -228,7 +286,9 @@ fn approved_parent_handle_rejects_path_replacement_without_stale_success() -> io
         &recovered,
         OutputLimits::new(1024, 1),
     );
-    let receipt = published.as_ref().map_err(|error| io::Error::other(error.to_string()))?;
+    let receipt = published
+        .as_ref()
+        .map_err(|error| io::Error::other(error.to_string()))?;
     assert_eq!(receipt.file_name(), "executive.json");
     let output_metadata = fs::metadata(destination.path().join("moved/executive.json"))?;
     let parent_metadata = fs::metadata(destination.path().join("moved"))?;
@@ -244,7 +304,10 @@ fn approved_parent_handle_rejects_path_replacement_without_stale_success() -> io
     let mut opened_bytes = Vec::new();
     opened.read_to_end(&mut opened_bytes)?;
     assert!(opened_bytes.starts_with(b"Assessment summary\n"));
-    assert_eq!(fs::read(approved_dir.join("executive.json"))?, b"remote sentinel");
+    assert_eq!(
+        fs::read(approved_dir.join("executive.json"))?,
+        b"remote sentinel"
+    );
     assert_eq!(fs::read(&remote_output)?, b"remote sentinel");
     Ok(())
 }
@@ -269,7 +332,10 @@ fn descendant_symlinks_are_rejected_without_touching_remote_files() -> io::Resul
             &view,
             OutputLimits::new(1024, 1),
         );
-        assert!(matches!(rejected, Err(DeliveryError::Path(PathError::SymlinkComponent))));
+        assert!(matches!(
+            rejected,
+            Err(DeliveryError::Path(PathError::SymlinkComponent))
+        ));
         assert_eq!(fs::read(&remote_file)?, b"untouched");
     }
     assert_eq!(fs::read_dir(destination.path())?.count(), 2);
@@ -277,7 +343,8 @@ fn descendant_symlinks_are_rejected_without_touching_remote_files() -> io::Resul
 }
 
 #[test]
-fn exact_encoded_byte_limit_succeeds_and_one_byte_less_preserves_previous_output() -> io::Result<()> {
+fn exact_encoded_byte_limit_succeeds_and_one_byte_less_preserves_previous_output() -> io::Result<()>
+{
     let destination = tempfile::tempdir()?;
     let output = destination.path().join("summary.json");
     write_existing(&output, b"previous good")?;
@@ -285,7 +352,8 @@ fn exact_encoded_byte_limit_succeeds_and_one_byte_less_preserves_previous_output
     let prepared = prepare_view_summary(&view, OutputLimits::new(1024, 1))
         .map_err(|_| io::Error::other("bounded summary rejected"))?;
     let expected_bytes = prepared.file(0).ok_or(io::ErrorKind::InvalidData)?.to_vec();
-    let exact_bytes = u128::try_from(expected_bytes.len()).map_err(|_| io::ErrorKind::InvalidData)?;
+    let exact_bytes =
+        u128::try_from(expected_bytes.len()).map_err(|_| io::ErrorKind::InvalidData)?;
 
     let accepted = publish_report(
         destination.path(),
@@ -293,13 +361,17 @@ fn exact_encoded_byte_limit_succeeds_and_one_byte_less_preserves_previous_output
         prepared,
         OutputLimits::new(exact_bytes, 1),
     );
-    let receipt = accepted.as_ref().map_err(|error| io::Error::other(error.to_string()))?;
+    let receipt = accepted
+        .as_ref()
+        .map_err(|error| io::Error::other(error.to_string()))?;
     assert_eq!(receipt.file_name(), "summary.json");
     assert_eq!(receipt.byte_len(), expected_bytes.len());
     assert_eq!(fs::read(&output)?, expected_bytes);
     assert_eq!(fs::read_dir(destination.path())?.count(), 1);
 
-    let below_exact = exact_bytes.checked_sub(1).ok_or(io::ErrorKind::InvalidData)?;
+    let below_exact = exact_bytes
+        .checked_sub(1)
+        .ok_or(io::ErrorKind::InvalidData)?;
     let rejected = write_view_summary(
         destination.path(),
         "summary.json",
@@ -315,7 +387,9 @@ fn exact_encoded_byte_limit_succeeds_and_one_byte_less_preserves_previous_output
         &view,
         OutputLimits::new(exact_bytes, 1),
     );
-    let recovered_receipt = recovered.as_ref().map_err(|error| io::Error::other(error.to_string()))?;
+    let recovered_receipt = recovered
+        .as_ref()
+        .map_err(|error| io::Error::other(error.to_string()))?;
     assert_eq!(recovered_receipt.file_name(), "summary.json");
     assert_ne!(recovered_receipt.file_identity(), receipt.file_identity());
     assert_eq!(fs::read(&output)?, expected_bytes);
@@ -323,7 +397,8 @@ fn exact_encoded_byte_limit_succeeds_and_one_byte_less_preserves_previous_output
 }
 
 #[test]
-fn output_limit_rejection_preserves_last_good_publication_and_recovery_succeeds() -> io::Result<()> {
+fn output_limit_rejection_preserves_last_good_publication_and_recovery_succeeds() -> io::Result<()>
+{
     let destination = tempfile::tempdir()?;
     let output = destination.path().join("summary.json");
     write_existing(&output, b"previous")?;
@@ -331,18 +406,26 @@ fn output_limit_rejection_preserves_last_good_publication_and_recovery_succeeds(
     let prepared = prepare_view_summary(&first_view, OutputLimits::new(1024, 1))
         .map_err(|_| io::Error::other("bounded summary rejected"))?;
     let expected_bytes = prepared.file(0).ok_or(io::ErrorKind::InvalidData)?.to_vec();
-    let exact_limit = u128::try_from(expected_bytes.len()).map_err(|_| io::ErrorKind::InvalidData)?;
+    let exact_limit =
+        u128::try_from(expected_bytes.len()).map_err(|_| io::ErrorKind::InvalidData)?;
     let accepted = write_view_summary(
         destination.path(),
         "summary.json",
         &first_view,
         OutputLimits::new(exact_limit, 1),
     );
-    let receipt = accepted.as_ref().map_err(|error| io::Error::other(error.to_string()))?;
-    assert_eq!(receipt.byte_len(), usize::try_from(exact_limit).map_err(|_| io::ErrorKind::InvalidData)?);
+    let receipt = accepted
+        .as_ref()
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    assert_eq!(
+        receipt.byte_len(),
+        usize::try_from(exact_limit).map_err(|_| io::ErrorKind::InvalidData)?
+    );
     let first = fs::read(&output)?;
     assert_eq!(first, expected_bytes);
-    let below_exact = exact_limit.checked_sub(1).ok_or(io::ErrorKind::InvalidData)?;
+    let below_exact = exact_limit
+        .checked_sub(1)
+        .ok_or(io::ErrorKind::InvalidData)?;
     let rejected = write_view_summary(
         destination.path(),
         "summary.json",
@@ -357,10 +440,7 @@ fn output_limit_rejection_preserves_last_good_publication_and_recovery_succeeds(
     let recovered_view = recovered.finish();
     let prepared = prepare_view_summary(&recovered_view, OutputLimits::new(1024, 1))
         .map_err(|_| io::Error::other("bounded recovery summary rejected"))?;
-    let recovered_bytes = prepared
-        .file(0)
-        .ok_or(io::ErrorKind::InvalidData)?
-        .to_vec();
+    let recovered_bytes = prepared.file(0).ok_or(io::ErrorKind::InvalidData)?.to_vec();
     assert_ne!(recovered_bytes, first);
     let published = publish_report(
         destination.path(),
@@ -368,7 +448,9 @@ fn output_limit_rejection_preserves_last_good_publication_and_recovery_succeeds(
         prepared,
         OutputLimits::new(1024, 1),
     );
-    let recovered_receipt = published.as_ref().map_err(|error| io::Error::other(error.to_string()))?;
+    let recovered_receipt = published
+        .as_ref()
+        .map_err(|error| io::Error::other(error.to_string()))?;
     assert_eq!(recovered_receipt.file_name(), "summary.json");
     assert_ne!(recovered_receipt.file_identity(), receipt.file_identity());
     let mut opened = recovered_receipt.open_file().map_err(io::Error::other)?;

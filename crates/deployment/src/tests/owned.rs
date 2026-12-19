@@ -20,7 +20,10 @@ fn role_classification_rejects_missing_or_invalid_names() -> Result<()> {
         "/../../catalog/aws-api.catalog"
     )))?;
     let records = [
-        Record::encode(&map(vec![("Path", text_value("/aws-reserved/sso.amazonaws.com/"))]))?,
+        Record::encode(&map(vec![(
+            "Path",
+            text_value("/aws-reserved/sso.amazonaws.com/"),
+        )]))?,
         Record::encode(&map(vec![
             ("RoleName", Value::Bool(true)),
             ("Path", text_value("/aws-reserved/sso.amazonaws.com/")),
@@ -85,7 +88,10 @@ fn inline_role_policy_requires_complete_composite_id() -> Result<()> {
     assert_eq!(counts.unclassified, malformed_ids.len() as u64);
     assert_eq!(
         counts.unclassified_kinds,
-        BTreeMap::from([("AWS::IAM::RolePolicy".to_owned(), malformed_ids.len() as u64)])
+        BTreeMap::from([(
+            "AWS::IAM::RolePolicy".to_owned(),
+            malformed_ids.len() as u64
+        )])
     );
     Ok(())
 }
@@ -134,10 +140,7 @@ fn role_policy_record_name_must_match_its_composite_id() -> Result<()> {
         ("Path", text_value("/")),
     ]))?;
     let mut evidence = Evidence::default();
-    evidence.observe(
-        stored("AWS::IAM::Role", role_record.as_bytes()),
-        catalog,
-    )?;
+    evidence.observe(stored("AWS::IAM::Role", role_record.as_bytes()), catalog)?;
     let invalid_values = [
         Record::encode(&map(vec![]))?,
         Record::encode(&map(vec![("$", Value::Bool(true))]))?,

@@ -40,7 +40,10 @@ async fn actual_page_admissions_are_attributed_by_region_and_failed_queue_is_obs
     let bytes = crate::execution::test_catalog::compile(
         "ec2",
         "2016-11-15",
-        &["DescribeVpcs", "GetVpcResourcesBlockingEncryptionEnforcement"],
+        &[
+            "DescribeVpcs",
+            "GetVpcResourcesBlockingEncryptionEnforcement",
+        ],
         None,
         |_, _| Ok(()),
     )?;

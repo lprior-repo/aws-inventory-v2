@@ -100,7 +100,9 @@ impl<'a> Lexeme<'a> {
         let magnitude = scale
             .checked_add(i64::try_from(len).ok()?)?
             .checked_sub(1)?;
-        (-324..=308).contains(&magnitude).then_some(Decimal { digits, scale })
+        (-324..=308)
+            .contains(&magnitude)
+            .then_some(Decimal { digits, scale })
     }
 }
 
@@ -119,17 +121,25 @@ fn consume(input: &mut &[u8], expected: u8) -> bool {
 }
 
 fn take_digits<'a>(input: &mut &'a [u8]) -> Result<&'a [u8], DecodeError> {
-    let len = input.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let len = input
+        .iter()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
     if len == 0 {
         return Err(DecodeError::Malformed);
     }
-    let (digits, rest) = (*input).split_at_checked(len).ok_or(DecodeError::Malformed)?;
+    let (digits, rest) = (*input)
+        .split_at_checked(len)
+        .ok_or(DecodeError::Malformed)?;
     *input = rest;
     Ok(digits)
 }
 
 fn consumed<'a>(before: &'a [u8], after: &[u8]) -> Result<&'a [u8], DecodeError> {
-    let len = before.len().checked_sub(after.len()).ok_or(DecodeError::Malformed)?;
+    let len = before
+        .len()
+        .checked_sub(after.len())
+        .ok_or(DecodeError::Malformed)?;
     before.get(..len).ok_or(DecodeError::Malformed)
 }
 
@@ -139,7 +149,9 @@ fn read_exponent(input: &mut &[u8]) -> Result<Option<i64>, DecodeError> {
         consume(input, b'+');
     }
     let exponent = take_digits(input)?.iter().try_fold(0_i64, |value, byte| {
-        value.checked_mul(10)?.checked_add(i64::from(byte.checked_sub(b'0')?))
+        value
+            .checked_mul(10)?
+            .checked_add(i64::from(byte.checked_sub(b'0')?))
     });
     Ok(if negative {
         exponent.and_then(i64::checked_neg)
@@ -276,7 +288,10 @@ impl Limbs {
     }
 
     fn matches(&self, decimal: Decimal<'_>) -> bool {
-        let Some((last, lower)) = self.digits.get(..self.len).and_then(|limbs| limbs.split_last())
+        let Some((last, lower)) = self
+            .digits
+            .get(..self.len)
+            .and_then(|limbs| limbs.split_last())
         else {
             return false;
         };

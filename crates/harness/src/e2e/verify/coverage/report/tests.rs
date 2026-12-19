@@ -1,8 +1,11 @@
 use super::*;
+use crate::e2e::verify::coverage_status::publish;
 use crate::e2e::verify::coverage_status::{Evidence, Plans, Probe, ScopeObligations, Status};
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
-use std::{collections::{BTreeMap, BTreeSet}, path::Path};
-use crate::e2e::verify::coverage_status::publish;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -49,7 +52,8 @@ fn scope(account: &str, region: &str) -> Result<ScopeKey, Box<dyn std::error::Er
 }
 
 #[test]
-fn given_zero_result_planned_scope_without_terminal_probe_then_consumer_rejects_missing() -> TestResult {
+fn given_zero_result_planned_scope_without_terminal_probe_then_consumer_rejects_missing()
+-> TestResult {
     let planned = scope("123456789012", "us-east-1")?;
     let mut evidence = Evidence::default();
     evidence.set_obligations(ScopeObligations::from([(
@@ -88,7 +92,6 @@ fn given_same_count_replacement_scope_identity_then_consumer_rejects_it() -> Tes
     Ok(())
 }
 
-
 #[test]
 fn given_failed_and_complete_region_for_same_operation_then_failure_is_reported() -> TestResult {
     let failed = scope("123456789012", "us-east-1")?;
@@ -96,7 +99,8 @@ fn given_failed_and_complete_region_for_same_operation_then_failure_is_reported(
     let expected = BTreeSet::from([failed.clone(), complete.clone()]);
     let mut evidence = Evidence::default();
     evidence.set_obligations(ScopeObligations::from([(
-        "ec2:DescribeVpcs".into(), expected.clone(),
+        "ec2:DescribeVpcs".into(),
+        expected.clone(),
     )]));
     evidence.scope_probe(failed, Probe::Failed("AccessDenied"));
     evidence.scope_probe(complete, Probe::Complete);
@@ -152,8 +156,14 @@ fn operation_scope(
 fn given_unseeded_callable_operation_when_seeded_scope_is_complete_then_strict_report_fails()
 -> TestResult {
     let plans = Plans::from([
-        ("AWS::EC2::VPC".into(), BTreeSet::from(["ec2:DescribeVpcs".into()])),
-        ("AWS::S3::Bucket".into(), BTreeSet::from(["s3:ListBuckets".into()])),
+        (
+            "AWS::EC2::VPC".into(),
+            BTreeSet::from(["ec2:DescribeVpcs".into()]),
+        ),
+        (
+            "AWS::S3::Bucket".into(),
+            BTreeSet::from(["s3:ListBuckets".into()]),
+        ),
     ]);
     let seeded = operation_scope("123456789012", "us-east-1", "ec2", "DescribeVpcs")?;
     let unseeded = operation_scope("123456789012", "us-east-1", "s3", "ListBuckets")?;
@@ -170,7 +180,10 @@ fn given_unseeded_callable_operation_when_seeded_scope_is_complete_then_strict_r
     let rendered = read_text(&report)?;
     assert!(rendered.contains("AWS::S3::Bucket\timplemented\tmissing scope"));
     let error = super::super::super::coverage_status::publish_strict(
-        &report, &plans, &evidence, Selection::default(),
+        &report,
+        &plans,
+        &evidence,
+        Selection::default(),
     )
     .err()
     .ok_or("strict report accepted an unseeded missing operation")?;
@@ -182,7 +195,10 @@ fn given_unseeded_callable_operation_when_seeded_scope_is_complete_then_strict_r
 #[test]
 fn given_empty_planned_scope_input_then_strict_coverage_is_rejected() {
     let mut evidence = Evidence::default();
-    evidence.set_obligations(ScopeObligations::from([("ec2:ListVpcs".into(), BTreeSet::new())]));
+    evidence.set_obligations(ScopeObligations::from([(
+        "ec2:ListVpcs".into(),
+        BTreeSet::new(),
+    )]));
     assert!(evidence.require_exact_complete().is_err());
 }
 

@@ -53,6 +53,3 @@ pub fn classify_path_facts(
     }
     PathDecision::Accepted
 }
-
-
-

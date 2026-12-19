@@ -174,12 +174,17 @@ fn elb_path_generation(resource: &str) -> Option<ElbGeneration> {
         {
             Some(ElbGeneration::V2)
         }
-        ("listener-rule", kind @ ("app" | "net"), Some(name), Some(lb), Some(listener), Some(rule))
-            if elb_name(name)
-                && elbv2_id(lb)
-                && elbv2_id(listener)
-                && (matches!((kind, rule), ("app", "1") | ("net", "default"))
-                    || elbv2_id(rule)) =>
+        (
+            "listener-rule",
+            kind @ ("app" | "net"),
+            Some(name),
+            Some(lb),
+            Some(listener),
+            Some(rule),
+        ) if elb_name(name)
+            && elbv2_id(lb)
+            && elbv2_id(listener)
+            && (matches!((kind, rule), ("app", "1") | ("net", "default")) || elbv2_id(rule)) =>
         {
             Some(ElbGeneration::V2)
         }
@@ -263,7 +268,9 @@ fn elb_name(name: &str) -> bool {
         && name.len() <= 32
         && !name.starts_with('-')
         && !name.ends_with('-')
-        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
 fn elbv2_id(id: &str) -> bool {
@@ -522,8 +529,10 @@ verus! {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == arn_prefix(text),))]
 pub(super) fn has_arn_prefix(text: &str) -> bool {
     let bytes = text.as_bytes();
-    byte_at(bytes, 0) == b'a' && byte_at(bytes, 1) == b'r'
-        && byte_at(bytes, 2) == b'n' && byte_at(bytes, 3) == b':'
+    byte_at(bytes, 0) == b'a'
+        && byte_at(bytes, 1) == b'r'
+        && byte_at(bytes, 2) == b'n'
+        && byte_at(bytes, 3) == b':'
 }
 
 #[cfg_attr(inventory_verus, verus_spec(width => requires
@@ -549,7 +558,11 @@ fn whitespace_width(bytes: &[u8], index: usize) -> usize {
     if !matches!(first, 0xe1..=0xe3) || third_index >= bytes.len() {
         return 0;
     }
-    match (first, byte_at(bytes, second_index), byte_at(bytes, third_index)) {
+    match (
+        first,
+        byte_at(bytes, second_index),
+        byte_at(bytes, third_index),
+    ) {
         (0xe1, 0x9a, 0x80)
         | (0xe2, 0x80, 0x80..=0x8a | 0xa8 | 0xa9 | 0xaf)
         | (0xe2, 0x81, 0x9f)
@@ -601,7 +614,10 @@ fn is_whitespace_only(bytes: &[u8]) -> bool {
     flux::sig(fn(service: CanonicalService[@service_code], resource_id: &str) -> IdentityParts[service_code])
 )]
 fn identity_parts<'a>(service: CanonicalService, resource_id: &'a str) -> IdentityParts<'a> {
-    IdentityParts { service, resource_id }
+    IdentityParts {
+        service,
+        resource_id,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -823,7 +839,10 @@ mod kani_proofs {
                 Some(service),
                 Some(resource_id),
                 maximum,
-                Ok(IdentityParts { service, resource_id }),
+                Ok(IdentityParts {
+                    service,
+                    resource_id,
+                }),
             )
         };
         let variant: u8 = kani::any();
@@ -869,10 +888,7 @@ mod kani_proofs {
                 Err(UnmatchedReason::ResourceIdTooLong),
             ),
         };
-        assert_eq!(
-            identity_decision(service, resource_id, maximum),
-            expected,
-        );
+        assert_eq!(identity_decision(service, resource_id, maximum), expected,);
         kani::cover!(variant == 0, "mixed-case EC2 identifier is accepted");
         kani::cover!(
             variant == 1,
@@ -885,7 +901,10 @@ mod kani_proofs {
         kani::cover!(variant == 6, "exact configured bound is accepted");
         kani::cover!(variant == 7, "adjacent over-bound input is rejected");
         kani::cover!(variant == 8, "multibyte whitespace identifier is rejected");
-        kani::cover!(variant == 9, "opaque identifier passes the EC2 admission gate");
+        kani::cover!(
+            variant == 9,
+            "opaque identifier passes the EC2 admission gate"
+        );
     }
 
     #[kani::proof]
@@ -925,7 +944,10 @@ mod kani_proofs {
             present && rejected == Err(UnmatchedReason::BlankResourceId),
             "blank identifier is rejected"
         );
-        kani::cover!(bytes == 4096 && admitted == Ok(4096), "exact maximum is admitted");
+        kani::cover!(
+            bytes == 4096 && admitted == Ok(4096),
+            "exact maximum is admitted"
+        );
         kani::cover!(
             bytes == 4097 && admitted == Err(UnmatchedReason::ResourceIdTooLong),
             "adjacent over-limit is rejected"
@@ -962,8 +984,14 @@ mod kani_proofs {
         assert_eq!(fields, expected);
         kani::cover!(case == 0 && fields.is_ok(), "mixed-case S3 object matches");
         kani::cover!(case == 1 && fields.is_ok(), "lowercase S3 object matches");
-        kani::cover!(case == 2 && fields.is_err(), "wrong-partition S3 object is rejected");
-        kani::cover!(case == 3 && fields.is_err(), "unlisted S3 Object Lambda form is rejected");
+        kani::cover!(
+            case == 2 && fields.is_err(),
+            "wrong-partition S3 object is rejected"
+        );
+        kani::cover!(
+            case == 3 && fields.is_err(),
+            "unlisted S3 Object Lambda form is rejected"
+        );
     }
 
     #[kani::proof]
@@ -1005,8 +1033,14 @@ mod kani_proofs {
             3 => ("Amazon Simple Storage Service", Some(CanonicalService::S3)),
             4 => ("es", Some(CanonicalService::OpenSearch)),
             5 => ("AmazonES", Some(CanonicalService::OpenSearch)),
-            6 => ("Amazon OpenSearch Service", Some(CanonicalService::OpenSearch)),
-            7 => ("Amazon Elasticsearch Service", Some(CanonicalService::OpenSearch)),
+            6 => (
+                "Amazon OpenSearch Service",
+                Some(CanonicalService::OpenSearch),
+            ),
+            7 => (
+                "Amazon Elasticsearch Service",
+                Some(CanonicalService::OpenSearch),
+            ),
             _ => ("Unknown CUR service", None),
         };
         assert_eq!(canonical_service(label), expected);

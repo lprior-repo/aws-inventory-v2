@@ -50,7 +50,10 @@ pub enum BudgetResource {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(inventory_verus), derive(thiserror::Error))]
 pub enum BudgetError {
-    #[cfg_attr(not(inventory_verus), error("{resource:?} estimate {estimate} exceeds limit {limit}"))]
+    #[cfg_attr(
+        not(inventory_verus),
+        error("{resource:?} estimate {estimate} exceeds limit {limit}")
+    )]
     LimitExceeded {
         resource: BudgetResource,
         estimate: usize,

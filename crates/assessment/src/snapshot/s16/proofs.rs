@@ -28,10 +28,7 @@ fn observation(
     if let Some(image) = image {
         details.insert(Key::Name("image".to_owned()), Value::Text(image.to_owned()));
     }
-    details.insert(
-        Key::Name("state".to_owned()),
-        Value::Text(state.to_owned()),
-    );
+    details.insert(Key::Name("state".to_owned()), Value::Text(state.to_owned()));
     let record = Record::encode(&Value::Map(BTreeMap::from([(
         Key::Field(FieldId::new(1).unwrap()),
         Value::Map(details),
@@ -93,13 +90,7 @@ fn reverse_merge_preserves_canonical_preimage_and_real_content_hash() {
     );
 
     let key = resource_key();
-    let list = observation(
-        &key,
-        "listed",
-        Some("worker"),
-        None,
-        list_precedence,
-    );
+    let list = observation(&key, "listed", Some("worker"), None, list_precedence);
     let detail = observation(
         &key,
         "running",
@@ -126,11 +117,7 @@ fn reverse_merge_preserves_canonical_preimage_and_real_content_hash() {
 
     let forward = merge_facets(&[list_facet, detail_facet]).unwrap();
     let reverse = merge_facets(&[detail_facet, list_facet]).unwrap();
-    let expected = expected_record(
-        "running",
-        Some("worker"),
-        Some("ami-0123456789abcdef0"),
-    );
+    let expected = expected_record("running", Some("worker"), Some("ami-0123456789abcdef0"));
     assert_canonical_preimage(forward.observation(), &expected);
     assert_canonical_preimage(reverse.observation(), &expected);
     assert_eq!(
@@ -194,11 +181,7 @@ fn reverse_delivery_of_identical_record_hash_preserves_the_real_merge() {
 
     let forward = merge_facets(&[list_facet, detail_facet]).unwrap();
     let reverse = merge_facets(&[detail_facet, list_facet]).unwrap();
-    let expected = expected_record(
-        "running",
-        Some("worker"),
-        Some("ami-0123456789abcdef0"),
-    );
+    let expected = expected_record("running", Some("worker"), Some("ami-0123456789abcdef0"));
     assert_canonical_preimage(forward.observation(), &expected);
     assert_canonical_preimage(reverse.observation(), &expected);
     assert_eq!(
@@ -279,10 +262,7 @@ fn stale_status_is_rejected_and_unauthorized_new_status_does_not_publish() {
         let accepted_expected = expected_record("stopped", None, None);
         assert_canonical_preimage(accepted.observation(), &accepted_expected);
     } else {
-        assert!(matches!(
-            &attempted,
-            Err(MergeError::Unauthorized)
-        ));
+        assert!(matches!(&attempted, Err(MergeError::Unauthorized)));
         kani::cover!(
             matches!(&attempted, Err(MergeError::Unauthorized)),
             "unauthorized newer status is rejected"

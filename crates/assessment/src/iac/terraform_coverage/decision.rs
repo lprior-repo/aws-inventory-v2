@@ -155,8 +155,12 @@ pub(super) fn admit_source<T, E>(
         StateFileEvidence::NotSupplied => {
             Err(TerraformCoverage::Unobserved(UnobservedReason::NotSupplied))
         }
-        StateFileEvidence::Absent => Err(TerraformCoverage::Unobserved(UnobservedReason::FileAbsent)),
-        StateFileEvidence::Unreadable => Err(TerraformCoverage::Failed(CoverageFailure::ReadFailed)),
+        StateFileEvidence::Absent => {
+            Err(TerraformCoverage::Unobserved(UnobservedReason::FileAbsent))
+        }
+        StateFileEvidence::Unreadable => {
+            Err(TerraformCoverage::Failed(CoverageFailure::ReadFailed))
+        }
         StateFileEvidence::Readable(bytes) => {
             if !state_size_admitted(bytes.len()) {
                 return Err(TerraformCoverage::Failed(CoverageFailure::StateTooLarge {
@@ -200,9 +204,7 @@ pub(super) fn reject_preflight<T, E>(rejection: PreflightRejection<E>) -> Terraf
     (result is Complete) == (parsed is Ok),
     (result is Failed) == (parsed is Err),
 ))]
-pub(super) fn coverage_from_parser_result<T, E>(
-    parsed: Result<T, E>,
-) -> TerraformCoverage<T, E> {
+pub(super) fn coverage_from_parser_result<T, E>(parsed: Result<T, E>) -> TerraformCoverage<T, E> {
     match parsed {
         Ok(state) => TerraformCoverage::Complete(state),
         Err(error) => TerraformCoverage::Failed(CoverageFailure::InvalidState(error)),
@@ -214,8 +216,8 @@ mod verification {
     use super::super::{classify_state_source, preflight};
     use super::{
         CoverageFailure, MAX_STATE_BYTES, MAX_STATE_INSTANCES, MAX_STATE_JSON_VALUES,
-        PreflightRejection, StateFileEvidence, TerraformCoverage, UnobservedReason,
-        admit_source, coverage_from_parser_result, reject_preflight,
+        PreflightRejection, StateFileEvidence, TerraformCoverage, UnobservedReason, admit_source,
+        coverage_from_parser_result, reject_preflight,
     };
     use crate::iac::terraform_state::{TfCapturedState, TfStateError};
 
@@ -254,9 +256,10 @@ mod verification {
             1 => result == TerraformCoverage::Unobserved(UnobservedReason::FileAbsent),
             2 => result == TerraformCoverage::Failed(CoverageFailure::ReadFailed),
             3..=5 => {
-                result == TerraformCoverage::Failed(CoverageFailure::InvalidState(
-                    TfStateError::MalformedState,
-                ))
+                result
+                    == TerraformCoverage::Failed(CoverageFailure::InvalidState(
+                        TfStateError::MalformedState,
+                    ))
             }
             6 => result == TerraformCoverage::Failed(CoverageFailure::AmbiguousState),
             _ => matches!(&result, TerraformCoverage::Complete(state)
@@ -268,9 +271,18 @@ mod verification {
         kani::cover!(case == 2 && exact, "unreadable evidence fails");
         kani::cover!(case == 3 && exact, "an empty byte slice fails");
         kani::cover!(case == 4 && exact, "an unterminated object fails");
-        kani::cover!(case == 5 && exact, "removing the final brace prevents completion");
-        kani::cover!(case == 6 && exact, "duplicate serial fails preflight as ambiguous");
-        kani::cover!(case > 6 && exact, "the exact empty artifact with serial zero is complete");
+        kani::cover!(
+            case == 5 && exact,
+            "removing the final brace prevents completion"
+        );
+        kani::cover!(
+            case == 6 && exact,
+            "duplicate serial fails preflight as ambiguous"
+        );
+        kani::cover!(
+            case > 6 && exact,
+            "the exact empty artifact with serial zero is complete"
+        );
     }
 
     #[kani::proof]
@@ -333,14 +345,38 @@ mod verification {
         assert!(exact);
         kani::cover!(case == 0 && exact, "unsupported version 3 reaches coverage");
         kani::cover!(case == 1 && exact, "unsupported version 5 reaches coverage");
-        kani::cover!(case == 2 && exact, "invalid lineage is preserved as an identity error");
-        kani::cover!(case == 3 && exact, "missing serial is preserved as a validator error");
-        kani::cover!(case == 4 && exact, "supported version 4 publishes the exact capture");
-        kani::cover!(case == 5 && exact, "maximum serial is preserved with the same lineage");
-        kani::cover!(case == 6 && exact, "escaped lineage is decoded with the same serial");
-        kani::cover!(case == 7 && exact, "one past the maximum serial is rejected");
-        kani::cover!(case == 8 && exact, "missing lineage is preserved as a validator error");
-        kani::cover!(case > 8 && exact, "a distinct serial and lineage reach the capture");
+        kani::cover!(
+            case == 2 && exact,
+            "invalid lineage is preserved as an identity error"
+        );
+        kani::cover!(
+            case == 3 && exact,
+            "missing serial is preserved as a validator error"
+        );
+        kani::cover!(
+            case == 4 && exact,
+            "supported version 4 publishes the exact capture"
+        );
+        kani::cover!(
+            case == 5 && exact,
+            "maximum serial is preserved with the same lineage"
+        );
+        kani::cover!(
+            case == 6 && exact,
+            "escaped lineage is decoded with the same serial"
+        );
+        kani::cover!(
+            case == 7 && exact,
+            "one past the maximum serial is rejected"
+        );
+        kani::cover!(
+            case == 8 && exact,
+            "missing lineage is preserved as a validator error"
+        );
+        kani::cover!(
+            case > 8 && exact,
+            "a distinct serial and lineage reach the capture"
+        );
     }
 
     #[kani::proof]
@@ -350,7 +386,11 @@ mod verification {
         static MALFORMED: [u8; BUFFER_BYTES] = [0; BUFFER_BYTES];
 
         let over_limit: bool = kani::any();
-        let len = if over_limit { BUFFER_BYTES } else { MAX_STATE_BYTES };
+        let len = if over_limit {
+            BUFFER_BYTES
+        } else {
+            MAX_STATE_BYTES
+        };
         let observed = MALFORMED
             .get(..len)
             .map(|bytes| classify_state_source(StateFileEvidence::Readable(bytes)));
@@ -409,9 +449,9 @@ mod verification {
                     6 => reject_preflight(PreflightRejection::Malformed(
                         TfStateError::MalformedState,
                     )),
-                    7 => coverage_from_parser_result(Err(
-                        TfStateError::UnsupportedVersion(payload),
-                    )),
+                    7 => {
+                        coverage_from_parser_result(Err(TfStateError::UnsupportedVersion(payload)))
+                    }
                     8 => coverage_from_parser_result(Err(TfStateError::MalformedState)),
                     _ => coverage_from_parser_result(Ok(payload)),
                 };
@@ -419,15 +459,36 @@ mod verification {
             }
         };
         assert!(exact);
-        kani::cover!(source == 0 && exact, "not-supplied outcome maps to unobserved");
+        kani::cover!(
+            source == 0 && exact,
+            "not-supplied outcome maps to unobserved"
+        );
         kani::cover!(source == 1 && exact, "absent outcome maps to unobserved");
-        kani::cover!(source == 2 && exact, "unreadable outcome maps to read failure");
-        kani::cover!(source == 3 && exact, "ambiguous preflight rejection is preserved");
-        kani::cover!(source == 4 && exact, "preflight expansion rejection preserves the limit");
-        kani::cover!(source == 5 && exact, "preflight complexity rejection preserves the limit");
-        kani::cover!(source == 6 && exact, "malformed preflight rejection fails coverage");
+        kani::cover!(
+            source == 2 && exact,
+            "unreadable outcome maps to read failure"
+        );
+        kani::cover!(
+            source == 3 && exact,
+            "ambiguous preflight rejection is preserved"
+        );
+        kani::cover!(
+            source == 4 && exact,
+            "preflight expansion rejection preserves the limit"
+        );
+        kani::cover!(
+            source == 5 && exact,
+            "preflight complexity rejection preserves the limit"
+        );
+        kani::cover!(
+            source == 6 && exact,
+            "malformed preflight rejection fails coverage"
+        );
         kani::cover!(source == 7 && exact, "parser error payload is preserved");
-        kani::cover!(source == 8 && exact, "parser malformed error fails coverage");
+        kani::cover!(
+            source == 8 && exact,
+            "parser malformed error fails coverage"
+        );
         kani::cover!(source > 8 && exact, "published state payload is preserved");
     }
 }

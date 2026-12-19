@@ -1,13 +1,16 @@
 use super::*;
-use crate::inventory::{CompleteCatalog, DatabaseUrl, PageCommit, PgWriteConfig, SchemaRegistry, SweepPartition, SweepSelection, SweepSelectionMode, WorkSpec};
+use crate::inventory::{
+    CompleteCatalog, DatabaseUrl, PageCommit, PgWriteConfig, SchemaRegistry, SweepPartition,
+    SweepSelection, SweepSelectionMode, WorkSpec,
+};
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
 use inventory_harness::postgres::{TestDatabase, admin_url};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 fn registry() -> TestResult<SchemaRegistry> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../catalog/aws-api.catalog");
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../catalog/aws-api.catalog");
     let bytes = std::fs::read(path)?;
     let catalog = CompleteCatalog::from_bytes(&bytes)?;
     Ok(SchemaRegistry::from_complete(&catalog)?)
@@ -39,10 +42,17 @@ fn empty_selected_plan(account: &AccountId, catalog_digest: [u8; 32]) -> TestRes
         Vec::new(),
         &["ec2".to_owned()],
     )?;
-    Ok(SweepPlan::new(selection, catalog_digest, std::iter::empty())?)
+    Ok(SweepPlan::new(
+        selection,
+        catalog_digest,
+        std::iter::empty(),
+    )?)
 }
 
-fn selected_plan(account: &AccountId, catalog_digest: [u8; 32]) -> TestResult<(SweepPlan, ScopeKey)> {
+fn selected_plan(
+    account: &AccountId,
+    catalog_digest: [u8; 32],
+) -> TestResult<(SweepPlan, ScopeKey)> {
     let scope = ScopeKey::new(
         account.clone(),
         Region::parse("us-east-1")?,
@@ -68,29 +78,43 @@ async fn assert_mismatched_replays_rejected(
     original: &SweepPlan,
 ) -> TestResult {
     let changed = empty_selected_plan(account, catalog_digest)?;
-    assert!(store.create_sweep_manifest_with_plan(sweep, account, &changed).await.is_err());
+    assert!(
+        store
+            .create_sweep_manifest_with_plan(sweep, account, &changed)
+            .await
+            .is_err()
+    );
     let scope = ScopeKey::new(
-        account.clone(), Region::parse("us-east-1")?, ServiceId::parse("ec2")?,
-        OperationId::parse("DescribeVolumes")?, None,
+        account.clone(),
+        Region::parse("us-east-1")?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVolumes")?,
+        None,
     )?;
     let replacement = SweepPlan::new(original.selection().clone(), catalog_digest, [&scope])?;
-    assert!(store.create_sweep_manifest_with_plan(sweep, account, &replacement).await.is_err());
+    assert!(
+        store
+            .create_sweep_manifest_with_plan(sweep, account, &replacement)
+            .await
+            .is_err()
+    );
     Ok(())
 }
 
-async fn assert_catalog_mismatch_rejected(
-    store: &PgStore,
-    account: &AccountId,
-) -> TestResult {
+async fn assert_catalog_mismatch_rejected(store: &PgStore, account: &AccountId) -> TestResult {
     let sweep = SweepId::new("plan-catalog-mismatch".to_owned())?;
     let plan = full_plan(account, [9; 32])?;
-    assert!(store.create_sweep_manifest_with_plan(&sweep, account, &plan).await.is_err());
-    let manifests: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM inventory.sweeps WHERE sweep_id=$1",
-    )
-    .bind(sweep.as_str())
-    .fetch_one(&store.pool)
-    .await?;
+    assert!(
+        store
+            .create_sweep_manifest_with_plan(&sweep, account, &plan)
+            .await
+            .is_err()
+    );
+    let manifests: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM inventory.sweeps WHERE sweep_id=$1")
+            .bind(sweep.as_str())
+            .fetch_one(&store.pool)
+            .await?;
     assert_eq!(manifests, 0);
     Ok(())
 }
@@ -127,8 +151,12 @@ async fn plan_rows_are_atomic_canonical_and_replay_checked() -> TestResult {
     let catalog_digest = *store.registry.digest();
     assert_catalog_mismatch_rejected(&store, &account).await?;
     let plan = full_plan(&account, catalog_digest)?;
-    store.create_sweep_manifest_with_plan(&sweep, &account, &plan).await?;
-    store.create_sweep_manifest_with_plan(&sweep, &account, &plan).await?;
+    store
+        .create_sweep_manifest_with_plan(&sweep, &account, &plan)
+        .await?;
+    store
+        .create_sweep_manifest_with_plan(&sweep, &account, &plan)
+        .await?;
     let retained: (i64, String, bool) = sqlx::query_as(
         "SELECT sequence,status,terminalized FROM inventory.retained_sweeps WHERE sweep_id=$1",
     )
@@ -175,10 +203,12 @@ async fn failed_plan_scope_insert_rolls_back_manifest_and_header() -> TestResult
     let account = AccountId::parse("123456789012")?;
     let sweep = SweepId::new("plan-atomic-failure".to_owned())?;
     let plan = full_plan(&account, *store.registry.digest())?;
-    assert!(store
-        .create_sweep_manifest_with_plan(&sweep, &account, &plan)
-        .await
-        .is_err());
+    assert!(
+        store
+            .create_sweep_manifest_with_plan(&sweep, &account, &plan)
+            .await
+            .is_err()
+    );
     let rows: (i64, i64, i64) = sqlx::query_as(
         "SELECT \
          (SELECT count(*) FROM inventory.sweeps WHERE sweep_id=$1), \
@@ -215,9 +245,21 @@ async fn child_admission_persists_validated_root_lineage() -> TestResult {
         &[],
     )?;
     let plan = SweepPlan::new(selection, *store.registry.digest(), [&root])?;
-    store.create_sweep_manifest_with_plan(&sweep, &account, &plan).await?;
-    store.seed_works(&[WorkSpec::new(sweep.clone(), root.clone(), None, Vec::new())?]).await?;
-    let lease = store.claim(&sweep, 1, 10_000).await?.ok_or("missing root lease")?;
+    store
+        .create_sweep_manifest_with_plan(&sweep, &account, &plan)
+        .await?;
+    store
+        .seed_works(&[WorkSpec::new(
+            sweep.clone(),
+            root.clone(),
+            None,
+            Vec::new(),
+        )?])
+        .await?;
+    let lease = store
+        .claim(&sweep, 1, 10_000)
+        .await?
+        .ok_or("missing root lease")?;
     let child_scope = ScopeKey::new(
         account,
         Region::parse("us-east-1")?,
@@ -226,18 +268,20 @@ async fn child_admission_persists_validated_root_lineage() -> TestResult {
         None,
     )?;
     let child = WorkSpec::new(sweep.clone(), child_scope.clone(), None, Vec::new())?;
-    store.commit_page(PageCommit {
-        lease,
-        observations: Vec::new(),
-        edges: Vec::new(),
-        unresolved: Vec::new(),
-        tags: Vec::new(),
-        next_token: None,
-        continuation_digest: None,
-        children: vec![child],
-        done: true,
-        observed_at_ms: 2,
-    }).await?;
+    store
+        .commit_page(PageCommit {
+            lease,
+            observations: Vec::new(),
+            edges: Vec::new(),
+            unresolved: Vec::new(),
+            tags: Vec::new(),
+            next_token: None,
+            continuation_digest: None,
+            children: vec![child],
+            done: true,
+            observed_at_ms: 2,
+        })
+        .await?;
     let root_key = crate::inventory::encode_scope_key(&root)?;
     let child_key = crate::inventory::encode_scope_key(&child_scope)?;
     let child_lineage: (Option<Vec<u8>>, Option<Vec<u8>>) = sqlx::query_as(
@@ -251,12 +295,9 @@ async fn child_admission_persists_validated_root_lineage() -> TestResult {
     assert_eq!(child_lineage.0.as_deref(), Some(root_key.as_slice()));
     assert_eq!(child_lineage.1.as_deref(), Some(root_key.as_slice()));
     let mut tx = store.pool.begin().await?;
-    let lineage = crate::inventory::postgres::work::load_work_scope_lineage(
-        &mut tx,
-        &sweep,
-        &child_key,
-    )
-    .await?;
+    let lineage =
+        crate::inventory::postgres::work::load_work_scope_lineage(&mut tx, &sweep, &child_key)
+            .await?;
     assert_eq!(lineage, Some((plan.authority_fingerprint(), root_key)));
     tx.rollback().await?;
     store.close().await;
@@ -278,22 +319,51 @@ async fn admitted_child_keeps_full_plan_root_identity() -> TestResult {
         None,
     )?;
     let selection = SweepSelection::from_dimensions(
-        SweepSelectionMode::Full, account.clone(), SweepPartition::Aws, Vec::new(), &[],
+        SweepSelectionMode::Full,
+        account.clone(),
+        SweepPartition::Aws,
+        Vec::new(),
+        &[],
     )?;
     let plan = SweepPlan::new(selection, *store.registry.digest(), [&root])?;
-    store.create_sweep_manifest_with_plan(&sweep, &account, &plan).await?;
-    store.seed_works(&[WorkSpec::new(sweep.clone(), root.clone(), None, Vec::new())?]).await?;
-    let lease = store.claim(&sweep, 1, 10_000).await?.ok_or("missing root lease")?;
+    store
+        .create_sweep_manifest_with_plan(&sweep, &account, &plan)
+        .await?;
+    store
+        .seed_works(&[WorkSpec::new(
+            sweep.clone(),
+            root.clone(),
+            None,
+            Vec::new(),
+        )?])
+        .await?;
+    let lease = store
+        .claim(&sweep, 1, 10_000)
+        .await?
+        .ok_or("missing root lease")?;
     let child = ScopeKey::new(
-        account, Region::parse("us-east-1")?, ServiceId::parse("ec2")?,
-        OperationId::parse("DescribeVolumes")?, None,
+        account,
+        Region::parse("us-east-1")?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVolumes")?,
+        None,
     )?;
     let page = PageCommit {
         lease,
-        observations: Vec::new(), edges: Vec::new(), unresolved: Vec::new(), tags: Vec::new(),
-        next_token: None, continuation_digest: None,
-        children: vec![WorkSpec::new(sweep.clone(), child.clone(), None, Vec::new())?],
-        done: true, observed_at_ms: 2,
+        observations: Vec::new(),
+        edges: Vec::new(),
+        unresolved: Vec::new(),
+        tags: Vec::new(),
+        next_token: None,
+        continuation_digest: None,
+        children: vec![WorkSpec::new(
+            sweep.clone(),
+            child.clone(),
+            None,
+            Vec::new(),
+        )?],
+        done: true,
+        observed_at_ms: 2,
     };
     store.commit_page(page).await?;
     let root_key = crate::inventory::encode_scope_key(&root)?;
@@ -332,17 +402,28 @@ async fn explicit_empty_selected_plan_is_distinct_from_legacy_manifest() -> Test
         .bind(account.as_str())
         .execute(&store.pool)
         .await?;
-    assert!(store.create_sweep_manifest(&preexisting, account.as_str()).await.is_err());
-    let preexisting_retained: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM inventory.retained_sweeps WHERE sweep_id=$1",
-    )
-    .bind(preexisting.as_str())
-    .fetch_one(&store.pool)
-    .await?;
+    assert!(
+        store
+            .create_sweep_manifest(&preexisting, account.as_str())
+            .await
+            .is_err()
+    );
+    let preexisting_retained: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM inventory.retained_sweeps WHERE sweep_id=$1")
+            .bind(preexisting.as_str())
+            .fetch_one(&store.pool)
+            .await?;
     assert_eq!(preexisting_retained, 0);
-    assert!(store.create_sweep_manifest(&preexisting, account.as_str()).await.is_err());
+    assert!(
+        store
+            .create_sweep_manifest(&preexisting, account.as_str())
+            .await
+            .is_err()
+    );
     let (nonempty_plan, nonempty_scope) = selected_plan(&account, catalog_digest)?;
-    store.create_sweep_manifest_with_plan(&selected_nonempty, &account, &nonempty_plan).await?;
+    store
+        .create_sweep_manifest_with_plan(&selected_nonempty, &account, &nonempty_plan)
+        .await?;
     let trusted: bool = sqlx::query_scalar(
         "SELECT history_trusted FROM inventory.retained_sweep_lineages WHERE account=$1 AND partition='aws'",
     )
@@ -356,8 +437,13 @@ async fn explicit_empty_selected_plan_is_distinct_from_legacy_manifest() -> Test
     .bind(selected_nonempty.as_str())
     .fetch_all(&store.pool)
     .await?;
-    assert_eq!(stored_nonempty, vec![crate::inventory::encode_scope_key(&nonempty_scope)?]);
-    store.create_sweep_manifest_with_plan(&selected_nonempty, &account, &nonempty_plan).await?;
+    assert_eq!(
+        stored_nonempty,
+        vec![crate::inventory::encode_scope_key(&nonempty_scope)?]
+    );
+    store
+        .create_sweep_manifest_with_plan(&selected_nonempty, &account, &nonempty_plan)
+        .await?;
     let plan = empty_selected_plan(&account, catalog_digest)?;
     store
         .create_sweep_manifest_with_plan(&selected, &account, &plan)
@@ -381,12 +467,11 @@ async fn explicit_empty_selected_plan_is_distinct_from_legacy_manifest() -> Test
     store
         .create_sweep_manifest(&legacy, account.as_str())
         .await?;
-    let legacy_sequence: i64 = sqlx::query_scalar(
-        "SELECT sequence FROM inventory.retained_sweeps WHERE sweep_id=$1",
-    )
-    .bind(legacy.as_str())
-    .fetch_one(&store.pool)
-    .await?;
+    let legacy_sequence: i64 =
+        sqlx::query_scalar("SELECT sequence FROM inventory.retained_sweeps WHERE sweep_id=$1")
+            .bind(legacy.as_str())
+            .fetch_one(&store.pool)
+            .await?;
     assert_eq!(legacy_sequence, 3);
     let sequence_after_gap_replay: i64 = sqlx::query_scalar(
         "SELECT last_sequence FROM inventory.retained_sweep_lineages WHERE account=$1 AND partition='aws'",
@@ -395,10 +480,12 @@ async fn explicit_empty_selected_plan_is_distinct_from_legacy_manifest() -> Test
     .fetch_one(&store.pool)
     .await?;
     assert_eq!(sequence_after_gap_replay, 3);
-    assert!(store
-        .create_sweep_manifest_with_plan(&legacy, &account, &plan)
-        .await
-        .is_err());
+    assert!(
+        store
+            .create_sweep_manifest_with_plan(&legacy, &account, &plan)
+            .await
+            .is_err()
+    );
 
     let selected_row: Option<(String, bool, i64, i64)> = sqlx::query_as(
         "SELECT p.selection_mode,p.plan_complete,p.planned_count, \
@@ -409,20 +496,18 @@ async fn explicit_empty_selected_plan_is_distinct_from_legacy_manifest() -> Test
     .fetch_optional(&store.pool)
     .await?;
     assert_eq!(selected_row, Some(("selected".to_owned(), true, 0, 0)));
-    let completed: (i64, Option<i64>) = sqlx::query_as(
-        "SELECT completed,ended_at FROM inventory.sweeps WHERE sweep_id=$1",
-    )
-    .bind(selected.as_str())
-    .fetch_one(&store.pool)
-    .await?;
+    let completed: (i64, Option<i64>) =
+        sqlx::query_as("SELECT completed,ended_at FROM inventory.sweeps WHERE sweep_id=$1")
+            .bind(selected.as_str())
+            .fetch_one(&store.pool)
+            .await?;
     assert_eq!(completed.0, 1);
     assert!(completed.1.is_some_and(|ended_at| ended_at >= 0));
-    let legacy_plan: Option<bool> = sqlx::query_scalar(
-        "SELECT plan_complete FROM inventory.sweep_plans WHERE sweep_id=$1",
-    )
-    .bind(legacy.as_str())
-    .fetch_optional(&store.pool)
-    .await?;
+    let legacy_plan: Option<bool> =
+        sqlx::query_scalar("SELECT plan_complete FROM inventory.sweep_plans WHERE sweep_id=$1")
+            .bind(legacy.as_str())
+            .fetch_optional(&store.pool)
+            .await?;
     assert_eq!(legacy_plan, None);
     let legacy_metadata: (i64, bool) = sqlx::query_as(
         "SELECT completed, (SELECT count(*) FROM inventory.sweep_plans p WHERE p.sweep_id=s.sweep_id) > 0 \
@@ -433,13 +518,17 @@ async fn explicit_empty_selected_plan_is_distinct_from_legacy_manifest() -> Test
     .await?;
     assert_eq!(legacy_metadata, (0, false));
     let other = AccountId::parse("123456789013")?;
-    assert!(store.create_sweep_manifest(&legacy, other.as_str()).await.is_err());
-    let replayed_sequence: i64 = sqlx::query_scalar(
-        "SELECT sequence FROM inventory.retained_sweeps WHERE sweep_id=$1",
-    )
-    .bind(legacy.as_str())
-    .fetch_one(&store.pool)
-    .await?;
+    assert!(
+        store
+            .create_sweep_manifest(&legacy, other.as_str())
+            .await
+            .is_err()
+    );
+    let replayed_sequence: i64 =
+        sqlx::query_scalar("SELECT sequence FROM inventory.retained_sweeps WHERE sweep_id=$1")
+            .bind(legacy.as_str())
+            .fetch_one(&store.pool)
+            .await?;
     assert_eq!(replayed_sequence, legacy_sequence);
 
     store.close().await;

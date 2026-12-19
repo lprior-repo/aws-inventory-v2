@@ -61,10 +61,13 @@ fn assess_through_calendar_consumer<'resource, 'calendar>(
     as_of: CalendarDate,
     horizon_days: u16,
     coverage: ScopeOutcome,
-) -> Result<(
-    CalendarBuild<'calendar>,
-    RdsExposureReport<'resource, 'calendar>,
-), CalendarBuildError> {
+) -> Result<
+    (
+        CalendarBuild<'calendar>,
+        RdsExposureReport<'resource, 'calendar>,
+    ),
+    CalendarBuildError,
+> {
     let published = build_calendar_entries(&[], signals, &[], &[])?;
     let publication_matches_input = published.dated().len() == calendar.len()
         && published.dated().iter().all(|entry| {
@@ -138,7 +141,8 @@ fn assert_exposures(
 }
 
 #[test]
-fn happy_input_matches_tla_exposures_and_published_calendar() -> Result<(), Box<dyn std::error::Error>> {
+fn happy_input_matches_tla_exposures_and_published_calendar()
+-> Result<(), Box<dyn std::error::Error>> {
     let instance = resource("AWS::RDS::DBInstance", "db-instance-prod");
     let cluster = resource("AWS::RDS::DBCluster", "db-cluster-prod");
     let postgres = EngineId::parse("postgres")?;
@@ -251,8 +255,8 @@ fn happy_input_matches_tla_exposures_and_published_calendar() -> Result<(), Box<
 }
 
 #[test]
-fn failure_input_after_success_is_unknown_without_stale_or_partial_exposure(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn failure_input_after_success_is_unknown_without_stale_or_partial_exposure()
+-> Result<(), Box<dyn std::error::Error>> {
     let instance = resource("AWS::RDS::DBInstance", "db-instance-prod");
     let cluster = resource("AWS::RDS::DBCluster", "db-cluster-prod");
     let postgres = EngineId::parse("postgres")?;
@@ -410,8 +414,8 @@ fn failure_input_after_success_is_unknown_without_stale_or_partial_exposure(
 }
 
 #[test]
-fn edge_input_preserves_partial_coverage_and_excludes_after_horizon_date(
-) -> Result<(), Box<dyn std::error::Error>> {
+fn edge_input_preserves_partial_coverage_and_excludes_after_horizon_date()
+-> Result<(), Box<dyn std::error::Error>> {
     let instance = resource("AWS::RDS::DBInstance", "db-instance-prod");
     let cluster = resource("AWS::RDS::DBCluster", "db-cluster-prod");
     let postgres = EngineId::parse("postgres")?;

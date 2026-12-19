@@ -1,11 +1,14 @@
 use inventory_assessment::query::{
     library::{
-        self, ailib01, projection::{
+        self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib01,
+        projection::{
             CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
         },
-        InventoryLibrary, InventoryPack, LibraryRunError, Question,
     },
-    q03::{EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema, SnapshotTables},
+    q03::{
+        EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
+        SnapshotTables,
+    },
 };
 use inventory_core::{
     catalog::runtime::RuntimeCatalog,
@@ -45,9 +48,15 @@ fn catalog_schema() -> TestResult<Arc<KindSchema>> {
     if catalog.catalog().field_name(state_path[0])? != "State"
         || catalog.catalog().field_name(state_path[1])? != "Name"
     {
-        return Err(std::io::Error::other("catalog field IDs do not identify Instance.State.Name").into());
+        return Err(
+            std::io::Error::other("catalog field IDs do not identify Instance.State.Name").into(),
+        );
     }
-    if !schema.columns().iter().any(|column| column.path() == state_path.as_slice() && column.scalar() == ScalarType::Text) {
+    if !schema
+        .columns()
+        .iter()
+        .any(|column| column.path() == state_path.as_slice() && column.scalar() == ScalarType::Text)
+    {
         return Err(std::io::Error::other("catalog has no text Instance.State.Name field").into());
     }
     Ok(schema)
@@ -55,7 +64,10 @@ fn catalog_schema() -> TestResult<Arc<KindSchema>> {
 
 fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     let schema = catalog_schema()?;
-    let path = STATE_PATH.into_iter().map(FieldId::new).collect::<Result<Vec<_>, _>>()?;
+    let path = STATE_PATH
+        .into_iter()
+        .map(FieldId::new)
+        .collect::<Result<Vec<_>, _>>()?;
     Ok((schema, path))
 }
 
@@ -73,7 +85,13 @@ fn instance_record(state: Option<&str>) -> TestResult<Record> {
     Ok(builder.finish()?)
 }
 
-fn resource(account: &str, region: &str, id: &str, state: Option<&str>, detail: CapturedDetail) -> TestResult<CapturedResource> {
+fn resource(
+    account: &str,
+    region: &str,
+    id: &str,
+    state: Option<&str>,
+    detail: CapturedDetail,
+) -> TestResult<CapturedResource> {
     let key = ResourceKey {
         account: AccountId::parse(account)?,
         region: Region::parse(region)?,
@@ -86,14 +104,56 @@ fn resource(account: &str, region: &str, id: &str, state: Option<&str>, detail: 
 fn fixture() -> FixtureResult<CapturedQuestionFixture> {
     let (schema, path) = native_schema()?;
     let rows = vec![
-        resource(ACCOUNT_A, EAST, "i-a1", Some("running"), CapturedDetail::Complete)?,
-        resource(ACCOUNT_A, EAST, "i-a2", Some("stopped"), CapturedDetail::Missing(DetailMissingReason::Truncated))?,
-        resource(ACCOUNT_A, EAST, "i-a3", None, CapturedDetail::Missing(DetailMissingReason::NotCaptured))?,
+        resource(
+            ACCOUNT_A,
+            EAST,
+            "i-a1",
+            Some("running"),
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_A,
+            EAST,
+            "i-a2",
+            Some("stopped"),
+            CapturedDetail::Missing(DetailMissingReason::Truncated),
+        )?,
+        resource(
+            ACCOUNT_A,
+            EAST,
+            "i-a3",
+            None,
+            CapturedDetail::Missing(DetailMissingReason::NotCaptured),
+        )?,
         resource(ACCOUNT_A, EAST, "i-a4", None, CapturedDetail::Complete)?,
-        resource(ACCOUNT_A, WEST, "i-a5", Some("stopped"), CapturedDetail::Complete)?,
-        resource(ACCOUNT_B, EAST, "i-b0", Some("running"), CapturedDetail::Complete)?,
-        resource(ACCOUNT_B, WEST, "i-b1", Some("running"), CapturedDetail::Complete)?,
-        resource(ACCOUNT_B, WEST, "i-b2", Some("running"), CapturedDetail::Complete)?,
+        resource(
+            ACCOUNT_A,
+            WEST,
+            "i-a5",
+            Some("stopped"),
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_B,
+            EAST,
+            "i-b0",
+            Some("running"),
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_B,
+            WEST,
+            "i-b1",
+            Some("running"),
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_B,
+            WEST,
+            "i-b2",
+            Some("running"),
+            CapturedDetail::Complete,
+        )?,
     ];
     Ok(CapturedQuestionFixture::two_account(
         Subject::Instances,
@@ -108,9 +168,15 @@ fn snapshot_schema() -> TestResult<SnapshotSchema> {
     Ok(library::inventory_snapshot_schema()?)
 }
 
-fn text(value: &str) -> Scalar { Scalar::Text(value.into()) }
-fn integer(value: i64) -> Scalar { Scalar::Integer(value) }
-fn row(values: Vec<Scalar>) -> EvalRow { EvalRow(values) }
+fn text(value: &str) -> Scalar {
+    Scalar::Text(value.into())
+}
+fn integer(value: i64) -> Scalar {
+    Scalar::Integer(value)
+}
+fn row(values: Vec<Scalar>) -> EvalRow {
+    EvalRow(values)
+}
 
 fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
     match question {
@@ -129,42 +195,104 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
         ),
         Question::CountByAccount => (
             vec!["account_id", "resource_count"],
-            vec![row(vec![text(ACCOUNT_A), integer(5)]), row(vec![text(ACCOUNT_B), integer(3)])],
+            vec![
+                row(vec![text(ACCOUNT_A), integer(5)]),
+                row(vec![text(ACCOUNT_B), integer(3)]),
+            ],
         ),
         Question::CountByRegion => (
             vec!["region", "resource_count"],
-            vec![row(vec![text(EAST), integer(5)]), row(vec![text(WEST), integer(3)])],
+            vec![
+                row(vec![text(EAST), integer(5)]),
+                row(vec![text(WEST), integer(3)]),
+            ],
         ),
         Question::ByState => (
             vec!["account_id", "region", "state", "resource_count"],
             vec![
                 row(vec![text(ACCOUNT_A), text(EAST), Scalar::Null, integer(1)]),
-                row(vec![text(ACCOUNT_A), text(EAST), text("running"), integer(1)]),
-                row(vec![text(ACCOUNT_A), text(EAST), text("stopped"), integer(1)]),
-                row(vec![text(ACCOUNT_A), text(WEST), text("stopped"), integer(1)]),
-                row(vec![text(ACCOUNT_B), text(EAST), text("running"), integer(1)]),
-                row(vec![text(ACCOUNT_B), text(WEST), text("running"), integer(2)]),
+                row(vec![
+                    text(ACCOUNT_A),
+                    text(EAST),
+                    text("running"),
+                    integer(1),
+                ]),
+                row(vec![
+                    text(ACCOUNT_A),
+                    text(EAST),
+                    text("stopped"),
+                    integer(1),
+                ]),
+                row(vec![
+                    text(ACCOUNT_A),
+                    text(WEST),
+                    text("stopped"),
+                    integer(1),
+                ]),
+                row(vec![
+                    text(ACCOUNT_B),
+                    text(EAST),
+                    text("running"),
+                    integer(1),
+                ]),
+                row(vec![
+                    text(ACCOUNT_B),
+                    text(WEST),
+                    text("running"),
+                    integer(2),
+                ]),
             ],
         ),
         Question::MissingDetails => (
-            vec!["account_id", "region", "resource_id", "detail_missing_reason"],
             vec![
-                row(vec![text(ACCOUNT_A), text(EAST), text("i-a2"), text("truncated")]),
-                row(vec![text(ACCOUNT_A), text(EAST), text("i-a3"), text("not_captured")]),
+                "account_id",
+                "region",
+                "resource_id",
+                "detail_missing_reason",
+            ],
+            vec![
+                row(vec![
+                    text(ACCOUNT_A),
+                    text(EAST),
+                    text("i-a2"),
+                    text("truncated"),
+                ]),
+                row(vec![
+                    text(ACCOUNT_A),
+                    text(EAST),
+                    text("i-a3"),
+                    text("not_captured"),
+                ]),
             ],
         ),
     }
 }
 
-fn assert_rows(outcome: QueryOutcome, question: Question, expected_rows: Vec<EvalRow>) -> TestResult {
+fn assert_rows(
+    outcome: QueryOutcome,
+    question: Question,
+    expected_rows: Vec<EvalRow>,
+) -> TestResult {
     let expected_columns = expected_schema(question);
     match outcome {
         QueryOutcome::Complete { columns, rows, .. } => {
-            assert_eq!(columns.iter().map(|column| (column.name.as_str(), column.scalar_type)).collect::<Vec<_>>(), expected_columns.iter().map(|(name, scalar, _)| (*name, *scalar)).collect::<Vec<_>>());
+            assert_eq!(
+                columns
+                    .iter()
+                    .map(|column| (column.name.as_str(), column.scalar_type))
+                    .collect::<Vec<_>>(),
+                expected_columns
+                    .iter()
+                    .map(|(name, scalar, _)| (*name, *scalar))
+                    .collect::<Vec<_>>()
+            );
             assert_eq!(rows, expected_rows);
             Ok(())
         }
-        other => Err(std::io::Error::other(format!("expected complete {question:?} result, received {other:?}")).into()),
+        other => Err(std::io::Error::other(format!(
+            "expected complete {question:?} result, received {other:?}"
+        ))
+        .into()),
     }
 }
 
@@ -176,7 +304,16 @@ async fn run_pack(
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, library::LibraryRunError> {
-    pack.run(question, tables, coverage, account, region, QueryBudget::default(), &CancellationToken::new()).await
+    pack.run(
+        question,
+        tables,
+        coverage,
+        account,
+        region,
+        QueryBudget::default(),
+        &CancellationToken::new(),
+    )
+    .await
 }
 
 async fn run_library(
@@ -187,10 +324,18 @@ async fn run_library(
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, library::LibraryRunError> {
-    library.run(
-        Subject::Instances, question, tables, coverage, account, region,
-        QueryBudget::default(), &CancellationToken::new(),
-    ).await
+    library
+        .run(
+            Subject::Instances,
+            question,
+            tables,
+            coverage,
+            account,
+            region,
+            QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await
 }
 
 #[tokio::test]
@@ -199,7 +344,10 @@ async fn all_five_instance_questions_match_independent_native_fixture_answers() 
     let fixture = fixture()?;
     let projection = fixture.project(Subject::Instances)?;
     let (tables, coverage) = projection.into_parts();
-    let inventory = tables.tables().iter().find(|table| table.name() == library::INVENTORY_RELATION)
+    let inventory = tables
+        .tables()
+        .iter()
+        .find(|table| table.name() == library::INVENTORY_RELATION)
         .ok_or_else(|| std::io::Error::other("projected inventory relation is missing"))?;
     assert_eq!(inventory.rows().len(), 8);
     let mut unobserved_state_count = 0usize;
@@ -211,7 +359,12 @@ async fn all_five_instance_questions_match_independent_native_fixture_answers() 
             Some(Scalar::Text(id)) if id.as_ref() == "i-a1" => (true, text("running")),
             Some(Scalar::Text(id)) if id.as_ref() == "i-a2" => (true, text("stopped")),
             Some(Scalar::Text(id)) if id.as_ref().starts_with("i-b") => (true, text("running")),
-            _ => return Err(std::io::Error::other("projected instance row has unexpected resource ID").into()),
+            _ => {
+                return Err(std::io::Error::other(
+                    "projected instance row has unexpected resource ID",
+                )
+                .into());
+            }
         };
         if !expected_observed {
             unobserved_state_count += 1;
@@ -233,17 +386,48 @@ async fn all_five_instance_questions_match_independent_native_fixture_answers() 
         assert!(documentation.input_units.contains("region"));
         assert!(documentation.input_units.contains("UTF-8"));
         assert!(!documentation.eligibility.is_empty());
-        let actual_columns = documentation.result_schema.iter()
-            .map(|column| (column.name, match column.scalar_type { "integer" => Q03ScalarType::Integer, _ => Q03ScalarType::Text }, column.nullable)).collect::<Vec<_>>();
+        let actual_columns = documentation
+            .result_schema
+            .iter()
+            .map(|column| {
+                (
+                    column.name,
+                    match column.scalar_type {
+                        "integer" => Q03ScalarType::Integer,
+                        _ => Q03ScalarType::Text,
+                    },
+                    column.nullable,
+                )
+            })
+            .collect::<Vec<_>>();
         let expected_columns = expected_schema(question);
         assert_instance_catalog_metadata(&direct, question, documentation, &expected_columns)?;
         let (_, rows) = expected(question);
         assert_eq!(actual_columns, expected_columns);
-        assert_rows(run_pack(&direct, question, &tables, &coverage, None, None).await?, question, rows.clone())?;
-        assert_rows(run_library(&library, question, &tables, &coverage, None, None).await?, question, rows)?;
+        assert_rows(
+            run_pack(&direct, question, &tables, &coverage, None, None).await?,
+            question,
+            rows.clone(),
+        )?;
+        assert_rows(
+            run_library(&library, question, &tables, &coverage, None, None).await?,
+            question,
+            rows,
+        )?;
     }
-    assert_rows(run_library(&library, Question::Identifiers, &tables, &coverage, Some(ACCOUNT_A), Some(WEST)).await?,
-        Question::Identifiers, vec![row(vec![text(ACCOUNT_A), text(WEST), text("i-a5")])])?;
+    assert_rows(
+        run_library(
+            &library,
+            Question::Identifiers,
+            &tables,
+            &coverage,
+            Some(ACCOUNT_A),
+            Some(WEST),
+        )
+        .await?,
+        Question::Identifiers,
+        vec![row(vec![text(ACCOUNT_A), text(WEST), text("i-a5")])],
+    )?;
     Ok(())
 }
 
@@ -253,22 +437,46 @@ fn assert_instance_registration_contract(
 ) -> TestResult {
     assert_eq!(direct.subject(), Subject::Instances);
     assert_eq!(direct.definitions().len(), Question::ALL.len());
-    assert_eq!(direct.definitions().iter().map(|definition| definition.name()).collect::<Vec<_>>(), vec![
-        "ailib01.identifiers", "ailib01.count_by_account", "ailib01.count_by_region",
-        "ailib01.by_state", "ailib01.missing_details",
-    ]);
+    assert_eq!(
+        direct
+            .definitions()
+            .iter()
+            .map(|definition| definition.name())
+            .collect::<Vec<_>>(),
+        vec![
+            "ailib01.identifiers",
+            "ailib01.count_by_account",
+            "ailib01.count_by_region",
+            "ailib01.by_state",
+            "ailib01.missing_details",
+        ]
+    );
     let expected_ids = [11, 12, 13, 14, 15];
     for (question, expected_id) in Question::ALL.into_iter().zip(expected_ids) {
         let query_id = direct.query_id(question)?;
         assert_eq!(query_id.get(), expected_id);
-        assert!(direct.definitions().iter().any(|definition| definition.id() == query_id));
+        assert!(
+            direct
+                .definitions()
+                .iter()
+                .any(|definition| definition.id() == query_id)
+        );
     }
     for definition in direct.definitions() {
         assert_eq!(definition.parameters().len(), 3);
-        assert!(definition.parameters().iter().all(|parameter|
-            parameter.value_type == inventory_assessment::query::q07::NamedParameterType::Text));
+        assert!(
+            definition
+                .parameters()
+                .iter()
+                .all(|parameter| parameter.value_type
+                    == inventory_assessment::query::q07::NamedParameterType::Text)
+        );
         assert!(definition.sql().contains("inventory_resources"));
-        assert!(definition.sql().contains("$1") && definition.sql().contains("$2") && definition.sql().contains("$3"));
+        assert!(
+            definition.sql().contains("$1")
+                && definition.sql().contains("$2")
+                && definition.sql().contains("$3")
+        );
     }
     assert_eq!(ailib01::SUBJECT, Subject::Instances);
     assert_eq!(ailib01::QUESTIONS, Question::ALL);
@@ -283,24 +491,50 @@ fn assert_instance_catalog_metadata(
     documentation: library::QuestionDocumentation,
     columns: &[(&'static str, Q03ScalarType, bool)],
 ) -> TestResult {
-    let definition = pack.definitions().iter()
+    let definition = pack
+        .definitions()
+        .iter()
         .find(|definition| definition.name().ends_with(documentation.stable_name))
         .ok_or_else(|| std::io::Error::other("named instance question is missing"))?;
-    let example = definition.examples().first()
-        .ok_or_else(|| std::io::Error::other("named instance question has no documented example"))?;
-    let result_schema = columns.iter().map(|(name, scalar, nullable)| {
-        let scalar_name = match scalar {
-            Q03ScalarType::Text => "TEXT",
-            Q03ScalarType::Integer => "INTEGER",
-            Q03ScalarType::Boolean => "BOOLEAN",
-            Q03ScalarType::TimestampMillis => "TIMESTAMP_MILLIS",
-        };
-        format!("{name} {scalar_name} {}", if *nullable { "NULL" } else { "NOT NULL" })
-    }).collect::<Vec<_>>().join(", ");
-    assert!(example.description.contains("Native kind: aws::ec2::instance"));
-    assert!(example.description.contains(&format!("Input units: {}", documentation.input_units)));
-    assert!(example.description.contains(&format!("Eligibility: {}", documentation.eligibility)));
-    assert!(example.description.contains(&format!("SQL result schema: {result_schema}.")));
+    let example = definition.examples().first().ok_or_else(|| {
+        std::io::Error::other("named instance question has no documented example")
+    })?;
+    let result_schema = columns
+        .iter()
+        .map(|(name, scalar, nullable)| {
+            let scalar_name = match scalar {
+                Q03ScalarType::Text => "TEXT",
+                Q03ScalarType::Integer => "INTEGER",
+                Q03ScalarType::Boolean => "BOOLEAN",
+                Q03ScalarType::TimestampMillis => "TIMESTAMP_MILLIS",
+            };
+            format!(
+                "{name} {scalar_name} {}",
+                if *nullable { "NULL" } else { "NOT NULL" }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert!(
+        example
+            .description
+            .contains("Native kind: aws::ec2::instance")
+    );
+    assert!(
+        example
+            .description
+            .contains(&format!("Input units: {}", documentation.input_units))
+    );
+    assert!(
+        example
+            .description
+            .contains(&format!("Eligibility: {}", documentation.eligibility))
+    );
+    assert!(
+        example
+            .description
+            .contains(&format!("SQL result schema: {result_schema}."))
+    );
     if question == Question::ByState {
         assert!(documentation.eligibility.contains("observed absent field"));
         assert!(documentation.eligibility.contains("NULL state group"));
@@ -312,17 +546,29 @@ fn assert_instance_catalog_metadata(
 fn expected_schema(question: Question) -> Vec<(&'static str, Q03ScalarType, bool)> {
     match question {
         Question::Identifiers => vec![
-            ("account_id", Q03ScalarType::Text, false), ("region", Q03ScalarType::Text, false), ("resource_id", Q03ScalarType::Text, false),
+            ("account_id", Q03ScalarType::Text, false),
+            ("region", Q03ScalarType::Text, false),
+            ("resource_id", Q03ScalarType::Text, false),
         ],
-        Question::CountByAccount => vec![("account_id", Q03ScalarType::Text, false), ("resource_count", Q03ScalarType::Integer, false)],
-        Question::CountByRegion => vec![("region", Q03ScalarType::Text, false), ("resource_count", Q03ScalarType::Integer, false)],
+        Question::CountByAccount => vec![
+            ("account_id", Q03ScalarType::Text, false),
+            ("resource_count", Q03ScalarType::Integer, false),
+        ],
+        Question::CountByRegion => vec![
+            ("region", Q03ScalarType::Text, false),
+            ("resource_count", Q03ScalarType::Integer, false),
+        ],
         Question::ByState => vec![
-            ("account_id", Q03ScalarType::Text, false), ("region", Q03ScalarType::Text, false),
-            ("state", Q03ScalarType::Text, true), ("resource_count", Q03ScalarType::Integer, false),
+            ("account_id", Q03ScalarType::Text, false),
+            ("region", Q03ScalarType::Text, false),
+            ("state", Q03ScalarType::Text, true),
+            ("resource_count", Q03ScalarType::Integer, false),
         ],
         Question::MissingDetails => vec![
-            ("account_id", Q03ScalarType::Text, false), ("region", Q03ScalarType::Text, false),
-            ("resource_id", Q03ScalarType::Text, false), ("detail_missing_reason", Q03ScalarType::Text, true),
+            ("account_id", Q03ScalarType::Text, false),
+            ("region", Q03ScalarType::Text, false),
+            ("resource_id", Q03ScalarType::Text, false),
+            ("detail_missing_reason", Q03ScalarType::Text, true),
         ],
     }
 }
@@ -342,7 +588,9 @@ fn unsupported_instance_detail_cannot_be_projected_as_successful_evidence() -> F
     let fixture = fixture()?;
     let capture = fixture.capture();
     let mut resources = capture.resources().to_vec();
-    let first = resources.first_mut().ok_or_else(|| std::io::Error::other("instance fixture has no resource"))?;
+    let first = resources
+        .first_mut()
+        .ok_or_else(|| std::io::Error::other("instance fixture has no resource"))?;
     let key = first.key().clone();
     let record = first.record().clone();
     *first = CapturedResource::new(key, record, CapturedDetail::Unsupported);
@@ -361,7 +609,8 @@ fn unsupported_instance_detail_cannot_be_projected_as_successful_evidence() -> F
 }
 
 #[tokio::test]
-async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_recovers() -> TestResult {
+async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_recovers()
+-> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
     let direct = ailib01::new(&schema)?;
@@ -369,41 +618,144 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
     assert!(library.pack(Subject::Instances).is_some());
     let baseline = fixture.project(Subject::Instances)?.into_parts();
 
-    assert_rows(run_library(&library, Question::CountByAccount, &baseline.0, &baseline.1, Some(ACCOUNT_A), None).await?,
-        Question::CountByAccount, vec![row(vec![text(ACCOUNT_A), integer(5)])])?;
+    assert_rows(
+        run_library(
+            &library,
+            Question::CountByAccount,
+            &baseline.0,
+            &baseline.1,
+            Some(ACCOUNT_A),
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![row(vec![text(ACCOUNT_A), integer(5)])],
+    )?;
 
-    let adverse = fixture.without_coverage_at(ACCOUNT_A, EAST)?.project(Subject::Instances)?.into_parts();
+    let adverse = fixture
+        .without_coverage_at(ACCOUNT_A, EAST)?
+        .project(Subject::Instances)?
+        .into_parts();
     for question in Question::ALL {
-        assert!(matches!(run_library(&library, question, &adverse.0, &adverse.1, None, None).await,
-            Err(LibraryRunError::CoverageIncomplete)));
-        assert!(matches!(run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
-            Err(LibraryRunError::CoverageIncomplete)));
+        assert!(matches!(
+            run_library(&library, question, &adverse.0, &adverse.1, None, None).await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
+        assert!(matches!(
+            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
     }
     assert!(matches!(
-        run_library(&library, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_A), Some(EAST)).await,
+        run_library(
+            &library,
+            Question::Identifiers,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_A),
+            Some(EAST)
+        )
+        .await,
         Err(LibraryRunError::CoverageIncomplete),
     ));
-    assert_rows(run_library(&library, Question::CountByAccount, &adverse.0, &adverse.1, Some(ACCOUNT_A), Some(WEST)).await?,
-        Question::CountByAccount, vec![row(vec![text(ACCOUNT_A), integer(1)])])?;
-    assert_rows(run_library(&library, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_A), Some(WEST)).await?,
-        Question::Identifiers, vec![row(vec![text(ACCOUNT_A), text(WEST), text("i-a5")])])?;
-    assert_rows(run_library(&library, Question::CountByAccount, &adverse.0, &adverse.1, Some(ACCOUNT_B), None).await?,
-        Question::CountByAccount, vec![row(vec![text(ACCOUNT_B), integer(3)])])?;
-    assert_rows(run_library(&library, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_B), Some(EAST)).await?,
-        Question::Identifiers, vec![row(vec![text(ACCOUNT_B), text(EAST), text("i-b0")])])?;
-    assert_rows(run_library(&library, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_B), Some(WEST)).await?,
-        Question::Identifiers, vec![
+    assert_rows(
+        run_library(
+            &library,
+            Question::CountByAccount,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_A),
+            Some(WEST),
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![row(vec![text(ACCOUNT_A), integer(1)])],
+    )?;
+    assert_rows(
+        run_library(
+            &library,
+            Question::Identifiers,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_A),
+            Some(WEST),
+        )
+        .await?,
+        Question::Identifiers,
+        vec![row(vec![text(ACCOUNT_A), text(WEST), text("i-a5")])],
+    )?;
+    assert_rows(
+        run_library(
+            &library,
+            Question::CountByAccount,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_B),
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![row(vec![text(ACCOUNT_B), integer(3)])],
+    )?;
+    assert_rows(
+        run_library(
+            &library,
+            Question::Identifiers,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_B),
+            Some(EAST),
+        )
+        .await?,
+        Question::Identifiers,
+        vec![row(vec![text(ACCOUNT_B), text(EAST), text("i-b0")])],
+    )?;
+    assert_rows(
+        run_library(
+            &library,
+            Question::Identifiers,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_B),
+            Some(WEST),
+        )
+        .await?,
+        Question::Identifiers,
+        vec![
             row(vec![text(ACCOUNT_B), text(WEST), text("i-b1")]),
             row(vec![text(ACCOUNT_B), text(WEST), text("i-b2")]),
-        ])?;
-    assert_rows(run_library(&library, Question::Identifiers, &baseline.0, &baseline.1, Some(ACCOUNT_A), Some(WEST)).await?,
-        Question::Identifiers, vec![row(vec![text(ACCOUNT_A), text(WEST), text("i-a5")])])?;
+        ],
+    )?;
+    assert_rows(
+        run_library(
+            &library,
+            Question::Identifiers,
+            &baseline.0,
+            &baseline.1,
+            Some(ACCOUNT_A),
+            Some(WEST),
+        )
+        .await?,
+        Question::Identifiers,
+        vec![row(vec![text(ACCOUNT_A), text(WEST), text("i-a5")])],
+    )?;
 
-    let recovered = fixture.recovered().project(Subject::Instances)?.into_parts();
+    let recovered = fixture
+        .recovered()
+        .project(Subject::Instances)?
+        .into_parts();
     for question in Question::ALL {
         let rows = expected(question).1;
-        assert_rows(run_library(&library, question, &recovered.0, &recovered.1, None, None).await?, question, rows.clone())?;
-        assert_rows(run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?, question, rows)?;
+        assert_rows(
+            run_library(&library, question, &recovered.0, &recovered.1, None, None).await?,
+            question,
+            rows.clone(),
+        )?;
+        assert_rows(
+            run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?,
+            question,
+            rows,
+        )?;
     }
     Ok(())
 }

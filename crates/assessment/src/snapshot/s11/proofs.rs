@@ -83,10 +83,18 @@ fn decision_cursors_keep_adjacent_source_identifiers_distinct() {
     let first_edge: u64 = kani::any();
     let next_edge: u64 = kani::any();
     let second_source = first_source.saturating_add(1);
-    kani::cover!(first_source == 0 && second_source == 1, "first adjacent source pair");
+    kani::cover!(
+        first_source == 0 && second_source == 1,
+        "first adjacent source pair"
+    );
     if first_source < u64::MAX {
         assert!(!decision::source_ids_equal(first_source, second_source));
-        assert!(decision::cursor_advances(first_source, first_edge, second_source, next_edge));
+        assert!(decision::cursor_advances(
+            first_source,
+            first_edge,
+            second_source,
+            next_edge
+        ));
         kani::cover!(
             first_source == 1 && second_source == 2,
             "nonzero adjacent source identifiers"
@@ -94,7 +102,10 @@ fn decision_cursors_keep_adjacent_source_identifiers_distinct() {
     }
     assert!(!decision::source_id_valid(0));
     assert!(decision::source_id_valid(1));
-    kani::cover!(decision::source_id_valid(u64::MAX), "maximum valid source identifier");
+    kani::cover!(
+        decision::source_id_valid(u64::MAX),
+        "maximum valid source identifier"
+    );
 }
 
 #[kani::proof]
@@ -180,10 +191,7 @@ fn broken_stream_after_an_accepted_frame_returns_no_new_frame() {
         19,
         complete_status(19),
         complete_status(19),
-        vec![
-            Ok((Cursor::new(4, 1).unwrap(), edge("a", "b"))),
-            Err(()),
-        ],
+        vec![Ok((Cursor::new(4, 1).unwrap(), edge("a", "b"))), Err(())],
     );
     assert!(matches!(broken, Err(StreamError::Stream(()))));
     assert!(matches!(
@@ -221,7 +229,8 @@ fn cursor_sources_remain_distinct_at_adjacent_and_invalid_boundaries() {
                 assert!(!second_cursor.is_after(&first_cursor));
             }
             kani::cover!(
-                first_source == 1 && second_source == 2
+                first_source == 1
+                    && second_source == 2
                     && !first_cursor.same_source(&second_cursor)
                     && second_cursor.is_after(&first_cursor),
                 "adjacent source identifiers remain distinct"

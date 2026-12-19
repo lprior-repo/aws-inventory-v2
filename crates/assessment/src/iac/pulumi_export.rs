@@ -1112,7 +1112,13 @@ fn parse_source_rows(resources_array: &[Value]) -> ParsedSourceRows<'_> {
         };
         #[cfg(inventory_verus)]
         proof! { assert(*entry == resources_array@[index as int]); }
-        let parsed = parse_resource(entry, index, &mut stack_parts, resources_array, &mut evidence);
+        let parsed = parse_resource(
+            entry,
+            index,
+            &mut stack_parts,
+            resources_array,
+            &mut evidence,
+        );
         #[cfg(inventory_verus)]
         proof! {
             if let Ok(row) = parsed {
@@ -1170,9 +1176,7 @@ fn record_source_row<'a>(
             _ => true,
         },
 ))]
-fn publish_source_rows(
-    source: &ParsedSourceRows<'_>,
-) -> Result<PulumiExport, PulumiError> {
+fn publish_source_rows(source: &ParsedSourceRows<'_>) -> Result<PulumiExport, PulumiError> {
     match source {
         ParsedSourceRows::AllocationError => Err(PulumiError::ExportTooComplex),
         ParsedSourceRows::RowError(_index, error) => Err(*error),
@@ -1223,7 +1227,6 @@ fn publish_resource_rows(
         decoded_bytes: Ghost(Seq::empty()),
     })
 }
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
@@ -1575,16 +1578,14 @@ impl<'a> RowEvidence<'a> {
                 position: Some(position),
             });
         }
-        self.retired_providers.sort_unstable_by_key(|entry| entry.key);
+        self.retired_providers
+            .sort_unstable_by_key(|entry| entry.key);
         Ok(())
     }
 
     fn find_row(&self, urn: &str) -> Result<RowMatch, PulumiError> {
         let start = self.keys.partition_point(|(key, _, _)| *key < urn);
-        match (
-            self.keys.get(start),
-            self.keys.get(start.saturating_add(1)),
-        ) {
+        match (self.keys.get(start), self.keys.get(start.saturating_add(1))) {
             (Some(&(key, false, _)), Some(&(next, false, _))) if key == urn && next == urn => {
                 Err(PulumiError::DuplicateUrn)
             }
@@ -1594,7 +1595,11 @@ impl<'a> RowEvidence<'a> {
         }
     }
 
-    fn required_parent_index(&self, parent: &str, urn: Option<&Value>) -> Result<usize, PulumiError> {
+    fn required_parent_index(
+        &self,
+        parent: &str,
+        urn: Option<&Value>,
+    ) -> Result<usize, PulumiError> {
         let (parent_stack, _) = urn_head(parent).ok_or(PulumiError::InvalidUrn)?;
         let (identity, _) = urn
             .and_then(Value::as_str)
@@ -1667,7 +1672,11 @@ impl<'a> RowEvidence<'a> {
             if let Some(position) = self.retired_provider(rows, reference)? {
                 return Ok(decision::ProviderAdmission::Bound(position));
             }
-            if self.retired_providers.binary_search_by_key(&reference.urn, |entry| entry.key.0).is_ok() {
+            if self
+                .retired_providers
+                .binary_search_by_key(&reference.urn, |entry| entry.key.0)
+                .is_ok()
+            {
                 return Ok(decision::ProviderAdmission::Rejected);
             }
         }
@@ -1707,10 +1716,15 @@ impl<'a> RowEvidence<'a> {
         reference: &ProviderReferenceParts<'_>,
     ) -> Result<Option<usize>, PulumiError> {
         let key = (reference.urn, reference.id);
-        let start = self.retired_providers.partition_point(|entry| entry.key < key);
+        let start = self
+            .retired_providers
+            .partition_point(|entry| entry.key < key);
         let mut offset = start;
         let matched = loop {
-            let Some(entry) = self.retired_providers.get(offset).filter(|entry| entry.key == key)
+            let Some(entry) = self
+                .retired_providers
+                .get(offset)
+                .filter(|entry| entry.key == key)
             else {
                 break None;
             };
@@ -1724,7 +1738,10 @@ impl<'a> RowEvidence<'a> {
             offset = offset.saturating_add(1);
         };
         if offset != start {
-            let first = self.retired_providers.get_mut(start).ok_or(PulumiError::InvalidResource)?;
+            let first = self
+                .retired_providers
+                .get_mut(start)
+                .ok_or(PulumiError::InvalidResource)?;
             first.position = matched;
         }
         Ok(matched)
@@ -1742,9 +1759,11 @@ impl<'a> RowEvidence<'a> {
             return Ok(false);
         }
         let has_parent = has_explicit_parent(row);
-        Ok(matches!(self.resolve(rows, position)?, ResolvedParent::Resource(qualified)
+        Ok(
+            matches!(self.resolve(rows, position)?, ResolvedParent::Resource(qualified)
             if (!qualified.contains('$') || has_parent)
-                && tokens::split_provider_type_and_name(reference.tail, Some(qualified)).is_some()))
+                && tokens::split_provider_type_and_name(reference.tail, Some(qualified)).is_some()),
+        )
     }
 
     fn prepare_reference_graph(self) -> Result<ReferenceGraph, PulumiError> {
@@ -1984,7 +2003,12 @@ fn validate_dependencies<'a>(
             .values()
             .try_for_each(|list| {
                 validate_dependency_list(
-                    list, identity, rows, evidence, source_is_live, DependencyTarget::MayBeUnlisted,
+                    list,
+                    identity,
+                    rows,
+                    evidence,
+                    source_is_live,
+                    DependencyTarget::MayBeUnlisted,
                 )
             })?;
     }
@@ -2690,11 +2714,17 @@ mod parent_and_provider_tests {
     fn assert_live_order(rows: &[Value], expected: &[&str]) {
         let bytes = export_bytes(rows);
         assert!(parse_pulumi_export(bytes.as_bytes()).is_ok_and(|export| {
-            export.declarations().map(|row| row.urn().key()).eq(expected.iter().copied())
+            export
+                .declarations()
+                .map(|row| row.urn().key())
+                .eq(expected.iter().copied())
         }));
-        let preview = preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(bytes.as_bytes()));
+        let preview =
+            preview_declared_configurations(DeclaredConfigPreviewInput::Pulumi(bytes.as_bytes()));
         assert!(preview.is_ok_and(|rows| {
-            rows.iter().map(|row| row.declaration_id()).eq(expected.iter().copied())
+            rows.iter()
+                .map(|row| row.declaration_id())
+                .eq(expected.iter().copied())
         }));
     }
 
@@ -2721,10 +2751,9 @@ mod parent_and_provider_tests {
                 Some(PulumiError::InconsistentStack),
             ),
         ] {
-            for (dependencies, property_dependencies) in [
-                (&list, &json!({})),
-                (&json!([]), &json!({"input": list})),
-            ] {
+            for (dependencies, property_dependencies) in
+                [(&list, &json!({})), (&json!([]), &json!({"input": list}))]
+            {
                 let rows = [
                     json!({"urn": FIRST, "type": "aws::Topic"}),
                     json!({"urn": TOPIC, "type": "aws::Topic", "inputs": {"input": true},
@@ -2743,7 +2772,13 @@ mod parent_and_provider_tests {
         const TOPIC: &str = "urn:pulumi:s::p::aws::Topic::topic";
         let missing = json!({"urn": TOPIC, "type": "aws::Topic"});
         assert_live_order(&[missing], &[TOPIC]);
-        for inputs in [Value::Null, json!(true), json!([]), json!("value"), json!(7)] {
+        for inputs in [
+            Value::Null,
+            json!(true),
+            json!([]),
+            json!("value"),
+            json!(7),
+        ] {
             assert_rejected(
                 &[json!({"urn": TOPIC, "type": "aws::Topic", "inputs": inputs})],
                 PulumiError::InvalidResource,
@@ -2788,8 +2823,10 @@ mod parent_and_provider_tests {
         let group = json!({"urn": GROUP, "type": "Group", "custom": false});
         let cyclic_group = json!({"urn": GROUP, "type": "Group", "custom": false,
             "propertyDependencies": {"input": [TOPIC]}});
-        let provider = json!({"urn": PROVIDER, "type": "pulumi:providers:aws", "id": "id", "parent": GROUP});
-        let topic = json!({"urn": TOPIC, "type": "aws::Topic", "provider": format!("{PROVIDER}::id")});
+        let provider =
+            json!({"urn": PROVIDER, "type": "pulumi:providers:aws", "id": "id", "parent": GROUP});
+        let topic =
+            json!({"urn": TOPIC, "type": "aws::Topic", "provider": format!("{PROVIDER}::id")});
         let mut valid = [group, provider.clone(), topic.clone()];
         let mut cyclic = [cyclic_group, provider, topic];
         for order in [[GROUP, PROVIDER, TOPIC], [TOPIC, PROVIDER, GROUP]] {
@@ -2838,7 +2875,10 @@ mod parent_and_provider_tests {
             "replaceWith": [FIRST],
         });
         assert_rejected(&[first.clone(), retired.clone()], PulumiError::InvalidUrn);
-        assert_rejected(std::slice::from_ref(&self_replacement), PulumiError::InvalidResource);
+        assert_rejected(
+            std::slice::from_ref(&self_replacement),
+            PulumiError::InvalidResource,
+        );
         let mut dag = [first.clone(), retired, second];
         let mut cycle = [first.clone(), back_edge];
         let mut replacement_cycle = [first, replacement_back_edge];
@@ -2900,9 +2940,7 @@ mod parent_and_provider_tests {
     fn init_errors_on_retired_rows_prevent_publication() {
         const URN: &str = "urn:pulumi:s::p::aws::Topic::topic";
         let live = json!({"urn": URN, "type": "aws::Topic", "inputs": {"name": "live"}});
-        let retired = |errors| {
-            json!({"urn": URN, "type": "aws::Topic", "delete": true, "initErrors": errors})
-        };
+        let retired = |errors| json!({"urn": URN, "type": "aws::Topic", "delete": true, "initErrors": errors});
         assert_live_order(&[retired(json!([])), live.clone()], &[URN]);
         assert_rejected(
             &[retired(json!(["failed"])), live.clone()],
@@ -2921,14 +2959,19 @@ mod parent_and_provider_tests {
         let b = json!({"urn": B, "type": "pulumi:providers:aws", "id": "id"});
         let retired_b = json!({"urn": B, "type": "pulumi:providers:aws", "id": "old",
             "delete": true, "provider": a_ref});
-        let cyclic_b = json!({"urn": B, "type": "pulumi:providers:aws", "id": "id", "provider": a_ref});
-        let self_bound = json!({"urn": A, "type": "pulumi:providers:aws", "id": "id", "provider": a_ref});
+        let cyclic_b =
+            json!({"urn": B, "type": "pulumi:providers:aws", "id": "id", "provider": a_ref});
+        let self_bound =
+            json!({"urn": A, "type": "pulumi:providers:aws", "id": "id", "provider": a_ref});
         let mut valid = [a.clone(), b, retired_b];
         let mut cyclic = [a, cyclic_b];
         for order in [[A, B], [B, A]] {
             assert_live_order(&valid, &order);
             assert_rejected(&cyclic, PulumiError::InvalidProvider);
-            assert_rejected(std::slice::from_ref(&self_bound), PulumiError::InvalidProvider);
+            assert_rejected(
+                std::slice::from_ref(&self_bound),
+                PulumiError::InvalidProvider,
+            );
             valid.reverse();
             cyclic.reverse();
         }
@@ -2941,8 +2984,10 @@ mod parent_and_provider_tests {
         const TOPIC: &str = "urn:pulumi:s::p::Group$aws::Topic::topic";
         let reference = format!("{PROVIDER}::id");
         let group = json!({"urn": GROUP, "type": "Group", "custom": false});
-        let cyclic_group = json!({"urn": GROUP, "type": "Group", "custom": false, "provider": reference});
-        let provider = json!({"urn": PROVIDER, "type": "pulumi:providers:aws", "id": "id", "parent": GROUP});
+        let cyclic_group =
+            json!({"urn": GROUP, "type": "Group", "custom": false, "provider": reference});
+        let provider =
+            json!({"urn": PROVIDER, "type": "pulumi:providers:aws", "id": "id", "parent": GROUP});
         let topic = json!({"urn": TOPIC, "type": "aws::Topic", "parent": GROUP,
             "provider": reference, "dependencies": [GROUP]});
         let mut valid = [group, provider.clone(), topic.clone()];
@@ -3038,7 +3083,10 @@ mod parent_and_provider_tests {
                 let bytes = export_bytes(std::slice::from_ref(&consumer));
                 assert_preview_has_topic(bytes.as_bytes(), CONSUMER);
             } else {
-                assert_rejected(std::slice::from_ref(&consumer), PulumiError::InvalidProvider);
+                assert_rejected(
+                    std::slice::from_ref(&consumer),
+                    PulumiError::InvalidProvider,
+                );
             }
             assert_rejected(&[consumer, component], PulumiError::InvalidProvider);
         }
@@ -3050,7 +3098,10 @@ mod parent_and_provider_tests {
         const PROVIDER: &str = "urn:pulumi:dev::proj::Group$pulumi:providers:aws::west";
         let consumer = json!({"urn": CONSUMER, "type": "aws::Topic",
             "provider": "urn:pulumi:dev::proj::Group$pulumi:providers:aws::west::id"});
-        assert_rejected(std::slice::from_ref(&consumer), PulumiError::InvalidProvider);
+        assert_rejected(
+            std::slice::from_ref(&consumer),
+            PulumiError::InvalidProvider,
+        );
         let provider = json!({"urn": PROVIDER, "type": "pulumi:providers:aws", "id": "id"});
         let mut rows = [consumer, provider];
         assert_rejected(&rows, PulumiError::InvalidProvider);
@@ -3079,14 +3130,20 @@ mod parent_and_provider_tests {
                     "id": "old", "delete": true}),
             ];
             if include_live {
-                rows.push(json!({"urn": base, "type": "pulumi:providers:aws", "parent": parent,
-                    "id": live_id}));
+                rows.push(
+                    json!({"urn": base, "type": "pulumi:providers:aws", "parent": parent,
+                    "id": live_id}),
+                );
             }
             if let Some(retired_id) = retired_id {
-                rows.push(json!({"urn": CONSUMER, "type": "aws::Topic", "delete": true,
-                    "provider": format!("{base}::{retired_id}")}));
-                rows.push(json!({"urn": "urn:pulumi:dev::proj::pulumi:providers:aws::east",
-                    "type": "pulumi:providers:aws", "id": "unrelated"}));
+                rows.push(
+                    json!({"urn": CONSUMER, "type": "aws::Topic", "delete": true,
+                    "provider": format!("{base}::{retired_id}")}),
+                );
+                rows.push(
+                    json!({"urn": "urn:pulumi:dev::proj::pulumi:providers:aws::east",
+                    "type": "pulumi:providers:aws", "id": "unrelated"}),
+                );
             }
             if reverse {
                 rows.reverse();
@@ -3101,7 +3158,8 @@ mod parent_and_provider_tests {
                     && export
                         .by_urn(CONSUMER)
                         .and_then(|consumer| consumer.provider())
-                        .map(PulumiProviderReference::as_str) == Some(reference.as_str())
+                        .map(PulumiProviderReference::as_str)
+                        == Some(reference.as_str())
             }));
             assert_preview_has_topic(bytes.as_bytes(), CONSUMER);
         }
@@ -3147,7 +3205,8 @@ mod parent_and_provider_tests {
             assert_preview_has_topic(bytes.as_bytes(), CONSUMER);
             rows.reverse();
         }
-        rows[2] = json!({"urn": PROVIDER, "type": "pulumi:providers:aws", "id": "other", "delete": true});
+        rows[2] =
+            json!({"urn": PROVIDER, "type": "pulumi:providers:aws", "id": "other", "delete": true});
         assert_rejected(&rows, PulumiError::InvalidProvider);
 
         let mut same_id_rows = [

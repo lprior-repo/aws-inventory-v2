@@ -1,16 +1,15 @@
 use inventory_assessment::{
     ops::{
         health_change::{
-            HealthEventStatus, HealthEvidenceError, ScheduledChange, MAX_HEALTH_BATCH_RECORDS,
+            HealthEventStatus, HealthEvidenceError, MAX_HEALTH_BATCH_RECORDS, ScheduledChange,
         },
         health_coverage::{
-            HealthCoverage, HealthCoverageError, HealthCoverageStatus,
-            HealthCoverageUnknownReason, classify_health_coverage,
+            HealthCoverage, HealthCoverageError, HealthCoverageStatus, HealthCoverageUnknownReason,
+            classify_health_coverage,
         },
     },
     snapshot::s02::{
-        ScopeCoverage, SweepCompletion, SweepIdentity, SweepIdentityInput, SweepMode,
-        SweepSnapshot,
+        ScopeCoverage, SweepCompletion, SweepIdentity, SweepIdentityInput, SweepMode, SweepSnapshot,
     },
 };
 use inventory_core::inventory::{
@@ -54,7 +53,10 @@ fn snapshot(
         accounts: accounts.iter().map(|value| account(value)).collect(),
         regions: regions.iter().map(|value| region(value)).collect(),
         services: services.iter().map(|value| service(value)).collect(),
-        operations: operations.iter().map(|value| parsed_operation(value)).collect(),
+        operations: operations
+            .iter()
+            .map(|value| parsed_operation(value))
+            .collect(),
         mode: SweepMode::Full,
         started_at: instant(START),
         finished_at: instant(END),
@@ -64,15 +66,17 @@ fn snapshot(
     .expect("valid fixture identity");
     let coverage = outcomes
         .iter()
-        .map(|(account_id, region_name, service_name, operation_name, outcome)| {
-            ScopeCoverage::new(
-                account(account_id),
-                region(region_name),
-                service(service_name),
-                parsed_operation(operation_name),
-                *outcome,
-            )
-        })
+        .map(
+            |(account_id, region_name, service_name, operation_name, outcome)| {
+                ScopeCoverage::new(
+                    account(account_id),
+                    region(region_name),
+                    service(service_name),
+                    parsed_operation(operation_name),
+                    *outcome,
+                )
+            },
+        )
         .collect();
     SweepSnapshot::new(sweep_identity, coverage).expect("valid fixture snapshot")
 }
@@ -157,24 +161,36 @@ fn mixed_batch_filters_event_time_and_region_independently_in_either_order() {
     let west = region("us-west-2");
     let east = region("us-east-1");
     let mut events = [
-        event("us-west-2", Some(vec![resource_key("111111111111", "us-west-2")]), END, Some(END + 1)),
-        event("us-east-1", Some(vec![resource_key("111111111111", "us-east-1")]), END + 1, Some(END + 2)),
+        event(
+            "us-west-2",
+            Some(vec![resource_key("111111111111", "us-west-2")]),
+            END,
+            Some(END + 1),
+        ),
+        event(
+            "us-east-1",
+            Some(vec![resource_key("111111111111", "us-east-1")]),
+            END + 1,
+            Some(END + 2),
+        ),
     ];
     for _ in 0..2 {
         let result = classify(&snapshot, &operation, &events).expect("valid mixed event batch");
-        assert_eq!(coverage_for(&result, &account_id, &west).status(), HealthCoverageStatus::EventsObserved);
-        assert_eq!(coverage_for(&result, &account_id, &east).status(), HealthCoverageStatus::NoEventsObserved);
+        assert_eq!(
+            coverage_for(&result, &account_id, &west).status(),
+            HealthCoverageStatus::EventsObserved
+        );
+        assert_eq!(
+            coverage_for(&result, &account_id, &east).status(),
+            HealthCoverageStatus::NoEventsObserved
+        );
         events.reverse();
     }
 }
 
 #[test]
 fn complete_empty_region_is_clear_and_other_regions_without_coverage_stay_unknown() {
-    let snapshot = health_snapshot(&[(
-        "111111111111",
-        "us-west-2",
-        ScopeOutcome::Complete,
-    )]);
+    let snapshot = health_snapshot(&[("111111111111", "us-west-2", ScopeOutcome::Complete)]);
     let operation = parsed_operation("DescribeEvents");
     let result = classify(&snapshot, &operation, &[]).expect("valid coverage input");
     let account_id = account("111111111111");
@@ -241,7 +257,8 @@ fn each_health_scope_outcome_controls_whether_a_matching_event_can_be_reported()
         .map(|account_id| resource_key(account_id, "us-west-2"))
         .collect();
     let change = event("us-west-2", Some(targets), START, Some(END));
-    let result = classify(&snapshot, &operation, &[change]).expect("valid event and coverage input");
+    let result =
+        classify(&snapshot, &operation, &[change]).expect("valid event and coverage input");
 
     let expected = [
         HealthCoverageStatus::EventsObserved,
@@ -261,12 +278,9 @@ fn each_health_scope_outcome_controls_whether_a_matching_event_can_be_reported()
         );
     }
 
-    let failed_snapshot = health_snapshot(&[(
-        "111111111111",
-        "us-west-2",
-        ScopeOutcome::Failed,
-    )]);
-    let failed_after_success = classify(&failed_snapshot, &operation, &[]).expect("failed scope is classified");
+    let failed_snapshot = health_snapshot(&[("111111111111", "us-west-2", ScopeOutcome::Failed)]);
+    let failed_after_success =
+        classify(&failed_snapshot, &operation, &[]).expect("failed scope is classified");
     assert_eq!(
         coverage_for(
             &failed_after_success,
@@ -280,12 +294,25 @@ fn each_health_scope_outcome_controls_whether_a_matching_event_can_be_reported()
         coverage_for(&result, &account("111111111111"), &region("us-west-2")).status(),
         HealthCoverageStatus::EventsObserved,
     );
-    assert_eq!(classify(&snapshot, &operation, &[event(
-        "us-west-2",
-        Some(accounts.iter().map(|account_id| resource_key(account_id, "us-west-2")).collect()),
-        START,
-        Some(END),
-    )]).expect("valid coverage after failed scope"), result);
+    assert_eq!(
+        classify(
+            &snapshot,
+            &operation,
+            &[event(
+                "us-west-2",
+                Some(
+                    accounts
+                        .iter()
+                        .map(|account_id| resource_key(account_id, "us-west-2"))
+                        .collect()
+                ),
+                START,
+                Some(END),
+            )]
+        )
+        .expect("valid coverage after failed scope"),
+        result
+    );
 }
 
 #[test]
@@ -314,7 +341,8 @@ fn absent_health_service_operation_or_scope_never_authorizes_a_clear_result() {
     );
 
     for snapshot in [without_health_service, without_operation, without_scope] {
-        let result = classify(&snapshot, &operation, &[]).expect("valid snapshot with missing authority");
+        let result =
+            classify(&snapshot, &operation, &[]).expect("valid snapshot with missing authority");
         assert_eq!(result.len(), 1);
         assert_eq!(
             result[0].status(),
@@ -344,10 +372,7 @@ fn absent_health_service_operation_or_scope_never_authorizes_a_clear_result() {
     )
     .expect("complete details evidence is classified conservatively");
     assert_eq!(unsupported_listing.len(), 1);
-    assert_eq!(
-        unsupported_listing[0].outcome(),
-        ScopeOutcome::Complete,
-    );
+    assert_eq!(unsupported_listing[0].outcome(), ScopeOutcome::Complete,);
     assert_eq!(
         unsupported_listing[0].status(),
         HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::Unsupported),
@@ -366,12 +391,8 @@ fn absent_health_service_operation_or_scope_never_authorizes_a_clear_result() {
             ScopeOutcome::Failed,
         )],
     );
-    let failed_details = classify(
-        &failed_details_snapshot,
-        &event_details_operation,
-        &[],
-    )
-    .expect("failed details evidence stays unknown");
+    let failed_details = classify(&failed_details_snapshot, &event_details_operation, &[])
+        .expect("failed details evidence stays unknown");
     assert_eq!(failed_details[0].outcome(), ScopeOutcome::Failed);
     assert_eq!(
         failed_details[0].status(),
@@ -407,7 +428,8 @@ fn non_health_scope_outcomes_never_substitute_for_health_evidence() {
                 other_service_outcome,
             )],
         );
-        let result = classify(&snapshot, &operation, &[]).expect("valid snapshot with no Health scope");
+        let result =
+            classify(&snapshot, &operation, &[]).expect("valid snapshot with no Health scope");
         let coverage = coverage_for(&result, &account_id, &west);
         assert_eq!(coverage.outcome(), ScopeOutcome::Unobserved);
         assert_eq!(
@@ -499,7 +521,10 @@ fn health_evidence_does_not_cross_account_region_or_operation() {
     );
     let health_evidence = coverage_for(&result, &second_account, &west);
     assert_eq!(health_evidence.outcome(), ScopeOutcome::Complete);
-    assert_eq!(health_evidence.status(), HealthCoverageStatus::NoEventsObserved);
+    assert_eq!(
+        health_evidence.status(),
+        HealthCoverageStatus::NoEventsObserved
+    );
     assert_eq!(
         coverage_for(&result, &third_account, &east).status(),
         HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::Unobserved),
@@ -515,9 +540,27 @@ fn event_region_target_and_interval_evidence_are_conservative() {
         &["health"],
         &["DescribeEvents"],
         &[
-            ("111111111111", "us-west-2", "health", "DescribeEvents", ScopeOutcome::Complete),
-            ("111111111111", "us-east-1", "health", "DescribeEvents", ScopeOutcome::Complete),
-            ("111111111111", "us-central-1", "health", "DescribeEvents", ScopeOutcome::Complete),
+            (
+                "111111111111",
+                "us-west-2",
+                "health",
+                "DescribeEvents",
+                ScopeOutcome::Complete,
+            ),
+            (
+                "111111111111",
+                "us-east-1",
+                "health",
+                "DescribeEvents",
+                ScopeOutcome::Complete,
+            ),
+            (
+                "111111111111",
+                "us-central-1",
+                "health",
+                "DescribeEvents",
+                ScopeOutcome::Complete,
+            ),
         ],
     );
     let account_id = account("111111111111");
@@ -531,7 +574,8 @@ fn event_region_target_and_interval_evidence_are_conservative() {
         END,
         Some(END + 1),
     );
-    let boundary_result = classify(&snapshot, &operation, &[boundary]).expect("inclusive interval boundary");
+    let boundary_result =
+        classify(&snapshot, &operation, &[boundary]).expect("inclusive interval boundary");
     assert_eq!(
         coverage_for(&boundary_result, &account_id, &west).status(),
         HealthCoverageStatus::EventsObserved,
@@ -572,7 +616,8 @@ fn event_region_target_and_interval_evidence_are_conservative() {
         END + 1,
         Some(END + 2),
     );
-    let outside_result = classify(&snapshot, &operation, &[outside]).expect("outside interval is accepted");
+    let outside_result =
+        classify(&snapshot, &operation, &[outside]).expect("outside interval is accepted");
     assert_eq!(
         coverage_for(&outside_result, &account_id, &west).status(),
         HealthCoverageStatus::NoEventsObserved,
@@ -586,7 +631,8 @@ fn event_region_target_and_interval_evidence_are_conservative() {
     );
     assert_eq!(
         coverage_for(
-            &classify(&snapshot, &operation, &[other_account]).expect("unrelated target is accepted"),
+            &classify(&snapshot, &operation, &[other_account])
+                .expect("unrelated target is accepted"),
             &account_id,
             &west,
         )
@@ -596,12 +642,11 @@ fn event_region_target_and_interval_evidence_are_conservative() {
 
     for targets in [None, Some(Vec::new())] {
         let unscoped = event("us-west-2", targets, START, Some(END));
-        let unscoped_result = classify(&snapshot, &operation, &[unscoped]).expect("unscoped event is accepted");
+        let unscoped_result =
+            classify(&snapshot, &operation, &[unscoped]).expect("unscoped event is accepted");
         assert_eq!(
             coverage_for(&unscoped_result, &account_id, &west).status(),
-            HealthCoverageStatus::Unknown(
-                HealthCoverageUnknownReason::UnscopedScheduledChange,
-            ),
+            HealthCoverageStatus::Unknown(HealthCoverageUnknownReason::UnscopedScheduledChange,),
         );
         assert_eq!(
             coverage_for(&unscoped_result, &account_id, &east).status(),
@@ -617,7 +662,8 @@ fn event_region_target_and_interval_evidence_are_conservative() {
     );
     assert_eq!(
         coverage_for(
-            &classify(&snapshot, &operation, &[incomplete_interval]).expect("incomplete event interval is accepted"),
+            &classify(&snapshot, &operation, &[incomplete_interval])
+                .expect("incomplete event interval is accepted"),
             &account_id,
             &west,
         )
@@ -645,11 +691,7 @@ fn event_region_target_and_interval_evidence_are_conservative() {
 #[test]
 fn rejected_events_and_oversized_classification_recover_without_reusing_success() {
     let operation = parsed_operation("DescribeEvents");
-    let snapshot = health_snapshot(&[(
-        "111111111111",
-        "us-west-2",
-        ScopeOutcome::Complete,
-    )]);
+    let snapshot = health_snapshot(&[("111111111111", "us-west-2", ScopeOutcome::Complete)]);
     let account_id = account("111111111111");
     let west = region("us-west-2");
     let valid_change = event(
@@ -658,7 +700,8 @@ fn rejected_events_and_oversized_classification_recover_without_reusing_success(
         START,
         Some(END),
     );
-    let valid_result = classify(&snapshot, &operation, &[valid_change.clone()]).expect("valid result before rejection");
+    let valid_result = classify(&snapshot, &operation, &[valid_change.clone()])
+        .expect("valid result before rejection");
     assert_eq!(
         coverage_for(&valid_result, &account_id, &west).status(),
         HealthCoverageStatus::EventsObserved,
@@ -675,7 +718,8 @@ fn rejected_events_and_oversized_classification_recover_without_reusing_success(
     );
     assert_eq!(reversed, Err(HealthEvidenceError::ReversedInterval));
     assert_eq!(
-        classify(&snapshot, &operation, &[valid_change.clone()]).expect("valid result after rejected change"),
+        classify(&snapshot, &operation, &[valid_change.clone()])
+            .expect("valid result after rejected change"),
         valid_result,
     );
 
@@ -689,7 +733,8 @@ fn rejected_events_and_oversized_classification_recover_without_reusing_success(
         HealthCoverageStatus::EventsObserved,
     );
     assert_eq!(
-        classify(&snapshot, &operation, &[valid_change]).expect("valid result after rejected classification"),
+        classify(&snapshot, &operation, &[valid_change])
+            .expect("valid result after rejected classification"),
         valid_result,
     );
 }
