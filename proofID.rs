@@ -233,3 +233,115 @@ verus! {
     fn main() {
     }
 }
+#[path = "crates/assessment/src/maps/aggregation/decision.rs"]
+mod aggregation_decision;
+
+use vstd::prelude::*;
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result))]
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn verify_production_threshold_boundaries() -> bool {
+    aggregation_decision::verify_threshold_boundaries()
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result))]
+fn verify_production_grouping_boundaries() -> bool {
+    aggregation_decision::verify_grouping_boundaries()
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result))]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn verify_production_membership_conservation() -> bool {
+    let Some(at) = aggregation_decision::production_projection_step(7, 14, 8, 0, false) else {
+        return false;
+    };
+    let Some(below) = aggregation_decision::production_projection_step(3, 11, 8, 0, false) else {
+        return false;
+    };
+    aggregation_decision::production_partition_conserves_members(at, 8)
+        && aggregation_decision::production_partition_conserves_members(below, 8)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result))]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn verify_production_projection_kernel() -> bool {
+    let Some(below) = aggregation_decision::production_projection_step(11, 18, 8, 13, true) else {
+        return false;
+    };
+    let Some(at) = aggregation_decision::production_projection_step(11, 19, 8, 13, false) else {
+        return false;
+    };
+    below.scope_start == 11
+        && below.scope_end == 18
+        && below.source_start == 11
+        && below.source_end == 12
+        && below.next_cursor == 12
+        && !below.aggregate
+        && below.unresolved_summary == 0
+        && below.incomplete_coverage
+        && at.scope_start == 11
+        && at.scope_end == 19
+        && at.source_start == 11
+        && at.source_end == 19
+        && at.next_cursor == 19
+        && at.aggregate
+        && at.unresolved_summary == 13
+        && !at.incomplete_coverage
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result))]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn verify_below_threshold_preserves_source_and_unresolved_disposition() -> bool {
+    let Some(step) = aggregation_decision::production_projection_step(0, 3, 4, 2, true) else {
+        return false;
+    };
+    !step.aggregate
+        && step.scope_start == 0
+        && step.scope_end == 3
+        && step.source_start == 0
+        && step.source_end == 1
+        && step.next_cursor == 1
+        && step.unresolved_summary == 0
+        && step.incomplete_coverage
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result))]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn verify_production_projection_cases() -> bool {
+    let Some(below) = aggregation_decision::production_projection_step(0, 319, 320, 7, true) else {
+        return false;
+    };
+    let Some(at) = aggregation_decision::production_projection_step(0, 320, 320, 7, true) else {
+        return false;
+    };
+    let Some(above) = aggregation_decision::production_projection_step(0, 321, 320, 7, false) else {
+        return false;
+    };
+    below.source_start == 0 && below.source_end == 1 && below.next_cursor == 1
+        && below.scope_start == 0 && below.scope_end == 319 && !below.aggregate
+        && below.unresolved_summary == 0 && below.incomplete_coverage
+        && at.source_start == 0 && at.source_end == 320 && at.next_cursor == 320
+        && at.aggregate && at.unresolved_summary == 7 && at.incomplete_coverage
+        && above.source_start == 0 && above.source_end == 321 && above.next_cursor == 321
+        && above.aggregate && above.unresolved_summary == 7 && !above.incomplete_coverage
+}
+
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn verify_flux_threshold_boundaries() -> bool {
+    aggregation_decision::verify_threshold_boundaries()
+        && aggregation_decision::verify_grouping_boundaries()
+        && verify_production_projection_kernel()
+        && verify_production_projection_cases()
+}
+
