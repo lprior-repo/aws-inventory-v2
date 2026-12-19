@@ -237,6 +237,11 @@ fn as_of_uses_timezone_retention_boundary_and_stable_timestamp_id_order() -> Tes
         (id.value(), snapshot.finished_at_ms())
     })?;
     assert_eq!(between_snapshots, Some((2, 100_000)));
+    let latest_selection = index
+        .as_of(3_800_000)?
+        .ok_or("latest as-of snapshot missing")?;
+    assert_eq!(latest_selection.id().value(), 4);
+    assert_eq!(latest_selection.created_at_ms(), 200_000);
     let consumed = index.with_as_of(&identity(&digest), 3_800_000, |id, snapshot| {
         (
             id.value(),
@@ -245,6 +250,9 @@ fn as_of_uses_timezone_retention_boundary_and_stable_timestamp_id_order() -> Tes
         )
     })?;
     assert_eq!(consumed, Some((4, 200_000, true)));
+    let empty_policy = HistoryPolicy::new(FixedOffset::new(0)?, 0)?;
+    let empty_index = HistoryIndex::build(&identity(&digest), empty_policy, &[])?;
+    assert!(empty_index.as_of(0)?.is_none());
     let history = index.snapshots().collect::<Vec<_>>();
     assert_eq!(
         history
@@ -317,6 +325,12 @@ fn corrupt_digest_fails_closed_and_the_same_immutable_index_recovers() -> TestRe
         HistoryPolicy::new(FixedOffset::new(0)?, 0)?,
         &input,
     )?;
+    assert_eq!(
+        index
+            .as_of(150_000)?
+            .map(|selection| { (selection.id().value(), selection.created_at_ms()) }),
+        Some((7, 100_000))
+    );
     assert_eq!(fs::read(&path)?, valid);
     assert_eq!(
         index.with_as_of(&identity(&digest), 150_000, |id, snap| {
@@ -333,6 +347,10 @@ fn corrupt_digest_fails_closed_and_the_same_immutable_index_recovers() -> TestRe
 
     let mut corrupted_consumer_called = false;
     fs::write(&path, replacement)?;
+    assert!(matches!(
+        index.as_of(150_000),
+        Err(HistoryError::FileDigestMismatch),
+    ));
     assert!(matches!(
         index.with_snapshot_id(&identity(&digest), SnapshotId::new(7)?, |id, snap| {
             (id.value(), snap.finished_at_ms())

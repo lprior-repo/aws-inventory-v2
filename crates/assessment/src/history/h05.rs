@@ -272,6 +272,17 @@ impl HistoryIndex {
         &self,
         local_timestamp_ms: i64,
     ) -> Result<Option<SnapshotSelection<'_>>, HistoryError> {
+        let Some(selected) = self.select_as_of(local_timestamp_ms)? else {
+            return Ok(None);
+        };
+        verify_indexed_file_digest(selected.file)?;
+        Ok(Some(selected))
+    }
+
+    fn select_as_of(
+        &self,
+        local_timestamp_ms: i64,
+    ) -> Result<Option<SnapshotSelection<'_>>, HistoryError> {
         let timestamp_utc_ms = local_to_utc(local_timestamp_ms, self.policy.timezone)?;
         if timestamp_utc_ms < self.policy.retention_start_utc_ms {
             return Err(HistoryError::BeforeRetentionBoundary);
@@ -282,15 +293,20 @@ impl HistoryIndex {
             timestamp_utc_ms,
             self.policy.retention_start_utc_ms,
         );
-        let selected_record = selected_snapshot_record(&self.snapshots, selected_index);
-        let selected = selected_record.and_then(|(id, created_at_ms, file_slot)| {
-            self.files.get(file_slot).map(|file| SnapshotSelection {
-                id: SnapshotId(id),
-                created_at_ms,
-                file,
-            })
-        });
-        Ok(selected)
+        match selected_snapshot_record(&self.snapshots, selected_index) {
+            Some((id, created_at_ms, file_slot)) => {
+                let file = self
+                    .files
+                    .get(file_slot)
+                    .ok_or(HistoryError::InvalidIndexReference)?;
+                Ok(Some(SnapshotSelection {
+                    id: SnapshotId(id),
+                    created_at_ms,
+                    file,
+                }))
+            }
+            None => Ok(None),
+        }
     }
 
     pub fn with_as_of<T>(
@@ -310,7 +326,7 @@ impl HistoryIndex {
         local_timestamp_ms: i64,
         consume: impl FnOnce(SnapshotId, &snap::Snapshot<'_>, &[u8]) -> T,
     ) -> Result<Option<T>, HistoryError> {
-        let Some(selected) = self.as_of(local_timestamp_ms)? else {
+        let Some(selected) = self.select_as_of(local_timestamp_ms)? else {
             return Ok(None);
         };
         let value = consume_indexed_snapshot(
@@ -459,6 +475,40 @@ fn read_indexed_file(snapshot: &IndexedFile) -> Result<Vec<u8>, HistoryError> {
     let metadata = file.metadata()?;
     validate_file_metadata(&metadata)?;
     read_bounded(&mut file, snapshot.file_len)
+}
+fn verify_indexed_file_digest(snapshot: &IndexedFile) -> Result<(), HistoryError> {
+    let file = open_snapshot_file(&snapshot.path)?;
+    let metadata = file.metadata()?;
+    validate_file_metadata(&metadata)?;
+    if metadata.len() != snapshot.file_len {
+        return Err(HistoryError::FileDigestMismatch);
+    }
+    let mut reader = file.take(snapshot.file_len.saturating_add(1));
+    let mut hasher = Sha256::new();
+    let mut bytes_read = 0_u64;
+    let mut chunk = [0_u8; 8_192];
+    loop {
+        let read = reader.read(&mut chunk)?;
+        if read == 0 {
+            break;
+        }
+        bytes_read = bytes_read
+            .checked_add(u64::try_from(read).map_err(|_| SnapshotError::FileSize)?)
+            .ok_or(HistoryError::HistoryInputBytesExceeded)?;
+        if bytes_read > snapshot.file_len {
+            return Err(HistoryError::FileDigestMismatch);
+        }
+        let bytes = chunk.get(..read).ok_or(HistoryError::FileDigestMismatch)?;
+        hasher.update(bytes);
+    }
+    if bytes_read != snapshot.file_len || reader.get_ref().metadata()?.len() != snapshot.file_len {
+        return Err(HistoryError::FileDigestMismatch);
+    }
+    let observed_digest: [u8; 32] = hasher.finalize().into();
+    if !decision::digest_matches(&snapshot.sha256, &observed_digest) {
+        return Err(HistoryError::FileDigestMismatch);
+    }
+    Ok(())
 }
 
 fn reject_duplicate_digests(snapshots: &[IndexedFile]) -> Result<(), HistoryError> {

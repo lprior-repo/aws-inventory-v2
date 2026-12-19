@@ -58,9 +58,9 @@ verus! {
             Some(index) => if (index as int) < snapshots.len() {
                 record == Some(snapshots[index as int])
             } else {
-                record == None
+                record == None::<(u64, i64, usize)>
             },
-            None => record == None,
+            None => record == None::<(u64, i64, usize)>,
         }
     }
 
@@ -141,7 +141,10 @@ pub(super) fn selected_snapshot_record(
     selected: Option<usize>,
 ) -> Option<(u64, i64, usize)> {
     match selected {
-        Some(index) => snapshots.get(index).copied(),
+        Some(index) => match snapshots.get(index) {
+            Some(record) => Some((record.0, record.1, record.2)),
+            None => None,
+        },
         None => None,
     }
 }
