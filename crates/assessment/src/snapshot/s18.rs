@@ -515,6 +515,14 @@ impl<'a> CompleteInventory<'a> {
         Ok(&self.active_references)
     }
 
+    pub(crate) fn verified_sweep(&self) -> &SweepSnapshot {
+        &self.sweep
+    }
+
+    pub(crate) fn endpoint_evidence(&self) -> &EndpointEvidenceSet<'a> {
+        &self._evidence
+    }
+
     pub fn membership(&self, key: &ResourceKey) -> InventoryMembership {
         let endpoint = Endpoint::from_key(key);
         let Some((index, entry)) = self._evidence.census_entry(endpoint) else {
