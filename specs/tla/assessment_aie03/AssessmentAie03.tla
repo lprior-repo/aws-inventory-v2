@@ -59,6 +59,7 @@ CanCharge ==
     /\ calls < MaxCalls
     /\ pages < MaxPages
     /\ PageCost <= CostLimit - cost
+    /\ bytes < ByteLimit
     /\ PageBytes <= ByteLimit - bytes
     /\ timeLeft > 0
 
@@ -276,4 +277,5 @@ NotReachedEmptyResult == ~(phase = "published" /\ emptyResult /\ observed
 NotReachedMixedFailures == ~(phase = "unavailable" /\ requestNo = 1 /\ pages = 1
     /\ queryStatuses = [query \in QueryIds |->
         IF query = "q1" THEN "partial" ELSE IF query = "q2" THEN "throttled" ELSE "denied"])
+NoReadWithoutPositiveByteBudget == ByteLimit = 0 => calls = 0
 ====
