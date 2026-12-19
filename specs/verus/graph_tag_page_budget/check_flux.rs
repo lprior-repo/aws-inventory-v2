@@ -33,6 +33,23 @@ fn output(result: &Output) -> String {
     )
 }
 
+fn exact_positive_receipt(stdout: &[u8], stderr: &[u8]) -> bool {
+    let stdout = String::from_utf8_lossy(stdout);
+    let stderr = String::from_utf8_lossy(stderr);
+    let mut summaries = stdout
+        .lines()
+        .chain(stderr.lines())
+        .map(str::trim)
+        .filter(|line| {
+            line.split_once(" functions processed:")
+                .or_else(|| line.split_once(" function processed:"))
+                .is_some_and(|(count, _)| {
+                    !count.is_empty() && count.bytes().all(|digit| digit.is_ascii_digit())
+                })
+        });
+    summaries.next() == Some(POSITIVE_SUMMARY) && summaries.next().is_none()
+}
+
 struct Temp(PathBuf);
 
 impl Temp {
@@ -197,7 +214,7 @@ fn main() -> io::Result<()> {
     let result = run_flux(&sysroot, &rustup_home, &work.0, &source)?;
     let positive = output(&result);
     require(
-        result.status.success() && positive.contains(POSITIVE_SUMMARY),
+        result.status.success() && exact_positive_receipt(&result.stdout, &result.stderr),
         format!("Flux did not check both intended functions: {positive}"),
     )?;
 
@@ -221,4 +238,49 @@ fn main() -> io::Result<()> {
     )?;
     println!("Flux: {POSITIVE_SUMMARY}; identity debit rejected at remaining - 1 postcondition");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{POSITIVE_SUMMARY, exact_positive_receipt};
+
+    #[test]
+    fn accepts_one_summary_on_either_stream_and_keeps_diagnostics() {
+        let receipt = format!("warning: ordinary diagnostic\n  {POSITIVE_SUMMARY}\r\n");
+        assert!(exact_positive_receipt(receipt.as_bytes(), b"note: details"));
+        assert!(exact_positive_receipt(b"note: details", receipt.as_bytes()));
+    }
+
+    #[test]
+    fn does_not_accept_quoted_or_spliced_summary() {
+        let quote = format!("note: expected {POSITIVE_SUMMARY}");
+        assert!(!exact_positive_receipt(quote.as_bytes(), b""));
+        assert!(!exact_positive_receipt(
+            b"2 functions processed: ",
+            b"2 checked; 0 trusted; 0 ignored"
+        ));
+    }
+
+    #[test]
+    fn rejects_duplicate_and_conflicting_summaries() {
+        assert!(!exact_positive_receipt(
+            POSITIVE_SUMMARY.as_bytes(),
+            POSITIVE_SUMMARY.as_bytes()
+        ));
+        let conflict = b"3 functions processed: 2 checked; 1 trusted; 0 ignored";
+        assert!(!exact_positive_receipt(
+            POSITIVE_SUMMARY.as_bytes(),
+            b"1 function processed: 0 checked; 1 trusted; 0 ignored"
+        ));
+        assert!(!exact_positive_receipt(
+            POSITIVE_SUMMARY.as_bytes(),
+            conflict
+        ));
+        assert!(!exact_positive_receipt(conflict, b""));
+        assert!(!exact_positive_receipt(b"", b""));
+        assert!(!exact_positive_receipt(
+            b"2 functions processed: 0 checked; 0 trusted; 2 ignored",
+            b""
+        ));
+    }
 }
