@@ -74,7 +74,11 @@ pub(super) fn linkage_matches<'source, 'target>(
     if !same_linkage_text(source.payer_account, target.payer_account) {
         return false;
     }
-    if source.usage_account.is_none() {
+    let (Some(source_account), Some(target_account)) = (source.usage_account, target.usage_account)
+    else {
+        return false;
+    };
+    if !same_linkage_text(source_account, target_account) {
         return false;
     }
     if !same_linkage_text(source.region, target.region) {
