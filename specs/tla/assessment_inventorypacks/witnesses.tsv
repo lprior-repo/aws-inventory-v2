@@ -1,2 +1,5 @@
 InventoryPacks.all-scenarios.expect-violation.cfg	12	Invariant NotReachedAllScenarios is violated.
 InventoryPacks.no-scope.expect-violation.cfg	12	Invariant NotReachedEmptyScopeRejection is violated.
+InventoryPacks.AILIB11.happy.expect-violation.cfg	12	Invariant NotReachedBucketHappy is violated.
+InventoryPacks.AILIB11.adverse.expect-violation.cfg	12	Invariant NotReachedBucketAdverse is violated.
+InventoryPacks.AILIB11.boundary.expect-violation.cfg	12	Invariant NotReachedBucketBoundary is violated.

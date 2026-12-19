@@ -284,4 +284,14 @@ AllScenariosReached == happySeen /\ adverseRejectedSeen /\ reorderResultSeen /\ 
 NotReachedAllScenarios == ~AllScenariosReached
 NotReachedEmptyScopeRejection == ~emptyScopeRejectedSeen
 
+\* AILIB11 (buckets) acceptance witnesses: success, adverse scope removal, boundary.
+ReachedBucketHappy == happySeen /\ results = <<ExpectedAll>>
+    /\ accountFilter = "all" /\ regionFilter = "all"
+ReachedBucketAdverse == adverseRejectedSeen /\ results = <<>> /\ execution = "rejected"
+ReachedBucketBoundary == reorderResultSeen /\ repeatResultSeen /\ results = <<ExpectedAll>>
+    /\ accountFilter = "all" /\ regionFilter = "all"
+NotReachedBucketHappy == ~ReachedBucketHappy
+NotReachedBucketAdverse == ~ReachedBucketAdverse
+NotReachedBucketBoundary == ~ReachedBucketBoundary
+
 ====
