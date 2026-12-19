@@ -86,6 +86,7 @@ pub mod maps {
     pub mod path_report;
     pub mod layout;
     pub mod mermaid;
+    pub mod serverless;
     pub mod scene;
     pub mod svg;
     pub mod png;
