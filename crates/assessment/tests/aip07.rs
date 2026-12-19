@@ -6,7 +6,7 @@ use inventory_assessment::ops::rds_lifecycle::EngineId;
 use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::p07::{
-    DatabaseEngine, Deployment, ManagedDbPriceError, price_managed_db,
+    DatabaseEngine, Deployment, HourBasis, ManagedDbPriceError, price_managed_db,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
@@ -22,7 +22,7 @@ fn bytes(deployment: &str) -> Result<Vec<u8>, serde_json::Error> {
     let mut dimensions = Map::new();
     dimensions.insert(
         DIMENSION_KEY.into(),
-        json!({"rateCode":DIMENSION_KEY,"description":"database vCPU hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000000100"}}),
+        json!({"rateCode":DIMENSION_KEY,"description":"Database instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000000100"}}),
     );
     let term = json!({
         "sku": SKU,
@@ -97,8 +97,10 @@ fn public_api_and_inventory_boundary_price_partial_support_hours() -> Result<(),
         (0, 1800)
     );
     let direct = price_managed_db(&index, resolved)?;
-    assert_eq!(direct.vcpu_hours_scaled(), 10_000_000_000);
-    assert_eq!(direct.amount().scaled_units(), 100);
+    assert_eq!(direct.hour_basis(), HourBasis::Instance);
+    assert_eq!(direct.usage_hours_scaled(), 5_000_000_000);
+    assert_eq!(direct.amount().scaled_units(), 50);
+    assert_eq!(direct.source().region().as_str(), REGION);
     assert_eq!(
         (
             direct.rate_date().year(),
@@ -165,21 +167,51 @@ fn cluster_component_resolves_engine_region_cores_and_prices() -> Result<(), Box
     assert_eq!(resolved.region.as_str(), REGION);
     assert_eq!(resolved.cores, 4);
     let priced = assess_rds_managed_cost(&index, evidence)?;
-    assert_eq!(priced.vcpu_hours_scaled(), 40_000_000_000);
-    assert_eq!(priced.amount().scaled_units(), 400);
+    assert_eq!(priced.hour_basis(), HourBasis::Instance);
+    assert_eq!(priced.usage_hours_scaled(), 10_000_000_000);
+    assert_eq!(priced.amount().scaled_units(), 100);
+    Ok(())
+}
+
+#[test]
+fn zero_hour_support_prices_as_free_of_charge() -> Result<(), Box<dyn Error>> {
+    let index = indexed("Single-AZ")?;
+    let resource = resource("AWS::RDS::DBInstance")?;
+    let engine = EngineId::parse("mysql")?;
+    let zero_window = SupportWindow::new(1800, 1800)?;
+    let evidence = evidence(&resource, &engine, Some(2), Some(false), Some(zero_window))?;
+    let resolved = resolve_rds_managed_db(evidence)?;
+    assert_eq!(
+        (resolved.support_start_seconds, resolved.support_end_seconds),
+        (1800, 1800)
+    );
+    let priced = assess_rds_managed_cost(&index, evidence)?;
+    assert_eq!(priced.usage_hours_scaled(), 0);
+    assert_eq!(priced.amount().scaled_units(), 0);
+    assert_eq!(priced.source().region().as_str(), REGION);
+    Ok(())
+}
+
+#[test]
+fn reversed_support_window_is_rejected() -> Result<(), Box<dyn Error>> {
+    assert_eq!(
+        SupportWindow::new(3600, 1800).err(),
+        Some(RdsCostError::UnverifiedEvidence)
+    );
     Ok(())
 }
 
 #[test]
 fn resolver_rejects_invalid_or_unknown_support_and_component_evidence() -> Result<(), Box<dyn Error>>
 {
+    assert!(SupportWindow::new(10, 10).is_ok());
     assert_eq!(
-        SupportWindow::new(10, 10).err(),
+        SupportWindow::new(10, 9).err(),
         Some(RdsCostError::UnverifiedEvidence)
     );
     let unsupported = resource("AWS::EC2::Instance")?;
     let engine = EngineId::parse("mysql")?;
-    let valid = SupportWindow::new(0, 60)?;
+    let valid = SupportWindow::new(0, 3600)?;
     assert_eq!(
         resolve_rds_managed_db(evidence(
             &unsupported,

@@ -1,5 +1,5 @@
 use super::p01::{Currency, Money, PriceDate, Unit};
-use super::p02::{PriceIndex, PriceInstant};
+use super::p02::{IndexedRate, PriceIndex, PriceInstant};
 use super::rate::{RateQuery, ResolvedRate, resolve_rate};
 use inventory_core::inventory::Region;
 use thiserror::Error;
@@ -10,6 +10,20 @@ mod decision;
 mod verus_proofs;
 
 pub const RDS_TERM: &str = "OnDemand";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HourBasis {
+    Instance,
+    Vcpu,
+}
+
+pub fn managed_db_hour_basis(rate: &IndexedRate) -> HourBasis {
+    let description = rate.description();
+    if description.contains("vCPU hour") || description.contains("vCPU-hour") {
+        HourBasis::Vcpu
+    } else {
+        HourBasis::Instance
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DatabaseEngine {
@@ -88,17 +102,22 @@ pub enum ManagedDbPriceError {
 pub struct ManagedDbPrice<'a> {
     amount: Money,
     rate: ResolvedRate<'a>,
-    vcpu_hours_scaled: i128,
+    basis: HourBasis,
+    usage_hours_scaled: i128,
     rate_date: PriceDate,
 }
 
-impl ManagedDbPrice<'_> {
+impl<'a> ManagedDbPrice<'a> {
     pub const fn amount(&self) -> Money {
         self.amount
     }
 
-    pub const fn vcpu_hours_scaled(&self) -> i128 {
-        self.vcpu_hours_scaled
+    pub const fn usage_hours_scaled(&self) -> i128 {
+        self.usage_hours_scaled
+    }
+
+    pub const fn hour_basis(&self) -> HourBasis {
+        self.basis
     }
 
     pub const fn rate_date(&self) -> PriceDate {
@@ -107,6 +126,10 @@ impl ManagedDbPrice<'_> {
 
     pub const fn rate(&self) -> &super::p02::IndexedRate {
         self.rate.rate()
+    }
+
+    pub const fn source(&self) -> &'a PriceIndex {
+        self.rate.source()
     }
 }
 
@@ -119,7 +142,7 @@ pub fn price_managed_db<'a>(
         || query.dimension_code.is_empty()
         || query.cores == 0
         || query.support_start_seconds < 0
-        || query.support_end_seconds <= query.support_start_seconds
+        || query.support_end_seconds < query.support_start_seconds
     {
         return Err(ManagedDbPriceError::InvalidInput);
     }
@@ -150,8 +173,15 @@ pub fn price_managed_db<'a>(
     if scalar.unit() != Unit::Hours || scalar.amount().currency() != query.currency {
         return Err(ManagedDbPriceError::UnitMismatch);
     }
-    let elapsed_seconds = query.support_end_seconds - query.support_start_seconds;
-    let vcpu_hours_scaled = decision::vcpu_hours_scaled(
+    let Some(elapsed_seconds) = query
+        .support_end_seconds
+        .checked_sub(query.support_start_seconds)
+    else {
+        return Err(ManagedDbPriceError::Arithmetic);
+    };
+    let basis = managed_db_hour_basis(indexed);
+    let usage_hours_scaled = decision::usage_hours_scaled(
+        if basis == HourBasis::Vcpu { 1 } else { 0 },
         engine_code(query.engine),
         deployment_code(query.deployment),
         i128::from(query.cores),
@@ -160,7 +190,7 @@ pub fn price_managed_db<'a>(
     .ok_or(ManagedDbPriceError::Arithmetic)?;
     let rate_units = scalar.amount().scaled_units();
     let numerator = rate_units
-        .checked_mul(vcpu_hours_scaled)
+        .checked_mul(usage_hours_scaled)
         .ok_or(ManagedDbPriceError::Arithmetic)?;
     if numerator % 10_000_000_000 != 0 {
         return Err(ManagedDbPriceError::Arithmetic);
@@ -169,7 +199,8 @@ pub fn price_managed_db<'a>(
     Ok(ManagedDbPrice {
         amount,
         rate: resolved,
-        vcpu_hours_scaled,
+        basis,
+        usage_hours_scaled,
         rate_date: scalar.rate_date(),
     })
 }
@@ -197,13 +228,14 @@ const fn deployment_code(deployment: Deployment) -> u8 {
 
 fn supported_tier(sku: &str, engine: DatabaseEngine, deployment: Deployment) -> bool {
     !sku.is_empty()
-        && match (engine, deployment) {
+        && matches!(
+            (engine, deployment),
             (
                 DatabaseEngine::AuroraMySql | DatabaseEngine::AuroraPostgres,
-                Deployment::Aurora | Deployment::MultiAzCluster,
-            ) => true,
-            (DatabaseEngine::MySql | DatabaseEngine::Postgres, Deployment::MultiAzCluster) => true,
-            (_, Deployment::Instance | Deployment::MultiAzInstance) => true,
-            _ => false,
-        }
+                Deployment::Aurora | Deployment::MultiAzCluster
+            ) | (
+                DatabaseEngine::MySql | DatabaseEngine::Postgres,
+                Deployment::MultiAzCluster
+            ) | (_, Deployment::Instance | Deployment::MultiAzInstance)
+        )
 }

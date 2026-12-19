@@ -16,7 +16,7 @@ pub struct SupportWindow {
 
 impl SupportWindow {
     pub fn new(start_seconds: i64, end_seconds: i64) -> Result<Self, RdsCostError> {
-        if start_seconds < 0 || end_seconds <= start_seconds {
+        if start_seconds < 0 || end_seconds < start_seconds {
             return Err(RdsCostError::UnverifiedEvidence);
         }
         Ok(Self {
