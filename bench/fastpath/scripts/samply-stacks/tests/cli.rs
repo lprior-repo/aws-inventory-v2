@@ -175,3 +175,109 @@ fn negative_address_skips_only_that_frame() {
     assert_eq!(stats["skipped_frames"], 1);
     assert_eq!(stats["emitted_samples"], 2);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn duplicate_native_root_leaf_round_trips_through_renderer()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = FixtureDir::new();
+    let binary = dir.0.join("fixture");
+    let source = dir.0.join("fixture.rs");
+    fs::write(
+        &source,
+        "#[inline(never)] fn profile_leaf(x: u64) -> u64 { std::hint::black_box(x) + 1 }\n\
+         #[inline(never)] fn profile_entry(x: u64) -> u64 { std::hint::black_box(profile_leaf(x)) }\n\
+         fn main() { println!(\"{}\", profile_entry(2)); }\n",
+    )?;
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let built = Command::new(rustc)
+        .args(["-C", "debuginfo=1", "-C", "relocation-model=static"])
+        .arg(source)
+        .arg("-o")
+        .arg(&binary)
+        .output()?;
+    assert!(built.status.success(), "{:?}", built.stderr);
+    let nm = Command::new("nm")
+        .args(["-C", "--defined-only"])
+        .arg(&binary)
+        .output()?;
+    assert!(nm.status.success(), "{:?}", nm.stderr);
+    let table = std::str::from_utf8(&nm.stdout)?;
+    let address = |symbol| -> Result<u64, Box<dyn std::error::Error>> {
+        let offset = table
+            .lines()
+            .find_map(|line| {
+                let mut fields = line.split_whitespace();
+                let offset = fields.next()?;
+                fields.next()?;
+                (fields.next()? == symbol).then_some(offset)
+            })
+            .ok_or("missing fixture symbol")?;
+        Ok(u64::from_str_radix(offset, 16)?)
+    };
+    let (root, leaf) = (
+        address("fixture::profile_entry")?,
+        address("fixture::profile_leaf")?,
+    );
+
+    let foreign = dir.0.join("not-allowlisted.so");
+    fs::write(&foreign, "offline fixture, not an object to inspect")?;
+    let capture = dir.0.join("trace.json.gz");
+    let mut profile = make_profile(&binary, leaf);
+    profile["libs"] = json!([{"path": binary}, {"path": foreign}]);
+    profile["threads"][0]["frameTable"]["address"] = json!([root, leaf]);
+    write_capture(&capture, &profile);
+    let converted = convert(&capture, &binary);
+    assert!(converted.status.success(), "{:?}", converted.stderr);
+    let diagnostics: Value = serde_json::from_slice(&converted.stderr)?;
+    assert_eq!(diagnostics["allowlisted_objects"], 1);
+    assert_eq!(diagnostics["skipped_libraries"], 1);
+    assert_eq!(diagnostics["emitted_samples"], 2);
+    assert_eq!(
+        converted.stdout,
+        concat!(
+            "sample:\n    0 fixture::profile_leaf (fixture)\n",
+            "    1 fixture::profile_entry (fixture)\n\n",
+        )
+        .repeat(2)
+        .as_bytes()
+    );
+
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../perf-flamegraph/Cargo.toml");
+    let renderer_target = dir.0.join("renderer-build");
+    let renderer_build = Command::new(env!("CARGO"))
+        .args(["build", "--offline", "--locked", "--manifest-path"])
+        .arg(manifest)
+        .arg("--target-dir")
+        .arg(&renderer_target)
+        .output()?;
+    assert!(
+        renderer_build.status.success(),
+        "{:?}",
+        renderer_build.stderr
+    );
+    let perf_script = dir.0.join("perf-script.txt");
+    fs::write(&perf_script, converted.stdout)?;
+    let rendered = Command::new(renderer_target.join("debug/perf-flamegraph"))
+        .arg(&dir.0)
+        .arg("--require-complete")
+        .stdin(File::open(perf_script)?)
+        .output()?;
+    assert!(rendered.status.success(), "{:?}", rendered.stderr);
+    let summary: Value = serde_json::from_reader(File::open(dir.0.join("cpu.json"))?)?;
+    assert_eq!(
+        summary,
+        json!({
+            "samples": 2, "distinct": 1, "stacks_with_unknown": 0,
+            "malformed_frames": 0, "headers": 2, "unresolved": 0,
+            "top": [["fixture::profile_leaf", 2]]
+        })
+    );
+    let html = fs::read_to_string(dir.0.join("cpu.html"))?;
+    assert!(html.contains(
+        r#"{"names":["fixture::profile_entry","fixture::profile_leaf"],"paths":[[2,[0,1]]]}"#
+    ));
+    assert!(!html.contains("not-allowlisted.so"));
+    assert!(!html.contains(&*dir.0.to_string_lossy()));
+    Ok(())
+}
