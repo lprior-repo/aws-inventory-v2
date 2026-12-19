@@ -97,6 +97,7 @@ mod loopback {
             ..HttpClientOptions::default()
         })?;
         let stats = SharedStatistics::default();
+        let mut has_activity = false;
         for address in [first, second, first, second] {
             // Distinct SDK connectors must still share one transport pool.
             let connector = CappedConnector {
@@ -106,10 +107,9 @@ mod loopback {
             };
             let request = HttpRequest::get(format!("http://{address}/ok"))?;
             let mut response = connector.call(request).await?;
-            ensure(
-                response.extension::<Arc<RequestActivity>>().is_none(),
-                "unexpected registry activity",
-            )?;
+            has_activity |= response
+                .extension::<Arc<RequestActivity>>()
+                .is_some();
             let body = response
                 .body_mut()
                 .collect()
@@ -125,6 +125,7 @@ mod loopback {
             lock(&client.idle.state).clients.is_empty(),
             "created an eviction pool",
         )?;
+        ensure(!has_activity, "uncapped request activity changed")?;
         ensure(
             first_connections.load(Ordering::SeqCst) == 1,
             "first origin socket count",
@@ -201,6 +202,14 @@ mod loopback {
 
     #[tokio::test]
     async fn server_eof_after_keepalive_response_forces_reconnect() -> TestResult {
+        use super::super::super::SdkHttpClient;
+        let client = build_sdk_client(HttpClientOptions {
+            native_roots: false,
+            max_connections: Some(8),
+            pool_idle_timeout: Some(Duration::from_millis(1)),
+            ..HttpClientOptions::default()
+        })?;
+        let connector = SdkHttpClient::connector(&client);
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
         let accepts = Arc::new(AtomicUsize::new(0));
@@ -228,12 +237,11 @@ mod loopback {
                 });
             }
         });
-        let connector = connector()?;
         ensure(
             send(&connector, address, "/first").await? == 200,
             "first response",
         )?;
-        tokio::task::yield_now().await;
+        tokio::time::sleep(Duration::from_millis(5)).await;
         ensure(
             send(&connector, address, "/second").await? == 200,
             "second response",
@@ -241,8 +249,8 @@ mod loopback {
         ensure(accepts.load(Ordering::SeqCst) == 2, "EOF socket was reused")?;
         let (gaps, over_timeout, reconnects) = connector.telemetry.idle_gap_metrics();
         ensure(gaps >= 1, "idle gap was not observed")?;
-        ensure(over_timeout == 0, "disabled threshold reported")?;
-        ensure(reconnects == 0, "disabled threshold reconnected")?;
+        ensure(over_timeout >= 1, "idle timeout threshold was not observed")?;
+        ensure(reconnects >= 1, "reconnected socket after idle timeout was not observed")?;
         Ok(())
     }
 

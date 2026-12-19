@@ -364,7 +364,7 @@ impl Context {
         })
     }
 
-    pub(crate) fn with_timing_scope(&self, service: &str, region: &str) -> Self {
+    pub fn with_timing_scope(&self, service: &str, region: &str) -> Self {
         let metric_scope = self.shared.stats.metric_scope(service, region);
         Self {
             metric_scope: Some(metric_scope),

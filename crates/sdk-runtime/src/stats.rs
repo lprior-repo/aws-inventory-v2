@@ -48,20 +48,11 @@ where
     buckets.as_slice().serialize(serializer)
 }
 
+#[derive(Default)]
 struct EndpointPhaseTotals {
     dns: crate::latency::Histogram,
     tcp: crate::latency::Histogram,
     tls: crate::latency::Histogram,
-}
-
-impl Default for EndpointPhaseTotals {
-    fn default() -> Self {
-        Self {
-            dns: crate::latency::Histogram::default(),
-            tcp: crate::latency::Histogram::default(),
-            tls: crate::latency::Histogram::default(),
-        }
-    }
 }
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Statistics {
@@ -127,6 +118,8 @@ struct SocketSnapshot {
     idle_gap_reconnects: u64,
 }
 
+type ScopedEndpointPhases = HashMap<(Arc<str>, Arc<str>), EndpointPhaseTotals>;
+
 #[derive(Clone, Default)]
 pub(crate) struct SharedStatistics(Arc<Inner>);
 
@@ -142,7 +135,7 @@ struct Inner {
     dns: crate::latency::Histogram,
     tcp: crate::latency::Histogram,
     tls: crate::latency::Histogram,
-    endpoint_phases: Mutex<HashMap<(Arc<str>, Arc<str>), EndpointPhaseTotals>>,
+    endpoint_phases: Mutex<ScopedEndpointPhases>,
     metric_scopes: Mutex<Vec<Arc<TransportMetricScope>>>,
     http2_requests: AtomicU64,
     primary_socket: OnceLock<Arc<SocketTelemetry>>,
@@ -201,8 +194,7 @@ impl SocketTelemetry {
         saturating_add(&self.tls_deadlines, 1);
     }
 
-    #[cfg(test)]
-    fn evicted_idle_connection(&self) {
+    pub(crate) fn evicted_idle_connection(&self) {
         saturating_add(&self.idle_pool_evictions, 1);
     }
 
@@ -439,15 +431,10 @@ impl SharedStatistics {
             idle_gap_max_ns: totals.idle_gap_max_ns,
             idle_gaps_over_timeout: totals.idle_gaps_over_timeout,
             idle_gap_reconnects: totals.idle_gap_reconnects,
-            idle_gap_reconnect_rate_ppm: if totals.idle_gaps_over_timeout == 0 {
-                0
-            } else {
-                u64::try_from(
-                    u128::from(totals.idle_gap_reconnects).saturating_mul(1_000_000)
-                        / u128::from(totals.idle_gaps_over_timeout),
-                )
-                .map_or(u64::MAX, |rate| rate)
-            },
+            idle_gap_reconnect_rate_ppm: rate_per_million(
+                totals.idle_gap_reconnects,
+                totals.idle_gaps_over_timeout,
+            ),
             capacity_evictions: totals.evictions,
             timeouts: totals.timeouts,
             dns_deadlines: totals.dns_deadlines,
@@ -498,6 +485,20 @@ impl SharedStatistics {
                 .then_with(|| left.phase.cmp(&right.phase))
         });
         summaries
+    }
+}
+
+fn rate_per_million(count: u64, total: u64) -> u64 {
+    if total == 0 {
+        return 0;
+    }
+    let scaled = u128::from(count).saturating_mul(1_000_000);
+    match scaled
+        .checked_div(u128::from(total))
+        .and_then(|rate| u64::try_from(rate).ok())
+    {
+        Some(rate) => rate,
+        None => u64::MAX,
     }
 }
 
@@ -587,6 +588,7 @@ mod tests {
         Ok(())
     }
 
+    #[test]
     fn transport_statistics_preserve_connection_and_host_counts() -> TestResult {
         let statistics = SharedStatistics::default();
         statistics.record_connection("dynamodb.us-east-1.amazonaws.com", 17, None, None);
@@ -625,6 +627,7 @@ mod tests {
                 connections_closed: 1,
                 timeouts: 1,
                 idle_pool_evictions: 1,
+                capacity_evictions: 1,
                 connection_admission_wait_ns: 5,
                 requests_reused: 1,
                 handshake_ns: 17,

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::fmt;
 use std::future::{Future, poll_fn};
 use std::io;
@@ -22,7 +22,7 @@ use aws_smithy_runtime_api::client::{
 use aws_smithy_types::body::SdkBody;
 use http::header::ACCEPT_ENCODING;
 use http::{Extensions, HeaderValue, Uri};
-use hyper::rt::{Executor, Read, ReadBufCursor, Write};
+use hyper::rt::{Read, ReadBufCursor, Write};
 use hyper_rustls::HttpsConnectorBuilder;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::{Connected, Connection};
@@ -42,10 +42,6 @@ use crate::response_body::prepare_response;
 use crate::response_body::{bounded_response, decode_gzip_response};
 use crate::response_metadata::ResponseBodyEof;
 use crate::stats::{SharedStatistics, SocketTelemetry};
-
-tokio::task_local! {
-    pub(crate) static METRIC_SCOPE: Arc<crate::stats::TransportMetricScope>;
-}
 
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 pub const DEFAULT_ADMISSION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -111,6 +107,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         Err(poisoned) => poisoned.into_inner(),
     }
 }
+
+
 fn origin_key(uri: &Uri) -> Option<Box<str>> {
     let scheme = uri.scheme_str()?;
     let authority = uri.authority()?.as_str();
@@ -211,7 +209,6 @@ fn build_sdk_client(options: HttpClientOptions) -> Result<SdkHttpClient, ApiErro
             .max_connections
             .is_none()
             .then(|| Arc::new(dial::DialGate::new(options.upstream))),
-        idle: Arc::downgrade(&idle),
     });
     Ok(SdkHttpClient {
         factory,
@@ -234,20 +231,12 @@ struct ClientFactory {
     admission_timeout: Duration,
     dns: dns::SharedResolver<hyper_util::client::legacy::connect::dns::GaiResolver>,
     dials: Option<Arc<dial::DialGate>>,
-    idle: Weak<IdleRegistry>,
 }
 
 impl ClientFactory {
     fn build(&self, eviction: Option<(Weak<IdleRegistry>, Arc<PoolGeneration>)>) -> HyperClient {
         let (idle, pool) = eviction.map_or_else(
-            || {
-                (
-                    self.pool_idle_timeout
-                        .filter(|_| self.permits.is_none())
-                        .map(|_| self.idle.clone()),
-                    None,
-                )
-            },
+            || (None, None),
             |(idle, pool)| (Some(idle), Some(pool)),
         );
         self.build_with_dials(idle, pool, self.dials.as_ref().map(Arc::clone))
@@ -287,7 +276,7 @@ impl ClientFactory {
             origins: Arc::clone(&self.origins),
             telemetry: Arc::clone(&self.telemetry),
         };
-        Client::builder(ScopedExecutor)
+        Client::builder(hyper_util::rt::TokioExecutor::new())
             .timer(TokioTimer::new())
             .pool_timer(TokioTimer::new())
             .pool_idle_timeout(self.pool_idle_timeout)
@@ -394,25 +383,6 @@ impl HttpClient for SdkHttpClient {
     }
 }
 
-#[derive(Clone, Copy)]
-struct ScopedExecutor;
-
-impl<F> Executor<F> for ScopedExecutor
-where
-    F: Future<Output = ()> + Send + 'static,
-{
-    fn execute(&self, future: F) {
-        let scope = METRIC_SCOPE.try_with(Arc::clone).ok();
-        tokio::spawn(async move {
-            if let Some(scope) = scope {
-                METRIC_SCOPE.scope(scope, future).await;
-            } else {
-                future.await;
-            }
-        });
-    }
-}
-
 #[derive(Clone)]
 pub(crate) struct SdkConnector {
     factory: Arc<ClientFactory>,
@@ -433,9 +403,7 @@ impl HttpConnector for SdkConnector {
         let factory = Arc::clone(&self.factory);
         let telemetry = Arc::clone(&self.telemetry);
         let idle = Arc::clone(&self.idle);
-        let request_scope = request
-            .extension::<Arc<crate::stats::TransportMetricScope>>()
-            .cloned();
+        let shared = factory.permits.is_none();
         HttpConnectorFuture::new(async move {
             if let Some(stats) = request.extension::<SharedStatistics>() {
                 stats.track_socket_telemetry(&telemetry);
@@ -455,43 +423,24 @@ impl HttpConnector for SdkConnector {
             }
             let mut storage = [0; 320];
             let host = request_origin(uri, &mut storage).ok_or_else(missing_origin)?;
-            let uncapped = factory.permits.is_none();
-            let (client, activity) = if !uncapped {
-                let (client, activity) = idle.client_for_request(&host, &factory);
-                (std::borrow::Cow::Owned(client), Some(activity))
+            let (client, activity) = if shared {
+                (
+                    std::borrow::Cow::Borrowed(
+                        factory.shared.get_or_init(|| factory.build(None)),
+                    ),
+                    None,
+                )
             } else {
-                let client = std::borrow::Cow::Borrowed(
-                    factory.shared.get_or_init(|| factory.build(None)),
-                );
-                let activity = factory.pool_idle_timeout.map(|timeout| {
-                    idle.uncapped_activity(&host, Some(timeout), &telemetry)
-                });
-                (client, activity)
+                let (client, activity) = idle.client_for_scoped_request(&host, &factory);
+                (std::borrow::Cow::Owned(client), Some(activity))
             };
             wire::trim(request.headers_mut());
             request
                 .headers_mut()
                 .entry(ACCEPT_ENCODING)
                 .or_insert(HeaderValue::from_static("gzip"));
-            let response = if let Some(scope) = request_scope {
-                METRIC_SCOPE
-                    .scope(scope, async {
-                        let response = client.request(request);
-                        if uncapped {
-                            demand::request(response).await
-                        } else {
-                            response.await
-                        }
-                    })
-                    .await
-            } else {
-                let response = client.request(request);
-                if uncapped {
-                    demand::request(response).await
-                } else {
-                    response.await
-                }
-            };
+            let response = client.request(request);
+            let response = demand::request(response).await;
             let mut response = response.map_err(|error| {
                 if let Some(activity) = &activity {
                     activity.finish();

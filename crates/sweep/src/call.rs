@@ -279,7 +279,7 @@ impl Call<'_, '_> {
         };
         let scoped = scoped.with_timing_scope(
             self.plan.service_name(),
-            self.scope.region().as_str(),
+            self.scope.as_str(),
         );
         let scoped = &scoped;
         let Schedule {

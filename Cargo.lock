@@ -310,6 +310,7 @@ dependencies = [
  "inventory-graph",
  "inventory-harness",
  "inventory-read",
+ "inventory-sdk-runtime",
  "inventory-sweep",
  "inventory-writer",
  "mimalloc",

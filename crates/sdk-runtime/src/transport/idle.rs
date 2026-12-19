@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashMap;
 use std::hash::{BuildHasher, RandomState};
 use std::sync::atomic::AtomicUsize;
 
@@ -117,6 +118,7 @@ pub(super) struct IdleRegistryState {
 #[derive(Default)]
 pub(super) struct OriginRegistryState {
     pub(super) host: Option<Box<str>>,
+    pub(super) idle_timeout: Option<Duration>,
     pub(super) connections: VecDeque<Weak<ConnectionState>>,
     pub(super) active_requests: usize,
     pub(super) last_request_finished: Option<Instant>,
@@ -179,31 +181,16 @@ impl IdleRegistry {
                 .is_none_or(|shards| shards.iter().all(|shard| shard.try_lock().is_ok()))
     }
 
-    pub(super) fn uncapped_activity(
+    #[cfg(test)]
+    pub(super) fn client_for_request(
         self: &Arc<Self>,
         host: &str,
-        timeout: Option<Duration>,
-        telemetry: &SocketTelemetry,
-    ) -> Arc<RequestActivity> {
-        let mut state = lock(self.state_for(host));
-        if let Some(timeout) = timeout
-            && let Some(origin) = state.origins.get(host).copied()
-            && let Some(origin_state) = state.origin_states.get_mut(origin)
-            && origin_state.active_requests == 0
-            && let Some(last_request) = origin_state.last_request_finished.take()
-        {
-            let gap = last_request.elapsed();
-            telemetry.record_origin_idle_gap(gap);
-            if gap >= timeout {
-                telemetry.record_idle_timeout_gap();
-                origin_state.idle_gap_reconnect_pending = true;
-            }
-        }
-        protect_origin(&mut state, host);
-        drop(state);
-        self.activity(host.into())
+        factory: &ClientFactory,
+    ) -> (HyperClient, Arc<RequestActivity>) {
+        self.client_for_scoped_request(host, factory)
     }
-    pub(super) fn client_for_request(
+
+    pub(super) fn client_for_scoped_request(
         self: &Arc<Self>,
         host: &str,
         factory: &ClientFactory,
@@ -221,6 +208,10 @@ impl IdleRegistry {
                 factory.telemetry.record_idle_timeout_gap();
                 origin_state.idle_gap_reconnect_pending = true;
             }
+        }
+        let origin = ensure_origin(&mut state, host);
+        if let Some(origin_state) = state.origin_states.get_mut(origin) {
+            origin_state.idle_timeout = factory.pool_idle_timeout;
         }
         let (client, key, removed) = if let Some(existing) = state.clients.get(host) {
             (
@@ -400,6 +391,9 @@ impl IdleRegistry {
             .select_eviction(requested_origin, requested_pool, &mut stale)
             .inspect_err(|_| self.idle_notify.notify_one())?;
         if let Some((connection, removed)) = chosen {
+            if let Some(telemetry) = self.telemetry.as_ref().and_then(Weak::upgrade) {
+                telemetry.evicted_idle_connection();
+            }
             connection.request_close();
             drop(removed);
             return Ok(true);
