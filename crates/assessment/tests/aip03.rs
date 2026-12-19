@@ -687,13 +687,15 @@ fn malformed_tier_sequences_are_rejected_and_zero_usage_is_known_zero() {
     assert!(zero.charges().is_empty());
 }
 
-fn numeric_tier_item_index() -> PriceIndex {
+fn numeric_tier_item_index([first, second, third]: [&str; 3], mixed: bool) -> PriceIndex {
     let mut terms = Map::new();
-    for (term_code, begin, end, amount) in [
-        ("TERM0", "0", "2", "0.001"),
-        ("TERM2", "2", "10", "0.0008"),
-        ("TERM10", "10", "Inf", "0.0005"),
-    ] {
+    let tiers = [
+        ("TERM0", "0", "2", "0.001", first),
+        ("TERM2", "2", "10", "0.0008", second),
+        ("TERM10", "10", "Inf", "0.0005", third),
+    ];
+    let foreign = mixed.then_some(("ALTERNATE", "0", "Inf", "2", "GB-Mo"));
+    for (term_code, begin, end, amount, unit) in tiers.into_iter().chain(foreign) {
         let code = format!("{SKU}.{term_code}.SharedRate");
         terms.insert(format!("{SKU}.{term_code}"), json!({
             "sku": SKU,
@@ -703,7 +705,7 @@ fn numeric_tier_item_index() -> PriceIndex {
             "priceDimensions": {(code.clone()): {
                 "rateCode": code,
                 "description": "lexical order differs from numeric tiers",
-                "unit": "Requests",
+                "unit": unit,
                 "beginRange": begin,
                 "endRange": end,
                 "appliesTo": [],
@@ -731,7 +733,7 @@ fn numeric_tier_item_index() -> PriceIndex {
 
 #[test]
 fn item_quote_orders_numeric_tier_bounds_instead_of_lexical_rate_codes() {
-    let index = numeric_tier_item_index();
+    let index = numeric_tier_item_index(["Requests"; 3], false);
     let region = Region::parse(REGION).expect("fixture region is valid");
     let candidates = [RateCandidate { sku: SKU, dimension_code: "AIP03-SKU.TERM0.SharedRate" }];
     let query = ItemRateQuery {
@@ -761,6 +763,54 @@ fn item_quote_orders_numeric_tier_bounds_instead_of_lexical_rate_codes() {
     assert_eq!(priced.priced().charges()[1].quantity().scaled_units(), 80_000_000_000);
     assert_eq!(priced.priced().charges()[2].rate().begin_range(), "10");
     assert_eq!(priced.priced().charges()[2].quantity().scaled_units(), 20_000_000_000);
+}
+
+#[test]
+fn item_quote_ignores_foreign_unit_schedule_and_keeps_hour_alias_tiers() {
+    let index = numeric_tier_item_index(["Hrs", "Hours", "Hrs"], true);
+    let region = Region::parse(REGION).expect("fixture region is valid");
+    let foreign_code = "AIP03-SKU.ALTERNATE.SharedRate";
+    let hour_code = "AIP03-SKU.TERM0.SharedRate";
+    let candidates = [
+        RateCandidate {
+            sku: SKU,
+            dimension_code: foreign_code,
+        },
+        RateCandidate {
+            sku: SKU,
+            dimension_code: hour_code,
+        },
+    ];
+    let query = ItemRateQuery {
+        partition: Partition::Aws,
+        region: &region,
+        service_code: SERVICE,
+        dimensions: &ITEM_DIMENSIONS,
+        candidates: &candidates,
+        term_attributes: &[("purchaseOption", "Standard")],
+        applicable_to: &[],
+        term_type: "OnDemand",
+        currency: Currency::USD,
+        at: instant("2025-06-01T00:00:00Z"),
+        tier: 0,
+    };
+    let capacity = price_item_tiered_quantity(&index, query, quantity(Unit::GBMonth, "12"))
+        .expect("the alternate unit schedule is independently quotable");
+    assert_eq!(
+        capacity.priced().total(),
+        Money::new(240_000_000_000, Currency::USD)
+    );
+    let hours = price_item_tiered_quantity(&index, query, quantity(Unit::Hours, "12"))
+        .expect("the earlier foreign candidate must not shadow any hour tier");
+    assert_eq!(hours.priced().total(), Money::new(94_000_000, Currency::USD));
+    assert!(
+        hours
+            .priced()
+            .charges()
+            .iter()
+            .map(|charge| charge.rate().unit())
+            .eq(["Hrs", "Hours", "Hrs"])
+    );
 }
 
 fn different_tier_identities_bytes() -> Vec<u8> {
