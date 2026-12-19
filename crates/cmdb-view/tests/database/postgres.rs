@@ -22,7 +22,7 @@ async fn postgres_given_tag_filter_when_writer_changes_tags_then_snapshot_keeps_
     let fixture = pg::Fixture::new().await?;
     sqlx::query("INSERT INTO inventory.tags SELECT account,region,kind,id,$1,$2 FROM inventory.resources WHERE region='global'")
         .bind("env%_!").bind("Production").execute(&fixture.pool).await?;
-    sqlx::query("INSERT INTO inventory.tag_observations SELECT account,region,kind,id,'complete',10,10 FROM inventory.resources WHERE region='global' ON CONFLICT(account,region,kind,id) DO UPDATE SET coverage='complete',observed_at=10,last_complete_at=10")
+    sqlx::query("INSERT INTO inventory.tag_observations(account,region,kind,id,coverage,observed_at,last_complete_at,observation_sweep) SELECT account,region,kind,id,'complete',10,10,'legacy-fixture' FROM inventory.resources WHERE region='global' ON CONFLICT(account,region,kind,id) DO UPDATE SET coverage='complete',observed_at=10,last_complete_at=10,observation_sweep='legacy-fixture'")
         .execute(&fixture.pool).await?;
     let db = Database::open(fixture.url()).await?;
     let mut snapshot = db.snapshot().await?;

@@ -49,7 +49,10 @@ fn build_bench_policy(field: FieldId) -> BenchResult<Value> {
         (5, Value::Bool(true)),
     ])?;
     map([
-        (1, Value::Int(4)),
+        (
+            1,
+            Value::Int(inventory_core::catalog::runtime::RUNTIME_METADATA_VERSION),
+        ),
         (2, Value::List(vec![plan(field)?])),
         (3, Value::List(vec![schema])),
         (4, Value::List(vec![])),
@@ -140,6 +143,8 @@ fn dynamodb_endpoint() -> BenchResult<Value> {
         (3, text("dynamodb")),
         (4, Value::Int(1)),
         (5, Value::Int(0)),
+        (7, Value::Int(0)),
+        (8, Value::Int(0)),
     ])
 }
 

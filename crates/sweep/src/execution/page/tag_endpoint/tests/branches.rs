@@ -1,5 +1,6 @@
 use super::super::super::{child, consumer_index::ConsumerIndex};
 use super::*;
+use crate::test_store::PlannedSeed;
 use crate::{
     execution::routing,
     sdk_test_support::{ReplayResponse, SdkReplay, value_from_record},
@@ -127,7 +128,7 @@ async fn durable_tag_route(
     let registry = SchemaRegistry::new(&compiled.bytes, catalog.schemas().to_vec())?;
     let (database, store) = crate::test_store::create(registry).await?;
     store
-        .seed_works(&[WorkSpec::new(
+        .seed_planned(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,

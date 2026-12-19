@@ -54,7 +54,10 @@ fn kind_coverage(cfn_type: &str) -> FixtureResult<Value> {
 
 fn bench_metadata() -> FixtureResult<Value> {
     map([
-        (1, Value::Int(4)),
+        (
+            1,
+            Value::Int(inventory_core::catalog::runtime::RUNTIME_METADATA_VERSION),
+        ),
         (2, Value::List(vec![])),
         (
             3,

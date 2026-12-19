@@ -86,6 +86,13 @@ async fn postgres_given_budget_truncation_when_paging_then_every_row_remains_rea
         .bind(hash.as_bytes().as_slice())
         .execute(&fixture.pool)
         .await?;
+    sqlx::query("DROP INDEX IF EXISTS inventory.tags_key_value")
+        .execute(&fixture.pool)
+        .await?;
+    sqlx::query("INSERT INTO inventory.tags SELECT account,region,kind,id,'padding',$1 FROM inventory.resources WHERE kind='AWS::Example::Kind0'")
+        .bind("x".repeat(6_291_456))
+        .execute(&fixture.pool)
+        .await?;
     budget_pages(&reader, record.as_bytes().len()).await?;
     fixture.finish().await
 }
@@ -110,7 +117,7 @@ async fn postgres_given_oversized_first_row_when_paging_then_budget_failure_is_e
     sqlx::query("DROP INDEX IF EXISTS inventory.tags_key_value")
         .execute(&fixture.pool)
         .await?;
-    let oversized_value = "x".repeat(5_242_880);
+    let oversized_value = "x".repeat(10_485_760);
     sqlx::query("INSERT INTO inventory.tags SELECT account,region,kind,id,'oversized',$1 FROM inventory.resources WHERE region='global'")
         .bind(oversized_value.as_str())
         .execute(&fixture.pool)

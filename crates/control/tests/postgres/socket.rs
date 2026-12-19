@@ -259,7 +259,7 @@ async fn incorrect_token_cannot_submit_or_read_control_state() -> TestResult {
 async fn unix_socket_rejects_old_protocol_version() -> TestResult {
     let fixture = Fixture::new(OptionsSpec::default()).await?;
     let lease = fixture.store.acquire().await?;
-    let directory = tempfile::tempdir()?;
+    let directory = private_tempdir()?;
     let path = directory.path().join("control.sock");
     let endpoint = Endpoint::unix(&path)?;
     let signals = ServerSignals::default();
@@ -290,7 +290,7 @@ async fn unix_socket_rejects_old_protocol_version() -> TestResult {
 async fn unix_socket_positive_handshake_serves_ping() -> TestResult {
     let fixture = Fixture::new(OptionsSpec::default()).await?;
     let lease = fixture.store.acquire().await?;
-    let directory = tempfile::tempdir()?;
+    let directory = private_tempdir()?;
     let path = directory.path().join("control.sock");
     let endpoint = Endpoint::unix(&path)?;
     let signals = ServerSignals::default();
@@ -344,4 +344,13 @@ async fn unix_client_rejects_old_server_protocol_version() -> TestResult {
     let _ = join.await;
     fixture.store.release(&lease).await?;
     fixture.finish().await
+}
+
+/// The socket server requires a mode-0700 directory; `tempfile` honors the
+/// ambient umask/filesystem, so state the mode instead of assuming it.
+fn private_tempdir() -> TestResult<tempfile::TempDir> {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir()?;
+    std::fs::set_permissions(directory.path(), std::fs::Permissions::from_mode(0o700))?;
+    Ok(directory)
 }

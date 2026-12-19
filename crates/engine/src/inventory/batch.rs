@@ -210,7 +210,9 @@ pub(in crate::inventory) fn validate_expected_children(
     }
     if expected_children.iter().any(|scope| {
         scope.account() != page.lease.scope().account()
-            || scope.parent().is_none_or(|parent| {
+            // A child discovered from a row that emits no resource has no parent;
+            // only a present parent identity can be inconsistent with its scope.
+            || scope.parent().is_some_and(|parent| {
                 parent.account != *scope.account() || parent.region != *scope.region()
             })
     }) {

@@ -145,6 +145,9 @@ async fn native_scope_observation_uses_sweep_start_for_unobserved_coverage() -> 
     )
     .execute(&fixture.pool)
     .await?;
+    sqlx::query("UPDATE inventory.sweeps SET started_at=0 WHERE sweep_id<>'later-unobserved'")
+        .execute(&fixture.pool)
+        .await?;
     sqlx::query(
         "INSERT INTO inventory.scope_outcomes(sweep_id,scope_key,outcome,observed_at) \
          SELECT 'later-unobserved',scope_key,'unobserved',15 \

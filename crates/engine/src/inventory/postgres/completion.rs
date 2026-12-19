@@ -56,6 +56,11 @@ pub(super) async fn drain(
     }
     let roster = authorities::stage(tx, sweep).await?;
     if !roster.permits_retirement() {
+        // The staging table lives to commit; a grouped transaction may drain
+        // another completed sweep and must be able to stage again.
+        sqlx::query("DROP TABLE inventory_complete_authorities")
+            .execute(&mut **tx)
+            .await?;
         return Ok(ChangeStats::default());
     }
     authorities::misses(tx, &roster, sweep).await?;

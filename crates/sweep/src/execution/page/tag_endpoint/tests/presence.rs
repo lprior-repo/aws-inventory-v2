@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_store::PlannedSeed;
 use inventory_core::record::Key;
 use serde_json::json;
 
@@ -190,18 +191,6 @@ async fn failed_tag_refresh_preserves_last_complete_snapshot_until_recovery() ->
     let lease = claim(&store, &sweep, 2).await?;
     let recovery = SweepId::new("tag-refresh-recovery".to_owned())?;
     let older = SweepId::new("tag-refresh-late-failure".to_owned())?;
-    let late_work = WorkSpec::new(
-        older.clone(),
-        lease.scope().clone(),
-        None,
-        lease.bindings().to_vec(),
-    )?;
-    let work = WorkSpec::new(
-        recovery.clone(),
-        lease.scope().clone(),
-        None,
-        lease.bindings().to_vec(),
-    )?;
     store
         .finish_scope(
             lease,
@@ -229,7 +218,7 @@ async fn failed_tag_refresh_preserves_last_complete_snapshot_until_recovery() ->
         vec![("known".into(), "old".into())]
     );
 
-    store.seed_works(&[work]).await?;
+    seed_sweep(&store, &compiled, &catalog, &recovery).await?;
     let lease = claim(&store, &recovery, 4).await?;
     let response = xml(&catalog, plan, Some(&[]), None).await?;
     let parts = consume(&catalog, &lease, response, 10)?;
@@ -240,7 +229,7 @@ async fn failed_tag_refresh_preserves_last_complete_snapshot_until_recovery() ->
     );
     assert!(tags(&store, &owner).await?.is_empty());
 
-    store.seed_works(&[late_work]).await?;
+    seed_sweep(&store, &compiled, &catalog, &older).await?;
     let late_lease = claim(&store, &older, 3).await?;
     store
         .finish_scope(late_lease, ScopeOutcome::Failed, 4, None)
@@ -260,7 +249,7 @@ async fn failed_tag_refresh_preserves_last_complete_snapshot_until_recovery() ->
         None,
     )?;
     store
-        .seed_works(&[WorkSpec::new(
+        .seed_planned(&[WorkSpec::new(
             enumeration.clone(),
             root,
             None,

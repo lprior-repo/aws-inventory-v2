@@ -34,14 +34,13 @@ async fn terminal_outcomes_group_without_barriers_and_preserve_exact_details() -
         for ticket in tickets {
             check_eq!(ticket.wait().await?.resources_deleted, 0);
         }
-        let rows: Vec<(String, Option<String>)> = sqlx::query_as(
-            "SELECT outcome,detail FROM inventory.scope_outcomes ORDER BY scope_key",
-        )
-        .fetch_all(&fixture.pool)
-        .await?;
+        let rows: Vec<(String, Option<String>)> =
+            sqlx::query_as("SELECT outcome,detail FROM inventory.scope_outcomes ORDER BY outcome")
+                .fetch_all(&fixture.pool)
+                .await?;
         check_eq!(
             rows,
-            ["inaccessible", "unsupported", "partial", "failed"]
+            ["failed", "inaccessible", "partial", "unsupported"]
                 .into_iter()
                 .map(|text| (text.to_owned(), Some(text.to_owned())))
                 .collect::<Vec<_>>()
@@ -449,8 +448,24 @@ async fn exercise_dedicated_tag_barrier(reject: bool) -> TestResult {
         let works = (0..6)
             .map(|index| support::work(ACCOUNT, index))
             .collect::<TestResult<Vec<_>>>()?;
-        fixture.store.seed_works(&works).await?;
         let sweep = works.first().ok_or("no work")?.sweep();
+        let account = works.first().ok_or("no work")?.scope().account().clone();
+        let plan = inventory_engine::inventory::SweepPlan::new(
+            inventory_engine::inventory::SweepSelection::from_dimensions(
+                inventory_engine::inventory::SweepSelectionMode::Full,
+                account.clone(),
+                inventory_engine::inventory::SweepPartition::Aws,
+                Vec::new(),
+                &[],
+            )?,
+            *fixture.store.registry().digest(),
+            works.iter().map(WorkSpec::scope),
+        )?;
+        fixture
+            .store
+            .create_sweep_manifest_with_plan(sweep, &account, &plan)
+            .await?;
+        fixture.store.seed_works(&works).await?;
         let mut leases = fixture.store.claim_batch(sweep, 100, 60_000, 6).await?.into_iter();
         let mut owner_page = page(leases.next().ok_or("no owner lease")?, 0)?;
         let owner = owner_page.page.observations.first().ok_or("missing owner")?.key().clone();
@@ -459,7 +474,9 @@ async fn exercise_dedicated_tag_barrier(reject: bool) -> TestResult {
         )?);
         let tag_scope = ScopeKey::new(owner.account.clone(), owner.region.clone(),
             ServiceId::parse("example")?, OperationId::parse("ListThings1")?, Some(owner.clone()))?;
-        owner_page.page.children.push(WorkSpec::new(sweep.clone(), tag_scope.clone(), None, Vec::new())?);
+        let mut tag_work = WorkSpec::new(sweep.clone(), tag_scope.clone(), None, Vec::new())?;
+        tag_work.mark_scope_member(owner.id.clone());
+        owner_page.page.children.push(tag_work);
         check_eq!(fixture.store.commit_page(owner_page.page).await?.stats.resources_inserted, 1);
         let tag_lease = fixture.store.claim(sweep, 102, 60_000).await?.ok_or("missing dedicated tag lease")?;
         check_eq!(tag_lease.scope(), &tag_scope);

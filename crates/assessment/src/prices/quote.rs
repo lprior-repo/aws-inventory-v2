@@ -211,9 +211,9 @@ fn price_selected_tiers<'index>(
     tiers
         .try_reserve_exact(selected.offer().rates().len())
         .map_err(|_| TieredPriceError::AllocationFailed)?;
+    let mut skipped_foreign_unit = false;
     for (position, rate) in selected.offer().rates().iter().enumerate() {
         if rate.tier_identity() != first.tier_identity()
-            || !item_rate_unit_matches(rate.unit(), quantity.unit())
             || rate.term_type() != first.term_type()
             || rate.amount().currency() != first.amount().currency()
             || rate.effective_interval() != first.effective_interval()
@@ -230,6 +230,10 @@ fn price_selected_tiers<'index>(
         {
             continue;
         }
+        if !item_rate_unit_matches(rate.unit(), quantity.unit()) {
+            skipped_foreign_unit = true;
+            continue;
+        }
         let begin = DecimalScaled::parse(rate.begin_range())?.scaled_units();
         let resolved =
             ResolvedRate::sibling_at(anchor, position).ok_or(TieredPriceError::MixedOffers)?;
@@ -241,7 +245,14 @@ fn price_selected_tiers<'index>(
         .try_reserve_exact(tiers.len())
         .map_err(|_| TieredPriceError::AllocationFailed)?;
     resolved_tiers.extend(tiers.into_iter().map(|tier| tier.resolved));
-    price_tiered_usage(&resolved_tiers, quantity).map_err(ItemPricingError::from)
+    price_tiered_usage(&resolved_tiers, quantity)
+        .map_err(|error| match error {
+            TieredPriceError::NoApplicableTier if skipped_foreign_unit => {
+                TieredPriceError::UnitMismatch
+            }
+            other => other,
+        })
+        .map_err(ItemPricingError::from)
 }
 pub fn resolve_item_rate_for_quantity<'index, 'query>(
     index: &'index PriceIndex,

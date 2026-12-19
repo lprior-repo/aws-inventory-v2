@@ -10,7 +10,8 @@ use inventory_core::{
     record::{FieldId, Key, Record, Value},
 };
 use inventory_engine::inventory::{
-    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId, WorkLease, WorkSpec,
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SchemaRegistry, SweepId, SweepPartition,
+    SweepPlan, SweepSelection, SweepSelectionMode, WorkLease, WorkSpec,
 };
 use inventory_harness::postgres::TestDatabase;
 use sqlx::{AssertSqlSafe, PgPool, postgres::PgPoolOptions};
@@ -103,7 +104,6 @@ async fn measure(
             ("delete", 6000, None),
         ] {
             let sweep = SweepId::new(format!("fanout-{rows}-{stage}"))?;
-            store.create_sweep_manifest(&sweep, &account).await?;
             let works = REGIONS
                 .iter()
                 .map(|region| -> TestResult<_> {
@@ -128,6 +128,21 @@ async fn measure(
                     Ok(WorkSpec::new(sweep.clone(), scope, None, Vec::new())?)
                 })
                 .collect::<TestResult<Vec<_>>>()?;
+            let selection = SweepSelection::from_dimensions(
+                SweepSelectionMode::Full,
+                AccountId::parse(&account)?,
+                SweepPartition::Aws,
+                Vec::new(),
+                &[],
+            )?;
+            let plan = SweepPlan::new(
+                selection,
+                *store.registry().digest(),
+                works.iter().map(WorkSpec::scope),
+            )?;
+            store
+                .create_sweep_manifest_with_plan(&sweep, &AccountId::parse(&account)?, &plan)
+                .await?;
             store.seed_works(&works).await?;
             let mut leases = store.claim_batch(&sweep, at, 60_000, 3).await?;
             leases.sort_by(|a, b| a.scope().region().as_str().cmp(b.scope().region().as_str()));

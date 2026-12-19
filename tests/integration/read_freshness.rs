@@ -41,6 +41,9 @@ async fn exercise(fixture: &Fixture) -> TestResult {
     fixture
         .commit("second", "111111111111", "us-east-1", 0, &[], 30)
         .await?;
+    sqlx::query("UPDATE inventory.sweeps SET started_at=0")
+        .execute(&fixture.pool)
+        .await?;
     sqlx::query("INSERT INTO inventory.scope_outcomes SELECT 'retry',scope_key,'failed',20,NULL FROM inventory.scope_outcomes WHERE sweep_id='first' AND observed_at=10")
         .execute(&fixture.pool).await?;
     let bounded = report(fixture, "1").await?;
@@ -70,7 +73,7 @@ async fn exercise(fixture: &Fixture) -> TestResult {
         bounded.get("scopes")
             == Some(&json!([{
                 "account":"111111111111", "region":"global", "service":"example", "operation":"ListThings0",
-                "has_parent":false, "sweep_id":"retry", "outcome":"failed", "observed_at_ms":20,
+                "has_parent":false, "sweep_id":"retry", "outcome":"failed", "failure_reason":null, "provider_code":null, "observed_at_ms":20,
                 "last_complete_at_ms":10, "age_ms":age_ms, "complete_age_ms":complete_age_ms
             }])),
         "unexpected bounded scopes: {bounded}"

@@ -2,6 +2,7 @@ use inventory_core::{catalog::runtime::RuntimeCatalog, inventory::ResourceKey};
 use inventory_engine::inventory::{
     DatabaseUrl, PgStore, PgWriteConfig, ProjectionEdgeCursor, ProjectionEdgePage,
     ProjectionResource, ProjectionSnapshotRead, ProjectionStore, SchemaRegistry, StoreError,
+    SweepPartition, SweepPlan, SweepSelection, SweepSelectionMode, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -17,6 +18,89 @@ pub(crate) async fn create(registry: SchemaRegistry) -> TestResult<(TestDatabase
     )
     .await?;
     Ok((database, store))
+}
+
+/// Seed `works` under a complete full-selection sweep plan whose roots are
+/// exactly the seeded scopes, so completed sweeps may retire missing resources.
+pub(crate) async fn seed_planned(store: &PgStore, works: &[WorkSpec]) -> TestResult<()> {
+    let first = works
+        .first()
+        .ok_or("planned seed needs at least one work")?;
+    let account = first.scope().account().clone();
+    let selection = SweepSelection::from_dimensions(
+        SweepSelectionMode::Full,
+        account.clone(),
+        SweepPartition::Aws,
+        Vec::new(),
+        &[],
+    )?;
+    let plan = SweepPlan::new(
+        selection,
+        *store.registry().digest(),
+        works.iter().map(WorkSpec::scope),
+    )?;
+    store
+        .create_sweep_manifest_with_plan(first.sweep(), &account, &plan)
+        .await?;
+    store.seed_works(works).await?;
+    Ok(())
+}
+
+/// Seed one planned `ListPortals` root next to `works` and run its listing so every
+/// work is an admitted child of that stable root, as a production sweep admits them.
+pub(crate) async fn seed_under_root(store: &PgStore, works: Vec<WorkSpec>) -> TestResult<()> {
+    use inventory_core::inventory::{OperationId, ScopeKey, ServiceId};
+    use inventory_core::record::{Record, Value};
+    let first = works.first().ok_or("rooted seed needs at least one work")?;
+    let sweep = first.sweep().clone();
+    let root = ScopeKey::new(
+        first.scope().account().clone(),
+        first.scope().region().clone(),
+        ServiceId::parse("workspaces-web")?,
+        OperationId::parse("ListPortals")?,
+        None,
+    )?;
+    let empty = Record::encode(&Value::Map(std::collections::BTreeMap::new()))?;
+    seed_planned(
+        store,
+        &[WorkSpec::new(
+            sweep.clone(),
+            root,
+            None,
+            empty.into_bytes(),
+        )?],
+    )
+    .await?;
+    let lease = store
+        .claim(&sweep, 0, 10_000)
+        .await?
+        .ok_or("rooted listing absent")?;
+    store
+        .commit_page(inventory_engine::inventory::PageCommit {
+            lease,
+            observations: Vec::new(),
+            edges: Vec::new(),
+            unresolved: Vec::new(),
+            tags: Vec::new(),
+            next_token: None,
+            continuation_digest: None,
+            children: works,
+            done: true,
+            observed_at_ms: 0,
+        })
+        .await?;
+    Ok(())
+}
+
+/// Method-call spelling of [`seed_planned`] for fixtures that seed one sweep.
+pub(crate) trait PlannedSeed {
+    async fn seed_planned(&self, works: &[WorkSpec]) -> TestResult<()>;
+}
+
+impl PlannedSeed for PgStore {
+    async fn seed_planned(&self, works: &[WorkSpec]) -> TestResult<()> {
+        seed_planned(self, works).await
+    }
 }
 
 pub(crate) async fn open(database: &TestDatabase) -> TestResult<PgStore> {

@@ -1,6 +1,7 @@
 #[path = "facet_tests/fixture.rs"]
 mod fixture;
 use super::*;
+use crate::test_store::PlannedSeed;
 #[path = "facet_tests/observations.rs"]
 mod observations;
 #[path = "facet_tests/retirement.rs"]
@@ -108,7 +109,7 @@ async fn persist_scoped(
         None,
     )?;
     store
-        .seed_works(&[WorkSpec::new(
+        .seed_planned(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,

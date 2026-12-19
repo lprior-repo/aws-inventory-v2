@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_store::PlannedSeed;
 use inventory_core::record::Exclusions;
 
 async fn decoy_page(
@@ -29,7 +30,7 @@ async fn decoy_page(
     )?;
     let request = Record::encode(&Value::Map(BTreeMap::new()))?;
     store
-        .seed_works(&[WorkSpec::new(
+        .seed_planned(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,

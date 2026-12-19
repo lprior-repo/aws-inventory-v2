@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_store::PlannedSeed;
 use inventory_core::{
     inventory::ResourceId,
     record::{FieldId, Key},
@@ -73,7 +74,7 @@ async fn given_fresh_work_without_checkpoint_when_scope_or_kind_changes_then_the
             parent,
         )?;
         store
-            .seed_works(&[WorkSpec::new(
+            .seed_planned(&[WorkSpec::new(
                 attempt.clone(),
                 scope,
                 None,
@@ -116,7 +117,7 @@ async fn given_fresh_work_without_checkpoint_when_scope_or_kind_changes_then_the
         Some(alternate.clone()),
     )?;
     store
-        .seed_works(&[WorkSpec::new(
+        .seed_planned(&[WorkSpec::new(
             attempt.clone(),
             scope,
             None,
@@ -221,7 +222,7 @@ async fn given_tampered_pending_bytes_when_reseeded_and_reopened_then_each_resto
             Some(trusted),
         )?;
         store
-            .seed_works(&[WorkSpec::new(
+            .seed_planned(&[WorkSpec::new(
                 attempt.clone(),
                 scope,
                 Some(token.into_bytes()),

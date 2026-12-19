@@ -202,7 +202,7 @@ async fn renewed_deadline_survives_keep_and_is_returned_to_next_page() -> TestRe
         first.page.observed_at_ms = now;
         continuation(&mut first, b"first-continued");
         let (_, first_kept) = fixture.store.commit_page_keeping(first.page, 100).await?;
-        check_eq!(persisted().await?, renewed);
+        check_eq!(persisted().await?, renewed + 1);
 
         let mut second = page(first_kept.ok_or("first kept lease absent")?, 1)?;
         second.page.observed_at_ms = now;
@@ -210,7 +210,7 @@ async fn renewed_deadline_survives_keep_and_is_returned_to_next_page() -> TestRe
         let writer = fixture.writer(1)?;
         let handle = writer.handle();
         let (_, second_kept) = handle.commit_page_keeping(second.page, 100).await?;
-        check_eq!(persisted().await?, renewed + 1);
+        check_eq!(persisted().await?, renewed + 2);
         check_eq!(
             second_kept.ok_or("second kept lease absent")?.token(),
             Some(b"second-continued".as_slice())

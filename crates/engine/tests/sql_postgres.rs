@@ -110,26 +110,28 @@ async fn writes_refused(fixture: &Fixture) -> TestResult {
             "SQL denied: only SELECT, WITH, VALUES, EXPLAIN, TABLE or SHOW queries are permitted"
         );
     }
+    // A read prefix cannot smuggle a write: the gate names the keyword class.
+    for statement in [
+        "WITH gone AS (DELETE FROM resources RETURNING id) SELECT * FROM gone",
+        "EXPLAIN ANALYZE DELETE FROM resources",
+        "WITH i AS (INSERT INTO resources SELECT * FROM resources RETURNING id) SELECT * FROM i",
+    ] {
+        let error = run(&fixture.reader, statement, Bounds::default())
+            .await
+            .err()
+            .ok_or("expected an error")?;
+        assert_eq!(
+            error.to_string(),
+            "SQL denied: data-modifying SQL keywords are forbidden",
+            "{statement}"
+        );
+    }
+    // The read-only role and transaction still refuse what the gate cannot see.
     for (statement, code, message) in [
-        (
-            "WITH gone AS (DELETE FROM resources RETURNING id) SELECT * FROM gone",
-            "25006",
-            "cannot execute SELECT in a read-only transaction",
-        ),
         (
             "SELECT * INTO inventory.bad FROM resources",
             "25006",
             "cannot execute SELECT INTO in a read-only transaction",
-        ),
-        (
-            "EXPLAIN ANALYZE DELETE FROM resources",
-            "25006",
-            "cannot execute DELETE in a read-only transaction",
-        ),
-        (
-            "WITH i AS (INSERT INTO resources SELECT * FROM resources RETURNING id) SELECT * FROM i",
-            "25006",
-            "cannot execute SELECT in a read-only transaction",
         ),
         (
             "SELECT nextval('inventory.sql_sequence')",

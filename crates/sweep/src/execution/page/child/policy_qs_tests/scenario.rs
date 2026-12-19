@@ -46,6 +46,16 @@ impl<'a, 'c> Scenario<'a, 'c> {
     }
 
     pub(super) async fn seed(&self, plan: &CallablePlan<'_>) -> TestResult {
+        self.store.seed_works(&self.root_works(plan)?).await?;
+        Ok(())
+    }
+
+    /// Seed under a complete full sweep plan so completed sweeps can retire misses.
+    pub(super) async fn seed_planned(&self, plan: &CallablePlan<'_>) -> TestResult {
+        crate::test_store::seed_planned(&self.store, &self.root_works(plan)?).await
+    }
+
+    fn root_works(&self, plan: &CallablePlan<'_>) -> TestResult<Vec<WorkSpec>> {
         let region = if plan.scope() == PlanScope::Account {
             Region::Global
         } else {
@@ -89,8 +99,7 @@ impl<'a, 'c> Scenario<'a, 'c> {
                 )?);
             }
         }
-        self.store.seed_works(&works).await?;
-        Ok(())
+        Ok(works)
     }
 
     pub(super) async fn request(

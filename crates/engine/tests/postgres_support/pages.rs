@@ -4,7 +4,8 @@ use inventory_core::inventory::{
 };
 use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
 use inventory_engine::inventory::{
-    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SweepId, WorkLease, WorkSpec,
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SweepId, SweepPartition, SweepPlan,
+    SweepSelection, SweepSelectionMode, WorkLease, WorkSpec,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sha2::{Digest, Sha256};
@@ -47,6 +48,29 @@ pub fn work(sweep: &str, parent: Option<ResourceKey>) -> TestResult<WorkSpec> {
         None,
         Vec::new(),
     )?)
+}
+
+/// Create the sweep manifest with a complete full-selection plan rooted at
+/// exactly `roots`; only such sweeps may count authoritative misses.
+pub async fn create_planned_manifest(store: &PgStore, roots: &[WorkSpec]) -> TestResult<SweepId> {
+    let first = roots.first().ok_or("planned manifest needs a root")?;
+    let account = first.scope().account().clone();
+    let selection = SweepSelection::from_dimensions(
+        SweepSelectionMode::Full,
+        account.clone(),
+        SweepPartition::Aws,
+        Vec::new(),
+        &[],
+    )?;
+    let plan = SweepPlan::new(
+        selection,
+        *store.registry().digest(),
+        roots.iter().map(WorkSpec::scope),
+    )?;
+    store
+        .create_sweep_manifest_with_plan(first.sweep(), &account, &plan)
+        .await?;
+    Ok(first.sweep().clone())
 }
 
 pub async fn claim(store: &PgStore, sweep: &str, at: i64) -> TestResult<WorkLease> {

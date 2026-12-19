@@ -1,5 +1,6 @@
 use super::*;
 use crate::sdk_test_support::{ReplayResponse, SdkReplay, value_from_record};
+use crate::test_store::PlannedSeed;
 use inventory_core::{
     inventory::{Region, ResourceId, Tag, TagCoverage, TagObservation},
     record::{Exclusions, Key},
@@ -60,7 +61,18 @@ pub(super) async fn seeded(
     let registry = SchemaRegistry::new(&compiled.bytes, catalog.schemas().to_vec())?;
     let (database, store) = crate::test_store::create(registry).await?;
     let sweep = SweepId::new(sweep.to_owned())?;
-    let (row, observation) = parent(&catalog, &compiled.fields)?;
+    let owner = seed_sweep(&store, compiled, &catalog, &sweep).await?;
+    Ok((database, store, owner, sweep))
+}
+
+/// Run the parent listing of `sweep` so only its dedicated tag endpoint child stays pending.
+pub(super) async fn seed_sweep(
+    store: &PgStore,
+    compiled: &fixture::Compiled,
+    catalog: &RuntimeCatalog<'_>,
+    sweep: &SweepId,
+) -> TestResult<ResourceKey> {
+    let (row, observation) = parent(catalog, &compiled.fields)?;
     let owner = observation.key().clone();
     let parent_plan = catalog
         .lookup("iam", "ListRoles")
@@ -73,15 +85,16 @@ pub(super) async fn seeded(
         parent_plan,
         plan: tag_plan,
         request: &request,
-        sweep: &sweep,
+        sweep,
         discovery: &bytes::Bytes::new(),
         discovery_digest: inventory_core::record::ContentHash::from_bytes([0; 32]),
         branch: None,
     };
     let mut budget =
         super::super::super::child::PageContextBudget::new(&DiscoveryContext::empty(), 0)?;
-    let child = child_work(&context, &row, &observation, &mut budget)?
+    let mut child = child_work(&context, &row, &observation, &mut budget)?
         .ok_or("dedicated endpoint child not scheduled")?;
+    child.mark_scope_member(owner.id.clone());
     let scope = ScopeKey::new(
         owner.account.clone(),
         owner.region.clone(),
@@ -90,14 +103,14 @@ pub(super) async fn seeded(
         None,
     )?;
     store
-        .seed_works(&[WorkSpec::new(
+        .seed_planned(&[WorkSpec::new(
             sweep.clone(),
             scope,
             None,
             empty()?.into_bytes(),
         )?])
         .await?;
-    let lease = claim(&store, &sweep, 0).await?;
+    let lease = claim(store, sweep, 0).await?;
     store
         .commit_page(PageCommit {
             lease,
@@ -116,7 +129,7 @@ pub(super) async fn seeded(
             observed_at_ms: 1,
         })
         .await?;
-    Ok((database, store, owner, sweep))
+    Ok(owner)
 }
 
 pub(super) async fn claim(store: &PgStore, sweep: &SweepId, now: i64) -> TestResult<WorkLease> {

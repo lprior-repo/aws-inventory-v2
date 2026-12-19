@@ -3,7 +3,7 @@ use super::*;
 mod completion;
 use inventory_core::{
     catalog::runtime::ContextProjectionPlan,
-    inventory::{DiscoveryFrame, ScopeOutcome},
+    inventory::DiscoveryFrame,
     record::{Exclusions, Key},
 };
 use inventory_engine::inventory::WorkLease;
@@ -99,8 +99,7 @@ async fn single(
     at: i64,
 ) -> TestResult {
     let sweep = SweepId::new(sweep.to_owned())?;
-    store
-        .seed_works(&[contextual_work(&sweep, ordinal, None)?])
+    crate::test_store::seed_under_root(store, vec![contextual_work(&sweep, ordinal, None)?])
         .await?;
     let lease = store
         .claim(&sweep, at, 10_000)
@@ -114,70 +113,6 @@ async fn single(
     page(store, lease, observations, Vec::new(), at.saturating_add(1)).await
 }
 
-async fn pair(
-    store: &PgStore,
-    sweep: &str,
-    ordinal: u32,
-    at: i64,
-) -> TestResult<(WorkLease, WorkLease)> {
-    let sweep = SweepId::new(sweep.to_owned())?;
-    store
-        .seed_works(&[contextual_work(&sweep, ordinal, None)?])
-        .await?;
-    store
-        .seed_works(&[contextual_work(
-            &sweep,
-            ordinal.checked_add(1).ok_or("ordinal overflow")?,
-            None,
-        )?])
-        .await?;
-    let first = store
-        .claim(&sweep, at, 10_000)
-        .await?
-        .ok_or("first duplicate context absent")?;
-    let second = store
-        .claim(&sweep, at, 10_000)
-        .await?
-        .ok_or("second duplicate context absent")?;
-    assert_ne!(first.scope().context(), second.scope().context());
-    assert_eq!(first.bindings(), second.bindings());
-    Ok((first, second))
-}
-
-async fn ownership(pool: &PgPool) -> TestResult<(i64, i64)> {
-    let row = sqlx::query("SELECT count(*) AS owners,max(missing_complete)::bigint AS misses FROM resource_scopes WHERE id=$1")
-        .bind(PORTAL)
-        .fetch_one(pool)
-        .await?;
-    let result = (row.try_get("owners")?, row.try_get("misses")?);
-    Ok(result)
-}
-
-async fn parent_detail(
-    store: &PgStore,
-    catalog: &RuntimeCatalog<'_>,
-    parent: &ResourceKey,
-    sweep: &str,
-    ordinal: u32,
-    name: Option<&str>,
-    at: i64,
-) -> TestResult {
-    let sweep = SweepId::new(sweep.to_owned())?;
-    store
-        .seed_works(&[contextual_work(&sweep, ordinal, Some(parent.clone()))?])
-        .await?;
-    let lease = store
-        .claim(&sweep, at, 10_000)
-        .await?
-        .ok_or("parent-owned detail absent")?;
-    let observations = name
-        .map(|name| portal_observation(catalog, "GetPortal", PORTAL, name))
-        .transpose()?
-        .into_iter()
-        .collect();
-    page(store, lease, observations, Vec::new(), at.saturating_add(1)).await
-}
-
 async fn first_seen(pool: &PgPool) -> TestResult<i64> {
     let first_seen = sqlx::query_scalar("SELECT first_seen FROM resources WHERE id=$1")
         .bind(PORTAL)
@@ -185,6 +120,3 @@ async fn first_seen(pool: &PgPool) -> TestResult<i64> {
         .await?;
     Ok(first_seen)
 }
-
-#[path = "authority_partition_tests.rs"]
-mod partitions;

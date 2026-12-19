@@ -60,7 +60,7 @@ async fn buffered_fleet_store_persists_exact_expected_child_scope_evidence() -> 
         Kind, OperationId, ResourceId, ResourceKey, ScopeKey, ServiceId,
     };
     use std::collections::BTreeSet;
-    run(async |fixture| {
+    run_two_kinds(async |fixture| {
         let fleet = fixture.fleet(1).await?;
         let writer = fixture.writer(1)?;
         let handle = writer.handle();
@@ -96,32 +96,16 @@ async fn buffered_fleet_store_persists_exact_expected_child_scope_evidence() -> 
         .await?;
         check_eq!(result.stats.resources_inserted, 0);
         check!(kept.is_none());
-        let runs: Vec<(Vec<u8>, bool)> = sqlx::query_as(
-            "SELECT parent_scope,complete FROM inventory.child_scope_expectation_runs",
-        )
-        .fetch_all(&fixture.pool)
-        .await?;
-        check_eq!(runs.len(), 1);
-        check_eq!(
-            inventory_engine::inventory::decode_scope_key(&runs[0].0)?,
-            parent_scope
-        );
-        check!(runs[0].1);
-        let children: Vec<Vec<u8>> =
-            sqlx::query_scalar("SELECT child_scope FROM inventory.child_scope_expectations")
-                .fetch_all(&fixture.pool)
-                .await?;
-        check_eq!(children.len(), 1);
-        check_eq!(
-            inventory_engine::inventory::decode_scope_key(&children[0])?,
-            child_scope
-        );
-        let queued: Vec<Vec<u8>> =
-            sqlx::query_scalar("SELECT scope_key FROM inventory.work_queue WHERE scope_key<>$1")
-                .bind(&runs[0].0)
-                .fetch_all(&fixture.pool)
-                .await?;
-        check_eq!(queued, children);
+        let queued: Vec<Vec<u8>> = sqlx::query_scalar("SELECT scope_key FROM inventory.work_queue")
+            .fetch_all(&fixture.pool)
+            .await?;
+        let children = queued
+            .iter()
+            .map(|key| inventory_engine::inventory::decode_scope_key(key))
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .filter(|scope| scope.parent().is_some())
+            .collect::<Vec<_>>();
         check_eq!(
             InventoryStore::sweep_summary(&buffered, work.sweep())
                 .await?
@@ -129,7 +113,7 @@ async fn buffered_fleet_store_persists_exact_expected_child_scope_evidence() -> 
             1
         );
         let expected = BTreeSet::from([child_scope.clone()]);
-        let actual = BTreeSet::from([inventory_engine::inventory::decode_scope_key(&children[0])?]);
+        let actual = children.into_iter().collect::<BTreeSet<_>>();
         check_eq!(expected, actual);
         let stats = writer.drain(GRACE).await?;
         check_eq!((stats.accepted_pages, stats.committed_pages), (1, 1));

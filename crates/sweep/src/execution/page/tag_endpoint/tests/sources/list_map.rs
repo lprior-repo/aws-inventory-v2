@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_store::PlannedSeed;
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_parent_keys_receive_tags()
@@ -121,8 +122,12 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                     .into_iter()
                     .collect(),
             ))?;
-            let sentinel_observation =
-                Observation::new(sentinel.clone(), sentinel_row, &Exclusions::none(), None)?;
+            let sentinel_observation = Observation::new(
+                sentinel.clone(),
+                sentinel_row.clone(),
+                &Exclusions::none(),
+                None,
+            )?;
             let observation =
                 Observation::new(key.clone(), row.clone(), &Exclusions::none(), None)?;
             let request = input::root_bindings(parent_plan, Some(&key.account), Some(&key.region))?;
@@ -139,8 +144,9 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                 &DiscoveryContext::empty(),
                 0,
             )?;
-            let work = child_work(&context, &row, &observation, &mut budget)?
+            let mut work = child_work(&context, &row, &observation, &mut budget)?
                 .ok_or("reviewed source was not scheduled")?;
+            work.mark_scope_member(key.id.clone());
             if source.member.is_some() {
                 assert!(
                     child_work(&context, &empty()?, &observation, &mut budget)?.is_none(),
@@ -155,7 +161,7 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                 None,
             )?;
             store
-                .seed_works(&[WorkSpec::new(
+                .seed_planned(&[WorkSpec::new(
                     sweep.clone(),
                     scope,
                     None,
@@ -280,20 +286,64 @@ async fn given_reviewed_list_and_map_sources_when_consumed_then_only_trusted_par
                 ),
             ] {
                 let attempt = SweepId::new(format!("{}-{index}-{suffix}", source.service))?;
-                let scope = ScopeKey::new(
+                let attempt_context = ChildContext {
+                    parent_plan,
+                    plan: tag_plan,
+                    request: &request,
+                    sweep: &attempt,
+                    discovery: &bytes::Bytes::new(),
+                    discovery_digest: inventory_core::record::ContentHash::from_bytes([0; 32]),
+                    branch: None,
+                };
+                let mut attempt_budget = crate::execution::page::child::PageContextBudget::new(
+                    &DiscoveryContext::empty(),
+                    0,
+                )?;
+                let mut attempt_child = child_work(
+                    &attempt_context,
+                    &row,
+                    &Observation::new(key.clone(), row.clone(), &Exclusions::none(), None)?,
+                    &mut attempt_budget,
+                )?
+                .ok_or("reviewed source was not rescheduled")?;
+                attempt_child.mark_scope_member(key.id.clone());
+                let attempt_root = ScopeKey::new(
                     key.account.clone(),
                     key.region.clone(),
                     ServiceId::parse(source.service)?,
-                    OperationId::parse(source.operation)?,
-                    Some(key.clone()),
+                    OperationId::parse(operation)?,
+                    None,
                 )?;
                 store
-                    .seed_works(&[WorkSpec::new(
+                    .seed_planned(&[WorkSpec::new(
                         attempt.clone(),
-                        scope,
+                        attempt_root,
                         None,
-                        bindings.as_bytes().to_vec(),
+                        request.as_bytes().to_vec(),
                     )?])
+                    .await?;
+                let listing = claim(&store, &attempt, 3).await?;
+                store
+                    .commit_page(PageCommit {
+                        lease: listing,
+                        observations: vec![
+                            Observation::new(key.clone(), row.clone(), &Exclusions::none(), None)?,
+                            Observation::new(
+                                sentinel.clone(),
+                                sentinel_row.clone(),
+                                &Exclusions::none(),
+                                None,
+                            )?,
+                        ],
+                        edges: vec![],
+                        unresolved: vec![],
+                        tags: vec![],
+                        next_token: None,
+                        continuation_digest: None,
+                        children: vec![attempt_child],
+                        done: true,
+                        observed_at_ms: 3,
+                    })
                     .await?;
                 store.close().await;
                 store = crate::test_store::open(&database).await?;

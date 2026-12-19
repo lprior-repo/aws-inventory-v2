@@ -317,14 +317,14 @@ async fn insert_cycle(fixture: &fixture::Fixture) -> Result<(), Box<dyn Error>> 
         )
         .await?;
     sqlx::query(
-        "INSERT INTO inventory.edges VALUES \\
-         ('111111111111','us-east-1','AWS::Example::Kind0','node-a', \\
-          '111111111111','us-east-1','AWS::Example::Kind0','node-b','depends-on','model'), \\
-         ('111111111111','us-east-1','AWS::Example::Kind0','node-b', \\
-          '111111111111','us-east-1','AWS::Example::Kind0','node-c','contains','reviewed-rule'), \\
-         ('111111111111','us-east-1','AWS::Example::Kind0','node-c', \\
-          '111111111111','us-east-1','AWS::Example::Kind0','node-a','protects','inferred-exact'), \\
-         ('111111111111','us-east-1','AWS::Example::Kind0','node-c', \\
+        "INSERT INTO inventory.edges VALUES \
+         ('111111111111','us-east-1','AWS::Example::Kind0','node-a', \
+          '111111111111','us-east-1','AWS::Example::Kind0','node-b','depends-on','model'), \
+         ('111111111111','us-east-1','AWS::Example::Kind0','node-b', \
+          '111111111111','us-east-1','AWS::Example::Kind0','node-c','contains','reviewed-rule'), \
+         ('111111111111','us-east-1','AWS::Example::Kind0','node-c', \
+          '111111111111','us-east-1','AWS::Example::Kind0','node-a','protects','inferred-exact'), \
+         ('111111111111','us-east-1','AWS::Example::Kind0','node-c', \
           '111111111111','us-east-1','AWS::Example::Kind0','node-c','self-link','model')",
     )
     .execute(&fixture.pool)

@@ -13,6 +13,19 @@ pub(super) async fn ensure(pool: &PgPool) -> Result<(), StoreError> {
         return Ok(());
     }
     let mut tx = pool.begin().await?;
+    // CREATE TABLE IF NOT EXISTS is not concurrency-safe: two fresh openers can both
+    // pass the existence check and collide in pg_type. Serialize, then re-check.
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('inventory.schema_extension_tables',0))",
+    )
+    .execute(&mut *tx)
+    .await?;
+    if sqlx::query_scalar::<_, bool>(TABLES_READY)
+        .fetch_one(&mut *tx)
+        .await?
+    {
+        return Ok(());
+    }
     sqlx::raw_sql(
         "CREATE TABLE IF NOT EXISTS inventory.sweep_plans( \
             sweep_id text PRIMARY KEY REFERENCES inventory.sweeps(sweep_id) ON DELETE CASCADE, \

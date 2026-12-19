@@ -23,7 +23,7 @@ async fn seeded<'a, 'c>(
 
 async fn seed_zone(scenario: &Scenario<'_, '_>, catalog: &RuntimeCatalog<'_>) -> TestResult {
     scenario
-        .seed(fixture::plan(catalog, "route-53", "ListHostedZones")?)
+        .seed_planned(fixture::plan(catalog, "route-53", "ListHostedZones")?)
         .await?;
     scenario.step(catalog, &mut |plan, _, _| {
         assert_eq!(plan.operation_name(), "ListHostedZones");

@@ -12,7 +12,7 @@ async fn given_identical_workmail_native_child_ids_when_one_actual_producer_reti
     for round in 0..3 {
         scenario.sweep = SweepId::new(format!("tz-mail-shared-native-identities-{round}"))?;
         scenario
-            .seed(&catalog, "workmail", &["ListOrganizations"])
+            .seed_planned(&catalog, "workmail", &["ListOrganizations"])
             .await?;
         let mut branches = Vec::new();
         while let Some(lease) = scenario.store.claim(&scenario.sweep, 1000, 10000).await? {

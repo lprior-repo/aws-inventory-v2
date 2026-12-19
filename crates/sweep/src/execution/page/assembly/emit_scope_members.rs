@@ -149,7 +149,7 @@ async fn run_work_only_listing(
 ) -> TestResult<(SweepId, ResourceKey)> {
     let sweep = SweepId::new("work-only-baseline".to_owned())?;
     let listed = list_role(&sweep, plan, account)?;
-    store.seed_works(std::slice::from_ref(&listed)).await?;
+    crate::test_store::seed_planned(store, std::slice::from_ref(&listed)).await?;
     let lease = claim(store, &sweep).await?;
     let request = PageRequest {
         record: Record::from_bytes(lease.bindings().to_vec())?,
@@ -213,8 +213,8 @@ async fn describe_role<S: InventoryStore>(
     Ok(())
 }
 
-async fn complete_empty_listing<S: InventoryStore>(
-    store: &S,
+async fn complete_empty_listing(
+    store: &PgStore,
     context: &Context<'_, '_>,
     plan: &CallablePlan<'_>,
     account: &AccountId,
@@ -224,7 +224,7 @@ async fn complete_empty_listing<S: InventoryStore>(
 ) -> TestResult {
     let sweep = SweepId::new(sweep_name.to_owned())?;
     let work = list_role(&sweep, plan, account)?;
-    store.seed_works(std::slice::from_ref(&work)).await?;
+    crate::test_store::seed_planned(store, std::slice::from_ref(&work)).await?;
     let lease = claim(store, &sweep).await?;
     if outcome == ScopeOutcome::Partial {
         store

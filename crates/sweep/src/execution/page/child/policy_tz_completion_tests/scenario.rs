@@ -22,6 +22,32 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
         service: &str,
         operations: &[&str],
     ) -> TestResult {
+        self.store
+            .seed_works(&self.root_works(catalog, service, operations)?)
+            .await?;
+        Ok(())
+    }
+
+    /// Seed under a complete full sweep plan so completed sweeps can retire misses.
+    pub(super) async fn seed_planned(
+        &self,
+        catalog: &RuntimeCatalog<'_>,
+        service: &str,
+        operations: &[&str],
+    ) -> TestResult {
+        crate::test_store::seed_planned(
+            &self.store,
+            &self.root_works(catalog, service, operations)?,
+        )
+        .await
+    }
+
+    fn root_works(
+        &self,
+        catalog: &RuntimeCatalog<'_>,
+        service: &str,
+        operations: &[&str],
+    ) -> TestResult<Vec<WorkSpec>> {
         let mut works = Vec::new();
         for operation in operations {
             let plan = catalog
@@ -47,8 +73,7 @@ impl<'a, 'catalog> Scenario<'a, 'catalog> {
                 input.into_bytes(),
             )?);
         }
-        self.store.seed_works(&works).await?;
-        Ok(())
+        Ok(works)
     }
 
     pub(super) async fn seed_firehose(&self, catalog: &RuntimeCatalog<'_>) -> TestResult {

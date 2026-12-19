@@ -96,6 +96,7 @@ impl Fixture {
             None,
         )?;
         let sweep = SweepId::new(sweep.to_owned())?;
+        self.store.create_sweep_manifest(&sweep, account).await?;
         self.store
             .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
             .await?;
@@ -151,6 +152,7 @@ impl Fixture {
             None,
         )?;
         let sweep = SweepId::new(sweep.to_owned())?;
+        self.store.create_sweep_manifest(&sweep, account).await?;
         self.store
             .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
             .await?;
@@ -205,6 +207,7 @@ impl Fixture {
             None,
         )?;
         let sweep = SweepId::new(sweep.to_owned())?;
+        self.store.create_sweep_manifest(&sweep, account).await?;
         self.store
             .seed_works(&[WorkSpec::new(sweep.clone(), scope, None, Vec::new())?])
             .await?;

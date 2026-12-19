@@ -10,8 +10,8 @@ use crate::support::{self, TestResult};
 use inventory_core::inventory::{AccountId, Kind, Observation, ResourceId, ResourceKey};
 use inventory_core::record::{Exclusions, FieldId, Key, Record, Value};
 use inventory_engine::inventory::{
-    BatchCommit, DatabaseUrl, FleetLease, FleetOwner, PgStore, PgWriteConfig, SchemaRegistry,
-    StoreError, SweepId, WorkLease,
+    BatchCommit, DatabaseUrl, FleetLease, FleetOwner, InventoryStore, PgStore, PgWriteConfig,
+    SchemaRegistry, StoreError, SweepId, WorkLease,
 };
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use inventory_writer::{Writer, WriterOptions};
@@ -69,12 +69,21 @@ impl Fixture {
     }
 
     async fn pages(&self, account: &str, count: u16) -> TestResult<Vec<BatchCommit>> {
+        self.pages_with(self.store.as_ref(), account, count).await
+    }
+
+    async fn pages_with(
+        &self,
+        store: &impl InventoryStore,
+        account: &str,
+        count: u16,
+    ) -> TestResult<Vec<BatchCommit>> {
         let works = (0..usize::from(count))
             .map(|index| support::work(account, index))
             .collect::<TestResult<Vec<_>>>()?;
-        self.store.seed_works(&works).await?;
+        store.seed_works(&works).await?;
         let sweep = SweepId::new(format!("writer-{account}"))?;
-        let leases = self.store.claim_batch(&sweep, 100, 60_000, count).await?;
+        let leases = store.claim_batch(&sweep, 100, 60_000, count).await?;
         if leases.len() != usize::from(count) {
             return Err("missing PostgreSQL leases".into());
         }
@@ -108,6 +117,15 @@ impl Fixture {
 
 async fn run(check: impl AsyncFn(&Fixture) -> TestResult) -> TestResult {
     run_config(PgWriteConfig::new(4)?, check).await
+}
+
+async fn run_two_kinds(check: impl AsyncFn(&Fixture) -> TestResult) -> TestResult {
+    let (registry, _) = support::catalog::registry(2, None)?;
+    run_fixture(
+        Fixture::with_registry(PgWriteConfig::new(4)?, registry).await?,
+        check,
+    )
+    .await
 }
 
 async fn run_config(

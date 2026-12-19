@@ -82,14 +82,16 @@ async fn given_concurrent_creators_when_database_is_empty_then_both_finish_ready
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_5000_kinds_when_initialized_then_batch_sql_counts_are_bounded() -> TestResult {
     // Forty 125-kind batches each take the shared schema lock and a lane
-    // lock. Initial creation and publication each take one exclusive lock.
-    check_batch_sql_counts(PgWriteConfig::default(), 40, 82).await
+    // lock. Initial creation and publication each take one exclusive lock, and
+    // the sweep-plan and retained-history tables each serialize creation once.
+    check_batch_sql_counts(PgWriteConfig::default(), 40, 84).await
 }
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL"]
 async fn given_5000_kinds_when_serial_then_original_sql_budget_is_preserved() -> TestResult {
-    check_batch_sql_counts(PgWriteConfig::new(1)?, 10, 12).await
+    // Twelve kind locks plus one serialized creation per extension table family.
+    check_batch_sql_counts(PgWriteConfig::new(1)?, 10, 14).await
 }
 
 async fn check_batch_sql_counts(config: PgWriteConfig, batches: i64, locks: i64) -> TestResult {
