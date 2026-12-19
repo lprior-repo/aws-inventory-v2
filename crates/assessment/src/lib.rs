@@ -101,6 +101,7 @@ pub mod ops {
     pub mod calendar;
     pub mod certificate_expiry;
     pub mod certificate_horizon;
+    pub mod deadlines;
     pub mod eks_exposure;
     pub mod eks_extended_cost;
     pub mod eks_lifecycle;
