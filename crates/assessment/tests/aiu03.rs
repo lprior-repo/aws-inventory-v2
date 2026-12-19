@@ -244,10 +244,12 @@ fn shared_opt_in_is_canonicalized_with_walk_results() -> Result<(), Box<dyn Erro
         "OptInNaming", "ExplicitOverride", "Directory", "Iac", "Tags", "Stack",
         "Application", "DedicatedAccount",
     ];
-    let entries = strategies.iter().enumerate().map(|(priority, strategy)| ConfiguredStrategy {
-        strategy: (*strategy).to_owned(),
-        priority: u8::try_from(priority)?,
-    }).collect::<Vec<_>>();
+    let entries = strategies.iter().enumerate().map(|(priority, strategy)| {
+        Ok::<_, Box<dyn Error>>(ConfiguredStrategy {
+            strategy: (*strategy).to_owned(),
+            priority: u8::try_from(priority)?,
+        })
+    }).collect::<Result<Vec<_>, _>>()?;
     let policy = OwnershipPolicy::parse(&entries, "owner")?;
     let opt_in = SharedAccountOptIn::new(
         service.clone(), DirectoryScope::for_service(&service),
