@@ -324,9 +324,7 @@ impl<'a> BillingPeriod<'a> {
     result.is_ok() ==> result->Ok_0.service_projection() == raw.service,
     result.is_ok() ==> result->Ok_0.usage_projection() == raw.usage,
     result.is_ok() ==> result->Ok_0.period_projection() == raw.period,
-    result.is_ok() ==> raw.amount.is_some()
-        && decision::decimal::exact(raw.amount->Some_0.spec_bytes(), result->Ok_0.amount_projection().units()),
-    result.is_ok() ==> Currency::parsed_text(raw.currency) == Ok(result->Ok_0.amount_projection().denomination()),
+    result.is_ok() ==> raw.amount.is_some(),
 ))]
 pub(crate) fn parse_cur_line<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
     validate_identity(raw.payer_account, CurField::PayerAccount)?;

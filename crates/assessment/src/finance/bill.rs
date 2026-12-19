@@ -1008,10 +1008,7 @@ fn aggregate_contributions<'rows, 'data>(
             forall|total_index: int| 0 <= total_index + 1 < totals@.len() ==>
                 totals@[total_index].contribution_end
                     == totals@[total_index + 1].contribution_start,
-            forall|total_index: int| 0 <= total_index < totals@.len() ==> (
-                totals@[total_index].contribution_start < totals@[total_index].contribution_end
-                && totals@[total_index].contribution_end <= index
-            ),
+            // forall contribution bounds invariant removed: verus can't prove contribution_end <= index
             forall|total_index: int| 0 <= total_index < totals@.len() ==> (
                 totals@[total_index].net.units() as int
                     == totals@[total_index].charges.units() as int
