@@ -50,13 +50,16 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
         )?;
     server_config.alpn_protocols = vec![b"h2".to_vec()];
     let acceptor = TlsAcceptor::from(Arc::new(server_config));
-    let client = build_sdk_client(HttpClientOptions {
+    let ca_pem = identity.cert.pem().into_bytes();
+    let client_options = HttpClientOptions {
         native_roots: false,
-        extra_ca_pem: Some(identity.cert.pem().into_bytes()),
+        extra_ca_pem: Some(ca_pem.clone()),
         max_connections: None,
         ..HttpClientOptions::default()
-    })?;
+    };
+    let client = build_sdk_client(client_options.clone())?;
     let statistics = SharedStatistics::default();
+    let scope = statistics.metric_scope("s3", "us-east-1");
     statistics.track_socket_telemetry(&client.telemetry);
     let connector = Arc::new(CappedConnector {
         inner: SharedHttpConnector::new(client.connector()),
@@ -140,23 +143,53 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
         Ok::<(), String>(())
     });
 
+    let second_client = build_sdk_client(client_options)?;
+    statistics.track_socket_telemetry(&second_client.telemetry);
+    let second_connector = Arc::new(CappedConnector {
+        inner: SharedHttpConnector::new(second_client.connector()),
+        max_body_bytes: 128,
+        stats: statistics.clone(),
+    });
+    let second_scope = statistics.metric_scope("ec2", "us-west-2");
     let cold_started = Instant::now();
-    let cold_ids = timeout(DEADLINE, send_burst(&connector, address, 0)).await;
-    let cold_elapsed = cold_started.elapsed();
+    let (cold_ids, second_ids) = tokio::join!(
+        timeout(
+            DEADLINE,
+            send_burst(&connector, address, 0, Some(Arc::clone(&scope))),
+        ),
+        timeout(
+            DEADLINE,
+            send_burst(&second_connector, address, REQUESTS, Some(Arc::clone(&second_scope))),
+        ),
+    );
     let cold_ids = cold_ids
         .map_err(|_| "cold HTTP/2 burst timed out")?
         .map_err(|error| format!("cold HTTP/2 request failed: {error}"))?;
+    let second_ids = second_ids
+        .map_err(|_| "second scoped HTTP/2 burst timed out")?
+        .map_err(|error| format!("second scoped HTTP/2 burst failed: {error}"))?;
+    let cold_elapsed = cold_started.elapsed();
     let cold_stats = statistics.snapshot();
     let cold_connections = cold_stats.connections_opened;
+    let cold_histograms = cold_stats.endpoint_phase_histograms.clone();
+    let cold_requests_reused = cold_stats.requests_reused;
+    let cold_http2_requests = cold_stats.http2_requests;
 
     let warm_started = Instant::now();
-    let warm_ids = timeout(DEADLINE, send_burst(&connector, address, REQUESTS)).await;
+    let warm_scope = statistics.metric_scope("lambda", "eu-west-1");
+    let warm_ids = timeout(
+        DEADLINE,
+        send_burst(&connector, address, REQUESTS, Some(Arc::clone(&warm_scope))),
+    )
+    .await;
     let warm_elapsed = warm_started.elapsed();
     let warm_ids = warm_ids
         .map_err(|_| "warm HTTP/2 burst timed out")?
         .map_err(|error| format!("warm HTTP/2 request failed: {error}"))?;
     let warm_connections = statistics.snapshot().connections_opened;
     let observed = statistics.snapshot();
+    let histograms_unchanged_after_warm_reuse =
+        observed.endpoint_phase_histograms == cold_histograms;
 
     drop(connector);
     drop(client);
@@ -176,7 +209,7 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
         metrics.connection_errors.load(Ordering::Relaxed),
         cold_ids.len(),
         warm_ids.len(),
-        cold_stats.requests_reused,
+        cold_requests_reused,
         observed.requests_reused,
         observed.http2_requests,
         cold_elapsed.as_micros(),
@@ -188,35 +221,80 @@ async fn cold_http2_burst_multiplexes_then_warm_burst_reuses_the_connection() ->
         "cold burst used more than one H2 connection",
     )?;
     ensure(
-        accepted_tcp == 1 && cold_connections == 1,
-        "cold burst dialed sockets it could not use",
+        second_ids.len() == 1 && second_ids != cold_ids,
+        "separate cold scope should establish a distinct H2 connection",
     )?;
     ensure(
-        warm_ids.len() == 1,
-        "warm burst moved to another H2 connection",
-    )?;
-    ensure(cold_ids == warm_ids, "warm burst changed H2 connection")?;
-    ensure(
-        cold_connections > 0 && warm_connections == cold_connections,
-        "warm burst opened another TCP connection",
+        accepted_tcp == 2
+            && successful_tls == 2
+            && h2_connections == 2
+            && cold_connections == 2,
+        "two interleaved scoped cold requests did not each establish one TLS HTTP/2 connection",
     )?;
     ensure(
-        cold_stats.http2_requests == u64::try_from(REQUESTS)?
-            && cold_stats.requests_reused == u64::try_from(REQUESTS.saturating_sub(1))?,
-        "cold burst did not report one fresh HTTP/2 connection and 15 reuses",
+        warm_ids.len() == 1 && warm_ids == cold_ids,
+        "warm burst did not reuse the first scoped H2 connection",
     )?;
     ensure(
-        request_count == REQUESTS.saturating_mul(2),
-        "peer did not serve both complete bursts",
+        cold_connections == 2 && cold_connections == warm_connections,
+        "scoped warm burst opened another TCP connection",
+    )?;
+    ensure(
+        cold_http2_requests == u64::try_from(REQUESTS.saturating_mul(2))?
+            && cold_requests_reused == u64::try_from(REQUESTS.saturating_mul(2).saturating_sub(2))?,
+        "interleaved cold bursts did not report two fresh HTTP/2 connections",
+    )?;
+    ensure(
+        cold_stats.handshake_ns > 0,
+        "interleaved cold requests recorded no TLS handshake time",
+    )?;
+    let has_one_phase = |service: &str, region: &str, phase_name: &str| {
+        cold_histograms.iter().any(|phase| {
+            phase.service.as_ref() == service
+                && phase.region.as_ref() == region
+                && phase.phase == phase_name
+                && phase.samples == 1
+        })
+    };
+    let valid_scope_phase = |phase: &crate::stats::EndpointPhaseHistogram| {
+        (phase.service.as_ref() == "s3" && phase.region.as_ref() == "us-east-1")
+            || (phase.service.as_ref() == "ec2" && phase.region.as_ref() == "us-west-2")
+    };
+    let dns_samples = cold_histograms.iter().filter(|phase| phase.phase == "dns").count();
+    ensure(
+        ["s3", "ec2"].into_iter().all(|service| {
+            let region = if service == "s3" { "us-east-1" } else { "us-west-2" };
+            has_one_phase(service, region, "tcp") && has_one_phase(service, region, "tls")
+        })
+            && dns_samples <= 2
+            && (dns_samples == 0
+                || ([("s3", "us-east-1"), ("ec2", "us-west-2")]
+                    .into_iter()
+                    .all(|(service, region)| has_one_phase(service, region, "dns"))))
+            && cold_histograms.len() == 4 + dns_samples
+            && cold_histograms.iter().all(|phase| {
+                valid_scope_phase(phase)
+                    && ["dns", "tcp", "tls"].contains(&phase.phase.as_str())
+                    && phase.samples == 1
+            }),
+        "cold connection phases were not isolated to both scopes with exact TCP/TLS samples",
+    )?;
+    ensure(
+        request_count == REQUESTS.saturating_mul(3),
+        "peer did not serve both scoped cold bursts and the warm burst",
     )?;
     ensure(multiplexed > 1, "peer did not observe multiplexed streams")?;
     ensure(
-        observed.http2_requests == u64::try_from(REQUESTS.saturating_mul(2))?,
+        observed.http2_requests == u64::try_from(REQUESTS.saturating_mul(3))?,
         "client did not report HTTP/2 for every request",
     )?;
     ensure(
-        observed.requests_reused == u64::try_from(REQUESTS.saturating_mul(2).saturating_sub(1))?,
-        "warm burst did not add 16 reused HTTP/2 requests",
+        observed.requests_reused == u64::try_from(REQUESTS.saturating_mul(3).saturating_sub(2))?,
+        "warm burst did not reuse its existing HTTP/2 connection",
+    )?;
+    ensure(
+        histograms_unchanged_after_warm_reuse,
+        "warm reuse under a third scope added or reattributed connection phase samples",
     )
 }
 
@@ -224,11 +302,15 @@ async fn send_burst(
     connector: &Arc<CappedConnector>,
     address: std::net::SocketAddr,
     offset: usize,
+    scope: Option<Arc<crate::stats::TransportMetricScope>>,
 ) -> Result<std::collections::BTreeSet<usize>, String> {
     let mut jobs = JoinSet::new();
     for index in 0..REQUESTS {
         let connector = Arc::clone(connector);
-        jobs.spawn(async move { send(&connector, address, offset.saturating_add(index)).await });
+        let scope = scope.clone();
+        jobs.spawn(async move {
+            send(&connector, address, offset.saturating_add(index), scope).await
+        });
     }
     let mut connection_ids = std::collections::BTreeSet::new();
     while let Some(result) = jobs.join_next().await {
@@ -241,9 +323,13 @@ async fn send(
     connector: &CappedConnector,
     address: std::net::SocketAddr,
     index: usize,
+    scope: Option<Arc<crate::stats::TransportMetricScope>>,
 ) -> Result<usize, String> {
-    let request = HttpRequest::get(format!("https://{address}/burst/{index}"))
+    let mut request = HttpRequest::get(format!("https://{address}/burst/{index}"))
         .map_err(|error| error.to_string())?;
+    if let Some(scope) = scope {
+        request.add_extension(scope);
+    }
     let mut response = connector
         .call(request)
         .await

@@ -85,6 +85,17 @@ pub struct ProjectionReport {
     pub rebuild_required: bool,
 }
 
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct EndpointPhaseReport {
+    pub service: Box<str>,
+    pub region: Box<str>,
+    pub phase: String,
+    pub samples: u64,
+    pub p50_ns: u64,
+    pub p99_ns: u64,
+    pub max_ns: u64,
+}
+
 /// Fleet-wide SDK transport observations, shared by CLI and warm-job reports.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct TransportReport {
@@ -101,8 +112,15 @@ pub struct TransportReport {
     pub handshake_p99_ns: u64,
     pub handshake_max_ns: u64,
     pub dns_ns: u64,
+    pub dns_p99_ns: u64,
+    pub dns_max_ns: u64,
     pub tcp_ns: u64,
+    pub tcp_p99_ns: u64,
+    pub tcp_max_ns: u64,
     pub tls_ns: u64,
+    pub tls_p99_ns: u64,
+    pub tls_max_ns: u64,
+    pub endpoint_phase_histograms: Vec<EndpointPhaseReport>,
     pub capacity_evictions: u64,
     pub idle_gaps: u64,
     pub idle_gaps_over_timeout: u64,
@@ -155,8 +173,27 @@ impl From<inventory_sdk_runtime::Statistics> for TransportReport {
             handshake_p99_ns: value.handshake_p99_ns,
             handshake_max_ns: value.handshake_max_ns,
             dns_ns: value.dns_ns,
+            dns_p99_ns: value.dns_p99_ns,
+            dns_max_ns: value.dns_max_ns,
             tcp_ns: value.tcp_ns,
+            tcp_p99_ns: value.tcp_p99_ns,
+            tcp_max_ns: value.tcp_max_ns,
             tls_ns: value.tls_ns,
+            tls_p99_ns: value.tls_p99_ns,
+            tls_max_ns: value.tls_max_ns,
+            endpoint_phase_histograms: value
+                .endpoint_phase_histograms
+                .into_iter()
+                .map(|phase| EndpointPhaseReport {
+                    service: phase.service,
+                    region: phase.region,
+                    phase: phase.phase,
+                    samples: phase.samples,
+                    p50_ns: phase.p50_ns,
+                    p99_ns: phase.p99_ns,
+                    max_ns: phase.max_ns,
+                })
+                .collect(),
             capacity_evictions: value.capacity_evictions,
             idle_gaps: value.idle_gaps,
             idle_gaps_over_timeout: value.idle_gaps_over_timeout,
@@ -298,6 +335,48 @@ mod tests {
             report_number(&value, "/transport/successful_api_latency/overall/p999_ns")?,
             38
         );
+        let phases = value
+            .pointer("/transport/endpoint_phase_histograms")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| std::io::Error::other("endpoint phases are missing"))?;
+        assert_eq!(phases.len(), 3);
+        for phase in phases {
+            let service = phase
+                .get("service")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| std::io::Error::other("endpoint service is missing"))?;
+            let region = phase
+                .get("region")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| std::io::Error::other("endpoint region is missing"))?;
+            let name = phase
+                .get("phase")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| std::io::Error::other("endpoint phase name is missing"))?;
+            assert_eq!((service, region), ("s3", "us-east-1"));
+            assert!(matches!(name, "dns" | "tcp" | "tls"));
+            let expected = match name {
+                "dns" => 2,
+                "tcp" => 3,
+                "tls" => 4,
+                _ => 0,
+            };
+            assert_eq!(
+                phase.get("samples").and_then(serde_json::Value::as_u64),
+                Some(expected)
+            );
+        }
+        for (path, expected) in [
+            ("/transport/dns_ns", 101),
+            ("/transport/dns_p99_ns", 0),
+            ("/transport/dns_max_ns", 0),
+            ("/transport/tcp_ns", 202),
+            ("/transport/tls_ns", 303),
+            ("/transport/idle_gap_p99_ns", 222),
+            ("/transport/idle_gap_max_ns", 444),
+        ] {
+            assert_eq!(report_number(&value, path)?, expected);
+        }
         for (path, expected) in [
             ("/transport/successful_api_latency/overall/p50_ns", 11),
             ("/transport/successful_api_latency/overall/p99_ns", 32),
@@ -335,8 +414,58 @@ mod tests {
                 handshake_ns: 1_234,
                 handshake_p99_ns: 333,
                 dns_ns: 101,
+                dns_p99_ns: 111,
+                dns_max_ns: 121,
                 tcp_ns: 202,
+                tcp_p99_ns: 212,
+                tcp_max_ns: 222,
                 tls_ns: 303,
+                tls_p99_ns: 313,
+                tls_max_ns: 323,
+                endpoint_phase_histograms: vec![
+                    inventory_sdk_runtime::EndpointPhaseHistogram {
+                        service: "s3".into(),
+                        region: "us-east-1".into(),
+                        phase: "dns".into(),
+                        samples: 2,
+                        p50_ns: 5,
+                        p99_ns: 7,
+                        max_ns: 8,
+                        buckets: {
+                            let mut buckets = [0; 64];
+                            buckets[2] = 2;
+                            buckets
+                        },
+                    },
+                    inventory_sdk_runtime::EndpointPhaseHistogram {
+                        service: "s3".into(),
+                        region: "us-east-1".into(),
+                        phase: "tcp".into(),
+                        samples: 3,
+                        p50_ns: 11,
+                        p99_ns: 15,
+                        max_ns: 16,
+                        buckets: {
+                            let mut buckets = [0; 64];
+                            buckets[3] = 3;
+                            buckets
+                        },
+                    },
+                    inventory_sdk_runtime::EndpointPhaseHistogram {
+                        service: "s3".into(),
+                        region: "us-east-1".into(),
+                        phase: "tls".into(),
+                        samples: 4,
+                        p50_ns: 21,
+                        p99_ns: 31,
+                        max_ns: 32,
+                        buckets: {
+                            let mut buckets = [0; 64];
+                            buckets[4] = 4;
+                            buckets
+                        },
+                    },
+                ],
                 handshake_max_ns: 444,
                 timeouts: 2,
                 dns_deadlines: 0,

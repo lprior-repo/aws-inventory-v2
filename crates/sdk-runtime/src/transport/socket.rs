@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Debug)]
 pub(super) struct ConnInfo {
     pub(super) id: u64,
+    pub(super) metric_scope: Option<Arc<crate::stats::TransportMetricScope>>,
     pub(super) version: http::Version,
     pub(super) served: Arc<AtomicBool>,
     pub(super) recorded: Arc<AtomicBool>,
@@ -605,6 +606,7 @@ where
         let connect_timeout = self.connect_timeout;
         let telemetry = Arc::clone(&self.telemetry);
         let origins = Arc::clone(&self.origins);
+        let metric_scope = crate::transport::METRIC_SCOPE.try_with(Arc::clone).ok();
         Box::pin(async move {
             let host = uri
                 .host()
@@ -775,6 +777,7 @@ where
             }
             let info = ConnInfo {
                 id: next_connection_id()?,
+                metric_scope,
                 version,
                 served: Arc::new(AtomicBool::new(false)),
                 recorded: Arc::new(AtomicBool::new(false)),

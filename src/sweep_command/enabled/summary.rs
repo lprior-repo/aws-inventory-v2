@@ -93,6 +93,7 @@ fn write_timing_diagnostics(output: &mut impl Write, metrics: &SweepMetrics) -> 
     }
     write_slowest_scopes(output, &metrics.slowest_scopes)?;
     write_phase_histograms(output, &metrics.phase_histograms)?;
+    write_endpoint_phase_histograms(output, &metrics.endpoint_phase_histograms)?;
     writeln!(
         output,
         "longest_lease_chain=deferred (page hooks are Pipeline-owned)"
@@ -200,6 +201,30 @@ fn write_phase_histograms(
     Ok(())
 }
 
+fn write_endpoint_phase_histograms(
+    output: &mut impl Write,
+    phases: &[inventory_sdk_runtime::EndpointPhaseHistogram],
+) -> Result<()> {
+    if phases.is_empty() {
+        return Ok(());
+    }
+    writeln!(output, "endpoint_phase_histograms service region phase samples p50_ns p99_ns max_ns")?;
+    for phase in phases {
+        writeln!(
+            output,
+            "  {} {} {} {} {} {} {}",
+            phase.service,
+            phase.region,
+            phase.phase,
+            phase.samples,
+            phase.p50_ns,
+            phase.p99_ns,
+            phase.max_ns
+        )?;
+    }
+    Ok(())
+}
+
 fn write_metrics(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> {
     write!(
         output,
@@ -237,6 +262,9 @@ fn write_network(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> 
     write_transport_metric(output, "http2_requests", metrics.http2_requests)?;
     write_transport_metric(output, "bytes_read", metrics.bytes_read)?;
     write_transport_metric(output, "handshake_ns", metrics.handshake_ns)?;
+    write_transport_metric(output, "dns_ns", metrics.dns_ns)?;
+    write_transport_metric(output, "tcp_ns", metrics.tcp_ns)?;
+    write_transport_metric(output, "tls_ns", metrics.tls_ns)?;
     write_transport_metric(output, "hosts", metrics.hosts)?;
     write_transport_metric(output, "network_timeouts", metrics.network_timeouts)?;
     write_transport_metric(output, "dns_deadlines", metrics.dns_deadlines)?;
@@ -248,6 +276,12 @@ fn write_network(output: &mut impl Write, metrics: &SweepMetrics) -> Result<()> 
         metrics.connection_admission_wait_ns,
     )?;
     write_transport_metric(output, "handshake_p99_ns", metrics.handshake_p99_ns)?;
+    write_transport_metric(output, "dns_p99_ns", metrics.dns_p99_ns)?;
+    write_transport_metric(output, "dns_max_ns", metrics.dns_max_ns)?;
+    write_transport_metric(output, "tcp_p99_ns", metrics.tcp_p99_ns)?;
+    write_transport_metric(output, "tcp_max_ns", metrics.tcp_max_ns)?;
+    write_transport_metric(output, "tls_p99_ns", metrics.tls_p99_ns)?;
+    write_transport_metric(output, "tls_max_ns", metrics.tls_max_ns)?;
     write_transport_metric(output, "request_errors", metrics.request_errors)
 }
 

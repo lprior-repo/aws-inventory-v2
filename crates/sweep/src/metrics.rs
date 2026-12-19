@@ -29,6 +29,12 @@ pub struct SweepMetrics {
     pub tls_deadlines: Option<u64>,
     pub connection_admission_wait_ns: Option<u64>,
     pub handshake_p99_ns: Option<u64>,
+    pub dns_p99_ns: Option<u64>,
+    pub dns_max_ns: Option<u64>,
+    pub tcp_p99_ns: Option<u64>,
+    pub tcp_max_ns: Option<u64>,
+    pub tls_p99_ns: Option<u64>,
+    pub tls_max_ns: Option<u64>,
     pub connections_opened: Option<u64>,
     pub connections_closed: Option<u64>,
     pub capacity_evictions: Option<u64>,
@@ -39,6 +45,9 @@ pub struct SweepMetrics {
     pub requests_reused: Option<u64>,
     pub http2_requests: Option<u64>,
     pub handshake_ns: Option<u64>,
+    pub dns_ns: Option<u64>,
+    pub tcp_ns: Option<u64>,
+    pub tls_ns: Option<u64>,
     pub hosts: Option<u64>,
     pub pages: u64,
     pub decode_ns: u64,
@@ -64,6 +73,7 @@ pub struct SweepMetrics {
     pub phase_timing: Option<SweepPhaseTiming>,
     pub slowest_scopes: Vec<SlowScopeMetric>,
     pub phase_histograms: Vec<PhaseHistogramMetric>,
+    pub endpoint_phase_histograms: Vec<inventory_sdk_runtime::EndpointPhaseHistogram>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -454,7 +464,10 @@ fn bucket_value(bucket: usize) -> u64 {
     if bucket >= 63 {
         u64::MAX
     } else {
-        1_u64 << bucket
+        1_u64
+            .checked_shl(u32::try_from(bucket.saturating_add(1)).unwrap_or(63))
+            .unwrap_or(u64::MAX)
+            .saturating_sub(1)
     }
 }
 
@@ -556,6 +569,65 @@ fn slowest_scopes(scope_calls: &ScopeCalls) -> Vec<SlowScopeMetric> {
         .collect()
 }
 
+pub(crate) fn endpoint_phase_delta(
+    current: &[inventory_sdk_runtime::EndpointPhaseHistogram],
+    baseline: &[inventory_sdk_runtime::EndpointPhaseHistogram],
+) -> Vec<inventory_sdk_runtime::EndpointPhaseHistogram> {
+    let mut phases = Vec::with_capacity(current.len());
+    current.iter().for_each(|phase| {
+        let previous = baseline.iter().find(|old| {
+            old.service == phase.service && old.region == phase.region && old.phase == phase.phase
+        });
+        let buckets = std::array::from_fn(|index| {
+            phase.buckets[index].saturating_sub(
+                previous.map_or(0, |old| old.buckets[index]),
+            )
+        });
+        let samples = buckets.iter().fold(0_u64, |sum, count| sum.saturating_add(*count));
+        if samples == 0 {
+            return;
+        }
+        phases.push(inventory_sdk_runtime::EndpointPhaseHistogram {
+            service: phase.service.clone(),
+            region: phase.region.clone(),
+            phase: phase.phase.clone(),
+            samples,
+            p50_ns: bucket_percentile(&buckets, samples, 50, 100),
+            p99_ns: bucket_percentile(&buckets, samples, 99, 100),
+            max_ns: buckets
+                .iter()
+                .rposition(|count| *count != 0)
+                .map_or(0, bucket_value),
+            buckets,
+        });
+    });
+    phases.sort_unstable_by(|left, right| {
+        left.service
+            .cmp(&right.service)
+            .then_with(|| left.region.cmp(&right.region))
+            .then_with(|| left.phase.cmp(&right.phase))
+    });
+    phases
+}
+
+fn bucket_percentile(buckets: &[u64; 64], samples: u64, numerator: u64, denominator: u64) -> u64 {
+    let rank = samples
+        .saturating_mul(numerator)
+        .saturating_add(denominator.saturating_sub(1))
+        .checked_div(denominator)
+        .unwrap_or(u64::MAX)
+        .max(1);
+    let mut seen = 0_u64;
+    buckets
+        .iter()
+        .enumerate()
+        .find_map(|(bucket, count)| {
+            seen = seen.saturating_add(*count);
+            (seen >= rank).then(|| bucket_value(bucket))
+        })
+        .unwrap_or(u64::MAX)
+}
+
 pub(crate) fn complete(
     metrics: &mut SweepMetrics,
     counters: &Accumulators,
@@ -576,6 +648,12 @@ pub(crate) fn complete(
         metrics.tls_deadlines = Some(transport.tls_deadlines);
         metrics.connection_admission_wait_ns = Some(transport.connection_admission_wait_ns);
         metrics.handshake_p99_ns = Some(transport.handshake_p99_ns);
+        metrics.dns_p99_ns = Some(transport.dns_p99_ns);
+        metrics.dns_max_ns = Some(transport.dns_max_ns);
+        metrics.tcp_p99_ns = Some(transport.tcp_p99_ns);
+        metrics.tcp_max_ns = Some(transport.tcp_max_ns);
+        metrics.tls_p99_ns = Some(transport.tls_p99_ns);
+        metrics.tls_max_ns = Some(transport.tls_max_ns);
         metrics.connections_opened = Some(transport.connections_opened);
         metrics.connections_closed = Some(transport.connections_closed);
         metrics.capacity_evictions = Some(transport.capacity_evictions);
@@ -586,7 +664,11 @@ pub(crate) fn complete(
         metrics.requests_reused = Some(transport.requests_reused);
         metrics.http2_requests = Some(transport.http2_requests);
         metrics.handshake_ns = Some(transport.handshake_ns);
+        metrics.dns_ns = Some(transport.dns_ns);
+        metrics.tcp_ns = Some(transport.tcp_ns);
+        metrics.tls_ns = Some(transport.tls_ns);
         metrics.hosts = Some(transport.hosts);
+        metrics.endpoint_phase_histograms = transport.endpoint_phase_histograms;
     }
     if let Some((user, system, rss)) = process::snapshot() {
         metrics.cpu_user_ms = user;

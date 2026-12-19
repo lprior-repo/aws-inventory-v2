@@ -51,6 +51,9 @@ fn given_available_process_metrics_when_printed_then_values_and_availability_are
     summary.metrics.requests_reused = Some(3);
     summary.metrics.http2_requests = Some(4);
     summary.metrics.handshake_ns = Some(5);
+    summary.metrics.dns_ns = Some(17);
+    summary.metrics.tcp_ns = Some(19);
+    summary.metrics.tls_ns = Some(23);
     summary.metrics.hosts = Some(6);
     summary.metrics.network_timeouts = Some(46);
     summary.metrics.connection_admission_wait_ns = Some(12);
@@ -75,6 +78,15 @@ fn given_available_process_metrics_when_printed_then_values_and_availability_are
         "requests_reused=3",
         "http2_requests=4",
         "handshake_ns=5",
+        "dns_ns=17",
+        "tcp_ns=19",
+        "tls_ns=23",
+        "dns_p99_ns=unavailable",
+        "dns_max_ns=unavailable",
+        "tcp_p99_ns=unavailable",
+        "tcp_max_ns=unavailable",
+        "tls_p99_ns=unavailable",
+        "tls_max_ns=unavailable",
         "hosts=6",
         "network_timeouts=46",
         "dns_deadlines=14",

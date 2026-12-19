@@ -277,6 +277,10 @@ impl Call<'_, '_> {
                 max_body_bytes,
             )?
         };
+        let scoped = scoped.with_timing_scope(
+            self.plan.service_name(),
+            self.scope.region().as_str(),
+        );
         let scoped = &scoped;
         let Schedule {
             bucket,

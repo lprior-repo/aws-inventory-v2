@@ -25,8 +25,58 @@ fn given_sdk_statistics_when_snapshotted_then_supported_counts_are_reported() {
         requests_reused: 5,
         http2_requests: 6,
         dns_ns: 17,
+        dns_p99_ns: 18,
+        dns_max_ns: 19,
         tcp_ns: 19,
+        tcp_p99_ns: 20,
+        tcp_max_ns: 21,
         tls_ns: 23,
+        tls_p99_ns: 24,
+        tls_max_ns: 25,
+        endpoint_phase_histograms: vec![
+            inventory_sdk_runtime::EndpointPhaseHistogram {
+                service: "ec2".into(),
+                region: "us-east-1".into(),
+                phase: "dns".into(),
+                samples: 3,
+                p50_ns: 4,
+                p99_ns: 7,
+                max_ns: 8,
+                buckets: {
+                    let mut counts = [0; 64];
+                    counts[2] = 3;
+                    counts
+                },
+            },
+            inventory_sdk_runtime::EndpointPhaseHistogram {
+                service: "ec2".into(),
+                region: "us-east-1".into(),
+                phase: "tcp".into(),
+                samples: 2,
+                p50_ns: 8,
+                p99_ns: 15,
+                max_ns: 16,
+                buckets: {
+                    let mut counts = [0; 64];
+                    counts[3] = 2;
+                    counts
+                },
+            },
+            inventory_sdk_runtime::EndpointPhaseHistogram {
+                service: "ec2".into(),
+                region: "us-east-1".into(),
+                phase: "tls".into(),
+                samples: 1,
+                p50_ns: 16,
+                p99_ns: 31,
+                max_ns: 32,
+                buckets: {
+                    let mut counts = [0; 64];
+                    counts[4] = 1;
+                    counts
+                },
+            },
+        ],
         handshake_ns: 7,
         handshake_p99_ns: 3,
         handshake_max_ns: 7,
@@ -56,6 +106,10 @@ fn given_sdk_statistics_when_snapshotted_then_supported_counts_are_reported() {
     assert_eq!(metrics.idle_gaps_over_timeout, Some(1));
     assert_eq!(metrics.idle_gap_reconnects, Some(1));
     assert_eq!(metrics.idle_gap_reconnect_rate_ppm, Some(1_000_000));
+    assert_eq!(metrics.dns_ns, Some(17));
+    assert_eq!(metrics.tcp_ns, Some(19));
+    assert_eq!(metrics.tls_ns, Some(23));
+    assert_eq!(metrics.endpoint_phase_histograms.len(), 3);
     assert_eq!(metrics.handshake_p99_ns, Some(3));
     assert_eq!(
         (

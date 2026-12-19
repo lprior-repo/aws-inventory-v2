@@ -311,9 +311,19 @@ impl Resources {
                     .saturating_sub(self.statistics_baseline.connection_admission_wait_ns),
                 handshake_p99_ns: current.handshake_p99_ns,
                 handshake_max_ns: current.handshake_max_ns,
+                dns_p99_ns: current.dns_p99_ns,
+                dns_max_ns: current.dns_max_ns,
+                tcp_p99_ns: current.tcp_p99_ns,
+                tcp_max_ns: current.tcp_max_ns,
+                tls_p99_ns: current.tls_p99_ns,
+                tls_max_ns: current.tls_max_ns,
                 http2_requests: current
                     .http2_requests
                     .saturating_sub(self.statistics_baseline.http2_requests),
+                endpoint_phase_histograms: crate::metrics::endpoint_phase_delta(
+                    &current.endpoint_phase_histograms,
+                    &self.statistics_baseline.endpoint_phase_histograms,
+                ),
                 hosts: current.hosts.saturating_sub(self.statistics_baseline.hosts),
             }
         });

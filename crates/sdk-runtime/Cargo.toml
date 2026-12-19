@@ -39,6 +39,7 @@ uring-net = { path = "../../aws-inventory-uring/crates/uring-net" }
 httpdate = "1.0"
 inventory-core = { path = "../core" }
 inventory-engine = { path = "../engine" }
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

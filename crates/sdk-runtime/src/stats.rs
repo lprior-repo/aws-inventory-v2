@@ -1,4 +1,5 @@
 use aws_smithy_runtime_api::client::http::telemetry::ConnectionUsage;
+use serde::{Serialize, Serializer};
 use http::Version;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -6,7 +7,63 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct TransportMetricScope {
+    pub service: Arc<str>,
+    pub region: Arc<str>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct EndpointPhaseHistogram {
+    pub service: Box<str>,
+    pub region: Box<str>,
+    pub phase: String,
+    pub samples: u64,
+    pub p50_ns: u64,
+    pub p99_ns: u64,
+    pub max_ns: u64,
+    #[serde(serialize_with = "serialize_phase_buckets")]
+    pub buckets: [u64; 64],
+}
+
+impl Default for EndpointPhaseHistogram {
+    fn default() -> Self {
+        Self {
+            service: Box::default(),
+            region: Box::default(),
+            phase: String::default(),
+            samples: 0,
+            p50_ns: 0,
+            p99_ns: 0,
+            max_ns: 0,
+            buckets: [0; 64],
+        }
+    }
+}
+
+fn serialize_phase_buckets<S>(buckets: &[u64; 64], serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    buckets.as_slice().serialize(serializer)
+}
+
+struct EndpointPhaseTotals {
+    dns: crate::latency::Histogram,
+    tcp: crate::latency::Histogram,
+    tls: crate::latency::Histogram,
+}
+
+impl Default for EndpointPhaseTotals {
+    fn default() -> Self {
+        Self {
+            dns: crate::latency::Histogram::default(),
+            tcp: crate::latency::Histogram::default(),
+            tls: crate::latency::Histogram::default(),
+        }
+    }
+}
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Statistics {
     pub requests_sent: u64,
     pub bytes_read: u64,
@@ -28,6 +85,7 @@ pub struct Statistics {
     pub tls_ns: u64,
     pub tls_p99_ns: u64,
     pub tls_max_ns: u64,
+    pub endpoint_phase_histograms: Vec<EndpointPhaseHistogram>,
     /// Actual evictions performed to free capped transport capacity.
     pub capacity_evictions: u64,
     pub idle_pool_evictions: u64,
@@ -84,6 +142,8 @@ struct Inner {
     dns: crate::latency::Histogram,
     tcp: crate::latency::Histogram,
     tls: crate::latency::Histogram,
+    endpoint_phases: Mutex<HashMap<(Arc<str>, Arc<str>), EndpointPhaseTotals>>,
+    metric_scopes: Mutex<Vec<Arc<TransportMetricScope>>>,
     http2_requests: AtomicU64,
     primary_socket: OnceLock<Arc<SocketTelemetry>>,
     socket_telemetry: Mutex<HashMap<usize, Arc<SocketTelemetry>>>,
@@ -198,6 +258,27 @@ impl SocketTelemetry {
             idle_gap_reconnects: self.idle_gap_reconnects.load(Ordering::Relaxed),
         }
     }
+
+}
+
+impl SharedStatistics {
+    pub(crate) fn metric_scope(&self, service: &str, region: &str) -> Arc<TransportMetricScope> {
+        let mut scopes = match self.0.metric_scopes.lock() {
+            Ok(scopes) => scopes,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        if let Some(scope) = scopes.iter().find(|scope| {
+            scope.service.as_ref() == service && scope.region.as_ref() == region
+        }) {
+            return Arc::clone(scope);
+        }
+        let scope = Arc::new(TransportMetricScope {
+            service: Arc::from(service),
+            region: Arc::from(region),
+        });
+        scopes.push(Arc::clone(&scope));
+        scope
+    }
 }
 
 impl SharedStatistics {
@@ -218,6 +299,7 @@ impl SharedStatistics {
         host: &str,
         handshake_ns: u64,
         phases: Option<crate::transport::deadline::PhaseSample>,
+        scope: Option<&TransportMetricScope>,
     ) {
         saturating_add(&self.0.handshake_ns, handshake_ns);
         if let Some(phases) = phases {
@@ -227,6 +309,18 @@ impl SharedStatistics {
             self.0.dns.record(Duration::from_nanos(phases.dns_ns));
             self.0.tcp.record(Duration::from_nanos(phases.tcp_ns));
             self.0.tls.record(Duration::from_nanos(phases.tls_ns));
+            if let Some(scope) = scope {
+                let mut endpoint_phases = match self.0.endpoint_phases.lock() {
+                    Ok(endpoint_phases) => endpoint_phases,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                let totals = endpoint_phases
+                    .entry((Arc::clone(&scope.service), Arc::clone(&scope.region)))
+                    .or_default();
+                totals.dns.record(Duration::from_nanos(phases.dns_ns));
+                totals.tcp.record(Duration::from_nanos(phases.tcp_ns));
+                totals.tls.record(Duration::from_nanos(phases.tls_ns));
+            }
         }
         self.record_host(host);
     }
@@ -318,6 +412,7 @@ impl SharedStatistics {
                     .saturating_add(current.idle_gap_reconnects);
                 totals
             });
+        let endpoint_phase_histograms = self.endpoint_phase_histograms();
         Statistics {
             requests_sent: self.0.requests_sent.load(Ordering::Relaxed),
             bytes_read: totals.bytes_read,
@@ -338,6 +433,7 @@ impl SharedStatistics {
             tls_ns: self.0.tls_ns.load(Ordering::Relaxed),
             tls_p99_ns: self.0.tls.summary().p99_ns,
             tls_max_ns: self.0.tls.summary().max_ns,
+            endpoint_phase_histograms,
             idle_gaps: totals.idle_gaps,
             idle_gap_p99_ns: totals.idle_gap_p99_ns,
             idle_gap_max_ns: totals.idle_gap_max_ns,
@@ -365,6 +461,46 @@ impl SharedStatistics {
     }
 }
 
+impl SharedStatistics {
+    fn endpoint_phase_histograms(&self) -> Vec<EndpointPhaseHistogram> {
+        let endpoint_phases = match self.0.endpoint_phases.lock() {
+            Ok(endpoint_phases) => endpoint_phases,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let mut summaries = Vec::with_capacity(endpoint_phases.len().saturating_mul(3));
+        endpoint_phases.iter().for_each(|((service, region), totals)| {
+            [
+                ("dns", &totals.dns),
+                ("tcp", &totals.tcp),
+                ("tls", &totals.tls),
+            ]
+            .into_iter()
+            .for_each(|(phase, histogram)| {
+                let summary = histogram.summary();
+                if summary.samples != 0 {
+                    summaries.push(EndpointPhaseHistogram {
+                        service: service.to_string().into_boxed_str(),
+                        region: region.to_string().into_boxed_str(),
+                        phase: phase.to_owned(),
+                        samples: summary.samples,
+                        p50_ns: summary.p50_ns,
+                        p99_ns: summary.p99_ns,
+                        max_ns: summary.max_ns,
+                        buckets: histogram.bucket_counts(),
+                    });
+                }
+            });
+        });
+        summaries.sort_unstable_by(|left, right| {
+            left.service
+                .cmp(&right.service)
+                .then_with(|| left.region.cmp(&right.region))
+                .then_with(|| left.phase.cmp(&right.phase))
+        });
+        summaries
+    }
+}
+
 const MAX_TRACKED_HOSTS: usize = 16_384;
 
 fn saturating_add(counter: &AtomicU64, amount: u64) {
@@ -383,7 +519,7 @@ mod tests {
     use aws_smithy_runtime_api::client::http::telemetry::ConnectionUsage;
     use http::Version;
 
-    use super::{SharedStatistics, SocketTelemetry, Statistics};
+    use super::{EndpointPhaseHistogram, SharedStatistics, SocketTelemetry, Statistics};
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -403,10 +539,69 @@ mod tests {
     }
 
     #[test]
+    fn endpoint_phases_are_aggregated_only_for_the_bounded_service_region_scope() -> TestResult {
+        let statistics = SharedStatistics::default();
+        let first = statistics.metric_scope("s3", "us-east-1");
+        let same = statistics.metric_scope("s3", "us-east-1");
+        if !Arc::ptr_eq(&first, &same) {
+            return Err(std::io::Error::other("equivalent scopes were not interned").into());
+        }
+        let other = statistics.metric_scope("ec2", "us-west-2");
+        for (scope, dns_ns, tcp_ns, tls_ns) in [
+            (&first, 2, 4, 8),
+            (&first, 4, 8, 16),
+            (&other, 32, 64, 128),
+        ] {
+            statistics.record_connection(
+                "service-host.example",
+                tls_ns,
+                Some(crate::transport::deadline::PhaseSample {
+                    dns_ns,
+                    tcp_ns,
+                    tls_ns,
+                }),
+                Some(scope),
+            );
+        }
+        let phases = statistics.snapshot().endpoint_phase_histograms;
+        if phases.len() != 6 {
+            return Err(std::io::Error::other("scoped phase histograms were merged or omitted").into());
+        }
+        for (service, region, phase, samples) in [
+            ("ec2", "us-west-2", "dns", 1),
+            ("ec2", "us-west-2", "tcp", 1),
+            ("ec2", "us-west-2", "tls", 1),
+            ("s3", "us-east-1", "dns", 2),
+            ("s3", "us-east-1", "tcp", 2),
+            ("s3", "us-east-1", "tls", 2),
+        ] {
+            if !phases.iter().any(|histogram| {
+                histogram.service.as_ref() == service
+                    && histogram.region.as_ref() == region
+                    && histogram.phase == phase
+                    && histogram.samples == samples
+            }) {
+                return Err(std::io::Error::other("expected scoped phase summary missing").into());
+            }
+        }
+        Ok(())
+    }
+
     fn transport_statistics_preserve_connection_and_host_counts() -> TestResult {
         let statistics = SharedStatistics::default();
-        statistics.record_connection("dynamodb.us-east-1.amazonaws.com", 17, None);
-        statistics.record_connection("sts.us-east-1.amazonaws.com", 0, None);
+        statistics.record_connection("dynamodb.us-east-1.amazonaws.com", 17, None, None);
+        let scope = statistics.metric_scope("dynamodb", "us-east-1");
+        statistics.record_connection(
+            "dynamodb.us-east-1.amazonaws.com",
+            0,
+            Some(crate::transport::deadline::PhaseSample {
+                dns_ns: 2,
+                tcp_ns: 4,
+                tls_ns: 8,
+            }),
+            Some(&scope),
+        );
+        statistics.record_connection("sts.us-east-1.amazonaws.com", 0, None, None);
         statistics.record_host("iam.us-east-1.amazonaws.com");
         statistics.record_host("iam.us-east-1.amazonaws.com");
         statistics.record_request(ConnectionUsage::Fresh, Version::HTTP_2);
@@ -433,6 +628,59 @@ mod tests {
                 connection_admission_wait_ns: 5,
                 requests_reused: 1,
                 handshake_ns: 17,
+                dns_ns: 2,
+                tcp_ns: 4,
+                tls_ns: 8,
+                dns_p99_ns: 3,
+                dns_max_ns: 2,
+                tcp_p99_ns: 7,
+                tcp_max_ns: 4,
+                tls_p99_ns: 15,
+                tls_max_ns: 8,
+                endpoint_phase_histograms: vec![
+                    EndpointPhaseHistogram {
+                        service: "dynamodb".into(),
+                        region: "us-east-1".into(),
+                        phase: "dns".into(),
+                        samples: 1,
+                        p50_ns: 3,
+                        p99_ns: 3,
+                        max_ns: 2,
+                        buckets: {
+                            let mut buckets = [0; 64];
+                            buckets[1] = 1;
+                            buckets
+                        },
+                    },
+                    EndpointPhaseHistogram {
+                        service: "dynamodb".into(),
+                        region: "us-east-1".into(),
+                        phase: "tcp".into(),
+                        samples: 1,
+                        p50_ns: 7,
+                        p99_ns: 7,
+                        max_ns: 4,
+                        buckets: {
+                            let mut buckets = [0; 64];
+                            buckets[2] = 1;
+                            buckets
+                        },
+                    },
+                    EndpointPhaseHistogram {
+                        service: "dynamodb".into(),
+                        region: "us-east-1".into(),
+                        phase: "tls".into(),
+                        samples: 1,
+                        p50_ns: 15,
+                        p99_ns: 15,
+                        max_ns: 8,
+                        buckets: {
+                            let mut buckets = [0; 64];
+                            buckets[3] = 1;
+                            buckets
+                        },
+                    },
+                ],
                 http2_requests: 2,
                 hosts: 3,
                 ..Statistics::default()

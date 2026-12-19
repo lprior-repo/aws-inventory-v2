@@ -22,11 +22,11 @@ use aws_smithy_runtime_api::client::{
 use aws_smithy_types::body::SdkBody;
 use http::header::ACCEPT_ENCODING;
 use http::{Extensions, HeaderValue, Uri};
-use hyper::rt::{Read, ReadBufCursor, Write};
+use hyper::rt::{Executor, Read, ReadBufCursor, Write};
 use hyper_rustls::HttpsConnectorBuilder;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::{Connected, Connection};
-use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use hyper_util::rt::{TokioIo, TokioTimer};
 use inventory_engine::limiter::ApiError;
 use rustls::RootCertStore;
 use rustls_pki_types::{CertificateDer, pem::PemObject};
@@ -42,6 +42,10 @@ use crate::response_body::prepare_response;
 use crate::response_body::{bounded_response, decode_gzip_response};
 use crate::response_metadata::ResponseBodyEof;
 use crate::stats::{SharedStatistics, SocketTelemetry};
+
+tokio::task_local! {
+    pub(crate) static METRIC_SCOPE: Arc<crate::stats::TransportMetricScope>;
+}
 
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 pub const DEFAULT_ADMISSION_TIMEOUT: Duration = Duration::from_secs(30);
@@ -61,6 +65,7 @@ pub const IDLE_TIMEOUT_RANGE: std::ops::RangeInclusive<Duration> =
 static NEXT_CONNECTION_ID: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) mod deadline;
+
 mod demand;
 mod dial;
 mod dns;
@@ -235,7 +240,14 @@ struct ClientFactory {
 impl ClientFactory {
     fn build(&self, eviction: Option<(Weak<IdleRegistry>, Arc<PoolGeneration>)>) -> HyperClient {
         let (idle, pool) = eviction.map_or_else(
-            || (self.permits.is_none().then(|| self.idle.clone()), None),
+            || {
+                (
+                    self.pool_idle_timeout
+                        .filter(|_| self.permits.is_none())
+                        .map(|_| self.idle.clone()),
+                    None,
+                )
+            },
             |(idle, pool)| (Some(idle), Some(pool)),
         );
         self.build_with_dials(idle, pool, self.dials.as_ref().map(Arc::clone))
@@ -275,7 +287,7 @@ impl ClientFactory {
             origins: Arc::clone(&self.origins),
             telemetry: Arc::clone(&self.telemetry),
         };
-        Client::builder(TokioExecutor::new())
+        Client::builder(ScopedExecutor)
             .timer(TokioTimer::new())
             .pool_timer(TokioTimer::new())
             .pool_idle_timeout(self.pool_idle_timeout)
@@ -382,6 +394,25 @@ impl HttpClient for SdkHttpClient {
     }
 }
 
+#[derive(Clone, Copy)]
+struct ScopedExecutor;
+
+impl<F> Executor<F> for ScopedExecutor
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    fn execute(&self, future: F) {
+        let scope = METRIC_SCOPE.try_with(Arc::clone).ok();
+        tokio::spawn(async move {
+            if let Some(scope) = scope {
+                METRIC_SCOPE.scope(scope, future).await;
+            } else {
+                future.await;
+            }
+        });
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct SdkConnector {
     factory: Arc<ClientFactory>,
@@ -402,6 +433,9 @@ impl HttpConnector for SdkConnector {
         let factory = Arc::clone(&self.factory);
         let telemetry = Arc::clone(&self.telemetry);
         let idle = Arc::clone(&self.idle);
+        let request_scope = request
+            .extension::<Arc<crate::stats::TransportMetricScope>>()
+            .cloned();
         HttpConnectorFuture::new(async move {
             if let Some(stats) = request.extension::<SharedStatistics>() {
                 stats.track_socket_telemetry(&telemetry);
@@ -426,28 +460,37 @@ impl HttpConnector for SdkConnector {
                 let (client, activity) = idle.client_for_request(&host, &factory);
                 (std::borrow::Cow::Owned(client), Some(activity))
             } else {
-                let activity = idle.uncapped_activity(
-                    &host,
-                    factory.pool_idle_timeout,
-                    &telemetry,
+                let client = std::borrow::Cow::Borrowed(
+                    factory.shared.get_or_init(|| factory.build(None)),
                 );
-                (
-                    std::borrow::Cow::Borrowed(
-                        factory.shared.get_or_init(|| factory.build(None)),
-                    ),
-                    Some(activity),
-                )
+                let activity = factory.pool_idle_timeout.map(|timeout| {
+                    idle.uncapped_activity(&host, Some(timeout), &telemetry)
+                });
+                (client, activity)
             };
             wire::trim(request.headers_mut());
             request
                 .headers_mut()
                 .entry(ACCEPT_ENCODING)
                 .or_insert(HeaderValue::from_static("gzip"));
-            let response = client.request(request);
-            let response = if uncapped {
-                demand::request(response).await
+            let response = if let Some(scope) = request_scope {
+                METRIC_SCOPE
+                    .scope(scope, async {
+                        let response = client.request(request);
+                        if uncapped {
+                            demand::request(response).await
+                        } else {
+                            response.await
+                        }
+                    })
+                    .await
             } else {
-                response.await
+                let response = client.request(request);
+                if uncapped {
+                    demand::request(response).await
+                } else {
+                    response.await
+                }
             };
             let mut response = response.map_err(|error| {
                 if let Some(activity) = &activity {
@@ -558,8 +601,14 @@ impl HttpConnector for CappedConnector {
         self.stats.request_sent();
         let stats = self.stats.clone();
         let max_body_bytes = self.max_body_bytes;
+        let metric_scope = request
+            .extension::<Arc<crate::stats::TransportMetricScope>>()
+            .cloned();
         record_request_host(&stats, request.uri());
         request.add_extension(stats.clone());
+        if let Some(scope) = metric_scope.as_ref() {
+            request.add_extension(Arc::clone(scope));
+        }
         let inner = self.inner.call(request);
         HttpConnectorFuture::new(async move {
             let response = match inner.await {
@@ -572,7 +621,12 @@ impl HttpConnector for CappedConnector {
             let activity = response.extension::<Arc<RequestActivity>>().cloned();
             if let Some(info) = response.extension::<ConnInfo>() {
                 if !info.recorded.swap(true, Ordering::Relaxed) {
-                    stats.record_connection(&info.host, info.handshake_ns, info.phases);
+                    stats.record_connection(
+                        &info.host,
+                        info.handshake_ns,
+                        info.phases,
+                        info.metric_scope.as_deref(),
+                    );
                 }
                 let usage = if info.served.swap(true, Ordering::Relaxed) {
                     ConnectionUsage::Reused

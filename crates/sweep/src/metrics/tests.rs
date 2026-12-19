@@ -120,6 +120,58 @@ fn given_scope_phase_observations_when_snapshotted_then_histograms_are_bounded_a
 }
 
 #[test]
+fn endpoint_phase_delta_subtracts_cumulative_buckets_per_service_region_and_phase() {
+    let histogram = |service: &str, region: &str, phase: &str, buckets: [(usize, u64); 2]| {
+        let mut counts = [0_u64; 64];
+        buckets.into_iter().for_each(|(index, count)| {
+            if let Some(bucket) = counts.get_mut(index) {
+                *bucket = count;
+            }
+        });
+        inventory_sdk_runtime::EndpointPhaseHistogram {
+            service: service.into(),
+            region: region.into(),
+            phase: phase.into(),
+            samples: counts.iter().sum(),
+            p50_ns: 0,
+            p99_ns: 0,
+            max_ns: 0,
+            buckets: counts,
+        }
+    };
+    let baseline = [
+        histogram("s3", "us-east-1", "dns", [(1, 3), (4, 1)]),
+        histogram("s3", "us-east-1", "tcp", [(2, 2), (7, 1)]),
+        histogram("ec2", "us-west-2", "dns", [(4, 8), (8, 2)]),
+    ];
+    let current = [
+        histogram("s3", "us-east-1", "dns", [(1, 5), (4, 2)]),
+        histogram("s3", "us-east-1", "tcp", [(2, 3), (7, 4)]),
+        histogram("ec2", "us-west-2", "dns", [(4, 9), (8, 3)]),
+    ];
+    let delta = endpoint_phase_delta(&current, &baseline);
+    assert_eq!(delta.len(), 3);
+    assert!(delta.iter().any(|phase| {
+        phase.service.as_ref() == "ec2"
+            && phase.region.as_ref() == "us-west-2"
+            && phase.phase == "dns"
+            && phase.samples == 2
+    }));
+    assert!(delta.iter().any(|phase| {
+        phase.service.as_ref() == "s3"
+            && phase.region.as_ref() == "us-east-1"
+            && phase.phase == "dns"
+            && phase.samples == 3
+    }));
+    assert!(delta.iter().any(|phase| {
+        phase.service.as_ref() == "s3"
+            && phase.region.as_ref() == "us-east-1"
+            && phase.phase == "tcp"
+            && phase.samples == 4
+    }));
+}
+
+#[test]
 fn given_failed_commit_or_empty_claim_when_recorded_then_success_counters_stay_zero() {
     let counters = Accumulators::default();
     counters.committed(Instant::now(), false);
