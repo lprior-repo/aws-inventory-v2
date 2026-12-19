@@ -9,9 +9,9 @@ ASSUME HostileMethod \notin AllowedMethods
 ASSUME SampleEvidence \notin {None}
 
 VARIABLES method, status, evidence, dispatches, dispatchAtReject, opened, openedAtReject,
-          closed, recovered, adverseAfterSuccess, successfulReply, steps, rows, bytes
+          closed, rejectedSeen, recovered, adverseAfterSuccess, successfulReply, steps, rows, bytes
 vars == <<method, status, evidence, dispatches, dispatchAtReject, opened, openedAtReject,
-          closed, recovered, adverseAfterSuccess, successfulReply, steps, rows, bytes>>
+          closed, rejectedSeen, recovered, adverseAfterSuccess, successfulReply, steps, rows, bytes>>
 
 Init ==
     /\ method = None
@@ -22,6 +22,7 @@ Init ==
     /\ opened = FALSE
     /\ openedAtReject = FALSE
     /\ closed = FALSE
+    /\ rejectedSeen = FALSE
     /\ recovered = FALSE
     /\ adverseAfterSuccess = FALSE
     /\ successfulReply = FALSE
@@ -40,9 +41,9 @@ ReceiveAllowed ==
     /\ rows' = 0
     /\ bytes' = 0
     /\ steps' = steps + 1
-    /\ recovered' = recovered \/ (status = "rejected")
+    /\ recovered' = (recovered \/ rejectedSeen)
     /\ successfulReply' = FALSE
-    /\ UNCHANGED <<dispatches, dispatchAtReject, openedAtReject, adverseAfterSuccess>>
+    /\ UNCHANGED <<dispatches, dispatchAtReject, openedAtReject, rejectedSeen, adverseAfterSuccess>>
 
 DispatchTool ==
     /\ status = "authorized"
@@ -54,7 +55,7 @@ DispatchTool ==
     /\ status' = "reading"
     /\ steps' = steps + 1
     /\ UNCHANGED <<method, evidence, dispatchAtReject, openedAtReject,
-                   recovered, adverseAfterSuccess, successfulReply, rows, bytes>>
+                   rejectedSeen, recovered, adverseAfterSuccess, successfulReply, rows, bytes>>
 
 ReadBoundedEvidence ==
     /\ status = "reading"
@@ -70,7 +71,7 @@ ReadBoundedEvidence ==
     /\ successfulReply' = TRUE
     /\ steps' = steps + 1
     /\ UNCHANGED <<method, dispatches, dispatchAtReject, openedAtReject,
-                   recovered, adverseAfterSuccess>>
+                   rejectedSeen, recovered, adverseAfterSuccess>>
 
 RejectHostile ==
     /\ status \in {"idle", "complete", "rejected", "cancelled"}
@@ -82,7 +83,8 @@ RejectHostile ==
     /\ openedAtReject' = opened
     /\ opened' = FALSE
     /\ closed' = TRUE
-    /\ adverseAfterSuccess' = adverseAfterSuccess \/ (status = "complete")
+    /\ rejectedSeen' = TRUE
+    /\ adverseAfterSuccess' = (adverseAfterSuccess \/ status = "complete")
     /\ successfulReply' = FALSE
     /\ steps' = steps + 1
     /\ UNCHANGED <<dispatches, recovered, rows, bytes>>
@@ -97,7 +99,7 @@ CancelRead ==
     /\ successfulReply' = FALSE
     /\ steps' = steps + 1
     /\ UNCHANGED <<method, dispatches, dispatchAtReject, openedAtReject,
-                   recovered, adverseAfterSuccess, rows, bytes>>
+                   rejectedSeen, recovered, adverseAfterSuccess, rows, bytes>>
 
 Finish ==
     /\ status \in {"complete", "rejected", "cancelled"}
@@ -109,7 +111,7 @@ Finish ==
     /\ opened' = FALSE
     /\ closed' = FALSE
     /\ steps' = steps + 1
-    /\ UNCHANGED <<dispatches, dispatchAtReject, openedAtReject, recovered,
+    /\ UNCHANGED <<dispatches, dispatchAtReject, openedAtReject, rejectedSeen, recovered,
                    adverseAfterSuccess, rows, bytes>>
 
 Finished == (steps = MaxSteps) /\ UNCHANGED vars
@@ -124,6 +126,7 @@ TypeOK ==
     /\ opened \in BOOLEAN
     /\ openedAtReject \in BOOLEAN
     /\ closed \in BOOLEAN
+    /\ rejectedSeen \in BOOLEAN
     /\ recovered \in BOOLEAN
     /\ adverseAfterSuccess \in BOOLEAN
     /\ successfulReply \in BOOLEAN
