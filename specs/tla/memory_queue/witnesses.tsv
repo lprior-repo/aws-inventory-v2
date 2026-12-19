@@ -1,0 +1,3 @@
+RegionExclusionCountLate.cfg	12	Invariant SummaryExact is violated.
+RegionExclusionDropOrdinary.cfg	12	Invariant SummaryExact is violated.
+RegionExclusionMixedReach.cfg	12	Invariant MixedTerminalUnreachable is violated.

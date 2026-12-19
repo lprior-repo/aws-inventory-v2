@@ -41,7 +41,7 @@ fn hourly_aliases_at_the_same_instant_are_duplicates_in_both_regions()
 
 #[test]
 fn unknown_unit_is_not_treated_as_an_hourly_alias() -> Result<(), Box<dyn std::error::Error>> {
-    let source = same_instant_offer("hours")?;
+    let source = same_instant_offer("fortnights")?;
     let index = ingest_offer_file(Partition::Aws, Region::parse("us-east-1")?, &source)?;
     let sku = index
         .sku("S", &[("regionCode", "us-east-1")])
@@ -52,7 +52,7 @@ fn unknown_unit_is_not_treated_as_an_hourly_alias() -> Result<(), Box<dyn std::e
     assert_eq!(hourly.unit(), "Hrs");
     assert!(hourly.as_rate().is_some());
     assert_eq!(hourly.effective_interval().ends_at(), None);
-    assert_eq!(unknown.unit(), "hours");
+    assert_eq!(unknown.unit(), "fortnights");
     assert!(unknown.as_rate().is_none());
     assert_eq!(unknown.effective_interval().ends_at(), None);
     assert!(rows.next().is_none());

@@ -1,0 +1,9 @@
+AssessmentAiv07.ambiguous.expect-violation.cfg	12	Invariant NotReachedAmbiguous is violated.
+AssessmentAiv07.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+AssessmentAiv07.collision.expect-violation.cfg	12	Invariant NotReachedCollision is violated.
+AssessmentAiv07.cross-scope.expect-violation.cfg	12	Invariant NotReachedCrossScope is violated.
+AssessmentAiv07.dependency.expect-violation.cfg	12	Invariant NotReachedDependency is violated.
+AssessmentAiv07.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAiv07.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAiv07.replay.expect-violation.cfg	12	Invariant NotReachedReplay is violated.
+AssessmentAiv07.unresolved.expect-violation.cfg	12	Invariant NotReachedUnresolved is violated.

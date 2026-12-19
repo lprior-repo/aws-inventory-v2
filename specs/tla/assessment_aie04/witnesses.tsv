@@ -1,0 +1,5 @@
+AssessmentAie04.active-suppression.expect-violation.cfg	12	Invariant NotReachedActiveSuppression is violated.
+AssessmentAie04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAie04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAie04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAie04.not-applicable-suppression.expect-violation.cfg	12	Invariant NotReachedNotApplicableActiveSuppression is violated.

@@ -1,0 +1,5 @@
+ConflictEdit.cfg	12	Invariant NoConflictEditRetained is violated.
+FalseSaved.cfg	12	Invariant SavedFeedbackHasStoredFilter is violated.
+IdenticalRetry.cfg	12	Invariant NoUnpersistedNoOp is violated.
+OrdinaryEdit.cfg	12	Invariant NoOrdinaryErrorWithUnsavedEdit is violated.
+WholeSnapshot.cfg	12	Invariant NoSecondEditFlushesFirst is violated.

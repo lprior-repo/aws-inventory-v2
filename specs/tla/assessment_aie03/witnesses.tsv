@@ -1,0 +1,11 @@
+AssessmentAie03.denial.expect-violation.cfg	12	Invariant NotReachedDenial is violated.
+AssessmentAie03.edge.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+AssessmentAie03.empty-result.expect-violation.cfg	12	Invariant NotReachedEmptyResult is violated.
+AssessmentAie03.exact-budget.expect-violation.cfg	12	Invariant NotReachedExactBudget is violated.
+AssessmentAie03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAie03.mixed-failures.expect-violation.cfg	12	Invariant NotReachedMixedFailures is violated.
+AssessmentAie03.over-budget.expect-violation.cfg	12	Invariant NotReachedOverBudget is violated.
+AssessmentAie03.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAie03.mixed-forward-block.expect-violation.cfg	12	Invariant NotReachedMixedPartialFirstBlocked is violated.
+AssessmentAie03.mixed-reverse-block.expect-violation.cfg	12	Invariant NotReachedMixedDeniedFirstBlocked is violated.
+AssessmentAie03.partial-continues.expect-violation.cfg	12	Invariant NotReachedPartialOnlyContinues is violated.

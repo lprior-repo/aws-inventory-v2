@@ -1,0 +1,10 @@
+AssessmentAis14.concurrent.expect-violation.cfg	12	Invariant NotReachedConcurrentReservations is violated.
+AssessmentAis14.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAis14.failed-second-publication.expect-violation.cfg	12	Invariant NotReachedFailedSecondPublication is violated.
+AssessmentAis14.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAis14.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAis14.oversized-before-receive.expect-violation.cfg	12	Invariant NotReachedOversizedBeforeReceive is violated.
+AssessmentAis14.post-success-rejection.expect-violation.cfg	12	Invariant NotReachedPostSuccessRejection is violated.
+AssessmentAis14.publication-prefix.expect-violation.cfg	12	Invariant NotReachedPublicationPrefix is violated.
+AssessmentAis14.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAis14.single-loss.expect-violation.cfg	12	Invariant NotReachedSingleLossRecovery is violated.

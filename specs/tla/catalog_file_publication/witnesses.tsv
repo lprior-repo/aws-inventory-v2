@@ -1,0 +1,3 @@
+CatalogFilePublicationNoOpReach.cfg	12	Invariant MatchingNoOpUnreachable is violated.
+CatalogFilePublicationOrphanReach.cfg	12	Invariant OrphanBusyUnreachable is violated.
+CatalogFilePublicationStaleNegative.cfg	12	Invariant NoStaleRename is violated.

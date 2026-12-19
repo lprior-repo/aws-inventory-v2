@@ -1,0 +1,7 @@
+AssessmentAih04.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentAih04.confirmed.expect-violation.cfg	12	Invariant NotReachedConfirmedRemoval is violated.
+AssessmentAih04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAih04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAih04.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+AssessmentAih04.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAih04.repeat.expect-violation.cfg	12	Invariant NotReachedRepeatedObservation is violated.

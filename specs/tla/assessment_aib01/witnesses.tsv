@@ -1,0 +1,4 @@
+AssessmentAib01.batch.expect-violation.cfg	12	Invariant NotReachedBatchProbe is violated.
+AssessmentAib01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAib01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAib01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

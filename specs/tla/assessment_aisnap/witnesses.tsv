@@ -1,0 +1,3 @@
+AssessmentAisnap.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAisnap.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAisnap.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

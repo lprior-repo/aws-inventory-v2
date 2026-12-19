@@ -1,0 +1,3 @@
+limit_known_bad.cfg	12	Invariant NoUneditedViewLost is violated.
+nocas.cfg	12	Invariant NoLostCAS is violated.
+torn.cfg	12	Invariant NoTornTarget is violated.

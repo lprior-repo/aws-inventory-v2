@@ -1,0 +1,16 @@
+AssessmentAir16.edge.expect-violation.cfg	12	Invariant NotReachedNoDataPublished is violated.
+AssessmentAir16.empty-result.expect-violation.cfg	12	Invariant NotReachedEmptyResultPublished is violated.
+AssessmentAir16.empty-selection.expect-violation.cfg	12	Invariant NotReachedEmptySelectionPublished is violated.
+AssessmentAir16.failure.expect-violation.cfg	12	Invariant NotReachedRejectedEvidenceStatus is violated.
+AssessmentAir16.happy.expect-violation.cfg	12	Invariant NotReachedComplete is violated.
+AssessmentAir16.page-limit-recovery.expect-violation.cfg	12	Invariant NotReachedPageLimitRecovery is violated.
+AssessmentAir16.page-limit.expect-violation.cfg	12	Invariant NotReachedPageLimitReject is violated.
+AssessmentAir16.recovery.expect-violation.cfg	12	Invariant NotReachedFailureRecovery is violated.
+AssessmentAir16.stale-actions.recovery-success.expect-violation.cfg	12	Invariant NotReachedStaleActionPlanRecovery is violated.
+AssessmentAir16.stale-actions.recovery.expect-violation.cfg	12	Invariant NotReachedStaleActionPlanRecovered is violated.
+AssessmentAir16.stale-actions.reject.expect-violation.cfg	12	Invariant NotReachedStaleActionPlanRejected is violated.
+AssessmentAir16.stale-recovery-success.expect-violation.cfg	12	Invariant NotReachedStalePresentationRecovery is violated.
+AssessmentAir16.stale-recovery.expect-violation.cfg	12	Invariant NotReachedStalePresentationRecovered is violated.
+AssessmentAir16.stale-reject.expect-violation.cfg	12	Invariant NotReachedStalePresentationRejectedNoData is violated.
+AssessmentAir16.status-partial.expect-violation.cfg	12	Invariant NotReachedPartialStatus is violated.
+AssessmentAir16.status-unavailable.expect-violation.cfg	12	Invariant NotReachedUnavailableStatus is violated.

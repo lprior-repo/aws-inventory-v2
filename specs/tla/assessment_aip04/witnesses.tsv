@@ -1,0 +1,9 @@
+AssessmentAip04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAip04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAip04.family-mismatch.expect-violation.cfg	12	Invariant NotReachedFamilyMismatch is violated.
+AssessmentAip04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAip04.late.expect-violation.cfg	12	Invariant NotReachedLate is violated.
+AssessmentAip04.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAip04.scope-miss.expect-violation.cfg	12	Invariant NotReachedScopeMiss is violated.
+AssessmentAip04.tier10.expect-violation.cfg	12	Invariant NotReachedTierTen is violated.
+AssessmentAip04.tier2.expect-violation.cfg	12	Invariant NotReachedTierTwo is violated.

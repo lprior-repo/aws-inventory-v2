@@ -1,0 +1,4 @@
+AssessmentAip01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAip01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAip01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAip01.negative-failure.expect-violation.cfg	12	Invariant NotReachedNegativeFailure is violated.

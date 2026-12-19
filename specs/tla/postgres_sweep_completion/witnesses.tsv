@@ -1,0 +1,6 @@
+EarlyPublish.cfg	12	Invariant VisibleOnlyAfterCommit is violated.
+ExcludedReachable.cfg	12	Invariant NoExcludedSuccess is violated.
+HistoricalTimestampReach.cfg	12	Invariant NoHistoricalTimestampAhead is violated.
+IgnoreAuthority.cfg	12	Invariant CurrentAuthorityComplete is violated.
+IncludeHistory.cfg	12	Invariant EndFromQueue is violated.
+RollbackReachable.cfg	12	Invariant NoRollbackAfterMark is violated.

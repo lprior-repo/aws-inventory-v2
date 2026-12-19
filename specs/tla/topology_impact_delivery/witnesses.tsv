@@ -1,0 +1,4 @@
+CandidateIdle.cfg	12	Invariant NeverRootIdle is violated.
+CandidateSuccess.cfg	12	Invariant NeverCanCopy is violated.
+SourceCopy.cfg	12	Invariant NoStaleCopy is violated.
+SourceStatus.cfg	12	Invariant TracingHasWorker is violated.

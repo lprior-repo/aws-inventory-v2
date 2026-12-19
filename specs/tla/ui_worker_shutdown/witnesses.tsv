@@ -1,0 +1,3 @@
+keep_receiver.cfg	13	Temporal property StopsJoin was violated.
+queue_reach.cfg	12	Invariant NoFullQueueWitness is violated.
+skip_wake.cfg	13	Temporal property StopsJoin was violated.

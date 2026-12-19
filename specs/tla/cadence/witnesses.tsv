@@ -1,0 +1,4 @@
+Scheduler.no-stop-check.expect-violation.cfg	12	Invariant NoRunAfterStop is violated.
+Scheduler.uninterruptible-sleep.expect-violation.cfg	11	Deadlock reached.
+Shutdown.classify-incomplete.expect-violation.cfg	12	Invariant DrainIncompleteInterrupted is violated.
+Shutdown.no-admit-check.expect-violation.cfg	12	Invariant NoWorkAfterStop is violated.

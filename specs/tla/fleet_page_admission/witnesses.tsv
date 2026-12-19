@@ -1,0 +1,2 @@
+SharedPageAdmission.cancel-fanout.expect-violation.cfg	12	Invariant CancellationIsAccountLocal is violated.
+SharedPageAdmission.shared-cap.expect-violation.cfg	12	Invariant SharedCapacityBound is violated.

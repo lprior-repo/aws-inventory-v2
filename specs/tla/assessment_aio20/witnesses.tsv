@@ -1,0 +1,16 @@
+AssessmentAio20.account-mismatch.expect-violation.cfg	12	Invariant NotReachedAccountMismatch is violated.
+AssessmentAio20.code-mismatch.expect-violation.cfg	12	Invariant NotReachedCodeMismatch is violated.
+AssessmentAio20.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAio20.failure-recovery.expect-violation.cfg	12	Invariant NotReachedFailureRecovery is violated.
+AssessmentAio20.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAio20.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAio20.incomplete-recovery.expect-violation.cfg	12	Invariant NotReachedIncompleteRecovery is violated.
+AssessmentAio20.missing-usage.expect-violation.cfg	12	Invariant NotReachedMissingUsage is violated.
+AssessmentAio20.period-mismatch.expect-violation.cfg	12	Invariant NotReachedPeriodMismatch is violated.
+AssessmentAio20.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAio20.region-mismatch.expect-violation.cfg	12	Invariant NotReachedRegionMismatch is violated.
+AssessmentAio20.service-mismatch.expect-violation.cfg	12	Invariant NotReachedServiceMismatch is violated.
+AssessmentAio20.ties.expect-violation.cfg	12	Invariant NotReachedStableTie is violated.
+AssessmentAio20.unit-mismatch.expect-violation.cfg	12	Invariant NotReachedUnitMismatch is violated.
+AssessmentAio20.unsorted-unknown.expect-violation.cfg	12	Invariant NotReachedUnknownUnsorted is violated.
+AssessmentAio20.unsorted.expect-violation.cfg	12	Invariant NotReachedUnsorted is violated.

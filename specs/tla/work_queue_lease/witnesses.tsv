@@ -1,0 +1,4 @@
+WorkQueueLease.strict-expiry.expect-violation.cfg	12	Invariant ClaimSetExact is violated.
+WorkQueueLease_historical_replacement.cfg	13	Action property ServerLiveLeaseNotReplaced is violated.
+WorkQueueLease_historical_resume.cfg	13	Action property ServerLiveLeaseNotResumed is violated.
+WorkQueueLease_skew.cfg	12	Invariant NoTwoBelievedLiveLeases is violated.

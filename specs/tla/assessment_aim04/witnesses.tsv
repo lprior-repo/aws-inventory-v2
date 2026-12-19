@@ -1,0 +1,9 @@
+ApplicationGrouping.adverse-recovery.expect-violation.cfg	12	Invariant NotReachedAdverseRecovery is violated.
+ApplicationGrouping.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+ApplicationGrouping.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+ApplicationGrouping.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+ApplicationGrouping.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+ApplicationGrouping.scope-failure.expect-violation.cfg	12	Invariant NotReachedScopeFailure is violated.
+ApplicationGrouping.source-error.expect-violation.cfg	12	Invariant NotReachedSourceError is violated.
+ApplicationGrouping.tags.expect-violation.cfg	12	Invariant NotReachedTagFailure is violated.
+ApplicationGrouping.unmapped-recovery.expect-violation.cfg	12	Invariant NotReachedUnmappedRecovery is violated.

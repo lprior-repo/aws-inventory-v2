@@ -1,0 +1,3 @@
+no_cleanup_guarantee.cfg	13	Temporal property ConfirmedCleanupEventually was violated.
+no_retry_reachable.cfg	12	Invariant RetryReachability is violated.
+no_rollback.cfg	12	Invariant SuccessRequiresRollbackAndClose is violated.

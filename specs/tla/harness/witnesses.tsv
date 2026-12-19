@@ -1,0 +1,6 @@
+FixtureDatabase.forceprune.expect-violation.cfg	12	Invariant NoPruneKillsConnected is violated.
+ProxyLifecycle.biased.expect-violation.cfg	12	Invariant NoLateSpawn is violated.
+ProxyLifecycle.noabort.expect-violation.cfg	11	Deadlock reached.
+Publication.linkbeforesync.expect-violation.cfg	12	Invariant NoTornName is violated.
+Publication.nolock.expect-violation.cfg	12	Invariant MutualExclusion is violated.
+Publication.overwrite.expect-violation.cfg	13	Action property ReceiptStable is violated.

@@ -1,0 +1,13 @@
+AssessmentAir11.absent-after-success.expect-violation.cfg	12	Invariant NotReachedAbsentAfterSuccess is violated.
+AssessmentAir11.absent-complete-state-without-time.expect-violation.cfg	12	Invariant NotReachedAbsentCompleteStateWithoutTime is violated.
+AssessmentAir11.absent.expect-violation.cfg	12	Invariant NotReachedAbsentObservation is violated.
+AssessmentAir11.edge-complete-time-absence.expect-violation.cfg	12	Invariant NotReachedCompleteStateWithoutTime is violated.
+AssessmentAir11.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAir11.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentAir11.foreign-source.expect-violation.cfg	12	Invariant NotReachedForeignSourceRejected is violated.
+AssessmentAir11.foreign.expect-violation.cfg	12	Invariant NotReachedForeignIdentityRejected is violated.
+AssessmentAir11.future-source.expect-violation.cfg	12	Invariant NotReachedFutureSourceRejected is violated.
+AssessmentAir11.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAir11.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAir11.unknown-at-source-time.expect-violation.cfg	12	Invariant NotReachedUnknownObservationAtSourceTime is violated.
+AssessmentAir11.unknown.expect-violation.cfg	12	Invariant NotReachedUnknownObservation is violated.

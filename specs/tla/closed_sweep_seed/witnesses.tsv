@@ -1,0 +1,6 @@
+NoExclusionOnlyClosure.cfg	12	Invariant NoExclusionOnlyClosure is violated.
+NoMixedRejectionReceipt.cfg	12	Invariant NoMixedRejectionReceipt is violated.
+NoOrdinaryClosure.cfg	12	Invariant NoOrdinaryClosure is violated.
+NoReplayReceipt.cfg	12	Invariant NoReplayReceipt is violated.
+PartialApply.cfg	12	Invariant CompletedQueueFrozen is violated.
+Reopen.cfg	12	Invariant CompletedQueueFrozen is violated.

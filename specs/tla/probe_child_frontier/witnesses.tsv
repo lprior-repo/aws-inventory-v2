@@ -1,0 +1,4 @@
+depth_examination.cfg	12	Invariant DeadBudgetExaminationUnreachable is violated.
+hard_ancestor_skip.cfg	12	Invariant HardAncestorSkipUnreachable is violated.
+premature_loop.cfg	12	Invariant NoUnexaminedLiveFrontier is violated.
+short_loop.cfg	12	Invariant NoUnexaminedLiveFrontier is violated.

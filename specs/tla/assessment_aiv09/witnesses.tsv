@@ -1,0 +1,12 @@
+DataTopology.access.expect-violation.cfg	12	Invariant NotReachedAccess is violated.
+DataTopology.ambiguous.expect-violation.cfg	12	Invariant NotReachedAmbiguous is violated.
+DataTopology.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+DataTopology.edge.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+DataTopology.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+DataTopology.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+DataTopology.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+DataTopology.recovery.expect-violation.cfg	12	Invariant NotReachedRecoverySequence is violated.
+DataTopology.rejected-after-valid.expect-violation.cfg	12	Invariant NotReachedRejectedAfterValid is violated.
+DataTopology.unsupported.expect-violation.cfg	12	Invariant NotReachedUnsupported is violated.
+DataTopology.unverified.expect-violation.cfg	12	Invariant NotReachedUnverified is violated.
+DataTopology.verified-no-edge.expect-violation.cfg	12	Invariant NotReachedVerifiedNoEdge is violated.

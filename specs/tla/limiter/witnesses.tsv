@@ -1,0 +1,2 @@
+Adaptive.BeforeCas_Store.cfg	12	Invariant CutMonotone is violated.
+Adaptive.BeforeCas_Update.cfg	12	Invariant StaleTagFenced is violated.

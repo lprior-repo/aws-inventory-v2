@@ -1,0 +1,2 @@
+HarnessPostgresOwner_cleanup_negative.cfg	12	Invariant CleanupFailureRecorded is violated.
+HarnessPostgresOwner_removal_reachable.cfg	12	Invariant NoSuccessfulRemoval is violated.
