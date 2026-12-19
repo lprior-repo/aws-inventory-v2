@@ -145,7 +145,10 @@ impl<'a> TagHistory<'a> {
                 TagObservation::dedicated(self.resource.clone(), self.coverage, tags)
             }
         };
-        outcome.map_err(|_| TagCodecError::InvalidTag)
+        outcome
+            .map_err(|_| TagCodecError::InvalidTag)?
+            .with_observed_at_ms(self.observed_at_ms)
+            .map_err(|_| TagCodecError::InvalidTimestamps)
     }
 
     pub fn encode<W: Write>(&self, encoder: &mut Encoder<W>) -> Result<(), TagCodecError> {

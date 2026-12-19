@@ -9,7 +9,6 @@ use decision::{
     AdmittedBytes, ValidatedBytes, admit_baseline, admit_replacement, admitted_identity, advance,
     planned_bytes,
 };
-use inventory_core::inventory::{AccountId, OperationId, ResourceId, ServiceId};
 use inventory_fleet_core::Partition;
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -460,134 +459,16 @@ pub(super) fn validate_typed_section(
 pub(super) fn validate_sweep(
     section: VerifiedSection<'_>,
     partition: Partition,
-) -> Result<i64, FrameValidationError> {
-    use super::s02::{
-        MAX_SWEEP_ACCOUNTS, MAX_SWEEP_CODEC_BYTES, MAX_SWEEP_COVERAGE, MAX_SWEEP_OPERATIONS,
-        MAX_SWEEP_REGIONS, MAX_SWEEP_SERVICES,
-    };
-    let invalid = |_| FrameValidationError::InvalidPayload;
-    let partition_code = match partition {
-        Partition::Aws => 0,
-        Partition::AwsCn => 1,
-        Partition::AwsUsGov => 2,
-    };
-    let mut decoder = minicbor::Decoder::new(section.bytes);
-    if section.bytes.len() > MAX_SWEEP_CODEC_BYTES
-        || decoder.array().map_err(invalid)? != Some(12)
-        || decoder.u32().map_err(invalid)? != 1
-        || decoder.u8().map_err(invalid)? != partition_code
-    {
+) -> Result<super::s02::SweepSnapshot, FrameValidationError> {
+    let snapshot = super::s02::SweepSnapshot::decode(section.bytes)
+        .map_err(|_| FrameValidationError::InvalidPayload)?;
+    if snapshot.identity().partition() != partition {
         return Err(FrameValidationError::InvalidPayload);
     }
-    let axes = [
-        sweep_axis(&mut decoder, MAX_SWEEP_ACCOUNTS, AccountId::is_valid)?,
-        sweep_axis(&mut decoder, MAX_SWEEP_REGIONS, |region| {
-            partition::validate_region(partition, region).is_ok()
-        })?,
-        sweep_axis(&mut decoder, MAX_SWEEP_SERVICES, ServiceId::is_valid)?,
-        sweep_axis(&mut decoder, MAX_SWEEP_OPERATIONS, OperationId::is_valid)?,
-    ];
-    let mode = decoder.u8().map_err(invalid)?;
-    let start = decoder.i64().map_err(invalid)?;
-    let end = decoder.i64().map_err(invalid)?;
-    let completion = decoder.u8().map_err(invalid)?;
-    if mode > 1
-        || start < 0
-        || end < start
-        || completion > 1
-        || !ResourceId::is_valid(decoder.str().map_err(invalid)?)
-    {
-        return Err(FrameValidationError::InvalidPayload);
+    if usize::try_from(section.frame.count) != Ok(snapshot.coverage().len()) {
+        return Err(FrameValidationError::InvalidCount);
     }
-    let count = sweep_count(&mut decoder, MAX_SWEEP_COVERAGE)?;
-    validate_sweep_coverage(&mut decoder, &axes, count, completion == 0)?;
-    if decoder.position() != section.bytes.len() {
-        return Err(FrameValidationError::InvalidPayload);
-    }
-    validate_frame_count(section, count)?;
-    Ok(end)
-}
-
-fn sweep_count(
-    decoder: &mut minicbor::Decoder<'_>,
-    maximum: usize,
-) -> Result<usize, FrameValidationError> {
-    let count = decoder
-        .array()
-        .map_err(|_| FrameValidationError::InvalidPayload)?
-        .and_then(|count| usize::try_from(count).ok())
-        .ok_or(FrameValidationError::InvalidPayload)?;
-    if count > maximum || count > decoder.input().len().saturating_sub(decoder.position()) {
-        return Err(FrameValidationError::InvalidPayload);
-    }
-    Ok(count)
-}
-
-fn sweep_axis<'a>(
-    decoder: &mut minicbor::Decoder<'a>,
-    maximum: usize,
-    valid: impl Fn(&str) -> bool,
-) -> Result<Vec<&'a str>, FrameValidationError> {
-    let count = sweep_count(decoder, maximum)?;
-    if count == 0 {
-        return Err(FrameValidationError::InvalidPayload);
-    }
-    let mut values = Vec::new();
-    values
-        .try_reserve_exact(count)
-        .map_err(|_| FrameValidationError::SizeLimit)?;
-    for _ in 0..count {
-        let value = decoder
-            .str()
-            .map_err(|_| FrameValidationError::InvalidPayload)?;
-        if !valid(value) || values.last().is_some_and(|&previous| previous >= value) {
-            return Err(FrameValidationError::InvalidPayload);
-        }
-        values.push(value);
-    }
-    Ok(values)
-}
-
-fn validate_sweep_coverage(
-    decoder: &mut minicbor::Decoder<'_>,
-    axes: &[Vec<&str>; 4],
-    count: usize,
-    complete: bool,
-) -> Result<(), FrameValidationError> {
-    let invalid = |_| FrameValidationError::InvalidPayload;
-    if complete
-        && axes
-            .iter()
-            .try_fold(1_usize, |size, axis| size.checked_mul(axis.len()))
-            != Some(count)
-    {
-        return Err(FrameValidationError::InvalidPayload);
-    }
-    let mut previous = None;
-    for _ in 0..count {
-        if decoder.array().map_err(invalid)? != Some(5) {
-            return Err(FrameValidationError::InvalidPayload);
-        }
-        let key = [
-            decoder.str().map_err(invalid)?,
-            decoder.str().map_err(invalid)?,
-            decoder.str().map_err(invalid)?,
-            decoder.str().map_err(invalid)?,
-        ];
-        let outcome = decoder.u8().map_err(invalid)?;
-        if outcome > 5
-            || (complete && outcome != 0)
-            || previous.is_some_and(|previous| previous >= key)
-            || axes
-                .iter()
-                .zip(key)
-                .any(|(axis, value)| axis.binary_search(&value).is_err())
-        {
-            return Err(FrameValidationError::InvalidPayload);
-        }
-        previous = Some(key);
-    }
-    Ok(())
+    Ok(snapshot)
 }
 
 pub(super) fn validate_identity(

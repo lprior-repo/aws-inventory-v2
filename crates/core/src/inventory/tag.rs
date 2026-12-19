@@ -1,4 +1,4 @@
-use super::{InventoryError, ResourceKey};
+use super::{InventoryError, ResourceId, ResourceKey};
 
 pub const MAX_RESOURCE_TAGS: usize = 100;
 pub const MAX_TAG_KEY_CHARS: usize = 128;
@@ -86,6 +86,7 @@ pub struct TagObservation {
     tags: Vec<Tag>,
     source: TagSource,
     observed_at_ms: Option<i64>,
+    observed_sweep: Option<ResourceId>,
 }
 
 impl TagObservation {
@@ -129,6 +130,7 @@ impl TagObservation {
             tags,
             source,
             observed_at_ms: None,
+            observed_sweep: None,
         })
     }
 
@@ -158,5 +160,40 @@ impl TagObservation {
 
     pub fn observed_at_ms(&self) -> Option<i64> {
         self.observed_at_ms
+    }
+
+    pub fn with_observed_sweep(mut self, sweep: ResourceId) -> Self {
+        self.observed_sweep = Some(sweep);
+        self
+    }
+
+    pub fn observed_sweep(&self) -> Option<&ResourceId> {
+        self.observed_sweep.as_ref()
+    }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key() -> Result<ResourceKey, InventoryError> {
+        Ok(ResourceKey {
+            account: super::super::AccountId::parse("123456789012")?,
+            region: super::super::Region::parse("us-east-1")?,
+            kind: super::super::Kind::parse("AWS::Example::Instance")?,
+            id: super::super::ResourceId::parse("i-123")?,
+        })
+    }
+
+    #[test]
+    fn observed_event_time_is_validated_and_survives_cloning() -> Result<(), InventoryError> {
+        let observation = TagObservation::new(key()?, TagCoverage::Complete, Vec::new())?;
+        assert_eq!(observation.observed_at_ms(), None);
+        assert!(matches!(observation.clone().with_observed_at_ms(-1), Err(InventoryError::Time)));
+        let observed = observation.with_observed_at_ms(99)?;
+        assert_eq!(observed.observed_at_ms(), Some(99));
+        assert_eq!(observed.clone().observed_at_ms(), Some(99));
+        Ok(())
     }
 }

@@ -9,7 +9,20 @@ const DRAIN_INDEX_NAME: &str = "inventory.projection_drain_order";
 const TAG_SOURCE_COLUMNS: &str = "ALTER TABLE inventory.tag_observations \
      ADD COLUMN IF NOT EXISTS dedicated_sweep text NOT NULL DEFAULT '', \
      ADD COLUMN IF NOT EXISTS dedicated_coverage text NOT NULL DEFAULT '' \
-     CHECK(dedicated_coverage IN('','complete','partial','failed','unobserved'))";
+     CHECK(dedicated_coverage IN('','complete','partial','failed','unobserved')), \
+     ADD COLUMN IF NOT EXISTS dedicated_scope bytea, \
+     ADD COLUMN IF NOT EXISTS observation_scope bytea, \
+     ADD COLUMN IF NOT EXISTS observation_sweep text NOT NULL DEFAULT '', \
+     ADD COLUMN IF NOT EXISTS inline_sweep text NOT NULL DEFAULT '', \
+     ADD COLUMN IF NOT EXISTS selected_source text NOT NULL DEFAULT '' \
+     CHECK(selected_source IN('','inline','dedicated')), \
+     ADD COLUMN IF NOT EXISTS selected_observed_at bigint, \
+     ADD COLUMN IF NOT EXISTS selected_sweep text NOT NULL DEFAULT '', \
+     ADD COLUMN IF NOT EXISTS payload_source text NOT NULL DEFAULT '' \
+     CHECK(payload_source IN('','inline','dedicated')), \
+     ADD COLUMN IF NOT EXISTS payload_sweep text NOT NULL DEFAULT '', \
+     ADD COLUMN IF NOT EXISTS dedicated_observed_at bigint CHECK(dedicated_observed_at>=0), \
+     ADD COLUMN IF NOT EXISTS dedicated_last_complete_at bigint CHECK(dedicated_last_complete_at>=0)";
 const MISS_AUTHORITY_COLUMNS: &str = "ALTER TABLE inventory.resource_scopes \
      ADD COLUMN IF NOT EXISTS work_scope_key bytea, \
      ADD COLUMN IF NOT EXISTS authority_fingerprint bytea CHECK(authority_fingerprint IS NULL OR octet_length(authority_fingerprint)=32), \
@@ -75,8 +88,32 @@ const READY: &str = "SELECT \
     WHERE c.relnamespace='inventory'::regnamespace \
     AND c.relname IN(SELECT table_name FROM inventory.kinds) \
     AND a.attname='nested' AND NOT a.attisdropped)) AS legacy_ready, \
-    EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
-    AND a.attname='dedicated_coverage' AND NOT a.attisdropped) AS tag_source_ready, \
+    (EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='dedicated_coverage' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='dedicated_sweep' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='inline_sweep' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='selected_source' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='selected_observed_at' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='selected_sweep' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='payload_source' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='payload_sweep' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='dedicated_scope' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='observation_scope' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='observation_sweep' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='dedicated_observed_at' AND NOT a.attisdropped) \
+    AND EXISTS(SELECT 1 FROM pg_attribute a WHERE a.attrelid=to_regclass('inventory.tag_observations') \
+    AND a.attname='dedicated_last_complete_at' AND NOT a.attisdropped)) AS tag_source_ready, \
     (to_regclass('inventory.work_queue_pending_dispersed') IS NOT NULL \
      AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('inventory.work_queue') \
                 AND attname='early_start' AND NOT attisdropped)), \
