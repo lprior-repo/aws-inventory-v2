@@ -1,35 +1,35 @@
 use super::{
     DRAIN_TIMEOUT, MAX_CONNECTIONS, MAX_OWNER_EVENTS, ProxyError,
     lifecycle::{Command, Control, DrainReport},
+    net::Network,
     session::{Context, Outcome},
 };
 use std::{net::SocketAddr, sync::Arc};
 use tokio::{
-    net::{TcpListener, TcpStream},
     sync::{OwnedSemaphorePermit, Semaphore, mpsc},
     task::{JoinError, JoinSet},
     time::Instant,
 };
 
 type Joined = Result<Outcome, JoinError>;
-type Admitted = Result<(TcpStream, OwnedSemaphorePermit), ProxyError>;
-enum Event {
+type Admitted<S> = Result<(S, OwnedSemaphorePermit), ProxyError>;
+enum Event<S> {
     Cancel,
     Command(Option<Command>),
     Joined(Option<Joined>),
-    Accepted(Admitted),
+    Accepted(Admitted<S>),
     Resume,
 }
 enum ResumePolicy {
     Manual,
     Until(Instant),
 }
-enum ListenerState {
-    Accepting(TcpListener),
+enum ListenerState<L> {
+    Accepting(L),
     Refusing(ResumePolicy),
 }
-struct Owner {
-    intake: ListenerState,
+struct Owner<N: Network> {
+    intake: ListenerState<N::Listener>,
     address: SocketAddr,
     commands: mpsc::Receiver<Command>,
     context: Context,
@@ -38,14 +38,14 @@ struct Owner {
     report: DrainReport,
 }
 
-pub(crate) async fn run(
-    listener: TcpListener,
+pub(crate) async fn run<N: Network>(
+    listener: N::Listener,
     commands: mpsc::Receiver<Command>,
     context: Context,
     permits: Arc<Semaphore>,
 ) -> Result<DrainReport, ProxyError> {
-    let address = listener.local_addr()?;
-    let mut owner = Owner {
+    let address = N::local_addr(&listener)?;
+    let mut owner = Owner::<N> {
         intake: ListenerState::Accepting(listener),
         address,
         commands,
@@ -59,7 +59,7 @@ pub(crate) async fn run(
     result?;
     Ok(owner.report)
 }
-impl Owner {
+impl<N: Network> Owner<N> {
     async fn stop(&mut self) {
         self.intake = ListenerState::Refusing(ResumePolicy::Manual);
         self.context.cancel.cancel();
@@ -88,25 +88,25 @@ impl Owner {
         }
         Err(ProxyError::Limit("owner event count"))
     }
-    async fn event(&mut self) -> Event {
+    async fn event(&mut self) -> Event<N::Stream> {
         tokio::select! {
             biased;
             () = self.context.cancel.cancelled() => Event::Cancel,
             result = self.tasks.join_next(), if !self.tasks.is_empty() => Event::Joined(result),
             command = self.commands.recv() => Event::Command(command),
             () = resume_timer(&self.intake) => Event::Resume,
-            result = admit(&self.intake, &self.permits), if self.tasks.len() < MAX_CONNECTIONS
+            result = admit::<N>(&self.intake, &self.permits), if self.tasks.len() < MAX_CONNECTIONS
                 => Event::Accepted(result),
         }
     }
-    fn spawn(&mut self, admitted: (TcpStream, OwnedSemaphorePermit)) -> Result<(), ProxyError> {
+    fn spawn(&mut self, admitted: (N::Stream, OwnedSemaphorePermit)) -> Result<(), ProxyError> {
         let (socket, permit) = admitted;
         self.context.state.accepted()?;
         self.report.accepted = self.report.accepted.saturating_add(1);
         let context = self.context.clone();
         drop(self.tasks.spawn(async move {
             let _permit = permit;
-            super::session::run(socket, context).await
+            super::session::run::<N>(socket, context).await
         }));
         Ok(())
     }
@@ -135,7 +135,7 @@ impl Owner {
     }
     async fn rebind(&mut self) -> Result<(), ProxyError> {
         if matches!(self.intake, ListenerState::Refusing(_)) {
-            let listener = TcpListener::bind(self.address).await?;
+            let listener = N::bind(self.address).await?;
             self.intake = ListenerState::Accepting(listener);
         }
         Ok(())
@@ -150,8 +150,8 @@ impl Owner {
     }
 }
 
-fn pause_after_resume_failure(
-    intake: &mut ListenerState,
+fn pause_after_resume_failure<L>(
+    intake: &mut ListenerState<L>,
     report: &mut DrainReport,
     error: ProxyError,
 ) {
@@ -159,7 +159,10 @@ fn pause_after_resume_failure(
     report.last_error = Some(error);
 }
 
-async fn admit(intake: &ListenerState, permits: &Arc<Semaphore>) -> Admitted {
+async fn admit<N: Network>(
+    intake: &ListenerState<N::Listener>,
+    permits: &Arc<Semaphore>,
+) -> Admitted<N::Stream> {
     let ListenerState::Accepting(listener) = intake else {
         return std::future::pending().await;
     };
@@ -168,10 +171,10 @@ async fn admit(intake: &ListenerState, permits: &Arc<Semaphore>) -> Admitted {
         .acquire_owned()
         .await
         .map_err(|_| ProxyError::Stopped)?;
-    let (socket, _) = listener.accept().await?;
+    let socket = N::accept(listener).await?;
     Ok((socket, permit))
 }
-async fn resume_timer(intake: &ListenerState) {
+async fn resume_timer<L>(intake: &ListenerState<L>) {
     match intake {
         ListenerState::Refusing(ResumePolicy::Until(at)) => tokio::time::sleep_until(*at).await,
         ListenerState::Accepting(_) | ListenerState::Refusing(ResumePolicy::Manual) => {
@@ -201,7 +204,8 @@ mod tests {
 
     #[test]
     fn timed_resume_failure_disarms_the_timer_and_preserves_the_error() {
-        let mut intake = ListenerState::Refusing(ResumePolicy::Until(Instant::now()));
+        let mut intake: ListenerState<()> =
+            ListenerState::Refusing(ResumePolicy::Until(Instant::now()));
         let mut report = DrainReport::default();
         let error = std::io::Error::other("injected listener failure").into();
 

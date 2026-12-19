@@ -14,6 +14,8 @@ mod options;
 pub mod protocol;
 mod report;
 mod server;
+#[cfg(test)]
+mod sim_tests;
 #[cfg(unix)]
 mod socket;
 mod store;

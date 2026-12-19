@@ -1,3 +1,4 @@
+mod clock;
 mod types;
 
 pub use types::{
@@ -9,11 +10,11 @@ use std::str::FromStr;
 
 use inventory_core::inventory::ResourceKey;
 use sqlx::postgres::PgConnectOptions;
-use tokio::time::{Instant, timeout_at};
 
 use crate::error::StoreError;
 use crate::model::StoredResource;
 use crate::pg;
+use clock::SnapshotClock;
 
 #[derive(Debug, thiserror::Error)]
 pub enum NativeReadError {
@@ -52,7 +53,7 @@ pub struct NativeReader {
 
 pub struct NativeSnapshot {
     inner: Option<pg::Snapshot>,
-    deadline: Instant,
+    clock: SnapshotClock,
     contract: NativeReadContract,
 }
 
@@ -78,18 +79,15 @@ impl NativeReader {
     }
 
     pub async fn snapshot(&self) -> Result<NativeSnapshot, NativeReadError> {
-        let deadline = Instant::now()
-            .checked_add(self.options.max_snapshot_age)
-            .ok_or(NativeReadError::Options)?;
-        let (inner, mut contract) =
-            timeout_at(deadline, self.database.native_snapshot(self.options))
-                .await
-                .map_err(|_| NativeReadError::SnapshotExpired)??;
+        let clock = SnapshotClock::start(self.options.max_snapshot_age)?;
+        let (inner, mut contract) = clock
+            .bound(self.database.native_snapshot(self.options))
+            .await??;
         contract.endpoint_host.clone_from(&self.endpoint_host);
         contract.endpoint_port = self.endpoint_port;
         Ok(NativeSnapshot {
             inner: Some(inner),
-            deadline,
+            clock,
             contract,
         })
     }
@@ -102,13 +100,14 @@ impl NativeReader {
         crate::model::validate_page_limit(limit)?;
         let mut native = self.snapshot().await?;
         let mut snapshot = native.take()?;
-        timeout_at(native.deadline, async {
-            let report = snapshot.scope_freshness(now_ms, limit).await?;
-            snapshot.finish().await?;
-            Ok(report)
-        })
-        .await
-        .map_err(|_| NativeReadError::SnapshotExpired)?
+        native
+            .clock
+            .bound(async {
+                let report = snapshot.scope_freshness(now_ms, limit).await?;
+                snapshot.finish().await?;
+                Ok(report)
+            })
+            .await?
     }
 
     pub(crate) async fn scope_coverage(
@@ -119,15 +118,16 @@ impl NativeReader {
         crate::model::validate_page_limit(limit)?;
         let mut native = self.snapshot().await?;
         let mut snapshot = native.take()?;
-        timeout_at(native.deadline, async {
-            let report = snapshot
-                .scope_coverage(now_ms, limit, &Default::default())
-                .await?;
-            snapshot.finish().await?;
-            Ok(report)
-        })
-        .await
-        .map_err(|_| NativeReadError::SnapshotExpired)?
+        native
+            .clock
+            .bound(async {
+                let report = snapshot
+                    .scope_coverage(now_ms, limit, &Default::default())
+                    .await?;
+                snapshot.finish().await?;
+                Ok(report)
+            })
+            .await?
     }
 
     pub async fn close(&self) {
@@ -145,9 +145,10 @@ impl NativeSnapshot {
         scope: &inventory_core::inventory::ScopeKey,
     ) -> Result<Option<pg::LatestScopeObservation>, NativeReadError> {
         let mut snapshot = self.take()?;
-        let result = timeout_at(self.deadline, snapshot.latest_scope_observation(scope))
-            .await
-            .map_err(|_| NativeReadError::SnapshotExpired)?;
+        let result = self
+            .clock
+            .bound(snapshot.latest_scope_observation(scope))
+            .await?;
         self.finish_read(snapshot, result.map_err(NativeReadError::from))
     }
 
@@ -163,9 +164,10 @@ impl NativeSnapshot {
             return Err(NativeReadError::Filter);
         }
         let mut snapshot = self.take()?;
-        let result = timeout_at(self.deadline, snapshot.native_page(filter, after, budget))
-            .await
-            .map_err(|_| NativeReadError::SnapshotExpired)?;
+        let result = self
+            .clock
+            .bound(snapshot.native_page(filter, after, budget))
+            .await?;
         self.finish_read(snapshot, result)
     }
 
@@ -183,21 +185,17 @@ impl NativeSnapshot {
             return Ok(None);
         }
         let mut snapshot = self.take()?;
-        let result = timeout_at(
-            self.deadline,
-            snapshot.native_detail(filter, key, max_bytes),
-        )
-        .await
-        .map_err(|_| NativeReadError::SnapshotExpired)??;
+        let result = self
+            .clock
+            .bound(snapshot.native_detail(filter, key, max_bytes))
+            .await??;
         self.inner = Some(snapshot);
         Ok(result)
     }
 
     pub async fn finish(mut self) -> Result<(), NativeReadError> {
         let snapshot = self.take()?;
-        timeout_at(self.deadline, snapshot.finish())
-            .await
-            .map_err(|_| NativeReadError::SnapshotExpired)??;
+        self.clock.bound(snapshot.finish()).await??;
         Ok(())
     }
 
@@ -218,12 +216,10 @@ impl NativeSnapshot {
             return Err(NativeReadError::ResourceBudget);
         }
         let mut snapshot = self.take()?;
-        let result = timeout_at(
-            self.deadline,
-            snapshot.native_details(filter, keys, max_resource_bytes, max_page_bytes),
-        )
-        .await
-        .map_err(|_| NativeReadError::SnapshotExpired)?;
+        let result = self
+            .clock
+            .bound(snapshot.native_details(filter, keys, max_resource_bytes, max_page_bytes))
+            .await?;
         self.finish_read(snapshot, result)
     }
 
@@ -239,7 +235,7 @@ impl NativeSnapshot {
     }
 
     fn take(&mut self) -> Result<pg::Snapshot, NativeReadError> {
-        if Instant::now() >= self.deadline {
+        if self.clock.expired() {
             self.inner.take();
             return Err(NativeReadError::SnapshotExpired);
         }

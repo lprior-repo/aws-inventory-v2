@@ -1,5 +1,6 @@
 use crate::WriterOptions;
 
+mod admission_clock;
 mod backend;
 mod capacity;
 mod chain_lane;

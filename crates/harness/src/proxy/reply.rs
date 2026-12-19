@@ -4,13 +4,10 @@ use super::{
     protocol::{BodyPolicy, Connection},
     response,
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt, BufReader},
-    net::TcpStream,
-};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
-pub(crate) async fn canned(
-    client: &mut BufReader<TcpStream>,
+pub(crate) async fn canned<S: AsyncRead + AsyncWrite + Unpin>(
+    client: &mut BufReader<S>,
     context: &Context,
     response: &response::Response,
     request: &http::Request,
@@ -25,8 +22,8 @@ pub(crate) async fn canned(
     context.state.response_written()
 }
 
-pub(crate) async fn forward(
-    client: &mut BufReader<TcpStream>,
+pub(crate) async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
+    client: &mut BufReader<S>,
     context: &Context,
     response: &response::Response,
     decision: Decision,
@@ -46,8 +43,8 @@ pub(crate) async fn forward(
     })
 }
 
-pub(crate) async fn reject(
-    client: &mut BufReader<TcpStream>,
+pub(crate) async fn reject<S: AsyncRead + AsyncWrite + Unpin>(
+    client: &mut BufReader<S>,
     context: &Context,
     failure: http::RequestError,
 ) -> Result<(), ProxyError> {
@@ -62,8 +59,8 @@ pub(crate) async fn reject(
     Err(failure.error)
 }
 
-pub(crate) async fn bad_gateway(
-    client: &mut BufReader<TcpStream>,
+pub(crate) async fn bad_gateway<S: AsyncRead + AsyncWrite + Unpin>(
+    client: &mut BufReader<S>,
     context: &Context,
     decision: Decision,
 ) -> Result<Connection, ProxyError> {
@@ -74,8 +71,8 @@ pub(crate) async fn bad_gateway(
     Err(ProxyError::Framing)
 }
 
-async fn send_error(
-    client: &mut BufReader<TcpStream>,
+async fn send_error<S: AsyncRead + AsyncWrite + Unpin>(
+    client: &mut BufReader<S>,
     status: u16,
     code: &'static str,
 ) -> Result<(), ProxyError> {
@@ -83,7 +80,9 @@ async fn send_error(
     deadline(client.get_mut().shutdown()).await
 }
 
-async fn drain_rejected_peer(client: &mut BufReader<TcpStream>) -> Result<(), ProxyError> {
+async fn drain_rejected_peer<S: AsyncRead + Unpin>(
+    client: &mut BufReader<S>,
+) -> Result<(), ProxyError> {
     const BUFFER_BYTES: usize = 4_096;
     const MAX_READS: usize = (MAX_BODY_BYTES / BUFFER_BYTES)
         .saturating_add(super::MAX_HEAD_BYTES / BUFFER_BYTES)

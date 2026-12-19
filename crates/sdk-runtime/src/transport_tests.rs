@@ -950,6 +950,9 @@ fn valid_extra_ca_is_accepted_by_https_client_builder() -> TestResult {
 #[path = "transport_tests/h2_burst.rs"]
 mod h2_burst;
 
+#[path = "transport_tests/turmoil_sim.rs"]
+mod turmoil_sim;
+
 #[path = "transport_tests/reuse.rs"]
 mod reuse;
 

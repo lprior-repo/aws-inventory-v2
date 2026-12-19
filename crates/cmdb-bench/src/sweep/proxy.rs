@@ -1,5 +1,7 @@
 mod series;
 #[cfg(test)]
+mod sim_tests;
+#[cfg(test)]
 mod tests;
 mod transport;
 use super::{
@@ -59,7 +61,7 @@ impl Front {
         config.log_capacity = 1;
         let proxy = Proxy::start(config).await.map_err(text)?;
         let cancel = CancellationToken::new();
-        let listener = tokio::spawn(transport::serve(
+        let listener = tokio::spawn(transport::serve::<transport::Kernel>(
             listener,
             acceptor,
             proxy.address(),
