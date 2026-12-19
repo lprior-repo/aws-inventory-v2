@@ -9,7 +9,7 @@ use crate::finance::charge_category::ChargeCategory;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct LinkageIdentity<'a> {
     pub(super) payer_account: &'a str,
-    pub(super) usage_account: &'a str,
+    pub(super) usage_account: Option<&'a str>,
     pub(super) region: &'a str,
     pub(super) service: &'a str,
     pub(super) usage: &'a str,
@@ -24,7 +24,7 @@ verus! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(super) struct LinkageIdentity<'a> {
         pub(super) payer_account: &'a str,
-        pub(super) usage_account: &'a str,
+        pub(super) usage_account: Option<&'a str>,
         pub(super) region: &'a str,
         pub(super) service: &'a str,
         pub(super) usage: &'a str,
@@ -74,7 +74,7 @@ pub(super) fn linkage_matches<'source, 'target>(
     if !same_linkage_text(source.payer_account, target.payer_account) {
         return false;
     }
-    if !same_linkage_text(source.usage_account, target.usage_account) {
+    if source.usage_account.is_none() {
         return false;
     }
     if !same_linkage_text(source.region, target.region) {
@@ -326,7 +326,7 @@ mod kani_proofs {
         let capacity: i128 = kani::any();
         let source = LinkageIdentity {
             payer_account: "payer",
-            usage_account: "usage-account",
+            usage_account: Some("usage-account"),
             region: "region",
             service: "service",
             usage: "usage",

@@ -69,7 +69,7 @@ verus! {
     impl<'a> CurLine<'a> {
         pub closed spec fn resource_projection(&self) -> Option<&'a str> { self.0.resource_id }
         pub closed spec fn payer_projection(&self) -> &'a str { self.0.payer_account }
-        pub closed spec fn usage_account_projection(&self) -> &'a str { self.0.usage_account }
+        pub closed spec fn usage_account_projection(&self) -> Option<&'a str> { self.0.usage_account }
         pub closed spec fn region_projection(&self) -> &'a str { self.0.region }
         pub closed spec fn service_projection(&self) -> &'a str { self.0.service }
         pub closed spec fn usage_projection(&self) -> &'a str { self.0.usage }
@@ -96,7 +96,8 @@ verus! {
     }
 
     pub(crate) open spec fn valid_normalization(raw: &RawCurLine<'_>) -> bool {
-        valid_identity(raw.payer_account) && valid_identity(raw.usage_account)
+        valid_identity(raw.payer_account)
+            && (raw.usage_account.is_none() || valid_identity(raw.usage_account->Some_0))
             && valid_identity(raw.region) && valid_identity(raw.service) && valid_identity(raw.usage)
             && valid_period(raw.period)
             && (raw.resource_id.is_some() ==> valid_identity(raw.resource_id->Some_0))
@@ -125,7 +126,7 @@ verus! {
     spec fn identity_fault(raw: &RawCurLine<'_>) -> Option<CurParseError> {
         match identity_result(raw.payer_account, CurField::PayerAccount) {
             Err(error) => Some(error),
-            Ok(()) => match identity_result(raw.usage_account, CurField::UsageAccount) {
+            Ok(()) => match optional_identity_result(raw.usage_account, CurField::UsageAccount) {
                 Err(error) => Some(error),
                 Ok(()) => match identity_result(raw.region, CurField::Region) {
                     Err(error) => Some(error),
@@ -191,7 +192,7 @@ impl<'a> CurLine<'a> {
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == self.usage_account_projection(),))]
-    pub const fn usage_account(&self) -> &'a str {
+    pub const fn usage_account(&self) -> Option<&'a str> {
         self.0.usage_account
     }
 
@@ -274,6 +275,10 @@ impl<'a> BillingPeriod<'a> {
     pub const fn month(self) -> u8 {
         self.month
     }
+
+    pub const fn as_str(self) -> &'a str {
+        self.raw
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -293,7 +298,7 @@ impl<'a> BillingPeriod<'a> {
 ))]
 pub fn parse_cur_line<'a>(raw: &RawCurLine<'a>) -> Result<CurLine<'a>, CurParseError> {
     validate_identity(raw.payer_account, CurField::PayerAccount)?;
-    validate_identity(raw.usage_account, CurField::UsageAccount)?;
+    validate_optional_identity(raw.usage_account, CurField::UsageAccount)?;
     validate_identity(raw.region, CurField::Region)?;
     validate_identity(raw.service, CurField::Service)?;
     validate_identity(raw.usage, CurField::Usage)?;
@@ -349,17 +354,15 @@ pub fn sum_cur_amounts(rows: &[RawCurLine<'_>]) -> Result<Option<Money>, CurPars
     let mut total = parse_cur_line(first)?.amount();
     for row in rest {
         let amount = parse_cur_line(row)?.amount();
+        if first.usage_account != row.usage_account {
+            return Err(CurParseError::DimensionMismatch(CurField::UsageAccount));
+        }
         for (expected, actual, field) in [
             (first.period, row.period, CurField::Period),
             (
                 first.payer_account,
                 row.payer_account,
                 CurField::PayerAccount,
-            ),
-            (
-                first.usage_account,
-                row.usage_account,
-                CurField::UsageAccount,
             ),
             (first.region, row.region, CurField::Region),
             (first.service, row.service, CurField::Service),
@@ -456,7 +459,7 @@ mod kani_proofs {
     fn valid_raw<'a>(resource_id: Option<&'a str>) -> RawCurLine<'a> {
         RawCurLine {
             payer_account: "P",
-            usage_account: "U",
+            usage_account: Some("U"),
             region: "us-east-1",
             service: "EC2",
             usage: "BoxUsage",
@@ -475,7 +478,7 @@ mod kani_proofs {
         let euro = kani::any::<bool>();
         let raw = RawCurLine {
             payer_account: if kani::any() { "P" } else { "Q" },
-            usage_account: if kani::any() { "U" } else { "V" },
+            usage_account: Some(if kani::any() { "U" } else { "V" }),
             region: if kani::any() { "east" } else { "west" },
             service: if kani::any() { "EC2" } else { "S3" },
             usage: if kani::any() { "box" } else { "net" },
@@ -531,7 +534,7 @@ mod kani_proofs {
                 || kani::any::<bool>();
         let raw = RawCurLine {
             payer_account: or_empty(missing_payer, "P"),
-            usage_account: or_empty(missing_usage_account, "U"),
+            usage_account: Some(or_empty(missing_usage_account, "U")),
             region: or_empty(missing_region, "us-east-1"),
             service: or_empty(missing_service, "EC2"),
             usage: or_empty(missing_usage, "BoxUsage"),

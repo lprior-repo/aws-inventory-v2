@@ -471,8 +471,12 @@ fn valid_account_id(account: &str) -> bool {
 fn validate_normalized_accounts(line: &CurLine<'_>) -> Option<CurField> {
     if !valid_account_id(line.payer_account()) {
         Some(CurField::PayerAccount)
-    } else if !valid_account_id(line.usage_account()) {
-        Some(CurField::UsageAccount)
+    } else if let Some(usage) = line.usage_account() {
+        if valid_account_id(usage) {
+            None
+        } else {
+            Some(CurField::UsageAccount)
+        }
     } else {
         None
     }
@@ -805,7 +809,7 @@ mod tests {
         };
         let first = adapt_cur2_row(&row)?;
         assert_eq!(first.normalized().payer_account(), "123456789012");
-        assert_eq!(first.normalized().usage_account(), "012345678901");
+        assert_eq!(first.normalized().usage_account(), Some("012345678901"));
         for account in [
             "12345678901",
             "1234567890123",

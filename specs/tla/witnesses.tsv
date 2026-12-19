@@ -1374,6 +1374,10 @@ assessment_aibill/AssessmentAibill.happy.expect-violation.cfg	12	Invariant NotRe
 assessment_aibill/AssessmentAibill.independent-call.expect-violation.cfg	12	Invariant NotReachedIndependentCall is violated.
 assessment_aibill/AssessmentAibill.overflow.expect-violation.cfg	12	Invariant NotReachedOverflow is violated.
 assessment_aibill/AssessmentAibill.retry.expect-violation.cfg	12	Invariant NotReachedFreshRetryWitness is violated.
+assessment_aib13/AssessmentAib13.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aib13/AssessmentAib13.empty.expect-violation.cfg	12	Invariant NotReachedEmpty is violated.
+assessment_aib13/AssessmentAib13.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aib13/AssessmentAib13.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 assessment_aio01/AssessmentAio01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aio01/AssessmentAio01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aio01/AssessmentAio01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
@@ -2125,3 +2129,10 @@ assessment_aib04/AssessmentAib04.resource-identity-rejection.expect-violation.cf
 assessment_aiv19/AssessmentAiv19.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 assessment_aiv19/AssessmentAiv19.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 assessment_aiv19/AssessmentAiv19.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aibill/AssessmentAibill.duplicate-rejection.expect-violation.cfg	12	Invariant NotReachedDuplicateRejection is violated.
+assessment_aibill/AssessmentAibill.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+assessment_aibill/AssessmentAibill.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+assessment_aibill/AssessmentAibill.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+assessment_aibill/AssessmentAibill.independent-call.expect-violation.cfg	12	Invariant NotReachedIndependentCall is violated.
+assessment_aibill/AssessmentAibill.overflow.expect-violation.cfg	12	Invariant NotReachedOverflow is violated.
+assessment_aibill/AssessmentAibill.retry.expect-violation.cfg	12	Invariant NotReachedFreshRetryWitness is violated.

@@ -40,12 +40,12 @@ pub enum UnresolvedReason {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttributedContribution<'bill, 'line, 'data> {
-    contribution: &'bill BillContribution<'line>,
+    contribution: &'bill BillContribution<'bill, 'line>,
     attribution: Attribution<'data>,
 }
 
 impl<'bill, 'line, 'data> AttributedContribution<'bill, 'line, 'data> {
-    pub const fn contribution(&self) -> &'bill BillContribution<'line> {
+    pub const fn contribution(&self) -> &'bill BillContribution<'bill, 'line> {
         self.contribution
     }
 
@@ -80,7 +80,7 @@ impl<'bill, 'line, 'data> AttributedContribution<'bill, 'line, 'data> {
 
 #[derive(Debug)]
 pub struct AttributionReport<'bill, 'line, 'data> {
-    source_bill: &'bill BillReconciliation<'line>,
+    source_bill: &'bill BillReconciliation<'bill, 'line>,
     contributions: Vec<AttributedContribution<'bill, 'line, 'data>>,
     matched_count: usize,
     unresolved_count: usize,
@@ -88,7 +88,7 @@ pub struct AttributionReport<'bill, 'line, 'data> {
 }
 
 impl<'bill, 'line, 'data> AttributionReport<'bill, 'line, 'data> {
-    pub fn source_bill(&self) -> &'bill BillReconciliation<'line> {
+    pub fn source_bill(&self) -> &'bill BillReconciliation<'bill, 'line> {
         self.source_bill
     }
 
@@ -148,7 +148,7 @@ pub enum AttributionError {
 }
 
 pub fn attribute_reconciliation<'bill, 'line, 'data, 'scope>(
-    bill: &'bill BillReconciliation<'line>,
+    bill: &'bill BillReconciliation<'bill, 'line>,
     catalog: &RuntimeCatalog<'_>,
     graph: &CanonicalGraph<'data>,
     index: &NeighborhoodAssessmentIndex<'_, 'data, 'scope>,
@@ -180,7 +180,7 @@ pub fn attribute_reconciliation<'bill, 'line, 'data, 'scope>(
 }
 
 fn attribute_one<'data, 'scope>(
-    contribution: &BillContribution<'_>,
+    contribution: &BillContribution<'_, '_>,
     service_kinds: &HashMap<&str, ServiceKindMapping<'_>>,
     graph: &CanonicalGraph<'data>,
     index: &NeighborhoodAssessmentIndex<'_, 'data, 'scope>,

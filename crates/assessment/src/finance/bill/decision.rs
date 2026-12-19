@@ -29,6 +29,8 @@ pub fn checked_add(left: i128, right: i128) -> Option<i128> {
         == (if amount > 0 { charges as int + amount as int } else { charges as int }),
     result.is_some() ==> result->Some_0.1 as int
         == (if amount < 0 { credits as int + amount as int } else { credits as int }),
+    result.is_some() ==> result->Some_0.0 as int + result->Some_0.1 as int
+        == charges as int + credits as int + amount as int,
 ))]
 pub fn accumulate_signed(
     charges: i128,
@@ -44,11 +46,12 @@ pub fn accumulate_signed(
     }
 }
 
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(ordered_ids: &[(usize, &str)], index: usize) -> bool))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (index > 0 && index < ordered_ids.len()
-        && ordered_ids@[index as int - 1].1@ == ordered_ids@[index as int].1@),
+        && ordered_ids@[index as int - 1].1@ =~= ordered_ids@[index as int].1@),
 ))]
 pub fn adjacent_duplicate_id(ordered_ids: &[(usize, &str)], index: usize) -> bool {
     let Some(previous) = index.checked_sub(1) else {
@@ -60,4 +63,38 @@ pub fn adjacent_duplicate_id(ordered_ids: &[(usize, &str)], index: usize) -> boo
         return false;
     };
     previous_id == current_id
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(ordered_ids: &[(usize, &str)]) -> Option<&str>))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result.is_some() == exists|index: int|
+        1 <= index < ordered_ids@.len()
+            && ordered_ids@[index - 1].1@ =~= #[trigger] ordered_ids@[index].1@,
+    result.is_some() ==> exists|index: int|
+        1 <= index < ordered_ids@.len()
+            && ordered_ids@[index - 1].1@ =~= #[trigger] ordered_ids@[index].1@
+            && result->Some_0@ =~= ordered_ids@[index].1@
+            && forall|prior_index: int|
+                1 <= prior_index < index ==>
+                    !(ordered_ids@[prior_index - 1].1@ =~= #[trigger] ordered_ids@[prior_index].1@),
+))]
+pub fn first_adjacent_duplicate_id<'a>(
+    ordered_ids: &[(usize, &'a str)],
+) -> Option<&'a str> {
+    let mut index = 0usize;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant index <= ordered_ids.len(),
+        forall|previous_index: int| 1 <= previous_index < index as int ==>
+            !(ordered_ids@[previous_index - 1].1@ =~= #[trigger] ordered_ids@[previous_index].1@),
+        decreases ordered_ids.len() - index,
+    ))]
+    while index < ordered_ids.len() {
+        if index > 0 && adjacent_duplicate_id(ordered_ids, index) {
+            let (_, file_id) = ordered_ids.get(index)?;
+            return Some(*file_id);
+        }
+        index = index.saturating_add(1);
+    }
+    None
 }

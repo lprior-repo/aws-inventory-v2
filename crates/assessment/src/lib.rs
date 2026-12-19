@@ -25,6 +25,8 @@ pub mod finance {
     pub mod bedrock_spend;
     pub mod bill;
     pub mod cur_attribution;
+    pub mod account_allocation;
+    pub mod b27;
     pub mod charge_category;
     pub mod commitment_charge;
     pub mod commitment_utilization;

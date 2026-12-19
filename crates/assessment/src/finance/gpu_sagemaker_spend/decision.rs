@@ -460,7 +460,7 @@ fn compare_service_key(
     left.product
         .cmp(&right.product)
         .then_with(|| left.payer_account.cmp(right.payer_account))
-        .then_with(|| left.usage_account.cmp(right.usage_account))
+        .then_with(|| left.usage_account.cmp(&right.usage_account))
         .then_with(|| left.region.cmp(right.region))
         .then_with(|| left.service.cmp(right.service))
         .then_with(|| compare_period(left.period, right.period))

@@ -55,7 +55,7 @@ impl SpendCoverageEvidence {
 pub struct SpendGroup<'a> {
     product: SpendProduct,
     payer_account: &'a str,
-    usage_account: &'a str,
+    usage_account: Option<&'a str>,
     region: &'a str,
     service: &'a str,
     period: BillingPeriod<'a>,
@@ -73,7 +73,7 @@ pub struct SpendGroup<'a> {
 impl<'a> SpendGroup<'a> {
     pub const fn product(&self) -> SpendProduct { self.product }
     pub const fn payer_account(&self) -> &'a str { self.payer_account }
-    pub const fn usage_account(&self) -> &'a str { self.usage_account }
+    pub const fn usage_account(&self) -> Option<&'a str> { self.usage_account }
     pub const fn region(&self) -> &'a str { self.region }
     pub const fn service(&self) -> &'a str { self.service }
     pub const fn period(&self) -> BillingPeriod<'a> { self.period }
@@ -93,7 +93,7 @@ impl<'a> SpendGroup<'a> {
 pub struct ServiceSpendTotal<'a> {
     product: SpendProduct,
     payer_account: &'a str,
-    usage_account: &'a str,
+    usage_account: Option<&'a str>,
     region: &'a str,
     service: &'a str,
     period: BillingPeriod<'a>,
@@ -105,7 +105,7 @@ pub struct ServiceSpendTotal<'a> {
 impl<'a> ServiceSpendTotal<'a> {
     pub const fn product(&self) -> SpendProduct { self.product }
     pub const fn payer_account(&self) -> &'a str { self.payer_account }
-    pub const fn usage_account(&self) -> &'a str { self.usage_account }
+    pub const fn usage_account(&self) -> Option<&'a str> { self.usage_account }
     pub const fn region(&self) -> &'a str { self.region }
     pub const fn service(&self) -> &'a str { self.service }
     pub const fn period(&self) -> BillingPeriod<'a> { self.period }
@@ -119,7 +119,7 @@ impl<'a> ServiceSpendTotal<'a> {
 pub struct UnclassifiedSpendTotal<'a> {
     service: &'a str,
     payer_account: &'a str,
-    usage_account: &'a str,
+    usage_account: Option<&'a str>,
     region: &'a str,
     period: BillingPeriod<'a>,
     resource_id: Option<&'a str>,
@@ -136,7 +136,7 @@ pub struct UnclassifiedSpendTotal<'a> {
 impl<'a> UnclassifiedSpendTotal<'a> {
     pub const fn service(self) -> &'a str { self.service }
     pub const fn payer_account(self) -> &'a str { self.payer_account }
-    pub const fn usage_account(self) -> &'a str { self.usage_account }
+    pub const fn usage_account(self) -> Option<&'a str> { self.usage_account }
     pub const fn region(self) -> &'a str { self.region }
     pub const fn period(self) -> BillingPeriod<'a> { self.period }
     pub const fn resource_id(self) -> Option<&'a str> { self.resource_id }
@@ -186,7 +186,7 @@ pub enum GpuSageMakerSpendError {
 pub(super) struct SpendContribution<'a> {
     product: SpendProduct,
     payer_account: &'a str,
-    usage_account: &'a str,
+    usage_account: Option<&'a str>,
     region: &'a str,
     service: &'a str,
     period: BillingPeriod<'a>,

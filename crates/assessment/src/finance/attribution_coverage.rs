@@ -87,7 +87,7 @@ pub enum AttributionCoverageInput<'source, 'bill: 'source, 'rows, 'line, 'snapsh
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AttributionCoverageSource<'source, 'rows, 'line> {
-    Reconciled(&'source BillReconciliation<'line>),
+    Reconciled(&'source BillReconciliation<'source, 'line>),
     ObservedEmpty(&'source BillFile<'rows, 'line>),
 }
 
@@ -119,7 +119,7 @@ impl<'source, 'rows, 'line> AttributionCoverage<'source, 'rows, 'line> {
         self.source
     }
 
-    pub const fn source_bill(&self) -> Option<&'source BillReconciliation<'line>> {
+    pub const fn source_bill(&self) -> Option<&'source BillReconciliation<'source, 'line>> {
         match self.source {
             AttributionCoverageSource::Reconciled(bill) => Some(bill),
             AttributionCoverageSource::ObservedEmpty(_) => None,
@@ -366,7 +366,7 @@ fn coverage_totals_reconcile(
 }
 
 fn bill_totals_match(
-    bill: &BillReconciliation<'_>,
+    bill: &BillReconciliation<'_, '_>,
     key_totals: &[BillKeyCoverage<'_>],
 ) -> bool {
     if bill.line_count() == 0 {

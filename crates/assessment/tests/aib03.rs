@@ -13,7 +13,7 @@ use proptest::prelude::*;
 fn raw_line<'a>(service: &'a str, resource_id: Option<&'a str>) -> RawCurLine<'a> {
     RawCurLine {
         payer_account: "123456789012",
-        usage_account: "123456789012",
+        usage_account: Some("123456789012"),
         region: "us-east-1",
         service,
         usage: "BoxUsage:m6i.large",
@@ -85,7 +85,7 @@ fn known_cur_ec2_identifier_normalizes_stably_and_survives_the_cur_line_caller()
 fn consolidated_cur_line() -> RawCurLine<'static> {
     RawCurLine {
         payer_account: "123456789012",
-        usage_account: "210987654321",
+        usage_account: Some("210987654321"),
         region: "us-east-1",
         service: "Amazon Elastic Compute Cloud - Compute",
         usage: "BoxUsage:m6i.large",
@@ -105,7 +105,7 @@ fn consolidated_cur_parse_preserves_payer_and_amount_and_normalizes_usage_accoun
     );
     assert_eq!(
         parsed.as_ref().map(|line| line.usage_account()),
-        Ok("210987654321"),
+        Ok(Some("210987654321")),
     );
     assert_eq!(
         parsed.as_ref().map(|line| line.amount().scaled_units()),
@@ -152,7 +152,7 @@ fn priced_cur2_identity_replays_without_losing_usage_payer_or_amount() {
     let row = priced_cur2_row();
     let first = adapt_cur2_row(&row).expect("valid priced CUR2 row");
     assert_eq!(first.normalized().payer_account(), "123456789012");
-    assert_eq!(first.normalized().usage_account(), "210987654321");
+    assert_eq!(first.normalized().usage_account(), Some("210987654321"));
     assert_eq!(first.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(first.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(first.amount().scaled_units(), 234_500_000_000);
@@ -169,7 +169,7 @@ fn priced_cur2_identity_replays_without_losing_usage_payer_or_amount() {
 
     let replay = adapt_cur2_row(&row).expect("replayed priced CUR2 row");
     assert_eq!(replay.normalized().payer_account(), "123456789012");
-    assert_eq!(replay.normalized().usage_account(), "210987654321");
+    assert_eq!(replay.normalized().usage_account(), Some("210987654321"));
     assert_eq!(replay.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(replay.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(replay.amount().scaled_units(), 234_500_000_000);
@@ -230,7 +230,7 @@ fn priced_cur2_identity_replays_without_losing_usage_payer_or_amount() {
         })
         .expect("blank resource on priced CUR2 row");
         assert_eq!(blank_line.normalized().payer_account(), "123456789012");
-        assert_eq!(blank_line.normalized().usage_account(), "210987654321");
+        assert_eq!(blank_line.normalized().usage_account(), Some("210987654321"));
         assert_eq!(blank_line.normalized().usage(), "BoxUsage:m7i.large");
         assert_eq!(blank_line.usage_amount().scaled_units(), 25_000_000_000);
         assert_eq!(blank_line.amount(), first.amount());
@@ -335,7 +335,7 @@ fn priced_cur2_provider_usage_controls_preserve_attribution_rejection_and_replay
         };
         let line = adapt_cur2_row(&row).expect("provider-priced CUR2 control row");
         assert_eq!(line.normalized().payer_account(), "123456789012");
-        assert_eq!(line.normalized().usage_account(), "210987654321");
+        assert_eq!(line.normalized().usage_account(), Some("210987654321"));
         assert_eq!(line.normalized().usage(), usage);
         assert_eq!(line.usage_amount().scaled_units(), 25_000_000_000);
         assert_eq!(line.amount().scaled_units(), 234_500_000_000);
@@ -373,7 +373,7 @@ fn priced_cur2_provider_usage_controls_preserve_attribution_rejection_and_replay
             let rejected = adapt_cur2_row(&contradictory_service)
                 .expect("priced row remains available when its identity is unmatched");
             assert_eq!(rejected.normalized().payer_account(), "123456789012");
-            assert_eq!(rejected.normalized().usage_account(), "210987654321");
+            assert_eq!(rejected.normalized().usage_account(), Some("210987654321"));
             assert_eq!(rejected.normalized().usage(), usage);
             assert_eq!(rejected.usage_amount(), line.usage_amount());
             assert_eq!(rejected.amount(), line.amount());
@@ -448,7 +448,7 @@ fn priced_cur2_scoped_arn_omissions_reject_and_recover_without_losing_charges() 
             Some(("210987654321", region, expected_service, accepted_resource_id)),
         );
         assert_eq!(accepted.normalized().payer_account(), "123456789012");
-        assert_eq!(accepted.normalized().usage_account(), "210987654321");
+        assert_eq!(accepted.normalized().usage_account(), Some("210987654321"));
         assert_eq!(accepted.normalized().usage(), usage);
         assert_eq!(accepted.usage_amount().scaled_units(), 25_000_000_000);
         assert_eq!(accepted.amount().scaled_units(), 234_500_000_000);
@@ -464,7 +464,7 @@ fn priced_cur2_scoped_arn_omissions_reject_and_recover_without_losing_charges() 
             "service: {service}; resource ID: {invalid_resource_id}"
         );
         assert_eq!(invalid.normalized().payer_account(), "123456789012");
-        assert_eq!(invalid.normalized().usage_account(), "210987654321");
+        assert_eq!(invalid.normalized().usage_account(), Some("210987654321"));
         assert_eq!(invalid.normalized().usage(), usage);
         assert_eq!(invalid.usage_amount().scaled_units(), 25_000_000_000);
         assert_eq!(invalid.amount().scaled_units(), 234_500_000_000);
@@ -561,7 +561,7 @@ fn priced_cur2_rds_tenant_snapshot_and_s3_express_grammar_replay_exactly() {
         }
         let accepted = adapt_cur2_row(&row).expect("priced RDS or S3 Express row");
         assert_eq!(accepted.normalized().payer_account(), "123456789012");
-        assert_eq!(accepted.normalized().usage_account(), "123456789012");
+        assert_eq!(accepted.normalized().usage_account(), Some("123456789012"));
         assert_eq!(accepted.normalized().usage(), usage);
         assert_eq!(accepted.usage_amount().scaled_units(), 25_000_000_000);
         assert_eq!(accepted.amount().scaled_units(), 234_500_000_000);
@@ -591,7 +591,7 @@ fn priced_cur2_rds_tenant_snapshot_and_s3_express_grammar_replay_exactly() {
                 .expect("invalid resource identity remains a priced row");
             assert_eq!(rejected.resource_id(), Some(invalid_id));
             assert_eq!(rejected.normalized().payer_account(), "123456789012");
-            assert_eq!(rejected.normalized().usage_account(), "123456789012");
+            assert_eq!(rejected.normalized().usage_account(), Some("123456789012"));
             assert_eq!(rejected.normalized().usage(), usage);
             assert_eq!(rejected.usage_amount().scaled_units(), 25_000_000_000);
             assert_eq!(rejected.amount().scaled_units(), 234_500_000_000);
@@ -656,7 +656,7 @@ fn priced_cur2_s3express_access_point_grammar_rejects_malformed_names_then_recov
         .expect("valid access point parses through the CUR line boundary");
     assert_eq!(matched_key_fields(&normalize_cur_line(&parsed)), expected_fields);
     assert_eq!(accepted.normalized().payer_account(), "123456789012");
-    assert_eq!(accepted.normalized().usage_account(), ACCOUNT);
+    assert_eq!(accepted.normalized().usage_account(), Some(ACCOUNT));
     assert_eq!(accepted.normalized().usage(), USAGE);
     assert_eq!(accepted.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(accepted.amount().scaled_units(), 234_500_000_000);
@@ -737,7 +737,7 @@ fn priced_cur2_s3express_access_point_grammar_rejects_malformed_names_then_recov
             .expect("malformed access point remains a priced CUR2 row");
         assert_eq!(rejected.resource_id(), Some(invalid_arn.as_str()));
         assert_eq!(rejected.normalized().payer_account(), "123456789012");
-        assert_eq!(rejected.normalized().usage_account(), ACCOUNT);
+        assert_eq!(rejected.normalized().usage_account(), Some(ACCOUNT));
         assert_eq!(rejected.normalized().usage(), USAGE);
         assert_eq!(rejected.usage_amount().scaled_units(), 25_000_000_000);
         assert_eq!(rejected.amount().scaled_units(), 234_500_000_000);
@@ -876,7 +876,7 @@ fn priced_cur2_listener_and_rule_arns_preserve_key_fields_and_amounts() {
             };
             let line = adapt_cur2_row(&row).expect("priced ELBv2 listener or rule row");
             assert_eq!(line.normalized().payer_account(), "123456789012");
-            assert_eq!(line.normalized().usage_account(), "210987654321");
+            assert_eq!(line.normalized().usage_account(), Some("210987654321"));
             assert_eq!(line.normalized().usage(), "BoxUsage:m7i.large");
             assert_eq!(line.usage_amount().scaled_units(), 25_000_000_000);
             assert_eq!(line.amount().scaled_units(), 234_500_000_000);
@@ -922,7 +922,7 @@ fn priced_cur2_alb_indexed_rule_and_near_neighbor_preserve_pricing_and_replay() 
     let valid_identity = normalize_cur_line(valid.normalized());
     assert_eq!(matched_key_fields(&valid_identity), expected_fields);
     assert_eq!(valid.normalized().payer_account(), "123456789012");
-    assert_eq!(valid.normalized().usage_account(), "210987654321");
+    assert_eq!(valid.normalized().usage_account(), Some("210987654321"));
     assert_eq!(valid.normalized().usage(), "LCUUsage");
     assert_eq!(valid.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(valid.amount().scaled_units(), 234_500_000_000);
@@ -944,7 +944,7 @@ fn priced_cur2_alb_indexed_rule_and_near_neighbor_preserve_pricing_and_replay() 
     let invalid = adapt_cur2_row(&invalid_row).expect("near-neighbor remains a priced CUR2 row");
     assert_eq!(invalid.resource_id(), Some(NEAR_NEIGHBOR_ARN));
     assert_eq!(invalid.normalized().payer_account(), "123456789012");
-    assert_eq!(invalid.normalized().usage_account(), "210987654321");
+    assert_eq!(invalid.normalized().usage_account(), Some("210987654321"));
     assert_eq!(invalid.normalized().usage(), "LCUUsage");
     assert_eq!(invalid.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(invalid.amount().scaled_units(), 234_500_000_000);
@@ -958,7 +958,7 @@ fn priced_cur2_alb_indexed_rule_and_near_neighbor_preserve_pricing_and_replay() 
     assert_eq!(normalize_cur_line(replay.normalized()), valid_identity);
     assert_eq!(matched_key_fields(&normalize_cur_line(replay.normalized())), expected_fields);
     assert_eq!(replay.normalized().payer_account(), "123456789012");
-    assert_eq!(replay.normalized().usage_account(), "210987654321");
+    assert_eq!(replay.normalized().usage_account(), Some("210987654321"));
     assert_eq!(replay.normalized().usage(), "LCUUsage");
     assert_eq!(replay.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(replay.amount().scaled_units(), 234_500_000_000);
@@ -994,7 +994,7 @@ fn priced_cur2_nlb_rule_default_and_hex_suffixes_replay_exactly()
             let line = adapt_cur2_row(&row)?;
             let identity = normalize_cur_line(line.normalized());
             assert_eq!(line.normalized().payer_account(), "123456789012");
-            assert_eq!(line.normalized().usage_account(), "210987654321");
+            assert_eq!(line.normalized().usage_account(), Some("210987654321"));
             assert_eq!(line.normalized().usage(), "BoxUsage:m7i.large");
             assert_eq!(line.usage_amount().scaled_units(), 25_000_000_000);
             assert_eq!(line.amount().scaled_units(), 234_500_000_000);
@@ -1017,7 +1017,7 @@ fn priced_cur2_nlb_rule_default_and_hex_suffixes_replay_exactly()
                 };
                 let rejected = adapt_cur2_row(&invalid)?;
                 assert_eq!(rejected.normalized().payer_account(), "123456789012");
-                assert_eq!(rejected.normalized().usage_account(), "210987654321");
+                assert_eq!(rejected.normalized().usage_account(), Some("210987654321"));
                 assert_eq!(rejected.usage_amount(), line.usage_amount());
                 assert_eq!(rejected.amount(), line.amount());
                 assert_eq!(
@@ -1044,7 +1044,7 @@ fn amazon_es_alias_replays_after_same_row_amazonesx_rejection() {
     };
     let accepted = adapt_cur2_row(&accepted_row).expect("priced AmazonES alias row");
     assert_eq!(accepted.normalized().payer_account(), "123456789012");
-    assert_eq!(accepted.normalized().usage_account(), "210987654321");
+    assert_eq!(accepted.normalized().usage_account(), Some("210987654321"));
     assert_eq!(accepted.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(accepted.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(accepted.amount().scaled_units(), 234_500_000_000);
@@ -1066,7 +1066,7 @@ fn amazon_es_alias_replays_after_same_row_amazonesx_rejection() {
     let contradictory =
         adapt_cur2_row(&contradictory_row).expect("priced contradictory-service row");
     assert_eq!(contradictory.normalized().payer_account(), "123456789012");
-    assert_eq!(contradictory.normalized().usage_account(), "210987654321");
+    assert_eq!(contradictory.normalized().usage_account(), Some("210987654321"));
     assert_eq!(contradictory.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(contradictory.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(contradictory.amount().scaled_units(), 234_500_000_000);
@@ -1077,7 +1077,7 @@ fn amazon_es_alias_replays_after_same_row_amazonesx_rejection() {
 
     let recovery = adapt_cur2_row(&accepted_row).expect("AmazonES alias recovery");
     assert_eq!(recovery.normalized().payer_account(), "123456789012");
-    assert_eq!(recovery.normalized().usage_account(), "210987654321");
+    assert_eq!(recovery.normalized().usage_account(), Some("210987654321"));
     assert_eq!(recovery.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(recovery.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(recovery.amount().scaled_units(), 234_500_000_000);
@@ -1098,7 +1098,7 @@ fn amazon_es_alias_replays_after_same_row_amazonesx_rejection() {
     };
     let rejected = adapt_cur2_row(&rejected_row).expect("priced unknown-service row");
     assert_eq!(rejected.normalized().payer_account(), "123456789012");
-    assert_eq!(rejected.normalized().usage_account(), "210987654321");
+    assert_eq!(rejected.normalized().usage_account(), Some("210987654321"));
     assert_eq!(rejected.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(rejected.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(rejected.amount().scaled_units(), 234_500_000_000);
@@ -1113,7 +1113,7 @@ fn amazon_es_alias_replays_after_same_row_amazonesx_rejection() {
     };
     let replay = adapt_cur2_row(&replay_row).expect("priced AmazonES alias replay");
     assert_eq!(replay.normalized().payer_account(), "123456789012");
-    assert_eq!(replay.normalized().usage_account(), "210987654321");
+    assert_eq!(replay.normalized().usage_account(), Some("210987654321"));
     assert_eq!(replay.normalized().usage(), "BoxUsage:m7i.large");
     assert_eq!(replay.usage_amount().scaled_units(), 25_000_000_000);
     assert_eq!(replay.amount().scaled_units(), 234_500_000_000);

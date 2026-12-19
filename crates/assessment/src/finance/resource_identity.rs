@@ -374,12 +374,10 @@ where
 }
 
 pub fn normalize_cur_line(line: &CurLine<'_>) -> CurResourceIdentity {
-    normalize_cur_resource_identity(
-        line.usage_account(),
-        line.region(),
-        line.service(),
-        line.resource_id(),
-    )
+    let Some(account) = line.usage_account() else {
+        return CurResourceIdentity::Unmatched(UnmatchedReason::MissingAccount);
+    };
+    normalize_cur_resource_identity(account, line.region(), line.service(), line.resource_id())
 }
 
 #[cfg(kani)]

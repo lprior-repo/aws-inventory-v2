@@ -16,7 +16,7 @@ pub const MAX_CUR_BATCH_ROWS: usize = 4096;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RawCurLine<'a> {
     pub payer_account: &'a str,
-    pub usage_account: &'a str,
+    pub usage_account: Option<&'a str>,
     pub region: &'a str,
     pub service: &'a str,
     pub usage: &'a str,
@@ -30,7 +30,7 @@ pub struct RawCurLine<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Row<'a, P, C> {
     pub(crate) payer_account: &'a str,
-    pub(crate) usage_account: &'a str,
+    pub(crate) usage_account: Option<&'a str>,
     pub(crate) region: &'a str,
     pub(crate) service: &'a str,
     pub(crate) usage: &'a str,

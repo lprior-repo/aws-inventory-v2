@@ -143,7 +143,7 @@ fuzz_target!(|input: &str| {
     period::check(input);
     let standard = RawCurLine {
         payer_account: "111122223333",
-        usage_account: "444455556666",
+        usage_account: Some("444455556666"),
         region: "us-east-1",
         service: "EC2",
         usage: "BoxUsage",

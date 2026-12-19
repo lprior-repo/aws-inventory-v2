@@ -43,7 +43,7 @@ fn priced_rds_arn_rejects_a_blank_name_and_replays_the_same_key() -> Result<(), 
         let bad = adapt_cur2_row(&bad_row)?;
         assert_eq!(bad.resource_id(), Some(bad_id));
         assert_eq!(bad.normalized().payer_account(), "123456789012");
-        assert_eq!(bad.normalized().usage_account(), ACCOUNT);
+        assert_eq!(bad.normalized().usage_account(), Some(ACCOUNT));
         assert_eq!(bad.normalized().usage(), "InstanceUsage:db.m6i.large");
         assert_eq!(bad.amount(), priced.amount());
         assert_eq!(bad.usage_amount(), priced.usage_amount());

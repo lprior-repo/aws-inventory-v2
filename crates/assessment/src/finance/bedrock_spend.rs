@@ -80,7 +80,7 @@ impl<'row, 'data> BedrockModelEvidence<'row, 'data, 'data> {
 pub struct BedrockSpendKey<'a, 'model> {
     model: BedrockModel<'model>,
     payer_account: &'a str,
-    usage_account: &'a str,
+    usage_account: Option<&'a str>,
     region: &'a str,
     resource_id: Option<&'a str>,
     period: BillingPeriod<'a>,
@@ -97,7 +97,7 @@ impl<'a, 'model> BedrockSpendKey<'a, 'model> {
         self.payer_account
     }
 
-    pub const fn usage_account(self) -> &'a str {
+    pub const fn usage_account(self) -> Option<&'a str> {
         self.usage_account
     }
 

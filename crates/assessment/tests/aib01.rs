@@ -12,7 +12,7 @@ use proptest::prelude::*;
 fn valid_cur_line_preserves_required_fields_exact_amount_and_absent_resource() {
     let raw = RawCurLine {
         payer_account: "P",
-        usage_account: "U",
+        usage_account: Some("U"),
         region: "us-east-1",
         service: "EC2",
         usage: "BoxUsage",
@@ -39,7 +39,7 @@ fn valid_cur_line_preserves_required_fields_exact_amount_and_absent_resource() {
         result,
         Ok((
             "P",
-            "U",
+            Some("U"),
             "us-east-1",
             "EC2",
             "BoxUsage",
@@ -56,7 +56,7 @@ fn valid_cur_line_preserves_required_fields_exact_amount_and_absent_resource() {
 fn missing_amount_is_rejected_after_a_successful_parse() {
     let valid = RawCurLine {
         payer_account: "P",
-        usage_account: "U",
+        usage_account: Some("U"),
         region: "us-east-1",
         service: "EC2",
         usage: "BoxUsage",
@@ -80,7 +80,7 @@ fn missing_amount_is_rejected_after_a_successful_parse() {
 fn malformed_amount_is_rejected_instead_of_becoming_zero() {
     let raw = RawCurLine {
         payer_account: "P",
-        usage_account: "U",
+        usage_account: Some("U"),
         region: "us-east-1",
         service: "EC2",
         usage: "BoxUsage",
@@ -101,7 +101,7 @@ fn malformed_amount_is_rejected_instead_of_becoming_zero() {
 fn overprecision_is_rejected_without_rounding() {
     let raw = RawCurLine {
         payer_account: "P",
-        usage_account: "U",
+        usage_account: Some("U"),
         region: "us-east-1",
         service: "EC2",
         usage: "BoxUsage",
@@ -130,7 +130,7 @@ fn overprecision_is_rejected_without_rounding() {
 fn empty_and_oversized_fields_are_rejected_before_a_line_is_returned() {
     let valid = RawCurLine {
         payer_account: "P",
-        usage_account: "U",
+        usage_account: Some("U"),
         region: "us-east-1",
         service: "EC2",
         usage: "BoxUsage",
@@ -152,7 +152,7 @@ fn empty_and_oversized_fields_are_rejected_before_a_line_is_returned() {
             (
                 CurField::UsageAccount,
                 RawCurLine {
-                    usage_account: input,
+                    usage_account: Some(input),
                     ..valid
                 },
             ),
@@ -258,7 +258,7 @@ fn empty_and_oversized_fields_are_rejected_before_a_line_is_returned() {
 fn malformed_billing_period_is_rejected_but_open_cur_identities_are_preserved() {
     let raw = RawCurLine {
         payer_account: "payer/acct:future",
-        usage_account: "linked-account#2",
+        usage_account: Some("linked-account#2"),
         region: "custom-region:partition-x",
         service: "NewService::v2",
         usage: "Unclassified Usage / Unit",
@@ -289,7 +289,7 @@ fn malformed_billing_period_is_rejected_but_open_cur_identities_are_preserved() 
         result,
         Ok((
             "payer/acct:future",
-            "linked-account#2",
+            Some("linked-account#2"),
             "custom-region:partition-x",
             "NewService::v2",
             "Unclassified Usage / Unit",
@@ -303,7 +303,7 @@ fn malformed_billing_period_is_rejected_but_open_cur_identities_are_preserved() 
 fn cur_row<'a>(amount: Option<&'a str>, currency: &'a str) -> RawCurLine<'a> {
     RawCurLine {
         payer_account: "payer-0123",
-        usage_account: "usage-4567",
+        usage_account: Some("usage-4567"),
         region: "eu-central-1",
         service: "AmazonEC2",
         usage: "BoxUsage:m5.large",
@@ -385,7 +385,7 @@ fn blank_or_control_bearing_identities_reject_without_trimming_valid_names() {
         (
             CurField::UsageAccount,
             RawCurLine {
-                usage_account: "\u{2003}",
+                usage_account: Some("\u{2003}"),
                 ..valid
             },
         ),
@@ -581,7 +581,7 @@ fn batch_preserves_dimensions_and_rejects_oversized_input_before_parsing() {
         ),
         (
             RawCurLine {
-                usage_account: "other",
+                usage_account: Some("other"),
                 ..first
             },
             CurField::UsageAccount,
@@ -856,7 +856,7 @@ proptest! {
         let text = format!("{sign}{whole}.{fraction}");
         let raw = RawCurLine {
             payer_account: "P",
-            usage_account: "U",
+            usage_account: Some("U"),
             region: "us-east-1",
             service: "EC2",
             usage: "BoxUsage",

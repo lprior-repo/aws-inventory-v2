@@ -6,7 +6,6 @@ use crate::prices::p01::Money;
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
-#[path = "/home/lewis/src/isoloated/ship.Tde3c6v7/land-aib101552/crates/assessment/src/finance/discount_allocation/target_decision.rs"]
 mod target_decision;
 mod decision;
 
@@ -111,7 +110,7 @@ impl DeclaredDiscountAllocations {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct LinkageKey<'data> {
     payer_account: &'data str,
-    usage_account: &'data str,
+    usage_account: Option<&'data str>,
     region: &'data str,
     service: &'data str,
     usage: &'data str,

@@ -1057,7 +1057,7 @@ mod kani_proofs {
                         assert_eq!(line.resource_id(), resource);
                         assert_eq!(normalized.resource_id(), resource);
                         assert_eq!(normalized.payer_account(), "000111222333");
-                        assert_eq!(normalized.usage_account(), "444555666777");
+                        assert_eq!(normalized.usage_account(), Some("444555666777"));
                         assert_eq!(normalized.region(), "eu-west-1");
                         assert_eq!(normalized.service(), "AmazonRDS");
                         assert_eq!(normalized.usage(), "InstanceUsage");
@@ -1168,7 +1168,7 @@ mod kani_proofs {
             assert_eq!(normalized.resource_id(), line.resource_id());
             assert_eq!(normalized.period(), "2004-02");
             assert_eq!(normalized.payer_account(), "123456789012");
-            assert_eq!(normalized.usage_account(), "123456789012");
+            assert_eq!(normalized.usage_account(), Some("123456789012"));
             assert_eq!(normalized.region(), "us-east-1");
             assert_eq!(normalized.service(), "AmazonEC2");
             assert_eq!(normalized.usage(), "BoxUsage:m7i.large");

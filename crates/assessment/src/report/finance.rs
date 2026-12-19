@@ -21,7 +21,7 @@ pub struct FinanceAttributionReport<'key> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FinanceAttributionKey<'a> {
     pub(crate) payer_account: &'a str,
-    pub(crate) usage_account: &'a str,
+    pub(crate) usage_account: Option<&'a str>,
     pub(crate) region: &'a str,
     pub(crate) service: &'a str,
     pub(crate) usage: &'a str,

@@ -301,7 +301,7 @@ fn decode_usage_amount(text: &str) -> Result<DecimalScaled, InputFault> {
         Ok(fields) => {
             let raw = raw_input(source.row, fields.period, fields.amount);
             valid_normalization(&raw) && account_id_valid(raw.payer_account)
-                && account_id_valid(raw.usage_account) ==> result.is_ok()
+                && raw.usage_account.is_none_or(account_id_valid) ==> result.is_ok()
         },
         Err(_) => true,
     },
@@ -463,7 +463,7 @@ fn prepare_raw<'a>(
     let row = source.row;
     RawCurLine {
         payer_account: present(row.payer_account),
-        usage_account: present(row.usage_account),
+        usage_account: row.usage_account,
         region: present(row.region),
         service: present(row.service),
         usage: present(row.usage),
@@ -625,7 +625,8 @@ verus! {
             && text::valid_billing_start(present_text(row.bill_billing_period_start_date))
             && text::interval_result(source_interval(row), present_text(row.line_item_type)).is_ok()
             && usage.len() <= MAX_DECIMAL_BYTES && decimal::valid(usage)
-            && account_id_valid(present_text(row.payer_account)) && account_id_valid(present_text(row.usage_account))
+            && account_id_valid(present_text(row.payer_account))
+            && (row.usage_account.is_none() || account_id_valid(present_text(row.usage_account)))
             && (forall|period: &str, amount: Option<&str>| #[trigger] prepared_texts(row, period, amount)
                 ==> valid_normalization(&raw_input(row, period, amount)))
     }
@@ -687,7 +688,7 @@ verus! {
     spec fn raw_input<'a>(row: &Cur2ExportRow<'a>, period: &'a str, amount: Option<&'a str>) -> RawCurLine<'a> {
         RawCurLine {
             payer_account: present_text(row.payer_account),
-            usage_account: present_text(row.usage_account),
+            usage_account: row.usage_account,
             region: present_text(row.region),
             service: present_text(row.service),
             usage: present_text(row.usage),
