@@ -209,17 +209,34 @@ impl Call<'_, '_> {
         mut inputs: AttemptInputs<'_>,
         schedule: Schedule,
     ) -> Result<DecodedResponse, SweepError> {
-        let endpoint_url = endpoint_url(
-            self.endpoint_override,
-            self.endpoint_url,
-            &self.endpoint.url,
-        );
-        let scoped = self.context.with_call_scope(
-            &self.endpoint.signing_region,
-            endpoint_url,
-            self.plan.excluded_members(),
-            max_body_bytes,
-        )?;
+        let endpoint_url = match self.context.regional_endpoint(&self.endpoint.signing_region) {
+            Some(endpoint) => endpoint,
+            None if self.context.requires_regional_scope() => {
+                return Err(SweepError::InvalidConfig(
+                    "regional emulator config has no route for signing region",
+                ));
+            }
+            None => endpoint_url(
+                self.endpoint_override,
+                self.endpoint_url,
+                &self.endpoint.url,
+            ),
+        };
+        let scoped = if self.context.for_signing_region(&self.endpoint.signing_region).is_some() {
+            self.context.with_required_call_scope(
+                &self.endpoint.signing_region,
+                endpoint_url,
+                self.plan.excluded_members(),
+                max_body_bytes,
+            )?
+        } else {
+            self.context.with_call_scope(
+                &self.endpoint.signing_region,
+                endpoint_url,
+                self.plan.excluded_members(),
+                max_body_bytes,
+            )?
+        };
         let scoped = &scoped;
         let Schedule {
             bucket,
@@ -484,6 +501,7 @@ mod tests {
                 region: aws_types::region::Region::new("us-east-1"),
                 endpoint_url: None,
                 credentials_provider: credentials.credentials_provider(),
+                regional_call_scopes: Vec::new(),
                 timeout: Duration::from_secs(3),
                 max_body_bytes: 1_048_576,
                 cancellation: tokio_util::sync::CancellationToken::new(),

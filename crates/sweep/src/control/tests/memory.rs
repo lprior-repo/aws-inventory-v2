@@ -200,6 +200,7 @@ fn config(peer: &peer::Peer, workers: usize) -> SweepConfig {
         resume: false,
         endpoint: Some(peer.endpoint.clone()),
         ca_bundle: Some(peer.ca.clone()),
+        regional_emulators: None,
         idle_timeout: None,
         pool_idle_per_host: None,
         slice_timeout_secs: None,

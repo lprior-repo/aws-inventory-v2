@@ -81,6 +81,7 @@ impl Environment {
             resume,
             endpoint: Some(self.peer.endpoint.clone()),
             ca_bundle: Some(self.peer.ca.clone()),
+            regional_emulators: None,
             idle_timeout: None,
             pool_idle_per_host: None,
             slice_timeout_secs: None,

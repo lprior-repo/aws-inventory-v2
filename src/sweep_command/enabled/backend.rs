@@ -6,6 +6,7 @@ use crate::catalog::read_catalog;
 use crate::postgres_store_config::{open_current, write_sweep_config_from_env};
 use anyhow::{Result, ensure};
 use inventory_aws::model_credentials::ProfileCredentials;
+use inventory_sweep::CredentialSource;
 use inventory_core::catalog::runtime::RuntimeCatalog;
 use inventory_engine::inventory::{CompleteCatalog, DatabaseUrl, PgStore, postgres::PgStoreProbe};
 #[cfg(feature = "memory-shadow")]
@@ -17,6 +18,35 @@ use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 // Share the checked, borrowed catalog with the store worker without copying
 // its bytes, decoding twice, or extending any borrows past the last owner.
+
+enum SweepCredentials {
+    Profile(ProfileCredentials),
+    Regional(inventory_sweep::RegionalEmulators),
+}
+impl CredentialSource for SweepCredentials {
+    fn region(&self) -> &str {
+        match self {
+            Self::Profile(credentials) => credentials.region(),
+            Self::Regional(credentials) => credentials.region(),
+        }
+    }
+
+    fn credentials_provider(&self) -> aws_credential_types::provider::SharedCredentialsProvider {
+        match self {
+            Self::Profile(credentials) => credentials.credentials_provider(),
+            Self::Regional(credentials) => credentials.credentials_provider(),
+        }
+    }
+}
+impl SweepCredentials {
+    async fn resolve(&self) -> Result<()> {
+        if let Self::Profile(credentials) = self {
+            credentials.resolve().await?;
+        }
+        Ok(())
+    }
+}
+
 self_cell::self_cell! {
     struct OwnedCatalog {
         owner: Vec<u8>,
@@ -33,14 +63,28 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
     let profile = options.profile.clone();
     let region = options.region.clone();
     let resume = options.resume;
+    let regional_emulators = options
+        .regional_emulators
+        .as_deref()
+        .map(|path| {
+            inventory_sweep::RegionalEmulators::load_with_home(path, options.region.as_deref())
+                .map_err(anyhow::Error::msg)
+        })
+        .transpose()?;
+    let regional_for_credentials = regional_emulators.clone();
     // Defer reporting local database configuration errors until after selector
     // validation, but never start a signed request with invalid settings.
     let probe = probe_postgres(options, cli_started);
     let profile = start_input(async move {
         let started = std::time::Instant::now();
-        let result = ProfileCredentials::load(profile.as_deref(), region.as_deref()).await;
-        trace_startup("profile", cli_started, started, result.is_ok());
-        let credentials = result?;
+        let credentials = match regional_for_credentials {
+            Some(regional) => SweepCredentials::Regional(regional),
+            None => {
+                let result = ProfileCredentials::load(profile.as_deref(), region.as_deref()).await;
+                trace_startup("profile", cli_started, started, result.is_ok());
+                SweepCredentials::Profile(result?)
+            }
+        };
         if !resume {
             let started = std::time::Instant::now();
             let result = credentials.resolve().await;
@@ -49,7 +93,8 @@ pub(super) async fn run(options: &SweepArgs) -> Result<std::process::ExitCode> {
         }
         Ok(credentials)
     });
-    let settings = config(options, 0, cli_started);
+    let mut settings = config(options, 0, cli_started);
+    settings.regional_emulators = regional_emulators;
     let connect_timeout = options.connect_timeout_ms.map(Duration::from_millis);
     let transport = start_input(async move {
         let started = std::time::Instant::now();
@@ -283,7 +328,7 @@ fn elapsed_millis(started: std::time::Instant) -> u64 {
 async fn collect(
     store: &Arc<PgStore>,
     options: &SweepArgs,
-    prepared: PreparedSweep<'_, '_, ProfileCredentials>,
+    prepared: PreparedSweep<'_, '_, SweepCredentials>,
     _cancel: &CancellationToken,
     _phase_origin: std::time::Instant,
 ) -> Result<std::process::ExitCode> {
@@ -321,7 +366,7 @@ async fn collect(
 async fn collect_memory_shadow(
     store: &PgStore,
     options: &SweepArgs,
-    prepared: PreparedSweep<'_, '_, ProfileCredentials>,
+    prepared: PreparedSweep<'_, '_, SweepCredentials>,
     cancel: &CancellationToken,
     phase_origin: std::time::Instant,
 ) -> Result<std::process::ExitCode> {
@@ -454,6 +499,7 @@ fn config(
         resume: options.resume,
         endpoint: options.endpoint.clone(),
         ca_bundle: options.ca_bundle.clone(),
+        regional_emulators: None,
         idle_timeout: options
             .idle_timeout_ms
             .map(std::time::Duration::from_millis),

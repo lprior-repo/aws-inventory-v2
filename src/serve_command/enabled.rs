@@ -136,6 +136,7 @@ fn sweep_config(options: &ServeArgs) -> SweepConfig {
         resume: false,
         endpoint: options.endpoint.clone(),
         ca_bundle: options.ca_bundle.clone(),
+        regional_emulators: None,
         idle_timeout: options
             .idle_timeout_ms
             .map(std::time::Duration::from_millis),

@@ -33,6 +33,7 @@ mod probe;
 mod record;
 mod resource_projection;
 mod row_policy;
+mod regional_emulators;
 #[cfg(test)]
 mod sdk_test_support;
 #[cfg(test)]
@@ -56,6 +57,7 @@ pub use execution::{
 };
 pub use inventory_engine::limiter::BucketLimit;
 pub use metrics::{SlowScopeMetric, SweepMetrics, SweepPhaseTiming};
+pub use regional_emulators::{RegionalEmulator, RegionalEmulators, select_regional_emulator};
 pub use probe::{
     ChildProbeOutcome, ChildProbeSamples, ProbeAnswer, ProbeChildren, ProbePage, ProbeScope,
     ProbeSession, call_once, probe_children, probe_pair,
@@ -70,6 +72,7 @@ pub struct SweepConfig {
     pub resume: bool,
     pub endpoint: Option<String>,
     pub ca_bundle: Option<PathBuf>,
+    pub regional_emulators: Option<RegionalEmulators>,
     pub idle_timeout: Option<std::time::Duration>,
     pub pool_idle_per_host: Option<usize>,
     pub slice_timeout_secs: Option<u64>,

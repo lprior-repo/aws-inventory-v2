@@ -138,6 +138,7 @@ async fn test_context(
             region: aws_types::region::Region::new(credentials.region().to_owned()),
             endpoint_url: None,
             credentials_provider: credentials.credentials_provider(),
+            regional_call_scopes: Vec::new(),
             timeout: std::time::Duration::from_secs(30),
             max_body_bytes: 1_048_576,
             cancellation: tokio_util::sync::CancellationToken::new(),

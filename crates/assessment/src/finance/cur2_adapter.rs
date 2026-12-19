@@ -627,8 +627,8 @@ pub fn adapt_cur2_rows<'a>(
 #[cfg(test)]
 mod tests {
     use super::{
-        Cur2AdapterError, Cur2ExportRow, CurField, CurParseError, RequiredField, adapt_cur2_row,
-        adapt_cur2_rows, valid,
+        Cur2AdapterError, Cur2ExportRow, CurField, CurParseError, MAX_CUR2_IDENTITY_BYTES,
+        RequiredField, adapt_cur2_row, adapt_cur2_rows, valid,
     };
     use crate::finance::charge_category::{ChargeCategory, classify_cur_line};
     use crate::finance::resource_identity::{

@@ -137,6 +137,7 @@ async fn seed_context(
             region,
             endpoint_url: Some(config.endpoint.clone()),
             credentials_provider,
+            regional_call_scopes: Vec::new(),
             timeout: Duration::from_secs(30),
             max_body_bytes: DEFAULT_MAX_BODY_BYTES,
             cancellation: CancellationToken::new(),

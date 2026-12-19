@@ -15,7 +15,7 @@ mod wire_presence;
 pub use aws_smithy_runtime_api::client::http::SharedHttpClient;
 pub use aws_types::region::Region;
 pub use context::{
-    Context, ContextOptions, DEFAULT_MAX_BODY_BYTES, StatisticsHandle, WireResponse,
+    Context, ContextOptions, RegionalCallScope, DEFAULT_MAX_BODY_BYTES, StatisticsHandle, WireResponse,
 };
 pub use error::{
     CREDENTIAL_PROVIDER_THROTTLED, SdkErrorKind, SdkServiceError, exact_f32, exact_f64,

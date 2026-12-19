@@ -1,8 +1,8 @@
 use super::*;
+use inventory_core::record::{FieldId, Key, Record, Value};
 use crate::data::Estate;
 use crate::worker::projection::graph_node_key;
 use fixtures::{await_event, everything_deployed, ui_edge};
-use inventory_core::record::{FieldId, Key, Record, Value};
 use sqlx::{Connection, PgConnection};
 use std::collections::BTreeMap;
 
