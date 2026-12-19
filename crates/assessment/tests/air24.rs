@@ -605,6 +605,66 @@ fn pdf_consumer_replaces_populated_output_with_empty_filtered_report() -> Result
 }
 
 #[test]
+fn pdf_consumer_does_not_promote_unknown_coverage_to_success() -> Result<(), Box<dyn Error>> {
+    let resource = resource()?;
+    let coverage = [ResourceCoverageEvidence::new(
+        &resource,
+        Eligibility::Unknown,
+        false,
+        b"unknown-source",
+    )];
+    let links = [(&resource, b"unknown-source".as_slice())];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "inventory",
+        status: SectionStatus::Partial,
+        findings: &[],
+        eligible_resources: ResourceDenominator::Unknown,
+        default_resources: ResourceDenominator::Unknown,
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Unknown,
+        scope_outcomes: &[],
+        source_links: &links,
+        scope_explanations: &[],
+        observed_at_ms: 15,
+    })?;
+    let view = builder.finish();
+    let metadata = [ResourceMetadata::new(&resource, None, None)];
+    let template = Template::parse(&["inventory"])?;
+    let policy = policy(&resource.account, &resource.id);
+    let report = compose_report(
+        &view,
+        &template,
+        ReportFilter::default(),
+        &metadata,
+        &policy,
+    )?;
+    let actions = ActionPlanReport::from_view(&view, &[])?;
+    let directory = tempfile::tempdir()?;
+    let published = render_and_publish_pdf(
+        directory.path(),
+        "assessment.pdf",
+        &view,
+        &report,
+        &actions,
+        &Branding::default(),
+        PdfLimits::default(),
+    )?;
+    let mut file = published.open_file()?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    let text = pdf_extract::extract_text_from_mem(&bytes)?;
+    assert!(text.contains("Coverage status: PARTIAL - incomplete or unknown coverage"));
+    assert!(text.contains("Unknown resources: 1; coverage complete: no"));
+    assert!(
+        text.contains("Resource [redacted]: eligible Unknown; observed no; evidence available")
+    );
+    assert!(!text.contains("coverage complete: yes"));
+    assert!(!text.contains("unknown-source"));
+    Ok(())
+}
+
+#[test]
 fn selected_section_order_is_preserved_by_the_presentation_consumer() -> Result<(), Box<dyn Error>>
 {
     let resource = resource()?;
