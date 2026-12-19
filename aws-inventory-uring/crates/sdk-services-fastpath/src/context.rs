@@ -13,6 +13,12 @@ use uring_net::tls::TlsConfig;
 
 use crate::SdkServiceError;
 
+fn add_saturating(counter: &AtomicU64, amount: u64) {
+    let _previous = counter.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+        Some(value.saturating_add(amount))
+    });
+}
+
 pub const DEFAULT_MAX_BODY_BYTES: usize = 16_777_216;
 
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -72,25 +78,22 @@ impl CoreShard {
         &self.decode_buf
     }
 
-    pub fn lock_origin_pool(&self) -> MutexGuard<'_, OriginPool> {
-        match self.origin_pool.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        }
+    pub fn lock_origin_pool(&self) -> Result<MutexGuard<'_, OriginPool>, SdkServiceError> {
+        self.origin_pool
+            .lock()
+            .map_err(|_| SdkServiceError::internal("fast-path origin pool unavailable"))
     }
 
-    pub fn lock_signer(&self) -> MutexGuard<'_, SigV4Signer> {
-        match self.signer.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        }
+    pub fn lock_signer(&self) -> Result<MutexGuard<'_, SigV4Signer>, SdkServiceError> {
+        self.signer
+            .lock()
+            .map_err(|_| SdkServiceError::internal("fast-path signer unavailable"))
     }
 
-    pub fn lock_decode_buf(&self) -> MutexGuard<'_, Vec<u8>> {
-        match self.decode_buf.lock() {
-            Ok(guard) => guard,
-            Err(poisoned) => poisoned.into_inner(),
-        }
+    pub fn lock_decode_buf(&self) -> Result<MutexGuard<'_, Vec<u8>>, SdkServiceError> {
+        self.decode_buf
+            .lock()
+            .map_err(|_| SdkServiceError::internal("fast-path decode buffer unavailable"))
     }
 }
 
@@ -164,7 +167,10 @@ impl FastContext {
         Ok(Self {
             shared,
             region: Arc::from(options.region),
-            base_endpoint_url: options.endpoint_url.map(Arc::from),
+            base_endpoint_url: options
+                .endpoint_url
+                .filter(|url| !url.trim().is_empty())
+                .map(Arc::from),
             scoped_endpoint_url: None,
             max_body_bytes: options.max_body_bytes,
             excluded_members: Arc::from(Vec::new()),
@@ -249,15 +255,27 @@ impl FastContext {
         &self.shared.credential_provider
     }
 
-    pub fn with_scope(&self, region: impl Into<String>, endpoint_url: Option<String>) -> Self {
-        Self {
+    pub fn with_scope(
+        &self,
+        region: impl Into<String>,
+        endpoint_url: Option<String>,
+    ) -> Result<Self, SdkServiceError> {
+        let region = region.into();
+        if region.trim().is_empty() {
+            return Err(SdkServiceError::invalid_config(
+                "AWS region must be non-empty",
+            ));
+        }
+        Ok(Self {
             shared: Arc::clone(&self.shared),
-            region: Arc::from(region.into()),
+            region: Arc::from(region),
             base_endpoint_url: self.base_endpoint_url.clone(),
-            scoped_endpoint_url: endpoint_url.map(Arc::from),
+            scoped_endpoint_url: endpoint_url
+                .filter(|url| !url.trim().is_empty())
+                .map(Arc::from),
             max_body_bytes: self.max_body_bytes,
             excluded_members: Arc::clone(&self.excluded_members),
-        }
+        })
     }
 
     pub fn with_call_scope(
@@ -282,7 +300,7 @@ impl FastContext {
             shared: Arc::clone(&self.shared),
             region: Arc::from(region_str),
             base_endpoint_url: self.base_endpoint_url.clone(),
-            scoped_endpoint_url: Some(Arc::from(endpoint_url)),
+            scoped_endpoint_url: (!endpoint_url.trim().is_empty()).then(|| Arc::from(endpoint_url)),
             max_body_bytes,
             excluded_members: Arc::from(excluded_members),
         })
@@ -300,12 +318,10 @@ impl FastContext {
         })
     }
 
-    pub fn record_successful_api_latency(&self, _service: &str, elapsed: Duration) {
+    pub fn record_successful_api_latency(&self, elapsed: Duration) {
         let elapsed_ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
-        self.shared.successful_calls.fetch_add(1, Ordering::Relaxed);
-        self.shared
-            .total_successful_latency_ns
-            .fetch_add(elapsed_ns, Ordering::Relaxed);
+        add_saturating(&self.shared.successful_calls, 1);
+        add_saturating(&self.shared.total_successful_latency_ns, elapsed_ns);
     }
 
     pub fn successful_call_count(&self) -> u64 {
@@ -401,6 +417,28 @@ mod tests {
     }
 
     #[test]
+    fn scoped_options_preserve_base_endpoint_and_reject_blank_region() -> Result<(), SdkServiceError>
+    {
+        let mut options = test_options();
+        options.endpoint_url = Some("http://127.0.0.1:9000".to_owned());
+        let context = FastContext::new(options)?;
+        assert!(context.with_scope(" ", None).is_err());
+        assert_eq!(
+            context
+                .with_scope("us-east-2", Some(" ".to_owned()))?
+                .endpoint_url(),
+            context.endpoint_url()
+        );
+        assert_eq!(
+            context
+                .with_call_scope("us-east-2", " ", Vec::new(), 1)?
+                .endpoint_url(),
+            context.endpoint_url()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn shard_for_host_is_deterministic_and_distributes_across_shards() {
         let ctx = FastContext::new(test_options()).expect("default FastContext");
         assert_eq!(ctx.shard_count(), DEFAULT_SHARD_COUNT);
@@ -434,7 +472,8 @@ mod tests {
     }
 
     #[test]
-    fn shard_owns_reusable_decode_buffer_and_rejects_invalid_shard_counts() {
+    fn shard_owns_reusable_decode_buffer_and_rejects_invalid_shard_counts()
+    -> Result<(), SdkServiceError> {
         assert!(FastContext::new_with_shards(test_options(), 0).is_err());
         assert!(FastContext::new_with_shards(test_options(), MAX_SHARD_COUNT + 1).is_err());
 
@@ -443,12 +482,26 @@ mod tests {
 
         let shard = ctx.shard_for_host("sts.us-east-1.amazonaws.com");
         {
-            let mut buf = shard.lock_decode_buf();
+            let mut buf = shard.lock_decode_buf()?;
             buf.extend_from_slice(b"{\"ok\":true}");
         }
         {
-            let buf = shard.lock_decode_buf();
+            let buf = shard.lock_decode_buf()?;
             assert_eq!(buf.as_slice(), b"{\"ok\":true}");
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod audit_fixes {
+    use super::*;
+
+    #[test]
+    fn successful_latency_never_wraps() {
+        let counter = AtomicU64::new(u64::MAX.saturating_sub(1));
+        add_saturating(&counter, 2);
+        add_saturating(&counter, 1);
+        assert_eq!(counter.load(Ordering::Relaxed), u64::MAX);
     }
 }
