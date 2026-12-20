@@ -10,6 +10,7 @@ mod decision;
 mod verus_proofs;
 
 pub const RDS_TERM: &str = "OnDemand";
+const RDS_SERVICE_CODE: &str = "AmazonRDS";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HourBasis {
     Instance,
@@ -154,10 +155,11 @@ pub fn price_managed_db<'a>(
     {
         return Err(ManagedDbPriceError::InvalidInput);
     }
-    if !supported_tier(query.sku, query.engine, query.deployment) {
+    if !supported_tier(query.engine, query.deployment) {
         return Err(ManagedDbPriceError::UnsupportedTier);
     }
     let dimensions = [
+        ("servicecode", RDS_SERVICE_CODE),
         ("regionCode", query.region.as_str()),
         ("databaseEngine", query.engine.indexed()),
         ("deploymentOption", query.deployment.indexed()),
@@ -234,16 +236,6 @@ const fn deployment_code(deployment: Deployment) -> u8 {
     }
 }
 
-fn supported_tier(sku: &str, engine: DatabaseEngine, deployment: Deployment) -> bool {
-    !sku.is_empty()
-        && matches!(
-            (engine, deployment),
-            (
-                DatabaseEngine::AuroraMySql | DatabaseEngine::AuroraPostgres,
-                Deployment::Aurora | Deployment::MultiAzCluster
-            ) | (
-                DatabaseEngine::MySql | DatabaseEngine::Postgres,
-                Deployment::MultiAzCluster
-            ) | (_, Deployment::Instance | Deployment::MultiAzInstance)
-        )
+pub(crate) fn supported_tier(engine: DatabaseEngine, deployment: Deployment) -> bool {
+    decision::tier_supported(engine_code(engine), deployment_code(deployment))
 }

@@ -4,5 +4,5 @@
 mod decision;
 #[path = "../../crates/assessment/src/prices/p07/verus_proofs.rs"]
 mod verus_proofs;
-use vstd::prelude::*;
 use decision::usage_hours_scaled;
+use vstd::prelude::*;
