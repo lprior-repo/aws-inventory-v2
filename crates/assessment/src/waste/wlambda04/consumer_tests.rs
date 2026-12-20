@@ -1,0 +1,548 @@
+use super::{
+    CheckId, LambdaAssessment, LambdaBinding, LambdaInput, LambdaPolicy, LambdaRates,
+    assess_lambda_bound, lambda_recommendations, lambda_savings_input,
+};
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode,
+};
+use crate::evidence::view::{
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+};
+use crate::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv};
+use crate::report::redaction::{RedactionPolicy, share_view};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+fn resource() -> ResourceKey {
+    ResourceKey {
+        account: AccountId::parse("123456789012").expect("account"),
+        region: Region::parse("us-east-1").expect("region"),
+        kind: Kind::parse("AWS::Lambda::Function").expect("kind"),
+        id: ResourceId::parse("retry-fn").expect("function"),
+    }
+}
+
+fn recursive_evidence() -> super::LambdaEvidence {
+    super::LambdaEvidence {
+        function_class: super::FunctionClass::DeployedFunction,
+        retries_observed: false,
+        retry_count: 0,
+        recursion_observed: true,
+        recursive_cycles: 500,
+        retry_gb_seconds: None,
+        recursive_gb_seconds: Some(12_000),
+        lookback_days: Some(30),
+        deployed_identity: Some([8; 32]),
+    }
+}
+
+fn evidence() -> super::LambdaEvidence {
+    super::LambdaEvidence {
+        function_class: super::FunctionClass::DeployedFunction,
+        retries_observed: true,
+        retry_count: 1_000,
+        recursion_observed: false,
+        recursive_cycles: 0,
+        retry_gb_seconds: Some(10_000),
+        recursive_gb_seconds: None,
+        lookback_days: Some(30),
+        deployed_identity: Some([7; 32]),
+    }
+}
+
+fn finding() -> Finding {
+    finding_for(CheckId::HighRetrySpend)
+}
+
+fn finding_for(check: CheckId) -> Finding {
+    let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
+        .expect("evidence context");
+    let envelope = Envelope::new(
+        context,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        1_735_689_600_000,
+        1_000,
+        AmountBasis::Gross { usd_micros: 1 },
+    )
+    .expect("envelope");
+    Finding::new(
+        check.as_str().as_bytes(),
+        b"1",
+        b"retry-fn",
+        b"lambda:telemetry",
+        EvidenceReference::from_bytes([2; 32]),
+        30,
+        envelope,
+    )
+    .expect("finding")
+}
+
+fn view<'a>(finding: &'a Finding, key: &'a ResourceKey) -> crate::evidence::view::AssessmentView<'a> {
+    let coverage = [ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"cur://lambda")];
+    let links = [(key, b"lambda:telemetry" as &[u8])];
+    let finding_resources = [FindingResourceBinding::new(finding, key)];
+    let mut builder = ViewBuilder::new();
+    builder
+        .add_section_with_finding_resources(SectionInput {
+            id: "lambda-waste",
+            status: SectionStatus::Complete,
+            findings: &[finding],
+            eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
+            default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &links,
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
+        }, &finding_resources)
+        .expect("section");
+    builder.finish()
+}
+
+fn project_single_priced_csv<'a>(
+    view: &'a AssessmentView<'a>,
+    assessment: &LambdaAssessment,
+    expected_check: CheckId,
+    expected_amount: &str,
+) -> String {
+    assert_eq!(assessment.publication().len(), 1);
+    let recommendations = lambda_recommendations(view, assessment);
+    assert_eq!(recommendations.len(), 1);
+    assert_eq!(recommendations[0].check, expected_check);
+    let amount = recommendations[0].monthly_amount_text().expect("priced amount");
+    assert_eq!(amount, expected_amount);
+    assert!(matches!(
+        lambda_savings_input(
+            view,
+            assessment,
+            &recommendations[0],
+            Some(&amount),
+            "EUR",
+            BillingPeriod::Monthly,
+        ),
+        Err(crate::report::csv::savings::SavingsInputError::InvalidCurrency)
+    ));
+    let savings = lambda_savings_input(
+        view,
+        assessment,
+        &recommendations[0],
+        Some(&amount),
+        "USD",
+        BillingPeriod::Monthly,
+    )
+    .expect("savings input")
+    .expect("priced row");
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+    let report = share_view(view, &policy).expect("share-safe view");
+    encode_savings_csv(view, &report, &[savings]).expect("CSV")
+}
+
+#[test]
+fn bound_result_reaches_savings_consumer_and_rejected_retry_cannot_reuse_it() {
+    let key = resource();
+    let finding = finding();
+    let view = view(&finding, &key);
+    let finding_view = view.sections()[0].findings()[0];
+    let valid = LambdaInput {
+        check: CheckId::HighRetrySpend,
+        resource: key.clone(),
+        evidence: evidence(),
+        binding: LambdaBinding::from_finding(finding_view),
+    };
+    let rates = LambdaRates::resolved(1_000);
+    let accepted = assess_lambda_bound(&view, &[valid.clone()], LambdaPolicy::default_policy(), rates);
+    assert_eq!(accepted.publication().len(), 1);
+    assert_eq!(accepted.priced_total_monthly_savings(), 10_000_000);
+    let recommendations = lambda_recommendations(&view, &accepted);
+    assert_eq!(recommendations.len(), 1);
+    let amount = recommendations[0].monthly_amount_text().expect("priced amount");
+    let savings = lambda_savings_input(
+        &view,
+        &accepted,
+        &recommendations[0],
+        Some(&amount),
+        "USD",
+        BillingPeriod::Monthly,
+    )
+    .expect("savings input")
+    .expect("priced row");
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+    let report = share_view(&view, &policy).expect("share-safe view");
+    let csv = encode_savings_csv(&view, &report, &[savings]).expect("CSV");
+    assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}123456789012,10.000000,USD,monthly,known\r\n"));
+
+    let mut broken = valid.clone();
+    broken.binding.period = 29;
+    let rejected = assess_lambda_bound(&view, &[broken], LambdaPolicy::default_policy(), rates);
+    assert!(rejected.publication().is_empty());
+    assert_eq!(rejected.priced_total_monthly_savings(), 0);
+    assert!(matches!(rejected.items()[0].classification, super::Classification::NotAssessed(_)));
+    let adverse_recommendations = lambda_recommendations(&view, &rejected);
+    assert_eq!(adverse_recommendations.len(), 1);
+    assert!(matches!(
+        adverse_recommendations[0].outcome,
+        super::SavingsOutcome::NotPriced { .. }
+    ));
+    assert!(lambda_savings_input(
+        &view,
+        &rejected,
+        &adverse_recommendations[0],
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    ).expect("unpriced projection").is_none());
+
+    let mut missing_lookback = valid.clone();
+    missing_lookback.evidence.lookback_days = None;
+    let missing_period = assess_lambda_bound(
+        &view,
+        &[missing_lookback],
+        LambdaPolicy::default_policy(),
+        rates,
+    );
+    assert!(missing_period.publication().is_empty());
+    assert!(matches!(
+        missing_period.items()[0].classification,
+        super::Classification::NotAssessed(super::NotAssessedReason::MissingLookback)
+    ));
+    assert_eq!(missing_period.priced_total_monthly_savings(), 0);
+
+    let recovered = assess_lambda_bound(&view, &[valid.clone()], LambdaPolicy::default_policy(), rates);
+    assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(recovered.priced_total_monthly_savings(), 10_000_000);
+    let recovery_recommendations = lambda_recommendations(&view, &recovered);
+    assert_eq!(recovery_recommendations.len(), 1);
+    let recovered_amount = recovery_recommendations[0].monthly_amount_text().expect("recovered amount");
+    let recovered_savings = lambda_savings_input(
+        &view,
+        &recovered,
+        &recovery_recommendations[0],
+        Some(&recovered_amount),
+        "USD",
+        BillingPeriod::Monthly,
+    ).expect("recovered savings projection").expect("recovered priced row");
+    let recovery_report = share_view(&view, &policy).expect("recovery report");
+    let recovery_csv = encode_savings_csv(&view, &recovery_report, &[recovered_savings])
+        .expect("recovery CSV");
+    assert_eq!(recovery_csv, csv);
+}
+
+#[test]
+fn recursion_result_reaches_savings_consumer_and_report() {
+    let key = resource();
+    let finding = finding_for(CheckId::RecursiveInvocationCost);
+    let view = view(&finding, &key);
+    let finding_view = view.sections()[0].findings()[0];
+    let input = LambdaInput {
+        check: CheckId::RecursiveInvocationCost,
+        resource: key,
+        evidence: recursive_evidence(),
+        binding: LambdaBinding::from_finding(finding_view),
+    };
+    let assessment = assess_lambda_bound(
+        &view,
+        &[input],
+        LambdaPolicy::default_policy(),
+        LambdaRates::resolved(1_000),
+    );
+    assert_eq!(assessment.publication().len(), 1);
+    assert_eq!(assessment.priced_total_monthly_savings(), 12_000_000);
+    let recommendations = lambda_recommendations(&view, &assessment);
+    assert_eq!(recommendations.len(), 1);
+    assert_eq!(recommendations[0].check, CheckId::RecursiveInvocationCost);
+    let amount = recommendations[0].monthly_amount_text().expect("recursive amount");
+    assert_eq!(amount, "12.000000");
+    let savings = lambda_savings_input(
+        &view,
+        &assessment,
+        &recommendations[0],
+        Some(&amount),
+        "USD",
+        BillingPeriod::Monthly,
+    ).expect("recursive savings input").expect("priced recursive row");
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+    let report = share_view(&view, &policy).expect("share-safe recursive view");
+    let csv = encode_savings_csv(&view, &report, &[savings]).expect("recursive CSV");
+    assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}123456789012,12.000000,USD,monthly,known\r\n"));
+}
+
+#[test]
+fn recursion_repeated_accepted_case_has_stable_consumer_projection() {
+    let key = resource();
+    let finding = finding_for(CheckId::RecursiveInvocationCost);
+    let view = view(&finding, &key);
+    let finding_view = view.sections()[0].findings()[0];
+    let input = LambdaInput {
+        check: CheckId::RecursiveInvocationCost,
+        resource: key,
+        evidence: recursive_evidence(),
+        binding: LambdaBinding::from_finding(finding_view),
+    };
+    let policy = LambdaPolicy::default_policy();
+    let rates = LambdaRates::resolved(1_000);
+    let first = assess_lambda_bound(&view, &[input.clone()], policy, rates);
+    let second = assess_lambda_bound(&view, &[input], policy, rates);
+    assert_eq!(first, second);
+    let first_csv = project_single_priced_csv(
+        &view,
+        &first,
+        CheckId::RecursiveInvocationCost,
+        "12.000000",
+    );
+    let second_csv = project_single_priced_csv(
+        &view,
+        &second,
+        CheckId::RecursiveInvocationCost,
+        "12.000000",
+    );
+    assert_eq!(first_csv, second_csv);
+    assert_eq!(
+        first_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,12.000000,USD,monthly,known\r\n")
+    );
+}
+
+#[test]
+fn recursion_adverse_after_valid_cannot_reuse_stale_result_then_recovers() {
+    let key = resource();
+    let finding = finding_for(CheckId::RecursiveInvocationCost);
+    let view = view(&finding, &key);
+    let finding_view = view.sections()[0].findings()[0];
+    let valid = LambdaInput {
+        check: CheckId::RecursiveInvocationCost,
+        resource: key,
+        evidence: recursive_evidence(),
+        binding: LambdaBinding::from_finding(finding_view),
+    };
+    let policy = LambdaPolicy::default_policy();
+    let rates = LambdaRates::resolved(1_000);
+    let accepted = assess_lambda_bound(&view, &[valid.clone()], policy, rates);
+    let accepted_csv = project_single_priced_csv(
+        &view,
+        &accepted,
+        CheckId::RecursiveInvocationCost,
+        "12.000000",
+    );
+    let accepted_recommendation = lambda_recommendations(&view, &accepted)[0].clone();
+    let stale_amount = accepted_recommendation
+        .monthly_amount_text()
+        .expect("stale amount");
+
+    let mut broken = valid.clone();
+    broken.evidence.recursive_gb_seconds = None;
+    let rejected = assess_lambda_bound(&view, &[broken], policy, rates);
+    assert!(rejected.publication().is_empty());
+    assert_eq!(rejected.priced_total_monthly_savings(), 0);
+    assert!(matches!(
+        rejected.items()[0].classification,
+        super::Classification::NotAssessed(super::NotAssessedReason::MissingQuantity)
+    ));
+    let rejected_recommendations = lambda_recommendations(&view, &rejected);
+    assert_eq!(rejected_recommendations.len(), 1);
+    assert!(matches!(
+        rejected_recommendations[0].outcome,
+        super::SavingsOutcome::NotPriced {
+            reason: super::NotAssessedReason::MissingQuantity
+        }
+    ));
+    assert!(lambda_savings_input(
+        &view,
+        &rejected,
+        &rejected_recommendations[0],
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )
+    .expect("unpriced projection")
+    .is_none());
+    assert!(lambda_savings_input(
+        &view,
+        &rejected,
+        &accepted_recommendation,
+        Some(&stale_amount),
+        "USD",
+        BillingPeriod::Monthly,
+    )
+    .is_err());
+
+    let recovered = assess_lambda_bound(&view, &[valid], policy, rates);
+    let recovered_csv = project_single_priced_csv(
+        &view,
+        &recovered,
+        CheckId::RecursiveInvocationCost,
+        "12.000000",
+    );
+    assert_eq!(recovered_csv, accepted_csv);
+}
+
+#[test]
+fn duplicate_evidence_is_one_subject_check_publication() {
+    let cases = [
+        (CheckId::HighRetrySpend, evidence(), 10_000_000, "10.000000"),
+        (
+            CheckId::RecursiveInvocationCost,
+            recursive_evidence(),
+            12_000_000,
+            "12.000000",
+        ),
+    ];
+    for (check, check_evidence, expected_micros, expected_amount) in cases {
+        let key = resource();
+        let finding = finding_for(check);
+        let view = view(&finding, &key);
+        let finding_view = view.sections()[0].findings()[0];
+        let input = LambdaInput {
+            check,
+            resource: key,
+            evidence: check_evidence,
+            binding: LambdaBinding::from_finding(finding_view),
+        };
+        let assessment = assess_lambda_bound(
+            &view,
+            &[input.clone(), input],
+            LambdaPolicy::default_policy(),
+            LambdaRates::resolved(1_000),
+        );
+        assert_eq!(assessment.items().len(), 1);
+        assert_eq!(assessment.priced_total_monthly_savings(), expected_micros);
+        let csv = project_single_priced_csv(&view, &assessment, check, expected_amount);
+        assert_eq!(
+            csv,
+            format!(
+                "{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n"
+            )
+        );
+    }
+}
+
+#[test]
+fn inactive_retry_signal_does_not_surface_as_a_recommendation() {
+    let key = resource();
+    let finding = finding();
+    let view = view(&finding, &key);
+    let finding_view = view.sections()[0].findings()[0];
+    let mut inactive = evidence();
+    inactive.retries_observed = false;
+    let input = LambdaInput {
+        check: CheckId::HighRetrySpend,
+        resource: key,
+        evidence: inactive,
+        binding: LambdaBinding::from_finding(finding_view),
+    };
+    let assessment = assess_lambda_bound(
+        &view,
+        &[input],
+        LambdaPolicy::default_policy(),
+        LambdaRates::resolved(1_000),
+    );
+    assert!(matches!(assessment.items()[0].classification, super::Classification::NotEligible));
+    assert!(assessment.publication().is_empty());
+    assert!(lambda_recommendations(&view, &assessment).is_empty());
+}
+
+#[test]
+fn deployed_function_invalid_period_overrides_retention_not_eligible() {
+    let key = resource();
+    let finding = finding();
+    let view = view(&finding, &key);
+    let finding_view = view.sections()[0].findings()[0];
+    let mut input = LambdaInput {
+        check: CheckId::HighRetrySpend,
+        resource: key,
+        evidence: evidence(),
+        binding: LambdaBinding::from_finding(finding_view),
+    };
+    input.evidence.lookback_days = Some(7);
+    let assessment = assess_lambda_bound(
+        &view,
+        &[input],
+        LambdaPolicy::default_policy(),
+        LambdaRates::resolved(1_000),
+    );
+    assert!(matches!(
+        assessment.items()[0].classification,
+        super::Classification::NotAssessed(super::NotAssessedReason::InvalidPeriod)
+    ));
+    assert!(assessment.publication().is_empty());
+    assert_eq!(assessment.priced_total_monthly_savings(), 0);
+    let recommendations = lambda_recommendations(&view, &assessment);
+    assert_eq!(recommendations.len(), 1);
+    assert!(matches!(
+        recommendations[0].outcome,
+        super::SavingsOutcome::NotPriced { .. }
+    ));
+}
+
+#[test]
+fn other_function_class_preserves_not_eligible_with_invalid_binding() {
+    let key = resource();
+    let finding = finding();
+    let view = view(&finding, &key);
+    let finding_view = view.sections()[0].findings()[0];
+    let mut input = LambdaInput {
+        check: CheckId::HighRetrySpend,
+        resource: key,
+        evidence: evidence(),
+        binding: LambdaBinding::from_finding(finding_view),
+    };
+    input.evidence.function_class = super::FunctionClass::Other;
+    input.binding.period = 29;
+    let assessment = assess_lambda_bound(
+        &view,
+        &[input],
+        LambdaPolicy::default_policy(),
+        LambdaRates::resolved(1_000),
+    );
+    assert!(matches!(
+        assessment.items()[0].classification,
+        super::Classification::NotEligible
+    ));
+    assert!(assessment.publication().is_empty());
+    assert_eq!(assessment.priced_total_monthly_savings(), 0);
+    assert!(lambda_recommendations(&view, &assessment).is_empty());
+}
+
+#[test]
+fn stale_assessment_cannot_project_when_observation_is_now_unbound() {
+    let key = resource();
+    let finding = finding();
+    let view = view(&finding, &key);
+    let finding_view = view.sections()[0].findings()[0];
+    let accepted_input = LambdaInput {
+        check: CheckId::HighRetrySpend,
+        resource: key,
+        evidence: evidence(),
+        binding: LambdaBinding::from_finding(finding_view),
+    };
+    let policy = LambdaPolicy::default_policy();
+    let rates = LambdaRates::resolved(1_000);
+    let accepted = assess_lambda_bound(&view, &[accepted_input.clone()], policy, rates);
+    let accepted_recommendation = lambda_recommendations(&view, &accepted)[0].clone();
+    let mut changed_evidence = evidence();
+    changed_evidence.retry_gb_seconds = None;
+    let rejected = assess_lambda_bound(&view, &[LambdaInput {
+        evidence: changed_evidence,
+        ..accepted_input
+    }], policy, rates);
+    let amount = accepted_recommendation.monthly_amount_text().expect("old amount");
+    assert!(lambda_savings_input(
+        &view,
+        &rejected,
+        &accepted_recommendation,
+        Some(&amount),
+        "USD",
+        BillingPeriod::Monthly,
+    ).is_err());
+}

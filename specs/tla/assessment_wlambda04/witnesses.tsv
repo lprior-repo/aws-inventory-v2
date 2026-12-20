@@ -1,0 +1,5 @@
+AssessmentWlambda04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWlambda04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWlambda04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWlambda04.binding.expect-violation.cfg	12	Invariant NotReachedBinding is violated.
+AssessmentWlambda04.binding-recovery.expect-violation.cfg	12	Invariant NotReachedBindingRecovery is violated.
