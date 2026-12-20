@@ -30,12 +30,25 @@ const REGION: &str = "us-east-1";
 const KIND: &str = "aws::ec2::instance";
 
 #[path = "../test_support/reference_records.rs"]
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "shared fixture module compiled into separate test targets"
+)]
 mod reference_records;
 
 fn node(nodes: &[ResourceKey], index: usize) -> Result<&ResourceKey, Box<dyn Error>> {
     nodes
         .get(index)
         .ok_or_else(|| "fixture node is missing".into())
+}
+
+fn expect(condition: bool, message: &'static str) -> Result<(), Box<dyn Error>> {
+    if condition {
+        Ok(())
+    } else {
+        Err(message.into())
+    }
 }
 
 fn one_below(value: usize) -> Result<usize, Box<dyn Error>> {
@@ -220,51 +233,123 @@ fn connected_html_selection_shows_ordered_verified_edge_provenance_and_evidence(
     let source_identity = "123456789012 / us-east-1 / aws::ec2::instance / a";
     let middle_identity = "123456789012 / us-east-1 / aws::ec2::instance / b";
     let target_identity = "123456789012 / us-east-1 / aws::ec2::instance / c";
-    assert!(
-        html.starts_with("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">")
-    );
-    assert!(
-        html.contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-    );
-    assert!(html.contains("<title>Inventory map</title>"));
-    assert!(html.contains("</head>\n<body><main><h1>Inventory map</h1>\n"));
-    assert!(html.ends_with("</main></body>\n</html>\n"));
-    assert_eq!(panel.matches("class=\"path-edge\"").count(), 2);
-    assert_eq!(
+    expect(
+        html.starts_with("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">"),
+        "document head missing",
+    )?;
+    expect(
+        html.contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"),
+        "viewport meta missing",
+    )?;
+    expect(
+        html.contains("<title>Inventory map</title>"),
+        "title missing",
+    )?;
+    expect(
+        html.contains("</head>\n<body><main><h1>Inventory map</h1>\n"),
+        "body open missing",
+    )?;
+    expect(
+        html.ends_with("</main></body>\n</html>\n"),
+        "document close missing",
+    )?;
+    expect(
+        panel.matches("class=\"path-edge\"").count() == 2,
+        "path edge count mismatch",
+    )?;
+    expect(
         panel
             .matches("class=\"path-provenance\">Provenance: reviewed-rule</span>")
-            .count(),
-        2
-    );
-    assert_eq!(panel.matches("class=\"path-evidence\">").count(), 2);
-    assert!(panel.contains("class=\"path-status known-path\""));
-    assert_eq!(panel.matches("Relation: attached-to").count(), 1);
-    assert_eq!(panel.matches("Relation: runs-on").count(), 1);
-    assert_eq!(panel.matches("Evidence: inventory-record-a").count(), 1);
-    assert_eq!(panel.matches("Evidence: inventory-record-b").count(), 1);
-    assert!(panel.contains("data-completeness=\"complete\""));
-    assert!(panel.contains(&format!("From: {source_identity}")));
-    assert!(panel.contains(&format!("To: {target_identity}")));
-    assert!(panel.contains(&format!(
-        "<span class=\"path-from\">{source_identity}</span><span aria-hidden=\"true\"> → </span><span class=\"path-to\">{middle_identity}</span><span class=\"path-relation\">Relation: attached-to"
-    )));
-    assert!(panel.contains(&format!(
-        "<span class=\"path-from\">{middle_identity}</span><span aria-hidden=\"true\"> → </span><span class=\"path-to\">{target_identity}</span><span class=\"path-relation\">Relation: runs-on"
-    )));
-    assert!(panel.contains("Provenance: reviewed-rule"));
-    assert!(panel.contains("Evidence: inventory-record-a"));
-    assert!(panel.contains("Evidence: inventory-record-b"));
-    assert!(panel.find("Relation: attached-to") < panel.find("Relation: runs-on"));
+            .count()
+            == 2,
+        "provenance count mismatch",
+    )?;
+    expect(
+        panel.matches("class=\"path-evidence\">").count() == 2,
+        "evidence count mismatch",
+    )?;
+    expect(
+        panel.contains("class=\"path-status known-path\""),
+        "known path status missing",
+    )?;
+    expect(
+        panel.matches("Relation: attached-to").count() == 1,
+        "attached-to relation missing",
+    )?;
+    expect(
+        panel.matches("Relation: runs-on").count() == 1,
+        "runs-on relation missing",
+    )?;
+    expect(
+        panel.matches("Evidence: inventory-record-a").count() == 1,
+        "first evidence missing",
+    )?;
+    expect(
+        panel.matches("Evidence: inventory-record-b").count() == 1,
+        "second evidence missing",
+    )?;
+    expect(
+        panel.contains("data-completeness=\"complete\""),
+        "completeness missing",
+    )?;
+    expect(
+        panel.contains(&format!("From: {source_identity}")),
+        "source identity missing",
+    )?;
+    expect(
+        panel.contains(&format!("To: {target_identity}")),
+        "target identity missing",
+    )?;
+    expect(
+        panel.contains(&format!(
+            "<span class=\"path-from\">{source_identity}</span><span aria-hidden=\"true\"> → </span><span class=\"path-to\">{middle_identity}</span><span class=\"path-relation\">Relation: attached-to"
+        )),
+        "first hop markup missing",
+    )?;
+    expect(
+        panel.contains(&format!(
+            "<span class=\"path-from\">{middle_identity}</span><span aria-hidden=\"true\"> → </span><span class=\"path-to\">{target_identity}</span><span class=\"path-relation\">Relation: runs-on"
+        )),
+        "second hop markup missing",
+    )?;
+    expect(
+        panel.contains("Provenance: reviewed-rule"),
+        "provenance label missing",
+    )?;
+    expect(
+        panel.contains("Evidence: inventory-record-a"),
+        "first evidence label missing",
+    )?;
+    expect(
+        panel.contains("Evidence: inventory-record-b"),
+        "second evidence label missing",
+    )?;
+    expect(
+        panel.find("Relation: attached-to") < panel.find("Relation: runs-on"),
+        "relation order mismatch",
+    )?;
     let source_anchor = anchor_fragment(source);
     let target_anchor = anchor_fragment(target);
-    assert!(html.contains(&format!("<li id=\"{source_anchor}\" class=\"node\"")));
-    assert!(html.contains(&format!(
-        "<a href=\"#{source_anchor}\">{source_identity}</a>"
-    )));
-    assert!(html.contains(&format!("<li id=\"{target_anchor}\" class=\"node\"")));
-    assert!(html.contains(&format!(
-        "<a href=\"#{target_anchor}\">{target_identity}</a>"
-    )));
+    expect(
+        html.contains(&format!("<li id=\"{source_anchor}\" class=\"node\"")),
+        "source node missing",
+    )?;
+    expect(
+        html.contains(&format!(
+            "<a href=\"#{source_anchor}\">{source_identity}</a>"
+        )),
+        "source link missing",
+    )?;
+    expect(
+        html.contains(&format!("<li id=\"{target_anchor}\" class=\"node\"")),
+        "target node missing",
+    )?;
+    expect(
+        html.contains(&format!(
+            "<a href=\"#{target_anchor}\">{target_identity}</a>"
+        )),
+        "target link missing",
+    )?;
     println!("AIV18_HTML_PATH_BEGIN\n{html}AIV18_HTML_PATH_END");
     Ok(())
 }
@@ -276,45 +361,87 @@ fn disconnected_and_partial_selections_never_claim_no_path_from_unknown_evidence
     let complete = graph(&nodes, &[], SnapshotCoverage::Complete)?;
     let disconnected = select_for_test(&complete, Some(node(&nodes, 0)?), Some(node(&nodes, 1)?))?;
     let disconnected_html = render_path_panel(&disconnected)?;
-    assert!(matches!(
-        disconnected.result(),
-        Some(PathSearch::NoKnownPath {
-            coverage: SnapshotCoverage::Complete
-        })
-    ));
-    assert!(disconnected_html.contains("class=\"path-status no-known-path\""));
-    assert!(disconnected_html.contains("No known path"));
+    expect(
+        matches!(
+            disconnected.result(),
+            Some(PathSearch::NoKnownPath {
+                coverage: SnapshotCoverage::Complete
+            })
+        ),
+        "disconnected selection must report no known path",
+    )?;
+    expect(
+        disconnected_html.contains("class=\"path-status no-known-path\""),
+        "no-known-path status missing",
+    )?;
+    expect(
+        disconnected_html.contains("No known path"),
+        "no-known-path label missing",
+    )?;
     let full_html = render_document(&complete, &disconnected)?;
-    assert!(full_html.contains("class=\"path-status no-known-path\""));
-    assert!(full_html.contains("class=\"path-explanation\""));
+    expect(
+        full_html.contains("class=\"path-status no-known-path\""),
+        "integrated no-known-path status missing",
+    )?;
+    expect(
+        full_html.contains("class=\"path-explanation\""),
+        "explanation missing",
+    )?;
 
     let unresolved_html = unresolved_panel(&["unresolved-record"])?;
-    assert!(unresolved_html.contains("class=\"path-status unknown-path\""));
-    assert!(unresolved_html.contains("Claimed relation: connects"));
-    assert!(unresolved_html.contains("Evidence: unresolved-record"));
-    assert!(!unresolved_html.contains("class=\"path-status known-path\""));
+    expect(
+        unresolved_html.contains("class=\"path-status unknown-path\""),
+        "unknown-path status missing",
+    )?;
+    expect(
+        unresolved_html.contains("Claimed relation: connects"),
+        "claimed relation missing",
+    )?;
+    expect(
+        unresolved_html.contains("Evidence: unresolved-record"),
+        "unresolved evidence missing",
+    )?;
+    expect(
+        !unresolved_html.contains("class=\"path-status known-path\""),
+        "unresolved evidence must not claim a known path",
+    )?;
     let partial = graph(&nodes, &[], SnapshotCoverage::Partial)?;
     let partial_selection =
         select_for_test(&partial, Some(node(&nodes, 0)?), Some(node(&nodes, 1)?))?;
-    assert!(matches!(
-        prepare_scene(&partial),
-        Err(
-            inventory_assessment::maps::layout::LayoutError::CoverageUnavailable(
-                SnapshotCoverage::Partial
+    expect(
+        matches!(
+            prepare_scene(&partial),
+            Err(
+                inventory_assessment::maps::layout::LayoutError::CoverageUnavailable(
+                    SnapshotCoverage::Partial
+                )
             )
-        )
-    ));
+        ),
+        "partial coverage must be rejected",
+    )?;
     let partial_html = render_path_panel(&partial_selection)?;
-    assert!(matches!(
-        partial_selection.result(),
-        Some(PathSearch::Unknown {
-            coverage: SnapshotCoverage::Partial,
-            ..
-        })
-    ));
-    assert!(partial_html.contains("class=\"path-status unknown-path\""));
-    assert!(partial_html.contains("not a negative finding"));
-    assert!(!partial_html.contains("class=\"path-status no-known-path\""));
+    expect(
+        matches!(
+            partial_selection.result(),
+            Some(PathSearch::Unknown {
+                coverage: SnapshotCoverage::Partial,
+                ..
+            })
+        ),
+        "partial selection must report unknown",
+    )?;
+    expect(
+        partial_html.contains("class=\"path-status unknown-path\""),
+        "partial unknown status missing",
+    )?;
+    expect(
+        partial_html.contains("not a negative finding"),
+        "negative finding label missing",
+    )?;
+    expect(
+        !partial_html.contains("class=\"path-status no-known-path\""),
+        "partial coverage must not claim no known path",
+    )?;
     Ok(())
 }
 
@@ -340,12 +467,13 @@ fn absent_and_out_of_graph_selections_are_stable_and_do_not_query_paths()
         Some(node(&nodes, 1)?),
         PathLimits::DEFAULT,
     )?;
-    assert!(
+    expect(
         publication
             .get()
             .and_then(HtmlPathSelection::result)
-            .is_some()
-    );
+            .is_some(),
+        "valid selection must publish a result",
+    )?;
     publication.replace(
         &graph,
         None,
@@ -355,30 +483,75 @@ fn absent_and_out_of_graph_selections_are_stable_and_do_not_query_paths()
     let cleared = publication
         .get()
         .ok_or("invalid selection was not published")?;
-    assert_eq!(cleared.invalid_endpoint(), Some(PathEndpoint::Source));
-    assert!(cleared.result().is_none());
+    expect(
+        cleared.invalid_endpoint() == Some(PathEndpoint::Source),
+        "source endpoint flag missing",
+    )?;
+    expect(
+        cleared.result().is_none(),
+        "invalid selection must not query",
+    )?;
     let valid_html =
         render_html_with_path_panel(&scene, RenderLimits::default(), &valid_before_invalid)?;
-    assert!(valid_html.contains("current-path-evidence"));
-    assert!(valid_html.contains("class=\"path-status known-path\""));
+    expect(
+        valid_html.contains("current-path-evidence"),
+        "evidence label missing",
+    )?;
+    expect(
+        valid_html.contains("class=\"path-status known-path\""),
+        "known path status missing",
+    )?;
     let invalid_html = render_html_with_path_panel(&scene, RenderLimits::default(), cleared)?;
     let invalid_panel = path_panel(&invalid_html)?;
-    assert!(invalid_panel.contains("Invalid source selection"));
-    assert!(!invalid_panel.contains("current-path-evidence"));
-    assert!(!invalid_panel.contains("class=\"path-edge\""));
+    expect(
+        invalid_panel.contains("Invalid source selection"),
+        "invalid source label missing",
+    )?;
+    expect(
+        !invalid_panel.contains("current-path-evidence"),
+        "evidence leaked for invalid selection",
+    )?;
+    expect(
+        !invalid_panel.contains("class=\"path-edge\""),
+        "edges leaked for invalid selection",
+    )?;
     let no_source = select_for_test(&graph, None, Some(node(&nodes, 1)?))?;
     let no_target = select_for_test(&graph, Some(node(&nodes, 0)?), None)?;
     let foreign = key("outside")?;
     let outside = select_for_test(&graph, Some(node(&nodes, 0)?), Some(&foreign))?;
-    assert_eq!(no_source.invalid_endpoint(), Some(PathEndpoint::Source));
-    assert_eq!(no_target.invalid_endpoint(), Some(PathEndpoint::Target));
-    assert_eq!(outside.invalid_endpoint(), Some(PathEndpoint::Target));
+    expect(
+        no_source.invalid_endpoint() == Some(PathEndpoint::Source),
+        "source endpoint flag missing",
+    )?;
+    expect(
+        no_target.invalid_endpoint() == Some(PathEndpoint::Target),
+        "target endpoint flag missing",
+    )?;
+    expect(
+        outside.invalid_endpoint() == Some(PathEndpoint::Target),
+        "outside endpoint flag missing",
+    )?;
     let full_document = render_document(&graph, &outside)?;
-    assert!(full_document.contains("Invalid target selection"));
-    assert!(full_document.contains("class=\"path-explanation\""));
-    assert!(no_source.result().is_none());
-    assert!(no_target.result().is_none());
-    assert!(render_path_panel(&outside)?.contains("Invalid target selection"));
+    expect(
+        full_document.contains("Invalid target selection"),
+        "invalid target label missing",
+    )?;
+    expect(
+        full_document.contains("class=\"path-explanation\""),
+        "explanation missing",
+    )?;
+    expect(
+        no_source.result().is_none(),
+        "missing source must not query",
+    )?;
+    expect(
+        no_target.result().is_none(),
+        "missing target must not query",
+    )?;
+    expect(
+        render_path_panel(&outside)?.contains("Invalid target selection"),
+        "outside selection label missing",
+    )?;
     Ok(())
 }
 
@@ -396,20 +569,44 @@ fn depth_bound_is_visible_as_non_exhaustive_not_as_no_path() -> Result<(), Box<d
     let selection = select_for_test(&graph, Some(node(&nodes, 0)?), Some(node(&nodes, 4)?))?;
     let html = render_path_panel(&selection)?;
     let document = render_document(&graph, &selection)?;
-    assert!(matches!(
-        selection.result(),
-        Some(PathSearch::Truncated {
-            bound: PathBound::Depth,
-            ..
-        })
-    ));
-    assert!(html.contains("class=\"path-status bounded-path\""));
-    assert!(html.contains("data-bound=\"depth\""));
-    assert!(html.contains("not exhaustive"));
-    assert!(!html.contains("class=\"path-status no-known-path\""));
-    assert!(document.contains("class=\"path-status bounded-path\""));
-    assert!(document.contains("data-bound=\"depth\""));
-    assert!(!document.contains("class=\"path-status no-known-path\""));
+    expect(
+        matches!(
+            selection.result(),
+            Some(PathSearch::Truncated {
+                bound: PathBound::Depth,
+                ..
+            })
+        ),
+        "depth bound must be reported as truncated",
+    )?;
+    expect(
+        html.contains("class=\"path-status bounded-path\""),
+        "bounded status missing",
+    )?;
+    expect(
+        html.contains("data-bound=\"depth\""),
+        "depth bound marker missing",
+    )?;
+    expect(
+        html.contains("not exhaustive"),
+        "non-exhaustive label missing",
+    )?;
+    expect(
+        !html.contains("class=\"path-status no-known-path\""),
+        "truncated must not claim no path",
+    )?;
+    expect(
+        document.contains("class=\"path-status bounded-path\""),
+        "integrated bounded status missing",
+    )?;
+    expect(
+        document.contains("data-bound=\"depth\""),
+        "integrated depth marker missing",
+    )?;
+    expect(
+        !document.contains("class=\"path-status no-known-path\""),
+        "integrated truncated must not claim no path",
+    )?;
     Ok(())
 }
 
@@ -426,28 +623,34 @@ fn assert_document_count_limits(
         max_label_bytes: inventory_assessment::maps::html::MAX_HTML_LABEL_BYTES,
         max_output_bytes: inventory_assessment::maps::html::MAX_HTML_OUTPUT_BYTES,
     };
-    assert_eq!(
-        render_html_with_path_panel(scene, limits, selection)?,
-        document
-    );
-    assert!(matches!(
-        render_html_with_path_panel(
-            scene,
-            RenderLimits { max_nodes: one_below(node_count)?, ..limits },
-            selection,
+    expect(
+        render_html_with_path_panel(scene, limits, selection)? == document,
+        "exact count limits must reproduce document",
+    )?;
+    expect(
+        matches!(
+            render_html_with_path_panel(
+                scene,
+                RenderLimits { max_nodes: one_below(node_count)?, ..limits },
+                selection,
+            ),
+            Err(RenderError::NodeLimitExceeded { actual, limit })
+                if actual.checked_sub(1) == Some(limit)
         ),
-        Err(RenderError::NodeLimitExceeded { actual, limit })
-            if actual.checked_sub(1) == Some(limit)
-    ));
-    assert!(matches!(
-        render_html_with_path_panel(
-            scene,
-            RenderLimits { max_edges: one_below(edge_count)?, ..limits },
-            selection,
+        "one-short node cap must fail with exact error",
+    )?;
+    expect(
+        matches!(
+            render_html_with_path_panel(
+                scene,
+                RenderLimits { max_edges: one_below(edge_count)?, ..limits },
+                selection,
+            ),
+            Err(RenderError::EdgeLimitExceeded { actual, limit })
+                if actual.checked_sub(1) == Some(limit)
         ),
-        Err(RenderError::EdgeLimitExceeded { actual, limit })
-            if actual.checked_sub(1) == Some(limit)
-    ));
+        "one-short edge cap must fail with exact error",
+    )?;
     Ok(())
 }
 
@@ -475,8 +678,8 @@ fn assert_document_label_and_output_limits(
         Err(RenderError::LabelLimitExceeded { actual, .. }) => actual,
         _ => return Err("zero label budget did not return a typed label error".into()),
     };
-    assert!(label_count > 0);
-    assert_eq!(
+    expect(label_count > 0, "label count must be positive")?;
+    expect(
         render_html_with_path_panel(
             scene,
             RenderLimits {
@@ -484,19 +687,22 @@ fn assert_document_label_and_output_limits(
                 ..base
             },
             selection,
-        )?,
-        document,
-    );
-    assert!(matches!(
-        render_html_with_path_panel(
-            scene,
-            RenderLimits { max_label_bytes: one_below(label_count)?, ..base },
-            selection,
+        )? == document,
+        "exact label cap must reproduce document",
+    )?;
+    expect(
+        matches!(
+            render_html_with_path_panel(
+                scene,
+                RenderLimits { max_label_bytes: one_below(label_count)?, ..base },
+                selection,
+            ),
+            Err(RenderError::LabelLimitExceeded { actual, limit })
+                if actual.checked_sub(1) == Some(limit)
         ),
-        Err(RenderError::LabelLimitExceeded { actual, limit })
-            if actual.checked_sub(1) == Some(limit)
-    ));
-    assert_eq!(
+        "one-short label cap must fail with exact error",
+    )?;
+    expect(
         render_html_with_path_panel(
             scene,
             RenderLimits {
@@ -504,18 +710,21 @@ fn assert_document_label_and_output_limits(
                 ..base
             },
             selection,
-        )?,
-        document,
-    );
-    assert!(matches!(
-        render_html_with_path_panel(
-            scene,
-            RenderLimits { max_output_bytes: one_below(document.len())?, ..base },
-            selection,
+        )? == document,
+        "exact output cap must reproduce document",
+    )?;
+    expect(
+        matches!(
+            render_html_with_path_panel(
+                scene,
+                RenderLimits { max_output_bytes: one_below(document.len())?, ..base },
+                selection,
+            ),
+            Err(RenderError::OutputLimitExceeded { actual, limit })
+                if actual.checked_sub(1) == Some(limit)
         ),
-        Err(RenderError::OutputLimitExceeded { actual, limit })
-            if actual.checked_sub(1) == Some(limit)
-    ));
+        "one-short output cap must fail with exact error",
+    )?;
     Ok(())
 }
 
@@ -529,11 +738,14 @@ fn path_limit_configuration_accepts_exact_caps_and_rejects_each_cap_plus_one()
         MAX_PATH_VISITS,
         MAX_PATH_RESULTS,
     )?;
-    assert_eq!(exact.max_depth(), MAX_PATH_DEPTH);
-    assert_eq!(exact.max_nodes(), MAX_PATH_NODES);
-    assert_eq!(exact.max_edges(), MAX_PATH_EDGES);
-    assert_eq!(exact.max_visits(), MAX_PATH_VISITS);
-    assert_eq!(exact.max_results(), MAX_PATH_RESULTS);
+    expect(exact.max_depth() == MAX_PATH_DEPTH, "depth cap mismatch")?;
+    expect(exact.max_nodes() == MAX_PATH_NODES, "node cap mismatch")?;
+    expect(exact.max_edges() == MAX_PATH_EDGES, "edge cap mismatch")?;
+    expect(exact.max_visits() == MAX_PATH_VISITS, "visit cap mismatch")?;
+    expect(
+        exact.max_results() == MAX_PATH_RESULTS,
+        "result cap mismatch",
+    )?;
 
     let depth = MAX_PATH_DEPTH
         .checked_add(1)
@@ -550,31 +762,46 @@ fn path_limit_configuration_accepts_exact_caps_and_rejects_each_cap_plus_one()
     let results = MAX_PATH_RESULTS
         .checked_add(1)
         .ok_or("result test value overflow")?;
-    assert!(matches!(
-        PathLimits::new(depth, MAX_PATH_NODES, MAX_PATH_EDGES, MAX_PATH_VISITS, MAX_PATH_RESULTS),
-        Err(PathError::InvalidLimit { bound: PathBound::Depth, actual, maximum })
-            if actual == depth && maximum == MAX_PATH_DEPTH
-    ));
-    assert!(matches!(
-        PathLimits::new(MAX_PATH_DEPTH, nodes, MAX_PATH_EDGES, MAX_PATH_VISITS, MAX_PATH_RESULTS),
-        Err(PathError::InvalidLimit { bound: PathBound::Nodes, actual, maximum })
-            if actual == nodes && maximum == MAX_PATH_NODES
-    ));
-    assert!(matches!(
-        PathLimits::new(MAX_PATH_DEPTH, MAX_PATH_NODES, edges, MAX_PATH_VISITS, MAX_PATH_RESULTS),
-        Err(PathError::InvalidLimit { bound: PathBound::Edges, actual, maximum })
-            if actual == edges && maximum == MAX_PATH_EDGES
-    ));
-    assert!(matches!(
-        PathLimits::new(MAX_PATH_DEPTH, MAX_PATH_NODES, MAX_PATH_EDGES, visits, MAX_PATH_RESULTS),
-        Err(PathError::InvalidLimit { bound: PathBound::Visits, actual, maximum })
-            if actual == visits && maximum == MAX_PATH_VISITS
-    ));
-    assert!(matches!(
-        PathLimits::new(MAX_PATH_DEPTH, MAX_PATH_NODES, MAX_PATH_EDGES, MAX_PATH_VISITS, results),
-        Err(PathError::InvalidLimit { bound: PathBound::Results, actual, maximum })
-            if actual == results && maximum == MAX_PATH_RESULTS
-    ));
+    expect(
+        matches!(
+            PathLimits::new(depth, MAX_PATH_NODES, MAX_PATH_EDGES, MAX_PATH_VISITS, MAX_PATH_RESULTS),
+            Err(PathError::InvalidLimit { bound: PathBound::Depth, actual, maximum })
+                if actual == depth && maximum == MAX_PATH_DEPTH
+        ),
+        "over-depth limit must be rejected",
+    )?;
+    expect(
+        matches!(
+            PathLimits::new(MAX_PATH_DEPTH, nodes, MAX_PATH_EDGES, MAX_PATH_VISITS, MAX_PATH_RESULTS),
+            Err(PathError::InvalidLimit { bound: PathBound::Nodes, actual, maximum })
+                if actual == nodes && maximum == MAX_PATH_NODES
+        ),
+        "over-node limit must be rejected",
+    )?;
+    expect(
+        matches!(
+            PathLimits::new(MAX_PATH_DEPTH, MAX_PATH_NODES, edges, MAX_PATH_VISITS, MAX_PATH_RESULTS),
+            Err(PathError::InvalidLimit { bound: PathBound::Edges, actual, maximum })
+                if actual == edges && maximum == MAX_PATH_EDGES
+        ),
+        "over-edge limit must be rejected",
+    )?;
+    expect(
+        matches!(
+            PathLimits::new(MAX_PATH_DEPTH, MAX_PATH_NODES, MAX_PATH_EDGES, visits, MAX_PATH_RESULTS),
+            Err(PathError::InvalidLimit { bound: PathBound::Visits, actual, maximum })
+                if actual == visits && maximum == MAX_PATH_VISITS
+        ),
+        "over-visit limit must be rejected",
+    )?;
+    expect(
+        matches!(
+            PathLimits::new(MAX_PATH_DEPTH, MAX_PATH_NODES, MAX_PATH_EDGES, MAX_PATH_VISITS, results),
+            Err(PathError::InvalidLimit { bound: PathBound::Results, actual, maximum })
+                if actual == results && maximum == MAX_PATH_RESULTS
+        ),
+        "over-result limit must be rejected",
+    )?;
     Ok(())
 }
 
@@ -594,17 +821,41 @@ fn hostile_ids_and_evidence_are_escaped_and_output_limit_is_exact() -> Result<()
     let selection = select_for_test(&graph, Some(node(&nodes, 0)?), Some(node(&nodes, 1)?))?;
     let html = render_path_panel(&selection)?;
     let document = render_document(&graph, &selection)?;
-    assert!(document.contains("&amp;lt;script&amp;gt;"));
-    assert!(document.contains("evidence&lt;&amp;&quot;&#39;"));
-    assert!(!document.contains("<script>"));
-    assert!(document.len() <= inventory_assessment::maps::html::MAX_HTML_OUTPUT_BYTES);
+    expect(
+        document.contains("&amp;lt;script&amp;gt;"),
+        "double-escaped script missing",
+    )?;
+    expect(
+        document.contains("evidence&lt;&amp;&quot;&#39;"),
+        "escaped evidence missing",
+    )?;
+    expect(
+        !document.contains("<script>"),
+        "script leaked into document",
+    )?;
+    expect(
+        document.len() <= inventory_assessment::maps::html::MAX_HTML_OUTPUT_BYTES,
+        "document exceeded output cap",
+    )?;
     let scene = prepare_scene(&graph)?;
     assert_document_count_limits(&scene, &selection, &document)?;
     assert_document_label_and_output_limits(&scene, &selection, &document)?;
-    assert!(html.contains("&amp;lt;script&amp;gt;"));
-    assert!(html.contains("evidence&lt;&amp;&quot;&#39;"));
-    assert!(!html.contains("<script>"));
-    assert!(html.len() <= inventory_assessment::maps::html_path::MAX_HTML_PATH_OUTPUT_BYTES);
-    assert!(document.len() <= inventory_assessment::maps::html::MAX_HTML_OUTPUT_BYTES);
+    expect(
+        html.contains("&amp;lt;script&amp;gt;"),
+        "double-escaped script missing in panel",
+    )?;
+    expect(
+        html.contains("evidence&lt;&amp;&quot;&#39;"),
+        "escaped evidence missing in panel",
+    )?;
+    expect(!html.contains("<script>"), "script leaked into panel")?;
+    expect(
+        html.len() <= inventory_assessment::maps::html_path::MAX_HTML_PATH_OUTPUT_BYTES,
+        "panel exceeded output cap",
+    )?;
+    expect(
+        document.len() <= inventory_assessment::maps::html::MAX_HTML_OUTPUT_BYTES,
+        "document exceeded output cap",
+    )?;
     Ok(())
 }
