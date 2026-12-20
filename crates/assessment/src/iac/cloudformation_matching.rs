@@ -106,7 +106,7 @@ impl<'graph, 'data, 'scope> CfnInventoryIndex<'graph, 'data, 'scope> {
         self.inventory.coverage() == SnapshotCoverage::Complete
     }
 
-    fn has_verified_target_relationship(&self, key: &ResourceKey) -> bool {
+    pub(crate) fn has_verified_target_relationship(&self, key: &ResourceKey) -> bool {
         let Ok(endpoint) = Endpoint::new(
             key.account.as_str(),
             key.region.as_str(),
