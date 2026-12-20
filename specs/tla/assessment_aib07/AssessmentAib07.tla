@@ -70,6 +70,24 @@ SumUnresolved(lines) ==
     ELSE (IF Head(lines).matched THEN 0 ELSE Head(lines).amount.scaled_units)
          + SumUnresolved(Tail(lines))
 
+UnknownPublishedTotal == [
+    currency |-> "USD",
+    state |-> "unknown",
+    observed_lines |-> 0,
+    matched_lines |-> 0,
+    unresolved_lines |-> 0,
+    observed |-> UnknownMoney,
+    matched |-> UnknownMoney,
+    unresolved |-> UnknownMoney
+]
+
+PublishedTotal(result) ==
+    IF Len(result.totals) = 0 THEN UnknownPublishedTotal ELSE result.totals[1]
+
+PublishedObserved(result) == PublishedTotal(result).observed
+PublishedMatched(result) == PublishedTotal(result).matched
+PublishedUnresolved(result) == PublishedTotal(result).unresolved
+
 RECURSIVE CountMatched(_)
 CountMatched(lines) ==
     IF Len(lines) = 0 THEN 0
@@ -98,9 +116,16 @@ Coverage(event) ==
         graph_coverage |-> event.graph,
         complete_attribution |-> IF count = 0 THEN "none"
                                 ELSE IF unresolvedCount = 0 THEN "true" ELSE "false",
-        source_total |-> total,
-        matched_total |-> matched,
-        unresolved_total |-> unresolved,
+        totals |-> IF count = 0 THEN <<>> ELSE <<[
+            currency |-> "USD",
+            state |-> state,
+            observed_lines |-> count,
+            matched_lines |-> matchedCount,
+            unresolved_lines |-> unresolvedCount,
+            observed |-> total,
+            matched |-> matched,
+            unresolved |-> unresolved
+        ]>>,
         line_count |-> count,
         matched_count |-> matchedCount,
         unresolved_count |-> unresolvedCount,
@@ -112,8 +137,7 @@ Coverage(event) ==
 NoCurrent == [scenario |-> "none", state |-> "unknown",
               source_kind |-> "unobserved", source_status |-> "none",
               source_qualification |-> "none", graph_coverage |-> "none",
-              complete_attribution |-> "none", source_total |-> UnknownMoney,
-              matched_total |-> UnknownMoney, unresolved_total |-> UnknownMoney,
+              complete_attribution |-> "none", totals |-> <<>>,
               line_count |-> 0, matched_count |-> 0, unresolved_count |-> 0,
               key_count |-> 0, key_observed |-> UnknownMoney,
               key_matched |-> UnknownMoney, key_unresolved |-> UnknownMoney]
@@ -170,26 +194,33 @@ OutputTypes(result) ==
     /\ result.key_count \in 0..1
     /\ IF result.line_count = 0
        THEN /\ result.state = "unknown"
-            /\ result.source_total = UnknownMoney
-            /\ result.matched_total = UnknownMoney
-            /\ result.unresolved_total = UnknownMoney
+            /\ Len(result.totals) = 0
+            /\ PublishedObserved(result) = UnknownMoney
+            /\ PublishedMatched(result) = UnknownMoney
+            /\ PublishedUnresolved(result) = UnknownMoney
             /\ result.complete_attribution = "none"
             /\ result.key_count = 0
             /\ result.key_observed = UnknownMoney
             /\ result.key_matched = UnknownMoney
             /\ result.key_unresolved = UnknownMoney
-        ELSE /\ result.source_total.status = "known"
-            /\ result.matched_total.status = "known"
-            /\ result.unresolved_total.status = "known"
-            /\ result.source_total.currency = "USD"
-            /\ result.matched_total.currency = "USD"
-            /\ result.unresolved_total.currency = "USD"
-            /\ result.source_total.scaled_units \in -800..800
-            /\ result.matched_total.scaled_units \in -800..800
-            /\ result.unresolved_total.scaled_units \in -800..800
-            /\ result.key_observed = result.source_total
-            /\ result.key_matched = result.matched_total
-            /\ result.key_unresolved = result.unresolved_total
+        ELSE /\ Len(result.totals) = 1
+            /\ result.totals[1].currency = "USD"
+            /\ result.totals[1].state = result.state
+            /\ result.totals[1].observed_lines = result.line_count
+            /\ result.totals[1].matched_lines = result.matched_count
+            /\ result.totals[1].unresolved_lines = result.unresolved_count
+            /\ PublishedObserved(result).status = "known"
+            /\ PublishedMatched(result).status = "known"
+            /\ PublishedUnresolved(result).status = "known"
+            /\ PublishedObserved(result).currency = "USD"
+            /\ PublishedMatched(result).currency = "USD"
+            /\ PublishedUnresolved(result).currency = "USD"
+            /\ PublishedObserved(result).scaled_units \in -800..800
+            /\ PublishedMatched(result).scaled_units \in -800..800
+            /\ PublishedUnresolved(result).scaled_units \in -800..800
+            /\ result.key_observed = PublishedObserved(result)
+            /\ result.key_matched = PublishedMatched(result)
+            /\ result.key_unresolved = PublishedUnresolved(result)
             /\ result.key_count = 1
             /\ result.complete_attribution = (IF result.unresolved_count = 0 THEN "true" ELSE "false")
             /\ result.state = (IF result.unresolved_count = 0 THEN "complete" ELSE "partial")
@@ -214,20 +245,20 @@ IndependentConservation ==
             result == history[i]
             observed == Len(input.lines)
         IN IF observed = 0
-           THEN /\ result.source_total = UnknownMoney
-                /\ result.matched_total = UnknownMoney
-                /\ result.unresolved_total = UnknownMoney
-           ELSE /\ result.source_total.status = "known"
-                /\ result.matched_total.status = "known"
-                /\ result.unresolved_total.status = "known"
+           THEN /\ PublishedObserved(result) = UnknownMoney
+                /\ PublishedMatched(result) = UnknownMoney
+                /\ PublishedUnresolved(result) = UnknownMoney
+           ELSE /\ PublishedObserved(result).status = "known"
+                /\ PublishedMatched(result).status = "known"
+                /\ PublishedUnresolved(result).status = "known"
                 /\ result.key_observed.status = "known"
                 /\ result.key_matched.status = "known"
                 /\ result.key_unresolved.status = "known"
-                /\ result.source_total.scaled_units = SumAmounts(input.lines)
-                /\ result.matched_total.scaled_units = SumMatched(input.lines)
-                /\ result.unresolved_total.scaled_units = SumUnresolved(input.lines)
-                /\ result.source_total.scaled_units
-                     = result.matched_total.scaled_units + result.unresolved_total.scaled_units
+                /\ PublishedObserved(result).scaled_units = SumAmounts(input.lines)
+                /\ PublishedMatched(result).scaled_units = SumMatched(input.lines)
+                /\ PublishedUnresolved(result).scaled_units = SumUnresolved(input.lines)
+                /\ PublishedObserved(result).scaled_units
+                     = PublishedMatched(result).scaled_units + PublishedUnresolved(result).scaled_units
                 /\ result.key_observed.scaled_units = SumAmounts(input.lines)
                 /\ result.key_matched.scaled_units = SumMatched(input.lines)
                 /\ result.key_unresolved.scaled_units = SumUnresolved(input.lines)
@@ -280,9 +311,7 @@ SameCoverageResult(left, right) ==
     /\ left.source_qualification = right.source_qualification
     /\ left.graph_coverage = right.graph_coverage
     /\ left.complete_attribution = right.complete_attribution
-    /\ left.source_total = right.source_total
-    /\ left.matched_total = right.matched_total
-    /\ left.unresolved_total = right.unresolved_total
+    /\ left.totals = right.totals
     /\ left.line_count = right.line_count
     /\ left.matched_count = right.matched_count
     /\ left.unresolved_count = right.unresolved_count
@@ -293,9 +322,9 @@ SameCoverageResult(left, right) ==
 
 SuccessWitness ==
     /\ Mode = "happy" /\ calls = 2
-    /\ history[1].source_total = KnownMoney(80)
-    /\ history[1].matched_total = KnownMoney(80)
-    /\ history[1].unresolved_total = KnownMoney(0)
+    /\ PublishedObserved(history[1]) = KnownMoney(80)
+    /\ PublishedMatched(history[1]) = KnownMoney(80)
+    /\ PublishedUnresolved(history[1]) = KnownMoney(0)
     /\ history[1].line_count = 2 /\ history[1].matched_count = 2
     /\ history[1].complete_attribution = "true"
     /\ history[1].state = "complete"
@@ -303,12 +332,11 @@ SuccessWitness ==
     /\ SameCoverageResult(history[2], history[1])
     /\ current = history[2]
 
-    /\ history[1].complete_attribution = "true"
 AdverseWitness ==
     /\ Mode = "failure" /\ calls = 3
-    /\ history[3].source_total = KnownMoney(80)
-    /\ history[3].matched_total = KnownMoney(100)
-    /\ history[3].unresolved_total = KnownMoney(-20)
+    /\ PublishedObserved(history[3]) = KnownMoney(80)
+    /\ PublishedMatched(history[3]) = KnownMoney(100)
+    /\ PublishedUnresolved(history[3]) = KnownMoney(-20)
     /\ history[3].line_count = 2 /\ history[3].matched_count = 1
     /\ history[3].unresolved_count = 1 /\ history[3].state = "partial"
     /\ current = history[3]
@@ -320,9 +348,9 @@ BoundaryWitness ==
     /\ history[4].state = "unknown"
     /\ history[4].source_kind = "observed_empty"
     /\ history[4].source_status = "none"
-    /\ history[4].source_total = UnknownMoney
-    /\ history[4].matched_total = UnknownMoney
-    /\ history[4].unresolved_total = UnknownMoney
+    /\ PublishedObserved(history[4]) = UnknownMoney
+    /\ PublishedMatched(history[4]) = UnknownMoney
+    /\ PublishedUnresolved(history[4]) = UnknownMoney
     /\ current = history[4]
 
 PartialGraphWitness ==
@@ -330,9 +358,9 @@ PartialGraphWitness ==
     /\ history[5].graph_coverage = "partial"
     /\ history[5].line_count = 2 /\ history[5].matched_count = 0
     /\ history[5].unresolved_count = 2
-    /\ history[5].source_total = KnownMoney(80)
-    /\ history[5].matched_total = KnownMoney(0)
-    /\ history[5].unresolved_total = KnownMoney(80)
+    /\ PublishedObserved(history[5]) = KnownMoney(80)
+    /\ PublishedMatched(history[5]) = KnownMoney(0)
+    /\ PublishedUnresolved(history[5]) = KnownMoney(80)
     /\ history[5].state = "partial" /\ current = history[5]
 
 RecoveryWitness ==
@@ -358,9 +386,9 @@ FailureRecoveryWitness ==
     /\ history[5].state = "partial"
     /\ history[5].line_count = 2 /\ history[5].matched_count = 0
     /\ history[5].unresolved_count = 2
-    /\ history[5].source_total = KnownMoney(80)
-    /\ history[5].matched_total = KnownMoney(0)
-    /\ history[5].unresolved_total = KnownMoney(80)
+    /\ PublishedObserved(history[5]) = KnownMoney(80)
+    /\ PublishedMatched(history[5]) = KnownMoney(0)
+    /\ PublishedUnresolved(history[5]) = KnownMoney(80)
     /\ history[8].scenario = "recovery"
     /\ SameCoverageResult(history[8], history[1])
     /\ current = history[8]
@@ -383,15 +411,15 @@ LimitWitness ==
     /\ Mode = "limit" /\ calls = 10
     /\ history[9].line_count = 7
     /\ history[9].matched_count = 4 /\ history[9].unresolved_count = 3
-    /\ history[9].source_total = KnownMoney(340)
-    /\ history[9].matched_total = KnownMoney(400)
-    /\ history[9].unresolved_total = KnownMoney(-60)
+    /\ PublishedObserved(history[9]) = KnownMoney(340)
+    /\ PublishedMatched(history[9]) = KnownMoney(400)
+    /\ PublishedUnresolved(history[9]) = KnownMoney(-60)
     /\ history[9].state = "partial"
     /\ history[10].line_count = 8
     /\ history[10].matched_count = 4 /\ history[10].unresolved_count = 4
-    /\ history[10].source_total = KnownMoney(320)
-    /\ history[10].matched_total = KnownMoney(400)
-    /\ history[10].unresolved_total = KnownMoney(-80)
+    /\ PublishedObserved(history[10]) = KnownMoney(320)
+    /\ PublishedMatched(history[10]) = KnownMoney(400)
+    /\ PublishedUnresolved(history[10]) = KnownMoney(-80)
     /\ history[10].state = "partial"
     /\ current = history[10]
 
