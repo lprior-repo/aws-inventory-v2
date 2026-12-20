@@ -10,20 +10,27 @@ fn expected_known_panel(source: &str, target: &str) -> String {
     let target_identity = identity(target);
     format!(
         "<section class=\"path-explanation\" aria-labelledby=\"path-heading\"><h2 id=\"path-heading\">Selected path explanation</h2>\n\
-<p class=\"path-endpoints\"><span>From: {source_identity}</span><span>To: {target_identity}</span></p>\n\
+<p class=\"path-endpoints\"><span>From: {source_identity}</span>\n\
+<span>To: {target_identity}</span></p>\n\
 <p class=\"path-status known-path\" data-coverage=\"complete\" data-completeness=\"complete\">1 known path(s); coverage is complete.</p>\n\
-<ol class=\"known-paths\">\n\
-<li class=\"path\" data-path-index=\"0\"><ol class=\"path-edges\">\n\
-<li class=\"path-edge\"><span class=\"path-from\">{source_identity}</span><span aria-hidden=\"true\"> → </span><span class=\"path-to\">{target_identity}</span><span class=\"path-relation\">Relation: connects</span><span class=\"path-provenance\">Provenance: reviewed-rule</span><span class=\"path-evidence\">Evidence: verified-link</span></li>\n\
+<ol class=\"known-paths\" aria-label=\"Known paths\">\n\
+<li class=\"path\" data-path-index=\"0\"><ol class=\"path-edges\" aria-label=\"Edges in this path\">\n\
+<li class=\"path-edge\"><span class=\"path-from\">{source_identity}</span>\n\
+<span aria-hidden=\"true\"> → </span><span class=\"path-to\">{target_identity}</span>\n\
+<span class=\"path-relation\">Relation: connects</span>\n\
+<span class=\"path-provenance\">Provenance: reviewed-rule</span>\n\
+<span class=\"path-evidence\">Evidence: verified-link</span></li>\n\
 </ol></li>\n\
-</ol>\n</section>\n"
+</ol>\n\
+</section>\n"
     )
 }
 
 fn expected_disconnected_panel(source: &str, target: &str) -> String {
     format!(
         "<section class=\"path-explanation\" aria-labelledby=\"path-heading\"><h2 id=\"path-heading\">Selected path explanation</h2>\n\
-<p class=\"path-endpoints\"><span>From: {}</span><span>To: {}</span></p>\n\
+<p class=\"path-endpoints\"><span>From: {}</span>\n\
+<span>To: {}</span></p>\n\
 <p class=\"path-status no-known-path\" data-coverage=\"complete\">No known path between the selected resources in the complete snapshot.</p>\n</section>\n",
         identity(source),
         identity(target),
@@ -56,6 +63,14 @@ fn checked_panel(document: &str) -> Result<&str, Box<dyn Error>> {
     expect(
         document.contains("<title>Inventory map</title>"),
         "title missing",
+    )?;
+    expect(
+        document.contains(".path-edges{list-style:none;padding:0;margin:0}"),
+        "path edge lists must not add duplicate numbering",
+    )?;
+    expect(
+        document.contains(".path-endpoints{display:flex;gap:1rem;flex-wrap:wrap}"),
+        "endpoint labels must remain visually separated",
     )?;
     expect(
         document.contains("</head>\n<body><main><h1>Inventory map</h1>\n"),

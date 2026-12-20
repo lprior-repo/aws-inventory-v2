@@ -302,13 +302,13 @@ fn connected_html_selection_shows_ordered_verified_edge_provenance_and_evidence(
     )?;
     expect(
         panel.contains(&format!(
-            "<span class=\"path-from\">{source_identity}</span><span aria-hidden=\"true\"> → </span><span class=\"path-to\">{middle_identity}</span><span class=\"path-relation\">Relation: attached-to"
+            "<span class=\"path-from\">{source_identity}</span>\n<span aria-hidden=\"true\"> → </span><span class=\"path-to\">{middle_identity}</span>\n<span class=\"path-relation\">Relation: attached-to"
         )),
         "first hop markup missing",
     )?;
     expect(
         panel.contains(&format!(
-            "<span class=\"path-from\">{middle_identity}</span><span aria-hidden=\"true\"> → </span><span class=\"path-to\">{target_identity}</span><span class=\"path-relation\">Relation: runs-on"
+            "<span class=\"path-from\">{middle_identity}</span>\n<span aria-hidden=\"true\"> → </span><span class=\"path-to\">{target_identity}</span>\n<span class=\"path-relation\">Relation: runs-on"
         )),
         "second hop markup missing",
     )?;
