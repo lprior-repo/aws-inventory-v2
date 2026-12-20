@@ -39,7 +39,7 @@ RegistrationIsExact ==
 
 RegistrationMatchesDefinitions == Registration = ExpectedRegistration
 
-ResourceIds == {"ep-a1", "ep-a2", "ep-a3", "ep-b1", "ep-b2"}
+ResourceIds == {"ep-a1", "ep-a2", "ep-a3", "ep-b1", "ep-b2", "subnet-a1"}
 ScopeA == <<AccountA, East>>
 ScopeB == <<AccountB, East>>
 ScopeC == <<AccountB, West>>
@@ -65,8 +65,13 @@ ResourceById == [id \in ResourceIds |->
       [] id = "ep-b2" -> [account |-> AccountB, region |-> West,
                            kind |-> CatalogKind, resource_id |-> "vpce-0fedcba9876543211",
                            state |-> "rejected", state_observed |-> TRUE,
-                           details_complete |-> TRUE, missing_reason |-> ""]]
-FixtureOrder == <<"ep-a1", "ep-a2", "ep-a3", "ep-b1", "ep-b2">>
+                           details_complete |-> TRUE, missing_reason |-> ""]
+      [] id = "subnet-a1" -> [account |-> AccountA, region |-> East,
+                              kind |-> "AWS::EC2::Subnet", resource_id |-> "subnet-001",
+                              state |-> "available", state_observed |-> TRUE,
+                              details_complete |-> TRUE, missing_reason |-> ""]]
+FixtureOrder == <<"ep-a1", "ep-a2", "ep-a3", "ep-b1", "ep-b2", "subnet-a1">>
+FixtureSize == Len(FixtureOrder)
 EmptyResults == [identifiers |-> {}, count_by_account |-> {}, count_by_region |-> {},
                  by_state |-> {}, missing_details |-> {}]
 ExpectedResults == [identifiers |-> {
@@ -233,7 +238,7 @@ SelectAll ==
 
 ReorderInput ==
     /\ ~reordered
-    /\ Len(inputOrder) = 5
+    /\ Len(inputOrder) = FixtureSize
     /\ inputOrder' = [index \in 1..Len(inputOrder) |-> inputOrder[Len(inputOrder) + 1 - index]]
     /\ reordered' = TRUE
     /\ execution' = "idle"
@@ -243,7 +248,7 @@ ReorderInput ==
 
 RepeatIdentity ==
     /\ ~repeated
-    /\ Len(inputOrder) = 5
+    /\ Len(inputOrder) = FixtureSize
     /\ inputOrder' = Append(inputOrder, "ep-a1")
     /\ repeated' = TRUE
     /\ execution' = "idle"
@@ -262,7 +267,7 @@ TypeOK ==
     /\ accountFilter \in Accounts \cup {"all", "000000000000"}
     /\ regionFilter \in Regions \cup {"all"}
     /\ inputOrder \in Seq(ResourceIds)
-    /\ 5 <= Len(inputOrder) /\ Len(inputOrder) <= 6
+    /\ FixtureSize <= Len(inputOrder) /\ Len(inputOrder) <= FixtureSize + 1
     /\ ProjectedRows \in Seq({ResourceById[id] : id \in ResourceIds})
     /\ Len(ProjectedRows) <= Len(inputOrder)
     /\ execution \in {"idle", "accepted", "rejected"}
