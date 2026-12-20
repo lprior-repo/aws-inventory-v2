@@ -1,0 +1,324 @@
+---- MODULE AssessmentWcontainers08 ----
+EXTENDS Integers, Sequences, FiniteSets
+
+CONSTANT Scenario
+Scenarios == {"happy", "failure", "edge"}
+ASSUME Scenario \in Scenarios
+
+AssessmentID == "aws-inventory-v2-aiwcontainers08"
+CurInputID == "aws-inventory-v2-aiwcontainers08"
+ConsumerID == "aws-inventory-v2-aitsavings"
+
+\* The single stable Containers check ID of this slice.
+CheckId == "wcontainers08.expired_preview_environment"
+
+States == {"active", "expired", "terminated", "unobserved"}
+DAYMS == 86400000
+ThresholdMs == 7 * DAYMS
+LookbackMs == 30 * DAYMS
+\* Proven monthly cost of the deployed example, USD cents.
+ProvenCost == 4500
+MissingRate == -1
+
+Env(state, expiredAt, evaluatedMs, cost, priceAt, protection) ==
+    [state |-> state, expiredAt |-> expiredAt, evaluatedMs |-> evaluatedMs,
+     cost |-> cost, priceAt |-> priceAt, protection |-> protection]
+
+\* Deployed preview environment example: expired 8 days ago with the proven
+\* monthly cost joined.
+ExpiredEnv == Env("expired", 1000, 1000 + 8 * DAYMS, ProvenCost, 1000, "clear")
+\* The same environment without a proven cost.
+ExpiredUnpricedEnv == Env("expired", 1000, 1000 + 8 * DAYMS, MissingRate, MissingRate, "clear")
+\* Protection or retention blocks cleanup guidance.
+ProtectedEnv == Env("expired", 1000, 1000 + 8 * DAYMS, ProvenCost, 1000, "proven")
+\* Protection unknown: not assessed (missing protection), never priced.
+UnknownProtectionEnv == Env("expired", 1000, 1000 + 8 * DAYMS, ProvenCost, 1000, "unknown")
+\* Unknown protection inside the grace period: still not assessed.
+UnknownProtectionInsideEnv == Env("expired", 1000, 1000 + 7 * DAYMS - 1, ProvenCost, 1000, "unknown")
+\* Boundary: expired exactly at the grace threshold.
+BoundaryEnv == Env("expired", 1000, 1000 + 7 * DAYMS, ProvenCost, 1000, "clear")
+\* One millisecond inside the grace threshold.
+InsideEnv == Env("expired", 1000, 1000 + 7 * DAYMS - 1, ProvenCost, 1000, "clear")
+\* Active counterexample: no match, no savings.
+ActiveEnv == Env("active", MissingRate, 1000 + 8 * DAYMS, ProvenCost, 1000, "clear")
+\* Observation interval removed: no proven expiry timestamp.
+NoExpiryEnv == Env("expired", MissingRate, 1000 + 8 * DAYMS, ProvenCost, 1000, "clear")
+\* Required field removed: lifecycle state unobserved.
+NoStateEnv == Env("unobserved", 1000, 1000 + 8 * DAYMS, ProvenCost, 1000, "clear")
+\* Invalid value: negative expiry timestamp.
+InvalidEnv == Env("expired", -1, 1000 + 8 * DAYMS, ProvenCost, 1000, "clear")
+UndatedPriceEnv == Env("expired", 1000, 1000 + 8 * DAYMS, ProvenCost, MissingRate, "clear")
+InvalidPriceDateEnv == Env("expired", 1000, 1000 + 8 * DAYMS, ProvenCost, 1000 + 8 * DAYMS + 1, "clear")
+\* The inclusive observation window boundary is still eligible.
+LookbackBoundaryEnv == Env("expired", 1000, 1000 + LookbackMs, ProvenCost, 1000, "clear")
+\* One millisecond beyond the supported observation window is unknown.
+OutsideLookbackEnv == Env("expired", 1000, 1000 + LookbackMs + 1, ProvenCost, 1000, "clear")
+
+AllInputs == {ExpiredEnv, ExpiredUnpricedEnv, ProtectedEnv, UnknownProtectionEnv,
+              UnknownProtectionInsideEnv, BoundaryEnv, InsideEnv, ActiveEnv,
+              NoExpiryEnv, NoStateEnv, InvalidEnv, UndatedPriceEnv, InvalidPriceDateEnv,
+              LookbackBoundaryEnv, OutsideLookbackEnv}
+
+StateObserved(input) == input.state \in {"active", "expired", "terminated"}
+ExpiryProven(input) == input.expiredAt # MissingRate
+TimestampsValid(input) ==
+    /\ input.expiredAt >= 0
+    /\ input.evaluatedMs >= 0
+CostValid(input) == input.cost >= 0
+Elapsed(input) == input.evaluatedMs - input.expiredAt
+WithinLookback(input) == Elapsed(input) >= 0 /\ Elapsed(input) <= LookbackMs
+PriceDateValid(input) == input.priceAt # MissingRate
+    /\ input.priceAt >= 0
+    /\ input.priceAt <= input.evaluatedMs
+
+\* The single classification path, mirroring cargo `classify` ordering:
+\* observed state, expiry evidence, timestamp validity, missing protection
+\* (gated before the threshold), threshold, proven protection, cost, dated price.
+Classify(input) ==
+    IF ~StateObserved(input)
+    THEN "not-assessed"
+    ELSE IF input.state # "expired"
+         THEN "not-eligible"
+         ELSE IF ~ExpiryProven(input)
+              THEN "not-assessed"
+              ELSE IF ~TimestampsValid(input)
+                   THEN "not-assessed"
+                   ELSE IF ~WithinLookback(input)
+                        THEN "not-assessed"
+                        ELSE IF input.protection = "unknown"
+                             THEN "not-assessed"
+                             ELSE IF Elapsed(input) < ThresholdMs
+                             THEN "below-threshold"
+                             ELSE IF input.protection = "proven"
+                                  THEN "excluded"
+                                  ELSE IF input.cost = MissingRate
+                                       THEN "expired-unpriced"
+                                       ELSE IF ~CostValid(input)
+                                            THEN "not-assessed"
+                                            ELSE IF ~PriceDateValid(input)
+                                                 THEN "not-assessed"
+                                                 ELSE "priced"
+
+SavingsOf(input) == IF Classify(input) = "priced" THEN input.cost ELSE 0
+
+Result(input) ==
+    [classification |-> Classify(input),
+     savings |-> SavingsOf(input),
+     input |-> input]
+
+NoResult ==
+    [classification |-> "not-eligible",
+     savings |-> 0,
+     input |-> Env("unobserved", MissingRate, 0, MissingRate, MissingRate, "unknown")]
+
+Calls ==
+    CASE Scenario = "happy" -> <<ExpiredEnv, ExpiredEnv>>
+      [] Scenario = "failure" -> <<ExpiredEnv, NoExpiryEnv>>
+      [] Scenario = "edge" -> <<BoundaryEnv>>
+CallLimit == Len(Calls)
+ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+
+VARIABLES phase, call, public_result, consumer_result, history, publication
+vars == <<phase, call, public_result, consumer_result, history, publication>>
+
+Init ==
+    /\ Scenario \in Scenarios
+    /\ phase = "ready"
+    /\ call = 1
+    /\ public_result = NoResult
+    /\ consumer_result = NoResult
+    /\ history = <<>>
+    /\ publication = <<>>
+
+Evaluate ==
+    /\ phase = "ready"
+    /\ call \in 1..CallLimit
+    /\ LET result == Result(Calls[call])
+       IN /\ public_result' = result
+          /\ consumer_result' = result
+          /\ history' = Append(history, result)
+          /\ publication' = IF result.classification = "priced"
+                            THEN <<result.savings>>
+                            ELSE <<>>
+    /\ IF call < CallLimit
+       THEN /\ phase' = "ready"
+            /\ call' = call + 1
+       ELSE /\ phase' = "done"
+            /\ call' = call
+
+Terminal ==
+    /\ phase = "done"
+    /\ UNCHANGED vars
+
+Next == Evaluate \/ Terminal
+Spec == Init /\ [][Next]_vars
+
+TypeOK ==
+    /\ Scenario \in Scenarios
+    /\ phase \in {"ready", "done"}
+    /\ call \in 1..CallLimit
+    /\ Calls \in Seq(AllInputs)
+    /\ Len(Calls) = CallLimit
+    /\ public_result \in ResultDomain
+    /\ consumer_result \in ResultDomain
+    /\ history \in Seq(ResultDomain)
+    /\ Len(history) <= CallLimit
+    /\ publication \in {<<n>> : n \in 0..10000} \cup {<<>>}
+
+EvidenceTypes ==
+    /\ \A input \in AllInputs :
+         /\ input.state \in States
+         /\ input.expiredAt \in {MissingRate} \cup 0..100000
+         /\ input.evaluatedMs \in 0..3000000000
+         /\ input.cost \in {MissingRate} \cup 0..10000
+         /\ input.priceAt \in {MissingRate} \cup 0..3000000000
+         /\ input.protection \in {"proven", "clear", "unknown"}
+
+ClassificationIsolation ==
+    /\ \A input \in AllInputs :
+         (input.state = "expired" => Classify(input) # "not-eligible")
+    /\ \A input \in AllInputs :
+        (input.state \in {"active", "terminated"} => Classify(input) = "not-eligible")
+    /\ Classify(NoStateEnv) = "not-assessed"
+    /\ Classify(ActiveEnv) = "not-eligible"
+    /\ Classify(ExpiredEnv) = "priced"
+    /\ Classify(BoundaryEnv) = "priced"
+
+ThresholdEitherSide ==
+    \A input \in AllInputs :
+        (StateObserved(input) /\ input.state = "expired"
+            /\ ExpiryProven(input) /\ TimestampsValid(input)
+            /\ WithinLookback(input) /\ input.protection # "unknown" =>
+            (Classify(input) = "priced" \/ Classify(input) = "expired-unpriced"
+                \/ Classify(input) = "excluded"
+                <=> Elapsed(input) >= ThresholdMs)
+            /\ (Classify(input) = "below-threshold" <=> Elapsed(input) < ThresholdMs))
+    /\ Elapsed(ExpiredEnv) = 8 * DAYMS
+    /\ Elapsed(BoundaryEnv) = ThresholdMs
+    /\ Classify(BoundaryEnv) = "priced"
+    /\ Classify(InsideEnv) = "below-threshold"
+
+NotAssessedHasNoSavings ==
+    \A input \in AllInputs :
+        (Classify(input) \in {"not-assessed", "expired-unpriced"} =>
+            SavingsOf(input) = 0)
+    /\ Classify(NoExpiryEnv) = "not-assessed"
+    /\ Classify(NoStateEnv) = "not-assessed"
+    /\ Classify(InvalidEnv) = "not-assessed"
+    /\ Classify(ExpiredUnpricedEnv) = "expired-unpriced"
+    /\ SavingsOf(ExpiredUnpricedEnv) = 0
+
+PricedSavingsEqualsProvenCost ==
+    \A input \in AllInputs :
+        Classify(input) = "priced" => SavingsOf(input) = input.cost /\ input.cost >= 0
+
+ProtectionBlocksGuidance ==
+    \A input \in AllInputs :
+        (input.protection = "proven" /\ input.state = "expired"
+            /\ ExpiryProven(input) /\ TimestampsValid(input)
+            /\ Elapsed(input) >= ThresholdMs =>
+            Classify(input) = "excluded")
+    /\ Classify(ProtectedEnv) = "excluded"
+    /\ SavingsOf(ProtectedEnv) = 0
+
+\* Unknown protection is not assessed, distinct from the proven exclusion,
+\* and gates before the threshold: even inside grace it is not BelowThreshold.
+UnknownProtectionIsNotAssessed ==
+    /\ Classify(UnknownProtectionEnv) = "not-assessed"
+    /\ Classify(UnknownProtectionEnv) # "excluded"
+    /\ SavingsOf(UnknownProtectionEnv) = 0
+    /\ Classify(UnknownProtectionInsideEnv) = "not-assessed"
+    /\ Elapsed(UnknownProtectionInsideEnv) < ThresholdMs
+    /\ \A input \in AllInputs :
+        (input.protection = "unknown" =>
+            /\ Classify(input) = "not-assessed"
+            /\ Classify(input) # "below-threshold")
+
+InvalidValueIsNotPriced ==
+    \A input \in AllInputs :
+        (~TimestampsValid(input) \/ ~WithinLookback(input)
+            \/ (~CostValid(input) /\ input.cost # MissingRate)
+            \/ (input.cost # MissingRate /\ ~PriceDateValid(input)))
+        => Classify(input) = "not-assessed"
+    /\ Classify(InvalidEnv) = "not-assessed"
+    /\ Classify(UndatedPriceEnv) = "not-assessed"
+    /\ Classify(InvalidPriceDateEnv) = "not-assessed"
+    /\ Elapsed(LookbackBoundaryEnv) = LookbackMs
+    /\ Classify(LookbackBoundaryEnv) = "priced"
+    /\ Elapsed(OutsideLookbackEnv) = LookbackMs + 1
+    /\ Classify(OutsideLookbackEnv) = "not-assessed"
+
+HistoryMatchesCalls ==
+    /\ (phase = "ready" => Len(history) = call - 1)
+    /\ (phase = "done" => Len(history) = call)
+    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ (Len(history) = 0 => public_result = NoResult)
+    /\ (Len(history) > 0 => public_result = history[Len(history)])
+
+ConsumerBoundaryMatchesPublic ==
+    /\ consumer_result = public_result
+    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+
+NoUnverifiedPublication ==
+    /\ \A input \in AllInputs :
+         (Classify(input) # "priced" => SavingsOf(input) = 0)
+    /\ (public_result.classification = "not-assessed" => publication = <<>>)
+    /\ (public_result.classification = "not-eligible" => publication = <<>>)
+    /\ (public_result.classification = "expired-unpriced" => publication = <<>>)
+    /\ (public_result.classification = "excluded" => publication = <<>>)
+    /\ (public_result.classification = "below-threshold" => publication = <<>>)
+    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
+    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+
+NoStalePublication ==
+    /\ (Len(history) > 0 /\
+        history[Len(history)].classification # "priced") => publication = <<>>
+    /\ (public_result # NoResult =>
+        public_result = history[Len(history)])
+
+HappyWitness ==
+    /\ Scenario = "happy"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(ExpiredEnv)
+    /\ history[2] = Result(ExpiredEnv)
+    /\ history[1] = history[2]
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = ProvenCost
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication = <<ProvenCost>>
+
+FailureWitness ==
+    /\ Scenario = "failure"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(ExpiredEnv)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = ProvenCost
+    /\ history[2] = Result(NoExpiryEnv)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication = <<>>
+
+EdgeWitness ==
+    /\ Scenario = "edge"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(BoundaryEnv)
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = ProvenCost
+    /\ Elapsed(BoundaryEnv) = ThresholdMs
+    /\ public_result = history[1]
+    /\ consumer_result = history[1]
+    /\ publication = <<ProvenCost>>
+
+NotReachedHappy == ~HappyWitness
+NotReachedFailure == ~FailureWitness
+NotReachedEdge == ~EdgeWitness
+====
