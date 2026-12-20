@@ -888,7 +888,9 @@ fn assert_adoption_boundary_uses_verified_matcher() -> Result<(), Box<dyn Error>
             &[mapping()?],
             &coverage,
         )?;
-        assert_eq!(unverified, Adoption::Unknown);
+        if unverified != Adoption::Unknown {
+            return Err("unscoped match did not preserve unknown adoption".into());
+        }
         let scopes = [scope];
         let index = CfnInventoryIndex::build(&graph, &scopes)?;
         let (matched, adopted) = match_and_classify_cloudformation(
