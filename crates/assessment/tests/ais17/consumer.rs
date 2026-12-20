@@ -1,4 +1,15 @@
 use super::*;
+
+#[path = "consumer_dedicated.rs"]
+mod dedicated;
+#[path = "consumer_boundaries.rs"]
+mod boundaries;
+use self::dedicated::{
+    commit_adverse_dedicated_child_scope, commit_dedicated_child_scope,
+    commit_reconciled_dedicated_child_scope, inline_root_dedicated_child_lease,
+    seed_dedicated_child_membership,
+};
+
 async fn commit_snapshot(
     store: &PgStore,
     resource: ResourceKey,
@@ -43,40 +54,6 @@ async fn commit_complete_snapshot(
     commit_snapshot(store, resource, sweep, observed_at_ms, tags, &file).await
 }
 
-async fn commit_adverse_snapshot(
-    store: &PgStore,
-    resource: ResourceKey,
-    sweep: &str,
-    page_at: i64,
-    detail_at: i64,
-    coverage: TagCoverage,
-    detail_tags: &[(&str, &str)],
-) -> TestResult<()> {
-    let detail = TagHistory::new(
-        resource.clone(),
-        coverage,
-        TagSource::Dedicated,
-        detail_at,
-        Some(page_at),
-        detail_tags
-            .iter()
-            .map(|&(key, value)| TagPair { key, value })
-            .collect(),
-    )?;
-    let file = snapshot_file_from_histories_for_scope(
-        std::slice::from_ref(&detail),
-        sweep,
-        "example",
-        "ListThings0",
-    )?;
-    let page_tags = vec![tag_observation(
-        resource.clone(),
-        TagSource::Inline,
-        TagCoverage::Complete,
-        &[("team", "page")],
-    )?];
-    commit_snapshot(store, resource, sweep, page_at, page_tags, &file).await
-}
 
 async fn assert_persisted_tags(
     pool: &PgPool,
@@ -133,12 +110,11 @@ async fn establish_durable_success(
     pool: &PgPool,
     resource: &ResourceKey,
 ) -> TestResult<()> {
-    commit_complete_snapshot(
+    commit_reconciled_dedicated_child_scope(
         store,
         resource.clone(),
         "ais17-consuming-valid",
         100,
-        TagSource::Dedicated,
         &[("existing-only", "preserve"), ("team", "accepted")],
         &[("team", "inline")],
     )
@@ -162,14 +138,13 @@ async fn verify_adverse_preservation(
     coverage_name: &str,
     expected_tags: &[(&str, &str)],
 ) -> TestResult<()> {
-    commit_adverse_snapshot(
+    commit_adverse_dedicated_child_scope(
         store,
         resource.clone(),
         sweep,
         page_at,
         detail_at,
         coverage,
-        &[],
     )
     .await?;
     assert_eq!(
@@ -188,12 +163,11 @@ async fn recover_durable_tags(
     pool: &PgPool,
     resource: &ResourceKey,
 ) -> TestResult<()> {
-    commit_complete_snapshot(
+    commit_reconciled_dedicated_child_scope(
         store,
         resource.clone(),
         "ais17-consuming-recovery",
         105,
-        TagSource::Dedicated,
         &[("recovered-only", "yes"), ("team", "recovered")],
         &[("team", "inline-recovery")],
     )
@@ -211,12 +185,11 @@ async fn clear_durable_tags(
     pool: &PgPool,
     resource: &ResourceKey,
 ) -> TestResult<()> {
-    commit_complete_snapshot(
+    commit_reconciled_dedicated_child_scope(
         store,
         resource.clone(),
         "ais17-consuming-empty",
         106,
-        TagSource::Dedicated,
         &[],
         &[("team", "inline"), ("legacy", "also-remove")],
     )
@@ -377,7 +350,7 @@ async fn seed_and_claim_page_scope(
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL for disposable PostgreSQL 18+ databases"]
-async fn equal_watermark_newer_detail_persists_its_event_time_and_old_page_replay_is_rejected()
+async fn uncommitted_detail_cannot_replace_inline_and_older_page_is_retained()
 -> TestResult {
     let (database, store, _) = fixture_store().await?;
     let pool = PgPool::connect(database.url()).await?;
@@ -401,11 +374,12 @@ async fn equal_watermark_newer_detail_persists_its_event_time_and_old_page_repla
         "example",
         "ListThings0",
     )?;
+    seed_dedicated_child_membership(&store, &resource, "ais17-detail-sweep-101", 100).await?;
     commit_snapshot_with_detail_evidence(&store, &resource, "ais17-page-100-detail", 100, &detail)
         .await?;
     assert_eq!(
         durable_tags(&pool, &resource).await?,
-        vec![("team".to_owned(), "detail-101".to_owned())]
+        vec![("team".to_owned(), "inline-100".to_owned())]
     );
     let selected: (Option<i64>, i64, Option<i64>, String, String) = sqlx::query_as(
         "SELECT selected_observed_at,observed_at,last_complete_at,selected_sweep,payload_sweep FROM inventory.tag_observations WHERE id=$1",
@@ -413,11 +387,11 @@ async fn equal_watermark_newer_detail_persists_its_event_time_and_old_page_repla
     assert_eq!(
         selected,
         (
-            Some(101),
+            Some(100),
             100,
-            Some(101),
-            "ais17-detail-sweep-101".into(),
-            "ais17-detail-sweep-101".into()
+            Some(100),
+            "ais17-page-100".into(),
+            "ais17-page-100".into()
         )
     );
     let stale_detail = snapshot_file_for_scope(
@@ -433,7 +407,7 @@ async fn equal_watermark_newer_detail_persists_its_event_time_and_old_page_repla
         .await?;
     assert_eq!(
         durable_tags(&pool, &resource).await?,
-        vec![("team".to_owned(), "detail-101".to_owned())]
+        vec![("team".to_owned(), "inline-100".to_owned())]
     );
     let retained: (Option<i64>, i64, Option<i64>, String, String) = sqlx::query_as(
         "SELECT selected_observed_at,observed_at,last_complete_at,selected_sweep,payload_sweep FROM inventory.tag_observations WHERE id=$1",
@@ -447,7 +421,7 @@ async fn equal_watermark_newer_detail_persists_its_event_time_and_old_page_repla
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL for disposable PostgreSQL 18+ databases"]
-async fn equal_page_watermark_persists_newer_detail_time_and_rejects_old_page_replay() -> TestResult
+async fn equal_page_watermark_rejects_uncommitted_detail_and_old_page_replay() -> TestResult
 {
     let (database, store, _) = fixture_store().await?;
     let pool = PgPool::connect(database.url()).await?;
@@ -471,11 +445,12 @@ async fn equal_page_watermark_persists_newer_detail_time_and_rejects_old_page_re
         "example",
         "ListThings0",
     )?;
+    seed_dedicated_child_membership(&store, &resource, "ais17-detail-101", 100).await?;
     commit_snapshot_with_detail_evidence(&store, &resource, "ais17-page-100-detail", 100, &detail)
         .await?;
     assert_eq!(
         durable_tags(&pool, &resource).await?,
-        vec![("team".to_owned(), "detail".to_owned())]
+        vec![("team".to_owned(), "initial".to_owned())]
     );
     let selected: (Option<i64>, i64, Option<i64>, String, String) = sqlx::query_as(
         "SELECT selected_observed_at,observed_at,last_complete_at,selected_sweep,payload_sweep FROM inventory.tag_observations WHERE id=$1",
@@ -483,11 +458,11 @@ async fn equal_page_watermark_persists_newer_detail_time_and_rejects_old_page_re
     assert_eq!(
         selected,
         (
-            Some(101),
+            Some(100),
             100,
-            Some(101),
-            "ais17-detail-101".into(),
-            "ais17-detail-101".into()
+            Some(100),
+            "ais17-page-100".into(),
+            "ais17-page-100".into()
         )
     );
     let replay_file = snapshot_file_for_scope(
@@ -522,7 +497,7 @@ async fn equal_page_watermark_persists_newer_detail_time_and_rejects_old_page_re
         .await?;
     assert_eq!(
         durable_tags(&pool, &resource).await?,
-        vec![("team".to_owned(), "detail".to_owned())]
+        vec![("team".to_owned(), "initial".to_owned())]
     );
     let retained: (Option<i64>, i64, Option<i64>, String, String) = sqlx::query_as(
         "SELECT selected_observed_at,observed_at,last_complete_at,selected_sweep,payload_sweep FROM inventory.tag_observations WHERE id=$1",
@@ -540,14 +515,14 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
     let (database, store, _) = fixture_store().await?;
     let pool = PgPool::connect(database.url()).await?;
     let resource = persisted_resource()?;
-    commit_complete_snapshot(
+    commit_dedicated_child_scope(
         &store,
         resource.clone(),
         "ais17-sweep-current",
         200,
-        TagSource::Dedicated,
+        200,
         &[("team", "same-sweep")],
-        &[("team", "listing")],
+        TagCoverage::Complete,
     )
     .await?;
     assert_eq!(
@@ -791,6 +766,17 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
         "ListThings0",
     )?;
     let newer_detail_evidence = snapshot_evidence(&newer_detail)?;
+    commit_dedicated_child_scope(
+        &store,
+        resource.clone(),
+        "ais17-sweep-detail-newer",
+        202,
+        203,
+        &[("team", "detail-203")],
+        TagCoverage::Complete,
+    )
+    .await?;
+
     let tied_page_file = snapshot_file_for_scope(
         &resource,
         TagSource::Inline,
