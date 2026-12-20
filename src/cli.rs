@@ -127,11 +127,25 @@ pub struct SqlArgs {
     #[arg(
         value_name = "SQL",
         default_value = "SELECT name, kind, region, id FROM inventory.resources ORDER BY account, region, kind, id LIMIT 50",
-        help = "One read-only PostgreSQL statement; omit it to browse stored resource IDs"
+        help = "One read-only PostgreSQL statement or bounded local snapshot query"
     )]
     pub sql: String,
     #[arg(long, default_value_t = inventory_engine::sql::Bounds::default().rows)]
     pub limit: usize,
+    #[arg(long, conflicts_with_all = ["database", "database_env"], help = "Query top-level .snap files in this caller-selected local directory")]
+    pub history_dir: Option<PathBuf>,
+    #[arg(long, requires = "history_dir", conflicts_with_all = ["database", "database_env"], value_parser = clap::value_parser!(i64).range(0..=i64::MAX), help = "Local epoch milliseconds for an as-of query")]
+    pub as_of_local_ms: Option<i64>,
+    #[arg(long, requires = "history_dir", default_value_t = 0, allow_negative_numbers = true, value_parser = clap::value_parser!(i32).range(-50_400..=50_400), help = "Fixed offset east of UTC used only to normalize local request time")]
+    pub timezone_offset_seconds: i32,
+    #[arg(long, requires = "history_dir", help = "Catalog file matching the supplied local snapshots")]
+    pub history_catalog: Option<PathBuf>,
+    #[arg(long, requires = "history_dir", help = "Restrict local snapshot query to this AWS account")]
+    pub account: Option<String>,
+    #[arg(long, requires = "history_dir", help = "Restrict local snapshot query to this AWS region")]
+    pub region: Option<String>,
+    #[arg(long, requires = "history_dir", help = "Explicitly authorize querying the caller-selected local file set")]
+    pub local_history: bool,
 }
 
 #[cfg(test)]
