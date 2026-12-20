@@ -1,6 +1,39 @@
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
-pub(super) const FX_SCALE: i128 = 10_000_000_000;
+#[cfg(flux)]
+extern crate flux_core;
+
+#[cfg_attr(inventory_verus, verus_verify)]
+const MIN_MAGNITUDE: u128 = 170_141_183_460_469_231_731_687_303_715_884_105_728;
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct WindowBasis {
+    pub(super) start_year: u16,
+    pub(super) start_month: u8,
+    pub(super) end_year: u16,
+    pub(super) end_month: u8,
+    pub(super) zero_duration: bool,
+    pub(super) months: u8,
+    pub(super) observed_complete: bool,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ScaleBasis {
+    pub(super) quotient: u128,
+    pub(super) remainder: u128,
+    pub(super) denominator: u128,
+    pub(super) negative: bool,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct AnnualizedPublication {
+    pub(super) annualized_units: i128,
+    pub(super) window: WindowBasis,
+}
+
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 #[cfg(inventory_verus)]
@@ -51,6 +84,54 @@ verus! {
         }
     }
 
+    pub(super) open spec fn publication_with_basis_spec(
+        complete_months: usize,
+        expected_months: u8,
+        annualized_units: Option<i128>,
+        basis: WindowBasis,
+    ) -> Option<AnnualizedPublication> {
+        if basis.observed_complete
+            && basis.months == expected_months
+            && window_months_spec(
+                basis.start_year,
+                basis.start_month,
+                basis.end_year,
+                basis.end_month,
+                basis.zero_duration,
+            ) == Some(expected_months) {
+            match publication_candidate_spec(complete_months, expected_months, annualized_units) {
+                Some(units) => Some(AnnualizedPublication {
+                    annualized_units: units,
+                    window: basis,
+                }),
+                None => None,
+            }
+        } else {
+            None
+        }
+    }
+
+    pub(super) open spec fn publication_with_scale_spec(
+        complete_months: usize,
+        expected_months: u8,
+        scale: ScaleBasis,
+        basis: WindowBasis,
+    ) -> Option<AnnualizedPublication> {
+        match round_rational_spec(
+            scale.quotient,
+            scale.remainder,
+            scale.denominator,
+            scale.negative,
+        ) {
+            Some(units) => publication_with_basis_spec(
+                complete_months,
+                expected_months,
+                Some(units),
+                basis,
+            ),
+            None => None,
+        }
+    }
 
     pub open spec fn i128_min_magnitude_spec() -> int {
         170141183460469231731687303715884105728int
@@ -88,7 +169,7 @@ verus! {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(window_months_spec))]
-#[cfg_attr(flux, flux::sig(fn(start_year: u16, start_month: u8, end_year: u16, end_month: u8, zero_duration: bool) -> Option<u8{v: 1 <= v && v <= 12}))]
+#[cfg_attr(flux, flux::sig(fn(start_year: u16, start_month: u8, end_year: u16, end_month: u8, zero_duration: bool) -> Option<u8{v: 1 <= v && v <= 12}>))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == window_months_spec(start_year, start_month, end_year, end_month, zero_duration),))]
 pub(super) fn window_months(
     start_year: u16,
@@ -97,7 +178,7 @@ pub(super) fn window_months(
     end_month: u8,
     zero_duration: bool,
 ) -> Option<u8> {
-    if zero_duration || !(1..=12).contains(&start_month) || !(1..=12).contains(&end_month) {
+    if zero_duration || start_month == 0 || start_month > 12 || end_month == 0 || end_month > 12 {
         return None;
     }
     let start = u32::from(start_year)
@@ -106,11 +187,11 @@ pub(super) fn window_months(
     let end = u32::from(end_year)
         .checked_mul(12)?
         .checked_add(u32::from(end_month.checked_sub(1)?))?;
-    let span = end.checked_sub(start)?.checked_add(1)?;
-    if span > 12 {
+    let span = end.checked_sub(start)?;
+    if span >= 12 {
         return None;
     }
-    u8::try_from(span).ok()
+    Some((span + 1) as u8)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -134,10 +215,10 @@ pub(super) fn rate_is_positive(rate_factor: i128) -> bool {
     inventory_verus,
     verifier::when_used_as_spec(period_count_matches_spec)
 )]
-#[cfg_attr(flux, flux::sig(fn(length: usize, months: u8) -> bool[length == months as int && 1 <= months && months <= 12]))]
+#[cfg_attr(flux, flux::sig(fn(length: usize, months: u8) -> bool[length == months && 1 <= months && months <= 12]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == period_count_matches_spec(length, months),))]
 pub(super) fn period_count_matches(length: usize, months: u8) -> bool {
-    months > 0 && months <= 12 && length == usize::from(months)
+    months > 0 && months <= 12 && length == months as usize
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -145,7 +226,7 @@ pub(super) fn period_count_matches(length: usize, months: u8) -> bool {
     inventory_verus,
     verifier::when_used_as_spec(publication_candidate_spec)
 )]
-#[cfg_attr(flux, flux::sig(fn(complete_months: usize, expected_months: u8, annualized_units: Option<i128>) -> Option<i128))]
+#[cfg_attr(flux, flux::sig(fn(complete_months: usize, expected_months: u8, annualized_units: Option<i128>) -> Option<i128>))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == publication_candidate_spec(complete_months, expected_months, annualized_units),
 ))]
@@ -162,8 +243,98 @@ pub(super) fn publication_candidate(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == publication_with_basis_spec(
+        complete_months,
+        expected_months,
+        annualized_units,
+        basis,
+    ),
+))]
+pub(super) fn publication_with_basis(
+    complete_months: usize,
+    expected_months: u8,
+    annualized_units: Option<i128>,
+    basis: WindowBasis,
+) -> Option<AnnualizedPublication> {
+    if !basis.observed_complete
+        || basis.months != expected_months
+        || window_months(
+            basis.start_year,
+            basis.start_month,
+            basis.end_year,
+            basis.end_month,
+            basis.zero_duration,
+        ) != Some(expected_months)
+    {
+        return None;
+    }
+    let units = publication_candidate(complete_months, expected_months, annualized_units)?;
+    Some(AnnualizedPublication {
+        annualized_units: units,
+        window: basis,
+    })
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == publication_with_scale_spec(
+        complete_months,
+        expected_months,
+        scale,
+        basis,
+    ),
+))]
+pub(super) fn publication_with_scale(
+    complete_months: usize,
+    expected_months: u8,
+    scale: ScaleBasis,
+    basis: WindowBasis,
+) -> Option<AnnualizedPublication> {
+    let units = round_rational(
+        scale.quotient,
+        scale.remainder,
+        scale.denominator,
+        scale.negative,
+    )?;
+    publication_with_basis(complete_months, expected_months, Some(units), basis)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(magnitude: u128, negative: bool) -> Option<i128{v:
+    (negative && v == -magnitude) || (!negative && v == magnitude)
+}>))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result is Some) == (if negative {
+        magnitude <= i128::MAX as int + 1
+    } else {
+        magnitude <= i128::MAX as int
+    }),
+    (result is Some) ==> result->Some_0 as int == (if negative { -(magnitude as int) } else { magnitude as int }),
+))]
+fn signed_magnitude(magnitude: u128, negative: bool) -> Option<i128> {
+    if magnitude >= MIN_MAGNITUDE {
+        if negative && magnitude == MIN_MAGNITUDE {
+            return Some(i128::MIN);
+        }
+        return None;
+    }
+    let value = i128::try_from(magnitude).ok()?;
+    if negative {
+        0_i128.checked_sub(value)
+    } else {
+        Some(value)
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(round_rational_spec))]
-#[cfg_attr(flux, flux::sig(fn(quotient: u128, remainder: u128, denominator: u128, negative: bool) -> Option<i128{v: if negative { -((i128::MAX as int) + 1) <= v as int && v as int <= 0 } else { 0 <= v as int && v as int <= i128::MAX as int }}>))]
+#[cfg_attr(
+    flux,
+    flux::sig(fn(quotient: u128, remainder: u128, denominator: u128, negative: bool) -> Option<i128{v:
+        if negative { v <= 0 } else { 0 <= v }
+    }>))
+]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == round_rational_spec(quotient, remainder, denominator, negative),))]
 pub(super) fn round_rational(
@@ -186,16 +357,5 @@ pub(super) fn round_rational(
     } else {
         quotient
     };
-    if negative {
-        let min_magnitude = 170_141_183_460_469_231_731_687_303_715_884_105_728_u128;
-        if rounded == min_magnitude {
-            Some(i128::MIN)
-        } else if rounded < min_magnitude {
-            Some(0_i128.checked_sub(i128::try_from(rounded).ok()?)?)
-        } else {
-            None
-        }
-    } else {
-        i128::try_from(rounded).ok()
-    }
+    signed_magnitude(rounded, negative)
 }
