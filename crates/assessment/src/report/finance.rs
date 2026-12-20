@@ -1,5 +1,6 @@
 use crate::finance::attribution_coverage::{
-    AttributionCoverage, AttributionCoverageEvidence, AttributionCoverageState, BillKeyCoverage,
+    AttributionCoverage, AttributionCoverageEvidence, AttributionCoverageState,
+    AttributionCoverageTotals, BillKeyCoverage,
 };
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification, BillSourceEvidence};
 use crate::maps::graph::SnapshotCoverage;
@@ -11,6 +12,7 @@ pub struct FinanceAttributionReport<'key> {
     pub(crate) state: AttributionCoverageState,
     pub(crate) evidence: AttributionCoverageEvidence,
     pub(crate) keys: Vec<FinanceAttributionKey<'key>>,
+    pub(crate) totals: Vec<AttributionCoverageTotals>,
     pub(crate) source: FinanceAttributionSource,
     pub(crate) graph_coverage: Option<SnapshotCoverage>,
     pub(crate) complete_attribution: Option<bool>,
@@ -65,6 +67,7 @@ pub struct FinanceAttributionReportError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FinanceAttributionReportErrorKind {
     Allocation,
+    Arithmetic,
     InconsistentSourceEvidence,
 }
 
@@ -73,6 +76,9 @@ impl Display for FinanceAttributionReportError {
         match self.kind {
             FinanceAttributionReportErrorKind::Allocation => {
                 formatter.write_str("unable to allocate finance attribution report")
+            }
+            FinanceAttributionReportErrorKind::Arithmetic => {
+                formatter.write_str("finance attribution aggregate arithmetic failed")
             }
             FinanceAttributionReportErrorKind::InconsistentSourceEvidence => {
                 formatter.write_str("finance attribution source evidence is inconsistent")
@@ -87,6 +93,9 @@ impl<'key> FinanceAttributionReport<'key> {
     pub fn from_coverage<'source, 'rows, 'line>(
         coverage: &AttributionCoverage<'source, 'rows, 'line>,
     ) -> Result<FinanceAttributionReport<'line>, FinanceAttributionReportError> {
+        let totals = coverage
+            .totals()
+            .map_err(|_| report_error(FinanceAttributionReportErrorKind::Arithmetic))?;
         let mut keys = Vec::new();
         keys.try_reserve_exact(coverage.key_totals().len())
             .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
@@ -101,6 +110,7 @@ impl<'key> FinanceAttributionReport<'key> {
             state: coverage.state(),
             evidence: coverage.evidence(),
             keys,
+            totals,
             source,
             graph_coverage: coverage.graph_coverage(),
             complete_attribution: coverage.is_complete_attribution(),
@@ -125,6 +135,10 @@ impl<'key> FinanceAttributionReport<'key> {
 
     pub(crate) fn keys(&self) -> &[FinanceAttributionKey<'key>] {
         &self.keys
+    }
+
+    pub(crate) fn totals(&self) -> &[AttributionCoverageTotals] {
+        &self.totals
     }
 
     pub const fn graph_coverage(&self) -> Option<SnapshotCoverage> {

@@ -1,8 +1,14 @@
+#![allow(
+    clippy::panic_in_result_fn,
+    reason = "tests assert, then propagate decode errors with `?`"
+)]
+
 use inventory_assessment::evidence::view::ViewBuilder;
 use inventory_assessment::finance::attribution_coverage::{
     AttributionCoverage, AttributionCoverageState,
 };
 use inventory_assessment::maps::graph::SnapshotCoverage;
+use inventory_assessment::prices::p01::{Currency, Money};
 use inventory_assessment::report::json::{
     JsonError, decode as decode_assessment_json, encode as encode_assessment_json,
 };
@@ -14,10 +20,17 @@ pub(super) fn assert_published_coverage(
     expected: (AttributionCoverageState, usize, usize, i128, i128, i128),
 ) -> Result<(), Box<dyn Error>> {
     assert_eq!(coverage.state(), expected.0);
+    if coverage
+        .key_totals()
+        .iter()
+        .any(|key| key.observed().currency() != Currency::USD)
+    {
+        return Err("single-currency publication assertion received non-USD keys".into());
+    }
     let totals = (
-        sum_coverage(coverage, |key| key.matched())?.scaled_units(),
-        sum_coverage(coverage, |key| key.unresolved())?.scaled_units(),
-        sum_coverage(coverage, |key| key.observed())?.scaled_units(),
+        sum_coverage(coverage, Currency::USD, |key| key.matched())?.scaled_units(),
+        sum_coverage(coverage, Currency::USD, |key| key.unresolved())?.scaled_units(),
+        sum_coverage(coverage, Currency::USD, |key| key.observed())?.scaled_units(),
     );
     assert_eq!(totals, (expected.3, expected.4, expected.5));
     let mut builder = ViewBuilder::new();
@@ -39,6 +52,7 @@ pub(super) fn assert_published_report(
 ) -> Result<(), Box<dyn Error>> {
     assert_summary(report, coverage, expected)?;
     assert_source(report, coverage, expected)?;
+    assert_published_totals(report, coverage)?;
     let keys = report
         .get("keys")
         .and_then(Value::as_array)
@@ -46,19 +60,69 @@ pub(super) fn assert_published_report(
     assert_keys(report, keys, coverage, expected)
 }
 
+pub(super) fn assert_published_totals(
+    report: &Value,
+    coverage: &AttributionCoverage<'_, '_, '_>,
+) -> Result<(), Box<dyn Error>> {
+    let published = report
+        .get("totals")
+        .and_then(Value::as_array)
+        .ok_or("published currency totals missing")?;
+    let expected = coverage.totals()?;
+    assert_eq!(published.len(), expected.len());
+    for (published, expected) in published.iter().zip(&expected) {
+        let evidence = expected.evidence();
+        let currency = String::from_utf8_lossy(&expected.currency().code()).into_owned();
+        assert_eq!(
+            published.get("currency").and_then(Value::as_str),
+            Some(currency.as_str())
+        );
+        let state = match expected.state() {
+            AttributionCoverageState::Unknown => "unknown",
+            AttributionCoverageState::Partial => "partial",
+            AttributionCoverageState::Complete => "complete",
+            _ => return Err("unknown currency total state".into()),
+        };
+        assert_eq!(published.get("state").and_then(Value::as_str), Some(state));
+        for (field, count) in [
+            ("observed_lines", evidence.observed_lines()),
+            ("matched_lines", evidence.matched_lines()),
+            ("unresolved_lines", evidence.unresolved_lines()),
+        ] {
+            assert_eq!(
+                published.get(field).and_then(Value::as_u64),
+                Some(u64::try_from(count)?)
+            );
+        }
+        for (field, amount) in [
+            ("observed_scaled_units", expected.observed()),
+            ("matched_scaled_units", expected.matched()),
+            ("unresolved_scaled_units", expected.unresolved()),
+        ] {
+            let amount = amount.scaled_units().to_string();
+            assert_eq!(
+                published.get(field).and_then(Value::as_str),
+                Some(amount.as_str())
+            );
+        }
+    }
+    Ok(())
+}
+
 fn sum_coverage(
     coverage: &AttributionCoverage<'_, '_, '_>,
+    currency: Currency,
     select: impl Fn(
         &inventory_assessment::finance::attribution_coverage::BillKeyCoverage<'_>,
-    ) -> inventory_assessment::prices::p01::Money,
-) -> Result<inventory_assessment::prices::p01::Money, Box<dyn Error>> {
-    coverage.key_totals().iter().try_fold(
-        inventory_assessment::prices::p01::Money::new(
-            0,
-            inventory_assessment::prices::p01::Currency::USD,
-        ),
-        |total, key| Ok(total.checked_add(select(key))?),
-    )
+    ) -> Money,
+) -> Result<Money, Box<dyn Error>> {
+    coverage
+        .key_totals()
+        .iter()
+        .filter(|key| key.observed().currency() == currency)
+        .try_fold(Money::new(0, currency), |total, key| {
+            Ok(total.checked_add(select(key))?)
+        })
 }
 
 pub(super) fn assert_extensions_round_trip(
@@ -132,6 +196,32 @@ pub(super) fn assert_extensions_round_trip(
                 source.insert(
                     "graph_coverage".to_owned(),
                     Value::String(nested.to_owned()),
+                );
+            }
+        })?;
+    }
+
+    assert_invalid_finance_field(&document, "finance_attribution.totals", |report| {
+        if let Some(object) = report.as_object_mut() {
+            object.remove("totals");
+        }
+    })?;
+    if document
+        .get("finance_attribution")
+        .and_then(|report| report.get("totals"))
+        .and_then(Value::as_array)
+        .is_some_and(|totals| !totals.is_empty())
+    {
+        assert_invalid_finance_field(&document, "finance_attribution.totals[]", |report| {
+            if let Some(total) = report
+                .get_mut("totals")
+                .and_then(Value::as_array_mut)
+                .and_then(|totals| totals.first_mut())
+                .and_then(Value::as_object_mut)
+            {
+                total.insert(
+                    "matched_scaled_units".to_owned(),
+                    Value::String("1".to_owned()),
                 );
             }
         })?;
@@ -399,13 +489,7 @@ fn assert_keys(
     for (published, expected_key) in keys.iter().zip(coverage.key_totals()) {
         assert_key(published, expected_key)?;
     }
-    for (field, expected_total) in [
-        ("matched_scaled_units", expected.3),
-        ("unresolved_scaled_units", expected.4),
-        ("observed_scaled_units", expected.5),
-    ] {
-        assert_eq!(sum_published_amounts(keys, field)?, expected_total);
-    }
+    assert_key_amounts(keys, coverage, expected)?;
     if !keys.is_empty() {
         let mut inconsistent = report.clone();
         let first_key = inconsistent
@@ -432,16 +516,64 @@ fn assert_keys(
     Ok(())
 }
 
-fn sum_published_amounts(keys: &[Value], field: &'static str) -> Result<i128, Box<dyn Error>> {
-    keys.iter().try_fold(0_i128, |sum, key| {
-        let amount = key
-            .get(field)
-            .and_then(Value::as_str)
-            .ok_or("published amount missing")?
-            .parse::<i128>()?;
-        sum.checked_add(amount)
-            .ok_or_else(|| "published total overflowed".into())
-    })
+fn assert_key_amounts(
+    keys: &[Value],
+    coverage: &AttributionCoverage<'_, '_, '_>,
+    expected: (AttributionCoverageState, usize, usize, i128, i128, i128),
+) -> Result<(), Box<dyn Error>> {
+    for total in coverage.totals()? {
+        let code = total.currency().code();
+        let currency = std::str::from_utf8(&code)?;
+        for (field, amount) in [
+            ("matched_scaled_units", total.matched()),
+            ("unresolved_scaled_units", total.unresolved()),
+            ("observed_scaled_units", total.observed()),
+        ] {
+            assert_eq!(
+                sum_published_amounts(keys, currency, field)?,
+                amount.scaled_units()
+            );
+        }
+    }
+    let mut currencies = coverage
+        .key_totals()
+        .iter()
+        .map(|key| key.observed().currency());
+    if let Some(first) = currencies.next()
+        && currencies.all(|currency| currency == first)
+    {
+        let code = first.code();
+        let currency = std::str::from_utf8(&code)?;
+        for (field, expected_total) in [
+            ("matched_scaled_units", expected.3),
+            ("unresolved_scaled_units", expected.4),
+            ("observed_scaled_units", expected.5),
+        ] {
+            assert_eq!(
+                sum_published_amounts(keys, currency, field)?,
+                expected_total
+            );
+        }
+    }
+    Ok(())
+}
+
+fn sum_published_amounts(
+    keys: &[Value],
+    currency: &str,
+    field: &'static str,
+) -> Result<i128, Box<dyn Error>> {
+    keys.iter()
+        .filter(|key| key.get("currency").and_then(Value::as_str) == Some(currency))
+        .try_fold(0_i128, |sum, key| {
+            let amount = key
+                .get(field)
+                .and_then(Value::as_str)
+                .ok_or("published amount missing")?
+                .parse::<i128>()?;
+            sum.checked_add(amount)
+                .ok_or_else(|| "published total overflowed".into())
+        })
 }
 
 fn assert_key(
