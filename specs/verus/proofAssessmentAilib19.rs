@@ -155,23 +155,17 @@ fn endpoint_kind_identity_is_exact() {
 }
 
 fn repeated_endpoint_identity_requires_equal_payload() {
-    let new_identity = production_query_core::identity_repeat_is_consistent(false, false);
-    let new_identity_with_matching_payload = production_query_core::identity_repeat_is_consistent(
+    let new_identity = production_query_core::classify_identity_repeat(false, false);
+    let new_identity_with_matching_payload = production_query_core::classify_identity_repeat(
         false,
         true,
     );
-    let repeated_matching_payload = production_query_core::identity_repeat_is_consistent(
-        true,
-        true,
-    );
-    let repeated_conflicting_payload = production_query_core::identity_repeat_is_consistent(
-        true,
-        false,
-    );
-    assert(new_identity);
-    assert(new_identity_with_matching_payload);
-    assert(repeated_matching_payload);
-    assert(!repeated_conflicting_payload);
+    let repeated_matching_payload = production_query_core::classify_identity_repeat(true, true);
+    let repeated_conflicting_payload = production_query_core::classify_identity_repeat(true, false);
+    assert(new_identity == production_query_core::IdentityRepeat::New);
+    assert(new_identity_with_matching_payload == production_query_core::IdentityRepeat::New);
+    assert(repeated_matching_payload == production_query_core::IdentityRepeat::Duplicate);
+    assert(repeated_conflicting_payload == production_query_core::IdentityRepeat::Conflict);
 }
 
 fn endpoint_projection_requires_each_safety_condition() {

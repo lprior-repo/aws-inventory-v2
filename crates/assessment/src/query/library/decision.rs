@@ -3,10 +3,14 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-pub(crate) use super::decision_core::{
-    coverage_scope_matches, coverage_scope_result, coverage_scope_step, native_kind_equality,
+pub use super::decision_core::{
+    IdentityRepeat, ScopeLookupError, classify_identity_repeat, projection_is_safe,
+    require_scope_index,
 };
-pub use super::decision_core::{identity_repeat_is_consistent, projection_is_safe};
+pub(crate) use super::decision_core::{
+    coverage_scope_matches_bytes, coverage_scope_result, coverage_scope_step, native_kind_equality,
+    new_coverage_scope,
+};
 use super::projection::{CoverageReport, ScopeStatus, Subject};
 use inventory_core::inventory::Kind;
 
@@ -21,11 +25,16 @@ pub fn coverage_complete_by_scopes(
     let (has_matching_scope, all_matching_complete) = report.scopes().iter().fold(
         (false, true),
         |(has_matching_scope, all_matching_complete), scope| {
-            let subject_matches = subject_kind_matches(subject, scope.kind());
-            let account_matches = account.is_none_or(|wanted| wanted == scope.account().as_str());
-            let region_matches = region.is_none_or(|wanted| wanted == scope.region().as_str());
-            let scope_matches =
-                coverage_scope_matches(subject_matches, account_matches, region_matches);
+            let scope_matches = coverage_scope_matches_bytes(
+                new_coverage_scope(
+                    scope.kind().as_str().as_bytes(),
+                    scope.account().as_str().as_bytes(),
+                    scope.region().as_str().as_bytes(),
+                ),
+                subject.catalog_kind().as_bytes(),
+                account.map(|value| value.as_bytes()),
+                region.map(|value| value.as_bytes()),
+            );
             coverage_scope_step(
                 has_matching_scope,
                 all_matching_complete,
