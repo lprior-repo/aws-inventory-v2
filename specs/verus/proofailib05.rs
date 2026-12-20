@@ -12,6 +12,8 @@ use vstd::prelude::*;
 #[cfg(inventory_verus)]
 verus! {
 
+use production_query_core::Question;
+
 const ACCOUNT_A: &'static str = "111111111111";
 
 const ACCOUNT_B: &'static str = "222222222222";
@@ -22,8 +24,130 @@ const WEST: &'static str = "us-west-2";
 
 const KIND: &'static str = "AWS::EC2::Subnet";
 
-// This is only a fixture constructor: every projected field comes from the
-// production row helper, including detail and absent-state handling.
+#[derive(Clone, Copy)]
+enum Column {
+    Account,
+    Region,
+    Kind,
+    ResourceId,
+    State,
+    StateObserved,
+    DetailsComplete,
+    DetailMissingReason,
+}
+
+#[derive(Clone, Copy)]
+struct Fixture {
+    a1: production_query_core::InventoryRow<'static>,
+    a2: production_query_core::InventoryRow<'static>,
+    b1: production_query_core::InventoryRow<'static>,
+    b2: production_query_core::InventoryRow<'static>,
+}
+
+struct StateKey<'a> {
+    account: &'a str,
+    region: &'a str,
+    state: Option<&'a str>,
+}
+
+spec fn expected_row(
+    row: production_query_core::InventoryRow<'_>,
+    account: &str,
+    region: &str,
+    resource_id: &str,
+    state: Option<&str>,
+    detail: production_query_core::CapturedDetail,
+) -> bool {
+    row.account_id@ == account@ && row.region@ == region@ && row.kind@ == KIND@ && row.resource_id@
+        == resource_id@ && production_query_core::optional_text_matches(row.state, state)
+        && row.state_observed == production_query_core::text_state_observed_spec(
+        state,
+        production_query_core::detail_complete_spec(detail),
+        true,
+    ) && row.details_complete == production_query_core::detail_complete_spec(detail)
+        && production_query_core::optional_text_matches(
+        row.detail_missing_reason,
+        production_query_core::detail_reason_spec(detail),
+    )
+}
+
+spec fn fixture_expected(fixture: &Fixture) -> bool {
+    expected_row(
+        fixture.a1,
+        ACCOUNT_A,
+        EAST,
+        "subnet-a1",
+        Some("available"),
+        production_query_core::CapturedDetail::Complete,
+    ) && expected_row(
+        fixture.a2,
+        ACCOUNT_A,
+        EAST,
+        "subnet-a2",
+        Some("pending"),
+        production_query_core::CapturedDetail::Missing(
+            production_query_core::DetailMissingReason::Truncated,
+        ),
+    ) && expected_row(
+        fixture.b1,
+        ACCOUNT_B,
+        WEST,
+        "subnet-b1",
+        None,
+        production_query_core::CapturedDetail::Missing(
+            production_query_core::DetailMissingReason::DecodeFailed,
+        ),
+    ) && expected_row(
+        fixture.b2,
+        ACCOUNT_B,
+        WEST,
+        "subnet-b2",
+        None,
+        production_query_core::CapturedDetail::Complete,
+    )
+}
+
+spec fn question_admission_spec(
+    row: &production_query_core::InventoryRow<'_>,
+    question: Question,
+) -> bool {
+    row.kind@ == KIND@ && match question {
+        Question::ByState => row.state_observed,
+        Question::MissingDetails => !row.details_complete,
+        _ => true,
+    }
+}
+
+spec fn account_expected(candidate: &str) -> i64 {
+    if candidate@ == ACCOUNT_A@ || candidate@ == ACCOUNT_B@ {
+        2i64
+    } else {
+        0i64
+    }
+}
+
+spec fn region_expected(candidate: &str) -> i64 {
+    if candidate@ == EAST@ || candidate@ == WEST@ {
+        2i64
+    } else {
+        0i64
+    }
+}
+
+spec fn state_expected(key: &StateKey<'_>) -> i64 {
+    if key.account@ == ACCOUNT_A@ && key.region@ == EAST@
+        && production_query_core::optional_text_matches(key.state, Some("available")) {
+        1i64
+    } else if key.account@ == ACCOUNT_A@ && key.region@ == EAST@
+        && production_query_core::optional_text_matches(key.state, Some("pending")) {
+        1i64
+    } else if key.account@ == ACCOUNT_B@ && key.region@ == WEST@ && key.state.is_none() {
+        1i64
+    } else {
+        0i64
+    }
+}
+
 fn fixture_row(
     account_id: &'static str,
     region: &'static str,
@@ -32,21 +156,7 @@ fn fixture_row(
     detail: production_query_core::CapturedDetail,
 ) -> (row: production_query_core::InventoryRow<'static>)
     ensures
-        row.account_id@ == account_id@,
-        row.region@ == region@,
-        row.kind@ == KIND@,
-        row.resource_id@ == resource_id@,
-        production_query_core::optional_text_matches(row.state, state),
-        row.state_observed == production_query_core::text_state_observed_spec(
-            state,
-            production_query_core::detail_complete_spec(detail),
-            true,
-        ),
-        row.details_complete == production_query_core::detail_complete_spec(detail),
-        production_query_core::optional_text_matches(
-            row.detail_missing_reason,
-            production_query_core::detail_reason_spec(detail),
-        ),
+        expected_row(row, account_id, region, resource_id, state, detail),
 {
     let complete = production_query_core::project_detail(detail).complete;
     let projected_state = production_query_core::project_text_state(state, complete, true);
@@ -60,647 +170,413 @@ fn fixture_row(
     )
 }
 
-fn identifiers_are_the_four_native_subnet_rows() {
-    let a1 = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a1",
-        Some("available"),
-        production_query_core::CapturedDetail::Complete,
-    );
-    let a2 = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a2",
-        Some("pending"),
-        production_query_core::CapturedDetail::Missing(
-            production_query_core::DetailMissingReason::Truncated,
+fn fixture() -> (result: Fixture)
+    ensures
+        fixture_expected(&result),
+{
+    Fixture {
+        a1: fixture_row(
+            ACCOUNT_A,
+            EAST,
+            "subnet-a1",
+            Some("available"),
+            production_query_core::CapturedDetail::Complete,
         ),
-    );
-    let b1 = fixture_row(
-        ACCOUNT_B,
-        WEST,
-        "subnet-b1",
-        None,
-        production_query_core::CapturedDetail::Missing(
-            production_query_core::DetailMissingReason::DecodeFailed,
+        a2: fixture_row(
+            ACCOUNT_A,
+            EAST,
+            "subnet-a2",
+            Some("pending"),
+            production_query_core::CapturedDetail::Missing(
+                production_query_core::DetailMissingReason::Truncated,
+            ),
         ),
-    );
-    let b2 = fixture_row(
-        ACCOUNT_B,
-        WEST,
-        "subnet-b2",
-        None,
-        production_query_core::CapturedDetail::Complete,
-    );
+        b1: fixture_row(
+            ACCOUNT_B,
+            WEST,
+            "subnet-b1",
+            None,
+            production_query_core::CapturedDetail::Missing(
+                production_query_core::DetailMissingReason::DecodeFailed,
+            ),
+        ),
+        b2: fixture_row(
+            ACCOUNT_B,
+            WEST,
+            "subnet-b2",
+            None,
+            production_query_core::CapturedDetail::Complete,
+        ),
+    }
+}
 
-    let a1_kind = production_count::sql_typed_equality(
-        production_count::SqlValue::Text(a1.kind),
-        production_count::SqlValue::Text(KIND),
-    );
-    let a2_kind = production_count::sql_typed_equality(
-        production_count::SqlValue::Text(a2.kind),
-        production_count::SqlValue::Text(KIND),
-    );
-    let b1_kind = production_count::sql_typed_equality(
-        production_count::SqlValue::Text(b1.kind),
-        production_count::SqlValue::Text(KIND),
-    );
-    let b2_kind = production_count::sql_typed_equality(
-        production_count::SqlValue::Text(b2.kind),
-        production_count::SqlValue::Text(KIND),
-    );
-    let a1_admitted = match a1_kind {
-        production_count::SqlEquality::Equal => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(true),
-        ),
-        production_count::SqlEquality::NotEqual => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(false),
-        ),
-        production_count::SqlEquality::Null => production_count::filter_row_admission(
-            production_count::SqlValue::Null,
-        ),
-        production_count::SqlEquality::TypeMismatch => Err(()),
-    };
-    let a2_admitted = match a2_kind {
-        production_count::SqlEquality::Equal => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(true),
-        ),
-        production_count::SqlEquality::NotEqual => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(false),
-        ),
-        production_count::SqlEquality::Null => production_count::filter_row_admission(
-            production_count::SqlValue::Null,
-        ),
-        production_count::SqlEquality::TypeMismatch => Err(()),
-    };
-    let b1_admitted = match b1_kind {
-        production_count::SqlEquality::Equal => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(true),
-        ),
-        production_count::SqlEquality::NotEqual => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(false),
-        ),
-        production_count::SqlEquality::Null => production_count::filter_row_admission(
-            production_count::SqlValue::Null,
-        ),
-        production_count::SqlEquality::TypeMismatch => Err(()),
-    };
-    let b2_admitted = match b2_kind {
-        production_count::SqlEquality::Equal => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(true),
-        ),
-        production_count::SqlEquality::NotEqual => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(false),
-        ),
-        production_count::SqlEquality::Null => production_count::filter_row_admission(
-            production_count::SqlValue::Null,
-        ),
-        production_count::SqlEquality::TypeMismatch => Err(()),
-    };
+fn projected_value<'a>(row: &production_query_core::InventoryRow<'a>, column: Column) -> (result:
+    production_count::SqlValue<'a>)
+    ensures
+        match (column, result) {
+            (Column::Account, production_count::SqlValue::Text(value)) => value@ == row.account_id@,
+            (Column::Region, production_count::SqlValue::Text(value)) => value@ == row.region@,
+            (Column::Kind, production_count::SqlValue::Text(value)) => value@ == row.kind@,
+            (Column::ResourceId, production_count::SqlValue::Text(value)) => value@
+                == row.resource_id@,
+            (Column::State, production_count::SqlValue::Text(value)) => {
+                row.state matches Some(expected) && value@ == expected@
+            },
+            (Column::State, production_count::SqlValue::Null) => row.state.is_none(),
+            (Column::StateObserved, production_count::SqlValue::Boolean(value)) => {
+                value == row.state_observed
+            },
+            (Column::DetailsComplete, production_count::SqlValue::Boolean(value)) => {
+                value == row.details_complete
+            },
+            (Column::DetailMissingReason, production_count::SqlValue::Text(value)) => {
+                row.detail_missing_reason matches Some(expected) && value@ == expected@
+            },
+            (Column::DetailMissingReason, production_count::SqlValue::Null) => {
+                row.detail_missing_reason.is_none()
+            },
+            _ => false,
+        },
+{
+    match column {
+        Column::Account => production_count::SqlValue::Text(row.account_id),
+        Column::Region => production_count::SqlValue::Text(row.region),
+        Column::Kind => production_count::SqlValue::Text(row.kind),
+        Column::ResourceId => production_count::SqlValue::Text(row.resource_id),
+        Column::State => match row.state {
+            Some(value) => production_count::SqlValue::Text(value),
+            None => production_count::SqlValue::Null,
+        },
+        Column::StateObserved => production_count::SqlValue::Boolean(row.state_observed),
+        Column::DetailsComplete => production_count::SqlValue::Boolean(row.details_complete),
+        Column::DetailMissingReason => match row.detail_missing_reason {
+            Some(value) => production_count::SqlValue::Text(value),
+            None => production_count::SqlValue::Null,
+        },
+    }
+}
 
+fn question_admission(row: &production_query_core::InventoryRow<'_>, question: Question) -> (result:
+    Result<bool, ()>)
+    ensures
+        result == Ok(question_admission_spec(row, question)),
+{
+    let kind = match production_count::sql_typed_equality(
+        projected_value(row, Column::Kind),
+        production_count::SqlValue::Text(KIND),
+    ) {
+        production_count::SqlEquality::Equal => production_count::SqlValue::Boolean(true),
+        production_count::SqlEquality::NotEqual => production_count::SqlValue::Boolean(false),
+        production_count::SqlEquality::Null => production_count::SqlValue::Null,
+        production_count::SqlEquality::TypeMismatch => return Err(()),
+    };
+    let kind_admitted = production_count::filter_row_admission(kind)?;
+    let additional = match question {
+        Question::ByState => match production_count::sql_typed_equality(
+            projected_value(row, Column::StateObserved),
+            production_count::SqlValue::Boolean(true),
+        ) {
+            production_count::SqlEquality::Equal => production_count::SqlValue::Boolean(true),
+            production_count::SqlEquality::NotEqual => production_count::SqlValue::Boolean(false),
+            production_count::SqlEquality::Null => production_count::SqlValue::Null,
+            production_count::SqlEquality::TypeMismatch => return Err(()),
+        },
+        Question::MissingDetails => match production_count::sql_typed_equality(
+            projected_value(row, Column::DetailsComplete),
+            production_count::SqlValue::Boolean(false),
+        ) {
+            production_count::SqlEquality::Equal => production_count::SqlValue::Boolean(true),
+            production_count::SqlEquality::NotEqual => production_count::SqlValue::Boolean(false),
+            production_count::SqlEquality::Null => production_count::SqlValue::Null,
+            production_count::SqlEquality::TypeMismatch => return Err(()),
+        },
+        _ => production_count::SqlValue::Boolean(true),
+    };
+    production_count::row_for_group(kind_admitted, additional)
+}
+
+fn account_key_match(candidate: &str, row: &production_query_core::InventoryRow<'_>) -> (result:
+    bool)
+    ensures
+        result == (candidate@ == row.account_id@),
+{
+    production_count::group_membership_step(
+        true,
+        production_count::SqlValue::Text(candidate),
+        projected_value(row, Column::Account),
+    )
+}
+
+fn region_key_match(candidate: &str, row: &production_query_core::InventoryRow<'_>) -> (result:
+    bool)
+    ensures
+        result == (candidate@ == row.region@),
+{
+    production_count::group_membership_step(
+        true,
+        production_count::SqlValue::Text(candidate),
+        projected_value(row, Column::Region),
+    )
+}
+
+fn state_key_match(key: &StateKey<'_>, row: &production_query_core::InventoryRow<'_>) -> (result:
+    bool)
+    ensures
+        result == (key.account@ == row.account_id@ && key.region@ == row.region@
+            && production_query_core::optional_text_matches(key.state, row.state)),
+{
+    let account = production_count::group_membership_step(
+        true,
+        production_count::SqlValue::Text(key.account),
+        projected_value(row, Column::Account),
+    );
+    let region = production_count::group_membership_step(
+        account,
+        production_count::SqlValue::Text(key.region),
+        projected_value(row, Column::Region),
+    );
+    let group_state = match key.state {
+        Some(value) => production_count::SqlValue::Text(value),
+        None => production_count::SqlValue::Null,
+    };
+    production_count::group_membership_step(
+        region,
+        group_state,
+        projected_value(row, Column::State),
+    )
+}
+
+fn count_projected_row(count: i64, keys_match: bool, admission: Result<bool, ()>) -> (result:
+    Result<i64, ()>)
+    ensures
+        match (admission, result) {
+            (Ok(admitted), Ok(next)) => {
+                next as int == count as int + if keys_match && admitted {
+                    1int
+                } else {
+                    0int
+                }
+            },
+            (Ok(admitted), Err(())) => count == i64::MAX && keys_match && admitted,
+            (Err(()), Err(())) => true,
+            _ => false,
+        },
+{
+    match admission {
+        Ok(admitted) => production_count::admitted_group_count_step(
+            count,
+            keys_match,
+            production_count::SqlValue::Boolean(admitted),
+        ),
+        Err(()) => Err(()),
+    }
+}
+
+fn count_account(rows: &Fixture, candidate: &str) -> (result: Result<i64, ()>)
+    requires
+        fixture_expected(rows),
+    ensures
+        result == Ok(account_expected(candidate)),
+{
+    let first = count_projected_row(
+        0,
+        account_key_match(candidate, &rows.a1),
+        question_admission(&rows.a1, Question::CountByAccount),
+    )?;
+    let second = count_projected_row(
+        first,
+        account_key_match(candidate, &rows.a2),
+        question_admission(&rows.a2, Question::CountByAccount),
+    )?;
+    let third = count_projected_row(
+        second,
+        account_key_match(candidate, &rows.b1),
+        question_admission(&rows.b1, Question::CountByAccount),
+    )?;
+    count_projected_row(
+        third,
+        account_key_match(candidate, &rows.b2),
+        question_admission(&rows.b2, Question::CountByAccount),
+    )
+}
+
+fn count_region(rows: &Fixture, candidate: &str) -> (result: Result<i64, ()>)
+    requires
+        fixture_expected(rows),
+    ensures
+        result == Ok(region_expected(candidate)),
+{
+    let first = count_projected_row(
+        0,
+        region_key_match(candidate, &rows.a1),
+        question_admission(&rows.a1, Question::CountByRegion),
+    )?;
+    let second = count_projected_row(
+        first,
+        region_key_match(candidate, &rows.a2),
+        question_admission(&rows.a2, Question::CountByRegion),
+    )?;
+    let third = count_projected_row(
+        second,
+        region_key_match(candidate, &rows.b1),
+        question_admission(&rows.b1, Question::CountByRegion),
+    )?;
+    count_projected_row(
+        third,
+        region_key_match(candidate, &rows.b2),
+        question_admission(&rows.b2, Question::CountByRegion),
+    )
+}
+
+fn count_state(rows: &Fixture, key: &StateKey<'_>) -> (result: Result<i64, ()>)
+    requires
+        fixture_expected(rows),
+    ensures
+        result == Ok(state_expected(key)),
+{
+    let first = count_projected_row(
+        0,
+        state_key_match(key, &rows.a1),
+        question_admission(&rows.a1, Question::ByState),
+    )?;
+    let second = count_projected_row(
+        first,
+        state_key_match(key, &rows.a2),
+        question_admission(&rows.a2, Question::ByState),
+    )?;
+    let third = count_projected_row(
+        second,
+        state_key_match(key, &rows.b1),
+        question_admission(&rows.b1, Question::ByState),
+    )?;
+    count_projected_row(
+        third,
+        state_key_match(key, &rows.b2),
+        question_admission(&rows.b2, Question::ByState),
+    )
+}
+
+fn identifiers_are_the_exact_four_projected_rows() {
+    let rows = fixture();
+    let a1_admitted = question_admission(&rows.a1, Question::Identifiers);
+    let a2_admitted = question_admission(&rows.a2, Question::Identifiers);
+    let b1_admitted = question_admission(&rows.b1, Question::Identifiers);
+    let b2_admitted = question_admission(&rows.b2, Question::Identifiers);
     assert(a1_admitted == Ok(true));
     assert(a2_admitted == Ok(true));
     assert(b1_admitted == Ok(true));
     assert(b2_admitted == Ok(true));
-    assert(a1.account_id@ == ACCOUNT_A@ && a1.region@ == EAST@);
-    assert(a1.resource_id@ == "subnet-a1"@);
-    assert(a2.account_id@ == ACCOUNT_A@ && a2.region@ == EAST@);
-    assert(a2.resource_id@ == "subnet-a2"@);
-    assert(b1.account_id@ == ACCOUNT_B@ && b1.region@ == WEST@);
-    assert(b1.resource_id@ == "subnet-b1"@);
-    assert(b2.account_id@ == ACCOUNT_B@ && b2.region@ == WEST@);
-    assert(b2.resource_id@ == "subnet-b2"@);
+    assert(rows.a1.account_id@ == ACCOUNT_A@ && rows.a1.region@ == EAST@ && rows.a1.resource_id@
+        == "subnet-a1"@);
+    assert(rows.a2.account_id@ == ACCOUNT_A@ && rows.a2.region@ == EAST@ && rows.a2.resource_id@
+        == "subnet-a2"@);
+    assert(rows.b1.account_id@ == ACCOUNT_B@ && rows.b1.region@ == WEST@ && rows.b1.resource_id@
+        == "subnet-b1"@);
+    assert(rows.b2.account_id@ == ACCOUNT_B@ && rows.b2.region@ == WEST@ && rows.b2.resource_id@
+        == "subnet-b2"@);
 }
 
-fn count_by_account_is_two_and_two() {
-    let a1 = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a1",
-        Some("available"),
-        production_query_core::CapturedDetail::Complete,
-    );
-    let a2 = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a2",
-        Some("pending"),
-        production_query_core::CapturedDetail::Missing(
-            production_query_core::DetailMissingReason::Truncated,
-        ),
-    );
-    let b1 = fixture_row(
-        ACCOUNT_B,
-        WEST,
-        "subnet-b1",
-        None,
-        production_query_core::CapturedDetail::Missing(
-            production_query_core::DetailMissingReason::DecodeFailed,
-        ),
-    );
-    let b2 = fixture_row(
-        ACCOUNT_B,
-        WEST,
-        "subnet-b2",
-        None,
-        production_query_core::CapturedDetail::Complete,
-    );
-    let account_a = production_count::SqlValue::Text(ACCOUNT_A);
-    let account_b = production_count::SqlValue::Text(ACCOUNT_B);
-    let a1_account = production_count::SqlValue::Text(a1.account_id);
-    let a2_account = production_count::SqlValue::Text(a2.account_id);
-    let b1_account = production_count::SqlValue::Text(b1.account_id);
-    let b2_account = production_count::SqlValue::Text(b2.account_id);
-    let (a1_a, a2_a, b1_a, b2_a) = (
-        production_count::group_key_component_equal(a1_account, account_a),
-        production_count::group_key_component_equal(a2_account, account_a),
-        production_count::group_key_component_equal(b1_account, account_a),
-        production_count::group_key_component_equal(b2_account, account_a),
-    );
-    assert(a1_a && a2_a && !b1_a && !b2_a);
-    let (a1_b, a2_b, b1_b, b2_b) = (
-        production_count::group_key_component_equal(a1_account, account_b),
-        production_count::group_key_component_equal(a2_account, account_b),
-        production_count::group_key_component_equal(b1_account, account_b),
-        production_count::group_key_component_equal(b2_account, account_b),
-    );
-    assert(!a1_b && !a2_b && b1_b && b2_b);
-
-    let a_first = production_count::counted_row_step(0i64, production_count::SqlValue::Integer(1));
-    let a_second = match a_first {
-        Ok(count) => production_count::counted_row_step(
-            count,
-            production_count::SqlValue::Integer(1),
-        ),
-        Err(()) => Err(()),
-    };
-    let b_first = production_count::counted_row_step(0i64, production_count::SqlValue::Integer(1));
-    let b_second = match b_first {
-        Ok(count) => production_count::counted_row_step(
-            count,
-            production_count::SqlValue::Integer(1),
-        ),
-        Err(()) => Err(()),
-    };
-    assert(a_second == Ok(2i64));
-    assert(b_second == Ok(2i64));
+fn account_and_region_counts_come_from_projected_membership() {
+    let rows = fixture();
+    let account_a = count_account(&rows, ACCOUNT_A);
+    let account_b = count_account(&rows, ACCOUNT_B);
+    let account_missing = count_account(&rows, "333333333333");
+    let region_east = count_region(&rows, EAST);
+    let region_west = count_region(&rows, WEST);
+    let region_missing = count_region(&rows, "eu-west-1");
+    assert(account_a == Ok(2i64));
+    assert(account_b == Ok(2i64));
+    assert(account_missing == Ok(0i64));
+    assert(region_east == Ok(2i64));
+    assert(region_west == Ok(2i64));
+    assert(region_missing == Ok(0i64));
 }
 
-fn count_by_region_is_two_and_two() {
-    let a1 = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a1",
-        Some("available"),
-        production_query_core::CapturedDetail::Complete,
-    );
-    let a2 = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a2",
-        Some("pending"),
-        production_query_core::CapturedDetail::Missing(
-            production_query_core::DetailMissingReason::Truncated,
-        ),
-    );
-    let b1 = fixture_row(
-        ACCOUNT_B,
-        WEST,
-        "subnet-b1",
-        None,
-        production_query_core::CapturedDetail::Missing(
-            production_query_core::DetailMissingReason::DecodeFailed,
-        ),
-    );
-    let b2 = fixture_row(
-        ACCOUNT_B,
-        WEST,
-        "subnet-b2",
-        None,
-        production_query_core::CapturedDetail::Complete,
-    );
-    let region_east = production_count::SqlValue::Text(EAST);
-    let region_west = production_count::SqlValue::Text(WEST);
-    let a1_region = production_count::SqlValue::Text(a1.region);
-    let a2_region = production_count::SqlValue::Text(a2.region);
-    let b1_region = production_count::SqlValue::Text(b1.region);
-    let b2_region = production_count::SqlValue::Text(b2.region);
-    let (a1_east, a2_east, b1_east, b2_east) = (
-        production_count::group_key_component_equal(a1_region, region_east),
-        production_count::group_key_component_equal(a2_region, region_east),
-        production_count::group_key_component_equal(b1_region, region_east),
-        production_count::group_key_component_equal(b2_region, region_east),
-    );
-    assert(a1_east && a2_east && !b1_east && !b2_east);
-    let (a1_west, a2_west, b1_west, b2_west) = (
-        production_count::group_key_component_equal(a1_region, region_west),
-        production_count::group_key_component_equal(a2_region, region_west),
-        production_count::group_key_component_equal(b1_region, region_west),
-        production_count::group_key_component_equal(b2_region, region_west),
-    );
-    assert(!a1_west && !a2_west && b1_west && b2_west);
-
-    let east_first = production_count::counted_row_step(
-        0i64,
-        production_count::SqlValue::Integer(1),
-    );
-    let east_second = match east_first {
-        Ok(count) => production_count::counted_row_step(
-            count,
-            production_count::SqlValue::Integer(1),
-        ),
-        Err(()) => Err(()),
-    };
-    let west_first = production_count::counted_row_step(
-        0i64,
-        production_count::SqlValue::Integer(1),
-    );
-    let west_second = match west_first {
-        Ok(count) => production_count::counted_row_step(
-            count,
-            production_count::SqlValue::Integer(1),
-        ),
-        Err(()) => Err(()),
-    };
-    assert(east_second == Ok(2i64));
-    assert(west_second == Ok(2i64));
-}
-
-fn state_groups_keep_observed_null_separate_from_missing_detail() {
-    let a1 = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a1",
-        Some("available"),
-        production_query_core::CapturedDetail::Complete,
-    );
-    let a2 = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a2",
-        Some("pending"),
-        production_query_core::CapturedDetail::Missing(
-            production_query_core::DetailMissingReason::Truncated,
-        ),
-    );
-    let b1 = fixture_row(
-        ACCOUNT_B,
-        WEST,
-        "subnet-b1",
-        None,
-        production_query_core::CapturedDetail::Missing(
-            production_query_core::DetailMissingReason::DecodeFailed,
-        ),
-    );
-    let b2 = fixture_row(
-        ACCOUNT_B,
-        WEST,
-        "subnet-b2",
-        None,
-        production_query_core::CapturedDetail::Complete,
-    );
-    let a1_state = match a1.state {
-        Some(value) => production_count::SqlValue::Text(value),
-        None => production_count::SqlValue::Null,
-    };
-    let a2_state = match a2.state {
-        Some(value) => production_count::SqlValue::Text(value),
-        None => production_count::SqlValue::Null,
-    };
-    let b1_state = match b1.state {
-        Some(value) => production_count::SqlValue::Text(value),
-        None => production_count::SqlValue::Null,
-    };
-    let b2_state = match b2.state {
-        Some(value) => production_count::SqlValue::Text(value),
-        None => production_count::SqlValue::Null,
-    };
-    let a1_observed = production_count::sql_typed_equality(
-        production_count::SqlValue::Boolean(a1.state_observed),
-        production_count::SqlValue::Boolean(true),
-    );
-    let a2_observed = production_count::sql_typed_equality(
-        production_count::SqlValue::Boolean(a2.state_observed),
-        production_count::SqlValue::Boolean(true),
-    );
-    let b1_observed = production_count::sql_typed_equality(
-        production_count::SqlValue::Boolean(b1.state_observed),
-        production_count::SqlValue::Boolean(true),
-    );
-    let b2_observed = production_count::sql_typed_equality(
-        production_count::SqlValue::Boolean(b2.state_observed),
-        production_count::SqlValue::Boolean(true),
-    );
-    let a1_admitted = match a1_observed {
-        production_count::SqlEquality::Equal => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(true),
-        ),
-        production_count::SqlEquality::NotEqual => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(false),
-        ),
-        production_count::SqlEquality::Null => production_count::filter_row_admission(
-            production_count::SqlValue::Null,
-        ),
-        production_count::SqlEquality::TypeMismatch => Err(()),
-    };
-    let a2_admitted = match a2_observed {
-        production_count::SqlEquality::Equal => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(true),
-        ),
-        production_count::SqlEquality::NotEqual => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(false),
-        ),
-        production_count::SqlEquality::Null => production_count::filter_row_admission(
-            production_count::SqlValue::Null,
-        ),
-        production_count::SqlEquality::TypeMismatch => Err(()),
-    };
-    let b1_admitted = match b1_observed {
-        production_count::SqlEquality::Equal => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(true),
-        ),
-        production_count::SqlEquality::NotEqual => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(false),
-        ),
-        production_count::SqlEquality::Null => production_count::filter_row_admission(
-            production_count::SqlValue::Null,
-        ),
-        production_count::SqlEquality::TypeMismatch => Err(()),
-    };
-    let b2_admitted = match b2_observed {
-        production_count::SqlEquality::Equal => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(true),
-        ),
-        production_count::SqlEquality::NotEqual => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(false),
-        ),
-        production_count::SqlEquality::Null => production_count::filter_row_admission(
-            production_count::SqlValue::Null,
-        ),
-        production_count::SqlEquality::TypeMismatch => Err(()),
-    };
-
-    assert(a1_admitted == Ok(true));
-    assert(a2_admitted == Ok(true));
-    assert(b1_admitted == Ok(false));
-    assert(b2_admitted == Ok(true));
-    let b1_state_is_none = b1.state.is_none();
-    let b2_state_is_none = b2.state.is_none();
-    assert(b1_state_is_none && !b1.state_observed);
-    assert(b2_state_is_none && b2.state_observed);
-    let available = production_count::SqlValue::Text("available");
-    let pending = production_count::SqlValue::Text("pending");
-    let null_state = production_count::SqlValue::Null;
-    let (a1_available, a2_available, b1_available, b2_available) = (
-        production_count::group_key_component_equal(a1_state, available),
-        production_count::group_key_component_equal(a2_state, available),
-        production_count::group_key_component_equal(b1_state, available),
-        production_count::group_key_component_equal(b2_state, available),
-    );
-    assert(a1_available && !a2_available && !b1_available && !b2_available);
-    let (a1_pending, a2_pending, b1_pending, b2_pending) = (
-        production_count::group_key_component_equal(a1_state, pending),
-        production_count::group_key_component_equal(a2_state, pending),
-        production_count::group_key_component_equal(b1_state, pending),
-        production_count::group_key_component_equal(b2_state, pending),
-    );
-    assert(!a1_pending && a2_pending && !b1_pending && !b2_pending);
-    let (a1_null, a2_null, b1_null, b2_null) = (
-        production_count::group_key_component_equal(a1_state, null_state),
-        production_count::group_key_component_equal(a2_state, null_state),
-        production_count::group_key_component_equal(b1_state, null_state),
-        production_count::group_key_component_equal(b2_state, null_state),
-    );
-    assert(!a1_null && !a2_null && b1_null && b2_null);
-}
-
-fn state_group_counts_are_one_one_and_one() {
-    let a1 = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a1",
-        Some("available"),
-        production_query_core::CapturedDetail::Complete,
-    );
-    let a2 = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a2",
-        Some("pending"),
-        production_query_core::CapturedDetail::Missing(
-            production_query_core::DetailMissingReason::Truncated,
-        ),
-    );
-    let b1 = fixture_row(
-        ACCOUNT_B,
-        WEST,
-        "subnet-b1",
-        None,
-        production_query_core::CapturedDetail::Missing(
-            production_query_core::DetailMissingReason::DecodeFailed,
-        ),
-    );
-    let b2 = fixture_row(
-        ACCOUNT_B,
-        WEST,
-        "subnet-b2",
-        None,
-        production_query_core::CapturedDetail::Complete,
-    );
-    let a1_state = match a1.state {
-        Some(value) => production_count::SqlValue::Text(value),
-        None => production_count::SqlValue::Null,
-    };
-    let a2_state = match a2.state {
-        Some(value) => production_count::SqlValue::Text(value),
-        None => production_count::SqlValue::Null,
-    };
-    let b1_state = match b1.state {
-        Some(value) => production_count::SqlValue::Text(value),
-        None => production_count::SqlValue::Null,
-    };
-    let b2_state = match b2.state {
-        Some(value) => production_count::SqlValue::Text(value),
-        None => production_count::SqlValue::Null,
-    };
-    let available = production_count::SqlValue::Text("available");
-    let pending = production_count::SqlValue::Text("pending");
-    let null_state = production_count::SqlValue::Null;
-    let (a1_available, a2_available, b1_available, b2_available) = (
-        production_count::group_key_component_equal(a1_state, available),
-        production_count::group_key_component_equal(a2_state, available),
-        production_count::group_key_component_equal(b1_state, available),
-        production_count::group_key_component_equal(b2_state, available),
-    );
-    assert(a1_available && !a2_available && !b1_available && !b2_available);
-    let (a1_pending, a2_pending, b1_pending, b2_pending) = (
-        production_count::group_key_component_equal(a1_state, pending),
-        production_count::group_key_component_equal(a2_state, pending),
-        production_count::group_key_component_equal(b1_state, pending),
-        production_count::group_key_component_equal(b2_state, pending),
-    );
-    assert(!a1_pending && a2_pending && !b1_pending && !b2_pending);
-    let (a1_null, a2_null, b1_null, b2_null) = (
-        production_count::group_key_component_equal(a1_state, null_state),
-        production_count::group_key_component_equal(a2_state, null_state),
-        production_count::group_key_component_equal(b1_state, null_state),
-        production_count::group_key_component_equal(b2_state, null_state),
-    );
-    assert(!a1_null && !a2_null && b1_null && b2_null);
-    let a1_admitted = production_count::filter_row_admission(
-        production_count::SqlValue::Boolean(a1.state_observed),
-    );
-    let a2_admitted = production_count::filter_row_admission(
-        production_count::SqlValue::Boolean(a2.state_observed),
-    );
-    let b1_admitted = production_count::filter_row_admission(
-        production_count::SqlValue::Boolean(b1.state_observed),
-    );
-    let b2_admitted = production_count::filter_row_admission(
-        production_count::SqlValue::Boolean(b2.state_observed),
-    );
-    assert(a1_admitted == Ok(true));
-    assert(a2_admitted == Ok(true));
-    assert(b1_admitted == Ok(false));
-    assert(b2_admitted == Ok(true));
-
-    let available_count = production_count::counted_row_step(
-        0i64,
-        production_count::SqlValue::Integer(1),
-    );
-    let pending_count = production_count::counted_row_step(
-        0i64,
-        production_count::SqlValue::Integer(1),
-    );
-    let null_count = production_count::counted_row_step(
-        0i64,
-        production_count::SqlValue::Integer(1),
-    );
+fn state_counts_exclude_missing_detail_without_merging_null_identities() {
+    let rows = fixture();
+    let available = StateKey { account: ACCOUNT_A, region: EAST, state: Some("available") };
+    let pending = StateKey { account: ACCOUNT_A, region: EAST, state: Some("pending") };
+    let observed_null = StateKey { account: ACCOUNT_B, region: WEST, state: None };
+    let wrong_account_null = StateKey { account: ACCOUNT_A, region: WEST, state: None };
+    let available_count = count_state(&rows, &available);
+    let pending_count = count_state(&rows, &pending);
+    let observed_null_count = count_state(&rows, &observed_null);
+    let wrong_account_count = count_state(&rows, &wrong_account_null);
+    let b1_by_state = question_admission(&rows.b1, Question::ByState);
+    let b2_by_state = question_admission(&rows.b2, Question::ByState);
     assert(available_count == Ok(1i64));
     assert(pending_count == Ok(1i64));
-    assert(null_count == Ok(1i64));
+    assert(observed_null_count == Ok(1i64));
+    assert(wrong_account_count == Ok(0i64));
+    assert(b1_by_state == Ok(false));
+    assert(b2_by_state == Ok(true));
+    assert(rows.b1.state.is_none() && !rows.b1.state_observed);
+    assert(rows.b2.state.is_none() && rows.b2.state_observed);
 }
 
-fn missing_details_are_exactly_truncated_and_decode_failed() {
-    let a1 = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a1",
-        Some("available"),
-        production_query_core::CapturedDetail::Complete,
-    );
-    let a2 = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a2",
-        Some("pending"),
-        production_query_core::CapturedDetail::Missing(
-            production_query_core::DetailMissingReason::Truncated,
-        ),
-    );
-    let b1 = fixture_row(
-        ACCOUNT_B,
-        WEST,
-        "subnet-b1",
-        None,
-        production_query_core::CapturedDetail::Missing(
-            production_query_core::DetailMissingReason::DecodeFailed,
-        ),
-    );
-    let b2 = fixture_row(
-        ACCOUNT_B,
-        WEST,
-        "subnet-b2",
-        None,
-        production_query_core::CapturedDetail::Complete,
-    );
-    let a1_missing = production_count::sql_typed_equality(
-        production_count::SqlValue::Boolean(a1.details_complete),
-        production_count::SqlValue::Boolean(false),
-    );
-    let a2_missing = production_count::sql_typed_equality(
-        production_count::SqlValue::Boolean(a2.details_complete),
-        production_count::SqlValue::Boolean(false),
-    );
-    let b1_missing = production_count::sql_typed_equality(
-        production_count::SqlValue::Boolean(b1.details_complete),
-        production_count::SqlValue::Boolean(false),
-    );
-    let b2_missing = production_count::sql_typed_equality(
-        production_count::SqlValue::Boolean(b2.details_complete),
-        production_count::SqlValue::Boolean(false),
-    );
-    let a1_admitted = match a1_missing {
-        production_count::SqlEquality::Equal => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(true),
-        ),
-        production_count::SqlEquality::NotEqual => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(false),
-        ),
-        production_count::SqlEquality::Null => production_count::filter_row_admission(
-            production_count::SqlValue::Null,
-        ),
-        production_count::SqlEquality::TypeMismatch => Err(()),
-    };
-    let a2_admitted = match a2_missing {
-        production_count::SqlEquality::Equal => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(true),
-        ),
-        production_count::SqlEquality::NotEqual => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(false),
-        ),
-        production_count::SqlEquality::Null => production_count::filter_row_admission(
-            production_count::SqlValue::Null,
-        ),
-        production_count::SqlEquality::TypeMismatch => Err(()),
-    };
-    let b1_admitted = match b1_missing {
-        production_count::SqlEquality::Equal => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(true),
-        ),
-        production_count::SqlEquality::NotEqual => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(false),
-        ),
-        production_count::SqlEquality::Null => production_count::filter_row_admission(
-            production_count::SqlValue::Null,
-        ),
-        production_count::SqlEquality::TypeMismatch => Err(()),
-    };
-    let b2_admitted = match b2_missing {
-        production_count::SqlEquality::Equal => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(true),
-        ),
-        production_count::SqlEquality::NotEqual => production_count::filter_row_admission(
-            production_count::SqlValue::Boolean(false),
-        ),
-        production_count::SqlEquality::Null => production_count::filter_row_admission(
-            production_count::SqlValue::Null,
-        ),
-        production_count::SqlEquality::TypeMismatch => Err(()),
-    };
-
-    assert(a1_admitted == Ok(false));
-    assert(a2_admitted == Ok(true));
-    assert(b1_admitted == Ok(true));
-    assert(b2_admitted == Ok(false));
-    assert(a1.details_complete && b2.details_complete);
-    assert(!a2.details_complete && !b1.details_complete);
-    assert(production_query_core::optional_text_matches(
-        a2.detail_missing_reason,
+fn missing_details_are_the_exact_two_projected_rows() {
+    let rows = fixture();
+    let a1_missing = question_admission(&rows.a1, Question::MissingDetails);
+    let a2_missing = question_admission(&rows.a2, Question::MissingDetails);
+    let b1_missing = question_admission(&rows.b1, Question::MissingDetails);
+    let b2_missing = question_admission(&rows.b2, Question::MissingDetails);
+    assert(a1_missing == Ok(false));
+    assert(a2_missing == Ok(true));
+    assert(b1_missing == Ok(true));
+    assert(b2_missing == Ok(false));
+    assert(rows.a2.account_id@ == ACCOUNT_A@ && rows.a2.region@ == EAST@ && rows.a2.resource_id@
+        == "subnet-a2"@ && production_query_core::optional_text_matches(
+        rows.a2.detail_missing_reason,
         Some("truncated"),
     ));
-    assert(production_query_core::optional_text_matches(
-        b1.detail_missing_reason,
+    assert(rows.b1.account_id@ == ACCOUNT_B@ && rows.b1.region@ == WEST@ && rows.b1.resource_id@
+        == "subnet-b1"@ && production_query_core::optional_text_matches(
+        rows.b1.detail_missing_reason,
         Some("decode_failed"),
     ));
-    assert(production_query_core::optional_text_matches(a1.detail_missing_reason, None));
-    assert(production_query_core::optional_text_matches(b2.detail_missing_reason, None));
-    assert(a2.resource_id@ == "subnet-a2"@);
-    assert(b1.resource_id@ == "subnet-b1"@);
 }
 
-fn removed_account_scope_rejects_without_cross_account_recovery() {
+fn grouped_count_preserves_nonmembers_and_rejects_overflow() {
+    let nonmember_at_limit = count_projected_row(i64::MAX, false, Ok(true));
+    let member_at_limit = count_projected_row(i64::MAX, true, Ok(true));
+    let invalid_admission = count_projected_row(0, true, Err(()));
+    let null_count = production_count::admitted_group_count_step(
+        7,
+        true,
+        production_count::SqlValue::Null,
+    );
+    let text_count = production_count::admitted_group_count_step(
+        7,
+        true,
+        production_count::SqlValue::Text("not boolean"),
+    );
+    assert(nonmember_at_limit == Ok(i64::MAX));
+    let member_overflow_rejected = match member_at_limit {
+        Ok(next) => {
+            assert(next as int == i64::MAX as int + 1int);
+            assert(next <= i64::MAX);
+            false
+        },
+        Err(()) => true,
+    };
+    let invalid_admission_rejected = match invalid_admission {
+        Ok(_) => false,
+        Err(()) => true,
+    };
+    assert(member_overflow_rejected);
+    assert(invalid_admission_rejected);
+    assert(null_count == Ok(7));
+    let invalid_group_value_rejected = match text_count {
+        Ok(_) => false,
+        Err(()) => true,
+    };
+    assert(invalid_group_value_rejected);
+}
+
+fn coverage_scope_flags() -> (result: (bool, bool, bool, bool, bool, bool))
+    ensures
+        result == (true, true, true, false, false, true),
+{
     let kind = [65u8, 87, 83, 58, 58, 69, 67, 50, 58, 58, 83, 117, 98, 110, 101, 116];
     let account_a = [49u8;12];
     let account_b = [50u8;12];
@@ -728,17 +604,6 @@ fn removed_account_scope_rejects_without_cross_account_recovery() {
         None,
         None,
     );
-    let after_a = production_query_core::coverage_scope_step(false, true, a_unfiltered, false);
-    let after_b = production_query_core::coverage_scope_step(
-        after_a.0,
-        after_a.1,
-        b_unfiltered,
-        true,
-    );
-    let unfiltered_admitted = production_query_core::coverage_scope_result(after_b.0, after_b.1);
-    assert(a_unfiltered && b_unfiltered);
-    assert(!unfiltered_admitted);
-
     let a_for_a = production_query_core::coverage_scope_matches_bytes(
         partial_a,
         kind.as_slice(),
@@ -751,20 +616,6 @@ fn removed_account_scope_rejects_without_cross_account_recovery() {
         Some(account_a.as_slice()),
         Some(east.as_slice()),
     );
-    let after_a_filter = production_query_core::coverage_scope_step(false, true, a_for_a, false);
-    let after_b_filter = production_query_core::coverage_scope_step(
-        after_a_filter.0,
-        after_a_filter.1,
-        b_for_a,
-        true,
-    );
-    let a_filtered_admitted = production_query_core::coverage_scope_result(
-        after_b_filter.0,
-        after_b_filter.1,
-    );
-    assert(a_for_a && !b_for_a);
-    assert(!a_filtered_admitted);
-
     let a_for_b = production_query_core::coverage_scope_matches_bytes(
         partial_a,
         kind.as_slice(),
@@ -777,6 +628,35 @@ fn removed_account_scope_rejects_without_cross_account_recovery() {
         Some(account_b.as_slice()),
         Some(west.as_slice()),
     );
+    (a_unfiltered, b_unfiltered, a_for_a, b_for_a, a_for_b, b_for_b)
+}
+
+fn fold_coverage_flags(flags: (bool, bool, bool, bool, bool, bool)) -> (result: (bool, bool, bool))
+    requires
+        flags == (true, true, true, false, false, true),
+    ensures
+        result == (false, false, true),
+{
+    let (a_unfiltered, b_unfiltered, a_for_a, b_for_a, a_for_b, b_for_b) = flags;
+    let after_a = production_query_core::coverage_scope_step(false, true, a_unfiltered, false);
+    let after_b = production_query_core::coverage_scope_step(
+        after_a.0,
+        after_a.1,
+        b_unfiltered,
+        true,
+    );
+    let unfiltered = production_query_core::coverage_scope_result(after_b.0, after_b.1);
+    let after_a_filter = production_query_core::coverage_scope_step(false, true, a_for_a, false);
+    let after_b_filter = production_query_core::coverage_scope_step(
+        after_a_filter.0,
+        after_a_filter.1,
+        b_for_a,
+        true,
+    );
+    let filtered_a = production_query_core::coverage_scope_result(
+        after_b_filter.0,
+        after_b_filter.1,
+    );
     let after_a_recovered = production_query_core::coverage_scope_step(false, true, a_for_b, false);
     let after_b_recovered = production_query_core::coverage_scope_step(
         after_a_recovered.0,
@@ -784,13 +664,58 @@ fn removed_account_scope_rejects_without_cross_account_recovery() {
         b_for_b,
         true,
     );
-    let b_filtered_admitted = production_query_core::coverage_scope_result(
+    let filtered_b = production_query_core::coverage_scope_result(
         after_b_recovered.0,
         after_b_recovered.1,
     );
-    assert(!a_for_b && b_for_b);
-    assert(b_filtered_admitted);
+    (unfiltered, filtered_a, filtered_b)
+}
 
+fn removed_account_scope_rejects_without_cross_account_recovery() {
+    let flags = coverage_scope_flags();
+    let (unfiltered, filtered_a, filtered_b) = fold_coverage_flags(flags);
+    assert(!unfiltered && !filtered_a && filtered_b);
+    let unfiltered_admission = production_query_core::coverage_admission(unfiltered);
+    let a_admission = production_query_core::coverage_admission(filtered_a);
+    let b_admission = production_query_core::coverage_admission(filtered_b);
+    assert(unfiltered_admission matches Err(
+        production_query_core::CoverageAdmissionError::CoverageIncomplete,
+    ));
+    assert(a_admission matches Err(
+        production_query_core::CoverageAdmissionError::CoverageIncomplete,
+    ));
+    assert(b_admission matches Ok(()));
+    let rows = fixture();
+    let a1_published = production_query_core::published_row(filtered_a, Some(rows.a1));
+    let a2_published = production_query_core::published_row(filtered_a, Some(rows.a2));
+    let b1_published = production_query_core::published_row(filtered_b, Some(rows.b1));
+    let b2_published = production_query_core::published_row(filtered_b, Some(rows.b2));
+    assert(a1_published.is_none());
+    assert(a2_published.is_none());
+    assert(match b1_published {
+        Some(row) => expected_row(
+            row,
+            ACCOUNT_B,
+            WEST,
+            "subnet-b1",
+            None,
+            production_query_core::CapturedDetail::Missing(
+                production_query_core::DetailMissingReason::DecodeFailed,
+            ),
+        ),
+        None => false,
+    });
+    assert(match b2_published {
+        Some(row) => expected_row(
+            row,
+            ACCOUNT_B,
+            WEST,
+            "subnet-b2",
+            None,
+            production_query_core::CapturedDetail::Complete,
+        ),
+        None => false,
+    });
     let missing_scope = production_query_core::require_scope_index(None);
     let present_scope = production_query_core::require_scope_index(Some(0usize));
     let missing_scope_rejected = match missing_scope {
@@ -802,40 +727,26 @@ fn removed_account_scope_rejects_without_cross_account_recovery() {
 }
 
 fn identity_repeat_classification_preserves_dedup_actions() {
-    let new_without_payload = production_query_core::classify_identity_repeat(false, false);
-    let new_with_payload = production_query_core::classify_identity_repeat(false, true);
+    let new_empty = production_query_core::classify_identity_repeat(false, false);
+    let new_payload = production_query_core::classify_identity_repeat(false, true);
     let duplicate = production_query_core::classify_identity_repeat(true, true);
     let conflict = production_query_core::classify_identity_repeat(true, false);
-    assert(new_without_payload == production_query_core::IdentityRepeat::New);
-    assert(new_with_payload == production_query_core::IdentityRepeat::New);
+    assert(new_empty == production_query_core::IdentityRepeat::New);
+    assert(new_payload == production_query_core::IdentityRepeat::New);
     assert(duplicate == production_query_core::IdentityRepeat::Duplicate);
     assert(conflict == production_query_core::IdentityRepeat::Conflict);
 }
 
 fn unsafe_projection_publishes_no_row_and_safe_projection_publishes_the_fixture() {
-    let row = fixture_row(
-        ACCOUNT_A,
-        EAST,
-        "subnet-a1",
-        Some("available"),
-        production_query_core::CapturedDetail::Complete,
-    );
-    let suppressed = production_query_core::published_row(false, Some(row));
-    let published = production_query_core::published_row(true, Some(row));
-    let suppressed_is_none = suppressed.is_none();
-    let published_is_some = published.is_some();
-    let unsafe_projection = production_query_core::projection_is_safe(
-        true,
-        true,
-        false,
-        true,
-        true,
-    );
-    let safe_projection = production_query_core::projection_is_safe(true, true, true, true, true);
-    assert(suppressed_is_none);
-    assert(published_is_some);
-    assert(!unsafe_projection);
-    assert(safe_projection);
+    let rows = fixture();
+    let suppressed = production_query_core::published_row(false, Some(rows.a1));
+    let published = production_query_core::published_row(true, Some(rows.a1));
+    assert(suppressed.is_none());
+    assert(published.is_some());
+    let coverage_unsafe = production_query_core::projection_is_safe(true, true, false, true, true);
+    let coverage_safe = production_query_core::projection_is_safe(true, true, true, true, true);
+    assert(!coverage_unsafe);
+    assert(coverage_safe);
 }
 
 fn main() {

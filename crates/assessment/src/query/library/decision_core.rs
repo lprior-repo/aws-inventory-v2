@@ -2,6 +2,55 @@
 use vstd::prelude::*;
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Question {
+    Identifiers,
+    CountByAccount,
+    CountByRegion,
+    ByState,
+    MissingDetails,
+}
+
+impl Question {
+    pub const ALL: [Self; 5] = [
+        Self::Identifiers,
+        Self::CountByAccount,
+        Self::CountByRegion,
+        Self::ByState,
+        Self::MissingDetails,
+    ];
+
+    pub const fn ordinal(self) -> u32 {
+        match self {
+            Self::Identifiers => 1,
+            Self::CountByAccount => 2,
+            Self::CountByRegion => 3,
+            Self::ByState => 4,
+            Self::MissingDetails => 5,
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoverageAdmissionError {
+    CoverageIncomplete,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == if coverage_complete { Ok(()) } else { Err(CoverageAdmissionError::CoverageIncomplete) },
+))]
+#[cfg_attr(flux, flux::sig(fn(coverage_complete: bool) -> Result<(), CoverageAdmissionError>))]
+pub fn coverage_admission(coverage_complete: bool) -> Result<(), CoverageAdmissionError> {
+    if coverage_complete {
+        Ok(())
+    } else {
+        Err(CoverageAdmissionError::CoverageIncomplete)
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(complete => ensures
     complete == (has_matching_scope && all_matching_complete),
 ))]
@@ -387,7 +436,23 @@ pub fn project_inventory_row<'a>(
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_some() == (safe && row.is_some()),
+    match (safe, row, result) {
+        (true, Some(expected), Some(actual)) =>
+            actual.account_id@ == expected.account_id@
+                && actual.region@ == expected.region@
+                && actual.kind@ == expected.kind@
+                && actual.resource_id@ == expected.resource_id@
+                && optional_text_matches(actual.state, expected.state)
+                && actual.state_observed == expected.state_observed
+                && actual.details_complete == expected.details_complete
+                && optional_text_matches(
+                    actual.detail_missing_reason,
+                    expected.detail_missing_reason,
+                ),
+        (true, None, None) => true,
+        (false, _, None) => true,
+        _ => false,
+    },
 ))]
 pub fn published_row<'a>(safe: bool, row: Option<InventoryRow<'a>>) -> Option<InventoryRow<'a>> {
     if safe { row } else { None }

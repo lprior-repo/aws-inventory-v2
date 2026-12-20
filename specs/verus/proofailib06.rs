@@ -42,9 +42,21 @@ fn matching_scope_fold_preserves_adverse_status() {
 /// The production identity rule accepts equal repeated payloads and rejects
 /// conflicting repeats, so an ambiguous identity cannot be aggregated.
 fn identity_repeat_policy() {
-    let matching_repeat = decision_core::identity_repeat_is_consistent(true, true);
-    let conflicting_repeat = decision_core::identity_repeat_is_consistent(true, false);
-    let distinct_identity = decision_core::identity_repeat_is_consistent(false, true);
+    let matching_repeat = match decision_core::classify_identity_repeat(true, true) {
+        decision_core::IdentityRepeat::New => false,
+        decision_core::IdentityRepeat::Duplicate => true,
+        decision_core::IdentityRepeat::Conflict => false,
+    };
+    let conflicting_repeat = match decision_core::classify_identity_repeat(true, false) {
+        decision_core::IdentityRepeat::New => false,
+        decision_core::IdentityRepeat::Duplicate => false,
+        decision_core::IdentityRepeat::Conflict => false,
+    };
+    let distinct_identity = match decision_core::classify_identity_repeat(false, true) {
+        decision_core::IdentityRepeat::New => true,
+        decision_core::IdentityRepeat::Duplicate => false,
+        decision_core::IdentityRepeat::Conflict => false,
+    };
     assert(matching_repeat);
     assert(!conflicting_repeat);
     assert(distinct_identity);

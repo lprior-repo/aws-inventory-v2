@@ -90,10 +90,21 @@ fn decision_value(value: &Scalar) -> SqlValue<'_> {
 struct GroupKey(Vec<Scalar>);
 
 fn group_keys_equal(left: &[Scalar], right: &[Scalar]) -> bool {
-    left.len() == right.len()
-        && left.iter().zip(right).all(|(left, right)| {
-            super::decision::group_key_component_equal(decision_value(left), decision_value(right))
-        })
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut keys_match = true;
+    for (left, right) in left.iter().zip(right) {
+        keys_match = super::decision::group_membership_step(
+            keys_match,
+            decision_value(left),
+            decision_value(right),
+        );
+        if !keys_match {
+            break;
+        }
+    }
+    keys_match
 }
 
 impl PartialEq for GroupKey {
@@ -642,7 +653,7 @@ fn filter_rows(
         }
         state.pause_after_batch()?;
         let value = eval_expr(selection, &row, plan, tables.schema())?;
-        match super::decision::filter_row_admission(decision_value(&value)) {
+        match super::decision::row_for_group(true, decision_value(&value)) {
             Ok(true) => filtered.push(row),
             Ok(false) => {
                 let (cells, bytes) = row_shape(&row)?;
@@ -835,11 +846,23 @@ fn project_group(
                         state.reason = Some(TruncationReason::WorkLimit);
                         return Ok(None);
                     }
-                    let value = match argument {
-                        Some(expression) => eval_expr(expression, row, plan, tables.schema())?,
-                        None => Scalar::Integer(1),
-                    };
-                    accumulator.add(value)?;
+                    match argument {
+                        Some(expression) => {
+                            let value = eval_expr(expression, row, plan, tables.schema())?;
+                            accumulator.add(value)?;
+                        }
+                        None => {
+                            let AggregateAccumulator::Count(count) = &mut accumulator else {
+                                return Err(EvalError::TypeMismatch);
+                            };
+                            *count = super::decision::admitted_group_count_step(
+                                *count,
+                                true,
+                                SqlValue::Boolean(true),
+                            )
+                            .map_err(|()| EvalError::ArithmeticOverflow)?;
+                        }
+                    }
                 }
                 projected
                     .try_reserve(1)
