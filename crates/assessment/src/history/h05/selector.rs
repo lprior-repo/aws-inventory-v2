@@ -67,6 +67,8 @@ verus! {
 
 }
 
+#[cfg(kani)]
+mod kani_proofs;
 #[cfg_attr(flux, flux::sig(fn(snapshots: &[(u64, i64, usize)], file_count: usize, as_of_timestamp: i64, retention_start_timestamp: i64) -> Option<usize>))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
