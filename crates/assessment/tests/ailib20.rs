@@ -1,3 +1,4 @@
+
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, Question, ailib20,
@@ -127,7 +128,7 @@ async fn by_state_keeps_raw_status_and_groups_complete_absent_status_but_not_una
         rows,
         0xA11B_2020,
     )?;
-    let (tables, coverage) = fixture.project(Subject::Stacks)?.into_parts();
+    let projection = fixture.project(Subject::Stacks)?.into_parts();
     let snapshot_schema = library::inventory_snapshot_schema()?;
     let pack = ailib20::new(&snapshot_schema)?;
     let library = InventoryLibrary::new(&snapshot_schema)?;
@@ -154,8 +155,7 @@ async fn by_state_keeps_raw_status_and_groups_complete_absent_status_but_not_una
     let direct = pack
         .run(
             Question::ByState,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             QueryBudget::default(),
@@ -166,8 +166,7 @@ async fn by_state_keeps_raw_status_and_groups_complete_absent_status_but_not_una
         .run(
             Subject::Stacks,
             Question::ByState,
-            &tables,
-            &coverage,
+            &projection,
             None,
             None,
             QueryBudget::default(),

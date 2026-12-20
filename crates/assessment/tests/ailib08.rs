@@ -1,3 +1,4 @@
+
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib08,
@@ -7,7 +8,6 @@ use inventory_assessment::query::{
     },
     q03::{
         EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-        SnapshotTables,
     },
 };
 use inventory_core::{
@@ -324,15 +324,13 @@ fn assert_rows(
 async fn run_pack(
     pack: &InventoryPack<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
     pack.run(
         question,
-        tables,
-        coverage,
+        projection,
         account,
         region,
         QueryBudget::default(),
@@ -344,8 +342,7 @@ async fn run_pack(
 async fn run_consumer(
     consumer: &InventoryLibrary<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
@@ -353,8 +350,7 @@ async fn run_consumer(
         .run(
             Subject::LoadBalancers,
             question,
-            tables,
-            coverage,
+            projection,
             account,
             region,
             QueryBudget::default(),
@@ -367,8 +363,7 @@ async fn run_consumer(
 async fn all_five_load_balancer_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
-    let projection = fixture.project(Subject::LoadBalancers)?;
-    let (tables, coverage) = projection.into_parts();
+    let projection = fixture.project(Subject::LoadBalancers)?.into_parts();
     let direct = ailib08::register(&schema)?;
     let library = InventoryLibrary::new(&schema)?;
     let _consumer = library
@@ -456,12 +451,12 @@ async fn all_five_load_balancer_questions_match_independent_native_fixture_answe
         );
         let rows = expected(question).1;
         assert_rows(
-            run_pack(&direct, question, &tables, &coverage, None, None).await?,
+            run_pack(&direct, question, &projection, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(&library, question, &tables, &coverage, None, None).await?,
+            run_consumer(&library, question, &projection, None, None).await?,
             question,
             rows,
         )?;
@@ -491,8 +486,7 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
         run_consumer(
             &consumer,
             Question::CountByAccount,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             None,
         )
@@ -507,11 +501,11 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&consumer, question, &adverse.0, &adverse.1, None, None).await,
+            run_consumer(&consumer, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
-            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            run_pack(&direct, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -519,8 +513,7 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
         run_consumer(
             &consumer,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             None
         )
@@ -531,8 +524,7 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
         run_consumer(
             &consumer,
             Question::Identifiers,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -543,8 +535,7 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
         run_consumer(
             &consumer,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             None,
         )
@@ -556,8 +547,7 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
         run_consumer(
             &consumer,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(EAST),
         )
@@ -569,8 +559,7 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
         run_consumer(
             &consumer,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(WEST),
         )
@@ -586,12 +575,12 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
     for question in Question::ALL {
         let rows = expected(question).1;
         assert_rows(
-            run_consumer(&consumer, question, &recovered.0, &recovered.1, None, None).await?,
+            run_consumer(&consumer, question, &recovered, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?,
+            run_pack(&direct, question, &recovered, None, None).await?,
             question,
             rows,
         )?;
@@ -620,16 +609,16 @@ proptest! {
             let consumer = InventoryLibrary::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
             for question in Question::ALL {
                 let rows = expected(question).1;
-                let direct = run_pack(&pack, question, &permuted.0, &permuted.1, None, None).await
+                let direct = run_pack(&pack, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed = run_consumer(&consumer, question, &permuted.0, &permuted.1, None, None).await
+                let consumed = run_consumer(&consumer, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(direct, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(consumed, question, rows).map_err(|error| TestCaseError::fail(error.to_string()))?;
             }
             for question in Question::ALL {
                 let rows = expected(question).1;
-                let baseline_result = run_pack(&pack, question, &baseline.0, &baseline.1, None, None).await
+                let baseline_result = run_pack(&pack, question, &baseline, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(baseline_result, question, rows).map_err(|error| TestCaseError::fail(error.to_string()))?;
             }

@@ -1,3 +1,4 @@
+
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib01,
@@ -7,7 +8,6 @@ use inventory_assessment::query::{
     },
     q03::{
         EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-        SnapshotTables,
     },
 };
 use inventory_core::{
@@ -299,15 +299,13 @@ fn assert_rows(
 async fn run_pack(
     pack: &InventoryPack<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, library::LibraryRunError> {
     pack.run(
         question,
-        tables,
-        coverage,
+        projection,
         account,
         region,
         QueryBudget::default(),
@@ -319,8 +317,7 @@ async fn run_pack(
 async fn run_library(
     library: &InventoryLibrary<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, library::LibraryRunError> {
@@ -328,8 +325,7 @@ async fn run_library(
         .run(
             Subject::Instances,
             question,
-            tables,
-            coverage,
+            projection,
             account,
             region,
             QueryBudget::default(),
@@ -342,11 +338,8 @@ async fn run_library(
 async fn all_five_instance_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
-    let projection = fixture.project(Subject::Instances)?;
-    let (tables, coverage) = projection.into_parts();
-    let inventory = tables
-        .tables()
-        .iter()
+    let projection = fixture.project(Subject::Instances)?.into_parts();
+    let inventory = projection.tables().tables().iter()
         .find(|table| table.name() == library::INVENTORY_RELATION)
         .ok_or_else(|| std::io::Error::other("projected inventory relation is missing"))?;
     assert_eq!(inventory.rows().len(), 8);
@@ -405,12 +398,12 @@ async fn all_five_instance_questions_match_independent_native_fixture_answers() 
         let (_, rows) = expected(question);
         assert_eq!(actual_columns, expected_columns);
         assert_rows(
-            run_pack(&direct, question, &tables, &coverage, None, None).await?,
+            run_pack(&direct, question, &projection, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_library(&library, question, &tables, &coverage, None, None).await?,
+            run_library(&library, question, &projection, None, None).await?,
             question,
             rows,
         )?;
@@ -419,8 +412,7 @@ async fn all_five_instance_questions_match_independent_native_fixture_answers() 
         run_library(
             &library,
             Question::Identifiers,
-            &tables,
-            &coverage,
+            &projection,
             Some(ACCOUNT_A),
             Some(WEST),
         )
@@ -622,8 +614,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         run_library(
             &library,
             Question::CountByAccount,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             None,
         )
@@ -638,11 +629,11 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_library(&library, question, &adverse.0, &adverse.1, None, None).await,
+            run_library(&library, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
-            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            run_pack(&direct, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -650,8 +641,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         run_library(
             &library,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             Some(EAST)
         )
@@ -662,8 +652,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         run_library(
             &library,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             Some(WEST),
         )
@@ -675,8 +664,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         run_library(
             &library,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             Some(WEST),
         )
@@ -688,8 +676,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         run_library(
             &library,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             None,
         )
@@ -701,8 +688,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         run_library(
             &library,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(EAST),
         )
@@ -714,8 +700,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         run_library(
             &library,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(WEST),
         )
@@ -730,8 +715,7 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         run_library(
             &library,
             Question::Identifiers,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             Some(WEST),
         )
@@ -747,12 +731,12 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
     for question in Question::ALL {
         let rows = expected(question).1;
         assert_rows(
-            run_library(&library, question, &recovered.0, &recovered.1, None, None).await?,
+            run_library(&library, question, &recovered, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?,
+            run_pack(&direct, question, &recovered, None, None).await?,
             question,
             rows,
         )?;
@@ -780,13 +764,13 @@ proptest! {
             let pack = ailib01::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
             for question in Question::ALL {
                 let (_, rows) = expected(question);
-                let before = run_pack(&pack, question, &base.0, &base.1, None, None).await
+                let before = run_pack(&pack, question, &base, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let after = run_pack(&pack, question, &permuted.0, &permuted.1, None, None).await
+                let after = run_pack(&pack, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed = run_library(&library, question, &permuted.0, &permuted.1, None, None).await
+                let consumed = run_library(&library, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(consumed, question, rows).map_err(|error| TestCaseError::fail(error.to_string()))?;
             }

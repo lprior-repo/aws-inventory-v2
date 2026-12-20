@@ -29,7 +29,7 @@ mod decision_core;
 pub mod projection;
 
 use crate::query::{
-    q03::{ColumnSchema, QueryBudget, QueryOutcome, ScalarType, SnapshotSchema, SnapshotTables},
+    q03::{ColumnSchema, QueryBudget, QueryOutcome, ScalarType, SnapshotSchema},
     q07::{
         self, NamedParameterType, NamedQueryDefinition, NamedQueryExample, NamedQueryInput,
         NamedValue, ParameterDefinition, QueryAction, QueryId, QueryIdError, RelationId,
@@ -350,21 +350,23 @@ impl<'schema> InventoryPack<'schema> {
         question.documentation_for(self.subject)
     }
 
-    /// Executes one named offline question after the single, proof-bridged
-    /// coverage admission decision. Empty account/region binds mean unfiltered.
+    /// Executes one named offline question against a captured projection pair.
+    ///
+    /// The tables and coverage were produced together by one projection of one
+    /// capture, so a caller cannot admit a query on a refreshed table set while
+    /// the coverage report is stale. Recovery from refreshed capture inputs is
+    /// re-projection through [`projection::CapturedProjection::project`], which
+    /// rebuilds both sides. Empty account/region binds mean unfiltered.
     pub async fn run(
         &self,
         question: Question,
-        tables: &SnapshotTables,
-        coverage: &CoverageReport,
+        projection: &projection::BoundProjection,
         account: Option<&str>,
         region: Option<&str>,
         budget: QueryBudget,
         cancel: &CancellationToken,
     ) -> Result<QueryOutcome, LibraryRunError> {
-        if !coverage_admitted(coverage, self.subject, account, region) {
-            return Err(LibraryRunError::CoverageIncomplete);
-        }
+        projection.admitted(self.subject, account, region)?;
         let id = self.query_id(question).map_err(LibraryRunError::QueryId)?;
         let mut supplied = Vec::new();
         supplied
@@ -375,7 +377,7 @@ impl<'schema> InventoryPack<'schema> {
         supplied.push(NamedValue::text("kind", self.subject.catalog_kind()));
         Ok(self
             .catalog
-            .run(id, &supplied, tables, budget, cancel)
+            .run(id, &supplied, projection.tables(), budget, cancel)
             .await?)
     }
 }
@@ -410,8 +412,7 @@ impl<'schema> InventoryLibrary<'schema> {
         &self,
         subject: Subject,
         question: Question,
-        tables: &SnapshotTables,
-        coverage: &CoverageReport,
+        projection: &projection::BoundProjection,
         account: Option<&str>,
         region: Option<&str>,
         budget: QueryBudget,
@@ -420,21 +421,9 @@ impl<'schema> InventoryLibrary<'schema> {
         let pack = self
             .pack(subject)
             .ok_or(LibraryRunError::UnknownSubject(subject))?;
-        pack.run(question, tables, coverage, account, region, budget, cancel)
+        pack.run(question, projection, account, region, budget, cancel)
             .await
     }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(admitted => ensures admitted == decision::coverage_complete(coverage, subject, account, region),))]
-#[cfg_attr(flux, flux::sig(fn(coverage: &CoverageReport, subject: Subject, account: Option<&str>, region: Option<&str>) -> bool[decision::coverage_complete(coverage, subject, account, region)]))]
-pub(crate) fn coverage_admitted(
-    coverage: &CoverageReport,
-    subject: Subject,
-    account: Option<&str>,
-    region: Option<&str>,
-) -> bool {
-    decision::coverage_complete(coverage, subject, account, region)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

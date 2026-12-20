@@ -1,3 +1,4 @@
+
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib17,
@@ -7,7 +8,6 @@ use inventory_assessment::query::{
     },
     q03::{
         EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-        SnapshotTables,
     },
 };
 use inventory_core::{
@@ -323,15 +323,13 @@ fn assert_rows(
 async fn run_pack(
     pack: &InventoryPack<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
     pack.run(
         question,
-        tables,
-        coverage,
+        projection,
         account,
         region,
         QueryBudget::default(),
@@ -343,8 +341,7 @@ async fn run_pack(
 async fn run_consumer(
     consumer: &InventoryLibrary<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
@@ -352,8 +349,7 @@ async fn run_consumer(
         .run(
             Subject::Backups,
             question,
-            tables,
-            coverage,
+            projection,
             account,
             region,
             QueryBudget::default(),
@@ -502,7 +498,7 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
 async fn all_five_backup_vault_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
-    let (tables, coverage) = fixture.project(Subject::Backups)?.into_parts();
+    let projection = fixture.project(Subject::Backups)?.into_parts();
     let direct = ailib17::new(&schema)?;
     let registered = ailib17::register(&schema)?;
     let registry = InventoryLibrary::new(&schema)?;
@@ -541,19 +537,17 @@ async fn all_five_backup_vault_questions_match_independent_native_fixture_answer
         );
         let rows = expected(question).1;
         assert_rows(
-            run_pack(&direct, question, &tables, &coverage, None, None).await?,
+            run_pack(&direct, question, &projection, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(&registry, question, &tables, &coverage, None, None).await?,
+            run_consumer(&registry, question, &projection, None, None).await?,
             question,
             rows,
         )?;
     }
-    let projected_rows = tables
-        .tables()
-        .iter()
+    let projected_rows = projection.tables().tables().iter()
         .find(|table| table.name() == library::INVENTORY_RELATION)
         .ok_or_else(|| {
             std::io::Error::other("backup projection has no inventory resource relation")
@@ -590,8 +584,7 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
         run_consumer(
             &registry,
             Question::CountByAccount,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             None,
         )
@@ -607,8 +600,7 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
         run_consumer(
             &registry,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             None
         )
@@ -617,11 +609,11 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
     ));
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&registry, question, &adverse.0, &adverse.1, None, None).await,
+            run_consumer(&registry, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
-            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            run_pack(&direct, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -629,8 +621,7 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
         run_consumer(
             &registry,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             None
         )
@@ -641,8 +632,7 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
         run_consumer(
             &registry,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -653,8 +643,7 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
         run_consumer(
             &registry,
             Question::Identifiers,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -665,8 +654,7 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
         run_consumer(
             &registry,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             None,
         )
@@ -678,8 +666,7 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
         run_consumer(
             &registry,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(WEST),
         )
@@ -695,12 +682,12 @@ async fn missing_backup_scope_is_unknown_without_zero_or_cross_account_results_t
     for question in Question::ALL {
         let rows = expected(question).1;
         assert_rows(
-            run_consumer(&registry, question, &recovered.0, &recovered.1, None, None).await?,
+            run_consumer(&registry, question, &recovered, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?,
+            run_pack(&direct, question, &recovered, None, None).await?,
             question,
             rows,
         )?;
@@ -729,13 +716,13 @@ proptest! {
             let direct = ailib17::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
             for question in Question::ALL {
                 let rows = expected(question).1;
-                let before = run_pack(&direct, question, &baseline.0, &baseline.1, None, None).await
+                let before = run_pack(&direct, question, &baseline, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let after = run_pack(&direct, question, &permuted.0, &permuted.1, None, None).await
+                let after = run_pack(&direct, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumer_before = run_consumer(&registry, question, &baseline.0, &baseline.1, None, None).await
+                let consumer_before = run_consumer(&registry, question, &baseline, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumer_after = run_consumer(&registry, question, &permuted.0, &permuted.1, None, None).await
+                let consumer_after = run_consumer(&registry, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;

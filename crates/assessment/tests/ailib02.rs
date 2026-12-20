@@ -1,3 +1,4 @@
+
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib02,
@@ -7,7 +8,6 @@ use inventory_assessment::query::{
     },
     q03::{
         EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-        SnapshotTables,
     },
 };
 use inventory_core::{
@@ -234,15 +234,13 @@ fn assert_rows(
 async fn run_pack(
     pack: &InventoryPack<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, library::LibraryRunError> {
     pack.run(
         question,
-        tables,
-        coverage,
+        projection,
         account,
         region,
         QueryBudget::default(),
@@ -255,8 +253,7 @@ async fn run_pack(
 async fn all_five_volume_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
-    let projection = fixture.project(Subject::Volumes)?;
-    let (tables, coverage) = projection.into_parts();
+    let projection = fixture.project(Subject::Volumes)?.into_parts();
     let direct = ailib02::new(&schema)?;
     let library = InventoryLibrary::new(&schema)?;
     let consumer = library
@@ -310,12 +307,12 @@ async fn all_five_volume_questions_match_independent_native_fixture_answers() ->
             expected_columns
         );
         assert_rows(
-            run_pack(&direct, question, &tables, &coverage, None, None).await?,
+            run_pack(&direct, question, &projection, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_pack(consumer, question, &tables, &coverage, None, None).await?,
+            run_pack(consumer, question, &projection, None, None).await?,
             question,
             rows,
         )?;
@@ -379,8 +376,7 @@ async fn unknown_volume_scope_rejects_without_zero_or_cross_account_results_then
         run_pack(
             consumer,
             Question::CountByAccount,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             None,
         )
@@ -395,7 +391,7 @@ async fn unknown_volume_scope_rejects_without_zero_or_cross_account_results_then
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_pack(consumer, question, &adverse.0, &adverse.1, None, None).await,
+            run_pack(consumer, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -403,8 +399,7 @@ async fn unknown_volume_scope_rejects_without_zero_or_cross_account_results_then
         run_pack(
             &direct,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             None,
             None
         )
@@ -415,8 +410,7 @@ async fn unknown_volume_scope_rejects_without_zero_or_cross_account_results_then
         run_pack(
             consumer,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             None,
         )
@@ -428,8 +422,7 @@ async fn unknown_volume_scope_rejects_without_zero_or_cross_account_results_then
         run_pack(
             consumer,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(WEST),
         )
@@ -445,12 +438,12 @@ async fn unknown_volume_scope_rejects_without_zero_or_cross_account_results_then
     for question in Question::ALL {
         let rows = expected(question).1;
         assert_rows(
-            run_pack(consumer, question, &recovered.0, &recovered.1, None, None).await?,
+            run_pack(consumer, question, &recovered, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?,
+            run_pack(&direct, question, &recovered, None, None).await?,
             question,
             rows,
         )?;
@@ -478,9 +471,9 @@ proptest! {
             let pack = ailib02::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
             for question in Question::ALL {
                 let (_, rows) = expected(question);
-                let before = run_pack(&pack, question, &base.0, &base.1, None, None).await
+                let before = run_pack(&pack, question, &base, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let after = run_pack(&pack, question, &permuted.0, &permuted.1, None, None).await
+                let after = run_pack(&pack, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(after, question, rows).map_err(|error| TestCaseError::fail(error.to_string()))?;

@@ -1,3 +1,4 @@
+
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib15,
@@ -298,15 +299,13 @@ fn assert_rows(
 async fn run_pack(
     pack: &InventoryPack<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
     pack.run(
         question,
-        tables,
-        coverage,
+        projection,
         account,
         region,
         QueryBudget::default(),
@@ -318,8 +317,7 @@ async fn run_pack(
 async fn run_consumer(
     consumer: &InventoryLibrary<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
@@ -327,8 +325,7 @@ async fn run_consumer(
         .run(
             Subject::Containers,
             question,
-            tables,
-            coverage,
+            projection,
             account,
             region,
             QueryBudget::default(),
@@ -404,9 +401,7 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
 }
 
 fn assert_projection(tables: &SnapshotTables) -> TestResult {
-    let inventory = tables
-        .tables()
-        .iter()
+    let inventory = tables.tables().iter()
         .find(|table| table.name() == library::INVENTORY_RELATION)
         .ok_or_else(|| std::io::Error::other("ECS projection has no inventory relation"))?;
     assert!(
@@ -435,11 +430,11 @@ fn assert_projection(tables: &SnapshotTables) -> TestResult {
 }
 
 async fn assert_all_answers(
-    pack: &InventoryPack<'_>,
+    direct: &InventoryPack<'_>,
     library: &InventoryLibrary<'_>,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
 ) -> TestResult {
+    let pack = direct;
     for question in Question::ALL {
         let documentation = pack.documentation(question);
         assert_eq!(documentation.stable_name, expected_name(question));
@@ -473,12 +468,12 @@ async fn assert_all_answers(
         }
         let rows = expected(question);
         assert_rows(
-            run_pack(pack, question, tables, coverage, None, None).await?,
+            run_pack(pack, question, projection, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(library, question, tables, coverage, None, None).await?,
+            run_consumer(library, question, projection, None, None).await?,
             question,
             rows,
         )?;
@@ -490,10 +485,10 @@ async fn assert_all_answers(
 async fn all_five_container_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
-    let (tables, coverage) = fixture.project(Subject::Containers)?.into_parts();
+    let projection = fixture.project(Subject::Containers)?.into_parts();
     let direct = ailib15::new(&schema)?;
     let consumer = InventoryLibrary::new(&schema)?;
-    assert_projection(&tables)?;
+    assert_projection(projection.tables())?;
     assert_registration(&direct)?;
     let registered = ailib15::register(&schema)?;
     assert_registration(&registered)?;
@@ -502,7 +497,7 @@ async fn all_five_container_questions_match_independent_native_fixture_answers()
             .pack(Subject::Containers)
             .ok_or_else(|| std::io::Error::other("ECS container pack is not registered"))?,
     )?;
-    assert_all_answers(&direct, &consumer, &tables, &coverage).await
+    assert_all_answers(&direct, &consumer, &projection).await
 }
 
 #[tokio::test]
@@ -517,8 +512,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         run_consumer(
             &consumer,
             Question::CountByAccount,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             None,
         )
@@ -532,11 +526,11 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&consumer, question, &adverse.0, &adverse.1, None, None).await,
+            run_consumer(&consumer, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
-            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            run_pack(&direct, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -544,8 +538,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         run_consumer(
             &consumer,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -556,8 +549,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         run_consumer(
             &consumer,
             Question::Identifiers,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -568,8 +560,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         run_consumer(
             &consumer,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             None,
         )
@@ -581,8 +572,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         run_consumer(
             &consumer,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(WEST),
         )
@@ -597,7 +587,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         .recovered()
         .project(Subject::Containers)?
         .into_parts();
-    assert_all_answers(&direct, &consumer, &recovered.0, &recovered.1).await
+    assert_all_answers(&direct, &consumer, &recovered).await
 }
 
 proptest! {
@@ -621,11 +611,11 @@ proptest! {
             let consumer = InventoryLibrary::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
             for question in Question::ALL {
                 let rows = expected(question);
-                let before = run_pack(&pack, question, &baseline.0, &baseline.1, None, None).await
+                let before = run_pack(&pack, question, &baseline, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let after = run_pack(&pack, question, &changed.0, &changed.1, None, None).await
+                let after = run_pack(&pack, question, &changed, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed = run_consumer(&consumer, question, &changed.0, &changed.1, None, None).await
+                let consumed = run_consumer(&consumer, question, &changed, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;

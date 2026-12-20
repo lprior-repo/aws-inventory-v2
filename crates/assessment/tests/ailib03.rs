@@ -1,3 +1,4 @@
+
 use inventory_assessment::query::{
     library::{
         self,
@@ -257,15 +258,14 @@ fn complete_rows(outcome: QueryOutcome, expected_columns: &[&str]) -> TestResult
 
 async fn run_question(
     pack: &library::InventoryPack<'_>,
-    projection: &Projection,
+    projection: &library::projection::BoundProjection,
     question: Question,
     expected_columns: &[&str],
 ) -> TestResult<Vec<EvalRow>> {
     let outcome = pack
         .run(
             question,
-            projection.tables(),
-            projection.coverage(),
+            &projection,
             None,
             None,
             q03::QueryBudget::default(),
@@ -277,7 +277,7 @@ async fn run_question(
 
 async fn all_rows(
     pack: &library::InventoryPack<'_>,
-    projection: &Projection,
+    projection: &library::projection::BoundProjection,
 ) -> TestResult<Vec<Vec<EvalRow>>> {
     let mut results = Vec::new();
     for (question, columns) in [
@@ -311,7 +311,7 @@ async fn all_rows(
 
 async fn consuming_library_rows(
     library: &library::InventoryLibrary<'_>,
-    projection: &Projection,
+    projection: &library::projection::BoundProjection,
 ) -> TestResult<Vec<Vec<EvalRow>>> {
     let mut results = Vec::new();
     for (question, columns) in [
@@ -342,8 +342,7 @@ async fn consuming_library_rows(
             .run(
                 Subject::Snapshots,
                 question,
-                projection.tables(),
-                projection.coverage(),
+                &projection,
                 None,
                 None,
                 q03::QueryBudget::default(),
@@ -469,7 +468,7 @@ async fn snapshots_register_five_distinct_documented_offline_questions() -> Test
 #[tokio::test]
 async fn captured_snapshots_answer_all_five_questions_with_exact_rows() -> TestResult {
     let fixture = fixture(308_503)?;
-    let projection = fixture.project(Subject::Snapshots)?;
+    let projection = fixture.project(Subject::Snapshots)?.into_parts();
     let pack = ailib03::new(projection.tables().schema())?;
     check_eq!(
         projection
@@ -583,7 +582,7 @@ async fn captured_snapshots_answer_all_five_questions_with_exact_rows() -> TestR
 async fn missing_snapshot_scope_is_unknown_and_success_recovers_without_stale_results() -> TestResult
 {
     let baseline = fixture(3_085)?;
-    let baseline_projection = baseline.project(Subject::Snapshots)?;
+    let baseline_projection = baseline.project(Subject::Snapshots)?.into_parts();
     let pack = ailib03::new(baseline_projection.tables().schema())?;
     let valid = run_question(
         &pack,
@@ -608,7 +607,7 @@ async fn missing_snapshot_scope_is_unknown_and_success_recovers_without_stale_re
     check_eq!(valid, vec![counted(ACCOUNT_A, 3), counted(ACCOUNT_B, 3)]);
 
     let adverse = baseline.without_coverage(ACCOUNT_B)?;
-    let adverse_projection = adverse.project(Subject::Snapshots)?;
+    let adverse_projection = adverse.project(Subject::Snapshots)?.into_parts();
     check_eq!(
         adverse_projection
             .coverage()
@@ -625,7 +624,7 @@ async fn missing_snapshot_scope_is_unknown_and_success_recovers_without_stale_re
     assert_snapshots_reject_unknown_scope(&pack, &consumer, &adverse_projection).await?;
     assert_snapshot_scope_isolation(&pack, &baseline_projection, &adverse_projection).await?;
 
-    let recovered_projection = baseline.recovered().project(Subject::Snapshots)?;
+    let recovered_projection = baseline.recovered().project(Subject::Snapshots)?.into_parts();
     check_eq!(
         all_rows(&pack, &recovered_projection).await?,
         all_rows(&pack, &baseline_projection).await?
@@ -636,14 +635,13 @@ async fn missing_snapshot_scope_is_unknown_and_success_recovers_without_stale_re
 async fn assert_snapshots_reject_unknown_scope(
     pack: &library::InventoryPack<'_>,
     consumer: &library::InventoryLibrary<'_>,
-    projection: &Projection,
+    projection: &library::projection::BoundProjection,
 ) -> TestResult {
     for question in Question::ALL {
         let rejected = pack
             .run(
                 question,
-                projection.tables(),
-                projection.coverage(),
+                &projection,
                 None,
                 None,
                 q03::QueryBudget::default(),
@@ -658,8 +656,7 @@ async fn assert_snapshots_reject_unknown_scope(
             .run(
                 Subject::Snapshots,
                 question,
-                projection.tables(),
-                projection.coverage(),
+                &projection,
                 None,
                 None,
                 q03::QueryBudget::default(),
@@ -674,8 +671,7 @@ async fn assert_snapshots_reject_unknown_scope(
     let scoped_rejected = pack
         .run(
             Question::Identifiers,
-            projection.tables(),
-            projection.coverage(),
+            &projection,
             Some(ACCOUNT_B),
             None,
             q03::QueryBudget::default(),
@@ -691,14 +687,13 @@ async fn assert_snapshots_reject_unknown_scope(
 
 async fn assert_snapshot_scope_isolation(
     pack: &library::InventoryPack<'_>,
-    baseline: &Projection,
-    adverse: &Projection,
+    baseline: &library::projection::BoundProjection,
+    adverse: &library::projection::BoundProjection,
 ) -> TestResult {
     let unaffected = pack
         .run(
             Question::Identifiers,
-            adverse.tables(),
-            adverse.coverage(),
+            adverse,
             Some(ACCOUNT_A),
             None,
             q03::QueryBudget::default(),
@@ -716,8 +711,7 @@ async fn assert_snapshot_scope_isolation(
     let same_region = pack
         .run(
             Question::Identifiers,
-            baseline.tables(),
-            baseline.coverage(),
+            baseline,
             Some(ACCOUNT_A),
             Some("us-east-1"),
             q03::QueryBudget::default(),
@@ -749,12 +743,12 @@ proptest! {
                 let mut runtime_result = native_runtime();
                 match runtime_result.as_mut() {
                     Ok(runtime) => runtime.block_on(async {
-                        let baseline = fixture.project(Subject::Snapshots)?;
+                        let baseline = fixture.project(Subject::Snapshots)?.into_parts();
                         let pack = ailib03::new(baseline.tables().schema())?;
                         let expected = all_rows(&pack, &baseline).await?;
                         for repeat in [false, true] {
                             let permuted = fixture.permuted(seed ^ 0xa11b_0003, repeat)?;
-                            let projection = permuted.project(Subject::Snapshots)?;
+                            let projection = permuted.project(Subject::Snapshots)?.into_parts();
                             if all_rows(&pack, &projection).await? != expected {
                                 return Err("snapshot question rows changed after reorder or repeated identity".into());
                             }

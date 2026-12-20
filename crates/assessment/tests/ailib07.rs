@@ -1,3 +1,4 @@
+
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib07,
@@ -7,7 +8,6 @@ use inventory_assessment::query::{
     },
     q03::{
         EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-        SnapshotTables,
     },
 };
 use inventory_core::{
@@ -324,15 +324,13 @@ fn assert_rows(
 async fn run_pack(
     pack: &InventoryPack<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
     pack.run(
         question,
-        tables,
-        coverage,
+        projection,
         account,
         region,
         QueryBudget::default(),
@@ -344,8 +342,7 @@ async fn run_pack(
 async fn run_consumer(
     consumer: &InventoryLibrary<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
@@ -353,8 +350,7 @@ async fn run_consumer(
         .run(
             Subject::NatGateways,
             question,
-            tables,
-            coverage,
+            projection,
             account,
             region,
             QueryBudget::default(),
@@ -367,11 +363,8 @@ async fn run_consumer(
 async fn all_five_nat_gateway_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
-    let projection = fixture.project(Subject::NatGateways)?;
-    let (tables, coverage) = projection.into_parts();
-    let inventory = tables
-        .tables()
-        .iter()
+    let projection = fixture.project(Subject::NatGateways)?.into_parts();
+    let inventory = projection.tables().tables().iter()
         .find(|table| table.name() == library::INVENTORY_RELATION)
         .ok_or_else(|| std::io::Error::other("NAT gateway projection has no inventory relation"))?;
     assert!(
@@ -492,12 +485,12 @@ async fn all_five_nat_gateway_questions_match_independent_native_fixture_answers
         assert_eq!(result_schema, expected_schema(question));
         let rows = expected(question).1;
         assert_rows(
-            run_pack(&direct, question, &tables, &coverage, None, None).await?,
+            run_pack(&direct, question, &projection, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(&library, question, &tables, &coverage, None, None).await?,
+            run_consumer(&library, question, &projection, None, None).await?,
             question,
             rows,
         )?;
@@ -506,8 +499,7 @@ async fn all_five_nat_gateway_questions_match_independent_native_fixture_answers
         run_consumer(
             &library,
             Question::Identifiers,
-            &tables,
-            &coverage,
+            &projection,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -530,8 +522,7 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
         run_consumer(
             &library,
             Question::CountByAccount,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             None,
         )
@@ -546,11 +537,11 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&library, question, &adverse.0, &adverse.1, None, None).await,
+            run_consumer(&library, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
-            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            run_pack(&direct, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -558,8 +549,7 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
         run_consumer(
             &library,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             None
         )
@@ -570,8 +560,7 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
         run_consumer(
             &library,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(EAST),
         )
@@ -587,8 +576,7 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
         run_consumer(
             &library,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             None,
         )
@@ -600,8 +588,7 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
         run_consumer(
             &library,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(WEST),
         )
@@ -621,12 +608,12 @@ async fn unknown_nat_gateway_scope_is_rejected_without_zero_or_cross_account_res
     for question in Question::ALL {
         let rows = expected(question).1;
         assert_rows(
-            run_consumer(&library, question, &recovered.0, &recovered.1, None, None).await?,
+            run_consumer(&library, question, &recovered, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_pack(&direct, question, &recovered.0, &recovered.1, None, None).await?,
+            run_pack(&direct, question, &recovered, None, None).await?,
             question,
             rows,
         )?;
@@ -655,13 +642,13 @@ proptest! {
             let consumer = InventoryLibrary::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
             for question in Question::ALL {
                 let rows = expected(question).1;
-                let direct_before = run_pack(&pack, question, &base.0, &base.1, None, None).await
+                let direct_before = run_pack(&pack, question, &base, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let direct_after = run_pack(&pack, question, &permuted.0, &permuted.1, None, None).await
+                let direct_after = run_pack(&pack, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed_before = run_consumer(&consumer, question, &base.0, &base.1, None, None).await
+                let consumed_before = run_consumer(&consumer, question, &base, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed_after = run_consumer(&consumer, question, &permuted.0, &permuted.1, None, None).await
+                let consumed_after = run_consumer(&consumer, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(direct_before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(direct_after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;

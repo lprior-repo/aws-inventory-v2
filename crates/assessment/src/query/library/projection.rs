@@ -1,4 +1,4 @@
-use super::decision;
+use super::{decision, LibraryRunError};
 use crate::query::q03::{
     self, ColumnSchema, QueryProvenance, RelationSchema, Scalar, ScalarType, SnapshotSchema,
     SnapshotTable, SnapshotTables,
@@ -453,20 +453,61 @@ impl CoverageReport {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Projection {
+    pair: BoundProjection,
+}
+
+impl Projection {
+    /// The query tables and their coverage were produced by one projection of
+    /// one capture, so the pair can never be refreshed on one side.
+    pub const fn tables(&self) -> &SnapshotTables {
+        &self.pair.tables
+    }
+    pub const fn coverage(&self) -> &CoverageReport {
+        &self.pair.coverage
+    }
+    pub fn into_parts(self) -> BoundProjection {
+        self.pair
+    }
+}
+
+/// The admitted (`tables`, `coverage`) pair. Construction is private to this
+/// module, so a caller cannot re-pair a refreshed table set with a stale
+/// complete coverage report: refreshed inputs must reproject through
+/// [`CapturedProjection::project`], which rebuilds both sides from one capture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoundProjection {
     tables: SnapshotTables,
     coverage: CoverageReport,
 }
 
-impl Projection {
+impl BoundProjection {
+    /// Runs one named offline question against this projection's own tables
+    /// after the single, proof-bridged coverage admission decision. Empty
+    /// account/region binds mean unfiltered.
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
+        admitted == decision::coverage_complete(self.coverage, subject, account, region),
+    ))]
+    #[cfg_attr(flux, flux::sig(fn(&BoundProjection<'_>, Subject, Option<&str>, Option<&str>) -> Result<bool, LibraryRunError>[decision::coverage_complete(self.coverage, subject, account, region)]))]
+    pub fn admitted(
+        &self,
+        subject: Subject,
+        account: Option<&str>,
+        region: Option<&str>,
+    ) -> Result<bool, LibraryRunError> {
+        if !decision::coverage_complete(&self.coverage, subject, account, region) {
+            return Err(LibraryRunError::CoverageIncomplete);
+        }
+        Ok(true)
+    }
+
     pub fn tables(&self) -> &SnapshotTables {
         &self.tables
     }
     pub fn coverage(&self) -> &CoverageReport {
         &self.coverage
     }
-    pub fn into_parts(self) -> (SnapshotTables, CoverageReport) {
-        (self.tables, self.coverage)
-    }
+
 }
 
 pub struct CapturedProjection;
@@ -485,7 +526,12 @@ impl CapturedProjection {
         let table = SnapshotTable::new("inventory_resources", rows);
         let provenance = provenance(capture, subject, &coverage, &resources);
         let tables = SnapshotTables::new(schema, vec![table], provenance)?;
-        Ok(Projection { tables, coverage })
+        Ok(Projection {
+            pair: BoundProjection {
+                tables,
+                coverage,
+            },
+        })
     }
 }
 

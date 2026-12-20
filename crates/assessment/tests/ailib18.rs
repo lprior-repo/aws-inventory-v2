@@ -1,3 +1,4 @@
+
 use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib18,
@@ -7,7 +8,6 @@ use inventory_assessment::query::{
     },
     q03::{
         EvalRow, QueryBudget, QueryOutcome, Scalar, ScalarType as Q03ScalarType, SnapshotSchema,
-        SnapshotTables,
     },
 };
 use inventory_core::{
@@ -346,15 +346,13 @@ fn assert_rows(
 async fn run_pack(
     pack: &InventoryPack<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
     pack.run(
         question,
-        tables,
-        coverage,
+        projection,
         account,
         region,
         QueryBudget::default(),
@@ -366,8 +364,7 @@ async fn run_pack(
 async fn run_consumer(
     consumer: &InventoryLibrary<'_>,
     question: Question,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
     account: Option<&str>,
     region: Option<&str>,
 ) -> Result<QueryOutcome, LibraryRunError> {
@@ -375,8 +372,7 @@ async fn run_consumer(
         .run(
             Subject::Certificates,
             question,
-            tables,
-            coverage,
+            projection,
             account,
             region,
             QueryBudget::default(),
@@ -494,8 +490,7 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
 async fn assert_all_answers(
     direct: &InventoryPack<'_>,
     registry: &InventoryLibrary<'_>,
-    tables: &SnapshotTables,
-    coverage: &library::projection::CoverageReport,
+    projection: &library::projection::BoundProjection,
 ) -> TestResult {
     for question in Question::ALL {
         let documentation = question.documentation_for(Subject::Certificates);
@@ -506,12 +501,12 @@ async fn assert_all_answers(
         assert!(!documentation.eligibility.is_empty());
         let rows = expected(question).1;
         assert_rows(
-            run_pack(direct, question, tables, coverage, None, None).await?,
+            run_pack(direct, question, projection, None, None).await?,
             question,
             rows.clone(),
         )?;
         assert_rows(
-            run_consumer(registry, question, tables, coverage, None, None).await?,
+            run_consumer(registry, question, projection, None, None).await?,
             question,
             rows,
         )?;
@@ -523,7 +518,7 @@ async fn assert_all_answers(
 async fn all_five_certificate_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
     let fixture = fixture()?;
-    let (tables, coverage) = fixture.project(Subject::Certificates)?.into_parts();
+    let projection = fixture.project(Subject::Certificates)?.into_parts();
     let direct = ailib18::new(&schema)?;
     let registered = ailib18::register(&schema)?;
     let registry = InventoryLibrary::new(&schema)?;
@@ -533,7 +528,7 @@ async fn all_five_certificate_questions_match_independent_native_fixture_answers
     assert_registration(&direct)?;
     assert_registration(&registered)?;
     assert_registration(consumer)?;
-    assert_all_answers(&direct, &registry, &tables, &coverage).await
+    assert_all_answers(&direct, &registry, &projection).await
 }
 
 #[tokio::test]
@@ -549,8 +544,7 @@ async fn missing_certificate_scope_is_unknown_then_recovers_without_stale_or_cro
         run_consumer(
             &registry,
             Question::CountByAccount,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             None,
         )
@@ -565,11 +559,11 @@ async fn missing_certificate_scope_is_unknown_then_recovers_without_stale_or_cro
         .into_parts();
     for question in Question::ALL {
         assert!(matches!(
-            run_consumer(&registry, question, &adverse.0, &adverse.1, None, None).await,
+            run_consumer(&registry, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
         assert!(matches!(
-            run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
+            run_pack(&direct, question, &adverse, None, None).await,
             Err(LibraryRunError::CoverageIncomplete)
         ));
     }
@@ -577,8 +571,7 @@ async fn missing_certificate_scope_is_unknown_then_recovers_without_stale_or_cro
         run_consumer(
             &registry,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             None
         )
@@ -589,8 +582,7 @@ async fn missing_certificate_scope_is_unknown_then_recovers_without_stale_or_cro
         run_consumer(
             &registry,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -601,8 +593,7 @@ async fn missing_certificate_scope_is_unknown_then_recovers_without_stale_or_cro
         run_consumer(
             &registry,
             Question::Identifiers,
-            &baseline.0,
-            &baseline.1,
+            &baseline,
             Some(ACCOUNT_A),
             Some(WEST)
         )
@@ -613,8 +604,7 @@ async fn missing_certificate_scope_is_unknown_then_recovers_without_stale_or_cro
         run_consumer(
             &registry,
             Question::CountByAccount,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             None,
         )
@@ -626,8 +616,7 @@ async fn missing_certificate_scope_is_unknown_then_recovers_without_stale_or_cro
         run_consumer(
             &registry,
             Question::Identifiers,
-            &adverse.0,
-            &adverse.1,
+            &adverse,
             Some(ACCOUNT_B),
             Some(WEST),
         )
@@ -648,7 +637,7 @@ async fn missing_certificate_scope_is_unknown_then_recovers_without_stale_or_cro
         .recovered()
         .project(Subject::Certificates)?
         .into_parts();
-    assert_all_answers(&direct, &registry, &recovered.0, &recovered.1).await
+    assert_all_answers(&direct, &registry, &recovered).await
 }
 
 proptest! {
@@ -672,11 +661,11 @@ proptest! {
             let direct = ailib18::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
             for question in Question::ALL {
                 let rows = expected(question).1;
-                let before = run_pack(&direct, question, &baseline.0, &baseline.1, None, None).await
+                let before = run_pack(&direct, question, &baseline, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let after = run_pack(&direct, question, &permuted.0, &permuted.1, None, None).await
+                let after = run_pack(&direct, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed = run_consumer(&registry, question, &permuted.0, &permuted.1, None, None).await
+                let consumed = run_consumer(&registry, question, &permuted, None, None).await
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(before, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
                 assert_rows(after, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
