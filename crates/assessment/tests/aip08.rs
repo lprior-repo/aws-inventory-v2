@@ -17,11 +17,9 @@ const PRODUCT_DIMENSIONS: [(&str, &str); 1] = [("regionCode", REGION)];
 macro_rules! check {
     ($condition:expr) => {
         if !$condition {
-            return Err(std::io::Error::other(format!(
-                "check failed: {}",
-                stringify!($condition)
-            ))
-            .into());
+            return Err(
+                std::io::Error::other(format!("check failed: {}", stringify!($condition))).into(),
+            );
         }
     };
 }
@@ -156,17 +154,15 @@ fn prop_case<T, E: std::fmt::Display>(
     result.map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
 }
 
-fn checked_scale(
-    value: i128,
-    factor: i128,
-) -> Result<i128, proptest::test_runner::TestCaseError> {
-    value.checked_mul(factor).ok_or_else(|| {
-        proptest::test_runner::TestCaseError::fail("property scale overflowed")
-    })
+fn checked_scale(value: i128, factor: i128) -> Result<i128, proptest::test_runner::TestCaseError> {
+    value
+        .checked_mul(factor)
+        .ok_or_else(|| proptest::test_runner::TestCaseError::fail("property scale overflowed"))
 }
 
 #[test]
-fn capacity_dimensions_price_independently_and_requests_are_not_capacity() -> Result<(), Box<dyn std::error::Error>> {
+fn capacity_dimensions_price_independently_and_requests_are_not_capacity()
+-> Result<(), Box<dyn std::error::Error>> {
     let cases = [
         (
             "Concurrency",
@@ -250,7 +246,8 @@ fn capacity_dimensions_price_independently_and_requests_are_not_capacity() -> Re
 }
 
 #[test]
-fn capacity_conversion_metadata_must_name_the_resolved_sku() -> Result<(), Box<dyn std::error::Error>> {
+fn capacity_conversion_metadata_must_name_the_resolved_sku()
+-> Result<(), Box<dyn std::error::Error>> {
     let index = indexed("Concurrency")?;
     let rate = resolved(&index)?;
     let reservation = reservation("lambda-1", 0, 3_600, 10_000_000_000)?;
@@ -267,7 +264,8 @@ fn capacity_conversion_metadata_must_name_the_resolved_sku() -> Result<(), Box<d
 }
 
 #[test]
-fn doubled_capacity_doubles_price_and_exact_conversion_thresholds_hold() -> Result<(), Box<dyn std::error::Error>> {
+fn doubled_capacity_doubles_price_and_exact_conversion_thresholds_hold()
+-> Result<(), Box<dyn std::error::Error>> {
     let index = indexed("Concurrency")?;
     let rate = resolved(&index)?;
     let one = reservation("resource-1", 0, 3_600, 10_000_000_000)?;
@@ -304,7 +302,8 @@ fn doubled_capacity_doubles_price_and_exact_conversion_thresholds_hold() -> Resu
 }
 
 #[test]
-fn exact_capacity_conversion_thresholds_accept_only_exact_values() -> Result<(), Box<dyn std::error::Error>> {
+fn exact_capacity_conversion_thresholds_accept_only_exact_values()
+-> Result<(), Box<dyn std::error::Error>> {
     let index = indexed("Concurrency")?;
     let rate = resolved(&index)?;
     for (resource_id, seconds) in [("resource-3", 1_800), ("resource-4", 1)] {
@@ -335,7 +334,8 @@ fn exact_capacity_conversion_thresholds_accept_only_exact_values() -> Result<(),
 }
 
 #[test]
-fn equal_large_conversion_factors_cancel_exactly_at_the_public_boundary() -> Result<(), Box<dyn std::error::Error>> {
+fn equal_large_conversion_factors_cancel_exactly_at_the_public_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let index = indexed("Concurrency")?;
     let rate = resolved(&index)?;
     let reservation = reservation("resource-max-factor", 0, 3_600, 10_000_000_000)?;
@@ -353,7 +353,8 @@ fn equal_large_conversion_factors_cancel_exactly_at_the_public_boundary() -> Res
 }
 
 #[test]
-fn conversion_overflow_is_rejected_without_publishing_a_partial_price() -> Result<(), Box<dyn std::error::Error>> {
+fn conversion_overflow_is_rejected_without_publishing_a_partial_price()
+-> Result<(), Box<dyn std::error::Error>> {
     let index = indexed("Concurrency")?;
     let rate = resolved(&index)?;
     let reservation = reservation(
@@ -375,7 +376,8 @@ fn conversion_overflow_is_rejected_without_publishing_a_partial_price() -> Resul
 }
 
 #[test]
-fn maximum_equal_conversion_factors_preserve_the_public_quantity() -> Result<(), Box<dyn std::error::Error>> {
+fn maximum_equal_conversion_factors_preserve_the_public_quantity()
+-> Result<(), Box<dyn std::error::Error>> {
     let index = indexed("Concurrency")?;
     let rate = resolved(&index)?;
     let reservation = reservation("resource-max-factor", 0, 3_600, 10_000_000_000)?;
@@ -393,7 +395,8 @@ fn maximum_equal_conversion_factors_preserve_the_public_quantity() -> Result<(),
 }
 
 #[test]
-fn asymmetric_numerator_above_i64_max_converts_exactly_at_the_boundary() -> Result<(), Box<dyn std::error::Error>> {
+fn asymmetric_numerator_above_i64_max_converts_exactly_at_the_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let index = indexed("Concurrency")?;
     let rate = resolved(&index)?;
     let reservation = reservation("resource-num-wide", 0, 1, 129_600_000)?;
@@ -414,7 +417,8 @@ fn asymmetric_numerator_above_i64_max_converts_exactly_at_the_boundary() -> Resu
 }
 
 #[test]
-fn asymmetric_denominator_above_i64_max_converts_exactly_at_the_boundary() -> Result<(), Box<dyn std::error::Error>> {
+fn asymmetric_denominator_above_i64_max_converts_exactly_at_the_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
     let index = indexed("Concurrency")?;
     let rate = resolved(&index)?;
     let reservation = reservation(
@@ -440,7 +444,8 @@ fn asymmetric_denominator_above_i64_max_converts_exactly_at_the_boundary() -> Re
 }
 
 #[test]
-fn overlapping_and_duplicate_reserved_hours_are_union_charged_once() -> Result<(), Box<dyn std::error::Error>> {
+fn overlapping_and_duplicate_reserved_hours_are_union_charged_once()
+-> Result<(), Box<dyn std::error::Error>> {
     let index = indexed("Cache")?;
     let rate = resolved(&index)?;
     let overlap = [
@@ -463,7 +468,11 @@ fn overlapping_and_duplicate_reserved_hours_are_union_charged_once() -> Result<(
         reservation("cache-1", 0, 7_200, 10_000_000_000)?,
         reservation("cache-1", 0, 7_200, 10_000_000_000)?,
     ];
-    let duplicate_price = price(rate, conversion(CapacityDimension::Cache, 1, 1)?, &duplicate)?;
+    let duplicate_price = price(
+        rate,
+        conversion(CapacityDimension::Cache, 1, 1)?,
+        &duplicate,
+    )?;
     check_eq!(duplicate_price.total().scaled_units(), 2_000_000_000);
     check_eq!(duplicate_price.charges().len(), 1);
 
@@ -481,7 +490,8 @@ fn overlapping_and_duplicate_reserved_hours_are_union_charged_once() -> Result<(
 }
 
 #[test]
-fn overlapping_capacity_conflicts_reject_and_distinct_capacities_price_separately() -> Result<(), Box<dyn std::error::Error>> {
+fn overlapping_capacity_conflicts_reject_and_distinct_capacities_price_separately()
+-> Result<(), Box<dyn std::error::Error>> {
     let index = indexed("Cache")?;
     let rate = resolved(&index)?;
     let conflicting = [
@@ -539,7 +549,8 @@ fn separate_resource_ids_do_not_merge_capacity_hours() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn rejected_unknown_dimension_cannot_reuse_the_previous_success() -> Result<(), Box<dyn std::error::Error>> {
+fn rejected_unknown_dimension_cannot_reuse_the_previous_success()
+-> Result<(), Box<dyn std::error::Error>> {
     let index = indexed("Concurrency")?;
     let rate = resolved(&index)?;
     let reservation = reservation("lambda-1", 0, 3_600, 20_000_000_000)?;
@@ -572,7 +583,8 @@ fn rejected_unknown_dimension_cannot_reuse_the_previous_success() -> Result<(), 
 }
 
 #[test]
-fn invalid_intervals_factors_and_negative_capacity_are_rejected() -> Result<(), Box<dyn std::error::Error>> {
+fn invalid_intervals_factors_and_negative_capacity_are_rejected()
+-> Result<(), Box<dyn std::error::Error>> {
     check_eq!(
         UnitConversion::new("", CapacityDimension::Concurrency, 1, 1).err(),
         Some(CapacityPriceError::InvalidSku)

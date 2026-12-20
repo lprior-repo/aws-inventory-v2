@@ -1,9 +1,9 @@
 #![feature(proc_macro_hygiene)]
 #![crate_type = "lib"]
-#[path = "../../crates/assessment/src/prices/p08/decision.rs"]
-mod p08_decision;
 #[path = "../../crates/assessment/src/prices/p03/decision/numeric.rs"]
 mod p03_numeric;
+#[path = "../../crates/assessment/src/prices/p08/decision.rs"]
+mod p08_decision;
 use vstd::prelude::*;
 
 verus! {

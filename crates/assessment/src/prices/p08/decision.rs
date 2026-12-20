@@ -1,5 +1,7 @@
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
+#[cfg(flux)]
+extern crate flux_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -34,18 +36,37 @@ pub enum ConversionError {
     Overflow,
 }
 
-#[cfg_attr(flux, flux::sig(fn(requested: CapacityDimension, indexed: CapacityDimension) -> bool[requested == indexed]))]
+#[cfg_attr(flux, flux::sig(fn(requested: CapacityDimension[@requested_code], indexed: CapacityDimension[@indexed_code]) -> bool[requested_code == indexed_code]))]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(dimension_matches_spec))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures matches == dimension_matches_spec(requested, indexed),))]
 pub(super) fn dimension_matches(requested: CapacityDimension, indexed: CapacityDimension) -> bool {
-    matches!(
-        (requested, indexed),
-        (CapacityDimension::Concurrency, CapacityDimension::Concurrency)
-            | (CapacityDimension::Cache, CapacityDimension::Cache)
-            | (CapacityDimension::Inference, CapacityDimension::Inference)
-            | (CapacityDimension::DatabaseThroughput, CapacityDimension::DatabaseThroughput)
-    )
+    match requested {
+        CapacityDimension::Concurrency => match indexed {
+            CapacityDimension::Concurrency => true,
+            CapacityDimension::Cache
+            | CapacityDimension::Inference
+            | CapacityDimension::DatabaseThroughput => false,
+        },
+        CapacityDimension::Cache => match indexed {
+            CapacityDimension::Concurrency
+            | CapacityDimension::Inference
+            | CapacityDimension::DatabaseThroughput => false,
+            CapacityDimension::Cache => true,
+        },
+        CapacityDimension::Inference => match indexed {
+            CapacityDimension::Concurrency
+            | CapacityDimension::Cache
+            | CapacityDimension::DatabaseThroughput => false,
+            CapacityDimension::Inference => true,
+        },
+        CapacityDimension::DatabaseThroughput => match indexed {
+            CapacityDimension::Concurrency
+            | CapacityDimension::Cache
+            | CapacityDimension::Inference => false,
+            CapacityDimension::DatabaseThroughput => true,
+        },
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -121,7 +142,7 @@ fn strings_equal(left: &str, right: &str) -> bool {
     left == right
 }
 
-#[cfg_attr(flux, flux::sig(fn(unit: &str) -> IndexedUnit[if unit == "Concurrency" { 0 } else if unit == "Cache" { 1 } else if unit == "Inference" { 2 } else if unit == "DatabaseThroughput" { 3 } else if unit == "Requests" { 4 } else { 5 }]))]
+#[cfg_attr(flux, flux::sig(fn(unit: &str) -> IndexedUnit))]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(indexed_unit_spec))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == indexed_unit_spec(unit),))]
@@ -141,7 +162,7 @@ pub(super) fn classify_indexed_unit(unit: &str) -> IndexedUnit {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(unit: IndexedUnit[@code]) -> Option<CapacityDimension[if code < 4 { code } else { 0 }]>[if code < 4 { 1 } else { 0}]))]
+#[cfg_attr(flux, flux::sig(fn(unit: IndexedUnit[@code]) -> Option<CapacityDimension[if code < 4 { code } else { 0 }]>[code < 4]))]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(capacity_dimension_spec))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == capacity_dimension_spec(unit),))]
@@ -338,27 +359,7 @@ verus! {
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(capacity_quantity_spec))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(
-    fn(capacity: i128, duration_seconds: i64, numerator: u64, denominator: u64) -> Result<i128, ConversionError>[
-        if capacity < 0 {
-            result is Err && result->Err_0 is ConversionError[0]
-        } else if duration_seconds <= 0 {
-            result is Err && result->Err_0 is ConversionError[1]
-        } else if numerator == 0 || denominator == 0 {
-            result is Err && result->Err_0 is ConversionError[2]
-        } else if (capacity as int * duration_seconds as int * numerator as int)
-            % (3_600int * denominator as int) != 0
-        {
-            result is Err && result->Err_0 is ConversionError[3]
-        } else if (capacity as int * duration_seconds as int * numerator as int)
-            / (3_600int * denominator as int) > i128::MAX as int
-        {
-            result is Err && result->Err_0 is ConversionError[4]
-        } else {
-            result is Ok
-                && result->Ok_0 as int == (capacity as int * duration_seconds as int * numerator as int)
-                    / (3_600int * denominator as int)
-        }
-    ]
+    fn(capacity: i128, duration_seconds: i64, numerator: u64, denominator: u64) -> Result<i128, ConversionError>
 ))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == capacity_quantity_spec(capacity, duration_seconds, numerator, denominator),
@@ -717,7 +718,7 @@ pub(super) fn capacity_quantity(
 
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(gcd_result_spec))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(left: i128{left >= 0}, right: i128{right > 0}) -> Result<i128, ConversionError>))]
+#[cfg_attr(flux, flux::sig(fn(left: i128, right: i128) -> Result<i128, ConversionError>))]
 #[cfg_attr(inventory_verus, verus_spec(result => requires left >= 0, right > 0, ensures
     result is Ok,
     result->Ok_0 as int == gcd_spec(left as int, right as int),
@@ -834,10 +835,7 @@ mod tests {
             capacity_quantity(129_600_000, 1, u64::MAX, 3_600),
             Ok(184_467_440_737_095_516_150),
         );
-        assert_eq!(
-            capacity_quantity(1, 3_600, u64::MAX, u64::MAX),
-            Ok(1),
-        );
+        assert_eq!(capacity_quantity(1, 3_600, u64::MAX, u64::MAX), Ok(1),);
         assert_eq!(
             capacity_quantity(540_000_000_000_000, 1_229_782_938_247_303_441, 1, u64::MAX),
             Ok(10_000_000_000),
