@@ -70,15 +70,15 @@ fn result_is_complete_conjunction() {
     assert(!neither);
 }
 
-fn identity_repeat_is_implication() {
-    let fresh = production_query_core::identity_repeat_is_consistent(false, false);
-    assert(fresh);
-    let fresh_matching = production_query_core::identity_repeat_is_consistent(false, true);
-    assert(fresh_matching);
-    let repeated_matching = production_query_core::identity_repeat_is_consistent(true, true);
-    assert(repeated_matching);
-    let repeated_conflict = production_query_core::identity_repeat_is_consistent(true, false);
-    assert(!repeated_conflict);
+fn identity_repeat_classification_is_distinct() {
+    let fresh = production_query_core::classify_identity_repeat(false, false);
+    assert(fresh == production_query_core::IdentityRepeat::New);
+    let fresh_matching = production_query_core::classify_identity_repeat(false, true);
+    assert(fresh_matching == production_query_core::IdentityRepeat::New);
+    let repeated_matching = production_query_core::classify_identity_repeat(true, true);
+    assert(repeated_matching == production_query_core::IdentityRepeat::Duplicate);
+    let repeated_conflict = production_query_core::classify_identity_repeat(true, false);
+    assert(repeated_conflict == production_query_core::IdentityRepeat::Conflict);
 }
 
 fn projection_safety_is_a_conjunction() {

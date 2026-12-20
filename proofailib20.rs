@@ -16,7 +16,7 @@
 //!   unknown/partial stack scope is never accepted and a recovered complete
 //!   selection is accepted again; the result depends only on the two coverage
 //!   booleans, so reordering or repeating captured inputs cannot change it;
-//! - a repeated capture row keeps its payload (`identity_repeat_is_consistent`),
+//! - a repeated capture row keeps its payload (`IdentityRepeat::Duplicate`),
 //!   so one identity cannot gain a second aggregate in the accepted result.
 #![forbid(unsafe_code)]
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
@@ -99,7 +99,13 @@ fn conflicting_repeat_is_rejected() -> (consistent: bool)
     ensures
         consistent == false,
 {
-    let consistent = production_query_core::identity_repeat_is_consistent(true, false);
+    let classification = production_query_core::classify_identity_repeat(true, false);
+    assert(classification == production_query_core::IdentityRepeat::Conflict);
+    let consistent = match classification {
+        production_query_core::IdentityRepeat::New => true,
+        production_query_core::IdentityRepeat::Duplicate => true,
+        production_query_core::IdentityRepeat::Conflict => false,
+    };
     consistent
 }
 
@@ -107,7 +113,13 @@ fn matching_repeat_is_accepted() -> (consistent: bool)
     ensures
         consistent == true,
 {
-    let consistent = production_query_core::identity_repeat_is_consistent(true, true);
+    let classification = production_query_core::classify_identity_repeat(true, true);
+    assert(classification == production_query_core::IdentityRepeat::Duplicate);
+    let consistent = match classification {
+        production_query_core::IdentityRepeat::New => true,
+        production_query_core::IdentityRepeat::Duplicate => true,
+        production_query_core::IdentityRepeat::Conflict => false,
+    };
     consistent
 }
 

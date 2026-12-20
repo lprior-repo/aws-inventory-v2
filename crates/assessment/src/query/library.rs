@@ -36,6 +36,7 @@ use crate::query::{
         ValidatedQueryCatalog,
     },
 };
+pub use decision_core::Question;
 pub use projection::{CoverageReport, Subject};
 use tokio_util::sync::CancellationToken;
 
@@ -51,34 +52,7 @@ pub const INVENTORY_COLUMNS: [(&str, ScalarType, bool); 8] = [
     ("detail_missing_reason", ScalarType::Text, true),
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Question {
-    Identifiers,
-    CountByAccount,
-    CountByRegion,
-    ByState,
-    MissingDetails,
-}
-
 impl Question {
-    pub const ALL: [Self; 5] = [
-        Self::Identifiers,
-        Self::CountByAccount,
-        Self::CountByRegion,
-        Self::ByState,
-        Self::MissingDetails,
-    ];
-
-    pub const fn ordinal(self) -> u32 {
-        match self {
-            Self::Identifiers => 1,
-            Self::CountByAccount => 2,
-            Self::CountByRegion => 3,
-            Self::ByState => 4,
-            Self::MissingDetails => 5,
-        }
-    }
-
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(value => ensures
         value == u32::from(subject.pack_number()) * 10 + self.ordinal(),
@@ -362,8 +336,16 @@ impl<'schema> InventoryPack<'schema> {
         budget: QueryBudget,
         cancel: &CancellationToken,
     ) -> Result<QueryOutcome, LibraryRunError> {
-        if !coverage_admitted(coverage, self.subject, account, region) {
-            return Err(LibraryRunError::CoverageIncomplete);
+        match decision_core::coverage_admission(coverage_admitted(
+            coverage,
+            self.subject,
+            account,
+            region,
+        )) {
+            Ok(()) => {}
+            Err(decision_core::CoverageAdmissionError::CoverageIncomplete) => {
+                return Err(LibraryRunError::CoverageIncomplete);
+            }
         }
         let id = self.query_id(question).map_err(LibraryRunError::QueryId)?;
         let mut supplied = Vec::new();

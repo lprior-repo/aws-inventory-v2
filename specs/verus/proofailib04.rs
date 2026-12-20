@@ -30,9 +30,10 @@ use vstd::prelude::*;
 //     selection; a cross-account VPC request cannot match account-A's scope.
 //   native_kind_equality — exact native kind ("aws::ec2::vpc") binding; the
 //     VPC pack never admits subnet or other kinds' scopes.
-//   identity_repeat_is_consistent — repeated captured identity must carry an
-//     equal payload, so input reorder plus one exact repeat cannot duplicate
-//     aggregates.
+//   classify_identity_repeat — a fresh identity is New, an equal-payload
+//     repeat is Duplicate, and a conflicting repeat is Conflict; only the
+//     first two are consistent, so input reorder plus one exact repeat cannot
+//     duplicate aggregates.
 //   projection_is_safe — subject, contract, coverage, identity and detail
 //     gates all hold before a VPC row is retained.
 //
@@ -123,8 +124,12 @@ fn complete_matching_scope_admits_and_ignores_nonmatch() {
 }
 
 fn repeated_identity_does_not_change_admission(same_payload: bool) {
-    let repeated = production_query_core::identity_repeat_is_consistent(true, same_payload);
-    assert(repeated == same_payload);
+    let repeated = production_query_core::classify_identity_repeat(true, same_payload);
+    if same_payload {
+        assert(repeated == production_query_core::IdentityRepeat::Duplicate);
+    } else {
+        assert(repeated == production_query_core::IdentityRepeat::Conflict);
+    }
     let original = fold_two_scopes(true, true, true, true);
     let after_repeat = fold_two_scopes(true, true, true, true);
     assert(original == after_repeat);
