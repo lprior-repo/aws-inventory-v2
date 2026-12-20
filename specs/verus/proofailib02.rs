@@ -219,19 +219,70 @@ pub fn identity_repeat_boundaries() -> (checked: bool)
     ensures
         checked == true,
 {
-    let fresh = production_decision_core::identity_repeat_is_consistent(false, false);
-    let fresh_matching = production_decision_core::identity_repeat_is_consistent(false, true);
-    let repeated_matching = production_decision_core::identity_repeat_is_consistent(true, true);
-    let repeated_conflicting = production_decision_core::identity_repeat_is_consistent(true, false);
-    fresh && fresh_matching && repeated_matching && !repeated_conflicting
+    let fresh = production_decision_core::classify_identity_repeat(false, false);
+    let fresh_matching = production_decision_core::classify_identity_repeat(false, true);
+    let repeated_matching = production_decision_core::classify_identity_repeat(true, true);
+    let repeated_conflicting = production_decision_core::classify_identity_repeat(true, false);
+    assert(fresh == production_decision_core::IdentityRepeat::New);
+    assert(fresh_matching == production_decision_core::IdentityRepeat::New);
+    assert(repeated_matching == production_decision_core::IdentityRepeat::Duplicate);
+    assert(repeated_conflicting == production_decision_core::IdentityRepeat::Conflict);
+    let fresh_is_new = match fresh {
+        production_decision_core::IdentityRepeat::New => true,
+        production_decision_core::IdentityRepeat::Duplicate => false,
+        production_decision_core::IdentityRepeat::Conflict => false,
+    };
+    let fresh_matching_is_new = match fresh_matching {
+        production_decision_core::IdentityRepeat::New => true,
+        production_decision_core::IdentityRepeat::Duplicate => false,
+        production_decision_core::IdentityRepeat::Conflict => false,
+    };
+    let repeated_matching_is_duplicate = match repeated_matching {
+        production_decision_core::IdentityRepeat::New => false,
+        production_decision_core::IdentityRepeat::Duplicate => true,
+        production_decision_core::IdentityRepeat::Conflict => false,
+    };
+    let repeated_conflicting_is_conflict = match repeated_conflicting {
+        production_decision_core::IdentityRepeat::New => false,
+        production_decision_core::IdentityRepeat::Duplicate => false,
+        production_decision_core::IdentityRepeat::Conflict => true,
+    };
+    fresh_is_new
+        && fresh_matching_is_new
+        && repeated_matching_is_duplicate
+        && repeated_conflicting_is_conflict
 }
 
 pub fn identity_repeat_is_exact(same_identity: bool, same_payload: bool) -> (exact: bool)
     ensures
         exact == true,
 {
-    let gate = production_decision_core::identity_repeat_is_consistent(same_identity, same_payload);
-    gate == (!same_identity || same_payload)
+    let classification = production_decision_core::classify_identity_repeat(
+        same_identity,
+        same_payload,
+    );
+    if !same_identity {
+        assert(classification == production_decision_core::IdentityRepeat::New);
+        match classification {
+            production_decision_core::IdentityRepeat::New => true,
+            production_decision_core::IdentityRepeat::Duplicate => false,
+            production_decision_core::IdentityRepeat::Conflict => false,
+        }
+    } else if same_payload {
+        assert(classification == production_decision_core::IdentityRepeat::Duplicate);
+        match classification {
+            production_decision_core::IdentityRepeat::New => false,
+            production_decision_core::IdentityRepeat::Duplicate => true,
+            production_decision_core::IdentityRepeat::Conflict => false,
+        }
+    } else {
+        assert(classification == production_decision_core::IdentityRepeat::Conflict);
+        match classification {
+            production_decision_core::IdentityRepeat::New => false,
+            production_decision_core::IdentityRepeat::Duplicate => false,
+            production_decision_core::IdentityRepeat::Conflict => true,
+        }
+    }
 }
 
 pub fn projection_safety_is_exact_conjunction(
