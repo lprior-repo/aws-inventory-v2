@@ -1,3 +1,8 @@
 AssessmentSavings.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentSavings.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentSavings.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+RdsWaste.throughput.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+RdsWaste.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+RdsWaste.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+RdsWaste.storage.expect-violation.cfg	12	Invariant NotReachedStorage is violated.
+RdsWaste.throughput-floor.expect-violation.cfg	12	Invariant NotReachedThroughputFloor is violated.
