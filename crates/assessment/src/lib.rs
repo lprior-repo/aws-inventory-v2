@@ -99,6 +99,7 @@ pub mod maps {
 }
 pub mod ops {
     pub mod calendar;
+    pub mod capacity_inventory;
     pub mod certificate_expiry;
     pub mod certificate_horizon;
     pub mod deadlines;

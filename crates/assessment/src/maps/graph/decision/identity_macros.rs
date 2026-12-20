@@ -10,52 +10,6 @@ macro_rules! graph_limits {
 }
 
 #[cfg(inventory_verus)]
-macro_rules! node_identity_comparator {
-    ($project:ident) => {
-        verus_exec_expr! {
-        |left: &&'a T, right: &&'a T| -> (order: std::cmp::Ordering)
-            requires
-                $project.requires((*left,)),
-                $project.requires((*right,)),
-            ensures
-                identity_order_matches(
-                    order,
-                    projected_identity($project, *left),
-                    projected_identity($project, *right),
-                ),
-        {
-            let left_key = $project(*left);
-            let right_key = $project(*right);
-            let order = compare_node_identity(left_key, right_key);
-            proof! {
-                projection_matches($project, *left, left_key);
-                projection_matches($project, *right, right_key);
-                let left_identity = projected_identity($project, *left);
-                let right_identity = projected_identity($project, *right);
-                $crate::maps::graph::decision::identity_proofs::order_matches_relation(
-                    order,
-                    left_identity,
-                    right_identity,
-                );
-            }
-            order
-        }
-        }
-    };
-}
-
-#[cfg(not(inventory_verus))]
-macro_rules! node_identity_comparator {
-    ($project:ident) => {
-        |left: &&'a T, right: &&'a T| {
-            let left_key = $project(*left);
-            let right_key = $project(*right);
-            compare_node_identity(left_key, right_key)
-        }
-    };
-}
-
-#[cfg(inventory_verus)]
 macro_rules! identity_search_loop {
     (($lower:ident < $upper:ident), $rows:ident, $target:ident, $project:ident, {$($body:tt)*}) => {
         verus_exec_expr! {
@@ -210,25 +164,22 @@ macro_rules! identity_search {
     };
 }
 
-macro_rules! checked_rows {
-    ($items:ident, $a:lifetime, $N:ident, $F:ident, $T:ident,
-        $left:ident, $right:ident, $index:ident, $order:ident,
-        $candidates:ident, $admitted:ident, $nodes:ident, $project:ident, $previous:ident, $next:ident,
-        $previous_key:ident, $next_key:ident, $source:ident, $rows:ident,
+macro_rules! checked_bytes {
+    ($items:ident, $left:ident, $right:ident, $index:ident, $order:ident,
         $left_byte:ident, $right_byte:ident, $next_index_var:ident,
         [$($byte_contract:tt)*], [$($byte_loop:tt)*], [$($byte_advance:tt)*],
-        [$($byte_mismatch:tt)*], [$($byte_end:tt)*],
-        [$($node_contract:tt)*], [$($node_loop:tt)*], [$($node_end:tt)*], [$($node_step:tt)*],
-        [$($node_finish:tt)*], [$($collect_contract:tt)*], [$($collect_loop:tt)*], [$($collect_end:tt)*]) => {
+        [$($byte_mismatch:tt)*], [$($byte_end:tt)*]) => {
         $items! {
-            fn compare_bytes($left: &[u8], $right: &[u8]) $($byte_contract)* {
+            pub(crate) fn compare_bytes($left: &[u8], $right: &[u8]) $($byte_contract)* {
                 let mut $index = 0usize;
                 while $index < $left.len() && $index < $right.len()
                     $($byte_loop)*
                 {
-                    let (Some(&$left_byte), Some(&$right_byte)) = ($left.get($index), $right.get($index)) else {
+                    let (Some(left_byte_ref), Some(right_byte_ref)) = ($left.get($index), $right.get($index)) else {
                         return IdentityOrder::Equal;
                     };
+                    let $left_byte = *left_byte_ref;
+                    let $right_byte = *right_byte_ref;
                     #[cfg(inventory_verus)]
                     proof! {
                         assert($left@[$index as int] == $left_byte);
@@ -259,7 +210,17 @@ macro_rules! checked_rows {
                 $($byte_end)*
                 $order
             }
+        }
+    };
+}
 
+macro_rules! checked_rows {
+    ($items:ident, $left:ident, $right:ident, $index:ident, $a:lifetime, $N:ident, $F:ident, $T:ident,
+        $candidates:ident, $admitted:ident, $nodes:ident, $project:ident, $previous:ident, $next:ident,
+        $previous_key:ident, $next_key:ident, $order:ident, $source:ident, $rows:ident,
+        [$($node_contract:tt)*], [$($node_loop:tt)*], [$($node_end:tt)*], [$($node_step:tt)*],
+        [$($node_finish:tt)*], [$($collect_contract:tt)*], [$($collect_loop:tt)*], [$($collect_end:tt)*]) => {
+        $items! {
             pub(crate) fn admit_nodes<$a, $N, $F: Copy + Fn(&$a $N) -> ResourceIdentity<$a>>(
                 $candidates: NodeCandidates<$a, $N, $F>,
             ) $($node_contract)* {

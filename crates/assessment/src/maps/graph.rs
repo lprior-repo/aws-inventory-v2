@@ -23,7 +23,7 @@ pub use decision::{MAX_GRAPH_EDGES, MAX_GRAPH_EVIDENCE, MAX_GRAPH_NODES, Snapsho
         && identity.2@ == key.kind.as_str().spec_bytes()
         && identity.3@ == key.id.as_str().spec_bytes(),
 ))]
-fn node_identity(key: &ResourceKey) -> decision::ResourceIdentity<'_> {
+pub(crate) fn node_identity(key: &ResourceKey) -> decision::ResourceIdentity<'_> {
     decision::identity_from_parts(
         key.account.as_str(),
         key.region.as_str(),

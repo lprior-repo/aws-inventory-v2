@@ -500,7 +500,7 @@ impl<'a> CompleteInventory<'a> {
 
     pub fn live_observations<'inventory>(
         &'inventory self,
-    ) -> impl Iterator<Item = &'a Observation> + 'inventory
+    ) -> impl Iterator<Item = &'a Observation> + Clone + 'inventory
     where
         'a: 'inventory,
     {
@@ -513,6 +513,14 @@ impl<'a> CompleteInventory<'a> {
 
     pub fn active_reference_section(&self) -> Result<&ReferenceSection<'a>, SnapshotError> {
         Ok(&self.active_references)
+    }
+
+    pub(crate) fn verified_sweep(&self) -> &SweepSnapshot {
+        &self.sweep
+    }
+
+    pub(crate) fn endpoint_evidence(&self) -> &EndpointEvidenceSet<'a> {
+        &self._evidence
     }
 
     pub fn membership(&self, key: &ResourceKey) -> InventoryMembership {

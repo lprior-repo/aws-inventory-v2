@@ -451,19 +451,50 @@ fn scope_account<'a>(accounts: &[&'a str], scope: u32) -> Option<&'a str> {
 }
 
 pub(crate) fn persisted_scope_identity(bytes: &[u8]) -> Option<(&str, &str)> {
+    persisted_scope_operation_identity(bytes).map(|(account, region, _, _)| (account, region))
+}
+
+pub(crate) fn persisted_root_operation_identity(
+    bytes: &[u8],
+) -> Option<(&str, &str, &str, &str)> {
+    let (identity, is_root) = persisted_scope_operation_identity_with_parent(bytes)?;
+    is_root.then_some(identity)
+}
+
+pub(crate) fn root_operation_identity_matches(
+    actual: (&str, &str, &str, &str),
+    expected: (&str, &str, &str, &str),
+) -> bool {
+    actual == expected
+}
+
+fn persisted_scope_operation_identity(bytes: &[u8]) -> Option<(&str, &str, &str, &str)> {
+    persisted_scope_operation_identity_with_parent(bytes).map(|(identity, _)| identity)
+}
+
+fn persisted_scope_operation_identity_with_parent(
+    bytes: &[u8],
+) -> Option<((&str, &str, &str, &str), bool)> {
     use inventory_core::inventory::{AccountId, OperationId, Region, ServiceId};
 
     let mut cursor = ScopeKeyCursor { bytes, offset: 0 };
     let account = cursor.text().filter(|value| AccountId::is_valid(value))?;
     let region = cursor.text().filter(|value| Region::is_valid(value))?;
-    cursor.text().filter(|value| ServiceId::is_valid(value))?;
-    cursor.text().filter(|value| OperationId::is_valid(value))?;
-    let parent_valid = match cursor.byte() {
+    let service = cursor.text().filter(|value| ServiceId::is_valid(value))?;
+    let operation = cursor.text().filter(|value| OperationId::is_valid(value))?;
+    let is_root = match cursor.byte() {
         Some(0) => true,
-        Some(1) => cursor.parent_valid(account),
-        _ => false,
+        Some(1) => {
+            let valid = cursor.parent_valid(account);
+            if !valid {
+                return None;
+            }
+            false
+        }
+        _ => return None,
     };
-    (parent_valid && (cursor.finished() || cursor.suffix_valid())).then_some((account, region))
+    (cursor.finished() || cursor.suffix_valid())
+        .then_some(((account, region, service, operation), is_root))
 }
 
 pub(crate) fn persisted_scope_account(bytes: &[u8]) -> Option<&str> {
