@@ -1,0 +1,3 @@
+QueuesQueryPack.adverse.cfg	12	Invariant NotReachedAdverse is violated.
+QueuesQueryPack.happy.cfg	12	Invariant NotReachedHappy is violated.
+QueuesQueryPack.stable.cfg	12	Invariant NotReachedStableInputs is violated.

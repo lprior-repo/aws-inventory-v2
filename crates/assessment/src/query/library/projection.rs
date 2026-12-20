@@ -1067,7 +1067,12 @@ fn read_state<'a>(
                 Some(text) if text.eq_ignore_ascii_case(false_value) => Some(*false_label),
                 Some(_) | None => None,
             };
-            let observed = mapped.as_ref().is_some() || (value.is_none() && complete);
+            // Queue FIFO classification is the only StringLabel subject: a
+            // captured queue with complete detail but absent or unrecognized
+            // `true`/`false` attribute text has unavailable classification
+            // evidence, which the documented queue semantics exclude from
+            // by_state instead of reporting an observed NULL group.
+            let observed = mapped.as_ref().is_some();
             (mapped, observed)
         }
         StateExtractor::NamedStringLabel {
