@@ -1,0 +1,500 @@
+use inventory_assessment::waste::wcontainers05::{
+    Assessment, CPU_LOOKBACK_SECONDS, Decision, EcsServiceCpu, FargateTask, NotAssessedReason,
+    ORPHAN_LOOKBACK_SECONDS, Observation, ScopeEvidence, VcpuHourPrice, assess_current,
+};
+
+const NOW: u64 = 2_000_000_000;
+const PRICE: VcpuHourPrice = VcpuHourPrice {
+    sku: "ecs-fargate-cpu-offer-1",
+    service_code: "AmazonECS",
+    product_family: "Compute Instance",
+    usage_type: "USE1-Fargate-vCPU-Hours:perCPU",
+    dimension_code: "per vCPU-hour",
+    unit: "Hrs",
+    term: "OnDemand",
+    region: "us-east-1",
+    currency: "USD",
+    effective_at: NOW,
+    component: inventory_assessment::waste::wcontainers05::PriceComponent::FargateVcpu,
+    micro_usd_per_unit_hour: 1_000_000,
+};
+
+const MEMORY_PRICE: VcpuHourPrice = VcpuHourPrice {
+    sku: "ecs-fargate-memory-offer-1",
+    service_code: "AmazonECS",
+    product_family: "Compute Instance",
+    usage_type: "USE1-Fargate-GB-Hours:perGB",
+    dimension_code: "per GB-hour",
+    unit: "Hrs",
+    term: "OnDemand",
+    region: "us-east-1",
+    currency: "USD",
+    effective_at: NOW,
+    component: inventory_assessment::waste::wcontainers05::PriceComponent::FargateMemory,
+    micro_usd_per_unit_hour: 1_000_000,
+};
+
+fn orphan_task() -> Observation {
+    Observation::FargateTask(FargateTask {
+        subject: "task/one",
+        region: "us-east-1",
+        observed_at: NOW,
+        scope: Some(ScopeEvidence::Complete),
+        running: Some(true),
+        fargate: Some(true),
+        service_attached: Some(false),
+        started_at: Some(NOW - ORPHAN_LOOKBACK_SECONDS),
+        allocated_vcpu_milli: Some(1000),
+        allocated_memory_milli_mib: Some(1024 * 1000),
+        protected: Some(false),
+    })
+}
+
+fn service() -> Observation {
+    Observation::EcsServiceCpu(EcsServiceCpu {
+        subject: "service/api",
+        fargate: Some(true),
+        region: "us-east-1",
+        observed_at: NOW,
+        scope: Some(ScopeEvidence::Complete),
+        active_deployment: Some(false),
+        protected: Some(false),
+        guardrails_clear: Some(true),
+        mean_cpu_percent: Some(19),
+        metric_window_seconds: Some(CPU_LOOKBACK_SECONDS),
+        allocated_vcpu_milli: Some(2000),
+        target_vcpu_milli: Some(1000),
+        minimum_safe_vcpu_milli: Some(1000),
+    })
+}
+
+fn one(result: &[Assessment]) -> &Assessment {
+    assert_eq!(result.len(), 1);
+    &result[0]
+}
+
+#[test]
+fn deployed_orphan_isolated_and_currently_priced() {
+    let result = assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW).unwrap();
+    let assessment = one(&result);
+    assert_eq!(assessment.policy_id, "wcontainers05.orphaned_fargate_task");
+    assert_eq!(assessment.subject, "task/one");
+    assert_eq!(assessment.observed_at, NOW);
+    assert_eq!(
+        assessment.evidence_source,
+        "ecs:ListTasks+DescribeTasks+complete-service-scope"
+    );
+    assert_eq!(
+        assessment.decision,
+        Decision::Projected {
+            monthly_savings_micro_usd: 1_440_000_000,
+            vcpu_monthly_micro_usd: 720_000_000,
+            memory_monthly_micro_usd: Some(720_000_000),
+            currency: "USD",
+            projection_seconds:
+                inventory_assessment::waste::wcontainers05::CURRENT_PROJECTION_SECONDS,
+            remediation: "review ownership and stop the standalone task",
+        }
+    );
+}
+
+#[test]
+fn deployed_underutilized_service_isolated_and_priced_on_reducible_cpu_only() {
+    let result = assess_current(&[service()], &[PRICE], NOW).unwrap();
+    let assessment = one(&result);
+    assert_eq!(assessment.policy_id, "wcontainers05.underutilized_ecs_cpu");
+    assert_eq!(assessment.subject, "service/api");
+    assert_eq!(assessment.observed_at, NOW);
+    assert_eq!(
+        assessment.decision,
+        Decision::Projected {
+            monthly_savings_micro_usd: 720_000_000,
+            vcpu_monthly_micro_usd: 720_000_000,
+            memory_monthly_micro_usd: None,
+            currency: "USD",
+            projection_seconds:
+                inventory_assessment::waste::wcontainers05::CURRENT_PROJECTION_SECONDS,
+            remediation: "review and deploy the evidenced lower service CPU allocation",
+        }
+    );
+}
+
+#[test]
+fn missing_scope_after_success_is_unknown_without_stale_projection_and_recovers() {
+    let accepted = assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW).unwrap();
+    assert!(matches!(
+        one(&accepted).decision,
+        Decision::Projected { .. }
+    ));
+
+    let Observation::FargateTask(mut rejected) = orphan_task() else {
+        unreachable!()
+    };
+    rejected.scope = None;
+    let rejected = assess_current(&[Observation::FargateTask(rejected)], &[PRICE], NOW).unwrap();
+    assert_eq!(
+        one(&rejected).decision,
+        Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
+    );
+
+    let Observation::FargateTask(mut missing_interval) = orphan_task() else {
+        unreachable!()
+    };
+    missing_interval.started_at = None;
+    let missing_interval =
+        assess_current(&[Observation::FargateTask(missing_interval)], &[PRICE], NOW).unwrap();
+    assert_eq!(
+        one(&missing_interval).decision,
+        Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
+    );
+
+    let Observation::EcsServiceCpu(mut missing_window) = service() else {
+        unreachable!()
+    };
+    missing_window.metric_window_seconds = None;
+    let missing_window =
+        assess_current(&[Observation::EcsServiceCpu(missing_window)], &[PRICE], NOW).unwrap();
+    assert_eq!(
+        one(&missing_window).decision,
+        Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
+    );
+
+    let recovered = assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW).unwrap();
+    assert_eq!(one(&recovered).decision, one(&accepted).decision);
+}
+
+#[test]
+fn incomplete_dependency_scope_never_matches_or_prices() {
+    let Observation::FargateTask(mut task) = orphan_task() else {
+        unreachable!()
+    };
+    task.scope = Some(ScopeEvidence::Incomplete);
+    let result = assess_current(&[Observation::FargateTask(task)], &[PRICE], NOW).unwrap();
+    assert_eq!(
+        one(&result).decision,
+        Decision::NotAssessed(NotAssessedReason::IncompleteDependencyScope)
+    );
+}
+
+#[test]
+fn active_deployment_and_protection_are_counterexamples_not_successes() {
+    let Observation::EcsServiceCpu(mut active) = service() else {
+        unreachable!()
+    };
+    active.active_deployment = Some(true);
+    let Observation::EcsServiceCpu(mut protected) = service() else {
+        unreachable!()
+    };
+    protected.protected = Some(true);
+    for observation in [
+        Observation::EcsServiceCpu(active),
+        Observation::EcsServiceCpu(protected),
+    ] {
+        let result = assess_current(&[observation], &[PRICE], NOW).unwrap();
+        assert_eq!(one(&result).decision, Decision::NoMatch);
+    }
+}
+
+#[test]
+fn exact_policy_thresholds_and_adjacent_values_are_deterministic() {
+    let Observation::FargateTask(mut task) = orphan_task() else {
+        unreachable!()
+    };
+    task.started_at = Some(NOW - ORPHAN_LOOKBACK_SECONDS + 1);
+    let just_short = assess_current(&[Observation::FargateTask(task)], &[PRICE], NOW).unwrap();
+    assert_eq!(one(&just_short).decision, Decision::NoMatch);
+    task.started_at = Some(NOW - ORPHAN_LOOKBACK_SECONDS);
+    let exact = assess_current(
+        &[Observation::FargateTask(task)],
+        &[PRICE, MEMORY_PRICE],
+        NOW,
+    )
+    .unwrap();
+    assert!(matches!(one(&exact).decision, Decision::Projected { .. }));
+
+    let Observation::EcsServiceCpu(mut cpu) = service() else {
+        unreachable!()
+    };
+    cpu.mean_cpu_percent = Some(20);
+    assert_eq!(
+        one(&assess_current(&[Observation::EcsServiceCpu(cpu)], &[PRICE], NOW).unwrap()).decision,
+        Decision::NoMatch
+    );
+    cpu.mean_cpu_percent = Some(19);
+    assert!(matches!(
+        one(&assess_current(&[Observation::EcsServiceCpu(cpu)], &[PRICE], NOW).unwrap()).decision,
+        Decision::Projected { .. }
+    ));
+}
+
+#[test]
+fn duplicates_collapse_and_conflicts_reject_without_first_wins() {
+    let duplicate = orphan_task();
+    let same = assess_current(&[duplicate, duplicate], &[PRICE, MEMORY_PRICE], NOW).unwrap();
+    assert_eq!(same.len(), 1);
+    assert!(matches!(one(&same).decision, Decision::Projected { .. }));
+
+    let Observation::FargateTask(mut changed) = duplicate else {
+        unreachable!()
+    };
+    changed.allocated_vcpu_milli = Some(2000);
+    let changed = Observation::FargateTask(changed);
+    let conflict = assess_current(&[duplicate, changed], &[PRICE, MEMORY_PRICE], NOW).unwrap();
+    let reverse = assess_current(&[changed, duplicate], &[PRICE, MEMORY_PRICE], NOW).unwrap();
+    for result in [&conflict, &reverse] {
+        assert_eq!(result.len(), 1);
+        assert_eq!(
+            one(result).decision,
+            Decision::NotAssessed(NotAssessedReason::ConflictingDuplicateEvidence)
+        );
+    }
+}
+
+#[test]
+fn price_join_requires_current_unique_exact_price_and_exact_projection() {
+    assert_eq!(
+        one(&assess_current(&[orphan_task()], &[MEMORY_PRICE], NOW).unwrap()).decision,
+        Decision::NotAssessed(NotAssessedReason::MissingPrice)
+    );
+
+    let wrong_cpu_region = VcpuHourPrice {
+        usage_type: "USW2-Fargate-vCPU-Hours:perCPU",
+        ..PRICE
+    };
+    let unrelated_cpu_usage = VcpuHourPrice {
+        usage_type: "USE1-Unrelated-Fargate-vCPU-Hours:perCPU",
+        ..PRICE
+    };
+    assert_eq!(
+        one(&assess_current(&[service()], &[unrelated_cpu_usage], NOW).unwrap()).decision,
+        Decision::NotAssessed(NotAssessedReason::MissingPrice)
+    );
+    assert!(matches!(
+        one(&assess_current(&[service()], &[unrelated_cpu_usage, PRICE], NOW).unwrap()).decision,
+        Decision::Projected { .. }
+    ));
+
+    assert_eq!(
+        one(&assess_current(&[orphan_task()], &[wrong_cpu_region, MEMORY_PRICE], NOW).unwrap())
+            .decision,
+        Decision::NotAssessed(NotAssessedReason::MissingPrice)
+    );
+    let wrong_memory_region = VcpuHourPrice {
+        usage_type: "USW2-Fargate-GB-Hours:perGB",
+        ..MEMORY_PRICE
+    };
+    let unrelated_memory_usage = VcpuHourPrice {
+        usage_type: "USE1-Unrelated-Fargate-GB-Hours:perGB",
+        ..MEMORY_PRICE
+    };
+    assert_eq!(
+        one(&assess_current(
+            &[orphan_task()],
+            &[PRICE, unrelated_memory_usage],
+            NOW,
+        )
+        .unwrap())
+        .decision,
+        Decision::NotAssessed(NotAssessedReason::MissingPrice)
+    );
+    assert_eq!(
+        one(&assess_current(&[orphan_task()], &[PRICE, wrong_memory_region], NOW).unwrap())
+            .decision,
+        Decision::NotAssessed(NotAssessedReason::MissingPrice)
+    );
+
+    let historical = VcpuHourPrice {
+        effective_at: NOW - 1,
+        unit: "Hours",
+        ..PRICE
+    };
+    assert_eq!(
+        one(&assess_current(&[orphan_task()], &[historical, MEMORY_PRICE], NOW).unwrap()).decision,
+        one(&assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW).unwrap()).decision
+    );
+    let conflicting = VcpuHourPrice {
+        micro_usd_per_unit_hour: 2_000_000,
+        ..PRICE
+    };
+    assert_eq!(
+        one(&assess_current(&[orphan_task()], &[PRICE, conflicting, MEMORY_PRICE], NOW).unwrap())
+            .decision,
+        Decision::NotAssessed(NotAssessedReason::AmbiguousPrice)
+    );
+    let distinct_offer = VcpuHourPrice {
+        sku: "ecs-fargate-cpu-offer-2",
+        ..PRICE
+    };
+    assert_eq!(
+        one(&assess_current(&[service()], &[PRICE, distinct_offer], NOW).unwrap()).decision,
+        Decision::NotAssessed(NotAssessedReason::AmbiguousPrice)
+    );
+    let short_hour_label = VcpuHourPrice { unit: "Hr", ..PRICE };
+    assert!(matches!(
+        one(&assess_current(&[service()], &[short_hour_label], NOW).unwrap()).decision,
+        Decision::Projected { .. }
+    ));
+
+    let inexact = VcpuHourPrice {
+        micro_usd_per_unit_hour: 1,
+        ..PRICE
+    };
+    assert_eq!(
+        one(&assess_current(&[orphan_task()], &[inexact, MEMORY_PRICE], NOW).unwrap()).decision,
+        Decision::NotAssessed(NotAssessedReason::InexactProjection)
+    );
+}
+
+#[test]
+fn mixed_slice_keeps_each_policy_id_and_observation_period_separate() {
+    let result = assess_current(&[service(), orphan_task()], &[PRICE, MEMORY_PRICE], NOW).unwrap();
+    assert_eq!(result.len(), 2);
+    assert_eq!(result[0].policy_id, "wcontainers05.underutilized_ecs_cpu");
+    assert_eq!(result[1].policy_id, "wcontainers05.orphaned_fargate_task");
+    assert!(result.iter().all(|item| item.observed_at == NOW));
+}
+
+#[test]
+fn zero_reducible_cpu_is_no_match_for_each_policy_id() {
+    let Observation::FargateTask(mut task) = orphan_task() else {
+        unreachable!()
+    };
+    task.allocated_vcpu_milli = Some(0);
+    let task_result = assess_current(&[Observation::FargateTask(task)], &[PRICE, MEMORY_PRICE], NOW)
+        .unwrap();
+    assert_eq!(one(&task_result).policy_id, "wcontainers05.orphaned_fargate_task");
+    assert_eq!(one(&task_result).decision, Decision::NoMatch);
+
+    let Observation::EcsServiceCpu(mut service_evidence) = service() else {
+        unreachable!()
+    };
+    service_evidence.target_vcpu_milli = service_evidence.allocated_vcpu_milli;
+    let service_result =
+        assess_current(&[Observation::EcsServiceCpu(service_evidence)], &[PRICE], NOW).unwrap();
+    assert_eq!(one(&service_result).policy_id, "wcontainers05.underutilized_ecs_cpu");
+    assert_eq!(one(&service_result).decision, Decision::NoMatch);
+}
+
+#[test]
+fn zero_target_cpu_is_rejected_even_with_valid_price_and_zero_minimum() {
+    let Observation::EcsServiceCpu(mut service_evidence) = service() else {
+        unreachable!()
+    };
+    service_evidence.allocated_vcpu_milli = Some(2000);
+    service_evidence.target_vcpu_milli = Some(0);
+    service_evidence.minimum_safe_vcpu_milli = Some(0);
+    let result =
+        assess_current(&[Observation::EcsServiceCpu(service_evidence)], &[PRICE], NOW).unwrap();
+    assert_eq!(one(&result).policy_id, "wcontainers05.underutilized_ecs_cpu");
+    assert_eq!(one(&result).decision, Decision::NoMatch);
+}
+
+#[test]
+fn price_and_evidence_are_distinct_gates_and_valid_evidence_recovers() {
+    let price_missing = assess_current(&[orphan_task()], &[], NOW).unwrap();
+    assert_eq!(one(&price_missing).decision, Decision::NotAssessed(NotAssessedReason::MissingPrice));
+
+    let Observation::FargateTask(mut missing_age) = orphan_task() else {
+        unreachable!()
+    };
+    missing_age.started_at = None;
+    let evidence_missing =
+        assess_current(&[Observation::FargateTask(missing_age)], &[], NOW).unwrap();
+    assert_eq!(
+        one(&evidence_missing).decision,
+        Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
+    );
+
+    let recovered = assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW).unwrap();
+    assert!(matches!(one(&recovered).decision, Decision::Projected { .. }));
+}
+
+#[test]
+fn future_only_price_is_missing_until_its_effective_cutover() {
+    let future = VcpuHourPrice {
+        effective_at: NOW + 1,
+        ..PRICE
+    };
+    assert_eq!(
+        one(&assess_current(&[service()], &[future], NOW).unwrap()).decision,
+        Decision::NotAssessed(NotAssessedReason::MissingPrice)
+    );
+    let Observation::EcsServiceCpu(mut evidence) = service() else {
+        unreachable!()
+    };
+    evidence.observed_at = NOW + 1;
+    assert!(matches!(
+        one(&assess_current(&[Observation::EcsServiceCpu(evidence)], &[future], NOW + 1).unwrap()).decision,
+        Decision::Projected { .. }
+    ));
+}
+
+#[test]
+fn latest_effective_price_applies_at_inclusive_cutover_and_hour_units_are_canonical() {
+    let Observation::EcsServiceCpu(mut evidence) = service() else {
+        unreachable!()
+    };
+    let earlier = VcpuHourPrice {
+        effective_at: NOW - 1,
+        unit: "Hours",
+        ..PRICE
+    };
+    let later = VcpuHourPrice {
+        effective_at: NOW + 100,
+        unit: "hours",
+        micro_usd_per_unit_hour: 2_000_000,
+        ..PRICE
+    };
+    let canonical_unit_duplicate = VcpuHourPrice {
+        unit: "Hour",
+        ..earlier
+    };
+    assert!(matches!(
+        one(&assess_current(
+            &[Observation::EcsServiceCpu(evidence)],
+            &[earlier, canonical_unit_duplicate],
+            NOW,
+        )
+        .unwrap())
+        .decision,
+        Decision::Projected { .. }
+    ));
+    let before = assess_current(
+        &[Observation::EcsServiceCpu(evidence)],
+        &[earlier, later],
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(
+        one(&before).decision,
+        Decision::Projected {
+            monthly_savings_micro_usd: 720_000_000,
+            vcpu_monthly_micro_usd: 720_000_000,
+            memory_monthly_micro_usd: None,
+            currency: "USD",
+            projection_seconds:
+                inventory_assessment::waste::wcontainers05::CURRENT_PROJECTION_SECONDS,
+            remediation: "review and deploy the evidenced lower service CPU allocation",
+        }
+    );
+
+    evidence.observed_at = NOW + 100;
+    let at_cutover = assess_current(
+        &[Observation::EcsServiceCpu(evidence)],
+        &[earlier, later],
+        NOW + 100,
+    )
+    .unwrap();
+    assert_eq!(
+        one(&at_cutover).decision,
+        Decision::Projected {
+            monthly_savings_micro_usd: 1_440_000_000,
+            vcpu_monthly_micro_usd: 1_440_000_000,
+            memory_monthly_micro_usd: None,
+            currency: "USD",
+            projection_seconds:
+                inventory_assessment::waste::wcontainers05::CURRENT_PROJECTION_SECONDS,
+            remediation: "review and deploy the evidenced lower service CPU allocation",
+        }
+    );
+}

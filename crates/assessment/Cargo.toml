@@ -42,6 +42,9 @@ proptest.workspace = true
 sqlx.workspace = true
 xmlparser = "=0.13.6"
 [[test]]
+name = "wcontainers05"
+path = "tests/wcontainers05.rs"
+[[test]]
 name = "aio22"
 path = "../../tests/aio22.rs"
 
