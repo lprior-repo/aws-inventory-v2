@@ -12,13 +12,14 @@ EdgeDE == [from |-> "d", to |-> "e", relation |-> "contains", prov |-> "reviewed
 UnresolvedAB == [from |-> "a", to |-> "b", relation |-> "connects", prov |-> "model", ev |-> "fact-a", resolved |-> FALSE]
 GraphEdges == CASE Scenario = "disconnected" -> <<EdgeAB>>
     [] Scenario \in {"no-path-recovery", "consecutive"} -> <<EdgeAB, EdgeBC>>
+    [] Scenario = "unverified" -> <<UnresolvedAB>>
     [] Scenario = "partial" -> <<UnresolvedAB>>
     [] Scenario \in {"depth", "bounded"} -> <<EdgeAB, EdgeBC, EdgeCD, EdgeDE>>
     [] Scenario = "visits" -> <<EdgeAB, EdgeAC, EdgeBC>>
     [] OTHER -> <<EdgeAB, EdgeBC>>
 GraphEdgeSet == {EdgeAB, EdgeAC, EdgeBC, EdgeCD, EdgeDE, UnresolvedAB}
 SourceForAttempt == IF Scenario = "absent" THEN "none" ELSE IF Scenario = "foreign" THEN "outside" ELSE "a"
-TargetForAttempt == IF Scenario = "invalid" \/ Scenario = "target-foreign" THEN "outside" ELSE IF Scenario = "target-absent" THEN "none" ELSE IF Scenario \in {"edge", "output"} THEN "b" ELSE IF Scenario = "depth" THEN "e" ELSE IF Scenario = "bounded" THEN "d" ELSE IF Scenario = "visits" THEN "e" ELSE IF Scenario \in {"no-path-recovery", "consecutive"} /\ attempt = 2 THEN "e" ELSE "c"
+TargetForAttempt == IF Scenario = "invalid" \/ Scenario = "target-foreign" THEN "outside" ELSE IF Scenario = "target-absent" THEN "none" ELSE IF Scenario \in {"edge", "output", "unverified"} THEN "b" ELSE IF Scenario = "depth" THEN "e" ELSE IF Scenario = "bounded" THEN "d" ELSE IF Scenario = "visits" THEN "e" ELSE IF Scenario \in {"no-path-recovery", "consecutive"} /\ attempt = 2 THEN "e" ELSE "c"
 Attempts == IF Scenario \in {"recovery", "no-path-recovery", "consecutive"} THEN 2 ELSE 1
 MaxDepth == IF Scenario = "depth" THEN 2 ELSE 3
 MaxVisits == IF Scenario = "visits" THEN 1 ELSE 32
@@ -26,7 +27,7 @@ OutputLimit == IF Scenario = "output" THEN 3 ELSE IF Scenario = "edge" THEN 4 EL
 OutputBaseBytes == 2
 OutputEdgeBytes == 2
 CompleteCoverage == ~\E index \in 1..Len(GraphEdges): ~GraphEdges[index].resolved
-Statuses == {"empty", "invalid", "paths", "no-path", "unknown", "truncated", "output-error"}
+Statuses == {"empty", "invalid", "invalid-route", "paths", "no-path", "unknown", "truncated", "output-error"}
 Range(seq) == { seq[i] : i \in 1..Len(seq) }
 IsSearchState(s) ==
     /\ s.node \in Nodes
@@ -37,10 +38,21 @@ IsSearchState(s) ==
     /\ s.edgeIndex \in 1..(Len(GraphEdges) + 1)
 PathProvenance(path) == [i \in 1..Len(path) |-> path[i].prov]
 PathEvidence(path) == [i \in 1..Len(path) |-> path[i].ev]
+CandidateRouteMismatch ==
+    IF Len(candidateNodes) = 0 THEN Len(candidateEdges) # 0
+    ELSE Len(candidateNodes) # Len(candidateEdges) + 1
+        \/ candidateNodes[1] # sourceInput
+        \/ candidateNodes[Len(candidateNodes)] # targetInput
+        \/ \E i \in 1..Len(candidateEdges):
+            IF i + 1 <= Len(candidateNodes)
+            THEN candidateEdges[i].from # candidateNodes[i]
+                \/ candidateEdges[i].to # candidateNodes[i + 1]
+                \/ ~candidateEdges[i].resolved
+            ELSE TRUE
 AttemptOutputBytes == OutputBaseBytes + OutputEdgeBytes * Len(candidateEdges)
 AdvanceHead(queue) == <<[Head(queue) EXCEPT !.edgeIndex = @ + 1]>> \o Tail(queue)
-Init ==
-    /\ Scenario \in {"happy", "consecutive", "disconnected", "no-path-recovery", "partial", "invalid", "absent", "foreign", "target-absent", "target-foreign", "depth", "bounded", "visits", "output", "edge", "recovery"}
+    Init ==
+    /\ Scenario \in {"happy", "consecutive", "disconnected", "no-path-recovery", "partial", "invalid", "absent", "foreign", "target-absent", "target-foreign", "depth", "bounded", "visits", "output", "edge", "recovery", "mismatch", "unverified"}
     /\ phase = "idle"
     /\ attempt = 0
     /\ sourceInput = "none"
@@ -212,7 +224,7 @@ SearchResolvedEdge ==
     /\ LET head == Head(frontier)
            edge == GraphEdges[head.edgeIndex]
            nextEdges == Append(head.pathEdges, edge)
-           nextNodes == Append(head.nodes, edge.to)
+           nextNodes == IF Scenario = "mismatch" /\ edge.to = targetInput THEN <<"a", "c", "b">> ELSE Append(head.nodes, edge.to)
            nextState == [node |-> edge.to, nodes |-> nextNodes, pathEdges |-> nextEdges, edgeIndex |-> 1]
        IN IF edge.to = targetInput
           THEN /\ phase' = "rendering"
@@ -234,6 +246,38 @@ SearchExhausted ==
     /\ truncation' = IF depthExceeded THEN "depth" ELSE "none"
     /\ history' = Append(history, IF depthExceeded THEN "truncated" ELSE IF unresolvedSeen \/ ~CompleteCoverage THEN "unknown" ELSE "no-path")
     /\ UNCHANGED <<attempt, sourceInput, targetInput, validSelection, frontier, visited, visits, unresolvedSeen, depthExceeded, edges, pathNodes, provenance, evidence, pathQueries, cloudRequests, outputBytes, renderRejected, candidateEdges, candidateNodes, candidateProvenance, candidateEvidence>>
+InjectUnverifiedCandidate ==
+    /\ phase = "searching"
+    /\ Scenario = "unverified"
+    /\ frontier # <<>>
+    /\ candidateEdges = <<>>
+    /\ phase' = "rendering"
+    /\ frontier' = <<>>
+    /\ candidateEdges' = <<UnresolvedAB>>
+    /\ candidateNodes' = <<"a", "b">>
+    /\ candidateProvenance' = PathProvenance(<<UnresolvedAB>>)
+    /\ candidateEvidence' = PathEvidence(<<UnresolvedAB>>)
+    /\ UNCHANGED <<attempt, sourceInput, targetInput, validSelection, visited, visits,
+        unresolvedSeen, depthExceeded, status, edges, pathNodes, provenance, evidence,
+        history, pathQueries, cloudRequests, truncation, outputBytes, renderRejected>>
+RejectRouteMismatch ==
+    /\ phase = "rendering"
+    /\ Scenario \in {"mismatch", "unverified"}
+    /\ CandidateRouteMismatch
+    /\ phase' = "published"
+    /\ status' = "invalid-route"
+    /\ history' = Append(history, "invalid-route")
+    /\ outputBytes' = AttemptOutputBytes
+    /\ renderRejected' = TRUE
+    /\ edges' = <<>>
+    /\ pathNodes' = <<>>
+    /\ provenance' = <<>>
+    /\ evidence' = <<>>
+    /\ candidateEdges' = <<>>
+    /\ candidateNodes' = <<>>
+    /\ candidateProvenance' = <<>>
+    /\ candidateEvidence' = <<>>
+    /\ UNCHANGED <<attempt, sourceInput, targetInput, validSelection, frontier, visited, visits, unresolvedSeen, depthExceeded, pathQueries, cloudRequests, truncation>>
 RejectOversizeOutput ==
     /\ phase = "rendering"
     /\ AttemptOutputBytes > OutputLimit
@@ -254,6 +298,7 @@ RejectOversizeOutput ==
 PublishPath ==
     /\ phase = "rendering"
     /\ AttemptOutputBytes <= OutputLimit
+    /\ ~CandidateRouteMismatch
     /\ phase' = "published"
     /\ status' = "paths"
     /\ history' = Append(history, "paths")
@@ -272,7 +317,7 @@ Terminal ==
     /\ phase = "published"
     /\ attempt = Attempts
     /\ UNCHANGED vars
-Next == BeginSelection \/ RejectSelection \/ StartSearch \/ SearchVisitLimit \/ SearchRetireNode \/ RestartSelection \/ SearchUnresolvedEdge \/ SearchSkipEdge \/ SearchDepthEdge \/ SearchResolvedEdge \/ SearchExhausted \/ RejectOversizeOutput \/ PublishPath \/ Terminal
+Next == BeginSelection \/ RejectSelection \/ StartSearch \/ SearchVisitLimit \/ SearchRetireNode \/ RestartSelection \/ SearchUnresolvedEdge \/ SearchSkipEdge \/ SearchDepthEdge \/ SearchResolvedEdge \/ SearchExhausted \/ InjectUnverifiedCandidate \/ RejectRouteMismatch \/ RejectOversizeOutput \/ PublishPath \/ Terminal
 Spec == Init /\ [][Next]_vars
 TypeOK ==
     /\ phase \in {"idle", "selected", "searching", "rendering", "published"}
@@ -306,7 +351,8 @@ TypeOK ==
     /\ Len(candidateNodes) <= MaxDepth + 1
     /\ candidateProvenance \in Seq({"reviewed-rule", "model"})
     /\ candidateEvidence \in Seq({"fact-a", "fact-b", "fact-c", "fact-d", "fact-e"})
-Aligned == status = "paths" => Len(edges) = Len(provenance) /\ Len(edges) = Len(evidence) /\ Len(edges) + 1 = Len(pathNodes) /\ provenance = PathProvenance(edges) /\ evidence = PathEvidence(edges)
+Aligned == (status = "paths" => Len(edges) = Len(provenance) /\ Len(edges) = Len(evidence) /\ Len(edges) + 1 = Len(pathNodes) /\ provenance = PathProvenance(edges) /\ evidence = PathEvidence(edges))
+    /\ (status = "invalid-route" => renderRejected /\ edges = <<>> /\ pathNodes = <<>> /\ provenance = <<>> /\ evidence = <<>> /\ candidateEdges = <<>> /\ candidateNodes = <<>> /\ candidateProvenance = <<>> /\ candidateEvidence = <<>>)
 PathHasCorrectEndpoints == status = "paths" => Len(edges) > 0 /\ pathNodes[1] = sourceInput /\ pathNodes[Len(pathNodes)] = targetInput /\ \A i \in 1..Len(edges): edges[i].from = pathNodes[i] /\ edges[i].to = pathNodes[i + 1]
 ActualGraphEdge(edge) == \E index \in 1..Len(GraphEdges): GraphEdges[index] = edge
 PathContainsOnlyVerifiedGraphEdges == status = "paths" => \A i \in 1..Len(edges): ActualGraphEdge(edges[i]) /\ edges[i].resolved
@@ -323,13 +369,15 @@ BoundedIsNotAbsence == status = "truncated" => truncation \in {"depth", "visits"
 OutputRejectionIsAtomic == status = "output-error" => renderRejected /\ edges = <<>> /\ pathNodes = <<>> /\ provenance = <<>> /\ evidence = <<>> /\ candidateEdges = <<>> /\ candidateNodes = <<>> /\ candidateProvenance = <<>> /\ candidateEvidence = <<>>
 NoStalePublicationWhileSelecting == phase = "selected" => status = "empty" /\ edges = <<>> /\ pathNodes = <<>> /\ provenance = <<>> /\ evidence = <<>> /\ candidateEdges = <<>> /\ candidateNodes = <<>> /\ candidateProvenance = <<>> /\ candidateEvidence = <<>>
 NoInvalidSelectionQuery == phase \in {"searching", "rendering"} => validSelection /\ sourceInput \in Nodes /\ targetInput \in Nodes
-NoPartialPathPublication == phase = "published" /\ status \in {"invalid", "no-path", "unknown", "truncated", "output-error"} => edges = <<>> /\ pathNodes = <<>> /\ provenance = <<>> /\ evidence = <<>>
+NoPartialPathPublication == phase = "published" /\ status \in {"invalid", "invalid-route", "no-path", "unknown", "truncated", "output-error"} => edges = <<>> /\ pathNodes = <<>> /\ provenance = <<>> /\ evidence = <<>>
 RecoveryClearsRejectedOutput == Scenario \in {"recovery", "no-path-recovery"} /\ attempt = 2 /\ phase = "selected" => status = "empty" /\ edges = <<>> /\ pathNodes = <<>> /\ provenance = <<>> /\ evidence = <<>> /\ outputBytes = 0 /\ ~renderRejected
 NoStaleNoPathPublication == Scenario = "no-path-recovery" /\ attempt = 2 /\ phase = "published" /\ status = "no-path" => edges = <<>> /\ pathNodes = <<>> /\ provenance = <<>> /\ evidence = <<>>
 RecoverySequence == Scenario = "recovery" /\ attempt = 2 /\ phase = "published" /\ status = "paths" => history = <<"output-error", "paths">> /\ outputBytes <= OutputLimit
 ConsecutiveSelectionSequence == Scenario = "consecutive" /\ attempt = 2 /\ phase = "published" /\ status = "no-path" => history = <<"paths", "no-path">> /\ edges = <<>>
 NoPathRecoverySequence == Scenario = "no-path-recovery" /\ attempt = 2 /\ phase = "published" /\ status = "no-path" => history = <<"output-error", "no-path">> /\ edges = <<>>
 ReachHappy == Scenario = "happy" /\ phase = "published" /\ status = "paths" /\ history = <<"paths">> /\ edges = <<EdgeAB, EdgeBC>>
+ReachRouteMismatch == Scenario = "mismatch" /\ phase = "published" /\ status = "invalid-route" /\ history = <<"invalid-route">> /\ edges = <<>> /\ renderRejected
+ReachUnverified == Scenario = "unverified" /\ phase = "published" /\ status = "invalid-route" /\ history = <<"invalid-route">> /\ edges = <<>> /\ renderRejected
 ReachDisconnected == Scenario = "disconnected" /\ phase = "published" /\ status = "no-path" /\ history = <<"no-path">>
 ReachConsecutive == Scenario = "consecutive" /\ phase = "published" /\ attempt = 1 /\ status = "paths" /\ history = <<"paths">> /\ edges = <<EdgeAB, EdgeBC>>
 ReachConsecutiveFinal == Scenario = "consecutive" /\ phase = "published" /\ attempt = 2 /\ status = "no-path" /\ history = <<"paths", "no-path">> /\ edges = <<>>
@@ -348,6 +396,8 @@ ReachRecovery == Scenario = "recovery" /\ phase = "published" /\ attempt = 2 /\ 
 ReachNoPathRecovery == Scenario = "no-path-recovery" /\ phase = "published" /\ attempt = 1 /\ status = "output-error" /\ history = <<"output-error">> /\ renderRejected /\ edges = <<>>
 ReachNoPathRecoveryFinal == Scenario = "no-path-recovery" /\ phase = "published" /\ attempt = 2 /\ status = "no-path" /\ history = <<"output-error", "no-path">> /\ edges = <<>>
 NotReachedHappy == ~ReachHappy
+NotReachedRouteMismatch == ~ReachRouteMismatch
+NotReachedUnverified == ~ReachUnverified
 NotReachedDisconnected == ~ReachDisconnected
 NotReachedConsecutiveFinal == ~ReachConsecutiveFinal
 NotReachedPartial == ~ReachPartial
