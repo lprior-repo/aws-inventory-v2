@@ -12,12 +12,13 @@ pub use decision::{
     NextAction, ObservationKey, ReasonCode, ResourceScope, STABLE_ID_BYTES, ScopeId,
     SnapshotEnvelope, StableId, observation_keys_match,
 };
+pub use decision::FindingDisposition;
 use decision::{
     Attribution, BasisGateDecision, COVERAGE_FRESH, COVERAGE_NO_COVERAGE, COVERAGE_PARTIAL,
     COVERAGE_STALE, COVERAGE_UNREADABLE, Merge, REASON_FIELD_ABSENT, REASON_NONE,
     REASON_PARTIAL_COVERAGE, REASON_RULE_VERSION_MISMATCH, REASON_SOURCE_UNREADABLE,
     REASON_STALE_WINDOW, REASON_SUPPRESSION_EXPIRED, amount_basis_code, basis_code_gate,
-    envelope_gate,
+    envelope_gate_for_disposition,
 };
 
 fn coverage_discriminant(coverage_class: CoverageClass) -> u8 {
@@ -239,6 +240,26 @@ impl Envelope {
         confidence_permille: u16,
         amount_basis: AmountBasis,
     ) -> Result<Self, FactError> {
+        Self::new_with_disposition(
+            context,
+            coverage_class,
+            reason_code,
+            observed_at_ms,
+            confidence_permille,
+            amount_basis,
+            FindingDisposition::Unspecified,
+        )
+    }
+
+    pub fn new_with_disposition(
+        context: EvidenceContext,
+        coverage_class: CoverageClass,
+        reason_code: ReasonCode,
+        observed_at_ms: u64,
+        confidence_permille: u16,
+        amount_basis: AmountBasis,
+        disposition: FindingDisposition,
+    ) -> Result<Self, FactError> {
         if i64::try_from(observed_at_ms).is_err() {
             return Err(FactError::InvalidObservationTime);
         }
@@ -246,11 +267,12 @@ impl Envelope {
         if amount_basis == AmountBasis::KnownZero && !decision::can_assess_context(&context) {
             return Err(FactError::UnverifiedKnownZero);
         }
-        match envelope_gate(
+        match envelope_gate_for_disposition(
             coverage_discriminant(coverage_class),
             reason_discriminant(reason_code),
             code,
             confidence_permille,
+            disposition,
         ) {
             decision::EnvelopeGateDecision::ConfidenceOutOfRange { value } => {
                 return Err(FactError::ConfidenceOutOfRange { value });
@@ -270,6 +292,7 @@ impl Envelope {
             observed_at_ms,
             confidence_permille,
             amount_basis,
+            disposition,
             context,
         }))
     }
@@ -418,13 +441,26 @@ impl FindingLog {
         &mut self,
         input: ObservationInput<'_>,
     ) -> Result<DedupOutcome, FactError> {
-        let result = Envelope::new(
+        self.record_observation_with_disposition(input, FindingDisposition::Unspecified)
+    }
+
+    #[cfg_attr(inventory_verus, verus_spec(result =>
+        requires decision::unique_finding_keys(old(self).entries@),
+        ensures decision::unique_finding_keys(final(self).entries@),
+    ))]
+    pub fn record_observation_with_disposition(
+        &mut self,
+        input: ObservationInput<'_>,
+        disposition: FindingDisposition,
+    ) -> Result<DedupOutcome, FactError> {
+        let result = Envelope::new_with_disposition(
             input.context,
             input.coverage_class,
             input.reason_code,
             input.observed_at_ms,
             input.confidence_permille,
             input.amount_basis,
+            disposition,
         )
         .and_then(|envelope| {
             Finding::new(

@@ -12,8 +12,8 @@ use super::{
 };
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, FindingLog,
-    MAX_LOG_ENTRIES, MAX_SUBJECT_KEY_BYTES, ObservationInput, ReasonCode,
+    AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, FindingDisposition,
+    FindingLog, MAX_LOG_ENTRIES, MAX_SUBJECT_KEY_BYTES, ObservationInput, ReasonCode,
 };
 #[cfg(not(inventory_verus))]
 use crate::evidence::view::AssessmentView;
@@ -26,13 +26,15 @@ use crate::report::csv::savings::{
 use crate::report::redaction::ShareSafeReport;
 
 /// Classify one object against one check. Kind and dependency scope gate
-/// first, then the check's own storage class and evidence decide.
+/// first, then the check's own storage class and evidence decide. The legacy
+/// scalar rates are deliberately not accepted as a price quote: they carry no
+/// offer, source, region, currency, unit, or effective-date authority.
 #[cfg(not(inventory_verus))]
 pub fn classify(
     check: CheckId,
     ev: ObjectEvidence,
     policy: Ws304Policy,
-    rates: Ws304Rates,
+    _rates: Ws304Rates,
 ) -> Classification {
     let (check_code, storage_class, rate, threshold, lookback) = match check {
         CheckId::ColdIaObjects => (
@@ -74,7 +76,10 @@ pub fn classify(
         stored_gib: ev.stored_gib,
         access_days: ev.last_accessed_days_ago,
         retrieval_cost_hundredths_month: ev.retrieval_cost_month,
-        rate_hundredths_per_gib_month: rate,
+        // A caller-supplied scalar is not a catalog-resolved price. Until this
+        // boundary receives a typed quote bound to source, offer, scope,
+        // currency, unit and effective date, the component is not assessable.
+        rate_hundredths_per_gib_month: None,
         threshold_hundredths_month: threshold,
         lookback_days: lookback,
         retention_locked: ev.retention_locked,
@@ -108,12 +113,59 @@ pub fn classify(
 }
 
 /// One evaluated item: subject, check ID and its isolated disposition.
+/// Why a potential price could not be used at the consumer boundary.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PricingUnavailableReason {
+    /// Caller-supplied scalar rates are not bound to an indexed offer, source,
+    /// region, currency, billing unit, or effective date.
+    NoAuthoritativeCatalogQuote,
+}
+
+/// Status of the price evidence associated with an evaluated item.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PricingEvidenceStatus {
+    NotRequired,
+    Unavailable(PricingUnavailableReason),
+}
+
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ws304Item {
     pub subject_id: i128,
     pub check: CheckId,
     pub classification: Classification,
+    pricing_evidence: PricingEvidenceStatus,
+}
+
+#[cfg(all(test, not(inventory_verus)))]
+impl Ws304Item {
+    pub(super) const fn test_item(
+        subject_id: i128,
+        check: CheckId,
+        classification: Classification,
+    ) -> Self {
+        Self {
+            subject_id,
+            check,
+            classification,
+            pricing_evidence: PricingEvidenceStatus::Unavailable(
+                PricingUnavailableReason::NoAuthoritativeCatalogQuote,
+            ),
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+impl Ws304Item {
+    pub const fn classification(self) -> Classification {
+        self.classification
+    }
+
+    pub const fn pricing_evidence(self) -> PricingEvidenceStatus {
+        self.pricing_evidence
+    }
 }
 
 /// Evaluate every object against both IDs, emitting at most one item per
@@ -158,11 +210,20 @@ pub fn evaluate_ws304(
                 continue;
             }
             seen.push(key);
-            items.push(Ws304Item {
-                subject_id: ev.subject_id,
-                check,
-                classification: classify(check, *ev, *policy, *rates),
-            });
+        let classification = classify(check, *ev, *policy, *rates);
+        items.push(Ws304Item {
+            subject_id: ev.subject_id,
+            check,
+            classification,
+            pricing_evidence: match classification {
+                Classification::NotAssessed(NotAssessedReason::MissingRate) => {
+                    PricingEvidenceStatus::Unavailable(
+                        PricingUnavailableReason::NoAuthoritativeCatalogQuote,
+                    )
+                }
+                _ => PricingEvidenceStatus::NotRequired,
+            },
+        });
         }
     }
     Ok(items)
@@ -206,6 +267,9 @@ pub fn publish_ws304_savings(items: &[Ws304Item]) -> SavingsPublication {
             .take(index)
             .any(|previous| previous.subject_id == item.subject_id && previous.check == item.check)
         {
+            continue;
+        }
+        if item.pricing_evidence != PricingEvidenceStatus::NotRequired {
             continue;
         }
         let monthly_savings = match item.classification {
@@ -343,7 +407,8 @@ pub fn record_ws304_findings(
     }
     for item in items {
         let subject_key = ws304_subject_key(item.subject_id)?;
-        let (coverage, reason, amount_basis) = ws304_envelope_parts(item.classification)?;
+        let (coverage, reason, amount_basis, disposition) =
+            ws304_envelope_parts(item.classification)?;
         let input = ObservationInput {
             rule_id: item.check.as_str().as_bytes(),
             rule_version: WS304_RULE_VERSION,
@@ -363,7 +428,8 @@ pub fn record_ws304_findings(
             },
             amount_basis,
         };
-        log.record_observation(input).map_err(intake_error)?;
+        log.record_observation_with_disposition(input, disposition)
+            .map_err(intake_error)?;
     }
     Ok(())
 }
@@ -374,13 +440,16 @@ pub(crate) const WS304_OBSERVED_AT_MS: u64 = 0;
 const WS304_CONFIDENCE_PERMILLE: u16 = 1000;
 
 /// Envelope parts for one classification: only a priced outcome receives
-/// fresh, reason-none, gross-basis evidence. Below-threshold and every other
-/// outcome carry absent-basis evidence with their non-priced disposition, so
-/// a component cost is never indistinguishable from a savings claim.
+/// typed priced, fresh, reason-none, gross-basis evidence. Below-threshold is
+/// fresh, reason-none and absent-basis with its actual disposition; every
+/// other outcome retains its existing unspecified evidence semantics.
 #[cfg(not(inventory_verus))]
 fn ws304_envelope_parts(
     classification: Classification,
-) -> Result<(CoverageClass, ReasonCode, AmountBasis), Ws304IntakeError> {
+) -> Result<
+    (CoverageClass, ReasonCode, AmountBasis, FindingDisposition),
+    Ws304IntakeError,
+> {
     let parts = match classification {
         Classification::Priced {
             monthly_savings, ..
@@ -388,11 +457,13 @@ fn ws304_envelope_parts(
             CoverageClass::Fresh,
             ReasonCode::None,
             ws304_gross_basis(monthly_savings)?,
+            FindingDisposition::Priced,
         ),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => (
             CoverageClass::Partial,
             ReasonCode::PartialCoverage,
             AmountBasis::Absent,
+            FindingDisposition::Unspecified,
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         | Classification::NotAssessed(NotAssessedReason::InvalidRate)
@@ -401,13 +472,19 @@ fn ws304_envelope_parts(
             CoverageClass::Unreadable,
             ReasonCode::SourceUnreadable,
             AmountBasis::Absent,
+            FindingDisposition::Unspecified,
         ),
-        Classification::BelowThreshold { .. }
-        | Classification::NotAssessed(_)
-        | Classification::NotEligible => (
+        Classification::BelowThreshold { .. } => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::Absent,
+            FindingDisposition::BelowThreshold,
+        ),
+        Classification::NotAssessed(_) | Classification::NotEligible => (
             CoverageClass::NoCoverage,
             ReasonCode::FieldAbsent,
             AmountBasis::Absent,
+            FindingDisposition::Unspecified,
         ),
     };
     Ok(parts)
@@ -506,7 +583,8 @@ where
             .ok_or(Ws304IntakeError::EvidenceAmountOutOfRange {
                 savings: monthly_savings,
             })?;
-        if finding.coverage_class() != CoverageClass::Fresh
+        if finding.finding().envelope().disposition() != FindingDisposition::Priced
+            || finding.coverage_class() != CoverageClass::Fresh
             || finding.finding().envelope().reason_code() != ReasonCode::None
             || finding.amount_basis()
                 != (AmountBasis::Gross {

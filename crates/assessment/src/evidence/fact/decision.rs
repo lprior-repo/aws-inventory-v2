@@ -213,6 +213,14 @@ pub enum AmountBasis {
 include!("decision/lookup.rs");
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FindingDisposition {
+    Unspecified,
+    Priced,
+    BelowThreshold,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(basis: int))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Evidence<C> {
@@ -222,6 +230,7 @@ pub struct Evidence<C> {
     pub(crate) confidence_permille: u16,
     #[cfg_attr(flux, flux::field(AmountBasis[basis]))]
     pub(crate) amount_basis: AmountBasis,
+    pub(crate) disposition: FindingDisposition,
     pub(crate) context: C,
 }
 
@@ -509,6 +518,59 @@ pub fn envelope_gate(
         return EnvelopeGateDecision::ConfidenceOutOfRange { value: confidence };
     }
     EnvelopeGateDecision::Accept
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(crate) fn envelope_gate_for_disposition(
+    coverage_code: u8,
+    reason_code: u8,
+    basis_code: u8,
+    confidence: u16,
+    disposition: FindingDisposition,
+) -> EnvelopeGateDecision {
+    match disposition {
+        FindingDisposition::BelowThreshold => {
+            below_threshold_envelope_gate(coverage_code, reason_code, basis_code, confidence)
+        }
+        FindingDisposition::Unspecified | FindingDisposition::Priced => {
+            envelope_gate(coverage_code, reason_code, basis_code, confidence)
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures match result {
+    EnvelopeGateDecision::ConfidenceOutOfRange { value: v } =>
+        confidence > MAX_CONFIDENCE_PERMILLE && v == confidence,
+    EnvelopeGateDecision::EnvelopeInconsistent { basis_code: b } =>
+        confidence <= MAX_CONFIDENCE_PERMILLE
+            && b == basis_code
+            && !(coverage_code == COVERAGE_FRESH
+                && reason_code == REASON_NONE
+                && basis_code == BASIS_ABSENT),
+    EnvelopeGateDecision::Accept =>
+        confidence <= MAX_CONFIDENCE_PERMILLE
+            && coverage_code == COVERAGE_FRESH
+            && reason_code == REASON_NONE
+            && basis_code == BASIS_ABSENT,
+}))]
+fn below_threshold_envelope_gate(
+    coverage_code: u8,
+    reason_code: u8,
+    basis_code: u8,
+    confidence: u16,
+) -> EnvelopeGateDecision {
+    if confidence > MAX_CONFIDENCE_PERMILLE {
+        return EnvelopeGateDecision::ConfidenceOutOfRange { value: confidence };
+    }
+    if coverage_code == COVERAGE_FRESH
+        && reason_code == REASON_NONE
+        && basis_code == BASIS_ABSENT
+    {
+        EnvelopeGateDecision::Accept
+    } else {
+        EnvelopeGateDecision::EnvelopeInconsistent { basis_code }
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

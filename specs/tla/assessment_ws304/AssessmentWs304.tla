@@ -108,6 +108,31 @@ NoResult ==
      savings |-> 0,
      input |-> Input("cold-ia", Object(0, "standard", 0, 0, 0), Rates(MissingRate, MissingRate))]
 
+Disposition(classification) ==
+    CASE classification = "priced" -> "priced"
+      [] classification = "below-threshold" -> "below-threshold"
+      [] OTHER -> "unspecified"
+
+EvidenceFor(classification) ==
+    [disposition |-> Disposition(classification),
+     coverage |-> IF classification \in {"priced", "below-threshold"}
+                  THEN "fresh" ELSE "unspecified",
+     reason |-> IF classification \in {"priced", "below-threshold"}
+                THEN "none" ELSE "unspecified",
+     basis |-> CASE classification = "priced" -> "gross"
+               [] classification = "below-threshold" -> "absent"
+               [] OTHER -> "unspecified"]
+
+NextActionFor(classification) ==
+    IF classification = "below-threshold" THEN "review-eligibility" ELSE "unspecified"
+
+PublicationFor(result) ==
+    IF Disposition(result.classification) = "priced"
+        /\ EvidenceFor(result.classification).basis = "gross"
+        /\ result.savings > 0
+    THEN <<result.savings>>
+    ELSE <<>>
+
 Calls ==
     CASE Scenario = "happy" -> <<IaInput, ArchiveInput>>
       [] Scenario = "failure" -> <<IaInput, NoRateIaInput, MissingObservationIaInput,
@@ -136,9 +161,7 @@ Evaluate ==
        IN /\ public_result' = result
           /\ consumer_result' = result
           /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>>
-                            ELSE <<>>
+          /\ publication' = PublicationFor(result)
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -245,6 +268,25 @@ NoUnverifiedPublication ==
     /\ (public_result.classification = "below-threshold" => publication = <<>>)
     /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+
+DispositionAwareEvidence ==
+    /\ \A input \in AllInputs :
+        LET result == Result(input)
+            evidence == EvidenceFor(result.classification)
+        IN /\ evidence.disposition = Disposition(result.classification)
+           /\ (result.classification = "below-threshold" =>
+                /\ evidence = [disposition |-> "below-threshold", coverage |-> "fresh",
+                               reason |-> "none", basis |-> "absent"]
+                /\ NextActionFor(result.classification) = "review-eligibility"
+                /\ PublicationFor(result) = <<>>)
+           /\ (result.classification = "priced" =>
+                /\ evidence.disposition = "priced"
+                /\ evidence.basis = "gross"
+                /\ PublicationFor(result) = <<result.savings>>)
+    /\ PublicationFor(Result(IaInput)) = <<100>>
+    /\ PublicationFor(Result(BelowIaInput)) = <<>>
+    /\ PublicationFor(Result(BoundaryIaInput)) = <<10>>
+    /\ publication = PublicationFor(public_result)
 
 HappyWitness ==
     /\ Scenario = "happy"

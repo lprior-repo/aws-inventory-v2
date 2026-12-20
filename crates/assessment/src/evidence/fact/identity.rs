@@ -240,7 +240,14 @@ macro_rules! envelope_accessors {
                 self.0.context
             }
 
+            pub fn disposition(&self) -> FindingDisposition {
+                self.0.disposition
+            }
+
             pub fn next_action(&self) -> NextAction {
+                if self.disposition() == FindingDisposition::BelowThreshold {
+                    return NextAction::ReviewEligibility;
+                }
                 if self.context().eligibility() != Eligibility::Eligible {
                     return NextAction::ReviewEligibility;
                 }
@@ -462,6 +469,7 @@ fn snapshots_match(left: &SnapshotEnvelope, right: &SnapshotEnvelope) -> bool {
     let (left, right) = (&left.0, &right.0);
     left.observed_at_ms == right.observed_at_ms
         && left.confidence_permille == right.confidence_permille
+        && left.disposition == right.disposition
         && coverage_rank(left.coverage_class) == coverage_rank(right.coverage_class)
         && same_reason(left.reason_code, right.reason_code)
         && bases_match(left.amount_basis, right.amount_basis)
