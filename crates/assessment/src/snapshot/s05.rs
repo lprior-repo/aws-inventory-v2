@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 
 #[path = "s05/decision.rs"]
 mod decision;
+mod native_census;
 mod records;
 mod resolution_status;
 pub(super) use records::validate_records;
@@ -285,7 +286,7 @@ impl<'a> EndpointEvidenceSet<'a> {
         self.entries.get(index).map(|entry| entry.observation)
     }
 
-    pub(crate) fn live_observations(&self) -> impl Iterator<Item = &'a Observation> + '_ {
+    pub(crate) fn live_observations(&self) -> impl Iterator<Item = &'a Observation> + Clone + '_ {
         self.entries
             .iter()
             .enumerate()
