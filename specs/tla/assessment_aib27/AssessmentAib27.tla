@@ -1,6 +1,12 @@
 ---- MODULE AssessmentAib27 ----
 EXTENDS Naturals, Sequences, FiniteSets
 
+CONSTANTS CurrentVersion, Versions, InitialVersion, InitialPhase, InitialHasPublished, PlannedShardCount, InitialLoaded
+Failures == {"missing", "checksum", "oversubscribed"}
+Status == {"ready", "reading", "complete", "incomplete", "rejected"}
+VARIABLES phase, version, recovered, selected, loaded, verified, cursor, ledger, failed, acceptedResult, emptyShard
+vars == <<phase, version, recovered, selected, loaded, verified, cursor, ledger, failed, acceptedResult, emptyShard>>
+
 Partitions == {"a", "b", "empty", "old"}
 StalePartitions == {"old"}
 OldVersion == 1
@@ -28,12 +34,6 @@ OversubscribedCandidates == {
 CandidateSets == {SufficientCandidates, InsufficientCandidates, EmptyCandidates, OversubscribedCandidates}
 CurrentShards(candidates, manifestVersion) == {shard \in candidates : shard.version = manifestVersion}
 SelectedPartitions(candidates, manifestVersion) == {shard.partition : shard \in CurrentShards(candidates, manifestVersion)}
-CONSTANTS CurrentVersion, Versions, InitialVersion, InitialPhase, InitialHasPublished, PlannedShardCount, InitialLoaded
-Failures == {"missing", "checksum", "oversubscribed"}
-Status == {"ready", "reading", "complete", "incomplete", "rejected"}
-VARIABLES phase, version, recovered, selected, loaded, verified, cursor, ledger, failed, acceptedResult, emptyShard
-vars == <<phase, version, recovered, selected, loaded, verified, cursor, ledger, failed, acceptedResult, emptyShard>>
-
 Init ==
     /\ phase = InitialPhase
     /\ version = InitialVersion
