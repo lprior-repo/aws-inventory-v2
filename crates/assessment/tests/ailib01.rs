@@ -797,7 +797,10 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
     let repeated_fixture = fixture.permuted(0xA11B_0102, true)?;
     let captured = repeated_fixture.capture().resources();
     assert_eq!(captured.len(), fixture.capture().resources().len() + 1);
-    let repeated_key = captured[captured.len() - 1].key();
+    let repeated_key = captured
+        .last()
+        .ok_or_else(|| std::io::Error::other("repeated capture has no resource"))?
+        .key();
     assert_eq!(captured.iter().filter(|row| row.key() == repeated_key).count(), 2);
     let repeated = repeated_fixture.project(Subject::Instances)?.into_parts();
     assert_coverage_flags(&repeated.1, None, None, true);
