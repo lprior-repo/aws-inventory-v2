@@ -2,6 +2,7 @@
 #![deny(unused_must_use)]
 
 mod catalog;
+mod asof_sql_command;
 mod cli;
 mod command_output;
 use command_output::{CommandOutput, execute, output};
@@ -39,6 +40,9 @@ fn main() -> ExitCode {
 
 fn dispatch(command: Command) -> Result<CommandOutput> {
     match command {
+        Command::Sql(options) if asof_sql_command::requested(&options) => {
+            execute(async move { asof_sql_command::execute(options).await.map(CommandOutput::Text) })
+        }
         Command::Sql(options) => {
             execute(async move { sql_command::execute(options).await.map(CommandOutput::Text) })
         }
