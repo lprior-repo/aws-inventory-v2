@@ -22,6 +22,8 @@ use parquet::file::writer::SerializedFileWriter;
 use parquet::schema::parser::parse_message_type;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::cell::Cell;
+use std::convert::Infallible;
 use std::error::Error;
 use std::fs;
 use std::io;
@@ -1377,6 +1379,204 @@ fn superseded_manifest_partition_is_not_opened_or_counted() -> TestResult<()> {
         io::Error::new(io::ErrorKind::InvalidData, "current shard was not loaded")
     })?;
     assert_eq!(selected.partition(), "current");
+    Ok(())
+}
+
+#[test]
+fn mixed_current_and_old_shards_publish_only_the_current_partitions() -> TestResult<()> {
+    let root = tempfile::tempdir()?;
+    let (first_digest, first_bytes) =
+        write_shard(root.path(), "current-a.parquet", "1.2500000000")?;
+    let (second_digest, second_bytes) =
+        write_shard(root.path(), "current-b.parquet", "2.7500000000")?;
+    let shards = [
+        manifest_shard(
+            "current-a",
+            "current-a.parquet",
+            &first_digest,
+            first_bytes,
+            2,
+        ),
+        manifest_shard(
+            "current-b",
+            "current-b.parquet",
+            &second_digest,
+            second_bytes,
+            2,
+        ),
+        manifest_shard("stale", "absent-stale.parquet", &"0".repeat(64), 1, 1),
+    ];
+    fs::write(
+        root.path().join("manifest.json"),
+        format!(
+            "{{\"format_version\":1,\"billing_period\":\"2026-01\",\"current_version\":2,\"expected_shards\":2,\"shards\":[{}]}}",
+            shards.join(",")
+        ),
+    )?;
+    let period = BillingPeriod::parse("2026-01")?;
+    let (result, consumed) = read_cur2_from_local_manifest_with(
+        root.path(),
+        Path::new("manifest.json"),
+        &period,
+        &ReadBounds::standard(),
+        |_, _| Ok::<(), Infallible>(()),
+    )?;
+    if result.coverage() != Cur2Coverage::CompleteProvisional {
+        return Err(Box::new(io::Error::other(
+            "mixed shards must produce complete provisional coverage",
+        )));
+    }
+    if result.loaded_shards().len() != 2 {
+        return Err(Box::new(io::Error::other(
+            "mixed shards must load exactly the two current shards",
+        )));
+    }
+    let loaded = result.loaded_shards().first().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "first current shard was not loaded",
+        )
+    })?;
+    if loaded.partition() != "current-a" {
+        return Err(Box::new(io::Error::other(
+            "first loaded shard must be the current-a partition",
+        )));
+    }
+    let loaded = result.loaded_shards().get(1).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "second current shard was not loaded",
+        )
+    })?;
+    if loaded.partition() != "current-b" {
+        return Err(Box::new(io::Error::other(
+            "second loaded shard must be the current-b partition",
+        )));
+    }
+    if result.ledger().map(|ledger| ledger.file_count()) != Some(2) {
+        return Err(Box::new(io::Error::other(
+            "published ledger must count exactly two shard files",
+        )));
+    }
+    if result.cost_evidence().is_none() {
+        return Err(Box::new(io::Error::other(
+            "complete coverage must publish cost evidence",
+        )));
+    }
+    if consumed != Some(Ok(())) {
+        return Err(Box::new(io::Error::other(
+            "complete coverage must invoke the ledger consumer",
+        )));
+    }
+    Ok(())
+}
+
+#[test]
+fn stale_shard_does_not_fill_current_coverage_after_current_shard_loads() -> TestResult<()> {
+    let root = tempfile::tempdir()?;
+    let (digest, bytes) = write_shard(root.path(), "current.parquet", "3.0000000000")?;
+    let shards = [
+        manifest_shard("current", "current.parquet", &digest, bytes, 2),
+        manifest_shard("stale", "absent-stale.parquet", &"0".repeat(64), 1, 1),
+    ];
+    fs::write(
+        root.path().join("manifest.json"),
+        format!(
+            "{{\"format_version\":1,\"billing_period\":\"2026-01\",\"current_version\":2,\"expected_shards\":2,\"shards\":[{}]}}",
+            shards.join(",")
+        ),
+    )?;
+    let period = BillingPeriod::parse("2026-01")?;
+    let callback_called = Cell::new(false);
+    let (result, consumed) = read_cur2_from_local_manifest_with(
+        root.path(),
+        Path::new("manifest.json"),
+        &period,
+        &ReadBounds::standard(),
+        |_, _| {
+            callback_called.set(true);
+            Ok::<(), Infallible>(())
+        },
+    )?;
+    if result.coverage() != Cur2Coverage::IncompleteMissingShard {
+        return Err(Box::new(io::Error::other(
+            "one loaded current shard with one stale shard must stay incomplete",
+        )));
+    }
+    if result.loaded_shards().len() != 1 {
+        return Err(Box::new(io::Error::other(
+            "incomplete coverage must load exactly the one current shard",
+        )));
+    }
+    let loaded = result.loaded_shards().first().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::InvalidData, "current shard was not loaded")
+    })?;
+    if loaded.partition() != "current" {
+        return Err(Box::new(io::Error::other(
+            "the loaded shard must be the current partition",
+        )));
+    }
+    if result.ledger().is_some() {
+        return Err(Box::new(io::Error::other(
+            "incomplete coverage must not publish a ledger",
+        )));
+    }
+    if result.cost_evidence().is_some() {
+        return Err(Box::new(io::Error::other(
+            "incomplete coverage must not publish cost evidence",
+        )));
+    }
+    if consumed.is_some() {
+        return Err(Box::new(io::Error::other(
+            "incomplete coverage must not invoke the ledger consumer",
+        )));
+    }
+    if callback_called.get() {
+        return Err(Box::new(io::Error::other(
+            "incomplete coverage must not reach the ledger consumer callback",
+        )));
+    }
+    Ok(())
+}
+
+#[test]
+fn more_current_partitions_than_declared_coverage_are_rejected_before_shard_access()
+-> TestResult<()> {
+    let root = tempfile::tempdir()?;
+    let period = BillingPeriod::parse("2026-01")?;
+    let shards = [
+        manifest_shard("one", "absent-one.parquet", &"0".repeat(64), 1, 2),
+        manifest_shard("two", "absent-two.parquet", &"1".repeat(64), 1, 2),
+        manifest_shard("three", "absent-three.parquet", &"2".repeat(64), 1, 2),
+    ];
+    fs::write(
+        root.path().join("manifest.json"),
+        format!(
+            "{{\"format_version\":1,\"billing_period\":\"2026-01\",\"current_version\":2,\"expected_shards\":2,\"shards\":[{}]}}",
+            shards.join(",")
+        ),
+    )?;
+    let callback_called = Cell::new(false);
+    let result = read_cur2_from_local_manifest_with(
+        root.path(),
+        Path::new("manifest.json"),
+        &period,
+        &ReadBounds::standard(),
+        |_, _| {
+            callback_called.set(true);
+            Ok::<(), Infallible>(())
+        },
+    );
+    if !matches!(result, Err(ReadPlanError::InvalidPartitions)) {
+        return Err(Box::new(io::Error::other(
+            "oversubscribed coverage must be rejected with InvalidPartitions",
+        )));
+    }
+    if callback_called.get() {
+        return Err(Box::new(io::Error::other(
+            "oversubscribed coverage must be rejected before shard access",
+        )));
+    }
     Ok(())
 }
 
