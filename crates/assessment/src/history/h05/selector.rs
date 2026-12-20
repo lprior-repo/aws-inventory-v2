@@ -66,6 +66,7 @@ verus! {
 
 }
 
+#[cfg_attr(flux, flux::sig(fn(snapshots: &[(u64, i64, usize)], file_count: usize, as_of_timestamp: i64, retention_start_timestamp: i64) -> Option<usize>))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     selection_is_maximum(
@@ -133,6 +134,7 @@ pub(super) fn select_as_of_snapshot(
     selected
 }
 
+#[cfg_attr(flux, flux::sig(fn(snapshots: &[(u64, i64, usize)], selected: Option<usize>) -> Option<(u64, i64, usize)>))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(record => ensures
     selected_record_matches(snapshots@, selected, record),))]
@@ -140,11 +142,7 @@ pub(super) fn selected_snapshot_record(
     snapshots: &[(u64, i64, usize)],
     selected: Option<usize>,
 ) -> Option<(u64, i64, usize)> {
-    match selected {
-        Some(index) => match snapshots.get(index) {
-            Some(record) => Some((record.0, record.1, record.2)),
-            None => None,
-        },
-        None => None,
-    }
+    let index = selected?;
+    let record = snapshots.get(index)?;
+    Some((record.0, record.1, record.2))
 }

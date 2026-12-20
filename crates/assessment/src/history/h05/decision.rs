@@ -80,6 +80,7 @@ verus! {
 
 }
 
+#[cfg_attr(flux, flux::sig(fn(record: &(u64, i64, usize)) -> (u64, i64)))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(metadata => ensures
     metadata == metadata_entry_spec(*record),))]
@@ -143,6 +144,7 @@ pub(super) fn digest_matches(expected: &[u8; 32], observed: &[u8; 32]) -> bool {
     true
 }
 
+#[cfg_attr(flux, flux::sig(fn(expected: &[u8; 32], observed: &[u8; 32], indexed_timestamp: i64, observed_timestamp: i64) -> bool))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures
     matches == indexed_payload_matches_spec(
@@ -157,6 +159,7 @@ pub(super) fn indexed_payload_matches(
     digest_matches(expected, observed) && indexed_timestamp == observed_timestamp
 }
 
+#[cfg_attr(flux, flux::sig(fn(snapshots: &[(u64, i64, usize)], id: u64) -> Option<(u64, i64, usize)>))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     snapshot_record_lookup_result(
@@ -167,10 +170,8 @@ pub(super) fn find_snapshot_record(
     id: u64,
 ) -> Option<(u64, i64, usize)> {
     let index = find_snapshot_id(snapshots, id)?;
-    match snapshots.get(index) {
-        Some(record) => Some((record.0, record.1, record.2)),
-        None => None,
-    }
+    let record = snapshots.get(index)?;
+    Some((record.0, record.1, record.2))
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -212,6 +213,7 @@ pub(super) fn find_snapshot_id(snapshots: &[(u64, i64, usize)], id: u64) -> Opti
     None
 }
 
+#[cfg_attr(flux, flux::sig(fn(candidate_timestamp: i64, candidate_id: u64, current_timestamp: i64, current_id: u64, current_present: bool, as_of_timestamp: i64, retention_start_timestamp: i64) -> bool[candidate_timestamp >= retention_start_timestamp && candidate_timestamp <= as_of_timestamp && (!current_present || candidate_timestamp > current_timestamp || (candidate_timestamp == current_timestamp && candidate_id > current_id))]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(preferred => ensures
     preferred == as_of_candidate_preferred_spec(
