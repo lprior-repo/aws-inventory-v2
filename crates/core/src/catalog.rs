@@ -122,6 +122,20 @@ impl<'a> Catalog<'a> {
         views::field_name(self.field_names, self.field_offsets, id)
     }
 
+    pub fn field_id(self, name: &str) -> Result<Option<FieldId>, CatalogError> {
+        for index in 0..self.field_offsets.len() / 8 {
+            let value = u32::try_from(index)
+                .map_err(|_| CatalogError::Overflow)?
+                .checked_add(1)
+                .ok_or(CatalogError::Overflow)?;
+            let id = FieldId::new(value)?;
+            if self.field_name(id)? == name {
+                return Ok(Some(id));
+            }
+        }
+        Ok(None)
+    }
+
     /// Identifies the complete field-ID mapping, independently of selected services and plans.
     pub fn field_registry_digest(self) -> [u8; 32] {
         let mut hash = blake3::Hasher::new_derive_key("aws-inventory catalog field registry v1");
