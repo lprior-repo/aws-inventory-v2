@@ -164,7 +164,9 @@ impl<'a> OwnershipView<'a> {
             let Some(OwnershipEvidence::Resolved { owner, source, .. }) = row else {
                 continue;
             };
-            if !is_positive_source(*source) {
+            if decision::resource_group_membership(true, is_positive_source(*source))
+                != decision::GroupMembership::OwnerGroup
+            {
                 continue;
             }
             let index = owner_group_index(&owner_groups, owner)?;
@@ -252,8 +254,8 @@ impl<'a> OwnershipPublication<'a> {
         ownership_evidence: &'a [OwnershipEvidence<'a>],
     ) -> Result<(), OwnershipError> {
         self.view = None;
-        self.view = Some(OwnershipView::from_snapshot(input, ownership_evidence)?);
-        Ok(())
+        let replacement = OwnershipView::from_snapshot(input, ownership_evidence);
+        decision::replace_publication(&mut self.view, replacement)
     }
 
     pub fn get(&self) -> Option<&OwnershipView<'a>> {
@@ -362,8 +364,8 @@ fn is_unknown_resource_evidence(row: Option<&OwnershipEvidence<'_>>) -> bool {
     match row {
         None | Some(OwnershipEvidence::Unresolved { .. }) => true,
         Some(OwnershipEvidence::Resolved { source, .. }) => {
-            decision::resource_owner_status(true, is_positive_source(*source))
-                == OwnershipStatus::Unknown
+            decision::resource_group_membership(true, is_positive_source(*source))
+                == decision::GroupMembership::UnresolvedGroup
         }
         Some(OwnershipEvidence::Owner { .. }) => false,
     }
