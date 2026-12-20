@@ -237,7 +237,7 @@ fn different_owner_for_same_resource_is_rejected_and_valid_recovery_publishes()
     if recovered_group.owner() != &different_owner {
         return Err("recovery did not publish the different owner".into());
     }
-    if recovered_group.resources() != &[resource] {
+    if recovered_group.resources() != [resource] {
         return Err("recovery published incorrect resource grouping".into());
     }
     if !recovered.unresolved().resources().is_empty() {
