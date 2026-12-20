@@ -3,9 +3,20 @@ use super::{
     BedrockSpendReport, BedrockSpendSource, BedrockSpendTotal, MAX_BEDROCK_MODEL_ID_BYTES,
 };
 use crate::finance::cur2_adapter::{Cur2Line, MAX_CUR2_ROWS};
+use crate::prices::p01::{DecimalScaled, Money, PriceError};
 use core::cmp::Ordering;
 
-#[derive(Clone, Copy)]
+#[cfg(inventory_verus)]
+#[path = "decision/proofs.rs"]
+mod proofs;
+#[cfg(inventory_verus)]
+use proofs::{
+    contributions_sorted_by_keys, equal_keys_are_contiguous, sorted_contributions_are_contiguous,
+    sorted_runs_are_contiguous, sources_credit_usage_zero, sources_match_fold_lines,
+    total_reconciles_checked_fold, total_reconciles_sources,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct Contribution<'row, 'data, 'model> {
     key: BedrockSpendKey<'data, 'model>,
     source: BedrockSpendSource<'data>,
@@ -26,18 +37,24 @@ fn is_bedrock_service(service: &str) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(kind: &str) -> bool[
     kind@ == "Usage"@ || kind@ == "DiscountedUsage"@ || kind@ == "SavingsPlanCoveredUsage"@
+        || kind@ == "Credit"@
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (kind@ == "Usage"@ || kind@ == "DiscountedUsage"@ || kind@ == "SavingsPlanCoveredUsage"@),
+    result == (kind@ == "Usage"@ || kind@ == "DiscountedUsage"@ || kind@ == "SavingsPlanCoveredUsage"@
+        || kind@ == "Credit"@),
 ))]
-fn is_usage_charge(kind: &str) -> bool {
-    kind == "Usage" || kind == "DiscountedUsage" || kind == "SavingsPlanCoveredUsage"
+fn is_spend_charge(kind: &str) -> bool {
+    kind == "Usage"
+        || kind == "DiscountedUsage"
+        || kind == "SavingsPlanCoveredUsage"
+        || kind == "Credit"
 }
 
 #[cfg(inventory_verus)]
 verus! {
-    pub(super) closed spec fn is_usage_charge_spec(kind: &str) -> bool {
+    pub(super) closed spec fn is_spend_charge_spec(kind: &str) -> bool {
         kind@ == "Usage"@ || kind@ == "DiscountedUsage"@ || kind@ == "SavingsPlanCoveredUsage"@
+            || kind@ == "Credit"@
     }
 
     pub(super) closed spec fn is_bedrock_service_spec(service: &str) -> bool {
@@ -140,13 +157,13 @@ verus! {
             || is_bedrock_region_prefixed_metric_spec(usage, "ProvisionedModelUnits")
     }
 
-    pub(super) closed spec fn is_bedrock_usage_charge_spec(line: Cur2Line<'_>) -> bool {
+    pub(super) closed spec fn is_bedrock_spend_charge_spec(line: Cur2Line<'_>) -> bool {
         is_bedrock_service_spec(line.normalized().service_projection())
-            && is_usage_charge_spec(line.line_item_type())
+            && is_spend_charge_spec(line.line_item_type())
     }
 
     pub(super) closed spec fn is_bedrock_spend_candidate_spec(line: Cur2Line<'_>) -> bool {
-        is_bedrock_usage_charge_spec(line)
+        is_bedrock_spend_charge_spec(line)
             && !is_bedrock_non_inference_metric_spec(line.normalized().usage_projection())
     }
 
@@ -372,30 +389,30 @@ fn is_bedrock_non_inference_metric(usage: &str) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(line: &Cur2Line) -> bool[
-    is_bedrock_service(line.normalized().service()) && is_usage_charge(line.line_item_type())
+    is_bedrock_service(line.normalized().service()) && is_spend_charge(line.line_item_type())
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == is_bedrock_usage_charge_spec(*line),
+    result == is_bedrock_spend_charge_spec(*line),
 ))]
-fn is_bedrock_usage_charge(line: &Cur2Line<'_>) -> bool {
-    is_bedrock_service(line.normalized().service()) && is_usage_charge(line.line_item_type())
+fn is_bedrock_spend_charge(line: &Cur2Line<'_>) -> bool {
+    is_bedrock_service(line.normalized().service()) && is_spend_charge(line.line_item_type())
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(line: &Cur2Line) -> bool[
-    is_bedrock_usage_charge(line)
+    is_bedrock_spend_charge(line)
         && !is_bedrock_non_inference_metric(line.normalized().usage())
 ]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == is_bedrock_spend_candidate_spec(*line),
 ))]
 fn is_bedrock_spend_candidate(line: &Cur2Line<'_>) -> bool {
-    is_bedrock_usage_charge(line) && !is_bedrock_non_inference_metric(line.normalized().usage())
+    is_bedrock_spend_charge(line) && !is_bedrock_non_inference_metric(line.normalized().usage())
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(line: &Cur2Line) -> bool[
-    is_bedrock_service(line.normalized().service()) && is_usage_charge(line.line_item_type())
+    is_bedrock_service(line.normalized().service()) && is_spend_charge(line.line_item_type())
         && is_bedrock_inference_usage_region_matches(
             line.normalized().usage(), line.normalized().region(),
         )
@@ -452,7 +469,7 @@ fn valid_model_id_characters(model_id: &str) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.is_some() ==> valid_model_id(result.unwrap()),
 ))]
-pub(super) fn observed_model_id<'a>(line: &Cur2Line<'a>) -> Option<&'a str> {
+fn resource_model_id<'a>(line: &Cur2Line<'a>) -> Option<&'a str> {
     let resource_id = line.resource_id()?;
     let model_id = if let Some(arn) = resource_id.strip_prefix("arn:") {
         let mut fields = arn.splitn(5, ':');
@@ -478,28 +495,31 @@ pub(super) fn observed_model_id<'a>(line: &Cur2Line<'a>) -> Option<&'a str> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(model_id: Option<&str>) -> BedrockModel[
-    if model_id.is_some() { 1 } else { 0 }
-]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == match model_id {
-        Some(value) => BedrockModel::Known(value),
-        None => BedrockModel::Unknown,
-    },
+    result.is_some() ==> valid_model_id(result.unwrap()),
 ))]
-fn resolve_model_id<'model>(model_id: Option<&'model str>) -> BedrockModel<'model> {
-    match model_id {
-        Some(model_id) => BedrockModel::Known(model_id),
-        None => BedrockModel::Unknown,
-    }
+pub(super) fn observed_model_id<'a>(line: &Cur2Line<'a>) -> Option<&'a str> {
+    let model_id = super::core::select_model(line.bedrock_model(), resource_model_id(line))?;
+    (valid_model_id(model_id) && valid_model_id_characters(model_id)).then_some(model_id)
 }
 
 #[cfg(inventory_verus)]
 verus! {
+    pub(super) closed spec fn report_contains_known_model<'data, 'model>(
+        report: &BedrockSpendReport<'data, 'model>,
+    ) -> bool {
+        exists |index: int|
+            0 <= index < report.totals@.len()
+                && match report.totals@[index].key.model {
+                    BedrockModel::Known(_) => true,
+                    BedrockModel::Unknown => false,
+                }
+    }
+
     pub(super) closed spec fn report_contains_unknown_model<'data, 'model>(
         report: &BedrockSpendReport<'data, 'model>,
     ) -> bool {
-        exists|index: int|
+        exists |index: int|
             0 <= index < report.totals@.len()
                 && report.totals@[index].key.model == BedrockModel::Unknown
     }
@@ -510,10 +530,15 @@ verus! {
         outcome.complete
     }
 
-    pub(super) closed spec fn contains_unknown_model<'data, 'model>(
-        outcome: &BedrockSpendOutcome<'data, 'model>,
+    pub(super) closed spec fn has_known_model_evidence<'row, 'data, 'model>(
+        lines: Seq<Cur2Line<'data>>,
+        evidence: Seq<Option<BedrockModelEvidence<'row, 'data, 'model>>>,
     ) -> bool {
-        report_contains_unknown_model(&outcome.report)
+        lines.len() == evidence.len()
+            && exists |index: int|
+                0 <= index < lines.len()
+                    && is_bedrock_spend_candidate_spec(lines[index])
+                    && evidence[index].is_some()
     }
 
     pub(super) closed spec fn has_missing_model_evidence<'row, 'data, 'model>(
@@ -521,7 +546,7 @@ verus! {
         evidence: Seq<Option<BedrockModelEvidence<'row, 'data, 'model>>>,
     ) -> bool {
         lines.len() == evidence.len()
-            && exists|index: int|
+            && exists |index: int|
                 0 <= index < lines.len()
                     && is_bedrock_spend_candidate_spec(lines[index])
                     && evidence[index].is_none()
@@ -534,6 +559,15 @@ verus! {
         == !has_missing_model_evidence(lines@, model_evidence@),
     result.is_ok() && has_missing_model_evidence(lines@, model_evidence@)
         ==> report_contains_unknown_model(&result->Ok_0.report),
+    result.is_ok() && has_known_model_evidence(lines@, model_evidence@)
+        ==> report_contains_known_model(&result->Ok_0.report),
+    result.is_ok() ==> forall |total_index: int|
+        0 <= total_index < result->Ok_0.report.totals@.len()
+            ==> #[trigger] total_reconciles_sources(&result->Ok_0.report.totals@[total_index]),
+    result.is_ok() ==> forall |total_index: int|
+        0 <= total_index < result->Ok_0.report.totals@.len()
+            ==> result->Ok_0.report.totals@[total_index].key().model().is_unknown()
+                == !result->Ok_0.report.totals@[total_index].usage_model_known(),
 ))]
 pub(super) fn aggregate<'row, 'data, 'model>(
     lines: &'row [Cur2Line<'data>],
@@ -553,24 +587,29 @@ pub(super) fn aggregate<'row, 'data, 'model>(
     contributions
         .try_reserve_exact(lines.len())
         .map_err(|_| BedrockSpendError::AllocationFailure)?;
-    for (index, line) in lines.iter().enumerate() {
+    let mut complete = true;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant forall |index: int| 0 <= index < contributions@.len()
+            ==> contributions@[index].source.line_item_type() != "Credit"
+                || contributions@[index].source.usage_amount().units() == 0,
+    ))]
+    for (line_index, line) in lines.iter().enumerate() {
         let evidence =
             model_evidence
-                .get(index)
+                .get(line_index)
                 .copied()
                 .ok_or(BedrockSpendError::EvidenceCountMismatch {
                     lines: lines.len(),
                     evidence: model_evidence.len(),
                 })?;
-        if !is_bedrock_spend_candidate(line) {
-            if evidence.is_some() {
-                return Err(BedrockSpendError::EvidenceScopeMismatch {
-                    row_number: line.row_number(),
-                });
-            }
-            continue;
-        }
+        let observed_model = evidence.map(|entry| entry.model_id);
+        let model_class = super::core::classify_model(
+            observed_model,
+            evidence.is_some(),
+            is_bedrock_spend_candidate(line),
+        );
         if let Some(evidence) = evidence
+            && is_bedrock_spend_candidate(line)
             && (!is_bedrock_inference_usage(line)
                 || !core::ptr::eq(evidence.line, line)
                 || observed_model_id(line) != Some(evidence.model_id))
@@ -579,7 +618,26 @@ pub(super) fn aggregate<'row, 'data, 'model>(
                 row_number: line.row_number(),
             });
         }
-        let model = resolve_model_id(evidence.map(|entry| entry.model_id));
+        let model = match model_class {
+            super::core::ModelClass::Known(model_id) => BedrockModel::Known(model_id),
+            super::core::ModelClass::Unknown => BedrockModel::Unknown,
+            super::core::ModelClass::InvalidModelId => {
+                return Err(BedrockSpendError::InvalidModelId {
+                    row_number: line.row_number(),
+                });
+            }
+            super::core::ModelClass::Excluded => {
+                if evidence.is_some() {
+                    return Err(BedrockSpendError::EvidenceScopeMismatch {
+                        row_number: line.row_number(),
+                    });
+                }
+                continue;
+            }
+        };
+        if evidence.is_none() {
+            complete = false;
+        }
         contributions.push(Contribution {
             key: BedrockSpendKey {
                 model,
@@ -592,53 +650,312 @@ pub(super) fn aggregate<'row, 'data, 'model>(
             },
             source: BedrockSpendSource {
                 row_number: line.row_number(),
+                line_item_type: line.line_item_type(),
                 usage: line.normalized().usage(),
-                usage_amount: line.usage_amount(),
+                usage_amount: if line.line_item_type() == "Credit" {
+                    DecimalScaled::from_scaled(0)
+                } else {
+                    line.usage_amount()
+                },
                 amount: line.amount(),
             },
             evidence,
         });
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(DecimalScaled::units);
+            let last = contributions@.len() - 1;
+            assert(contributions@[last].source.line_item_type() == "Credit"
+                ==> contributions@[last].source.usage_amount().units() == 0);
+            assert forall |source_index: int| 0 <= source_index < contributions@.len()
+                implies contributions@[source_index].source.line_item_type() != "Credit"
+                    || contributions@[source_index].source.usage_amount().units() == 0 by {
+                if source_index < last {
+                    assert(contributions@[source_index].source.line_item_type() != "Credit"
+                        || contributions@[source_index].source.usage_amount().units() == 0);
+                } else {
+                    assert(source_index == last);
+                }
+            }
+        }
     }
 
     contributions.sort_unstable_by(compare_contributions);
+    #[cfg(inventory_verus)]
+    proof! {
+        // std's sort orders by the comparator; row_number and amounts only break key ties.
+        assert forall |left: int, right: int| 0 <= left < right < contributions@.len()
+            implies #[trigger] compare_keys(&contributions@[left].key, &contributions@[right].key)
+                != Ordering::Greater by {
+            if compare_keys(&contributions@[left].key, &contributions@[right].key)
+                == Ordering::Greater
+            {
+                assert(compare_contributions(
+                    &contributions@[left],
+                    &contributions@[right],
+                ) == Ordering::Greater);
+            }
+        }
+        assert(contributions_sorted_by_keys(contributions@));
+        sorted_contributions_are_contiguous(contributions@);
+    }
+    let mut fold_lines = Vec::new();
+    fold_lines
+        .try_reserve_exact(contributions.len())
+        .map_err(|_| BedrockSpendError::AllocationFailure)?;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant forall |line_index: int| 0 <= line_index < fold_lines@.len()
+            ==> !fold_lines@[line_index].is_credit || fold_lines@[line_index].usage_units == 0,
+    ))]
+    for entry in contributions.iter() {
+        let is_credit = entry.source.line_item_type() == "Credit";
+        fold_lines.push(super::core::SpendFoldLine {
+            model_known: matches!(entry.key.model, BedrockModel::Known(_)),
+            row_number: entry.source.row_number(),
+            usage_units: if is_credit { 0 } else { entry.source.usage_amount().scaled_units() },
+            spend_units: entry.source.amount().scaled_units(),
+            currency: entry.source.amount().currency().code(),
+            is_credit,
+        });
+        #[cfg(inventory_verus)]
+        proof! {
+            let last = fold_lines@.len() - 1;
+            assert(!fold_lines@[last].is_credit || fold_lines@[last].usage_units == 0);
+            assert forall |line_index: int| 0 <= line_index < fold_lines@.len()
+                implies !fold_lines@[line_index].is_credit || fold_lines@[line_index].usage_units == 0 by {
+                if line_index < last {
+                    assert(!fold_lines@[line_index].is_credit || fold_lines@[line_index].usage_units == 0);
+                } else {
+                    assert(line_index == last);
+                }
+            }
+        }
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(Money::denomination);
+        assert(fold_lines@ =~= contributions@.map_values(|entry: &Contribution| super::core::SpendFoldLine {
+            model_known: matches!(entry.key.model, BedrockModel::Known(_)),
+            row_number: entry.source.row_number(),
+            usage_units: if entry.source.line_item_type() == "Credit" {
+                0
+            } else {
+                entry.source.usage_amount().scaled_units()
+            },
+            spend_units: entry.source.amount().scaled_units(),
+            currency: entry.source.amount().currency().code(),
+            is_credit: entry.source.line_item_type() == "Credit",
+        }));
+    }
+
     let mut totals = Vec::new();
     totals
         .try_reserve_exact(contributions.len())
         .map_err(|_| BedrockSpendError::AllocationFailure)?;
-    let mut index = 0;
+    let mut index = 0usize;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant index <= contributions.len(),
+        invariant index == 0 || index == contributions.len()
+            || contributions@[index as int - 1].key != contributions@[index as int].key,
+        invariant forall |total_index: int| 0 <= total_index < totals@.len()
+            ==> total_reconciles_sources(&totals@[total_index]),
         decreases contributions.len() - index,
     ))]
     while index < contributions.len() {
         let Some(first) = contributions.get(index).copied() else {
             break;
         };
-        let mut spend = first.source.amount();
+        let mut next = index + 1;
+        #[cfg_attr(inventory_verus, verus_spec(
+            invariant index < next <= contributions.len(),
+            invariant forall |group_index: int| index <= group_index < next
+                ==> contributions@[group_index].key == first.key,
+            decreases contributions.len() - next,
+        ))]
+        while next < contributions.len() && contributions[next].key == first.key {
+            next += 1;
+        }
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(next == contributions.len()
+                || contributions@[next as int].key != first.key);
+            sorted_runs_are_contiguous(contributions@, index as int, next as int);
+            assert(equal_keys_are_contiguous(contributions@, index as int, next as int));
+            assert forall |outside: int| 0 <= outside < contributions@.len()
+                && !(index as int <= outside < next as int)
+                implies contributions@[outside].key != first.key by {}
+        }
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(Money::units);
+            reveal(DecimalScaled::units);
+            let group = fold_lines@.subrange(index as int, next as int);
+            assert(group.len() > 0);
+            assert(super::core::fold_models_agree(group)) by {
+                assert forall |group_index: int| 0 <= group_index < group.len()
+                    implies group[group_index].model_known == group[0].model_known by {
+                    let contribution_index = index as int + group_index;
+                    assert(index as int <= contribution_index < next as int);
+                    assert(contributions@[contribution_index].key == first.key);
+                    assert(fold_lines@[contribution_index].model_known
+                        == matches!(contributions@[contribution_index].key.model, BedrockModel::Known(_)));
+                    assert(group[group_index] == fold_lines@[contribution_index]);
+                    assert(group[0] == fold_lines@[index as int]);
+                    assert(fold_lines@[contribution_index].model_known
+                        == fold_lines@[index as int].model_known);
+                }
+            }
+            assert(super::core::fold_credit_usage_zero(group)) by {
+                assert forall |group_index: int| 0 <= group_index < group.len()
+                    implies !group[group_index].is_credit || group[group_index].usage_units == 0 by {
+                    let contribution_index = index as int + group_index;
+                    assert(group[group_index] == fold_lines@[contribution_index]);
+                    assert(!fold_lines@[contribution_index].is_credit
+                        || fold_lines@[contribution_index].usage_units == 0);
+                }
+            }
+            // Group is the contiguous equal-key run: fold_spend_group's window covers
+            // exactly the sources that share first.key, so the published total for
+            // first.key aggregates every contribution with that key and no others.
+            assert forall |source_index: int| 0 <= source_index < group.len()
+                implies group[source_index] == fold_lines@[index as int + source_index] by {
+                assert(group[source_index] == fold_lines@[(index + source_index) as int]);
+            }
+            assert forall |group_index: int| 0 <= group_index < group.len()
+                implies group[group_index].model_known == matches!(first.key.model, BedrockModel::Known(_)) by {
+                let contribution_index = index as int + group_index;
+                assert(contributions@[contribution_index].key == first.key);
+                assert(group[group_index] == fold_lines@[contribution_index]);
+                assert(fold_lines@[contribution_index].model_known
+                    == matches!(contributions@[contribution_index].key.model, BedrockModel::Known(_)));
+            }
+            // Public-usage linkage: the folded total's model_known is decided by the
+            // shared group key, so a known-key group folds to a known-model total and
+            // an unknown-key group folds to the unknown bucket.
+            assert(group[0].model_known == matches!(first.key.model, BedrockModel::Known(_)));
+        }
+        let folded = super::core::fold_spend_group(&fold_lines[index..next]).map_err(|error| {
+            let (row_number, source) = match error {
+                super::core::SpendFoldError::CurrencyMismatch { row_number } => {
+                    (row_number, PriceError::CurrencyMismatch)
+                }
+                super::core::SpendFoldError::Overflow { row_number } => {
+                    (row_number, PriceError::Overflow)
+                }
+            };
+            BedrockSpendError::Spend { row_number, source }
+        })?;
+        let usage_amount = DecimalScaled::from_scaled(folded.usage_units);
+        let spend = Money::new(folded.spend_units, first.source.amount().currency());
+        #[cfg(inventory_verus)]
+        proof! {
+            DecimalScaled::from_scaled_projections(folded.usage_units);
+            Money::from_parts_projections(folded.spend_units, first.source.amount().currency());
+            reveal(DecimalScaled::units);
+            reveal(Money::units);
+            assert(usage_amount.units() == folded.usage_units);
+            assert(spend.units() == folded.spend_units);
+        }
+
         let mut sources = Vec::new();
         sources
-            .try_reserve_exact(1)
+            .try_reserve_exact(next - index)
             .map_err(|_| BedrockSpendError::AllocationFailure)?;
-        sources.push(first.source);
-        let mut next = index.saturating_add(1);
-        while let Some(entry) = contributions
-            .get(next)
-            .filter(|entry| entry.key == first.key)
-        {
-            spend = spend.checked_add(entry.source.amount()).map_err(|source| {
-                BedrockSpendError::Spend {
-                    row_number: entry.source.row_number(),
-                    source,
-                }
-            })?;
-            sources
-                .try_reserve(1)
-                .map_err(|_| BedrockSpendError::AllocationFailure)?;
+        #[cfg_attr(inventory_verus, verus_spec(
+            invariant sources@.len() <= next - index,
+            invariant forall |source_index: int| 0 <= source_index < sources@.len()
+                ==> sources@[source_index] == contributions@[(index as int + source_index)].source,
+        ))]
+        for entry in &contributions[index..next] {
             sources.push(entry.source);
-            next = next.saturating_add(1);
+        }
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(folded.model_known == matches!(first.key.model, BedrockModel::Known(_)));
+            assert(sources@ =~= contributions@.subrange(index as int, next as int)
+                .map_values(|entry: &Contribution| entry.source));
+            reveal(DecimalScaled::units);
+            reveal(Money::units);
+            assert forall |source_index: int| 0 <= source_index < sources@.len()
+                implies sources@[source_index].usage_amount().units()
+                    == sources@[source_index].usage_amount().scaled_units()
+                    && sources@[source_index].amount().units()
+                        == sources@[source_index].amount().scaled_units() by {
+                let source = sources@[source_index];
+                assert(source.usage_amount() == DecimalScaled::from_scaled(source.usage_amount().units()));
+                assert(source.amount() == super::Money::from_parts(source.amount().units(), source.amount().denomination()));
+            }
+            assert(sources_credit_usage_zero(sources@)) by {
+                assert forall |source_index: int| 0 <= source_index < sources@.len()
+                    implies !(sources@[source_index].line_item_type() == "Credit")
+                        || sources@[source_index].usage_amount().units() == 0 by {
+                    let source = sources@[source_index];
+                    let contribution_index = index as int + source_index;
+                    let entry = contributions@[contribution_index];
+                    assert(contribution_index < next as int);
+                    assert(entry.source == source);
+                    assert(fold_lines@[contribution_index] == fold_lines@.subrange(
+                        index as int,
+                        next as int,
+                    )[source_index]);
+                    if source.line_item_type() == "Credit" {
+                        assert(fold_lines@[contribution_index].is_credit);
+                        assert(fold_lines@[contribution_index].usage_units == 0);
+                        assert(source.usage_amount().scaled_units() == 0);
+                        assert(source.usage_amount().units() == 0);
+                    }
+                }
+            }
+        }
+        #[cfg(inventory_verus)]
+        proof! {
+            let total_view = BedrockSpendTotal {
+                key: first.key,
+                usage_amount,
+                spend,
+                sources,
+            };
+            let group = fold_lines@.subrange(index as int, next as int);
+            assert(super::core::fold_total_reconciles(group, folded));
+            assert(sources_match_fold_lines(sources@, group)) by {
+                reveal(sources_match_fold_lines);
+                assert(sources@.len() == group.len());
+                reveal(sources_credit_usage_zero);
+                reveal(super::core::fold_credit_usage_zero);
+                reveal(DecimalScaled::units);
+                reveal(Money::units);
+                assert forall |source_index: int| 0 <= source_index < sources@.len()
+                    implies #[trigger] sources@[source_index].usage_amount().units() as int == group[source_index].usage_units as int
+                        && sources@[source_index].amount().units() as int == group[source_index].spend_units as int by {
+                    let contribution_index = index as int + source_index;
+                    let entry = contributions@[contribution_index];
+                    assert(sources@[source_index] == entry.source);
+                    assert(group[source_index] == fold_lines@[contribution_index]);
+                    assert(group[source_index].spend_units == entry.source.amount().scaled_units());
+                    assert(entry.source.amount().units() == entry.source.amount().scaled_units());
+                    if entry.source.line_item_type() == "Credit" {
+                        assert(entry.source.usage_amount().units() == 0);
+                        assert(group[source_index].is_credit);
+                        assert(group[source_index].usage_units == 0);
+                    } else {
+                        assert(group[source_index].usage_units == entry.source.usage_amount().scaled_units());
+                        assert(entry.source.usage_amount().units() == entry.source.usage_amount().scaled_units());
+                    }
+                };
+            }
+            total_reconciles_checked_fold(&total_view, folded, group);
+            assert(total_reconciles_sources(&total_view));
+            assert(total_view.key().model() == first.key.model);
+            assert(total_view.usage_model_known() == matches!(first.key.model, BedrockModel::Known(_)));
+            assert(total_view.usage_model_known() == folded.model_known);
+            if next < contributions.len() {
+                assert(contributions@[next as int].key != first.key);
+                assert(contributions@[next as int - 1].key == first.key);
+            }
         }
         totals.push(BedrockSpendTotal {
             key: first.key,
+            usage_amount,
             spend,
             sources,
         });
@@ -646,7 +963,6 @@ pub(super) fn aggregate<'row, 'data, 'model>(
     }
 
     let report = BedrockSpendReport { totals };
-    let complete = !contributions.iter().any(|entry| entry.evidence.is_none());
     Ok(BedrockSpendOutcome { complete, report })
 }
 

@@ -141,6 +141,12 @@ verus! {
         pub closed spec fn units(self) -> i128 {
             self.0
         }
+
+        pub(crate) proof fn from_scaled_projections(value: i128)
+            ensures from_scaled(value).units() == value,
+        {
+            reveal(Self::units);
+        }
     }
 
     pub(crate) closed spec fn decimal_result(value: &str) -> Result<DecimalScaled, PriceError> {
@@ -210,6 +216,8 @@ impl Currency {
 }
 
 impl DecimalScaled {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result.0 == value,))]
     pub const fn from_scaled(value: i128) -> Self {
         Self(value)
     }
@@ -243,7 +251,11 @@ verus! {
         pub(crate) proof fn from_parts_projections(minor: i128, currency: Currency)
             ensures Self::from_parts(minor, currency).units() == minor,
                 Self::from_parts(minor, currency).denomination() == currency,
-        {}
+        {
+            reveal(Self::from_parts);
+            reveal(Self::units);
+            reveal(Self::denomination);
+        }
     }
 }
 
