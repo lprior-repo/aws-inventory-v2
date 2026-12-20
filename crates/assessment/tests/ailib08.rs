@@ -2,7 +2,8 @@ use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib08,
         projection::{
-            CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
+            CapturedDetail, CapturedInventory, CapturedProjection, CapturedResource,
+            DetailMissingReason, ProjectionError, Subject, SubjectFieldPath,
         },
     },
     q03::{
@@ -597,6 +598,35 @@ async fn missing_load_balancer_scope_is_unknown_without_cross_account_results_an
         )?;
     }
     Ok(())
+}
+
+#[test]
+fn external_conflicting_payload_repeat_is_rejected_without_projection_rows() -> TestResult {
+    let fixture = fixture()?;
+    let (_, arn_path, state_path) = native_schema()?;
+    let mut rows = fixture.capture().resources().to_vec();
+    rows.push(resource(
+        ACCOUNT_A,
+        EAST,
+        ARN_A1,
+        "inactive",
+        CapturedDetail::Complete,
+        &arn_path,
+        &state_path,
+    )?);
+    let capture = CapturedInventory::new(
+        fixture.capture().contract().clone(),
+        fixture.capture().schemas().to_vec(),
+        fixture.capture().subject_fields().to_vec(),
+        fixture.capture().scopes().to_vec(),
+        rows,
+    )?;
+
+    match CapturedProjection::project(&capture, Subject::LoadBalancers) {
+        Err(ProjectionError::ConflictingIdentity) => Ok(()),
+        Err(error) => Err(format!("unexpected projection rejection: {error}").into()),
+        Ok(_) => Err("conflicting identity repeat produced projection rows".into()),
+    }
 }
 
 proptest! {
