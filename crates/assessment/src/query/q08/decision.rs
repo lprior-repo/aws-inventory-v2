@@ -39,3 +39,15 @@ pub fn selector_branch_is_resolvable(name_known: bool, is_id_selector: bool) -> 
 pub fn id_is_unknown(found: bool) -> bool {
     !found
 }
+
+// Spec twin of `id_is_unknown`, mirroring `q07::decision`'s exec/spec
+// pairing, so proofs can reference the production predicate's semantics
+// inside spec-mode code.
+#[cfg(inventory_verus)]
+verus! {
+
+pub open spec fn id_is_unknown_spec(found: bool) -> bool {
+    !found
+}
+
+} // verus!

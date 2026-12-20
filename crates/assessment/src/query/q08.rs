@@ -1,9 +1,33 @@
 pub mod decision;
+#[macro_use]
+pub mod lookup;
 
 use super::{q03, q07};
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
 use sha2::{Digest, Sha256};
 use std::str::FromStr;
 use tokio_util::sync::CancellationToken;
+
+#[allow(unexpected_cfgs)]
+#[cfg(all(inventory_verus, not(inventory_verus_aiq08_driver)))]
+#[path = "../../../../proofaiq08.rs"]
+mod proofaiq08;
+
+/// Searches the real borrowed definitions in order, storing only the first
+/// matching index. The shared transition is also the proof target.
+pub fn find_definition_position(
+    entries: &[q07::NamedQueryDefinition],
+    wanted: u32,
+) -> Option<usize> {
+    let mut found = None;
+    for (index, definition) in entries.iter().enumerate() {
+        if found.is_none() {
+            found = lookup::first_match_step(found, index, definition.id().get(), wanted);
+        }
+    }
+    found
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum LocalCatalogError {
@@ -195,11 +219,14 @@ impl LocalQueryCatalog {
         id: q07::QueryId,
     ) -> Result<q07::ValidatedNamedQuery<'_>, CatalogLookupError> {
         let catalog = self.query_catalog();
-        let definition = self
-            .definitions
-            .iter()
-            .find(|definition| definition.id() == id)
-            .ok_or(CatalogLookupError::UnknownId(id))?;
+        let definition = find_definition_position(&self.definitions, id.get())
+            .and_then(|position| self.definitions.get(position));
+        if decision::id_is_unknown(definition.is_some()) {
+            return Err(CatalogLookupError::UnknownId(id));
+        }
+        let Some(definition) = definition else {
+            return Err(CatalogLookupError::UnknownId(id));
+        };
         q07::validate_named_query(definition, &catalog).map_err(CatalogLookupError::from)
     }
 

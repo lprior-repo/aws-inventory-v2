@@ -46,6 +46,9 @@ fn selector_dispatch_resolves_names_first_then_canonical_ids() -> TestResult {
         unknown_id,
         Err(q08::CatalogLookupError::UnknownId(id)) if id.get() == 9
     ));
+    let recovered = local.resolve_selector("Q2")?;
+    check_eq!(recovered.id(), q07::QueryId::new(2)?);
+    check_eq!(recovered.name(), "sample_resource_locations");
     let noncanonical = local.resolve_selector("Q01");
     check!(matches!(
         noncanonical,
@@ -53,6 +56,16 @@ fn selector_dispatch_resolves_names_first_then_canonical_ids() -> TestResult {
             q08::QueryIdParseError::NonCanonical
         ))
     ));
+
+    let known_before_unknown = local.resolve(q07::QueryId::new(2)?)?;
+    let unknown = local.resolve(q07::QueryId::new(9)?);
+    check!(matches!(
+        unknown,
+        Err(q08::CatalogLookupError::UnknownId(id)) if id.get() == 9
+    ));
+    let known_after_unknown = local.resolve(q07::QueryId::new(2)?)?;
+    check_eq!(known_before_unknown.id(), known_after_unknown.id());
+    check_eq!(known_after_unknown.name(), "sample_resource_locations");
 
     check_eq!(
         q08::classify_selector("sample_resources", true),
@@ -184,13 +197,27 @@ async fn local_catalog_lists_shows_executes_and_rejects_unknown_after_valid_use(
             check_eq!(actual, [Some("i-1"), Some("i-2")]);
             check_eq!(provenance.revision_id, "sample-revision-1");
             check_eq!(provenance.revision_time_ms, 1);
-            check_eq!(provenance.catalog_digest.len(), 32);
+            check_eq!(
+                provenance.catalog_digest,
+                <[u8; 32]>::from(Sha256::digest(
+                    b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1",
+                ))
+            );
         }
         other => return Err(format!("unexpected local sample result: {other:?}").into()),
     }
 
-    let rejected = local.resolve(q07::QueryId::new(9)?);
-    check!(matches!(rejected, Err(q08::CatalogLookupError::UnknownId(id)) if id.get() == 9));
+    let rejected_execution = local
+        .execute(
+            q07::QueryId::new(9)?,
+            q03::QueryBudget::default(),
+            &CancellationToken::new(),
+        )
+        .await;
+    check!(matches!(
+        rejected_execution,
+        Err(q07::NamedQueryRunError::UnknownId(id)) if id.get() == 9
+    ));
     let recovered = local
         .execute(
             q07::QueryId::new(1)?,
