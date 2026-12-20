@@ -23,13 +23,16 @@ pub fn periods_over_limit_rejected() -> bool {
 
 #[flux::sig(fn() -> bool[true])]
 pub fn groups_at_limit_accepted() -> bool {
-    cost_explorer_decision::group_count_within_limit(cost_explorer_decision::MAX_CE_GROUPS_PER_PERIOD)
+    cost_explorer_decision::group_count_within_limit(
+        cost_explorer_decision::MAX_CE_GROUPS_PER_PERIOD,
+    )
 }
 
 #[flux::sig(fn() -> bool[false])]
 pub fn groups_over_limit_rejected() -> bool {
     cost_explorer_decision::group_count_within_limit(
-        cost_explorer_decision::MAX_CE_GROUPS_PER_PERIOD + 1)
+        cost_explorer_decision::MAX_CE_GROUPS_PER_PERIOD + 1,
+    )
 }
 
 #[flux::sig(fn() -> bool[true])]
@@ -40,19 +43,22 @@ pub fn dimensions_at_limit_accepted() -> bool {
 #[flux::sig(fn() -> bool[false])]
 pub fn dimensions_over_limit_rejected() -> bool {
     cost_explorer_decision::dimension_count_within_limit(
-        cost_explorer_decision::MAX_CE_DIMENSIONS + 1)
+        cost_explorer_decision::MAX_CE_DIMENSIONS + 1,
+    )
 }
 
 #[flux::sig(fn() -> bool[true])]
 pub fn metrics_at_limit_accepted() -> bool {
     cost_explorer_decision::metric_count_within_limit(
-        cost_explorer_decision::MAX_CE_METRICS_PER_GROUP)
+        cost_explorer_decision::MAX_CE_METRICS_PER_GROUP,
+    )
 }
 
 #[flux::sig(fn() -> bool[false])]
 pub fn metrics_over_limit_rejected() -> bool {
     cost_explorer_decision::metric_count_within_limit(
-        cost_explorer_decision::MAX_CE_METRICS_PER_GROUP + 1)
+        cost_explorer_decision::MAX_CE_METRICS_PER_GROUP + 1,
+    )
 }
 
 #[flux::sig(fn() -> bool[true])]
@@ -63,5 +69,6 @@ pub fn amount_bytes_at_limit_accepted() -> bool {
 #[flux::sig(fn() -> bool[false])]
 pub fn amount_bytes_over_limit_rejected() -> bool {
     cost_explorer_decision::amount_bytes_within_limit(
-        cost_explorer_decision::MAX_CE_AMOUNT_BYTES + 1)
+        cost_explorer_decision::MAX_CE_AMOUNT_BYTES + 1,
+    )
 }

@@ -78,8 +78,8 @@ mod tests {
         CeDimension, CeError, CeGroup, CeMetric, CeMetricAmount, CeRawPeriod, CeResponse,
         CeResultByTime, PeriodField, parse_metric, parse_period, validate_group, validate_response,
     };
-    use crate::prices::p01::PriceError;
     use super::*;
+    use crate::prices::p01::PriceError;
 
     const SINGLE_GROUP_METRICS: [CeMetricAmount<'static>; 1] = [CeMetricAmount {
         name: "AmortizedCost",
@@ -141,8 +141,9 @@ mod tests {
 
     #[test]
     fn aib08_validate_response_accepts_valid_and_rejects_period_flood() {
-        let dimensions = [CeDimension::parse("SERVICE")
-            .expect("SERVICE is a bounded Cost Explorer dimension")];
+        let dimensions = [
+            CeDimension::parse("SERVICE").expect("SERVICE is a bounded Cost Explorer dimension")
+        ];
         let ec2_groups: &'static [CeGroup<'static>; 1] = &EC2_GROUPS;
         let period = result_by_time("2026-01-01", "2026-02-01", ec2_groups);
         let response = CeResponse {
@@ -215,7 +216,11 @@ mod tests {
     fn aib08_parse_metric_enforces_count_and_missing_selection() {
         let many_metrics: Vec<CeMetricAmount> = (0..MAX_CE_METRICS_PER_GROUP + 1)
             .map(|index| CeMetricAmount {
-                name: if index == 0 { "AmortizedCost" } else { "BlendedCost" },
+                name: if index == 0 {
+                    "AmortizedCost"
+                } else {
+                    "BlendedCost"
+                },
                 amount: Some("1.25"),
                 unit: Some("USD"),
             })
@@ -339,9 +344,8 @@ mod tests {
                 unit: Some("USD"),
             }],
         };
-        let exponent_money =
-            parse_metric("src", 0, 0, &scaled, CeMetric::AmortizedCost)
-                .expect("1.2300e0 USD equals 1.2300 USD");
+        let exponent_money = parse_metric("src", 0, 0, &scaled, CeMetric::AmortizedCost)
+            .expect("1.2300e0 USD equals 1.2300 USD");
         assert_eq!(exponent_money.scaled_units(), 12_300_000_000_i128);
     }
 

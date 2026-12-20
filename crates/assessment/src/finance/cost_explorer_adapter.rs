@@ -848,9 +848,7 @@ fn scan_ce_mantissa(bytes: &[u8], mantissa_end: usize) -> Result<CeMantissa, Pri
         if byte == b'.' && !after_decimal {
             after_decimal = true;
         } else if byte.is_ascii_digit() {
-            let digit = byte
-                .checked_sub(b'0')
-                .ok_or(PriceError::InvalidDecimal)?;
+            let digit = byte.checked_sub(b'0').ok_or(PriceError::InvalidDecimal)?;
             *digits
                 .get_mut(digit_count)
                 .ok_or(PriceError::InvalidDecimal)? = digit;
@@ -869,9 +867,7 @@ fn scan_ce_mantissa(bytes: &[u8], mantissa_end: usize) -> Result<CeMantissa, Pri
         } else {
             return Err(PriceError::InvalidDecimal);
         }
-        index = index
-            .checked_add(1)
-            .ok_or(PriceError::InvalidDecimal)?;
+        index = index.checked_add(1).ok_or(PriceError::InvalidDecimal)?;
     }
     if integer_digits == 0 || after_decimal && fractional_digits == 0 {
         return Err(PriceError::InvalidDecimal);
@@ -896,9 +892,12 @@ fn assemble_ce_scaled(mantissa: CeMantissa, exponent: i32) -> Result<DecimalScal
     if trimmed.count == 0 {
         return Ok(DecimalScaled::from_scaled(0));
     }
-    let trailing_zeros =
-        i32::try_from(digit_count.checked_sub(trimmed.end).ok_or(PriceError::InvalidDecimal)?)
-            .map_err(|_| PriceError::Overflow)?;
+    let trailing_zeros = i32::try_from(
+        digit_count
+            .checked_sub(trimmed.end)
+            .ok_or(PriceError::InvalidDecimal)?,
+    )
+    .map_err(|_| PriceError::Overflow)?;
     let shift = 10_i32
         .checked_add(exponent)
         .and_then(|value| value.checked_sub(fraction_digits))
@@ -951,9 +950,7 @@ fn trim_ce_digits(
 ) -> Result<CeTrimmedDigits, PriceError> {
     let mut start = 0_usize;
     while start < digit_count && digits.get(start).copied() == Some(0) {
-        start = start
-            .checked_add(1)
-            .ok_or(PriceError::InvalidDecimal)?;
+        start = start.checked_add(1).ok_or(PriceError::InvalidDecimal)?;
     }
     if start == digit_count {
         return Ok(CeTrimmedDigits {
@@ -969,9 +966,7 @@ fn trim_ce_digits(
             .copied()
             == Some(0)
     {
-        end = end
-            .checked_sub(1)
-            .ok_or(PriceError::InvalidDecimal)?;
+        end = end.checked_sub(1).ok_or(PriceError::InvalidDecimal)?;
     }
     Ok(CeTrimmedDigits {
         start,
@@ -980,7 +975,7 @@ fn trim_ce_digits(
     })
 }
 
-pub(crate) fn parse_ce_decimal_parts(value: &str) -> Result<(CeMantissa, i32), PriceError> {
+fn parse_ce_decimal_parts(value: &str) -> Result<(CeMantissa, i32), PriceError> {
     let bytes = value.as_bytes();
     let exponent_index = bytes.iter().position(|byte| matches!(byte, b'e' | b'E'));
     let mantissa_end = exponent_index.unwrap_or(bytes.len());
@@ -1013,9 +1008,7 @@ pub(crate) fn parse_ce_exponent(bytes: &[u8]) -> Result<i32, PriceError> {
         if !byte.is_ascii_digit() {
             return Err(PriceError::InvalidDecimal);
         }
-        let digit = byte
-            .checked_sub(b'0')
-            .ok_or(PriceError::InvalidDecimal)?;
+        let digit = byte.checked_sub(b'0').ok_or(PriceError::InvalidDecimal)?;
         value = value
             .saturating_mul(10)
             .saturating_add(i32::from(digit))
