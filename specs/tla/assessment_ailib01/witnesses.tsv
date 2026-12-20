@@ -1,0 +1,3 @@
+InstancesQueryPack.adverse.cfg	12	Invariant NotReachedAdverse is violated.
+InstancesQueryPack.happy.cfg	12	Invariant NotReachedHappy is violated.
+InstancesQueryPack.stable.cfg	12	Invariant NotReachedStableInputs is violated.
