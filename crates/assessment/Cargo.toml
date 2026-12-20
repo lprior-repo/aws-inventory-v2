@@ -45,5 +45,9 @@ xmlparser = "=0.13.6"
 name = "aio22"
 path = "../../tests/aio22.rs"
 
+[[test]]
+name = "aiwnetwork06"
+path = "../../tests/aiwnetwork06.rs"
+
 [lints]
 workspace = true

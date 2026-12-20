@@ -96,6 +96,115 @@ impl<'scope, 'data> NativeAuthorityEvidence<'scope, 'data> {
     }
 }
 
+/// The service, operation, and resource kind sealed by an authority scope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AuthorityPolicy<'a> {
+    pub service: &'a str,
+    pub operation: &'a str,
+    pub kind: &'a str,
+}
+
+/// Resource- and neighborhood-bound authority evidence produced by `EdgeIndex`.
+///
+/// All fields are private and are copied from the same trusted `Neighborhood`. In particular,
+/// this is not a capability that can be manufactured from an arbitrary `AuthorityScope` or from
+/// caller-supplied assessment rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AuthorityBinding<'query, 'index, 'data, 'scope> {
+    target: Endpoint<'data>,
+    authority: &'scope AuthoritySnapshot<'data>,
+    scope_index: usize,
+    resource_index: u32,
+    policy: Option<AuthorityPolicy<'data>>,
+    expected_count: Option<usize>,
+    outcomes: Option<&'scope [ScopeOutcome]>,
+    source: Option<&'scope ReferenceOutcome<'data>>,
+    forward: &'query [&'index ReferenceOutcome<'data>],
+    reverse: &'query [ReverseReference<'index, 'data>],
+    reference_state: ReferenceState,
+    scope_state: ScopeState,
+    decision: NeighborhoodDecision,
+    ambiguous_claims: usize,
+    missing_scope: bool,
+}
+
+impl<'query, 'index, 'data, 'scope> AuthorityBinding<'query, 'index, 'data, 'scope> {
+    pub fn scope(&self) -> Option<&'scope AuthorityScope<'data>> {
+        self.authority.scopes.get(self.scope_index)
+    }
+
+    pub fn policy(&self) -> Option<AuthorityPolicy<'data>> {
+        self.policy
+    }
+
+    pub(crate) fn complete_for(&self, target: Endpoint<'_>) -> bool {
+        self.target == target
+            && self.authority.scopes.get(self.scope_index).is_some_and(|scope| {
+                authority_scope_complete(scope)
+                    && authority_scope_has_current_member(
+                        self.authority,
+                        self.scope_index,
+                        self.resource_index,
+                    )
+            })
+    }
+
+    pub(crate) fn matches_assessment(
+        &self,
+        assessment: &NeighborhoodAssessment<'query, 'index, 'data, 'scope>,
+    ) -> bool {
+        fn same_option_reference<T>(left: Option<&T>, right: Option<&T>) -> bool {
+            match (left, right) {
+                (Some(left), Some(right)) => std::ptr::eq(left, right),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+        fn same_option_slice<T>(left: Option<&[T]>, right: Option<&[T]>) -> bool {
+            match (left, right) {
+                (Some(left), Some(right)) => std::ptr::eq(left, right),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+
+        assessment.identity == NeighborhoodIdentity::from_endpoint(self.target)
+            && self.expected_count == assessment.expected_scope_count
+            && same_option_slice(self.outcomes, assessment.scope_outcomes)
+            && same_option_reference(self.source, assessment.scope_source)
+            && same_option_reference(self.scope(), assessment.authority_scope)
+            && std::ptr::eq(self.forward, assessment.forward)
+            && std::ptr::eq(self.reverse, assessment.reverse)
+            && self.reference_state == assessment.reference_state
+            && self.scope_state == assessment.scope_state
+            && self.decision == assessment.decision
+            && self.ambiguous_claims == assessment.ambiguous_claims
+            && self.missing_scope == assessment.missing_scope
+    }
+}
+
+fn authority_policy<'data>(
+    target: Endpoint<'data>,
+    scope: &AuthorityScope<'data>,
+) -> Option<AuthorityPolicy<'data>> {
+    // Validate the complete key with the snapshot decoder, then read its four length-prefixed
+    // identity components. The latter are not exposed by the older account/region helper.
+    crate::snapshot::s06::persisted_scope_identity(scope.key)?;
+    let mut cursor = scope.key;
+    let mut parts = [&""; 4];
+    for part in &mut parts {
+        let length = u32::from_be_bytes(cursor.get(..4)?.try_into().ok()?) as usize;
+        cursor = cursor.get(4..)?;
+        *part = std::str::from_utf8(cursor.get(..length)?).ok()?;
+        cursor = cursor.get(length..)?;
+    }
+    Some(AuthorityPolicy {
+        service: parts[2],
+        operation: parts[3],
+        kind: target.kind(),
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NeighborhoodIdentity<'a> {
     account: &'a str,
@@ -137,7 +246,9 @@ pub struct NeighborhoodAssessment<'query, 'index, 'data, 'scope> {
     pub scope_state: ScopeState,
     pub expected_scope_count: Option<usize>,
     pub scope_outcomes: Option<&'scope [ScopeOutcome]>,
+    pub scope_source: Option<&'scope ReferenceOutcome<'data>>,
     pub authority_scope: Option<&'scope AuthorityScope<'data>>,
+    pub authority_binding: Option<AuthorityBinding<'query, 'index, 'data, 'scope>>,
     pub decision: NeighborhoodDecision,
     pub ambiguous_claims: usize,
     pub missing_scope: bool,
@@ -153,6 +264,30 @@ impl<'query, 'index, 'data, 'scope> NeighborhoodAssessment<'query, 'index, 'data
             .iter()
             .filter(|outcome| matches!(outcome.claimed_resolution(), Resolution::Ambiguous(_)))
             .count();
+        let decision = neighborhood.decision();
+        let missing_scope = neighborhood.scope_outcomes().is_none();
+        let authority_binding = neighborhood.authority.map(
+            |(authority, scope_index, resource_index)| AuthorityBinding {
+                target: endpoint,
+                authority,
+                scope_index,
+                resource_index,
+                policy: authority
+                    .scopes
+                    .get(scope_index)
+                    .and_then(|scope| authority_policy(endpoint, scope)),
+                expected_count: neighborhood.expected_scope_count(),
+                outcomes: neighborhood.scope_outcomes(),
+                source: neighborhood.scope_source(),
+                forward: neighborhood.forward(),
+                reverse: neighborhood.reverse(),
+                reference_state: neighborhood.reference_state(),
+                scope_state: neighborhood.scope_state(),
+                decision,
+                ambiguous_claims,
+                missing_scope,
+            },
+        );
         Self {
             identity: NeighborhoodIdentity::from_endpoint(endpoint),
             forward: neighborhood.forward(),
@@ -161,10 +296,12 @@ impl<'query, 'index, 'data, 'scope> NeighborhoodAssessment<'query, 'index, 'data
             scope_state: neighborhood.scope_state(),
             expected_scope_count: neighborhood.expected_scope_count(),
             scope_outcomes: neighborhood.scope_outcomes(),
+            scope_source: neighborhood.scope_source(),
             authority_scope: neighborhood.authority_scope(),
-            decision: neighborhood.decision(),
+            authority_binding,
+            decision,
             ambiguous_claims,
-            missing_scope: neighborhood.scope_outcomes().is_none(),
+            missing_scope,
         }
     }
 }

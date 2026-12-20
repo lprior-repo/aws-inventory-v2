@@ -1,0 +1,15 @@
+AssessmentAiwnetwork06.resolver.expect-violation.cfg	11	Invariant WrongUnitRejected is satisfied.
+AssessmentAiwnetwork06.resolver.expect-violation.cfg	12	Invariant LowercaseHoursAccepted is satisfied.
+AssessmentAiwnetwork06.resolver.expect-violation.cfg	13	Invariant NotReachedResolver is violated.
+AssessmentAiwnetwork06.hosted.expect-violation.cfg	11	Invariant WrongUnitRejected is satisfied.
+AssessmentAiwnetwork06.hosted.expect-violation.cfg	12	Invariant LowercaseHoursAccepted is satisfied.
+AssessmentAiwnetwork06.hosted.expect-violation.cfg	13	Invariant UnpricedAndRecovered is satisfied.
+AssessmentAiwnetwork06.hosted.expect-violation.cfg	14	Invariant NotReachedHostedZone is violated.
+AssessmentAiwnetwork06.adverse.expect-violation.cfg	10	Invariant MissingObservationsRejected is satisfied.
+AssessmentAiwnetwork06.adverse.expect-violation.cfg	11	Invariant WrongUnitRejected is satisfied.
+AssessmentAiwnetwork06.adverse.expect-violation.cfg	12	Invariant LowercaseHoursAccepted is satisfied.
+AssessmentAiwnetwork06.adverse.expect-violation.cfg	13	Invariant UnpricedAndRecovered is satisfied.
+AssessmentAiwnetwork06.adverse.expect-violation.cfg	14	Invariant NotReachedAdverse is violated.
+AssessmentAiwnetwork06.boundary.expect-violation.cfg	11	Invariant WrongUnitRejected is satisfied.
+AssessmentAiwnetwork06.boundary.expect-violation.cfg	12	Invariant LowercaseHoursAccepted is satisfied.
+AssessmentAiwnetwork06.boundary.expect-violation.cfg	13	Invariant NotReachedBoundary is violated.
