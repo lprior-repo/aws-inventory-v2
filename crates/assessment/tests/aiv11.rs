@@ -181,6 +181,62 @@ fn missing_ownership_evidence_is_unknown_and_replaces_prior_publication()
 }
 
 #[test]
+fn different_owner_for_same_resource_is_rejected_and_valid_recovery_publishes()
+-> Result<(), Box<dyn std::error::Error>> {
+    let nodes = [key("111111111111", "i-a")?];
+    let edges = [];
+    let input = SnapshotEvidence {
+        coverage: SnapshotCoverage::Complete,
+        nodes: &nodes,
+        edges: &edges,
+        evidence: &[],
+    };
+    let first_owner = account("111111111111")?;
+    let different_owner = account("222222222222")?;
+    let first_evidence = [OwnershipEvidence::Resolved {
+        resource: &nodes[0],
+        owner: &first_owner,
+        source: EdgeSource::ReviewedRule,
+    }];
+    let mut publication = OwnershipPublication::default();
+    publication.replace(&input, &first_evidence)?;
+    assert_eq!(
+        publication
+            .get()
+            .ok_or("missing initial view")?
+            .owner_groups()[0]
+            .owner(),
+        &first_owner
+    );
+
+    let conflicting_evidence = [
+        first_evidence[0],
+        OwnershipEvidence::Resolved {
+            resource: &nodes[0],
+            owner: &different_owner,
+            source: EdgeSource::ReviewedRule,
+        },
+    ];
+    let error = publication
+        .replace(&input, &conflicting_evidence)
+        .expect_err("a second owner for the same resource must follow duplicate-resource policy");
+    assert!(matches!(
+        error,
+        OwnershipError::DuplicateResourceEvidence(resource) if resource == nodes[0]
+    ));
+    assert!(publication.get().is_none());
+
+    let recovery_evidence = [conflicting_evidence[1]];
+    publication.replace(&input, &recovery_evidence)?;
+    let recovered = publication.get().ok_or("missing recovered view")?;
+    assert_eq!(recovered.owner_groups().len(), 1);
+    assert_eq!(recovered.owner_groups()[0].owner(), &different_owner);
+    assert_eq!(recovered.owner_groups()[0].resources(), &[&nodes[0]]);
+    assert!(recovered.unresolved().resources().is_empty());
+    Ok(())
+}
+
+#[test]
 fn unverified_resolved_owner_evidence_stays_in_the_unknown_group()
 -> Result<(), Box<dyn std::error::Error>> {
     let nodes = [key("222222222222", "i-b")?];
