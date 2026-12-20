@@ -388,6 +388,10 @@ fn render_unbranded_pdf(
 }
 
 fn assert_primary_content(text: &str, unbranded_pdf: &[u8]) -> Result<(), Box<dyn Error>> {
+    assert!(
+        text.contains("Executive summary"),
+        "production-rendered PDF text missing executive summary title"
+    );
     for phrase in [
         "Coverage status: PARTIAL",
         "Coverage by selected section",

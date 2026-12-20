@@ -180,7 +180,7 @@ pub fn render_pdf(
     let action_ids = action_identities(view)?;
     let selected = selected_finding_ids(presentation, &action_ids)?;
     let mut lines = Vec::new();
-    push_line(&mut lines, "Assessment report")?;
+    push_line(&mut lines, "Executive summary")?;
     let has_assessment_data = !view.sections().is_empty()
         || !view.historical_sections().is_empty()
         || view.has_rejected_sections();
