@@ -1,2 +1,4 @@
 InventoryPacks.all-scenarios.expect-violation.cfg	12	Invariant NotReachedAllScenarios is violated.
 InventoryPacks.no-scope.expect-violation.cfg	12	Invariant NotReachedEmptyScopeRejection is violated.
+InventoryPacks.snapshot-scenarios.expect-violation.cfg	12	Invariant NotReachedAllScenarios is violated.
+InventoryPacks.snapshot-no-scope.expect-violation.cfg	12	Invariant NotReachedEmptyScopeRejection is violated.
