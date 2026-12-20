@@ -3,31 +3,24 @@ pub mod decision;
 pub mod lookup;
 
 use super::{q03, q07};
-#[cfg(inventory_verus)]
-use vstd::prelude::*;
 use sha2::{Digest, Sha256};
 use std::str::FromStr;
 use tokio_util::sync::CancellationToken;
 
-#[allow(unexpected_cfgs)]
-#[cfg(all(inventory_verus, not(inventory_verus_aiq08_driver)))]
-#[path = "../../../../proofaiq08.rs"]
-mod proofaiq08;
-
-/// Searches the real borrowed definitions in order, storing only the first
-/// matching index. The shared transition is also the proof target.
-pub fn find_definition_position(
-    entries: &[q07::NamedQueryDefinition],
-    wanted: u32,
-) -> Option<usize> {
-    let mut found = None;
-    for (index, definition) in entries.iter().enumerate() {
-        if found.is_none() {
-            found = lookup::first_match_step(found, index, definition.id().get(), wanted);
-        }
-    }
-    found
+/// Production binding of the shared generic scan to actual runtime records.
+/// The proof graph verifies the same macro algorithm; public aiq08 integration
+/// tests exercise this real `definition.id().get()` projection on bundled records.
+fn definition_id(definition: &q07::NamedQueryDefinition) -> u32 {
+    definition.id().get()
 }
+
+define_find_position!(
+    find_definition_position,
+    q07::NamedQueryDefinition,
+    definition_id,
+    definition_lookup_contract,
+    definition_lookup_prefix
+);
 
 #[derive(Debug, thiserror::Error)]
 pub enum LocalCatalogError {

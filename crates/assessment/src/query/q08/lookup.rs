@@ -1,9 +1,9 @@
-//! Shared first-match transition for the named-query resolver and run paths.
+//! Shared first-match scan for the named-query resolver and run paths.
 //!
-//! q08 streams over borrowed definitions and applies this decision to each
-//! projected id, retaining only the first matching index. Both q07 run paths
-//! use that same q08 scan. This helper is also verified over representative
-//! id sequences in `proofaiq08.rs`.
+//! [`define_find_position!`] generates the single early-return loop over
+//! borrowed entries. Production q08 binds it to actual runtime records and
+//! the real id projection; the single generic proof graph verifies that same
+//! macro body, with concrete native tests binding the production projection.
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -33,7 +33,8 @@ macro_rules! lookup_scan_loop {
 ///   example `result == spec_entry_id(entry)`).
 /// * `$contract` names a spec fn `(Option<usize>, &[Entry], u32) -> bool`
 ///   stating the lookup's postcondition: `Some(position)` means the entry at
-///   `position` projects to the wanted id; `None` means no entry does.
+///   `position` projects to the wanted id and no earlier entry does; `None`
+///   means no entry does.
 /// * `$prefix` names a spec fn `(&[Entry], usize, u32) -> bool` stating that
 ///   no entry before the given index projects to the wanted id (the scan
 ///   invariant).
@@ -80,37 +81,4 @@ pub open spec fn find_id_found_spec(ids: Seq<u32>, wanted: u32) -> bool {
     exists|index: int| 0 <= index < ids.len() && ids[index] == wanted
 }
 
-pub open spec fn first_match_step_spec(
-    found: Option<usize>,
-    index: usize,
-    candidate: u32,
-    wanted: u32,
-) -> Option<usize> {
-    if found.is_some() {
-        found
-    } else if candidate == wanted {
-        Some(index)
-    } else {
-        None
-    }
-}
-
 } // verus!
-/// Advances a first-match search over ids projected from borrowed definitions.
-/// Callers retain each definition and use the resulting index to select it.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == first_match_step_spec(found, index, candidate, wanted)))]
-pub(crate) fn first_match_step(
-    found: Option<usize>,
-    index: usize,
-    candidate: u32,
-    wanted: u32,
-) -> Option<usize> {
-    if found.is_some() {
-        found
-    } else if candidate == wanted {
-        Some(index)
-    } else {
-        None
-    }
-}

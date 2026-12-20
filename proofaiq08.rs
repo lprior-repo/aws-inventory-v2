@@ -9,10 +9,10 @@ mod lookup;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-/// Sample typed id projection for this shell's instantiation of the
-/// production `define_find_position!` lookup: the identity on bare ids. Its
-/// `ensures` ties the exec projection to the spec projection, exactly the
-/// contract the generated lookup body relies on.
+/// Generic proof binding for the same production `define_find_position!`
+/// macro, using identity on bare ids. Its `ensures` ties the exec projection
+/// to the spec projection. This graph proves the shared algorithm only;
+/// concrete native q08 tests bind the actual runtime id projection.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == sample_entry_id(*entry)))]
 fn sample_entry_id_of(entry: &u32) -> u32 {
@@ -68,7 +68,8 @@ pub open spec fn find_id_contract(entries: &[u32], result: Option<usize>, wanted
     match result {
         Some(position) => position < entries.len() && sample_entry_id(
             #[trigger] entries@[position as int],
-        ) == wanted,
+        ) == wanted && forall|prior: int|
+            0 <= prior < position as int ==> #[trigger] sample_entry_id(entries@[prior]) != wanted,
         None => forall|index: int|
             0 <= index < entries.len() ==> #[trigger] sample_entry_id(entries@[index as int])
                 != wanted,
@@ -314,30 +315,34 @@ fn first_match_position(ids: &[u32], wanted: u32) -> (result: Option<usize>)
             Some(position) => position < ids.len() && ids@[position as int] == wanted && forall|
                 prior: int,
             |
-                0 <= prior < position as int ==> ids@[prior] != wanted,
-            None => forall|index: int| 0 <= index < ids.len() ==> ids@[index] != wanted,
+                0 <= prior < position as int ==> #[trigger] ids@[prior] != wanted,
+            None => forall|index: int|
+                0 <= index < ids.len() ==> #[trigger] ids@[index as int] != wanted,
         },
 {
-    let mut found = None;
-    let mut index = 0usize;
-    while index < ids.len()
-        invariant
-            index <= ids.len(),
-            match found {
-                Some(position) => position < index && ids@[position as int] == wanted && forall|
-                    prior: int,
-                |
-                    0 <= prior < position as int ==> ids@[prior] != wanted,
-                None => forall|prior: int| 0 <= prior < index as int ==> ids@[prior] != wanted,
-            },
-        decreases ids.len() - index,
-    {
-        if let Some(candidate) = ids.get(index) {
-            found = lookup::first_match_step(found, index, *candidate, wanted);
-        }
-        index = index + 1;
+    let result = find_id_position(ids, wanted);
+    assert(find_id_contract(ids, result, wanted));
+    match result {
+        Some(position) => {
+            proof {
+                assert(position < ids.len());
+                assert(ids@[position as int] == wanted);
+                assert forall|prior: int| 0 <= prior < position as int implies ids@[prior]
+                    != wanted by {
+                    assert(sample_entry_id(ids@[prior]) != wanted);
+                }
+            }
+            result
+        },
+        None => {
+            proof {
+                assert forall|index: int| 0 <= index < ids@.len() implies ids@[index] != wanted by {
+                    assert(sample_entry_id(ids@[index]) != wanted);
+                }
+            }
+            result
+        },
     }
-    found
 }
 
 /// Repeated and absent ids exercise first-match behavior and recovery across

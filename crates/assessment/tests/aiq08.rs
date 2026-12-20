@@ -90,6 +90,17 @@ fn selector_dispatch_resolves_names_first_then_canonical_ids() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn every_bundled_runtime_id_resolves_its_own_named_query() -> TestResult {
+    let local = q08::LocalQueryCatalog::bundled()?;
+    for query in local.list()? {
+        let resolved = local.resolve(query.id())?;
+        check_eq!(resolved.id(), query.id());
+        check_eq!(resolved.name(), query.name());
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn local_catalog_resolves_and_executes_by_exact_name() -> TestResult {
     let local = q08::LocalQueryCatalog::bundled()?;
