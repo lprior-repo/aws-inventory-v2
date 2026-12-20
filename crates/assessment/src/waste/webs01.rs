@@ -7,8 +7,19 @@
 //!
 //! | ID | Eligible kind | AWS source / units | Evidenced signal | Threshold / lookback | Priced component |
 //! |---|---|---|---|---|---|
-//! | `webs01.unattached_volume` | any evidenced `available` EBS volume | `ec2:DescribeVolumes` state + `CreateTime`; GiB-month | `state = available` plus `unattached_days` observation | `unattached_days >= 7`, 30-day lookback | `provisioned_gib * storage_rate_per_gib_month` |
-//! | `webs01.detached_stale_iops` | evidenced `available` volume with provisioned IOPS above its type's free baseline | `ec2:DescribeVolumes` state; IOPS-month | `state = available` plus `unattached_days` plus proven `provisioned_iops` | `unattached_days >= 14`, 30-day lookback | `(provisioned_iops - free_baseline) * iops_rate_per_unit_month` |
+//! | `webs01.unattached_volume` | any evidenced `available` EBS volume | `ec2:DescribeVolumes` state, `Size` (GiB), and `VolumeType`; GiB-month | `state = available` continuously across the observed interval; a single `CreateTime` does not prove detach duration | `unattached_days >= 7`, 30-day pricing period | `provisioned_gib * storage_rate_per_gib_month` |
+//! | `webs01.detached_stale_iops` | evidenced `available` volume of a type that bills provisioned IOPS (`io1`, `io2`, or `gp3` above its 3000 free baseline) | `ec2:DescribeVolumes` state, `Iops`; IOPS-month | `state = available` across the observed interval plus proven `provisioned_iops` | `unattached_days >= 14`, 30-day pricing period | `(provisioned_iops - free_baseline) * iops_rate_per_unit_month` |
+//!
+//! Unattached duration requires a bounded history/observation interval that
+//! confirms the volume remained `available`; volume creation time alone is not
+//! evidence of how long it has been detached. The caller supplies that proven
+//! duration in `unattached_days`; absent history is not assessed.
+//!
+//! Provisioned-IOPS eligibility: only `io1`, `io2`, and `gp3` (above its 3000
+//! free baseline) bill provisioned IOPS. `gp2` derives its IOPS from size,
+//! `standard`, `sc1`, and `st1` bill neither provisioned IOPS nor a free
+//! baseline, so a stale-detached volume of one of those types is
+//! [`Classification::NotEligible`] for the stale-IOPS ID, never priced.
 //!
 //! Exclusions: a volume whose evidenced state is `in-use` is not eligible; an
 //! unknown state, a missing observation interval, or an unknown dependency scope
@@ -26,295 +37,10 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-// =====================================================================
-// Verus-native definitions. Types and the pure core live inside `verus!` so
-// Verus derives PartialEq/Eq structurally and reduces concrete equality on the
-// witnesses in specs/verus/proofAiwebs01.rs.
-// =====================================================================
-#[cfg(inventory_verus)]
-verus! {
+// The production types and classifier are shared by Cargo and Verus. Verified
+// contracts below describe the public entry; there is no alternate classifier.
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum CheckId {
-    UnattachedVolume,
-    DetachedStaleIops,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum VolumeType {
-    Gp2,
-    Gp3,
-    Io1,
-    Io2,
-    Standard,
-    Sc1,
-    St1,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum VolumeState {
-    Available,
-    InUse,
-    Unknown,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum DependencyScope {
-    Ec2DescribeVolumes,
-    Unknown,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Remediation {
-    DeleteVolume,
-    ReduceIopsToBaseline,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct VolumeEvidence {
-    pub volume_type: VolumeType,
-    pub state: VolumeState,
-    pub provisioned_gib: i128,
-    pub provisioned_iops: Option<i128>,
-    pub unattached_days: Option<i128>,
-    pub retention_locked: bool,
-    pub scope: DependencyScope,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct ResolvedRates {
-    pub storage_per_gib_month: Option<i128>,
-    pub iops_per_unit_month: Option<i128>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum NotAssessedReason {
-    StateUnknown,
-    MissingObservationInterval,
-    MissingDependencyScope,
-    ConflictingEvidence,
-    InvalidQuantity,
-    MissingStorageRate,
-    MissingIopsRate,
-    MissingProvisionedIops,
-    InvalidRate,
-    ArithmeticOverflow,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Classification {
-    Priced { monthly_savings: int, remediation: Option<Remediation> },
-    BelowThreshold { unattached_days: int },
-    NotAssessed(NotAssessedReason),
-    NotEligible,
-}
-
-pub open spec fn fully_proven_rates() -> ResolvedRates {
-    ResolvedRates {
-        storage_per_gib_month: Some(8),
-        iops_per_unit_month: Some(1),
-    }
-}
-
-pub open spec fn free_iops_baseline(volume_type: VolumeType) -> int {
-    match volume_type {
-        VolumeType::Gp3 => 3000,
-        _ => 0,
-    }
-}
-
-pub open spec fn stale_threshold(check: CheckId) -> int {
-    match check {
-        CheckId::UnattachedVolume => 7,
-        CheckId::DetachedStaleIops => 14,
-    }
-}
-
-pub open spec fn lookback_days(check: CheckId) -> int {
-    match check {
-        CheckId::UnattachedVolume => 30,
-        CheckId::DetachedStaleIops => 30,
-    }
-}
-
-pub open spec fn threshold_met(days: int, threshold: int) -> bool {
-    days >= threshold
-}
-
-pub open spec fn neg_iops(vol: VolumeEvidence) -> bool {
-    match vol.provisioned_iops {
-        Some(i) if i < 0 => true,
-        _ => false,
-    }
-}
-
-pub open spec fn quantities_valid(vol: VolumeEvidence) -> bool {
-    vol.provisioned_gib >= 0 && !neg_iops(vol)
-}
-
-pub open spec fn remediation_for(check: CheckId) -> Remediation {
-    match check {
-        CheckId::UnattachedVolume => Remediation::DeleteVolume,
-        CheckId::DetachedStaleIops => Remediation::ReduceIopsToBaseline,
-    }
-}
-
-pub open spec fn classify_unattached(
-    vol: VolumeEvidence,
-    rates: ResolvedRates,
-    days: int,
-) -> Classification {
-    match rates.storage_per_gib_month {
-        None => Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
-        Some(r) => {
-            if r < 0 {
-                Classification::NotAssessed(NotAssessedReason::InvalidRate)
-            } else if !threshold_met(days, stale_threshold(CheckId::UnattachedVolume)) {
-                Classification::BelowThreshold { unattached_days: days }
-            } else {
-                let savings = vol.provisioned_gib * r;
-                if savings <= 0 {
-                    Classification::BelowThreshold { unattached_days: days }
-                } else {
-                    Classification::Priced {
-                        monthly_savings: savings,
-                        remediation: if vol.retention_locked {
-                            None
-                        } else {
-                            Some(remediation_for(CheckId::UnattachedVolume))
-                        },
-                    }
-                }
-            }
-        }
-    }
-}
-
-pub open spec fn classify_stale_iops(
-    vol: VolumeEvidence,
-    rates: ResolvedRates,
-    days: int,
-) -> Classification {
-    match vol.provisioned_iops {
-        None => Classification::NotAssessed(NotAssessedReason::MissingProvisionedIops),
-        Some(iops) => {
-            let excess = iops - free_iops_baseline(vol.volume_type);
-            if excess <= 0 {
-                Classification::BelowThreshold { unattached_days: days }
-            } else {
-                match rates.iops_per_unit_month {
-                    None => Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
-                    Some(r) => {
-                        if r < 0 {
-                            Classification::NotAssessed(NotAssessedReason::InvalidRate)
-                        } else if !threshold_met(
-                            days,
-                            stale_threshold(CheckId::DetachedStaleIops),
-                        ) {
-                            Classification::BelowThreshold { unattached_days: days }
-                        } else {
-                            let savings = excess * r;
-                            if savings <= 0 {
-                                Classification::BelowThreshold { unattached_days: days }
-                            } else {
-                                Classification::Priced {
-                                    monthly_savings: savings,
-                                    remediation: if vol.retention_locked {
-                                        None
-                                    } else {
-                                        Some(remediation_for(CheckId::DetachedStaleIops))
-                                    },
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-pub open spec fn classify(
-    check: CheckId,
-    vol: VolumeEvidence,
-    rates: ResolvedRates,
-) -> Classification {
-    match vol.scope {
-        DependencyScope::Unknown => {
-            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
-        }
-        DependencyScope::Ec2DescribeVolumes => {
-            if vol.state == VolumeState::Unknown {
-                Classification::NotAssessed(NotAssessedReason::StateUnknown)
-            } else if vol.state == VolumeState::InUse {
-                Classification::NotEligible
-            } else {
-                match vol.unattached_days {
-                    None => Classification::NotAssessed(
-                        NotAssessedReason::MissingObservationInterval,
-                    ),
-                    Some(days) => {
-                        if days < 0 || !quantities_valid(vol) {
-                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                        } else if check == CheckId::UnattachedVolume {
-                            classify_unattached(vol, rates, days as int)
-                        } else {
-                            classify_stale_iops(vol, rates, days as int)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-pub open spec fn priced_implies_stale(
-    check: CheckId,
-    vol: VolumeEvidence,
-    rates: ResolvedRates,
-) -> bool {
-    match classify(check, vol, rates) {
-        Classification::Priced { .. } => match vol.unattached_days {
-            Some(days) => threshold_met(days as int, stale_threshold(check)),
-            None => false,
-        },
-        _ => true,
-    }
-}
-
-pub open spec fn priced_savings_positive(
-    check: CheckId,
-    vol: VolumeEvidence,
-    rates: ResolvedRates,
-) -> bool {
-    match classify(check, vol, rates) {
-        Classification::Priced { monthly_savings, .. } => monthly_savings > 0,
-        _ => true,
-    }
-}
-
-pub open spec fn retention_blocks_guidance(
-    check: CheckId,
-    vol: VolumeEvidence,
-    rates: ResolvedRates,
-) -> bool {
-    match classify(check, vol, rates) {
-        Classification::Priced { remediation, .. } => match remediation {
-            None => true,
-            Some(_) => !vol.retention_locked,
-        },
-        _ => true,
-    }
-}
-
-} // verus!
-
-// =====================================================================
-// Cargo-native definitions (mirror the verus versions above).
-// =====================================================================
-
-/// Stable registration key per check ID; never renumbered.
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
     /// Any evidenced `available` volume unattached for at least the stale window.
@@ -334,7 +60,7 @@ impl CheckId {
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VolumeType {
     Gp2,
@@ -346,7 +72,7 @@ pub enum VolumeType {
     St1,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VolumeState {
     /// Evidenced unattached (`available`) in `ec2:DescribeVolumes`.
@@ -357,7 +83,7 @@ pub enum VolumeState {
     Unknown,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DependencyScope {
     /// Evidence was read from the `ec2:DescribeVolumes` dependency scope.
@@ -366,14 +92,14 @@ pub enum DependencyScope {
     Unknown,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Remediation {
     DeleteVolume,
     ReduceIopsToBaseline,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VolumeEvidence {
     pub volume_type: VolumeType,
@@ -391,7 +117,7 @@ pub struct VolumeEvidence {
     pub scope: DependencyScope,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResolvedRates {
     /// Monthly storage rate per GiB resolved from the price list; `None` when
@@ -414,7 +140,7 @@ impl ResolvedRates {
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
     /// The evidenced volume state was not observed.
@@ -439,7 +165,7 @@ pub enum NotAssessedReason {
     ArithmeticOverflow,
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     /// Priced monthly savings from the proven quantity; remediation guidance is
@@ -454,6 +180,55 @@ pub enum Classification {
     NotAssessed(NotAssessedReason),
     /// Evidenced state excludes the volume from the waste boundary.
     NotEligible,
+}
+
+pub const UNATTACHED_STALE_DAYS: i128 = 7;
+pub const STALE_IOPS_STALE_DAYS: i128 = 14;
+pub const LOOKBACK_DAYS: i128 = 30;
+pub const GP3_FREE_IOPS: i128 = 3000;
+
+/// Specification predicates only: arithmetic bounds, eligibility and result
+/// shape. The executable decision remains the single native function below.
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn invalid_quantity(vol: VolumeEvidence) -> bool {
+        vol.provisioned_gib < 0 || match vol.provisioned_iops {
+            Some(iops) => iops < 0,
+            None => false,
+        }
+    }
+
+    pub open spec fn bills_iops(volume_type: VolumeType) -> bool {
+        match volume_type {
+            VolumeType::Io1 | VolumeType::Io2 | VolumeType::Gp3 => true,
+            _ => false,
+        }
+    }
+
+    pub open spec fn iops_baseline(volume_type: VolumeType) -> int {
+        if volume_type == VolumeType::Gp3 { GP3_FREE_IOPS as int } else { 0 }
+    }
+
+    pub open spec fn product_fits(left: int, right: int) -> bool {
+        i128::MIN as int <= left * right <= i128::MAX as int
+    }
+
+    pub open spec fn difference_fits(left: int, right: int) -> bool {
+        i128::MIN as int <= left - right <= i128::MAX as int
+    }
+
+    pub open spec fn priced_matches(
+        result: Classification,
+        amount: int,
+        expected_remediation: Option<Remediation>,
+    ) -> bool {
+        match result {
+            Classification::Priced { monthly_savings, remediation } => {
+                monthly_savings as int == amount && remediation == expected_remediation
+            }
+            _ => false,
+        }
+    }
 }
 
 /// One row of the policy table: the stable ID, its AWS source and units, the
@@ -477,11 +252,11 @@ pub struct CheckSpec {
 const UNATTACHED_SPEC: CheckSpec = CheckSpec {
     id: CheckId::UnattachedVolume,
     eligible_kind: "any evidenced available EBS volume",
-    aws_source: "ec2:DescribeVolumes state and CreateTime",
+    aws_source: "ec2:DescribeVolumes state, Size, and VolumeType plus continuous available-state observation history",
     quantity_unit: "GiB-month",
-    evidenced_signal: "state=available plus observed unattached_days",
-    stale_days_threshold: 7,
-    lookback_days: 30,
+    evidenced_signal: "state=available throughout a bounded successive-observation interval; CreateTime alone does not prove detach duration",
+    stale_days_threshold: UNATTACHED_STALE_DAYS,
+    lookback_days: LOOKBACK_DAYS,
     requires_proven_iops: false,
     exclusions: "state=in-use, unknown state, missing observation interval or dependency scope",
     remediation: Remediation::DeleteVolume,
@@ -490,12 +265,12 @@ const UNATTACHED_SPEC: CheckSpec = CheckSpec {
 #[cfg(not(inventory_verus))]
 const STALE_IOPS_SPEC: CheckSpec = CheckSpec {
     id: CheckId::DetachedStaleIops,
-    eligible_kind: "evidenced available EBS volume with provisioned IOPS above its free baseline",
-    aws_source: "ec2:DescribeVolumes state and provisioned IOPS",
+    eligible_kind: "evidenced available volume of a type that bills provisioned IOPS (io1, io2, gp3 above 3000) with proven IOPS above its free baseline",
+    aws_source: "ec2:DescribeVolumes state and Iops plus continuous available-state observation history",
     quantity_unit: "IOPS-month",
-    evidenced_signal: "state=available, observed unattached_days and proven provisioned_iops",
-    stale_days_threshold: 14,
-    lookback_days: 30,
+    evidenced_signal: "state=available throughout a bounded successive-observation interval and proven provisioned_iops",
+    stale_days_threshold: STALE_IOPS_STALE_DAYS,
+    lookback_days: LOOKBACK_DAYS,
     requires_proven_iops: true,
     exclusions: "state=in-use, unknown state, missing observation interval, provisioned IOPS or dependency scope",
     remediation: Remediation::ReduceIopsToBaseline,
@@ -513,32 +288,285 @@ pub const fn spec_for(check: CheckId) -> CheckSpec {
     }
 }
 
-/// Free provisioned-IOPS inclusion per volume type (gp3: 3000; everything else:
-/// provisioned IOPS are billed from the first unit).
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result as int == iops_baseline(volume_type),
+))]
 pub const fn free_iops_baseline(volume_type: VolumeType) -> i128 {
     match volume_type {
-        VolumeType::Gp3 => 3000,
-        _ => 0,
+        VolumeType::Gp3 => GP3_FREE_IOPS,
+        VolumeType::Io1 | VolumeType::Io2 | VolumeType::Gp2 | VolumeType::Standard
+        | VolumeType::Sc1 | VolumeType::St1 => 0,
     }
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == bills_iops(volume_type),
+))]
+pub const fn bills_provisioned_iops(volume_type: VolumeType) -> bool {
+    match volume_type {
+        VolumeType::Io1 | VolumeType::Io2 | VolumeType::Gp3 => true,
+        VolumeType::Gp2 | VolumeType::Standard | VolumeType::Sc1 | VolumeType::St1 => false,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == if check == CheckId::UnattachedVolume {
+        UNATTACHED_STALE_DAYS
+    } else {
+        STALE_IOPS_STALE_DAYS
+    },
+))]
+pub const fn stale_threshold(check: CheckId) -> i128 {
+    match check {
+        CheckId::UnattachedVolume => UNATTACHED_STALE_DAYS,
+        CheckId::DetachedStaleIops => STALE_IOPS_STALE_DAYS,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == LOOKBACK_DAYS))]
+pub const fn lookback_days(_check: CheckId) -> i128 {
+    LOOKBACK_DAYS
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == if check == CheckId::UnattachedVolume {
+        Remediation::DeleteVolume
+    } else {
+        Remediation::ReduceIopsToBaseline
+    },
+))]
+pub const fn remediation_for(check: CheckId) -> Remediation {
+    match check {
+        CheckId::UnattachedVolume => Remediation::DeleteVolume,
+        CheckId::DetachedStaleIops => Remediation::ReduceIopsToBaseline,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (days >= threshold)))]
 const fn threshold_met(days: i128, threshold: i128) -> bool {
     days >= threshold
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == match vol.provisioned_iops {
+        Some(iops) => iops < 0,
+        None => false,
+    },
+))]
 fn neg_iops(vol: VolumeEvidence) -> bool {
-    vol.provisioned_iops.is_some_and(|iops| iops < 0)
+    match vol.provisioned_iops {
+        Some(iops) => iops < 0,
+        None => false,
+    }
 }
 
+/// Shared evidence-to-savings adapter for this slice; see [`intake`] docs.
 #[cfg(not(inventory_verus))]
+pub mod intake;
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == !invalid_quantity(vol)))]
 fn quantities_valid(vol: VolumeEvidence) -> bool {
     vol.provisioned_gib >= 0 && !neg_iops(vol)
 }
 
-#[cfg(not(inventory_verus))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result is Some) == product_fits(left as int, right as int),
+    result is Some ==> result->Some_0 as int == left as int * right as int,
+))]
+fn checked_product(left: i128, right: i128) -> Option<i128> {
+    left.checked_mul(right)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (result is Some) == difference_fits(left as int, right as int),
+    result is Some ==> result->Some_0 as int == left as int - right as int,
+))]
+fn checked_difference(left: i128, right: i128) -> Option<i128> {
+    left.checked_sub(right)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    if days < 0 || invalid_quantity(vol) {
+        result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    } else {
+        match rates.storage_per_gib_month {
+            None => result == Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
+            Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
+            Some(rate) if days < UNATTACHED_STALE_DAYS => result == Classification::BelowThreshold { unattached_days: days },
+            Some(rate) if !product_fits(vol.provisioned_gib as int, rate as int) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            Some(rate) if vol.provisioned_gib as int * rate as int <= 0 => result == Classification::BelowThreshold { unattached_days: days },
+            Some(rate) => priced_matches(
+                result,
+                vol.provisioned_gib as int * rate as int,
+                if vol.retention_locked { None } else { Some(Remediation::DeleteVolume) },
+            ),
+        }
+    },
+))]
+pub fn classify_unattached(
+    vol: VolumeEvidence,
+    rates: ResolvedRates,
+    days: i128,
+) -> Classification {
+    if days < 0 || !quantities_valid(vol) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    let storage_rate = match rates.storage_per_gib_month {
+        Some(rate) => rate,
+        None => return Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
+    };
+    if storage_rate < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+    }
+    if !threshold_met(days, stale_threshold(CheckId::UnattachedVolume)) {
+        return Classification::BelowThreshold { unattached_days: days };
+    }
+    let savings = match checked_product(vol.provisioned_gib, storage_rate) {
+        Some(savings) => savings,
+        None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+    };
+    if savings <= 0 {
+        return Classification::BelowThreshold { unattached_days: days };
+    }
+    Classification::Priced {
+        monthly_savings: savings,
+        remediation: if vol.retention_locked {
+            None
+        } else {
+            Some(remediation_for(CheckId::UnattachedVolume))
+        },
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    if !bills_iops(vol.volume_type) {
+        result == Classification::NotEligible
+    } else {
+        match vol.provisioned_iops {
+            None => result == Classification::NotAssessed(NotAssessedReason::MissingProvisionedIops),
+            Some(iops) if days < 0 || invalid_quantity(vol) => result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+            Some(iops) if !difference_fits(iops as int, iops_baseline(vol.volume_type)) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            Some(iops) if iops as int - iops_baseline(vol.volume_type) <= 0 => result == Classification::BelowThreshold { unattached_days: days },
+            Some(iops) => match rates.iops_per_unit_month {
+                None => result == Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
+                Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
+                Some(rate) if days < STALE_IOPS_STALE_DAYS => result == Classification::BelowThreshold { unattached_days: days },
+                Some(rate) if !product_fits(iops as int - iops_baseline(vol.volume_type), rate as int) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                Some(rate) if (iops as int - iops_baseline(vol.volume_type)) * rate as int <= 0 => result == Classification::BelowThreshold { unattached_days: days },
+                Some(rate) => priced_matches(
+                    result,
+                    (iops as int - iops_baseline(vol.volume_type)) * rate as int,
+                    if vol.retention_locked { None } else { Some(Remediation::ReduceIopsToBaseline) },
+                ),
+            },
+        }
+    },
+))]
+pub fn classify_stale_iops(
+    vol: VolumeEvidence,
+    rates: ResolvedRates,
+    days: i128,
+) -> Classification {
+    if !bills_provisioned_iops(vol.volume_type) {
+        return Classification::NotEligible;
+    }
+    let iops = match vol.provisioned_iops {
+        Some(iops) => iops,
+        None => return Classification::NotAssessed(NotAssessedReason::MissingProvisionedIops),
+    };
+    if days < 0 || !quantities_valid(vol) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    let baseline = free_iops_baseline(vol.volume_type);
+    let excess = match checked_difference(iops, baseline) {
+        Some(excess) => excess,
+        None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+    };
+    if excess <= 0 {
+        return Classification::BelowThreshold { unattached_days: days };
+    }
+    let rate = match rates.iops_per_unit_month {
+        Some(rate) => rate,
+        None => return Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
+    };
+    if rate < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
+    }
+    if !threshold_met(days, stale_threshold(CheckId::DetachedStaleIops)) {
+        return Classification::BelowThreshold { unattached_days: days };
+    }
+    let savings = match checked_product(excess, rate) {
+        Some(savings) => savings,
+        None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+    };
+    if savings <= 0 {
+        return Classification::BelowThreshold { unattached_days: days };
+    }
+    Classification::Priced {
+        monthly_savings: savings,
+        remediation: if vol.retention_locked {
+            None
+        } else {
+            Some(remediation_for(CheckId::DetachedStaleIops))
+        },
+    }
+}
+
+/// Public evidence-to-savings entry. Concrete quantities and rates are bound
+/// here and classified by the same production body verified above.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    match vol.scope {
+        DependencyScope::Unknown => result == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+        DependencyScope::Ec2DescribeVolumes => match vol.state {
+            VolumeState::Unknown => result == Classification::NotAssessed(NotAssessedReason::StateUnknown),
+            VolumeState::InUse => result == Classification::NotEligible,
+            VolumeState::Available => match vol.unattached_days {
+                None => result == Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
+                Some(days) if days < 0 || invalid_quantity(vol) => result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                Some(days) => match check {
+                    CheckId::UnattachedVolume => match rates.storage_per_gib_month {
+                        None => result == Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
+                        Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
+                        Some(rate) if days < UNATTACHED_STALE_DAYS => result == Classification::BelowThreshold { unattached_days: days },
+                        Some(rate) if !product_fits(vol.provisioned_gib as int, rate as int) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                        Some(rate) if vol.provisioned_gib as int * rate as int <= 0 => result == Classification::BelowThreshold { unattached_days: days },
+                        Some(rate) => priced_matches(result, vol.provisioned_gib as int * rate as int, if vol.retention_locked { None } else { Some(Remediation::DeleteVolume) }),
+                    },
+                    CheckId::DetachedStaleIops => if !bills_iops(vol.volume_type) {
+                        result == Classification::NotEligible
+                    } else {
+                        match vol.provisioned_iops {
+                            None => result == Classification::NotAssessed(NotAssessedReason::MissingProvisionedIops),
+                            Some(iops) if !difference_fits(iops as int, iops_baseline(vol.volume_type)) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                            Some(iops) if iops as int - iops_baseline(vol.volume_type) <= 0 => result == Classification::BelowThreshold { unattached_days: days },
+                            Some(iops) => match rates.iops_per_unit_month {
+                                None => result == Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
+                                Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
+                                Some(rate) if days < STALE_IOPS_STALE_DAYS => result == Classification::BelowThreshold { unattached_days: days },
+                                Some(rate) if !product_fits(iops as int - iops_baseline(vol.volume_type), rate as int) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                                Some(rate) if (iops as int - iops_baseline(vol.volume_type)) * rate as int <= 0 => result == Classification::BelowThreshold { unattached_days: days },
+                                Some(rate) => priced_matches(result, (iops as int - iops_baseline(vol.volume_type)) * rate as int, if vol.retention_locked { None } else { Some(Remediation::ReduceIopsToBaseline) }),
+                            },
+                        }
+                    },
+                },
+            },
+        },
+    },
+))]
 pub fn classify(check: CheckId, vol: VolumeEvidence, rates: ResolvedRates) -> Classification {
     match vol.scope {
         DependencyScope::Unknown => {
@@ -551,7 +579,7 @@ pub fn classify(check: CheckId, vol: VolumeEvidence, rates: ResolvedRates) -> Cl
         VolumeState::InUse => Classification::NotEligible,
         VolumeState::Available => {
             let days = match vol.unattached_days {
-                Some(d) => d,
+                Some(days) => days,
                 None => {
                     return Classification::NotAssessed(
                         NotAssessedReason::MissingObservationInterval,
@@ -566,96 +594,6 @@ pub fn classify(check: CheckId, vol: VolumeEvidence, rates: ResolvedRates) -> Cl
                 CheckId::DetachedStaleIops => classify_stale_iops(vol, rates, days),
             }
         }
-    }
-}
-
-#[cfg(not(inventory_verus))]
-pub fn classify_unattached(
-    vol: VolumeEvidence,
-    rates: ResolvedRates,
-    days: i128,
-) -> Classification {
-    let spec = spec_for(CheckId::UnattachedVolume);
-    let storage_rate = match rates.storage_per_gib_month {
-        Some(r) => r,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
-    };
-    if storage_rate < 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-    }
-    if !threshold_met(days, spec.stale_days_threshold) {
-        return Classification::BelowThreshold {
-            unattached_days: days,
-        };
-    }
-    let savings = match vol.provisioned_gib.checked_mul(storage_rate) {
-        Some(s) => s,
-        None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-    };
-    if savings <= 0 {
-        return Classification::BelowThreshold {
-            unattached_days: days,
-        };
-    }
-    Classification::Priced {
-        monthly_savings: savings,
-        remediation: if vol.retention_locked {
-            None
-        } else {
-            Some(spec.remediation)
-        },
-    }
-}
-
-#[cfg(not(inventory_verus))]
-pub fn classify_stale_iops(
-    vol: VolumeEvidence,
-    rates: ResolvedRates,
-    days: i128,
-) -> Classification {
-    let spec = spec_for(CheckId::DetachedStaleIops);
-    let iops = match vol.provisioned_iops {
-        Some(i) => i,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingProvisionedIops),
-    };
-    let baseline = free_iops_baseline(vol.volume_type);
-    let excess = match iops.checked_sub(baseline) {
-        Some(e) => e,
-        None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-    };
-    if excess <= 0 {
-        return Classification::BelowThreshold {
-            unattached_days: days,
-        };
-    }
-    let rate = match rates.iops_per_unit_month {
-        Some(r) => r,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
-    };
-    if rate < 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-    }
-    if !threshold_met(days, spec.stale_days_threshold) {
-        return Classification::BelowThreshold {
-            unattached_days: days,
-        };
-    }
-    let savings = match excess.checked_mul(rate) {
-        Some(s) => s,
-        None => return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-    };
-    if savings <= 0 {
-        return Classification::BelowThreshold {
-            unattached_days: days,
-        };
-    }
-    Classification::Priced {
-        monthly_savings: savings,
-        remediation: if vol.retention_locked {
-            None
-        } else {
-            Some(spec.remediation)
-        },
     }
 }
 
@@ -735,3 +673,6 @@ pub fn assess_ebs<'a>(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(kani)]
+mod kani_proofs;

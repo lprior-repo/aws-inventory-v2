@@ -133,6 +133,75 @@ fn stale_iops_gp3_above_free_baseline_prices_only_excess() {
 }
 
 #[test]
+fn stale_iops_gp2_standard_sc1_st1_are_not_eligible_never_priced() {
+    let rates = full_rates();
+    for volume_type in [
+        VolumeType::Gp2,
+        VolumeType::Standard,
+        VolumeType::Sc1,
+        VolumeType::St1,
+    ] {
+        // Even a large proven IOPS count and past the stale window is not
+        // eligible: these types never bill provisioned IOPS separately.
+        let v = available(volume_type, 100, Some(5000), 14);
+        assert_eq!(
+            classify(CheckId::DetachedStaleIops, v, rates),
+            Classification::NotEligible
+        );
+    }
+}
+
+#[test]
+fn stale_iops_io1_and_io2_price_from_first_iops_unit() {
+    let v = available(VolumeType::Io1, 100, Some(300), 14);
+    assert_eq!(
+        classify(CheckId::DetachedStaleIops, v, full_rates()),
+        Classification::Priced {
+            monthly_savings: 300,
+            remediation: Some(Remediation::ReduceIopsToBaseline),
+        }
+    );
+}
+
+#[test]
+fn stale_iops_helper_validates_negative_days_and_quantities() {
+    let negative_days = available(VolumeType::Io2, 100, Some(5000), -1);
+    assert_eq!(
+        classify_stale_iops(negative_days, full_rates(), -1),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    let negative_gib = available(VolumeType::Io2, -5, Some(5000), 14);
+    assert_eq!(
+        classify_stale_iops(negative_gib, full_rates(), 14),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    let negative_iops = available(VolumeType::Io2, 100, Some(-1000), 14);
+    assert_eq!(
+        classify_stale_iops(negative_iops, full_rates(), 14),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+}
+
+#[test]
+fn unattached_helper_validates_negative_days_and_quantities() {
+    let negative_days = available(VolumeType::Gp3, 100, None, -1);
+    assert_eq!(
+        classify_unattached(negative_days, full_rates(), -1),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    let negative_gib = available(VolumeType::Gp3, -5, None, 7);
+    assert_eq!(
+        classify_unattached(negative_gib, full_rates(), 7),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    let negative_iops = available(VolumeType::Gp3, 100, Some(-1), 7);
+    assert_eq!(
+        classify_unattached(negative_iops, full_rates(), 7),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+}
+
+#[test]
 fn stale_iops_missing_provisioned_iops_is_not_assessed() {
     let c = classify(
         CheckId::DetachedStaleIops,
@@ -424,6 +493,17 @@ fn free_iops_baseline_is_per_volume_type() {
     assert_eq!(free_iops_baseline(VolumeType::Standard), 0);
     assert_eq!(free_iops_baseline(VolumeType::Sc1), 0);
     assert_eq!(free_iops_baseline(VolumeType::St1), 0);
+}
+
+#[test]
+fn only_io1_io2_gp3_bill_provisioned_iops() {
+    assert!(bills_provisioned_iops(VolumeType::Io1));
+    assert!(bills_provisioned_iops(VolumeType::Io2));
+    assert!(bills_provisioned_iops(VolumeType::Gp3));
+    assert!(!bills_provisioned_iops(VolumeType::Gp2));
+    assert!(!bills_provisioned_iops(VolumeType::Standard));
+    assert!(!bills_provisioned_iops(VolumeType::Sc1));
+    assert!(!bills_provisioned_iops(VolumeType::St1));
 }
 
 #[test]
