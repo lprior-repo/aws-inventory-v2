@@ -241,26 +241,65 @@ fn connected_html_selection_shows_ordered_verified_edge_provenance_and_evidence(
         html.contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"),
         "viewport meta missing",
     )?;
-    expect(html.contains("<title>Inventory map</title>"), "title missing")?;
+    expect(
+        html.contains("<title>Inventory map</title>"),
+        "title missing",
+    )?;
     expect(
         html.contains("</head>\n<body><main><h1>Inventory map</h1>\n"),
         "body open missing",
     )?;
-    expect(html.ends_with("</main></body>\n</html>\n"), "document close missing")?;
-    expect(panel.matches("class=\"path-edge\"").count() == 2, "path edge count mismatch")?;
     expect(
-        panel.matches("class=\"path-provenance\">Provenance: reviewed-rule</span>").count() == 2,
+        html.ends_with("</main></body>\n</html>\n"),
+        "document close missing",
+    )?;
+    expect(
+        panel.matches("class=\"path-edge\"").count() == 2,
+        "path edge count mismatch",
+    )?;
+    expect(
+        panel
+            .matches("class=\"path-provenance\">Provenance: reviewed-rule</span>")
+            .count()
+            == 2,
         "provenance count mismatch",
     )?;
-    expect(panel.matches("class=\"path-evidence\">").count() == 2, "evidence count mismatch")?;
-    expect(panel.contains("class=\"path-status known-path\""), "known path status missing")?;
-    expect(panel.matches("Relation: attached-to").count() == 1, "attached-to relation missing")?;
-    expect(panel.matches("Relation: runs-on").count() == 1, "runs-on relation missing")?;
-    expect(panel.matches("Evidence: inventory-record-a").count() == 1, "first evidence missing")?;
-    expect(panel.matches("Evidence: inventory-record-b").count() == 1, "second evidence missing")?;
-    expect(panel.contains("data-completeness=\"complete\""), "completeness missing")?;
-    expect(panel.contains(&format!("From: {source_identity}")), "source identity missing")?;
-    expect(panel.contains(&format!("To: {target_identity}")), "target identity missing")?;
+    expect(
+        panel.matches("class=\"path-evidence\">").count() == 2,
+        "evidence count mismatch",
+    )?;
+    expect(
+        panel.contains("class=\"path-status known-path\""),
+        "known path status missing",
+    )?;
+    expect(
+        panel.matches("Relation: attached-to").count() == 1,
+        "attached-to relation missing",
+    )?;
+    expect(
+        panel.matches("Relation: runs-on").count() == 1,
+        "runs-on relation missing",
+    )?;
+    expect(
+        panel.matches("Evidence: inventory-record-a").count() == 1,
+        "first evidence missing",
+    )?;
+    expect(
+        panel.matches("Evidence: inventory-record-b").count() == 1,
+        "second evidence missing",
+    )?;
+    expect(
+        panel.contains("data-completeness=\"complete\""),
+        "completeness missing",
+    )?;
+    expect(
+        panel.contains(&format!("From: {source_identity}")),
+        "source identity missing",
+    )?;
+    expect(
+        panel.contains(&format!("To: {target_identity}")),
+        "target identity missing",
+    )?;
     expect(
         panel.contains(&format!(
             "<span class=\"path-from\">{source_identity}</span><span aria-hidden=\"true\"> → </span><span class=\"path-to\">{middle_identity}</span><span class=\"path-relation\">Relation: attached-to"
@@ -273,23 +312,42 @@ fn connected_html_selection_shows_ordered_verified_edge_provenance_and_evidence(
         )),
         "second hop markup missing",
     )?;
-    expect(panel.contains("Provenance: reviewed-rule"), "provenance label missing")?;
-    expect(panel.contains("Evidence: inventory-record-a"), "first evidence label missing")?;
-    expect(panel.contains("Evidence: inventory-record-b"), "second evidence label missing")?;
+    expect(
+        panel.contains("Provenance: reviewed-rule"),
+        "provenance label missing",
+    )?;
+    expect(
+        panel.contains("Evidence: inventory-record-a"),
+        "first evidence label missing",
+    )?;
+    expect(
+        panel.contains("Evidence: inventory-record-b"),
+        "second evidence label missing",
+    )?;
     expect(
         panel.find("Relation: attached-to") < panel.find("Relation: runs-on"),
         "relation order mismatch",
     )?;
     let source_anchor = anchor_fragment(source);
     let target_anchor = anchor_fragment(target);
-    expect(html.contains(&format!("<li id=\"{source_anchor}\" class=\"node\"")), "source node missing")?;
     expect(
-        html.contains(&format!("<a href=\"#{source_anchor}\">{source_identity}</a>")),
+        html.contains(&format!("<li id=\"{source_anchor}\" class=\"node\"")),
+        "source node missing",
+    )?;
+    expect(
+        html.contains(&format!(
+            "<a href=\"#{source_anchor}\">{source_identity}</a>"
+        )),
         "source link missing",
     )?;
-    expect(html.contains(&format!("<li id=\"{target_anchor}\" class=\"node\"")), "target node missing")?;
     expect(
-        html.contains(&format!("<a href=\"#{target_anchor}\">{target_identity}</a>")),
+        html.contains(&format!("<li id=\"{target_anchor}\" class=\"node\"")),
+        "target node missing",
+    )?;
+    expect(
+        html.contains(&format!(
+            "<a href=\"#{target_anchor}\">{target_identity}</a>"
+        )),
         "target link missing",
     )?;
     println!("AIV18_HTML_PATH_BEGIN\n{html}AIV18_HTML_PATH_END");
@@ -316,21 +374,33 @@ fn disconnected_and_partial_selections_never_claim_no_path_from_unknown_evidence
         disconnected_html.contains("class=\"path-status no-known-path\""),
         "no-known-path status missing",
     )?;
-    expect(disconnected_html.contains("No known path"), "no-known-path label missing")?;
+    expect(
+        disconnected_html.contains("No known path"),
+        "no-known-path label missing",
+    )?;
     let full_html = render_document(&complete, &disconnected)?;
     expect(
         full_html.contains("class=\"path-status no-known-path\""),
         "integrated no-known-path status missing",
     )?;
-    expect(full_html.contains("class=\"path-explanation\""), "explanation missing")?;
+    expect(
+        full_html.contains("class=\"path-explanation\""),
+        "explanation missing",
+    )?;
 
     let unresolved_html = unresolved_panel(&["unresolved-record"])?;
     expect(
         unresolved_html.contains("class=\"path-status unknown-path\""),
         "unknown-path status missing",
     )?;
-    expect(unresolved_html.contains("Claimed relation: connects"), "claimed relation missing")?;
-    expect(unresolved_html.contains("Evidence: unresolved-record"), "unresolved evidence missing")?;
+    expect(
+        unresolved_html.contains("Claimed relation: connects"),
+        "claimed relation missing",
+    )?;
+    expect(
+        unresolved_html.contains("Evidence: unresolved-record"),
+        "unresolved evidence missing",
+    )?;
     expect(
         !unresolved_html.contains("class=\"path-status known-path\""),
         "unresolved evidence must not claim a known path",
@@ -341,9 +411,11 @@ fn disconnected_and_partial_selections_never_claim_no_path_from_unknown_evidence
     expect(
         matches!(
             prepare_scene(&partial),
-            Err(inventory_assessment::maps::layout::LayoutError::CoverageUnavailable(
-                SnapshotCoverage::Partial
-            ))
+            Err(
+                inventory_assessment::maps::layout::LayoutError::CoverageUnavailable(
+                    SnapshotCoverage::Partial
+                )
+            )
         ),
         "partial coverage must be rejected",
     )?;
@@ -362,7 +434,10 @@ fn disconnected_and_partial_selections_never_claim_no_path_from_unknown_evidence
         partial_html.contains("class=\"path-status unknown-path\""),
         "partial unknown status missing",
     )?;
-    expect(partial_html.contains("not a negative finding"), "negative finding label missing")?;
+    expect(
+        partial_html.contains("not a negative finding"),
+        "negative finding label missing",
+    )?;
     expect(
         !partial_html.contains("class=\"path-status no-known-path\""),
         "partial coverage must not claim no known path",
@@ -408,29 +483,71 @@ fn absent_and_out_of_graph_selections_are_stable_and_do_not_query_paths()
     let cleared = publication
         .get()
         .ok_or("invalid selection was not published")?;
-    expect(cleared.invalid_endpoint() == Some(PathEndpoint::Source), "source endpoint flag missing")?;
-    expect(cleared.result().is_none(), "invalid selection must not query")?;
+    expect(
+        cleared.invalid_endpoint() == Some(PathEndpoint::Source),
+        "source endpoint flag missing",
+    )?;
+    expect(
+        cleared.result().is_none(),
+        "invalid selection must not query",
+    )?;
     let valid_html =
         render_html_with_path_panel(&scene, RenderLimits::default(), &valid_before_invalid)?;
-    expect(valid_html.contains("current-path-evidence"), "evidence label missing")?;
-    expect(valid_html.contains("class=\"path-status known-path\""), "known path status missing")?;
+    expect(
+        valid_html.contains("current-path-evidence"),
+        "evidence label missing",
+    )?;
+    expect(
+        valid_html.contains("class=\"path-status known-path\""),
+        "known path status missing",
+    )?;
     let invalid_html = render_html_with_path_panel(&scene, RenderLimits::default(), cleared)?;
     let invalid_panel = path_panel(&invalid_html)?;
-    expect(invalid_panel.contains("Invalid source selection"), "invalid source label missing")?;
-    expect(!invalid_panel.contains("current-path-evidence"), "evidence leaked for invalid selection")?;
-    expect(!invalid_panel.contains("class=\"path-edge\""), "edges leaked for invalid selection")?;
+    expect(
+        invalid_panel.contains("Invalid source selection"),
+        "invalid source label missing",
+    )?;
+    expect(
+        !invalid_panel.contains("current-path-evidence"),
+        "evidence leaked for invalid selection",
+    )?;
+    expect(
+        !invalid_panel.contains("class=\"path-edge\""),
+        "edges leaked for invalid selection",
+    )?;
     let no_source = select_for_test(&graph, None, Some(node(&nodes, 1)?))?;
     let no_target = select_for_test(&graph, Some(node(&nodes, 0)?), None)?;
     let foreign = key("outside")?;
     let outside = select_for_test(&graph, Some(node(&nodes, 0)?), Some(&foreign))?;
-    expect(no_source.invalid_endpoint() == Some(PathEndpoint::Source), "source endpoint flag missing")?;
-    expect(no_target.invalid_endpoint() == Some(PathEndpoint::Target), "target endpoint flag missing")?;
-    expect(outside.invalid_endpoint() == Some(PathEndpoint::Target), "outside endpoint flag missing")?;
+    expect(
+        no_source.invalid_endpoint() == Some(PathEndpoint::Source),
+        "source endpoint flag missing",
+    )?;
+    expect(
+        no_target.invalid_endpoint() == Some(PathEndpoint::Target),
+        "target endpoint flag missing",
+    )?;
+    expect(
+        outside.invalid_endpoint() == Some(PathEndpoint::Target),
+        "outside endpoint flag missing",
+    )?;
     let full_document = render_document(&graph, &outside)?;
-    expect(full_document.contains("Invalid target selection"), "invalid target label missing")?;
-    expect(full_document.contains("class=\"path-explanation\""), "explanation missing")?;
-    expect(no_source.result().is_none(), "missing source must not query")?;
-    expect(no_target.result().is_none(), "missing target must not query")?;
+    expect(
+        full_document.contains("Invalid target selection"),
+        "invalid target label missing",
+    )?;
+    expect(
+        full_document.contains("class=\"path-explanation\""),
+        "explanation missing",
+    )?;
+    expect(
+        no_source.result().is_none(),
+        "missing source must not query",
+    )?;
+    expect(
+        no_target.result().is_none(),
+        "missing target must not query",
+    )?;
     expect(
         render_path_panel(&outside)?.contains("Invalid target selection"),
         "outside selection label missing",
@@ -462,12 +579,30 @@ fn depth_bound_is_visible_as_non_exhaustive_not_as_no_path() -> Result<(), Box<d
         ),
         "depth bound must be reported as truncated",
     )?;
-    expect(html.contains("class=\"path-status bounded-path\""), "bounded status missing")?;
-    expect(html.contains("data-bound=\"depth\""), "depth bound marker missing")?;
-    expect(html.contains("not exhaustive"), "non-exhaustive label missing")?;
-    expect(!html.contains("class=\"path-status no-known-path\""), "truncated must not claim no path")?;
-    expect(document.contains("class=\"path-status bounded-path\""), "integrated bounded status missing")?;
-    expect(document.contains("data-bound=\"depth\""), "integrated depth marker missing")?;
+    expect(
+        html.contains("class=\"path-status bounded-path\""),
+        "bounded status missing",
+    )?;
+    expect(
+        html.contains("data-bound=\"depth\""),
+        "depth bound marker missing",
+    )?;
+    expect(
+        html.contains("not exhaustive"),
+        "non-exhaustive label missing",
+    )?;
+    expect(
+        !html.contains("class=\"path-status no-known-path\""),
+        "truncated must not claim no path",
+    )?;
+    expect(
+        document.contains("class=\"path-status bounded-path\""),
+        "integrated bounded status missing",
+    )?;
+    expect(
+        document.contains("data-bound=\"depth\""),
+        "integrated depth marker missing",
+    )?;
     expect(
         !document.contains("class=\"path-status no-known-path\""),
         "integrated truncated must not claim no path",
@@ -607,7 +742,10 @@ fn path_limit_configuration_accepts_exact_caps_and_rejects_each_cap_plus_one()
     expect(exact.max_nodes() == MAX_PATH_NODES, "node cap mismatch")?;
     expect(exact.max_edges() == MAX_PATH_EDGES, "edge cap mismatch")?;
     expect(exact.max_visits() == MAX_PATH_VISITS, "visit cap mismatch")?;
-    expect(exact.max_results() == MAX_PATH_RESULTS, "result cap mismatch")?;
+    expect(
+        exact.max_results() == MAX_PATH_RESULTS,
+        "result cap mismatch",
+    )?;
 
     let depth = MAX_PATH_DEPTH
         .checked_add(1)
@@ -683,9 +821,18 @@ fn hostile_ids_and_evidence_are_escaped_and_output_limit_is_exact() -> Result<()
     let selection = select_for_test(&graph, Some(node(&nodes, 0)?), Some(node(&nodes, 1)?))?;
     let html = render_path_panel(&selection)?;
     let document = render_document(&graph, &selection)?;
-    expect(document.contains("&amp;lt;script&amp;gt;"), "double-escaped script missing")?;
-    expect(document.contains("evidence&lt;&amp;&quot;&#39;"), "escaped evidence missing")?;
-    expect(!document.contains("<script>"), "script leaked into document")?;
+    expect(
+        document.contains("&amp;lt;script&amp;gt;"),
+        "double-escaped script missing",
+    )?;
+    expect(
+        document.contains("evidence&lt;&amp;&quot;&#39;"),
+        "escaped evidence missing",
+    )?;
+    expect(
+        !document.contains("<script>"),
+        "script leaked into document",
+    )?;
     expect(
         document.len() <= inventory_assessment::maps::html::MAX_HTML_OUTPUT_BYTES,
         "document exceeded output cap",
@@ -693,8 +840,14 @@ fn hostile_ids_and_evidence_are_escaped_and_output_limit_is_exact() -> Result<()
     let scene = prepare_scene(&graph)?;
     assert_document_count_limits(&scene, &selection, &document)?;
     assert_document_label_and_output_limits(&scene, &selection, &document)?;
-    expect(html.contains("&amp;lt;script&amp;gt;"), "double-escaped script missing in panel")?;
-    expect(html.contains("evidence&lt;&amp;&quot;&#39;"), "escaped evidence missing in panel")?;
+    expect(
+        html.contains("&amp;lt;script&amp;gt;"),
+        "double-escaped script missing in panel",
+    )?;
+    expect(
+        html.contains("evidence&lt;&amp;&quot;&#39;"),
+        "escaped evidence missing in panel",
+    )?;
     expect(!html.contains("<script>"), "script leaked into panel")?;
     expect(
         html.len() <= inventory_assessment::maps::html_path::MAX_HTML_PATH_OUTPUT_BYTES,

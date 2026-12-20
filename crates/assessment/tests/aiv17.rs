@@ -726,12 +726,12 @@ const LAST_NODE_LABEL_BYTES: usize = 48;
 const COLUMN_PREFIX_BYTES: usize = "column ".len();
 const ROW_PREFIX_BYTES: usize = ", row ".len();
 
-fn position_bytes(index: usize) -> Result<usize, Box<dyn Error>> {
+fn position_bytes(index: usize) -> Result<usize, std::io::Error> {
     COLUMN_PREFIX_BYTES
         .checked_add(index.rem_euclid(64).to_string().len())
         .and_then(|size| size.checked_add(ROW_PREFIX_BYTES))
         .and_then(|size| size.checked_add(index.div_euclid(64).to_string().len()))
-        .ok_or_else(|| std::io::Error::other("position size overflow").into())
+        .ok_or_else(|| std::io::Error::other("position size overflow"))
 }
 
 fn exact_label_nodes() -> Result<Vec<ResourceKey>, Box<dyn Error>> {

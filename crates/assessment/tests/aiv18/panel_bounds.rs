@@ -159,7 +159,10 @@ fn standalone_and_integrated_path_panel_enforce_exact_and_over_byte_caps()
         .checked_sub(MAX_HTML_PATH_OUTPUT_BYTES)
         .ok_or("over-cap panel did not exceed its cap")?;
     let (panel, document) = panel_for_reduction(reduction)?;
-    expect(panel.len() == MAX_HTML_PATH_OUTPUT_BYTES, "panel must fit the cap exactly")?;
+    expect(
+        panel.len() == MAX_HTML_PATH_OUTPUT_BYTES,
+        "panel must fit the cap exactly",
+    )?;
     expect(panel.ends_with("</section>\n"), "panel close missing")?;
     expect(document.contains(&panel), "document must embed the panel")?;
     expect(
