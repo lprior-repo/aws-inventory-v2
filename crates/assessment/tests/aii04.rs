@@ -3,6 +3,10 @@ use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
     ReasonCode,
 };
+use inventory_assessment::iac::adoption::{Adoption, match_and_classify_cloudformation};
+use inventory_assessment::iac::cloudformation_coverage::{
+    PaginationOutcome, StackListEvidence, classify_stack_coverage,
+};
 use inventory_assessment::iac::cloudformation_matching::{
     CfnInventoryIndex, CfnKindMapping, DeclarationIdentity, MAX_KIND_MAPPINGS,
     MAX_MATCH_DECLARATIONS, MatchError, MatchTemplateError, MatchedCfnDeclaration, MatchedCfnStack,
@@ -16,7 +20,6 @@ use inventory_assessment::snapshot::s01::{
 use inventory_assessment::snapshot::s05::{
     Endpoint, EndpointEvidence, EndpointEvidenceSet, Reference, ReferenceOutcome, ResolutionStatus,
 };
-use inventory_assessment::snapshot::s06;
 use inventory_assessment::snapshot::s06::{AuthoritySnapshot, RecordOutcome};
 
 #[path = "../test_support/census.rs"]
@@ -361,7 +364,7 @@ fn assert_scope_mismatches(
     let mixed = mixed_index.match_template(stack, TEMPLATE, &mappings)?;
     assert_eq!(
         declaration_at(&mixed, 0)?.identity,
-        DeclarationIdentity::Unresolved(UnresolvedReason::NoExactIdentity),
+        DeclarationIdentity::Unresolved(UnresolvedReason::AccountAndRegionMismatch),
     );
 
     let wrong_kind = [resource_key(
@@ -853,6 +856,62 @@ fn assert_failed_scope_does_not_verify_relationship() -> Result<(), Box<dyn Erro
     )
 }
 
+fn assert_adoption_boundary_uses_verified_matcher() -> Result<(), Box<dyn Error>> {
+    let node = resource_key(ACCOUNT, REGION, KIND, PHYSICAL_ID)?;
+    let nodes = [node.clone()];
+    let edge = verified_self_reference(Endpoint::new(ACCOUNT, REGION, KIND, PHYSICAL_ID)?)?;
+    let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+        coverage: SnapshotCoverage::Partial,
+        nodes: &nodes,
+        edges: std::slice::from_ref(&edge),
+        evidence: &[],
+    })?;
+    let region = Region::parse(REGION)?;
+    let no_stacks: [inventory_assessment::iac::cloudformation_stack::StackRecord; 0] = [];
+    let coverage = classify_stack_coverage(
+        &region,
+        StackListEvidence::Succeeded {
+            pagination: PaginationOutcome::Exhausted,
+            pages: 1,
+            stacks: &no_stacks,
+        },
+    );
+    let declarations =
+        inventory_assessment::iac::cloudformation_resources::parse_template(TEMPLATE)?;
+    let stack = stack()?;
+    with_scope(&edge, 1, &[ScopeOutcome::Complete], true, |scope| {
+        let unscoped = CfnInventoryIndex::build(&graph, &[])?;
+        let (_, unverified) = match_and_classify_cloudformation(
+            &unscoped,
+            &stack,
+            &declarations,
+            &[mapping()?],
+            &coverage,
+        )?;
+        if unverified != Adoption::Unknown {
+            return Err("unscoped match did not preserve unknown adoption".into());
+        }
+        let scopes = [scope];
+        let index = CfnInventoryIndex::build(&graph, &scopes)?;
+        let (matched, adopted) = match_and_classify_cloudformation(
+            &index,
+            &stack,
+            &declarations,
+            &[mapping()?],
+            &coverage,
+        )?;
+        assert_eq!(
+            declaration_at(&matched, 0)?.relationship,
+            RelationshipEvidence::Verified
+        );
+        assert_eq!(adopted, Adoption::Unknown);
+        let (_, unmanaged) =
+            match_and_classify_cloudformation(&index, &stack, &[], &[mapping()?], &coverage)?;
+        assert_eq!(unmanaged, Adoption::Unmanaged);
+        Ok(())
+    })
+}
+
 fn assert_cdk_consumer_matches_parsed_artifact() -> Result<(), Box<dyn Error>> {
     use inventory_assessment::iac::cdk_assembly::ArtifactFile;
     use inventory_assessment::iac::cdk_declarations::extract_declarations;
@@ -934,6 +993,7 @@ fn parsed_template_matches_identity_and_recovers_after_rejection() -> Result<(),
     assert_partial_verified_relationships()?;
     let target = Endpoint::new(ACCOUNT, REGION, KIND, PHYSICAL_ID)?;
     assert_unrelated_partial_coverage_preserves_relationship(target, &node)?;
+    assert_adoption_boundary_uses_verified_matcher()?;
     assert_cdk_consumer_matches_parsed_artifact()?;
     Ok(())
 }
