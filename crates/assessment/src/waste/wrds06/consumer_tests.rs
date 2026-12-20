@@ -1,0 +1,248 @@
+use super::consumer::{
+    BoundRdsEvidence, CheckPriceQueries, SavingsProjectionError, project_savings_row,
+};
+use super::{CheckId, Classification, GenerationClass, NotAssessedReason};
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode,
+};
+use crate::evidence::view::{
+    AssessmentView, FindingView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
+    SectionInput, SectionStatus, ViewBuilder,
+};
+use crate::prices::p01::Currency;
+use crate::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use crate::prices::p07::{DatabaseEngine, Deployment, ManagedDbQuery};
+use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
+
+const OBSERVED_MS: u64 = 1_735_689_600_000;
+
+pub(super) fn fixture(
+    check: CheckId,
+    run: impl FnOnce(
+        &AssessmentView<'_>,
+        &ShareSafeReport<'_>,
+        FindingView<'_>,
+        &PriceIndex,
+        [ManagedDbQuery<'_>; 4],
+    ) -> Result<(), Box<dyn std::error::Error>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let account = AccountId::parse("123456789012")?;
+    let region = Region::parse("us-east-1")?;
+    let key = ResourceKey {
+        account,
+        region: region.clone(),
+        kind: Kind::parse("AWS::RDS::DBInstance")?,
+        id: ResourceId::parse("db-test")?,
+    };
+    let finding = Finding::new(
+        check.finding_rule_id(),
+        b"1",
+        key.id.as_str().as_bytes(),
+        b"cloudwatch://rds-lookback",
+        EvidenceReference::from_bytes([17; 32]),
+        202412,
+        Envelope::new(
+            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            OBSERVED_MS,
+            1000,
+            AmountBasis::Gross { usd_micros: 1 },
+        )?,
+    )?;
+    let findings = [&finding];
+    let coverage = [ResourceCoverageEvidence::new(&key, Eligibility::Eligible, true, b"rds")];
+    let links = [(&key, b"rds".as_slice())];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "rds-waste",
+        status: SectionStatus::Partial,
+        findings: &findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &links,
+        scope_explanations: &[],
+        observed_at_ms: OBSERVED_MS,
+    })?;
+    let view = builder.finish();
+    let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+    let safe = share_view(&view, &policy)?;
+    let current = view.findings().next().ok_or("fixture finding missing")?;
+    let source = br#"{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{"BASE":{"sku":"BASE","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"PREMIUM":{"sku":"PREMIUM","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"PREVIOUS":{"sku":"PREVIOUS","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}},"CURRENT":{"sku":"CURRENT","productFamily":"Database Instance","attributes":{"databaseEngine":"MySQL","deploymentOption":"Single-AZ","regionCode":"us-east-1","servicecode":"AmazonRDS"}}},"terms":{"OnDemand":{"BASE":{"BASE.TERM":{"sku":"BASE","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"BASE.RATE":{"rateCode":"BASE.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0002400000"}}}},"PREMIUM":{"PREMIUM.TERM":{"sku":"PREMIUM","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"PREMIUM.RATE":{"rateCode":"PREMIUM.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000600000"}}}},"PREVIOUS":{"PREVIOUS.TERM":{"sku":"PREVIOUS","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"PREVIOUS.RATE":{"rateCode":"PREVIOUS.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0003000000"}}}},"CURRENT":{"CURRENT.TERM":{"sku":"CURRENT","offerTermCode":"TERM","effectiveDate":"2024-01-01","termAttributes":{},"priceDimensions":{"CURRENT.RATE":{"rateCode":"CURRENT.RATE","description":"instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0001200000"}}}}}}}}}"#;
+    let index = ingest_offer_file(Partition::Aws, region.clone(), source)?;
+    let start = 1_733_011_200;
+    let make_query = |sku: &'static str, code: &'static str| ManagedDbQuery {
+        engine: DatabaseEngine::MySql,
+        deployment: Deployment::Instance,
+        region: &region,
+        sku,
+        dimension_code: code,
+        cores: 2,
+        support_start_seconds: start,
+        support_end_seconds: start + 720 * 3_600,
+        currency: Currency::USD,
+        at: PriceInstant::parse("2024-12-01T00:00:00Z").expect("fixed fixture instant"),
+    };
+    let queries = [
+        make_query("BASE", "BASE.RATE"),
+        make_query("PREMIUM", "PREMIUM.RATE"),
+        make_query("PREVIOUS", "PREVIOUS.RATE"),
+        make_query("CURRENT", "CURRENT.RATE"),
+    ];
+    run(&view, &safe, current, &index, queries)
+}
+
+pub(super) fn evidence(check: CheckId, finding: FindingView<'_>) -> BoundRdsEvidence {
+    BoundRdsEvidence::bind(
+        finding,
+        super::RdsEvidence {
+            lookback_hours: Some(720),
+            observed_running_hours: Some(720),
+            extended_support_observed: check == CheckId::ExtendedSupportPremium,
+            generation_class: if check == CheckId::PreviousGenerationDelta {
+                GenerationClass::Previous
+            } else {
+                GenerationClass::Current
+            },
+        },
+    )
+}
+
+pub(super) fn price_queries(
+    check: CheckId,
+    queries: [ManagedDbQuery<'_>; 4],
+) -> CheckPriceQueries<'_> {
+    let adverse = match check {
+        CheckId::ExtendedSupportPremium => queries[1],
+        CheckId::PreviousGenerationDelta => queries[2],
+    };
+    CheckPriceQueries {
+        base: queries[0],
+        adverse,
+        current: queries[3],
+    }
+}
+
+#[test]
+fn live_price_projection_and_recovery() -> Result<(), Box<dyn std::error::Error>> {
+    for check in [
+        CheckId::ExtendedSupportPremium,
+        CheckId::PreviousGenerationDelta,
+    ] {
+        fixture(check, |view, safe, finding, index, queries| {
+            let result = project_savings_row(
+                check,
+                view,
+                safe,
+                finding,
+                evidence(check, finding),
+                index,
+                price_queries(check, queries),
+                100,
+            );
+            assert!(matches!(result, Ok(csv) if csv.contains("USD,monthly")));
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn absent_rate_and_recovery_are_not_claimed() -> Result<(), Box<dyn std::error::Error>> {
+    fixture(
+        CheckId::PreviousGenerationDelta,
+        |view, safe, finding, index, queries| {
+            let check = CheckId::PreviousGenerationDelta;
+            let bound_evidence = evidence(check, finding);
+            let valid = project_savings_row(
+                check,
+                view,
+                safe,
+                finding,
+                bound_evidence,
+                index,
+                price_queries(check, queries),
+                100,
+            );
+            assert!(matches!(valid, Ok(csv) if csv.contains("USD,monthly")));
+            let absent = ManagedDbQuery {
+                sku: "ABSENT",
+                ..queries[2]
+            };
+            let result = project_savings_row(
+                check,
+                view,
+                safe,
+                finding,
+                bound_evidence,
+                index,
+                CheckPriceQueries {
+                    adverse: absent,
+                    ..price_queries(check, queries)
+                },
+                100,
+            );
+            assert!(matches!(result, Err(SavingsProjectionError::Unpriced)));
+            let recovered = project_savings_row(
+                check,
+                view,
+                safe,
+                finding,
+                evidence(check, finding),
+                index,
+                price_queries(check, queries),
+                100,
+            );
+            assert!(matches!(recovered, Ok(csv) if csv.contains("USD,monthly")));
+            Ok(())
+        },
+    )
+}
+
+#[test]
+fn zero_lookback_precedes_rate_and_does_not_publish() -> Result<(), Box<dyn std::error::Error>> {
+    fixture(
+        CheckId::PreviousGenerationDelta,
+        |view, safe, finding, index, queries| {
+            let check = CheckId::PreviousGenerationDelta;
+            let mut no_window = evidence(check, finding);
+            no_window.evidence.lookback_hours = Some(0);
+            no_window.evidence.observed_running_hours = Some(0);
+            let result = project_savings_row(
+                check,
+                view,
+                safe,
+                finding,
+                no_window,
+                index,
+                CheckPriceQueries {
+                    adverse: ManagedDbQuery {
+                        sku: "ABSENT",
+                        ..queries[2]
+                    },
+                    ..price_queries(check, queries)
+                },
+                100,
+            );
+            assert!(matches!(
+                result,
+                Err(SavingsProjectionError::NotPriced(
+                    Classification::NotAssessed(NotAssessedReason::InvalidInterval)
+                ))
+            ));
+            Ok(())
+        },
+    )
+}
