@@ -85,6 +85,47 @@ verus! {
         assert(decision::traffic_evidence_spec(None) != decision::traffic_evidence_spec(Some(0)));
     }
 
+    /// Production-linked bridge: the real exec `traffic_evidence` used by
+    /// `price_variable` maps absent bytes to `Unknown` and never to zero-byte
+    /// evidence, for every possible observed byte quantity. No bytes therefore
+    /// cannot imply zero processing on the verified production core.
+    fn production_absent_bytes_are_unknown_not_zero(bytes: i128)
+        ensures decision::traffic_evidence(None) == decision::TrafficEvidence::Unknown,
+                decision::traffic_evidence(Some(bytes)) == decision::TrafficEvidence::Bytes(bytes),
+                decision::traffic_evidence(None) != decision::traffic_evidence(Some(bytes)),
+    {
+        reveal(decision::traffic_evidence_spec);
+        assert(decision::traffic_evidence_spec(None) == decision::TrafficEvidence::Unknown);
+        assert(decision::traffic_evidence_spec(Some(bytes))
+            == decision::TrafficEvidence::Bytes(bytes));
+        assert(decision::traffic_evidence(None) == decision::traffic_evidence_spec(None));
+        assert(decision::traffic_evidence(Some(bytes)) == decision::traffic_evidence_spec(Some(bytes)));
+        assert(decision::traffic_evidence(None) != decision::traffic_evidence(Some(bytes)));
+    }
+
+    /// Production-linked bridge: one NAT hour billed by `price_component`
+    /// accumulates exactly the one-hour scaled quantity through the real exec
+    /// `checked_total`, and the production hourly fee path bills the NAT fixed
+    /// fee of 0.045 USD as 450_000_000 minor units.
+    fn production_one_nat_hour_bills_fixed_fee()
+        ensures decision::checked_total(0, 10_000_000_000) is Ok,
+                decision::checked_total(0, 10_000_000_000)->Ok_0 == 10_000_000_000i128,
+                p01_hourly::one_hour_amount(450_000_000, 10_000_000_000)
+                    == Some(450_000_000i128),
+    {
+        let billed = decision::checked_total(0, 10_000_000_000);
+        assert(billed == decision::checked_total_spec(0, 10_000_000_000));
+        assert(billed is Ok);
+        assert(decision::checked_total_spec(0, 10_000_000_000).is_ok());
+        assert(decision::checked_total_spec(0, 10_000_000_000)->Ok_0 as int
+            == decision::one_hour_scaled());
+        assert(billed->Ok_0 == 10_000_000_000i128);
+        assert(p01_hourly::one_hour_amount(450_000_000, 10_000_000_000)
+            == p01_hourly::one_hour_amount_spec(450_000_000, 10_000_000_000));
+        assert(p01_hourly::one_hour_amount_spec(450_000_000, 10_000_000_000)
+            == Some(450_000_000i128));
+    }
+
     fn one_nat_hour_fixed_fee_is_preserved()
         ensures decision::checked_total_spec(0, 10_000_000_000).is_ok(),
                 decision::checked_total_spec(0, 10_000_000_000)->Ok_0 as int

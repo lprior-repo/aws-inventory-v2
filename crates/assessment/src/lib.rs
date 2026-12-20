@@ -111,6 +111,7 @@ pub mod ops {
     pub mod lambda_exposure;
     pub mod lambda_lifecycle;
     pub mod maintenance_calendar;
+    pub mod networking_cost;
     pub mod o22;
     pub mod quota_forecast;
     pub mod quota_trend;
