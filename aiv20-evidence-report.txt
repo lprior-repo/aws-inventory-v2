@@ -1,0 +1,14 @@
+Bead aws-inventory-v2-aiv20 COMPLETE in isolated checkout /home/lewis/src/isoloated/d19-aiv20-187 @ 4acfe381 (no edits required; existing implementation is authoritative and verified).
+
+Frozen evidence paths:
+- Adapter/core: crates/assessment/src/maps/png.rs + png/decision.rs (registered lib.rs:101)
+- Behavioral tests: crates/assessment/tests/aiv20.rs (8)
+- TLA+: specs/tla/assessment_aiedge (8 cfgs + witnesses.tsv)
+- Verus: specs/verus/proofAiv19.rs
+
+Verification (run in checkout):
+1. cargo test -p inventory-assessment --test aiv20 -> 8 passed, 0 failed. Covers: valid bounded graph decodes to expected 80x28 PNG w/ nonempty scene; empty graph bg-only; DimensionsExceeded pre-allocation rejection; memory bounds (MAX_PNG_BYTES/MEMORY); publication clears on graph/layout failure and preserves accepted result across repeats (no stale success).
+2. bash scripts/verify-tla.sh specs/tla/assessment_aiedge -> all 8 ok (happy/edge/failed/inaccessible/recovery/unsupported witnesses).
+3. Verus (v0.2026.12.20.7c69201 x86-linux, bundled z3) on specs/verus/proofAiv19.rs -> 20 verified, 0 errors. Repo ~/.verus symlink was broken (target missing); recreated working tool at /tmp/verus-tool only; no repo files changed.
+
+No external service dependency; encoder is stdlib-only. No shared-registry edits. Negative/adverse/boundary cases all asserted (typed DimensionsExceeded before allocation, no stale publication after failure, recovery republication fresh).
