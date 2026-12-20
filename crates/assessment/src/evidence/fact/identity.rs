@@ -19,7 +19,7 @@ impl StableId {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObservationKey {
     pub(crate) stable_id: [u8; STABLE_ID_BYTES],
     pub(crate) period: u64,

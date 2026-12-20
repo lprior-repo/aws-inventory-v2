@@ -311,8 +311,8 @@ impl<'a> ShareSafeReport<'a> {
             return false;
         };
         self.unique_finding_bindings.get(index).copied() == Some(true)
-            && std::ptr::eq(binding.finding(), finding)
-            && std::ptr::eq(binding.resource(), resource)
+            && binding.finding() == finding
+            && binding.resource() == resource
             && binding.rank() == rank
     }
 
@@ -404,8 +404,9 @@ fn unique_finding_bindings(bindings: &[FindingView<'_>]) -> Result<Vec<bool>, Re
         .map_err(|_| RedactionError::ReportTooLarge)?;
     for (ordinal, binding) in bindings.iter().enumerate() {
         identities.push((
-            std::ptr::from_ref(binding.finding()).addr(),
-            std::ptr::from_ref(binding.resource()).addr(),
+            binding.finding().stable_id(),
+            binding.finding().period(),
+            binding.resource(),
             binding.rank(),
             ordinal,
         ));
@@ -425,7 +426,10 @@ fn unique_finding_bindings(bindings: &[FindingView<'_>]) -> Result<Vec<bool>, Re
             .checked_add(1)
             .ok_or(RedactionError::FindingBindingLimit)?;
         while identities.get(end).is_some_and(|candidate| {
-            candidate.0 == identity.0 && candidate.1 == identity.1 && candidate.2 == identity.2
+            candidate.0 == identity.0
+                && candidate.1 == identity.1
+                && candidate.2 == identity.2
+                && candidate.3 == identity.3
         }) {
             end = end
                 .checked_add(1)
@@ -434,11 +438,22 @@ fn unique_finding_bindings(bindings: &[FindingView<'_>]) -> Result<Vec<bool>, Re
         let duplicates = identities
             .get(start..end)
             .ok_or(RedactionError::ReportEncoding)?;
-        if duplicates.len() > 1 {
-            for (_, _, _, ordinal) in duplicates {
-                *unique
-                    .get_mut(*ordinal)
-                    .ok_or(RedactionError::ReportEncoding)? = false;
+        for (left_index, left) in duplicates.iter().enumerate() {
+            for right in duplicates.iter().skip(left_index + 1) {
+                let left_binding = bindings
+                    .get(left.4)
+                    .ok_or(RedactionError::ReportEncoding)?;
+                let right_binding = bindings
+                    .get(right.4)
+                    .ok_or(RedactionError::ReportEncoding)?;
+                if left_binding.finding() == right_binding.finding() {
+                    *unique
+                        .get_mut(left.4)
+                        .ok_or(RedactionError::ReportEncoding)? = false;
+                    *unique
+                        .get_mut(right.4)
+                        .ok_or(RedactionError::ReportEncoding)? = false;
+                }
             }
         }
         start = end;

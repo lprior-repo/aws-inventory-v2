@@ -101,6 +101,58 @@ fn view_for<'a>(
     Ok(builder.finish())
 }
 
+fn equal_duplicate_view<'a>(
+    first_finding: &'a Finding,
+    first_key: &'a ResourceKey,
+    second_finding: &'a Finding,
+    second_key: &'a ResourceKey,
+    source: &'a [u8],
+    reverse: bool,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let sections = if reverse {
+        [
+            ("z", first_finding, first_key),
+            ("a", second_finding, second_key),
+        ]
+    } else {
+        [
+            ("a", first_finding, first_key),
+            ("z", second_finding, second_key),
+        ]
+    };
+    let mut builder = ViewBuilder::new();
+    for (id, finding, key) in sections {
+        let findings = [finding];
+        let coverage = [ResourceCoverageEvidence::new(
+            key,
+            Eligibility::Eligible,
+            true,
+            source,
+        )];
+        let source_links = [(key, source)];
+        builder.add_section(SectionInput {
+            id,
+            status: SectionStatus::Complete,
+            findings: &findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
+        })?;
+    }
+    Ok(builder.finish())
+}
+
 fn safe_report<'view, 'data>(
     view: &'view AssessmentView<'data>,
     cost_consent: bool,
@@ -371,6 +423,60 @@ fn duplicate_finding_occurrence_fails_closed() -> Result<(), Box<dyn Error>> {
         encode_savings_csv(&duplicate_view, &safe, &[recommendation]),
         Err(SavingsProjectionError::UnboundEvidence),
     );
+    Ok(())
+}
+
+#[test]
+fn equal_distinct_allocation_duplicates_fail_in_either_order() -> Result<(), Box<dyn Error>> {
+    let first_finding = Box::new(finding(
+        b"cur://equal-distinct-allocation",
+        AmountBasis::Gross { usd_micros: 100 },
+    )?);
+    let second_finding = Box::new(finding(
+        b"cur://equal-distinct-allocation",
+        AmountBasis::Gross { usd_micros: 100 },
+    )?);
+    let first_key = Box::new(resource_key()?);
+    let second_key = Box::new(resource_key()?);
+    assert_eq!(first_finding.as_ref(), second_finding.as_ref());
+    assert_eq!(first_key.as_ref(), second_key.as_ref());
+    assert!(!std::ptr::eq(
+        first_finding.as_ref(),
+        second_finding.as_ref()
+    ));
+    assert!(!std::ptr::eq(first_key.as_ref(), second_key.as_ref()));
+
+    for reverse in [false, true] {
+        let view = equal_duplicate_view(
+            first_finding.as_ref(),
+            first_key.as_ref(),
+            second_finding.as_ref(),
+            second_key.as_ref(),
+            b"cur://equal-distinct-allocation",
+            reverse,
+        )?;
+        let mut bindings = view.findings();
+        let first = bindings.next().ok_or("first duplicate missing")?;
+        let second = bindings.next().ok_or("second duplicate missing")?;
+        assert!(bindings.next().is_none());
+        assert_eq!(first.finding(), second.finding());
+        assert_eq!(first.resource(), second.resource());
+        assert_eq!(first.rank(), second.rank());
+        assert!(!std::ptr::eq(first.finding(), second.finding()));
+        assert!(!std::ptr::eq(first.resource(), second.resource()));
+
+        let recommendation = SavingsRecommendationInput::new(
+            first,
+            Some("1.00"),
+            "USD",
+            BillingPeriod::Monthly,
+        )?;
+        let safe = safe_report(&view, true)?;
+        assert_eq!(
+            encode_savings_csv(&view, &safe, &[recommendation]),
+            Err(SavingsProjectionError::UnboundEvidence),
+        );
+    }
     Ok(())
 }
 
