@@ -65,17 +65,35 @@ verus! {
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(begin: i128, end: Option<i128>) -> bool[begin >= 0 && match end { Some(limit) => limit > begin, None => true }]))]
+#[cfg_attr(flux, flux::sig(fn(begin: i128, limit: i128) -> bool[begin >= 0 && limit > begin]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(valid => ensures
+    valid == (begin >= 0 && limit > begin),
+))]
+pub(crate) fn finite_tier_bounds_valid(begin: i128, limit: i128) -> bool {
+    begin >= 0 && limit > begin
+}
+
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(begin: i128) -> bool[begin >= 0]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(valid => ensures
+    valid == (begin >= 0),
+))]
+pub(crate) fn open_tier_bounds_valid(begin: i128) -> bool {
+    begin >= 0
+}
+
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(valid => ensures
     valid == (begin >= 0 && match end { Some(limit) => limit > begin, None => true }),
 ))]
 pub fn tier_bounds_valid(begin: i128, end: Option<i128>) -> bool {
-    begin >= 0
-        && match end {
-            Some(limit) => limit > begin,
-            None => true,
-        }
+    match end {
+        Some(limit) => finite_tier_bounds_valid(begin, limit),
+        None => open_tier_bounds_valid(begin),
+    }
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
@@ -128,7 +146,7 @@ fn checked_product(left: i128, right: i128) -> Option<i128> {
     left.checked_mul(right)
 }
 
-#[cfg_attr(flux, flux::sig(fn(accumulated: i128, next: i128) -> Option<i128))]
+#[cfg_attr(flux, flux::sig(fn(accumulated: i128, next: i128) -> Option<i128>))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     (result is Some) == (i128::MIN as int <= accumulated as int + next as int <= i128::MAX as int),

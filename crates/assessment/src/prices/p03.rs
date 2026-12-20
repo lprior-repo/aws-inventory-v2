@@ -369,7 +369,7 @@ fn validate_tier_sequence(tiers: &[Tier<'_>]) -> Result<(), TieredPriceError> {
 
 fn indexed_unit(unit: &str) -> Option<Unit> {
     match unit {
-        "Hrs" | "Hours" => Some(Unit::Hours),
+        "Hrs" | "Hours" | "hours" => Some(Unit::Hours),
         "GB-Mo" => Some(Unit::GBMonth),
         "Requests" => Some(Unit::Requests),
         "Concurrency" => Some(Unit::ProvisionedConcurrency),
