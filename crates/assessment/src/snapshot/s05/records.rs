@@ -68,14 +68,6 @@ impl<'a> EndpointEvidence<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResolutionStatus {
-    Unresolved,
-    UnverifiedClaim,
-    VerifiedResolved,
-    VerifiedAmbiguous,
-}
-
 pub(super) struct ScanBudget(u64);
 
 impl ScanBudget {

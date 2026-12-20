@@ -12,6 +12,9 @@ use crate::snapshot::s05::{Reference, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
 use std::fmt::{self, Write as FmtWrite};
 
+#[path = "mermaid/nibble.rs"]
+mod nibble;
+
 #[path = "mermaid/decision.rs"]
 mod decision;
 
@@ -174,8 +177,7 @@ fn map_budget_error(error: BudgetError) -> RenderError {
 fn check_routes(scene: &ExportScene<'_>) -> Result<(), RenderError> {
     for route in scene.routes() {
         route.source().ok_or(RenderError::InvalidScene)?;
-        if !decision::route_endpoints_consistent(route.resolution(), route.destination().is_some())
-        {
+        if decision::route_decision(route.resolution(), route.destination().is_some()).is_none() {
             return Err(RenderError::InvalidScene);
         }
     }
@@ -306,12 +308,12 @@ fn write_node(output: &mut impl FmtWrite, key: &ResourceKey) -> fmt::Result {
 }
 
 fn write_identity_id(output: &mut impl FmtWrite, key: &ResourceKey) -> fmt::Result {
-    if decision::identity_encoding_len([
+    if decision::identity_encoding_len(
         key.account.as_str().len(),
         key.region.as_str().len(),
         key.kind.as_str().len(),
         key.id.as_str().len(),
-    ])
+    )
     .is_none()
     {
         return Err(fmt::Error);
@@ -331,10 +333,11 @@ fn write_identity_id(output: &mut impl FmtWrite, key: &ResourceKey) -> fmt::Resu
 fn write_hex(output: &mut impl FmtWrite, bytes: &[u8]) -> fmt::Result {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     for byte in bytes {
-        let high = decision::hex_digit(*byte >> 4);
-        let low = decision::hex_digit(*byte & 0x0f);
-        output.write_char(char::from(*HEX.get(high).ok_or(fmt::Error)?))?;
-        output.write_char(char::from(*HEX.get(low).ok_or(fmt::Error)?))?;
+        for nibble in [*byte >> 4, *byte & 0x0f] {
+            let digit = decision::checked_nibble(nibble).ok_or(fmt::Error)?;
+            let encoded = HEX.get(usize::from(digit)).ok_or(fmt::Error)?;
+            output.write_char(char::from(*encoded))?;
+        }
     }
     Ok(())
 }
@@ -350,16 +353,18 @@ fn write_identity_label(output: &mut impl FmtWrite, key: &ResourceKey) -> fmt::R
 }
 
 fn write_text(output: &mut impl FmtWrite, value: &str) -> fmt::Result {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
     for byte in value.bytes() {
-        if decision::safe_label_byte(byte) {
-            output.write_char(char::from(byte))?;
-        } else {
-            let high = usize::from(byte >> 4);
-            let low = usize::from(byte & 0x0f);
-            output.write_char('%')?;
-            output.write_char(char::from(*HEX.get(high).ok_or(fmt::Error)?))?;
-            output.write_char(char::from(*HEX.get(low).ok_or(fmt::Error)?))?;
+        match decision::label_emission(byte) {
+            decision::LabelEmission::Literal(byte) => {
+                output.write_char(char::from(byte))?;
+            }
+            decision::LabelEmission::Escaped(high, low) => {
+                let high = decision::uppercase_hex_digit(high).ok_or(fmt::Error)?;
+                let low = decision::uppercase_hex_digit(low).ok_or(fmt::Error)?;
+                output.write_char(char::from(decision::escape_prefix_byte()))?;
+                output.write_char(char::from(high))?;
+                output.write_char(char::from(low))?;
+            }
         }
     }
     Ok(())
@@ -373,13 +378,21 @@ fn render_route(
     link_index: usize,
 ) -> Result<usize, fmt::Error> {
     let source = route.source().ok_or(fmt::Error)?;
-    if decision::unknown_style(route.resolution()) {
-        render_unknown_route(output, scene, route, route_index, link_index)
-    } else {
-        output.write_char('n')?;
-        write_identity_id(output, source.node())?;
-        render_verified_route(output, route)?;
-        Ok(1)
+    let route_decision = decision::route_decision(
+        route.resolution(),
+        route.destination().is_some(),
+    )
+    .ok_or(fmt::Error)?;
+    match route_decision.style {
+        decision::EdgeStyle::Unknown => {
+            render_unknown_route(output, scene, route, route_index, link_index)
+        }
+        decision::EdgeStyle::Verified => {
+            output.write_char('n')?;
+            write_identity_id(output, source.node())?;
+            render_verified_route(output, route)?;
+            Ok(1)
+        }
     }
 }
 
@@ -404,11 +417,11 @@ fn render_unknown_route(
     link_index: usize,
 ) -> Result<usize, fmt::Error> {
     let source = route.source().ok_or(fmt::Error)?;
-    if let Resolution::Resolved(endpoint) = route.edge().claimed_resolution() {
-        if scene_contains_endpoint(scene, *endpoint) {
-            write_unknown_arrow(output, source.node(), *endpoint, route, link_index)?;
-            return Ok(1);
-        }
+    if let Resolution::Resolved(endpoint) = route.edge().claimed_resolution()
+        && scene_contains_endpoint(scene, *endpoint)
+    {
+        write_unknown_arrow(output, source.node(), *endpoint, route, link_index)?;
+        return Ok(1);
     }
     render_unknown_comment(output, route, route_index, source.node())?;
     Ok(0)
