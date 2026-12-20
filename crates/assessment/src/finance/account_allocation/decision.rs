@@ -313,7 +313,7 @@ pub(super) fn valid_account_id(account: &str) -> bool {
     ))]
     while index < bytes.len() {
         match bytes.get(index) {
-            Some(b'0'..=b'9') => {}
+            Some(byte) if *byte >= 48 && *byte <= 57 => {}
             _ => return false,
         }
         index = index.saturating_add(1);
