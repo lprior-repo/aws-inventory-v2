@@ -508,6 +508,7 @@ impl<'a> ViewBuilder<'a> {
         &mut self,
         coverage: &AttributionCoverage<'_, '_, 'a>,
     ) -> Result<(), ViewError> {
+        self.finance_attribution = None;
         self.finance_attribution = Some(FinanceAttributionReport::from_coverage(coverage)?);
         Ok(())
     }

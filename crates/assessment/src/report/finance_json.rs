@@ -1,4 +1,5 @@
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 use std::io::{self, Write};
 
 use super::finance::{FinanceAttributionKey, FinanceAttributionReport, FinanceAttributionSource};
@@ -18,6 +19,7 @@ pub(super) fn encode(report: &FinanceAttributionReport<'_>) -> Value {
         "graph_coverage": report.graph_coverage().map(graph_coverage),
         "complete_attribution": report.complete_attribution(),
         "keys": report.keys().iter().map(key_json).collect::<Vec<_>>(),
+        "totals": report.totals().iter().map(total_json).collect::<Vec<_>>(),
         "source": source_json(report.source()),
     })
 }
@@ -57,6 +59,11 @@ pub(super) fn validate(value: &Value) -> Result<(), JsonError> {
     if (key_observed, key_matched, key_unresolved) != (observed, matched, unresolved) {
         return Err(JsonError::InvalidField("finance_attribution.keys"));
     }
+    let totals = object
+        .get("totals")
+        .and_then(Value::as_array)
+        .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
+    validate_totals(totals, keys, (observed, matched, unresolved))?;
     validate_source(object.get("source"), observed, state, graph_coverage)
 }
 
@@ -156,8 +163,7 @@ fn validate_reconciled_source(
     graph_coverage: Option<&str>,
 ) -> Result<(), JsonError> {
     let source_graph_coverage = required_string(source, "graph_coverage")?;
-    if observed == 0
-        || required_string(source, "status")? != "provisional_unverified"
+    if required_string(source, "status")? != "provisional_unverified"
         || required_string(source, "qualification")?
             != "validated_cur_rows_without_authenticated_source"
         || source.get("provisional").and_then(Value::as_bool) != Some(true)
@@ -331,6 +337,108 @@ fn required_string<'a>(
         .ok_or(JsonError::InvalidField("finance_attribution.string"))
 }
 
+#[derive(Default)]
+struct ExpectedTotal {
+    observed_lines: usize,
+    matched_lines: usize,
+    unresolved_lines: usize,
+    observed: i128,
+    matched: i128,
+    unresolved: i128,
+}
+
+fn validate_totals(
+    totals: &[Value],
+    keys: &[Value],
+    counts: (usize, usize, usize),
+) -> Result<(), JsonError> {
+    let mut expected = BTreeMap::new();
+    for key in keys {
+        let key = key
+            .as_object()
+            .ok_or(JsonError::InvalidField("finance_attribution.keys[]"))?;
+        let currency = required_string(key, "currency")?;
+        let total = expected
+            .entry(currency)
+            .or_insert_with(ExpectedTotal::default);
+        total.observed_lines =
+            checked_count_sum(total.observed_lines, bounded_count(key, "observed_lines")?)?;
+        total.matched_lines =
+            checked_count_sum(total.matched_lines, bounded_count(key, "matched_lines")?)?;
+        total.unresolved_lines = checked_count_sum(
+            total.unresolved_lines,
+            bounded_count(key, "unresolved_lines")?,
+        )?;
+        total.observed = total
+            .observed
+            .checked_add(signed_amount(key, "observed_scaled_units")?)
+            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
+        total.matched = total
+            .matched
+            .checked_add(signed_amount(key, "matched_scaled_units")?)
+            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
+        total.unresolved = total
+            .unresolved
+            .checked_add(signed_amount(key, "unresolved_scaled_units")?)
+            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
+    }
+    if totals.len() != expected.len() {
+        return Err(JsonError::InvalidField("finance_attribution.totals"));
+    }
+    let mut published_counts = (0usize, 0usize, 0usize);
+    for value in totals {
+        let total = value
+            .as_object()
+            .ok_or(JsonError::InvalidField("finance_attribution.totals[]"))?;
+        let currency = required_string(total, "currency")?;
+        let expected = expected
+            .remove(currency)
+            .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
+        let observed = bounded_count(total, "observed_lines")?;
+        let matched = bounded_count(total, "matched_lines")?;
+        let unresolved = bounded_count(total, "unresolved_lines")?;
+        let observed_amount = signed_amount(total, "observed_scaled_units")?;
+        let matched_amount = signed_amount(total, "matched_scaled_units")?;
+        let unresolved_amount = signed_amount(total, "unresolved_scaled_units")?;
+        let state = required_string(total, "state")?;
+        if (observed, matched, unresolved)
+            != (
+                expected.observed_lines,
+                expected.matched_lines,
+                expected.unresolved_lines,
+            )
+            || (observed_amount, matched_amount, unresolved_amount)
+                != (expected.observed, expected.matched, expected.unresolved)
+            || matched_amount.checked_add(unresolved_amount) != Some(observed_amount)
+            || matched.checked_add(unresolved) != Some(observed)
+            || !state_matches_counts(state, observed, unresolved)
+        {
+            return Err(JsonError::InvalidField("finance_attribution.totals[]"));
+        }
+        published_counts.0 = checked_count_sum(published_counts.0, observed)?;
+        published_counts.1 = checked_count_sum(published_counts.1, matched)?;
+        published_counts.2 = checked_count_sum(published_counts.2, unresolved)?;
+    }
+    if !expected.is_empty() || published_counts != counts {
+        return Err(JsonError::InvalidField("finance_attribution.totals"));
+    }
+    Ok(())
+}
+
+fn total_json(total: &crate::finance::attribution_coverage::AttributionCoverageTotals) -> Value {
+    let evidence = total.evidence();
+    json!({
+        "currency": String::from_utf8_lossy(&total.currency().code()).into_owned(),
+        "state": coverage_state(total.state()),
+        "observed_lines": evidence.observed_lines(),
+        "matched_lines": evidence.matched_lines(),
+        "unresolved_lines": evidence.unresolved_lines(),
+        "observed_scaled_units": total.observed().scaled_units().to_string(),
+        "matched_scaled_units": total.matched().scaled_units().to_string(),
+        "unresolved_scaled_units": total.unresolved().scaled_units().to_string(),
+    })
+}
+
 fn key_json(key: &FinanceAttributionKey<'_>) -> Value {
     json!({
         "payer_account": key.payer_account,
@@ -442,6 +550,7 @@ fn write_report(
         true,
     )?;
     write_keys(writer, report.keys())?;
+    write_totals(writer, report.totals())?;
     write_field(writer, "source", &source_json(report.source()), true)?;
     write_field(writer, "state", &json!(coverage_state(report.state)), true)?;
     write_bytes(writer, b"}")
@@ -457,6 +566,20 @@ fn write_keys(
             write_bytes(writer, b",")?;
         }
         write_value(writer, &key_json(key))?;
+    }
+    write_bytes(writer, b"]")
+}
+
+fn write_totals(
+    writer: &mut SizeWriter,
+    totals: &[crate::finance::attribution_coverage::AttributionCoverageTotals],
+) -> Result<(), JsonError> {
+    write_bytes(writer, b",\"totals\":[")?;
+    for (index, total) in totals.iter().enumerate() {
+        if index > 0 {
+            write_bytes(writer, b",")?;
+        }
+        write_value(writer, &total_json(total))?;
     }
     write_bytes(writer, b"]")
 }

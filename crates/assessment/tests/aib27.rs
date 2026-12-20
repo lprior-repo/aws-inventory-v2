@@ -1,15 +1,26 @@
+use inventory_assessment::evidence::view::ViewBuilder;
+use inventory_assessment::finance::attribution_coverage::{
+    AttributionCoverageInput, AttributionCoverageState, assess_attribution_coverage,
+};
 use inventory_assessment::finance::b27::{
     Cur2Coverage, Cur2EvidenceStatus, CurManifest, ReadBounds, ReadPlanError,
     read_cur2_from_local_manifest, read_cur2_from_local_manifest_with,
 };
 use inventory_assessment::finance::bill::BillSourceIdentity;
+use inventory_assessment::finance::cur_attribution::attribute_reconciliation;
 use inventory_assessment::finance::cur_line::BillingPeriod;
 use inventory_assessment::finance::cur2_adapter::Cur2CostColumn;
+use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
+use inventory_assessment::report::json::{
+    decode as decode_assessment_json, encode as encode_assessment_json,
+};
+use inventory_core::catalog::runtime::RuntimeCatalog;
 use parquet::basic::Compression;
 use parquet::data_type::{ByteArray, ByteArrayType};
 use parquet::file::properties::WriterProperties;
 use parquet::file::writer::SerializedFileWriter;
 use parquet::schema::parser::parse_message_type;
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::error::Error;
 use std::fs;
@@ -893,6 +904,128 @@ fn verified_empty_parquet_shard_is_loaded_and_keeps_manifest_provenance() -> Tes
         .first()
         .ok_or_else(|| io::Error::other("ledger omitted the non-empty shard total"))?;
     assert_eq!(total.net(), 12_500_000_000);
+    Ok(())
+}
+
+fn check_equal<T>(actual: T, expected: T, context: &'static str) -> TestResult<()>
+where
+    T: PartialEq + std::fmt::Debug,
+{
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(format!("{context}: expected {expected:?}, got {actual:?}").into())
+    }
+}
+
+#[test]
+fn verified_header_only_shard_publishes_unknown_empty_finance_attribution() -> TestResult<()> {
+    let root = tempfile::tempdir()?;
+    let period = BillingPeriod::parse("2026-01")?;
+    let (digest, bytes) = write_header_only_shard(root.path(), "header-only.parquet")?;
+    write_manifest(
+        root.path(),
+        1,
+        &[manifest_shard(
+            "empty-partition",
+            "header-only.parquet",
+            &digest,
+            bytes,
+            1,
+        )],
+    )?;
+    let catalog_bytes = fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../catalog/aws-api.catalog"
+    ))?;
+    let catalog = RuntimeCatalog::from_bytes(&catalog_bytes)?;
+    let graph = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+        coverage: SnapshotCoverage::Complete,
+        nodes: &[],
+        edges: &[],
+        evidence: &[],
+    })?;
+    let index = graph.neighborhood_index(&[])?;
+    let (result, published) = read_cur2_from_local_manifest_with(
+        root.path(),
+        Path::new("manifest.json"),
+        &period,
+        &ReadBounds::standard(),
+        |reconciliation, _| {
+            check_equal(
+                reconciliation.line_count(),
+                0,
+                "unexpected header-only rows",
+            )?;
+            let attribution = attribute_reconciliation(reconciliation, &catalog, &graph, &index)?;
+            let coverage =
+                assess_attribution_coverage(AttributionCoverageInput::Reconciled(&attribution))?;
+            check_equal(
+                coverage.state(),
+                AttributionCoverageState::Unknown,
+                "header-only coverage state",
+            )?;
+            check_equal(
+                coverage.is_complete_attribution(),
+                None,
+                "header-only complete attribution",
+            )?;
+            let mut builder = ViewBuilder::new();
+            builder.publish_finance_attribution(&coverage)?;
+            let encoded = encode_assessment_json(&builder.finish())?;
+            decode_assessment_json(&encoded)?;
+            Ok::<_, Box<dyn Error>>(encoded)
+        },
+    )?;
+    check_equal(
+        result.coverage(),
+        Cur2Coverage::CompleteProvisional,
+        "header-only read coverage",
+    )?;
+    let encoded = published
+        .ok_or_else(|| io::Error::other("verified empty reconciliation was not consumed"))??;
+    let decoded = decode_assessment_json(&encoded)?;
+    let finance = decoded
+        .finance_attribution()
+        .ok_or_else(|| io::Error::other("empty finance attribution was not published"))?;
+    check_equal(
+        finance.get("state").and_then(Value::as_str),
+        Some("unknown"),
+        "header-only publication state",
+    )?;
+    check_equal(
+        finance.get("complete_attribution"),
+        Some(&Value::Null),
+        "header-only complete attribution JSON",
+    )?;
+    check_equal(
+        finance
+            .get("totals")
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(0),
+        "header-only currency totals",
+    )?;
+    check_equal(
+        finance
+            .get("source")
+            .and_then(|source| source.get("kind"))
+            .and_then(Value::as_str),
+        Some("reconciled"),
+        "header-only source kind",
+    )?;
+    check_equal(
+        finance
+            .get("source")
+            .and_then(|source| source.get("files"))
+            .and_then(Value::as_array)
+            .and_then(|files| files.first())
+            .and_then(|file| file.get("source_rows"))
+            .and_then(Value::as_array)
+            .map(Vec::len),
+        Some(0),
+        "header-only source rows",
+    )?;
     Ok(())
 }
 
