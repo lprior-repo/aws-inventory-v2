@@ -96,6 +96,14 @@ fn route_edges<'a>(
     Ok(edges)
 }
 
+fn expect(condition: bool, message: &'static str) -> Result<(), Box<dyn Error>> {
+    if condition {
+        Ok(())
+    } else {
+        Err(message.into())
+    }
+}
+
 fn panel_for_reduction(reduction: usize) -> Result<(String, String), Box<dyn Error>> {
     let ids = resource_ids();
     let nodes = resource_keys(&ids)?;
@@ -124,18 +132,24 @@ fn standalone_and_integrated_path_panel_enforce_exact_and_over_byte_caps()
     let scene = super::prepare_scene(&graph)?;
     let actual = match render_path_panel(&selection) {
         Err(HtmlPathRenderError::OutputLimitExceeded { actual, limit }) => {
-            assert_eq!(limit, MAX_HTML_PATH_OUTPUT_BYTES);
+            expect(limit == MAX_HTML_PATH_OUTPUT_BYTES, "panel limit mismatch")?;
             actual
         }
         Ok(_) => return Err("maximum path panel unexpectedly fit under its byte cap".into()),
         Err(error) => return Err(error.into()),
     };
-    assert!(actual > MAX_HTML_PATH_OUTPUT_BYTES);
-    assert!(matches!(
-        super::render_html_with_path_panel(&scene, RenderLimits::default(), &selection),
-        Err(RenderError::PathPanel(HtmlPathRenderError::OutputLimitExceeded { actual: observed, limit }))
-            if observed == actual && limit == MAX_HTML_PATH_OUTPUT_BYTES
-    ));
+    expect(
+        actual > MAX_HTML_PATH_OUTPUT_BYTES,
+        "over-cap panel did not exceed its cap",
+    )?;
+    expect(
+        matches!(
+            super::render_html_with_path_panel(&scene, RenderLimits::default(), &selection),
+            Err(RenderError::PathPanel(HtmlPathRenderError::OutputLimitExceeded { actual: observed, limit }))
+                if observed == actual && limit == MAX_HTML_PATH_OUTPUT_BYTES
+        ),
+        "integrated panel cap must fail with the same size",
+    )?;
     drop(scene);
     drop(selection);
     drop(graph);
@@ -145,9 +159,15 @@ fn standalone_and_integrated_path_panel_enforce_exact_and_over_byte_caps()
         .checked_sub(MAX_HTML_PATH_OUTPUT_BYTES)
         .ok_or("over-cap panel did not exceed its cap")?;
     let (panel, document) = panel_for_reduction(reduction)?;
-    assert_eq!(panel.len(), MAX_HTML_PATH_OUTPUT_BYTES);
-    assert!(panel.ends_with("</section>\n"));
-    assert!(document.contains(&panel));
-    assert!(document.len() <= MAX_HTML_OUTPUT_BYTES);
+    expect(
+        panel.len() == MAX_HTML_PATH_OUTPUT_BYTES,
+        "panel must fit the cap exactly",
+    )?;
+    expect(panel.ends_with("</section>\n"), "panel close missing")?;
+    expect(document.contains(&panel), "document must embed the panel")?;
+    expect(
+        document.len() <= MAX_HTML_OUTPUT_BYTES,
+        "document exceeded output cap",
+    )?;
     Ok(())
 }
