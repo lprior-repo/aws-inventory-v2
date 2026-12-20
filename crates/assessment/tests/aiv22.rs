@@ -147,6 +147,91 @@ fn hostile_identity_syntax_round_trips_without_extra_mermaid_statements()
 }
 
 #[test]
+fn literal_percent_and_utf8_labels_round_trip_byte_exactly() -> Result<(), Box<dyn Error>> {
+    let literal_percent = "i-100%done";
+    let utf8 = "i-résumé🌐";
+    let nodes = [key(literal_percent)?, key(utf8)?];
+    let output = render_mermaid(&scene(&nodes, &[])?, RenderLimits::default())?;
+    let parsed = oracle::parse(&output)?;
+    if parsed.nodes.len() != 2 {
+        return Err(format!("expected 2 nodes, got {}", parsed.nodes.len()).into());
+    }
+    if !parsed.links.is_empty() {
+        return Err(format!("expected no links, got {}", parsed.links.len()).into());
+    }
+    let percent_node = nodes.first().ok_or("percent node missing")?;
+    let utf8_node = nodes.get(1).ok_or("utf8 node missing")?;
+    let expected_percent = format!("{ACCOUNT}/{REGION}/{KIND}/{literal_percent}");
+    let actual_percent = parsed.labels.get(&oracle::identity_id(percent_node));
+    if actual_percent != Some(&expected_percent) {
+        return Err(format!(
+            "percent label mismatch: expected {expected_percent:?}, got {actual_percent:?}"
+        )
+        .into());
+    }
+    let expected_utf8 = format!("{ACCOUNT}/{REGION}/{KIND}/{utf8}");
+    let actual_utf8 = parsed.labels.get(&oracle::identity_id(utf8_node));
+    if actual_utf8 != Some(&expected_utf8) {
+        return Err(format!(
+            "UTF-8 label mismatch: expected {expected_utf8:?}, got {actual_utf8:?}"
+        )
+        .into());
+    }
+    if !output.contains("%25") {
+        return Err("literal percent must be escaped".into());
+    }
+    for byte in "résumé🌐".bytes().filter(|byte| !byte.is_ascii()) {
+        if !output.contains(&format!("%{:02X}", byte)) {
+            return Err(
+                format!("non-ascii byte {byte:#04x} must be uppercase percent-escaped").into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn every_percent_in_labels_is_a_complete_two_digit_escape() -> Result<(), Box<dyn Error>> {
+    let hostile = "%a%zz%1%é%";
+    let nodes = [key(hostile)?];
+    let output = render_mermaid(&scene(&nodes, &[])?, RenderLimits::default())?;
+    for line in output.lines() {
+        let Some(start) = line.find("[\"") else {
+            continue;
+        };
+        let label = line
+            .get(start..)
+            .ok_or("label offset is not a character boundary")?;
+        let bytes = label.as_bytes();
+        let mut index = 0usize;
+        while let Some(remaining) = bytes.get(index..) {
+            let Some(position) = remaining.iter().position(|byte| *byte == b'%') else {
+                break;
+            };
+            let at = index
+                .checked_add(position)
+                .ok_or("escape offset overflow")?;
+            let high_index = at.checked_add(1).ok_or("escape offset overflow")?;
+            let low_index = at.checked_add(2).ok_or("escape offset overflow")?;
+            let high = bytes.get(high_index).ok_or("trailing percent in label")?;
+            let low = bytes.get(low_index).ok_or("truncated escape in label")?;
+            let high_char = char::from(*high);
+            let low_char = char::from(*low);
+            if !((high.is_ascii_digit() || (high.is_ascii_hexdigit() && high.is_ascii_uppercase()))
+                && (low.is_ascii_digit() || (low.is_ascii_hexdigit() && low.is_ascii_uppercase())))
+            {
+                return Err(format!(
+                    "escape %{high_char}{low_char} is not two uppercase hex digits"
+                )
+                .into());
+            }
+            index = at.checked_add(3).ok_or("escape offset overflow")?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn punctuation_collision_identities_remain_distinct_in_parsed_fixture() -> Result<(), Box<dyn Error>>
 {
     let left = ResourceKey {

@@ -5,6 +5,7 @@ extern crate flux_core;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+pub(super) use super::nibble::checked_nibble;
 use crate::snapshot::s05::ResolutionStatus;
 
 #[cfg_attr(flux, flux::sig(fn(status: ResolutionStatus) -> bool))]
@@ -34,21 +35,4 @@ pub(super) const fn safe_label_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'_' | b'.')
 }
 
-#[cfg_attr(flux, flux::sig(fn(byte: u8) -> usize[byte as usize % 16]))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(digit => ensures digit == byte as int % 16))]
-pub(super) const fn hex_digit(byte: u8) -> usize {
-    (byte & 0x0f) as usize
-}
-
-#[cfg_attr(flux, flux::sig(fn(parts: [usize; 4]) -> Option<usize>))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(length => ensures
-    length.is_Some() ==> length.unwrap() as int
-        == 4 + 2 * (parts[0] as int + parts[1] as int + parts[2] as int + parts[3] as int),
-))]
-pub(super) fn identity_encoding_len(parts: [usize; 4]) -> Option<usize> {
-    parts.into_iter().try_fold(0usize, |total, part| {
-        total.checked_add(1)?.checked_add(part.checked_mul(2)?)
-    })
-}
+pub(super) use super::nibble::identity_encoding_len;
