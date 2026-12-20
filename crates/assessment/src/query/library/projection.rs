@@ -1049,7 +1049,11 @@ fn read_state<'a>(
             let value = read_text_path(root, &field.path)?;
             let absent_groupable = !matches!(
                 field.subject,
-                Subject::Backups | Subject::Certificates | Subject::Endpoints | Subject::LogGroups
+                Subject::Backups
+                    | Subject::Certificates
+                    | Subject::Endpoints
+                    | Subject::LogGroups
+                    | Subject::Clusters
             );
             let projected = project_text_state(value, complete, absent_groupable);
             (projected.value, projected.observed)

@@ -51,7 +51,7 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
                 return None;
             };
             let field_name = catalog.catalog().field_name(*field).ok()?;
-            let is_cluster_status = matches!(field_name, "status" | "Status");
+            let is_cluster_status = field_name == ailib10::STATE_FIELD_NAME;
             (column.scalar() == ScalarType::Text && is_cluster_status).then_some(vec![*field])
         })
         .ok_or_else(|| {
@@ -60,13 +60,15 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     Ok((schema, path))
 }
 
-fn cluster_record(status: &str, status_path: &[FieldId]) -> TestResult<Record> {
+fn cluster_record(status: Option<&str>, status_path: &[FieldId]) -> TestResult<Record> {
     let field = status_path
         .first()
         .ok_or_else(|| std::io::Error::other("EKS cluster status path is empty"))?;
     let mut builder = RecordBuilder::new(1024, 16, 4)?;
     builder.begin_map(None)?;
-    builder.scalar(Some(KeyRef::Field(*field)), ValueRef::Text(status))?;
+    if let Some(status) = status {
+        builder.scalar(Some(KeyRef::Field(*field)), ValueRef::Text(status))?;
+    }
     builder.end()?;
     Ok(builder.finish()?)
 }
@@ -76,6 +78,26 @@ fn resource(
     region: &str,
     name: &str,
     status: &str,
+    kind: &Kind,
+    status_path: &[FieldId],
+    detail: CapturedDetail,
+) -> TestResult<CapturedResource> {
+    resource_with_status(
+        account,
+        region,
+        name,
+        Some(status),
+        kind,
+        status_path,
+        detail,
+    )
+}
+
+fn resource_with_status(
+    account: &str,
+    region: &str,
+    name: &str,
+    status: Option<&str>,
     kind: &Kind,
     status_path: &[FieldId],
     detail: CapturedDetail,
@@ -141,6 +163,57 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
         rows,
         0xA11B_1001,
     )?)
+}
+
+fn status_fixture(recovered: bool) -> FixtureResult<CapturedQuestionFixture> {
+    let (schema, status_path) = native_schema()?;
+    let kind = schema.kind();
+    let recovered_status = recovered.then_some("ACTIVE");
+    let rows = vec![
+        resource_with_status(
+            ACCOUNT_A,
+            EAST,
+            "cluster-a1",
+            recovered_status,
+            kind,
+            &status_path,
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_A,
+            EAST,
+            "cluster-a2",
+            "ACTIVE",
+            kind,
+            &status_path,
+            CapturedDetail::Complete,
+        )?,
+        resource_with_status(
+            ACCOUNT_B,
+            WEST,
+            "cluster-b1",
+            recovered_status,
+            kind,
+            &status_path,
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_B,
+            WEST,
+            "cluster-b2",
+            "ACTIVE",
+            kind,
+            &status_path,
+            CapturedDetail::Complete,
+        )?,
+    ];
+    CapturedQuestionFixture::two_account(
+        Subject::Clusters,
+        vec![schema],
+        vec![SubjectFieldPath::new(Subject::Clusters, status_path)],
+        rows,
+        0xA11B_1002,
+    )
 }
 
 fn snapshot_schema() -> TestResult<SnapshotSchema> {
@@ -337,6 +410,131 @@ async fn run_consumer(
         .await
 }
 
+fn inventory_rows(tables: &SnapshotTables) -> TestResult<&[Vec<Scalar>]> {
+    tables
+        .tables()
+        .iter()
+        .find(|table| table.name() == library::INVENTORY_RELATION)
+        .map(|table| table.rows())
+        .ok_or_else(|| std::io::Error::other("inventory relation is missing").into())
+}
+
+fn projected_status_row(
+    account: &str,
+    region: &str,
+    name: &str,
+    state: Scalar,
+    observed: bool,
+) -> Vec<Scalar> {
+    vec![
+        text(account),
+        text(region),
+        text(KIND),
+        text(name),
+        state,
+        Scalar::Boolean(observed),
+        Scalar::Boolean(true),
+        Scalar::Null,
+    ]
+}
+
+fn expected_status_projection(recovered: bool) -> Vec<Vec<Scalar>> {
+    let recovered_state = || {
+        if recovered {
+            text("ACTIVE")
+        } else {
+            Scalar::Null
+        }
+    };
+    vec![
+        projected_status_row(ACCOUNT_A, EAST, "cluster-a1", recovered_state(), recovered),
+        projected_status_row(ACCOUNT_A, EAST, "cluster-a2", text("ACTIVE"), true),
+        projected_status_row(ACCOUNT_B, WEST, "cluster-b1", recovered_state(), recovered),
+        projected_status_row(ACCOUNT_B, WEST, "cluster-b2", text("ACTIVE"), true),
+    ]
+}
+
+fn check_status_projection(tables: &SnapshotTables, recovered: bool) -> TestResult {
+    let expected = expected_status_projection(recovered);
+    let actual = inventory_rows(tables)?;
+    if actual != expected.as_slice() {
+        return Err(std::io::Error::other(format!(
+            "EKS status projection mismatch: expected {expected:?}, actual {actual:?}"
+        ))
+        .into());
+    }
+    Ok(())
+}
+
+fn status_identifiers() -> Vec<EvalRow> {
+    vec![
+        row(vec![text(ACCOUNT_A), text(EAST), text("cluster-a1")]),
+        row(vec![text(ACCOUNT_A), text(EAST), text("cluster-a2")]),
+        row(vec![text(ACCOUNT_B), text(WEST), text("cluster-b1")]),
+        row(vec![text(ACCOUNT_B), text(WEST), text("cluster-b2")]),
+    ]
+}
+
+fn status_groups(recovered: bool) -> Vec<EvalRow> {
+    let count = if recovered { 2 } else { 1 };
+    vec![
+        row(vec![
+            text(ACCOUNT_A),
+            text(EAST),
+            text("ACTIVE"),
+            integer(count),
+        ]),
+        row(vec![
+            text(ACCOUNT_B),
+            text(WEST),
+            text("ACTIVE"),
+            integer(count),
+        ]),
+    ]
+}
+
+async fn assert_status_consumer_answers(
+    consumer: &InventoryLibrary<'_>,
+    tables: &SnapshotTables,
+    coverage: &library::projection::CoverageReport,
+    recovered: bool,
+) -> TestResult {
+    assert_rows(
+        run_consumer(
+            consumer,
+            Question::Identifiers,
+            tables,
+            coverage,
+            None,
+            None,
+        )
+        .await?,
+        Question::Identifiers,
+        status_identifiers(),
+    )?;
+    assert_rows(
+        run_consumer(
+            consumer,
+            Question::CountByAccount,
+            tables,
+            coverage,
+            None,
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![
+            row(vec![text(ACCOUNT_A), integer(2)]),
+            row(vec![text(ACCOUNT_B), integer(2)]),
+        ],
+    )?;
+    assert_rows(
+        run_consumer(consumer, Question::ByState, tables, coverage, None, None).await?,
+        Question::ByState,
+        status_groups(recovered),
+    )
+}
+
 #[tokio::test]
 async fn all_five_cluster_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
@@ -439,6 +637,32 @@ async fn all_five_cluster_questions_match_independent_native_fixture_answers() -
             rows,
         )?;
     }
+    assert_rows(
+        run_pack(
+            consumer,
+            Question::ByState,
+            &tables,
+            &coverage,
+            Some(ACCOUNT_B),
+            Some(WEST),
+        )
+        .await?,
+        Question::ByState,
+        vec![
+            row(vec![
+                text(ACCOUNT_B),
+                text(WEST),
+                text("ACTIVE"),
+                integer(1),
+            ]),
+            row(vec![
+                text(ACCOUNT_B),
+                text(WEST),
+                text("FAILED"),
+                integer(1),
+            ]),
+        ],
+    )?;
     Ok(())
 }
 
@@ -542,6 +766,69 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
         ],
     )?;
 
+    let single_scope = fixture.without_coverage_at(ACCOUNT_A, EAST)?;
+    assert_eq!(
+        single_scope.capture().scopes().len(),
+        fixture.capture().scopes().len(),
+        "single-scope adverse must retain the full scope roster",
+    );
+    let single_parts = single_scope.project(Subject::Clusters)?.into_parts();
+    for question in Question::ALL {
+        assert!(matches!(
+            run_consumer(
+                &library,
+                question,
+                &single_parts.0,
+                &single_parts.1,
+                None,
+                None
+            )
+            .await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
+    }
+    assert!(matches!(
+        run_consumer(
+            &library,
+            Question::CountByAccount,
+            &single_parts.0,
+            &single_parts.1,
+            Some(ACCOUNT_A),
+            None
+        )
+        .await,
+        Err(LibraryRunError::CoverageIncomplete)
+    ));
+    assert_rows(
+        run_consumer(
+            &library,
+            Question::CountByAccount,
+            &single_parts.0,
+            &single_parts.1,
+            Some(ACCOUNT_B),
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![row(vec![text(ACCOUNT_B), integer(2)])],
+    )?;
+    assert_rows(
+        run_consumer(
+            &library,
+            Question::Identifiers,
+            &single_parts.0,
+            &single_parts.1,
+            Some(ACCOUNT_B),
+            Some(WEST),
+        )
+        .await?,
+        Question::Identifiers,
+        vec![
+            row(vec![text(ACCOUNT_B), text(WEST), text("cluster-b1")]),
+            row(vec![text(ACCOUNT_B), text(WEST), text("cluster-b2")]),
+        ],
+    )?;
+
     let recovered = fixture.recovered().project(Subject::Clusters)?.into_parts();
     for question in Question::ALL {
         let rows = expected(question).1;
@@ -557,6 +844,23 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
         )?;
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn absent_cluster_status_is_unobserved_and_recovers_without_losing_rows() -> TestResult {
+    let schema = snapshot_schema()?;
+    let consumer = InventoryLibrary::new(&schema)?;
+    let absent = status_fixture(false)?
+        .project(Subject::Clusters)?
+        .into_parts();
+    check_status_projection(&absent.0, false)?;
+    assert_status_consumer_answers(&consumer, &absent.0, &absent.1, false).await?;
+
+    let recovered = status_fixture(true)?
+        .project(Subject::Clusters)?
+        .into_parts();
+    check_status_projection(&recovered.0, true)?;
+    assert_status_consumer_answers(&consumer, &recovered.0, &recovered.1, true).await
 }
 
 proptest! {

@@ -232,6 +232,9 @@ impl Question {
             (Subject::LogGroups, Self::ByState) => {
                 "Groups observed CloudWatch Logs logGroupClass storage classification (STANDARD, INFREQUENT_ACCESS, DELIVERY), not lifecycle or status; absent or unavailable values are excluded."
             }
+            (Subject::Clusters, Self::ByState) => {
+                "Groups observed text values from the catalog-backed native EKS cluster Status field (ACTIVE, CREATING, DELETING, FAILED, UPDATING); absent or unavailable status evidence is excluded."
+            }
             _ => eligibility,
         };
         let input_units = match subject {
