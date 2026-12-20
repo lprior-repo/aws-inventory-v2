@@ -119,6 +119,74 @@ fn consumer_publishes_valid_inherited_service_owner() -> Result<(), Box<dyn Erro
         view.outcome(),
         InheritanceOutcome::InheritedServiceOwner { hops, .. } if hops.len() == 1
     ));
+    let partial_input = SnapshotEvidence {
+        coverage: SnapshotCoverage::Partial,
+        nodes: &nodes,
+        edges: &[],
+        evidence: &[],
+    };
+    let partial = CanonicalGraph::from_snapshot(&partial_input)?;
+    ensure_eq!(
+        InheritedOwnershipView::resolve(&partial, &query),
+        Err(InheritedOwnershipError::GraphCoverageMismatch {
+            claimed: ScopeOutcome::Complete,
+            actual: ScopeOutcome::Partial,
+        })
+    );
+    Ok(())
+}
+
+#[test]
+fn consumer_distinguishes_conclusive_unowned_from_unknown() -> Result<(), Box<dyn Error>> {
+    let service = resource("aws::ecs::service", "consumer-unowned")?;
+    let nodes = [service.clone()];
+    let canonical = consumer_graph(&nodes)?;
+    let keys = [service.clone()];
+    let complete_observed = observations(&keys, &[TagCoverage::Complete])?;
+    let failed_observed = observations(&keys, &[TagCoverage::Failed])?;
+    let complete_direct = direct_queries(&keys, &complete_observed);
+    let failed_direct = direct_queries(&keys, &failed_observed);
+    let policy = policy()?;
+    let unowned = consumer_query(
+        &service,
+        ConsumerOptions::new(
+            AccountClass::Dedicated,
+            &[],
+            &[],
+            &complete_direct,
+            &[],
+            None,
+            &policy,
+        ),
+    );
+    let unknown = consumer_query(
+        &service,
+        ConsumerOptions::new(
+            AccountClass::Dedicated,
+            &[],
+            &[],
+            &failed_direct,
+            &[],
+            None,
+            &policy,
+        ),
+    );
+
+    let unowned_view = InheritedOwnershipView::resolve(&canonical, &unowned)?;
+    ensure_eq!(unowned_view.status(), InheritedOwnershipStatus::Unowned);
+    ensure!(unowned_view.owner().is_none());
+    ensure!(matches!(
+        unowned_view.outcome(),
+        InheritanceOutcome::Unowned { .. }
+    ));
+
+    let unknown_view = InheritedOwnershipView::resolve(&canonical, &unknown)?;
+    ensure_eq!(unknown_view.status(), InheritedOwnershipStatus::Unknown);
+    ensure!(unknown_view.owner().is_none());
+    ensure!(matches!(
+        unknown_view.outcome(),
+        InheritanceOutcome::Unknown { .. }
+    ));
     Ok(())
 }
 

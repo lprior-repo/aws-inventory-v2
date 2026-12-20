@@ -1,4 +1,4 @@
-use crate::maps::graph::CanonicalGraph;
+use crate::maps::graph::{CanonicalGraph, SnapshotCoverage};
 use crate::ownership::u01::OwnershipPolicy;
 use crate::ownership::u02::{DirectOwnerQuery, OwnerId};
 use crate::ownership::u03::{
@@ -9,12 +9,14 @@ use inventory_core::inventory::{ResourceKey, ScopeOutcome};
 use thiserror::Error;
 
 /// Honest resolution states for an inherited-ownership publication.
-/// `Unknown` keeps partial or missing evidence distinct from a negative;
+/// `Unowned` is a conclusive dedicated-account negative;
+/// `Unknown` keeps partial or missing evidence distinct from that negative;
 /// `NotAssigned` is the shared-account adverse state and is never an owner;
 /// `Conflicting` retains rejected evidence without publishing an owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InheritedOwnershipStatus {
     Assigned,
+    Unowned,
     NotAssigned,
     Unknown,
     Conflicting,
@@ -27,6 +29,11 @@ pub enum InheritedOwnershipError {
     Resolution(#[from] InheritanceError),
     #[error("ownership query references a resource outside the canonical graph: {0:?}")]
     ResourceOutsideGraph(ResourceKey),
+    #[error("ownership query graph coverage {claimed:?} does not match graph coverage {actual:?}")]
+    GraphCoverageMismatch {
+        claimed: ScopeOutcome,
+        actual: ScopeOutcome,
+    },
 }
 
 /// Caller-assembled bounded ownership query for the canonical graph. Every
@@ -83,6 +90,13 @@ impl InheritedOwnershipView {
     ) -> Result<Self, InheritedOwnershipError> {
         let engine_query = query.engine_query();
         validate_query_resources(graph, &engine_query)?;
+        let actual_coverage = graph_scope_outcome(graph.coverage());
+        if query.graph_coverage != actual_coverage {
+            return Err(InheritedOwnershipError::GraphCoverageMismatch {
+                claimed: query.graph_coverage,
+                actual: actual_coverage,
+            });
+        }
         let outcome = resolve_inherited_owner(&engine_query)?;
         Ok(Self {
             status: outcome_status(&outcome),
@@ -113,16 +127,24 @@ impl InheritedOwnershipView {
     }
 }
 
+fn graph_scope_outcome(coverage: SnapshotCoverage) -> ScopeOutcome {
+    match coverage {
+        SnapshotCoverage::Complete => ScopeOutcome::Complete,
+        SnapshotCoverage::Partial => ScopeOutcome::Partial,
+        SnapshotCoverage::Failed => ScopeOutcome::Failed,
+        SnapshotCoverage::Unobserved => ScopeOutcome::Unobserved,
+    }
+}
+
 fn outcome_status(outcome: &InheritanceOutcome) -> InheritedOwnershipStatus {
     match outcome {
         InheritanceOutcome::Owner { .. }
         | InheritanceOutcome::Inherited { .. }
         | InheritanceOutcome::InheritedServiceOwner { .. } => InheritedOwnershipStatus::Assigned,
+        InheritanceOutcome::Unowned { .. } => InheritedOwnershipStatus::Unowned,
         InheritanceOutcome::NotAssigned { .. } => InheritedOwnershipStatus::NotAssigned,
         InheritanceOutcome::Conflicting { .. } => InheritedOwnershipStatus::Conflicting,
-        InheritanceOutcome::Unknown { .. } | InheritanceOutcome::Unowned { .. } => {
-            InheritedOwnershipStatus::Unknown
-        }
+        InheritanceOutcome::Unknown { .. } => InheritedOwnershipStatus::Unknown,
     }
 }
 
