@@ -266,7 +266,8 @@ proof fn witness_other_class_not_eligible(deployed_resource_digest: [u8; 32])
 
 // Executable witnesses call the production exec functions.  The spec theorems
 // above remain as symbolic properties; these functions exercise the exec/spec
-// postconditions with concrete evidence and the real rate constructor.
+// postconditions with concrete evidence and an unbound rate. Genuine quote
+// binding and CSV projection are covered by native tests, not this proof.
 fn exec_witness_off_hours_priced() -> (result: Classification)
     ensures
         result == (Classification::Priced { monthly_savings: 1_000_000 }),
