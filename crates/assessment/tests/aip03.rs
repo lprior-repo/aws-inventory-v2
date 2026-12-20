@@ -13,6 +13,15 @@ use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
 use serde_json::{Map, json};
 
+#[path = "aip03/currency_edges.rs"]
+mod aip03_currency_edges;
+
+#[path = "aip03/unit_recovery.rs"]
+mod aip03_unit_recovery;
+
+#[path = "aip03/cur_consumer_edges.rs"]
+mod aip03_cur_consumer_edges;
+
 const SKU: &str = "AIP03-SKU";
 const REGION: &str = "us-east-1";
 const REQUEST_DIMENSIONS: [(&str, &str); 1] = [("regionCode", REGION)];
@@ -600,24 +609,6 @@ fn tier_fractions_are_carried_once_before_final_exactness_check() {
 }
 
 #[test]
-fn hour_gb_month_request_and_provisioned_units_use_explicit_mappings() {
-    for (source_unit, quantity_unit) in [
-        ("Hrs", Unit::Hours),
-        ("GB-Mo", Unit::GBMonth),
-        ("Requests", Unit::Requests),
-        ("Concurrency", Unit::ProvisionedConcurrency),
-        ("Cache", Unit::CacheUnits),
-        ("Inference", Unit::InferenceUnits),
-        ("DatabaseThroughput", Unit::DatabaseThroughputUnits),
-    ] {
-        let index = indexed(source_unit, source_unit, "0.001", "0.0005");
-        let price = price_tiered_usage(&tiers(&index), quantity(quantity_unit, "150"))
-            .expect("matching source unit uses its explicit quantity mapping");
-        assert_eq!(price.total().scaled_units(), 1_250_000_000);
-    }
-}
-
-#[test]
 fn fractional_tier_boundary_is_not_coerced_to_whole_units() {
     let fractional = ingest_offer_file(
         Partition::Aws,
@@ -684,77 +675,6 @@ fn tier_sequences_must_be_ordered_contiguous_and_cover_usage() {
         price_tiered_usage(&reversed, quantity(Unit::Requests, "150")),
         Err(TieredPriceError::DiscontinuousTiers),
     );
-}
-
-#[test]
-fn monthly_storage_units_remain_distinct_and_recover_after_mismatch() {
-    let iops = indexed("IOPS-Mo", "IOPS-Mo", "0.001", "0.0005");
-    let iops_tiers = tiers(&iops);
-    let monthly_iops = price_tiered_usage(&iops_tiers, quantity(Unit::MonthlyIOPS, "150"))
-        .expect("monthly IOPS rates price monthly IOPS usage");
-    assert_eq!(monthly_iops.total().scaled_units(), 1_250_000_000);
-    assert_eq!(
-        price_tiered_usage(&iops_tiers, quantity(Unit::IOPS, "150")),
-        Err(TieredPriceError::UnitMismatch),
-    );
-    assert_eq!(
-        price_tiered_usage(&iops_tiers, quantity(Unit::MonthlyThroughput, "150")),
-        Err(TieredPriceError::UnitMismatch),
-    );
-    assert_eq!(
-        price_tiered_usage(&iops_tiers, quantity(Unit::MonthlyIOPS, "150"))
-            .expect("valid replay recovers after mismatched use")
-            .total()
-            .scaled_units(),
-        1_250_000_000,
-    );
-
-    let throughput = indexed("MBps-Mo", "MBps-Mo", "0.001", "0.0005");
-    let throughput_tiers = tiers(&throughput);
-    assert_eq!(
-        price_tiered_usage(&throughput_tiers, quantity(Unit::MonthlyThroughput, "150"))
-            .expect("monthly throughput rates price monthly throughput usage")
-            .total()
-            .scaled_units(),
-        1_250_000_000,
-    );
-    assert_eq!(
-        price_tiered_usage(&throughput_tiers, quantity(Unit::Throughput, "150")),
-        Err(TieredPriceError::UnitMismatch),
-    );
-    assert_eq!(
-        price_tiered_usage(&throughput_tiers, quantity(Unit::MonthlyIOPS, "150")),
-        Err(TieredPriceError::UnitMismatch),
-    );
-    assert_eq!(
-        price_tiered_usage(&throughput_tiers, quantity(Unit::MonthlyThroughput, "150"))
-            .expect("valid monthly throughput replay recovers after mismatches")
-            .total()
-            .scaled_units(),
-        1_250_000_000,
-    );
-}
-
-#[test]
-fn unit_mismatch_is_rejected_and_valid_replay_recovers_without_stale_price() {
-    let valid_index = indexed("Requests", "Requests", "0.001", "0.0005");
-    let valid_tiers = tiers(&valid_index);
-    assert_eq!(
-        price_tiered_usage(&valid_tiers, quantity(Unit::Requests, "150"))
-            .expect("valid usage prices")
-            .total()
-            .scaled_units(),
-        1_250_000_000,
-    );
-
-    assert_eq!(
-        price_tiered_usage(&valid_tiers, quantity(Unit::Hours, "150")),
-        Err(TieredPriceError::UnitMismatch),
-    );
-    let replay = price_tiered_usage(&valid_tiers, quantity(Unit::Requests, "150"))
-        .expect("rejected request does not affect a subsequent calculation");
-    assert_eq!(replay.total().scaled_units(), 1_250_000_000);
-    assert_eq!(replay.charges()[0].rate().dimension_code(), FIRST_CODE);
 }
 
 #[test]
@@ -1004,3 +924,4 @@ fn tier_arithmetic_reports_overflow_instead_of_wrapping() {
         Err(TieredPriceError::Price(PriceError::Overflow)),
     );
 }
+

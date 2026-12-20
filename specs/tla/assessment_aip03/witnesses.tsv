@@ -1,4 +1,12 @@
 AssessmentAip03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentAip03.euro.expect-violation.cfg	12	Invariant NotReachedEuro is violated.
 AssessmentAip03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentAip03.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAip03.mixed-currency.expect-violation.cfg	12	Invariant NotReachedMixedCurrency is violated.
+AssessmentAip03.publication-mismatch.expect-violation.cfg	12	Invariant NotReachedPublicationMismatch is violated.
 AssessmentAip03.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AssessmentAip03.rejection-after-success.expect-violation.cfg	12	Invariant NotReachedRejectionAfterSuccess is violated.
+AssessmentAip03.repeat-after-recovery.expect-violation.cfg	12	Invariant NotReachedRepeatAfterRecovery is violated.
+AssessmentAip03.repeat-after-success.expect-violation.cfg	12	Invariant NotReachedRepeatAfterSuccess is violated.
+AssessmentAip03.unknown-unit.expect-violation.cfg	12	Invariant NotReachedUnknownUnit is violated.
+AssessmentAip03.unmatched-dimension.expect-violation.cfg	12	Invariant NotReachedUnmatchedDimension is violated.
