@@ -185,9 +185,7 @@ async fn given_complete_tags_when_only_tags_change_then_refresh_and_reopen_prese
         &store,
         "remove",
         "same",
-        vec![
-            snapshot("one", TagCoverage::Complete, &[])?.with_observed_at_ms(13)?,
-        ],
+        vec![snapshot("one", TagCoverage::Complete, &[])?.with_observed_at_ms(13)?],
         13,
     )
     .await?;
@@ -206,9 +204,7 @@ async fn given_complete_tags_when_only_tags_change_then_refresh_and_reopen_prese
         &store,
         "same-empty",
         "same",
-        vec![
-            snapshot("one", TagCoverage::Complete, &[])?.with_observed_at_ms(13)?,
-        ],
+        vec![snapshot("one", TagCoverage::Complete, &[])?.with_observed_at_ms(13)?],
         13,
     )
     .await?;

@@ -1,3 +1,33 @@
+macro_rules! check {
+    ($condition:expr $(,)?) => {
+        if !$condition {
+            return Err("check failed".into());
+        }
+    };
+}
+
+macro_rules! check_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        match (&$left, &$right) {
+            (left, right) if left == right => {}
+            (left, right) => {
+                return Err(format!("expected {right:?}, got {left:?}").into());
+            }
+        }
+    };
+}
+
+macro_rules! check_ne {
+    ($left:expr, $right:expr $(,)?) => {
+        match (&$left, &$right) {
+            (left, right) if left != right => {}
+            (left, _) => {
+                return Err(format!("values unexpectedly equal: {left:?}").into());
+            }
+        }
+    };
+}
+
 #[path = "ais17/consumer.rs"]
 mod consumer;
 #[path = "ais17/fixture.rs"]
@@ -33,7 +63,9 @@ use inventory_core::inventory::{
     ScopeKey, ScopeOutcome, ServiceId, Tag, TagCoverage, TagObservation, TagSource,
 };
 use inventory_core::record::Exclusions;
-use inventory_engine::inventory::{DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SweepId, WorkSpec};
+use inventory_engine::inventory::{
+    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SweepId, WorkSpec,
+};
 use inventory_fleet_core::Partition;
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sha2::{Digest, Sha256};

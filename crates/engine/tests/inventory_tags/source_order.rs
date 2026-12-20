@@ -179,7 +179,11 @@ async fn begin_resource(
         .seed_works(&[support::work(sweep, "us-east-1")?])
         .await?;
     let lease = store
-        .claim(&SweepId::new(sweep.to_owned())?, at.saturating_sub(1), 60_000)
+        .claim(
+            &SweepId::new(sweep.to_owned())?,
+            at.saturating_sub(1),
+            60_000,
+        )
         .await?
         .ok_or("resource lease missing")?;
     continue_resource(store, lease, value, tag, at, false)
@@ -259,8 +263,7 @@ async fn commit_planned_tags(
     at: i64,
 ) -> TestResult<()> {
     let target = tags.first().ok_or("tag fetch needs a target")?.resource();
-    let (_, child) =
-        planned_root_and_child(store, sweep, target, Vec::new(), true, at).await?;
+    let (_, child) = planned_root_and_child(store, sweep, target, Vec::new(), true, at).await?;
     commit_child_tags(store, child, tags, at).await
 }
 
@@ -921,8 +924,7 @@ async fn commit_tag_page(
     if dedicated.iter().any(|tag| tag.resource() != &owner) {
         return Err("planned tag page supports one dedicated owner".into());
     }
-    let (root, child) =
-        planned_root_and_child(store, sweep, &owner, Vec::new(), false, at).await?;
+    let (root, child) = planned_root_and_child(store, sweep, &owner, Vec::new(), false, at).await?;
     let mut page = support::page(
         root.ok_or("planned root continuation missing")?,
         vec![
@@ -1076,6 +1078,109 @@ async fn assert_inline_state(
     Ok(())
 }
 
+async fn check_older_dedicated_preserves_complete_payload(source: TagSource) -> TestResult {
+    let (database, store) = support::fixture().await?;
+    let pool = state::pool(&database).await?;
+    baseline(&store).await?;
+    let previous = match source {
+        TagSource::Inline => snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "previous-complete")],
+        )?,
+        TagSource::Dedicated => dedicated(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "previous-complete")],
+        )?,
+    }
+    .with_observed_at_ms(100)?;
+    match source {
+        TagSource::Inline => {
+            state::commit_resources(
+                &store,
+                "p",
+                vec![support::observation("one", "previous")?],
+                vec![previous],
+                100,
+            )
+            .await?;
+        }
+        TagSource::Dedicated => {
+            commit_planned_tags(&store, "p", vec![previous], 100).await?;
+        }
+    }
+    let (_, child) = planned_root_and_child(
+        &store,
+        "s",
+        &support::resource("one")?,
+        vec![snapshot("one", TagCoverage::Partial, &[])?.with_observed_at_ms(101)?],
+        false,
+        101,
+    )
+    .await?;
+    commit_child_tags(
+        &store,
+        child,
+        vec![
+            dedicated(
+                "one",
+                TagCoverage::Complete,
+                &[("owner", "stale-dedicated")],
+            )?
+            .with_observed_at_ms(99)?,
+        ],
+        101,
+    )
+    .await?;
+    let dedicated_sweep = if source == TagSource::Dedicated {
+        "p"
+    } else {
+        ""
+    };
+    let dedicated_coverage = if source == TagSource::Dedicated {
+        "complete"
+    } else {
+        ""
+    };
+    assert_eq!(
+        seen(&pool).await?,
+        expected(
+            "partial",
+            dedicated_coverage,
+            dedicated_sweep,
+            &[("owner", "previous-complete")]
+        )
+    );
+    assert_eq!(
+        provenance_full(&pool, "one").await?,
+        (
+            "inline".into(),
+            "s".into(),
+            dedicated_sweep.into(),
+            source.as_str().into(),
+            "p".into(),
+            "partial".into(),
+            Some(101),
+            101,
+            Some(100)
+        ),
+    );
+    pool.close().await;
+    store.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn older_same_sweep_dedicated_cannot_diverge_from_complete_payload() -> TestResult {
+    for source in [TagSource::Inline, TagSource::Dedicated] {
+        check_older_dedicated_preserves_complete_payload(source).await?;
+    }
+    Ok(())
+}
+
 async fn same_sweep_page_gate(store: &PgStore, pool: &PgPool) -> TestResult {
     let (root, child) = planned_root_and_child(
         store,
@@ -1093,8 +1198,10 @@ async fn same_sweep_page_gate(store: &PgStore, pool: &PgPool) -> TestResult {
     commit_child_tags(
         store,
         child,
-        vec![dedicated("one", TagCoverage::Complete, &[("owner", "dedicated-99")])?
-            .with_observed_at_ms(99)?],
+        vec![
+            dedicated("one", TagCoverage::Complete, &[("owner", "dedicated-99")])?
+                .with_observed_at_ms(99)?,
+        ],
         99,
     )
     .await?;
@@ -1127,7 +1234,11 @@ async fn plan_old_sweep(store: &PgStore) -> TestResult<(WorkLease, WorkLease)> {
         store,
         root.ok_or("planned root continuation missing")?,
         "stale-inline",
-        snapshot("one", TagCoverage::Complete, &[("owner", "stale-inline-100")])?,
+        snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "stale-inline-100")],
+        )?,
         100,
         false,
     )
@@ -1137,8 +1248,12 @@ async fn plan_old_sweep(store: &PgStore) -> TestResult<(WorkLease, WorkLease)> {
         store,
         root,
         "event-101-old-page",
-        snapshot("one", TagCoverage::Complete, &[("owner", "stale-event-101")])?
-            .with_observed_at_ms(101)?,
+        snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "stale-event-101")],
+        )?
+        .with_observed_at_ms(101)?,
         100,
         false,
     )
@@ -1192,7 +1307,11 @@ async fn reject_planned_sweep(
         store,
         root,
         "stale-inline",
-        snapshot("one", TagCoverage::Complete, &[("owner", "stale-inline-100")])?,
+        snapshot(
+            "one",
+            TagCoverage::Complete,
+            &[("owner", "stale-inline-100")],
+        )?,
         101,
         true,
     )
@@ -1239,8 +1358,12 @@ async fn recover_cross_sweep_events(store: &PgStore, pool: &PgPool) -> TestResul
         "s5",
         vec![support::observation("one", "later-admitted-event")?],
         vec![
-            snapshot("one", TagCoverage::Complete, &[("owner", "later-event-103")])?
-                .with_observed_at_ms(103)?,
+            snapshot(
+                "one",
+                TagCoverage::Complete,
+                &[("owner", "later-event-103")],
+            )?
+            .with_observed_at_ms(103)?,
         ],
         102,
     )
@@ -1416,11 +1539,7 @@ async fn late_inline_after_failed_dedicated_cannot_replace_newer_complete_payloa
         &store,
         root.ok_or("planned root continuation missing")?,
         "late-resource",
-        snapshot(
-            "one",
-            TagCoverage::Complete,
-            &[("owner", "stale-240")],
-        )?,
+        snapshot("one", TagCoverage::Complete, &[("owner", "stale-240")])?,
         240,
         true,
     )
@@ -1557,8 +1676,7 @@ async fn same_sweep_newer_event_replaces_tags_at_equal_page_time() -> TestResult
         &store,
         "s1",
         "same-resource",
-        snapshot("one", TagCoverage::Complete, &[("owner", "before")])?
-            .with_observed_at_ms(100)?,
+        snapshot("one", TagCoverage::Complete, &[("owner", "before")])?.with_observed_at_ms(100)?,
         100,
     )
     .await?;
@@ -1566,8 +1684,7 @@ async fn same_sweep_newer_event_replaces_tags_at_equal_page_time() -> TestResult
         &store,
         lease,
         "same-resource",
-        snapshot("one", TagCoverage::Complete, &[("owner", "after")])?
-            .with_observed_at_ms(101)?,
+        snapshot("one", TagCoverage::Complete, &[("owner", "after")])?.with_observed_at_ms(101)?,
         100,
         true,
     )

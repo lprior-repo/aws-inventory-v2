@@ -20,7 +20,7 @@ fn assert_resource_mismatch(
         Some(11),
         &[("team", "dedicated")],
     )?;
-    assert_eq!(
+    check_eq!(
         reconcile_snapshot_pair(&listing, &dedicated),
         Err(TagReconcileError::ResourceMismatch),
     );
@@ -43,14 +43,14 @@ fn mismatched_resource_histories_are_rejected() -> TestResult {
         ..listing_resource.clone()
     };
 
-    assert_ne!(listing_resource.id, different_id.id);
-    assert_eq!(listing_resource.id, different_region.id);
-    assert_eq!(listing_resource.account, different_region.account);
-    assert_ne!(listing_resource.region, different_region.region);
-    assert_eq!(listing_resource.id, different_kind.id);
-    assert_eq!(listing_resource.account, different_kind.account);
-    assert_eq!(listing_resource.region, different_kind.region);
-    assert_ne!(listing_resource.kind, different_kind.kind);
+    check_ne!(listing_resource.id, different_id.id);
+    check_eq!(listing_resource.id, different_region.id);
+    check_eq!(listing_resource.account, different_region.account);
+    check_ne!(listing_resource.region, different_region.region);
+    check_eq!(listing_resource.id, different_kind.id);
+    check_eq!(listing_resource.account, different_kind.account);
+    check_eq!(listing_resource.region, different_kind.region);
+    check_ne!(listing_resource.kind, different_kind.kind);
 
     for dedicated_resource in [&different_id, &different_region, &different_kind] {
         assert_resource_mismatch(&listing_resource, dedicated_resource)?;
@@ -65,10 +65,10 @@ fn same_id_histories_from_different_accounts_are_rejected() -> TestResult {
         account: AccountId::parse("210987654321")?,
         ..listing_resource.clone()
     };
-    assert_eq!(listing_resource.id, dedicated_resource.id);
-    assert_eq!(listing_resource.region, dedicated_resource.region);
-    assert_eq!(listing_resource.kind, dedicated_resource.kind);
-    assert_ne!(listing_resource.account, dedicated_resource.account);
+    check_eq!(listing_resource.id, dedicated_resource.id);
+    check_eq!(listing_resource.region, dedicated_resource.region);
+    check_eq!(listing_resource.kind, dedicated_resource.kind);
+    check_ne!(listing_resource.account, dedicated_resource.account);
     assert_resource_mismatch(&listing_resource, &dedicated_resource)
 }
 
@@ -80,10 +80,10 @@ fn same_id_histories_with_account_and_region_mismatches_are_rejected() -> TestRe
         region: Region::parse("us-west-2")?,
         ..listing_resource.clone()
     };
-    assert_eq!(listing_resource.id, dedicated_resource.id);
-    assert_eq!(listing_resource.kind, dedicated_resource.kind);
-    assert_ne!(listing_resource.account, dedicated_resource.account);
-    assert_ne!(listing_resource.region, dedicated_resource.region);
+    check_eq!(listing_resource.id, dedicated_resource.id);
+    check_eq!(listing_resource.kind, dedicated_resource.kind);
+    check_ne!(listing_resource.account, dedicated_resource.account);
+    check_ne!(listing_resource.region, dedicated_resource.region);
     assert_resource_mismatch(&listing_resource, &dedicated_resource)
 }
 

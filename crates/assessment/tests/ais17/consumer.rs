@@ -1,9 +1,9 @@
 use super::*;
 
-#[path = "consumer_dedicated.rs"]
-mod dedicated;
 #[path = "consumer_boundaries.rs"]
 mod boundaries;
+#[path = "consumer_dedicated.rs"]
+mod dedicated;
 use self::dedicated::{
     commit_adverse_dedicated_child_scope, commit_dedicated_child_scope,
     commit_reconciled_dedicated_child_scope, inline_root_dedicated_child_lease,
@@ -54,7 +54,6 @@ async fn commit_complete_snapshot(
     commit_snapshot(store, resource, sweep, observed_at_ms, tags, &file).await
 }
 
-
 async fn assert_persisted_tags(
     pool: &PgPool,
     resource: &ResourceKey,
@@ -64,7 +63,7 @@ async fn assert_persisted_tags(
         .iter()
         .map(|&(key, value)| (key.to_owned(), value.to_owned()))
         .collect::<Vec<_>>();
-    assert_eq!(durable_tags(pool, resource).await?, expected);
+    check_eq!(durable_tags(pool, resource).await?, expected);
     Ok(())
 }
 
@@ -132,12 +131,11 @@ async fn verify_adverse_preservation(
     pool: &PgPool,
     resource: &ResourceKey,
     sweep: &str,
-    page_at: i64,
-    detail_at: i64,
+    page_times: (i64, i64),
     coverage: TagCoverage,
-    coverage_name: &str,
     expected_tags: &[(&str, &str)],
 ) -> TestResult<()> {
+    let (page_at, detail_at) = page_times;
     commit_adverse_dedicated_child_scope(
         store,
         resource.clone(),
@@ -147,11 +145,11 @@ async fn verify_adverse_preservation(
         coverage,
     )
     .await?;
-    assert_eq!(
+    check_eq!(
         durable_coverage(pool, resource).await?,
         (
-            coverage_name.to_owned(),
-            coverage_name.to_owned(),
+            coverage.as_str().to_owned(),
+            coverage.as_str().to_owned(),
             sweep.to_owned()
         )
     );
@@ -195,7 +193,7 @@ async fn clear_durable_tags(
     )
     .await?;
     assert_persisted_tags(pool, resource, &[]).await?;
-    assert_eq!(
+    check_eq!(
         durable_coverage(pool, resource).await?,
         (
             "complete".to_owned(),
@@ -222,7 +220,7 @@ async fn reopen_and_verify_empty(
     )
     .await?;
     assert_persisted_tags(pool, resource, &[]).await?;
-    assert_eq!(
+    check_eq!(
         durable_coverage(pool, resource).await?,
         (
             "complete".to_owned(),
@@ -247,10 +245,8 @@ async fn consuming_page_denial_preserves_tags_then_recovers_and_clears() -> Test
         &pool,
         &resource,
         "ais17-consuming-failure",
-        101,
-        102,
+        (101, 102),
         TagCoverage::Failed,
-        "failed",
         &previous,
     )
     .await?;
@@ -259,10 +255,8 @@ async fn consuming_page_denial_preserves_tags_then_recovers_and_clears() -> Test
         &pool,
         &resource,
         "ais17-consuming-unobserved",
-        103,
-        104,
+        (103, 104),
         TagCoverage::Unobserved,
-        "unobserved",
         &previous,
     )
     .await?;
@@ -311,7 +305,7 @@ async fn reject_foreign_region_page_scope(
         TagCoverage::Complete,
         &[],
     )?);
-    assert!(matches!(
+    check!(matches!(
         snapshot.reconciled_page_commit(foreign_page, &[]),
         Err(TagReconcileError::ScopeContextMismatch)
     ));
@@ -350,8 +344,7 @@ async fn seed_and_claim_page_scope(
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL for disposable PostgreSQL 18+ databases"]
-async fn uncommitted_detail_cannot_replace_inline_and_older_page_is_retained()
--> TestResult {
+async fn uncommitted_detail_cannot_replace_inline_and_older_page_is_retained() -> TestResult {
     let (database, store, _) = fixture_store().await?;
     let pool = PgPool::connect(database.url()).await?;
     let resource = persisted_resource()?;
@@ -377,14 +370,14 @@ async fn uncommitted_detail_cannot_replace_inline_and_older_page_is_retained()
     seed_dedicated_child_membership(&store, &resource, "ais17-detail-sweep-101", 100).await?;
     commit_snapshot_with_detail_evidence(&store, &resource, "ais17-page-100-detail", 100, &detail)
         .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "inline-100".to_owned())]
     );
     let selected: (Option<i64>, i64, Option<i64>, String, String) = sqlx::query_as(
         "SELECT selected_observed_at,observed_at,last_complete_at,selected_sweep,payload_sweep FROM inventory.tag_observations WHERE id=$1",
     ).bind(resource.id.as_str()).fetch_one(&pool).await?;
-    assert_eq!(
+    check_eq!(
         selected,
         (
             Some(100),
@@ -405,14 +398,14 @@ async fn uncommitted_detail_cannot_replace_inline_and_older_page_is_retained()
     )?;
     commit_snapshot_with_detail_evidence(&store, &resource, "ais17-page-99", 99, &stale_detail)
         .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "inline-100".to_owned())]
     );
     let retained: (Option<i64>, i64, Option<i64>, String, String) = sqlx::query_as(
         "SELECT selected_observed_at,observed_at,last_complete_at,selected_sweep,payload_sweep FROM inventory.tag_observations WHERE id=$1",
     ).bind(resource.id.as_str()).fetch_one(&pool).await?;
-    assert_eq!(retained, selected);
+    check_eq!(retained, selected);
     pool.close().await;
     store.close().await;
     database.finish().await?;
@@ -421,8 +414,7 @@ async fn uncommitted_detail_cannot_replace_inline_and_older_page_is_retained()
 
 #[tokio::test]
 #[ignore = "requires INVENTORY_POSTGRES_URL for disposable PostgreSQL 18+ databases"]
-async fn equal_page_watermark_rejects_uncommitted_detail_and_old_page_replay() -> TestResult
-{
+async fn equal_page_watermark_rejects_uncommitted_detail_and_old_page_replay() -> TestResult {
     let (database, store, _) = fixture_store().await?;
     let pool = PgPool::connect(database.url()).await?;
     let resource = persisted_resource()?;
@@ -448,14 +440,14 @@ async fn equal_page_watermark_rejects_uncommitted_detail_and_old_page_replay() -
     seed_dedicated_child_membership(&store, &resource, "ais17-detail-101", 100).await?;
     commit_snapshot_with_detail_evidence(&store, &resource, "ais17-page-100-detail", 100, &detail)
         .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "initial".to_owned())]
     );
     let selected: (Option<i64>, i64, Option<i64>, String, String) = sqlx::query_as(
         "SELECT selected_observed_at,observed_at,last_complete_at,selected_sweep,payload_sweep FROM inventory.tag_observations WHERE id=$1",
     ).bind(resource.id.as_str()).fetch_one(&pool).await?;
-    assert_eq!(
+    check_eq!(
         selected,
         (
             Some(100),
@@ -495,14 +487,14 @@ async fn equal_page_watermark_rejects_uncommitted_detail_and_old_page_replay() -
         .reconciled_page_commit(replay_page, &[])?
         .commit(&store)
         .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "initial".to_owned())]
     );
     let retained: (Option<i64>, i64, Option<i64>, String, String) = sqlx::query_as(
         "SELECT selected_observed_at,observed_at,last_complete_at,selected_sweep,payload_sweep FROM inventory.tag_observations WHERE id=$1",
     ).bind(resource.id.as_str()).fetch_one(&pool).await?;
-    assert_eq!(retained, selected);
+    check_eq!(retained, selected);
     pool.close().await;
     store.close().await;
     database.finish().await?;
@@ -525,7 +517,7 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
         TagCoverage::Complete,
     )
     .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "same-sweep".to_owned())]
     );
@@ -557,7 +549,7 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
         200,
     )
     .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "same-sweep".to_owned())]
     );
@@ -576,7 +568,7 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
         .reconciled_page_commit(page, &old_evidence)?
         .commit(&store)
         .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "same-sweep".to_owned())]
     );
@@ -607,7 +599,7 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
         .reconciled_page_commit(conflicting_page, &[])?
         .commit(&store)
         .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "same-sweep".to_owned())]
     );
@@ -617,7 +609,7 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
     .bind(resource.id.as_str())
     .fetch_one(&pool)
     .await?;
-    assert_eq!(
+    check_eq!(
         stale_tie_provenance,
         (
             "dedicated".into(),
@@ -657,7 +649,7 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
         .reconciled_page_commit(event_page, &[])?
         .commit(&store)
         .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "event-201".to_owned())]
     );
@@ -667,7 +659,7 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
     .bind(resource.id.as_str())
     .fetch_one(&pool)
     .await?;
-    assert_eq!(
+    check_eq!(
         event_provenance,
         ("inline".into(), "inline".into(), Some(201), 200, Some(201))
     );
@@ -701,7 +693,7 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
         .reconciled_page_commit(old_page_commit, &[])?
         .commit(&store)
         .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "event-201".to_owned())]
     );
@@ -711,7 +703,7 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
     .bind(resource.id.as_str())
     .fetch_one(&pool)
     .await?;
-    assert_eq!(
+    check_eq!(
         old_page_provenance,
         ("inline".into(), "inline".into(), Some(201), 200, Some(201))
     );
@@ -752,7 +744,7 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
         .reconciled_page_commit(later_page, &stale_evidence)?
         .commit(&store)
         .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "later-inline".to_owned())]
     );
@@ -804,14 +796,14 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
         .reconciled_page_commit(detail_page, &newer_detail_evidence)?
         .commit(&store)
         .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "detail-203".to_owned())]
     );
     let provenance: (Option<i64>, i64, Option<i64>, String, String, String) = sqlx::query_as(
         "SELECT selected_observed_at,observed_at,last_complete_at,selected_source,selected_sweep,dedicated_sweep FROM inventory.tag_observations WHERE id=$1",
     ).bind(resource.id.as_str()).fetch_one(&pool).await?;
-    assert_eq!(
+    check_eq!(
         provenance,
         (
             Some(203),
@@ -860,7 +852,7 @@ async fn consuming_page_sweep_ties_prefer_same_sweep_and_reject_older_sweep() ->
         .reconciled_page_commit(invalid_page, &invalid_old_evidence)?
         .commit(&store)
         .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "detail-203".to_owned())]
     );

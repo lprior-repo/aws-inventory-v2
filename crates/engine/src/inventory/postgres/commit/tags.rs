@@ -74,6 +74,17 @@ WITH input AS (
                AND old.payload_sweep=EXCLUDED.selected_sweep
                AND old.dedicated_coverage='complete'))
       AND (EXCLUDED.selected_source<>'dedicated' OR EXCLUDED.dedicated_scope IS NOT NULL)
+      AND (EXCLUDED.coverage<>'complete'
+           OR EXCLUDED.selected_observed_at>COALESCE(old.last_complete_at,-1)
+           OR (EXCLUDED.selected_source='dedicated'
+               AND old.selected_source='inline'
+               AND old.selected_sweep=EXCLUDED.selected_sweep
+               AND old.inline_sweep=EXCLUDED.selected_sweep
+               AND old.coverage='complete'
+               AND old.selected_observed_at=COALESCE(old.last_complete_at,-1)
+               AND old.payload_source='inline'
+               AND old.payload_sweep=EXCLUDED.selected_sweep
+               AND EXCLUDED.observed_at=COALESCE(old.last_complete_at,-1)))
       AND (old.observation_sweep<>EXCLUDED.observation_sweep
            OR (old.observation_scope IS NULL AND EXCLUDED.observation_scope IS NULL)
            OR (old.observation_scope IS NOT NULL
@@ -109,12 +120,7 @@ WITH input AS (
               AND EXCLUDED.selected_observed_at>COALESCE(old.last_complete_at,0))
           OR (EXCLUDED.selected_sweep<>old.selected_sweep
               AND EXCLUDED.selected_observed_at>COALESCE(old.selected_observed_at,old.observed_at)
-              AND EXCLUDED.observed_at>=old.observed_at
-              AND (EXCLUDED.coverage<>'complete'
-                   OR EXCLUDED.selected_observed_at>COALESCE(old.last_complete_at,-1)
-                   OR (EXCLUDED.selected_source='dedicated'
-                       AND old.payload_source='inline'
-                       AND old.inline_sweep=EXCLUDED.selected_sweep)))
+              AND EXCLUDED.observed_at>=old.observed_at)
       )
     RETURNING account,region,kind,id
 )
@@ -149,7 +155,12 @@ WHERE (old.account,old.region,old.kind,old.id)=(i.a,i.r,i.k,i.id)
    AND ((i.s='inline' AND old.inline_sweep=i.selected_sweep)
        OR (i.s='dedicated' AND old.dedicated_sweep=i.selected_sweep))
      AND (i.selected_at>COALESCE(old.last_complete_at,-1)
-        OR (i.s='dedicated' AND old.payload_source='inline' AND old.inline_sweep=i.selected_sweep))";
+        OR (i.s='dedicated'
+            AND old.coverage='complete'
+            AND old.payload_source='inline'
+            AND old.payload_sweep=i.selected_sweep
+            AND old.inline_sweep=i.selected_sweep
+            AND old.observed_at=COALESCE(old.last_complete_at,-1)))";
 
 const LOAD: &str = "
 WITH input AS (
@@ -166,6 +177,9 @@ SELECT i.ordinal,x.id IS NOT NULL AS present,
                     AND o.dedicated_sweep=i.selected_sweep))
            AND ((i.s='inline' AND o.inline_sweep=i.selected_sweep)
                 OR (i.s='dedicated' AND o.dedicated_sweep=i.selected_sweep))
+           AND o.payload_source=i.s
+           AND o.payload_sweep=i.selected_sweep
+           AND o.last_complete_at>=i.selected_at
        )), false) AS shadowed,
        t.tag_key,t.tag_value
 FROM input i

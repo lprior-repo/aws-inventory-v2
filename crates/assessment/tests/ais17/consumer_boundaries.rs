@@ -37,7 +37,10 @@ async fn commit_inline_page(
     )?
     .with_observed_at_ms(tag_at)?;
     let page = page_commit_from_lease(lease, resource.clone(), page_at, vec![observation])?;
-    snapshot.reconciled_page_commit(page, &[])?.commit(store).await?;
+    snapshot
+        .reconciled_page_commit(page, &[])?
+        .commit(store)
+        .await?;
     Ok(())
 }
 
@@ -72,7 +75,10 @@ async fn commit_failed_inline_page(
     )?
     .with_observed_at_ms(tag_at)?;
     let page = page_commit_from_lease(lease, resource.clone(), page_at, vec![observation])?;
-    snapshot.reconciled_page_commit(page, &[])?.commit(store).await?;
+    snapshot
+        .reconciled_page_commit(page, &[])?
+        .commit(store)
+        .await?;
     Ok(())
 }
 
@@ -104,7 +110,10 @@ async fn commit_consumer_detail(
     )?
     .with_observed_at_ms(listing_at)?;
     let page = page_commit_from_lease(lease, resource.clone(), page_at, vec![listing])?;
-    snapshot.reconciled_page_commit(page, &evidence)?.commit(store).await?;
+    snapshot
+        .reconciled_page_commit(page, &evidence)?
+        .commit(store)
+        .await?;
     Ok(())
 }
 
@@ -144,11 +153,11 @@ async fn newer_page_equal_event_preserves_selection_payload_and_watermark() -> T
         "inline-equal-event",
     )
     .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "dedicated-event".to_owned())]
     );
-    assert_eq!(
+    check_eq!(
         provenance(&pool, &resource).await?,
         (
             "dedicated".into(),
@@ -183,7 +192,7 @@ async fn committed_dedicated_detail_wins_at_consumer_boundary() -> TestResult {
         TagCoverage::Complete,
     )
     .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "detail-100".to_owned())]
     );
@@ -205,11 +214,11 @@ async fn committed_dedicated_detail_wins_at_consumer_boundary() -> TestResult {
         &detail,
     )
     .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "detail-101".to_owned())]
     );
-    assert_eq!(
+    check_eq!(
         provenance(&pool, &resource).await?,
         (
             "dedicated".into(),
@@ -252,11 +261,11 @@ async fn newer_page_older_event_preserves_selection_payload_and_watermark() -> T
         "inline-older-event",
     )
     .await?;
-    assert_eq!(
+    check_eq!(
         durable_tags(&pool, &resource).await?,
         vec![("team".to_owned(), "dedicated-newer-event".to_owned())]
     );
-    assert_eq!(
+    check_eq!(
         provenance(&pool, &resource).await?,
         (
             "dedicated".into(),
@@ -279,15 +288,8 @@ async fn commit_same_sweep_dedicated(
     resource: &ResourceKey,
     sweep: &str,
 ) -> TestResult {
-    let lease = inline_root_dedicated_child_lease(
-        store,
-        resource,
-        sweep,
-        100,
-        100,
-        "inline-100",
-    )
-    .await?;
+    let lease =
+        inline_root_dedicated_child_lease(store, resource, sweep, 100, 100, "inline-100").await?;
     let detail = snapshot_file_for_scope(
         resource,
         TagSource::Dedicated,
@@ -334,9 +336,9 @@ async fn assert_boundary(
         .iter()
         .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
         .collect::<Vec<_>>();
-    assert_eq!(durable_tags(pool, resource).await?, expected_tags);
-    assert_eq!(provenance(pool, resource).await?, expected_provenance);
-    assert_eq!(
+    check_eq!(durable_tags(pool, resource).await?, expected_tags);
+    check_eq!(provenance(pool, resource).await?, expected_provenance);
+    check_eq!(
         durable_coverage(pool, resource).await?,
         (
             coverage.0.to_owned(),
@@ -395,11 +397,7 @@ async fn cross_sweep_equal_event_partial_to_complete_retains_prior_record() -> T
             "ais17-boundary-partial-base".into(),
             Some(90),
         ),
-        (
-            "partial",
-            "partial",
-            "ais17-boundary-partial-100",
-        ),
+        ("partial", "partial", "ais17-boundary-partial-100"),
     )
     .await?;
     pool.close().await;
@@ -445,11 +443,7 @@ async fn cross_sweep_equal_event_complete_to_failed_retains_prior_record() -> Te
             "ais17-boundary-failed-base".into(),
             Some(100),
         ),
-        (
-            "complete",
-            "complete",
-            "ais17-boundary-failed-base",
-        ),
+        ("complete", "complete", "ais17-boundary-failed-base"),
     )
     .await?;
     pool.close().await;
