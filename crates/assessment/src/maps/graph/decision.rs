@@ -65,11 +65,7 @@ use self::identity_proofs::{
     projection_requires, search_left_partition, search_partition_excludes, search_right_partition,
 };
 
-graph_limits! {
-    pub const MAX_GRAPH_NODES: usize = 2_000;
-    pub const MAX_GRAPH_EDGES: usize = 4_000;
-    pub const MAX_GRAPH_EVIDENCE: usize = 16_384;
-}
+include!("limits.rs");
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
