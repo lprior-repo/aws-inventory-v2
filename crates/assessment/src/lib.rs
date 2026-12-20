@@ -45,6 +45,7 @@ pub mod finance {
     pub mod orphan_cost;
     pub mod region_allocation;
     pub mod resource_identity;
+    pub mod shared_cost;
     pub mod usage_estimate;
 }
 pub mod waste {
