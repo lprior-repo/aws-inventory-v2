@@ -1,4 +1,7 @@
 mod decision;
+mod kernel;
+
+pub(super) use kernel::sweep_context_matches;
 
 use super::s02::SweepSnapshot;
 use super::s04::{TagHistory, TagPair};
@@ -92,11 +95,12 @@ pub fn reconcile_snapshot_history<'history, 'tags>(
         source: selected.source(),
         coverage: selected.coverage(),
     };
-    let previous = (selected.coverage() == TagCoverage::Partial).then_some(ProvenancedObservation {
-        observation: listing,
-        source: listing.source(),
-        coverage: listing.coverage(),
-    });
+    let previous =
+        (selected.coverage() == TagCoverage::Partial).then_some(ProvenancedObservation {
+            observation: listing,
+            source: listing.source(),
+            coverage: listing.coverage(),
+        });
     let result = match decision::reconcile_observation(selected_evidence, previous) {
         decision::TagReconciliation::Published(_) => CanonicalTagHistory::Published(selected),
         decision::TagReconciliation::Preserved(_) => CanonicalTagHistory::Preserved {

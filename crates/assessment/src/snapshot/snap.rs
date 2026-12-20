@@ -138,14 +138,19 @@ impl<'a> Snapshot<'a> {
     where
         'a: 'e,
     {
-        if page.lease.sweep().as_str() != self.sweep.identity().sweep_id().as_str() {
-            return Err(super::s17::TagReconcileError::SweepContextMismatch);
-        }
-        if page.tags.iter().any(|observation| {
-            observation.observed_sweep().is_some_and(|observed| {
-                observed.as_str() != self.sweep.identity().sweep_id().as_str()
+        let snapshot_sweep = self.sweep.identity().sweep_id().as_str().as_bytes();
+        let page_sweep = page.lease.sweep().as_str().as_bytes();
+        if !super::s17::sweep_context_matches(snapshot_sweep, page_sweep, None)
+            || page.tags.iter().any(|observation| {
+                !super::s17::sweep_context_matches(
+                    snapshot_sweep,
+                    page_sweep,
+                    observation
+                        .observed_sweep()
+                        .map(|observed| observed.as_str().as_bytes()),
+                )
             })
-        }) {
+        {
             return Err(super::s17::TagReconcileError::SweepContextMismatch);
         }
         if !page_scope_is_complete(&self.sweep, page.lease.scope())

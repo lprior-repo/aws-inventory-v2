@@ -1,6 +1,8 @@
+use super::kernel;
+pub(crate) use super::kernel::{EvidenceDecision, EvidenceSelection, TagReconciliation};
+use inventory_core::inventory::{TagCoverage, TagSource};
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
-use inventory_core::inventory::{TagCoverage, TagSource};
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -8,31 +10,6 @@ pub(crate) struct ProvenancedObservation<T> {
     pub observation: T,
     pub source: TagSource,
     pub coverage: TagCoverage,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EvidenceSelection {
-    Listing,
-    Dedicated,
-    RejectListingSource,
-    RejectDedicatedSource,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EvidenceDecision {
-    Publish,
-    Deny,
-    Preserve,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum TagReconciliation<T> {
-    Published(T),
-    Denied(T),
-    Preserved(T),
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -48,9 +25,13 @@ pub(crate) fn dedicated_supersedes_in_sweep(
     listing_observed_at_ms: i64,
     dedicated_observed_at_ms: i64,
 ) -> bool {
-    listing_source == TagSource::Inline
-        && dedicated_source == TagSource::Dedicated
-        && (same_sweep || dedicated_observed_at_ms > listing_observed_at_ms)
+    kernel::dedicated_supersedes_in_sweep(
+        listing_source == TagSource::Inline,
+        dedicated_source == TagSource::Dedicated,
+        same_sweep,
+        listing_observed_at_ms,
+        dedicated_observed_at_ms,
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -74,26 +55,17 @@ pub(crate) fn select_evidence_in_sweep(
     listing_observed_at_ms: i64,
     dedicated_observed_at_ms: i64,
 ) -> EvidenceSelection {
-    if listing_source != TagSource::Inline {
-        return EvidenceSelection::RejectListingSource;
-    }
-    match dedicated_source {
-        None => EvidenceSelection::Listing,
-        Some(TagSource::Dedicated) => {
-            if dedicated_supersedes_in_sweep(
-                listing_source,
-                TagSource::Dedicated,
-                same_sweep,
-                listing_observed_at_ms,
-                dedicated_observed_at_ms,
-            ) {
-                EvidenceSelection::Dedicated
-            } else {
-                EvidenceSelection::Listing
-            }
-        }
-        Some(_) => EvidenceSelection::RejectDedicatedSource,
-    }
+    let dedicated_is_dedicated = match dedicated_source {
+        Some(source) => Some(source == TagSource::Dedicated),
+        None => None,
+    };
+    kernel::select_evidence_in_sweep(
+        listing_source == TagSource::Inline,
+        dedicated_is_dedicated,
+        same_sweep,
+        listing_observed_at_ms,
+        dedicated_observed_at_ms,
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -104,30 +76,42 @@ pub(crate) fn select_evidence_in_sweep(
     (coverage == TagCoverage::Unobserved) ==> result == EvidenceDecision::Deny,
 ))]
 pub(crate) fn evidence_decision(coverage: TagCoverage) -> EvidenceDecision {
-    match coverage {
-        TagCoverage::Complete => EvidenceDecision::Publish,
-        TagCoverage::Partial => EvidenceDecision::Preserve,
-        TagCoverage::Failed | TagCoverage::Unobserved => EvidenceDecision::Deny,
-    }
+    kernel::evidence_decision(
+        coverage == TagCoverage::Complete,
+        coverage == TagCoverage::Partial,
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    match evidence_decision(selected.coverage) {
-        EvidenceDecision::Publish =>
-            result is Published && result->Published_0 == selected.observation,
-        EvidenceDecision::Deny =>
-            result is Denied && result->Denied_0 == selected.observation,
-        EvidenceDecision::Preserve => match previous {
+    match selected.coverage {
+        TagCoverage::Complete => match result {
+            TagReconciliation::Published(value) => value == selected.observation,
+            _ => false,
+        },
+        TagCoverage::Partial => match previous {
             Some(previous) =>
                 if previous.source == TagSource::Inline
                     && previous.coverage == TagCoverage::Complete
                 {
-                    result is Preserved && result->Preserved_0 == previous.observation
+                    match result {
+                        TagReconciliation::Preserved(value) => value == previous.observation,
+                        _ => false,
+                    }
                 } else {
-                    result is Denied && result->Denied_0 == selected.observation
+                    match result {
+                        TagReconciliation::Denied(value) => value == selected.observation,
+                        _ => false,
+                    }
                 },
-            None => result is Denied && result->Denied_0 == selected.observation,
+            None => match result {
+                TagReconciliation::Denied(value) => value == selected.observation,
+                _ => false,
+            },
+        },
+        _ => match result {
+            TagReconciliation::Denied(value) => value == selected.observation,
+            _ => false,
         },
     }
 ))]
@@ -135,18 +119,110 @@ pub(crate) fn reconcile_observation<T>(
     selected: ProvenancedObservation<T>,
     previous: Option<ProvenancedObservation<T>>,
 ) -> TagReconciliation<T> {
-    let decision = evidence_decision(selected.coverage);
-    match decision {
-        EvidenceDecision::Publish => TagReconciliation::Published(selected.observation),
-        EvidenceDecision::Deny => TagReconciliation::Denied(selected.observation),
-        EvidenceDecision::Preserve => match previous {
-            Some(previous)
-                if previous.source == TagSource::Inline
-                    && previous.coverage == TagCoverage::Complete =>
-            {
-                TagReconciliation::Preserved(previous.observation)
-            }
-            _ => TagReconciliation::Denied(selected.observation),
-        },
+    let selected_complete = selected.coverage == TagCoverage::Complete;
+    let selected_partial = selected.coverage == TagCoverage::Partial;
+    let (previous_observation, previous_inline, previous_complete) = match previous {
+        Some(previous) => {
+            let inline = previous.source == TagSource::Inline;
+            let complete = previous.coverage == TagCoverage::Complete;
+            (Some(previous.observation), inline, complete)
+        }
+        None => (None, false, false),
+    };
+    kernel::reconcile_observation(
+        selected.observation,
+        selected_complete,
+        selected_partial,
+        previous_observation,
+        previous_inline,
+        previous_complete,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inventory_sources_and_coverage_drive_kernel_decisions() {
+        assert_eq!(
+            select_evidence_in_sweep(
+                TagSource::Inline,
+                Some(TagSource::Dedicated),
+                true,
+                500,
+                500,
+            ),
+            EvidenceSelection::Dedicated
+        );
+        assert_eq!(
+            select_evidence_in_sweep(
+                TagSource::Inline,
+                Some(TagSource::Dedicated),
+                false,
+                500,
+                500,
+            ),
+            EvidenceSelection::Listing
+        );
+        assert_eq!(
+            select_evidence_in_sweep(TagSource::Inline, Some(TagSource::Inline), true, 100, 900,),
+            EvidenceSelection::RejectDedicatedSource
+        );
+        assert_eq!(
+            evidence_decision(TagCoverage::Complete),
+            EvidenceDecision::Publish
+        );
+        assert_eq!(
+            evidence_decision(TagCoverage::Partial),
+            EvidenceDecision::Preserve
+        );
+        assert_eq!(
+            evidence_decision(TagCoverage::Failed),
+            EvidenceDecision::Deny
+        );
+        assert_eq!(
+            evidence_decision(TagCoverage::Unobserved),
+            EvidenceDecision::Deny
+        );
+    }
+
+    #[test]
+    fn partial_adapter_requires_a_complete_inline_previous_observation() {
+        let selected = ProvenancedObservation {
+            observation: 1,
+            source: TagSource::Dedicated,
+            coverage: TagCoverage::Partial,
+        };
+        let complete_inline = ProvenancedObservation {
+            observation: 2,
+            source: TagSource::Inline,
+            coverage: TagCoverage::Complete,
+        };
+        assert_eq!(
+            reconcile_observation(selected, Some(complete_inline)),
+            TagReconciliation::Preserved(2)
+        );
+
+        let complete_dedicated = ProvenancedObservation {
+            source: TagSource::Dedicated,
+            ..complete_inline
+        };
+        assert_eq!(
+            reconcile_observation(selected, Some(complete_dedicated)),
+            TagReconciliation::Denied(1)
+        );
+        let partial_inline = ProvenancedObservation {
+            coverage: TagCoverage::Partial,
+            ..complete_inline
+        };
+        assert_eq!(
+            reconcile_observation(selected, Some(partial_inline)),
+            TagReconciliation::Denied(1)
+        );
+        assert_eq!(
+            reconcile_observation(selected, None),
+            TagReconciliation::Denied(1)
+        );
     }
 }
