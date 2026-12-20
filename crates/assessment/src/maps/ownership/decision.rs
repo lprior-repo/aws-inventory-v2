@@ -119,18 +119,17 @@ pub(crate) fn resource_group_membership(
     resolved: bool,
     positive_owner_evidence: bool,
 ) -> GroupMembership {
-    if resource_owner_status(resolved, positive_owner_evidence) == OwnershipStatus::VerifiedOwner {
-        GroupMembership::OwnerGroup
-    } else {
-        GroupMembership::UnresolvedGroup
+    match resource_owner_status(resolved, positive_owner_evidence) {
+        OwnershipStatus::VerifiedOwner => GroupMembership::OwnerGroup,
+        OwnershipStatus::Unknown => GroupMembership::UnresolvedGroup,
     }
 }
 
 #[cfg(not(flux))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_ok() ==> current.is_some(),
-    result.is_err() ==> current.is_none(),
+    result.is_ok() ==> final(current).is_some(),
+    result.is_err() ==> final(current).is_none(),
 ))]
 pub(crate) fn replace_publication<T, E>(
     current: &mut Option<T>,

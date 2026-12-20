@@ -19,11 +19,11 @@ Init == /\ phase = 0 /\ published = Absent /\ first = Absent
 Accept == /\ phase = 0 /\ phase' = 1 /\ published' = ResolvedAndUnknown /\ first' = ResolvedAndUnknown
 Repeat == /\ phase = 1 /\ phase' = 2 /\ published' = ResolvedAndUnknown /\ first' = first
 ValidMissing == /\ phase = 2 /\ phase' = 3 /\ published' = MissingEvidence /\ first' = first
-RejectInvalid == /\ phase = 3 /\ phase' = 4 /\ published' = Absent /\ first' = first
+RejectDuplicate == /\ phase = 3 /\ phase' = 4 /\ published' = Absent /\ first' = first
 Recover == /\ phase = 4 /\ phase' = 5 /\ published' = ResolvedAndUnknown /\ first' = first
 Boundary == /\ phase = 5 /\ phase' = 6 /\ published' = PositiveEmptyOwner /\ first' = first
 Terminal == /\ phase = 6 /\ UNCHANGED vars
-Next == Accept \/ Repeat \/ ValidMissing \/ RejectInvalid \/ Recover \/ Boundary \/ Terminal
+Next == Accept \/ Repeat \/ ValidMissing \/ RejectDuplicate \/ Recover \/ Boundary \/ Terminal
 Spec == Init /\ [][Next]_vars
 
 TypeOK == /\ phase \in 0..6 /\ published \in {Absent, ResolvedAndUnknown, MissingEvidence, PositiveEmptyOwner}
@@ -34,6 +34,11 @@ AcceptedGrouping == phase \in {1, 2, 5} =>
     /\ first.owned = {"rA"}
     /\ first.unresolved = {"rB"}
     /\ first.provenance = {"reviewed-rule-rA", "model-unresolved-rB"}
+    /\ published = ResolvedAndUnknown
+    /\ published.groups = {"ownerA"}
+    /\ published.owned = {"rA"}
+    /\ published.unresolved = {"rB"}
+    /\ published.provenance = {"reviewed-rule-rA", "model-unresolved-rB"}
 RepeatedResultPreserved == phase \in {2, 3, 4, 5, 6} => first = ResolvedAndUnknown
 MissingIsUnknown == phase = 3 =>
     /\ published = MissingEvidence /\ published.groups = {"ownerA"}
@@ -49,8 +54,10 @@ Safety == TypeOK /\ AcceptedGrouping /\ RepeatedResultPreserved
     /\ MissingIsUnknown /\ RejectedReplacementClearsPublication /\ NoStaleSuccess
     /\ RecoveryRepublishes /\ PositiveEvidenceForEmptyGroup
 
-HappyReached == phase = 3 /\ published = MissingEvidence
-    /\ published.groups = {"ownerA"} /\ published.provenance = {"reviewed-rule-rA"}
+HappyReached == phase = 2 /\ published = ResolvedAndUnknown /\ first = ResolvedAndUnknown
+    /\ published.groups = {"ownerA"} /\ published.owned = {"rA"}
+    /\ published.unresolved = {"rB"}
+    /\ published.provenance = {"reviewed-rule-rA", "model-unresolved-rB"}
 AdverseReached == phase = 4 /\ published = Absent /\ first = ResolvedAndUnknown
 BoundaryReached == phase = 6 /\ published = PositiveEmptyOwner /\ published.groups = {"ownerB"}
 NotReachedHappy == ~HappyReached
