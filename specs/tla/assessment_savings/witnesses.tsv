@@ -1,3 +1,6 @@
 AssessmentSavings.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentSavings.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentSavings.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentSavingsEbsWaste.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentSavingsEbsWaste.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentSavingsEbsWaste.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
