@@ -123,29 +123,28 @@ fn state_counts_exclude_unobserved_rows_without_merging_null_identities() {
     let a_w_stopped = StateKey { account: ACCOUNT_A, region: WEST, state: Some("stopped") };
     let b_e_running = StateKey { account: ACCOUNT_B, region: EAST, state: Some("running") };
     let b_w_running = StateKey { account: ACCOUNT_B, region: WEST, state: Some("running") };
-    let observed_null = StateKey { account: ACCOUNT_A, region: EAST, state: None };
-    let unobserved_null = StateKey { account: ACCOUNT_A, region: EAST, state: None };
+    let observed_null_group = StateKey { account: ACCOUNT_A, region: EAST, state: None };
+    let observed_null = rows.a4;
+    let unobserved_null = rows.a3;
     let wrong_account_null = StateKey { account: ACCOUNT_B, region: EAST, state: None };
     let a_e_running_count = count_state(&rows, &a_e_running);
     let a_e_stopped_count = count_state(&rows, &a_e_stopped);
     let a_w_stopped_count = count_state(&rows, &a_w_stopped);
     let b_e_running_count = count_state(&rows, &b_e_running);
     let b_w_running_count = count_state(&rows, &b_w_running);
-    let observed_null_count = count_state(&rows, &observed_null);
-    let unobserved_null_count = count_state(&rows, &unobserved_null);
+    let observed_null_count = count_state(&rows, &observed_null_group);
+    let observed_null_admission = question_admission(&observed_null, Question::ByState);
+    let unobserved_null_admission = question_admission(&unobserved_null, Question::ByState);
     let wrong_account_count = count_state(&rows, &wrong_account_null);
-    let a3_by_state = question_admission(&rows.a3, Question::ByState);
-    let a4_by_state = question_admission(&rows.a4, Question::ByState);
     assert(a_e_running_count == Ok(1i64));
     assert(a_e_stopped_count == Ok(1i64));
     assert(a_w_stopped_count == Ok(1i64));
     assert(b_e_running_count == Ok(1i64));
     assert(b_w_running_count == Ok(2i64));
     assert(observed_null_count == Ok(1i64));
-    assert(unobserved_null_count == Ok(1i64));
+    assert(observed_null_admission == Ok(true));
+    assert(unobserved_null_admission == Ok(false));
     assert(wrong_account_count == Ok(0i64));
-    assert(a3_by_state == Ok(false));
-    assert(a4_by_state == Ok(true));
     assert(rows.a3.state.is_none() && !rows.a3.state_observed);
     assert(rows.a4.state.is_none() && rows.a4.state_observed);
 }
@@ -219,10 +218,22 @@ fn grouped_count_preserves_nonmembers_and_rejects_overflow() {
 
 fn removed_account_scope_rejects_without_cross_account_recovery() {
     let happy = fixture_coverage_complete(
-        true, true, true, true, INSTANCE_KIND_BYTES.as_slice(), None, None,
+        true,
+        true,
+        true,
+        true,
+        INSTANCE_KIND_BYTES.as_slice(),
+        None,
+        None,
     );
     let unfiltered = fixture_coverage_complete(
-        false, true, true, true, INSTANCE_KIND_BYTES.as_slice(), None, None,
+        false,
+        true,
+        true,
+        true,
+        INSTANCE_KIND_BYTES.as_slice(),
+        None,
+        None,
     );
     let filtered_a = fixture_coverage_complete(
         false,
@@ -269,7 +280,7 @@ fn removed_account_scope_rejects_without_cross_account_recovery() {
         Some(ACCOUNT_B_BYTES.as_slice()),
         Some(EAST_BYTES.as_slice()),
     );
-    let unknown_account = [51u8; 12];
+    let unknown_account = [51u8;12];
     let unknown = fixture_coverage_complete(
         false,
         true,
@@ -279,15 +290,33 @@ fn removed_account_scope_rejects_without_cross_account_recovery() {
         Some(unknown_account.as_slice()),
         None,
     );
-    let wrong_kind = [65u8; 18];
+    let wrong_kind = [65u8;18];
     let wrong_kind_rejected = fixture_coverage_complete(
-        false, true, true, true, wrong_kind.as_slice(), None, None,
+        false,
+        true,
+        true,
+        true,
+        wrong_kind.as_slice(),
+        None,
+        None,
     );
     let recovered = fixture_coverage_complete(
-        true, true, true, true, INSTANCE_KIND_BYTES.as_slice(), None, None,
+        true,
+        true,
+        true,
+        true,
+        INSTANCE_KIND_BYTES.as_slice(),
+        None,
+        None,
     );
     let repeated_rejection = fixture_coverage_complete(
-        false, true, true, true, INSTANCE_KIND_BYTES.as_slice(), None, None,
+        false,
+        true,
+        true,
+        true,
+        INSTANCE_KIND_BYTES.as_slice(),
+        None,
+        None,
     );
     assert(happy && recovered && filtered_a_west && b_account && b_east);
     assert(!unknown && !wrong_kind_rejected);

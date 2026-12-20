@@ -9,7 +9,8 @@
 \*
 \* The model exercises the two-account, two-Region captured fixture (eight instances),
 \* the removal of exactly one captured scope, deterministic input reordering, and an
-\* exact repeat of one captured identity.
+\* exact repeat of one captured identity, plus a causal removed-scope rejection
+\* followed by exact retained AccountA/West filtered publication.
 EXTENDS Naturals, FiniteSets, Sequences
 
 Accounts == {"111111111111", "222222222222"}
@@ -138,13 +139,25 @@ ExpectedResults == [identifiers |-> {
                     missing_details |-> {
                         <<AccountA, East, "i-a2", "truncated">>,
                         <<AccountA, East, "i-a3", "not_captured">>}]
+ExpectedFilterBoundaryResults == [
+    identifiers |-> {<<AccountA, West, "i-a5">>},
+    count_by_account |-> [account \in {AccountA} |-> 1],
+    count_by_region |-> [region \in {West} |-> 1],
+    by_state |-> {[
+        account_id |-> AccountA,
+        region |-> West,
+        state |-> "stopped",
+        resource_count |-> 1
+    ]},
+    missing_details |-> {}
+]
 
 VARIABLES completeScopes, accountFilter, regionFilter, inputOrder, execution,
           results, reordered, repeated, adverseSeen, happySeen,
-          adverseRejectedSeen, stableInputsSeen
+          adverseRejectedSeen, stableInputsSeen, filterBoundarySeen
 vars == <<completeScopes, accountFilter, regionFilter, inputOrder, execution,
           results, reordered, repeated, adverseSeen, happySeen,
-          adverseRejectedSeen, stableInputsSeen>>
+          adverseRejectedSeen, stableInputsSeen, filterBoundarySeen>>
 
 Init ==
     /\ completeScopes = AllScopes
@@ -159,6 +172,7 @@ Init ==
     /\ happySeen = FALSE
     /\ adverseRejectedSeen = FALSE
     /\ stableInputsSeen = FALSE
+    /\ filterBoundarySeen = FALSE
 
 SelectedScopes == {scope \in ScopeKeys :
     (accountFilter = "all" \/ accountFilter = scope[1])
@@ -225,6 +239,10 @@ Run ==
     /\ stableInputsSeen' = (Admitted /\ reordered /\ repeated
         /\ accountFilter = "all" /\ regionFilter = "all"
         /\ BuiltResults = ExpectedResults)
+    /\ filterBoundarySeen' = (filterBoundarySeen \/ (Admitted /\ adverseRejectedSeen
+        /\ completeScopes = AllScopes \ {ScopeA}
+        /\ accountFilter = AccountA /\ regionFilter = West
+        /\ BuiltResults = ExpectedFilterBoundaryResults))
     /\ UNCHANGED <<completeScopes, accountFilter, regionFilter, inputOrder,
                     reordered, repeated, adverseSeen>>
 
@@ -235,7 +253,7 @@ RemoveOneScope ==
     /\ execution' = "idle"
     /\ results' = EmptyResults
     /\ UNCHANGED <<accountFilter, regionFilter, inputOrder, reordered, repeated,
-                    happySeen, adverseRejectedSeen, stableInputsSeen>>
+                    happySeen, adverseRejectedSeen, stableInputsSeen, filterBoundarySeen>>
 
 RestoreCoverage ==
     /\ adverseRejectedSeen
@@ -243,7 +261,7 @@ RestoreCoverage ==
     /\ execution' = "idle"
     /\ results' = EmptyResults
     /\ UNCHANGED <<accountFilter, regionFilter, inputOrder, reordered, repeated,
-                    adverseSeen, happySeen, adverseRejectedSeen, stableInputsSeen>>
+                    adverseSeen, happySeen, adverseRejectedSeen, stableInputsSeen, filterBoundarySeen>>
 
 SelectAccountA ==
     /\ accountFilter' = AccountA
@@ -251,7 +269,7 @@ SelectAccountA ==
     /\ execution' = "idle"
     /\ results' = EmptyResults
     /\ UNCHANGED <<completeScopes, inputOrder, reordered, repeated, adverseSeen,
-                    happySeen, adverseRejectedSeen, stableInputsSeen>>
+                    happySeen, adverseRejectedSeen, stableInputsSeen, filterBoundarySeen>>
 
 SelectAccountB ==
     /\ accountFilter' = AccountB
@@ -259,15 +277,15 @@ SelectAccountB ==
     /\ execution' = "idle"
     /\ results' = EmptyResults
     /\ UNCHANGED <<completeScopes, inputOrder, reordered, repeated, adverseSeen,
-                    happySeen, adverseRejectedSeen, stableInputsSeen>>
+                    happySeen, adverseRejectedSeen, stableInputsSeen, filterBoundarySeen>>
 
-SelectMismatchedRegion ==
+SelectRetainedAccountARegion ==
     /\ accountFilter' = AccountA
     /\ regionFilter' = West
     /\ execution' = "idle"
     /\ results' = EmptyResults
     /\ UNCHANGED <<completeScopes, inputOrder, reordered, repeated, adverseSeen,
-                    happySeen, adverseRejectedSeen, stableInputsSeen>>
+                    happySeen, adverseRejectedSeen, stableInputsSeen, filterBoundarySeen>>
 
 SelectNoAccount ==
     /\ accountFilter' = "000000000000"
@@ -275,7 +293,7 @@ SelectNoAccount ==
     /\ execution' = "idle"
     /\ results' = EmptyResults
     /\ UNCHANGED <<completeScopes, inputOrder, reordered, repeated, adverseSeen,
-                    happySeen, adverseRejectedSeen, stableInputsSeen>>
+                    happySeen, adverseRejectedSeen, stableInputsSeen, filterBoundarySeen>>
 
 SelectAll ==
     /\ accountFilter' = "all"
@@ -283,7 +301,7 @@ SelectAll ==
     /\ execution' = "idle"
     /\ results' = EmptyResults
     /\ UNCHANGED <<completeScopes, inputOrder, reordered, repeated, adverseSeen,
-                    happySeen, adverseRejectedSeen, stableInputsSeen>>
+                    happySeen, adverseRejectedSeen, stableInputsSeen, filterBoundarySeen>>
 
 ReorderInput ==
     /\ ~reordered
@@ -293,7 +311,7 @@ ReorderInput ==
     /\ execution' = "idle"
     /\ results' = EmptyResults
     /\ UNCHANGED <<completeScopes, accountFilter, regionFilter, repeated, adverseSeen,
-                    happySeen, adverseRejectedSeen, stableInputsSeen>>
+                    happySeen, adverseRejectedSeen, stableInputsSeen, filterBoundarySeen>>
 
 RepeatIdentity ==
     /\ ~repeated
@@ -302,11 +320,11 @@ RepeatIdentity ==
     /\ execution' = "idle"
     /\ results' = EmptyResults
     /\ UNCHANGED <<completeScopes, accountFilter, regionFilter, reordered, adverseSeen,
-                    happySeen, adverseRejectedSeen, stableInputsSeen>>
+                    happySeen, adverseRejectedSeen, stableInputsSeen, filterBoundarySeen>>
 
 TerminalStutter == UNCHANGED vars
 Next == Run \/ RemoveOneScope \/ RestoreCoverage \/ SelectAccountA \/ SelectAccountB
-    \/ SelectMismatchedRegion \/ SelectNoAccount \/ SelectAll \/ ReorderInput
+    \/ SelectRetainedAccountARegion \/ SelectNoAccount \/ SelectAll \/ ReorderInput
     \/ RepeatIdentity \/ TerminalStutter
 Spec == Init /\ [][Next]_vars
 
@@ -326,6 +344,7 @@ TypeOK ==
     /\ happySeen \in BOOLEAN
     /\ adverseRejectedSeen \in BOOLEAN
     /\ stableInputsSeen \in BOOLEAN
+    /\ filterBoundarySeen \in BOOLEAN
     /\ RegistrationIsExact
     /\ RegistrationMatchesDefinitions
 
@@ -356,7 +375,7 @@ RecoveryPublishesFreshResult == execution = "accepted" /\ adverseRejectedSeen
 ModelWitnessHappy == happySeen
 ModelWitnessAdverse == adverseRejectedSeen
 ModelWitnessStableInputs == stableInputsSeen
-ModelWitnessBoundary == ModelWitnessStableInputs
+ModelWitnessBoundary == filterBoundarySeen
 NotReachedHappy == ~ModelWitnessHappy
 NotReachedAdverse == ~ModelWitnessAdverse
 NotReachedStableInputs == ~ModelWitnessStableInputs

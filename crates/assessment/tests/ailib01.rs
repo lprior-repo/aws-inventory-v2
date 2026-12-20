@@ -2,7 +2,8 @@ use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib01,
         projection::{
-            CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
+            CapturedDetail, CapturedInventory, CapturedProjection, CapturedResource,
+            DetailMissingReason, ProjectionError, Subject, SubjectFieldPath,
         },
     },
     q03::{
@@ -793,23 +794,46 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         )?;
     }
 
-    let repeated = fixture
-        .without_coverage_at(ACCOUNT_A, EAST)?
-        .project(Subject::Instances)?
-        .into_parts();
-    assert_coverage_flags(&repeated.1, None, None, false);
-    assert_coverage_flags(&repeated.1, Some(ACCOUNT_A), Some(EAST), false);
-    assert_coverage_flags(&repeated.1, Some(ACCOUNT_B), None, true);
+    let repeated_fixture = fixture.permuted(0xA11B_0102, true)?;
+    let captured = repeated_fixture.capture().resources();
+    assert_eq!(captured.len(), fixture.capture().resources().len() + 1);
+    let repeated_key = captured[captured.len() - 1].key();
+    assert_eq!(captured.iter().filter(|row| row.key() == repeated_key).count(), 2);
+    let repeated = repeated_fixture.project(Subject::Instances)?.into_parts();
+    assert_coverage_flags(&repeated.1, None, None, true);
     for question in Question::ALL {
-        assert!(matches!(
-            run_library(&library, question, &repeated.0, &repeated.1, None, None).await,
-            Err(LibraryRunError::CoverageIncomplete)
-        ));
-        assert!(matches!(
-            run_pack(&direct, question, &repeated.0, &repeated.1, None, None).await,
-            Err(LibraryRunError::CoverageIncomplete)
-        ));
+        let rows = expected(question).1;
+        assert_rows(
+            run_library(&library, question, &repeated.0, &repeated.1, None, None).await?,
+            question,
+            rows.clone(),
+        )?;
+        assert_rows(
+            run_pack(&direct, question, &repeated.0, &repeated.1, None, None).await?,
+            question,
+            rows,
+        )?;
     }
+
+    let mut conflicting_rows = fixture.capture().resources().to_vec();
+    conflicting_rows.push(resource(
+        ACCOUNT_A,
+        EAST,
+        "i-a1",
+        Some("terminated"),
+        CapturedDetail::Complete,
+    )?);
+    let conflicting = CapturedInventory::new(
+        fixture.capture().contract().clone(),
+        fixture.capture().schemas().to_vec(),
+        fixture.capture().subject_fields().to_vec(),
+        fixture.capture().scopes().to_vec(),
+        conflicting_rows,
+    )?;
+    assert!(matches!(
+        CapturedProjection::project(&conflicting, Subject::Instances),
+        Err(ProjectionError::ConflictingIdentity)
+    ));
     Ok(())
 }
 

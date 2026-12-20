@@ -49,37 +49,79 @@ pub(crate) const INSTANCE_KIND_BYTES: [u8; 18] = [
     101,
 ];
 
-pub(crate) const ACCOUNT_A_BYTES: [u8; 12] = [49u8; 12];
-pub(crate) const ACCOUNT_B_BYTES: [u8; 12] = [50u8; 12];
+pub(crate) const ACCOUNT_A_BYTES: [u8; 12] = [49u8, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49, 49];
+pub(crate) const ACCOUNT_B_BYTES: [u8; 12] = [50u8, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50];
 pub(crate) const EAST_BYTES: [u8; 9] = [117u8, 115, 45, 101, 97, 115, 116, 45, 49];
 pub(crate) const WEST_BYTES: [u8; 9] = [117u8, 115, 45, 119, 101, 115, 116, 45, 50];
 
 // Four real captured account/region/kind identities, not precomputed match
 // flags. Every decision uses the production report's match-and-fold step.
-pub(crate) const A_EAST_SCOPE: production_query_core::CoverageScope<'static> =
-    production_query_core::CoverageScope {
-        kind: &INSTANCE_KIND_BYTES,
-        account: &ACCOUNT_A_BYTES,
-        region: &EAST_BYTES,
-    };
-pub(crate) const A_WEST_SCOPE: production_query_core::CoverageScope<'static> =
-    production_query_core::CoverageScope {
-        kind: &INSTANCE_KIND_BYTES,
-        account: &ACCOUNT_A_BYTES,
-        region: &WEST_BYTES,
-    };
-pub(crate) const B_EAST_SCOPE: production_query_core::CoverageScope<'static> =
-    production_query_core::CoverageScope {
-        kind: &INSTANCE_KIND_BYTES,
-        account: &ACCOUNT_B_BYTES,
-        region: &EAST_BYTES,
-    };
-pub(crate) const B_WEST_SCOPE: production_query_core::CoverageScope<'static> =
-    production_query_core::CoverageScope {
-        kind: &INSTANCE_KIND_BYTES,
-        account: &ACCOUNT_B_BYTES,
-        region: &WEST_BYTES,
-    };
+#[derive(Clone, Copy)]
+pub(crate) enum FixtureScope {
+    AEast,
+    AWest,
+    BEast,
+    BWest,
+}
+
+pub(crate) open spec fn fixture_scope_spec(
+    scope: FixtureScope,
+) -> production_query_core::CoverageScope<'static> {
+    match scope {
+        FixtureScope::AEast => production_query_core::CoverageScope {
+            kind: &INSTANCE_KIND_BYTES,
+            account: &ACCOUNT_A_BYTES,
+            region: &EAST_BYTES,
+        },
+        FixtureScope::AWest => production_query_core::CoverageScope {
+            kind: &INSTANCE_KIND_BYTES,
+            account: &ACCOUNT_A_BYTES,
+            region: &WEST_BYTES,
+        },
+        FixtureScope::BEast => production_query_core::CoverageScope {
+            kind: &INSTANCE_KIND_BYTES,
+            account: &ACCOUNT_B_BYTES,
+            region: &EAST_BYTES,
+        },
+        FixtureScope::BWest => production_query_core::CoverageScope {
+            kind: &INSTANCE_KIND_BYTES,
+            account: &ACCOUNT_B_BYTES,
+            region: &WEST_BYTES,
+        },
+    }
+}
+
+pub(crate) fn fixture_scope(
+    scope: FixtureScope,
+) -> (result: production_query_core::CoverageScope<'static>)
+    ensures
+        result.kind@ == fixture_scope_spec(scope).kind@,
+        result.account@ == fixture_scope_spec(scope).account@,
+        result.region@ == fixture_scope_spec(scope).region@,
+{
+    match scope {
+        FixtureScope::AEast => production_query_core::new_coverage_scope(
+            INSTANCE_KIND_BYTES.as_slice(),
+            ACCOUNT_A_BYTES.as_slice(),
+            EAST_BYTES.as_slice(),
+        ),
+        FixtureScope::AWest => production_query_core::new_coverage_scope(
+            INSTANCE_KIND_BYTES.as_slice(),
+            ACCOUNT_A_BYTES.as_slice(),
+            WEST_BYTES.as_slice(),
+        ),
+        FixtureScope::BEast => production_query_core::new_coverage_scope(
+            INSTANCE_KIND_BYTES.as_slice(),
+            ACCOUNT_B_BYTES.as_slice(),
+            EAST_BYTES.as_slice(),
+        ),
+        FixtureScope::BWest => production_query_core::new_coverage_scope(
+            INSTANCE_KIND_BYTES.as_slice(),
+            ACCOUNT_B_BYTES.as_slice(),
+            WEST_BYTES.as_slice(),
+        ),
+    }
+}
 
 pub(crate) fn fixture_coverage_complete(
     a_east_complete: bool,
@@ -93,43 +135,46 @@ pub(crate) fn fixture_coverage_complete(
     ensures
         result == (
             (production_query_core::coverage_scope_match_spec(
-                A_EAST_SCOPE, subject_kind, account, region,
+                fixture_scope_spec(FixtureScope::AEast), subject_kind, account, region,
             ) || production_query_core::coverage_scope_match_spec(
-                A_WEST_SCOPE, subject_kind, account, region,
+                fixture_scope_spec(FixtureScope::AWest), subject_kind, account, region,
             ) || production_query_core::coverage_scope_match_spec(
-                B_EAST_SCOPE, subject_kind, account, region,
+                fixture_scope_spec(FixtureScope::BEast), subject_kind, account, region,
             ) || production_query_core::coverage_scope_match_spec(
-                B_WEST_SCOPE, subject_kind, account, region,
+                fixture_scope_spec(FixtureScope::BWest), subject_kind, account, region,
             ))
             && (!production_query_core::coverage_scope_match_spec(
-                A_EAST_SCOPE, subject_kind, account, region,
+                fixture_scope_spec(FixtureScope::AEast), subject_kind, account, region,
             ) || a_east_complete)
             && (!production_query_core::coverage_scope_match_spec(
-                A_WEST_SCOPE, subject_kind, account, region,
+                fixture_scope_spec(FixtureScope::AWest), subject_kind, account, region,
             ) || a_west_complete)
             && (!production_query_core::coverage_scope_match_spec(
-                B_EAST_SCOPE, subject_kind, account, region,
+                fixture_scope_spec(FixtureScope::BEast), subject_kind, account, region,
             ) || b_east_complete)
             && (!production_query_core::coverage_scope_match_spec(
-                B_WEST_SCOPE, subject_kind, account, region,
+                fixture_scope_spec(FixtureScope::BWest), subject_kind, account, region,
             ) || b_west_complete)
         ),
 {
+    let a_east = fixture_scope(FixtureScope::AEast);
+    let a_west = fixture_scope(FixtureScope::AWest);
+    let b_east = fixture_scope(FixtureScope::BEast);
+    let b_west = fixture_scope(FixtureScope::BWest);
     let after_a_east = production_query_core::coverage_scope_step_bytes(
-        false, true, A_EAST_SCOPE, subject_kind, account, region,
-        a_east_complete,
+        false, true, a_east, subject_kind, account, region, a_east_complete,
     );
     let after_a_west = production_query_core::coverage_scope_step_bytes(
-        after_a_east.0, after_a_east.1, A_WEST_SCOPE, subject_kind,
-        account, region, a_west_complete,
+        after_a_east.0, after_a_east.1, a_west, subject_kind, account, region,
+        a_west_complete,
     );
     let after_b_east = production_query_core::coverage_scope_step_bytes(
-        after_a_west.0, after_a_west.1, B_EAST_SCOPE, subject_kind,
-        account, region, b_east_complete,
+        after_a_west.0, after_a_west.1, b_east, subject_kind, account, region,
+        b_east_complete,
     );
     let after_b_west = production_query_core::coverage_scope_step_bytes(
-        after_b_east.0, after_b_east.1, B_WEST_SCOPE, subject_kind,
-        account, region, b_west_complete,
+        after_b_east.0, after_b_east.1, b_west, subject_kind, account, region,
+        b_west_complete,
     );
     production_query_core::coverage_scope_result(after_b_west.0, after_b_west.1)
 }
