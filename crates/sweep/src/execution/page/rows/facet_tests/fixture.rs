@@ -38,6 +38,10 @@ pub(super) fn compiled_competing() -> TestResult<Vec<u8>> {
     compile(false, true, false)
 }
 
+pub(super) fn compiled_branched() -> TestResult<Vec<u8>> {
+    compile(false, false, true)
+}
+
 fn compile(candidates: bool, secondary: bool, branched: bool) -> TestResult<Vec<u8>> {
     let root = tempfile::tempdir()?;
     let source = root.path().join("source");

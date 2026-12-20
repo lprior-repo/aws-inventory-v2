@@ -110,3 +110,105 @@ async fn given_pending_parent_discovery_when_late_equivalent_positive_context_is
     database.finish().await?;
     Ok(())
 }
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_equivalent_contexts_when_empty_and_positive_complete_in_either_order_then_no_transient_tombstone_or_first_seen_reset()
+-> TestResult {
+    let bytes = compiled()?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    for positive_first in [false, true] {
+        let (database, store, pool) = store_with_reader(&catalog).await?;
+        single(&store, &catalog, "initial", 0, true, 1).await?;
+        let original = crate::test_store::projection_resource(&store, &key()?)
+            .await?
+            .ok_or("initial resource absent")?;
+        let original_seen = first_seen(&pool).await?;
+        single(&store, &catalog, "missing-once", 1, false, 3).await?;
+        assert_eq!(ownership(&pool).await?, (1, 1));
+        let (first, second) = pair(&store, "duplicate-positive", 2, 5).await?;
+        let observations = if positive_first {
+            vec![portal_observation(&catalog, "GetPortal", PORTAL, "stable")?]
+        } else {
+            Vec::new()
+        };
+        page(&store, first, observations, Vec::new(), 6).await?;
+        assert_eq!(
+            crate::test_store::projection_resource(&store, &key()?)
+                .await?
+                .ok_or("positive resource absent")?,
+            original
+        );
+        assert_eq!(first_seen(&pool).await?, original_seen);
+        let observations = if positive_first {
+            Vec::new()
+        } else {
+            vec![portal_observation(&catalog, "GetPortal", PORTAL, "stable")?]
+        };
+        page(&store, second, observations, Vec::new(), 7).await?;
+        assert_eq!(
+            crate::test_store::projection_resource(&store, &key()?)
+                .await?
+                .ok_or("positive resource absent")?,
+            original
+        );
+        assert_eq!(first_seen(&pool).await?, original_seen);
+        assert_eq!(ownership(&pool).await?, (1, 0));
+        let (first, second) = pair(&store, "duplicate-missing-one", 4, 8).await?;
+        page(&store, first, Vec::new(), Vec::new(), 9).await?;
+        assert_eq!(ownership(&pool).await?, (1, 0));
+        page(&store, second, Vec::new(), Vec::new(), 10).await?;
+        assert_eq!(ownership(&pool).await?, (1, 1));
+        let (first, second) = pair(&store, "duplicate-missing-two", 6, 11).await?;
+        page(&store, first, Vec::new(), Vec::new(), 12).await?;
+        assert!(
+            crate::test_store::projection_resource(&store, &key()?)
+                .await?
+                .is_some()
+        );
+        page(&store, second, Vec::new(), Vec::new(), 13).await?;
+        assert!(
+            crate::test_store::projection_resource(&store, &key()?)
+                .await?
+                .is_none(),
+            "retired equivalent authority kept its resource"
+        );
+        store.close().await;
+        pool.close().await;
+        database.finish().await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_equivalent_partial_and_complete_executions_when_sweep_drains_then_partial_blocks_negative_authority()
+-> TestResult {
+    let bytes = compiled()?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let (database, store, pool) = store_with_reader(&catalog).await?;
+    single(&store, &catalog, "initial", 0, true, 1).await?;
+    single(&store, &catalog, "missing-once", 1, false, 3).await?;
+    let (complete, partial) = pair(&store, "partial-and-complete", 2, 5).await?;
+    page(&store, complete, Vec::new(), Vec::new(), 6).await?;
+    store
+        .finish_scope(partial, ScopeOutcome::Partial, 7, None)
+        .await?;
+    assert!(
+        crate::test_store::projection_resource(&store, &key()?)
+            .await?
+            .is_some(),
+        "partial completion must preserve the resource"
+    );
+    assert_eq!(ownership(&pool).await?, (1, 1));
+    single(&store, &catalog, "actual-second-miss", 4, false, 8).await?;
+    assert!(
+        crate::test_store::projection_resource(&store, &key()?)
+            .await?
+            .is_none(),
+        "the second complete miss must retire the resource"
+    );
+    store.close().await;
+    pool.close().await;
+    database.finish().await?;
+    Ok(())
+}

@@ -8,33 +8,79 @@ const COMPLETE_ROSTER: &str = "SELECT EXISTS(SELECT 1 FROM inventory.sweeps WHER
 // Empty is an explicit identity marker for canonical, non-contextual roots.
 // Derived keys are computed by the same Rust encoder used for observations.
 // NULL is reserved for older writers; never infer identity from a legacy row.
-const AGGREGATE: &str = "INSERT INTO inventory_complete_authorities(source,complete,prefix)
-    SELECT coalesce(nullif(w.authority_key,''::bytea),w.scope_key) AS source,
-           bool_and(coalesce(o.outcome='complete',false)),bool_and(w.authority_complete<>0)
-    FROM work_queue w LEFT JOIN scope_outcomes o USING (sweep_id,scope_key)
-    JOIN inventory.sweep_plan_scopes root ON root.sweep_id=$1 AND root.scope_key=w.planned_root_scope_key
-    JOIN inventory.sweep_plans plan ON plan.sweep_id=$1 AND plan.plan_version=1 AND plan.selection_mode='full' AND plan.plan_complete AND plan.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=$1)
-    WHERE w.sweep_id=$1 AND w.generation>0 AND w.authority_generation=w.generation
-      AND w.authority_key IS NOT NULL
-      AND NOT EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes expected
-        WHERE expected.sweep_id=$1 AND NOT EXISTS(SELECT 1 FROM work_queue root_work
-          JOIN scope_outcomes root_outcome ON root_outcome.sweep_id=root_work.sweep_id
-            AND root_outcome.scope_key=root_work.scope_key
-          WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key
-            AND root_work.generation>0 AND root_work.authority_generation=root_work.generation
-            AND root_outcome.outcome='complete'))
-    GROUP BY 1";
+const AGGREGATE: &str = concat!(
+    "WITH authority_work AS MATERIALIZED (",
+    "SELECT w.planned_root_scope_key,w.scope_key AS work_scope_key,",
+    "coalesce(nullif(w.authority_key,''::bytea),w.scope_key) AS source,",
+    "coalesce(o.outcome='complete',false) AS complete,w.authority_complete<>0 AS prefix ",
+    "FROM work_queue w LEFT JOIN scope_outcomes o USING (sweep_id,scope_key) ",
+    "JOIN inventory.sweep_plan_scopes root ON root.sweep_id=$1 AND root.scope_key=w.planned_root_scope_key ",
+    "JOIN inventory.sweep_plans plan ON plan.sweep_id=$1 AND plan.plan_version=1 AND plan.selection_mode='full' AND plan.plan_complete AND plan.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=$1) ",
+    "WHERE w.sweep_id=$1 AND w.generation>0 AND w.authority_generation=w.generation ",
+    "AND w.authority_key IS NOT NULL ",
+    "AND NOT EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes expected ",
+    "WHERE expected.sweep_id=$1 AND NOT EXISTS(SELECT 1 FROM work_queue root_work ",
+    "JOIN scope_outcomes root_outcome ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key ",
+    "WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key ",
+    "AND root_work.generation>0 AND root_work.authority_generation=root_work.generation AND root_outcome.outcome='complete'))), ",
+    "staged_lookup AS (",
+    "INSERT INTO inventory_authority_lookup(planned_root_scope_key,source,work_scope_key,canonical) ",
+    "SELECT planned_root_scope_key,source,work_scope_key,true FROM authority_work WHERE complete ",
+    "ON CONFLICT DO NOTHING) ",
+    "INSERT INTO inventory_complete_authorities(source,complete,prefix) ",
+    "SELECT source,bool_and(complete),bool_and(prefix) FROM authority_work GROUP BY source"
+);
 
 // Fetch the outcome by primary key for each returned row. The inclusive index
 // bound also covers the first page; IS DISTINCT FROM excludes the cursor itself.
-const LEGACY_WORK: &str = "SELECT w.scope_key,w.bindings,w.authority_complete, \
+const LEGACY_WORK: &str = "SELECT w.scope_key,w.bindings,w.authority_complete,w.planned_root_scope_key, \
     coalesce((SELECT o.outcome FROM scope_outcomes o \
               WHERE o.sweep_id=w.sweep_id AND o.scope_key=w.scope_key),'partial') AS outcome \
     FROM work_queue w WHERE w.sweep_id=$1 AND w.authority_generation=w.generation AND w.generation>0 \
     AND w.authority_key IS NULL AND w.scope_key>=coalesce($2::bytea,''::bytea) AND w.scope_key IS DISTINCT FROM $2 \
     ORDER BY w.scope_key LIMIT 1000";
-const MISSES: &str = "UPDATE resource_scopes s SET missing_complete=CASE WHEN s.authority_fingerprint IS DISTINCT FROM $2 THEN 1 WHEN s.missing_complete<2 THEN s.missing_complete+1 ELSE s.missing_complete END,authority_fingerprint=$2,completed_sweep=$1 FROM inventory_complete_authorities a WHERE s.scope_key=a.source AND a.complete AND a.prefix AND s.authority_fingerprint IS NOT NULL AND s.planned_root_scope_key IS NOT NULL AND s.observed_sweep<>$1 AND s.completed_sweep<>$1 AND EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes root WHERE root.sweep_id=$1 AND root.scope_key=s.planned_root_scope_key) AND EXISTS(SELECT 1 FROM work_queue w JOIN inventory.sweep_plans plan ON plan.sweep_id=w.sweep_id AND plan.plan_version=1 AND plan.selection_mode='full' AND plan.plan_complete AND plan.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=w.sweep_id) AND plan.authority_fingerprint=$2 AND NOT EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes expected WHERE expected.sweep_id=plan.sweep_id AND NOT EXISTS(SELECT 1 FROM work_queue root_work JOIN scope_outcomes root_outcome ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key AND root_work.generation>0 AND root_work.authority_generation=root_work.generation AND root_outcome.outcome='complete')) WHERE w.sweep_id=$1 AND w.scope_key=s.work_scope_key AND w.planned_root_scope_key=s.planned_root_scope_key AND COALESCE(NULLIF(w.authority_key,''::bytea),w.scope_key)=s.scope_key AND w.generation>0 AND w.authority_generation=w.generation AND EXISTS(SELECT 1 FROM scope_outcomes o WHERE o.sweep_id=w.sweep_id AND o.scope_key=w.scope_key AND o.outcome='complete'))";
-const MEMBER_MISSES: &str = "UPDATE inventory.scope_members sm SET missing_complete=CASE WHEN sm.authority_fingerprint IS DISTINCT FROM $2 THEN 1 WHEN sm.missing_complete<2 THEN sm.missing_complete+1 ELSE sm.missing_complete END,authority_fingerprint=$2,completed_sweep=$1 FROM inventory_complete_authorities a WHERE sm.scope_key=a.source AND a.complete AND a.prefix AND sm.authority_fingerprint IS NOT NULL AND sm.planned_root_scope_key IS NOT NULL AND sm.observed_sweep<>$1 AND sm.completed_sweep<>$1 AND EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes root WHERE root.sweep_id=$1 AND root.scope_key=sm.planned_root_scope_key) AND EXISTS(SELECT 1 FROM work_queue w JOIN inventory.sweep_plans plan ON plan.sweep_id=w.sweep_id AND plan.plan_version=1 AND plan.selection_mode='full' AND plan.plan_complete AND plan.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=w.sweep_id) AND plan.authority_fingerprint=$2 AND NOT EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes expected WHERE expected.sweep_id=plan.sweep_id AND NOT EXISTS(SELECT 1 FROM work_queue root_work JOIN scope_outcomes root_outcome ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key AND root_work.generation>0 AND root_work.authority_generation=root_work.generation AND root_outcome.outcome='complete')) WHERE w.sweep_id=$1 AND w.scope_key=sm.work_scope_key AND w.planned_root_scope_key=sm.planned_root_scope_key AND COALESCE(NULLIF(w.authority_key,''::bytea),w.scope_key)=sm.scope_key AND w.generation>0 AND w.authority_generation=w.generation AND EXISTS(SELECT 1 FROM scope_outcomes o WHERE o.sweep_id=w.sweep_id AND o.scope_key=w.scope_key AND o.outcome='complete'))";
+const MISSES: &str = concat!(
+    "UPDATE resource_scopes s SET missing_complete=CASE WHEN s.authority_fingerprint IS DISTINCT FROM $2 THEN 1 WHEN s.missing_complete<2 THEN s.missing_complete+1 ELSE s.missing_complete END,authority_fingerprint=$2,completed_sweep=$1 ",
+    "FROM inventory_complete_authorities a ",
+    "JOIN inventory_authority_lookup l ON l.source=a.source ",
+    "JOIN inventory.sweep_plan_scopes root ON root.sweep_id=$1 AND root.scope_key=l.planned_root_scope_key ",
+    "WHERE s.scope_key=a.source AND a.complete AND a.prefix ",
+    "AND l.planned_root_scope_key=s.planned_root_scope_key ",
+    "AND (l.canonical OR l.work_scope_key=s.work_scope_key) ",
+    "AND s.authority_fingerprint IS NOT NULL AND s.planned_root_scope_key IS NOT NULL ",
+    "AND s.observed_sweep<>$1 AND s.completed_sweep<>$1 ",
+    "AND EXISTS(SELECT 1 FROM inventory.sweep_plans plan WHERE plan.sweep_id=$1 ",
+    "AND plan.plan_version=1 AND plan.selection_mode='full' AND plan.plan_complete ",
+    "AND plan.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=plan.sweep_id) ",
+    "AND plan.authority_fingerprint=$2 ",
+    "AND NOT EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes expected WHERE expected.sweep_id=plan.sweep_id ",
+    "AND NOT EXISTS(SELECT 1 FROM work_queue root_work JOIN scope_outcomes root_outcome ",
+    "ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key ",
+    "WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key ",
+    "AND root_work.generation>0 AND root_work.authority_generation=root_work.generation ",
+    "AND root_outcome.outcome='complete')))"
+);
+const MEMBER_MISSES: &str = concat!(
+    "UPDATE inventory.scope_members sm SET missing_complete=CASE WHEN sm.authority_fingerprint IS DISTINCT FROM $2 THEN 1 WHEN sm.missing_complete<2 THEN sm.missing_complete+1 ELSE sm.missing_complete END,authority_fingerprint=$2,completed_sweep=$1 ",
+    "FROM inventory_complete_authorities a ",
+    "JOIN inventory_authority_lookup l ON l.source=a.source ",
+    "JOIN inventory.sweep_plan_scopes root ON root.sweep_id=$1 AND root.scope_key=l.planned_root_scope_key ",
+    "WHERE sm.scope_key=a.source AND a.complete AND a.prefix ",
+    "AND l.planned_root_scope_key=sm.planned_root_scope_key ",
+    "AND (l.canonical OR l.work_scope_key=sm.work_scope_key) ",
+    "AND sm.authority_fingerprint IS NOT NULL AND sm.planned_root_scope_key IS NOT NULL ",
+    "AND sm.observed_sweep<>$1 AND sm.completed_sweep<>$1 ",
+    "AND EXISTS(SELECT 1 FROM inventory.sweep_plans plan WHERE plan.sweep_id=$1 ",
+    "AND plan.plan_version=1 AND plan.selection_mode='full' AND plan.plan_complete ",
+    "AND plan.planned_count=(SELECT count(*) FROM inventory.sweep_plan_scopes roots WHERE roots.sweep_id=plan.sweep_id) ",
+    "AND plan.authority_fingerprint=$2 ",
+    "AND NOT EXISTS(SELECT 1 FROM inventory.sweep_plan_scopes expected WHERE expected.sweep_id=plan.sweep_id ",
+    "AND NOT EXISTS(SELECT 1 FROM work_queue root_work JOIN scope_outcomes root_outcome ",
+    "ON root_outcome.sweep_id=root_work.sweep_id AND root_outcome.scope_key=root_work.scope_key ",
+    "WHERE root_work.sweep_id=expected.sweep_id AND root_work.scope_key=expected.scope_key ",
+    "AND root_work.generation>0 AND root_work.authority_generation=root_work.generation ",
+    "AND root_outcome.outcome='complete')))"
+);
 
 async fn validate_completion_roster(
     tx: &mut Transaction<'_, Postgres>,
@@ -57,8 +103,12 @@ pub(super) async fn stage(
 ) -> Result<ValidatedCompletionRoster, StoreError> {
     validate_completion_roster(tx, sweep).await?;
     let history_authoritative = super::retained_history::authority_prefix(tx, sweep).await?;
-    sqlx::query("CREATE TEMP TABLE inventory_complete_authorities(source bytea PRIMARY KEY,complete boolean NOT NULL,prefix boolean NOT NULL) ON COMMIT DROP")
-        .execute(&mut **tx).await?;
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE inventory_complete_authorities(source bytea PRIMARY KEY,complete boolean NOT NULL,prefix boolean NOT NULL) ON COMMIT DROP; \
+         CREATE TEMP TABLE inventory_authority_lookup(planned_root_scope_key bytea NOT NULL,source bytea NOT NULL,work_scope_key bytea NOT NULL,canonical boolean NOT NULL,PRIMARY KEY(planned_root_scope_key,source,work_scope_key,canonical)) ON COMMIT DROP",
+    )
+    .execute(&mut **tx)
+    .await?;
     if !history_authoritative {
         return Ok(ValidatedCompletionRoster {
             sweep_id: sweep.as_str().to_owned(),
@@ -70,32 +120,7 @@ pub(super) async fn stage(
         .bind(sweep.as_str())
         .execute(&mut **tx)
         .await?;
-    // Older rows can share an authority with new rows. The conflict merge
-    // below ANDs both flags across all batches, including the SQL reduction.
-    let mut after: Option<Vec<u8>> = None;
-    loop {
-        let mut authorities = BTreeMap::new();
-        let mut last = None;
-        let mut rows = sqlx::query(LEGACY_WORK)
-            .bind(sweep.as_str())
-            .bind(after.as_deref())
-            .fetch(&mut **tx);
-        while let Some(row) = rows.try_next().await? {
-            let scope = persisted_scope(row.try_get("scope_key")?)?;
-            let source = ownership_scope_bytes(&scope, row.try_get("bindings")?)?;
-            let complete = row.try_get::<&str, _>("outcome")? == "complete";
-            let prefix = row.try_get::<i64, _>("authority_complete")? != 0;
-            reduce(&mut authorities, source, complete, prefix);
-            last = Some(row);
-        }
-        drop(rows);
-        let Some(row) = last else {
-            break;
-        };
-        after = Some(row.try_get("scope_key")?);
-        drop(row);
-        insert(tx, &authorities).await?;
-    }
+    stage_legacy(tx, sweep).await?;
     let authority_fingerprint =
         crate::inventory::postgres::work::load_full_sweep_plan_authority(tx, sweep).await?;
     Ok(ValidatedCompletionRoster {
@@ -132,6 +157,69 @@ impl ValidatedCompletionRoster {
     }
 }
 
+#[derive(Default)]
+struct LegacyLookup {
+    roots: Vec<Vec<u8>>,
+    work_scopes: Vec<Vec<u8>>,
+    sources: Vec<Vec<u8>>,
+}
+
+fn push_legacy_lookup(
+    lookup: &mut LegacyLookup,
+    root: Option<Vec<u8>>,
+    work_scope: Vec<u8>,
+    source: &[u8],
+    complete: bool,
+) {
+    if !complete {
+        return;
+    }
+    let Some(root) = root else {
+        return;
+    };
+    lookup.roots.push(root);
+    lookup.work_scopes.push(work_scope);
+    lookup.sources.push(source.to_vec());
+}
+
+async fn stage_legacy(
+    tx: &mut Transaction<'_, Postgres>,
+    sweep: &SweepId,
+) -> Result<(), StoreError> {
+    // Older rows can share an authority with new rows. The conflict merge
+    // below ANDs both flags across all batches, including the SQL reduction.
+    let mut after: Option<Vec<u8>> = None;
+    loop {
+        let mut authorities = BTreeMap::new();
+        let mut lookup = LegacyLookup::default();
+        let mut last = None;
+        let mut rows = sqlx::query(LEGACY_WORK)
+            .bind(sweep.as_str())
+            .bind(after.as_deref())
+            .fetch(&mut **tx);
+        while let Some(row) = rows.try_next().await? {
+            let work_scope: Vec<u8> = row.try_get("scope_key")?;
+            let scope = persisted_scope(&work_scope)?;
+            let source = ownership_scope_bytes(&scope, row.try_get("bindings")?)?;
+            let complete = row.try_get::<&str, _>("outcome")? == "complete";
+            let prefix = row.try_get::<i64, _>("authority_complete")? != 0;
+            let root: Option<Vec<u8>> = row.try_get("planned_root_scope_key")?;
+            push_legacy_lookup(&mut lookup, root, work_scope, &source, complete);
+            reduce(&mut authorities, source, complete, prefix);
+            last = Some(row);
+        }
+        drop(rows);
+        let Some(row) = last else {
+            break;
+        };
+        after = Some(row.try_get("scope_key")?);
+        drop(row);
+        insert(tx, &authorities).await?;
+        insert_lookup(tx, &lookup).await?;
+    }
+    Ok(())
+}
+
 fn reduce(
     authorities: &mut BTreeMap<Vec<u8>, (bool, bool)>,
     source: Vec<u8>,
@@ -145,6 +233,26 @@ fn reduce(
             all.1 &= prefix;
         })
         .or_insert((complete, prefix));
+}
+
+async fn insert_lookup(
+    tx: &mut Transaction<'_, Postgres>,
+    lookup: &LegacyLookup,
+) -> Result<(), StoreError> {
+    if lookup.roots.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO inventory_authority_lookup(planned_root_scope_key,source,work_scope_key,canonical) \
+         SELECT root,source,scope,false FROM UNNEST($1::bytea[],$2::bytea[],$3::bytea[]) u(root,scope,source) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(&lookup.roots)
+    .bind(&lookup.work_scopes)
+    .bind(&lookup.sources)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 async fn insert(
