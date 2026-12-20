@@ -1,0 +1,3 @@
+LogGroupsQueryPack.happy.cfg	12	Invariant NotReachedHappy is violated.
+LogGroupsQueryPack.adverse.cfg	12	Invariant NotReachedAdverse is violated.
+LogGroupsQueryPack.stable.cfg	12	Invariant NotReachedStable is violated.
