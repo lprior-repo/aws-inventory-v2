@@ -30,7 +30,11 @@ Fixture == [id \in ResourceIds |->
                              state_observed |-> TRUE, detail |-> "complete"]]
 ConflictingAlpha == [Fixture["alpha"] EXCEPT !.state = "PROVISIONING"]
 FixtureOrder == <<"alpha", "beta", "gamma", "delta", "epsilon">>
-EmptyResult == [identifiers |-> {}, count_by_account |-> {}, count_by_region |-> {},
+\* Count maps are functions even when empty; bare {} would make TLC compare
+\* incompatible empty-set and empty-function values in TypeOK.
+EmptyResult == [identifiers |-> {},
+                count_by_account |-> [account \in {} |-> 0],
+                count_by_region |-> [region \in {} |-> 0],
                 by_state |-> {}, missing_details |-> {}]
 ExpectedAll == [identifiers |-> {
                     <<"111111111111", "us-east-1", "alpha">>,
@@ -145,6 +149,15 @@ SelectAccountA ==
     /\ UNCHANGED <<coverage, order, removed, reordered, repeated,
                     acceptedWitness, adverseWitness, boundaryWitness, payloadCollision,
                     failedAfterSuccess>>
+SelectDisjointFilters ==
+    /\ (accountFilter # "111111111111" \/ regionFilter # "us-west-2")
+    /\ accountFilter' = "111111111111"
+    /\ regionFilter' = "us-west-2"
+    /\ execution' = "idle"
+    /\ results' = EmptyResult
+    /\ UNCHANGED <<coverage, order, removed, reordered, repeated,
+                    acceptedWitness, adverseWitness, boundaryWitness, payloadCollision,
+                    failedAfterSuccess>>
 SelectAll ==
     /\ accountFilter' = "all"
     /\ regionFilter' = "all"
@@ -204,7 +217,7 @@ RunAfterReorderOrRepeat ==
     /\ UNCHANGED <<coverage, accountFilter, regionFilter, order, removed,
                     reordered, repeated, payloadCollision>>
 Next == Run \/ RunAfterReorderOrRepeat \/ RemoveScopeCoverage \/ RestoreScopeCoverage
-        \/ SelectAccountA \/ SelectAll \/ ReorderInputs \/ RepeatIdentity
+        \/ SelectAccountA \/ SelectDisjointFilters \/ SelectAll \/ ReorderInputs \/ RepeatIdentity
         \/ CollidePayload \/ RepairPayloadCollision
 Spec == Init /\ [][Next]_vars
 
@@ -215,8 +228,7 @@ TypeOK ==
     /\ order \in Seq(ResourceIds)
     /\ 5 <= Len(order) /\ Len(order) <= 6
     /\ execution \in {"idle", "accepted", "rejected"}
-    /\ results \in {[identifiers |-> {}, count_by_account |-> {}, count_by_region |-> {},
-                      by_state |-> {}, missing_details |-> {}]} \cup {BuiltResults}
+    /\ results \in {EmptyResult} \cup {BuiltResults}
     /\ removed \in BOOLEAN
     /\ reordered \in BOOLEAN
     /\ repeated \in BOOLEAN
@@ -242,6 +254,13 @@ PayloadCollisionBlocksPublication == payloadCollision =>
     (execution # "accepted" /\ results = EmptyResult)
 ReachedHappy == acceptedWitness /\ execution = "accepted" /\ results = ExpectedAll
     /\ SelectedScopes = Scopes /\ ~payloadCollision
+ReachedDisjointFilters ==
+    /\ execution = "rejected"
+    /\ accountFilter = "111111111111"
+    /\ regionFilter = "us-west-2"
+    /\ SelectedScopes = {}
+    /\ ~Admitted
+    /\ results = EmptyResult
 ReachedAdverse == adverseWitness /\ execution = "rejected" /\ results = EmptyResult /\ removed
 ReachedBoundary == boundaryWitness /\ execution = "accepted" /\ (reordered \/ repeated)
     /\ results = ExpectedAll
@@ -250,6 +269,7 @@ ReachedFailureAfterSuccess == failedAfterSuccess /\ execution = "rejected"
     /\ results = EmptyResult
 ReachedRecovery == failedAfterSuccess /\ execution = "accepted" /\ results = ExpectedAll
     /\ ~removed /\ ~payloadCollision
+NotReachedDisjointFilters == ~ReachedDisjointFilters
 NotReachedHappy == ~ReachedHappy
 NotReachedAdverse == ~ReachedAdverse
 NotReachedBoundary == ~ReachedBoundary

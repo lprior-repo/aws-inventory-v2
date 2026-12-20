@@ -21,6 +21,9 @@
 //! adverse case: removing containers coverage from one scope yields no
 //! invented zero, no cross-account match, and no publication (fail closed).
 
+#[cfg(inventory_verus)]
+#[path = "assessment_ailib15_duplicate_rows.rs"]
+mod duplicate_rows;
 #[path = "../../crates/assessment/src/query/q03/decision.rs"]
 mod production_count;
 #[path = "../../crates/assessment/src/query/library/decision_core.rs"]
@@ -913,18 +916,11 @@ fn recovery_after_restore_publishes_without_stale_rejection() {
     });
 }
 
-/// Boundary witness: repeated identical identity adds no aggregate; an
-/// inconsistent identity payload blocks publication; a consistent one does
+/// Boundary witness: a separately projected duplicate row adds no aggregate;
+/// an inconsistent identity payload blocks publication; a consistent one does
 /// not.
 fn duplicate_identity_adds_no_aggregate_and_conflicts_block_publication() {
-    let once = count_projected_row(0, true, Ok(true));
-    let duplicate = classify_identity_repeat(true, true);
-    assert(duplicate == production_query_core::IdentityRepeat::Duplicate);
-    let deduped = match once {
-        Ok(count) => count_projected_row(count, false, Ok(true)),
-        Err(()) => Err(()),
-    };
-    assert(deduped == once);
+    duplicate_rows::duplicate_row_adds_no_aggregate();
     let rows = fixture();
     let unsafe_publication = published_row(
         projection_is_safe(true, true, true, false, true),
