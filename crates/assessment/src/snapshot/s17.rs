@@ -1,8 +1,11 @@
 mod decision;
+mod kernel;
+
+pub(super) use kernel::sweep_context_matches;
 
 use super::s02::SweepSnapshot;
 use super::s04::{TagHistory, TagPair};
-use decision::{EvidenceCoverage, EvidenceSelection, ProvenancedObservation, Source};
+use decision::{EvidenceSelection, ProvenancedObservation};
 use inventory_core::inventory::{ResourceId, TagCoverage, TagObservation, TagSource};
 use inventory_engine::inventory::{CommitResult, InventoryStore, PageCommit, StoreError};
 use std::sync::Arc;
@@ -69,9 +72,8 @@ pub fn reconcile_snapshot_history<'history, 'tags>(
         history.observed_at_ms()
     });
     let selection = decision::select_evidence_in_sweep(
-        true,
-        dedicated.is_some(),
-        dedicated.is_some(),
+        listing.source(),
+        dedicated.map(|(history, _)| history.source()),
         same_sweep,
         listing.observed_at_ms(),
         dedicated_at_ms,
@@ -88,18 +90,18 @@ pub fn reconcile_snapshot_history<'history, 'tags>(
             return Err(TagReconcileError::InvalidDedicatedSource);
         }
     };
-    let coverage = decision_coverage(selected.coverage());
     let selected_evidence = ProvenancedObservation {
         observation: selected,
-        provenance: decision::provenance(decision_source(selected.source())),
-        coverage,
+        source: selected.source(),
+        coverage: selected.coverage(),
     };
-    let previous = (coverage == EvidenceCoverage::Partial).then_some(ProvenancedObservation {
-        observation: listing,
-        provenance: decision::provenance(Source::Listing),
-        coverage: decision_coverage(listing.coverage()),
-    });
-    let result = match decision::reconcile_observation(selected_evidence, coverage, previous) {
+    let previous =
+        (selected.coverage() == TagCoverage::Partial).then_some(ProvenancedObservation {
+            observation: listing,
+            source: listing.source(),
+            coverage: listing.coverage(),
+        });
+    let result = match decision::reconcile_observation(selected_evidence, previous) {
         decision::TagReconciliation::Published(_) => CanonicalTagHistory::Published(selected),
         decision::TagReconciliation::Preserved(_) => CanonicalTagHistory::Preserved {
             selected,
@@ -219,17 +221,7 @@ fn project_page_tag_group(
     )?;
     match detail {
         Some(detail) => {
-            let selected = reconcile_pair(&listing, &detail)?;
-            let sweep_id = match selected.source() {
-                TagSource::Inline => listing.sweep_id,
-                TagSource::Dedicated => detail.sweep_id,
-            };
-            output.push(
-                selected.with_observed_sweep(
-                    inventory_core::inventory::ResourceId::parse(sweep_id)
-                        .map_err(|_| TagReconcileError::InvalidHistory)?,
-                ),
-            );
+            output.push(reconcile_pair(&listing, &detail)?);
         }
         None => output.push(
             listing
@@ -365,9 +357,8 @@ fn eligible(listing: &TagCandidate<'_>, dedicated: &TagCandidate<'_>) -> bool {
     dedicated.observation.source() == TagSource::Dedicated
         && dedicated.observation.resource() == listing.observation.resource()
         && decision::dedicated_supersedes_in_sweep(
-            true,
-            true,
-            true,
+            listing.observation.source(),
+            dedicated.observation.source(),
             listing.sweep_id == dedicated.sweep_id,
             listing.observed_at_ms,
             dedicated.observed_at_ms,
@@ -378,27 +369,6 @@ fn reconcile_pair(
     listing: &TagCandidate<'_>,
     dedicated: &TagCandidate<'_>,
 ) -> Result<TagObservation, TagReconcileError> {
-    let observation = match reconcile_histories(listing, dedicated)? {
-        TagReconciliation::Published(observation)
-        | TagReconciliation::Preserved(observation)
-        | TagReconciliation::Denied(observation) => observation,
-    };
-    let (observed_at_ms, observed_sweep) = match observation.source() {
-        TagSource::Inline => (listing.observed_at_ms, listing.sweep_id),
-        TagSource::Dedicated => (dedicated.observed_at_ms, dedicated.sweep_id),
-    };
-    let observed_sweep =
-        ResourceId::parse(observed_sweep).map_err(|_| TagReconcileError::InvalidHistory)?;
-    Ok(observation
-        .with_observed_at_ms(observed_at_ms)
-        .map_err(|_| TagReconcileError::InvalidHistory)?
-        .with_observed_sweep(observed_sweep))
-}
-
-fn reconcile_histories(
-    listing: &TagCandidate<'_>,
-    dedicated: &TagCandidate<'_>,
-) -> Result<TagReconciliation, TagReconcileError> {
     let listing_history = tag_history(&listing.observation, listing.observed_at_ms)?;
     let dedicated_history = tag_history(&dedicated.observation, dedicated.observed_at_ms)?;
     let listing_sweep =
@@ -410,7 +380,23 @@ fn reconcile_histories(
         &listing_sweep,
         Some((&dedicated_history, &dedicated_sweep)),
     )?;
-    history_reconciliation_observation(result)
+    // Preserved means the complete payload stays durable, not that the
+    // partial signal is discarded. Submit the selected partial observation so
+    // the store records its coverage without replacing the complete payload.
+    let selected = result.selected_history();
+    let observation = selected
+        .observation()
+        .map_err(|_| TagReconcileError::InvalidHistory)?;
+    let (observed_at_ms, observed_sweep) = match observation.source() {
+        TagSource::Inline => (listing.observed_at_ms, listing.sweep_id),
+        TagSource::Dedicated => (dedicated.observed_at_ms, dedicated.sweep_id),
+    };
+    let observed_sweep =
+        ResourceId::parse(observed_sweep).map_err(|_| TagReconcileError::InvalidHistory)?;
+    Ok(observation
+        .with_observed_at_ms(observed_at_ms)
+        .map_err(|_| TagReconcileError::InvalidHistory)?
+        .with_observed_sweep(observed_sweep))
 }
 
 fn tag_history<'a>(
@@ -442,22 +428,6 @@ fn source_order(source: TagSource) -> u8 {
         TagSource::Dedicated => 1,
     }
 }
-fn decision_source(source: TagSource) -> Source {
-    match source {
-        TagSource::Inline => Source::Listing,
-        TagSource::Dedicated => Source::Dedicated,
-    }
-}
-
-fn decision_coverage(coverage: TagCoverage) -> EvidenceCoverage {
-    match coverage {
-        TagCoverage::Complete => EvidenceCoverage::Complete,
-        TagCoverage::Partial => EvidenceCoverage::Partial,
-        TagCoverage::Failed => EvidenceCoverage::Failed,
-        TagCoverage::Unobserved => EvidenceCoverage::Unobserved,
-    }
-}
-
 pub(super) fn history_reconciliation_observation(
     result: CanonicalTagHistory<'_, '_>,
 ) -> Result<TagReconciliation, TagReconcileError> {
