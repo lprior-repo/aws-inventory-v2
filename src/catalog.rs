@@ -7,16 +7,16 @@ use serde_json::{Value, json};
 use std::{fs::File, io::Read, path::Path};
 
 #[cfg(feature = "sweep")]
-pub(super) mod costs;
+pub mod costs;
 
 const EMBEDDED: &[u8] = include_bytes!("../catalog/aws-api.catalog");
 
-pub(crate) fn read_catalog(path: &Path) -> Result<Vec<u8>> {
+pub fn read_catalog(path: &Path) -> Result<Vec<u8>> {
     read_bounded(path, inventory_core::catalog::MAX_CATALOG_BYTES)
         .with_context(|| format!("reading catalog {}", path.display()))
 }
 
-pub(crate) fn read_bounded(path: &Path, maximum: usize) -> Result<Vec<u8>> {
+pub fn read_bounded(path: &Path, maximum: usize) -> Result<Vec<u8>> {
     let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut bytes = Vec::new();
     file.take(u64::try_from(maximum)?.saturating_add(1))
@@ -29,11 +29,11 @@ pub(crate) fn read_bounded(path: &Path, maximum: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub(super) fn render_models() -> Result<String> {
+pub fn render_models() -> Result<String> {
     Ok(Catalog::open(EMBEDDED)?.counts()?.render()?)
 }
 
-pub(super) fn tag_source_report() -> Result<Value> {
+pub fn tag_source_report() -> Result<Value> {
     let catalog = RuntimeCatalog::from_bytes(EMBEDDED)?;
     let missing = kinds_without_tag_source(&catalog);
     let kinds: Vec<&str> = missing.iter().map(|kind| kind.as_str()).collect();

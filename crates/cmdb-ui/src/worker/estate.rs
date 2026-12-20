@@ -3,9 +3,10 @@
 //! these; AWS-provided catalog entries, settings and unrecognised records are
 //! counted but never listed.
 
-use super::projection::row_from_row;
+use super::{PortableDeployment, projection::row_from_row};
 use crate::dag::estate::layout::MAX_ESTATE_NODES;
 use crate::data::{Counts, Edge, Estate, Filter, Row};
+use cmdb_ui::portable::DeployedParts;
 use cmdb_view::DatabaseSnapshot;
 use inventory_assessment::evidence::estate::{
     EstateClassifier, EstateDisposition, MAX_ESTATE_INPUT_BYTES, MAX_ESTATE_ROWS,
@@ -57,6 +58,28 @@ pub(super) struct Deployed {
 }
 
 impl Deployed {
+    /// Retains a publication already validated by the public portable reader.
+    /// No database generation is invented for file input.
+    pub(super) fn from_portable(portable: PortableDeployment) -> Self {
+        let DeployedParts {
+            keys,
+            rows,
+            counts,
+            records,
+        } = portable.into_deployed_parts();
+        let mut pass = Self {
+            generation: None,
+            keys,
+            excluded: counts.excluded,
+            unclassified: counts.unclassified,
+            unreadable: counts.unreadable,
+            records,
+            ..Self::default()
+        };
+        pass.replace_shared_rows(rows);
+        pass
+    }
+
     /// Whether the stored content at `generation` needs a new pass before listing rows.
     pub(super) fn is_stale(&self, generation: &Option<SnapshotGeneration>) -> bool {
         generation.is_none() || &self.generation != generation
@@ -219,7 +242,11 @@ impl Deployed {
     }
 
     pub(super) fn replace_rows(&mut self, rows: Vec<Row>) {
-        self.rows = std::sync::Arc::new(rows);
+        self.replace_shared_rows(std::sync::Arc::new(rows));
+    }
+
+    fn replace_shared_rows(&mut self, rows: std::sync::Arc<Vec<Row>>) {
+        self.rows = rows;
         self.counts = self.compute_counts();
     }
 

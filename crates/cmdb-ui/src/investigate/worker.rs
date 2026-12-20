@@ -1,7 +1,8 @@
 use super::fields::{FieldLabels, FieldNames};
 use super::tree::InvestigationRecord;
+use crate::portable::{PortableConfig, reader as portable};
 use cmdb_view::Database;
-use inventory_read::model::GraphNode;
+use inventory_read::model::{GraphNode, StoredResource, resource_key};
 use makepad_widgets::makepad_platform::thread::SignalToUI;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -14,6 +15,7 @@ use tokio::task::JoinHandle as TaskHandle;
 struct Request {
     generation: u64,
     database_url: Option<String>,
+    portable: Option<PortableConfig>,
     node: Option<GraphNode>,
 }
 
@@ -77,6 +79,7 @@ impl InvestigationReader {
         sender.send_replace(request.map(|request| Request {
             generation: request.generation,
             database_url: request.database_url,
+            portable: request.portable,
             node: request.node,
         }));
     }
@@ -103,6 +106,7 @@ fn drain_events(events: &Receiver<ReaderEvent>) -> (Vec<ReaderEvent>, bool) {
 pub(super) struct RequestData {
     pub generation: u64,
     pub database_url: Option<String>,
+    pub portable: Option<PortableConfig>,
     pub node: Option<GraphNode>,
 }
 
@@ -123,6 +127,11 @@ struct Session {
     url: String,
     database: Arc<Database>,
     fields: FieldLoad,
+}
+
+struct PortableSession {
+    resources: Arc<Vec<StoredResource>>,
+    fields: FieldLabels,
 }
 
 enum FieldLoad {
@@ -210,13 +219,72 @@ fn run(
                     );
                     break 'request;
                 };
+                if let Some(config) = request.portable.clone() {
+                    session = None;
+                    if request.database_url.is_some() {
+                        publish(&events, &signal, ReaderEvent::Failed {
+                            generation: request.generation,
+                            error: "specify only one investigation source".to_owned(),
+                        });
+                        break 'request;
+                    }
+                    // A detail read is a new evidence decision. Re-reading the
+                    // bounded export prevents a cached valid record from
+                    // surviving a failed refresh of the same path.
+                    let open = match portable::read(&config) {
+                        Ok(snapshot) => {
+                            let fields = FieldNames::from_catalog(&snapshot.catalog).map_or_else(
+                                |error| FieldLabels::Unavailable(Arc::from(format!("reviewed catalog is unreadable: {error}"))),
+                                |names| FieldLabels::Resolved(Arc::new(names)),
+                            );
+                            PortableSession {
+                                resources: snapshot.resources,
+                                fields,
+                            }
+                        }
+                        Err(error) => {
+                            publish(&events, &signal, ReaderEvent::Failed {
+                                generation: request.generation,
+                                error: error.to_string(),
+                            });
+                            break 'request;
+                        }
+                    };
+                    let key = match resource_key([&node.account, &node.region, &node.kind, &node.id]) {
+                        Ok(key) => key,
+                        Err(error) => {
+                            publish(&events, &signal, ReaderEvent::Failed {
+                                generation: request.generation,
+                                error: error.to_string(),
+                            });
+                            break 'request;
+                        }
+                    };
+                    let stored = open.resources.iter().find(|stored| stored.key == key).cloned();
+                    match stored {
+                        Some(stored) => match InvestigationRecord::from_stored(stored, open.fields.clone()) {
+                            Ok(record) => publish(&events, &signal, ReaderEvent::Loaded {
+                                generation: request.generation,
+                                record,
+                            }),
+                            Err(error) => publish(&events, &signal, ReaderEvent::Failed {
+                                generation: request.generation,
+                                error,
+                            }),
+                        },
+                        None => publish(&events, &signal, ReaderEvent::Missing {
+                            generation: request.generation,
+                        }),
+                    }
+                    break 'request;
+                }
                 let Some(database_url) = request.database_url.clone() else {
                     publish(
                         &events,
                         &signal,
                         ReaderEvent::Failed {
                             generation: request.generation,
-                            error: "PostgreSQL is not configured".to_owned(),
+                            error: "PostgreSQL or a portable snapshot is not configured".to_owned(),
                         },
                     );
                     break 'request;
@@ -386,6 +454,7 @@ mod tests {
         sender.send_replace(Some(Request {
             generation: 1,
             database_url: Some("postgres://first".into()),
+            portable: None,
             node: None,
         }));
         assert!(receiver.changed().await.is_ok());
@@ -400,6 +469,7 @@ mod tests {
         sender.send_replace(Some(Request {
             generation: 2,
             database_url: Some("postgres://second".into()),
+            portable: None,
             node: None,
         }));
         assert!(receiver.changed().await.is_ok());

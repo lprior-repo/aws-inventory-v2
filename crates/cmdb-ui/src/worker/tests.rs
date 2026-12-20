@@ -384,12 +384,15 @@ async fn given_unconfigured_graph_when_user_refreshes_then_database_counts_stay_
         WorkerEvent::PageMore { .. } => {
             unreachable!("page-more is not part of the initial snapshot")
         }
+        WorkerEvent::PortableRejected { .. } => {
+            unreachable!("portable rejection is not part of the database snapshot")
+        }
     });
     assert_eq!(harness_graphs, 0);
     if let Some((graph, error)) = pending_graph {
         data.set_graph(graph, error);
     }
-    assert_eq!(data.total_len(), 12);
+    assert_eq!(data.total_len(), Some(12));
     assert!(data.graph_status().contains("Select a resource to expand"));
     Ok(())
 }

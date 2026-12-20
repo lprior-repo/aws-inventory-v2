@@ -1,6 +1,7 @@
 use super::*;
 use inventory_core::record::{Key, Record, Value};
 use serde_json::json;
+use std::collections::BTreeMap;
 
 fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();

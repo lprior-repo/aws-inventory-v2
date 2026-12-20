@@ -469,24 +469,32 @@ impl App {
         self.table(cx).borrow::<ResourceTable>()?.selected_row()
     }
 
-    pub(super) fn set_workspace_database(&self, cx: &mut Cx, database: Option<&str>) {
+    pub(super) fn set_workspace_source(&self, cx: &mut Cx, config: &crate::worker::WorkerConfig) {
         if let Some(mut panel) = self
             .ui
             .widget(cx, ids!(ops_panel))
             .borrow_mut::<OperationsPanel>()
         {
-            panel.set_database(cx, database);
+            panel.set_database(cx, config.database.as_deref());
         }
         if let Some(mut panel) = self
             .ui
             .widget(cx, ids!(investigation_panel))
             .borrow_mut::<InvestigationPanel>()
         {
-            panel.set_database_url(cx, database);
+            panel.set_source(cx, config.database.as_deref(), config.portable.as_ref());
         }
     }
 
-    pub(super) fn activate_workspace(&mut self, cx: &mut Cx) {
+    pub(super) fn should_refresh_record(&self) -> bool {
+        self.view_mode == ViewMode::Investigation
+            && self
+                .worker_config
+                .as_ref()
+                .is_some_and(|config| config.portable.is_some())
+    }
+
+    pub(super) fn activate_workspace(&mut self, cx: &mut Cx, refresh_record: bool) {
         match self.view_mode {
             ViewMode::Fleet => {
                 if let Some(mut panel) = self
@@ -513,7 +521,11 @@ impl App {
                     .widget(cx, ids!(investigation_panel))
                     .borrow_mut::<InvestigationPanel>()
                 {
-                    panel.set_resource(cx, node);
+                    if refresh_record {
+                        panel.reload_resource(cx, node);
+                    } else {
+                        panel.set_resource(cx, node);
+                    }
                 }
             }
             ViewMode::Saved => {

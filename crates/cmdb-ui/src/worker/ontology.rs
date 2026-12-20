@@ -1,6 +1,7 @@
 //! The ontology tab's one bounded read of stored relationships.
 
 use super::WorkerEvent;
+use super::WorkerSource;
 use super::WorkerState;
 use crate::ontology::model::{
     MAX_EDGES_SCANNED, OntologyModel, RelationSample, SCAN_BUDGET, SchemaFold, fold_ontology,
@@ -97,7 +98,10 @@ pub(super) async fn ontology_pass(
     state: &WorkerState,
     kind_counts: &[(String, usize)],
 ) -> WorkerEvent {
-    let mut snapshot = match state.database.snapshot().await {
+    let WorkerSource::Database(source) = &state.source else {
+        return failed(super::portable::ONTOLOGY_UNAVAILABLE);
+    };
+    let mut snapshot = match source.database.snapshot().await {
         Ok(snapshot) => snapshot,
         Err(error) => return failed(&format!("Couldn't read relationships · {error}")),
     };

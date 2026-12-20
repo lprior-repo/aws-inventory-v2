@@ -27,6 +27,10 @@ sha2.workspace = true
 tempfile = "3.27.0"
 proptest.workspace = true
 criterion = "=0.8.2"
+serde.workspace = true
+serde_json.workspace = true
+ciborium = "=0.2.2"
+base16ct.workspace = true
 
 [[bench]]
 name = "layout"

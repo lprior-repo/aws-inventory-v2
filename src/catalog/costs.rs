@@ -38,7 +38,7 @@ struct TraceMetrics<'a> {
     services: std::collections::BTreeMap<&'a str, ServiceMeasured>,
 }
 
-pub(crate) fn report(trace: Option<&Path>) -> Result<Value> {
+pub fn report(trace: Option<&Path>) -> Result<Value> {
     let catalog = RuntimeCatalog::from_bytes(EMBEDDED)?;
     let mut index = ExecutionIndex::build(&catalog)?;
     index.prefer_listed_identities(&[])?;

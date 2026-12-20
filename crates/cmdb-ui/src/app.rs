@@ -205,7 +205,8 @@ impl App {
             self.focus_search_after_draw = false;
             self.view_mode = mode;
             self.sync_view(cx);
-            self.activate_workspace(cx);
+            let refresh_record = self.should_refresh_record();
+            self.activate_workspace(cx, refresh_record);
             if !self.reduced_motion {
                 self.scene_started = None;
                 self.paint_scene_accent(cx, 1.0);
@@ -249,7 +250,12 @@ impl App {
             let drawn = self.explore_drawn();
             let reframe = std::mem::take(&mut self.explore_reframe);
             let keep_camera = !reframe;
+            let portable = self
+                .worker_config
+                .as_ref()
+                .is_some_and(|config| config.portable.is_some());
             let source = match self.worker_config.as_ref() {
+                Some(config) if config.portable.is_some() => "Portable offline",
                 Some(config) if config.graph_url.is_some() && config.graph_name.is_some() => {
                     "FalkorDB"
                 }
@@ -258,14 +264,18 @@ impl App {
                 }
                 _ => "PostgreSQL",
             };
-            let overlay = self.topology_graph().map(|graph| {
-                let label = if self.topology_impact.graph().is_some() {
-                    "PostgreSQL · incoming reachability evidence"
-                } else {
-                    "PostgreSQL · directed path evidence"
-                };
-                (graph, label)
-            });
+            let overlay = if portable {
+                None
+            } else {
+                self.topology_graph().map(|graph| {
+                    let label = if self.topology_impact.graph().is_some() {
+                        "PostgreSQL · incoming reachability evidence"
+                    } else {
+                        "PostgreSQL · directed path evidence"
+                    };
+                    (graph, label)
+                })
+            };
             let explored = match (&drawn, overlay.is_none()) {
                 (Some((graph, marks)), true) => Some(crate::graph_view::Explored {
                     graph,
@@ -333,8 +343,32 @@ impl App {
                 has_more,
                 error,
             } => {
-                self.apply_worker_snapshot(cx, counts, rows, total, has_more, error);
+                self.apply_snapshot(cx, counts, rows, total, has_more, error);
                 self.request_more(cx);
+            }
+            WorkerEvent::PortableRejected {
+                error,
+                preserve_view,
+            } => {
+                self.retry_worker = true;
+                if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
+                    table.apply_portable_error(cx, error.clone(), preserve_view);
+                }
+                self.sync_overview_rows(cx);
+                if !preserve_view {
+                    self.sync_estate_map(cx);
+                    self.investigation_override = None;
+                    if let Some(mut panel) = self
+                        .ui
+                        .widget(cx, ids!(investigation_panel))
+                        .borrow_mut::<crate::investigate::InvestigationPanel>()
+                    {
+                        panel.clear_record(cx);
+                    }
+                    self.apply_graph_event(cx, crate::data::Graph::default(), Some(error));
+                }
+                crate::chrome::sync_chrome(&self.ui, cx, self.expanded_tags.as_deref());
+                return;
             }
             WorkerEvent::PageMore {
                 filter,
@@ -405,8 +439,9 @@ impl App {
         if let Some(mut table) = self.table(cx).borrow_mut::<ResourceTable>() {
             table.apply_snapshot(cx, counts, rows, total, has_more, error.clone());
         }
+        let refresh_record = error.is_none() && self.should_refresh_record();
         if matches!(self.view_mode, ViewMode::Investigation | ViewMode::Saved) {
-            self.activate_workspace(cx);
+            self.activate_workspace(cx, refresh_record);
         }
         self.sync_overview_rows(cx);
         match error {

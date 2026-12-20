@@ -98,6 +98,7 @@ impl Revisions {
         };
         let latest = match &output.event {
             WorkerEvent::Snapshot { .. }
+            | WorkerEvent::PortableRejected { .. }
             | WorkerEvent::PageMore { .. }
             | WorkerEvent::Estate { .. } => &self.page,
             WorkerEvent::GraphStatus { .. }
@@ -148,29 +149,46 @@ pub(super) fn current_events(
         .filter(|output| revisions.accepts(output))
         .fold(
             (None, None, None, None, None, None),
-            |(status, graph, page, appended, estate, ontology), output| match output.event {
-                event @ WorkerEvent::ExploreAnswer { .. } => {
-                    // Every explorer answer is owed; none may be coalesced away.
-                    explore.push(event);
-                    (status, graph, page, appended, estate, ontology)
-                }
-                event @ WorkerEvent::GraphStatus { .. } => {
-                    (Some(event), graph, page, appended, estate, ontology)
-                }
-                event @ (WorkerEvent::Graph { .. } | WorkerEvent::HarnessGraph { .. }) => {
-                    (status, Some(event), page, appended, estate, ontology)
-                }
-                event @ WorkerEvent::Snapshot { .. } => {
-                    (status, graph, Some(event), None, estate, ontology)
-                }
-                event @ WorkerEvent::PageMore { .. } => {
-                    (status, graph, page, Some(event), estate, ontology)
-                }
-                event @ WorkerEvent::Estate { .. } => {
-                    (status, graph, page, appended, Some(event), ontology)
-                }
-                event @ WorkerEvent::Ontology { .. } => {
-                    (status, graph, page, appended, estate, Some(event))
+            |(status, graph, page, appended, estate, ontology), output| {
+                let rejected = matches!(&page, Some(WorkerEvent::PortableRejected { .. }));
+                match output.event {
+                    event @ WorkerEvent::ExploreAnswer { .. } => {
+                        // Every explorer answer is owed; none may be coalesced away.
+                        explore.push(event);
+                        (status, graph, page, appended, estate, ontology)
+                    }
+                    event @ WorkerEvent::GraphStatus { .. } => {
+                        (Some(event), graph, page, appended, estate, ontology)
+                    }
+                    event @ (WorkerEvent::Graph { .. } | WorkerEvent::HarnessGraph { .. }) => {
+                        (status, Some(event), page, appended, estate, ontology)
+                    }
+                    WorkerEvent::Snapshot { .. } if rejected => {
+                        (status, graph, page, None, None, ontology)
+                    }
+                    event @ WorkerEvent::Snapshot { .. } => {
+                        (status, graph, Some(event), None, estate, ontology)
+                    }
+                    event @ WorkerEvent::PortableRejected { .. } => {
+                        // Rejection is absorbing for every page-domain success,
+                        // whether that success was queued before or after it.
+                        (status, graph, Some(event), None, None, ontology)
+                    }
+                    WorkerEvent::PageMore { .. } if rejected => {
+                        (status, graph, page, None, None, ontology)
+                    }
+                    event @ WorkerEvent::PageMore { .. } => {
+                        (status, graph, page, Some(event), estate, ontology)
+                    }
+                    WorkerEvent::Estate { .. } if rejected => {
+                        (status, graph, page, appended, None, ontology)
+                    }
+                    event @ WorkerEvent::Estate { .. } => {
+                        (status, graph, page, appended, Some(event), ontology)
+                    }
+                    event @ WorkerEvent::Ontology { .. } => {
+                        (status, graph, page, appended, estate, Some(event))
+                    }
                 }
             },
         );

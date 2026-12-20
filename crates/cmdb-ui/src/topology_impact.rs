@@ -14,7 +14,7 @@ use makepad_widgets::makepad_platform::thread::SignalToUI;
 
 use crate::data::Graph;
 use crate::topology_path::Endpoint;
-use crate::worker::projection::{apply_resource_row, graph_from_edges};
+use cmdb_ui::portable::projection::{apply_resource_row, graph_from_edges};
 
 const MAX_HOPS: usize = 3;
 const MAX_DEPENDENTS: usize = 120;

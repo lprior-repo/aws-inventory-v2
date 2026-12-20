@@ -29,6 +29,7 @@ fn decode_report(mut bytes: &[u8]) -> anyhow::Result<serde_json::Value> {
     Ok(report)
 }
 
+mod aix05_portable;
 mod catalog_models;
 mod fleet_e2e;
 mod graph_rebuild_cli;

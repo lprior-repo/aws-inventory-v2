@@ -34,6 +34,7 @@ pub(super) async fn enrich_graph(
 
 pub(super) enum PreparedRefresh {
     Reclassified(Box<(Deployed, WorkerEvent)>),
+    PortableRejected(super::PortableReadError),
     Unchanged,
 }
 
@@ -44,8 +45,26 @@ pub(super) fn apply_refresh(
     refresh: Result<PreparedRefresh, String>,
 ) -> (WorkerEvent, Option<WorkerEvent>) {
     let estate = match refresh {
+        Ok(PreparedRefresh::PortableRejected(error)) => {
+            let preserve_view = error.preserve_view();
+            // Even an empty input which preserves the visible rows must fence
+            // follow-up graph/page success until a valid replacement arrives.
+            state.portable_rejection = Some(error.clone());
+            if !preserve_view {
+                state.deployed = Deployed::default();
+                state.page = PageState::new(filter, None, 0, 0);
+            }
+            return (
+                WorkerEvent::PortableRejected {
+                    error: error.message,
+                    preserve_view,
+                },
+                None,
+            );
+        }
         Ok(PreparedRefresh::Reclassified(replacement)) => {
             let (deployed, estate) = *replacement;
+            state.portable_rejection = None;
             state.deployed = deployed;
             Some(estate)
         }
@@ -76,6 +95,22 @@ pub(super) fn apply_refresh(
 /// The snapshot and revision are read within the refresh timeout. The pass
 /// then gets the classify timeout if the stored content changed.
 pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefresh, String> {
+    if let WorkerSource::Portable { config } = &state.source {
+        let snapshot = match super::portable::read(config) {
+            Ok(snapshot) => snapshot,
+            Err(error) => return Ok(PreparedRefresh::PortableRejected(error)),
+        };
+        return Ok(PreparedRefresh::Reclassified(Box::new((
+            Deployed::from_portable(snapshot.deployed),
+            WorkerEvent::Estate {
+                estate: snapshot.estate,
+                error: None,
+            },
+        ))));
+    }
+    let WorkerSource::Database(source) = &state.source else {
+        return Err("inventory source is unavailable".to_owned());
+    };
     let timeouts = state.timeouts;
     let timed_out = |limit: Duration| {
         format!(
@@ -84,7 +119,7 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
         )
     };
     let opened = tokio::time::timeout(timeouts.refresh, async {
-        let mut snapshot = state
+        let mut snapshot = source
             .database
             .snapshot()
             .await
@@ -96,7 +131,11 @@ pub(super) async fn prepare_refresh(state: &WorkerState) -> Result<PreparedRefre
                 // statistics. The failed probe aborts its transaction, so
                 // restart the full read without caching under the same timeout.
                 drop(snapshot);
-                snapshot = state.database.snapshot().await.map_err(|e| e.to_string())?;
+                snapshot = source
+                    .database
+                    .snapshot()
+                    .await
+                    .map_err(|e| e.to_string())?;
                 None
             }
         };
@@ -212,6 +251,9 @@ fn following_page(
 /// `filter`. Stale requests (other filter or exhausted pages) are answered with
 /// an error and never advance the page.
 pub(super) fn load_more(state: &mut WorkerState, filter: Filter) -> WorkerEvent {
+    if let Some(event) = state.rejected_event() {
+        return event;
+    }
     let source = match (state.page.next, state.page.filter == filter) {
         (Some(source), true) => source,
         _ => {
@@ -243,14 +285,29 @@ pub(super) async fn query_graph(
     node: Option<GraphNode>,
     wiring: bool,
 ) -> WorkerEvent {
+    if let Some(error) = &state.portable_rejection {
+        return match node {
+            Some(node) => scoped_graph_failure(&node, error.message.clone()),
+            None => WorkerEvent::Graph {
+                graph: Graph::default(),
+                error: Some(error.message.clone()),
+            },
+        };
+    }
+    let WorkerSource::Database(source) = &mut state.source else {
+        return WorkerEvent::Graph {
+            graph: Graph::default(),
+            error: Some(super::portable::GRAPH_UNAVAILABLE.to_owned()),
+        };
+    };
     let event = match node {
         Some(node) => {
-            state
+            source
                 .graph
-                .expand_with_database(&state.database, node, wiring)
+                .expand_with_database(&source.database, node, wiring)
                 .await
         }
-        None => state.graph.refresh_with_database(&state.database).await,
+        None => source.graph.refresh_with_database(&source.database).await,
     };
     let WorkerEvent::Graph {
         mut graph,
@@ -262,7 +319,7 @@ pub(super) async fn query_graph(
     if graph.postgres_fallback {
         return WorkerEvent::Graph { graph, error: None };
     }
-    let mut snapshot = match state.database.snapshot().await {
+    let mut snapshot = match source.database.snapshot().await {
         Ok(s) => s,
         Err(error) => {
             return WorkerEvent::Graph {
@@ -287,6 +344,7 @@ pub(super) async fn query_graph(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cmdb_ui::portable::PortableRejection;
 
     fn row(index: usize, matches: bool) -> Row {
         Row {
@@ -301,6 +359,126 @@ mod tests {
             },
             ..Row::default()
         }
+    }
+
+    fn portable_state() -> WorkerState {
+        WorkerState {
+            source: WorkerSource::Portable {
+                config: PortableConfig {
+                    input: std::path::PathBuf::new(),
+                    catalog: std::path::PathBuf::new(),
+                },
+            },
+            page: PageState::new(Filter::default(), None, 0, 0),
+            deployment: inventory_deployment::classify,
+            timeouts: RefreshTimeouts::default(),
+            deployed: Deployed::default(),
+            portable_rejection: None,
+        }
+    }
+
+    fn portable_refresh(index: usize) -> PreparedRefresh {
+        let row = row(index, true);
+        let record = inventory_assessment::evidence::estate::EstateRecord {
+            account: row.account.clone(),
+            region: row.region.clone(),
+            kind: row.kind.clone(),
+            id: row.id.clone(),
+            disposition: inventory_assessment::evidence::estate::EstateDisposition::Deployed,
+            reason: inventory_assessment::evidence::estate::EstateReason::OwnerCreated,
+            evidence: Default::default(),
+        };
+        let portable = PortableDeployment::new(
+            vec![row],
+            inventory_assessment::experience::x05::BoundaryCounts {
+                deployed: 1,
+                ..Default::default()
+            },
+            inventory_assessment::experience::x05::TagEvidenceVisibility::Unobserved,
+            vec![record],
+        )
+        .expect("matching portable fixture");
+        let estate = portable.estate();
+        let deployed = Deployed::from_portable(portable);
+        PreparedRefresh::Reclassified(Box::new((
+            deployed,
+            WorkerEvent::Estate {
+                estate,
+                error: None,
+            },
+        )))
+    }
+
+    #[test]
+    fn failed_portable_refresh_blocks_retained_pages_until_a_valid_replacement() {
+        let mut state = portable_state();
+        let (valid, _) = apply_refresh(&mut state, Filter::default(), Ok(portable_refresh(0)));
+        assert!(matches!(valid, WorkerEvent::Snapshot { rows, .. } if rows.len() == 1));
+
+        let (rejected, _) = apply_refresh(
+            &mut state,
+            Filter::default(),
+            Ok(PreparedRefresh::PortableRejected(PortableReadError::new(
+                PortableRejection::FailedTagEvidence,
+                "failed tag read visible",
+            ))),
+        );
+        assert!(matches!(
+            rejected,
+            WorkerEvent::PortableRejected {
+                preserve_view: false,
+                ..
+            }
+        ));
+        assert_eq!(state.deployed.matching(&Filter::default()).count(), 0);
+        assert!(matches!(
+            load_more(&mut state, Filter::default()),
+            WorkerEvent::PortableRejected { error, .. } if error == "failed tag read visible"
+        ));
+
+        let (recovered, _) = apply_refresh(&mut state, Filter::default(), Ok(portable_refresh(1)));
+        assert!(
+            matches!(recovered, WorkerEvent::Snapshot { rows, .. } if rows.first().is_some_and(|row| row.id == "i-00001"))
+        );
+        assert!(state.portable_rejection.is_none());
+    }
+
+    #[test]
+    fn empty_portable_refresh_preserves_rows_but_fences_followup_success() {
+        let mut state = portable_state();
+        let (valid, _) = apply_refresh(&mut state, Filter::default(), Ok(portable_refresh(0)));
+        assert!(matches!(valid, WorkerEvent::Snapshot { rows, .. } if rows.len() == 1));
+
+        let (empty, _) = apply_refresh(
+            &mut state,
+            Filter::default(),
+            Ok(PreparedRefresh::PortableRejected(PortableReadError::new(
+                PortableRejection::EmptyInput,
+                "empty portable snapshot",
+            ))),
+        );
+        assert!(matches!(
+            empty,
+            WorkerEvent::PortableRejected {
+                preserve_view: true,
+                ..
+            }
+        ));
+        assert_eq!(state.deployed.matching(&Filter::default()).count(), 1);
+        assert!(state.portable_rejection.is_some());
+        assert!(matches!(
+            load_more(&mut state, Filter::default()),
+            WorkerEvent::PortableRejected {
+                preserve_view: true,
+                ..
+            }
+        ));
+
+        let (recovered, _) = apply_refresh(&mut state, Filter::default(), Ok(portable_refresh(1)));
+        assert!(
+            matches!(recovered, WorkerEvent::Snapshot { rows, .. } if rows.first().is_some_and(|row| row.id == "i-00001"))
+        );
+        assert!(state.portable_rejection.is_none());
     }
 
     #[test]
@@ -521,7 +699,13 @@ pub(super) async fn query_page(
     node: GraphNode,
     group: GroupPageRequest,
 ) -> WorkerEvent {
-    match postgres_group_page(&state.database, &node, &group).await {
+    if let Some(error) = &state.portable_rejection {
+        return scoped_graph_failure(&node, error.message.clone());
+    }
+    let WorkerSource::Database(source) = &state.source else {
+        return scoped_graph_failure(&node, super::portable::GRAPH_UNAVAILABLE.to_owned());
+    };
+    match postgres_group_page(&source.database, &node, &group).await {
         Ok(graph) => WorkerEvent::Graph { graph, error: None },
         Err(error) => scoped_graph_failure(&node, error),
     }

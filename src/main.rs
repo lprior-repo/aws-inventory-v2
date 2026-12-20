@@ -1,11 +1,9 @@
 #![forbid(unsafe_code)]
 #![deny(unused_must_use)]
 
-mod catalog;
 mod cli;
 mod command_output;
 use command_output::{CommandOutput, execute, output};
-mod deployed_command;
 mod fleet_command;
 mod graph_rebuild;
 mod mcp_command;
@@ -20,6 +18,7 @@ mod sql_command;
 mod sweep_command;
 
 use anyhow::Result;
+use aws_inventory::{catalog, deployed_command};
 use clap::Parser;
 use cli::Command;
 use std::process::ExitCode;
@@ -52,7 +51,7 @@ fn dispatch(command: Command) -> Result<CommandOutput> {
         Command::Read { command } => native(read_command::run(command)),
         Command::Mcp(options) => native(mcp_command::run(options)),
         Command::Deployed { input, catalog } => {
-            let counts = deployed_command::run(&input, &catalog)?;
+            let counts = deployed_command::run(&input, &catalog, std::io::stdout().lock())?;
             eprint!("{}", toml::to_string(&counts)?);
             Ok(CommandOutput::Native(ExitCode::SUCCESS))
         }

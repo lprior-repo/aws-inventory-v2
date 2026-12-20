@@ -297,8 +297,7 @@ impl App {
         if self
             .worker_config
             .as_ref()
-            .and_then(|old| old.database.as_deref())
-            != config.database.as_deref()
+            .is_none_or(|old| old.database != config.database || old.portable != config.portable)
         {
             self.sql_action.invalidate();
             self.sql_action.sync(cx, &self.ui);
@@ -311,7 +310,7 @@ impl App {
             self.topology_impact = Default::default();
             self.comparison_path_queued = false;
             self.investigation_override = None;
-            self.set_workspace_database(cx, config.database.as_deref());
+            self.set_workspace_source(cx, &config);
         }
         // A new worker answers nothing for the old one's requests, so the explorer starts over.
         self.reset_explorer(cx);

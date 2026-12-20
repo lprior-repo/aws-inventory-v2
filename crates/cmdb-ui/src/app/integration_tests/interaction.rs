@@ -1,6 +1,86 @@
 use super::*;
 
 #[test]
+fn portable_rejection_hides_unverified_counts_in_the_rendered_app() -> TestResult {
+    supervised(|| {
+        let (mut cx, mut app) = app()?;
+        let snapshot = || WorkerEvent::Snapshot {
+            counts: crate::data::Counts {
+                accounts: 2,
+                regions: 1,
+                services: 1,
+                resources: 2,
+            },
+            rows: ["a", "b"]
+                .map(|id| Row {
+                    account: format!("account-{id}"),
+                    region: REGION.into(),
+                    kind: KIND.into(),
+                    id: id.into(),
+                    name: id.into(),
+                    key: id.into(),
+                    record_bytes: None,
+                    content_hash: None,
+                    first_seen_ms: None,
+                    last_changed_ms: None,
+                    tags: Vec::new(),
+                    tags_truncated: false,
+                    tag_observation: None,
+                })
+                .into(),
+            total: 2,
+            has_more: false,
+            error: None,
+        };
+        let visible_len = |app: &App, cx: &mut Cx| {
+            app.table(cx)
+                .borrow::<ResourceTable>()
+                .map_or(0, |table| table.visible_len())
+        };
+
+        app.apply_worker_event(&mut cx, snapshot());
+        let verified_summary = app.ui.label(&mut cx, ids!(summary)).text();
+        assert!(verified_summary.contains("2 resources"));
+        assert!(app.ui.widget(&mut cx, ids!(account_head)).visible());
+        assert_eq!(visible_len(&app, &mut cx), 2);
+
+        app.apply_worker_event(
+            &mut cx,
+            WorkerEvent::PortableRejected {
+                error: "failed tag read visible".into(),
+                preserve_view: false,
+            },
+        );
+        assert_eq!(
+            app.ui.label(&mut cx, ids!(summary)).text(),
+            "Inventory counts unavailable"
+        );
+        assert!(!app.ui.widget(&mut cx, ids!(account_head)).visible());
+        assert_eq!(visible_len(&app, &mut cx), 0);
+        let status = app.ui.label(&mut cx, ids!(table_status)).text();
+        assert!(status.contains("failed tag read visible"));
+        assert!(!status.contains('2'));
+
+        app.apply_worker_event(&mut cx, snapshot());
+        app.apply_worker_event(
+            &mut cx,
+            WorkerEvent::PortableRejected {
+                error: "empty portable snapshot".into(),
+                preserve_view: true,
+            },
+        );
+        assert_eq!(
+            app.ui.label(&mut cx, ids!(summary)).text(),
+            verified_summary
+        );
+        assert!(app.ui.widget(&mut cx, ids!(account_head)).visible());
+        assert_eq!(visible_len(&app, &mut cx), 2);
+        shutdown(&mut app, &mut cx);
+        Ok(())
+    })
+}
+
+#[test]
 fn facet_chips_and_exact_inputs_use_the_displayed_facet() -> TestResult {
     supervised(|| {
         let (mut cx, mut app) = app()?;

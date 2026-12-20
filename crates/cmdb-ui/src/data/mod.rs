@@ -101,7 +101,9 @@ pub struct Data {
     page_query: String,
     selected: Option<Row>,
     graph: Graph,
-    counts: Counts,
+    /// Verified inventory-wide counts. `None` means the current read failed;
+    /// it must never be rendered as a successful zero-count snapshot.
+    counts: Option<Counts>,
     total_matching: u64,
     has_more: bool,
     loading: bool,
@@ -264,11 +266,15 @@ impl Data {
     }
 
     pub fn set_counts(&mut self, counts: Counts) {
-        self.counts = counts;
+        self.counts = Some(counts);
     }
 
-    pub fn counts(&self) -> &Counts {
-        &self.counts
+    pub fn clear_counts(&mut self) {
+        self.counts = None;
+    }
+
+    pub fn counts(&self) -> Option<&Counts> {
+        self.counts.as_ref()
     }
 
     pub fn is_loading(&self) -> bool {
@@ -328,8 +334,8 @@ impl Data {
         self.rows.len()
     }
 
-    pub fn total_len(&self) -> u64 {
-        self.counts.resources
+    pub fn total_len(&self) -> Option<u64> {
+        self.counts.as_ref().map(|counts| counts.resources)
     }
 
     pub fn selected_row(&self) -> Option<&Row> {
@@ -513,12 +519,15 @@ impl Data {
     }
 
     pub fn summary(&self) -> String {
+        let Some(counts) = self.counts.as_ref() else {
+            return "Inventory counts unavailable".to_owned();
+        };
         format!(
             "{} · {} · {} · {}",
-            plural(self.counts.resources, "resource"),
-            plural(self.counts.accounts, "account"),
-            plural(self.counts.regions, "Region"),
-            plural(self.counts.services, "service"),
+            plural(counts.resources, "resource"),
+            plural(counts.accounts, "account"),
+            plural(counts.regions, "Region"),
+            plural(counts.services, "service"),
         )
     }
 
@@ -569,6 +578,9 @@ impl Data {
             }
             return message;
         }
+        let Some(counts) = self.counts.as_ref() else {
+            return "Inventory counts unavailable".to_owned();
+        };
         let unfiltered = self.filter == Filter::default();
         let mut line = if unfiltered && self.total_matching == 0 {
             "No deployed resources verified in this snapshot".to_owned()
@@ -578,7 +590,7 @@ impl Data {
             format!(
                 "{} of {} deployed",
                 grouped(self.total_matching),
-                grouped(self.counts.resources)
+                grouped(counts.resources)
             )
         };
         if self.estate_loaded && self.estate.excluded > 0 {
