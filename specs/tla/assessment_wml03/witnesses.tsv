@@ -1,0 +1,6 @@
+AssessmentWml03.positive.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWml03.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWml03.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWml03.binding.expect-violation.cfg	12	Invariant NotReachedBinding is violated.
+AssessmentWml03.expiry.cfg	0	Expiration witness and invariants hold.
+AssessmentWml03.expiry.expect-violation.cfg	12	Invariant NotReachedExpiration is violated.
