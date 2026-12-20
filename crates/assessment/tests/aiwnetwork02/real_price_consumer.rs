@@ -1,0 +1,492 @@
+use super::*;
+use inventory_assessment::evidence::fact::EvidenceReference;
+use inventory_assessment::prices::p01::Currency as PriceCurrency;
+use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::p06::{
+    ComponentRateSpec, NetworkingComponent, NetworkingFixedQuery,
+};
+use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
+use inventory_assessment::waste::wnetwork02::{
+    FixedAssessmentError, FixedAssessmentInput, PriceProvenance, UnpricedReason, assess_fixed,
+    project_fixed_savings,
+};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
+use serde_json::{Map, json};
+
+const REGION: &str = "us-east-1";
+static NAT_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AmazonNAT")];
+static EIP_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AmazonEC2")];
+static EP_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AmazonVPC")];
+static LB_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AWSAppELB")];
+
+fn offer_bytes() -> Vec<u8> {
+    let mut products = Map::new();
+    for (sku, service) in [
+        ("NAT-SKU", "AmazonNAT"),
+        ("EIP-SKU", "AmazonEC2"),
+        ("EP-SKU", "AmazonVPC"),
+        ("LB-SKU", "AWSAppELB"),
+    ] {
+        products.insert(
+            sku.to_owned(),
+            json!({"sku": sku, "attributes": {
+                "regionCode": REGION, "servicecode": service
+            }}),
+        );
+    }
+    let mut terms = Map::new();
+    for (sku, rate_code, amount) in [
+        ("NAT-SKU", "NAT-SKU.T1.SharedRate", "0.045"),
+        ("EIP-SKU", "EIP-SKU.T1.SharedRate", "0.005"),
+        ("EP-SKU", "EP-SKU.T1.SharedRate", "0.010"),
+        ("LB-SKU", "LB-SKU.T1.SharedRate", "0.025"),
+    ] {
+        let mut dimensions = Map::new();
+        dimensions.insert(
+            rate_code.to_owned(),
+            json!({
+                "rateCode": rate_code,
+                "description": "fixed hourly component",
+                "unit": "Hrs",
+                "beginRange": "0",
+                "endRange": "Inf",
+                "appliesTo": [],
+                "pricePerUnit": {"USD": amount}
+            }),
+        );
+        if sku == "NAT-SKU" {
+            dimensions.insert(
+                "NAT-SKU.T1.AlternativeRate".to_owned(),
+                json!({
+                    "rateCode": "NAT-SKU.T1.AlternativeRate",
+                    "description": "alternate fixed hourly component",
+                    "unit": "Hrs",
+                    "beginRange": "0",
+                    "endRange": "Inf",
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": "0.050"}
+                }),
+            );
+        }
+        let mut offer_terms = Map::new();
+        offer_terms.insert(
+            format!("{sku}.T1"),
+            json!({
+                "sku": sku,
+                "offerTermCode": "T1",
+                "effectiveDate": "2025-01-01T00:00:00Z",
+                "termAttributes": {},
+                "priceDimensions": dimensions
+            }),
+        );
+        terms.insert(sku.to_owned(), json!(offer_terms));
+    }
+    serde_json::to_vec(&json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-03-01T00:00:00Z",
+        "products": products,
+        "terms": {"OnDemand": terms}
+    }))
+    .expect("fixture offer serializes")
+}
+
+fn price_index() -> PriceIndex {
+    ingest_offer_file(
+        Partition::Aws,
+        Region::parse(REGION).expect("fixture region"),
+        &offer_bytes(),
+    )
+    .expect("fixture offer indexes")
+}
+
+fn spec<'a>(
+    component: NetworkingComponent,
+    sku: &'a str,
+    service_code: &'a str,
+    dimensions: &'a [(&'a str, &'a str)],
+    rate_code: &'a str,
+) -> ComponentRateSpec<'a> {
+    ComponentRateSpec {
+        component,
+        sku,
+        service_code,
+        dimensions,
+        dimension_code: rate_code,
+        term_type: "OnDemand",
+        term_attributes: &[],
+        applicable_to: &[],
+    }
+}
+
+fn specs() -> [ComponentRateSpec<'static>; 4] {
+    [
+        spec(
+            NetworkingComponent::PublicIpv4,
+            "EIP-SKU",
+            "AmazonEC2",
+            &EIP_DIMS,
+            "EIP-SKU.T1.SharedRate",
+        ),
+        spec(
+            NetworkingComponent::NatGateway,
+            "NAT-SKU",
+            "AmazonNAT",
+            &NAT_DIMS,
+            "NAT-SKU.T1.SharedRate",
+        ),
+        spec(
+            NetworkingComponent::VpcEndpoint,
+            "EP-SKU",
+            "AmazonVPC",
+            &EP_DIMS,
+            "EP-SKU.T1.SharedRate",
+        ),
+        spec(
+            NetworkingComponent::LoadBalancer,
+            "LB-SKU",
+            "AWSAppELB",
+            &LB_DIMS,
+            "LB-SKU.T1.SharedRate",
+        ),
+    ]
+}
+
+fn query(
+    region: &Region,
+    components: [ComponentRateSpec<'static>; 4],
+) -> NetworkingFixedQuery<'_> {
+    NetworkingFixedQuery {
+        partition: Partition::Aws,
+        region,
+        currency: PriceCurrency::USD,
+        at: PriceInstant::parse("2025-06-01T00:00:00Z").expect("fixture instant"),
+        components,
+    }
+}
+
+fn key(id: CheckId) -> ResourceKey {
+    ResourceKey {
+        account: AccountId::parse(SUBJECT.account).expect("fixture account"),
+        region: Region::parse(SUBJECT.region).expect("fixture region"),
+        kind: Kind::parse(policy(id).kind.aws_kind()).expect("fixture kind"),
+        id: ResourceId::parse(SUBJECT.resource_id).expect("fixture resource"),
+    }
+}
+
+fn project(input: FixedAssessmentInput<'_, '_, '_>, key: &ResourceKey) -> Option<String> {
+    project_fixed_savings(
+        input,
+        key,
+        EvidenceReference::from_bytes([7; 32]),
+        1_735_689_600_000,
+        true,
+    )
+    .expect("real report path preserves assessment evidence")
+}
+
+fn expected_row(amount: &str, coverage: &str) -> String {
+    format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,daily,{coverage}\r\n")
+}
+
+fn expected_alternative_rate_identity() -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    for part in ["T1", "NAT-SKU.T1.AlternativeRate", "AlternativeRate"] {
+        let len = u64::try_from(part.len()).expect("short fixed identity fits u64");
+        hasher.update(&len.to_le_bytes());
+        hasher.update(part.as_bytes());
+    }
+    *hasher.finalize().as_bytes()
+}
+
+fn expected_rate_identity(id: CheckId) -> [u8; 32] {
+    let (offer_term, dimension, identity) = if id == NAT {
+        ("T1", "NAT-SKU.T1.SharedRate", "SharedRate")
+    } else {
+        ("T1", "EP-SKU.T1.SharedRate", "SharedRate")
+    };
+    let mut hasher = blake3::Hasher::new();
+    for part in [offer_term, dimension, identity] {
+        let len = u64::try_from(part.len()).expect("short fixed identity fits u64");
+        hasher.update(&len.to_le_bytes());
+        hasher.update(part.as_bytes());
+    }
+    *hasher.finalize().as_bytes()
+}
+
+#[test]
+fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
+    let index = price_index();
+    let region = Region::parse(REGION).expect("fixture region");
+    let specs = specs();
+    let query = query(&region, specs);
+    for (id, expected, daily) in [
+        (NAT, 151_200_000_000, "1.08"),
+        (ENDPOINT, 16_800_000_000, "0.24"),
+    ] {
+        let input = FixedAssessmentInput {
+            id,
+            subject: SUBJECT,
+            observation: observation(id),
+            index: &index,
+            query,
+        };
+        let assessment = assess_fixed(input).expect("indexed charge binds to the observation");
+        assert_eq!(assessment.savings_minor(), Some(expected));
+        let key = key(id);
+        assert_eq!(project(input, &key), Some(expected_row(daily, "known")));
+
+        let mut missing = observation(id);
+        missing.metrics = None;
+        let unknown_input = FixedAssessmentInput {
+            observation: missing,
+            ..input
+        };
+        let unknown = assess_fixed(unknown_input).expect("observation errors precede pricing");
+        assert!(matches!(
+            unknown,
+            Assessment::Unknown {
+                reason: UnknownReason::MissingMetrics,
+                ..
+            }
+        ));
+        assert_eq!(unknown.savings_minor(), None);
+        assert_eq!(
+            project(unknown_input, &key),
+            Some(expected_row("", "unknown"))
+        );
+
+        let wrong_resource = observation_for_subject(
+            id,
+            Subject {
+                resource_id: "another-gateway",
+                ..SUBJECT
+            },
+        );
+        let mismatch_input = FixedAssessmentInput {
+            observation: wrong_resource,
+            ..input
+        };
+        let mismatch = assess_fixed(mismatch_input).expect("resource mismatch precedes pricing");
+        assert!(matches!(
+            mismatch,
+            Assessment::Unknown {
+                reason: UnknownReason::MetricResourceMismatch,
+                ..
+            }
+        ));
+        assert_eq!(mismatch.savings_minor(), None);
+        assert_eq!(
+            project(mismatch_input, &key),
+            Some(expected_row("", "unknown"))
+        );
+
+        let mut incomplete = observation(id);
+        match incomplete.metrics.as_mut().expect("metrics") {
+            MetricEvidence::Nat {
+                bytes_in_from_source,
+                ..
+            } => {
+                bytes_in_from_source
+                    .as_mut()
+                    .expect("sample")
+                    .datapoint_count = Some(policy(id).lookback_hours as u64 - 1);
+            }
+            MetricEvidence::Endpoint { bytes_processed } => {
+                bytes_processed.as_mut().expect("sample").datapoint_count =
+                    Some(policy(id).lookback_hours as u64 - 1);
+            }
+        }
+        let incomplete_input = FixedAssessmentInput {
+            observation: incomplete,
+            ..input
+        };
+        let incomplete =
+            assess_fixed(incomplete_input).expect("incomplete datapoints precede pricing");
+        assert!(matches!(
+            incomplete,
+            Assessment::Unknown {
+                reason: UnknownReason::IncompleteDatapointCoverage,
+                ..
+            }
+        ));
+        assert_eq!(incomplete.savings_minor(), None);
+
+        let mut unpriced_specs = specs;
+        let component = if id == NAT {
+            NetworkingComponent::NatGateway
+        } else {
+            NetworkingComponent::VpcEndpoint
+        };
+        for spec in &mut unpriced_specs {
+            if spec.component == component {
+                spec.sku = "ABSENT-SKU";
+            }
+        }
+        let unpriced_input = FixedAssessmentInput {
+            query: NetworkingFixedQuery {
+                components: unpriced_specs,
+                ..query
+            },
+            ..input
+        };
+        let unpriced = assess_fixed(unpriced_input)
+            .expect("p06 unpriced charge is an assessment result, not a caller error");
+        assert!(matches!(
+            unpriced,
+            Assessment::Match {
+                matched: Match {
+                    decision: PriceDecision::Unpriced(UnpricedReason::PriceSkuAbsent),
+                    ..
+                },
+                ..
+            }
+        ));
+        assert_eq!(unpriced.savings_minor(), None);
+        let recovered = assess_fixed(input).expect("restored indexed SKU restores pricing");
+        let Assessment::Match { matched, .. } = recovered else {
+            panic!("valid price evidence must restore a match");
+        };
+        assert!(matches!(
+            matched.decision,
+            PriceDecision::Priced(PriceComponent {
+                provenance: Some(PriceProvenance::IndexedAwsRateIdentity(identity)),
+                ..
+            }) if identity == expected_rate_identity(id)
+        ));
+        assert_eq!(recovered.savings_minor(), Some(expected));
+        let recovered_csv = project(input, &key).expect("recovered price has a report row");
+        assert_eq!(recovered_csv, expected_row(daily, "known"));
+        assert_eq!(
+            project(unpriced_input, &key),
+            Some(expected_row("", "unknown"))
+        );
+    }
+}
+
+#[test]
+fn selected_alternative_indexed_nat_rate_changes_identity_and_expected_savings() {
+    let index = price_index();
+    let region = Region::parse(REGION).expect("fixture region");
+    let mut components = specs();
+    components[1].dimension_code = "NAT-SKU.T1.AlternativeRate";
+    let query = query(&region, components);
+    let input = FixedAssessmentInput {
+        id: NAT,
+        subject: SUBJECT,
+        observation: observation(NAT),
+        index: &index,
+        query,
+    };
+
+    let assessment = assess_fixed(input).expect("alternative indexed rate is selectable");
+    assert_eq!(assessment.savings_minor(), Some(168_000_000_000));
+    let Assessment::Match { matched, .. } = assessment else {
+        panic!("selected valid rate must produce a priced match");
+    };
+    assert!(matches!(
+        matched.decision,
+        PriceDecision::Priced(PriceComponent {
+            provenance: Some(PriceProvenance::IndexedAwsRateIdentity(identity)),
+            ..
+        }) if identity == expected_alternative_rate_identity()
+            && identity != expected_rate_identity(NAT)
+    ));
+    assert_eq!(
+        project(input, &key(NAT)),
+        Some(expected_row("1.20", "known"))
+    );
+}
+
+#[test]
+fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none() {
+    let index = price_index();
+    let region = Region::parse(REGION).expect("fixture region");
+    let query = query(&region, specs());
+    for (id, daily) in [(NAT, "1.08"), (ENDPOINT, "0.24")] {
+        let valid = FixedAssessmentInput {
+            id,
+            subject: SUBJECT,
+            observation: observation(id),
+            index: &index,
+            query,
+        };
+        let key = key(id);
+        let valid_csv = project(valid, &key).expect("valid evidence publishes one priced row");
+        assert_eq!(valid_csv, expected_row(daily, "known"));
+
+        let rejected = FixedAssessmentInput {
+            observation: Observation {
+                dependency_scope: None,
+                ..observation(id)
+            },
+            ..valid
+        };
+        let rejected_csv = project(rejected, &key).expect("rejected evidence remains explicit");
+        assert_eq!(rejected_csv, expected_row("", "unknown"));
+        let rejected_assessment =
+            assess_fixed(rejected).expect("missing dependency scope precedes pricing");
+        assert!(matches!(
+            rejected_assessment,
+            Assessment::Unknown {
+                reason: UnknownReason::MissingDependencyScope,
+                ..
+            }
+        ));
+        assert_eq!(rejected_assessment.savings_minor(), None);
+
+        let active = FixedAssessmentInput {
+            observation: Observation {
+                metrics: Some(metrics(id, 1)),
+                ..observation(id)
+            },
+            ..valid
+        };
+        let active_assessment =
+            assess_fixed(active).expect("active traffic is an assessment result");
+        assert!(matches!(
+            active_assessment,
+            Assessment::NoMatch {
+                reason: NoMatchReason::ActiveTraffic,
+                ..
+            }
+        ));
+        assert_eq!(active_assessment.savings_minor(), None);
+        assert_eq!(project(active, &key), None);
+
+        let recovered_csv = project(valid, &key).expect("valid evidence recovers after rejection");
+        assert_eq!(recovered_csv, valid_csv);
+    }
+}
+
+#[test]
+fn real_consumer_rejects_wrong_service_and_region() {
+    let index = price_index();
+    let region = Region::parse(REGION).expect("fixture region");
+    let query = query(&region, specs());
+    let mut wrong_service = specs();
+    wrong_service[1].service_code = "AmazonEC2";
+    let error = assess_fixed(FixedAssessmentInput {
+        id: NAT,
+        subject: SUBJECT,
+        observation: observation(NAT),
+        index: &index,
+        query: NetworkingFixedQuery {
+            components: wrong_service,
+            ..query
+        },
+    });
+    assert!(matches!(error, Err(FixedAssessmentError::ServiceMismatch)));
+
+    let error = assess_fixed(FixedAssessmentInput {
+        id: NAT,
+        subject: Subject {
+            region: "us-west-2",
+            ..SUBJECT
+        },
+        observation: observation(NAT),
+        index: &index,
+        query,
+    });
+    assert!(matches!(error, Err(FixedAssessmentError::RegionMismatch)));
+}
