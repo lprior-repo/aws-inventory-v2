@@ -289,11 +289,11 @@ fn assert_rows(
             assert_eq!(
                 columns
                     .iter()
-                    .map(|column| (column.name.as_str(), column.scalar_type))
+                    .map(|column| (column.name.as_str(), column.scalar_type, column.nullable))
                     .collect::<Vec<_>>(),
                 expected_columns
                     .iter()
-                    .map(|(name, scalar, _)| (*name, *scalar))
+                    .map(|(name, scalar, nullable)| (*name, *scalar, *nullable))
                     .collect::<Vec<_>>()
             );
             assert_eq!(rows, expected_rows);

@@ -25,7 +25,7 @@ fn fixture(revision: &str, time: i64) -> TestResult<SnapshotTables> {
             "groups",
             vec![
                 ColumnSchema::new("id", ScalarType::Integer, false),
-                ColumnSchema::new("label", ScalarType::Text, false),
+                ColumnSchema::new("label", ScalarType::Text, true),
             ],
         ),
     ])?;
@@ -117,7 +117,7 @@ async fn aggregation_join_projection_asof_and_adverse_recovery() -> TestResult {
     let compiled = plan(query, &current)?;
     check!(compiled.has_aggregates());
     let left_join = plan(
-        "SELECT r.id, g.label FROM resources r LEFT JOIN groups g ON r.group_id = g.id",
+        "SELECT r.id, g.id FROM resources r LEFT JOIN groups g ON r.group_id = g.id",
         &current,
     )?;
     check!(!left_join.has_aggregates());
@@ -127,6 +127,38 @@ async fn aggregation_join_projection_asof_and_adverse_recovery() -> TestResult {
             .get(1)
             .map(|column| column.nullable),
         Some(true)
+    );
+    let aliased_nullable = plan("SELECT g.label AS group_label FROM groups AS g", &current)?;
+    check_eq!(
+        aliased_nullable
+            .output_schema()
+            .first()
+            .map(|column| column.nullable),
+        Some(true)
+    );
+    let non_nullable = plan("SELECT g.id AS group_id FROM groups AS g", &current)?;
+    check_eq!(
+        non_nullable
+            .output_schema()
+            .first()
+            .map(|column| column.nullable),
+        Some(false)
+    );
+    let count = plan("SELECT COUNT(*) AS n FROM resources", &current)?;
+    check_eq!(
+        count.output_schema().first().map(|column| column.nullable),
+        Some(false)
+    );
+    let grouped_count = plan(
+        "SELECT g.id, COUNT(*) AS n FROM groups g GROUP BY g.id",
+        &current,
+    )?;
+    check_eq!(
+        grouped_count
+            .output_schema()
+            .get(1)
+            .map(|column| column.nullable),
+        Some(false)
     );
     let output = q03::execute_as_of(
         &archive,
@@ -392,7 +424,7 @@ async fn snapshot_query_rejects_forbidden_inputs_and_recovers() -> TestResult {
     let initial = accepted.evaluate_batch(q03::EvalCursor::start(), QueryBudget::default())?;
     check_eq!(
         initial.columns,
-        vec![ColumnSchema::new("n", ScalarType::Integer, true)]
+        vec![ColumnSchema::new("n", ScalarType::Integer, false)]
     );
     check_eq!(initial.rows, vec![q03::EvalRow(vec![Scalar::Integer(3)])]);
     check_eq!(initial.provenance, *snapshot.provenance());
@@ -446,7 +478,7 @@ async fn snapshot_query_work_budget_exact_and_one_under_are_observable() -> Test
     )?;
     check_eq!(
         exact.columns,
-        vec![ColumnSchema::new("id", ScalarType::Text, true)]
+        vec![ColumnSchema::new("id", ScalarType::Text, false)]
     );
     check_eq!(exact.rows, rows);
     check_eq!(exact.provenance, *snapshot.provenance());
