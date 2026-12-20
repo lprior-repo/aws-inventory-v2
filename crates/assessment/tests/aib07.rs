@@ -774,7 +774,10 @@ fn finance_annualization_replaces_valid_estimate_with_degraded_observed_window()
             BillingPeriod::parse("2026-11")?,
             BillingPeriod::parse("2026-12")?,
         ];
-        let window = ObservationWindow::new(periods[0], periods[11]);
+        let window = ObservationWindow::new(
+            *periods.first().ok_or("periods missing")?,
+            *periods.last().ok_or("periods missing")?,
+        );
         let complete_rows: Vec<_> = DATES
             .iter()
             .enumerate()
@@ -815,24 +818,42 @@ fn finance_annualization_replaces_valid_estimate_with_degraded_observed_window()
             Some("120000000000")
         );
         let mut tampered_amount: Value = serde_json::from_str(&complete_encoded)?;
-        tampered_amount["finance_attribution"]["annualization"]["series"][0]["annualized_scaled_units"] =
-            Value::String("1".to_owned());
+        *tampered_amount
+            .get_mut("finance_attribution")
+            .and_then(|value| value.get_mut("annualization"))
+            .and_then(|value| value.get_mut("series"))
+            .and_then(Value::as_array_mut)
+            .and_then(|series| series.first_mut())
+            .and_then(|entry| entry.get_mut("annualized_scaled_units"))
+            .ok_or("annualization series estimate missing")? = Value::String("1".to_owned());
         let tampered_amount = serde_json::to_string(&tampered_amount)?;
         assert!(decode_assessment_json(&tampered_amount).is_err());
         let mut tampered_currency: Value = serde_json::from_str(&complete_encoded)?;
-        tampered_currency["finance_attribution"]["annualization"]["series"][0]["annualized_currency"] =
-            Value::String("EUR".to_owned());
+        *tampered_currency
+            .get_mut("finance_attribution")
+            .and_then(|value| value.get_mut("annualization"))
+            .and_then(|value| value.get_mut("series"))
+            .and_then(Value::as_array_mut)
+            .and_then(|series| series.first_mut())
+            .and_then(|entry| entry.get_mut("annualized_currency"))
+            .ok_or("annualization series estimate missing")? = Value::String("EUR".to_owned());
         let tampered_currency = serde_json::to_string(&tampered_currency)?;
         assert!(decode_assessment_json(&tampered_currency).is_err());
 
-        let degraded_rows = [complete_rows[0]];
+        let degraded_rows = [complete_rows
+            .first()
+            .copied()
+            .ok_or("complete rows missing")?];
         let degraded_file = BillFile::ingest("annualization-degraded", &degraded_rows)?;
         let degraded_bill = reconcile_bill(std::slice::from_ref(&degraded_file))?;
         let degraded_report = attribute_reconciliation(&degraded_bill, catalog, graph, index)?;
         let degraded_coverage =
             assess_attribution_coverage(AttributionCoverageInput::Reconciled(&degraded_report))?;
 
-        let subset_window = ObservationWindow::new(periods[1], periods[10]);
+        let subset_window = ObservationWindow::new(
+            periods.get(1).copied().ok_or("periods missing")?,
+            periods.get(10).copied().ok_or("periods missing")?,
+        );
         let mut subset_builder = ViewBuilder::new();
         subset_builder.publish_finance_attribution_with_annualization(
             &complete_coverage,
@@ -913,12 +934,13 @@ fn finance_annualization_replaces_valid_estimate_with_degraded_observed_window()
             .and_then(Value::as_array)
             .ok_or("degraded annualization series missing")?;
         assert_eq!(degraded_series.len(), 1);
+        let degraded_entry = degraded_series.first().ok_or("degraded entry missing")?;
         assert_eq!(
-            degraded_series[0].get("kind").and_then(Value::as_str),
+            degraded_entry.get("kind").and_then(Value::as_str),
             Some("unavailable")
         );
         assert_eq!(
-            degraded_series[0].get("reason").and_then(Value::as_str),
+            degraded_entry.get("reason").and_then(Value::as_str),
             Some("incomplete_window")
         );
         assert!(
@@ -932,8 +954,8 @@ fn finance_annualization_replaces_valid_estimate_with_degraded_observed_window()
             REGION,
             Currency::USD,
             Currency::EUR,
-            periods[0],
-            periods[11],
+            *periods.first().ok_or("periods missing")?,
+            *periods.last().ok_or("periods missing")?,
             "2",
         )?;
         let rates = [rate];

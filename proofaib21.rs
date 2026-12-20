@@ -17,7 +17,7 @@ proof fn complete_window_yields_annualized_publication_with_basis(
     basis: annualized_decision::WindowBasis,
 )
     requires
-        annualized_decision::period_count_matches_spec(complete_months, expected_months),
+        annualized_decision::period_count_matches_spec(complete_months, expected_months as usize),
         basis.months == expected_months,
         basis.observed_complete,
         annualized_decision::window_months_spec(
@@ -47,7 +47,7 @@ proof fn complete_observed_window_preserves_exact_scale(
     basis: annualized_decision::WindowBasis,
 )
     requires
-        annualized_decision::period_count_matches_spec(complete_months, expected_months),
+        annualized_decision::period_count_matches_spec(complete_months, expected_months as usize),
         basis.months == expected_months,
         basis.observed_complete,
         annualized_decision::window_months_spec(
@@ -100,7 +100,7 @@ proof fn incomplete_window_has_no_annualized_publication(
     basis: annualized_decision::WindowBasis,
 )
     requires
-        !annualized_decision::period_count_matches_spec(complete_months, expected_months),
+        !annualized_decision::period_count_matches_spec(complete_months, expected_months as usize),
     ensures
         annualized_decision::publication_with_basis_spec(
             complete_months,

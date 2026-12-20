@@ -190,7 +190,11 @@ impl FxRateVerifier {
     fn authentication_tag(&self, rate: &RegionalFxRate<'_>) -> [u8; 32] {
         let mut hasher = blake3::Hasher::new_keyed(&self.0);
         hasher.update(b"inventory-assessment/regional-fx-rate/v1\0");
-        hasher.update(&(rate.region.len() as u64).to_le_bytes());
+        hasher.update(
+            &u64::try_from(rate.region.len())
+                .unwrap_or(u64::MAX)
+                .to_le_bytes(),
+        );
         hasher.update(rate.region.as_bytes());
         hasher.update(&rate.source.code());
         hasher.update(&rate.destination.code());
@@ -416,13 +420,9 @@ fn annualize_series<'a>(
         // The combined helper also validates the window basis. Recheck only
         // that basis on failure so signed rounding overflow is not reported
         // as incomplete observed coverage.
-        let basis_valid = decision::publication_with_basis(
-            data.complete_months,
-            months,
-            Some(0),
-            basis,
-        )
-        .is_some();
+        let basis_valid =
+            decision::publication_with_basis(data.complete_months, months, Some(0), basis)
+                .is_some();
         return SeriesAnnualization::Unavailable {
             scope,
             reason: if basis_valid {
@@ -522,7 +522,7 @@ fn annualized_scale(
     period_count: usize,
     months: u8,
 ) -> Option<decision::ScaleBasis> {
-    if !decision::period_count_matches(period_count, months) {
+    if !decision::period_count_matches(period_count, usize::from(months)) {
         return None;
     }
     let mut converted_total = num_bigint::BigInt::from(0u8);

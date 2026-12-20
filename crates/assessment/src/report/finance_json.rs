@@ -763,9 +763,11 @@ fn validate_estimate(
         ))?;
     let window = required_object(object, "window")?;
     let (periods, observed_total) = validate_observed_window(window, months, scope, keys)?;
-    if observed_total != source_total
-        || recompute_annualized_units(&periods[..usize::from(months)], months) != Some(annualized)
-    {
+    let recompute_matches = periods
+        .get(..usize::from(months))
+        .map(|window| recompute_annualized_units(window, months) == Some(annualized))
+        .unwrap_or(false);
+    if observed_total != source_total || !recompute_matches {
         return Err(JsonError::InvalidField(
             "finance_attribution.annualization.amount",
         ));
@@ -783,53 +785,75 @@ fn validate_observed_window(
     let mut observed_total = 0i128;
     let (start_year, start_month) = window_period(window, "start_year", "start_month")?;
     let (end_year, end_month) = window_period(window, "end_year", "end_month")?;
+    let window_error = || JsonError::InvalidField("finance_attribution.annualization.window");
     let start = start_year
         .checked_mul(12)
-        .and_then(|value| value.checked_add(start_month - 1))
-        .ok_or(JsonError::InvalidField(
-            "finance_attribution.annualization.window",
-        ))?;
+        .and_then(|value| {
+            start_month
+                .checked_sub(1)
+                .and_then(|month| value.checked_add(month))
+        })
+        .ok_or_else(window_error)?;
     let end = end_year
         .checked_mul(12)
-        .and_then(|value| value.checked_add(end_month - 1))
-        .ok_or(JsonError::InvalidField(
-            "finance_attribution.annualization.window",
-        ))?;
-    if end < start || end - start + 1 != u32::from(months) {
-        return Err(JsonError::InvalidField(
-            "finance_attribution.annualization.window",
-        ));
+        .and_then(|value| {
+            end_month
+                .checked_sub(1)
+                .and_then(|month| value.checked_add(month))
+        })
+        .ok_or_else(window_error)?;
+    if end < start
+        || end.checked_sub(start).and_then(|span| span.checked_add(1)) != Some(u32::from(months))
+    {
+        return Err(window_error());
     }
     for offset in 0..u32::from(months) {
-        let period = start + offset;
-        let year = period / 12;
-        let month = period % 12 + 1;
-        let mut matching = keys.iter().filter(|key| {
-            key_scope_matches(key, scope)
-                && key.get("period_year").and_then(Value::as_u64) == Some(u64::from(year))
-                && key.get("period_month").and_then(Value::as_u64) == Some(u64::from(month))
-        });
-        let Some(key) = matching.next() else {
+        let period = start.checked_add(offset).ok_or_else(window_error)?;
+        let year = period.checked_div(12).ok_or_else(window_error)?;
+        let month = period
+            .checked_rem(12)
+            .and_then(|remainder| remainder.checked_add(1))
+            .ok_or_else(window_error)?;
+        let slot =
+            periods
+                .get_mut(usize::try_from(offset).map_err(|_| {
+                    JsonError::InvalidField("finance_attribution.annualization.window")
+                })?)
+                .ok_or(JsonError::InvalidField(
+                    "finance_attribution.annualization.window",
+                ))?;
+        let mut matched: Option<&Map<String, Value>> = None;
+        for key in keys {
+            let Some(object) = key.as_object() else {
+                return Err(JsonError::InvalidField(
+                    "finance_attribution.annualization.coverage",
+                ));
+            };
+            let in_window = key_scope_matches(key, scope)
+                && object.get("period_year").and_then(Value::as_u64) == Some(u64::from(year))
+                && object.get("period_month").and_then(Value::as_u64) == Some(u64::from(month));
+            if !in_window {
+                continue;
+            }
+            if matched.replace(object).is_some() {
+                return Err(JsonError::InvalidField(
+                    "finance_attribution.annualization.coverage",
+                ));
+            }
+        }
+        let Some(key) = matched else {
             return Err(JsonError::InvalidField(
                 "finance_attribution.annualization.coverage",
             ));
         };
-        let state = key
-            .as_object()
-            .and_then(|object| object.get("state"))
-            .and_then(Value::as_str);
-        if matching.next().is_some() || state != Some("complete") {
+        let state = key.get("state").and_then(Value::as_str);
+        if state != Some("complete") {
             return Err(JsonError::InvalidField(
                 "finance_attribution.annualization.coverage",
             ));
         }
-        let observed = signed_amount(
-            key.as_object().ok_or(JsonError::InvalidField(
-                "finance_attribution.annualization.coverage",
-            ))?,
-            "observed_scaled_units",
-        )?;
-        periods[offset as usize] = (observed, FX_SCALE);
+        let observed = signed_amount(key, "observed_scaled_units")?;
+        *slot = (observed, FX_SCALE);
         observed_total = observed_total
             .checked_add(observed)
             .ok_or(JsonError::InvalidField(

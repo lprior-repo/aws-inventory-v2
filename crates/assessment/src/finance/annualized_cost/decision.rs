@@ -67,7 +67,7 @@ verus! {
         rate_factor > 0
     }
 
-    pub open spec fn period_count_matches_spec(length: usize, months: u8) -> bool {
+    pub open spec fn period_count_matches_spec(length: usize, months: usize) -> bool {
         length == months as int && 1 <= months && months <= 12
     }
 
@@ -191,7 +191,7 @@ pub(super) fn window_months(
     if span >= 12 {
         return None;
     }
-    Some((span + 1) as u8)
+    u8::try_from(span.checked_add(1)?).ok()
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -215,10 +215,10 @@ pub(super) fn rate_is_positive(rate_factor: i128) -> bool {
     inventory_verus,
     verifier::when_used_as_spec(period_count_matches_spec)
 )]
-#[cfg_attr(flux, flux::sig(fn(length: usize, months: u8) -> bool[length == months && 1 <= months && months <= 12]))]
+#[cfg_attr(flux, flux::sig(fn(length: usize, months: usize) -> bool[length == months && 1 <= months && months <= 12]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == period_count_matches_spec(length, months),))]
-pub(super) fn period_count_matches(length: usize, months: u8) -> bool {
-    months > 0 && months <= 12 && length == months as usize
+pub(super) fn period_count_matches(length: usize, months: usize) -> bool {
+    months > 0 && months <= 12 && length == months
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -235,7 +235,7 @@ pub(super) fn publication_candidate(
     expected_months: u8,
     annualized_units: Option<i128>,
 ) -> Option<i128> {
-    if period_count_matches(complete_months, expected_months) {
+    if period_count_matches(complete_months, usize::from(expected_months)) {
         annualized_units
     } else {
         None

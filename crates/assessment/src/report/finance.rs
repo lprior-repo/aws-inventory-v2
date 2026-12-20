@@ -242,13 +242,23 @@ fn observed_periods<'a>(
     for offset in 0..months {
         let month_index = u32::from(window.start().year())
             .checked_mul(12)
-            .and_then(|value| value.checked_add(u32::from(window.start().month() - 1)))
+            .and_then(|value| {
+                let start_month = window.start().month();
+                start_month
+                    .checked_sub(1)
+                    .and_then(|month| value.checked_add(u32::from(month)))
+            })
             .and_then(|value| value.checked_add(u32::from(offset)))
             .ok_or_else(|| report_error(FinanceAttributionReportErrorKind::ObservedTrend))?;
-        let year = u16::try_from(month_index / 12)
-            .map_err(|_| report_error(FinanceAttributionReportErrorKind::ObservedTrend))?;
-        let month = u8::try_from(month_index % 12 + 1)
-            .map_err(|_| report_error(FinanceAttributionReportErrorKind::ObservedTrend))?;
+        let year = month_index
+            .checked_div(12)
+            .and_then(|year| u16::try_from(year).ok())
+            .ok_or_else(|| report_error(FinanceAttributionReportErrorKind::ObservedTrend))?;
+        let month = month_index
+            .checked_rem(12)
+            .and_then(|remainder| remainder.checked_add(1))
+            .and_then(|month| u8::try_from(month).ok())
+            .ok_or_else(|| report_error(FinanceAttributionReportErrorKind::ObservedTrend))?;
         periods.push(BillingPeriod {
             raw: "",
             year,
