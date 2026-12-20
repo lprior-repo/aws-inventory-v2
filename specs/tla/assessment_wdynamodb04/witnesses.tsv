@@ -1,0 +1,8 @@
+model	property	case	witness
+AssessmentWdynamodb04	StaleReplicaWitness	positive	StaleID + Good -> Success only
+AssessmentWdynamodb04	UnconsumedStreamWitness	positive	StreamID + Good -> Success only
+AssessmentWdynamodb04	MissingAndDependencyWitness	adverse	Missing or Partial -> Unknown
+AssessmentWdynamodb04	ActiveConsumerWitness	adverse	Active -> Clean, no publication
+AssessmentWdynamodb04	WrongKindWitness	adverse	WrongKind -> NoMatch
+AssessmentWdynamodb04	BrokenWrongIDClaim	expected-violation	Success for wrong stable ID
+AssessmentWdynamodb04	BrokenMissingClaim	expected-violation	Missing evidence yields success

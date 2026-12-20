@@ -1,0 +1,746 @@
+//! DynamoDB stale-global-replica and unconsumed-stream hygiene decisions.
+//!
+//! These signals are not proof of avoidable spend. This slice deliberately
+//! emits no savings amounts: DynamoDB Streams retention and replication lag do
+//! not establish a removable billable quantity. Missing observations, a
+//! partial dependency census, or an active consumer fail closed.
+
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+/// Stable, independent policy IDs.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckId {
+    StaleGlobalReplica,
+    UnconsumedStreamRetention,
+}
+
+impl CheckId {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::StaleGlobalReplica => "wdynamodb04.stale_global_replica",
+            Self::UnconsumedStreamRetention => "wdynamodb04.unconsumed_stream_retention",
+        }
+    }
+
+    /// Service-side signals and their AWS units; neither is a price source.
+    pub const fn source_unit(self) -> (&'static str, &'static str) {
+        match self {
+            Self::StaleGlobalReplica => ("DynamoDB:DescribeTable+CloudWatch ReplicationLatency", "milliseconds"),
+            Self::UnconsumedStreamRetention => ("DynamoDB:DescribeStream+CloudWatch IteratorAgeMilliseconds", "milliseconds"),
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResourceKind {
+    GlobalTable,
+    Stream,
+}
+
+/// A single source-bound observation. `dependency_scope_complete` means the
+/// producer enumerated every in-scope stream consumer; false is unknown, not
+/// evidence of no consumers. Time fields are milliseconds.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DynamoDbEvidence {
+    pub resource_kind: ResourceKind,
+    pub observed_interval_ms: Option<i128>,
+    pub dependency_scope_complete: bool,
+    pub replica_count: Option<i128>,
+    pub replication_latency_ms: Option<i128>,
+    pub stream_enabled: Option<bool>,
+    pub active_consumer_count: Option<i128>,
+    pub iterator_age_ms: Option<i128>,
+}
+
+/// Fixed policy constants are explicit and bounded; no caller can weaken them.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Policy {
+    pub stale_latency_ms: i128,
+    pub lookback_ms: i128,
+    pub stream_retention_ms: i128,
+}
+
+impl Policy {
+    pub const fn standard() -> Self {
+        Self {
+            stale_latency_ms: 900_000,
+            lookback_ms: 3_600_000,
+            stream_retention_ms: 86_400_000,
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotAssessedReason {
+    MissingObservation,
+    IncompleteDependencyScope,
+    InvalidObservation,
+    MissingSignal,
+    NoBillableQuantity,
+    InvalidPolicy,
+}
+
+/// Guidance never implies savings or authorizes deletion by itself.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Classification {
+    ReviewReplica,
+    ReviewStream,
+    NotEligible,
+    NotAssessed(NotAssessedReason),
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn classify_spec(check: CheckId, e: DynamoDbEvidence, p: Policy) -> Classification {
+        match check {
+            CheckId::StaleGlobalReplica => match e.resource_kind {
+                ResourceKind::GlobalTable => {
+                    if !e.dependency_scope_complete { Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope) }
+                    else if e.observed_interval_ms.is_none() { Classification::NotAssessed(NotAssessedReason::MissingObservation) }
+                    else if e.replica_count.is_none() || e.replication_latency_ms.is_none() { Classification::NotAssessed(NotAssessedReason::MissingSignal) }
+                    else if p.stale_latency_ms <= 0 || p.lookback_ms <= 0 { Classification::NotAssessed(NotAssessedReason::InvalidPolicy) }
+                    else if e.observed_interval_ms.unwrap() < p.lookback_ms || e.replica_count.unwrap() < 2 || e.replication_latency_ms.unwrap() < 0 { Classification::NotAssessed(NotAssessedReason::InvalidObservation) }
+                    else if e.replication_latency_ms.unwrap() >= p.stale_latency_ms { Classification::ReviewReplica }
+                    else { Classification::NotEligible }
+                },
+                ResourceKind::Stream => Classification::NotEligible,
+            },
+            CheckId::UnconsumedStreamRetention => match e.resource_kind {
+                ResourceKind::Stream => {
+                    if !e.dependency_scope_complete { Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope) }
+                    else if e.observed_interval_ms.is_none() { Classification::NotAssessed(NotAssessedReason::MissingObservation) }
+                    else if e.stream_enabled.is_none() || e.active_consumer_count.is_none() || e.iterator_age_ms.is_none() { Classification::NotAssessed(NotAssessedReason::MissingSignal) }
+                    else if p.stream_retention_ms <= 0 || p.lookback_ms <= 0 { Classification::NotAssessed(NotAssessedReason::InvalidPolicy) }
+                    else if e.observed_interval_ms.unwrap() < p.lookback_ms || e.active_consumer_count.unwrap() < 0 || e.iterator_age_ms.unwrap() < 0 { Classification::NotAssessed(NotAssessedReason::InvalidObservation) }
+                    else if !e.stream_enabled.unwrap() || e.active_consumer_count.unwrap() > 0 { Classification::NotEligible }
+                    else if e.iterator_age_ms.unwrap() >= p.stream_retention_ms { Classification::ReviewStream }
+                    else { Classification::NotEligible }
+                },
+                ResourceKind::GlobalTable => Classification::NotEligible,
+            },
+        }
+    }
+}
+
+/// Deterministic decision; no service calls, pricing, or cleanup effects.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, evidence, policy)))]
+pub fn classify(check: CheckId, evidence: DynamoDbEvidence, policy: Policy) -> Classification {
+    match check {
+        CheckId::StaleGlobalReplica => match evidence.resource_kind {
+            ResourceKind::Stream => Classification::NotEligible,
+            ResourceKind::GlobalTable => {
+                if !evidence.dependency_scope_complete { return Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope); }
+                let (Some(interval), Some(replicas), Some(latency)) = (evidence.observed_interval_ms, evidence.replica_count, evidence.replication_latency_ms) else {
+                    return Classification::NotAssessed(if evidence.observed_interval_ms.is_none() { NotAssessedReason::MissingObservation } else { NotAssessedReason::MissingSignal });
+                };
+                if policy.stale_latency_ms <= 0 || policy.lookback_ms <= 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+                } else if interval < policy.lookback_ms || replicas < 2 || latency < 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+                } else if latency >= policy.stale_latency_ms { Classification::ReviewReplica }
+                else { Classification::NotEligible }
+            }
+        },
+        CheckId::UnconsumedStreamRetention => match evidence.resource_kind {
+            ResourceKind::GlobalTable => Classification::NotEligible,
+            ResourceKind::Stream => {
+                if !evidence.dependency_scope_complete { return Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope); }
+                let (Some(interval), Some(enabled), Some(consumers), Some(age)) = (evidence.observed_interval_ms, evidence.stream_enabled, evidence.active_consumer_count, evidence.iterator_age_ms) else {
+                    return Classification::NotAssessed(if evidence.observed_interval_ms.is_none() { NotAssessedReason::MissingObservation } else { NotAssessedReason::MissingSignal });
+                };
+                if policy.stream_retention_ms <= 0 || policy.lookback_ms <= 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+                } else if interval < policy.lookback_ms || consumers < 0 || age < 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+                } else if !enabled || consumers > 0 { Classification::NotEligible }
+                else if age >= policy.stream_retention_ms { Classification::ReviewStream }
+                else { Classification::NotEligible }
+            }
+        },
+    }
+}
+
+/// A current finding's identity paired with a decision. No savings component is
+/// represented in this type, preventing hygiene from entering cost exports.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq)]
+pub struct HygieneRecommendation<'view> {
+    pub check: CheckId,
+    pub finding: crate::evidence::view::FindingView<'view>,
+    pub classification: Classification,
+    pub unpriced_reason: NotAssessedReason,
+}
+
+impl Eq for HygieneRecommendation<'_> {}
+
+/// Join decisions only to a unique current finding for the same resource,
+/// source, stable identity, evidence reference, period, and check rule. Active
+/// counterexamples and incomplete/missing evidence produce no recommendation.
+/// Quantified findings are rejected rather than relabeled as unpriced hygiene.
+#[cfg(not(inventory_verus))]
+pub fn current_recommendations<'view>(
+    view: &'view crate::evidence::view::AssessmentView<'view>,
+    rows: &[(CheckId, crate::evidence::view::FindingView<'view>, DynamoDbEvidence)],
+    policy: Policy,
+) -> Vec<HygieneRecommendation<'view>> {
+    let mut out = Vec::new();
+    for (check, finding, evidence) in rows {
+        let expected_kind = match check {
+            CheckId::StaleGlobalReplica => "AWS::DynamoDB::GlobalTable",
+            CheckId::UnconsumedStreamRetention => "AWS::DynamoDB::Table",
+        };
+        if finding.resource().kind.as_str() != expected_kind {
+            continue;
+        }
+        if finding.amount_basis() != crate::evidence::fact::AmountBasis::Absent {
+            continue;
+        }
+        let decision = classify(*check, *evidence, policy);
+        if !matches!(decision, Classification::ReviewReplica | Classification::ReviewStream) { continue; }
+        let rule = check.as_str().as_bytes();
+        let mut matches = view.sections().iter().flat_map(|section| {
+            section.findings().iter().copied().filter(move |candidate| {
+                candidate.finding().rule_id() == rule
+                    && candidate.resource() == finding.resource()
+                    && candidate.finding() == finding.finding()
+                    && section.source_links().iter().any(|link| link.resource() == candidate.resource()
+                        && link.evidence_source() == candidate.finding().evidence_source())
+            })
+        });
+        let Some(current) = matches.next() else { continue; };
+        if matches.next().is_some() { continue; }
+        if out.iter().any(|existing: &HygieneRecommendation<'_>| {
+            existing.check == *check
+                && existing.finding.resource() == finding.resource()
+                && existing.finding.stable_id() == finding.stable_id()
+                && existing.finding.finding().selected_provenance().evidence_reference()
+                    == finding.finding().selected_provenance().evidence_reference()
+                && existing.finding.finding().period() == finding.finding().period()
+        }) {
+            continue;
+        }
+        out.push(HygieneRecommendation {
+            check: *check,
+            finding: current,
+            classification: decision,
+            unpriced_reason: NotAssessedReason::NoBillableQuantity,
+        });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn global(latency: Option<i128>, interval: Option<i128>) -> DynamoDbEvidence {
+        DynamoDbEvidence { resource_kind: ResourceKind::GlobalTable, observed_interval_ms: interval,
+            dependency_scope_complete: true, replica_count: Some(2), replication_latency_ms: latency,
+            stream_enabled: None, active_consumer_count: None, iterator_age_ms: None }
+    }
+    fn stream(consumers: Option<i128>, age: Option<i128>, interval: Option<i128>) -> DynamoDbEvidence {
+        DynamoDbEvidence { resource_kind: ResourceKind::Stream, observed_interval_ms: interval,
+            dependency_scope_complete: true, replica_count: None, replication_latency_ms: None,
+            stream_enabled: Some(true), active_consumer_count: consumers, iterator_age_ms: age }
+    }
+
+    #[test]
+    fn distinct_ids_thresholds_and_active_counterexamples() {
+        let p = Policy::standard();
+        assert_eq!(CheckId::StaleGlobalReplica.as_str(), "wdynamodb04.stale_global_replica");
+        assert_eq!(CheckId::UnconsumedStreamRetention.as_str(), "wdynamodb04.unconsumed_stream_retention");
+        assert_eq!(classify(CheckId::StaleGlobalReplica, global(Some(p.stale_latency_ms), Some(p.lookback_ms)), p), Classification::ReviewReplica);
+        assert_eq!(classify(CheckId::StaleGlobalReplica, global(Some(p.stale_latency_ms - 1), Some(p.lookback_ms)), p), Classification::NotEligible);
+        assert_eq!(classify(CheckId::StaleGlobalReplica, global(Some(p.stale_latency_ms + 1), Some(p.lookback_ms)), p), Classification::ReviewReplica);
+        assert_eq!(classify(CheckId::UnconsumedStreamRetention, stream(Some(0), Some(p.stream_retention_ms), Some(p.lookback_ms)), p), Classification::ReviewStream);
+        assert_eq!(classify(CheckId::UnconsumedStreamRetention, stream(Some(0), Some(p.stream_retention_ms - 1), Some(p.lookback_ms)), p), Classification::NotEligible);
+        assert_eq!(classify(CheckId::UnconsumedStreamRetention, stream(Some(1), Some(p.stream_retention_ms), Some(p.lookback_ms)), p), Classification::NotEligible);
+        assert_eq!(classify(CheckId::StaleGlobalReplica, stream(Some(0), Some(p.stream_retention_ms), Some(p.lookback_ms)), p), Classification::NotEligible);
+        assert_eq!(classify(CheckId::UnconsumedStreamRetention, global(Some(p.stale_latency_ms), Some(p.lookback_ms)), p), Classification::NotEligible);
+    }
+
+    #[test]
+    fn missing_partial_and_invalid_evidence_fail_closed_after_success() {
+        let p = Policy::standard();
+        assert_eq!(classify(CheckId::StaleGlobalReplica, global(Some(p.stale_latency_ms), Some(p.lookback_ms)), p), Classification::ReviewReplica);
+        assert_eq!(classify(CheckId::StaleGlobalReplica, global(None, Some(p.lookback_ms)), p), Classification::NotAssessed(NotAssessedReason::MissingSignal));
+        assert_eq!(classify(CheckId::StaleGlobalReplica, global(Some(p.stale_latency_ms), None), p), Classification::NotAssessed(NotAssessedReason::MissingObservation));
+        let mut partial = stream(Some(0), Some(p.stream_retention_ms), Some(p.lookback_ms));
+        partial.dependency_scope_complete = false;
+        assert_eq!(classify(CheckId::UnconsumedStreamRetention, partial, p), Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope));
+        assert_eq!(classify(CheckId::UnconsumedStreamRetention, stream(Some(-1), Some(p.stream_retention_ms), Some(p.lookback_ms)), p), Classification::NotAssessed(NotAssessedReason::InvalidObservation));
+    }
+
+    #[test]
+    fn malformed_policy_and_observations_fail_closed() {
+        let p = Policy::standard();
+        let mut invalid_latency = p;
+        invalid_latency.stale_latency_ms = 0;
+        assert_eq!(
+            classify(CheckId::StaleGlobalReplica, global(Some(900_000), Some(3_600_000)), invalid_latency),
+            Classification::NotAssessed(NotAssessedReason::InvalidPolicy),
+        );
+        let mut invalid_lookback = p;
+        invalid_lookback.lookback_ms = -1;
+        assert_eq!(
+            classify(CheckId::UnconsumedStreamRetention, stream(Some(0), Some(86_400_000), Some(3_600_000)), invalid_lookback),
+            Classification::NotAssessed(NotAssessedReason::InvalidPolicy),
+        );
+        assert_eq!(
+            classify(CheckId::StaleGlobalReplica, global(Some(-1), Some(p.lookback_ms)), p),
+            Classification::NotAssessed(NotAssessedReason::InvalidObservation),
+        );
+        assert_eq!(
+            classify(CheckId::UnconsumedStreamRetention, stream(Some(0), Some(-1), Some(p.lookback_ms)), p),
+            Classification::NotAssessed(NotAssessedReason::InvalidObservation),
+        );
+        assert_eq!(
+            classify(CheckId::StaleGlobalReplica, global(Some(p.stale_latency_ms), Some(p.lookback_ms - 1)), p),
+            Classification::NotAssessed(NotAssessedReason::InvalidObservation),
+        );
+    }
+
+    #[cfg(not(inventory_verus))]
+    mod deployed {
+        use super::*;
+        use crate::evidence::fact::{
+            AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
+            Finding, ReasonCode,
+        };
+        use crate::evidence::view::{
+            AssessmentView, FindingResourceBinding, FindingView, ResourceCoverageEvidence,
+            ResourceDenominator, ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+        };
+        use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+        const SOURCE: &[u8] = b"aws/dynamodb";
+
+        struct DeployedCase {
+            check: CheckId,
+            kind: &'static str,
+            subject: &'static str,
+            evidence_byte: u8,
+            period: u64,
+            valid: DynamoDbEvidence,
+            below: DynamoDbEvidence,
+            above: DynamoDbEvidence,
+            missing_signal: DynamoDbEvidence,
+            counterexample: DynamoDbEvidence,
+            counterexample_decision: Classification,
+        }
+
+        fn cases(policy: Policy) -> [DeployedCase; 2] {
+            let mut replica_count_protected = global(
+                Some(policy.stale_latency_ms),
+                Some(policy.lookback_ms),
+            );
+            replica_count_protected.replica_count = Some(1);
+            [
+                DeployedCase {
+                    check: CheckId::StaleGlobalReplica,
+                    kind: "AWS::DynamoDB::GlobalTable",
+                    subject: "global-table-1",
+                    evidence_byte: 41,
+                    period: 31,
+                    valid: global(
+                        Some(policy.stale_latency_ms),
+                        Some(policy.lookback_ms),
+                    ),
+                    below: global(
+                        Some(policy.stale_latency_ms - 1),
+                        Some(policy.lookback_ms),
+                    ),
+                    above: global(
+                        Some(policy.stale_latency_ms + 1),
+                        Some(policy.lookback_ms),
+                    ),
+                    missing_signal: global(None, Some(policy.lookback_ms)),
+                    counterexample: replica_count_protected,
+                    counterexample_decision: Classification::NotAssessed(
+                        NotAssessedReason::InvalidObservation,
+                    ),
+                },
+                DeployedCase {
+                    check: CheckId::UnconsumedStreamRetention,
+                    kind: "AWS::DynamoDB::Table",
+                    subject: "stream-table-1",
+                    evidence_byte: 42,
+                    period: 32,
+                    valid: stream(
+                        Some(0),
+                        Some(policy.stream_retention_ms),
+                        Some(policy.lookback_ms),
+                    ),
+                    below: stream(
+                        Some(0),
+                        Some(policy.stream_retention_ms - 1),
+                        Some(policy.lookback_ms),
+                    ),
+                    above: stream(
+                        Some(0),
+                        Some(policy.stream_retention_ms + 1),
+                        Some(policy.lookback_ms),
+                    ),
+                    missing_signal: stream(Some(0), None, Some(policy.lookback_ms)),
+                    counterexample: stream(
+                        Some(1),
+                        Some(policy.stream_retention_ms),
+                        Some(policy.lookback_ms),
+                    ),
+                    counterexample_decision: Classification::NotEligible,
+                },
+            ]
+        }
+
+        fn deployed_finding(case: &DeployedCase) -> Finding {
+            deployed_finding_with_basis(case, AmountBasis::Absent)
+        }
+
+        fn deployed_finding_with_basis(case: &DeployedCase, basis: AmountBasis) -> Finding {
+            let (coverage, reason) = match basis {
+                AmountBasis::Absent => (CoverageClass::NoCoverage, ReasonCode::FieldAbsent),
+                AmountBasis::Incremental { .. } => {
+                    (CoverageClass::Partial, ReasonCode::PartialCoverage)
+                }
+                _ => (CoverageClass::Fresh, ReasonCode::None),
+            };
+            let envelope = Envelope::new(
+                EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
+                    .expect("valid evidence scope"),
+                coverage,
+                reason,
+                1_735_689_600_000,
+                1000,
+                basis,
+            )
+            .expect("valid hygiene envelope");
+            Finding::new(
+                case.check.as_str().as_bytes(),
+                b"1",
+                case.subject.as_bytes(),
+                SOURCE,
+                EvidenceReference::from_bytes([case.evidence_byte; 32]),
+                case.period,
+                envelope,
+            )
+            .expect("valid deployed finding")
+        }
+
+        fn deployed_resource(case: &DeployedCase) -> ResourceKey {
+            ResourceKey {
+                account: AccountId::parse("123456789012").expect("valid account"),
+                region: Region::parse("us-east-1").expect("valid region"),
+                kind: Kind::parse(case.kind).expect("valid DynamoDB kind"),
+                id: ResourceId::parse(case.subject).expect("valid DynamoDB subject"),
+            }
+        }
+
+        fn deployed_view<'a>(
+            findings: &'a [Finding],
+            keys: &'a [ResourceKey],
+        ) -> AssessmentView<'a> {
+            assert_eq!(findings.len(), keys.len());
+            let finding_refs = findings.iter().collect::<Vec<_>>();
+            let coverage = keys
+                .iter()
+                .map(|key| {
+                    ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE)
+                })
+                .collect::<Vec<_>>();
+            let source_links = keys
+                .iter()
+                .map(|key| (key, SOURCE))
+                .collect::<Vec<_>>();
+            let finding_resources = finding_refs
+                .iter()
+                .copied()
+                .zip(keys.iter())
+                .map(|(finding, key)| FindingResourceBinding::new(finding, key))
+                .collect::<Vec<_>>();
+            let mut builder = ViewBuilder::new();
+            builder
+                .add_section_with_finding_resources(
+                    SectionInput {
+                        id: "dynamodb-waste",
+                        status: SectionStatus::Partial,
+                        findings: &finding_refs,
+                        eligible_resources: ResourceDenominator::Known {
+                            eligible: u32::try_from(findings.len()).expect("bounded findings"),
+                            observed: u32::try_from(findings.len()).expect("bounded findings"),
+                        },
+                        default_resources: ResourceDenominator::Known {
+                            eligible: 0,
+                            observed: 0,
+                        },
+                        resource_coverage: &coverage,
+                        expected_scopes: ScopeDenominator::Known { expected: 0 },
+                        scope_outcomes: &[],
+                        source_links: &source_links,
+                        scope_explanations: &[],
+                        observed_at_ms: 1_735_689_600_000,
+                    },
+                    &finding_resources,
+                )
+                .expect("valid deployed assessment view");
+            builder.finish()
+        }
+
+        fn finding_for<'a>(
+            view: &AssessmentView<'a>,
+            check: CheckId,
+        ) -> FindingView<'a> {
+            view.findings()
+                .find(|finding| finding.finding().rule_id() == check.as_str().as_bytes())
+                .expect("deployed finding for check")
+        }
+
+        fn assert_unpriced(recommendation: &HygieneRecommendation<'_>, case: &DeployedCase) {
+            assert_eq!(recommendation.check, case.check);
+            assert_eq!(recommendation.finding.resource().kind.as_str(), case.kind);
+            assert_eq!(recommendation.finding.resource().id.as_str(), case.subject);
+            assert_eq!(
+                recommendation.finding.finding().rule_id(),
+                case.check.as_str().as_bytes()
+            );
+            assert_eq!(recommendation.finding.finding().evidence_source(), SOURCE);
+            assert_eq!(
+                recommendation
+                    .finding
+                    .finding()
+                    .selected_provenance()
+                    .evidence_reference(),
+                EvidenceReference::from_bytes([case.evidence_byte; 32])
+            );
+            assert_eq!(recommendation.finding.finding().period(), case.period);
+            assert_eq!(recommendation.finding.amount_basis(), AmountBasis::Absent);
+            assert_eq!(
+                recommendation.unpriced_reason,
+                NotAssessedReason::NoBillableQuantity
+            );
+            let expected = match case.check {
+                CheckId::StaleGlobalReplica => Classification::ReviewReplica,
+                CheckId::UnconsumedStreamRetention => Classification::ReviewStream,
+            };
+            assert_eq!(recommendation.classification, expected);
+        }
+
+        #[test]
+        fn public_view_isolates_ids_thresholds_duplicates_and_unpriced_evidence() {
+            let policy = Policy::standard();
+            assert_eq!(
+                CheckId::StaleGlobalReplica.source_unit(),
+                (
+                    "DynamoDB:DescribeTable+CloudWatch ReplicationLatency",
+                    "milliseconds"
+                )
+            );
+            assert_eq!(
+                CheckId::UnconsumedStreamRetention.source_unit(),
+                (
+                    "DynamoDB:DescribeStream+CloudWatch IteratorAgeMilliseconds",
+                    "milliseconds"
+                )
+            );
+            for case in cases(policy) {
+                let findings = [deployed_finding(&case)];
+                let keys = [deployed_resource(&case)];
+                let view = deployed_view(&findings, &keys);
+                let current = finding_for(&view, case.check);
+                let accepted = current_recommendations(
+                    &view,
+                    &[(case.check, current, case.valid)],
+                    policy,
+                );
+                assert_eq!(accepted.len(), 1);
+                assert_unpriced(&accepted[0], &case);
+
+                let other = match case.check {
+                    CheckId::StaleGlobalReplica => CheckId::UnconsumedStreamRetention,
+                    CheckId::UnconsumedStreamRetention => CheckId::StaleGlobalReplica,
+                };
+                assert!(
+                    current_recommendations(&view, &[(other, current, case.valid)], policy)
+                        .is_empty()
+                );
+                assert!(
+                    current_recommendations(&view, &[(case.check, current, case.below)], policy)
+                        .is_empty()
+                );
+                let above = current_recommendations(
+                    &view,
+                    &[(case.check, current, case.above)],
+                    policy,
+                );
+                assert_eq!(above, accepted);
+
+                let duplicate = current_recommendations(
+                    &view,
+                    &[
+                        (case.check, current, case.valid),
+                        (case.check, current, case.valid),
+                    ],
+                    policy,
+                );
+                assert_eq!(duplicate, accepted);
+            }
+        }
+
+        #[test]
+        fn public_view_valid_adverse_recovery_and_active_counterexamples() {
+            let policy = Policy::standard();
+            for case in cases(policy) {
+                let findings = [deployed_finding(&case)];
+                let keys = [deployed_resource(&case)];
+                let view = deployed_view(&findings, &keys);
+                let current = finding_for(&view, case.check);
+                let accepted = current_recommendations(
+                    &view,
+                    &[(case.check, current, case.valid)],
+                    policy,
+                );
+                assert_eq!(accepted.len(), 1);
+
+                let rejected = current_recommendations(
+                    &view,
+                    &[(case.check, current, case.missing_signal)],
+                    policy,
+                );
+                assert!(rejected.is_empty());
+                assert_eq!(
+                    classify(case.check, case.missing_signal, policy),
+                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
+                );
+
+                let mut no_interval = case.valid;
+                no_interval.observed_interval_ms = None;
+                assert!(
+                    current_recommendations(&view, &[(case.check, current, no_interval)], policy)
+                        .is_empty()
+                );
+                assert_eq!(
+                    classify(case.check, no_interval, policy),
+                    Classification::NotAssessed(NotAssessedReason::MissingObservation)
+                );
+
+                let mut short_interval = case.valid;
+                short_interval.observed_interval_ms = Some(policy.lookback_ms - 1);
+                assert!(
+                    current_recommendations(
+                        &view,
+                        &[(case.check, current, short_interval)],
+                        policy
+                    )
+                    .is_empty()
+                );
+                assert_eq!(
+                    classify(case.check, short_interval, policy),
+                    Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+                );
+
+                let mut partial_scope = case.valid;
+                partial_scope.dependency_scope_complete = false;
+                assert!(
+                    current_recommendations(
+                        &view,
+                        &[(case.check, current, partial_scope)],
+                        policy
+                    )
+                    .is_empty()
+                );
+                assert_eq!(
+                    classify(case.check, partial_scope, policy),
+                    Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope)
+                );
+
+                assert!(
+                    current_recommendations(
+                        &view,
+                        &[(case.check, current, case.counterexample)],
+                        policy
+                    )
+                    .is_empty()
+                );
+                assert_eq!(
+                    classify(case.check, case.counterexample, policy),
+                    case.counterexample_decision
+                );
+
+                if case.check == CheckId::UnconsumedStreamRetention {
+                    let mut disabled = case.valid;
+                    disabled.stream_enabled = Some(false);
+                    assert!(
+                        current_recommendations(&view, &[(case.check, current, disabled)], policy)
+                            .is_empty()
+                    );
+                    assert_eq!(
+                        classify(case.check, disabled, policy),
+                        Classification::NotEligible
+                    );
+                }
+
+                let recovered = current_recommendations(
+                    &view,
+                    &[(case.check, current, case.valid)],
+                    policy,
+                );
+                assert_eq!(recovered, accepted);
+            }
+        }
+
+        #[test]
+        fn public_view_rejects_quantified_findings_then_recovers_unpriced() {
+            let policy = Policy::standard();
+            for case in cases(policy) {
+                let findings = [deployed_finding(&case)];
+                let keys = [deployed_resource(&case)];
+                let view = deployed_view(&findings, &keys);
+                let current = finding_for(&view, case.check);
+                let accepted = current_recommendations(
+                    &view,
+                    &[(case.check, current, case.valid)],
+                    policy,
+                );
+                assert_eq!(accepted.len(), 1);
+
+                let quantified = [
+                    AmountBasis::KnownZero,
+                    AmountBasis::Gross { usd_micros: 1 },
+                    AmountBasis::Incremental { usd_micros: 1 },
+                    AmountBasis::Uncertain { usd_micros: 1 },
+                ];
+                for basis in quantified {
+                    let priced_findings = [deployed_finding_with_basis(&case, basis)];
+                    let priced_keys = [deployed_resource(&case)];
+                    let priced_view = deployed_view(&priced_findings, &priced_keys);
+                    let priced_current = finding_for(&priced_view, case.check);
+                    assert_eq!(priced_current.amount_basis(), basis);
+                    let rejected = current_recommendations(
+                        &priced_view,
+                        &[(case.check, priced_current, case.valid)],
+                        policy,
+                    );
+                    assert!(
+                        rejected.is_empty(),
+                        "quantified finding accepted for {}",
+                        case.check.as_str()
+                    );
+                }
+
+                let recovered = current_recommendations(
+                    &view,
+                    &[(case.check, current, case.valid)],
+                    policy,
+                );
+                assert_eq!(recovered, accepted);
+            }
+        }
+    }
+}
