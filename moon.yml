@@ -226,3 +226,7 @@ tasks:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, sweep_claim_capacity_flux]
     options:
       cache: false
+  formal-managed-db-proration-flux:
+    command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, managed_db_proration_flux]
+    options:
+      cache: false
