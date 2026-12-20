@@ -177,13 +177,13 @@ pub(super) fn fixture() -> FixtureResult<CapturedQuestionFixture> {
             CapturedDetail::Missing(DetailMissingReason::NotCaptured),
         )?,
     ];
-    Ok(CapturedQuestionFixture::two_account(
+    CapturedQuestionFixture::two_account(
         Subject::Backups,
         vec![schema],
         vec![SubjectFieldPath::new(Subject::Backups, type_path)],
         rows,
         0xA11B_1717,
-    )?)
+    )
 }
 
 fn capture_with_scope_failure(
@@ -428,18 +428,18 @@ pub(super) fn assert_rows(
 ) -> TestResult {
     match outcome {
         QueryOutcome::Complete { columns, rows, .. } => {
-            assert_eq!(
+            require(
                 columns
                     .iter()
                     .map(|column| (column.name.as_str(), column.scalar_type))
-                    .collect::<Vec<_>>(),
-                expected_schema(question)
-                    .iter()
-                    .map(|(name, scalar, _)| (*name, *scalar))
                     .collect::<Vec<_>>()
-            );
-            assert_eq!(rows, expected_rows);
-            Ok(())
+                    == expected_schema(question)
+                        .iter()
+                        .map(|(name, scalar, _)| (*name, *scalar))
+                        .collect::<Vec<_>>(),
+                "unexpected result columns",
+            )?;
+            require(rows == expected_rows, "unexpected result rows")
         }
         other => Err(std::io::Error::other(format!(
             "expected complete {question:?} result, received {other:?}"
@@ -491,31 +491,48 @@ pub(super) async fn run_consumer(
 }
 
 pub(super) fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
-    assert_eq!(pack.subject(), Subject::Backups);
-    assert_eq!(pack.definitions().len(), Question::ALL.len());
-    assert_eq!(
+    require(
+        pack.subject() == Subject::Backups,
+        "unexpected registered subject",
+    )?;
+    require(
+        pack.definitions().len() == Question::ALL.len(),
+        "unexpected registered question count",
+    )?;
+    require(
         pack.definitions()
             .iter()
             .map(|definition| definition.name())
-            .collect::<Vec<_>>(),
-        vec![
-            "ailib17.identifiers",
-            "ailib17.count_by_account",
-            "ailib17.count_by_region",
-            "ailib17.by_state",
-            "ailib17.missing_details",
-        ]
-    );
-    assert_eq!(
+            .collect::<Vec<_>>()
+            == vec![
+                "ailib17.identifiers",
+                "ailib17.count_by_account",
+                "ailib17.count_by_region",
+                "ailib17.by_state",
+                "ailib17.missing_details",
+            ],
+        "unexpected registered question names",
+    )?;
+    require(
         pack.definitions()
             .iter()
             .map(|definition| definition.id().get())
-            .collect::<Vec<_>>(),
-        [171, 172, 173, 174, 175]
-    );
-    assert_eq!(ailib17::SUBJECT, Subject::Backups);
-    assert_eq!(ailib17::QUESTIONS, Question::ALL);
-    assert_eq!(ailib17::STATE_FIELD_NAME, "VaultType");
+            .collect::<Vec<_>>()
+            == [171, 172, 173, 174, 175],
+        "unexpected registered question ids",
+    )?;
+    require(
+        ailib17::SUBJECT == Subject::Backups,
+        "unexpected pack subject",
+    )?;
+    require(
+        ailib17::QUESTIONS == Question::ALL,
+        "unexpected pack questions",
+    )?;
+    require(
+        ailib17::STATE_FIELD_NAME == "VaultType",
+        "unexpected state field name",
+    )?;
     for (definition, question) in pack.definitions().iter().zip(Question::ALL) {
         assert_definition_shape(pack, definition, question)?;
     }
@@ -661,11 +678,20 @@ fn assert_example_schema(
             Q03ScalarType::Boolean => ("boolean", "BOOLEAN"),
             Q03ScalarType::TimestampMillis => ("timestamp_millis", "TIMESTAMP_MILLIS"),
         };
-        assert_eq!(column.name, name);
-        assert_eq!(column.scalar_type, lowercase);
-        assert_eq!(column.nullable, nullable);
+        require(column.name == name, "unexpected result column name")?;
+        require(
+            column.scalar_type == lowercase,
+            "unexpected result scalar type",
+        )?;
+        require(
+            column.nullable == nullable,
+            "unexpected result column nullability",
+        )?;
         let nullability = if nullable { "NULL" } else { "NOT NULL" };
-        assert!(description.contains(&format!("{name} {uppercase} {nullability}")));
+        require(
+            description.contains(&format!("{name} {uppercase} {nullability}")),
+            "documented result schema differs from output",
+        )?;
     }
     Ok(())
 }
