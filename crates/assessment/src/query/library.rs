@@ -235,6 +235,9 @@ impl Question {
             (Subject::Databases, Self::ByState) => {
                 "Groups observed Amazon RDS DBInstanceStatus lifecycle values (for example available, modifying, backing-up) from the catalog-backed native status field; unavailable status values are excluded, while a complete capture with an absent status field produces a NULL state group."
             }
+            (Subject::Clusters, Self::ByState) => {
+                "Groups observed text values from the catalog-backed native EKS cluster Status field (ACTIVE, CREATING, DELETING, FAILED, UPDATING); absent or unavailable status evidence is excluded."
+            }
             _ => eligibility,
         };
         let input_units = match subject {
