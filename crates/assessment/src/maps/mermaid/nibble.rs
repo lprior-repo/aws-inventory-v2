@@ -30,9 +30,12 @@ pub(crate) const fn uppercase_hex_digit(value: u8) -> Option<u8> {
     if value > 0x0f {
         None
     } else if value <= 9 {
-        Some(b'0' + value)
+        b'0'.checked_add(value)
     } else {
-        Some(b'A' + (value - 10))
+        match value.checked_sub(10) {
+            Some(offset) => b'A'.checked_add(offset),
+            None => None,
+        }
     }
 }
 

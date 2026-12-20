@@ -19,8 +19,8 @@ mod records;
 mod resolution_status;
 pub(super) use records::validate_records;
 pub use records::{ReferenceGrantKey, ReferenceGrants};
-pub use resolution_status::ResolutionStatus;
 use records::{ScanBudget, write_records};
+pub use resolution_status::ResolutionStatus;
 mod section;
 mod terms;
 #[cfg(test)]

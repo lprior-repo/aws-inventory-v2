@@ -80,14 +80,12 @@ fn production_write_text_escapes_delimiters_without_topology_change(byte: u8) {
     assert((byte & 0x0fu8) <= 15u8) by (bit_vector);
     let emission = decision::label_emission(byte);
     assert(match emission {
-        decision::LabelEmission::Literal(value) => value == byte
-            && decision::safe_label_byte_spec(byte)
-            && !decision::mermaid_delimiter_spec(byte),
-        decision::LabelEmission::Escaped(high, low) => high == (byte >> 4u8)
-            && low == (byte & 0x0fu8)
-            && high <= 15
-            && low <= 15
-            && (decision::mermaid_delimiter_spec(byte) || !decision::safe_label_byte_spec(byte)),
+        decision::LabelEmission::Literal(value) => value == byte && decision::safe_label_byte_spec(
+            byte,
+        ) && !decision::mermaid_delimiter_spec(byte),
+        decision::LabelEmission::Escaped(high, low) => high == (byte >> 4u8) && low == (byte
+            & 0x0fu8) && high <= 15 && low <= 15 && (decision::mermaid_delimiter_spec(byte)
+            || !decision::safe_label_byte_spec(byte)),
     });
     if decision::mermaid_delimiter(byte) {
         assert(match emission {
@@ -118,13 +116,13 @@ fn production_write_text_hex_emission_is_exact(byte: u8) {
         None => false,
     });
     assert(match high {
-        Some(digit) => ((byte >> 4u8) <= 9 ==> digit as int == 48 + (byte >> 4u8) as int)
-            && ((byte >> 4u8) > 9 ==> digit as int == 55 + (byte >> 4u8) as int),
+        Some(digit) => ((byte >> 4u8) <= 9 ==> digit as int == 48 + (byte >> 4u8) as int) && ((byte
+            >> 4u8) > 9 ==> digit as int == 55 + (byte >> 4u8) as int),
         None => false,
     });
     assert(match low {
-        Some(digit) => ((byte & 0x0fu8) <= 9 ==> digit as int == 48 + (byte & 0x0fu8) as int)
-            && ((byte & 0x0fu8) > 9 ==> digit as int == 55 + (byte & 0x0fu8) as int),
+        Some(digit) => ((byte & 0x0fu8) <= 9 ==> digit as int == 48 + (byte & 0x0fu8) as int) && ((
+        byte & 0x0fu8) > 9 ==> digit as int == 55 + (byte & 0x0fu8) as int),
         None => false,
     });
 }

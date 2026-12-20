@@ -378,11 +378,9 @@ fn render_route(
     link_index: usize,
 ) -> Result<usize, fmt::Error> {
     let source = route.source().ok_or(fmt::Error)?;
-    let route_decision = decision::route_decision(
-        route.resolution(),
-        route.destination().is_some(),
-    )
-    .ok_or(fmt::Error)?;
+    let route_decision =
+        decision::route_decision(route.resolution(), route.destination().is_some())
+            .ok_or(fmt::Error)?;
     match route_decision.style {
         decision::EdgeStyle::Unknown => {
             render_unknown_route(output, scene, route, route_index, link_index)
