@@ -1,0 +1,5 @@
+CostTrendAib20.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+CostTrendAib20.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+CostTrendAib20.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+CostTrendAib20.missing-costs.expect-violation.cfg	12	Invariant NotReachedMissingWithCosts is violated.
+CostTrendAib20.zero-net-gap.expect-violation.cfg	12	Invariant NotReachedZeroNetGapRejection is violated.

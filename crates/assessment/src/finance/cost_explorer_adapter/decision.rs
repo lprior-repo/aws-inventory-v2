@@ -6,6 +6,7 @@ extern crate flux_core;
 use vstd::prelude::*;
 
 pub const MAX_CE_PERIODS: usize = 12;
+#[cfg_attr(inventory_verus, verus_verify)]
 pub const MAX_CE_GROUPS_PER_PERIOD: usize = 4096;
 pub const MAX_CE_DIMENSIONS: usize = 5;
 pub const MAX_CE_METRICS_PER_GROUP: usize = 16;
