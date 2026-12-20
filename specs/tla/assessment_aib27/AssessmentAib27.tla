@@ -1,20 +1,44 @@
 ---- MODULE AssessmentAib27 ----
 EXTENDS Naturals, Sequences, FiniteSets
 
-Partitions == {"a", "b", "empty", "old"}
 CONSTANTS CurrentVersion, Versions, InitialVersion, InitialPhase, InitialHasPublished, PlannedShardCount, InitialLoaded
-Failures == {"missing", "checksum"}
+Failures == {"missing", "checksum", "oversubscribed"}
 Status == {"ready", "reading", "complete", "incomplete", "rejected"}
-VARIABLES phase, version, superseded, recovered, edge, selected, loaded, verified, cursor, ledger, failed, acceptedResult, emptyShard
-vars == <<phase, version, superseded, recovered, edge, selected, loaded, verified, cursor, ledger, failed, acceptedResult, emptyShard>>
+VARIABLES phase, version, recovered, selected, loaded, verified, cursor, ledger, failed, acceptedResult, emptyShard
+vars == <<phase, version, recovered, selected, loaded, verified, cursor, ledger, failed, acceptedResult, emptyShard>>
 
+Partitions == {"a", "b", "empty", "old"}
+StalePartitions == {"old"}
+OldVersion == 1
+SufficientCandidates == {
+    [partition |-> "a", version |-> CurrentVersion],
+    [partition |-> "b", version |-> CurrentVersion],
+    [partition |-> "old", version |-> OldVersion]
+}
+InsufficientCandidates == {
+    [partition |-> "a", version |-> CurrentVersion],
+    [partition |-> "b", version |-> OldVersion],
+    [partition |-> "old", version |-> OldVersion]
+}
+EmptyCandidates == {
+    [partition |-> "empty", version |-> CurrentVersion],
+    [partition |-> "b", version |-> CurrentVersion],
+    [partition |-> "old", version |-> OldVersion]
+}
+OversubscribedCandidates == {
+    [partition |-> "a", version |-> CurrentVersion],
+    [partition |-> "b", version |-> CurrentVersion],
+    [partition |-> "empty", version |-> CurrentVersion],
+    [partition |-> "old", version |-> OldVersion]
+}
+CandidateSets == {SufficientCandidates, InsufficientCandidates, EmptyCandidates, OversubscribedCandidates}
+CurrentShards(candidates, manifestVersion) == {shard \in candidates : shard.version = manifestVersion}
+SelectedPartitions(candidates, manifestVersion) == {shard.partition : shard \in CurrentShards(candidates, manifestVersion)}
 Init ==
     /\ phase = InitialPhase
     /\ version = InitialVersion
     /\ PlannedShardCount = 2
-    /\ superseded = FALSE
     /\ recovered = FALSE
-    /\ edge = FALSE
     /\ selected = {"a", "b"}
     /\ loaded = InitialLoaded
     /\ verified = << >>
@@ -24,49 +48,19 @@ Init ==
     /\ acceptedResult = IF InitialHasPublished THEN "published" ELSE "absent"
     /\ emptyShard = FALSE
 
-SelectCurrent ==
+SelectVersioned(candidates) ==
     /\ phase \in {"ready", "complete"}
-    /\ version = CurrentVersion
-    /\ selected' = {"a", "b"}
-    /\ phase' = "reading"
-    /\ failed' = "none"
+    /\ candidates \in CandidateSets
+    /\ selected' = SelectedPartitions(candidates, version)
+    /\ phase' = IF Cardinality(SelectedPartitions(candidates, version)) > PlannedShardCount THEN "rejected" ELSE "reading"
+    /\ failed' = IF Cardinality(SelectedPartitions(candidates, version)) > PlannedShardCount THEN "oversubscribed" ELSE "none"
     /\ loaded' = {}
     /\ verified' = <<>>
     /\ cursor' = "start"
     /\ ledger' = "absent"
     /\ acceptedResult' = "absent"
     /\ emptyShard' = FALSE
-    /\ UNCHANGED <<version, superseded, recovered, edge>>
-
-SelectEmptyCurrent ==
-    /\ phase \in {"ready", "complete"}
-    /\ version = CurrentVersion
-    /\ selected' = {"empty", "b"}
-    /\ phase' = "reading"
-    /\ failed' = "none"
-    /\ loaded' = {}
-    /\ verified' = <<>>
-    /\ cursor' = "start"
-    /\ ledger' = "absent"
-    /\ acceptedResult' = "absent"
-    /\ emptyShard' = FALSE
-    /\ UNCHANGED <<version, superseded, recovered, edge>>
-
-SelectSuperseded ==
-    /\ phase = "ready"
-    /\ version # CurrentVersion
-    /\ phase' = "rejected"
-    /\ superseded' = TRUE
-    /\ recovered' = recovered
-    /\ edge' = TRUE
-    /\ selected' = {}
-    /\ loaded' = {}
-    /\ verified' = <<>>
-    /\ ledger' = "absent"
-    /\ failed' = "none"
-    /\ acceptedResult' = "absent"
-    /\ emptyShard' = FALSE
-    /\ UNCHANGED <<version, cursor>>
+    /\ UNCHANGED <<version, recovered>>
 
 Load(partition) ==
     /\ phase = "reading"
@@ -78,17 +72,18 @@ Load(partition) ==
     /\ phase' = "reading"
     /\ failed' = "none"
     /\ acceptedResult' = acceptedResult
-    /\ UNCHANGED <<version, superseded, recovered, edge, selected, cursor, ledger>>
+    /\ UNCHANGED <<version, recovered, selected, cursor, ledger>>
 
 Publish ==
     /\ phase = "reading"
     /\ loaded = selected
     /\ Len(verified) = Cardinality(selected)
+    /\ Cardinality(selected) = PlannedShardCount
     /\ phase' = "complete"
     /\ ledger' = "published"
     /\ cursor' = "end"
     /\ acceptedResult' = "published"
-    /\ UNCHANGED <<version, superseded, recovered, edge, selected, loaded, verified, failed, emptyShard>>
+    /\ UNCHANGED <<version, recovered, selected, loaded, verified, failed, emptyShard>>
 
 Missing ==
     /\ phase = "reading"
@@ -101,7 +96,20 @@ Missing ==
     /\ verified' = verified
     /\ ledger' = "absent"
     /\ cursor' = "start"
-    /\ UNCHANGED <<version, superseded, recovered, edge, selected, emptyShard>>
+    /\ UNCHANGED <<version, recovered, selected, emptyShard>>
+
+InsufficientCurrentCoverage ==
+    /\ phase = "reading"
+    /\ loaded = selected
+    /\ Len(verified) = Cardinality(selected)
+    /\ Cardinality(selected) < PlannedShardCount
+    /\ failed = "none"
+    /\ phase' = "incomplete"
+    /\ failed' = "missing"
+    /\ acceptedResult' = "absent"
+    /\ ledger' = "absent"
+    /\ cursor' = "start"
+    /\ UNCHANGED <<version, recovered, selected, loaded, verified, emptyShard>>
 
 FirstShardChecksumFailure ==
     /\ phase = "reading"
@@ -115,7 +123,7 @@ FirstShardChecksumFailure ==
     /\ verified' = verified
     /\ ledger' = "absent"
     /\ cursor' = "start"
-    /\ UNCHANGED <<version, superseded, recovered, edge, selected, emptyShard>>
+    /\ UNCHANGED <<version, recovered, selected, emptyShard>>
 
 ChecksumFailure ==
     /\ phase = "reading"
@@ -129,17 +137,15 @@ ChecksumFailure ==
     /\ verified' = verified
     /\ ledger' = "absent"
     /\ cursor' = "start"
-    /\ UNCHANGED <<version, superseded, recovered, edge, selected, emptyShard>>
+    /\ UNCHANGED <<version, recovered, selected, emptyShard>>
 
 Retry ==
     /\ phase \in {"incomplete", "rejected"}
     /\ phase' = "ready"
-    /\ superseded' = FALSE
     /\ recovered' = TRUE
     /\ emptyShard' = FALSE
-    /\ edge' = edge
     /\ version' = CurrentVersion
-    /\ selected' = {"empty", "b"}
+    /\ selected' = {}
     /\ loaded' = {}
     /\ verified' = <<>>
     /\ cursor' = "start"
@@ -147,9 +153,12 @@ Retry ==
     /\ failed' = "none"
     /\ acceptedResult' = "absent"
 
-Next == SelectCurrent \/ SelectEmptyCurrent \/ SelectSuperseded \/ \E p \in Partitions : Load(p) \/ Publish \/ Missing \/ FirstShardChecksumFailure \/ ChecksumFailure \/ Retry
+Next == (\E candidates \in CandidateSets : SelectVersioned(candidates))
+    \/ (\E p \in Partitions : Load(p))
+    \/ Publish \/ Missing \/ InsufficientCurrentCoverage
+    \/ FirstShardChecksumFailure \/ ChecksumFailure \/ Retry
 
-OrdinaryNext == SelectCurrent \/ SelectSuperseded \/ \E p \in Partitions : Load(p) \/ Publish \/ Missing \/ FirstShardChecksumFailure \/ ChecksumFailure \/ Retry
+OrdinaryNext == Next
 OrdinarySpec == Init /\ [][OrdinaryNext]_vars
 
 Spec == Init /\ [][Next]_vars
@@ -207,12 +216,6 @@ SecondShardChecksumFailureWitness ==
     /\ acceptedResult = "absent"
     /\ ledger = "absent"
 
-SupersededWitness ==
-    /\ phase = "rejected"
-    /\ superseded
-    /\ selected = {}
-    /\ ledger = "absent"
-
 RecoveryWitness ==
     /\ recovered
     /\ phase = "complete"
@@ -227,21 +230,26 @@ TypeOK ==
     /\ InitialHasPublished \in BOOLEAN
     /\ emptyShard \in BOOLEAN
     /\ InitialLoaded \subseteq selected
-    /\ superseded \in BOOLEAN
     /\ recovered \in BOOLEAN
-    /\ edge \in BOOLEAN
+    /\ CurrentVersion \in Versions
+    /\ OldVersion \in Versions
+    /\ \A candidates \in CandidateSets : "old" \in {shard.partition : shard \in candidates}
     /\ selected \subseteq Partitions
-    /\ Cardinality(selected) <= PlannedShardCount
+    /\ (Cardinality(selected) <= PlannedShardCount \/ failed = "oversubscribed")
     /\ loaded \subseteq selected
     /\ verified \in Seq(Partitions)
     /\ cursor \in {"start", "end"}
     /\ ledger \in {"absent", "published"}
-    /\ failed \in {"none", "missing", "checksum"}
+    /\ failed \in {"none", "missing", "checksum", "oversubscribed"}
     /\ acceptedResult \in {"absent", "published"}
 NoDuplicateLoads == \A i, j \in 1..Len(verified) : i # j => verified[i] # verified[j]
 LoadedOnlySelected == loaded \subseteq selected
 VerifiedMatchesLoaded == {verified[i] : i \in 1..Len(verified)} = loaded
-PublicationComplete == ledger = "published" => (phase = "complete" /\ loaded = selected /\ cursor = "end" /\ acceptedResult = "published")
+PublicationComplete == ledger = "published" => (phase = "complete" /\ loaded = selected /\ Cardinality(selected) = PlannedShardCount /\ cursor = "end" /\ acceptedResult = "published")
+NoStaleShardProcessed ==
+    /\ selected \intersect StalePartitions = {}
+    /\ loaded \intersect StalePartitions = {}
+    /\ ~(\E i \in 1..Len(verified) : verified[i] \in StalePartitions)
 NoPartialPublication == phase \in {"incomplete", "rejected"} => ledger = "absent"
 NoStaleResult == phase \in {"incomplete", "rejected"} => acceptedResult = "absent"
 NotReachedHappy == ~HappyWitness
@@ -251,8 +259,51 @@ NotReachedFailure == ~(phase = "incomplete" /\ loaded = {"a"} /\ failed = "missi
 NotReachedFirstChecksumFailure == ~FirstShardChecksumFailureWitness
 NotReachedChecksumFailure == ~SecondShardChecksumFailureWitness
 NotReachedFailedState == ~(failed \in Failures /\ ledger = "absent")
-NotReachedEdge == ~(edge /\ phase = "rejected" /\ superseded /\ selected = {} /\ ledger = "absent")
 NotReachedRecovery == ~RecoveryWitness
+
+VersionedCompleteWitness ==
+    /\ version = CurrentVersion
+    /\ phase = "complete"
+    /\ SelectedPartitions(SufficientCandidates, version) = {"a", "b"}
+    /\ CurrentShards(SufficientCandidates, version) # SufficientCandidates
+    /\ selected = {"a", "b"}
+    /\ loaded = selected
+    /\ Len(verified) = Cardinality(selected)
+    /\ StalePartitions \intersect selected = {}
+    /\ StalePartitions \intersect loaded = {}
+    /\ ~(\E i \in 1..Len(verified) : verified[i] \in StalePartitions)
+    /\ ledger = "published"
+
+VersionedIncompleteWitness ==
+    /\ version = CurrentVersion
+    /\ phase = "incomplete"
+    /\ SelectedPartitions(InsufficientCandidates, version) = {"a"}
+    /\ [partition |-> "old", version |-> OldVersion] \in InsufficientCandidates
+    /\ [partition |-> "old", version |-> OldVersion] \notin CurrentShards(InsufficientCandidates, version)
+    /\ selected = {"a"}
+    /\ loaded = {"a"}
+    /\ verified = <<"a">>
+    /\ failed = "missing"
+    /\ StalePartitions \intersect selected = {}
+    /\ StalePartitions \intersect loaded = {}
+    /\ ledger = "absent"
+    /\ acceptedResult = "absent"
+
+VersionedOversubscribedWitness ==
+    /\ version = CurrentVersion
+    /\ phase = "rejected"
+    /\ SelectedPartitions(OversubscribedCandidates, version) = {"a", "b", "empty"}
+    /\ [partition |-> "old", version |-> OldVersion] \notin CurrentShards(OversubscribedCandidates, version)
+    /\ selected = {"a", "b", "empty"}
+    /\ loaded = {}
+    /\ verified = <<>>
+    /\ failed = "oversubscribed"
+    /\ ledger = "absent"
+    /\ acceptedResult = "absent"
+
+NotReachedVersionedComplete == ~VersionedCompleteWitness
+NotReachedVersionedIncomplete == ~VersionedIncompleteWitness
+NotReachedVersionedOversubscribed == ~VersionedOversubscribedWitness
 
 LedgerResultConsistent == (ledger = "published") = (acceptedResult = "published")
 =============================================================================
