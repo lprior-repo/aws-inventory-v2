@@ -31,11 +31,12 @@ organization_limits! {
 )]
 #[cfg(inventory_verus)]
 verus! {
-    pub(crate) open spec fn edge_count_admitted_spec(edge_count: usize) -> bool {
-        edge_count <= MAX_ORGANIZATION_EDGES
-    }
+
+pub(crate) open spec fn edge_count_admitted_spec(edge_count: usize) -> bool {
+    edge_count <= MAX_ORGANIZATION_EDGES
 }
 
+} // verus!
 #[cfg_attr(
     inventory_verus,
     verus_spec(admitted => ensures
@@ -85,25 +86,26 @@ pub(crate) fn is_organization_membership_relation(relation: &str) -> bool {
 
 #[cfg(inventory_verus)]
 verus! {
-    pub(crate) open spec fn owner_edge_decision_spec(
-        relation_matches: bool,
-        source_matches: bool,
-        evidence_admitted: bool,
-        resolved: bool,
-        target_is_organization: bool,
-    ) -> OwnerEdgeDecision {
-        if !relation_matches || !source_matches {
-            OwnerEdgeDecision::Ignore
-        } else if !evidence_admitted || !resolved {
-            OwnerEdgeDecision::Unverified
-        } else if target_is_organization {
-            OwnerEdgeDecision::Candidate
-        } else {
-            OwnerEdgeDecision::Conflict
-        }
+
+pub(crate) open spec fn owner_edge_decision_spec(
+    relation_matches: bool,
+    source_matches: bool,
+    evidence_admitted: bool,
+    resolved: bool,
+    target_is_organization: bool,
+) -> OwnerEdgeDecision {
+    if !relation_matches || !source_matches {
+        OwnerEdgeDecision::Ignore
+    } else if !evidence_admitted || !resolved {
+        OwnerEdgeDecision::Unverified
+    } else if target_is_organization {
+        OwnerEdgeDecision::Candidate
+    } else {
+        OwnerEdgeDecision::Conflict
     }
 }
 
+} // verus!
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
@@ -145,15 +147,16 @@ pub(crate) fn classify_owner_edge(
 
 #[cfg(inventory_verus)]
 verus! {
-    pub(crate) open spec fn owner_assignment_complete_spec(
-        snapshot_complete: bool,
-        every_account_assigned: bool,
-        every_evidence_admitted: bool,
-    ) -> bool {
-        snapshot_complete && every_account_assigned && every_evidence_admitted
-    }
+
+pub(crate) open spec fn owner_assignment_complete_spec(
+    snapshot_complete: bool,
+    every_account_assigned: bool,
+    every_evidence_admitted: bool,
+) -> bool {
+    snapshot_complete && every_account_assigned && every_evidence_admitted
 }
 
+} // verus!
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
@@ -176,11 +179,12 @@ pub(crate) fn owner_assignment_complete(
 
 #[cfg(inventory_verus)]
 verus! {
-    pub open spec fn owner_assignment_admitted_spec(owner_found: bool, conflict: bool) -> bool {
-        owner_found && !conflict
-    }
+
+pub open spec fn owner_assignment_admitted_spec(owner_found: bool, conflict: bool) -> bool {
+    owner_found && !conflict
 }
 
+} // verus!
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(
     flux,
@@ -195,43 +199,47 @@ pub(crate) fn owner_assignment_admitted(owner_found: bool, conflict: bool) -> bo
 
 #[cfg(inventory_verus)]
 verus! {
-    proof fn unrelated_owner_edge_is_ignored() {
-        assert(owner_edge_decision_spec(false, true, false, false, false) == OwnerEdgeDecision::Ignore);
-        assert(owner_edge_decision_spec(true, false, false, false, false) == OwnerEdgeDecision::Ignore);
-    }
 
-    proof fn resolved_organization_owner_is_a_candidate() {
-        assert(owner_edge_decision_spec(true, true, true, true, true) == OwnerEdgeDecision::Candidate);
-    }
-
-    proof fn unresolved_or_non_organization_owner_conflicts() {
-        assert(owner_edge_decision_spec(true, true, true, false, false) == OwnerEdgeDecision::Unverified);
-        assert(owner_edge_decision_spec(true, true, true, true, false) == OwnerEdgeDecision::Conflict);
-        assert(owner_edge_decision_spec(true, true, false, true, false) == OwnerEdgeDecision::Unverified);
-        assert(!owner_assignment_complete_spec(true, false, false));
-    }
-
-    proof fn complete_ownership_requires_complete_evidence() {
-        assert(owner_assignment_complete_spec(true, true, true));
-        assert(!owner_assignment_complete_spec(false, true, true));
-        assert(!owner_assignment_complete_spec(true, false, true));
-        assert(!owner_assignment_complete_spec(true, true, false));
-    }
-
-    proof fn a_unique_resolved_owner_is_admitted() {
-        assert(owner_assignment_admitted_spec(true, false));
-    }
-
-    proof fn absent_or_conflicting_owner_is_not_admitted() {
-        assert(!owner_assignment_admitted_spec(false, false));
-        assert(!owner_assignment_admitted_spec(true, true));
-        assert(!owner_assignment_admitted_spec(false, true));
-    }
-
-    proof fn organization_edge_bound_is_inclusive() {
-        assert(MAX_ORGANIZATION_EDGES == crate::maps::graph::MAX_GRAPH_EDGES);
-        assert(MAX_ORGANIZATION_EDGES_PLUS_ONE == crate::maps::graph::MAX_GRAPH_EDGES + 1);
-        assert(edge_count_admitted_spec(MAX_ORGANIZATION_EDGES));
-        assert(!edge_count_admitted_spec(MAX_ORGANIZATION_EDGES_PLUS_ONE));
-    }
+proof fn unrelated_owner_edge_is_ignored() {
+    assert(owner_edge_decision_spec(false, true, false, false, false) == OwnerEdgeDecision::Ignore);
+    assert(owner_edge_decision_spec(true, false, false, false, false) == OwnerEdgeDecision::Ignore);
 }
+
+proof fn resolved_organization_owner_is_a_candidate() {
+    assert(owner_edge_decision_spec(true, true, true, true, true) == OwnerEdgeDecision::Candidate);
+}
+
+proof fn unresolved_or_non_organization_owner_conflicts() {
+    assert(owner_edge_decision_spec(true, true, true, false, false)
+        == OwnerEdgeDecision::Unverified);
+    assert(owner_edge_decision_spec(true, true, true, true, false) == OwnerEdgeDecision::Conflict);
+    assert(owner_edge_decision_spec(true, true, false, true, false)
+        == OwnerEdgeDecision::Unverified);
+    assert(!owner_assignment_complete_spec(true, false, false));
+}
+
+proof fn complete_ownership_requires_complete_evidence() {
+    assert(owner_assignment_complete_spec(true, true, true));
+    assert(!owner_assignment_complete_spec(false, true, true));
+    assert(!owner_assignment_complete_spec(true, false, true));
+    assert(!owner_assignment_complete_spec(true, true, false));
+}
+
+proof fn a_unique_resolved_owner_is_admitted() {
+    assert(owner_assignment_admitted_spec(true, false));
+}
+
+proof fn absent_or_conflicting_owner_is_not_admitted() {
+    assert(!owner_assignment_admitted_spec(false, false));
+    assert(!owner_assignment_admitted_spec(true, true));
+    assert(!owner_assignment_admitted_spec(false, true));
+}
+
+proof fn organization_edge_bound_is_inclusive() {
+    assert(MAX_ORGANIZATION_EDGES == crate::maps::graph::MAX_GRAPH_EDGES);
+    assert(MAX_ORGANIZATION_EDGES_PLUS_ONE == crate::maps::graph::MAX_GRAPH_EDGES + 1);
+    assert(edge_count_admitted_spec(MAX_ORGANIZATION_EDGES));
+    assert(!edge_count_admitted_spec(MAX_ORGANIZATION_EDGES_PLUS_ONE));
+}
+
+} // verus!
