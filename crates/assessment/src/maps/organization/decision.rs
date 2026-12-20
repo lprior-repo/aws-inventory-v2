@@ -176,7 +176,7 @@ pub(crate) fn owner_assignment_complete(
 
 #[cfg(inventory_verus)]
 verus! {
-    pub(crate) open spec fn owner_assignment_admitted_spec(owner_found: bool, conflict: bool) -> bool {
+    pub open spec fn owner_assignment_admitted_spec(owner_found: bool, conflict: bool) -> bool {
         owner_found && !conflict
     }
 }
