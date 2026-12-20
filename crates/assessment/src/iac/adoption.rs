@@ -182,9 +182,10 @@ fn reduce_declarations(decisions: &[Decision]) -> DeclarationMatch {
 #[cfg(test)]
 mod tests {
     use super::{
-        Adoption, DeclarationIdentity, DeclarationMatch, SourceCoverage, SourceEvidence,
-        UnresolvedReason, classify_cloudformation_resource, classify_resource,
-        classify_resource_from_declarations, classify_source,
+        Adoption, CfnInventoryIndex, CfnKindMapping, DeclarationIdentity, DeclarationMatch,
+        SourceCoverage, SourceEvidence, UnresolvedReason, classify_cloudformation_resource,
+        classify_resource, classify_resource_from_declarations, classify_source,
+        match_and_classify_cloudformation,
     };
     use crate::iac::cloudformation_coverage::{
         CoverageState, PaginationOutcome, StackListEvidence, classify_stack_coverage,
@@ -738,7 +739,8 @@ mod tests {
             r#""provider":"provider[\"registry.terraform.io/hashicorp/aws\"].east","#,
             r#""instances":[{"id":"b-1"}]}]}"#,
         );
-        let complete = classify_state_source(StateFileEvidence::Readable(complete_state));
+        let complete =
+            classify_state_source(StateFileEvidence::Readable(complete_state.as_bytes()));
         assert_eq!(
             SourceCoverage::from_terraform(&complete),
             SourceCoverage::Complete
