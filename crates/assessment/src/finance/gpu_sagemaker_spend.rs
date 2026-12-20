@@ -1,5 +1,5 @@
 use crate::finance::bill::{
-    BillCalculationStatus, BillEvidenceQualification, BillFile, reconcile_bill,
+    BillCalculationStatus, BillEvidenceQualification, BillFile, BillSourceEvidence, reconcile_bill,
 };
 use crate::finance::cur_attribution::{
     Attribution, AttributionError, AttributionReport, UnresolvedReason, attribute_reconciliation,
@@ -15,6 +15,9 @@ use thiserror::Error;
 mod decision;
 
 use decision::ProductClass;
+pub(crate) use decision::{
+    classify_codes, compute_service_code, gpu_usage_product_code, known_compute_service_code,
+};
 pub use decision::ProductClass as ComputeProduct;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -22,6 +25,15 @@ pub use decision::ProductClass as ComputeProduct;
 pub enum ComputeService {
     Ec2,
     SageMaker,
+}
+
+impl ComputeService {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ec2 => "AmazonEC2",
+            Self::SageMaker => "Amazon SageMaker",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +90,7 @@ pub struct ComputeSpendSource<'data> {
     source_row_number: Option<usize>,
     source_file_index: Option<usize>,
     source_line_index: Option<usize>,
+    source_checksum: Option<[u8; 32]>,
 }
 
 impl<'data> ComputeSpendSource<'data> {
@@ -98,6 +111,9 @@ impl<'data> ComputeSpendSource<'data> {
     }
     pub const fn source_line_index(self) -> Option<usize> {
         self.source_line_index
+    }
+    pub const fn source_checksum(self) -> Option<[u8; 32]> {
+        self.source_checksum
     }
 }
 
@@ -135,6 +151,7 @@ pub struct ComputeAttributionCoverage {
     source_status: BillCalculationStatus,
     source_qualification: BillEvidenceQualification,
     graph_coverage: SnapshotCoverage,
+    observed_lines: usize,
     matched_lines: usize,
     unresolved_lines: usize,
 }
@@ -148,6 +165,9 @@ impl ComputeAttributionCoverage {
     }
     pub const fn graph_coverage(self) -> SnapshotCoverage {
         self.graph_coverage
+    }
+    pub const fn observed_lines(self) -> usize {
+        self.observed_lines
     }
     pub const fn matched_lines(self) -> usize {
         self.matched_lines
@@ -223,6 +243,14 @@ struct Contribution<'line, 'data> {
 }
 
 #[derive(Clone, Copy)]
+struct ComputeAttributionSource<'source> {
+    source_status: BillCalculationStatus,
+    source_qualification: BillEvidenceQualification,
+    graph_coverage: SnapshotCoverage,
+    source_evidence: &'source [BillSourceEvidence],
+}
+
+#[derive(Clone, Copy)]
 struct AttributedInput<'line, 'data> {
     line: CurLine<'line>,
     source: ComputeSpendSource<'data>,
@@ -243,6 +271,7 @@ pub fn aggregate_gpu_sagemaker<'a>(
                 source_row_number: None,
                 source_file_index: None,
                 source_line_index: None,
+                source_checksum: None,
             },
         });
     aggregate_inputs(inputs, lines.len(), None)
@@ -290,15 +319,15 @@ pub fn aggregate_attributed_gpu_sagemaker<'line, 'bill, 'data>(
                     source_row_number: Some(row.source_row_number()),
                     source_file_index: Some(row.source_file_index()),
                     source_line_index: Some(row.source_line_index()),
+                    source_checksum: None,
                 },
             }
         });
-    let coverage = Some(ComputeAttributionCoverage {
+    let coverage = Some(ComputeAttributionSource {
         source_status: report.source_status(),
         source_qualification: report.source_qualification(),
         graph_coverage: report.graph_coverage(),
-        matched_lines: report.matched_count(),
-        unresolved_lines: report.unresolved_count(),
+        source_evidence: report.source_bill().source_evidence(),
     });
     aggregate_inputs(inputs, report.line_count(), coverage)
 }
@@ -318,6 +347,13 @@ fn validate_attribution_report(
         let source_line = row.source_line();
         let line = source_line.normalized();
         let key = row.key();
+        let (_, source_rows) = report
+            .source_bill()
+            .source_rows(row.source_file_index())
+            .ok_or(ComputeSpendError::InvalidAttributionEvidence)?;
+        if source_rows.get(row.source_line_index()) != Some(&row.source_row_number()) {
+            return Err(ComputeSpendError::InvalidAttributionEvidence);
+        }
         if line.payer_account() != key.payer_account()
             || line.usage_account() != key.usage_account()
             || line.region() != key.region()
@@ -334,16 +370,50 @@ fn validate_attribution_report(
     Ok(())
 }
 
-fn aggregate_inputs<'line, 'data>(
+fn aggregate_inputs<'line, 'data, 'source>(
     inputs: impl ExactSizeIterator<Item = AttributedInput<'line, 'data>>,
     input_count: usize,
-    attribution: Option<ComputeAttributionCoverage>,
+    attribution: Option<ComputeAttributionSource<'source>>,
 ) -> Result<ComputeServiceTotals<'line, 'data>, ComputeSpendError> {
     if input_count > MAX_CUR_BATCH_ROWS || inputs.len() != input_count {
         return Err(ComputeSpendError::TooManyLines);
     }
     let contributions = collect_contributions(inputs)?;
-    let totals = aggregate_contributions(&contributions)?;
+    let mut totals = aggregate_contributions(&contributions)?;
+    if let Some(source) = attribution {
+        for total in &mut totals {
+            for row in &mut total.sources {
+                let file_index = row
+                    .source_file_index
+                    .ok_or(ComputeSpendError::InvalidAttributionEvidence)?;
+                row.source_checksum = Some(
+                    source
+                        .source_evidence
+                        .get(file_index)
+                        .ok_or(ComputeSpendError::InvalidAttributionEvidence)?
+                        .content_checksum(),
+                );
+            }
+        }
+    }
+    let matched_lines = contributions
+        .iter()
+        .filter(|contribution| {
+            contribution.product != ProductClass::Unclassified
+                && matches!(
+                    contribution.source.attribution,
+                    ComputeSpendAttribution::Matched(_)
+                )
+        })
+        .count();
+    let attribution = attribution.map(|source| ComputeAttributionCoverage {
+        source_status: source.source_status,
+        source_qualification: source.source_qualification,
+        graph_coverage: source.graph_coverage,
+        observed_lines: contributions.len(),
+        matched_lines,
+        unresolved_lines: contributions.len().saturating_sub(matched_lines),
+    });
     let observation = if contributions.is_empty() {
         ComputeSpendObservation::NoComputeServiceLines
     } else {
@@ -392,7 +462,7 @@ fn collect_contributions<'line, 'data>(
         };
         let product = decision::classify_codes(
             service_code,
-            decision::gpu_usage_product_code(service_code, line.usage()),
+            decision::gpu_usage_product_code(service_code, line.usage(), line.region()),
         );
         contributions.push(Contribution {
             key,

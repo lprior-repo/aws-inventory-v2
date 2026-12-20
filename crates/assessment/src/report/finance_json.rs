@@ -5,6 +5,10 @@ use super::finance::{FinanceAttributionKey, FinanceAttributionReport, FinanceAtt
 use super::json::JsonError;
 use crate::finance::attribution_coverage::AttributionCoverageState;
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification};
+use crate::finance::gpu_sagemaker_spend::{
+    ComputeProduct, classify_codes, compute_service_code, gpu_usage_product_code,
+    known_compute_service_code,
+};
 use crate::maps::graph::SnapshotCoverage;
 
 pub(super) fn encode(report: &FinanceAttributionReport<'_>) -> Value {
@@ -26,10 +30,98 @@ pub(super) fn encoded_size(
     report: &FinanceAttributionReport<'_>,
     limit: usize,
 ) -> Result<usize, JsonError> {
+    encoded_size_for_field(report, limit, "finance_attribution")
+}
+
+pub(super) fn encoded_compute_size(
+    report: &FinanceAttributionReport<'_>,
+    limit: usize,
+) -> Result<usize, JsonError> {
+    encoded_size_for_field(report, limit, "compute_finance_attribution")
+}
+
+fn encoded_size_for_field(
+    report: &FinanceAttributionReport<'_>,
+    limit: usize,
+    field: &str,
+) -> Result<usize, JsonError> {
     let mut writer = SizeWriter { bytes: 0, limit };
-    write_bytes(&mut writer, b",\"finance_attribution\":")?;
+    write_bytes(&mut writer, b",\"")?;
+    write_bytes(&mut writer, field.as_bytes())?;
+    write_bytes(&mut writer, b"\":")?;
     write_report(&mut writer, report)?;
     Ok(writer.bytes)
+}
+
+pub(super) fn validate_compute(value: &Value) -> Result<(), JsonError> {
+    validate(value).map_err(|error| match error {
+        JsonError::InvalidField(field) if field.starts_with("finance_attribution") => {
+            JsonError::InvalidField("compute_finance_attribution")
+        }
+        other => other,
+    })?;
+    if value
+        .get("source")
+        .and_then(|source| source.get("kind"))
+        .and_then(Value::as_str)
+        != Some("reconciled")
+    {
+        return Err(JsonError::InvalidField(
+            "compute_finance_attribution.source",
+        ));
+    }
+    let keys_valid = value
+        .get("keys")
+        .and_then(Value::as_array)
+        .is_some_and(|keys| keys.iter().all(valid_compute_key));
+    if !keys_valid {
+        return Err(JsonError::InvalidField(
+            "compute_finance_attribution.keys",
+        ));
+    }
+    Ok(())
+}
+
+fn valid_compute_key(key: &Value) -> bool {
+    let (Some(service), Some(usage), Some(region), Some(product)) = (
+        key.get("service").and_then(Value::as_str),
+        key.get("usage").and_then(Value::as_str),
+        key.get("region").and_then(Value::as_str),
+        key.get("product").and_then(Value::as_str),
+    ) else {
+        return false;
+    };
+    let service_code = compute_service_code(service);
+    if !known_compute_service_code(service_code) {
+        return false;
+    }
+    let expected = classify_codes(
+        service_code,
+        gpu_usage_product_code(service_code, usage, region),
+    );
+    if product != expected.as_str()
+        || !zero_count_has_zero_amount(key, "observed_lines", "observed_scaled_units")
+        || !zero_count_has_zero_amount(key, "matched_lines", "matched_scaled_units")
+        || !zero_count_has_zero_amount(key, "unresolved_lines", "unresolved_scaled_units")
+    {
+        return false;
+    }
+    expected != ComputeProduct::Unclassified
+        || (key.get("matched_lines").and_then(Value::as_u64) == Some(0)
+            && key
+                .get("matched_scaled_units")
+                .and_then(Value::as_str)
+                .and_then(|amount| amount.parse::<i128>().ok())
+                == Some(0))
+}
+
+fn zero_count_has_zero_amount(key: &Value, count_field: &str, amount_field: &str) -> bool {
+    key.get(count_field).and_then(Value::as_u64) != Some(0)
+        || key
+            .get(amount_field)
+            .and_then(Value::as_str)
+            .and_then(|amount| amount.parse::<i128>().ok())
+            == Some(0)
 }
 
 pub(super) fn validate(value: &Value) -> Result<(), JsonError> {
@@ -332,7 +424,7 @@ fn required_string<'a>(
 }
 
 fn key_json(key: &FinanceAttributionKey<'_>) -> Value {
-    json!({
+    let mut encoded = json!({
         "payer_account": key.payer_account,
         "usage_account": key.usage_account,
         "region": key.region,
@@ -349,7 +441,11 @@ fn key_json(key: &FinanceAttributionKey<'_>) -> Value {
         "observed_scaled_units": key.observed.to_string(),
         "matched_scaled_units": key.matched.to_string(),
         "unresolved_scaled_units": key.unresolved.to_string(),
-    })
+    });
+    if let Some(product) = key.product {
+        encoded["product"] = Value::String(product.as_str().to_owned());
+    }
+    encoded
 }
 
 fn source_json(source: &FinanceAttributionSource) -> Value {
