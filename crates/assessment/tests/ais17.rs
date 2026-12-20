@@ -33,9 +33,7 @@ use inventory_core::inventory::{
     ScopeKey, ScopeOutcome, ServiceId, Tag, TagCoverage, TagObservation, TagSource,
 };
 use inventory_core::record::Exclusions;
-use inventory_engine::inventory::{
-    DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SweepId, WorkSpec,
-};
+use inventory_engine::inventory::{DatabaseUrl, PageCommit, PgStore, PgWriteConfig, SweepId, WorkSpec};
 use inventory_fleet_core::Partition;
 use inventory_harness::postgres::{TestDatabase, admin_url};
 use sha2::{Digest, Sha256};
@@ -221,24 +219,6 @@ fn snapshot_file_from_history(history: &TagHistory<'_>, sweep_id: &str) -> TestR
     snapshot_file_from_histories(std::slice::from_ref(history), sweep_id)
 }
 
-fn sweep_record_for_scope(
-    history: &TagHistory<'_>,
-    sweep_id: &str,
-    finished_at_ms: i64,
-    service: &str,
-    operation: &str,
-) -> TestResult<Vec<u8>> {
-    sweep_record_with_outcome(
-        history,
-        sweep_id,
-        finished_at_ms,
-        service,
-        operation,
-        ScopeOutcome::Complete,
-        SweepCompletion::Complete,
-    )
-}
-
 fn sweep_record_with_failed_tuple(
     history: &TagHistory<'_>,
     sweep_id: &str,
@@ -331,6 +311,24 @@ fn sweep_record_for_account(
         )],
     )?
     .to_bytes()?)
+}
+
+fn sweep_record_for_scope(
+    history: &TagHistory<'_>,
+    sweep_id: &str,
+    finished_at_ms: i64,
+    service: &str,
+    operation: &str,
+) -> TestResult<Vec<u8>> {
+    sweep_record_with_outcome(
+        history,
+        sweep_id,
+        finished_at_ms,
+        service,
+        operation,
+        ScopeOutcome::Complete,
+        SweepCompletion::Complete,
+    )
 }
 
 fn sweep_record_with_outcome(

@@ -87,8 +87,7 @@ WITH input AS (
            AND old.selected_source='inline'
            AND old.inline_sweep=EXCLUDED.selected_sweep
            AND old.observation_scope=EXCLUDED.dedicated_scope
-           AND (EXCLUDED.coverage<>'complete'
-                OR EXCLUDED.selected_observed_at>COALESCE(old.selected_observed_at,old.observed_at)))
+           AND EXCLUDED.observed_at>=old.observed_at)
           OR (EXCLUDED.selected_source='inline'
               AND old.selected_source='dedicated'
               AND old.dedicated_sweep=EXCLUDED.selected_sweep
@@ -109,8 +108,13 @@ WITH input AS (
               AND EXCLUDED.selected_observed_at>COALESCE(old.selected_observed_at,old.observed_at)
               AND EXCLUDED.selected_observed_at>COALESCE(old.last_complete_at,0))
           OR (EXCLUDED.selected_sweep<>old.selected_sweep
-              AND EXCLUDED.observed_at>=COALESCE(old.selected_observed_at,old.observed_at)
-              AND EXCLUDED.observed_at>=old.observed_at)
+              AND EXCLUDED.selected_observed_at>COALESCE(old.selected_observed_at,old.observed_at)
+              AND EXCLUDED.observed_at>=old.observed_at
+              AND (EXCLUDED.coverage<>'complete'
+                   OR EXCLUDED.selected_observed_at>COALESCE(old.last_complete_at,-1)
+                   OR (EXCLUDED.selected_source='dedicated'
+                       AND old.payload_source='inline'
+                       AND old.inline_sweep=EXCLUDED.selected_sweep)))
       )
     RETURNING account,region,kind,id
 )
