@@ -57,6 +57,7 @@ pub mod waste {
 }
 pub mod experience {
     pub mod x05;
+    pub mod wml04;
 }
 pub mod history {
     pub mod h01;
