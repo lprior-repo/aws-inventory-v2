@@ -1,3 +1,5 @@
 AssessmentOwnership.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentOwnership.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentOwnership.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentOwnership.override-failure-permitted.expect-violation.cfg	12	Invariant NotReachedOverrideFailurePermitted is violated.
+AssessmentOwnership.override-failure-not-permitted.expect-violation.cfg	12	Invariant NotReachedOverrideFailureNotPermitted is violated.

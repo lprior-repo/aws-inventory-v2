@@ -7,7 +7,6 @@ pub const TRANSITION_UNKNOWN: u8 = 2;
 pub const OWNER_FACT_MISSING: u8 = 0;
 pub const OWNER_FACT_INCOMPLETE: u8 = 1;
 pub const OWNER_FACT_COMPLETE: u8 = 2;
-pub const CANDIDATE_CONFLICTS: u8 = 2;
 
 #[cfg_attr(flux, flux::sig(fn(complete: bool, new_target: bool, needs_application: bool, application_match: bool) -> u8{v: v <= 2}))]
 #[cfg_attr(inventory_verus, verus_verify(dual_spec))]
@@ -31,23 +30,6 @@ pub(super) fn walk_transition_code(
         2u8
     } else {
         0u8
-    }
-}
-
-#[cfg_attr(flux, flux::sig(fn(selected: u8, candidate: u8, same_owner: bool) -> u8{v: v <= 2}))]
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == if candidate > selected { 0u8 }
-        else if same_owner { 1u8 }
-        else { 2u8 },
-))]
-pub(super) fn candidate_relation_code(selected: u8, candidate: u8, same_owner: bool) -> u8 {
-    if candidate > selected {
-        0u8
-    } else if same_owner {
-        1u8
-    } else {
-        2u8
     }
 }
 

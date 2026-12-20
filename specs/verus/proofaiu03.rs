@@ -70,24 +70,6 @@ verus! {
         production_u03_decision::service_owner_decision_code(true, true, true)
     }
 
-    fn proof_equal_precedence_distinct_owners_conflict() -> (out: u8)
-        ensures out == 2,
-    {
-        production_u03_decision::candidate_relation_code(1, 1, false)
-    }
-
-    fn proof_equal_precedence_same_owner_corroborates() -> (out: u8)
-        ensures out == 1,
-    {
-        production_u03_decision::candidate_relation_code(1, 1, true)
-    }
-
-    fn proof_lower_precedence_candidate_stays_visible() -> (out: u8)
-        ensures out == 0,
-    {
-        production_u03_decision::candidate_relation_code(1, 3, false)
-    }
-
     fn proof_shared_assignment_requires_opt_in_gate() -> (allowed: bool)
         ensures allowed == false,
     {
