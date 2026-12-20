@@ -1,6 +1,7 @@
 use super::graph::{CanonicalGraph, SnapshotCoverage};
+use super::path::decision::{RouteEdge, RouteIdentity, RoutePath, RoutePublication, publish_route};
 use super::path::{Path, PathBound, PathError, PathSearch, UnresolvedStep};
-use crate::snapshot::s05::{ReferenceOutcome, ResolutionStatus};
+use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
 use std::fmt::{self, Write as FmtWrite};
 
@@ -59,6 +60,24 @@ impl<'a> HtmlPathSelection<'a> {
             SelectionOutcome::Explained { .. } => None,
         }
     }
+
+    pub fn from_search(
+        graph: &'a CanonicalGraph<'a>,
+        source: &'a ResourceKey,
+        target: &'a ResourceKey,
+        result: PathSearch<'a>,
+    ) -> Result<Self, PathError> {
+        let source = find_node(graph.nodes(), source).ok_or(PathError::SourceMissing)?;
+        let target = find_node(graph.nodes(), target).ok_or(PathError::TargetMissing)?;
+        Ok(Self {
+            graph,
+            outcome: SelectionOutcome::Explained {
+                source,
+                target,
+                result,
+            },
+        })
+    }
 }
 
 #[derive(Debug, Default)]
@@ -105,14 +124,7 @@ pub fn select_path<'a>(
             let source = source.ok_or(PathError::SourceMissing)?;
             let target = target.ok_or(PathError::TargetMissing)?;
             let result = graph.explain_paths(source, target, limits)?;
-            Ok(HtmlPathSelection {
-                graph,
-                outcome: SelectionOutcome::Explained {
-                    source,
-                    target,
-                    result,
-                },
-            })
+            HtmlPathSelection::from_search(graph, source, target, result)
         }
     }
 }
@@ -193,7 +205,7 @@ fn render_panel(
             result,
         } => {
             render_endpoint_summary(output, source, target)?;
-            render_result(output, result)?;
+            render_result(output, source, target, result)?;
         }
     }
     output
@@ -234,6 +246,8 @@ fn render_endpoint_summary(
 
 fn render_result(
     output: &mut impl FmtWrite,
+    source: &ResourceKey,
+    target: &ResourceKey,
     result: &PathSearch<'_>,
 ) -> Result<(), HtmlPathRenderError> {
     match result {
@@ -249,7 +263,7 @@ fn render_result(
             };
             writeln!(output, "<p class=\"path-status known-path\" data-coverage=\"{}\" data-completeness=\"{completeness}\">{} known path(s); coverage is {}.</p>", coverage_label(*coverage), paths.len(), coverage_label(*coverage))
                 .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-            render_paths(output, paths, "known-paths")?;
+            render_paths(output, source, target, true, paths, "known-paths")?;
             render_unresolved(output, unresolved)?;
         }
         PathSearch::NoKnownPath { coverage } => {
@@ -281,7 +295,7 @@ fn render_result(
         } => {
             writeln!(output, "<p class=\"path-status bounded-path\" data-coverage=\"{}\" data-bound=\"{}\">Path search stopped at the {} bound; results are not exhaustive and do not establish no path.</p>", coverage_label(*coverage), bound_label(*bound), bound_label(*bound))
                 .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-            render_paths(output, paths, "known-partial-paths")?;
+            render_paths(output, source, target, false, paths, "known-partial-paths")?;
             render_unresolved(output, unresolved)?;
         }
     }
@@ -290,6 +304,9 @@ fn render_result(
 
 fn render_paths(
     output: &mut impl FmtWrite,
+    source: &ResourceKey,
+    target: &ResourceKey,
+    complete: bool,
     paths: &[Path<'_>],
     class: &str,
 ) -> Result<(), HtmlPathRenderError> {
@@ -299,74 +316,157 @@ fn render_paths(
     writeln!(output, "<ol class=\"{class}\" aria-label=\"Known paths\">")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     for (path_index, path) in paths.iter().enumerate() {
-        render_path(output, path_index, path)?;
+        render_path(output, source, target, complete, path_index, path)?;
     }
     output
         .write_str("</ol>\n")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)
 }
 
+fn route_identity<'a>(key: &'a ResourceKey) -> RouteIdentity<'a> {
+    RouteIdentity {
+        account: key.account.as_str().as_bytes(),
+        region: key.region.as_str().as_bytes(),
+        service: key.kind.as_str().as_bytes(),
+        resource_id: key.id.as_str().as_bytes(),
+    }
+}
+
+fn endpoint_identity<'a>(endpoint: Endpoint<'a>) -> RouteIdentity<'a> {
+    RouteIdentity {
+        account: endpoint.account().as_bytes(),
+        region: endpoint.region().as_bytes(),
+        service: endpoint.kind().as_bytes(),
+        resource_id: endpoint.id().as_bytes(),
+    }
+}
+
+fn route_edge<'a>(edge: &'a ReferenceOutcome<'a>) -> RouteEdge<'a> {
+    let target = match edge.claimed_resolution() {
+        Resolution::Resolved(target) => endpoint_identity(*target),
+        _ => endpoint_identity(edge.from()),
+    };
+    RouteEdge {
+        source: endpoint_identity(edge.from()),
+        target,
+        relation: edge.relation(),
+        provenance: edge.provenance().as_str(),
+        evidence: edge.evidence_keys(),
+        verified: edge.resolution() == ResolutionStatus::VerifiedResolved,
+    }
+}
+
+fn route_path<'a>(path: &Path<'a>) -> RoutePath<'a> {
+    let mut nodes = Vec::with_capacity(path.nodes().len());
+    for node in path.nodes() {
+        nodes.push(route_identity(node));
+    }
+    let mut edges = Vec::with_capacity(path.edges().len());
+    for edge in path.edges() {
+        edges.push(route_edge(edge));
+    }
+    RoutePath { nodes, edges }
+}
+
 fn render_path(
     output: &mut impl FmtWrite,
+    source: &ResourceKey,
+    target: &ResourceKey,
+    complete: bool,
     path_index: usize,
     path: &Path<'_>,
 ) -> Result<(), HtmlPathRenderError> {
-    if path.nodes().len()
-        != path
-            .edges()
-            .len()
-            .checked_add(1)
-            .ok_or(HtmlPathRenderError::InvalidPath)?
-    {
-        return Err(HtmlPathRenderError::InvalidPath);
-    }
+    let route = route_path(path);
+    let publication = if complete {
+        RoutePublication::Complete {
+            source: route_identity(source),
+            target: route_identity(target),
+            route,
+        }
+    } else {
+        RoutePublication::Partial {
+            source: route_identity(source),
+            route,
+        }
+    };
+    let route = publish_route(publication).map_err(|_| HtmlPathRenderError::InvalidPath)?;
+    render_route(output, path_index, &route)
+}
+
+fn render_route(
+    output: &mut impl FmtWrite,
+    path_index: usize,
+    route: &RoutePath<'_>,
+) -> Result<(), HtmlPathRenderError> {
     writeln!(
         output,
         "<li class=\"path\" data-path-index=\"{path_index}\"><ol class=\"path-edges\" aria-label=\"Edges in this path\">"
     )
     .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-    for (edge, nodes) in path.edges().iter().zip(path.nodes().windows(2)) {
-        render_edge(output, nodes.first(), nodes.get(1), edge)?;
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "windows(2) guarantees that every nodes slice has exactly two elements"
+    )]
+    for (edge, nodes) in route.edges.iter().zip(route.nodes.windows(2)) {
+        render_route_edge(output, &nodes[0], &nodes[1], edge)?;
     }
     output
         .write_str("</ol></li>\n")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)
 }
 
-fn render_edge(
+fn render_route_edge(
     output: &mut impl FmtWrite,
-    source: Option<&&ResourceKey>,
-    target: Option<&&ResourceKey>,
-    edge: &ReferenceOutcome<'_>,
+    source: &RouteIdentity<'_>,
+    target: &RouteIdentity<'_>,
+    edge: &RouteEdge<'_>,
 ) -> Result<(), HtmlPathRenderError> {
-    let source = source.ok_or(HtmlPathRenderError::InvalidPath)?;
-    let target = target.ok_or(HtmlPathRenderError::InvalidPath)?;
-    if edge.resolution() != ResolutionStatus::VerifiedResolved {
-        return Err(HtmlPathRenderError::InvalidPath);
-    }
     output
         .write_str("<li class=\"path-edge\"><span class=\"path-from\">")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-    render_identity(output, source)?;
+    render_route_identity(output, source)?;
     output
         .write_str("</span>\n<span aria-hidden=\"true\"> → </span><span class=\"path-to\">")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-    render_identity(output, target)?;
+    render_route_identity(output, target)?;
     output
         .write_str("</span>\n<span class=\"path-relation\">Relation: ")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-    escaped(output, edge.relation())?;
+    escaped(output, edge.relation)?;
     output
         .write_str("</span>\n<span class=\"path-provenance\">Provenance: ")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-    escaped(output, edge.provenance().as_str())?;
+    escaped(output, edge.provenance)?;
     output
         .write_str("</span>\n<span class=\"path-evidence\">Evidence: ")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
-    render_evidence(output, edge.evidence_keys())?;
+    render_evidence(output, edge.evidence)?;
     output
         .write_str("</span></li>\n")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)
+}
+
+fn route_text(bytes: &[u8]) -> Result<&str, HtmlPathRenderError> {
+    std::str::from_utf8(bytes).map_err(|_| HtmlPathRenderError::InvalidPath)
+}
+
+fn render_route_identity(
+    output: &mut impl FmtWrite,
+    identity: &RouteIdentity<'_>,
+) -> Result<(), HtmlPathRenderError> {
+    escaped(output, route_text(identity.account)?)?;
+    output
+        .write_str(" / ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    escaped(output, route_text(identity.region)?)?;
+    output
+        .write_str(" / ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    escaped(output, route_text(identity.service)?)?;
+    output
+        .write_str(" / ")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    escaped(output, route_text(identity.resource_id)?)
 }
 
 fn render_evidence(

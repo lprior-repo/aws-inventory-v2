@@ -35,48 +35,55 @@ decision_item! {
 
 #[cfg(inventory_verus)]
 verus! {
-    pub closed spec fn visit_allowed(visits: usize, maximum: usize) -> bool {
-        visits < maximum
-    }
 
-    pub closed spec fn result_allowed(results: usize, maximum: usize) -> bool {
-        results < maximum
-    }
+pub closed spec fn visit_allowed(visits: usize, maximum: usize) -> bool {
+    visits < maximum
+}
 
-    pub closed spec fn edge_decision_spec(input: EdgeDecisionInput) -> EdgeDecision {
-        if input.cycle {
-            EdgeDecision::SkipCycle
-        } else if input.depth >= input.max_depth {
-            if input.has_outgoing || input.reaches_target {
-                EdgeDecision::DepthLimit
-            } else {
-                EdgeDecision::SkipDepth
-            }
-        } else if input.new_node && input.visited_nodes >= input.max_nodes {
-            EdgeDecision::NodeLimit
-        } else if input.reaches_target && input.results >= input.max_results {
-            EdgeDecision::ResultLimit
-        } else if input.reaches_target {
-            EdgeDecision::RecordPath
+pub closed spec fn result_allowed(results: usize, maximum: usize) -> bool {
+    results < maximum
+}
+
+pub closed spec fn edge_decision_spec(input: EdgeDecisionInput) -> EdgeDecision {
+    if input.cycle {
+        EdgeDecision::SkipCycle
+    } else if input.depth >= input.max_depth {
+        if input.has_outgoing || input.reaches_target {
+            EdgeDecision::DepthLimit
         } else {
-            EdgeDecision::Descend
+            EdgeDecision::SkipDepth
         }
+    } else if input.new_node && input.visited_nodes >= input.max_nodes {
+        EdgeDecision::NodeLimit
+    } else if input.reaches_target && input.results >= input.max_results {
+        EdgeDecision::ResultLimit
+    } else if input.reaches_target {
+        EdgeDecision::RecordPath
+    } else {
+        EdgeDecision::Descend
     }
+}
 
-    pub(super) fn path_edge_decision_examples() -> (answer: bool)
-        ensures answer == true,
-    {
-        let accepted_input = EdgeDecisionInput {
-            cycle: false, depth: 0, max_depth: 3, new_node: true,
-            visited_nodes: 1, max_nodes: 500, reaches_target: true,
-            has_outgoing: false, results: 0, max_results: 16,
-        };
-        let disconnected_input = EdgeDecisionInput {
-            reaches_target: false, ..accepted_input
-        };
-        let accepted = decide_resolved_edge(accepted_input);
-        let disconnected = decide_resolved_edge(disconnected_input);
-        proof! {
+pub(super) fn path_edge_decision_examples() -> (answer: bool)
+    ensures
+        answer == true,
+{
+    let accepted_input = EdgeDecisionInput {
+        cycle: false,
+        depth: 0,
+        max_depth: 3,
+        new_node: true,
+        visited_nodes: 1,
+        max_nodes: 500,
+        reaches_target: true,
+        has_outgoing: false,
+        results: 0,
+        max_results: 16,
+    };
+    let disconnected_input = EdgeDecisionInput { reaches_target: false, ..accepted_input };
+    let accepted = decide_resolved_edge(accepted_input);
+    let disconnected = decide_resolved_edge(disconnected_input);
+    proof! {
             assert(call_ensures(decide_resolved_edge, (accepted_input,), accepted));
             assert(call_ensures(decide_resolved_edge, (disconnected_input,), disconnected));
             assert(accepted == edge_decision_spec(accepted_input));
@@ -86,29 +93,44 @@ verus! {
             assert(accepted == EdgeDecision::RecordPath);
             assert(disconnected == EdgeDecision::Descend);
         }
-        true
-    }
+    true
+}
 
-    pub(super) fn path_edge_limit_examples() -> (answer: bool)
-        ensures answer == true,
-    {
-        let depth_input = EdgeDecisionInput {
-            cycle: false, depth: 3, max_depth: 3, new_node: true,
-            visited_nodes: 2, max_nodes: 500, reaches_target: true,
-            has_outgoing: false, results: 0, max_results: 16,
-        };
-        let nodes_input = EdgeDecisionInput {
-            depth: 0, new_node: true, visited_nodes: 500, reaches_target: false,
-            has_outgoing: true, ..depth_input
-        };
-        let results_input = EdgeDecisionInput {
-            depth: 0, new_node: false, visited_nodes: 1, results: 16,
-            ..depth_input
-        };
-        let depth = decide_resolved_edge(depth_input);
-        let nodes = decide_resolved_edge(nodes_input);
-        let results = decide_resolved_edge(results_input);
-        proof! {
+pub(super) fn path_edge_limit_examples() -> (answer: bool)
+    ensures
+        answer == true,
+{
+    let depth_input = EdgeDecisionInput {
+        cycle: false,
+        depth: 3,
+        max_depth: 3,
+        new_node: true,
+        visited_nodes: 2,
+        max_nodes: 500,
+        reaches_target: true,
+        has_outgoing: false,
+        results: 0,
+        max_results: 16,
+    };
+    let nodes_input = EdgeDecisionInput {
+        depth: 0,
+        new_node: true,
+        visited_nodes: 500,
+        reaches_target: false,
+        has_outgoing: true,
+        ..depth_input
+    };
+    let results_input = EdgeDecisionInput {
+        depth: 0,
+        new_node: false,
+        visited_nodes: 1,
+        results: 16,
+        ..depth_input
+    };
+    let depth = decide_resolved_edge(depth_input);
+    let nodes = decide_resolved_edge(nodes_input);
+    let results = decide_resolved_edge(results_input);
+    proof! {
             assert(call_ensures(decide_resolved_edge, (depth_input,), depth));
             assert(call_ensures(decide_resolved_edge, (nodes_input,), nodes));
             assert(call_ensures(decide_resolved_edge, (results_input,), results));
@@ -122,10 +144,10 @@ verus! {
             assert(nodes == EdgeDecision::NodeLimit);
             assert(results == EdgeDecision::ResultLimit);
         }
-        true
-    }
+    true
 }
 
+} // verus!
 decision_item! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     #[cfg_attr(flux, flux::refined_by(
@@ -190,14 +212,608 @@ pub(crate) fn decide_resolved_edge(input: EdgeDecisionInput) -> EdgeDecision {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(source_matches: bool, target_matches: bool, verified: bool) -> bool[source_matches && target_matches && verified]))]
-#[cfg_attr(inventory_verus, verus_spec(admitted => ensures admitted == (source_matches && target_matches && verified)))]
-pub(crate) fn route_step_admitted(
-    source_matches: bool,
-    target_matches: bool,
-    verified: bool,
+#[cfg_attr(inventory_verus, verus_spec(equal => ensures equal == (left@ == right@),))]
+fn route_bytes_equal(left: &[u8], right: &[u8]) -> bool {
+    left.len() == right.len() && route_bytes_equal_length(left, right)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(
+    equal => requires left.len() == right.len(), ensures equal == (left@ == right@),
+))]
+fn route_bytes_equal_length(left: &[u8], right: &[u8]) -> bool {
+    let mut index = 0usize;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            left.len() == right.len(),
+            index <= left.len(),
+            forall|i: int| 0 <= i < index ==> left@[i] == right@[i],
+        decreases left.len() - index,
+    ))]
+    while index < left.len() {
+        if left.get(index) != right.get(index) {
+            return false;
+        }
+        index = index.saturating_add(1);
+    }
+    #[cfg(inventory_verus)]
+    proof! { assert(left@ =~= right@); }
+    true
+}
+
+decision_item! {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(flux, flux::reflect)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) struct RouteIdentity<'a> {
+        pub(crate) account: &'a [u8],
+        pub(crate) region: &'a [u8],
+        pub(crate) service: &'a [u8],
+        pub(crate) resource_id: &'a [u8],
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(flux, flux::reflect)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) struct RouteEdge<'a> {
+        pub(crate) source: RouteIdentity<'a>,
+        pub(crate) target: RouteIdentity<'a>,
+        pub(crate) relation: &'a str,
+        pub(crate) provenance: &'a str,
+        pub(crate) evidence: &'a [&'a str],
+        pub(crate) verified: bool,
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(flux, flux::reflect)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub(crate) struct RoutePath<'a> {
+        pub(crate) nodes: Vec<RouteIdentity<'a>>,
+        pub(crate) edges: Vec<RouteEdge<'a>>,
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(flux, flux::reflect)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub(crate) enum RoutePublication<'a> {
+        Complete {
+            source: RouteIdentity<'a>,
+            target: RouteIdentity<'a>,
+            route: RoutePath<'a>,
+        },
+        Partial {
+            source: RouteIdentity<'a>,
+            route: RoutePath<'a>,
+        },
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(flux, flux::reflect)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum RoutePublicationError {
+        Shape,
+        SourceMismatch,
+        TargetMismatch,
+        EdgeMismatch,
+        UnverifiedEdge,
+    }
+}
+
+#[cfg(inventory_verus)]
+verus! {
+
+pub closed spec fn route_identity_equal_spec(left: RouteIdentity, right: RouteIdentity) -> bool {
+    left.account@ == right.account@ && left.region@ == right.region@ && left.service@
+        == right.service@ && left.resource_id@ == right.resource_id@
+}
+
+pub closed spec fn route_edge_valid_spec(
+    edge: RouteEdge,
+    source: RouteIdentity,
+    target: RouteIdentity,
 ) -> bool {
-    source_matches && target_matches && verified
+    edge.verified && route_identity_equal_spec(edge.source, source) && route_identity_equal_spec(
+        edge.target,
+        target,
+    )
+}
+
+pub closed spec fn route_valid_spec(route: RoutePath) -> bool {
+    route.nodes@.len() == route.edges@.len() + 1 && (forall|i: int|
+        0 <= i < route.edges@.len() ==> {
+            route.edges@[i].verified && route_identity_equal_spec(
+                route.edges@[i].source,
+                route.nodes@[i],
+            ) && route_identity_equal_spec(route.edges@[i].target, route.nodes@[i + 1])
+        })
+}
+
+pub closed spec fn publication_route(input: RoutePublication) -> RoutePath {
+    match input {
+        RoutePublication::Complete { route, .. } | RoutePublication::Partial { route, .. } => route,
+    }
+}
+
+pub closed spec fn publication_source_matches(
+    input: RoutePublication,
+    source: RouteIdentity,
+) -> bool {
+    match input {
+        RoutePublication::Complete { source: expected_source, .. }
+        | RoutePublication::Partial { source: expected_source, .. } => route_identity_equal_spec(
+            source,
+            expected_source,
+        ),
+    }
+}
+
+pub closed spec fn publication_target_matches(
+    input: RoutePublication,
+    target: Option<RouteIdentity>,
+) -> bool {
+    match input {
+        RoutePublication::Complete { target: expected_target, .. } => match target {
+            Some(actual_target) => route_identity_equal_spec(actual_target, expected_target),
+            None => false,
+        },
+        RoutePublication::Partial { .. } => match target {
+            Some(_) => false,
+            None => true,
+        },
+    }
+}
+
+pub closed spec fn publication_endpoint_matches(
+    route: RoutePath,
+    target: Option<RouteIdentity>,
+) -> bool {
+    match target {
+        Some(actual_target) => route_identity_equal_spec(
+            route.nodes@[route.nodes@.len() - 1],
+            actual_target,
+        ),
+        None => true,
+    }
+}
+
+pub closed spec fn publication_spec(input: RoutePublication) -> bool {
+    match input {
+        RoutePublication::Complete { source, target, route } => {
+            route_valid_spec(route) && route.nodes@.len() > 0 && route_identity_equal_spec(
+                route.nodes@[0],
+                source,
+            ) && route_identity_equal_spec(route.nodes@[route.nodes@.len() - 1], target)
+        },
+        RoutePublication::Partial { source, route } => {
+            route_valid_spec(route) && route.nodes@.len() > 0 && route_identity_equal_spec(
+                route.nodes@[0],
+                source,
+            )
+        },
+    }
+}
+
+pub(crate) proof fn publication_route_nodes_iff(input: RoutePublication)
+    ensures
+        publication_route(input).nodes@ == match input {
+            RoutePublication::Complete { route, .. }
+            | RoutePublication::Partial { route, .. } => route.nodes@,
+        },
+{
+    assert(publication_route(input).nodes@ == match input {
+        RoutePublication::Complete { route, .. }
+        | RoutePublication::Partial { route, .. } => route.nodes@,
+    }) by {
+        reveal(publication_route);
+    }
+}
+
+pub(crate) proof fn publication_route_edges_iff(input: RoutePublication)
+    ensures
+        publication_route(input).edges@ == match input {
+            RoutePublication::Complete { route, .. }
+            | RoutePublication::Partial { route, .. } => route.edges@,
+        },
+{
+    assert(publication_route(input).edges@ == match input {
+        RoutePublication::Complete { route, .. }
+        | RoutePublication::Partial { route, .. } => route.edges@,
+    }) by {
+        reveal(publication_route);
+    }
+}
+
+pub(crate) proof fn publication_spec_parts(
+    input: RoutePublication,
+    route: RoutePath,
+    source: RouteIdentity,
+    target: Option<RouteIdentity>,
+)
+    requires
+        publication_route(input).nodes@ == route.nodes@,
+        publication_route(input).edges@ == route.edges@,
+        publication_source_matches(input, source),
+        publication_target_matches(input, target),
+    ensures
+        publication_spec(input) == (route_valid_spec(route) && route.nodes@.len() > 0
+            && route_identity_equal_spec(route.nodes@[0], source) && publication_endpoint_matches(
+            route,
+            target,
+        )),
+{
+    reveal(publication_spec);
+    reveal(publication_route);
+    reveal(route_valid_spec);
+    reveal(route_identity_equal_spec);
+    reveal(publication_source_matches);
+    reveal(publication_target_matches);
+    reveal(publication_endpoint_matches);
+    match input {
+        RoutePublication::Complete {
+            source: expected_source,
+            target: expected_target,
+            route: input_route,
+        } => {
+            assert(input_route.nodes@ == route.nodes@);
+            assert(input_route.edges@ == route.edges@);
+            assert(route_identity_equal_spec(source, expected_source));
+            match target {
+                Some(actual_target) => {
+                    assert(route_identity_equal_spec(actual_target, expected_target));
+                },
+                None => assert(false),
+            }
+        },
+        RoutePublication::Partial { source: expected_source, route: input_route } => {
+            assert(input_route.nodes@ == route.nodes@);
+            assert(input_route.edges@ == route.edges@);
+            assert(route_identity_equal_spec(source, expected_source));
+            match target {
+                Some(_) => assert(false),
+                None => {},
+            }
+        },
+    }
+}
+
+pub(crate) proof fn route_identity_equal_spec_iff(left: RouteIdentity, right: RouteIdentity)
+    ensures
+        route_identity_equal_spec(left, right) == (left.account@ == right.account@ && left.region@
+            == right.region@ && left.service@ == right.service@ && left.resource_id@
+            == right.resource_id@),
+{
+    assert(route_identity_equal_spec(left, right) == (left.account@ == right.account@
+        && left.region@ == right.region@ && left.service@ == right.service@ && left.resource_id@
+        == right.resource_id@)) by {
+        reveal(route_identity_equal_spec);
+    }
+}
+
+pub(crate) proof fn route_valid_spec_iff(route: RoutePath)
+    ensures
+        route_valid_spec(route) == (route.nodes@.len() == route.edges@.len() + 1 && (forall|i: int|
+            0 <= i < route.edges@.len() ==> {
+                route.edges@[i].verified && route_identity_equal_spec(
+                    route.edges@[i].source,
+                    route.nodes@[i],
+                ) && route_identity_equal_spec(route.edges@[i].target, route.nodes@[i + 1])
+            })),
+{
+    assert(route_valid_spec(route) == (route.nodes@.len() == route.edges@.len() + 1 && (forall|
+        i: int,
+    |
+        0 <= i < route.edges@.len() ==> {
+            route.edges@[i].verified && route_identity_equal_spec(
+                route.edges@[i].source,
+                route.nodes@[i],
+            ) && route_identity_equal_spec(route.edges@[i].target, route.nodes@[i + 1])
+        }))) by {
+        reveal(route_valid_spec);
+    }
+}
+
+pub(crate) proof fn route_valid_spec_edge(route: RoutePath, index: int)
+    requires
+        0 <= index < route.edges@.len(),
+    ensures
+        route_valid_spec(route) ==> {
+            route.edges@[index].verified && route_identity_equal_spec(
+                route.edges@[index].source,
+                route.nodes@[index],
+            ) && route_identity_equal_spec(route.edges@[index].target, route.nodes@[index + 1])
+        },
+{
+    assert(route_valid_spec(route) ==> {
+        route.edges@[index].verified && route_identity_equal_spec(
+            route.edges@[index].source,
+            route.nodes@[index],
+        ) && route_identity_equal_spec(route.edges@[index].target, route.nodes@[index + 1])
+    }) by {
+        reveal(route_valid_spec);
+    }
+}
+
+pub(crate) proof fn publication_spec_iff(input: RoutePublication)
+    ensures
+        publication_spec(input) == match input {
+            RoutePublication::Complete { source, target, route } => {
+                route_valid_spec(route) && route.nodes@.len() > 0 && route_identity_equal_spec(
+                    route.nodes@[0],
+                    source,
+                ) && route_identity_equal_spec(route.nodes@[route.nodes@.len() - 1], target)
+            },
+            RoutePublication::Partial { source, route } => {
+                route_valid_spec(route) && route.nodes@.len() > 0 && route_identity_equal_spec(
+                    route.nodes@[0],
+                    source,
+                )
+            },
+        },
+{
+    assert(publication_spec(input) == match input {
+        RoutePublication::Complete { source, target, route } => {
+            route_valid_spec(route) && route.nodes@.len() > 0 && route_identity_equal_spec(
+                route.nodes@[0],
+                source,
+            ) && route_identity_equal_spec(route.nodes@[route.nodes@.len() - 1], target)
+        },
+        RoutePublication::Partial { source, route } => {
+            route_valid_spec(route) && route.nodes@.len() > 0 && route_identity_equal_spec(
+                route.nodes@[0],
+                source,
+            )
+        },
+    }) by {
+        reveal(publication_spec);
+    }
+}
+
+} // verus!
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(equal => ensures
+    equal == route_identity_equal_spec(left, right),
+))]
+#[cfg_attr(flux, flux::sig(fn(left: RouteIdentity, right: RouteIdentity) -> bool))]
+pub(crate) fn route_identity_equal(left: RouteIdentity, right: RouteIdentity) -> bool {
+    route_bytes_equal(left.account, right.account)
+        && route_bytes_equal(left.region, right.region)
+        && route_bytes_equal(left.service, right.service)
+        && route_bytes_equal(left.resource_id, right.resource_id)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_ok() == route_edge_valid_spec(edge, source, target),
+))]
+#[cfg_attr(flux, flux::sig(fn(edge: RouteEdge, source: RouteIdentity, target: RouteIdentity) -> Result<(), RoutePublicationError>))]
+pub(crate) fn validate_route_edge(
+    edge: RouteEdge,
+    source: RouteIdentity,
+    target: RouteIdentity,
+) -> Result<(), RoutePublicationError> {
+    if !edge.verified {
+        return Err(RoutePublicationError::UnverifiedEdge);
+    }
+    if !route_identity_equal(edge.source, source) || !route_identity_equal(edge.target, target) {
+        return Err(RoutePublicationError::EdgeMismatch);
+    }
+    Ok(())
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_ok() == publication_spec(input),
+    result.is_ok() ==> result->Ok_0.nodes@ == publication_route(input).nodes@,
+    result.is_ok() ==> result->Ok_0.edges@ == publication_route(input).edges@,
+))]
+#[cfg_attr(flux, flux::sig(fn(input: RoutePublication) -> Result<RoutePath, RoutePublicationError>))]
+pub(crate) fn publish_route(input: RoutePublication) -> Result<RoutePath, RoutePublicationError> {
+    #[cfg(inventory_verus)]
+    proof_decl! { let ghost input_spec = input; }
+    #[cfg(inventory_verus)]
+    proof! { assert(input_spec == input); }
+    let (route, source, target) = match input {
+        RoutePublication::Complete {
+            source,
+            target,
+            route,
+        } => (route, source, Some(target)),
+        RoutePublication::Partial { source, route } => (route, source, None),
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(publication_route);
+        reveal(route_identity_equal_spec);
+        reveal(publication_source_matches);
+        reveal(publication_target_matches);
+        match input_spec {
+            RoutePublication::Complete { source: expected_source, target: expected_target, route: expected_route } => {
+                assert(expected_route.nodes@ == route.nodes@);
+                assert(expected_route.edges@ == route.edges@);
+                assert(route_identity_equal_spec(source, expected_source));
+                match target {
+                    Some(actual_target) => {
+                        assert(route_identity_equal_spec(actual_target, expected_target));
+                    }
+                    None => assert(false),
+                }
+            }
+            RoutePublication::Partial { source: expected_source, route: expected_route } => {
+                assert(expected_route.nodes@ == route.nodes@);
+                assert(expected_route.edges@ == route.edges@);
+                assert(route_identity_equal_spec(source, expected_source));
+                match target {
+                    Some(_) => assert(false),
+                    None => {}
+                }
+            }
+        }
+        publication_spec_parts(input_spec, route, source, target);
+    }
+    let edge_count = match route.edges.len().checked_add(1) {
+        Some(count) => count,
+        None => {
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(route.edges.len().checked_add(1).is_none());
+                reveal(route_valid_spec);
+                assert(!publication_spec(input_spec));
+            }
+            return Err(RoutePublicationError::Shape);
+        }
+    };
+    if route.nodes.len() != edge_count {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert((edge_count as int) == route.edges@.len() + 1);
+            reveal(route_valid_spec);
+            assert(!publication_spec(input_spec));
+        }
+        return Err(RoutePublicationError::Shape);
+    }
+    if route.nodes.is_empty() {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(route.nodes@.len() == 0);
+            assert(!publication_spec(input_spec));
+        }
+        return Err(RoutePublicationError::Shape);
+    }
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "The preceding is_empty check proves index 0 is in bounds"
+    )]
+    let source_valid = route_identity_equal(route.nodes[0], source);
+    if !source_valid {
+        #[cfg(inventory_verus)]
+        proof! {
+            assert(route.nodes@.len() > 0);
+            assert(call_ensures(route_identity_equal, (route.nodes@[0 as int], source), source_valid));
+            assert(!publication_spec(input_spec));
+        }
+        return Err(RoutePublicationError::SourceMismatch);
+    }
+    if let Some(actual_target) = target {
+        #[allow(
+            clippy::indexing_slicing,
+            clippy::arithmetic_side_effects,
+            reason = "The preceding shape and is_empty checks prove a nonempty route and a valid last index"
+        )]
+        let target_valid = route_identity_equal(route.nodes[route.nodes.len() - 1], actual_target);
+        if !target_valid {
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(route.nodes@.len() > 0);
+                assert(call_ensures(
+                    route_identity_equal,
+                    (route.nodes@[route.nodes@.len() - 1], actual_target),
+                    target_valid,
+                ));
+                assert(!publication_spec(input_spec));
+            }
+            return Err(RoutePublicationError::TargetMismatch);
+        }
+    }
+    let mut index = 0usize;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            index <= route.edges.len(),
+            input_spec == input,
+            publication_route(input_spec).nodes@ == route.nodes@,
+            publication_route(input_spec).edges@ == route.edges@,
+            publication_source_matches(input_spec, source),
+            publication_target_matches(input_spec, target),
+            route.nodes.len() == route.edges.len() + 1,
+            forall|i: int| #![trigger route.edges@[i]] 0 <= i < index ==> {
+                route.edges@[i].verified
+                    && route_identity_equal_spec(route.edges@[i].source, route.nodes@[i])
+                    && route_identity_equal_spec(route.edges@[i].target, route.nodes@[i + 1])
+            },
+        decreases route.edges.len() - index,
+    ))]
+    while index < route.edges.len() {
+        #[allow(
+            clippy::indexing_slicing,
+            clippy::arithmetic_side_effects,
+            reason = "The loop condition and Verus invariant prove all edge/node indices and index + 1 are in bounds"
+        )]
+        let validation = validate_route_edge(
+            route.edges[index],
+            route.nodes[index],
+            route.nodes[index + 1],
+        );
+        match validation {
+            Ok(()) => {}
+            Err(error) => {
+                #[cfg(inventory_verus)]
+                proof! {
+                    assert(input_spec == input);
+                    publication_spec_parts(input_spec, route, source, target);
+                    assert(call_ensures(
+                        validate_route_edge,
+                        (route.edges@[index as int], route.nodes@[index as int], route.nodes@[index as int + 1]),
+                        validation,
+                    ));
+                    assert(0 <= index as int);
+                    assert((index as int) < route.edges@.len());
+                    route_valid_spec_edge(route, index as int);
+                    reveal(route_edge_valid_spec);
+                    assert(!validation.is_ok());
+                    assert(!publication_spec(input_spec)) by {
+                        if publication_spec(input_spec) {
+                            assert(route_valid_spec(route));
+                            assert(route.edges@[index as int].verified);
+                            assert(route_identity_equal_spec(
+                                route.edges@[index as int].source,
+                                route.nodes@[index as int],
+                            ));
+                            assert(route_identity_equal_spec(
+                                route.edges@[index as int].target,
+                                route.nodes@[index as int + 1],
+                            ));
+                            assert(route_edge_valid_spec(
+                                route.edges@[index as int],
+                                route.nodes@[index as int],
+                                route.nodes@[index as int + 1],
+                            ));
+                            assert(validation.is_ok());
+                        }
+                    }
+                }
+                return Err(error);
+            }
+        }
+        index = index.saturating_add(1);
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal(route_valid_spec);
+        reveal(route_identity_equal_spec);
+        assert(index == route.edges@.len());
+        assert(route.nodes@.len() == route.edges@.len() + 1);
+        assert(route.nodes@.len() > 0);
+        assert(route_identity_equal_spec(route.nodes@[0], source));
+        match target {
+            Some(actual_target) => {
+                assert(route_identity_equal_spec(route.nodes@[route.nodes@.len() - 1], actual_target));
+            }
+            None => {}
+        }
+        assert forall|i: int| #![trigger route.edges@[i]]
+            0 <= i < route.edges@.len() implies {
+                route.edges@[i].verified
+                    && route_identity_equal_spec(route.edges@[i].source, route.nodes@[i])
+                    && route_identity_equal_spec(route.edges@[i].target, route.nodes@[i + 1])
+            } by {
+                assert(0 <= i < index);
+                assert(route.edges@[i].verified);
+                assert(route_identity_equal_spec(route.edges@[i].source, route.nodes@[i]));
+                assert(route_identity_equal_spec(route.edges@[i].target, route.nodes@[i + 1]));
+            };
+        assert(route_valid_spec(route));
+        assert(publication_spec(input_spec));
+    }
+    Ok(route)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -310,30 +926,6 @@ pub(crate) fn limit_admitted(actual: usize, maximum: usize) -> bool {
 #[cfg(kani)]
 mod proofs {
     use super::*;
-
-    #[kani::proof]
-    fn route_edges_require_exact_continuity_and_verified_resolution() {
-        kani::cover!(
-            route_step_admitted(true, true, true),
-            "verified contiguous edge admitted"
-        );
-        kani::cover!(
-            !route_step_admitted(false, true, true),
-            "wrong source identity rejected"
-        );
-        kani::cover!(
-            !route_step_admitted(true, false, true),
-            "wrong target identity rejected"
-        );
-        kani::cover!(
-            !route_step_admitted(true, true, false),
-            "unverified edge rejected"
-        );
-        assert_eq!(route_step_admitted(true, true, true), true);
-        assert_eq!(route_step_admitted(false, true, true), false);
-        assert_eq!(route_step_admitted(true, false, true), false);
-        assert_eq!(route_step_admitted(true, true, false), false);
-    }
 
     #[kani::proof]
     fn result_limits_preserve_cycle_and_depth_semantics() {

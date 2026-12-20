@@ -1,11 +1,11 @@
 #[path = "path/decision.rs"]
-mod decision;
+pub(crate) mod decision;
 
 use crate::maps::graph::{CanonicalGraph, SnapshotCoverage};
 use crate::snapshot::s05::{ReferenceOutcome, Resolution, ResolutionStatus};
 use decision::{
-    ClaimDecision, EdgeDecision, SearchDecision, classify_claim, classify_search,
-    decide_resolved_edge, visits_exhausted,
+    ClaimDecision, EdgeDecision, RouteEdge, RouteIdentity, SearchDecision, classify_claim,
+    classify_search, decide_resolved_edge, validate_route_edge, visits_exhausted,
 };
 use inventory_core::inventory::ResourceKey;
 
@@ -116,6 +116,13 @@ pub struct Path<'a> {
 }
 
 impl<'a> Path<'a> {
+    pub fn from_unverified_parts(
+        nodes: Vec<&'a ResourceKey>,
+        edges: Vec<&'a ReferenceOutcome<'a>>,
+    ) -> Self {
+        Self { nodes, edges }
+    }
+
     pub fn nodes(&self) -> &[&'a ResourceKey] {
         &self.nodes
     }
@@ -805,6 +812,17 @@ fn resource_order(left: &ResourceKey, right: &ResourceKey) -> std::cmp::Ordering
         ))
 }
 
+fn route_identity_from_parts<'a>(
+    identity: (&'a str, &'a str, &'a str, &'a str),
+) -> RouteIdentity<'a> {
+    RouteIdentity {
+        account: identity.0.as_bytes(),
+        region: identity.1.as_bytes(),
+        service: identity.2.as_bytes(),
+        resource_id: identity.3.as_bytes(),
+    }
+}
+
 fn route_step_matches(
     source: &ResourceKey,
     target: &ResourceKey,
@@ -813,13 +831,21 @@ fn route_step_matches(
     let Resolution::Resolved(endpoint) = edge.claimed_resolution() else {
         return false;
     };
-    decision::route_step_admitted(
-        endpoint_identity(edge.from()) == resource_identity(source),
-        endpoint_identity(*endpoint) == resource_identity(target),
-        edge.resolution() == ResolutionStatus::VerifiedResolved,
+    let route_edge = RouteEdge {
+        source: route_identity_from_parts(endpoint_identity(edge.from())),
+        target: route_identity_from_parts(endpoint_identity(*endpoint)),
+        relation: edge.relation(),
+        provenance: edge.provenance().as_str(),
+        evidence: edge.evidence_keys(),
+        verified: edge.resolution() == ResolutionStatus::VerifiedResolved,
+    };
+    validate_route_edge(
+        route_edge,
+        route_identity_from_parts(resource_identity(source)),
+        route_identity_from_parts(resource_identity(target)),
     )
+    .is_ok()
 }
-
 fn endpoint_identity(endpoint: crate::snapshot::s05::Endpoint<'_>) -> (&str, &str, &str, &str) {
     (
         endpoint.account(),
