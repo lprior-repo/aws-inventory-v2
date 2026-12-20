@@ -118,10 +118,9 @@ pub(super) async fn scope_contexts(
 }
 
 /// Verifies durable child scope evidence without the retired
-/// child_scope_expectation(_runs) tables: the census, terminality and
-/// no-pending obligations stay, and a census mismatch rejects every
-/// same-count wrong-identity or omitted-child substitution because each
-/// scope's digest enters both XOR and byte-sum accumulators.
+/// child_scope_expectation(_runs) tables: the durable census, terminality and
+/// no-pending obligations remain. The census detects reported-versus-persisted
+/// child-set changes subject to the collision bounds of its digest accumulators.
 async fn child_scope_evidence_with_connection(
     connection: &mut PgConnection,
     sweep: &str,
@@ -130,14 +129,25 @@ async fn child_scope_evidence_with_connection(
     let actual = persisted_child_scopes(connection, sweep).await?;
     let outcomes = child_scope_outcomes(connection, sweep).await?;
     let pending = pending_child_scopes(connection, sweep).await?;
-    validate_child_scope_terminality(&actual, &outcomes, &pending)?;
     let census = child_scope_census_with_connection(connection, sweep).await?;
+    validate_child_scope_evidence_parts(&actual, &outcomes, &pending, census, reported_census)?;
+    Ok(actual)
+}
+
+fn validate_child_scope_evidence_parts(
+    actual: &BTreeSet<inventory_core::inventory::ScopeKey>,
+    outcomes: &BTreeMap<inventory_core::inventory::ScopeKey, String>,
+    pending: &BTreeSet<inventory_core::inventory::ScopeKey>,
+    census: (u64, [u8; 32], [u8; 32]),
+    reported_census: (u64, [u8; 32], [u8; 32]),
+) -> Result<(), HarnessError> {
+    validate_child_scope_terminality(actual, outcomes, pending)?;
     if census != reported_census {
         return Err(HarnessError::invalid(
             "independent durable child scope census differs from reported work census",
         ));
     }
-    Ok(actual)
+    Ok(())
 }
 
 async fn persisted_child_scopes(
@@ -225,18 +235,6 @@ pub(super) fn validate_child_scope_terminality(
         ));
     }
     Ok(())
-}
-
-pub(super) fn compare_child_scope_sets(
-    expected: &BTreeSet<inventory_core::inventory::ScopeKey>,
-    actual: &BTreeSet<inventory_core::inventory::ScopeKey>,
-) -> Result<(), HarnessError> {
-    if expected == actual {
-        return Ok(());
-    }
-    Err(HarnessError::invalid(
-        "durable child scopes differ from independently recorded expected child scopes",
-    ))
 }
 
 async fn child_scope_census_with_connection(

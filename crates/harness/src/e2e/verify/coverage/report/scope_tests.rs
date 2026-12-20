@@ -2,6 +2,26 @@ use crate::e2e::verify::coverage_status::{Evidence, Probe, ScopeObligations, Sta
 use inventory_core::inventory::{AccountId, OperationId, Region, ScopeKey, ServiceId};
 use std::collections::{BTreeMap, BTreeSet};
 
+fn census(
+    scopes: &BTreeSet<ScopeKey>,
+) -> Result<(u64, [u8; 32], [u8; 32]), inventory_sweep::SweepError> {
+    let mut census = inventory_sweep::ChildScopeCensus::default();
+    for scope in scopes {
+        census.record_scope(scope)?;
+    }
+    Ok((census.count, census.xor, census.sum))
+}
+
+fn validate_gate(
+    actual: &BTreeSet<ScopeKey>,
+    outcomes: &BTreeMap<ScopeKey, String>,
+    pending: &BTreeSet<ScopeKey>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let census = census(actual)?;
+    super::validate_child_scope_evidence_parts(actual, outcomes, pending, census, census)?;
+    Ok(())
+}
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn scope(account: &str, region: &str) -> Result<ScopeKey, Box<dyn std::error::Error>> {
@@ -106,15 +126,45 @@ fn given_same_count_missing_zero_result_child_and_cross_account_region_replaceme
     let replacement = child_scope("123456789013", "us-east-2", "vpc-replacement")?;
     let expected = BTreeSet::from([first.clone(), missing_zero_result]);
     let actual = BTreeSet::from([first, replacement]);
-    assert!(super::compare_child_scope_sets(&expected, &actual).is_err());
+    let outcomes = actual
+        .iter()
+        .cloned()
+        .map(|scope| (scope, "complete".to_owned()))
+        .collect();
+    let reported = census(&expected)?;
+    assert!(
+        super::validate_child_scope_evidence_parts(
+            &actual,
+            &outcomes,
+            &BTreeSet::new(),
+            census(&actual)?,
+            reported,
+        )
+        .is_err()
+    );
     Ok(())
 }
 
 #[test]
-fn given_no_expected_children_when_a_child_scope_is_persisted_then_durable_consumer_rejects_it()
+fn given_no_reported_child_scope_when_child_is_persisted_then_production_gate_rejects_it()
 -> TestResult {
     let actual = BTreeSet::from([child_scope("123456789012", "us-east-1", "vpc-unexpected")?]);
-    assert!(super::compare_child_scope_sets(&BTreeSet::new(), &actual).is_err());
+    let outcomes = actual
+        .iter()
+        .cloned()
+        .map(|scope| (scope, "complete".to_owned()))
+        .collect();
+    let no_children = census(&BTreeSet::new())?;
+    assert!(
+        super::validate_child_scope_evidence_parts(
+            &actual,
+            &outcomes,
+            &BTreeSet::new(),
+            census(&actual)?,
+            no_children,
+        )
+        .is_err()
+    );
     Ok(())
 }
 
@@ -142,28 +192,31 @@ fn given_unsupported_unobserved_inaccessible_and_failed_scopes_keep_their_status
 }
 
 #[test]
-fn given_expected_and_actual_durable_child_scopes_match_then_consumer_accepts_exact_keys()
--> TestResult {
+fn given_reported_and_persisted_child_scope_census_match_then_production_gate_accepts() -> TestResult
+{
     let child = child_scope("123456789012", "us-east-1", "vpc-zero-result")?;
-    assert!(super::compare_child_scope_sets(
-        &BTreeSet::from([child.clone()]),
-        &BTreeSet::from([child]),
-    ).is_ok());
+    let actual = BTreeSet::from([child.clone()]);
+    let outcomes = BTreeMap::from([(child, "complete".to_owned())]);
+    assert!(
+        super::validate_child_scope_evidence_parts(
+            &actual,
+            &outcomes,
+            &BTreeSet::new(),
+            census(&actual)?,
+            census(&actual)?,
+        )
+        .is_ok()
+    );
     Ok(())
 }
 #[test]
 fn given_expected_child_scope_must_have_complete_terminal_outcome_and_no_pending_work() -> TestResult
 {
     let child = child_scope("123456789012", "us-east-1", "vpc-terminal")?;
-    let expected = BTreeSet::from([child.clone()]);
+    let actual = BTreeSet::from([child.clone()]);
     let complete = BTreeMap::from([(child.clone(), "complete".to_owned())]);
-    assert!(
-        super::validate_child_scope_terminality(&expected, &complete, &BTreeSet::new(),).is_ok()
-    );
-    assert!(
-        super::validate_child_scope_terminality(&expected, &BTreeMap::new(), &BTreeSet::new(),)
-            .is_err()
-    );
+    assert!(validate_gate(&actual, &complete, &BTreeSet::new()).is_ok());
+    assert!(validate_gate(&actual, &BTreeMap::new(), &BTreeSet::new()).is_err());
     for outcome in [
         "partial",
         "failed",
@@ -172,15 +225,9 @@ fn given_expected_child_scope_must_have_complete_terminal_outcome_and_no_pending
         "unobserved",
     ] {
         let outcomes = BTreeMap::from([(child.clone(), outcome.to_owned())]);
-        assert!(
-            super::validate_child_scope_terminality(&expected, &outcomes, &BTreeSet::new(),)
-                .is_err()
-        );
+        assert!(validate_gate(&actual, &outcomes, &BTreeSet::new()).is_err());
     }
-    assert!(
-        super::validate_child_scope_terminality(&expected, &complete, &BTreeSet::from([child]),)
-            .is_err()
-    );
+    assert!(validate_gate(&actual, &complete, &actual).is_err());
     Ok(())
 }
 
@@ -190,16 +237,10 @@ fn given_unexpected_child_terminal_failure_then_terminality_check_rejects_it() -
     let unexpected = child_scope("123456789012", "us-east-1", "vpc-unexpected")?;
     let outcomes = BTreeMap::from([
         (expected.clone(), "complete".to_owned()),
-        (unexpected, "failed".to_owned()),
+        (unexpected.clone(), "failed".to_owned()),
     ]);
-    assert!(
-        super::validate_child_scope_terminality(
-            &BTreeSet::from([expected]),
-            &outcomes,
-            &BTreeSet::new(),
-        )
-        .is_err()
-    );
+    let actual = BTreeSet::from([expected, unexpected]);
+    assert!(validate_gate(&actual, &outcomes, &BTreeSet::new()).is_err());
     Ok(())
 }
 
