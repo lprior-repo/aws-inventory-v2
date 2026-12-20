@@ -459,7 +459,6 @@ fn absent_period_and_partial_sources_remain_incomplete_not_zero() -> Result<(), 
 
 #[test]
 fn zero_row_eur_scope_against_usd_scope_is_incomparable() -> Result<(), Box<dyn Error>> {
-    let dimensions = dimensions()?;
     let line = [cur_line(ACCOUNT, "100")?];
     let empty_eur = reconcile_empty(
         &line,
@@ -469,10 +468,10 @@ fn zero_row_eur_scope_against_usd_scope_is_incomparable() -> Result<(), Box<dyn 
         SourceCoverage::Complete,
         policy(10, 0)?,
     )?;
-    assert_eq!(
-        empty_eur,
-        Reconciliation::Incomparable(IncomparableReason::CurrencyMismatch),
-    );
+    let expected = Reconciliation::Incomparable(IncomparableReason::CurrencyMismatch);
+    if empty_eur != expected {
+        return Err(format!("expected {expected:?}, got {empty_eur:?}").into());
+    }
     Ok(())
 }
 
