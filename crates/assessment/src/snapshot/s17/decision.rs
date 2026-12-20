@@ -1,237 +1,152 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
+use inventory_core::inventory::{TagCoverage, TagSource};
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TagProvenance {
-    Listing,
-    Dedicated,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EvidenceCoverage {
-    Complete,
-    Partial,
-    Failed,
-    Unobserved,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 pub(crate) struct ProvenancedObservation<T> {
-    pub(crate) observation: T,
-    pub(crate) provenance: TagProvenance,
-    pub(crate) coverage: EvidenceCoverage,
+    pub observation: T,
+    pub source: TagSource,
+    pub coverage: TagCoverage,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TagReconciliation<T> {
-    Published(T),
-    Preserved(T),
-    Denied(T),
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Source {
-    Listing,
-    Dedicated,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-pub(crate) fn provenance(source: Source) -> TagProvenance {
-    match source {
-        Source::Listing => TagProvenance::Listing,
-        Source::Dedicated => TagProvenance::Dedicated,
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(code: int))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EvidenceSelection {
-    #[cfg_attr(flux, flux::variant(EvidenceSelection[0]))]
     Listing,
-    #[cfg_attr(flux, flux::variant(EvidenceSelection[1]))]
     Dedicated,
-    #[cfg_attr(flux, flux::variant(EvidenceSelection[2]))]
     RejectListingSource,
-    #[cfg_attr(flux, flux::variant(EvidenceSelection[3]))]
     RejectDedicatedSource,
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(
-    listing_inline: bool,
-    dedicated_present: bool,
-    dedicated_source: bool,
-    same_sweep: bool,
-    listing_observed_at_ms: i64,
-    dedicated_observed_at_ms: i64,
-) -> EvidenceSelection[
-    if !listing_inline { 2 }
-    else if !dedicated_present { 0 }
-    else if !dedicated_source { 3 }
-    else if listing_inline && dedicated_present && dedicated_source
-        && (same_sweep || dedicated_observed_at_ms > listing_observed_at_ms) { 1 }
-    else { 0 }
-]))]
-#[cfg_attr(inventory_verus, verus_spec(selection => ensures
-    (selection == EvidenceSelection::Listing)
-        == (listing_inline
-            && (!dedicated_present
-                || (dedicated_source
-                    && !same_sweep
-                    && dedicated_observed_at_ms <= listing_observed_at_ms))),
-    (selection == EvidenceSelection::Dedicated)
-        == (listing_inline
-            && dedicated_present
-            && dedicated_source
-            && (same_sweep || dedicated_observed_at_ms > listing_observed_at_ms)),
-    (selection == EvidenceSelection::RejectListingSource) == !listing_inline,
-    (selection == EvidenceSelection::RejectDedicatedSource)
-        == (listing_inline && dedicated_present && !dedicated_source),
-))]
-pub(crate) fn select_evidence_in_sweep(
-    listing_inline: bool,
-    dedicated_present: bool,
-    dedicated_source: bool,
-    same_sweep: bool,
-    listing_observed_at_ms: i64,
-    dedicated_observed_at_ms: i64,
-) -> EvidenceSelection {
-    if !listing_inline {
-        EvidenceSelection::RejectListingSource
-    } else if !dedicated_present {
-        EvidenceSelection::Listing
-    } else if !dedicated_source {
-        EvidenceSelection::RejectDedicatedSource
-    } else if dedicated_supersedes_in_sweep(
-        listing_inline,
-        dedicated_present,
-        dedicated_source,
-        same_sweep,
-        listing_observed_at_ms,
-        dedicated_observed_at_ms,
-    ) {
-        EvidenceSelection::Dedicated
-    } else {
-        EvidenceSelection::Listing
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(supersedes => ensures
-    supersedes == (
-        listing_inline && dedicated_present && dedicated_source
-            && (same_sweep
-                || (dedicated_observed_at_ms as int) > (listing_observed_at_ms as int))
-    ),
-))]
-#[cfg_attr(flux, flux::sig(fn(
-    listing_inline: bool,
-    dedicated_present: bool,
-    dedicated_source: bool,
-    same_sweep: bool,
-    listing_observed_at_ms: i64,
-    dedicated_observed_at_ms: i64,
-) -> bool[
-    listing_inline && dedicated_present && dedicated_source
-        && (same_sweep || dedicated_observed_at_ms > listing_observed_at_ms)
-]))]
-pub(crate) fn dedicated_supersedes_in_sweep(
-    listing_inline: bool,
-    dedicated_present: bool,
-    dedicated_source: bool,
-    same_sweep: bool,
-    listing_observed_at_ms: i64,
-    dedicated_observed_at_ms: i64,
-) -> bool {
-    listing_inline
-        && dedicated_present
-        && dedicated_source
-        && (same_sweep || dedicated_observed_at_ms > listing_observed_at_ms)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EvidenceDecision {
     Publish,
-    Preserve,
     Deny,
+    Preserve,
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TagReconciliation<T> {
+    Published(T),
+    Denied(T),
+    Preserved(T),
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (result == EvidenceDecision::Publish) == (coverage == EvidenceCoverage::Complete),
-    (result == EvidenceDecision::Preserve) == (coverage == EvidenceCoverage::Partial),
-    (result == EvidenceDecision::Deny)
-        == (coverage == EvidenceCoverage::Failed || coverage == EvidenceCoverage::Unobserved),
+    result == (listing_source == TagSource::Inline
+        && dedicated_source == TagSource::Dedicated
+        && (same_sweep || dedicated_observed_at_ms > listing_observed_at_ms))
 ))]
-pub(crate) fn evidence_decision(coverage: EvidenceCoverage) -> EvidenceDecision {
-    match coverage {
-        EvidenceCoverage::Complete => EvidenceDecision::Publish,
-        EvidenceCoverage::Partial => EvidenceDecision::Preserve,
-        EvidenceCoverage::Failed | EvidenceCoverage::Unobserved => EvidenceDecision::Deny,
+pub(crate) fn dedicated_supersedes_in_sweep(
+    listing_source: TagSource,
+    dedicated_source: TagSource,
+    same_sweep: bool,
+    listing_observed_at_ms: i64,
+    dedicated_observed_at_ms: i64,
+) -> bool {
+    listing_source == TagSource::Inline
+        && dedicated_source == TagSource::Dedicated
+        && (same_sweep || dedicated_observed_at_ms > listing_observed_at_ms)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    (listing_source != TagSource::Inline) ==> result == EvidenceSelection::RejectListingSource,
+    (listing_source == TagSource::Inline && dedicated_source == None) ==>
+        result == EvidenceSelection::Listing,
+    (listing_source == TagSource::Inline && dedicated_source == Some(TagSource::Inline)) ==>
+        result == EvidenceSelection::RejectDedicatedSource,
+    (listing_source == TagSource::Inline && dedicated_source == Some(TagSource::Dedicated)
+        && (same_sweep || dedicated_observed_at_ms > listing_observed_at_ms)) ==>
+        result == EvidenceSelection::Dedicated,
+    (listing_source == TagSource::Inline && dedicated_source == Some(TagSource::Dedicated)
+        && !(same_sweep || dedicated_observed_at_ms > listing_observed_at_ms)) ==>
+        result == EvidenceSelection::Listing,
+))]
+pub(crate) fn select_evidence_in_sweep(
+    listing_source: TagSource,
+    dedicated_source: Option<TagSource>,
+    same_sweep: bool,
+    listing_observed_at_ms: i64,
+    dedicated_observed_at_ms: i64,
+) -> EvidenceSelection {
+    if listing_source != TagSource::Inline {
+        return EvidenceSelection::RejectListingSource;
+    }
+    match dedicated_source {
+        None => EvidenceSelection::Listing,
+        Some(TagSource::Dedicated) => {
+            if dedicated_supersedes_in_sweep(
+                listing_source,
+                TagSource::Dedicated,
+                same_sweep,
+                listing_observed_at_ms,
+                dedicated_observed_at_ms,
+            ) {
+                EvidenceSelection::Dedicated
+            } else {
+                EvidenceSelection::Listing
+            }
+        }
+        Some(_) => EvidenceSelection::RejectDedicatedSource,
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (result is Published) == (coverage == EvidenceCoverage::Complete),
-    (result is Preserved) == (
-        coverage == EvidenceCoverage::Partial
-            && match listing {
-                Some(previous) => previous.provenance == TagProvenance::Listing
-                    && previous.coverage == EvidenceCoverage::Complete,
-                None => false,
-            }
-    ),
-    (result is Denied) == (
-        coverage == EvidenceCoverage::Failed
-            || coverage == EvidenceCoverage::Unobserved
-            || (coverage == EvidenceCoverage::Partial
-                && match listing {
-                    Some(previous) => previous.provenance != TagProvenance::Listing
-                        || previous.coverage != EvidenceCoverage::Complete,
-                    None => true,
-                })
-    ),
-    (result is Published) ==> match result {
-        TagReconciliation::Published(value) => value == selected.observation,
-        _ => false,
-    },
-    (result is Preserved) ==> match result {
-        TagReconciliation::Preserved(value) => match listing {
-            Some(previous) => value == previous.observation
-                && previous.provenance == TagProvenance::Listing
-                && previous.coverage == EvidenceCoverage::Complete,
-            None => false,
+    (coverage == TagCoverage::Complete) ==> result == EvidenceDecision::Publish,
+    (coverage == TagCoverage::Partial) ==> result == EvidenceDecision::Preserve,
+    (coverage == TagCoverage::Failed) ==> result == EvidenceDecision::Deny,
+    (coverage == TagCoverage::Unobserved) ==> result == EvidenceDecision::Deny,
+))]
+pub(crate) fn evidence_decision(coverage: TagCoverage) -> EvidenceDecision {
+    match coverage {
+        TagCoverage::Complete => EvidenceDecision::Publish,
+        TagCoverage::Partial => EvidenceDecision::Preserve,
+        TagCoverage::Failed | TagCoverage::Unobserved => EvidenceDecision::Deny,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    match evidence_decision(selected.coverage) {
+        EvidenceDecision::Publish =>
+            result is Published && result->Published_0 == selected.observation,
+        EvidenceDecision::Deny =>
+            result is Denied && result->Denied_0 == selected.observation,
+        EvidenceDecision::Preserve => match previous {
+            Some(previous) =>
+                if previous.source == TagSource::Inline
+                    && previous.coverage == TagCoverage::Complete
+                {
+                    result is Preserved && result->Preserved_0 == previous.observation
+                } else {
+                    result is Denied && result->Denied_0 == selected.observation
+                },
+            None => result is Denied && result->Denied_0 == selected.observation,
         },
-        _ => false,
-    },
-    (result is Denied) ==> match result {
-        TagReconciliation::Denied(value) => value == selected.observation,
-        _ => false,
-    },
-    (coverage == EvidenceCoverage::Failed || coverage == EvidenceCoverage::Unobserved)
-        ==> (result is Denied),
+    }
 ))]
 pub(crate) fn reconcile_observation<T>(
     selected: ProvenancedObservation<T>,
-    coverage: EvidenceCoverage,
-    listing: Option<ProvenancedObservation<T>>,
+    previous: Option<ProvenancedObservation<T>>,
 ) -> TagReconciliation<T> {
-    match evidence_decision(coverage) {
+    let decision = evidence_decision(selected.coverage);
+    match decision {
         EvidenceDecision::Publish => TagReconciliation::Published(selected.observation),
-        EvidenceDecision::Preserve => match listing {
-            Some(ProvenancedObservation {
-                observation,
-                provenance: TagProvenance::Listing,
-                coverage: EvidenceCoverage::Complete,
-            }) => TagReconciliation::Preserved(observation),
-            Some(_) | None => TagReconciliation::Denied(selected.observation),
-        },
         EvidenceDecision::Deny => TagReconciliation::Denied(selected.observation),
+        EvidenceDecision::Preserve => match previous {
+            Some(previous)
+                if previous.source == TagSource::Inline
+                    && previous.coverage == TagCoverage::Complete =>
+            {
+                TagReconciliation::Preserved(previous.observation)
+            }
+            _ => TagReconciliation::Denied(selected.observation),
+        },
     }
 }

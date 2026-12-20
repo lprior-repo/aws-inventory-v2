@@ -141,6 +141,13 @@ impl<'a> Snapshot<'a> {
         if page.lease.sweep().as_str() != self.sweep.identity().sweep_id().as_str() {
             return Err(super::s17::TagReconcileError::SweepContextMismatch);
         }
+        if page.tags.iter().any(|observation| {
+            observation.observed_sweep().is_some_and(|observed| {
+                observed.as_str() != self.sweep.identity().sweep_id().as_str()
+            })
+        }) {
+            return Err(super::s17::TagReconcileError::SweepContextMismatch);
+        }
         if !page_scope_is_complete(&self.sweep, page.lease.scope())
             || page.tags.iter().any(|tag| {
                 &tag.resource().account != page.lease.scope().account()
