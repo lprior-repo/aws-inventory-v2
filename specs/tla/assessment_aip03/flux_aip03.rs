@@ -8,9 +8,15 @@ extern crate flux_core;
 mod p03_numeric;
 
 #[flux::opts(check_overflow = "strict")]
-#[flux::sig(fn(begin: i128, end: Option<i128>) -> bool[begin >= 0 && match end { Some(limit) => limit > begin, None => true }])]
-fn aip03_tier_bounds_valid(begin: i128, end: Option<i128>) -> bool {
-    p03_numeric::tier_bounds_valid(begin, end)
+#[flux::sig(fn(begin: i128, limit: i128) -> bool[begin >= 0 && limit > begin])]
+fn aip03_finite_tier_bounds_valid(begin: i128, limit: i128) -> bool {
+    p03_numeric::finite_tier_bounds_valid(begin, limit)
+}
+
+#[flux::opts(check_overflow = "strict")]
+#[flux::sig(fn(begin: i128) -> bool[begin >= 0])]
+fn aip03_open_tier_bounds_valid(begin: i128) -> bool {
+    p03_numeric::open_tier_bounds_valid(begin)
 }
 
 #[flux::opts(check_overflow = "strict")]

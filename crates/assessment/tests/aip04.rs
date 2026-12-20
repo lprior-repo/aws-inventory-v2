@@ -6,7 +6,9 @@ use inventory_assessment::prices::{
         EC2_FAMILY, Ec2PriceError, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy,
         price_ec2_hours,
     },
-    quote::{ItemRateQuery, RateCandidate, price_item_tiered_quantity},
+    quote::{
+        ItemPricingError, ItemRateQuery, RateCandidate, price_item_tiered_quantity,
+    },
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -889,5 +891,82 @@ fn caller_quantity_types_reject_negative_usage_and_keep_hours_distinct()
         UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(10_000_000_000))?.unit(),
         Unit::Hours,
     );
+    Ok(())
+}
+
+fn add_source_attributes(product: &mut Value) {
+    let attributes = product["attributes"]
+        .as_object_mut()
+        .expect("product attributes object");
+    attributes.insert("capacitystatus".into(), json!("Used"));
+    attributes.insert("physicalProcessor".into(), json!("Intel Xeon Platinum"));
+    attributes.insert("vpc".into(), json!("VPC"));
+}
+
+#[test]
+fn ec2_pricing_supports_rich_provider_attributes_and_keeps_exact_generic_matching()
+-> Result<(), Box<dyn std::error::Error>> {
+    let region = parse_region("us-east-1")?;
+    let query = query_quantity(
+        &region,
+        OperatingSystem::Linux,
+        LicenseModel::NoLicenseRequired,
+        Tenancy::Shared,
+        24,
+        "2026-01-15T00:00:00Z",
+    )?;
+
+    let mut rich_document = document(false, Some(EC2_FAMILY), false);
+    add_source_attributes(&mut rich_document["products"][SKU_LINUX]);
+    let rich = ingest_offer_file(
+        Partition::Aws,
+        parse_region("us-east-1")?,
+        &serde_json::to_vec(&rich_document)?,
+    )?;
+    assert_eq!(
+        price_ec2_hours(&rich, query)?.amount(),
+        Money::new(24_000_000_000, Currency::USD)
+    );
+
+    let mut ambiguous_document = document(true, Some(EC2_FAMILY), false);
+    add_source_attributes(&mut ambiguous_document["products"][SKU_LINUX]);
+    add_source_attributes(&mut ambiguous_document["products"]["SYNEC2LINUXALT"]);
+    let ambiguous = ingest_offer_file(
+        Partition::Aws,
+        parse_region("us-east-1")?,
+        &serde_json::to_vec(&ambiguous_document)?,
+    )?;
+    assert!(matches!(
+        price_ec2_hours(&ambiguous, query),
+        Err(Ec2PriceError::AmbiguousProduct)
+    ));
+
+    // The generic quote contract stays exact: the seven EC2 query dimensions
+    // alone no longer identify an offer carrying richer source attributes.
+    let dimension_code = format!("{SKU_LINUX}.EARLY.hourly");
+    let candidate = RateCandidate {
+        sku: SKU_LINUX,
+        dimension_code: &dimension_code,
+    };
+    let dimensions = [
+        ("instanceType", "syn.small"),
+        ("operatingSystem", "Linux"),
+        ("platform", "NA"),
+        ("regionCode", region.as_str()),
+        ("tenancy", "Shared"),
+        ("licenseModel", "No License required"),
+        ("servicecode", "AmazonEC2"),
+    ];
+    let item_query = item_tier_query(
+        &region,
+        &candidate,
+        &dimensions,
+        PriceInstant::parse("2026-01-15T00:00:00Z")?,
+    );
+    let hours = UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(24_000_000_000))?;
+    assert!(matches!(
+        price_item_tiered_quantity(&rich, item_query, hours),
+        Err(ItemPricingError::Selection(_))
+    ));
     Ok(())
 }

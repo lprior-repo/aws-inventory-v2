@@ -19,6 +19,9 @@ mod aip03_currency_edges;
 #[path = "aip03/unit_recovery.rs"]
 mod aip03_unit_recovery;
 
+#[path = "aip03/cur_consumer_edges.rs"]
+mod aip03_cur_consumer_edges;
+
 const SKU: &str = "AIP03-SKU";
 const REGION: &str = "us-east-1";
 const REQUEST_DIMENSIONS: [(&str, &str); 1] = [("regionCode", REGION)];
@@ -921,3 +924,4 @@ fn tier_arithmetic_reports_overflow_instead_of_wrapping() {
         Err(TieredPriceError::Price(PriceError::Overflow)),
     );
 }
+
