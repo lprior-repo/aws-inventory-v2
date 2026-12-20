@@ -64,7 +64,7 @@ verus! {
             reveal_with_fuel(gcd_spec, 1);
             reveal_with_fuel(gcd_bezout_coefficients, 1);
             assert(gcd_spec(left, right) == left);
-            assert(gcd_bezout_coefficients(left, right) == (1, 0));
+            assert(gcd_bezout_coefficients(left, right) == (1int, 0int));
         }
     }
 
@@ -588,7 +588,7 @@ verus! {
                 == capacity * duration * numerator * remaining_divisor,
             gcd_spec(reduced_product, remaining_divisor) == 1,
         ensures capacity_quantity_model(capacity, duration, numerator, denominator)
-            == Err(ConversionError::Inexact),
+            == Err::<i128, ConversionError>(ConversionError::Inexact),
     {
         exact_quotient_from_reduced_product(
             reduced_product, initial_divisor, capacity * duration * numerator, remaining_divisor,
@@ -611,7 +611,7 @@ verus! {
             quantity == reduced_product,
             0 <= quantity <= i128::MAX as int,
         ensures capacity_quantity_model(capacity, duration, numerator, denominator)
-            == Ok(quantity as i128),
+            == Ok::<i128, ConversionError>(quantity as i128),
     {
         vstd::arithmetic::div_mod::lemma_mod_self_0(1);
         gcd_is_divisor(reduced_product, 1);
@@ -631,7 +631,7 @@ verus! {
             reduced_product * initial_divisor == capacity * duration * numerator,
             reduced_product > i128::MAX as int,
         ensures capacity_quantity_model(capacity, duration, numerator, denominator)
-            == Err(ConversionError::Overflow),
+            == Err::<i128, ConversionError>(ConversionError::Overflow),
     {
         vstd::arithmetic::div_mod::lemma_mod_self_0(1);
         gcd_is_divisor(reduced_product, 1);
