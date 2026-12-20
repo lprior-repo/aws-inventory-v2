@@ -1,7 +1,7 @@
 use super::{
     EVAL_BATCH_ROWS,
     compile::{BinaryKind, CompiledReadPlan, ExprPlan, JoinKind, UnaryKind},
-    decision::AggregateKind,
+    decision::{AggregateKind, SqlEquality, SqlValue},
     types::{
         EvalRow, MAX_VALUE_BYTES, MAX_WORK_BYTES, MAX_WORK_CELLS, QueryBudget, Scalar,
         SnapshotTables, TruncationReason,
@@ -77,7 +77,61 @@ pub(super) struct EvaluationEnvelope {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct WorkRow(Vec<Scalar>);
 
-type GroupMap<'a> = BTreeMap<Vec<Scalar>, Vec<&'a WorkRow>>;
+fn decision_value(value: &Scalar) -> SqlValue<'_> {
+    match value {
+        Scalar::Null => SqlValue::Null,
+        Scalar::Boolean(value) => SqlValue::Boolean(*value),
+        Scalar::Integer(value) => SqlValue::Integer(*value),
+        Scalar::Text(value) => SqlValue::Text(value.as_ref()),
+        Scalar::TimestampMillis(value) => SqlValue::TimestampMillis(*value),
+    }
+}
+
+struct GroupKey(Vec<Scalar>);
+
+fn group_keys_equal(left: &[Scalar], right: &[Scalar]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut keys_match = true;
+    for (left, right) in left.iter().zip(right) {
+        keys_match = super::decision::group_membership_step(
+            keys_match,
+            decision_value(left),
+            decision_value(right),
+        );
+        if !keys_match {
+            break;
+        }
+    }
+    keys_match
+}
+
+impl PartialEq for GroupKey {
+    fn eq(&self, other: &Self) -> bool {
+        group_keys_equal(&self.0, &other.0)
+    }
+}
+
+impl Eq for GroupKey {}
+
+impl Ord for GroupKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        if self == other {
+            Ordering::Equal
+        } else {
+            self.0.cmp(&other.0)
+        }
+    }
+}
+
+impl PartialOrd for GroupKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+type GroupMap<'a> = BTreeMap<GroupKey, Vec<&'a WorkRow>>;
 
 enum AggregateAccumulator {
     Count(i64),
@@ -98,12 +152,11 @@ impl AggregateAccumulator {
 
     fn add(&mut self, value: Scalar) -> Result<(), EvalError> {
         match self {
-            Self::Count(count) if !matches!(value, Scalar::Null) => {
-                *count = super::decision::aggregate_count_step(*count, true)
+            Self::Count(count) => {
+                *count = super::decision::counted_row_step(*count, decision_value(&value))
                     .map_err(|()| EvalError::ArithmeticOverflow)?;
             }
-            Self::Count(_) | Self::Sum(_) | Self::Min(_) | Self::Max(_)
-                if matches!(value, Scalar::Null) => {}
+            Self::Sum(_) | Self::Min(_) | Self::Max(_) if matches!(value, Scalar::Null) => {}
             Self::Sum(sum) => {
                 let Scalar::Integer(value) = value else {
                     return Err(EvalError::TypeMismatch);
@@ -115,7 +168,6 @@ impl AggregateAccumulator {
             }
             Self::Min(best) => update_extreme(best, value, Ordering::Less)?,
             Self::Max(best) => update_extreme(best, value, Ordering::Greater)?,
-            Self::Count(_) => {}
         }
         Ok(())
     }
@@ -600,13 +652,14 @@ fn filter_rows(
             break;
         }
         state.pause_after_batch()?;
-        match eval_expr(selection, &row, plan, tables.schema())? {
-            Scalar::Boolean(true) => filtered.push(row),
-            Scalar::Boolean(false) | Scalar::Null => {
+        let value = eval_expr(selection, &row, plan, tables.schema())?;
+        match super::decision::row_for_group(true, decision_value(&value)) {
+            Ok(true) => filtered.push(row),
+            Ok(false) => {
                 let (cells, bytes) = row_shape(&row)?;
                 state.release_storage(cells, bytes)?;
             }
-            _ => return Err(EvalError::TypeMismatch),
+            Err(()) => return Err(EvalError::TypeMismatch),
         }
     }
     Ok(filtered)
@@ -722,7 +775,7 @@ fn project_grouped(
         .map_err(|_| EvalError::Allocation)?;
     for (key, members) in &groups {
         state.check()?;
-        let Some(projected) = project_group(key, members, plan, tables, state)? else {
+        let Some(projected) = project_group(&key.0, members, plan, tables, state)? else {
             return Ok(Vec::new());
         };
         output.push(projected);
@@ -743,8 +796,9 @@ fn group_rows<'a>(
             state.reason = Some(TruncationReason::WorkLimit);
             return Ok(BTreeMap::new());
         }
-        let mut key = Vec::new();
-        key.try_reserve(plan.group_by.len())
+        let mut key = GroupKey(Vec::new());
+        key.0
+            .try_reserve(plan.group_by.len())
             .map_err(|_| EvalError::Allocation)?;
         let mut key_bytes = 0usize;
         for expression in &plan.group_by {
@@ -757,10 +811,10 @@ fn group_rows<'a>(
             key_bytes = key_bytes
                 .checked_add(bytes)
                 .ok_or(EvalError::WorkOverflow)?;
-            key.push(value);
+            key.0.push(value);
         }
         if groups.contains_key(&key) {
-            state.release_storage(key.len(), key_bytes)?;
+            state.release_storage(key.0.len(), key_bytes)?;
         }
         let group = groups.entry(key).or_default();
         group.try_reserve(1).map_err(|_| EvalError::Allocation)?;
@@ -792,11 +846,23 @@ fn project_group(
                         state.reason = Some(TruncationReason::WorkLimit);
                         return Ok(None);
                     }
-                    let value = match argument {
-                        Some(expression) => eval_expr(expression, row, plan, tables.schema())?,
-                        None => Scalar::Integer(1),
-                    };
-                    accumulator.add(value)?;
+                    match argument {
+                        Some(expression) => {
+                            let value = eval_expr(expression, row, plan, tables.schema())?;
+                            accumulator.add(value)?;
+                        }
+                        None => {
+                            let AggregateAccumulator::Count(count) = &mut accumulator else {
+                                return Err(EvalError::TypeMismatch);
+                            };
+                            *count = super::decision::admitted_group_count_step(
+                                *count,
+                                true,
+                                SqlValue::Boolean(true),
+                            )
+                            .map_err(|()| EvalError::ArithmeticOverflow)?;
+                        }
+                    }
                 }
                 projected
                     .try_reserve(1)
@@ -882,30 +948,44 @@ fn eval_expr(
 }
 
 fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scalar, EvalError> {
-    if matches!(left, Scalar::Null) || matches!(right, Scalar::Null) {
-        return Ok(Scalar::Null);
-    }
     match operator {
-        BinaryKind::And | BinaryKind::Or => match (left, right) {
-            (Scalar::Boolean(left), Scalar::Boolean(right)) => {
-                Ok(Scalar::Boolean(if operator == BinaryKind::And {
-                    left && right
-                } else {
-                    left || right
-                }))
+        BinaryKind::Eq | BinaryKind::NotEq => {
+            let equal = match super::decision::sql_typed_equality(
+                decision_value(&left),
+                decision_value(&right),
+            ) {
+                SqlEquality::Equal => true,
+                SqlEquality::NotEqual => false,
+                SqlEquality::Null => return Ok(Scalar::Null),
+                SqlEquality::TypeMismatch => return Err(EvalError::TypeMismatch),
+            };
+            Ok(Scalar::Boolean(if operator == BinaryKind::Eq {
+                equal
+            } else {
+                !equal
+            }))
+        }
+        BinaryKind::And | BinaryKind::Or => {
+            if matches!(left, Scalar::Null) || matches!(right, Scalar::Null) {
+                return Ok(Scalar::Null);
             }
-            _ => Err(EvalError::TypeMismatch),
-        },
-        BinaryKind::Eq
-        | BinaryKind::NotEq
-        | BinaryKind::Lt
-        | BinaryKind::LtEq
-        | BinaryKind::Gt
-        | BinaryKind::GtEq => {
+            match (left, right) {
+                (Scalar::Boolean(left), Scalar::Boolean(right)) => {
+                    Ok(Scalar::Boolean(if operator == BinaryKind::And {
+                        left && right
+                    } else {
+                        left || right
+                    }))
+                }
+                _ => Err(EvalError::TypeMismatch),
+            }
+        }
+        BinaryKind::Lt | BinaryKind::LtEq | BinaryKind::Gt | BinaryKind::GtEq => {
+            if matches!(left, Scalar::Null) || matches!(right, Scalar::Null) {
+                return Ok(Scalar::Null);
+            }
             let ordering = scalar_cmp(&left, &right).ok_or(EvalError::TypeMismatch)?;
             let result = match operator {
-                BinaryKind::Eq => ordering == Ordering::Equal,
-                BinaryKind::NotEq => ordering != Ordering::Equal,
                 BinaryKind::Lt => ordering == Ordering::Less,
                 BinaryKind::LtEq => ordering != Ordering::Greater,
                 BinaryKind::Gt => ordering == Ordering::Greater,
@@ -915,6 +995,9 @@ fn eval_binary(operator: BinaryKind, left: Scalar, right: Scalar) -> Result<Scal
             Ok(Scalar::Boolean(result))
         }
         BinaryKind::Add | BinaryKind::Subtract | BinaryKind::Multiply | BinaryKind::Divide => {
+            if matches!(left, Scalar::Null) || matches!(right, Scalar::Null) {
+                return Ok(Scalar::Null);
+            }
             match (left, right) {
                 (Scalar::Integer(left), Scalar::Integer(right)) => {
                     let value = match operator {

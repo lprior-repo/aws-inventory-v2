@@ -137,17 +137,38 @@ fn kind_identity_is_exact() {
 }
 
 fn repeated_identity_requires_equal_payload() {
-    let new_identity = decision_core::identity_repeat_is_consistent(false, false);
-    let new_identity_with_matching_payload = decision_core::identity_repeat_is_consistent(
-        false,
-        true,
-    );
-    let repeated_matching_payload = decision_core::identity_repeat_is_consistent(true, true);
-    let repeated_conflicting_payload = decision_core::identity_repeat_is_consistent(true, false);
-    assert(new_identity);
-    assert(new_identity_with_matching_payload);
-    assert(repeated_matching_payload);
-    assert(!repeated_conflicting_payload);
+    let new_identity = decision_core::classify_identity_repeat(false, false);
+    let new_identity_with_matching_payload = decision_core::classify_identity_repeat(false, true);
+    let repeated_matching_payload = decision_core::classify_identity_repeat(true, true);
+    let repeated_conflicting_payload = decision_core::classify_identity_repeat(true, false);
+    assert(new_identity == decision_core::IdentityRepeat::New);
+    assert(new_identity_with_matching_payload == decision_core::IdentityRepeat::New);
+    assert(repeated_matching_payload == decision_core::IdentityRepeat::Duplicate);
+    assert(repeated_conflicting_payload == decision_core::IdentityRepeat::Conflict);
+    let new_identity_accepted = match new_identity {
+        decision_core::IdentityRepeat::New => true,
+        decision_core::IdentityRepeat::Duplicate => false,
+        decision_core::IdentityRepeat::Conflict => false,
+    };
+    let new_identity_with_matching_payload_accepted = match new_identity_with_matching_payload {
+        decision_core::IdentityRepeat::New => true,
+        decision_core::IdentityRepeat::Duplicate => false,
+        decision_core::IdentityRepeat::Conflict => false,
+    };
+    let repeated_matching_payload_accepted = match repeated_matching_payload {
+        decision_core::IdentityRepeat::New => false,
+        decision_core::IdentityRepeat::Duplicate => true,
+        decision_core::IdentityRepeat::Conflict => false,
+    };
+    let repeated_conflicting_payload_accepted = match repeated_conflicting_payload {
+        decision_core::IdentityRepeat::New => false,
+        decision_core::IdentityRepeat::Duplicate => false,
+        decision_core::IdentityRepeat::Conflict => false,
+    };
+    assert(new_identity_accepted);
+    assert(new_identity_with_matching_payload_accepted);
+    assert(repeated_matching_payload_accepted);
+    assert(!repeated_conflicting_payload_accepted);
 }
 
 fn projection_requires_each_safety_condition() {
