@@ -120,6 +120,7 @@ pub mod ops {
     pub mod maintenance_calendar;
     pub mod networking_cost;
     pub mod o22;
+    pub mod o26;
     pub mod quota_forecast;
     pub mod quota_trend;
     pub mod quota_usage_window;
