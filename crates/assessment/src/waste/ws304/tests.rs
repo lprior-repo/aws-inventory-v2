@@ -6,7 +6,9 @@ use super::{
     CheckId, Classification, NotAssessedReason, ObjectEvidence, Remediation, ResourceKind,
     StorageClass, Ws304Policy, Ws304Rates, evaluate_ws304, publish_ws304_savings, row_for,
 };
-use crate::evidence::fact::{Eligibility, Finding, FindingLog};
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Finding, FindingLog, ReasonCode,
+};
 use crate::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
@@ -540,6 +542,58 @@ fn absent_basis_rejects_caller_supplied_priced_item() -> Result<(), Box<dyn Erro
         },
     }];
     assert!(project_ws304_savings(&view, &safe, &fabricated, 8).is_err());
+    Ok(())
+}
+
+#[test]
+fn below_threshold_cannot_be_promoted_and_actual_recovery_projects() -> Result<(), Box<dyn Error>> {
+    let policy = Ws304Policy {
+        cold_ia_threshold: 500,
+        ..Ws304Policy::default_policy()
+    };
+    let rates = Ws304Rates::resolved(1, 1);
+    let below = evaluate_ws304(&[ia_object(100)], &policy, &rates)?;
+    assert_eq!(
+        below[0].classification,
+        Classification::BelowThreshold { monthly_cost: 100 }
+    );
+    let mut log = FindingLog::new();
+    record_ws304_findings(&mut log, &below, 8, b"123456789012")?;
+    let recorded = log
+        .entries()
+        .iter()
+        .find(|finding| finding.rule_id() == CheckId::ColdIaObjects.as_str().as_bytes())
+        .ok_or("below-threshold finding missing")?;
+    assert_eq!(recorded.envelope().coverage_class(), CoverageClass::NoCoverage);
+    assert_eq!(recorded.envelope().reason_code(), ReasonCode::FieldAbsent);
+    assert_eq!(recorded.envelope().amount_basis(), AmountBasis::Absent);
+
+    let ia_key = resource_key()?;
+    let archive_key = archive_resource_key()?;
+    let (view, safe) = ws304_view(&log, &ia_key, &archive_key)?;
+    let forged = [super::Ws304Item {
+        subject_id: 42,
+        check: CheckId::ColdIaObjects,
+        classification: Classification::Priced {
+            monthly_savings: 100,
+            remediation: Some(Remediation::DeleteObject),
+        },
+    }];
+    assert!(project_ws304_savings(&view, &safe, &forged, 8).is_err());
+    drop((view, safe));
+
+    let recovered = evaluate_ws304(&[ia_object(600)], &policy, &rates)?;
+    assert_eq!(
+        recovered[0].classification,
+        Classification::Priced {
+            monthly_savings: 600,
+            remediation: Some(Remediation::DeleteObject)
+        }
+    );
+    record_ws304_findings(&mut log, &recovered, 9, b"123456789012")?;
+    let (view, safe) = ws304_view(&log, &ia_key, &archive_key)?;
+    let csv = project_ws304_savings(&view, &safe, &recovered, 9)?;
+    assert!(csv.contains("6.00"));
     Ok(())
 }
 

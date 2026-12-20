@@ -373,10 +373,10 @@ pub(crate) const WS304_OBSERVED_AT_MS: u64 = 0;
 #[cfg(not(inventory_verus))]
 const WS304_CONFIDENCE_PERMILLE: u16 = 1000;
 
-/// Envelope parts for one classification: fresh coverage with an assessed
-/// basis only when the check actually priced; every other outcome carries
-/// absent-basis evidence with the reason it could not be assessed, so an
-/// unknown component is never recast as a zero-priced claim.
+/// Envelope parts for one classification: only a priced outcome receives
+/// fresh, reason-none, gross-basis evidence. Below-threshold and every other
+/// outcome carry absent-basis evidence with their non-priced disposition, so
+/// a component cost is never indistinguishable from a savings claim.
 #[cfg(not(inventory_verus))]
 fn ws304_envelope_parts(
     classification: Classification,
@@ -388,11 +388,6 @@ fn ws304_envelope_parts(
             CoverageClass::Fresh,
             ReasonCode::None,
             ws304_gross_basis(monthly_savings)?,
-        ),
-        Classification::BelowThreshold { monthly_cost } if monthly_cost > 0 => (
-            CoverageClass::Fresh,
-            ReasonCode::None,
-            ws304_gross_basis(monthly_cost)?,
         ),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => (
             CoverageClass::Partial,
@@ -511,10 +506,12 @@ where
             .ok_or(Ws304IntakeError::EvidenceAmountOutOfRange {
                 savings: monthly_savings,
             })?;
-        if finding.amount_basis()
-            != (AmountBasis::Gross {
-                usd_micros: expected_usd_micros,
-            })
+        if finding.coverage_class() != CoverageClass::Fresh
+            || finding.finding().envelope().reason_code() != ReasonCode::None
+            || finding.amount_basis()
+                != (AmountBasis::Gross {
+                    usd_micros: expected_usd_micros,
+                })
         {
             return Err(Ws304IntakeError::UnboundItem);
         }
