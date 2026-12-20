@@ -48,6 +48,7 @@ pub mod finance {
     pub mod usage_estimate;
 }
 pub mod waste {
+    pub mod wcontainers03;
     pub mod webs02;
 }
 pub mod history {
