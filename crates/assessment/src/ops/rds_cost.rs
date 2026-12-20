@@ -3,7 +3,7 @@ use crate::prices::p01::Currency;
 use crate::prices::p02::{PriceIndex, PriceInstant};
 use crate::prices::p07::{
     DatabaseEngine, Deployment, ManagedDbPrice, ManagedDbPriceError, ManagedDbQuery,
-    price_managed_db,
+    price_managed_db, supported_tier,
 };
 use inventory_core::inventory::ResourceKey;
 use thiserror::Error;
@@ -56,11 +56,11 @@ pub fn resolve_rds_managed_db(
     if !supported_resource_kind(evidence.resource.kind.as_str()) {
         return Err(RdsCostError::UnverifiedEvidence);
     }
-    if !supported_inventory_tier(evidence.resource.kind.as_str(), engine) {
-        return Err(RdsCostError::Price(ManagedDbPriceError::UnsupportedTier));
-    }
     let deployment = resolve_deployment(evidence.resource.kind.as_str(), engine, evidence.multi_az)
         .ok_or(RdsCostError::UnverifiedEvidence)?;
+    if !supported_tier(engine, deployment) {
+        return Err(RdsCostError::Price(ManagedDbPriceError::UnsupportedTier));
+    }
     let cores = evidence.cores.ok_or(RdsCostError::UnverifiedEvidence)?;
     let support = evidence.support.ok_or(RdsCostError::UnverifiedEvidence)?;
     let sku = evidence.sku.ok_or(RdsCostError::UnverifiedEvidence)?;
@@ -111,28 +111,12 @@ fn supported_resource_kind(kind: &str) -> bool {
     matches!(kind, "AWS::RDS::DBInstance" | "AWS::RDS::DBCluster")
 }
 
-fn supported_inventory_tier(kind: &str, engine: DatabaseEngine) -> bool {
-    match (kind, engine) {
-        ("AWS::RDS::DBInstance", DatabaseEngine::AuroraMySql | DatabaseEngine::AuroraPostgres) => {
-            false
-        }
-        ("AWS::RDS::DBCluster", DatabaseEngine::AuroraMySql | DatabaseEngine::AuroraPostgres) => {
-            true
-        }
-        ("AWS::RDS::DBInstance" | "AWS::RDS::DBCluster", _) => true,
-        _ => false,
-    }
-}
-
 fn resolve_deployment(
     kind: &str,
     engine: DatabaseEngine,
     multi_az: Option<bool>,
 ) -> Option<Deployment> {
     match (kind, engine) {
-        ("AWS::RDS::DBInstance", DatabaseEngine::AuroraMySql | DatabaseEngine::AuroraPostgres) => {
-            None
-        }
         ("AWS::RDS::DBInstance", _) => match multi_az {
             Some(true) => Some(Deployment::MultiAzInstance),
             Some(false) => Some(Deployment::Instance),
