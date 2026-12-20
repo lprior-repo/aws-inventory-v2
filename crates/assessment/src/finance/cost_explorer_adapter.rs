@@ -613,7 +613,7 @@ fn append_period_points<'a>(
     Ok(())
 }
 
-fn validate_response<'a>(
+pub(crate) fn validate_response<'a>(
     response: &CeResponse<'a>,
     dimensions: &[CeDimension<'a>],
 ) -> Result<(), CeError<'a>> {
@@ -660,7 +660,7 @@ fn validate_response<'a>(
     Ok(())
 }
 
-fn parse_period<'a>(
+pub(crate) fn parse_period<'a>(
     source_id: &'a str,
     period_index: usize,
     raw: CeRawPeriod<'a>,
@@ -695,7 +695,7 @@ fn parse_period<'a>(
     Ok(CePeriod { start, end })
 }
 
-fn validate_group<'a>(
+pub(crate) fn validate_group<'a>(
     source_id: &'a str,
     period_index: usize,
     group_index: usize,
@@ -731,20 +731,13 @@ fn validate_group<'a>(
     Ok(())
 }
 
-fn parse_metric<'a>(
+fn select_ce_metric<'a, 'b>(
     source_id: &'a str,
     period_index: usize,
     group_index: usize,
-    group: &CeGroup<'a>,
+    group: &'b CeGroup<'a>,
     metric: CeMetric,
-) -> Result<Money, CeError<'a>> {
-    if !metric_count_within_limit(group.metrics.len()) {
-        return Err(CeError::TooManyMetrics {
-            source_id,
-            period_index,
-            group_index,
-        });
-    }
+) -> Result<&'b CeMetricAmount<'a>, CeError<'a>> {
     let mut selected = None;
     for (index, value) in group.metrics.iter().enumerate() {
         if group
@@ -755,13 +748,6 @@ fn parse_metric<'a>(
             .any(|other| other.name == value.name)
         {
             return Err(CeError::DuplicateAnyMetric {
-                source_id,
-                period_index,
-                group_index,
-            });
-        }
-        if value.name.len() > MAX_CE_METRIC_NAME_BYTES {
-            return Err(CeError::InvalidMetricName {
                 source_id,
                 period_index,
                 group_index,
@@ -778,11 +764,28 @@ fn parse_metric<'a>(
             selected = Some(value);
         }
     }
-    let value = selected.ok_or(CeError::MissingMetric {
+    selected.ok_or(CeError::MissingMetric {
         source_id,
         period_index,
         group_index,
-    })?;
+    })
+}
+
+pub(crate) fn parse_metric<'a>(
+    source_id: &'a str,
+    period_index: usize,
+    group_index: usize,
+    group: &CeGroup<'a>,
+    metric: CeMetric,
+) -> Result<Money, CeError<'a>> {
+    if !metric_count_within_limit(group.metrics.len()) {
+        return Err(CeError::TooManyMetrics {
+            source_id,
+            period_index,
+            group_index,
+        });
+    }
+    let value = select_ce_metric(source_id, period_index, group_index, group, metric)?;
     let amount_text = value.amount.ok_or(CeError::MissingAmount {
         source_id,
         period_index,
@@ -822,10 +825,14 @@ fn parse_metric<'a>(
     Ok(Money::new(amount.scaled_units(), currency))
 }
 
-fn parse_ce_decimal(value: &str) -> Result<DecimalScaled, PriceError> {
-    let bytes = value.as_bytes();
-    let exponent_index = bytes.iter().position(|byte| matches!(byte, b'e' | b'E'));
-    let mantissa_end = exponent_index.unwrap_or(bytes.len());
+struct CeMantissa {
+    digits: [u8; MAX_CE_AMOUNT_BYTES],
+    digit_count: usize,
+    fractional_digits: usize,
+    negative: bool,
+}
+
+fn scan_ce_mantissa(bytes: &[u8], mantissa_end: usize) -> Result<CeMantissa, PriceError> {
     let mut digits = [0_u8; MAX_CE_AMOUNT_BYTES];
     let mut digit_count = 0_usize;
     let mut after_decimal = false;
@@ -841,40 +848,57 @@ fn parse_ce_decimal(value: &str) -> Result<DecimalScaled, PriceError> {
         if byte == b'.' && !after_decimal {
             after_decimal = true;
         } else if byte.is_ascii_digit() {
+            let digit = byte
+                .checked_sub(b'0')
+                .ok_or(PriceError::InvalidDecimal)?;
             *digits
                 .get_mut(digit_count)
-                .ok_or(PriceError::InvalidDecimal)? = byte - b'0';
-            digit_count += 1;
+                .ok_or(PriceError::InvalidDecimal)? = digit;
+            digit_count = digit_count
+                .checked_add(1)
+                .ok_or(PriceError::InvalidDecimal)?;
             if after_decimal {
-                fractional_digits += 1;
+                fractional_digits = fractional_digits
+                    .checked_add(1)
+                    .ok_or(PriceError::InvalidDecimal)?;
             } else {
-                integer_digits += 1;
+                integer_digits = integer_digits
+                    .checked_add(1)
+                    .ok_or(PriceError::InvalidDecimal)?;
             }
         } else {
             return Err(PriceError::InvalidDecimal);
         }
-        index += 1;
+        index = index
+            .checked_add(1)
+            .ok_or(PriceError::InvalidDecimal)?;
     }
     if integer_digits == 0 || after_decimal && fractional_digits == 0 {
         return Err(PriceError::InvalidDecimal);
     }
+    Ok(CeMantissa {
+        digits,
+        digit_count,
+        fractional_digits,
+        negative,
+    })
+}
+
+fn assemble_ce_scaled(mantissa: CeMantissa, exponent: i32) -> Result<DecimalScaled, PriceError> {
+    let CeMantissa {
+        digits,
+        digit_count,
+        fractional_digits,
+        negative,
+    } = mantissa;
     let fraction_digits = i32::try_from(fractional_digits).map_err(|_| PriceError::Overflow)?;
-    let exponent = match exponent_index {
-        Some(position) => parse_ce_exponent(&bytes[position + 1..])?,
-        None => 0,
-    };
-    let mut first_nonzero = 0_usize;
-    while first_nonzero < digit_count && digits[first_nonzero] == 0 {
-        first_nonzero += 1;
-    }
-    if first_nonzero == digit_count {
+    let trimmed = trim_ce_digits(&digits, digit_count)?;
+    if trimmed.count == 0 {
         return Ok(DecimalScaled::from_scaled(0));
     }
-    let mut end = digit_count;
-    while end > first_nonzero && digits[end - 1] == 0 {
-        end -= 1;
-    }
-    let trailing_zeros = i32::try_from(digit_count - end).map_err(|_| PriceError::Overflow)?;
+    let trailing_zeros =
+        i32::try_from(digit_count.checked_sub(trimmed.end).ok_or(PriceError::InvalidDecimal)?)
+            .map_err(|_| PriceError::Overflow)?;
     let shift = 10_i32
         .checked_add(exponent)
         .and_then(|value| value.checked_sub(fraction_digits))
@@ -889,7 +913,7 @@ fn parse_ce_decimal(value: &str) -> Result<DecimalScaled, PriceError> {
     }
     let mut magnitude = 0_u128;
     for digit in digits
-        .get(first_nonzero..end)
+        .get(trimmed.start..trimmed.end)
         .ok_or(PriceError::InvalidDecimal)?
     {
         magnitude = magnitude
@@ -901,11 +925,13 @@ fn parse_ce_decimal(value: &str) -> Result<DecimalScaled, PriceError> {
         magnitude = magnitude.checked_mul(10).ok_or(PriceError::Overflow)?;
     }
     let scaled = if negative {
-        let minimum_magnitude = (i128::MAX as u128) + 1;
-        if magnitude == minimum_magnitude {
+        if magnitude == i128::MIN.unsigned_abs() {
             i128::MIN
         } else {
-            -i128::try_from(magnitude).map_err(|_| PriceError::Overflow)?
+            i128::try_from(magnitude)
+                .map_err(|_| PriceError::Overflow)?
+                .checked_neg()
+                .ok_or(PriceError::Overflow)?
         }
     } else {
         i128::try_from(magnitude).map_err(|_| PriceError::Overflow)?
@@ -913,7 +939,69 @@ fn parse_ce_decimal(value: &str) -> Result<DecimalScaled, PriceError> {
     Ok(DecimalScaled::from_scaled(scaled))
 }
 
-fn parse_ce_exponent(bytes: &[u8]) -> Result<i32, PriceError> {
+struct CeTrimmedDigits {
+    start: usize,
+    end: usize,
+    count: usize,
+}
+
+fn trim_ce_digits(
+    digits: &[u8; MAX_CE_AMOUNT_BYTES],
+    digit_count: usize,
+) -> Result<CeTrimmedDigits, PriceError> {
+    let mut start = 0_usize;
+    while start < digit_count && digits.get(start).copied() == Some(0) {
+        start = start
+            .checked_add(1)
+            .ok_or(PriceError::InvalidDecimal)?;
+    }
+    if start == digit_count {
+        return Ok(CeTrimmedDigits {
+            start,
+            end: digit_count,
+            count: 0,
+        });
+    }
+    let mut end = digit_count;
+    while end > start
+        && digits
+            .get(end.checked_sub(1).ok_or(PriceError::InvalidDecimal)?)
+            .copied()
+            == Some(0)
+    {
+        end = end
+            .checked_sub(1)
+            .ok_or(PriceError::InvalidDecimal)?;
+    }
+    Ok(CeTrimmedDigits {
+        start,
+        end,
+        count: end.checked_sub(start).ok_or(PriceError::InvalidDecimal)?,
+    })
+}
+
+pub(crate) fn parse_ce_decimal_parts(value: &str) -> Result<(CeMantissa, i32), PriceError> {
+    let bytes = value.as_bytes();
+    let exponent_index = bytes.iter().position(|byte| matches!(byte, b'e' | b'E'));
+    let mantissa_end = exponent_index.unwrap_or(bytes.len());
+    let exponent = match exponent_index {
+        Some(position) => {
+            let tail = bytes
+                .get(position.checked_add(1).ok_or(PriceError::InvalidDecimal)?..)
+                .ok_or(PriceError::InvalidDecimal)?;
+            parse_ce_exponent(tail)?
+        }
+        None => 0,
+    };
+    Ok((scan_ce_mantissa(bytes, mantissa_end)?, exponent))
+}
+
+pub(crate) fn parse_ce_decimal(value: &str) -> Result<DecimalScaled, PriceError> {
+    let (mantissa, exponent) = parse_ce_decimal_parts(value)?;
+    assemble_ce_scaled(mantissa, exponent)
+}
+
+pub(crate) fn parse_ce_exponent(bytes: &[u8]) -> Result<i32, PriceError> {
     let first = bytes.first().ok_or(PriceError::InvalidDecimal)?;
     let negative = *first == b'-';
     let start = usize::from(negative || *first == b'+');
@@ -925,20 +1013,28 @@ fn parse_ce_exponent(bytes: &[u8]) -> Result<i32, PriceError> {
         if !byte.is_ascii_digit() {
             return Err(PriceError::InvalidDecimal);
         }
+        let digit = byte
+            .checked_sub(b'0')
+            .ok_or(PriceError::InvalidDecimal)?;
         value = value
             .saturating_mul(10)
-            .saturating_add(i32::from(*byte - b'0'))
+            .saturating_add(i32::from(digit))
             .min(1024);
     }
-    Ok(if negative { -value } else { value })
+    let magnitude = if negative {
+        value.checked_neg().ok_or(PriceError::InvalidDecimal)?
+    } else {
+        value
+    };
+    Ok(magnitude)
 }
-fn valid_label(value: &str, maximum: usize) -> bool {
+pub(crate) fn valid_label(value: &str, maximum: usize) -> bool {
     valid_length(value.len(), maximum) && value.chars().all(|character| !character.is_control())
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (length > 0 && length <= maximum),))]
 #[cfg_attr(flux, flux::sig(fn(length: usize, maximum: usize) -> bool[length > 0 && length <= maximum]))]
-fn valid_length(length: usize, maximum: usize) -> bool {
+pub(crate) fn valid_length(length: usize, maximum: usize) -> bool {
     length > 0 && length <= maximum
 }
