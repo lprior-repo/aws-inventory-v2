@@ -10,6 +10,7 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use thiserror::Error;
 
 mod decision;
+pub use decision::Decision;
 
 pub const MAX_MATCH_DECLARATIONS: usize = 4096;
 pub const MAX_KIND_MAPPINGS: usize = 64;
@@ -596,11 +597,11 @@ fn classify_two_mapping_mismatch(
 }
 
 fn mismatch_reason(both: bool, account_only: bool, region_only: bool) -> DeclarationIdentity {
-    let reason = if both {
+    let reason = if both || (account_only && region_only) {
         UnresolvedReason::AccountAndRegionMismatch
-    } else if account_only && !region_only {
+    } else if account_only {
         UnresolvedReason::AccountMismatch
-    } else if region_only && !account_only {
+    } else if region_only {
         UnresolvedReason::RegionMismatch
     } else {
         UnresolvedReason::NoExactIdentity
