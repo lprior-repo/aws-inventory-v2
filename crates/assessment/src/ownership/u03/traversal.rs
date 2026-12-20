@@ -1,15 +1,35 @@
 use super::*;
 
-pub(super) fn process_edge(
+pub(super) struct TraversalContext<'a> {
+    directory_index: &'a [&'a ServiceOwnerDirectoryFact],
+    queue: &'a mut VecDeque<WalkState>,
+    result: &'a mut WalkResult,
+    work: &'a mut usize,
+}
+
+impl<'a> TraversalContext<'a> {
+    pub(super) fn new(
+        directory_index: &'a [&'a ServiceOwnerDirectoryFact],
+        queue: &'a mut VecDeque<WalkState>,
+        result: &'a mut WalkResult,
+        work: &'a mut usize,
+    ) -> Self {
+        Self {
+            directory_index,
+            queue,
+            result,
+            work,
+        }
+    }
+}
+
+fn process_edge(
     query: &InheritanceQuery<'_>,
     state: &WalkState,
     edge: &InheritanceEdge,
-    directory_index: &[&ServiceOwnerDirectoryFact],
-    queue: &mut VecDeque<WalkState>,
-    result: &mut WalkResult,
-    work: &mut usize,
+    context: &mut TraversalContext<'_>,
 ) -> Result<(), InheritanceError> {
-    let Some(relation) = relation_meaning(query, edge, result)? else {
+    let Some(relation) = relation_meaning(query, edge, context.result)? else {
         return Ok(());
     };
     let application_match = relation != AllowedRelation::ApplicationParent
@@ -26,12 +46,12 @@ pub(super) fn process_edge(
         } else {
             InheritanceUnknownReason::ApplicationMembershipUnresolved
         };
-        return push_relation_unknown(result, &edge.from, reason, None, edge.coverage);
+        return push_relation_unknown(context.result, &edge.from, reason, None, edge.coverage);
     }
     match transition {
-        decision::TRANSITION_CYCLE => record_cycle(state, edge, result),
+        decision::TRANSITION_CYCLE => record_cycle(state, edge, context.result),
         decision::TRANSITION_FOLLOW => {
-            let Some(depth) = next_depth(state, query.max_hops, result, edge)? else {
+            let Some(depth) = next_depth(state, query.max_hops, context.result, edge)? else {
                 return Ok(());
             };
             if relation == AllowedRelation::ServiceOwner {
@@ -40,12 +60,12 @@ pub(super) fn process_edge(
                     state,
                     edge,
                     depth,
-                    directory_index,
-                    result,
-                    work,
+                    context.directory_index,
+                    context.result,
+                    context.work,
                 )
             } else {
-                enqueue_target(state, edge, relation, depth, queue)
+                enqueue_target(state, edge, relation, depth, context.queue)
             }
         }
         _ => Err(InheritanceError::InvalidQuery),
@@ -219,10 +239,7 @@ pub(super) fn follow_edges(
     query: &InheritanceQuery<'_>,
     state: &WalkState,
     edge_index: &[&InheritanceEdge],
-    directory_index: &[&ServiceOwnerDirectoryFact],
-    queue: &mut VecDeque<WalkState>,
-    result: &mut WalkResult,
-    work: &mut usize,
+    context: &mut TraversalContext<'_>,
 ) -> Result<(), InheritanceError> {
     let start = edge_index.partition_point(|edge| edge.from.cmp(&state.resource).is_lt());
     let end = edge_index.partition_point(|edge| edge.from.cmp(&state.resource).is_le());
@@ -230,9 +247,9 @@ pub(super) fn follow_edges(
         return Err(InheritanceError::InvalidQuery);
     };
     for edge in outgoing {
-        charge_work(work)?;
-        process_edge(query, state, edge, directory_index, queue, result, work)?;
-        if result.cycle.is_some() {
+        charge_work(context.work)?;
+        process_edge(query, state, edge, context)?;
+        if context.result.cycle.is_some() {
             break;
         }
     }
