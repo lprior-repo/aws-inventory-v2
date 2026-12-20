@@ -36,6 +36,10 @@ const EVIDENCE_KEY: &[&str] = &["assessment-aib18-reference"];
 #[path = "../test_support/census.rs"]
 mod census;
 
+#[macro_use]
+#[path = "support/checks.rs"]
+mod checks;
+
 fn catalog() -> Result<RuntimeCatalog<'static>, Box<dyn Error>> {
     Ok(RuntimeCatalog::from_bytes(include_bytes!(
         "../../../catalog/aws-api.catalog"
@@ -106,6 +110,21 @@ fn observation_record(id: &str) -> Result<inventory_core::record::Record, Box<dy
     Ok(record.finish()?)
 }
 
+fn section_mask_bit(kind: SectionKind) -> Result<u8, Box<dyn Error>> {
+    let shift = match kind {
+        SectionKind::Identity => 0_u32,
+        SectionKind::Sweep => 1_u32,
+        SectionKind::History => 2_u32,
+        SectionKind::Tags => 3_u32,
+        SectionKind::Edges => 4_u32,
+        SectionKind::Authority => 5_u32,
+        SectionKind::Records => 6_u32,
+        SectionKind::Reserved => 7_u32,
+    };
+    1_u8.checked_shl(shift)
+        .ok_or_else(|| "section bit exceeds mask width".into())
+}
+
 fn census_image(
     entries: &[EndpointEvidence<'_>],
     authority: &s06::AuthoritySnapshot<'_>,
@@ -135,7 +154,7 @@ fn census_image(
         &authority_bytes,
     )?;
     let directory = SectionDirectory::build(
-        (1_u8 << SectionKind::Records as u8) | (1_u8 << SectionKind::Authority as u8),
+        section_mask_bit(SectionKind::Records)? | section_mask_bit(SectionKind::Authority)?,
         vec![records_frame, authority_frame],
         u64::try_from(file.len())?,
     )?;
@@ -197,7 +216,7 @@ fn assert_bucket_in(
         SharedCostClass::Unallocated => totals.unallocated(),
         SharedCostClass::Unknown => totals.unknown(),
     };
-    assert_eq!(observed.scaled_units(), units);
+    check_eq!(observed.scaled_units(), units);
     for other in [
         SharedCostClass::Shared,
         SharedCostClass::Exclusive,
@@ -211,7 +230,7 @@ fn assert_bucket_in(
                 SharedCostClass::Unallocated => totals.unallocated(),
                 SharedCostClass::Unknown => totals.unknown(),
             };
-            assert_eq!(value.scaled_units(), 0);
+            check_eq!(value.scaled_units(), 0);
         }
     }
     Ok(())
@@ -222,24 +241,29 @@ fn assert_currencies(
     expected: &[Currency],
 ) -> Result<(), Box<dyn Error>> {
     let shown: Vec<Currency> = report.currencies().iter().map(|t| t.currency()).collect();
-    assert_eq!(shown, expected, "unexpected currency list");
+    check_eq!(shown, expected);
     for (totals, expected_currency) in report.currencies().iter().zip(expected) {
-        assert_eq!(totals.currency(), *expected_currency);
+        check_eq!(totals.currency(), *expected_currency);
         let total = totals.total()?;
-        assert_eq!(
-            total.scaled_units(),
-            totals.shared().scaled_units()
-                + totals.exclusive().scaled_units()
-                + totals.unallocated().scaled_units()
-                + totals.unknown().scaled_units()
-        );
+        let mut bucket_sum = 0_i128;
+        for units in [
+            totals.shared().scaled_units(),
+            totals.exclusive().scaled_units(),
+            totals.unallocated().scaled_units(),
+            totals.unknown().scaled_units(),
+        ] {
+            bucket_sum = bucket_sum
+                .checked_add(units)
+                .ok_or("bucket sum overflowed")?;
+        }
+        check_eq!(total.scaled_units(), bucket_sum);
         for bucket in [
             totals.shared(),
             totals.exclusive(),
             totals.unallocated(),
             totals.unknown(),
         ] {
-            assert_eq!(bucket.currency(), *expected_currency);
+            check_eq!(bucket.currency(), *expected_currency);
         }
     }
     for currency in expected {
@@ -274,7 +298,7 @@ fn assert_ownership_classes(
     )?;
     let rejected = classify_bill(bill, &[owner])?;
     assert_bucket(&rejected, SharedCostClass::Exclusive, 50_000_000_000)?;
-    assert_ne!(accepted, rejected);
+    check!(accepted != rejected);
     let absent = ownership_assignment(matched, &policy, identity, TagCoverage::Complete, None)?;
     assert_bucket(
         &classify_bill(bill, &[absent])?,
@@ -310,7 +334,7 @@ fn assert_ownership_classes(
         let tags = observation(wrong_identity, TagCoverage::Complete, Some("team-blue"))?;
         let evidence = policy.team_tag(&tags);
         let rejected = OwnershipAssignment::for_attributed_line(matched, &evidence);
-        assert!(matches!(
+        check!(matches!(
             rejected,
             Err(SharedCostError::OwnershipScopeMismatch)
         ));
@@ -342,7 +366,7 @@ fn assert_multi_currency_and_credits(
     let exports = [BillExport::new("aib18-multi-currency", &rows)];
     let bill = reconcile_bill_exports(&exports)?;
     let report = attribute_reconciliation(&bill, runtime_catalog, graph, index)?;
-    assert_eq!(report.matched_count(), 3);
+    check_eq!(report.matched_count(), 3);
     let policy = ownership_policy()?;
     let mut assignments = Vec::new();
     for line in report.contributions() {
@@ -370,7 +394,7 @@ fn assert_multi_currency_and_credits(
         .iter()
         .find(|line| line.source_row_number() == 13)
         .ok_or("missing clean contribution")?;
-    assert_ne!(disputed_line.key().payer_account(), clean_line.key().payer_account());
+    check!(disputed_line.key().payer_account() != clean_line.key().payer_account());
     let clean = ownership_assignment(
         clean_line,
         &policy,
@@ -385,7 +409,7 @@ fn assert_multi_currency_and_credits(
         TagCoverage::Complete,
         Some("shared"),
     )?;
-    assert_ne!(clean, distinct_scope, "clean and disputed scope evidence differ");
+    check!(clean != distinct_scope);
     assignments.push(distinct_scope);
     assignments.push(clean);
     let disputed = ownership_assignment(
@@ -395,19 +419,19 @@ fn assert_multi_currency_and_credits(
         TagCoverage::Partial,
         Some("team-blue"),
     )?;
-    assert_ne!(clean, disputed, "clean and disputed scope evidence differ");
+    check!(clean != disputed);
     let bill_report = classify_bill(&bill, &assignments)?;
     assert_currencies(&bill_report, &[Currency::EUR, Currency::USD])?;
     let usd = bill_report
         .totals(Currency::USD)
         .ok_or("missing USD totals")?;
-    assert_eq!(usd.shared().scaled_units(), 60_000_000_000);
-    assert_eq!(usd.total()?.scaled_units(), 60_000_000_000);
+    check_eq!(usd.shared().scaled_units(), 60_000_000_000);
+    check_eq!(usd.total()?.scaled_units(), 60_000_000_000);
     let eur = bill_report
         .totals(Currency::EUR)
         .ok_or("missing EUR totals")?;
-    assert_eq!(eur.shared().scaled_units(), 15_000_000_000);
-    assert_eq!(eur.total()?.scaled_units(), 15_000_000_000);
+    check_eq!(eur.shared().scaled_units(), 15_000_000_000);
+    check_eq!(eur.total()?.scaled_units(), 15_000_000_000);
     let mut mixed_assignments = assignments.clone();
     mixed_assignments.push(disputed);
     let mixed_report = classify_bill(&bill, &mixed_assignments)?;
@@ -415,17 +439,13 @@ fn assert_multi_currency_and_credits(
     let mixed_usd = mixed_report
         .totals(Currency::USD)
         .ok_or("missing USD totals")?;
-    assert_eq!(mixed_usd.shared().scaled_units(), 60_000_000_000);
+    check_eq!(mixed_usd.shared().scaled_units(), 60_000_000_000);
     let mixed_eur = mixed_report
         .totals(Currency::EUR)
         .ok_or("missing EUR totals")?;
-    assert_eq!(mixed_eur.shared().scaled_units(), 40_000_000_000);
-    assert_eq!(mixed_eur.unknown().scaled_units(), -25_000_000_000);
-    assert_eq!(
-        mixed_eur.total()?.scaled_units(),
-        15_000_000_000,
-        "EUR total stays the net of shared credit and disputed charge",
-    );
+    check_eq!(mixed_eur.shared().scaled_units(), 40_000_000_000);
+    check_eq!(mixed_eur.unknown().scaled_units(), -25_000_000_000);
+    check_eq!(mixed_eur.total()?.scaled_units(), 15_000_000_000);
     Ok(())
 }
 
@@ -439,7 +459,7 @@ fn assert_conflict_then_recompute(
     let exports = [BillExport::new("aib18-recompute", &rows)];
     let bill = reconcile_bill_exports(&exports)?;
     let report = attribute_reconciliation(&bill, runtime_catalog, graph, index)?;
-    assert_eq!(report.matched_count(), 2);
+    check_eq!(report.matched_count(), 2);
     let policy = ownership_policy()?;
     let mut assignments = Vec::new();
     for line in report.contributions() {
@@ -468,14 +488,13 @@ fn assert_conflict_then_recompute(
         TagCoverage::Complete,
         Some("team-blue"),
     )?;
-    let mut contested_assignments: Vec<OwnershipAssignment> = Vec::new();
-    contested_assignments.push(assignments.first().copied().ok_or("missing assignment")?);
-    contested_assignments.push(disputed);
+    let first_assignment = assignments.first().copied().ok_or("missing assignment")?;
+    let contested_assignments = [first_assignment, disputed];
     let contested = classify_bill(&bill, &contested_assignments)?;
     assert_bucket(&contested, SharedCostClass::Unknown, 80_000_000_000)?;
     let recomputed = classify_bill(&bill, &assignments)?;
-    assert_eq!(recomputed, accepted);
-    assert_ne!(recomputed, contested);
+    check_eq!(recomputed, accepted);
+    check!(recomputed != contested);
     assert_bucket(&recomputed, SharedCostClass::Shared, 80_000_000_000)?;
     Ok(())
 }
@@ -498,12 +517,12 @@ fn assert_unmatched_line(
     let exports = [BillExport::new("aib18-unmatched", &rows)];
     let bill = reconcile_bill_exports(&exports)?;
     let report = attribute_reconciliation(&bill, runtime_catalog, graph, index)?;
-    assert_eq!(report.matched_count(), 0);
+    check_eq!(report.matched_count(), 0);
     let unresolved = report
         .contributions()
         .first()
         .ok_or("missing unresolved line")?;
-    assert!(matches!(
+    check!(matches!(
         unresolved.attribution(),
         Attribution::Unresolved(_)
     ));
@@ -511,7 +530,7 @@ fn assert_unmatched_line(
     let owner = Endpoint::new(ACCOUNT, REGION, KIND, "i-other")?.resource_key()?;
     let owner_tags = observation(&owner, TagCoverage::Complete, Some("team-blue"))?;
     let owner_evidence = policy.team_tag(&owner_tags);
-    assert!(matches!(
+    check!(matches!(
         OwnershipAssignment::for_attributed_line(unresolved, &owner_evidence),
         Err(SharedCostError::OwnershipScopeMismatch)
     ));
@@ -531,7 +550,7 @@ fn assert_recovered_line(
     let exports = [BillExport::new("aib18-recovered", &rows)];
     let bill = reconcile_bill_exports(&exports)?;
     let report = attribute_reconciliation(&bill, runtime_catalog, graph, index)?;
-    assert_eq!(report.matched_count(), 1);
+    check_eq!(report.matched_count(), 1);
     let line = report
         .contributions()
         .first()
@@ -595,12 +614,12 @@ fn exercise_finance_boundary(
     let bill = reconcile_bill_exports(&exports)?;
     let report: AttributionReport<'_, '_, '_> =
         attribute_reconciliation(&bill, runtime_catalog, graph, index)?;
-    assert_eq!(report.matched_count(), 1);
+    check_eq!(report.matched_count(), 1);
     let matched = report
         .contributions()
         .first()
         .ok_or("missing matched line")?;
-    assert!(
+    check!(
         matches!(matched.attribution(), Attribution::Matched(resource) if *resource == identity)
     );
     assert_ownership_classes(identity, matched, &bill)?;

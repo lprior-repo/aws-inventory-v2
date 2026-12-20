@@ -2,9 +2,9 @@
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const SHARED_OWNERSHIP_MARKER: &'static str = "shared";
+pub const SHARED_OWNERSHIP_MARKER: &str = "shared";
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const UNKNOWN_OWNERSHIP_MARKER: &'static str = "unknown";
+pub const UNKNOWN_OWNERSHIP_MARKER: &str = "unknown";
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::refined_by(code: int))]

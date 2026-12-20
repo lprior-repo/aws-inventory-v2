@@ -37,20 +37,14 @@ fn production_exclusive_owner_is_not_shared(amount: i128) {
 }
 
 fn production_no_evidence_is_unallocated(amount: i128) {
-    let input = decision::DecisionInput {
-        ownership: decision::OwnershipState::NoEvidence,
-        amount,
-    };
+    let input = decision::DecisionInput { ownership: decision::OwnershipState::NoEvidence, amount };
     let (class, classified_amount) = decision::classify_decision(input);
     assert(class == decision::SharedCostClass::Unallocated);
     assert(classified_amount == amount);
 }
 
 fn production_incomplete_evidence_is_unknown(amount: i128) {
-    let input = decision::DecisionInput {
-        ownership: decision::OwnershipState::Incomplete,
-        amount,
-    };
+    let input = decision::DecisionInput { ownership: decision::OwnershipState::Incomplete, amount };
     let (class, classified_amount) = decision::classify_decision(input);
     assert(class == decision::SharedCostClass::Unknown);
     assert(class != decision::SharedCostClass::Shared);

@@ -1,4 +1,8 @@
-use super::{ClassifiedCost, OwnershipState, classify_cost, decision};
+use super::ClassifiedCost;
+use super::OwnershipState;
+
+use super::classify_cost;
+use super::decision;
 use crate::prices::p01::Money;
 use vstd::prelude::*;
 
