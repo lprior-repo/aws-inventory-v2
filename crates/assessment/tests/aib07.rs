@@ -1,5 +1,11 @@
+#![allow(
+    clippy::panic_in_result_fn,
+    reason = "tests assert, then propagate decode errors with `?`"
+)]
+
 use aib07_publication::{
     assert_extensions_round_trip, assert_published_coverage, assert_published_report,
+    assert_published_totals,
 };
 use inventory_assessment::evidence::edge::{NativeAuthorityEvidence, ScopeEvidence};
 use inventory_assessment::evidence::view::ViewBuilder;
@@ -122,6 +128,10 @@ fn evidence_frame(
     })
 }
 
+#[allow(
+    clippy::as_conversions,
+    reason = "SectionKind has stable repr(u8) discriminants"
+)]
 fn native_census_file(
     entries: &[EndpointEvidence<'_>],
     authority: &AuthoritySnapshot<'_>,
@@ -216,12 +226,14 @@ fn with_graph_coverage<T>(
 
 fn sum_coverage(
     report: &inventory_assessment::finance::attribution_coverage::AttributionCoverage<'_, '_, '_>,
+    currency: Currency,
     select: impl Fn(&inventory_assessment::finance::attribution_coverage::BillKeyCoverage<'_>) -> Money,
 ) -> Result<Money, Box<dyn Error>> {
     report
         .key_totals()
         .iter()
-        .try_fold(Money::new(0, Currency::USD), |total, key| {
+        .filter(|key| key.observed().currency() == currency)
+        .try_fold(Money::new(0, currency), |total, key| {
             Ok(total.checked_add(select(key))?)
         })
 }
@@ -249,15 +261,15 @@ fn run_bill_case<'data>(
     assert_eq!(coverage.evidence().unresolved_lines(), expected.2);
     assert_bill_key_coverage_invariants(&coverage)?;
     assert_eq!(
-        sum_coverage(&coverage, |total| total.matched())?.scaled_units(),
+        sum_coverage(&coverage, Currency::USD, |total| total.matched())?.scaled_units(),
         expected.3
     );
     assert_eq!(
-        sum_coverage(&coverage, |total| total.unresolved())?.scaled_units(),
+        sum_coverage(&coverage, Currency::USD, |total| total.unresolved())?.scaled_units(),
         expected.4
     );
     assert_eq!(
-        sum_coverage(&coverage, |total| total.observed())?.scaled_units(),
+        sum_coverage(&coverage, Currency::USD, |total| total.observed())?.scaled_units(),
         expected.5
     );
     assert_eq!(
@@ -307,6 +319,20 @@ fn complete_rows<'data>() -> [Cur2ExportRow<'data>; 2] {
     [
         cur_row(1, Some(RESOURCE_ID), "100"),
         cur_row(2, Some(RESOURCE_ID), "-20"),
+    ]
+}
+
+fn mixed_currency_rows<'data>() -> [Cur2ExportRow<'data>; 4] {
+    let mut eur_matched = cur_row(3, Some(RESOURCE_ID), "40");
+    eur_matched.usage = Some("BoxUsage:m7i.xlarge");
+    eur_matched.currency = Some("EUR");
+    let mut eur_unmatched = cur_row(4, None, "5");
+    eur_unmatched.currency = Some("EUR");
+    [
+        cur_row(1, Some(RESOURCE_ID), "100"),
+        cur_row(2, Some(RESOURCE_ID), "-20"),
+        eur_matched,
+        eur_unmatched,
     ]
 }
 
@@ -582,6 +608,138 @@ fn finance_publisher_replaces_complete_result_with_immediate_adverse_result()
     })
 }
 
+#[test]
+fn finance_publisher_invalidates_complete_result_when_aggregate_overflows()
+-> Result<(), Box<dyn Error>> {
+    with_complete_graph(|catalog, graph, index| {
+        let complete = complete_rows();
+        let complete_file = BillFile::ingest("coverage-before-overflow", &complete)?;
+        let complete_bill = reconcile_bill(std::slice::from_ref(&complete_file))?;
+        let complete_report = attribute_reconciliation(&complete_bill, catalog, graph, index)?;
+        let complete_coverage =
+            assess_attribution_coverage(AttributionCoverageInput::Reconciled(&complete_report))?;
+        let mut builder = ViewBuilder::new();
+        builder.publish_finance_attribution(&complete_coverage)?;
+
+        let maximum = "17014118346046923173168730371.5884105727";
+        let mut second = cur_row(2, Some(RESOURCE_ID), maximum);
+        second.usage = Some("BoxUsage:m7i.xlarge");
+        let overflowing = [cur_row(1, Some(RESOURCE_ID), maximum), second];
+        let overflowing_file = BillFile::ingest("coverage-aggregate-overflow", &overflowing)?;
+        let overflowing_bill = reconcile_bill(std::slice::from_ref(&overflowing_file))?;
+        let overflowing_report =
+            attribute_reconciliation(&overflowing_bill, catalog, graph, index)?;
+        let overflowing_coverage =
+            assess_attribution_coverage(AttributionCoverageInput::Reconciled(&overflowing_report))?;
+        assert_eq!(overflowing_coverage.key_totals().len(), 2);
+        assert!(
+            overflowing_coverage
+                .key_totals()
+                .iter()
+                .all(|key| { key.state() == AttributionCoverageState::Complete })
+        );
+        assert!(overflowing_coverage.totals().is_err());
+        assert!(
+            builder
+                .publish_finance_attribution(&overflowing_coverage)
+                .is_err()
+        );
+
+        let encoded = encode_assessment_json(&builder.finish())?;
+        let decoded = decode_assessment_json(&encoded)?;
+        assert!(decoded.finance_attribution().is_none());
+        Ok(())
+    })
+}
+
+#[test]
+fn finance_publisher_preserves_mixed_currency_totals_and_recovers_from_overflow()
+-> Result<(), Box<dyn Error>> {
+    with_complete_graph(|catalog, graph, index| {
+        let mixed = mixed_currency_rows();
+        let mixed_file = BillFile::ingest("coverage-mixed-currencies", &mixed)?;
+        let mixed_bill = reconcile_bill(std::slice::from_ref(&mixed_file))?;
+        let mixed_report = attribute_reconciliation(&mixed_bill, catalog, graph, index)?;
+        let mixed_coverage =
+            assess_attribution_coverage(AttributionCoverageInput::Reconciled(&mixed_report))?;
+        assert_eq!(mixed_coverage.evidence().observed_lines(), 4);
+        assert_eq!(mixed_coverage.evidence().matched_lines(), 3);
+        assert_eq!(mixed_coverage.evidence().unresolved_lines(), 1);
+
+        let totals = mixed_coverage.totals()?;
+        assert_eq!(totals.len(), 2);
+        let usd = totals
+            .iter()
+            .find(|total| total.currency() == Currency::USD)
+            .ok_or("USD currency total missing")?;
+        assert_eq!(usd.state(), AttributionCoverageState::Complete);
+        assert_eq!(usd.evidence().observed_lines(), 2);
+        assert_eq!(usd.evidence().matched_lines(), 2);
+        assert_eq!(usd.evidence().unresolved_lines(), 0);
+        assert_eq!(usd.observed(), Money::new(800_000_000_000, Currency::USD));
+        assert_eq!(usd.matched(), Money::new(800_000_000_000, Currency::USD));
+        assert_eq!(usd.unresolved(), Money::new(0, Currency::USD));
+
+        let eur = totals
+            .iter()
+            .find(|total| total.currency() == Currency::EUR)
+            .ok_or("EUR currency total missing")?;
+        assert_eq!(eur.state(), AttributionCoverageState::Partial);
+        assert_eq!(eur.evidence().observed_lines(), 2);
+        assert_eq!(eur.evidence().matched_lines(), 1);
+        assert_eq!(eur.evidence().unresolved_lines(), 1);
+        assert_eq!(eur.observed(), Money::new(450_000_000_000, Currency::EUR));
+        assert_eq!(eur.matched(), Money::new(400_000_000_000, Currency::EUR));
+        assert_eq!(eur.unresolved(), Money::new(50_000_000_000, Currency::EUR));
+
+        let mut builder = ViewBuilder::new();
+        builder.publish_finance_attribution(&mixed_coverage)?;
+        let decoded = decode_assessment_json(&encode_assessment_json(&builder.finish())?)?;
+        let published = decoded
+            .finance_attribution()
+            .ok_or("mixed-currency publication missing")?;
+        assert_published_totals(published, &mixed_coverage)?;
+        assert_extensions_round_trip(&decoded)?;
+
+        let maximum = "17014118346046923173168730371.5884105727";
+        let mut second_usd = cur_row(2, Some(RESOURCE_ID), maximum);
+        second_usd.usage = Some("BoxUsage:m7i.xlarge");
+        let mut eur = cur_row(3, Some(RESOURCE_ID), "7");
+        eur.currency = Some("EUR");
+        let overflowing = [cur_row(1, Some(RESOURCE_ID), maximum), second_usd, eur];
+        let overflowing_file = BillFile::ingest("coverage-mixed-overflow", &overflowing)?;
+        let overflowing_bill = reconcile_bill(std::slice::from_ref(&overflowing_file))?;
+        let overflowing_report =
+            attribute_reconciliation(&overflowing_bill, catalog, graph, index)?;
+        let overflowing_coverage =
+            assess_attribution_coverage(AttributionCoverageInput::Reconciled(&overflowing_report))?;
+        assert_eq!(overflowing_coverage.key_totals().len(), 3);
+        assert!(
+            overflowing_coverage
+                .key_totals()
+                .iter()
+                .all(|key| { key.state() == AttributionCoverageState::Complete })
+        );
+        assert!(overflowing_coverage.totals().is_err());
+
+        let mut recovery_builder = ViewBuilder::new();
+        recovery_builder.publish_finance_attribution(&mixed_coverage)?;
+        assert!(
+            recovery_builder
+                .publish_finance_attribution(&overflowing_coverage)
+                .is_err()
+        );
+        recovery_builder.publish_finance_attribution(&mixed_coverage)?;
+        let recovered =
+            decode_assessment_json(&encode_assessment_json(&recovery_builder.finish())?)?;
+        let recovered = recovered
+            .finance_attribution()
+            .ok_or("mixed-currency recovery publication missing")?;
+        assert_published_totals(recovered, &mixed_coverage)?;
+        Ok(())
+    })
+}
+
 fn assert_adverse_publication(published: &Value) -> Result<(), Box<dyn Error>> {
     let evidence = published
         .get("evidence")
@@ -694,11 +852,11 @@ fn assert_generated_amount_conservation(
     first_matched: bool,
     second_matched: bool,
 ) -> Result<(), TestCaseError> {
-    let observed = sum_coverage(coverage, |total| total.observed())
+    let observed = sum_coverage(coverage, Currency::USD, |total| total.observed())
         .map_err(|error| TestCaseError::fail(error.to_string()))?;
-    let matched = sum_coverage(coverage, |total| total.matched())
+    let matched = sum_coverage(coverage, Currency::USD, |total| total.matched())
         .map_err(|error| TestCaseError::fail(error.to_string()))?;
-    let unresolved = sum_coverage(coverage, |total| total.unresolved())
+    let unresolved = sum_coverage(coverage, Currency::USD, |total| total.unresolved())
         .map_err(|error| TestCaseError::fail(error.to_string()))?;
     let source_total = i128::from(first)
         .checked_add(i128::from(second))
@@ -835,7 +993,7 @@ fn scaled_amount(units: i32) -> String {
 
 #[test]
 fn input_row_permutations_preserve_published_coverage() -> Result<(), Box<dyn Error>> {
-    with_complete_graph(|catalog, graph, index| verify_permutation_results(catalog, graph, index))
+    with_complete_graph(verify_permutation_results)
 }
 
 fn verify_permutation_results(

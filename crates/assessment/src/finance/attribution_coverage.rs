@@ -16,7 +16,7 @@ mod decision;
 
 pub const MAX_ATTRIBUTION_COVERAGE_LINES: usize = MAX_BILL_LINES;
 
-pub use decision::AttributionCoverageState;
+pub use decision::{AttributionCoverageState, AttributionCoverageTotals};
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -113,6 +113,17 @@ impl<'source, 'rows, 'line> AttributionCoverage<'source, 'rows, 'line> {
 
     pub fn key_totals(&self) -> &[BillKeyCoverage<'line>] {
         &self.key_totals
+    }
+
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => requires
+        forall|i: int| 0 <= i < self.key_totals@.len()
+            ==> decision::key_totals_conserve(self.key_totals@[i]),
+        ensures result.is_ok() ==> forall|i: int| 0 <= i < result->Ok_0@.len()
+            ==> decision::currency_totals_conserve(result->Ok_0@[i]),
+    ))]
+    pub fn totals(&self) -> Result<Vec<AttributionCoverageTotals>, AttributionCoverageError> {
+        decision::aggregate_totals(&self.key_totals)
     }
 
     pub const fn source(&self) -> AttributionCoverageSource<'source, 'rows, 'line> {
@@ -251,7 +262,8 @@ fn assess_reconciled_report<'source, 'bill: 'source, 'rows, 'line, 'snapshot>(
         key_totals,
         source: AttributionCoverageSource::Reconciled(report.source_bill()),
         graph_coverage: Some(graph_coverage),
-        complete_attribution: Some(report.is_complete_attribution()),
+        complete_attribution: (evidence.observed_lines > 0)
+            .then_some(report.is_complete_attribution()),
     })
 }
 
