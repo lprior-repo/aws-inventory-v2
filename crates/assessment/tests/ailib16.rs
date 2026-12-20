@@ -72,7 +72,7 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>, Vec<FieldId>)> 
         kind.clone(),
         inventory_core::inventory::SqlName::parse("log_group")?,
         vec![
-            inventory_core::inventory::Column::new(vec![FieldId::new(17_136)?], ScalarType::Text)?,
+            inventory_core::inventory::Column::new(vec![FieldId::new(40_168)?], ScalarType::Text)?,
             inventory_core::inventory::Column::new(vec![FieldId::new(40_163)?], ScalarType::Text)?,
         ],
     )?);
@@ -82,7 +82,7 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>, Vec<FieldId>)> 
         )
         .into());
     }
-    let name_path = named_text_path(&catalog, &schema, "Name")?;
+    let name_path = named_text_path(&catalog, &schema, "logGroupName")?;
     let class_path = named_text_path(&catalog, &schema, ailib16::STATE_FIELD_NAME)?;
     Ok((schema, name_path, class_path))
 }
