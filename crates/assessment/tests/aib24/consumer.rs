@@ -331,17 +331,33 @@ fn recognized_then_unrecognized_product_replaces_consumer_publication() -> Resul
                 "matched_lines": 0,
                 "unresolved_lines": 0
             },
-            "graph_coverage": null,
+            "graph_coverage": "complete",
             "complete_attribution": null,
             "keys": [],
+            "totals": [],
             "source": {
-                "kind": "observed_empty",
-                "file_id": "gpu-accepted",
-                "checksum": vec![0; 32]
+                "kind": "reconciled",
+                "status": "provisional_unverified",
+                "qualification": "validated_cur_rows_without_authenticated_source",
+                "graph_coverage": "complete",
+                "provisional": true,
+                "files": [{
+                    "checksum": vec![0; 32],
+                    "source_rows": []
+                }]
             }
         });
+        let mut generic_empty_publication = empty_publication.clone();
+        let generic_root = generic_empty_publication
+            .as_object_mut()
+            .ok_or("publication root must be an object")?;
+        let empty_report = generic_root
+            .remove("compute_finance_attribution")
+            .ok_or("empty compute report missing")?;
+        generic_root.insert("finance_attribution".to_owned(), empty_report);
+        decode_assessment_json(&generic_empty_publication.to_string())?;
         if decode_assessment_json(&empty_publication.to_string()).is_ok() {
-            return Err("unknown-state publication must be rejected".into());
+            return Err("zero-line reconciled compute publication must be rejected".into());
         }
 
         assert_compute_mutation_rejected(&accepted_json, |publication| {
@@ -446,6 +462,27 @@ fn recognized_then_unrecognized_product_replaces_consumer_publication() -> Resul
             )?,
             "ec2_gpu",
             "second accepted recovery product",
+        )?;
+        if recovery.republish(&empty_publication.to_string()).is_ok() {
+            return Err("zero-line reconciled report must be rejected on republish".into());
+        }
+        require(
+            recovery.published().is_none(),
+            "rejected zero-line report must not replace the typed publication",
+        )?;
+        require(
+            recovery.published_json().is_none(),
+            "rejected zero-line report must not replace the canonical publication",
+        )?;
+        require_eq(
+            json_compute_product(
+                recovery
+                    .republish(&accepted_json)?
+                    .compute_finance_attribution()
+                    .ok_or("zero-line recovery compute report missing")?,
+            )?,
+            "ec2_gpu",
+            "zero-line rejection recovery product",
         )?;
         let mut invalid_product: serde_json::Value = serde_json::from_str(&accepted_json)?;
         let invalid_key = json_key_mut(

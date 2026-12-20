@@ -319,11 +319,12 @@ fn service_totals_preserve_gpu_unclassified_and_missing_resource_charges()
     ];
     let report = aggregate_gpu_sagemaker(&rows)
         .map_err(|error| contextual_error("compute spend aggregates", error))?;
-    assert_eq!(
+    require_eq(
         report.observation(),
-        ComputeSpendObservation::ComputeServiceLines
-    );
-    assert_eq!(report.line_count(), 6);
+        ComputeSpendObservation::ComputeServiceLines,
+        "compute service observation",
+    )?;
+    require_eq(report.line_count(), 6, "compute service line count")?;
     let recognized = report
         .totals()
         .iter()
@@ -348,20 +349,30 @@ fn service_totals_preserve_gpu_unclassified_and_missing_resource_charges()
     let unclassified = report
         .unclassified_totals()
         .fold(0i128, |sum, total| sum + total.spend().scaled_units());
-    assert_eq!(recognized, 30);
-    assert_eq!(sagemaker, 32);
-    assert_eq!(ec2, -2);
-    assert_eq!(unclassified, 4);
-    assert_eq!(recognized + unclassified, 34);
-    assert!(report.totals().iter().any(|total| {
-        total.key().service() == ComputeService::SageMaker
-            && total.key().resource_id().is_none()
-            && total.key().usage() == "ml.g5.2xlarge"
-            && total.spend().scaled_units() == 3
-    }));
-    assert!(report.totals().iter().any(|total| {
-        total.key().service() == ComputeService::Ec2 && total.spend().scaled_units() == -2
-    }));
+    require_eq(recognized, 30, "recognized compute spend")?;
+    require_eq(sagemaker, 32, "SageMaker compute spend")?;
+    require_eq(ec2, -2, "EC2 compute spend")?;
+    require_eq(unclassified, 4, "unclassified compute spend")?;
+    require_eq(
+        recognized + unclassified,
+        34,
+        "recognized and unclassified compute spend",
+    )?;
+    require(
+        report.totals().iter().any(|total| {
+            total.key().service() == ComputeService::SageMaker
+                && total.key().resource_id().is_none()
+                && total.key().usage() == "ml.g5.2xlarge"
+                && total.spend().scaled_units() == 3
+        }),
+        "missing-resource SageMaker charge must be retained",
+    )?;
+    require(
+        report.totals().iter().any(|total| {
+            total.key().service() == ComputeService::Ec2 && total.spend().scaled_units() == -2
+        }),
+        "negative EC2 charge must be retained",
+    )?;
     let p3_total = report
         .totals()
         .iter()
@@ -371,26 +382,33 @@ fn service_totals_preserve_gpu_unclassified_and_missing_resource_charges()
                 && total.key().usage() == "ml.p3.2xlarge"
         })
         .ok_or("expected SageMaker p3 service bucket")?;
-    assert_eq!(p3_total.spend().scaled_units(), 25);
-    assert_eq!(p3_total.sources().len(), 2);
-    assert!(
+    require_eq(
+        p3_total.spend().scaled_units(),
+        25,
+        "SageMaker p3 service spend",
+    )?;
+    require_eq(p3_total.sources().len(), 2, "SageMaker p3 source count")?;
+    require(
         p3_total
             .sources()
             .iter()
-            .any(|source| source.input_index() == 0)
-    );
-    assert!(
+            .any(|source| source.input_index() == 0),
+        "first SageMaker p3 source must be retained",
+    )?;
+    require(
         p3_total
             .sources()
             .iter()
-            .any(|source| source.input_index() == 3)
-    );
-    assert!(
+            .any(|source| source.input_index() == 3),
+        "second SageMaker p3 source must be retained",
+    )?;
+    require(
         report
             .totals()
             .iter()
-            .all(|total| total.spend().currency() == Currency::USD)
-    );
+            .all(|total| total.spend().currency() == Currency::USD),
+        "all compute totals must use USD",
+    )?;
     Ok(())
 }
 
@@ -424,50 +442,71 @@ fn reconciled_cur2_caller_preserves_unresolved_rows_and_provisional_source_scope
     ];
     let report = aggregate_reconciled_gpu_sagemaker("gpu-january", &rows, &catalog, &graph, &index)
         .map_err(|error| contextual_error("aggregate reconciled compute spend", error))?;
-    assert_eq!(
+    require_eq(
         report.observation(),
-        ComputeSpendObservation::ComputeServiceLines
-    );
-    assert_eq!(report.line_count(), 2);
+        ComputeSpendObservation::ComputeServiceLines,
+        "reconciled compute observation",
+    )?;
+    require_eq(report.line_count(), 2, "reconciled compute line count")?;
     let recognized = report
         .totals()
         .iter()
         .find(|total| total.product() == ComputeProduct::SageMakerGpu)
         .ok_or("expected recognized SageMaker GPU total")?;
-    assert_eq!(recognized.spend().scaled_units(), 10);
-    assert_eq!(recognized.sources().len(), 1);
+    require_eq(
+        recognized.spend().scaled_units(),
+        10,
+        "recognized reconciled spend",
+    )?;
+    require_eq(recognized.sources().len(), 1, "recognized source count")?;
     let source = recognized.sources().first().ok_or("expected source row")?;
-    assert!(matches!(
-        source.attribution(),
-        ComputeSpendAttribution::Unresolved(_)
-    ));
-    assert_eq!(source.source_row_number(), Some(51));
-    assert_eq!(source.source_file_index(), Some(0));
-    assert_eq!(source.source_line_index(), Some(0));
-    assert!(source.source_checksum().is_some());
+    require(
+        matches!(
+            source.attribution(),
+            ComputeSpendAttribution::Unresolved(_)
+        ),
+        "recognized source must retain unresolved attribution",
+    )?;
+    require_eq(source.source_row_number(), Some(51), "recognized source row")?;
+    require_eq(source.source_file_index(), Some(0), "recognized source file")?;
+    require_eq(source.source_line_index(), Some(0), "recognized source line")?;
+    require(
+        source.source_checksum().is_some(),
+        "recognized source checksum must be present",
+    )?;
     let unknown = report
         .unclassified_totals()
         .next()
         .ok_or("expected unknown SageMaker product")?;
-    assert_eq!(unknown.spend().scaled_units(), 4);
+    require_eq(unknown.spend().scaled_units(), 4, "unknown product spend")?;
     let unknown_source = unknown
         .sources()
         .first()
         .ok_or("expected unknown source row")?;
-    assert_eq!(unknown_source.source_row_number(), Some(52));
-    assert_eq!(unknown_source.source_file_index(), Some(0));
-    assert_eq!(unknown_source.source_line_index(), Some(1));
-    assert!(matches!(
-        unknown_source.attribution(),
-        ComputeSpendAttribution::Unresolved(_)
-    ));
+    require_eq(
+        unknown_source.source_row_number(),
+        Some(52),
+        "unknown source row",
+    )?;
+    require_eq(unknown_source.source_file_index(), Some(0), "unknown source file")?;
+    require_eq(unknown_source.source_line_index(), Some(1), "unknown source line")?;
+    require(
+        matches!(
+            unknown_source.attribution(),
+            ComputeSpendAttribution::Unresolved(_)
+        ),
+        "unknown source must retain unresolved attribution",
+    )?;
     let coverage = report
         .attribution()
         .ok_or("expected attribution coverage")?;
-    assert_eq!(coverage.observed_lines(), 2);
-    assert_eq!(coverage.matched_lines(), 0);
-    assert_eq!(coverage.unresolved_lines(), 2);
-    assert!(coverage.is_provisional());
+    require_eq(coverage.observed_lines(), 2, "coverage observed lines")?;
+    require_eq(coverage.matched_lines(), 0, "coverage matched lines")?;
+    require_eq(coverage.unresolved_lines(), 2, "coverage unresolved lines")?;
+    require(
+        coverage.is_provisional(),
+        "unresolved attribution coverage must be provisional",
+    )?;
 
     let mut builder = ViewBuilder::new();
     builder
@@ -482,11 +521,26 @@ fn reconciled_cur2_caller_preserves_unresolved_rows_and_provisional_source_scope
         .compute_finance_attribution()
         .ok_or("compute finance attribution is present")?
         .clone();
-    assert!(published.finance_attribution().is_none());
-    assert_eq!(json_str(&compute, &["state"])?, "partial");
-    assert_eq!(json_u64(&compute, &["evidence", "observed_lines"])?, 2);
-    assert_eq!(json_u64(&compute, &["evidence", "matched_lines"])?, 0);
-    assert_eq!(json_u64(&compute, &["evidence", "unresolved_lines"])?, 2);
+    require(
+        published.finance_attribution().is_none(),
+        "compute publication must not populate generic finance attribution",
+    )?;
+    require_eq(json_str(&compute, &["state"])?, "partial", "published state")?;
+    require_eq(
+        json_u64(&compute, &["evidence", "observed_lines"])?,
+        2,
+        "published observed lines",
+    )?;
+    require_eq(
+        json_u64(&compute, &["evidence", "matched_lines"])?,
+        0,
+        "published matched lines",
+    )?;
+    require_eq(
+        json_u64(&compute, &["evidence", "unresolved_lines"])?,
+        2,
+        "published unresolved lines",
+    )?;
     require(
         !json_bool(&compute, &["complete_attribution"])?,
         "complete attribution must be false for provisional coverage",
@@ -499,7 +553,11 @@ fn reconciled_cur2_caller_preserves_unresolved_rows_and_provisional_source_scope
     let decoded = reparsed
         .republish(&canonical)
         .map_err(|error| contextual_error("decode compute finance attribution", error))?;
-    assert_eq!(decoded.compute_finance_attribution(), Some(&compute));
+    require_eq(
+        decoded.compute_finance_attribution(),
+        Some(&compute),
+        "decoded compute publication",
+    )?;
     Ok(())
 }
 
@@ -669,6 +727,10 @@ fn recognized_partial_zero_matched_amount_mutation_is_rejected() -> Result<(), B
             *json_pointer_mut(key, &["matched_scaled_units"])? = serde_json::json!("1");
             *json_pointer_mut(key, &["unresolved_scaled_units"])? =
                 serde_json::json!("29999999999");
+            let total = json_key_mut(publication, &["compute_finance_attribution", "totals"], 0)?;
+            *json_pointer_mut(total, &["matched_scaled_units"])? = serde_json::json!("1");
+            *json_pointer_mut(total, &["unresolved_scaled_units"])? =
+                serde_json::json!("29999999999");
             Ok(())
         })?;
         Ok(())
@@ -749,10 +811,11 @@ fn input_batch_above_domain_limit_is_rejected_before_aggregation() -> Result<(),
         inventory_assessment::finance::cur_line::MAX_CUR_BATCH_ROWS + 1,
     )
     .collect::<Vec<_>>();
-    assert_eq!(
+    require_eq(
         aggregate_gpu_sagemaker(&rows),
-        Err(ComputeSpendError::TooManyLines)
-    );
+        Err(ComputeSpendError::TooManyLines),
+        "oversized input batch error",
+    )?;
     Ok(())
 }
 
@@ -773,12 +836,13 @@ fn signed_money_overflow_is_a_typed_error_and_never_a_saturated_total() -> Resul
             "0.0000000001",
         )?,
     ];
-    assert_eq!(
+    require_eq(
         aggregate_gpu_sagemaker(&rows),
         Err(ComputeSpendError::Spend {
             input_index: 1,
             source: PriceError::Overflow,
-        })
-    );
+        }),
+        "signed money overflow error",
+    )?;
     Ok(())
 }

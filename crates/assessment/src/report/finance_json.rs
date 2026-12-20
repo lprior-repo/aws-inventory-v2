@@ -97,6 +97,16 @@ pub(super) fn validate_compute(value: &Value) -> Result<(), JsonError> {
         other => other,
     })?;
     if value
+        .get("evidence")
+        .and_then(|evidence| evidence.get("observed_lines"))
+        .and_then(Value::as_u64)
+        == Some(0)
+    {
+        return Err(JsonError::InvalidField(
+            "compute_finance_attribution.evidence",
+        ));
+    }
+    if value
         .get("source")
         .and_then(|source| source.get("kind"))
         .and_then(Value::as_str)
