@@ -757,6 +757,146 @@ async fn missing_queue_scope_is_unknown_without_zero_or_cross_account_results_th
     Ok(())
 }
 
+fn complete_detail_capture(
+    schema: &Arc<KindSchema>,
+    state_path: &[FieldId],
+    account_b_arn: &str,
+    account_b_fifo: Option<&str>,
+    seed: u64,
+) -> TestResult<CapturedQuestionFixture> {
+    let kind = schema.kind();
+    let rows = vec![
+        resource(
+            ACCOUNT_A,
+            EAST,
+            ARN_A_STANDARD,
+            Some("FALSE"),
+            kind,
+            state_path,
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_B,
+            WEST,
+            account_b_arn,
+            account_b_fifo,
+            kind,
+            state_path,
+            CapturedDetail::Complete,
+        )?,
+    ];
+    CapturedQuestionFixture::two_account(
+        Subject::Queues,
+        vec![schema.clone()],
+        vec![SubjectFieldPath::queue_fifo(state_path.to_vec())],
+        rows,
+        seed,
+    )
+}
+
+fn expect_projected_state(
+    tables: &SnapshotTables,
+    arn: &str,
+    expected_state: &Scalar,
+    expected_observed: bool,
+) -> TestResult {
+    let projected = tables
+        .tables()
+        .iter()
+        .find(|table| table.name() == library::INVENTORY_RELATION)
+        .ok_or_else(|| std::io::Error::other("queue projection has no resource relation"))?
+        .rows()
+        .iter()
+        .find(|row| row.get(3) == Some(&text(arn)))
+        .ok_or_else(|| std::io::Error::other("queue row was not projected"))?;
+    if projected.get(4) != Some(expected_state) {
+        return Err(std::io::Error::other(format!(
+            "expected state {expected_state:?} for {arn}, got {:?}",
+            projected.get(4)
+        ))
+        .into());
+    }
+    let observed_scalar = Scalar::Boolean(expected_observed);
+    if projected.get(5) != Some(&observed_scalar) {
+        return Err(std::io::Error::other(format!(
+            "expected observed={observed_scalar:?} for {arn}, got {:?}",
+            projected.get(5)
+        ))
+        .into());
+    }
+    Ok(())
+}
+
+fn expect_by_state_rows(outcome: QueryOutcome, expected_rows: &[EvalRow]) -> TestResult {
+    match outcome {
+        QueryOutcome::Complete { rows, .. } => {
+            if rows.as_slice() != expected_rows {
+                return Err(std::io::Error::other(format!(
+                    "by_state rows differ: got {rows:?}, expected {expected_rows:?}"
+                ))
+                .into());
+            }
+            Ok(())
+        }
+        other => Err(std::io::Error::other(format!(
+            "expected complete by_state result, received {other:?}"
+        ))
+        .into()),
+    }
+}
+
+#[tokio::test]
+async fn complete_detail_unavailable_fifo_is_excluded_then_recovers() -> TestResult {
+    let (schema, state_path) = native_schema()?;
+    let snapshot_schema = library::inventory_snapshot_schema()?;
+    let pack = ailib13::new(&snapshot_schema)?;
+    let standard_row = |account: &str, region: &str| {
+        row(vec![
+            text(account),
+            text(region),
+            text("standard"),
+            integer(1),
+        ])
+    };
+
+    let absent = complete_detail_capture(&schema, &state_path, ARN_B_ABSENT, None, 0xA11B_1314)?;
+    let (tables, coverage) = absent.project(Subject::Queues)?.into_parts();
+    expect_projected_state(&tables, ARN_B_ABSENT, &Scalar::Null, false)?;
+    expect_by_state_rows(
+        run_pack(&pack, Question::ByState, &tables, &coverage, None, None).await?,
+        &[standard_row(ACCOUNT_A, EAST)],
+    )?;
+
+    let unrecognized = complete_detail_capture(
+        &schema,
+        &state_path,
+        ARN_B_UNRECOGNIZED,
+        Some("TRUE "),
+        0xA11B_1315,
+    )?;
+    let (tables, coverage) = unrecognized.project(Subject::Queues)?.into_parts();
+    expect_projected_state(&tables, ARN_B_UNRECOGNIZED, &Scalar::Null, false)?;
+    expect_by_state_rows(
+        run_pack(&pack, Question::ByState, &tables, &coverage, None, None).await?,
+        &[standard_row(ACCOUNT_A, EAST)],
+    )?;
+
+    let recovered = complete_detail_capture(
+        &schema,
+        &state_path,
+        ARN_B_UNRECOGNIZED,
+        Some("FALSE"),
+        0xA11B_1316,
+    )?;
+    let (tables, coverage) = recovered.project(Subject::Queues)?.into_parts();
+    expect_projected_state(&tables, ARN_B_UNRECOGNIZED, &text("standard"), true)?;
+    expect_by_state_rows(
+        run_pack(&pack, Question::ByState, &tables, &coverage, None, None).await?,
+        &[standard_row(ACCOUNT_A, EAST), standard_row(ACCOUNT_B, WEST)],
+    )?;
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(8))]
 
