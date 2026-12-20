@@ -45,9 +45,11 @@ async fn run_local(options: &SqlArgs, history_dir: &Path, as_of_local_ms: i64, c
     let scope = q01::Scope { partition: Partition::Aws.as_str(), account: options.account.as_deref(), region: options.region.as_deref() };
     ensure!(options.limit > 0 && options.limit <= q03::MAX_OUTPUT_ROWS,
         "local SQL row limit must be positive and at most {}", q03::MAX_OUTPUT_ROWS);
-    let mut budget = q03::QueryBudget::default();
-    budget.max_rows = options.limit;
-    budget.max_bytes = inventory_engine::sql::Bounds::default().bytes;
+    let budget = q03::QueryBudget {
+        max_rows: options.limit,
+        max_bytes: inventory_engine::sql::Bounds::default().bytes,
+        ..Default::default()
+    };
     let sql = if options.sql == DEFAULT_POSTGRES_SQL { DEFAULT_SQL } else { &options.sql };
     let result = q06::execute_sql_as_of(
         &history, &identity, as_of_local_ms, &runtime_catalog, scope, sql,

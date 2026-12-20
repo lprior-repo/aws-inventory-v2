@@ -71,7 +71,6 @@ pub(crate) const fn proof_error(error: ProofError) -> DecisionError {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == decision_spec(error, cancelled),))]
-
 pub(crate) const fn decide(error: Option<DecisionError>, cancelled: bool) -> Decision {
     if cancelled {
         Decision::Cancelled
