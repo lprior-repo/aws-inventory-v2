@@ -1,9 +1,26 @@
 pub mod decision;
+#[macro_use]
+pub mod lookup;
 
 use super::{q03, q07};
 use sha2::{Digest, Sha256};
 use std::str::FromStr;
 use tokio_util::sync::CancellationToken;
+
+/// Production binding of the shared generic scan to actual runtime records.
+/// The proof graph verifies the same macro algorithm; public aiq08 integration
+/// tests exercise this real `definition.id().get()` projection on bundled records.
+fn definition_id(definition: &q07::NamedQueryDefinition) -> u32 {
+    definition.id().get()
+}
+
+define_find_position!(
+    find_definition_position,
+    q07::NamedQueryDefinition,
+    definition_id,
+    definition_lookup_contract,
+    definition_lookup_prefix
+);
 
 #[derive(Debug, thiserror::Error)]
 pub enum LocalCatalogError {
@@ -195,11 +212,14 @@ impl LocalQueryCatalog {
         id: q07::QueryId,
     ) -> Result<q07::ValidatedNamedQuery<'_>, CatalogLookupError> {
         let catalog = self.query_catalog();
-        let definition = self
-            .definitions
-            .iter()
-            .find(|definition| definition.id() == id)
-            .ok_or(CatalogLookupError::UnknownId(id))?;
+        let definition = find_definition_position(&self.definitions, id.get())
+            .and_then(|position| self.definitions.get(position));
+        if decision::id_is_unknown(definition.is_some()) {
+            return Err(CatalogLookupError::UnknownId(id));
+        }
+        let Some(definition) = definition else {
+            return Err(CatalogLookupError::UnknownId(id));
+        };
         q07::validate_named_query(definition, &catalog).map_err(CatalogLookupError::from)
     }
 

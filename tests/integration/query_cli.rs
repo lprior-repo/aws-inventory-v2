@@ -147,7 +147,7 @@ fn execute_returns_observed_identities_and_snapshot_provenance_without_provider_
                 hex_digest(
                     Sha256::digest(b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1")
                         .into(),
-                )
+                )?
                 .as_str(),
             )
         || locations_report.get("rows")
@@ -202,7 +202,7 @@ fn execute_returns_observed_identities_and_snapshot_provenance_without_provider_
                 hex_digest(
                     Sha256::digest(b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1")
                         .into(),
-                )
+                )?
                 .as_str(),
             )
     {
@@ -211,12 +211,13 @@ fn execute_returns_observed_identities_and_snapshot_provenance_without_provider_
     Ok(())
 }
 
-fn hex_digest(bytes: [u8; 32]) -> String {
-    bytes.iter().fold(String::new(), |mut output, byte| {
+fn hex_digest(bytes: [u8; 32]) -> Result<String, std::fmt::Error> {
+    let mut output = String::new();
+    for byte in bytes {
         use std::fmt::Write as _;
-        let _ = write!(&mut output, "{byte:02x}");
-        output
-    })
+        write!(&mut output, "{byte:02x}")?;
+    }
+    Ok(output)
 }
 
 #[test]
@@ -316,7 +317,7 @@ fn unknown_or_malformed_ids_fail_nonzero_with_empty_stdout_before_any_connection
                 hex_digest(
                     Sha256::digest(b"aws-inventory-q08/sample-v1\0i-1\0us-east-1\0i-2\0us-east-1")
                         .into(),
-                )
+                )?
                 .as_str(),
             )
     {

@@ -371,11 +371,12 @@ impl<'a> ValidatedQueryCatalog<'a> {
         if tables.schema() != self.schema {
             return Err(NamedQueryRunError::SnapshotSchemaMismatch);
         }
-        let definition = self
-            .definitions
-            .iter()
-            .find(|definition| definition.id() == id)
-            .ok_or(NamedQueryRunError::UnknownId(id))?;
+        let definition = super::q08::find_definition_position(&self.definitions, id.get())
+            .and_then(|position| self.definitions.get(position));
+        if super::q08::decision::id_is_unknown(definition.is_some()) {
+            return Err(NamedQueryRunError::UnknownId(id));
+        }
+        let definition = definition.ok_or(NamedQueryRunError::UnknownId(id))?;
         run_validated_named_query(
             &ValidatedNamedQuery { definition },
             supplied,
@@ -920,11 +921,12 @@ pub async fn run_named_query(
 ) -> Result<QueryOutcome, NamedQueryRunError> {
     validate_catalog_definitions(catalog.definitions, catalog.schema)
         .map_err(NamedQueryRunError::Validation)?;
-    let definition = catalog
-        .definitions
-        .iter()
-        .find(|definition| definition.id() == id)
-        .ok_or(NamedQueryRunError::UnknownId(id))?;
+    let definition = super::q08::find_definition_position(catalog.definitions, id.get())
+        .and_then(|position| catalog.definitions.get(position));
+    if super::q08::decision::id_is_unknown(definition.is_some()) {
+        return Err(NamedQueryRunError::UnknownId(id));
+    }
+    let definition = definition.ok_or(NamedQueryRunError::UnknownId(id))?;
     let validated = ValidatedNamedQuery { definition };
     run_validated_named_query(&validated, supplied, tables, budget, cancel).await
 }
