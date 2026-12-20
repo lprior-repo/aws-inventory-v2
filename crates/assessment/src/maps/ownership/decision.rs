@@ -128,8 +128,16 @@ pub(crate) fn resource_group_membership(
 #[cfg(not(flux))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result.is_ok() ==> final(current).is_some(),
-    result.is_err() ==> final(current).is_none(),
+    match replacement {
+        Ok(candidate) => match (result, *final(current)) {
+            (Ok(()), Some(stored)) => stored == candidate,
+            _ => false,
+        },
+        Err(candidate) => match (result, *final(current)) {
+            (Err(returned), None) => returned == candidate,
+            _ => false,
+        },
+    },
 ))]
 pub(crate) fn replace_publication<T, E>(
     current: &mut Option<T>,
