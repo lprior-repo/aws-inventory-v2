@@ -198,10 +198,14 @@ fn scope_order_does_not_change_complete_admission() {
 }
 
 fn identity_repeat_is_deduplicable_only_for_matching_payload() {
-    let fresh = production_query_core::identity_repeat_is_consistent(false, false);
-    let repeated_matching = production_query_core::identity_repeat_is_consistent(true, true);
-    let repeated_conflicting = production_query_core::identity_repeat_is_consistent(true, false);
-    assert(fresh && repeated_matching && !repeated_conflicting);
+    let fresh = production_query_core::classify_identity_repeat(false, false);
+    let fresh_matching = production_query_core::classify_identity_repeat(false, true);
+    let repeated_matching = production_query_core::classify_identity_repeat(true, true);
+    let repeated_conflicting = production_query_core::classify_identity_repeat(true, false);
+    assert(fresh == production_query_core::IdentityRepeat::New);
+    assert(fresh_matching == production_query_core::IdentityRepeat::New);
+    assert(repeated_matching == production_query_core::IdentityRepeat::Duplicate);
+    assert(repeated_conflicting == production_query_core::IdentityRepeat::Conflict);
 }
 
 fn projection_requires_complete_verified_evidence() {
@@ -314,7 +318,14 @@ fn production_admission_composes_kind_coverage_and_identity_checks() {
     let second = production_query_core::coverage_scope_step(first.0, first.1, b_east, true);
     let third = production_query_core::coverage_scope_step(second.0, second.1, b_west, true);
     let coverage_complete = production_query_core::coverage_scope_result(third.0, third.1);
-    let repeated_payload_matches = production_query_core::identity_repeat_is_consistent(true, true);
+    let repeated_payload = production_query_core::classify_identity_repeat(true, true);
+    let repeated_payload_matches = match repeated_payload {
+        production_query_core::IdentityRepeat::New => true,
+        production_query_core::IdentityRepeat::Duplicate => true,
+        production_query_core::IdentityRepeat::Conflict => false,
+    };
+    assert(repeated_payload == production_query_core::IdentityRepeat::Duplicate);
+    assert(repeated_payload_matches);
     let admitted = production_query_core::projection_is_safe(
         subject_match,
         true,
@@ -324,10 +335,12 @@ fn production_admission_composes_kind_coverage_and_identity_checks() {
     );
     assert(admitted);
 
-    let conflicting_payload_matches = production_query_core::identity_repeat_is_consistent(
-        true,
-        false,
-    );
+    let conflicting_payload = production_query_core::classify_identity_repeat(true, false);
+    let conflicting_payload_matches = match conflicting_payload {
+        production_query_core::IdentityRepeat::New => true,
+        production_query_core::IdentityRepeat::Duplicate => true,
+        production_query_core::IdentityRepeat::Conflict => false,
+    };
     let rejected_conflict = production_query_core::projection_is_safe(
         subject_match,
         true,
@@ -335,6 +348,7 @@ fn production_admission_composes_kind_coverage_and_identity_checks() {
         conflicting_payload_matches,
         true,
     );
+    assert(conflicting_payload == production_query_core::IdentityRepeat::Conflict);
     assert(!conflicting_payload_matches && !rejected_conflict);
 
     let incomplete = production_query_core::coverage_scope_step(second.0, second.1, b_west, false);
