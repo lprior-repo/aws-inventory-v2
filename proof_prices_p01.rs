@@ -3,7 +3,7 @@ use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 pub const MONEY_SCALE: u32 = 10;
 #[path = "crates/assessment/src/prices/p01/decision.rs"]
-pub(crate) mod decision;
+pub mod decision;
 #[path = "crates/assessment/src/prices/p01/tiers.rs"]
 pub mod tiers;
 use decision::decimal::{DecimalError, parse_digits, parse_units};
