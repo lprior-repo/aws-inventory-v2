@@ -34,24 +34,35 @@ fn expected_invalid_target_panel() -> &'static str {
     "<section class=\"path-explanation\" aria-labelledby=\"path-heading\"><h2 id=\"path-heading\">Selected path explanation</h2>\n<p class=\"path-status invalid-selection\" data-endpoint=\"target\">Invalid target selection. Choose a target resource present in this map.</p>\n</section>\n"
 }
 
-fn checked_panel<'a>(document: &'a str) -> Result<&'a str, Box<dyn Error>> {
-    assert!(
+fn expect(condition: bool, message: &'static str) -> Result<(), Box<dyn Error>> {
+    if condition {
+        Ok(())
+    } else {
+        Err(message.into())
+    }
+}
+
+fn checked_panel(document: &str) -> Result<&str, Box<dyn Error>> {
+    expect(
         document
-            .starts_with("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">")
-    );
-    assert!(
+            .starts_with("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">"),
+        "document head missing",
+    )?;
+    expect(
         document
-            .contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
-    );
-    assert!(document.contains("<title>Inventory map</title>"));
-    assert!(document.contains("</head>\n<body><main><h1>Inventory map</h1>\n"));
-    assert_eq!(
-        document
-            .matches("<section class=\"path-explanation\"")
-            .count(),
-        1
-    );
-    assert!(document.ends_with("</main></body>\n</html>\n"));
+            .contains("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"),
+        "viewport meta missing",
+    )?;
+    expect(document.contains("<title>Inventory map</title>"), "title missing")?;
+    expect(
+        document.contains("</head>\n<body><main><h1>Inventory map</h1>\n"),
+        "body open missing",
+    )?;
+    expect(
+        document.matches("<section class=\"path-explanation\"").count() == 1,
+        "path section count mismatch",
+    )?;
+    expect(document.ends_with("</main></body>\n</html>\n"), "document close missing")?;
     let panel_start = document
         .find("<section class=\"path-explanation\"")
         .ok_or("path section is missing")?;
@@ -81,12 +92,12 @@ fn assert_selected<'a>(
         PathLimits::DEFAULT,
     )?;
     let selected = publication.get().ok_or("selected path did not publish")?;
-    assert_eq!(
-        selected.endpoints(),
-        Some((node(nodes, 0)?, node(nodes, 1)?))
-    );
+    expect(
+        selected.endpoints() == Some((node(nodes, 0)?, node(nodes, 1)?)),
+        "selected endpoints mismatch",
+    )?;
     let document = render_document(graph, selected)?;
-    assert_eq!(checked_panel(&document)?, expected_known_panel("a", "b"));
+    expect(checked_panel(&document)? == expected_known_panel("a", "b"), "known panel mismatch")?;
     Ok(())
 }
 
@@ -108,9 +119,9 @@ fn assert_disconnected<'a>(
             .ok_or("disconnected path result did not publish")?,
     )?;
     let panel = checked_panel(&document)?;
-    assert_eq!(panel, expected_disconnected_panel("a", "c"));
-    assert!(!panel.contains("verified-link"));
-    assert!(!panel.contains("class=\"path-edge\""));
+    expect(panel == expected_disconnected_panel("a", "c"), "disconnected panel mismatch")?;
+    expect(!panel.contains("verified-link"), "evidence leaked into disconnected panel")?;
+    expect(!panel.contains("class=\"path-edge\""), "edges leaked into disconnected panel")?;
     Ok(())
 }
 
@@ -125,17 +136,17 @@ fn assert_invalid_target<'a>(
     let invalid = publication
         .get()
         .ok_or("invalid target selection did not publish")?;
-    assert_eq!(invalid.invalid_endpoint(), Some(PathEndpoint::Target));
-    assert!(invalid.result().is_none());
-    assert!(invalid.endpoints().is_none());
+    expect(invalid.invalid_endpoint() == Some(PathEndpoint::Target), "target endpoint flag missing")?;
+    expect(invalid.result().is_none(), "invalid target must not query")?;
+    expect(invalid.endpoints().is_none(), "invalid target endpoints must be cleared")?;
     let document = render_document(graph, invalid)?;
     let panel = checked_panel(&document)?;
-    assert_eq!(panel, expected_invalid_target_panel());
-    assert!(panel.ends_with("</section>\n"));
-    assert!(!panel.contains("verified-link"));
-    assert!(!panel.contains("no-known-path"));
-    assert!(!panel.contains("class=\"path-endpoints\""));
-    assert!(!panel.contains("class=\"path-edge\""));
+    expect(panel == expected_invalid_target_panel(), "invalid target panel mismatch")?;
+    expect(panel.ends_with("</section>\n"), "panel close missing")?;
+    expect(!panel.contains("verified-link"), "evidence leaked into invalid panel")?;
+    expect(!panel.contains("no-known-path"), "no-known-path leaked into invalid panel")?;
+    expect(!panel.contains("class=\"path-endpoints\""), "endpoints leaked into invalid panel")?;
+    expect(!panel.contains("class=\"path-edge\""), "edges leaked into invalid panel")?;
     Ok(())
 }
 
@@ -155,9 +166,9 @@ fn assert_recovered<'a>(
         publication.get().ok_or("recovered path did not publish")?,
     )?;
     let panel = checked_panel(&document)?;
-    assert_eq!(panel, expected_known_panel("a", "b"));
-    assert!(!panel.contains("invalid-selection"));
-    assert!(!panel.contains("no-known-path"));
+    expect(panel == expected_known_panel("a", "b"), "recovered panel mismatch")?;
+    expect(!panel.contains("invalid-selection"), "invalid state survived recovery")?;
+    expect(!panel.contains("no-known-path"), "disconnected state survived recovery")?;
     Ok(())
 }
 
@@ -179,14 +190,15 @@ fn selection_disconnection_invalid_target_and_recovery_replace_the_html_consumer
 
     let disconnected_scene = prepare_scene(&disconnected)?;
     let partial = graph(&nodes, &edges, SnapshotCoverage::Partial)?;
-    assert!(matches!(
-        prepare_scene(&partial),
-        Err(
-            inventory_assessment::maps::layout::LayoutError::CoverageUnavailable(
+    expect(
+        matches!(
+            prepare_scene(&partial),
+            Err(inventory_assessment::maps::layout::LayoutError::CoverageUnavailable(
                 SnapshotCoverage::Partial
-            )
-        )
-    ));
+            ))
+        ),
+        "partial coverage must be rejected",
+    )?;
     let partial_selection = select_path(
         &partial,
         Some(node(&nodes, 0)?),
@@ -195,38 +207,47 @@ fn selection_disconnection_invalid_target_and_recovery_replace_the_html_consumer
     )?;
     let partial_panel =
         inventory_assessment::maps::html_path::render_path_panel(&partial_selection)?;
-    assert!(partial_panel.contains("class=\"path-status known-path\""));
-    assert!(partial_panel.contains("data-coverage=\"partial\""));
-    assert!(partial_panel.contains("data-completeness=\"partial\""));
-    assert!(partial_panel.contains("Evidence: verified-link"));
-    assert!(!partial_panel.contains("class=\"path-status no-known-path\""));
+    expect(partial_panel.contains("class=\"path-status known-path\""), "known path status missing")?;
+    expect(partial_panel.contains("data-coverage=\"partial\""), "partial coverage marker missing")?;
+    expect(partial_panel.contains("data-completeness=\"partial\""), "partial completeness missing")?;
+    expect(partial_panel.contains("Evidence: verified-link"), "evidence label missing")?;
+    expect(!partial_panel.contains("class=\"path-status no-known-path\""), "partial must not claim no path")?;
     let connected_scene = prepare_scene(&connected)?;
-    assert!(matches!(
-        render_html_with_path_panel(
-            &connected_scene,
-            RenderLimits::default(),
-            &partial_selection
+    expect(
+        matches!(
+            render_html_with_path_panel(
+                &connected_scene,
+                RenderLimits::default(),
+                &partial_selection
+            ),
+            Err(RenderError::PathPanel(
+                HtmlPathRenderError::SelectionOutsideScene
+            ))
         ),
-        Err(RenderError::PathPanel(
-            HtmlPathRenderError::SelectionOutsideScene
-        ))
-    ));
-    assert!(matches!(
-        render_html_with_path_panel(
-            &disconnected_scene,
-            RenderLimits::default(),
-            &partial_selection
+        "partial selection must be rejected on connected scene",
+    )?;
+    expect(
+        matches!(
+            render_html_with_path_panel(
+                &disconnected_scene,
+                RenderLimits::default(),
+                &partial_selection
+            ),
+            Err(RenderError::PathPanel(
+                HtmlPathRenderError::SelectionOutsideScene
+            ))
         ),
-        Err(RenderError::PathPanel(
-            HtmlPathRenderError::SelectionOutsideScene
-        ))
-    ));
+        "partial selection must be rejected on disconnected scene",
+    )?;
     assert_selected(&nodes, &connected, &mut publication)?;
     assert_disconnected(&nodes, &disconnected, &mut publication)?;
-    assert!(matches!(
-        graph(&nodes, &edges, SnapshotCoverage::Failed),
-        Err(error) if matches!(error.downcast_ref::<GraphError>(), Some(GraphError::CoverageUnavailable(SnapshotCoverage::Failed)))
-    ));
+    expect(
+        matches!(
+            graph(&nodes, &edges, SnapshotCoverage::Failed),
+            Err(error) if matches!(error.downcast_ref::<GraphError>(), Some(GraphError::CoverageUnavailable(SnapshotCoverage::Failed)))
+        ),
+        "failed coverage must be rejected",
+    )?;
     assert_invalid_target(&nodes, &connected, &foreign, &mut publication)?;
     assert_recovered(&nodes, &connected, &mut publication)?;
     Ok(())
