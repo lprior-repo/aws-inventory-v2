@@ -304,10 +304,13 @@ fn inventory_proves_complete_absence(
     let Ok(mapping) = service_kinds.mapping_for(identity) else {
         return Ok(false);
     };
-    if !decision::candidate_scan_is_bounded(mapping.kinds.len(), MAX_CANDIDATE_RESOURCE_KINDS) {
+    if !decision::candidate_scan_is_bounded(
+        mapping.kinds.len(),
+        decision::MAX_CANDIDATE_RESOURCE_KINDS,
+    ) {
         return Err(AttributionError::CandidateLimitExceeded {
             actual: mapping.kinds.len(),
-            limit: MAX_CANDIDATE_RESOURCE_KINDS,
+            limit: decision::MAX_CANDIDATE_RESOURCE_KINDS,
         });
     }
     for kind in &mapping.kinds {
@@ -377,8 +380,6 @@ struct ServiceKindMapping<'catalog> {
     conflicting: bool,
     kinds: Vec<&'catalog Kind>,
 }
-
-const MAX_CANDIDATE_RESOURCE_KINDS: usize = 256;
 
 pub(crate) struct CatalogServiceKindIndex<'catalog> {
     mappings: HashMap<&'catalog str, ServiceKindMapping<'catalog>>,
@@ -511,10 +512,10 @@ fn add_candidate_kind<'catalog>(
 }
 
 fn reserve_candidate_kind(actual: usize) -> Result<(), AttributionError> {
-    if actual >= MAX_CANDIDATE_RESOURCE_KINDS {
+    if actual >= decision::MAX_CANDIDATE_RESOURCE_KINDS {
         return Err(AttributionError::CandidateLimitExceeded {
             actual: actual.saturating_add(1),
-            limit: MAX_CANDIDATE_RESOURCE_KINDS,
+            limit: decision::MAX_CANDIDATE_RESOURCE_KINDS,
         });
     }
     Ok(())
@@ -533,10 +534,13 @@ fn resolve_unique_node<'data, 'scope>(
         }
         Err(error) => return Err(error),
     };
-    if !decision::candidate_scan_is_bounded(mapping.kinds.len(), MAX_CANDIDATE_RESOURCE_KINDS) {
+    if !decision::candidate_scan_is_bounded(
+        mapping.kinds.len(),
+        decision::MAX_CANDIDATE_RESOURCE_KINDS,
+    ) {
         return Err(AttributionError::CandidateLimitExceeded {
             actual: mapping.kinds.len(),
-            limit: MAX_CANDIDATE_RESOURCE_KINDS,
+            limit: decision::MAX_CANDIDATE_RESOURCE_KINDS,
         });
     }
     let mut matched = None;
