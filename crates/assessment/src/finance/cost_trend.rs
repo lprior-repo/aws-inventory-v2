@@ -331,7 +331,7 @@ impl PartialOrd for TrendAmount<'_> {
 }
 
 pub fn aggregate_trend<'a>(
-    ledger: &BillReconciliation<'a, 'a>,
+    ledger: &BillReconciliation<'_, 'a>,
     requested_periods: &[BillingPeriod<'a>],
     source_coverage: &SourceCoverage<'_, 'a>,
 ) -> Result<CostTrend<'a>, TrendError> {
@@ -473,7 +473,7 @@ fn build_coverage<'a>(
 }
 
 fn collect_amounts<'a>(
-    ledger: &BillReconciliation<'a, 'a>,
+    ledger: &BillReconciliation<'_, 'a>,
     periods: &[BillingPeriod<'a>],
 ) -> Result<Vec<TrendAmount<'a>>, TrendError> {
     if ledger.totals().len() > crate::finance::bill::MAX_BILL_LINES {
