@@ -86,6 +86,7 @@ pub mod maps {
     pub mod graph;
     pub mod html;
     pub mod html_path;
+    pub mod inherited_ownership;
     pub mod layout;
     pub mod mermaid;
     pub mod organization;

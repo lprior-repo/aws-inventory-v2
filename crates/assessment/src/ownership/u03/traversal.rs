@@ -30,16 +30,24 @@ pub(super) fn process_edge(
     }
     match transition {
         decision::TRANSITION_CYCLE => record_cycle(state, edge, result),
-        decision::TRANSITION_FOLLOW => follow_edge(
-            query,
-            state,
-            edge,
-            relation,
-            directory_index,
-            queue,
-            result,
-            work,
-        ),
+        decision::TRANSITION_FOLLOW => {
+            let Some(depth) = next_depth(state, query.max_hops, result, edge)? else {
+                return Ok(());
+            };
+            if relation == AllowedRelation::ServiceOwner {
+                super::collect_directory(
+                    query,
+                    state,
+                    edge,
+                    depth,
+                    directory_index,
+                    result,
+                    work,
+                )
+            } else {
+                enqueue_target(state, edge, relation, depth, queue)
+            }
+        }
         _ => Err(InheritanceError::InvalidQuery),
     }
 }
@@ -88,26 +96,6 @@ fn application_members_match(
             ApplicationMatch::ProvenanceBackedGroup(_)
         )
     })
-}
-
-fn follow_edge(
-    query: &InheritanceQuery<'_>,
-    state: &WalkState,
-    edge: &InheritanceEdge,
-    relation: AllowedRelation,
-    directory_index: &[&ServiceOwnerDirectoryFact],
-    queue: &mut VecDeque<WalkState>,
-    result: &mut WalkResult,
-    work: &mut usize,
-) -> Result<(), InheritanceError> {
-    let Some(depth) = next_depth(state, query.max_hops, result, edge)? else {
-        return Ok(());
-    };
-    if relation == AllowedRelation::ServiceOwner {
-        super::collect_directory(query, state, edge, depth, directory_index, result, work)
-    } else {
-        enqueue_target(state, edge, relation, depth, queue)
-    }
 }
 
 fn next_depth(
