@@ -1,0 +1,4 @@
+# config	witness	expected_result
+AssessmentAiwnetwork05.happy.expect-violation.cfg	14	IPAM remains unpriced because P06 does not support IPAM components; endpoint priced once; exact duplicate collapsed; Invariant NotReachedHappy is violated at terminal two-ID witness.
+AssessmentAiwnetwork05.failure.expect-violation.cfg	14	valid but unpriced IPAM immediately followed by missing interval; Invariant NotReachedFailure is violated with an unknown conflict and zero savings.
+AssessmentAiwnetwork05.edge.expect-violation.cfg	14	endpoint exact/below/above pricing thresholds, active ENI, protection, invalid-price recovery between separate single-observation assessments, same-endpoint active-vs-unknown conflict and ordinary conflict reordering; Invariant NotReachedEdge is violated at the terminal bounded edge witness.

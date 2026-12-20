@@ -1,0 +1,89 @@
+use std::cmp::Ordering;
+
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+use super::{compare_assessments, swap_assessments, Assessment};
+#[cfg(inventory_verus)]
+use super::{compare_assessments_spec, insert_to_spec, insertion_sort_spec, swapped};
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(
+    requires old(rows)@.len() == old(subjects)@.len(),
+    ensures (final(rows)@, final(subjects)@) == insertion_sort_spec(
+        old(rows)@, old(subjects)@, old(rows)@.len(),
+    ),
+))]
+pub fn sort_assessments<'a>(rows: &mut [Assessment<'a>], subjects: &mut [Option<&'a str>]) {
+    let len = rows.len();
+    if len == 0 {
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(insertion_sort_spec);
+            assert((rows@, subjects@) == insertion_sort_spec(rows@, subjects@, 0));
+        }
+        return;
+    }
+    #[cfg(inventory_verus)]
+    proof_decl! {
+        let ghost original = (rows@, subjects@);
+    }
+    let mut end = 1_usize;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            1 <= end && end <= len && rows@.len() == len && subjects@.len() == len,
+            (rows@, subjects@) == insertion_sort_spec(
+                original.0, original.1, end as int,
+            ),
+        decreases len - end,
+    ))]
+    while end < len {
+        let item_index = end;
+        #[cfg(inventory_verus)]
+        proof_decl! {
+            let ghost before = (rows@, subjects@);
+        }
+        let mut current = item_index;
+        #[cfg_attr(inventory_verus, verus_spec(
+            invariant
+                current <= item_index && item_index < len,
+                (rows@, subjects@) == insert_to_spec(
+                    before.0, before.1, item_index as int, current as int,
+                ),
+            decreases item_index - current,
+        ))]
+        while current > 0 {
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(0 < current && current < rows@.len());
+                assert(0 < current && current < subjects@.len());
+            }
+            let ordering = compare_assessments(
+                &rows[current - 1], subjects[current - 1],
+                &rows[current], subjects[current],
+            );
+            if ordering == Ordering::Greater {
+                swap_assessments(rows, subjects, current - 1, current);
+            }
+            #[cfg(inventory_verus)]
+            proof! {
+                reveal(insert_to_spec);
+                reveal(compare_assessments_spec);
+                reveal(swapped);
+                assert((rows@, subjects@) == insert_to_spec(
+                    before.0, before.1, item_index as int, (current - 1) as int,
+                ));
+            }
+            current = current.saturating_sub(1);
+        }
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal(insertion_sort_spec);
+            reveal(insert_to_spec);
+            assert((rows@, subjects@) == insertion_sort_spec(
+                original.0, original.1, (end + 1) as int,
+            ));
+        }
+        end = end.saturating_add(1);
+    }
+}

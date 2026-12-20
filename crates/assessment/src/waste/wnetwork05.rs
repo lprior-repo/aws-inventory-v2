@@ -1,0 +1,1491 @@
+//! Network waste policies for unassociated IPAM allocations and orphaned
+//! interface VPC endpoints.
+//!
+//! The core is a deterministic, table-driven transformation.  An outer
+//! `Option` means that an AWS field was not observed; an inner `None` in the
+//! IPAM `resource_id` field is the observed AWS null value.  This distinction
+//! keeps missing evidence away from negative evidence. Public evidence
+//! construction uses native stored resources, snapshot time, and resolved p06
+//! component charges. Callers cannot assert signals, quantity provenance,
+//! orphan duration, price validity, or an AWS price source directly.
+
+#[cfg(inventory_verus)]
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
+
+#[cfg(not(any(inventory_verus, flux)))]
+use crate::{
+    prices::{
+        p01::Currency,
+        p02::{IndexedRate, PriceInstant},
+        p06::{NetworkingComponent, NetworkingFixedQuery, PricedComponent},
+    },
+    snapshot::snap::SnapshotManifest,
+};
+#[cfg(not(any(inventory_verus, flux)))]
+use inventory_core::{
+    inventory::{Observation, ResourceId},
+    record::{FieldId, RecordError, ValueRef},
+};
+#[cfg(not(any(inventory_verus, flux)))]
+use inventory_read::StoredResource;
+#[cfg(not(any(inventory_verus, flux)))]
+use inventory_fleet_core::Partition;
+
+pub const HOUR_MS: u64 = 3_600_000;
+pub const LOOKBACK_HOURS: u64 = 720;
+pub const LOOKBACK_MS: u64 = 2_592_000_000;
+pub const MIN_SAVINGS_MICRO_USD: u64 = 1_000_000;
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PolicyId {
+    UnassociatedIpamAllocationCost,
+    OrphanedInterfaceEndpoint,
+}
+
+impl PolicyId {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::UnassociatedIpamAllocationCost => "network.unassociated_ipam_allocation_cost",
+            Self::OrphanedInterfaceEndpoint => "network.orphaned_interface_endpoint",
+        }
+    }
+
+    pub const fn rank(self) -> u8 {
+        match self {
+            Self::UnassociatedIpamAllocationCost => 0,
+            Self::OrphanedInterfaceEndpoint => 1,
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkKind {
+    IpamPoolAllocation,
+    VpcEndpoint,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AwsSource {
+    Ec2DescribeIpamPoolAllocations,
+    Ec2DescribeVpcEndpoints,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unit {
+    Address,
+    Endpoint,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provenance {
+    AllocationCidr,
+    EndpointInventory,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PriceSource {
+    AwsPricing,
+    Unverified,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndpointType {
+    Interface,
+    Gateway,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndpointState {
+    Available,
+    Pending,
+    Deleted,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Remediation {
+    ReviewAndReleaseIpamAllocation,
+    ReviewAndDeleteOrphanedEndpoint,
+}
+
+impl Remediation {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ReviewAndReleaseIpamAllocation => {
+                "validate ownership, then release or intentionally associate the allocation"
+            }
+            Self::ReviewAndDeleteOrphanedEndpoint => {
+                "validate that no consumers remain, then delete the orphaned endpoint"
+            }
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolicySpec {
+    pub id: PolicyId,
+    pub kind: NetworkKind,
+    pub source: AwsSource,
+    pub unit: Unit,
+    pub provenance: Provenance,
+    pub signal: &'static str,
+    pub threshold: &'static str,
+    pub lookback_ms: u64,
+    pub exclusions: &'static str,
+    pub remediation: Remediation,
+    pub exact_quantity: Option<u64>,
+}
+
+pub const POLICIES: [PolicySpec; 2] = [
+    PolicySpec {
+        id: PolicyId::UnassociatedIpamAllocationCost,
+        kind: NetworkKind::IpamPoolAllocation,
+        source: AwsSource::Ec2DescribeIpamPoolAllocations,
+        unit: Unit::Address,
+        provenance: Provenance::AllocationCidr,
+        signal: "DescribeIpamPoolAllocations.ResourceId is explicitly null",
+        threshold: "quantity >= 1 address and interval savings >= 1000000 micro-USD",
+        lookback_ms: LOOKBACK_MS,
+        exclusions: "associated resource, active counterexample, protection, retention, incomplete scope",
+        remediation: Remediation::ReviewAndReleaseIpamAllocation,
+        exact_quantity: None,
+    },
+    PolicySpec {
+        id: PolicyId::OrphanedInterfaceEndpoint,
+        kind: NetworkKind::VpcEndpoint,
+        source: AwsSource::Ec2DescribeVpcEndpoints,
+        unit: Unit::Endpoint,
+        provenance: Provenance::EndpointInventory,
+        signal: "Interface endpoint is available and DescribeNetworkInterfaces scope reports zero ENIs",
+        threshold: "quantity == 1 endpoint and interval savings >= 1000000 micro-USD",
+        lookback_ms: LOOKBACK_MS,
+        exclusions: "any ENI, active counterexample, non-interface/non-available state, protection, retention, incomplete scope",
+        remediation: Remediation::ReviewAndDeleteOrphanedEndpoint,
+        exact_quantity: Some(1),
+    },
+];
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures *result == policy_spec_spec(id),))]
+pub const fn policy_spec(id: PolicyId) -> &'static PolicySpec {
+    match id {
+        PolicyId::UnassociatedIpamAllocationCost => &POLICIES[0],
+        PolicyId::OrphanedInterfaceEndpoint => &POLICIES[1],
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Interval {
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub as_of_ms: u64,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProvenQuantity<'a> {
+    pub(crate) subject: &'a str,
+    pub(crate) value: u64,
+    pub(crate) unit: Unit,
+    pub(crate) source: AwsSource,
+    pub(crate) provenance: Provenance,
+}
+
+impl<'a> ProvenQuantity<'a> {
+    pub const fn subject(self) -> &'a str {
+        self.subject
+    }
+
+    pub const fn value(self) -> u64 {
+        self.value
+    }
+
+    pub const fn unit(self) -> Unit {
+        self.unit
+    }
+
+    pub const fn source(self) -> AwsSource {
+        self.source
+    }
+
+    pub const fn provenance(self) -> Provenance {
+        self.provenance
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PriceQuote {
+    pub(crate) unit: Unit,
+    pub(crate) micro_usd_per_unit_hour: u64,
+    pub(crate) source: PriceSource,
+    pub(crate) queried_at_ms: u64,
+    pub(crate) effective_start_ms: u64,
+    pub(crate) effective_end_ms: Option<u64>,
+    pub(crate) partition_code: u8,
+    pub(crate) region_bytes: [u8; 64],
+    pub(crate) region_len: u8,
+}
+
+impl PriceQuote {
+    pub const fn unit(self) -> Unit {
+        self.unit
+    }
+
+    pub const fn micro_usd_per_unit_hour(self) -> u64 {
+        self.micro_usd_per_unit_hour
+    }
+
+    pub const fn queried_at_ms(self) -> u64 {
+        self.queried_at_ms
+    }
+
+    pub const fn effective_start_ms(self) -> u64 {
+        self.effective_start_ms
+    }
+
+    pub const fn effective_end_ms(self) -> Option<u64> {
+        self.effective_end_ms
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Signal<'a> {
+    IpamAllocation {
+        /// Outer None: field absent.  Some(None): observed AWS null.
+        resource_id: Option<Option<&'a str>>,
+    },
+    InterfaceEndpoint {
+        endpoint_type: Option<EndpointType>,
+        state: Option<EndpointState>,
+        network_interface_count: Option<u64>,
+    },
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NetworkObservation<'a> {
+    pub(crate) id: PolicyId,
+    pub(crate) subject: Option<&'a str>,
+    pub(crate) kind: Option<NetworkKind>,
+    pub(crate) source: Option<AwsSource>,
+    pub(crate) interval: Option<Interval>,
+    pub(crate) dependency_scope_complete: Option<bool>,
+    pub(crate) signal: Option<Signal<'a>>,
+    pub(crate) quantity: Option<ProvenQuantity<'a>>,
+    pub(crate) price: Option<PriceQuote>,
+    pub(crate) protected: bool,
+    pub(crate) retention_blocks_cleanup: bool,
+    pub(crate) active_counterexample: bool,
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+#[derive(Clone, Copy, Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum EvidenceError {
+    #[error("inventory record decoding failed: {0}")]
+    InventoryRecord(#[from] RecordError),
+    #[error("inventory observation kind does not match the requested network evidence")]
+    WrongInventoryKind,
+    #[error("IPAM allocation CIDR field is absent")]
+    MissingCidrField,
+    #[error("IPAM allocation CIDR is not a canonical network CIDR")]
+    InvalidCidr,
+    #[error("IPAM allocation contains more addresses than the policy quantity supports")]
+    AddressQuantityOverflow,
+    #[error("native inventory time bounds are inconsistent")]
+    InvalidTimeBounds,
+    #[error("native inventory observation is outside the policy lookback")]
+    ObservationOutsideLookback,
+    #[error("native inventory does not prove a complete orphan hour")]
+    OrphanDurationNotProven,
+    #[error("native evidence fields do not match the requested policy")]
+    FieldPolicyMismatch,
+    #[error("native inventory field {0} has an unsupported shape")]
+    InvalidNativeField(&'static str),
+    #[error("native VPC endpoint type is unsupported")]
+    UnsupportedEndpointType,
+    #[error("native VPC endpoint state is unsupported")]
+    UnsupportedEndpointState,
+    #[error("native VPC endpoint ENI count overflows the policy quantity")]
+    NetworkInterfaceCountOverflow,
+    #[error("resolved AWS price is not a scalar hourly USD rate")]
+    UnsupportedRate,
+    #[error("resolved AWS price currency is not USD")]
+    UnsupportedCurrency,
+    #[error("AWS price cannot be represented exactly as nonnegative micro-USD per unit hour")]
+    InvalidPriceAmount,
+    #[error("p06 does not price IPAM allocations as networking components")]
+    UnsupportedComponent,
+    #[error("p06 priced component does not match the requested policy")]
+    ComponentMismatch,
+    #[error("price unit does not match quantity evidence")]
+    PriceUnitMismatch,
+    #[error("price query or effective interval does not cover the observation interval")]
+    PriceIntervalNotCovered,
+    #[error("resolved AWS price does not belong to this partition and region")]
+    PriceScopeMismatch,
+    #[error("resolved AWS price rate does not belong to the supplied p06 index")]
+    RateIndexMismatch,
+    #[error("price timestamp is outside the supported Unix epoch range")]
+    InvalidPriceInstant,
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn price_instant_ms(instant: PriceInstant) -> Option<u64> {
+    let date = instant.date();
+    let second = instant.second_of_day();
+    if second >= 86_400 {
+        return None;
+    }
+    let date = time::Date::from_calendar_date(
+        i32::from(date.year()),
+        time::Month::try_from(date.month()).ok()?,
+        date.day(),
+    )
+    .ok()?;
+    let midnight = date.midnight().assume_utc().unix_timestamp();
+    let second = i64::from(second);
+    let milliseconds = midnight
+        .checked_mul(1_000)?
+        .checked_add(second.checked_mul(1_000)?)?;
+    u64::try_from(milliseconds).ok()
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+impl<'a> ProvenQuantity<'a> {
+    /// Derive allocation size from the schema-assigned `IpamPoolAllocations.Cidr`
+    /// field captured in an inventory record.
+    pub fn from_ipam_allocation(
+        observation: &'a Observation,
+        cidr_field: FieldId,
+    ) -> Result<Self, EvidenceError> {
+        let subject = inventory_subject(observation, NetworkKind::IpamPoolAllocation)?;
+        let cidr = match observation.record().root().get_field(cidr_field)? {
+            Some(ValueRef::Text(cidr)) => cidr,
+            Some(_) => return Err(EvidenceError::InvalidCidr),
+            None => return Err(EvidenceError::MissingCidrField),
+        };
+        let value = allocation_addresses(cidr)?;
+        Ok(Self::from_observed_subject(
+            PolicyId::UnassociatedIpamAllocationCost,
+            subject,
+            value,
+        ))
+    }
+
+    /// One captured VPC endpoint resource is one endpoint-hour quantity unit.
+    pub fn from_vpc_endpoint(observation: &'a Observation) -> Result<Self, EvidenceError> {
+        let subject = inventory_subject(observation, NetworkKind::VpcEndpoint)?;
+        Ok(Self::from_observed_subject(
+            PolicyId::OrphanedInterfaceEndpoint,
+            subject,
+            1,
+        ))
+    }
+
+    fn from_observed_subject(id: PolicyId, subject: &'a str, value: u64) -> Self {
+        let spec = policy_spec(id);
+        Self {
+            subject,
+            value,
+            unit: spec.unit,
+            source: spec.source,
+            provenance: spec.provenance,
+        }
+    }
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn inventory_subject<'a>(
+    observation: &'a Observation,
+    kind: NetworkKind,
+) -> Result<&'a str, EvidenceError> {
+    let expected = match kind {
+        NetworkKind::IpamPoolAllocation => "AWS::EC2::IPAMAllocation",
+        NetworkKind::VpcEndpoint => "AWS::EC2::VPCEndpoint",
+    };
+    if observation.key().kind.as_str() != expected {
+        return Err(EvidenceError::WrongInventoryKind);
+    }
+    Ok(observation.key().id.as_str())
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn allocation_addresses(cidr: &str) -> Result<u64, EvidenceError> {
+    let (address, prefix) = cidr.split_once('/').ok_or(EvidenceError::InvalidCidr)?;
+    if prefix.is_empty() || !prefix.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(EvidenceError::InvalidCidr);
+    }
+    let prefix = prefix.parse::<u8>().map_err(|_| EvidenceError::InvalidCidr)?;
+    let address = address
+        .parse::<std::net::IpAddr>()
+        .map_err(|_| EvidenceError::InvalidCidr)?;
+    let (bits, network) = match address {
+        std::net::IpAddr::V4(address) => (32, u128::from(address)),
+        std::net::IpAddr::V6(address) => (128, u128::from(address)),
+    };
+    if prefix > bits {
+        return Err(EvidenceError::InvalidCidr);
+    }
+    let host_bits = u32::from(bits - prefix);
+    let host_mask = if host_bits == 0 {
+        0
+    } else {
+        u128::MAX >> (128 - host_bits)
+    };
+    if network & host_mask != 0 {
+        return Err(EvidenceError::InvalidCidr);
+    }
+    if host_bits >= 64 {
+        return Err(EvidenceError::AddressQuantityOverflow);
+    }
+    Ok(1_u64 << host_bits)
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+impl PriceQuote {
+    /// Convert a p06 charge using the exact index and scope supplied to the real query.
+    pub fn from_p06(
+        id: PolicyId,
+        charge: PricedComponent<'_>,
+        index: &crate::prices::p02::PriceIndex,
+        query: NetworkingFixedQuery<'_>,
+    ) -> Result<Self, EvidenceError> {
+        let component = match id {
+            PolicyId::UnassociatedIpamAllocationCost => {
+                return Err(EvidenceError::UnsupportedComponent);
+            }
+            PolicyId::OrphanedInterfaceEndpoint => NetworkingComponent::VpcEndpoint,
+        };
+        if charge.component() != component {
+            return Err(EvidenceError::ComponentMismatch);
+        }
+        if query.partition != index.partition()
+            || query.region != index.region()
+            || !query.partition.accepts_region(query.region.as_str())
+            || index.region().as_str().len() > 64
+        {
+            return Err(EvidenceError::PriceScopeMismatch);
+        }
+        if !index.products().iter().any(|product| {
+            product
+                .rates()
+                .iter()
+                .any(|rate| std::ptr::eq(rate, charge.rate()))
+        }) {
+            return Err(EvidenceError::RateIndexMismatch);
+        }
+        let effective = charge.rate().effective_interval();
+        if !effective.contains_instant(query.at) {
+            return Err(EvidenceError::PriceIntervalNotCovered);
+        }
+        let queried_at_ms = price_instant_ms(query.at).ok_or(EvidenceError::InvalidPriceInstant)?;
+        let region_bytes = price_region_bytes(index.region().as_str())
+            .ok_or(EvidenceError::PriceScopeMismatch)?;
+        let effective_start_ms = price_instant_ms(effective.starts_at())
+            .ok_or(EvidenceError::InvalidPriceInstant)?;
+        let effective_end_ms = effective
+            .ends_at()
+            .map(|end| price_instant_ms(end).ok_or(EvidenceError::InvalidPriceInstant))
+            .transpose()?;
+        let quote = Self::from_indexed_rate(
+            policy_spec(id).unit,
+            charge.rate(),
+            queried_at_ms,
+            effective_start_ms,
+            effective_end_ms,
+            price_partition_code(index.partition()),
+            region_bytes,
+            u8::try_from(index.region().as_str().len())
+                .map_err(|_| EvidenceError::PriceScopeMismatch)?,
+        )?;
+        if queried_at_ms < effective_start_ms
+            || effective_end_ms.is_some_and(|end| queried_at_ms >= end)
+        {
+            return Err(EvidenceError::PriceIntervalNotCovered);
+        }
+        Ok(quote)
+    }
+
+    fn from_indexed_rate(
+        unit: Unit,
+        rate: &IndexedRate,
+        queried_at_ms: u64,
+        effective_start_ms: u64,
+        effective_end_ms: Option<u64>,
+        partition_code: u8,
+        region_bytes: [u8; 64],
+        region_len: u8,
+    ) -> Result<Self, EvidenceError> {
+        let scalar = rate.as_rate().ok_or(EvidenceError::UnsupportedRate)?;
+        if scalar.unit() != crate::prices::p01::Unit::Hours {
+            return Err(EvidenceError::UnsupportedRate);
+        }
+        let amount = scalar.amount();
+        if amount.currency() != Currency::USD {
+            return Err(EvidenceError::UnsupportedCurrency);
+        }
+        // p01 stores 10^-10 USD; this policy stores integer 10^-6 USD.
+        const P01_UNITS_PER_MICRO_USD: i128 = 10_000;
+        let scaled = amount.scaled_units();
+        if scaled < 0 || scaled % P01_UNITS_PER_MICRO_USD != 0 {
+            return Err(EvidenceError::InvalidPriceAmount);
+        }
+        let micro_usd = u64::try_from(scaled / P01_UNITS_PER_MICRO_USD)
+            .map_err(|_| EvidenceError::InvalidPriceAmount)?;
+        Ok(Self {
+            unit,
+            micro_usd_per_unit_hour: micro_usd,
+            source: PriceSource::AwsPricing,
+            queried_at_ms,
+            effective_start_ms,
+            effective_end_ms,
+            partition_code,
+            region_bytes,
+            region_len,
+        })
+    }
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn price_partition_code(partition: Partition) -> u8 {
+    match partition {
+        Partition::Aws => 0,
+        Partition::AwsCn => 1,
+        Partition::AwsUsGov => 2,
+    }
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn price_region_bytes(region: &str) -> Option<[u8; 64]> {
+    let mut bytes = [0; 64];
+    bytes.get_mut(..region.len())?.copy_from_slice(region.as_bytes());
+    Some(bytes)
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn price_scope_matches(
+    price: PriceQuote,
+    partition: Partition,
+    region: &inventory_core::inventory::Region,
+) -> bool {
+    let region_bytes = region.as_str().as_bytes();
+    price.partition_code == price_partition_code(partition)
+        && usize::from(price.region_len) == region_bytes.len()
+        && price.region_bytes.get(..region_bytes.len()) == Some(region_bytes)
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetworkEvidenceFields {
+    IpamAllocation {
+        resource_id: FieldId,
+        cidr: FieldId,
+    },
+    InterfaceEndpoint {
+        endpoint_type: FieldId,
+        state: FieldId,
+        network_interface_ids: FieldId,
+    },
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+impl<'a> NetworkObservation<'a> {
+    /// Derive consumer input from one native stored resource and its snapshot.
+    /// Only complete hours since the native content last changed are billable.
+    pub fn from_inventory(
+        id: PolicyId,
+        resource: &'a StoredResource,
+        snapshot: &SnapshotManifest<'_, '_>,
+        fields: NetworkEvidenceFields,
+        dependency_scope_complete: bool,
+        price: Option<PriceQuote>,
+        protected: bool,
+        retention_blocks_cleanup: bool,
+        active_counterexample: bool,
+    ) -> Result<Self, EvidenceError> {
+        let spec = policy_spec(id);
+        let expected_kind = match id {
+            PolicyId::UnassociatedIpamAllocationCost => "AWS::EC2::IPAMAllocation",
+            PolicyId::OrphanedInterfaceEndpoint => "AWS::EC2::VPCEndpoint",
+        };
+        if resource.key.kind.as_str() != expected_kind {
+            return Err(EvidenceError::WrongInventoryKind);
+        }
+        let interval = native_interval(resource, snapshot)?;
+        if price.is_some_and(|quote| {
+            !price_scope_matches(quote, snapshot.identity.partition, &resource.key.region)
+        }) {
+            return Err(EvidenceError::PriceScopeMismatch);
+        }
+        let (signal, quantity) = match (id, fields) {
+            (
+                PolicyId::UnassociatedIpamAllocationCost,
+                NetworkEvidenceFields::IpamAllocation {
+                    resource_id,
+                    cidr,
+                },
+            ) => native_ipam_evidence(resource, resource_id, cidr)?,
+            (
+                PolicyId::OrphanedInterfaceEndpoint,
+                NetworkEvidenceFields::InterfaceEndpoint {
+                    endpoint_type,
+                    state,
+                    network_interface_ids,
+                },
+            ) => native_endpoint_evidence(
+                resource,
+                endpoint_type,
+                state,
+                network_interface_ids,
+            )?,
+            _ => return Err(EvidenceError::FieldPolicyMismatch),
+        };
+        if price.is_some_and(|price| price.unit != quantity.unit) {
+            return Err(EvidenceError::PriceUnitMismatch);
+        }
+        if price.is_some_and(|price| !price_covers_interval(price, interval)) {
+            return Err(EvidenceError::PriceIntervalNotCovered);
+        }
+        Ok(Self {
+            id,
+            subject: Some(quantity.subject),
+            kind: Some(spec.kind),
+            source: Some(spec.source),
+            interval: Some(interval),
+            dependency_scope_complete: Some(dependency_scope_complete),
+            signal: Some(signal),
+            quantity: Some(quantity),
+            price,
+            protected,
+            retention_blocks_cleanup,
+            active_counterexample,
+        })
+    }
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn native_interval(
+    resource: &StoredResource,
+    snapshot: &SnapshotManifest<'_, '_>,
+) -> Result<Interval, EvidenceError> {
+    if resource.first_seen_ms < 0
+        || resource.last_changed_ms < 0
+        || snapshot.finished_at_ms < 0
+        || resource.first_seen_ms > resource.last_changed_ms
+        || resource.last_changed_ms > snapshot.finished_at_ms
+    {
+        return Err(EvidenceError::InvalidTimeBounds);
+    }
+    let end_ms = u64::try_from(snapshot.finished_at_ms)
+        .map_err(|_| EvidenceError::InvalidTimeBounds)?;
+    let changed_ms = u64::try_from(resource.last_changed_ms)
+        .map_err(|_| EvidenceError::InvalidTimeBounds)?;
+    let proven_ms = end_ms - changed_ms;
+    if proven_ms > LOOKBACK_MS {
+        return Err(EvidenceError::ObservationOutsideLookback);
+    }
+    let hours = proven_ms / HOUR_MS;
+    if hours == 0 {
+        return Err(EvidenceError::OrphanDurationNotProven);
+    }
+    Ok(Interval {
+        start_ms: end_ms - hours * HOUR_MS,
+        end_ms,
+        as_of_ms: end_ms,
+    })
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn native_ipam_evidence<'a>(
+    resource: &'a StoredResource,
+    resource_id_field: FieldId,
+    cidr_field: FieldId,
+) -> Result<(Signal<'a>, ProvenQuantity<'a>), EvidenceError> {
+    let root = resource.record.root();
+    let resource_id = match root.get_field(resource_id_field)? {
+        None => None,
+        Some(ValueRef::Null) => Some(None),
+        Some(ValueRef::Text(value)) if !value.is_empty() => Some(Some(value)),
+        Some(ValueRef::Text(_)) => {
+            return Err(EvidenceError::InvalidNativeField("IPAM ResourceId"));
+        }
+        Some(_) => return Err(EvidenceError::InvalidNativeField("IPAM ResourceId")),
+    };
+    let cidr = match root.get_field(cidr_field)? {
+        Some(ValueRef::Text(cidr)) => cidr,
+        Some(_) => return Err(EvidenceError::InvalidCidr),
+        None => return Err(EvidenceError::MissingCidrField),
+    };
+    let quantity = ProvenQuantity::from_observed_subject(
+        PolicyId::UnassociatedIpamAllocationCost,
+        resource.key.id.as_str(),
+        allocation_addresses(cidr)?,
+    );
+    Ok((Signal::IpamAllocation { resource_id }, quantity))
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
+fn native_endpoint_evidence<'a>(
+    resource: &'a StoredResource,
+    endpoint_type_field: FieldId,
+    state_field: FieldId,
+    network_interface_ids_field: FieldId,
+) -> Result<(Signal<'a>, ProvenQuantity<'a>), EvidenceError> {
+    let root = resource.record.root();
+    let endpoint_type = match root.get_field(endpoint_type_field)? {
+        None | Some(ValueRef::Null) => None,
+        Some(ValueRef::Text("interface")) => Some(EndpointType::Interface),
+        Some(ValueRef::Text("gateway")) => Some(EndpointType::Gateway),
+        Some(ValueRef::Text(_)) => return Err(EvidenceError::UnsupportedEndpointType),
+        Some(_) => return Err(EvidenceError::InvalidNativeField("VpcEndpointType")),
+    };
+    let state = match root.get_field(state_field)? {
+        None | Some(ValueRef::Null) => None,
+        Some(ValueRef::Text("available")) => Some(EndpointState::Available),
+        Some(ValueRef::Text("pending")) => Some(EndpointState::Pending),
+        Some(ValueRef::Text("deleted")) => Some(EndpointState::Deleted),
+        Some(ValueRef::Text(_)) => return Err(EvidenceError::UnsupportedEndpointState),
+        Some(_) => return Err(EvidenceError::InvalidNativeField("State")),
+    };
+    let network_interface_count = match root.get_field(network_interface_ids_field)? {
+        None | Some(ValueRef::Null) => None,
+        Some(ValueRef::List(list)) => {
+            let mut count = 0_u64;
+            for item in list.iter()? {
+                let ValueRef::Text(id) = item? else {
+                    return Err(EvidenceError::InvalidNativeField("NetworkInterfaceIds"));
+                };
+                if !id.starts_with("eni-") || !ResourceId::is_valid(id) {
+                    return Err(EvidenceError::InvalidNativeField("NetworkInterfaceIds"));
+                }
+                count = count
+                    .checked_add(1)
+                    .ok_or(EvidenceError::NetworkInterfaceCountOverflow)?;
+            }
+            Some(count)
+        }
+        Some(_) => return Err(EvidenceError::InvalidNativeField("NetworkInterfaceIds")),
+    };
+    let quantity = ProvenQuantity::from_observed_subject(
+        PolicyId::OrphanedInterfaceEndpoint,
+        resource.key.id.as_str(),
+        1,
+    );
+    Ok((
+        Signal::InterfaceEndpoint {
+            endpoint_type,
+            state,
+            network_interface_count,
+        },
+        quantity,
+    ))
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Evidence<'a> {
+    pub subject: &'a str,
+    pub kind: NetworkKind,
+    pub source: AwsSource,
+    pub interval: Interval,
+    pub hours: u64,
+    pub quantity: ProvenQuantity<'a>,
+    pub price: Option<PriceQuote>,
+    pub signal: Signal<'a>,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum UnknownReason {
+    MissingSubject,
+    MissingKind,
+    MissingSource,
+    MissingInterval,
+    InvalidInterval,
+    ObservationOutsideLookback,
+    IncompleteDependencyScope,
+    MissingSignal,
+    MissingSignalField,
+    MissingQuantity,
+    QuantitySubjectMismatch,
+    QuantityProvenanceMismatch,
+    InvalidPrice,
+    UnverifiedPriceSource,
+    AmountOverflow,
+    ConflictingEvidence,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum NoMatchReason {
+    WrongKind,
+    WrongSource,
+    WrongSignal,
+    ActiveCounterexample,
+    EndpointNotInterface,
+    EndpointNotAvailable,
+    BelowQuantityThreshold,
+    BelowSavingsThreshold,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnpricedReason {
+    MissingPrice,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExclusionReason {
+    Protected,
+    Retention,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CostDecision {
+    Priced { amount_micro_usd: u64 },
+    CredibleZero,
+    Unpriced { reason: UnpricedReason },
+    Excluded { reason: ExclusionReason },
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Assessment<'a> {
+    Match {
+        id: PolicyId,
+        evidence: Evidence<'a>,
+        decision: CostDecision,
+        remediation: Option<Remediation>,
+    },
+    Unknown {
+        id: PolicyId,
+        reason: UnknownReason,
+    },
+    NoMatch {
+        id: PolicyId,
+        reason: NoMatchReason,
+    },
+}
+
+impl<'a> Assessment<'a> {
+    pub const fn id(&self) -> PolicyId {
+        match self {
+            Self::Match { id, .. } | Self::Unknown { id, .. } | Self::NoMatch { id, .. } => *id,
+        }
+    }
+
+    pub fn subject(&self) -> Option<&'a str> {
+        match self {
+            Self::Match { evidence, .. } => Some(evidence.subject),
+            _ => None,
+        }
+    }
+
+    pub const fn amount_micro_usd(&self) -> Option<u64> {
+        match self {
+            Self::Match {
+                decision: CostDecision::Priced { amount_micro_usd },
+                ..
+            } => Some(*amount_micro_usd),
+            Self::Match {
+                decision: CostDecision::CredibleZero,
+                ..
+            } => Some(0),
+            _ => None,
+        }
+    }
+
+    pub fn is_priced(&self) -> bool {
+        matches!(
+            self,
+            Self::Match {
+                decision: CostDecision::Priced { .. },
+                ..
+            }
+        )
+    }
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn interval_hours_spec(interval: Interval) -> Option<u64> {
+        let duration = interval.end_ms as int - interval.start_ms as int;
+        let age = interval.as_of_ms as int - interval.end_ms as int;
+        if duration <= 0 || duration % (HOUR_MS as int) != 0
+            || duration / (HOUR_MS as int) > (LOOKBACK_HOURS as int)
+            || age < 0 || age > (LOOKBACK_MS as int) {
+            None
+        } else {
+            Some((duration / (HOUR_MS as int)) as u64)
+        }
+    }
+
+    pub open spec fn price_covers_interval_spec(price: PriceQuote, interval: Interval) -> bool {
+        price.effective_start_ms <= price.queried_at_ms
+            && price.queried_at_ms <= interval.start_ms
+            && match price.effective_end_ms {
+                Some(end) => price.queried_at_ms < end && interval.end_ms <= end,
+                None => true,
+            }
+    }
+
+    pub open spec fn priced_amount_spec(quantity: u64, hours: u64, price: u64) -> Option<u64> {
+        let amount = quantity as int * hours as int * price as int;
+        if amount <= u64::MAX as int {
+            Some(amount as u64)
+        } else {
+            None
+        }
+    }
+
+    pub open spec fn threshold_met_spec(amount: u64) -> bool {
+        amount >= MIN_SAVINGS_MICRO_USD
+    }
+
+    pub open spec fn policy_spec_spec(id: PolicyId) -> PolicySpec {
+        match id {
+            PolicyId::UnassociatedIpamAllocationCost => PolicySpec {
+                id,
+                kind: NetworkKind::IpamPoolAllocation,
+                source: AwsSource::Ec2DescribeIpamPoolAllocations,
+                unit: Unit::Address,
+                provenance: Provenance::AllocationCidr,
+                signal: "DescribeIpamPoolAllocations.ResourceId is explicitly null",
+                threshold: "quantity >= 1 address and interval savings >= 1000000 micro-USD",
+                lookback_ms: LOOKBACK_MS,
+                exclusions: "associated resource, active counterexample, protection, retention, incomplete scope",
+                remediation: Remediation::ReviewAndReleaseIpamAllocation,
+                exact_quantity: None,
+            },
+            PolicyId::OrphanedInterfaceEndpoint => PolicySpec {
+                id,
+                kind: NetworkKind::VpcEndpoint,
+                source: AwsSource::Ec2DescribeVpcEndpoints,
+                unit: Unit::Endpoint,
+                provenance: Provenance::EndpointInventory,
+                signal: "Interface endpoint is available and DescribeNetworkInterfaces scope reports zero ENIs",
+                threshold: "quantity == 1 endpoint and interval savings >= 1000000 micro-USD",
+                lookback_ms: LOOKBACK_MS,
+                exclusions: "any ENI, active counterexample, non-interface/non-available state, protection, retention, incomplete scope",
+                remediation: Remediation::ReviewAndDeleteOrphanedEndpoint,
+                exact_quantity: Some(1),
+            },
+        }
+    }
+
+    pub open spec fn interval_failure_spec(interval: Interval) -> UnknownReason {
+        let duration = interval.end_ms as int - interval.start_ms as int;
+        let age = interval.as_of_ms as int - interval.end_ms as int;
+        if duration <= 0 || duration % (HOUR_MS as int) != 0
+            || duration / (HOUR_MS as int) > (LOOKBACK_HOURS as int)
+            || age < 0 {
+            UnknownReason::InvalidInterval
+        } else if age > (LOOKBACK_MS as int) {
+            UnknownReason::ObservationOutsideLookback
+        } else {
+            UnknownReason::InvalidInterval
+        }
+    }
+
+    pub open spec fn interval_hours_detailed_spec(
+        interval: Interval,
+    ) -> Result<u64, UnknownReason> {
+        match interval_hours_spec(interval) {
+            Some(hours) => Ok(hours),
+            None => Err(interval_failure_spec(interval)),
+        }
+    }
+
+    pub open spec fn assess_spec<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
+        let id = observation.id;
+        match observation.subject {
+            None => Assessment::Unknown { id, reason: UnknownReason::MissingSubject },
+            Some(subject) => if subject@.len() == 0 {
+                Assessment::Unknown { id, reason: UnknownReason::MissingSubject }
+            } else {
+                match observation.kind {
+                    None => Assessment::Unknown { id, reason: UnknownReason::MissingKind },
+                    Some(kind) => match observation.source {
+                        None => Assessment::Unknown { id, reason: UnknownReason::MissingSource },
+                        Some(source) => match observation.interval {
+                            None => Assessment::Unknown { id, reason: UnknownReason::MissingInterval },
+                            Some(interval) => assess_interval_spec(
+                                observation, subject, kind, source, interval,
+                            ),
+                        },
+                    },
+                }
+            },
+        }
+    }
+
+    pub open spec fn assess_interval_spec<'a>(
+        observation: NetworkObservation<'a>,
+        subject: &'a str,
+        kind: NetworkKind,
+        source: AwsSource,
+        interval: Interval,
+    ) -> Assessment<'a> {
+        let id = observation.id;
+        match interval_hours_detailed_spec(interval) {
+            Err(reason) => Assessment::Unknown { id, reason },
+            Ok(hours) => match observation.dependency_scope_complete {
+                None => Assessment::Unknown {
+                    id,
+                    reason: UnknownReason::IncompleteDependencyScope,
+                },
+                Some(false) => Assessment::Unknown {
+                    id,
+                    reason: UnknownReason::IncompleteDependencyScope,
+                },
+                Some(true) => match observation.signal {
+                    None => Assessment::Unknown { id, reason: UnknownReason::MissingSignal },
+                    Some(signal) => match observation.quantity {
+                        None => Assessment::Unknown { id, reason: UnknownReason::MissingQuantity },
+                        Some(quantity) => assess_proven_spec(
+                            observation, subject, kind, source, interval, hours, signal, quantity,
+                        ),
+                    },
+                },
+            },
+        }
+    }
+
+    pub open spec fn assess_proven_spec<'a>(
+        observation: NetworkObservation<'a>,
+        subject: &'a str,
+        kind: NetworkKind,
+        source: AwsSource,
+        interval: Interval,
+        hours: u64,
+        signal: Signal<'a>,
+        quantity: ProvenQuantity<'a>,
+    ) -> Assessment<'a> {
+        let id = observation.id;
+        let spec = policy_spec_spec(id);
+        if kind != spec.kind {
+            Assessment::NoMatch { id, reason: NoMatchReason::WrongKind }
+        } else if source != spec.source {
+            Assessment::NoMatch { id, reason: NoMatchReason::WrongSource }
+        } else if quantity.subject@ != subject@ {
+            Assessment::Unknown { id, reason: UnknownReason::QuantitySubjectMismatch }
+        } else if quantity.unit != spec.unit
+            || quantity.source != spec.source
+            || quantity.provenance != spec.provenance {
+            Assessment::Unknown { id, reason: UnknownReason::QuantityProvenanceMismatch }
+        } else if observation.active_counterexample {
+            Assessment::NoMatch { id, reason: NoMatchReason::ActiveCounterexample }
+        } else {
+            assess_signal_spec(
+                observation, subject, kind, source, interval, hours, signal, quantity,
+            )
+        }
+    }
+
+    pub open spec fn assess_signal_spec<'a>(
+        observation: NetworkObservation<'a>,
+        subject: &'a str,
+        kind: NetworkKind,
+        source: AwsSource,
+        interval: Interval,
+        hours: u64,
+        signal: Signal<'a>,
+        quantity: ProvenQuantity<'a>,
+    ) -> Assessment<'a> {
+        let id = observation.id;
+        match (id, signal) {
+            (PolicyId::UnassociatedIpamAllocationCost, Signal::IpamAllocation { resource_id }) => {
+                match resource_id {
+                    None => Assessment::Unknown { id, reason: UnknownReason::MissingSignalField },
+                    Some(Some(_)) => Assessment::NoMatch {
+                        id,
+                        reason: NoMatchReason::ActiveCounterexample,
+                    },
+                    Some(None) => assess_quantity_spec(
+                        observation, subject, kind, source, interval, hours, signal, quantity,
+                    ),
+                }
+            }
+            (PolicyId::OrphanedInterfaceEndpoint, Signal::InterfaceEndpoint {
+                endpoint_type,
+                state,
+                network_interface_count,
+            }) => {
+                match (endpoint_type, state, network_interface_count) {
+                    (Some(endpoint_type), Some(state), Some(count)) => {
+                        if endpoint_type != EndpointType::Interface {
+                            Assessment::NoMatch { id, reason: NoMatchReason::EndpointNotInterface }
+                        } else if state != EndpointState::Available {
+                            Assessment::NoMatch { id, reason: NoMatchReason::EndpointNotAvailable }
+                        } else if count != 0 {
+                            Assessment::NoMatch {
+                                id,
+                                reason: NoMatchReason::ActiveCounterexample,
+                            }
+                        } else {
+                            assess_quantity_spec(
+                                observation, subject, kind, source, interval, hours, signal, quantity,
+                            )
+                        }
+                    }
+                    _ => Assessment::Unknown { id, reason: UnknownReason::MissingSignalField },
+                }
+            }
+            _ => Assessment::NoMatch { id, reason: NoMatchReason::WrongSignal },
+        }
+    }
+
+    pub open spec fn assess_quantity_spec<'a>(
+        observation: NetworkObservation<'a>,
+        subject: &'a str,
+        kind: NetworkKind,
+        source: AwsSource,
+        interval: Interval,
+        hours: u64,
+        signal: Signal<'a>,
+        quantity: ProvenQuantity<'a>,
+    ) -> Assessment<'a> {
+        let id = observation.id;
+        let spec = policy_spec_spec(id);
+        let below_quantity_threshold = quantity.value < 1
+            || match spec.exact_quantity {
+                Some(expected) => quantity.value != expected,
+                None => false,
+            };
+        if below_quantity_threshold {
+            Assessment::NoMatch { id, reason: NoMatchReason::BelowQuantityThreshold }
+        } else {
+            assess_pricing_spec(
+                observation, subject, kind, source, interval, hours, signal, quantity,
+            )
+        }
+    }
+
+    pub open spec fn assess_pricing_spec<'a>(
+        observation: NetworkObservation<'a>,
+        subject: &'a str,
+        kind: NetworkKind,
+        source: AwsSource,
+        interval: Interval,
+        hours: u64,
+        signal: Signal<'a>,
+        quantity: ProvenQuantity<'a>,
+    ) -> Assessment<'a> {
+        let id = observation.id;
+        let spec = policy_spec_spec(id);
+        let evidence = Evidence {
+            subject,
+            kind,
+            source,
+            interval,
+            hours,
+            quantity,
+            price: observation.price,
+            signal,
+        };
+        if observation.protected {
+            Assessment::Match {
+                id,
+                evidence,
+                decision: CostDecision::Excluded { reason: ExclusionReason::Protected },
+                remediation: None,
+            }
+        } else if observation.retention_blocks_cleanup {
+            Assessment::Match {
+                id,
+                evidence,
+                decision: CostDecision::Excluded { reason: ExclusionReason::Retention },
+                remediation: None,
+            }
+        } else {
+            match observation.price {
+                None => Assessment::Match {
+                    id,
+                    evidence,
+                    decision: CostDecision::Unpriced { reason: UnpricedReason::MissingPrice },
+                    remediation: Some(spec.remediation),
+                },
+                Some(price) => if price.unit != quantity.unit {
+                    Assessment::Unknown { id, reason: UnknownReason::InvalidPrice }
+                } else if price.source != PriceSource::AwsPricing {
+                    Assessment::Unknown { id, reason: UnknownReason::UnverifiedPriceSource }
+                } else if !price_covers_interval_spec(price, interval) {
+                    Assessment::Unknown { id, reason: UnknownReason::InvalidPrice }
+                } else {
+                    match priced_amount_spec(
+                        quantity.value,
+                        hours,
+                        price.micro_usd_per_unit_hour,
+                    ) {
+                        None => Assessment::Unknown { id, reason: UnknownReason::AmountOverflow },
+                        Some(0) => Assessment::Match {
+                            id,
+                            evidence,
+                            decision: CostDecision::CredibleZero,
+                            remediation: None,
+                        },
+                        Some(amount) => if !threshold_met_spec(amount) {
+                            Assessment::NoMatch {
+                                id,
+                                reason: NoMatchReason::BelowSavingsThreshold,
+                            }
+                        } else {
+                            Assessment::Match {
+                                id,
+                                evidence,
+                                decision: CostDecision::Priced { amount_micro_usd: amount },
+                                remediation: Some(spec.remediation),
+                            }
+                        },
+                    }
+                },
+            }
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_hours_spec(interval),))]
+pub fn interval_hours(interval: Interval) -> Option<u64> {
+    interval_hours_detailed(interval).ok()
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == price_covers_interval_spec(price, interval),))]
+pub fn price_covers_interval(price: PriceQuote, interval: Interval) -> bool {
+    price.effective_start_ms <= price.queried_at_ms
+        && price.queried_at_ms <= interval.start_ms
+        && match price.effective_end_ms {
+            Some(end) => price.queried_at_ms < end && interval.end_ms <= end,
+            None => true,
+        }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_hours_detailed_spec(interval),))]
+pub fn interval_hours_detailed(interval: Interval) -> Result<u64, UnknownReason> {
+    let Some(duration) = interval.end_ms.checked_sub(interval.start_ms) else {
+        return Err(UnknownReason::InvalidInterval);
+    };
+    if duration == 0 || duration % HOUR_MS != 0 {
+        return Err(UnknownReason::InvalidInterval);
+    }
+    let hours = duration / HOUR_MS;
+    if hours == 0 || hours > LOOKBACK_HOURS || interval.end_ms > interval.as_of_ms {
+        return Err(UnknownReason::InvalidInterval);
+    }
+    let Some(age) = interval.as_of_ms.checked_sub(interval.end_ms) else {
+        return Err(UnknownReason::InvalidInterval);
+    };
+    if age > LOOKBACK_MS {
+        return Err(UnknownReason::ObservationOutsideLookback);
+    }
+    Ok(hours)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_amount_spec(quantity, hours, price),))]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+pub fn priced_amount(quantity: u64, hours: u64, price: u64) -> Option<u64> {
+    quantity.checked_mul(hours)?.checked_mul(price)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_met_spec(amount),))]
+#[cfg_attr(flux, flux::sig(fn(amount: u64) -> bool[amount >= 1000000]))]
+pub fn threshold_met(amount: u64) -> bool {
+    amount >= MIN_SAVINGS_MICRO_USD
+}
+
+/// Assess exactly one observation.  No result is cached, so a later rejected
+/// observation cannot inherit an earlier successful publication.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == assess_spec(observation),))]
+pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
+    let id = observation.id;
+    let spec = policy_spec(id);
+    let Some(subject) = observation.subject else {
+        return Assessment::Unknown { id, reason: UnknownReason::MissingSubject };
+    };
+    if subject.is_empty() {
+        return Assessment::Unknown { id, reason: UnknownReason::MissingSubject };
+    }
+    let Some(kind) = observation.kind else {
+        return Assessment::Unknown { id, reason: UnknownReason::MissingKind };
+    };
+    let Some(source) = observation.source else {
+        return Assessment::Unknown { id, reason: UnknownReason::MissingSource };
+    };
+    let Some(interval) = observation.interval else {
+        return Assessment::Unknown { id, reason: UnknownReason::MissingInterval };
+    };
+    let hours = match interval_hours_detailed(interval) {
+        Ok(hours) => hours,
+        Err(reason) => return Assessment::Unknown { id, reason },
+    };
+    let Some(scope_complete) = observation.dependency_scope_complete else {
+        return Assessment::Unknown { id, reason: UnknownReason::IncompleteDependencyScope };
+    };
+    if !scope_complete {
+        return Assessment::Unknown { id, reason: UnknownReason::IncompleteDependencyScope };
+    }
+    let Some(signal) = observation.signal else {
+        return Assessment::Unknown { id, reason: UnknownReason::MissingSignal };
+    };
+    let Some(quantity) = observation.quantity else {
+        return Assessment::Unknown { id, reason: UnknownReason::MissingQuantity };
+    };
+    if kind != spec.kind {
+        return Assessment::NoMatch { id, reason: NoMatchReason::WrongKind };
+    }
+    if source != spec.source {
+        return Assessment::NoMatch { id, reason: NoMatchReason::WrongSource };
+    }
+    if quantity.subject != subject {
+        return Assessment::Unknown { id, reason: UnknownReason::QuantitySubjectMismatch };
+    }
+    if quantity.unit != spec.unit
+        || quantity.source != spec.source
+        || quantity.provenance != spec.provenance
+    {
+        return Assessment::Unknown { id, reason: UnknownReason::QuantityProvenanceMismatch };
+    }
+    if observation.active_counterexample {
+        return Assessment::NoMatch { id, reason: NoMatchReason::ActiveCounterexample };
+    }
+
+    match (id, signal) {
+        (PolicyId::UnassociatedIpamAllocationCost, Signal::IpamAllocation { resource_id }) => {
+            match resource_id {
+                None => return Assessment::Unknown { id, reason: UnknownReason::MissingSignalField },
+                Some(Some(_)) => {
+                    return Assessment::NoMatch { id, reason: NoMatchReason::ActiveCounterexample };
+                }
+                Some(None) => {}
+            }
+        }
+        (PolicyId::OrphanedInterfaceEndpoint, Signal::InterfaceEndpoint {
+            endpoint_type,
+            state,
+            network_interface_count,
+        }) => {
+            let (Some(endpoint_type), Some(state), Some(count)) =
+                (endpoint_type, state, network_interface_count)
+            else {
+                return Assessment::Unknown { id, reason: UnknownReason::MissingSignalField };
+            };
+            if endpoint_type != EndpointType::Interface {
+                return Assessment::NoMatch { id, reason: NoMatchReason::EndpointNotInterface };
+            }
+            if state != EndpointState::Available {
+                return Assessment::NoMatch { id, reason: NoMatchReason::EndpointNotAvailable };
+            }
+            if count != 0 {
+                return Assessment::NoMatch { id, reason: NoMatchReason::ActiveCounterexample };
+            }
+        }
+        _ => return Assessment::NoMatch { id, reason: NoMatchReason::WrongSignal },
+    }
+
+    let below_quantity_threshold = quantity.value < 1
+        || match spec.exact_quantity {
+            Some(expected) => quantity.value != expected,
+            None => false,
+        };
+    if below_quantity_threshold {
+        return Assessment::NoMatch { id, reason: NoMatchReason::BelowQuantityThreshold };
+    }
+
+    let evidence = Evidence {
+        subject,
+        kind,
+        source,
+        interval,
+        hours,
+        quantity,
+        price: observation.price,
+        signal,
+    };
+    if observation.protected {
+        return Assessment::Match {
+            id,
+            evidence,
+            decision: CostDecision::Excluded { reason: ExclusionReason::Protected },
+            remediation: None,
+        };
+    }
+    if observation.retention_blocks_cleanup {
+        return Assessment::Match {
+            id,
+            evidence,
+            decision: CostDecision::Excluded { reason: ExclusionReason::Retention },
+            remediation: None,
+        };
+    }
+    let Some(price) = observation.price else {
+        return Assessment::Match {
+            id,
+            evidence,
+            decision: CostDecision::Unpriced { reason: UnpricedReason::MissingPrice },
+            remediation: Some(spec.remediation),
+        };
+    };
+    if price.unit != quantity.unit {
+        return Assessment::Unknown { id, reason: UnknownReason::InvalidPrice };
+    }
+    if price.source != PriceSource::AwsPricing {
+        return Assessment::Unknown { id, reason: UnknownReason::UnverifiedPriceSource };
+    }
+    if !price_covers_interval(price, interval) {
+        return Assessment::Unknown { id, reason: UnknownReason::InvalidPrice };
+    }
+    let Some(amount) = priced_amount(quantity.value, hours, price.micro_usd_per_unit_hour) else {
+        return Assessment::Unknown { id, reason: UnknownReason::AmountOverflow };
+    };
+    if amount == 0 {
+        return Assessment::Match {
+            id,
+            evidence,
+            decision: CostDecision::CredibleZero,
+            remediation: None,
+        };
+    }
+    if !threshold_met(amount) {
+        return Assessment::NoMatch { id, reason: NoMatchReason::BelowSavingsThreshold };
+    }
+    Assessment::Match {
+        id,
+        evidence,
+        decision: CostDecision::Priced { amount_micro_usd: amount },
+        remediation: Some(spec.remediation),
+    }
+}
+
+#[cfg(not(flux))]
+mod consumer;
+#[cfg(not(flux))]
+pub use consumer::consume;
+#[cfg(all(inventory_verus, not(flux)))]
+pub use consumer::{
+    consume_conflict_nonactive_spec, consume_spec, insertion_sort_spec, missing_subject_spec,
+    non_active_assessment_spec, publish_duplicate_spec, publish_single_spec, publish_subjects_spec,
+    same_key_spec,
+};
+
+#[cfg(test)]
+mod tests;

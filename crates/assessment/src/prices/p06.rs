@@ -102,6 +102,7 @@ pub enum NetworkingPriceError {
 pub struct PricedComponent<'index> {
     component: NetworkingComponent,
     rate: &'index IndexedRate,
+    queried_at: PriceInstant,
     billed_hours: DecimalScaled,
     distinct_addresses: usize,
     amount: Money,
@@ -114,6 +115,10 @@ impl<'index> PricedComponent<'index> {
 
     pub const fn rate(self) -> &'index IndexedRate {
         self.rate
+    }
+
+    pub const fn queried_at(self) -> PriceInstant {
+        self.queried_at
     }
 
     pub const fn billed_hours(self) -> DecimalScaled {
@@ -226,7 +231,8 @@ pub fn price_networking_fixed<'index>(
         let spec = component_spec(&query.components, component)?;
         match resolve_fixed_rate(index, &query, spec) {
             Ok(resolved) => {
-                let charge = price_component(resolved, resources, component, query.currency)?;
+                let charge =
+                    price_component(resolved, resources, component, query.currency, query.at)?;
                 fixed_total = fixed_total.checked_add(charge.amount())?;
                 charges.push(ComponentCharge::Priced(charge));
             }
@@ -320,6 +326,7 @@ fn price_component<'index>(
     resources: &[NetworkingResource<'_>],
     component: NetworkingComponent,
     currency: Currency,
+    queried_at: PriceInstant,
 ) -> Result<PricedComponent<'index>, NetworkingPriceError> {
     if rate.amount().currency() != currency {
         return Err(NetworkingPriceError::Quantity(PriceError::CurrencyMismatch));
@@ -368,6 +375,7 @@ fn price_component<'index>(
     Ok(PricedComponent {
         component,
         rate,
+        queried_at,
         billed_hours: DecimalScaled::from_scaled(billed_hours),
         distinct_addresses,
         amount: priced.amount(),
