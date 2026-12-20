@@ -95,6 +95,58 @@ pub(crate) fn retain_owner_group(evidence_present: bool, model_only: bool) -> bo
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(code: int))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GroupMembership {
+    #[cfg_attr(flux, flux::variant(GroupMembership[0]))]
+    OwnerGroup,
+    #[cfg_attr(flux, flux::variant(GroupMembership[1]))]
+    UnresolvedGroup,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(
+    flux,
+    flux::sig(fn(resolved: bool, positive_owner_evidence: bool) -> GroupMembership[
+        if resolved && positive_owner_evidence { 0 } else { 1 }
+    ])
+)]
+#[cfg_attr(inventory_verus, verus_spec(membership => ensures
+    (membership == GroupMembership::OwnerGroup) == (resolved && positive_owner_evidence),
+    (membership == GroupMembership::UnresolvedGroup) == !(resolved && positive_owner_evidence),
+))]
+pub(crate) fn resource_group_membership(
+    resolved: bool,
+    positive_owner_evidence: bool,
+) -> GroupMembership {
+    if resource_owner_status(resolved, positive_owner_evidence) == OwnershipStatus::VerifiedOwner {
+        GroupMembership::OwnerGroup
+    } else {
+        GroupMembership::UnresolvedGroup
+    }
+}
+
+#[cfg(not(flux))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_ok() ==> current.is_some(),
+    result.is_err() ==> current.is_none(),
+))]
+pub(crate) fn replace_publication<T, E>(
+    current: &mut Option<T>,
+    replacement: Result<T, E>,
+) -> Result<(), E> {
+    *current = None;
+    match replacement {
+        Ok(view) => {
+            *current = Some(view);
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(rows: usize) -> bool[rows <= 16384]))]
 #[cfg_attr(inventory_verus, verus_spec(admitted => ensures
     admitted == (rows <= MAX_OWNERSHIP_EVIDENCE),

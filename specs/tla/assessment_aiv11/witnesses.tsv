@@ -1,0 +1,3 @@
+AssessmentAiv11.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated at phase 3 with valid missing evidence retaining ownerA and reviewed-rule-rA.
+AssessmentAiv11.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated at phase 4 with actual rejection clearing publication while first remains ResolvedAndUnknown.
+AssessmentAiv11.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated at phase 6 with positive evidence retaining ownerB and recovery already republishing ResolvedAndUnknown at phase 5.
