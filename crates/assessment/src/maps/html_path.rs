@@ -224,7 +224,7 @@ fn render_endpoint_summary(
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     render_identity(output, source)?;
     output
-        .write_str("</span><span>To: ")
+        .write_str("</span>\n<span>To: ")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     render_identity(output, target)?;
     output
@@ -296,7 +296,8 @@ fn render_paths(
     if paths.is_empty() {
         return Ok(());
     }
-    writeln!(output, "<ol class=\"{class}\">").map_err(|_| HtmlPathRenderError::SizeOverflow)?;
+    writeln!(output, "<ol class=\"{class}\" aria-label=\"Known paths\">")
+        .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     for (path_index, path) in paths.iter().enumerate() {
         render_path(output, path_index, path)?;
     }
@@ -321,7 +322,7 @@ fn render_path(
     }
     writeln!(
         output,
-        "<li class=\"path\" data-path-index=\"{path_index}\"><ol class=\"path-edges\">"
+        "<li class=\"path\" data-path-index=\"{path_index}\"><ol class=\"path-edges\" aria-label=\"Edges in this path\">"
     )
     .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     for (edge, nodes) in path.edges().iter().zip(path.nodes().windows(2)) {
@@ -348,19 +349,19 @@ fn render_edge(
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     render_identity(output, source)?;
     output
-        .write_str("</span><span aria-hidden=\"true\"> → </span><span class=\"path-to\">")
+        .write_str("</span>\n<span aria-hidden=\"true\"> → </span><span class=\"path-to\">")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     render_identity(output, target)?;
     output
-        .write_str("</span><span class=\"path-relation\">Relation: ")
+        .write_str("</span>\n<span class=\"path-relation\">Relation: ")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     escaped(output, edge.relation())?;
     output
-        .write_str("</span><span class=\"path-provenance\">Provenance: ")
+        .write_str("</span>\n<span class=\"path-provenance\">Provenance: ")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     escaped(output, edge.provenance().as_str())?;
     output
-        .write_str("</span><span class=\"path-evidence\">Evidence: ")
+        .write_str("</span>\n<span class=\"path-evidence\">Evidence: ")
         .map_err(|_| HtmlPathRenderError::SizeOverflow)?;
     render_evidence(output, edge.evidence_keys())?;
     output
