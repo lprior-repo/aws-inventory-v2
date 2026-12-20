@@ -1,6 +1,6 @@
 use inventory_assessment::finance::annualized_cost::{
-    Annualization, AnnualizationUnavailable, FxRate, FxRateError, ObservationWindow,
-    RegionalFxRate, SeriesAnnualization, SeriesUnavailable, annualize,
+    Annualization, AnnualizationUnavailable, FxRate, FxRateError, FxRateVerifier,
+    ObservationWindow, RegionalFxRate, SeriesAnnualization, SeriesUnavailable, annualize,
 };
 use inventory_assessment::finance::bill::{BillFile, reconcile_bill};
 use inventory_assessment::finance::cost_trend::{
@@ -9,9 +9,75 @@ use inventory_assessment::finance::cost_trend::{
 use inventory_assessment::finance::cur_line::BillingPeriod;
 use inventory_assessment::finance::cur2_adapter::Cur2ExportRow;
 use inventory_assessment::prices::p01::{Currency, Money};
+use std::error::Error;
+use std::fmt::{self, Debug};
 
-fn period(value: &'static str) -> BillingPeriod<'static> {
-    BillingPeriod::parse(value).expect("valid fixture period")
+type TestResult<T = ()> = Result<T, Box<dyn Error>>;
+
+#[derive(Debug)]
+enum TestError {
+    Mismatch {
+        context: &'static str,
+        actual: String,
+        expected: String,
+    },
+    Unexpected(&'static str),
+}
+
+impl fmt::Display for TestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Mismatch {
+                context,
+                actual,
+                expected,
+            } => write!(formatter, "{context}: actual {actual}, expected {expected}"),
+            Self::Unexpected(context) => formatter.write_str(context),
+        }
+    }
+}
+
+impl Error for TestError {}
+
+fn unexpected(context: &'static str) -> Box<dyn Error> {
+    Box::new(TestError::Unexpected(context))
+}
+
+fn require(condition: bool, context: &'static str) -> TestResult {
+    if condition {
+        Ok(())
+    } else {
+        Err(unexpected(context))
+    }
+}
+
+fn require_eq<T>(actual: &T, expected: &T, context: &'static str) -> TestResult
+where
+    T: PartialEq + Debug + ?Sized,
+{
+    if actual == expected {
+        Ok(())
+    } else {
+        Err(Box::new(TestError::Mismatch {
+            context,
+            actual: format!("{actual:?}"),
+            expected: format!("{expected:?}"),
+        }))
+    }
+}
+
+fn require_error<T, E>(result: Result<T, E>, expected: E, context: &'static str) -> TestResult
+where
+    E: PartialEq + Debug,
+{
+    match result {
+        Ok(_) => Err(unexpected(context)),
+        Err(actual) => require_eq(&actual, &expected, context),
+    }
+}
+
+fn period(value: &'static str) -> TestResult<BillingPeriod<'static>> {
+    Ok(BillingPeriod::parse(value)?)
 }
 
 fn row(
@@ -62,7 +128,7 @@ fn trend<'a>(
     rows: &[Cur2ExportRow<'static>],
     periods: &'a [BillingPeriod<'static>],
     currency: Currency,
-) -> inventory_assessment::finance::cost_trend::CostTrend<'a> {
+) -> TestResult<inventory_assessment::finance::cost_trend::CostTrend<'a>> {
     trend_with_coverage(rows, periods, currency, None)
 }
 
@@ -71,9 +137,9 @@ fn trend_with_coverage<'a>(
     periods: &'a [BillingPeriod<'static>],
     currency: Currency,
     partial_at: Option<usize>,
-) -> inventory_assessment::finance::cost_trend::CostTrend<'a> {
-    let file = BillFile::ingest("aib21-cur", rows).expect("valid CUR fixture adapts");
-    let ledger = reconcile_bill(&[file]).expect("ledger reconciles");
+) -> TestResult<inventory_assessment::finance::cost_trend::CostTrend<'a>> {
+    let file = BillFile::ingest("aib21-cur", rows)?;
+    let ledger = reconcile_bill(&[file])?;
     let scope = TrendScope::new(
         "123456789012",
         Some("210987654321"),
@@ -96,7 +162,11 @@ fn trend_with_coverage<'a>(
             CoverageEvidence::new(scope, period, status)
         })
         .collect();
-    aggregate_trend(&ledger, periods, &SourceCoverage::new(&coverage)).expect("trend aggregates")
+    Ok(aggregate_trend(
+        &ledger,
+        periods,
+        &SourceCoverage::new(&coverage),
+    )?)
 }
 
 fn fixture_rows(
@@ -107,238 +177,280 @@ fn fixture_rows(
     periods
         .iter()
         .enumerate()
-        .map(|(index, period)| row(index + 1, period.month(), amount, currency))
+        .map(|(index, period)| row(index.saturating_add(1), period.month(), amount, currency))
         .collect()
 }
 
-fn month_set() -> [BillingPeriod<'static>; 12] {
-    [
-        period("2026-01"),
-        period("2026-02"),
-        period("2026-03"),
-        period("2026-04"),
-        period("2026-05"),
-        period("2026-06"),
-        period("2026-07"),
-        period("2026-08"),
-        period("2026-09"),
-        period("2026-10"),
-        period("2026-11"),
-        period("2026-12"),
-    ]
+fn month_set() -> TestResult<[BillingPeriod<'static>; 12]> {
+    Ok([
+        period("2026-01")?,
+        period("2026-02")?,
+        period("2026-03")?,
+        period("2026-04")?,
+        period("2026-05")?,
+        period("2026-06")?,
+        period("2026-07")?,
+        period("2026-08")?,
+        period("2026-09")?,
+        period("2026-10")?,
+        period("2026-11")?,
+        period("2026-12")?,
+    ])
 }
 
-fn estimate(result: &Annualization<'_>) -> (Money, u8) {
+fn estimate(result: &Annualization<'_>) -> TestResult<(Money, u8)> {
     let Annualization::Series(series) = result else {
-        panic!("annualization keeps series")
+        return Err(unexpected("annualization keeps series"));
     };
     let Some(SeriesAnnualization::Estimate(value)) = series.first() else {
-        panic!("complete evidence estimates")
+        return Err(unexpected("complete evidence estimates"));
     };
-    (value.annualized(), value.months())
+    Ok((value.annualized(), value.months()))
 }
 
 #[test]
-fn declared_currency_and_zero_converted_amount_have_exact_results() {
-    let periods = month_set();
+fn verified_currency_and_zero_converted_amount_have_exact_results() -> TestResult {
+    let verifier = FxRateVerifier::new([7; 32]);
+    let periods = month_set()?;
     let window = ObservationWindow::new(periods[0], periods[11]);
     let rows = fixture_rows(&periods, "10.0000000000", "EUR");
-    let cost = trend(&rows, &periods, Currency::EUR);
-    let tiny_rate = RegionalFxRate::new(
+    let cost = trend(&rows, &periods, Currency::EUR)?;
+    let tiny_rate = verifier.seal(
         "us-east-1",
         Currency::EUR,
         Currency::USD,
         periods[0],
         periods[11],
         "0.0000000001",
-        "small-positive",
-    )
-    .expect("positive precision rate");
+    )?;
     let rates = [tiny_rate];
-    assert_eq!(
-        estimate(&annualize(&cost, &window, &FxRate::declared(&rates))).0,
-        Money::new(120, Currency::USD)
-    );
-    assert_eq!(
-        estimate(&annualize(&cost, &window, &FxRate::missing(Currency::EUR))).0,
-        Money::new(1_200_000_000_000, Currency::EUR)
-    );
-    assert_eq!(
-        RegionalFxRate::new(
+    require_eq(
+        &estimate(&annualize(
+            &cost,
+            &window,
+            &FxRate::verified(&rates, &verifier),
+        ))?
+        .0,
+        &Money::new(120, Currency::USD),
+        "tiny verified rate conversion",
+    )?;
+    require_eq(
+        &estimate(&annualize(&cost, &window, &FxRate::missing(Currency::EUR)))?.0,
+        &Money::new(1_200_000_000_000, Currency::EUR),
+        "same-currency annualization",
+    )?;
+    require_error(
+        verifier.seal(
             "us-east-1",
             Currency::EUR,
             Currency::USD,
             periods[0],
             periods[11],
             "0",
-            "zero-rate"
         ),
-        Err(FxRateError::InvalidRate)
-    );
+        FxRateError::InvalidRate,
+        "zero rate rejection",
+    )?;
+    Ok(())
 }
 
 #[test]
-fn complete_year_is_annualized_through_ledger_trend_and_public_consumer() {
-    let periods = month_set();
+fn complete_year_is_annualized_through_ledger_trend_and_public_consumer() -> TestResult {
+    let periods = month_set()?;
     let rows = fixture_rows(&periods, "10.0000000000", "USD");
-    let cost = trend(&rows, &periods, Currency::USD);
+    let cost = trend(&rows, &periods, Currency::USD)?;
     let window = ObservationWindow::new(periods[0], periods[11]);
     let annualized = cost.annualize(&window, &FxRate::not_required());
-    assert_eq!(
-        estimate(&annualized),
-        (Money::new(1_200_000_000_000, Currency::USD), 12)
-    );
+    require_eq(
+        &estimate(&annualized)?,
+        &(Money::new(1_200_000_000_000, Currency::USD), 12),
+        "complete year estimate",
+    )?;
     let Annualization::Series(series) = &annualized else {
-        panic!("annualization keeps series")
+        return Err(unexpected("annualization keeps series"));
     };
     let Some(SeriesAnnualization::Estimate(value)) = series.first() else {
-        panic!("complete evidence estimates")
+        return Err(unexpected("complete evidence estimates"));
     };
-    assert_eq!(value.window().start(), periods[0]);
-    assert_eq!(value.window().end(), periods[11]);
+    require_eq(&value.window().start(), &periods[0], "estimate start")?;
+    require_eq(&value.window().end(), &periods[11], "estimate end")?;
 
     let shifted_periods = [
-        period("2026-02"),
-        period("2026-03"),
-        period("2026-04"),
-        period("2026-05"),
-        period("2026-06"),
-        period("2026-07"),
-        period("2026-08"),
-        period("2026-09"),
-        period("2026-10"),
-        period("2026-11"),
-        period("2026-12"),
+        period("2026-02")?,
+        period("2026-03")?,
+        period("2026-04")?,
+        period("2026-05")?,
+        period("2026-06")?,
+        period("2026-07")?,
+        period("2026-08")?,
+        period("2026-09")?,
+        period("2026-10")?,
+        period("2026-11")?,
+        period("2026-12")?,
     ];
     let shifted_rows = fixture_rows(&shifted_periods, "10.0000000000", "USD");
-    let shifted_cost = trend(&shifted_rows, &shifted_periods, Currency::USD);
+    let shifted_cost = trend(&shifted_rows, &shifted_periods, Currency::USD)?;
     let shifted_window = ObservationWindow::new(shifted_periods[0], shifted_periods[10]);
     let shifted_annualized = shifted_cost.annualize(&shifted_window, &FxRate::not_required());
-    assert_eq!(
-        estimate(&shifted_annualized).0,
-        Money::new(1_200_000_000_000, Currency::USD)
-    );
+    require_eq(
+        &estimate(&shifted_annualized)?.0,
+        &Money::new(1_200_000_000_000, Currency::USD),
+        "shifted complete year estimate",
+    )?;
     let Annualization::Series(shifted_series) = shifted_annualized else {
-        panic!("annualization keeps series")
+        return Err(unexpected("annualization keeps series"));
     };
     let Some(SeriesAnnualization::Estimate(shifted_value)) = shifted_series.first() else {
-        panic!("complete evidence estimates")
+        return Err(unexpected("complete evidence estimates"));
     };
-    assert_eq!(shifted_value.window().start(), shifted_periods[0]);
-    assert_eq!(shifted_value.window().end(), shifted_periods[10]);
+    require_eq(
+        &shifted_value.window().start(),
+        &shifted_periods[0],
+        "shifted estimate start",
+    )?;
+    require_eq(
+        &shifted_value.window().end(),
+        &shifted_periods[10],
+        "shifted estimate end",
+    )?;
+    Ok(())
 }
 
 #[test]
-fn unsupported_currency_is_unavailable_through_ledger_trend_and_consumer() {
-    let periods = month_set();
-    let unsupported = Currency::parse("ZZZ").expect("syntactically valid currency code");
+fn unsupported_currency_is_unavailable_through_ledger_trend_and_consumer() -> TestResult {
+    let verifier = FxRateVerifier::new([7; 32]);
+    let periods = month_set()?;
+    let unsupported = Currency::parse("ZZZ")?;
     let rows = fixture_rows(&periods, "10.0000000000", "ZZZ");
-    let cost = trend(&rows, &periods, unsupported);
+    let cost = trend(&rows, &periods, unsupported)?;
     let window = ObservationWindow::new(periods[0], periods[11]);
 
-    assert!(matches!(
-        cost.annualize(&window, &FxRate::not_required()),
-        Annualization::Series(series)
-            if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
-                reason: SeriesUnavailable::UnsupportedCurrency,
-                ..
-            }))
-    ));
+    require(
+        matches!(
+            cost.annualize(&window, &FxRate::not_required()),
+            Annualization::Series(series)
+                if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
+                    reason: SeriesUnavailable::UnsupportedCurrency,
+                    ..
+                }))
+        ),
+        "unsupported ledger currency is unavailable",
+    )?;
 
     let eur_rows = fixture_rows(&periods, "10.0000000000", "EUR");
-    let eur_cost = trend(&eur_rows, &periods, Currency::EUR);
-    assert!(matches!(
-        annualize(&eur_cost, &window, &FxRate::missing(unsupported)),
-        Annualization::Series(series)
-            if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
-                reason: SeriesUnavailable::UnsupportedCurrency,
-                ..
-            }))
-    ));
-    let unknown_destination = RegionalFxRate::new(
+    let eur_cost = trend(&eur_rows, &periods, Currency::EUR)?;
+    require(
+        matches!(
+            annualize(&eur_cost, &window, &FxRate::missing(unsupported)),
+            Annualization::Series(series)
+                if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
+                    reason: SeriesUnavailable::UnsupportedCurrency,
+                    ..
+                }))
+        ),
+        "unsupported destination is unavailable",
+    )?;
+    let unknown_destination = verifier.seal(
         "us-east-1",
         Currency::EUR,
         unsupported,
         periods[0],
         periods[11],
         "1",
-        "unknown-destination",
-    )
-    .expect("a syntactically valid rate declaration may name an unsupported currency");
-    assert!(matches!(
-        annualize(&eur_cost, &window, &FxRate::declared(&[unknown_destination])),
-        Annualization::Series(series)
-            if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
-                reason: SeriesUnavailable::UnsupportedCurrency,
-                ..
-            }))
-    ));
+    )?;
+    require(
+        matches!(
+            annualize(
+                &eur_cost,
+                &window,
+                &FxRate::verified(&[unknown_destination], &verifier),
+            ),
+            Annualization::Series(series)
+                if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
+                    reason: SeriesUnavailable::UnsupportedCurrency,
+                    ..
+                }))
+        ),
+        "verified unsupported destination remains unavailable",
+    )?;
+    Ok(())
 }
 
 #[test]
-fn incomplete_input_after_success_never_retains_the_previous_estimate() {
-    let periods = month_set();
+fn incomplete_input_after_success_never_retains_the_previous_estimate() -> TestResult {
+    let periods = month_set()?;
     let rows = fixture_rows(&periods, "10.0000000000", "USD");
-    let cost = trend(&rows, &periods, Currency::USD);
+    let cost = trend(&rows, &periods, Currency::USD)?;
     let window = ObservationWindow::new(periods[0], periods[11]);
-    assert_eq!(
-        estimate(&annualize(&cost, &window, &FxRate::not_required())).0,
-        Money::new(1_200_000_000_000, Currency::USD)
-    );
-    let partial = trend_with_coverage(&rows, &periods, Currency::USD, Some(11));
-    assert!(
+    require_eq(
+        &estimate(&annualize(&cost, &window, &FxRate::not_required()))?.0,
+        &Money::new(1_200_000_000_000, Currency::USD),
+        "initial complete estimate",
+    )?;
+    let partial = trend_with_coverage(&rows, &periods, Currency::USD, Some(11))?;
+    require(
         matches!(partial.annualize(&window, &FxRate::not_required()),
         Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
             reason: SeriesUnavailable::IncompleteWindow, ..
-        })))
-    );
+        }))),
+        "incomplete input invalidates prior estimate",
+    )?;
+    Ok(())
 }
 
 #[test]
-fn zero_reversed_and_overlong_windows_are_explicitly_unavailable() {
-    let periods = month_set();
+fn zero_reversed_and_overlong_windows_are_explicitly_unavailable() -> TestResult {
+    let periods = month_set()?;
     let rows = fixture_rows(&periods, "10.0000000000", "USD");
-    let cost = trend(&rows, &periods, Currency::USD);
+    let cost = trend(&rows, &periods, Currency::USD)?;
     let invalid = [
-        ObservationWindow::new(period("2026-02"), period("2026-01")),
-        ObservationWindow::new(period("2026-01"), period("2027-01")),
-        ObservationWindow::zero_duration(period("2026-01")),
+        ObservationWindow::new(period("2026-02")?, period("2026-01")?),
+        ObservationWindow::new(period("2026-01")?, period("2027-01")?),
+        ObservationWindow::zero_duration(period("2026-01")?),
     ];
     for window in invalid {
-        assert!(matches!(
-            annualize(&cost, &window, &FxRate::not_required()),
-            Annualization::Unavailable(AnnualizationUnavailable::InvalidWindow)
-        ));
+        require(
+            matches!(
+                annualize(&cost, &window, &FxRate::not_required()),
+                Annualization::Unavailable(AnnualizationUnavailable::InvalidWindow)
+            ),
+            "invalid window is unavailable",
+        )?;
     }
-    let single_month = ObservationWindow::new(period("2026-01"), period("2026-01"));
-    assert_eq!(single_month.months(), Some(1));
+    let single_month = ObservationWindow::new(period("2026-01")?, period("2026-01")?);
+    require_eq(&single_month.months(), &Some(1), "single-month length")?;
     let one_month_rows = fixture_rows(&periods[..1], "10.0000000000", "USD");
-    let one_month_cost = trend(&one_month_rows, &periods[..1], Currency::USD);
-    assert_eq!(
-        estimate(&annualize(
+    let one_month_cost = trend(&one_month_rows, &periods[..1], Currency::USD)?;
+    require_eq(
+        &estimate(&annualize(
             &one_month_cost,
             &single_month,
-            &FxRate::not_required()
-        )),
-        (Money::new(1_200_000_000_000, Currency::USD), 1)
-    );
-    assert_eq!(
-        ObservationWindow::new(period("2026-01"), period("2026-12")).months(),
-        Some(12)
-    );
-    assert_eq!(
-        ObservationWindow::new(period("2026-01"), period("2026-11")).months(),
-        Some(11)
-    );
-    assert_eq!(
-        ObservationWindow::new(period("2026-12"), period("2027-01")).months(),
-        Some(2)
-    );
+            &FxRate::not_required(),
+        ))?,
+        &(Money::new(1_200_000_000_000, Currency::USD), 1),
+        "single-month annualization",
+    )?;
+    require_eq(
+        &ObservationWindow::new(period("2026-01")?, period("2026-12")?).months(),
+        &Some(12),
+        "twelve-month length",
+    )?;
+    require_eq(
+        &ObservationWindow::new(period("2026-01")?, period("2026-11")?).months(),
+        &Some(11),
+        "eleven-month length",
+    )?;
+    require_eq(
+        &ObservationWindow::new(period("2026-12")?, period("2027-01")?).months(),
+        &Some(2),
+        "cross-year length",
+    )?;
+    Ok(())
 }
 
 #[test]
-fn missing_requested_period_is_not_filled_from_adjacent_observations() {
-    let periods = month_set();
+fn missing_requested_period_is_not_filled_from_adjacent_observations() -> TestResult {
+    let periods = month_set()?;
     let observed: Vec<_> = periods
         .iter()
         .enumerate()
@@ -346,97 +458,104 @@ fn missing_requested_period_is_not_filled_from_adjacent_observations() {
         .map(|(_, period)| *period)
         .collect();
     let rows = fixture_rows(&periods, "10.0000000000", "USD");
-    let incomplete = trend(&rows, &observed, Currency::USD);
+    let incomplete = trend(&rows, &observed, Currency::USD)?;
     let year = ObservationWindow::new(periods[0], periods[11]);
-    assert!(
+    require(
         matches!(annualize(&incomplete, &year, &FxRate::not_required()),
         Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
             reason: SeriesUnavailable::IncompleteWindow, ..
-        })))
-    );
+        }))),
+        "missing requested period remains incomplete",
+    )?;
+    Ok(())
 }
 
 #[test]
-fn same_currency_needs_no_conversion_but_unknown_destination_does_not_guess() {
-    let periods = month_set();
+fn same_currency_needs_no_conversion_but_unknown_destination_does_not_guess() -> TestResult {
+    let periods = month_set()?;
     let window = ObservationWindow::new(periods[0], periods[11]);
     let eur_rows = fixture_rows(&periods, "10.0000000000", "EUR");
-    let eur_cost = trend(&eur_rows, &periods, Currency::EUR);
-    assert_eq!(
-        estimate(&annualize(&eur_cost, &window, &FxRate::not_required())).0,
-        Money::new(1_200_000_000_000, Currency::EUR)
-    );
-    assert!(
+    let eur_cost = trend(&eur_rows, &periods, Currency::EUR)?;
+    require_eq(
+        &estimate(&annualize(&eur_cost, &window, &FxRate::not_required()))?.0,
+        &Money::new(1_200_000_000_000, Currency::EUR),
+        "same-currency estimate",
+    )?;
+    require(
         matches!(annualize(&eur_cost, &window, &FxRate::missing(Currency::USD)),
         Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
             reason: SeriesUnavailable::MissingFxRate, ..
-        })))
-    );
+        }))),
+        "unknown destination does not guess a rate",
+    )?;
+    Ok(())
 }
 
 #[test]
-fn declared_period_rates_are_applied_per_month_and_require_full_coverage() {
-    let periods = month_set();
+fn verified_period_rates_are_applied_per_month_and_require_full_coverage() -> TestResult {
+    let verifier = FxRateVerifier::new([7; 32]);
+    let periods = month_set()?;
     let rows = fixture_rows(&periods, "10.0000000000", "EUR");
-    let cost = trend(&rows, &periods, Currency::EUR);
+    let cost = trend(&rows, &periods, Currency::EUR)?;
     let window = ObservationWindow::new(periods[0], periods[11]);
-    let first_half = RegionalFxRate::new(
+    let first_half = verifier.seal(
         "us-east-1",
         Currency::EUR,
         Currency::USD,
         periods[0],
         periods[5],
         "2",
-        "source-first-half",
-    )
-    .expect("valid first interval");
-    let second_half = RegionalFxRate::new(
+    )?;
+    let second_half = verifier.seal(
         "us-east-1",
         Currency::EUR,
         Currency::USD,
         periods[6],
         periods[11],
         "1",
-        "source-second-half",
-    )
-    .expect("valid second interval");
+    )?;
     let rates = [first_half, second_half];
-    assert_eq!(
-        estimate(&annualize(&cost, &window, &FxRate::declared(&rates))).0,
-        Money::new(1_800_000_000_000, Currency::USD)
-    );
-    let expired = RegionalFxRate::new(
+    require_eq(
+        &estimate(&annualize(
+            &cost,
+            &window,
+            &FxRate::verified(&rates, &verifier),
+        ))?
+        .0,
+        &Money::new(1_800_000_000_000, Currency::USD),
+        "monthly verified rates",
+    )?;
+    let expired = verifier.seal(
         "us-east-1",
         Currency::EUR,
         Currency::USD,
         periods[0],
         periods[10],
         "2",
-        "expired-fixture",
-    )
-    .expect("valid partial interval");
-    assert!(
-        matches!(annualize(&cost, &window, &FxRate::declared(&[expired])),
+    )?;
+    require(
+        matches!(annualize(&cost, &window, &FxRate::verified(&[expired], &verifier)),
         Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Incomparable {
             reason: SeriesUnavailable::FxPeriodMismatch, ..
-        })))
-    );
+        }))),
+        "partial rate coverage is incomparable",
+    )?;
+    Ok(())
 }
 
 #[test]
-fn conversion_rounds_once_symmetrically_to_nearest_even() {
-    let periods = month_set();
+fn conversion_rounds_once_symmetrically_to_nearest_even() -> TestResult {
+    let verifier = FxRateVerifier::new([7; 32]);
+    let periods = month_set()?;
     let window = ObservationWindow::new(periods[0], periods[11]);
-    let rate = RegionalFxRate::new(
+    let rate = verifier.seal(
         "us-east-1",
         Currency::EUR,
         Currency::USD,
         periods[0],
         periods[11],
         "0.5",
-        "rounding-fixture",
-    )
-    .expect("valid exact rate");
+    )?;
     let rates = [rate];
     for (amount, expected) in [
         ("0.0000000001", 0),
@@ -451,62 +570,101 @@ fn conversion_rounds_once_symmetrically_to_nearest_even() {
             .enumerate()
             .map(|(index, period)| {
                 row(
-                    index + 1,
+                    index.saturating_add(1),
                     period.month(),
                     if index == 0 { amount } else { "0" },
                     "EUR",
                 )
             })
             .collect();
-        let cost = trend(&rows, &periods, Currency::EUR);
-        assert_eq!(
-            estimate(&annualize(&cost, &window, &FxRate::declared(&rates))).0,
-            Money::new(expected, Currency::USD)
-        );
+        let cost = trend(&rows, &periods, Currency::EUR)?;
+        require_eq(
+            &estimate(&annualize(
+                &cost,
+                &window,
+                &FxRate::verified(&rates, &verifier),
+            ))?
+            .0,
+            &Money::new(expected, Currency::USD),
+            "symmetric nearest-even conversion",
+        )?;
     }
+    Ok(())
 }
 
 #[test]
-fn signed_totals_and_adjacent_window_length_are_preserved() {
-    let periods = month_set();
+fn signed_totals_and_adjacent_window_length_are_preserved() -> TestResult {
+    let periods = month_set()?;
     let eleven_rows = fixture_rows(&periods[..11], "10.0000000000", "USD");
-    let cost = trend(&eleven_rows, &periods[..11], Currency::USD);
+    let cost = trend(&eleven_rows, &periods[..11], Currency::USD)?;
     let eleven_window = ObservationWindow::new(periods[0], periods[10]);
-    assert_eq!(
-        estimate(&annualize(&cost, &eleven_window, &FxRate::not_required())),
-        (Money::new(1_200_000_000_000, Currency::USD), 11)
-    );
+    require_eq(
+        &estimate(&annualize(&cost, &eleven_window, &FxRate::not_required()))?,
+        &(Money::new(1_200_000_000_000, Currency::USD), 11),
+        "eleven-month signed total",
+    )?;
     let negative_rows = fixture_rows(&periods, "-10.0000000000", "USD");
-    let negative = trend(&negative_rows, &periods, Currency::USD);
+    let negative = trend(&negative_rows, &periods, Currency::USD)?;
     let year = ObservationWindow::new(periods[0], periods[11]);
-    assert_eq!(
-        estimate(&annualize(&negative, &year, &FxRate::not_required())).0,
-        Money::new(-1_200_000_000_000, Currency::USD)
-    );
+    require_eq(
+        &estimate(&annualize(&negative, &year, &FxRate::not_required()))?.0,
+        &Money::new(-1_200_000_000_000, Currency::USD),
+        "negative annualized total",
+    )?;
+    Ok(())
 }
 
 #[test]
-fn invalid_fx_scope_and_conversion_overflow_are_unavailable() {
-    let periods = month_set();
+fn one_month_signed_range_overflow_is_not_incomplete_coverage() -> TestResult {
+    let january = period("2026-01")?;
+    let periods = [january];
+    let window = ObservationWindow::new(january, january);
+    for (amount, context) in [
+        (
+            "2000000000000000000000000000.0000000000",
+            "positive signed annualization overflow",
+        ),
+        (
+            "-2000000000000000000000000000.0000000000",
+            "negative signed annualization overflow",
+        ),
+    ] {
+        let rows = [row(1, 1, amount, "USD")];
+        let cost = trend(&rows, &periods, Currency::USD)?;
+        require(
+            matches!(annualize(&cost, &window, &FxRate::not_required()),
+            Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
+                reason: SeriesUnavailable::Overflow,
+                ..
+            }))),
+            context,
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn invalid_fx_scope_and_conversion_overflow_are_unavailable() -> TestResult {
+    let verifier = FxRateVerifier::new([7; 32]);
+    let periods = month_set()?;
     let window = ObservationWindow::new(periods[0], periods[11]);
     let rows = fixture_rows(&periods, "10.0000000000", "EUR");
-    let cost = trend(&rows, &periods, Currency::EUR);
-    let wrong_region = RegionalFxRate::new(
+    let cost = trend(&rows, &periods, Currency::EUR)?;
+    let wrong_region = verifier.seal(
         "eu-west-1",
         Currency::EUR,
         Currency::USD,
         periods[0],
         periods[11],
         "1",
-        "wrong-region",
-    )
-    .expect("valid declaration");
-    assert!(
-        matches!(annualize(&cost, &window, &FxRate::declared(&[wrong_region])),
+    )?;
+    require(
+        matches!(annualize(&cost, &window, &FxRate::verified(&[wrong_region], &verifier)),
         Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Incomparable {
             reason: SeriesUnavailable::FxScopeMismatch, ..
-        })))
-    );
+        }))),
+        "wrong-region rate is incomparable",
+    )?;
 
     let overflow_amount = "17014118346046923173168730371.0000000000";
     let overflow_rows: Vec<_> = periods
@@ -514,38 +672,38 @@ fn invalid_fx_scope_and_conversion_overflow_are_unavailable() {
         .enumerate()
         .map(|(index, period)| {
             row(
-                index + 1,
+                index.saturating_add(1),
                 period.month(),
                 if index == 0 { overflow_amount } else { "0" },
                 "EUR",
             )
         })
         .collect();
-    let overflow = trend(&overflow_rows, &periods, Currency::EUR);
-    let huge = RegionalFxRate::new(
+    let overflow = trend(&overflow_rows, &periods, Currency::EUR)?;
+    let huge = verifier.seal(
         "us-east-1",
         Currency::EUR,
         Currency::USD,
         periods[0],
         periods[11],
         "10",
-        "overflow",
-    )
-    .expect("valid exact rate");
-    assert!(
-        matches!(annualize(&overflow, &window, &FxRate::declared(&[huge])),
+    )?;
+    require(
+        matches!(annualize(&overflow, &window, &FxRate::verified(&[huge], &verifier)),
         Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
             reason: SeriesUnavailable::Overflow, ..
-        })))
-    );
+        }))),
+        "conversion overflow is unavailable",
+    )?;
+    Ok(())
 }
 
 #[test]
-fn empty_trend_and_oversized_series_are_explicitly_unavailable() {
-    let periods = month_set();
+fn empty_trend_and_oversized_series_are_explicitly_unavailable() -> TestResult {
+    let periods = month_set()?;
     let observed_rows = [row(1, 1, "0", "USD")];
-    let file = BillFile::ingest("empty-trend", &observed_rows).expect("valid source row adapts");
-    let ledger = reconcile_bill(&[file]).expect("valid ledger is observed");
+    let file = BillFile::ingest("empty-trend", &observed_rows)?;
+    let ledger = reconcile_bill(&[file])?;
     let scope = TrendScope::new(
         "123456789012",
         Some("210987654321"),
@@ -560,11 +718,13 @@ fn empty_trend_and_oversized_series_are_explicitly_unavailable() {
         .copied()
         .map(|period| CoverageEvidence::new(scope, period, CoverageStatus::Complete))
         .collect();
-    let cost = aggregate_trend(&ledger, &periods, &SourceCoverage::new(&coverage))
-        .expect("coverage-only complete series is a real series");
+    let cost = aggregate_trend(&ledger, &periods, &SourceCoverage::new(&coverage))?;
     let window = ObservationWindow::new(periods[0], periods[11]);
-    assert!(matches!(annualize(&cost, &window, &FxRate::not_required()),
-        Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Estimate(_)))));
+    require(
+        matches!(annualize(&cost, &window, &FxRate::not_required()),
+        Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Estimate(_)))),
+        "coverage-only complete series has an estimate",
+    )?;
 
     let empty_periods: [BillingPeriod<'static>; 0] = [];
     let empty_coverage: [CoverageEvidence<'static>; 0] = [];
@@ -572,100 +732,154 @@ fn empty_trend_and_oversized_series_are_explicitly_unavailable() {
         &ledger,
         &empty_periods,
         &SourceCoverage::new(&empty_coverage),
-    )
-    .expect("empty declared period set is valid");
-    assert!(matches!(
-        annualize(&empty_trend, &window, &FxRate::not_required()),
-        Annualization::Unavailable(AnnualizationUnavailable::EmptyTrend)
-    ));
+    )?;
+    require(
+        matches!(
+            annualize(&empty_trend, &window, &FxRate::not_required()),
+            Annualization::Unavailable(AnnualizationUnavailable::EmptyTrend)
+        ),
+        "empty trend is explicitly unavailable",
+    )?;
+    Ok(())
 }
 
 #[test]
-fn regional_rates_must_cover_the_exact_window_and_oversized_inputs_are_rejected() {
-    let periods = month_set();
+fn regional_rates_must_cover_the_exact_window_and_oversized_inputs_are_rejected() -> TestResult {
+    let verifier = FxRateVerifier::new([7; 32]);
+    let periods = month_set()?;
     let rows = fixture_rows(&periods, "10.0000000000", "EUR");
-    let cost = trend(&rows, &periods, Currency::EUR);
+    let cost = trend(&rows, &periods, Currency::EUR)?;
     let window = ObservationWindow::new(periods[0], periods[11]);
-    let too_late = RegionalFxRate::new(
+    let too_late = verifier.seal(
         "us-east-1",
         Currency::EUR,
         Currency::USD,
-        period("2026-02"),
+        period("2026-02")?,
         periods[11],
         "1",
-        "starts-late",
-    )
-    .expect("valid partial-window declaration");
-    assert!(
-        matches!(annualize(&cost, &window, &FxRate::declared(&[too_late])),
+    )?;
+    require(
+        matches!(annualize(&cost, &window, &FxRate::verified(&[too_late], &verifier)),
         Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Incomparable {
             reason: SeriesUnavailable::FxPeriodMismatch, ..
-        })))
-    );
+        }))),
+        "late rate interval is incomparable",
+    )?;
     let mut too_many = Vec::new();
     for _ in 0..=inventory_assessment::finance::annualized_cost::MAX_FX_RATES {
-        too_many.push(
-            RegionalFxRate::new(
-                "us-east-1",
-                Currency::EUR,
-                Currency::USD,
-                periods[0],
-                periods[11],
-                "1",
-                "bounded",
-            )
-            .expect("valid declaration"),
-        );
+        too_many.push(verifier.seal(
+            "us-east-1",
+            Currency::EUR,
+            Currency::USD,
+            periods[0],
+            periods[11],
+            "1",
+        )?);
     }
-    assert!(matches!(
-        annualize(&cost, &window, &FxRate::declared(&too_many)),
-        Annualization::Unavailable(AnnualizationUnavailable::InputTooLarge)
-    ));
+    require(
+        matches!(
+            annualize(&cost, &window, &FxRate::verified(&too_many, &verifier)),
+            Annualization::Unavailable(AnnualizationUnavailable::InputTooLarge)
+        ),
+        "oversized rate input is rejected",
+    )?;
+    Ok(())
 }
 
 #[test]
-fn conflicting_fx_and_invalid_rate_declarations_are_not_comparable() {
-    let periods = month_set();
+fn conflicting_fx_and_invalid_rate_declarations_are_not_comparable() -> TestResult {
+    let verifier = FxRateVerifier::new([7; 32]);
+    let periods = month_set()?;
     let rows = fixture_rows(&periods, "10.0000000000", "EUR");
-    let cost = trend(&rows, &periods, Currency::EUR);
+    let cost = trend(&rows, &periods, Currency::EUR)?;
     let window = ObservationWindow::new(periods[0], periods[11]);
-    let first = RegionalFxRate::new(
+    let first = verifier.seal(
         "us-east-1",
         Currency::EUR,
         Currency::USD,
         periods[0],
         periods[11],
         "2",
-        "source-a",
-    )
-    .expect("valid declaration");
-    let second = RegionalFxRate::new(
+    )?;
+    let second = verifier.seal(
         "us-east-1",
         Currency::EUR,
         Currency::USD,
         periods[0],
         periods[11],
         "3",
-        "source-b",
-    )
-    .expect("valid declaration");
+    )?;
     let conflicting = [first, second];
-    assert!(
-        matches!(annualize(&cost, &window, &FxRate::declared(&conflicting)),
+    require(
+        matches!(annualize(&cost, &window, &FxRate::verified(&conflicting, &verifier)),
         Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Incomparable {
             reason: SeriesUnavailable::ConflictingFxRate, ..
-        })))
-    );
-    assert_eq!(
-        RegionalFxRate::new(
+        }))),
+        "conflicting verified rates are incomparable",
+    )?;
+    require_error(
+        verifier.seal(
             "us-east-1",
             Currency::EUR,
             Currency::USD,
             periods[2],
             periods[1],
             "2",
-            "source"
         ),
-        Err(FxRateError::InvalidInterval)
-    );
+        FxRateError::InvalidInterval,
+        "reversed rate interval",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn converted_estimates_require_authentic_rate_evidence_under_the_trusted_key() -> TestResult {
+    let verifier = FxRateVerifier::new([7; 32]);
+    let wrong_verifier = FxRateVerifier::new([8; 32]);
+    let periods = month_set()?;
+    let rows = fixture_rows(&periods, "10.0000000000", "EUR");
+    let cost = trend(&rows, &periods, Currency::EUR)?;
+    let window = ObservationWindow::new(periods[0], periods[11]);
+    let authenticated = verifier.seal(
+        "us-east-1",
+        Currency::EUR,
+        Currency::USD,
+        periods[0],
+        periods[11],
+        "2",
+    )?;
+    let tampered = RegionalFxRate::new(
+        "us-east-1",
+        Currency::EUR,
+        Currency::USD,
+        periods[0],
+        periods[11],
+        "3",
+        authenticated.authenticator(),
+    )?;
+    require(
+        matches!(
+            annualize(&cost, &window, &FxRate::verified(&[tampered], &verifier)),
+            Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
+                reason: SeriesUnavailable::InvalidFxRate,
+                ..
+            }))
+        ),
+        "tampered rate evidence is rejected",
+    )?;
+    require(
+        matches!(
+            annualize(
+                &cost,
+                &window,
+                &FxRate::verified(&[authenticated], &wrong_verifier),
+            ),
+            Annualization::Series(series) if matches!(series.first(), Some(SeriesAnnualization::Unavailable {
+                reason: SeriesUnavailable::InvalidFxRate,
+                ..
+            }))
+        ),
+        "wrong-key rate evidence is rejected",
+    )?;
+    Ok(())
 }

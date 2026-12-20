@@ -3,6 +3,7 @@ use aib07_publication::{
 };
 use inventory_assessment::evidence::edge::{NativeAuthorityEvidence, ScopeEvidence};
 use inventory_assessment::evidence::view::ViewBuilder;
+use inventory_assessment::finance::annualized_cost::{FxRate, FxRateVerifier, ObservationWindow};
 use inventory_assessment::finance::attribution_coverage::{
     AttributionCoverageError, AttributionCoverageInput, AttributionCoverageSource,
     AttributionCoverageState, assess_attribution_coverage,
@@ -11,6 +12,7 @@ use inventory_assessment::finance::bill::{
     BillCalculationStatus, BillError, BillFile, reconcile_bill,
 };
 use inventory_assessment::finance::cur_attribution::attribute_reconciliation;
+use inventory_assessment::finance::cur_line::BillingPeriod;
 use inventory_assessment::finance::cur2_adapter::{
     Cur2AdapterError, Cur2ExportRow, FieldState, RequiredField, adapt_cur2_row,
 };
@@ -578,6 +580,220 @@ fn finance_publisher_replaces_complete_result_with_immediate_adverse_result()
                 800_000_000_000,
             ),
         )?;
+        Ok(())
+    })
+}
+
+#[test]
+fn finance_annualization_replaces_valid_estimate_with_degraded_observed_window()
+-> Result<(), Box<dyn Error>> {
+    with_complete_graph(|catalog, graph, index| {
+        const DATES: [&str; 12] = [
+            "2026-01-01T00:00:00Z",
+            "2026-02-01T00:00:00Z",
+            "2026-03-01T00:00:00Z",
+            "2026-04-01T00:00:00Z",
+            "2026-05-01T00:00:00Z",
+            "2026-06-01T00:00:00Z",
+            "2026-07-01T00:00:00Z",
+            "2026-08-01T00:00:00Z",
+            "2026-09-01T00:00:00Z",
+            "2026-10-01T00:00:00Z",
+            "2026-11-01T00:00:00Z",
+            "2026-12-01T00:00:00Z",
+        ];
+        let periods = [
+            BillingPeriod::parse("2026-01")?,
+            BillingPeriod::parse("2026-02")?,
+            BillingPeriod::parse("2026-03")?,
+            BillingPeriod::parse("2026-04")?,
+            BillingPeriod::parse("2026-05")?,
+            BillingPeriod::parse("2026-06")?,
+            BillingPeriod::parse("2026-07")?,
+            BillingPeriod::parse("2026-08")?,
+            BillingPeriod::parse("2026-09")?,
+            BillingPeriod::parse("2026-10")?,
+            BillingPeriod::parse("2026-11")?,
+            BillingPeriod::parse("2026-12")?,
+        ];
+        let window = ObservationWindow::new(periods[0], periods[11]);
+        let complete_rows: Vec<_> = DATES
+            .iter()
+            .enumerate()
+            .map(|(index, date)| {
+                let mut row = cur_row(index + 1, Some(RESOURCE_ID), "1");
+                row.bill_billing_period_start_date = Some(*date);
+                row
+            })
+            .collect();
+        let complete_file = BillFile::ingest("annualization-complete", &complete_rows)?;
+        let complete_bill = reconcile_bill(std::slice::from_ref(&complete_file))?;
+        let complete_report = attribute_reconciliation(&complete_bill, catalog, graph, index)?;
+        let complete_coverage =
+            assess_attribution_coverage(AttributionCoverageInput::Reconciled(&complete_report))?;
+        let mut complete_builder = ViewBuilder::new();
+        complete_builder.publish_finance_attribution_with_annualization(
+            &complete_coverage,
+            window,
+            FxRate::not_required(),
+        )?;
+        let complete_encoded = encode_assessment_json(&complete_builder.finish())?;
+        let complete_document = decode_assessment_json(&complete_encoded)?;
+        let complete_annualization = complete_document
+            .finance_attribution()
+            .and_then(|report| report.get("annualization"))
+            .and_then(|annualization| annualization.get("series"))
+            .and_then(Value::as_array)
+            .and_then(|series| series.first())
+            .ok_or("complete annualization estimate missing")?;
+        assert_eq!(
+            complete_annualization.get("kind").and_then(Value::as_str),
+            Some("estimate")
+        );
+        assert_eq!(
+            complete_annualization
+                .get("annualized_scaled_units")
+                .and_then(Value::as_str),
+            Some("120000000000")
+        );
+        let mut tampered_amount: Value = serde_json::from_str(&complete_encoded)?;
+        tampered_amount["finance_attribution"]["annualization"]["series"][0]["annualized_scaled_units"] =
+            Value::String("1".to_owned());
+        let tampered_amount = serde_json::to_string(&tampered_amount)?;
+        assert!(decode_assessment_json(&tampered_amount).is_err());
+        let mut tampered_currency: Value = serde_json::from_str(&complete_encoded)?;
+        tampered_currency["finance_attribution"]["annualization"]["series"][0]["annualized_currency"] =
+            Value::String("EUR".to_owned());
+        let tampered_currency = serde_json::to_string(&tampered_currency)?;
+        assert!(decode_assessment_json(&tampered_currency).is_err());
+
+        let degraded_rows = [complete_rows[0]];
+        let degraded_file = BillFile::ingest("annualization-degraded", &degraded_rows)?;
+        let degraded_bill = reconcile_bill(std::slice::from_ref(&degraded_file))?;
+        let degraded_report = attribute_reconciliation(&degraded_bill, catalog, graph, index)?;
+        let degraded_coverage =
+            assess_attribution_coverage(AttributionCoverageInput::Reconciled(&degraded_report))?;
+
+        let subset_window = ObservationWindow::new(periods[1], periods[10]);
+        let mut subset_builder = ViewBuilder::new();
+        subset_builder.publish_finance_attribution_with_annualization(
+            &complete_coverage,
+            subset_window,
+            FxRate::not_required(),
+        )?;
+        let subset_document =
+            decode_assessment_json(&encode_assessment_json(&subset_builder.finish())?)?;
+        let subset_annualization = subset_document
+            .finance_attribution()
+            .and_then(|report| report.get("annualization"))
+            .and_then(|annualization| annualization.get("series"))
+            .and_then(Value::as_array)
+            .and_then(|series| series.first())
+            .ok_or("subset annualization estimate missing")?;
+        assert_eq!(
+            subset_annualization.get("kind").and_then(Value::as_str),
+            Some("estimate")
+        );
+        assert_eq!(
+            subset_annualization
+                .get("annualized_scaled_units")
+                .and_then(Value::as_str),
+            Some("120000000000")
+        );
+        assert_eq!(
+            subset_annualization.get("months").and_then(Value::as_u64),
+            Some(10)
+        );
+
+        let mut replacement_builder = ViewBuilder::new();
+        replacement_builder.publish_finance_attribution_with_annualization(
+            &complete_coverage,
+            subset_window,
+            FxRate::not_required(),
+        )?;
+        replacement_builder.publish_finance_attribution_with_annualization(
+            &degraded_coverage,
+            subset_window,
+            FxRate::not_required(),
+        )?;
+        let replacement_document =
+            decode_assessment_json(&encode_assessment_json(&replacement_builder.finish())?)?;
+        let replacement_annualization = replacement_document
+            .finance_attribution()
+            .and_then(|report| report.get("annualization"))
+            .ok_or("empty replacement annualization missing")?;
+        assert_eq!(
+            replacement_annualization
+                .get("kind")
+                .and_then(Value::as_str),
+            Some("unavailable")
+        );
+        assert_eq!(
+            replacement_annualization
+                .get("reason")
+                .and_then(Value::as_str),
+            Some("empty_trend")
+        );
+
+        let mut builder = ViewBuilder::new();
+        builder.publish_finance_attribution_with_annualization(
+            &complete_coverage,
+            window,
+            FxRate::not_required(),
+        )?;
+        builder.publish_finance_attribution_with_annualization(
+            &degraded_coverage,
+            window,
+            FxRate::not_required(),
+        )?;
+        let degraded_document =
+            decode_assessment_json(&encode_assessment_json(&builder.finish())?)?;
+        let degraded_series = degraded_document
+            .finance_attribution()
+            .and_then(|report| report.get("annualization"))
+            .and_then(|annualization| annualization.get("series"))
+            .and_then(Value::as_array)
+            .ok_or("degraded annualization series missing")?;
+        assert_eq!(degraded_series.len(), 1);
+        assert_eq!(
+            degraded_series[0].get("kind").and_then(Value::as_str),
+            Some("unavailable")
+        );
+        assert_eq!(
+            degraded_series[0].get("reason").and_then(Value::as_str),
+            Some("incomplete_window")
+        );
+        assert!(
+            degraded_series
+                .iter()
+                .all(|entry| { entry.get("kind").and_then(Value::as_str) != Some("estimate") })
+        );
+
+        let verifier = FxRateVerifier::new([7; 32]);
+        let rate = verifier.seal(
+            REGION,
+            Currency::USD,
+            Currency::EUR,
+            periods[0],
+            periods[11],
+            "2",
+        )?;
+        let rates = [rate];
+        let mut converted_builder = ViewBuilder::new();
+        converted_builder.publish_finance_attribution_with_annualization(
+            &complete_coverage,
+            window,
+            FxRate::verified(&rates, &verifier),
+        )?;
+        let converted_document = encode_assessment_json(&converted_builder.finish())?;
+        let converted_value: Value = serde_json::from_str(&converted_document)?;
+        assert!(
+            converted_value
+                .get("finance_attribution")
+                .and_then(|report| report.get("annualization"))
+                .is_none()
+        );
+        decode_assessment_json(&converted_document)?;
         Ok(())
     })
 }
