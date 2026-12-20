@@ -94,7 +94,7 @@ pub(super) fn service_owner_decision_code(
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(shared: bool, opt_in: bool) -> u8[if shared && !opt_in { 0u8 } else if shared { 1u8 } else { 2u8 }]))]
+#[cfg_attr(flux, flux::sig(fn(shared: bool, opt_in: bool) -> u8[if shared && !opt_in { 0 } else if shared { 1 } else { 2 }]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (if shared && !opt_in { 0u8 } else if shared { 1u8 } else { 2u8 }),
