@@ -306,6 +306,27 @@ fn equal_large_conversion_factors_cancel_exactly_at_the_public_boundary() {
 }
 
 #[test]
+fn conversion_overflow_is_rejected_without_publishing_a_partial_price() {
+    let index = indexed("Concurrency");
+    let rate = resolved(&index).expect("the concurrency SKU resolves");
+    let reservation = reservation(
+        "lambda-overflow",
+        0,
+        9_223_372_036_854_774_000,
+        1_000_000_000_000_000,
+    );
+    assert_eq!(
+        price(
+            rate,
+            conversion(CapacityDimension::Concurrency, u64::MAX, 1),
+            &[reservation],
+        )
+        .err(),
+        Some(CapacityPriceError::Overflow),
+    );
+}
+
+#[test]
 fn maximum_equal_conversion_factors_preserve_the_public_quantity() {
     let index = indexed("Concurrency");
     let rate = resolved(&index).expect("the concurrency SKU resolves");
