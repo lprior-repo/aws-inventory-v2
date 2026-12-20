@@ -4,7 +4,7 @@ use inventory_assessment::prices::p08::{
     CapacityDimension, CapacityPriceError, ProvisionedCapacityQuery, ReservedHours, UnitConversion,
     price_provisioned_capacity,
 };
-use inventory_assessment::prices::rate::{RateQuery, RateResolveError, ResolvedRate, resolve_rate};
+use inventory_assessment::prices::rate::{RateQuery, ResolvedRate, resolve_rate};
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
 use serde_json::{Map, Value, json};
@@ -14,7 +14,34 @@ const SKU: &str = "CAPACITY-SKU";
 const RATE_CODE: &str = "CAPACITY-SKU.TERM.Capacity";
 const PRODUCT_DIMENSIONS: [(&str, &str); 1] = [("regionCode", REGION)];
 
-fn offer_bytes(unit: &str) -> Vec<u8> {
+macro_rules! check {
+    ($condition:expr) => {
+        if !$condition {
+            return Err(std::io::Error::other(format!(
+                "check failed: {}",
+                stringify!($condition)
+            ))
+            .into());
+        }
+    };
+}
+
+macro_rules! check_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        match (&($left), &($right)) {
+            (left, right) => {
+                if left != right {
+                    return Err(std::io::Error::other(format!(
+                        "check failed: {left:?} != {right:?}"
+                    ))
+                    .into());
+                }
+            }
+        }
+    };
+}
+
+fn offer_bytes(unit: &str) -> Result<Vec<u8>, serde_json::Error> {
     let mut price_dimensions = Map::new();
     price_dimensions.insert(
         RATE_CODE.to_owned(),
@@ -54,22 +81,20 @@ fn offer_bytes(unit: &str) -> Vec<u8> {
         },
         "terms": Value::Object(terms)
     }))
-    .expect("the deterministic offer fixture serializes")
 }
 
-fn indexed(unit: &str) -> PriceIndex {
-    ingest_offer_file(
+fn indexed(unit: &str) -> Result<PriceIndex, Box<dyn std::error::Error>> {
+    Ok(ingest_offer_file(
         Partition::Aws,
-        Region::parse(REGION).expect("fixture region is valid"),
-        &offer_bytes(unit),
-    )
-    .expect("the deterministic offer fixture is valid")
+        Region::parse(REGION)?,
+        &offer_bytes(unit)?,
+    )?)
 }
 
-fn resolved<'a>(index: &'a PriceIndex) -> Result<ResolvedRate<'a>, RateResolveError> {
-    let region = Region::parse(REGION).expect("fixture region is valid");
-    let at = PriceInstant::parse("2026-02-01T00:00:00Z").expect("fixture instant is valid");
-    resolve_rate(
+fn resolved<'a>(index: &'a PriceIndex) -> Result<ResolvedRate<'a>, Box<dyn std::error::Error>> {
+    let region = Region::parse(REGION)?;
+    let at = PriceInstant::parse("2026-02-01T00:00:00Z")?;
+    Ok(resolve_rate(
         index,
         RateQuery {
             region: &region,
@@ -82,11 +107,16 @@ fn resolved<'a>(index: &'a PriceIndex) -> Result<ResolvedRate<'a>, RateResolveEr
             tier: 0,
         },
     )
+    .map_err(|error| std::io::Error::other(format!("{error:?}")))?)
 }
 
-fn reservation<'a>(id: &'a str, start: i64, end: i64, units: i128) -> ReservedHours<'a> {
+fn reservation<'a>(
+    id: &'a str,
+    start: i64,
+    end: i64,
+    units: i128,
+) -> Result<ReservedHours<'a>, CapacityPriceError> {
     ReservedHours::new(id, start, end, DecimalScaled::from_scaled(units))
-        .expect("fixture reservation is valid")
 }
 
 fn price<'rates, 'reservations, 'input, 'sku>(
@@ -107,7 +137,7 @@ fn conversion(
     dimension: CapacityDimension,
     numerator: u64,
     denominator: u64,
-) -> UnitConversion<'static> {
+) -> Result<UnitConversion<'static>, CapacityPriceError> {
     conversion_for(SKU, dimension, numerator, denominator)
 }
 
@@ -116,13 +146,27 @@ fn conversion_for(
     dimension: CapacityDimension,
     numerator: u64,
     denominator: u64,
-) -> UnitConversion<'static> {
+) -> Result<UnitConversion<'static>, CapacityPriceError> {
     UnitConversion::new(sku, dimension, numerator, denominator)
-        .expect("fixture conversion is valid")
+}
+
+fn prop_case<T, E: std::fmt::Display>(
+    result: Result<T, E>,
+) -> Result<T, proptest::test_runner::TestCaseError> {
+    result.map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
+}
+
+fn checked_scale(
+    value: i128,
+    factor: i128,
+) -> Result<i128, proptest::test_runner::TestCaseError> {
+    value.checked_mul(factor).ok_or_else(|| {
+        proptest::test_runner::TestCaseError::fail("property scale overflowed")
+    })
 }
 
 #[test]
-fn capacity_dimensions_price_independently_and_requests_are_not_capacity() {
+fn capacity_dimensions_price_independently_and_requests_are_not_capacity() -> Result<(), Box<dyn std::error::Error>> {
     let cases = [
         (
             "Concurrency",
@@ -142,130 +186,133 @@ fn capacity_dimensions_price_independently_and_requests_are_not_capacity() {
         ),
     ];
     for (indexed_unit, dimension, expected_unit) in cases {
-        let index = indexed(indexed_unit);
-        let rate = resolved(&index).expect("the matching capacity SKU resolves");
-        let reservation = reservation("resource-1", 0, 3_600, 10_000_000_000);
-        let result = price(rate, conversion(dimension, 1, 1), &[reservation])
-            .expect("each declared capacity dimension prices");
-        assert_eq!(result.total().scaled_units(), 1_000_000_000);
+        let index = indexed(indexed_unit)?;
+        let rate = resolved(&index)?;
+        let reservation = reservation("resource-1", 0, 3_600, 10_000_000_000)?;
+        let result = price(rate, conversion(dimension, 1, 1)?, &[reservation])?;
+        check_eq!(result.total().scaled_units(), 1_000_000_000);
         let charge = result
             .charges()
             .first()
-            .expect("one reservation produces one charge");
-        assert_eq!(charge.resource_id(), "resource-1");
-        assert_eq!(charge.quantity().unit(), expected_unit);
-        assert_eq!(charge.quantity().amount().scaled_units(), 10_000_000_000);
-        assert_eq!(charge.amount().scaled_units(), 1_000_000_000);
-        assert!(std::ptr::eq(result.source(), &index));
+            .ok_or_else(|| std::io::Error::other("one reservation produces one charge"))?;
+        check_eq!(charge.resource_id(), "resource-1");
+        check_eq!(charge.quantity().unit(), expected_unit);
+        check_eq!(charge.quantity().amount().scaled_units(), 10_000_000_000);
+        check_eq!(charge.amount().scaled_units(), 1_000_000_000);
+        check!(std::ptr::eq(result.source(), &index));
     }
 
-    let cache = indexed("Cache");
-    let cache_rate = resolved(&cache).expect("the cache SKU resolves");
-    assert_eq!(
+    let cache = indexed("Cache")?;
+    let cache_rate = resolved(&cache)?;
+    check_eq!(
         price(
             cache_rate,
-            conversion(CapacityDimension::Inference, 1, 1),
-            &[reservation("cache-mismatch", 0, 3_600, 10_000_000_000)],
+            conversion(CapacityDimension::Inference, 1, 1)?,
+            &[reservation("cache-mismatch", 0, 3_600, 10_000_000_000)?],
         )
         .err(),
         Some(CapacityPriceError::UnitMismatch)
     );
 
-    let index = indexed("Requests");
-    let rate = resolved(&index).expect("the request SKU resolves as a real request rate");
-    let reservation = reservation("resource-1", 0, 3_600, 10_000_000_000);
-    assert_eq!(
+    let index = indexed("Requests")?;
+    let rate = resolved(&index)?;
+    let reservation = reservation("resource-1", 0, 3_600, 10_000_000_000)?;
+    check_eq!(
         price(
             rate,
-            conversion(CapacityDimension::Concurrency, 1, 1),
+            conversion(CapacityDimension::Concurrency, 1, 1)?,
             &[reservation]
         )
         .err(),
         Some(CapacityPriceError::UnitMismatch)
     );
-    let unknown_index = indexed("Quantum");
-    let unknown_rate = resolved(&unknown_index).expect("unknown unit has a valid resolved offer");
-    assert_eq!(
+    let unknown_index = indexed("Quantum")?;
+    let unknown_rate = resolved(&unknown_index)?;
+    check_eq!(
         price(
             unknown_rate,
-            conversion(CapacityDimension::Concurrency, 1, 1),
+            conversion(CapacityDimension::Concurrency, 1, 1)?,
             &[reservation]
         )
         .err(),
         Some(CapacityPriceError::UnknownDimension)
     );
-    assert_eq!(
+    check_eq!(
         price(
             rate,
-            conversion(CapacityDimension::Concurrency, 1, 1),
+            conversion(CapacityDimension::Concurrency, 1, 1)?,
             &[reservation]
         )
         .err(),
         Some(CapacityPriceError::UnitMismatch)
     );
+    Ok(())
 }
 
 #[test]
-fn capacity_conversion_metadata_must_name_the_resolved_sku() {
-    let index = indexed("Concurrency");
-    let rate = resolved(&index).expect("the concurrency SKU resolves");
-    let reservation = reservation("lambda-1", 0, 3_600, 10_000_000_000);
-    assert_eq!(
+fn capacity_conversion_metadata_must_name_the_resolved_sku() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Concurrency")?;
+    let rate = resolved(&index)?;
+    let reservation = reservation("lambda-1", 0, 3_600, 10_000_000_000)?;
+    check_eq!(
         price(
             rate,
-            conversion_for("OTHER-SKU", CapacityDimension::Concurrency, 1, 1),
+            conversion_for("OTHER-SKU", CapacityDimension::Concurrency, 1, 1)?,
             &[reservation],
         )
         .err(),
         Some(CapacityPriceError::SkuMismatch)
     );
+    Ok(())
 }
 
 #[test]
-fn doubled_capacity_doubles_price_and_exact_conversion_thresholds_hold() {
-    let index = indexed("Concurrency");
-    let rate = resolved(&index).expect("the concurrency SKU resolves");
-    let one = reservation("resource-1", 0, 3_600, 10_000_000_000);
-    let two = reservation("resource-1", 0, 3_600, 20_000_000_000);
+fn doubled_capacity_doubles_price_and_exact_conversion_thresholds_hold() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Concurrency")?;
+    let rate = resolved(&index)?;
+    let one = reservation("resource-1", 0, 3_600, 10_000_000_000)?;
+    let two = reservation("resource-1", 0, 3_600, 20_000_000_000)?;
     let one_price = price(
         rate,
-        conversion(CapacityDimension::Concurrency, 1, 1),
+        conversion(CapacityDimension::Concurrency, 1, 1)?,
         &[one],
-    )
-    .expect("one provisioned unit prices");
+    )?;
     let two_price = price(
         rate,
-        conversion(CapacityDimension::Concurrency, 1, 1),
+        conversion(CapacityDimension::Concurrency, 1, 1)?,
         &[two],
-    )
-    .expect("two provisioned units price");
-    assert_eq!(one_price.total().scaled_units(), 1_000_000_000);
-    assert_eq!(two_price.total().scaled_units(), 2_000_000_000);
-    assert_eq!(
+    )?;
+    check_eq!(one_price.total().scaled_units(), 1_000_000_000);
+    check_eq!(two_price.total().scaled_units(), 2_000_000_000);
+    check_eq!(
         two_price.total().scaled_units(),
-        2 * one_price.total().scaled_units()
+        one_price
+            .total()
+            .scaled_units()
+            .checked_mul(2)
+            .ok_or_else(|| std::io::Error::other("doubled subtotal overflowed"))?,
     );
 
-    let half_hour = reservation("resource-2", 0, 1_800, 10_000_000_000);
+    let half_hour = reservation("resource-2", 0, 1_800, 10_000_000_000)?;
     let exact_factor = price(
         rate,
-        conversion(CapacityDimension::Concurrency, 2, 1),
+        conversion(CapacityDimension::Concurrency, 2, 1)?,
         &[half_hour],
-    )
-    .expect("two half-hours convert to one exact capacity-hour");
-    assert_eq!(exact_factor.total().scaled_units(), 1_000_000_000);
+    )?;
+    check_eq!(exact_factor.total().scaled_units(), 1_000_000_000);
+    Ok(())
 }
 
 #[test]
-fn exact_capacity_conversion_thresholds_accept_only_exact_values() {
-    let index = indexed("Concurrency");
-    let rate = resolved(&index).expect("the concurrency SKU resolves");
+fn exact_capacity_conversion_thresholds_accept_only_exact_values() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Concurrency")?;
+    let rate = resolved(&index)?;
     for (resource_id, seconds) in [("resource-3", 1_800), ("resource-4", 1)] {
-        assert_eq!(
+        check_eq!(
             price(
                 rate,
-                conversion(CapacityDimension::Concurrency, 1, 1),
-                &[reservation(resource_id, 0, seconds, 1)],
+                conversion(CapacityDimension::Concurrency, 1, 1)?,
+                &[reservation(resource_id, 0, seconds, 1)?],
             )
             .err(),
             Some(CapacityPriceError::InexactConversion),
@@ -273,215 +320,284 @@ fn exact_capacity_conversion_thresholds_accept_only_exact_values() {
     }
     let exact_second = price(
         rate,
-        conversion(CapacityDimension::Concurrency, 3_600, 1),
-        &[reservation("resource-5", 0, 1, 10_000_000_000)],
-    )
-    .expect("factor-adjusted one-second capacity converts exactly to one capacity-hour");
-    assert_eq!(exact_second.total().scaled_units(), 1_000_000_000);
-    assert_eq!(
+        conversion(CapacityDimension::Concurrency, 3_600, 1)?,
+        &[reservation("resource-5", 0, 1, 10_000_000_000)?],
+    )?;
+    check_eq!(exact_second.total().scaled_units(), 1_000_000_000);
+    check_eq!(
         exact_second
             .charges()
             .first()
             .map(|charge| charge.quantity().amount().scaled_units()),
         Some(10_000_000_000),
     );
+    Ok(())
 }
 
 #[test]
-fn equal_large_conversion_factors_cancel_exactly_at_the_public_boundary() {
-    let index = indexed("Concurrency");
-    let rate = resolved(&index).expect("the concurrency SKU resolves");
-    let reservation = reservation("resource-max-factor", 0, 3_600, 10_000_000_000);
-    let conversion = conversion(CapacityDimension::Concurrency, u64::MAX, u64::MAX);
-    let priced = price(rate, conversion, &[reservation])
-        .expect("equal large factors preserve the exact one-to-one ratio");
-    assert_eq!(priced.total().scaled_units(), 1_000_000_000);
-    assert_eq!(
+fn equal_large_conversion_factors_cancel_exactly_at_the_public_boundary() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Concurrency")?;
+    let rate = resolved(&index)?;
+    let reservation = reservation("resource-max-factor", 0, 3_600, 10_000_000_000)?;
+    let conversion = conversion(CapacityDimension::Concurrency, u64::MAX, u64::MAX)?;
+    let priced = price(rate, conversion, &[reservation])?;
+    check_eq!(priced.total().scaled_units(), 1_000_000_000);
+    check_eq!(
         priced
             .charges()
             .first()
             .map(|charge| charge.quantity().amount().scaled_units()),
         Some(10_000_000_000),
     );
+    Ok(())
 }
 
 #[test]
-fn maximum_equal_conversion_factors_preserve_the_public_quantity() {
-    let index = indexed("Concurrency");
-    let rate = resolved(&index).expect("the concurrency SKU resolves");
-    let reservation = reservation("resource-max-factor", 0, 3_600, 10_000_000_000);
-    let conversion = conversion(CapacityDimension::Concurrency, u64::MAX, u64::MAX);
-    let priced = price(rate, conversion, &[reservation])
-        .expect("equal maximum factors cancel to an exact one-to-one conversion");
-    assert_eq!(priced.total().scaled_units(), 1_000_000_000);
-    assert_eq!(
+fn conversion_overflow_is_rejected_without_publishing_a_partial_price() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Concurrency")?;
+    let rate = resolved(&index)?;
+    let reservation = reservation(
+        "lambda-overflow",
+        0,
+        9_223_372_036_854_774_000,
+        1_000_000_000_000_000,
+    )?;
+    check_eq!(
+        price(
+            rate,
+            conversion(CapacityDimension::Concurrency, u64::MAX, 1)?,
+            &[reservation],
+        )
+        .err(),
+        Some(CapacityPriceError::Overflow),
+    );
+    Ok(())
+}
+
+#[test]
+fn maximum_equal_conversion_factors_preserve_the_public_quantity() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Concurrency")?;
+    let rate = resolved(&index)?;
+    let reservation = reservation("resource-max-factor", 0, 3_600, 10_000_000_000)?;
+    let conversion = conversion(CapacityDimension::Concurrency, u64::MAX, u64::MAX)?;
+    let priced = price(rate, conversion, &[reservation])?;
+    check_eq!(priced.total().scaled_units(), 1_000_000_000);
+    check_eq!(
         priced
             .charges()
             .first()
             .map(|charge| charge.quantity().amount().scaled_units()),
         Some(10_000_000_000),
     );
+    Ok(())
 }
 
 #[test]
-fn overlapping_and_duplicate_reserved_hours_are_union_charged_once() {
-    let index = indexed("Cache");
-    let rate = resolved(&index).expect("the cache SKU resolves");
+fn asymmetric_numerator_above_i64_max_converts_exactly_at_the_boundary() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Concurrency")?;
+    let rate = resolved(&index)?;
+    let reservation = reservation("resource-num-wide", 0, 1, 129_600_000)?;
+    let priced = price(
+        rate,
+        conversion(CapacityDimension::Concurrency, u64::MAX, 3_600)?,
+        &[reservation],
+    )?;
+    check_eq!(priced.total().scaled_units(), 18_446_744_073_709_551_615);
+    check_eq!(
+        priced
+            .charges()
+            .first()
+            .map(|charge| charge.quantity().amount().scaled_units()),
+        Some(184_467_440_737_095_516_150),
+    );
+    Ok(())
+}
+
+#[test]
+fn asymmetric_denominator_above_i64_max_converts_exactly_at_the_boundary() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Concurrency")?;
+    let rate = resolved(&index)?;
+    let reservation = reservation(
+        "resource-den-wide",
+        0,
+        1_229_782_938_247_303_441,
+        540_000_000_000_000,
+    )?;
+    let priced = price(
+        rate,
+        conversion(CapacityDimension::Concurrency, 1, u64::MAX)?,
+        &[reservation],
+    )?;
+    check_eq!(priced.total().scaled_units(), 1_000_000_000);
+    check_eq!(
+        priced
+            .charges()
+            .first()
+            .map(|charge| charge.quantity().amount().scaled_units()),
+        Some(10_000_000_000),
+    );
+    Ok(())
+}
+
+#[test]
+fn overlapping_and_duplicate_reserved_hours_are_union_charged_once() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Cache")?;
+    let rate = resolved(&index)?;
     let overlap = [
-        reservation("cache-1", 0, 7_200, 10_000_000_000),
-        reservation("cache-1", 3_600, 10_800, 10_000_000_000),
+        reservation("cache-1", 0, 7_200, 10_000_000_000)?,
+        reservation("cache-1", 3_600, 10_800, 10_000_000_000)?,
     ];
-    let overlap_price = price(rate, conversion(CapacityDimension::Cache, 1, 1), &overlap)
-        .expect("overlapping intervals are priced as their union");
-    assert_eq!(overlap_price.total().scaled_units(), 3_000_000_000);
+    let overlap_price = price(rate, conversion(CapacityDimension::Cache, 1, 1)?, &overlap)?;
+    check_eq!(overlap_price.total().scaled_units(), 3_000_000_000);
     let overlap_charge = overlap_price
         .charges()
         .first()
-        .expect("one interval union produces one charge");
-    assert_eq!(
+        .ok_or_else(|| std::io::Error::other("one interval union produces one charge"))?;
+    check_eq!(
         overlap_charge.quantity().amount().scaled_units(),
         30_000_000_000
     );
-    assert_eq!(overlap_price.charges().len(), 1);
+    check_eq!(overlap_price.charges().len(), 1);
 
     let duplicate = [
-        reservation("cache-1", 0, 7_200, 10_000_000_000),
-        reservation("cache-1", 0, 7_200, 10_000_000_000),
+        reservation("cache-1", 0, 7_200, 10_000_000_000)?,
+        reservation("cache-1", 0, 7_200, 10_000_000_000)?,
     ];
-    let duplicate_price = price(rate, conversion(CapacityDimension::Cache, 1, 1), &duplicate)
-        .expect("duplicate reservation identity is charged once");
-    assert_eq!(duplicate_price.total().scaled_units(), 2_000_000_000);
-    assert_eq!(duplicate_price.charges().len(), 1);
+    let duplicate_price = price(rate, conversion(CapacityDimension::Cache, 1, 1)?, &duplicate)?;
+    check_eq!(duplicate_price.total().scaled_units(), 2_000_000_000);
+    check_eq!(duplicate_price.charges().len(), 1);
 
     let adjacent = [
-        reservation("cache-1", 0, 3_600, 10_000_000_000),
-        reservation("cache-1", 3_600, 7_200, 10_000_000_000),
+        reservation("cache-1", 0, 3_600, 10_000_000_000)?,
+        reservation("cache-1", 3_600, 7_200, 10_000_000_000)?,
     ];
-    assert_eq!(
-        price(rate, conversion(CapacityDimension::Cache, 1, 1), &adjacent)
-            .expect("adjacent intervals have an exact two-hour union")
+    check_eq!(
+        price(rate, conversion(CapacityDimension::Cache, 1, 1)?, &adjacent)?
             .total()
             .scaled_units(),
         2_000_000_000,
     );
+    Ok(())
 }
 
 #[test]
-fn overlapping_capacity_conflicts_reject_and_distinct_capacities_price_separately() {
-    let index = indexed("Cache");
-    let rate = resolved(&index).expect("the cache SKU resolves");
+fn overlapping_capacity_conflicts_reject_and_distinct_capacities_price_separately() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Cache")?;
+    let rate = resolved(&index)?;
     let conflicting = [
-        reservation("cache-1", 0, 3_600, 10_000_000_000),
-        reservation("cache-1", 1_800, 5_400, 20_000_000_000),
+        reservation("cache-1", 0, 3_600, 10_000_000_000)?,
+        reservation("cache-1", 1_800, 5_400, 20_000_000_000)?,
     ];
-    assert_eq!(
+    check_eq!(
         price(
             rate,
-            conversion(CapacityDimension::Cache, 1, 1),
+            conversion(CapacityDimension::Cache, 1, 1)?,
             &conflicting
         )
         .err(),
         Some(CapacityPriceError::OverlappingCapacityConflict)
     );
     let adjacent = [
-        reservation("cache-1", 0, 3_600, 10_000_000_000),
-        reservation("cache-1", 3_600, 7_200, 20_000_000_000),
+        reservation("cache-1", 0, 3_600, 10_000_000_000)?,
+        reservation("cache-1", 3_600, 7_200, 20_000_000_000)?,
     ];
-    let priced = price(rate, conversion(CapacityDimension::Cache, 1, 1), &adjacent)
-        .expect("adjacent intervals with distinct capacities are charged separately");
-    assert_eq!(priced.charges().len(), 2);
-    assert_eq!(priced.total().scaled_units(), 3_000_000_000);
+    let priced = price(rate, conversion(CapacityDimension::Cache, 1, 1)?, &adjacent)?;
+    check_eq!(priced.charges().len(), 2);
+    check_eq!(priced.total().scaled_units(), 3_000_000_000);
+    Ok(())
 }
 
 #[test]
-fn reservation_union_is_independent_of_input_order() {
-    let index = indexed("Cache");
-    let rate = resolved(&index).expect("the cache SKU resolves");
+fn reservation_union_is_independent_of_input_order() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Cache")?;
+    let rate = resolved(&index)?;
     let unsorted = [
-        reservation("cache-1", 3_600, 7_200, 10_000_000_000),
-        reservation("cache-1", 0, 3_600, 10_000_000_000),
+        reservation("cache-1", 3_600, 7_200, 10_000_000_000)?,
+        reservation("cache-1", 0, 3_600, 10_000_000_000)?,
     ];
-    let priced = price(rate, conversion(CapacityDimension::Cache, 1, 1), &unsorted)
-        .expect("reservation order does not change the union price");
-    assert_eq!(priced.total().scaled_units(), 2_000_000_000);
+    let priced = price(rate, conversion(CapacityDimension::Cache, 1, 1)?, &unsorted)?;
+    check_eq!(priced.total().scaled_units(), 2_000_000_000);
+    Ok(())
 }
 
 #[test]
-fn separate_resource_ids_do_not_merge_capacity_hours() {
-    let index = indexed("Cache");
-    let rate = resolved(&index).expect("the cache SKU resolves");
+fn separate_resource_ids_do_not_merge_capacity_hours() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Cache")?;
+    let rate = resolved(&index)?;
     let reservations = [
-        reservation("cache-1", 0, 3_600, 10_000_000_000),
-        reservation("cache-2", 0, 3_600, 10_000_000_000),
+        reservation("cache-1", 0, 3_600, 10_000_000_000)?,
+        reservation("cache-2", 0, 3_600, 10_000_000_000)?,
     ];
     let priced = price(
         rate,
-        conversion(CapacityDimension::Cache, 1, 1),
+        conversion(CapacityDimension::Cache, 1, 1)?,
         &reservations,
-    )
-    .expect("separate resource identities keep independent charges");
-    assert_eq!(priced.total().scaled_units(), 2_000_000_000);
-    assert_eq!(priced.charges().len(), 2);
+    )?;
+    check_eq!(priced.total().scaled_units(), 2_000_000_000);
+    check_eq!(priced.charges().len(), 2);
+    Ok(())
 }
 
 #[test]
-fn rejected_unknown_dimension_cannot_reuse_the_previous_success() {
-    let index = indexed("Concurrency");
-    let rate = resolved(&index).expect("the initial valid dimension resolves");
-    let reservation = reservation("lambda-1", 0, 3_600, 20_000_000_000);
+fn rejected_unknown_dimension_cannot_reuse_the_previous_success() -> Result<(), Box<dyn std::error::Error>> {
+    let index = indexed("Concurrency")?;
+    let rate = resolved(&index)?;
+    let reservation = reservation("lambda-1", 0, 3_600, 20_000_000_000)?;
     let accepted = price(
         rate,
-        conversion(CapacityDimension::Concurrency, 1, 1),
+        conversion(CapacityDimension::Concurrency, 1, 1)?,
         &[reservation],
-    )
-    .expect("initial capacity is priced");
-    assert_eq!(accepted.total().scaled_units(), 2_000_000_000);
-    assert_eq!(accepted.charges().len(), 1);
+    )?;
+    check_eq!(accepted.total().scaled_units(), 2_000_000_000);
+    check_eq!(accepted.charges().len(), 1);
 
-    let unknown_index = indexed("Quantum");
-    let unknown_rate = resolved(&unknown_index).expect("the unknown-unit SKU still resolves");
+    let unknown_index = indexed("Quantum")?;
+    let unknown_rate = resolved(&unknown_index)?;
     let rejected = price(
         unknown_rate,
-        conversion(CapacityDimension::Concurrency, 1, 1),
+        conversion(CapacityDimension::Concurrency, 1, 1)?,
         &[reservation],
     );
-    assert_eq!(rejected.err(), Some(CapacityPriceError::UnknownDimension));
+    check_eq!(rejected.err(), Some(CapacityPriceError::UnknownDimension));
 
     let recovered = price(
         rate,
-        conversion(CapacityDimension::Concurrency, 1, 1),
+        conversion(CapacityDimension::Concurrency, 1, 1)?,
         &[reservation],
-    )
-    .expect("the valid rate recovers after the adverse attempt");
-    assert_eq!(recovered.total(), accepted.total());
-    assert_eq!(recovered.dimension(), CapacityDimension::Concurrency);
-    assert_eq!(recovered.charges().len(), 1);
+    )?;
+    check_eq!(recovered.total(), accepted.total());
+    check_eq!(recovered.dimension(), CapacityDimension::Concurrency);
+    check_eq!(recovered.charges().len(), 1);
+    Ok(())
 }
 
 #[test]
-fn invalid_intervals_factors_and_negative_capacity_are_rejected() {
-    assert_eq!(
+fn invalid_intervals_factors_and_negative_capacity_are_rejected() -> Result<(), Box<dyn std::error::Error>> {
+    check_eq!(
         UnitConversion::new("", CapacityDimension::Concurrency, 1, 1).err(),
         Some(CapacityPriceError::InvalidSku)
     );
-    assert_eq!(
+    check_eq!(
         UnitConversion::new(SKU, CapacityDimension::Concurrency, 0, 1).err(),
         Some(CapacityPriceError::InvalidConversion)
     );
-    assert_eq!(
+    check_eq!(
         UnitConversion::new(SKU, CapacityDimension::Concurrency, 1, 0).err(),
         Some(CapacityPriceError::InvalidConversion)
     );
-    assert!(UnitConversion::new(SKU, CapacityDimension::Concurrency, u64::MAX, u64::MAX,).is_ok());
-    assert_eq!(
+    check_eq!(
+        UnitConversion::new(SKU, CapacityDimension::Concurrency, u64::MAX, u64::MAX,).err(),
+        None
+    );
+    check_eq!(
         ReservedHours::new("resource", 4, 4, DecimalScaled::from_scaled(1)).err(),
         Some(CapacityPriceError::InvalidInterval)
     );
-    assert_eq!(
+    check_eq!(
         ReservedHours::new("resource", 0, 1, DecimalScaled::from_scaled(-1)).err(),
         Some(CapacityPriceError::NegativeQuantity)
     );
-    assert_eq!(
+    check_eq!(
         ReservedHours::new(
             "resource",
             0,
@@ -491,28 +607,28 @@ fn invalid_intervals_factors_and_negative_capacity_are_rejected() {
         .err(),
         Some(CapacityPriceError::QuantityTooLarge)
     );
-    assert_eq!(
+    check_eq!(
         ReservedHours::new("", 0, 3_600, DecimalScaled::from_scaled(0)).err(),
         Some(CapacityPriceError::InvalidInterval)
     );
-    let index = indexed("Concurrency");
-    let rate = resolved(&index).expect("the zero-capacity SKU resolves");
-    let zero_capacity = reservation("lambda-0", 0, 3_600, 0);
+    let index = indexed("Concurrency")?;
+    let rate = resolved(&index)?;
+    let zero_capacity = reservation("lambda-0", 0, 3_600, 0)?;
     let zero_price = price(
         rate,
-        conversion(CapacityDimension::Concurrency, 1, 1),
+        conversion(CapacityDimension::Concurrency, 1, 1)?,
         &[zero_capacity],
-    )
-    .expect("observed zero provisioned capacity is explicitly priceable");
-    assert_eq!(zero_price.total().scaled_units(), 0);
-    assert_eq!(zero_price.charges().len(), 1);
-    assert_eq!(
+    )?;
+    check_eq!(zero_price.total().scaled_units(), 0);
+    check_eq!(zero_price.charges().len(), 1);
+    check_eq!(
         zero_price
             .charges()
             .first()
             .map(|charge| charge.quantity().amount().scaled_units()),
         Some(0)
     );
+    Ok(())
 }
 
 proptest::proptest! {
@@ -525,59 +641,57 @@ proptest::proptest! {
             ("DatabaseThroughput", CapacityDimension::DatabaseThroughput),
         ];
         for (indexed_unit, dimension) in cases {
-            let index = indexed(indexed_unit);
-            let rate = resolved(&index).expect("the capacity SKU resolves");
-            let unit = i128::from(units) * 10_000_000_000;
-            let baseline = reservation("baseline", 0, 3_600, unit);
-            let doubled = reservation("doubled", 0, 3_600, unit * 2);
-            let baseline_price = price(rate, conversion(dimension, 1, 1), &[baseline])
-                .expect("baseline provisioned capacity prices");
-            let doubled_price = price(rate, conversion(dimension, 1, 1), &[doubled])
-                .expect("doubled provisioned capacity prices");
+            let index = prop_case(indexed(indexed_unit))?;
+            let rate = prop_case(resolved(&index))?;
+            let unit = checked_scale(i128::from(units), 10_000_000_000)?;
+            let doubled_unit = checked_scale(unit, 2)?;
+            let baseline = prop_case(reservation("baseline", 0, 3_600, unit))?;
+            let doubled = prop_case(reservation("doubled", 0, 3_600, doubled_unit))?;
+            let conversion = prop_case(conversion(dimension, 1, 1))?;
+            let baseline_price = prop_case(price(rate, conversion, &[baseline]))?;
+            let doubled_price = prop_case(price(rate, conversion, &[doubled]))?;
             proptest::prop_assert_eq!(
                 baseline_price.total().scaled_units(),
-                i128::from(units) * 1_000_000_000,
+                checked_scale(i128::from(units), 1_000_000_000)?,
             );
             proptest::prop_assert_eq!(
                 doubled_price.total().scaled_units(),
-                baseline_price.total().scaled_units() * 2,
+                checked_scale(baseline_price.total().scaled_units(), 2)?,
             );
         }
     }
     #[test]
     fn public_consumer_preserves_linear_capacity_price(units in 0_u8..=32) {
-        let index = indexed("Inference");
-        let rate = resolved(&index).expect("the inference SKU resolves");
-        let amount = i128::from(units) * 10_000_000_000;
-        let reservation = reservation("model-1", 0, 3_600, amount);
-        let result = price(rate, conversion(CapacityDimension::Inference, 1, 1), &[reservation])
-            .expect("bounded whole provisioned capacity prices");
-        proptest::prop_assert_eq!(result.total().scaled_units(), i128::from(units) * 1_000_000_000);
+        let index = prop_case(indexed("Inference"))?;
+        let rate = prop_case(resolved(&index))?;
+        let amount = checked_scale(i128::from(units), 10_000_000_000)?;
+        let reservation = prop_case(reservation("model-1", 0, 3_600, amount))?;
+        let conversion = prop_case(conversion(CapacityDimension::Inference, 1, 1))?;
+        let result = prop_case(price(rate, conversion, &[reservation]))?;
+        proptest::prop_assert_eq!(
+            result.total().scaled_units(),
+            checked_scale(i128::from(units), 1_000_000_000)?,
+        );
         proptest::prop_assert_eq!(result.charges().len(), 1);
-        let charge = result.charges().first().expect("one reservation produces one capacity charge");
+        let charge = result.charges().first().ok_or_else(|| proptest::test_runner::TestCaseError::fail("one reservation produces one capacity charge"))?;
         proptest::prop_assert_eq!(charge.quantity().unit(), Unit::InferenceUnits);
     }
 
     #[test]
     fn factor_scaled_half_hour_matches_one_capacity_hour(units in 1_u8..=32) {
-        let index = indexed("DatabaseThroughput");
-        let rate = resolved(&index).expect("database throughput SKU resolves");
-        let capacity = i128::from(units) * 10_000_000_000;
-        let half_hour = reservation("db-1", 0, 1_800, capacity);
-        let one_hour = reservation("db-2", 0, 3_600, capacity);
-        let adjusted = price(
-            rate,
-            conversion(CapacityDimension::DatabaseThroughput, 2, 1),
-            &[half_hour],
-        )
-        .expect("factor-adjusted half-hour amount is exact");
-        let baseline = price(
-            rate,
-            conversion(CapacityDimension::DatabaseThroughput, 1, 1),
-            &[one_hour],
-        )
-        .expect("one whole database throughput hour prices");
+        let index = prop_case(indexed("DatabaseThroughput"))?;
+        let rate = prop_case(resolved(&index))?;
+        let capacity = checked_scale(i128::from(units), 10_000_000_000)?;
+        let half_hour = prop_case(reservation("db-1", 0, 1_800, capacity))?;
+        let one_hour = prop_case(reservation("db-2", 0, 3_600, capacity))?;
+        let adjusted_conversion = prop_case(conversion(CapacityDimension::DatabaseThroughput, 2, 1))?;
+        let baseline_conversion = prop_case(conversion(CapacityDimension::DatabaseThroughput, 1, 1))?;
+        let adjusted = prop_case(price(rate, adjusted_conversion, &[half_hour]))?;
+        let baseline = prop_case(price(rate, baseline_conversion, &[one_hour]))?;
         proptest::prop_assert_eq!(adjusted.total(), baseline.total());
-        proptest::prop_assert_eq!(adjusted.total().scaled_units(), i128::from(units) * 1_000_000_000);
+        proptest::prop_assert_eq!(
+            adjusted.total().scaled_units(),
+            checked_scale(i128::from(units), 1_000_000_000)?,
+        );
     }
 }
