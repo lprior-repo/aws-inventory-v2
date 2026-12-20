@@ -7,8 +7,8 @@ use vstd::prelude::*;
 use inventory_core::inventory::ScopeOutcome;
 
 use crate::snapshot::s05::{
-    Endpoint, EndpointEvidenceSet, MAX_SECTION_ENTRIES, ReferenceOutcome, Resolution,
-    ResolutionStatus,
+    Endpoint, EndpointEvidenceSet, ReferenceOutcome, Resolution, ResolutionStatus,
+    MAX_SECTION_ENTRIES,
 };
 use crate::snapshot::s06::{AuthorityScope, AuthoritySnapshot, RecordOutcome, SweepOutcome};
 
@@ -63,6 +63,31 @@ impl<'scope, 'data> NativeAuthorityEvidence<'scope, 'data> {
             evidence,
             authority,
         })
+    }
+
+    pub(crate) fn operation_census<'query>(
+        &'query self,
+        account: &'query str,
+        region: &'query str,
+        service: &'query str,
+        operation: &'query str,
+        sweep_id: &'query str,
+    ) -> Option<impl Iterator<Item = &'data inventory_core::inventory::Observation> + Clone + 'query>
+    {
+        self.evidence
+            .operation_census(account, region, service, operation, sweep_id)
+    }
+
+    pub(crate) fn operation_scope_is_complete(
+        &self,
+        account: &str,
+        region: &str,
+        service: &str,
+        operation: &str,
+        sweep_id: &str,
+    ) -> bool {
+        self.evidence
+            .operation_scope_is_complete(account, region, service, operation, sweep_id)
     }
 
     fn member_for(&self, target: Endpoint<'_>, requested_scope: usize) -> Option<u32> {

@@ -1,0 +1,4 @@
+CapacityInventory.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+CapacityInventory.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+CapacityInventory.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+CapacityInventory.duplicate.expect-violation.cfg	12	Invariant NotReachedDuplicate is violated.

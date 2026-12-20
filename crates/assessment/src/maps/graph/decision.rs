@@ -45,24 +45,42 @@ verus! {
 
 }
 
+#[path = "decision/identity_core.rs"]
+pub(crate) mod identity_core;
+pub(crate) use self::identity_core::{
+    compare_identity, compare_node_identity, identity_from_parts, node_identity_comparator,
+    IdentityOrder, ResourceIdentity,
+};
+#[cfg(inventory_verus)]
+use self::identity_core::identity_view;
+#[cfg(inventory_verus)]
+use vstd::std_specs::slice::{cmp_fn_total_on, compare_le, sorted_by_le};
+
 #[cfg(inventory_verus)]
 #[path = "decision/identity_proofs.rs"]
 pub(crate) mod identity_proofs;
 #[cfg(inventory_verus)]
-use self::identity_proofs::{
+#[path = "decision/graph_identity_proofs.rs"]
+mod graph_identity_proofs;
+#[cfg(inventory_verus)]
+use self::graph_identity_proofs::{
     admitted_keys, admitted_nodes_views, admitted_project, admitted_refs, admitted_source,
-    borrowed_refs, borrowed_source, byte_less, duplicate_is_first, first_duplicate,
-    functional_projection, identity_absent, identity_absent_implies_forall, identity_irreflexive,
-    identity_less, identity_less_total, identity_less_unequal, identity_nondecreasing_transitive,
-    identity_order_at, identity_order_deterministic, identity_order_matches,
-    identity_order_matches_is_greater, identity_order_matches_relation, identity_orders_opposite,
-    identity_orders_transitive, identity_transitive, identity_view, lex_less, lex_witness,
-    lex_witness_implies_less, node_identities, node_identities_view, nondecreasing,
-    nondecreasing_from_pairwise, nondecreasing_pair, order_matches_relation, ordered_prefix,
-    ordered_prefix_complete, ordered_prefix_empty, ordered_prefix_from_pairs, ordered_prefix_pairs,
-    ordered_prefix_restrict, ordered_rows_admitted, payloads, payloads_ref_permutation,
-    preserves_rows, preserves_rows_by_index, projected_identity, projection_matches,
-    projection_requires, search_left_partition, search_partition_excludes, search_right_partition,
+    borrowed_refs, borrowed_source, search_left_partition, search_partition_excludes,
+    search_right_partition,
+};
+#[cfg(inventory_verus)]
+use self::identity_proofs::{
+    byte_less, duplicate_is_first, first_duplicate, functional_projection, identity_absent,
+    identity_absent_implies_forall, identity_irreflexive, identity_less, identity_less_total,
+    identity_less_unequal, identity_nondecreasing_transitive, identity_order_at,
+    identity_order_deterministic, identity_order_matches, identity_order_matches_is_greater,
+    identity_order_matches_relation, identity_orders_opposite, identity_orders_transitive,
+    identity_transitive, lex_less, lex_witness, lex_witness_implies_less, node_identities,
+    node_identities_view, nondecreasing, nondecreasing_from_pairwise, nondecreasing_pair,
+    order_matches_relation, ordered_prefix, ordered_prefix_complete, ordered_prefix_empty,
+    ordered_prefix_from_pairs, ordered_prefix_pairs, ordered_prefix_restrict,
+    ordered_rows_admitted, payloads, payloads_ref_permutation, preserves_rows,
+    preserves_rows_by_index, projected_identity, projection_matches, projection_requires,
 };
 
 graph_limits! {
@@ -119,36 +137,6 @@ pub(crate) fn coverage_admitted(coverage: SnapshotCoverage) -> bool {
     )
 }
 
-pub(crate) type ResourceIdentity<'a> = (&'a [u8], &'a [u8], &'a [u8], &'a [u8]);
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(identity => ensures
-    identity.0@ == account.spec_bytes()
-        && identity.1@ == region.spec_bytes()
-        && identity.2@ == kind.spec_bytes()
-        && identity.3@ == id.spec_bytes(),
-))]
-pub(crate) fn identity_from_parts<'a>(
-    account: &'a str,
-    region: &'a str,
-    kind: &'a str,
-    id: &'a str,
-) -> ResourceIdentity<'a> {
-    (
-        account.as_bytes(),
-        region.as_bytes(),
-        kind.as_bytes(),
-        id.as_bytes(),
-    )
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-pub(crate) enum IdentityOrder {
-    Less,
-    Equal,
-    Greater,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(crate) enum NodeAdmissionError<'a, N> {
@@ -168,22 +156,22 @@ impl<'a, T> BorrowedRows<'a, T> {
             forall|i: int, j: int| #![trigger borrowed_refs(*old(self))[i], borrowed_refs(*old(self))[j]]
                 0 <= i < borrowed_refs(*old(self)).len() && 0 <= j < borrowed_refs(*old(self)).len()
                     ==> compare.requires((&borrowed_refs(*old(self))[i], &borrowed_refs(*old(self))[j])),
-            vstd::std_specs::slice::cmp_fn_total_on(compare, borrowed_refs(*old(self))),
+            cmp_fn_total_on(compare, borrowed_refs(*old(self))),
         ensures
             borrowed_refs(*final(self)).len() == borrowed_refs(*old(self)).len(),
             borrowed_refs(*final(self)).to_multiset() == borrowed_refs(*old(self)).to_multiset(),
             borrowed_source(*final(self)) == borrowed_source(*old(self)),
-            vstd::std_specs::slice::sorted_by_le(
+            sorted_by_le(
                 borrowed_refs(*final(self)),
                 |left: &'a T, right: &'a T|
-                    vstd::std_specs::slice::compare_le(compare, left, right),
+                    compare_le(compare, left, right),
             ),
     ))]
     pub(crate) fn sort_unstable_by<C>(&mut self, compare: C)
     where
-        C: Fn(&&'a T, &&'a T) -> std::cmp::Ordering,
+        C: Fn(&&'a T, &&'a T) -> std::cmp::Ordering + Copy,
     {
-        self.refs.sort_unstable_by(compare);
+        self.refs.as_mut_slice().sort_unstable_by(compare);
     }
 
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result@ == borrowed_refs(*self)))]
@@ -215,7 +203,7 @@ impl<'a, T> BorrowedRows<'a, T> {
                 projection_requires(project, refs[i]);
                 projection_requires(project, refs[j]);
             }
-            assert(vstd::std_specs::slice::cmp_fn_total_on(compare, refs)) by {
+            assert(cmp_fn_total_on(compare, refs)) by {
                 assert forall|i: int, j: int, o1: std::cmp::Ordering, o2: std::cmp::Ordering|
                     #![trigger
                         call_ensures(compare, (&refs[i], &refs[j]), o1),
@@ -290,8 +278,8 @@ impl<'a, T> BorrowedRows<'a, T> {
             node_identities_view(refs, result.project);
             let keys = node_identities(refs, result.project);
             let ordered = |left: &'a T, right: &'a T|
-                vstd::std_specs::slice::compare_le(compare, left, right);
-            assert(vstd::std_specs::slice::sorted_by_le(refs, ordered));
+                compare_le(compare, left, right);
+            assert(sorted_by_le(refs, ordered));
             assert forall|i: int, j: int| #![trigger refs[i], refs[j]]
                 0 <= i < j < refs.len()
                     implies keys[i] == keys[j] || identity_less(keys[i], keys[j]) by {
@@ -306,7 +294,7 @@ impl<'a, T> BorrowedRows<'a, T> {
                 assert(forall|ordering: std::cmp::Ordering|
                     #[trigger] call_ensures(compare, (&left_ref, &right_ref), ordering)
                         ==> ordering != std::cmp::Ordering::Greater) by {
-                    reveal(vstd::std_specs::slice::compare_le);
+                    reveal(compare_le);
                 }
                 assert(keys[i] == projected_identity(result.project, refs[i]));
                 assert(keys[j] == projected_identity(result.project, refs[j]));
@@ -427,58 +415,6 @@ where
     result
 }
 
-#[cfg_attr(inventory_verus, verus_spec(order => ensures
-    match order {
-        IdentityOrder::Less => identity_less(identity_view(left), identity_view(right)),
-        IdentityOrder::Greater => identity_less(identity_view(right), identity_view(left)),
-        IdentityOrder::Equal => identity_view(left) == identity_view(right),
-    },
-))]
-fn compare_identity(left: ResourceIdentity<'_>, right: ResourceIdentity<'_>) -> IdentityOrder {
-    #[cfg(inventory_verus)]
-    proof! {}
-    let order = compare_bytes(left.0, right.0);
-    if !matches!(order, IdentityOrder::Equal) {
-        #[cfg(inventory_verus)]
-        proof! { identity_order_at(left, right, 0, order); }
-        return order;
-    }
-    let order = compare_bytes(left.1, right.1);
-    if !matches!(order, IdentityOrder::Equal) {
-        #[cfg(inventory_verus)]
-        proof! { identity_order_at(left, right, 1, order); }
-        return order;
-    }
-    let order = compare_bytes(left.2, right.2);
-    if !matches!(order, IdentityOrder::Equal) {
-        #[cfg(inventory_verus)]
-        proof! { identity_order_at(left, right, 2, order); }
-        return order;
-    }
-    let order = compare_bytes(left.3, right.3);
-    #[cfg(inventory_verus)]
-    proof! { identity_order_at(left, right, 3, order); }
-    order
-}
-
-#[cfg_attr(inventory_verus, verus_spec(order => ensures
-    match order {
-        std::cmp::Ordering::Less => identity_less(identity_view(left), identity_view(right)),
-        std::cmp::Ordering::Equal => identity_view(left) == identity_view(right),
-        std::cmp::Ordering::Greater => identity_less(identity_view(right), identity_view(left)),
-    },
-))]
-pub(crate) fn compare_node_identity(
-    left: ResourceIdentity<'_>,
-    right: ResourceIdentity<'_>,
-) -> std::cmp::Ordering {
-    match compare_identity(left, right) {
-        IdentityOrder::Less => std::cmp::Ordering::Less,
-        IdentityOrder::Equal => std::cmp::Ordering::Equal,
-        IdentityOrder::Greater => std::cmp::Ordering::Greater,
-    }
-}
-
 identity_search!(
     lower, upper, middle, rows, target, project, row, row_key, order,
 );
@@ -574,91 +510,8 @@ pub(crate) fn route_indices<'a, N, F: Copy + Fn(&'a N) -> ResourceIdentity<'a>>(
 
 #[cfg(inventory_verus)]
 checked_rows! {
-    verus, 'a, N, F, T, left, right, index, order, candidates, admitted, nodes, project, previous, next,
-    previous_key, next_key, source, rows, left_byte, right_byte, next_index,
-    [
-        -> (result: IdentityOrder)
-        ensures
-            match result {
-                IdentityOrder::Less => lex_less(left@, right@, byte_less()),
-                IdentityOrder::Greater => lex_less(right@, left@, byte_less()),
-                IdentityOrder::Equal => left@ == right@,
-            },
-    ],
-    [
-        invariant index <= left@.len(), index <= right@.len(),
-            forall|i: int| #![trigger left@[i], right@[i]] 0 <= i < index ==> left@[i] == right@[i],
-        decreases left@.len() - index,
-    ],
-    [
-        proof {
-            assert(next_index as int == index as int + 1);
-            assert(left@[index as int] == left_byte);
-            assert(right@[index as int] == right_byte);
-            assert(left_byte == right_byte);
-            assert forall|i: int| #![trigger left@[i], right@[i]]
-                0 <= i < next_index as int implies left@[i] == right@[i] by {
-                if i < index as int {
-                    assert(left@[i] == right@[i]);
-                } else {
-                    assert(i == index as int);
-                    assert(left@[i] == left_byte);
-                    assert(right@[i] == right_byte);
-                }
-            }
-        }
-    ],
-    [
-        proof {
-            assert forall|i: int| #![trigger left@[i], right@[i]]
-                0 <= i < index implies left@[i] == right@[i] by {
-                assert(left@[i] == right@[i]);
-            }
-            assert(left@[index as int] == left_byte);
-            assert(right@[index as int] == right_byte);
-            match order {
-                IdentityOrder::Less => {
-                    assert(left_byte < right_byte);
-                    assert(lex_witness(left@, right@, byte_less(), index as int));
-                    lex_witness_implies_less(left@, right@, byte_less(), index as int);
-                }
-                IdentityOrder::Greater => {
-                    assert(right_byte < left_byte);
-                    assert(lex_witness(right@, left@, byte_less(), index as int));
-                    lex_witness_implies_less(right@, left@, byte_less(), index as int);
-                }
-                IdentityOrder::Equal => assert(false),
-            }
-        }
-    ],
-    [
-        proof {
-            assert forall|i: int| #![trigger left@[i], right@[i]]
-                0 <= i < index implies left@[i] == right@[i] by {
-                assert(left@[i] == right@[i]);
-            }
-            match order {
-                IdentityOrder::Less => {
-                    assert(index as int == left@.len());
-                    assert((index as int) < right@.len());
-                    assert(lex_witness(left@, right@, byte_less(), index as int));
-                    lex_witness_implies_less(left@, right@, byte_less(), index as int);
-                }
-                IdentityOrder::Greater => {
-                    assert(index as int == right@.len());
-                    assert((index as int) < left@.len());
-                    assert(lex_witness(right@, left@, byte_less(), index as int));
-                    lex_witness_implies_less(right@, left@, byte_less(), index as int);
-                }
-                IdentityOrder::Equal => {
-                    assert(index as int == left@.len());
-                    assert(index as int == right@.len());
-                    assert(left@ =~= right@);
-                    assert(left@ == right@);
-                }
-            }
-        }
-    ],
+    verus, left, right, index, 'a, N, F, T, candidates, admitted, nodes, project, previous, next,
+    previous_key, next_key, order, source, rows,
     [
         -> (result: Result<AdmittedNodes<'a, N, F>, NodeAdmissionError<'a, N>>)
         requires
@@ -872,9 +725,8 @@ checked_rows! {
 
 #[cfg(not(inventory_verus))]
 checked_rows!(
-    rust_items, 'a, N, F, T, left, right, index, order, candidates, admitted, nodes, project, previous, next,
-    previous_key, next_key, source, rows, left_byte, right_byte, next_index,
-    [-> IdentityOrder], [], [], [], [],
+    rust_items, left, right, index, 'a, N, F, T, candidates, admitted, nodes, project, previous, next,
+    previous_key, next_key, order, source, rows,
     [-> Result<AdmittedNodes<'a, N, F>, NodeAdmissionError<'a, N>>], [], [], [], [],
     [-> BorrowedRows<'a, T>], [], []
 );
