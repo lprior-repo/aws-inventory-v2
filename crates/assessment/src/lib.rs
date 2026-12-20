@@ -84,6 +84,7 @@ pub mod maps {
     pub mod compute;
     pub mod data;
     pub mod drawio;
+    pub mod financial;
     pub mod global;
     pub mod graph;
     pub mod html;
