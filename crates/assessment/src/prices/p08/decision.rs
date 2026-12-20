@@ -39,13 +39,13 @@ pub enum ConversionError {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(matches => ensures matches == dimension_matches_spec(requested, indexed),))]
 pub(super) fn dimension_matches(requested: CapacityDimension, indexed: CapacityDimension) -> bool {
-    match (requested, indexed) {
+    matches!(
+        (requested, indexed),
         (CapacityDimension::Concurrency, CapacityDimension::Concurrency)
-        | (CapacityDimension::Cache, CapacityDimension::Cache)
-        | (CapacityDimension::Inference, CapacityDimension::Inference)
-        | (CapacityDimension::DatabaseThroughput, CapacityDimension::DatabaseThroughput) => true,
-        _ => false,
-    }
+            | (CapacityDimension::Cache, CapacityDimension::Cache)
+            | (CapacityDimension::Inference, CapacityDimension::Inference)
+            | (CapacityDimension::DatabaseThroughput, CapacityDimension::DatabaseThroughput)
+    )
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -108,8 +108,15 @@ verus! {
     }
 }
 
+#[cfg(inventory_verus)]
+verus! {
+    pub(super) open spec fn strings_equal_spec(left: &str, right: &str) -> bool {
+        left@ == right@
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left@ == right@),))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == strings_equal_spec(left, right),))]
 fn strings_equal(left: &str, right: &str) -> bool {
     left == right
 }
@@ -374,7 +381,7 @@ pub(super) fn capacity_quantity(
         return Err(ConversionError::InvalidFactor);
     }
     let divisor = 3_600_i128
-        .checked_mul(denominator as i128)
+        .checked_mul(i128::from(denominator))
         .ok_or(ConversionError::Overflow)?;
     #[cfg(inventory_verus)]
     proof! {
@@ -415,7 +422,7 @@ pub(super) fn capacity_quantity(
         assert(second_divisor as int == reduced_divisor as int / duration_divisor as int);
         assert(second_divisor > 0);
     }
-    let numerator_units = numerator as i128;
+    let numerator_units = i128::from(numerator);
     let numerator_divisor = greatest_common_divisor(numerator_units, second_divisor)?;
     #[cfg(inventory_verus)]
     proof! {
@@ -719,17 +726,6 @@ pub(super) fn capacity_quantity(
         && right as int % result->Ok_0 as int == 0,
 ))]
 pub(super) fn greatest_common_divisor(left: i128, right: i128) -> Result<i128, ConversionError> {
-    if left == 0 {
-        #[cfg(inventory_verus)]
-        proof! {
-            reveal_with_fuel(gcd_spec, 1);
-            vstd::arithmetic::div_mod::lemma_mod_self_0(right as int);
-            assert(gcd_spec(right as int, 0) == right as int);
-            assert(gcd_spec(left as int, right as int) == right as int);
-            assert(right as int % right as int == 0);
-        }
-        return Ok(right);
-    }
     let mut candidate_left = left;
     let mut candidate_right = right;
     #[cfg_attr(inventory_verus, verus_spec(
@@ -740,12 +736,37 @@ pub(super) fn greatest_common_divisor(left: i128, right: i128) -> Result<i128, C
         decreases candidate_right,
     ))]
     while candidate_right != 0 {
+        let previous_left = candidate_left;
+        let previous_right = candidate_right;
+        let remainder = match previous_left.checked_rem(previous_right) {
+            Some(remainder) => remainder,
+            None => return Err(ConversionError::Overflow),
+        };
         #[cfg(inventory_verus)]
         proof! {
-            gcd_remainder_preserves(candidate_left as int, candidate_right as int);
+            vstd::arithmetic::div_mod::lemma_mod_bound(
+                previous_left as int,
+                previous_right as int,
+            );
+            if previous_left == 0 {
+                vstd::arithmetic::div_mod::lemma_fundamental_div_mod(
+                    0int,
+                    previous_right as int,
+                );
+                vstd::arithmetic::div_mod::lemma_div_of0(previous_right as int);
+                assert(remainder as int == previous_left as int % previous_right as int)
+                    by (nonlinear_arith)
+                    requires remainder as int == 0,
+                        previous_left as int == 0,
+                        0int == previous_right as int * (0int / previous_right as int)
+                            + 0int % previous_right as int,
+                        0int / previous_right as int == 0;
+            } else {
+                assert(remainder as int == previous_left as int % previous_right as int);
+            }
+            gcd_remainder_preserves(previous_left as int, previous_right as int);
         }
-        let remainder = candidate_left % candidate_right;
-        candidate_left = candidate_right;
+        candidate_left = previous_right;
         candidate_right = remainder;
     }
     #[cfg(inventory_verus)]
@@ -807,6 +828,18 @@ mod tests {
         );
         assert_eq!(
             capacity_quantity(10_000_000_000, 3_600, u64::MAX, u64::MAX),
+            Ok(10_000_000_000),
+        );
+        assert_eq!(
+            capacity_quantity(129_600_000, 1, u64::MAX, 3_600),
+            Ok(184_467_440_737_095_516_150),
+        );
+        assert_eq!(
+            capacity_quantity(1, 3_600, u64::MAX, u64::MAX),
+            Ok(1),
+        );
+        assert_eq!(
+            capacity_quantity(540_000_000_000_000, 1_229_782_938_247_303_441, 1, u64::MAX),
             Ok(10_000_000_000),
         );
         assert_eq!(
