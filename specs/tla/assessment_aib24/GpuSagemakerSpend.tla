@@ -12,7 +12,7 @@ RecoveryAdverseRows == <<Row(FALSE, 4, "unknown")>>
 RecoverySuccessRows == <<Row(TRUE, 10, "gpu")>>
 RowsFor(case, run) ==
   IF case = "Recovery" THEN
-    IF run = 1 THEN RecoveryAdverseRows ELSE RecoverySuccessRows
+    IF run = 1 THEN RecoverySuccessRows ELSE RecoveryAdverseRows
   ELSE IF case = "Success" THEN SuccessRows
   ELSE IF case = "Adverse" THEN AdverseRows
   ELSE BoundaryRows
@@ -61,7 +61,7 @@ Publish ==
   /\ visibleKnown' = stagedKnown /\ visibleUnknown' = stagedUnknown
   /\ visibleTotal' = stagedTotal /\ visibleCount' = stagedCount
   /\ visibleMissing' = stagedMissing /\ visibleAttempt' = attempt
-  /\ sawAdverse' = (sawAdverse \/ (TestCase = "Adverse") \/ (TestCase = "Recovery" /\ attempt = 1))
+  /\ sawAdverse' = (sawAdverse \/ (TestCase = "Adverse") \/ (TestCase = "Recovery" /\ attempt = 2))
   /\ phase' = IF attempt = MaxRuns(TestCase) THEN "done" ELSE "ready"
   /\ UNCHANGED <<attempt, cursor, stagedKnown, stagedUnknown, stagedTotal,
                   stagedCount, stagedMissing>>
@@ -85,7 +85,7 @@ NoPartialPublication ==
   /\ (visibleAttempt > 0) => (visibleCount > 0)
 RecoveryReplacesPrevious ==
   (TestCase = "Recovery" /\ visibleAttempt = 2) =>
-    visibleKnown = 10 /\ visibleUnknown = 0 /\ visibleTotal = 10 /\ visibleCount = 1
+    visibleKnown = 0 /\ visibleUnknown = 4 /\ visibleTotal = 4 /\ visibleCount = 1
 
 ReachedSuccess ==
   TestCase = "Success" /\ phase = "done" /\ visibleKnown = 10
@@ -98,8 +98,8 @@ ReachedBoundary ==
     /\ visibleMissing = 3 /\ visibleCount = 1
 ReachedRecovery ==
   TestCase = "Recovery" /\ phase = "done" /\ sawAdverse
-    /\ visibleAttempt = 2 /\ visibleKnown = 10 /\ visibleUnknown = 0
-    /\ visibleTotal = 10 /\ visibleCount = 1
+    /\ visibleAttempt = 2 /\ visibleKnown = 0 /\ visibleUnknown = 4
+    /\ visibleTotal = 4 /\ visibleCount = 1
 NotReachedHappy == ~ReachedSuccess
 NotReachedAdverse == ~ReachedAdverse
 NotReachedBoundary == ~ReachedBoundary

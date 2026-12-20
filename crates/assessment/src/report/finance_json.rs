@@ -11,9 +11,14 @@ use crate::finance::annualized_cost::{
 use crate::finance::attribution_coverage::AttributionCoverageState;
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification};
 use crate::finance::cost_trend::TrendScope;
+use crate::finance::gpu_sagemaker_spend::{
+    ComputeProduct, classify_codes, compute_service_code, gpu_usage_product_code,
+    known_compute_service_code,
+};
 use crate::maps::graph::SnapshotCoverage;
 
 pub(super) fn encode(report: &FinanceAttributionReport<'_>) -> Value {
+    let compute = is_compute_report(report);
     let mut encoded = json!({
         "state": coverage_state(report.state),
         "evidence": {
@@ -24,9 +29,26 @@ pub(super) fn encode(report: &FinanceAttributionReport<'_>) -> Value {
         "graph_coverage": report.graph_coverage().map(graph_coverage),
         "complete_attribution": report.complete_attribution(),
         "keys": report.keys().iter().map(key_json).collect::<Vec<_>>(),
-        "totals": report.totals().iter().map(total_json).collect::<Vec<_>>(),
         "source": source_json(report.source()),
     });
+    if !compute && let Some(object) = encoded.as_object_mut() {
+        object.insert(
+            "totals".to_owned(),
+            Value::Array(report.totals().iter().map(total_json).collect()),
+        );
+    }
+    if compute && let Some(object) = encoded.as_object_mut() {
+        object.insert(
+            "totals".to_owned(),
+            Value::Array(
+                report
+                    .compute_totals
+                    .iter()
+                    .map(compute_total_json)
+                    .collect(),
+            ),
+        );
+    }
     if let Some(annualization) = report
         .annualization()
         .filter(|annualization| self_evidencing_annualization(annualization))
@@ -44,10 +66,110 @@ pub(super) fn encoded_size(
     report: &FinanceAttributionReport<'_>,
     limit: usize,
 ) -> Result<usize, JsonError> {
+    encoded_size_for_field(report, limit, "finance_attribution")
+}
+
+pub(super) fn encoded_compute_size(
+    report: &FinanceAttributionReport<'_>,
+    limit: usize,
+) -> Result<usize, JsonError> {
+    encoded_size_for_field(report, limit, "compute_finance_attribution")
+}
+
+fn encoded_size_for_field(
+    report: &FinanceAttributionReport<'_>,
+    limit: usize,
+    field: &str,
+) -> Result<usize, JsonError> {
     let mut writer = SizeWriter { bytes: 0, limit };
-    write_bytes(&mut writer, b",\"finance_attribution\":")?;
+    write_bytes(&mut writer, b",\"")?;
+    write_bytes(&mut writer, field.as_bytes())?;
+    write_bytes(&mut writer, b"\":")?;
     write_report(&mut writer, report)?;
     Ok(writer.bytes)
+}
+
+pub(super) fn validate_compute(value: &Value) -> Result<(), JsonError> {
+    validate(value).map_err(|error| match error {
+        JsonError::InvalidField(field) if field.starts_with("finance_attribution") => {
+            JsonError::InvalidField("compute_finance_attribution")
+        }
+        other => other,
+    })?;
+    if value
+        .get("evidence")
+        .and_then(|evidence| evidence.get("observed_lines"))
+        .and_then(Value::as_u64)
+        == Some(0)
+    {
+        return Err(JsonError::InvalidField(
+            "compute_finance_attribution.evidence",
+        ));
+    }
+    if value
+        .get("source")
+        .and_then(|source| source.get("kind"))
+        .and_then(Value::as_str)
+        != Some("reconciled")
+    {
+        return Err(JsonError::InvalidField(
+            "compute_finance_attribution.source",
+        ));
+    }
+    let keys_valid = value
+        .get("keys")
+        .and_then(Value::as_array)
+        .is_some_and(|keys| keys.iter().all(valid_compute_key));
+    if !keys_valid {
+        return Err(JsonError::InvalidField("compute_finance_attribution.keys"));
+    }
+    Ok(())
+}
+
+fn is_compute_report(report: &FinanceAttributionReport<'_>) -> bool {
+    !report.keys().is_empty() && report.keys().iter().all(|key| key.product.is_some())
+}
+
+fn valid_compute_key(key: &Value) -> bool {
+    let (Some(service), Some(usage), Some(region), Some(product)) = (
+        key.get("service").and_then(Value::as_str),
+        key.get("usage").and_then(Value::as_str),
+        key.get("region").and_then(Value::as_str),
+        key.get("product").and_then(Value::as_str),
+    ) else {
+        return false;
+    };
+    let service_code = compute_service_code(service);
+    if !known_compute_service_code(service_code) {
+        return false;
+    }
+    let expected = classify_codes(
+        service_code,
+        gpu_usage_product_code(service_code, usage, region),
+    );
+    if product != expected.as_str()
+        || !zero_count_has_zero_amount(key, "observed_lines", "observed_scaled_units")
+        || !zero_count_has_zero_amount(key, "matched_lines", "matched_scaled_units")
+        || !zero_count_has_zero_amount(key, "unresolved_lines", "unresolved_scaled_units")
+    {
+        return false;
+    }
+    expected != ComputeProduct::Unclassified
+        || (key.get("matched_lines").and_then(Value::as_u64) == Some(0)
+            && key
+                .get("matched_scaled_units")
+                .and_then(Value::as_str)
+                .and_then(|amount| amount.parse::<i128>().ok())
+                == Some(0))
+}
+
+fn zero_count_has_zero_amount(key: &Value, count_field: &str, amount_field: &str) -> bool {
+    key.get(count_field).and_then(Value::as_u64) != Some(0)
+        || key
+            .get(amount_field)
+            .and_then(Value::as_str)
+            .and_then(|amount| amount.parse::<i128>().ok())
+            == Some(0)
 }
 
 pub(super) fn validate(value: &Value) -> Result<(), JsonError> {
@@ -442,6 +564,19 @@ fn validate_totals(
     Ok(())
 }
 
+fn compute_total_json(total: &super::finance::FinanceComputeTotal) -> Value {
+    json!({
+        "currency": String::from_utf8_lossy(&total.currency).into_owned(),
+        "state": coverage_state(total.state),
+        "observed_lines": total.observed_lines,
+        "matched_lines": total.matched_lines,
+        "unresolved_lines": total.unresolved_lines,
+        "observed_scaled_units": total.observed.to_string(),
+        "matched_scaled_units": total.matched.to_string(),
+        "unresolved_scaled_units": total.unresolved.to_string(),
+    })
+}
+
 fn total_json(total: &crate::finance::attribution_coverage::AttributionCoverageTotals) -> Value {
     let evidence = total.evidence();
     json!({
@@ -457,7 +592,7 @@ fn total_json(total: &crate::finance::attribution_coverage::AttributionCoverageT
 }
 
 fn key_json(key: &FinanceAttributionKey<'_>) -> Value {
-    json!({
+    let mut encoded = json!({
         "payer_account": key.payer_account,
         "usage_account": key.usage_account,
         "region": key.region,
@@ -474,7 +609,16 @@ fn key_json(key: &FinanceAttributionKey<'_>) -> Value {
         "observed_scaled_units": key.observed.to_string(),
         "matched_scaled_units": key.matched.to_string(),
         "unresolved_scaled_units": key.unresolved.to_string(),
-    })
+    });
+    if let Some(product) = key.product
+        && let Some(slot) = encoded.as_object_mut()
+    {
+        slot.insert(
+            "product".to_owned(),
+            Value::String(product.as_str().to_owned()),
+        );
+    }
+    encoded
 }
 
 fn source_json(source: &FinanceAttributionSource) -> Value {
@@ -928,7 +1072,22 @@ fn write_report(
         true,
     )?;
     write_keys(writer, report.keys())?;
-    write_totals(writer, report.totals())?;
+    if is_compute_report(report) {
+        write_field(
+            writer,
+            "totals",
+            &json!(
+                report
+                    .compute_totals
+                    .iter()
+                    .map(compute_total_json)
+                    .collect::<Vec<_>>()
+            ),
+            true,
+        )?;
+    } else {
+        write_totals(writer, report.totals())?;
+    }
     write_field(writer, "source", &source_json(report.source()), true)?;
     write_field(writer, "state", &json!(coverage_state(report.state)), true)?;
     if let Some(annualization) = report
