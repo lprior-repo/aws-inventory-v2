@@ -57,6 +57,7 @@ pub mod history {
     pub mod h05;
 }
 pub mod iac {
+    pub mod adoption;
     pub mod cdk_assembly;
     pub mod cdk_declarations;
     pub mod cdk_ingest;
