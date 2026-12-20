@@ -114,11 +114,17 @@ impl WorkerContext {
                 if self.revisions.page() != revision {
                     return true;
                 }
+                if state.portable_rejection.is_some() {
+                    // The rejection event already clears failed evidence or
+                    // preserves the current view for empty input. A following
+                    // graph error must not clear an otherwise preserved view.
+                    return true;
+                }
                 let status =
                     runtime.block_on(self.cancellation.run(query_graph(state, None, false)));
                 status.is_some_and(|event| {
                     (matches!(event, WorkerEvent::GraphStatus { .. })
-                        || self.emit(revision, state.graph.status()))
+                        || self.emit(revision, state.graph_status()))
                         && self.emit(revision, event)
                 })
             }
@@ -135,11 +141,13 @@ impl WorkerContext {
                 )));
                 match ticket {
                     Some(ticket) => {
-                        let status = self.emit(revision, state.graph.status());
+                        let status = self.emit(revision, state.graph_status());
                         self.answer_explore(ticket, revision, event) && status
                     }
                     None => event.is_some_and(|event| {
-                        self.emit(revision, state.graph.status()) && self.emit(revision, event)
+                        (matches!(event, WorkerEvent::GraphStatus { .. })
+                            || self.emit(revision, state.graph_status()))
+                            && self.emit(revision, event)
                     }),
                 }
             }
@@ -239,7 +247,7 @@ pub(super) fn run_worker(config: WorkerConfig, mut context: WorkerContext) {
     let startup = runtime.block_on(context.cancellation.run(startup(config)));
     match startup {
         Some(Ok((mut state, initial))) => {
-            let started = context.emit(0, state.graph.status())
+            let started = context.emit(0, state.graph_status())
                 && match initial {
                     Some(initial) => context.emit(0, initial),
                     None => context.initial_refresh(&runtime, &mut state),

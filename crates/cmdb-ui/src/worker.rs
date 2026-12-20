@@ -3,7 +3,7 @@ mod frame_harness;
 mod graph_tasks;
 mod lifecycle;
 mod ontology;
-pub(crate) mod projection;
+pub(crate) use cmdb_ui::portable::{projection, reader as portable};
 mod protocol;
 mod queries;
 mod runner;
@@ -12,6 +12,7 @@ mod test_events;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use cmdb_ui::portable::{PortableConfig, PortableDeployment, PortableReadError};
 pub use estate::DeploymentRule;
 
 use crate::data::{Counts, Filter, Graph, Row};
@@ -89,6 +90,7 @@ pub fn parse_lod_config(config: &str) -> Result<GraphLimits, String> {
 #[derive(Clone)]
 pub struct WorkerConfig {
     pub database: Option<String>,
+    pub portable: Option<PortableConfig>,
     pub graph_url: Option<String>,
     pub graph_name: Option<String>,
     pub graph_limits: GraphLimits,
@@ -129,6 +131,7 @@ impl std::fmt::Debug for WorkerConfig {
         formatter
             .debug_struct("WorkerConfig")
             .field("database", &database)
+            .field("portable", &self.portable)
             .field("graph_url", &graph_url)
             .field("graph_name", &self.graph_name)
             .field("graph_limits", &self.graph_limits)
@@ -141,6 +144,7 @@ impl std::fmt::Debug for WorkerConfig {
 impl PartialEq for WorkerConfig {
     fn eq(&self, other: &Self) -> bool {
         self.database == other.database
+            && self.portable == other.portable
             && self.graph_url == other.graph_url
             && self.graph_name == other.graph_name
             && self.graph_limits == other.graph_limits
@@ -154,6 +158,7 @@ impl Default for WorkerConfig {
     fn default() -> Self {
         Self {
             database: None,
+            portable: None,
             graph_url: None,
             graph_name: None,
             graph_limits: DEFAULT_GRAPH_LIMITS,
@@ -183,6 +188,10 @@ pub enum WorkerEvent {
         total: u64,
         has_more: bool,
         error: Option<String>,
+    },
+    PortableRejected {
+        error: String,
+        preserve_view: bool,
     },
     PageMore {
         filter: Filter,
@@ -402,13 +411,48 @@ fn command_error(error: tokio::sync::mpsc::error::TrySendError<()>) -> String {
     }
 }
 
-struct WorkerState {
+enum WorkerSource {
+    Database(Box<DatabaseWorkerSource>),
+    Portable { config: PortableConfig },
+}
+
+struct DatabaseWorkerSource {
     graph: GraphAccess,
     database: Database,
+}
+
+struct WorkerState {
+    source: WorkerSource,
     page: PageState,
     deployment: DeploymentRule,
     timeouts: RefreshTimeouts,
     deployed: Deployed,
+    portable_rejection: Option<PortableReadError>,
+}
+
+impl WorkerState {
+    fn rejected_event(&self) -> Option<WorkerEvent> {
+        self.portable_rejection
+            .as_ref()
+            .map(|error| WorkerEvent::PortableRejected {
+                error: error.message.clone(),
+                preserve_view: error.preserve_view(),
+            })
+    }
+
+    fn graph_status(&self) -> WorkerEvent {
+        if let Some(error) = &self.portable_rejection {
+            return WorkerEvent::GraphStatus {
+                error: Some(error.message.clone()),
+            };
+        }
+        match &self.source {
+            WorkerSource::Database(source) => source.graph.status(),
+            WorkerSource::Portable { .. } => WorkerEvent::GraphStatus {
+                error: Some(portable::GRAPH_UNAVAILABLE.to_owned()),
+            },
+        }
+    }
 }
 
 /// Source position and matching count after the page most recently sent by a
@@ -434,10 +478,27 @@ impl PageState {
     }
 }
 
-/// Opens the database. The frame harness answers with its graph at once; the
-/// inventory view answers with its first refresh, which may classify every
-/// record and so runs outside the startup deadline.
+/// Opens the configured inventory source. The database frame harness answers
+/// with its graph at once; the inventory view answers with its first refresh,
+/// which may classify every record and so runs outside the startup deadline.
 async fn startup(mut config: WorkerConfig) -> Result<(WorkerState, Option<WorkerEvent>), String> {
+    if let Some(portable) = config.portable.clone() {
+        if config.database.is_some() {
+            return Err("specify only one inventory source".to_owned());
+        }
+        if config.graph_url.is_some() || config.graph_name.is_some() {
+            return Err("portable snapshots do not use a graph service".to_owned());
+        }
+        let state = WorkerState {
+            source: WorkerSource::Portable { config: portable },
+            page: PageState::new(Filter::default(), None, 0, 0),
+            deployment: config.deployment,
+            timeouts: config.timeouts,
+            deployed: Deployed::default(),
+            portable_rejection: None,
+        };
+        return Ok((state, None));
+    }
     let url = match config.database.take() {
         Some(url) => url,
         None => return Err("missing --database URL".to_owned()),
@@ -466,12 +527,12 @@ async fn setup(
     };
     let graph = GraphAccess::new(config.graph_url, config.graph_name, config.graph_limits);
     let state = WorkerState {
-        graph,
-        database,
+        source: WorkerSource::Database(Box::new(DatabaseWorkerSource { graph, database })),
         page: PageState::new(Filter::default(), None, 0, 0),
         deployment: config.deployment,
         timeouts: config.timeouts,
         deployed: Deployed::default(),
+        portable_rejection: None,
     };
     Ok((state, initial))
 }

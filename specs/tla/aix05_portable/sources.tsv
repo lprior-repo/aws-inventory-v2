@@ -1,0 +1,10 @@
+production-decision	crates/assessment/src/experience/x05/decision.rs	count parity, failed-tag visibility, and publication decision
+public-decision-tests	crates/assessment/tests/aix05.rs	inventory_assessment::experience::x05 public reexports
+production-verus-harness	specs/verus/proofAix05.rs	includes crates/assessment/src/experience/x05/decision.rs
+desktop-publication	crates/cmdb-ui/src/portable.rs	PortableDeployment::new validates counts and tag evidence before retention
+desktop-reader	crates/cmdb-ui/src/worker/portable.rs	public read produces the validated PortableSnapshot
+cross-consumer-publication	tests/integration/aix05_portable.rs	aws_inventory::deployed_command::run and cmdb_ui::portable::read
+data-transition	crates/cmdb-ui/src/table/state.rs	apply_portable_error_data clears fatal counts and preserves empty-input views
+data-transition-tests	crates/cmdb-ui/src/app/state_tests.rs	Option counts and fatal/empty Data transitions
+render-visible-labels	crates/cmdb-ui/src/app/integration_tests/interaction.rs	App::apply_worker_event and chrome::sync_chrome
+worker-portable-test	crates/cmdb-ui/src/worker/portable.rs	real PortableSnapshot rejection and empty-input behavior

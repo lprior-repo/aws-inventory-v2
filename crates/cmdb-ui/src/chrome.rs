@@ -108,7 +108,7 @@ impl FacetControls {
 }
 
 struct ChromeState {
-    counts: Counts,
+    counts: Option<Counts>,
     summary: String,
     status: String,
     visible_len: usize,
@@ -222,8 +222,13 @@ fn displayed_options(mut options: Vec<String>, slots: usize, active: Option<&str
 fn write_summary(ui: &WidgetRef, cx: &mut Cx, state: &ChromeState) {
     ui.label(cx, ids!(summary)).set_text(cx, &state.summary);
     ui.label(cx, ids!(table_status)).set_text(cx, &state.status);
-    ui.view(cx, ids!(account_head))
-        .set_visible(cx, state.counts.accounts > 1);
+    ui.view(cx, ids!(account_head)).set_visible(
+        cx,
+        state
+            .counts
+            .as_ref()
+            .is_some_and(|counts| counts.accounts > 1),
+    );
     let unfiltered = state.filter == Filter::default() && state.changed == ChangedWithin::Any;
     let reset = ui.widget(cx, ids!(all_button));
     reset.set_text(
@@ -401,7 +406,7 @@ fn tag_summary(row: &Row, expanded: bool) -> String {
     use std::fmt::Write;
 
     if row.record_bytes.is_none() {
-        return "Tags not loaded from PostgreSQL".to_owned();
+        return "Tags not loaded from inventory source".to_owned();
     }
     let mut text = tag_observation_summary(row);
     if row.tags.is_empty() && !row.tags_truncated {
@@ -432,11 +437,26 @@ fn tag_observation_summary(row: &Row) -> String {
     let Some(observation) = row.tag_observation.as_ref() else {
         return "Observation completeness unknown".to_owned();
     };
-    let coverage = match observation.coverage {
-        cmdb_view::TagCoverage::Complete => "Complete tag observation",
-        cmdb_view::TagCoverage::Partial => "Partial observation · retained known tags",
-        cmdb_view::TagCoverage::Failed => "Failed observation · retained known tags",
-        cmdb_view::TagCoverage::Unobserved => "Not observed · retained known tags",
+    use inventory_assessment::experience::x05::{
+        PortableTagCoverage, TagEvidenceVisibility, failed_tag_read_visible,
+        tag_evidence_visibility,
+    };
+    let portable = match observation.coverage {
+        cmdb_view::TagCoverage::Complete => PortableTagCoverage::Complete,
+        cmdb_view::TagCoverage::Partial => PortableTagCoverage::Partial,
+        cmdb_view::TagCoverage::Failed => PortableTagCoverage::Failed,
+        cmdb_view::TagCoverage::Unobserved => PortableTagCoverage::Unobserved,
+    };
+    let visibility = tag_evidence_visibility(Some(portable));
+    let coverage = if failed_tag_read_visible(visibility) {
+        "Failed observation · retained known tags"
+    } else {
+        match visibility {
+            TagEvidenceVisibility::Verified => "Complete tag observation",
+            TagEvidenceVisibility::Incomplete => "Partial observation · retained known tags",
+            TagEvidenceVisibility::Unobserved => "Not observed · retained known tags",
+            TagEvidenceVisibility::FailedVisible => "Failed observation · retained known tags",
+        }
     };
     let mut text = format!(
         "{coverage} · at {}",
@@ -455,8 +475,27 @@ fn tag_observation_summary(row: &Row) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{chip_text, displayed_options, format_utc_millis, last_changed_text};
-    use crate::data::Facet;
+    use super::{
+        chip_text, displayed_options, format_utc_millis, last_changed_text, tag_observation_summary,
+    };
+    use crate::data::{Facet, Row};
+
+    #[test]
+    fn failed_portable_tag_read_is_never_presented_as_complete() {
+        let row = Row {
+            tag_observation: Some(inventory_read::model::StoredTagObservation {
+                coverage: cmdb_view::TagCoverage::Failed,
+                observed_at_ms: 0,
+                last_complete_at_ms: None,
+                sweep_id: String::new(),
+                scope_key: None,
+            }),
+            ..Row::default()
+        };
+        let summary = tag_observation_summary(&row);
+        assert!(summary.contains("Failed observation"));
+        assert!(!summary.contains("Complete tag observation"));
+    }
 
     fn options() -> Vec<String> {
         ["a", "b", "c", "d", "e"].map(String::from).to_vec()

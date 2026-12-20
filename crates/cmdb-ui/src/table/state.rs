@@ -1,4 +1,4 @@
-use crate::data::{Counts, Data, Filter, Graph, Row};
+use crate::data::{Counts, Data, Estate, Filter, Graph, Row};
 
 pub(super) fn apply_filter_enqueue_result(
     data: &mut Data,
@@ -65,7 +65,7 @@ pub(super) fn apply_snapshot_data(
 ) {
     data.set_loading(false);
     if error.is_some() {
-        data.set_counts(Counts::default());
+        data.clear_counts();
         data.replace_page(Vec::new(), 0, false);
     } else {
         data.set_counts(counts);
@@ -73,6 +73,20 @@ pub(super) fn apply_snapshot_data(
     }
     data.set_graph(Graph::default(), None);
     data.set_error(error);
+}
+
+/// Empty input leaves the current view untouched apart from its visible error.
+/// Failed evidence, malformed input, or mismatched counts clear the previous
+/// successful page and every denominator so stale evidence cannot look verified.
+pub(super) fn apply_portable_error_data(data: &mut Data, error: String, preserve_view: bool) {
+    data.set_loading(false);
+    if !preserve_view {
+        data.clear_counts();
+        data.replace_page(Vec::new(), 0, false);
+        data.set_graph(Graph::default(), Some(error.clone()));
+        data.set_estate(Estate::default(), Some(error.clone()));
+    }
+    data.set_error(Some(error));
 }
 
 pub(super) fn apply_graph_data(data: &mut Data, graph: Graph, error: Option<String>) -> bool {

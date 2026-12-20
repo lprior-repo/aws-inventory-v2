@@ -1,0 +1,3 @@
+PortableSnapshotX05.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+PortableSnapshotX05.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+PortableSnapshotX05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

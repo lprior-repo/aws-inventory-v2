@@ -569,8 +569,8 @@ impl ResourceTable {
         self.data.summary()
     }
 
-    pub fn counts(&self) -> crate::data::Counts {
-        self.data.counts().clone()
+    pub fn counts(&self) -> Option<crate::data::Counts> {
+        self.data.counts().cloned()
     }
 
     pub fn status_line(&self) -> String {
@@ -736,6 +736,17 @@ impl ResourceTable {
         self.view.redraw(cx);
     }
 
+    pub fn apply_portable_error(&mut self, cx: &mut Cx, error: String, preserve_view: bool) {
+        super::table::state::apply_portable_error_data(&mut self.data, error, preserve_view);
+        clear_note_on_view_change(&mut self.status_note, true);
+        if !preserve_view {
+            self.rebuild_order();
+            self.pressed = None;
+            self.clear_hover();
+        }
+        self.view.redraw(cx);
+    }
+
     pub fn begin_more(&mut self) -> Option<crate::data::Filter> {
         self.data.begin_more()
     }
@@ -846,7 +857,7 @@ impl ResourceTable {
     }
 
     fn draw_rows(&mut self, cx: &mut Cx2d, list: &mut PortalList, scrolled: bool) {
-        let accounts = self.data.counts().accounts > 1;
+        let accounts = self.data.counts().is_some_and(|counts| counts.accounts > 1);
         let selected_key = self.selected_key();
         let now = now_ms();
         let mut kind = String::new();

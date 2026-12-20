@@ -1,11 +1,8 @@
 use crate::data::{Edge, Graph, Row};
 use inventory_core::inventory::ResourceKey;
-#[cfg(test)]
-use inventory_read::model::StoredResource;
-use inventory_read::model::{GraphEdge, GraphNode, ResourceRow};
+use inventory_read::model::{GraphEdge, GraphNode, ResourceRow, StoredResource};
 
-#[cfg(test)]
-pub(super) fn row_from_resource(resource: &StoredResource) -> Result<Row, String> {
+pub fn row_from_resource(resource: &StoredResource) -> Result<Row, String> {
     let key = &resource.key;
     let hash = hex_digest(resource.content_hash.as_bytes())?;
     Ok(Row {
@@ -28,7 +25,7 @@ pub(super) fn row_from_resource(resource: &StoredResource) -> Result<Row, String
     })
 }
 
-pub(super) fn row_from_row(row: ResourceRow) -> Result<Row, String> {
+pub fn row_from_row(row: ResourceRow) -> Result<Row, String> {
     let ResourceRow {
         key,
         name,
@@ -60,7 +57,7 @@ pub(super) fn row_from_row(row: ResourceRow) -> Result<Row, String> {
     })
 }
 
-pub(crate) fn apply_resource_row(node: &mut Row, row: ResourceRow) -> Result<(), String> {
+pub fn apply_resource_row(node: &mut Row, row: ResourceRow) -> Result<(), String> {
     let hash = hex_digest(row.content_hash.as_bytes())?;
     if let Some(name) = row.name {
         node.name = name;
@@ -77,7 +74,7 @@ pub(crate) fn apply_resource_row(node: &mut Row, row: ResourceRow) -> Result<(),
     Ok(())
 }
 
-pub(crate) fn graph_from_edges(root: &GraphNode, edges: Vec<GraphEdge>) -> Result<Graph, String> {
+pub fn graph_from_edges(root: &GraphNode, edges: Vec<GraphEdge>) -> Result<Graph, String> {
     let key = graph_node_key(root)?;
     let mut graph = Graph {
         tag_root: Some(key.clone()),
@@ -127,7 +124,7 @@ fn insert_graph_node(
     });
 }
 
-pub(super) fn graph_node_key(node: &GraphNode) -> Result<String, String> {
+pub fn graph_node_key(node: &GraphNode) -> Result<String, String> {
     let key = node.resource_key().map_err(|error| error.to_string())?;
     resource_key_text(&key)
 }

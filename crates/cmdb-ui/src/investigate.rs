@@ -3,6 +3,7 @@ mod presentation;
 mod tree;
 mod worker;
 
+use crate::portable::PortableConfig;
 use inventory_read::model::GraphNode;
 use makepad_widgets::*;
 use presentation::{format_utc, identity_string, same_identity, state_message};
@@ -61,6 +62,8 @@ pub struct InvestigationPanel {
     #[rust]
     database_url: Option<String>,
     #[rust]
+    portable: Option<PortableConfig>,
+    #[rust]
     node: Option<GraphNode>,
     #[rust]
     generation: u64,
@@ -101,13 +104,28 @@ pub struct InvestigationPanel {
     hover: Option<usize>,
 }
 
+fn should_reload_resource(
+    current: &Option<GraphNode>,
+    next: &Option<GraphNode>,
+    reload: bool,
+) -> bool {
+    reload || current != next
+}
+
 impl InvestigationPanel {
-    pub fn set_database_url(&mut self, cx: &mut Cx, url: Option<&str>) {
+    pub fn set_source(
+        &mut self,
+        cx: &mut Cx,
+        url: Option<&str>,
+        portable: Option<&PortableConfig>,
+    ) {
         let next = url.map(str::to_owned);
-        if self.database_url == next {
+        let next_portable = portable.cloned();
+        if self.database_url == next && self.portable == next_portable {
             return;
         }
         self.database_url = next;
+        self.portable = next_portable;
         self.pinned_record = None;
         self.differences.clear();
         self.difference_index = 0;
@@ -115,8 +133,22 @@ impl InvestigationPanel {
         self.reload(cx);
     }
 
+    pub fn clear_record(&mut self, cx: &mut Cx) {
+        self.node = None;
+        self.pinned_record = None;
+        self.reload(cx);
+    }
+
     pub fn set_resource(&mut self, cx: &mut Cx, node: Option<GraphNode>) {
-        if self.node == node {
+        self.update_resource(cx, node, false);
+    }
+
+    pub fn reload_resource(&mut self, cx: &mut Cx, node: Option<GraphNode>) {
+        self.update_resource(cx, node, true);
+    }
+
+    fn update_resource(&mut self, cx: &mut Cx, node: Option<GraphNode>, reload: bool) {
+        if !should_reload_resource(&self.node, &node, reload) {
             return;
         }
         self.node = node;
@@ -318,10 +350,11 @@ impl InvestigationPanel {
             reader.request(Some(RequestData {
                 generation: self.generation,
                 database_url: self.database_url.clone(),
+                portable: self.portable.clone(),
                 node: self.node.clone(),
             }));
         }
-        if self.node.is_some() && self.database_url.is_some() {
+        if self.node.is_some() && (self.database_url.is_some() || self.portable.is_some()) {
             self.state = PanelState::Loading;
             self.set_record_status(cx, "Loading…", status_role(self.state));
         }
@@ -1012,6 +1045,22 @@ mod tests {
         let number = row_paint(&node("number"), false, false, false);
         assert_ne!(text, number);
         assert_eq!(text, row_paint(&node("string"), false, false, false));
+    }
+
+    #[test]
+    fn same_identity_portable_refresh_reloads_without_reloading_an_ordinary_sync() {
+        let node = |id: &str| {
+            Some(GraphNode {
+                account: "account".to_owned(),
+                region: "region".to_owned(),
+                kind: "kind".to_owned(),
+                id: id.to_owned(),
+            })
+        };
+        let current = node("id");
+        assert!(!should_reload_resource(&current, &current, false));
+        assert!(should_reload_resource(&current, &current, true));
+        assert!(should_reload_resource(&current, &node("new-id"), false));
     }
 
     #[test]

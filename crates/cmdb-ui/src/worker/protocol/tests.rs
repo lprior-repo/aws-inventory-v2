@@ -1,5 +1,108 @@
 use super::*;
-use crate::data::{Counts, Graph};
+use crate::data::{Counts, Estate, Graph};
+
+#[test]
+fn portable_rejection_discards_a_previously_queued_successful_estate() -> Result<(), String> {
+    let revisions = Revisions::default();
+    let revision = revisions.refresh()?;
+    let events = current_events(
+        [
+            Output {
+                revision: Some(revision),
+                event: WorkerEvent::Snapshot {
+                    counts: Counts {
+                        resources: 1,
+                        ..Counts::default()
+                    },
+                    rows: Vec::new(),
+                    total: 1,
+                    has_more: false,
+                    error: None,
+                },
+            },
+            Output {
+                revision: None,
+                event: WorkerEvent::Estate {
+                    estate: Estate::default(),
+                    error: None,
+                },
+            },
+            Output {
+                revision: Some(revision),
+                event: WorkerEvent::PortableRejected {
+                    error: "failed tag read visible".to_owned(),
+                    preserve_view: false,
+                },
+            },
+        ]
+        .into_iter(),
+        &revisions,
+    );
+    assert!(matches!(
+        events.as_slice(),
+        [WorkerEvent::PortableRejected {
+            preserve_view: false,
+            ..
+        }]
+    ));
+    Ok(())
+}
+
+#[test]
+fn portable_rejection_is_absorbing_for_later_page_success() -> Result<(), String> {
+    let revisions = Revisions::default();
+    let revision = revisions.refresh()?;
+    let events = current_events(
+        [
+            Output {
+                revision: Some(revision),
+                event: WorkerEvent::PortableRejected {
+                    error: "failed tag read visible".to_owned(),
+                    preserve_view: false,
+                },
+            },
+            Output {
+                revision: Some(revision),
+                event: WorkerEvent::Snapshot {
+                    counts: Counts {
+                        resources: 1,
+                        ..Counts::default()
+                    },
+                    rows: Vec::new(),
+                    total: 1,
+                    has_more: true,
+                    error: None,
+                },
+            },
+            Output {
+                revision: Some(revision),
+                event: WorkerEvent::PageMore {
+                    filter: Filter::default(),
+                    rows: Vec::new(),
+                    has_more: false,
+                    error: None,
+                },
+            },
+            Output {
+                revision: None,
+                event: WorkerEvent::Estate {
+                    estate: Estate::default(),
+                    error: None,
+                },
+            },
+        ]
+        .into_iter(),
+        &revisions,
+    );
+    assert!(matches!(
+        events.as_slice(),
+        [WorkerEvent::PortableRejected {
+            preserve_view: false,
+            ..
+        }]
+    ));
+    Ok(())
+}
 
 #[test]
 fn given_new_page_and_newer_selection_when_draining_then_access_status_uses_graph_fence_without_resurrecting_old_graph()

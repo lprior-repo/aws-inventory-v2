@@ -5,6 +5,7 @@ use super::{
 };
 use crate::data::{Counts, Estate, Row};
 use crate::topology_path::Endpoint;
+use crate::worker::PortableConfig;
 use crate::worker::tests::support::QueuedWorker;
 use crate::worker::tests::{real::fixtures::TestResult, support};
 
@@ -177,6 +178,26 @@ fn with_database(app: &mut App, _cx: &mut Cx) {
         database: Some(ABSENT_DB.to_owned()),
         ..WorkerConfig::default()
     });
+}
+
+#[test]
+fn portable_record_refresh_is_limited_to_the_investigation_view() -> TestResult {
+    let (_cx, mut app) = app()?;
+    app.view_mode = ViewMode::Investigation;
+    app.worker_config = Some(WorkerConfig::default());
+    assert!(!app.should_refresh_record());
+
+    app.worker_config = Some(WorkerConfig {
+        portable: Some(PortableConfig {
+            input: "estate.cborseq".into(),
+            catalog: "aws.catalog".into(),
+        }),
+        ..WorkerConfig::default()
+    });
+    assert!(app.should_refresh_record());
+    app.view_mode = ViewMode::Estate;
+    assert!(!app.should_refresh_record());
+    Ok(())
 }
 
 // ---- estate map labels ----

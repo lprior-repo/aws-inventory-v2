@@ -120,6 +120,7 @@ http = "1.5.0"
 bytes = "1.12.1"
 inventory-harness = { path = "crates/harness" }
 cmdb-view = { path = "crates/cmdb-view" }
+cmdb-ui = { path = "crates/cmdb-ui" }
 catalog-tool = { path = "crates/catalog-tool" }
 tokio-rustls = "0.26.6"
 rustls-pki-types = { version = "1.16.0", features = ["std"] }

@@ -1,4 +1,4 @@
-use super::{apply_graph_data, apply_snapshot_data};
+use super::{apply_graph_data, apply_portable_error_data, apply_snapshot_data};
 use crate::data::{Counts, Data, Edge, Estate, Graph, Row};
 
 pub(super) fn row(id: &str) -> Row {
@@ -79,7 +79,7 @@ fn given_failed_truncated_graph_when_inventory_recovers_then_details_and_graph_s
     assert_eq!(data.visible_len(), 1);
     assert_eq!(data.selected_row().map(|row| row.id.as_str()), Some("new"));
     assert_eq!(data.status_line(), "3 of 9 deployed · 1 shown");
-    assert_eq!(data.total_len(), 9);
+    assert_eq!(data.total_len(), Some(9));
     assert!(!data.graph_status().contains("offline"));
     assert!(!data.graph_status().contains("truncated"));
     assert!(data.visual_graph().edges.is_empty());
@@ -132,7 +132,7 @@ fn given_snapshot_refresh_fails_when_the_retained_estate_is_displayed_then_full_
     );
 
     assert_eq!(data.visible_len(), 0);
-    assert_eq!(data.total_len(), 0);
+    assert_eq!(data.total_len(), None);
     assert_eq!(
         data.status_line(),
         "Database error · schema unavailable · Last loaded snapshot: 9 deployed · 2 excluded · 3 unknown · 4 unreadable"
@@ -197,7 +197,7 @@ fn given_visible_inventory_when_database_fails_then_old_rows_are_not_presented_a
 
     assert_eq!(data.visible_len(), 0);
     assert!(data.selected_row().is_none());
-    assert_eq!(data.total_len(), 0);
+    assert_eq!(data.total_len(), None);
     assert_eq!(data.status_line(), "Database error · schema unavailable");
     assert!(data.visual_graph().nodes.is_empty());
     assert!(data.visual_graph().edges.is_empty());
@@ -325,4 +325,68 @@ fn given_loaded_selection_when_placeholder_graph_row_arrives_then_loaded_metadat
     ));
     assert_eq!(data.selected_row(), Some(&loaded));
     assert_eq!(data.row_for_key(&loaded.key), Some(&loaded));
+}
+
+fn valid_portable_view() -> Data {
+    let mut data = Data::default();
+    let row = row("portable");
+    apply_snapshot_data(
+        &mut data,
+        Counts {
+            resources: 1,
+            ..Counts::default()
+        },
+        vec![row.clone()],
+        1,
+        false,
+        None,
+    );
+    data.set_estate(
+        Estate {
+            nodes: std::sync::Arc::new(vec![row.clone()]),
+            ..Estate::default()
+        },
+        None,
+    );
+    data.set_graph(graph(&row), None);
+    data
+}
+
+#[test]
+fn failed_tag_refresh_immediately_after_valid_clears_all_stale_success() {
+    let mut data = valid_portable_view();
+    apply_portable_error_data(
+        &mut data,
+        "failed tag read visible; portable snapshot rejected".to_owned(),
+        false,
+    );
+    assert!(data.loaded_rows().is_empty());
+    assert_eq!(data.counts(), None);
+    assert_eq!(data.summary(), "Inventory counts unavailable");
+    assert!(data.estate().nodes.is_empty());
+    assert!(data.visual_graph().nodes.is_empty());
+    assert!(data.visual_graph().tag_affiliations.is_empty());
+    assert_eq!(data.selected_row(), None);
+    assert!(
+        data.inventory_error()
+            .is_some_and(|error| error.contains("failed tag read visible"))
+    );
+    assert!(
+        data.estate_error()
+            .is_some_and(|error| error.contains("failed tag read visible"))
+    );
+}
+
+#[test]
+fn empty_file_rejection_preserves_the_current_valid_view() {
+    let mut data = valid_portable_view();
+    let selected = data.selected_row().cloned();
+    apply_portable_error_data(&mut data, "empty portable snapshot".to_owned(), true);
+    assert_eq!(data.loaded_rows().len(), 1);
+    assert_eq!(data.counts().map(|counts| counts.resources), Some(1));
+    assert_eq!(data.estate().nodes.len(), 1);
+    assert_eq!(data.visual_graph().nodes.len(), 1);
+    assert_eq!(data.visual_graph().edges.len(), 1);
+    assert_eq!(data.selected_row(), selected.as_ref());
+    assert_eq!(data.inventory_error(), Some("empty portable snapshot"));
 }

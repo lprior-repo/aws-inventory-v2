@@ -1,12 +1,14 @@
-use crate::worker::{WorkerConfig, parse_lod_config};
-use std::sync::OnceLock;
+use crate::worker::{PortableConfig, WorkerConfig, parse_lod_config};
+use std::{path::PathBuf, sync::OnceLock};
 
 pub const USAGE: &str = "\
-usage: cmdb-ui [--database URL | --database-env NAME] [--frame-harness SECONDS] [--graph-url URL --graph-name NAME] [--linux-backend=BACKEND]
+usage: cmdb-ui [--database URL | --database-env NAME | --snapshot PATH --catalog PATH] [--frame-harness SECONDS] [--graph-url URL --graph-name NAME] [--linux-backend=BACKEND]
 
 Options:
   --database URL           PostgreSQL URL: postgres:// or postgresql://
   --database-env NAME      Read the PostgreSQL URL from an environment variable
+  --snapshot PATH          Offline native v2 records export; requires --catalog
+  --catalog PATH           Reviewed AWS catalog matching the portable snapshot
   --frame-harness SECONDS  Scripted frame capture (1..600 seconds); reports and exits
   --graph-url URL          FalkorDB endpoint; use with --graph-name
   --graph-name NAME        FalkorDB graph name; use with --graph-url
@@ -70,6 +72,9 @@ fn parse_with_env(
     }
     let mut config = WorkerConfig::default();
     parse_arguments(arguments, &mut config, read_env)?;
+    if config.portable.is_some() && (config.graph_url.is_some() || config.graph_name.is_some()) {
+        return Err("portable snapshots do not use --graph-url or --graph-name".to_owned());
+    }
     if config.frame_harness.is_some() && config.database.is_none() {
         return Err("--frame-harness requires --database or --database-env".to_owned());
     }
@@ -85,6 +90,8 @@ fn parse_arguments(
         return Err("at most 64 command-line arguments are accepted".to_owned());
     }
     let mut arguments = arguments.iter();
+    let mut snapshot = None;
+    let mut catalog = None;
     for _ in 0..64 {
         let Some(flag) = arguments.next() else { break };
         let mut value = || {
@@ -111,6 +118,18 @@ fn parse_arguments(
                 }
                 config.database = Some(target);
             }
+            "--snapshot" => {
+                if snapshot.is_some() {
+                    return Err("specify only one --snapshot".to_owned());
+                }
+                snapshot = Some(PathBuf::from(value()?));
+            }
+            "--catalog" => {
+                if catalog.is_some() {
+                    return Err("specify only one --catalog".to_owned());
+                }
+                catalog = Some(PathBuf::from(value()?));
+            }
             "--graph-url" => config.graph_url = Some(value()?.to_owned()),
             "--graph-name" => config.graph_name = Some(value()?.to_owned()),
             "--frame-harness" => {
@@ -118,6 +137,16 @@ fn parse_arguments(
             }
             _ => return Err(unknown_argument(flag)),
         }
+    }
+    match (snapshot, catalog) {
+        (Some(input), Some(catalog)) => {
+            if config.database.is_some() {
+                return Err("specify only one inventory source".to_owned());
+            }
+            config.portable = Some(PortableConfig { input, catalog });
+        }
+        (None, None) => {}
+        _ => return Err("--snapshot and --catalog must be specified together".to_owned()),
     }
     Ok(())
 }
@@ -247,6 +276,54 @@ mod tests {
     }
 
     #[test]
+    fn portable_snapshot_requires_catalog_and_excludes_network_sources() {
+        let command = parse(&args(&[
+            "--snapshot",
+            "estate.cborseq",
+            "--catalog",
+            "aws.catalog",
+        ]));
+        assert_eq!(
+            command,
+            Ok(Command::Run(WorkerConfig {
+                portable: Some(PortableConfig {
+                    input: PathBuf::from("estate.cborseq"),
+                    catalog: PathBuf::from("aws.catalog"),
+                }),
+                ..WorkerConfig::default()
+            }))
+        );
+        assert_eq!(
+            parse(&args(&["--snapshot", "estate.cborseq"])),
+            Err("--snapshot and --catalog must be specified together".to_owned())
+        );
+        assert_eq!(
+            parse(&args(&[
+                "--database",
+                "postgres://localhost/inventory",
+                "--snapshot",
+                "estate.cborseq",
+                "--catalog",
+                "aws.catalog",
+            ])),
+            Err("specify only one inventory source".to_owned())
+        );
+        for flag in ["--graph-url", "--graph-name"] {
+            assert_eq!(
+                parse(&args(&[
+                    "--snapshot",
+                    "estate.cborseq",
+                    "--catalog",
+                    "aws.catalog",
+                    flag,
+                    "offline-must-not-connect",
+                ])),
+                Err("portable snapshots do not use --graph-url or --graph-name".to_owned())
+            );
+        }
+    }
+
+    #[test]
     fn given_linux_backend_equals_value_when_parsed_then_passed_through() {
         assert_eq!(
             parse(&args(&[
@@ -307,6 +384,8 @@ mod tests {
         for flag in [
             "--database",
             "--database-env",
+            "--snapshot",
+            "--catalog",
             "--graph-url",
             "--graph-name",
             "--linux-backend=",
