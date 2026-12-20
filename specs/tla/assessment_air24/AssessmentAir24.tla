@@ -146,10 +146,12 @@ TypeOK == /\ Scenario \in Scenarios
     /\ previous \in {NoValue, "safe"}
 
 NoPrivateAfterShare == redacted => publicValues \cap PrivateValues = {}
-AssociationPreserved == safeFindings = <<>> \/ linkedEvidence = <<"e1">>
+AssociationPreserved ==
+    (safeFindings = <<>> /\ linkedEvidence = <<>>)
+    \/ (safeFindings = <<"f1">> /\ linkedEvidence = <<"e1">>)
 CoverageNeverInvented == coverage = "partial"
-EmptyAfterFilterPreservesCoverage == Scenario = "adverse" /\ filtered = <<>> /\ phase = "composed"
-    => safeFindings = <<>> /\ linkedEvidence = <<>> /\ coverage = "partial"
+EmptyAfterFilterPreservesCoverage == phase = "composed" /\ (filtered = <<>> \/ requested = <<>>)
+    => selected = requested /\ safeFindings = <<>> /\ linkedEvidence = <<>> /\ coverage = "partial"
 RejectClearsOutput == rejected /\ phase = "ready"
     => selected = <<>> /\ safeFindings = <<>> /\ linkedEvidence = <<>>
 StableSelection == phase = "composed" => selected = requested
