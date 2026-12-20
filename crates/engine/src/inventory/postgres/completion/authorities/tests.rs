@@ -42,7 +42,7 @@ async fn compare(url: &str) -> TestResult {
             "CREATE TEMP TABLE work_queue(
              sweep_id text, scope_key bytea, token bytea, bindings bytea, context bytea,
              state bigint,generation bigint,lease_until bigint,last_complete bigint,
-             authority_key bytea,authority_generation bigint,authority_complete bigint,
+             planned_root_scope_key bytea,authority_key bytea,authority_generation bigint,authority_complete bigint,
              early_start boolean NOT NULL DEFAULT false,
              PRIMARY KEY(sweep_id,scope_key)) ON COMMIT DROP;
              CREATE TEMP TABLE scope_outcomes(sweep_id text,scope_key bytea,outcome text,

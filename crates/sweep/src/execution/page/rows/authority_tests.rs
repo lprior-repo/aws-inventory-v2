@@ -1,12 +1,17 @@
 use super::*;
 #[path = "authority_tests/completion.rs"]
 mod completion;
+#[path = "authority_tests/partition.rs"]
+mod partition;
+#[path = "authority_tests/parents.rs"]
+mod parents;
 use inventory_core::{
     catalog::runtime::ContextProjectionPlan,
-    inventory::DiscoveryFrame,
-    record::{Exclusions, Key},
+    inventory::{DiscoveryFrame, ScopeOutcome},
+    record::{Exclusions, FieldId, Key, Value},
 };
 use inventory_engine::inventory::WorkLease;
+use super::fixture::compiled_branched;
 
 fn portal_observation(
     catalog: &RuntimeCatalog<'_>,
@@ -111,6 +116,65 @@ async fn single(
         Vec::new()
     };
     page(store, lease, observations, Vec::new(), at.saturating_add(1)).await
+}
+
+async fn pair(
+    store: &PgStore,
+    sweep: &str,
+    ordinal: u32,
+    at: i64,
+) -> TestResult<(WorkLease, WorkLease)> {
+    let sweep = SweepId::new(sweep.to_owned())?;
+    crate::test_store::seed_under_root(
+        store,
+        vec![
+            contextual_work(&sweep, ordinal, None)?,
+            contextual_work(
+                &sweep,
+                ordinal.checked_add(1).ok_or("ordinal overflow")?,
+                None,
+            )?,
+        ],
+    )
+    .await?;
+    let first = store
+        .claim(&sweep, at, 10_000)
+        .await?
+        .ok_or("first duplicate context absent")?;
+    let second = store
+        .claim(&sweep, at, 10_000)
+        .await?
+        .ok_or("second duplicate context absent")?;
+    assert_ne!(first.scope().context(), second.scope().context());
+    assert_eq!(first.bindings(), second.bindings());
+    Ok((first, second))
+}
+
+async fn ownership(pool: &PgPool) -> TestResult<(i64, i64)> {
+    let row = sqlx::query("SELECT count(*) AS owners,max(missing_complete)::bigint AS misses FROM resource_scopes WHERE id=$1")
+        .bind(PORTAL)
+        .fetch_one(pool)
+        .await?;
+    let result = (row.try_get("owners")?, row.try_get("misses")?);
+    Ok(result)
+}
+
+async fn owner_miss_counts(pool: &PgPool) -> TestResult<Vec<i64>> {
+    Ok(sqlx::query_scalar::<_, i64>(
+        "SELECT missing_complete FROM resource_scopes WHERE id=$1 ORDER BY scope_key",
+    )
+    .bind(PORTAL)
+    .fetch_all(pool)
+    .await?)
+}
+
+async fn owner_work_scopes(pool: &PgPool) -> TestResult<Vec<Vec<u8>>> {
+    Ok(sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT work_scope_key FROM resource_scopes WHERE id=$1 ORDER BY scope_key",
+    )
+    .bind(PORTAL)
+    .fetch_all(pool)
+    .await?)
 }
 
 async fn first_seen(pool: &PgPool) -> TestResult<i64> {

@@ -56,9 +56,9 @@ pub(super) async fn drain(
     }
     let roster = authorities::stage(tx, sweep).await?;
     if !roster.permits_retirement() {
-        // The staging table lives to commit; a grouped transaction may drain
+        // The staging tables live to commit; a grouped transaction may drain
         // another completed sweep and must be able to stage again.
-        sqlx::query("DROP TABLE inventory_complete_authorities")
+        sqlx::query("DROP TABLE inventory_complete_authorities,inventory_authority_lookup")
             .execute(&mut **tx)
             .await?;
         return Ok(ChangeStats::default());
@@ -67,14 +67,14 @@ pub(super) async fn drain(
     authorities::member_misses(tx, &roster, sweep).await?;
     scope_member_deletion(tx, sweep, account, at).await?;
     if !deletion::stage(tx, sweep, account, &roster).await? {
-        sqlx::query("DROP TABLE inventory_complete_authorities,inventory_retire_keys,inventory_retire_sources")
+        sqlx::query("DROP TABLE inventory_complete_authorities,inventory_authority_lookup,inventory_retire_keys,inventory_retire_sources")
             .execute(&mut **tx).await?;
         return Ok(ChangeStats::default());
     }
     let mut stats = facets::retire(store, tx, at).await?;
     stats.resources_deleted = deletion::remove(store, tx).await?;
     stats.edges_changed = deletion::project(store, tx, pending).await?;
-    sqlx::query("DROP TABLE inventory_complete_authorities,inventory_retire_keys,inventory_retire_sources,inventory_retire_projection")
+    sqlx::query("DROP TABLE inventory_complete_authorities,inventory_authority_lookup,inventory_retire_keys,inventory_retire_sources,inventory_retire_projection")
         .execute(&mut **tx).await?;
     Ok(stats)
 }
