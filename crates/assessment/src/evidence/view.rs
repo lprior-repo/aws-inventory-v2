@@ -6,6 +6,7 @@ use inventory_core::inventory::{ResourceKey, ScopeKey, ScopeOutcome};
 use super::fact::{
     Eligibility, Finding, MAX_EVIDENCE_SOURCE_BYTES, ReasonCode, ResourceScope, SnapshotEnvelope,
 };
+use crate::finance::annualized_cost::{FxRate, ObservationWindow};
 use crate::finance::attribution_coverage::AttributionCoverage;
 use crate::report::finance::{FinanceAttributionReport, FinanceAttributionReportError};
 
@@ -510,6 +511,19 @@ impl<'a> ViewBuilder<'a> {
     ) -> Result<(), ViewError> {
         self.finance_attribution = None;
         self.finance_attribution = Some(FinanceAttributionReport::from_coverage(coverage)?);
+        Ok(())
+    }
+
+    pub fn publish_finance_attribution_with_annualization(
+        &mut self,
+        coverage: &AttributionCoverage<'_, '_, 'a>,
+        window: ObservationWindow<'a>,
+        fx: FxRate<'_>,
+    ) -> Result<(), ViewError> {
+        self.finance_attribution = None;
+        self.finance_attribution = Some(
+            FinanceAttributionReport::from_coverage_with_annualization(coverage, window, fx)?,
+        );
         Ok(())
     }
 

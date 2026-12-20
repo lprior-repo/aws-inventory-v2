@@ -1,8 +1,15 @@
+use crate::finance::annualized_cost::{
+    Annualization, AnnualizationUnavailable, FxRate, ObservationWindow,
+};
 use crate::finance::attribution_coverage::{
     AttributionCoverage, AttributionCoverageEvidence, AttributionCoverageState,
     AttributionCoverageTotals, BillKeyCoverage,
 };
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification, BillSourceEvidence};
+use crate::finance::cost_trend::{
+    CoverageEvidence, CoverageStatus, SourceCoverage, TrendScope, aggregate_trend,
+};
+use crate::finance::cur_line::BillingPeriod;
 use crate::maps::graph::SnapshotCoverage;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
@@ -16,6 +23,7 @@ pub struct FinanceAttributionReport<'key> {
     pub(crate) source: FinanceAttributionSource,
     pub(crate) graph_coverage: Option<SnapshotCoverage>,
     pub(crate) complete_attribution: Option<bool>,
+    annualization: Option<Annualization<'key>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +77,7 @@ enum FinanceAttributionReportErrorKind {
     Allocation,
     Arithmetic,
     InconsistentSourceEvidence,
+    ObservedTrend,
 }
 
 impl Display for FinanceAttributionReportError {
@@ -82,6 +91,9 @@ impl Display for FinanceAttributionReportError {
             }
             FinanceAttributionReportErrorKind::InconsistentSourceEvidence => {
                 formatter.write_str("finance attribution source evidence is inconsistent")
+            }
+            FinanceAttributionReportErrorKind::ObservedTrend => {
+                formatter.write_str("unable to aggregate observed finance cost trend")
             }
         }
     }
@@ -114,7 +126,18 @@ impl<'key> FinanceAttributionReport<'key> {
             source,
             graph_coverage: coverage.graph_coverage(),
             complete_attribution: coverage.is_complete_attribution(),
+            annualization: None,
         })
+    }
+
+    pub fn from_coverage_with_annualization<'source, 'rows, 'line>(
+        coverage: &AttributionCoverage<'source, 'rows, 'line>,
+        window: ObservationWindow<'line>,
+        fx: FxRate<'_>,
+    ) -> Result<FinanceAttributionReport<'line>, FinanceAttributionReportError> {
+        let mut report = Self::from_coverage(coverage)?;
+        report.annualization = Some(annualize_observed_coverage(coverage, window, fx)?);
+        Ok(report)
     }
 
     pub const fn state(&self) -> AttributionCoverageState {
@@ -149,9 +172,100 @@ impl<'key> FinanceAttributionReport<'key> {
         self.complete_attribution
     }
 
+    pub fn annualization(&self) -> Option<&Annualization<'key>> {
+        self.annualization.as_ref()
+    }
+
     pub(crate) fn source(&self) -> &FinanceAttributionSource {
         &self.source
     }
+}
+
+fn annualize_observed_coverage<'source, 'rows, 'line>(
+    coverage: &AttributionCoverage<'source, 'rows, 'line>,
+    window: ObservationWindow<'line>,
+    fx: FxRate<'_>,
+) -> Result<Annualization<'line>, FinanceAttributionReportError> {
+    let Some(months) = window.months() else {
+        return Ok(Annualization::Unavailable(
+            AnnualizationUnavailable::InvalidWindow,
+        ));
+    };
+    let Some(bill) = coverage.source_bill() else {
+        return Ok(Annualization::Unavailable(
+            AnnualizationUnavailable::EmptyTrend,
+        ));
+    };
+    let periods = observed_periods(window, months)?;
+    let mut evidence = Vec::new();
+    evidence
+        .try_reserve_exact(coverage.key_totals().len())
+        .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+    for total in coverage.key_totals() {
+        let key = total.key();
+        let period = key.period();
+        if !periods.iter().any(|requested| {
+            requested.year() == period.year() && requested.month() == period.month()
+        }) {
+            continue;
+        }
+        let counts = total.evidence();
+        let scope = TrendScope::new(
+            key.payer_account(),
+            key.usage_account(),
+            key.region(),
+            key.service(),
+            key.usage(),
+            key.resource_id(),
+            key.currency(),
+        );
+        let status = if counts.observed_lines() > 0 && counts.unresolved_lines() == 0 {
+            CoverageStatus::Complete
+        } else {
+            CoverageStatus::Partial
+        };
+        evidence.push(CoverageEvidence::new(scope, period, status));
+    }
+    let trend = aggregate_trend(bill, &periods, &SourceCoverage::new(&evidence))
+        .map_err(|_| report_error(FinanceAttributionReportErrorKind::ObservedTrend))?;
+    Ok(trend.annualize(&window, &fx))
+}
+
+fn observed_periods<'a>(
+    window: ObservationWindow<'a>,
+    months: u8,
+) -> Result<Vec<BillingPeriod<'a>>, FinanceAttributionReportError> {
+    let mut periods = Vec::new();
+    periods
+        .try_reserve_exact(usize::from(months))
+        .map_err(|_| report_error(FinanceAttributionReportErrorKind::Allocation))?;
+    for offset in 0..months {
+        let month_index = u32::from(window.start().year())
+            .checked_mul(12)
+            .and_then(|value| {
+                let start_month = window.start().month();
+                start_month
+                    .checked_sub(1)
+                    .and_then(|month| value.checked_add(u32::from(month)))
+            })
+            .and_then(|value| value.checked_add(u32::from(offset)))
+            .ok_or_else(|| report_error(FinanceAttributionReportErrorKind::ObservedTrend))?;
+        let year = month_index
+            .checked_div(12)
+            .and_then(|year| u16::try_from(year).ok())
+            .ok_or_else(|| report_error(FinanceAttributionReportErrorKind::ObservedTrend))?;
+        let month = month_index
+            .checked_rem(12)
+            .and_then(|remainder| remainder.checked_add(1))
+            .and_then(|month| u8::try_from(month).ok())
+            .ok_or_else(|| report_error(FinanceAttributionReportErrorKind::ObservedTrend))?;
+        periods.push(BillingPeriod {
+            raw: "",
+            year,
+            month,
+        });
+    }
+    Ok(periods)
 }
 
 impl<'a> FinanceAttributionKey<'a> {
