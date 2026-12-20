@@ -37,7 +37,10 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     let catalog = RuntimeCatalog::from_bytes(include_bytes!("../../../catalog/aws-api.catalog"))?;
     let kind = Kind::parse(KIND)?;
     if kind.as_str() != Subject::Subnets.catalog_kind() {
-        return Err(std::io::Error::other("catalog subnet kind differs from production native kind").into());
+        return Err(std::io::Error::other(
+            "catalog subnet kind differs from production native kind",
+        )
+        .into());
     }
     let schema = Arc::new(inventory_core::inventory::KindSchema::new(
         kind.clone(),
@@ -49,7 +52,9 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     )?);
     let field = FieldId::new(STATE_FIELD_ID)?;
     if catalog.catalog().field_name(field)? != "State" {
-        return Err(std::io::Error::other("catalog field ID does not identify subnet State").into());
+        return Err(
+            std::io::Error::other("catalog field ID does not identify subnet State").into(),
+        );
     }
     let path = vec![field];
     if !schema
@@ -207,14 +212,23 @@ fn expected(question: Question) -> (Vec<&'static str>, Vec<EvalRow>) {
 }
 
 fn assert_observed_null_and_missing_state_are_distinct(rows: &[EvalRow]) -> TestResult {
-    let null_group = rows.iter().find(|row| row.0.get(2) == Some(&Scalar::Null))
+    let null_group = rows
+        .iter()
+        .find(|row| row.0.get(2) == Some(&Scalar::Null))
         .ok_or_else(|| std::io::Error::other("expected observed absent-state NULL group"))?;
     if null_group.0.first() != Some(&text(ACCOUNT_B))
         || null_group.0.get(1) != Some(&text(WEST))
         || null_group.0.get(3) != Some(&integer(1))
-        || rows.iter().filter(|row| row.0.get(2) == Some(&Scalar::Null)).count() != 1
+        || rows
+            .iter()
+            .filter(|row| row.0.get(2) == Some(&Scalar::Null))
+            .count()
+            != 1
     {
-        return Err(std::io::Error::other("observed NULL group must contain only the complete subnet").into());
+        return Err(std::io::Error::other(
+            "observed NULL group must contain only the complete subnet",
+        )
+        .into());
     }
     Ok(())
 }
@@ -438,29 +452,66 @@ async fn region_scope_exclusion_rejects_then_recovers_without_cross_region_match
     let expected_states = expected(Question::ByState).1;
     assert_observed_null_and_missing_state_are_distinct(&expected_states)?;
     let observed_states = run_consumer(
-        &library, Question::ByState, &baseline.0, &baseline.1, None, None,
-    ).await?;
+        &library,
+        Question::ByState,
+        &baseline.0,
+        &baseline.1,
+        None,
+        None,
+    )
+    .await?;
     assert_rows(observed_states, Question::ByState, expected_states)?;
     let missing_rows = expected(Question::MissingDetails).1;
     if missing_rows.len() != 2
-        || !missing_rows.iter().any(|row| row.0.get(2) == Some(&text("subnet-b1")))
+        || !missing_rows
+            .iter()
+            .any(|row| row.0.get(2) == Some(&text("subnet-b1")))
     {
-        return Err(std::io::Error::other("expected missing detail evidence for uncaptured subnet").into());
+        return Err(std::io::Error::other(
+            "expected missing detail evidence for uncaptured subnet",
+        )
+        .into());
     }
     assert_rows(
-        run_consumer(&library, Question::MissingDetails, &baseline.0, &baseline.1, None, None).await?,
+        run_consumer(
+            &library,
+            Question::MissingDetails,
+            &baseline.0,
+            &baseline.1,
+            None,
+            None,
+        )
+        .await?,
         Question::MissingDetails,
         missing_rows,
     )?;
 
-    let adverse = fixture.without_coverage_at(ACCOUNT_A, EAST)?
-        .project(Subject::Subnets)?.into_parts();
+    let adverse = fixture
+        .without_coverage_at(ACCOUNT_A, EAST)?
+        .project(Subject::Subnets)?
+        .into_parts();
     for question in Question::ALL {
         expect_coverage_incomplete(
-            run_consumer(&library, question, &adverse.0, &adverse.1, Some(ACCOUNT_A), Some(EAST)).await,
+            run_consumer(
+                &library,
+                question,
+                &adverse.0,
+                &adverse.1,
+                Some(ACCOUNT_A),
+                Some(EAST),
+            )
+            .await,
         )?;
         expect_coverage_incomplete(
-            run_consumer(&library, question, &adverse.0, &adverse.1, Some(ACCOUNT_A), None).await,
+            run_consumer(
+                &library,
+                question,
+                &adverse.0,
+                &adverse.1,
+                Some(ACCOUNT_A),
+                None,
+            )
+            .await,
         )?;
         expect_coverage_incomplete(
             run_consumer(&library, question, &adverse.0, &adverse.1, None, Some(EAST)).await,
@@ -470,12 +521,28 @@ async fn region_scope_exclusion_rejects_then_recovers_without_cross_region_match
         )?;
     }
     assert_rows(
-        run_consumer(&library, Question::CountByRegion, &adverse.0, &adverse.1, Some(ACCOUNT_B), Some(WEST)).await?,
+        run_consumer(
+            &library,
+            Question::CountByRegion,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_B),
+            Some(WEST),
+        )
+        .await?,
         Question::CountByRegion,
         vec![row(vec![text(WEST), integer(2)])],
     )?;
     assert_rows(
-        run_consumer(&library, Question::Identifiers, &adverse.0, &adverse.1, Some(ACCOUNT_B), Some(WEST)).await?,
+        run_consumer(
+            &library,
+            Question::Identifiers,
+            &adverse.0,
+            &adverse.1,
+            Some(ACCOUNT_B),
+            Some(WEST),
+        )
+        .await?,
         Question::Identifiers,
         vec![
             row(vec![text(ACCOUNT_B), text(WEST), text("subnet-b1")]),
@@ -608,32 +675,72 @@ proptest! {
 
     #[test]
     fn seeded_reorder_and_identity_repeat_preserve_every_answer(seed in 0u64..=u64::MAX) {
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         runtime.block_on(async {
-            let schema = snapshot_schema().map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let schema = snapshot_schema()
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let fixture = fixture().map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let variant = fixture.permuted(seed, true).map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let baseline = fixture.project(Subject::Subnets).map_err(|error| TestCaseError::fail(error.to_string()))?.into_parts();
-            let permuted = variant.project(Subject::Subnets).map_err(|error| TestCaseError::fail(error.to_string()))?.into_parts();
-            let pack = ailib05::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let library = InventoryLibrary::new(&schema).map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let variant = fixture
+                .permuted(seed, true)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let baseline = fixture
+                .project(Subject::Subnets)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?
+                .into_parts();
+            let permuted = variant
+                .project(Subject::Subnets)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?
+                .into_parts();
+            let pack = ailib05::new(&schema)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let library = InventoryLibrary::new(&schema)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
             for question in Question::ALL {
                 let rows = expected(question).1;
-                let direct = run_pack(&pack, question, &permuted.0, &permuted.1, None, None).await
+                let direct = run_pack(
+                    &pack,
+                    question,
+                    &permuted.0,
+                    &permuted.1,
+                    None,
+                    None,
+                )
+                .await
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                let consumed = run_consumer(
+                    &library,
+                    question,
+                    &permuted.0,
+                    &permuted.1,
+                    None,
+                    None,
+                )
+                .await
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                assert_rows(direct, question, rows.clone())
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                let consumed = run_consumer(&library, question, &permuted.0, &permuted.1, None, None).await
+                assert_rows(consumed, question, rows)
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                assert_rows(direct, question, rows.clone()).map_err(|error| TestCaseError::fail(error.to_string()))?;
-                assert_rows(consumed, question, rows).map_err(|error| TestCaseError::fail(error.to_string()))?;
             }
             for question in Question::ALL {
                 let rows = expected(question).1;
-                let baseline_rows = run_pack(&pack, question, &baseline.0, &baseline.1, None, None).await
+                let baseline_rows = run_pack(
+                    &pack,
+                    question,
+                    &baseline.0,
+                    &baseline.1,
+                    None,
+                    None,
+                )
+                .await
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                assert_rows(baseline_rows, question, rows)
                     .map_err(|error| TestCaseError::fail(error.to_string()))?;
-                assert_rows(baseline_rows, question, rows).map_err(|error| TestCaseError::fail(error.to_string()))?;
             }
-                    Ok::<(), TestCaseError>(())
+            Ok::<(), TestCaseError>(())
         })?;
     }
 }

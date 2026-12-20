@@ -1,4 +1,8 @@
 use super::decision;
+pub use super::decision_core::{CapturedDetail, DetailMissingReason};
+use super::decision_core::{
+    InventoryRow, StateProjection, project_inventory_row, project_text_state, published_row,
+};
 use crate::query::q03::{
     self, ColumnSchema, QueryProvenance, RelationSchema, Scalar, ScalarType, SnapshotSchema,
     SnapshotTable, SnapshotTables,
@@ -260,20 +264,6 @@ pub enum CapturedCoverage {
     Unknown(CoverageFailure),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DetailMissingReason {
-    NotCaptured,
-    Truncated,
-    DecodeFailed,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CapturedDetail {
-    Complete,
-    Missing(DetailMissingReason),
-    Unsupported,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CapturedScope {
     account: AccountId,
@@ -529,11 +519,12 @@ fn canonical_resources(
         let same_payload = prior.is_some_and(|value| {
             value.record == resource.record && value.detail == resource.detail
         });
-        if !decision::identity_repeat_is_consistent(same_identity, same_payload) {
-            return Err(ProjectionError::ConflictingIdentity);
-        }
-        if !same_identity {
-            unique.push(resource);
+        match decision::classify_identity_repeat(same_identity, same_payload) {
+            decision::IdentityRepeat::New => unique.push(resource),
+            decision::IdentityRepeat::Duplicate => {}
+            decision::IdentityRepeat::Conflict => {
+                return Err(ProjectionError::ConflictingIdentity);
+            }
         }
     }
     Ok(unique)
@@ -590,7 +581,7 @@ fn project_rows(
     for resource in resources.iter().copied() {
         let key = &resource.key;
         let subject_match = decision::subject_kind_matches(subject, &key.kind);
-        find_scope_index(&capture.scopes, key).ok_or(ProjectionError::MissingScope)?;
+        decision::require_scope_index(find_scope_index(&capture.scopes, key))?;
         let scope_complete =
             completeness.is_complete_for(key.account.as_str(), key.region.as_str());
         let detail_supported = matches!(
@@ -604,8 +595,13 @@ fn project_rows(
             identity_consistent,
             detail_supported,
         );
-        if safe {
-            rows.push(project_row(resource, state_field)?);
+        let row = if safe {
+            Some(project_row(resource, state_field)?)
+        } else {
+            None
+        };
+        if let Some(row) = published_row(safe, row) {
+            rows.push(scalar_row(row)?);
         }
     }
     Ok(rows)
@@ -643,6 +639,14 @@ pub enum ProjectionError {
     Schema(#[from] q03::SchemaError),
     #[error("captured record field identifier is malformed")]
     Record(#[from] RecordError),
+}
+
+impl From<decision::ScopeLookupError> for ProjectionError {
+    fn from(error: decision::ScopeLookupError) -> Self {
+        match error {
+            decision::ScopeLookupError::MissingScope => Self::MissingScope,
+        }
+    }
 }
 
 fn validate_capture_bounds(
@@ -937,9 +941,7 @@ fn validate_resources(
     resources: &[CapturedResource],
 ) -> Result<(), ProjectionError> {
     for resource in resources {
-        if find_scope_index(scopes, &resource.key).is_none() {
-            return Err(ProjectionError::MissingScope);
-        }
+        decision::require_scope_index(find_scope_index(scopes, &resource.key))?;
         if !schemas
             .iter()
             .any(|schema| schema.kind() == &resource.key.kind)
@@ -999,58 +1001,58 @@ fn find_scope_index(scopes: &[CapturedScope], key: &ResourceKey) -> Option<usize
         .ok()
 }
 
-fn project_row(
-    resource: &CapturedResource,
+fn project_row<'a>(
+    resource: &'a CapturedResource,
     state_field: &SubjectFieldPath,
-) -> Result<Vec<Scalar>, ProjectionError> {
+) -> Result<InventoryRow<'a>, ProjectionError> {
     let key = &resource.key;
     let state = read_state(resource.record.root(), state_field, resource.detail)?;
-    let (details_complete, detail_missing_reason) = match resource.detail {
-        CapturedDetail::Complete => (true, Scalar::Null),
-        CapturedDetail::Missing(reason) => (false, Scalar::Text(detail_reason(reason).into())),
-        CapturedDetail::Unsupported => (false, Scalar::Text("unsupported".into())),
-    };
+    Ok(project_inventory_row(
+        key.account.as_str(),
+        key.region.as_str(),
+        key.kind.as_str(),
+        key.id.as_str(),
+        state,
+        resource.detail,
+    ))
+}
+
+fn scalar_row(projected: InventoryRow<'_>) -> Result<Vec<Scalar>, ProjectionError> {
     let mut row = Vec::new();
     row.try_reserve(8)
         .map_err(|_| ProjectionError::Allocation)?;
-    row.push(Scalar::Text(key.account.as_str().into()));
-    row.push(Scalar::Text(key.region.as_str().into()));
-    row.push(Scalar::Text(key.kind.as_str().into()));
-    row.push(Scalar::Text(key.id.as_str().into()));
-    row.push(state.value.unwrap_or(Scalar::Null));
-    row.push(Scalar::Boolean(state.observed));
-    row.push(Scalar::Boolean(details_complete));
-    row.push(detail_missing_reason);
+    row.push(Scalar::Text(projected.account_id.into()));
+    row.push(Scalar::Text(projected.region.into()));
+    row.push(Scalar::Text(projected.kind.into()));
+    row.push(Scalar::Text(projected.resource_id.into()));
+    row.push(match projected.state {
+        Some(value) => Scalar::Text(value.into()),
+        None => Scalar::Null,
+    });
+    row.push(Scalar::Boolean(projected.state_observed));
+    row.push(Scalar::Boolean(projected.details_complete));
+    row.push(match projected.detail_missing_reason {
+        Some(reason) => Scalar::Text(reason.into()),
+        None => Scalar::Null,
+    });
     Ok(row)
 }
 
-#[derive(Debug)]
-struct ProjectedState {
-    value: Option<Scalar>,
-    observed: bool,
-}
-
-fn read_state(
-    root: MapRef<'_>,
+fn read_state<'a>(
+    root: MapRef<'a>,
     field: &SubjectFieldPath,
     detail: CapturedDetail,
-) -> Result<ProjectedState, ProjectionError> {
+) -> Result<StateProjection<'a>, ProjectionError> {
     let complete = matches!(detail, CapturedDetail::Complete);
-    let (result, observed) = match &field.extractor {
+    let (result, observed): (Option<&'a str>, bool) = match &field.extractor {
         StateExtractor::Text => {
             let value = read_text_path(root, &field.path)?;
-            let absent_groupable = complete
-                && !matches!(
-                    field.subject,
-                    Subject::Backups
-                        | Subject::Certificates
-                        | Subject::Endpoints
-                        | Subject::LogGroups
-                );
-            (
-                value.map(|text| Scalar::Text(text.into())),
-                value.is_some() || absent_groupable,
-            )
+            let absent_groupable = !matches!(
+                field.subject,
+                Subject::Backups | Subject::Certificates | Subject::Endpoints | Subject::LogGroups
+            );
+            let projected = project_text_state(value, complete, absent_groupable);
+            (projected.value, projected.observed)
         }
         StateExtractor::StringLabel {
             path,
@@ -1061,12 +1063,8 @@ fn read_state(
         } => {
             let value = read_text_path(root, path)?;
             let mapped = match value {
-                Some(text) if text.eq_ignore_ascii_case(true_value) => {
-                    Some(Scalar::Text((*true_label).into()))
-                }
-                Some(text) if text.eq_ignore_ascii_case(false_value) => {
-                    Some(Scalar::Text((*false_label).into()))
-                }
+                Some(text) if text.eq_ignore_ascii_case(true_value) => Some(*true_label),
+                Some(text) if text.eq_ignore_ascii_case(false_value) => Some(*false_label),
                 Some(_) | None => None,
             };
             let observed = mapped.as_ref().is_some() || (value.is_none() && complete);
@@ -1083,7 +1081,7 @@ fn read_state(
             let value = read_named_text_path(root, parent_map_path, field_name)?;
             let mapped = map_string_label(value, true_value, true_label, false_value, false_label);
             let observed = mapped.is_some() || (value.is_none() && complete);
-            (mapped.map(|text| Scalar::Text(text.into())), observed)
+            (mapped, observed)
         }
         StateExtractor::EipAssociation {
             association_id,
@@ -1096,15 +1094,15 @@ fn read_state(
                 || read_text_path(root, network_interface_id)?
                     .is_some_and(|value| !value.is_empty());
             if associated {
-                (Some(Scalar::Text("associated".into())), true)
+                (Some("associated"), true)
             } else if complete {
-                (Some(Scalar::Text("unassociated".into())), true)
+                (Some("unassociated"), true)
             } else {
                 (None, false)
             }
         }
     };
-    Ok(ProjectedState {
+    Ok(StateProjection {
         value: result,
         observed,
     })
@@ -1192,14 +1190,6 @@ fn read_text_path<'a>(
         Some(ValueRef::Text(_)) => Err(ProjectionError::Limit),
         Some(ValueRef::Null) | None => Ok(None),
         Some(_) => Err(ProjectionError::RecordFieldType),
-    }
-}
-
-fn detail_reason(reason: DetailMissingReason) -> &'static str {
-    match reason {
-        DetailMissingReason::NotCaptured => "not_captured",
-        DetailMissingReason::Truncated => "truncated",
-        DetailMissingReason::DecodeFailed => "decode_failed",
     }
 }
 
