@@ -44,8 +44,33 @@ kernel_types! {
     }
 }
 
+#[cfg(not(inventory_verus))]
 pub const RETIREMENT_THRESHOLD: i64 = 2;
 
+#[cfg(inventory_verus)]
+verus! {
+    pub const RETIREMENT_THRESHOLD: i64 = 2;
+
+    pub open spec fn miss_count_spec(state: MissState) -> int {
+        match state {
+            MissState::Clear => 0,
+            MissState::First => 1,
+            MissState::Retired => RETIREMENT_THRESHOLD as int,
+        }
+    }
+
+    pub fn miss_count(state: MissState) -> (count: i64)
+        ensures count as int == miss_count_spec(state)
+    {
+        match state {
+            MissState::Clear => 0,
+            MissState::First => 1,
+            MissState::Retired => RETIREMENT_THRESHOLD,
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
 pub const fn miss_count(state: MissState) -> i64 {
     match state {
         MissState::Clear => 0,
@@ -86,6 +111,10 @@ verus! {
             None => state,
             Some((relation, observation)) => next_state_spec(state, relation, observation),
         }
+    }
+
+    pub open spec fn transition_monotone_spec(previous: MissState, next: MissState) -> bool {
+        miss_count_spec(next) >= miss_count_spec(previous)
     }
 }
 

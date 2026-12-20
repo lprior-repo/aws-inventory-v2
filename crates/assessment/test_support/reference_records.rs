@@ -6,8 +6,18 @@ use inventory_assessment::snapshot::s05::{
     ReferenceGrantKey, ReferenceGrants,
 };
 use inventory_assessment::snapshot::s06::{
-    self, AuthoritySnapshot, MAX_SCOPE_MEMBERS, RecordOutcome,
+    self, AuthoritySnapshot, MAX_SCOPE_MEMBERS, MAX_SCOPE_SWEEPS, RecordOutcome,
 };
+
+/// Baseline sweep id that miss-tracker tests can never claim, so a seeded
+/// decode-survivable authority row never collides with a caller's sweep.
+pub(crate) const BASELINE_SWEEP_ID: &str = "baseline-seed";
+
+pub(crate) fn baseline_sweep_id() -> &'static str {
+    BASELINE_SWEEP_ID
+}
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::EdgeSource;
 use inventory_core::inventory::Observation;
@@ -76,6 +86,79 @@ pub(crate) fn complete_authority(
     }
     let count = u32::try_from(entry_count).map_err(|_| CodecError::Bound)?;
     Ok(census::complete(count, 7))
+}
+
+pub(crate) fn authority_with_blank_baseline(
+    entries: &[EndpointEvidence<'_>],
+) -> Result<AuthoritySnapshot<'static>, CodecError> {
+    let mut authority = authority_for(entries)?;
+    let scope = authority.scopes.first_mut().ok_or(CodecError::Resolution)?;
+    scope.sweeps.clear();
+    scope.sweeps.push(census_baseline_sweep(None, 1));
+    Ok(authority)
+}
+
+fn census_baseline_sweep(generation: Option<u64>, sequence: u64) -> s06::SweepOutcome<'static> {
+    let generation = generation.unwrap_or(7);
+    s06::SweepOutcome {
+        sweep_id: BASELINE_SWEEP_ID,
+        sequence,
+        outcome: s06::RecordOutcome::Complete,
+        authority_complete: true,
+        selected_prefixes: vec!["arn:aws:"],
+        generation,
+        authority_generation: generation,
+    }
+}
+
+/// Guarantee the authority survives persisted decode: every scope's
+/// highest-sequence sweep must be Complete and authority_complete. The
+/// baseline row always carries the strictly-highest sequence, so a claim row
+/// that fails the bar stays below it — never dropped or upgraded — and
+/// observe_miss_tracker rejects it on its own gates.
+pub(crate) fn ensure_decode_survivable(authority: &mut AuthoritySnapshot<'_>) -> TestResult<()> {
+    for scope in &mut authority.scopes {
+        let highest_other = scope
+            .sweeps
+            .iter()
+            .filter(|sweep| sweep.sweep_id != BASELINE_SWEEP_ID)
+            .map(|sweep| sweep.sequence)
+            .max()
+            .unwrap_or(0);
+        let baseline = scope
+            .sweeps
+            .iter_mut()
+            .find(|sweep| sweep.sweep_id == BASELINE_SWEEP_ID);
+        if let Some(baseline) = baseline {
+            if baseline.sequence <= highest_other {
+                baseline.sequence = highest_other
+                    .checked_add(1)
+                    .ok_or("authority sweep sequence overflow")?;
+            }
+            continue;
+        }
+        let generation = scope
+            .sweeps
+            .iter()
+            .map(|sweep| sweep.generation)
+            .find(|generation| *generation != 0)
+            .unwrap_or(7);
+        let next_sequence = scope
+            .sweeps
+            .iter()
+            .map(|sweep| sweep.sequence)
+            .max()
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or("authority sweep sequence overflow")?;
+        if scope.sweeps.len() >= MAX_SCOPE_SWEEPS {
+            return Err("authority sweep capacity exhausted".into());
+        }
+        scope
+            .sweeps
+            .push(census_baseline_sweep(Some(generation), next_sequence));
+    }
+    Ok(())
 }
 
 pub(crate) fn authority_for(

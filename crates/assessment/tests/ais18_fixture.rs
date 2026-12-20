@@ -211,6 +211,258 @@ pub(crate) fn committed_snapshot_with_completion(
 ) -> TestResult<Vec<u8>> {
     committed_snapshot_with_sweep(entries, digest, edges, outcome, complete)
 }
+const LAMBDA_LIST_FUNCTIONS_SCOPE: &[u8] =
+    b"\0\0\0\x0c123456789012\0\0\0\x09us-east-1\0\0\0\x06lambda\0\0\0\x0dListFunctions\0";
+
+pub(crate) fn committed_miss_tracker_snapshot(
+    entries: &[EndpointEvidence<'_>],
+    digest: &[u8; 32],
+    sweep_id: &'static str,
+    sequence: u64,
+    list_functions_outcome: ScopeOutcome,
+) -> TestResult<Vec<u8>> {
+    committed_miss_tracker_snapshot_with_generation(
+        entries,
+        digest,
+        sweep_id,
+        sequence,
+        list_functions_outcome,
+        7,
+    )
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct MissTrackerClaim {
+    pub(crate) sweep_id: &'static str,
+    pub(crate) sequence: u64,
+    pub(crate) list_functions_outcome: ScopeOutcome,
+    pub(crate) generation: u64,
+    pub(crate) authority_outcome: RecordOutcome,
+    pub(crate) authority_complete: bool,
+    pub(crate) authority_generation: u64,
+}
+
+pub(crate) fn miss_tracker_authority(
+    entries: &[EndpointEvidence<'_>],
+    claim: &MissTrackerClaim,
+) -> TestResult<AuthoritySnapshot<'static>> {
+    use inventory_assessment::snapshot::s06::{MAX_SCOPE_SWEEPS, SweepOutcome};
+    let MissTrackerClaim {
+        sweep_id,
+        sequence,
+        list_functions_outcome,
+        generation,
+        authority_outcome,
+        authority_complete,
+        authority_generation,
+    } = *claim;
+
+    // Persisted decode (verify_coverage) rejects a scope whose highest-sequence
+    // authority sweep is not Complete and authority_complete, so a partial or
+    // non-authority-complete claim is represented genuinely: the caller's row
+    // is persisted below a Complete baseline row, and observe_miss_tracker must
+    // reject the caller's row on its own gates rather than the decoder.
+    let mut authority = reference_records::authority_with_blank_baseline(entries)?;
+    let scope = authority
+        .scopes
+        .first_mut()
+        .ok_or("missing authority scope")?;
+    scope.key = LAMBDA_LIST_FUNCTIONS_SCOPE;
+    let recorded = list_functions_outcome == ScopeOutcome::Complete
+        && authority_outcome == RecordOutcome::Complete
+        && authority_complete
+        && generation != 0
+        && generation == authority_generation;
+    // A genuine complete claim must itself be the scope's highest-sequence
+    // row (the persisted-decode invariant): its baseline is dropped so the
+    // claim stays maximal. Any other claim is one the decoder would refuse as
+    // a scope maximum, so it is persisted below the baseline row and
+    // observe_miss_tracker must reject it on its own gates.
+    if recorded {
+        scope
+            .sweeps
+            .retain(|sweep| sweep.sweep_id != reference_records::BASELINE_SWEEP_ID);
+        if sequence == 0 {
+            return Err("claimed sweep sequence must be positive".into());
+        }
+    } else if sequence <= 1 {
+        return Err("non-complete claims persist above the baseline sequence".into());
+    }
+    if !scope.sweeps.iter().any(|sweep| sweep.sweep_id == sweep_id)
+        && scope.sweeps.len() < MAX_SCOPE_SWEEPS
+    {
+        scope.sweeps.push(SweepOutcome {
+            sweep_id,
+            sequence,
+            outcome: authority_outcome,
+            authority_complete,
+            selected_prefixes: vec!["arn:aws:"],
+            generation,
+            authority_generation,
+        });
+    }
+    // A recorded claim is itself Complete and maximal, so no baseline is
+    // needed; adding one would strand members observed under the claim.
+    if !recorded {
+        reference_records::ensure_decode_survivable(&mut authority)?;
+    }
+    let baseline_sweep = reference_records::baseline_sweep_id();
+    // Only scope0 received the claimed sweep; members of independent scopes
+    // keep their own sweep evidence so multi-account censuses stay valid.
+    for member in authority
+        .retirement_members
+        .iter_mut()
+        .filter(|member| member.scope == 0)
+    {
+        if recorded {
+            member.evidence.observed_sweep = sweep_id;
+            member.evidence.completed_sweeps.clear();
+            member.evidence.missing_complete = 0;
+        } else {
+            // The member was last observed under a sweep no longer in the
+            // authority and missed the current baseline completion: encode
+            // that as a genuine two-miss absence so persisted decode accepts
+            // the census and membership resolves through enumeration.
+            member.evidence.observed_sweep = baseline_sweep;
+            member.evidence.completed_sweeps.clear();
+            member.evidence.missing_complete = 2;
+        }
+    }
+    Ok(authority)
+}
+
+pub(crate) fn committed_miss_tracker_snapshot_with_authority(
+    entries: &[EndpointEvidence<'_>],
+    digest: &[u8; 32],
+    claim: &MissTrackerClaim,
+) -> TestResult<Vec<u8>> {
+    let authority = miss_tracker_authority(entries, claim)?;
+    let MissTrackerClaim {
+        sweep_id,
+        list_functions_outcome,
+        ..
+    } = *claim;
+    let edges = ReferenceSection::new(Vec::new())?;
+    let edge_bytes = edges.encode_to_vec()?;
+    let edge_count = u32::try_from(edges.entries().len())?;
+    let (source_directory, source_file) = reference_records::committed_file(
+        entries,
+        RecordOutcome::Complete,
+        None,
+        Some((edge_count, &edge_bytes)),
+        Some(&authority),
+    )?;
+    let records = source_directory
+        .verify(SectionKind::Records, &source_file)?
+        .bytes
+        .to_vec();
+    let authority = source_directory
+        .verify(SectionKind::Authority, &source_file)?
+        .bytes
+        .to_vec();
+    let mut identity = Vec::new();
+    minicbor::Encoder::new(&mut identity)
+        .array(3)?
+        .u8(1)?
+        .u8(0)?
+        .bytes(digest)?;
+    let completion = list_functions_outcome == ScopeOutcome::Complete;
+    let sweep = sweep_bytes_for_miss_tracker(sweep_id, list_functions_outcome, completion)?;
+    let authority_count = source_directory
+        .verify(SectionKind::Authority, &source_file)?
+        .frame
+        .count;
+    let record_count = u32::try_from(entries.len())?;
+    let payloads = vec![
+        identity,
+        sweep,
+        empty_record_list()?,
+        empty_record_list()?,
+        edge_bytes,
+        authority,
+        records,
+    ];
+    let counts = [
+        1,
+        u32::try_from(LAMBDA_FUNCTION_OPERATIONS.len())?,
+        0,
+        0,
+        edge_count,
+        authority_count,
+        record_count,
+    ];
+    seal_snapshot(&payloads, &counts)
+}
+
+pub(crate) fn committed_miss_tracker_snapshot_with_generation(
+    entries: &[EndpointEvidence<'_>],
+    digest: &[u8; 32],
+    sweep_id: &'static str,
+    sequence: u64,
+    list_functions_outcome: ScopeOutcome,
+    generation: u64,
+) -> TestResult<Vec<u8>> {
+    committed_miss_tracker_snapshot_with_authority(
+        entries,
+        digest,
+        &MissTrackerClaim {
+            sweep_id,
+            sequence,
+            list_functions_outcome,
+            generation,
+            authority_outcome: if list_functions_outcome == ScopeOutcome::Complete {
+                RecordOutcome::Complete
+            } else {
+                RecordOutcome::Failed
+            },
+            authority_complete: list_functions_outcome == ScopeOutcome::Complete,
+            authority_generation: generation,
+        },
+    )
+}
+
+fn sweep_bytes_for_miss_tracker(
+    sweep_id: &str,
+    list_functions_outcome: ScopeOutcome,
+    complete: bool,
+) -> TestResult<Vec<u8>> {
+    let identity = SweepIdentity::new(SweepIdentityInput {
+        partition: Partition::Aws,
+        accounts: vec![AccountId::parse(ACCOUNT)?],
+        regions: vec![Region::parse(REGION)?],
+        services: vec![ServiceId::parse("lambda")?],
+        operations: LAMBDA_FUNCTION_OPERATIONS
+            .iter()
+            .map(|operation| OperationId::parse(operation))
+            .collect::<Result<Vec<_>, _>>()?,
+        mode: SweepMode::Full,
+        started_at: EpochMillis::new(0)?,
+        finished_at: EpochMillis::new(1)?,
+        completion: if complete {
+            SweepCompletion::Complete
+        } else {
+            SweepCompletion::Incomplete
+        },
+        sweep_id: ResourceId::parse(sweep_id)?,
+    })?;
+    let coverage = LAMBDA_FUNCTION_OPERATIONS
+        .iter()
+        .map(|operation| {
+            Ok(ScopeCoverage::new(
+                AccountId::parse(ACCOUNT)?,
+                Region::parse(REGION)?,
+                ServiceId::parse("lambda")?,
+                OperationId::parse(operation)?,
+                if *operation == "ListFunctions" {
+                    list_functions_outcome
+                } else {
+                    ScopeOutcome::Complete
+                },
+            ))
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    Ok(SweepSnapshot::new(identity, coverage)?.to_bytes()?)
+}
 
 fn committed_snapshot_with_sweep(
     entries: &[EndpointEvidence<'_>],
