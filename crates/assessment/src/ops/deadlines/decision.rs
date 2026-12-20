@@ -1,15 +1,26 @@
+#[cfg(flux)]
+extern crate flux_core;
+
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(bucket: int))]
 pub enum DeadlineBucket {
+    #[cfg_attr(flux, flux::variant(DeadlineBucket[0]))]
     Overdue,
+    #[cfg_attr(flux, flux::variant(DeadlineBucket[1]))]
     DueToday,
+    #[cfg_attr(flux, flux::variant(DeadlineBucket[2]))]
     Within30Days,
+    #[cfg_attr(flux, flux::variant(DeadlineBucket[3]))]
     Days31To60,
+    #[cfg_attr(flux, flux::variant(DeadlineBucket[4]))]
     Days61To90,
+    #[cfg_attr(flux, flux::variant(DeadlineBucket[5]))]
     Days91To180,
+    #[cfg_attr(flux, flux::variant(DeadlineBucket[6]))]
     Beyond180Days,
 }
 
@@ -87,9 +98,9 @@ verus! {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(days: int) -> DeadlineBucket[
-    if days < 0 { 0 } else if days == 0 { 1 } else if days <= 30 { 2 }
-    else if days <= 60 { 3 } else if days <= 90 { 4 } else if days <= 180 { 5 } else { 6 }
+#[cfg_attr(flux, flux::sig(fn(days: i64[@d]) -> DeadlineBucket[
+    if d < 0 { 0 } else if d == 0 { 1 } else if d <= 30 { 2 }
+    else if d <= 60 { 3 } else if d <= 90 { 4 } else if d <= 180 { 5 } else { 6 }
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == bucket_from_days(days as int)))]

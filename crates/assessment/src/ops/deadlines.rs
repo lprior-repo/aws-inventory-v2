@@ -83,6 +83,101 @@ pub struct DeadlineReport<'a> {
     pub bucket_counts: DeadlineBucketCounts,
 }
 
+/// Calendar-ready deadline entry exported by `export_deadline_calendar`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeadlineCalendarEntry<'a> {
+    pub date: CalendarDate,
+    pub days_remaining: i64,
+    pub bucket: DeadlineBucket,
+    pub resource: &'a ResourceKey,
+    pub source: &'a str,
+}
+
+/// Calendar-ready export view over an assembled deadline report.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeadlineCalendar<'a> {
+    dated: Vec<DeadlineCalendarEntry<'a>>,
+    undated_source_ids: Vec<&'a str>,
+}
+
+impl<'a> DeadlineCalendar<'a> {
+    #[must_use]
+    pub fn dated(&self) -> &[DeadlineCalendarEntry<'a>] {
+        &self.dated
+    }
+
+    #[must_use]
+    pub fn undated_source_ids(&self) -> &[&'a str] {
+        &self.undated_source_ids
+    }
+
+    /// Assembles `signals` and publishes the result only when assembly and
+    /// export both succeed, preserving the current snapshot on any error.
+    pub fn replace_from_signals(
+        &mut self,
+        signals: &'a [OperationalSignal<'a>],
+        as_of: CalendarDate,
+    ) -> Result<(), DeadlineError> {
+        let report = assemble_deadlines(signals, as_of)?;
+        self.replace(&report)
+    }
+
+    /// Stages `report` and publishes it over the current calendar only when
+    /// the whole export succeeds; unknown-only replacements clear prior
+    /// dated entries, and a failed export preserves the prior snapshot.
+    pub fn replace(&mut self, report: &DeadlineReport<'a>) -> Result<(), DeadlineError> {
+        let dated = export_dated_entries(report)?;
+        let undated = reserve_undated_source_ids(report)?;
+        self.dated = dated;
+        self.undated_source_ids = undated;
+        Ok(())
+    }
+}
+
+fn export_dated_entries<'a>(
+    report: &DeadlineReport<'a>,
+) -> Result<Vec<DeadlineCalendarEntry<'a>>, DeadlineError> {
+    let mut dated = Vec::new();
+    dated
+        .try_reserve_exact(report.pending.len())
+        .map_err(|_| DeadlineError::Allocation)?;
+    for pending in &report.pending {
+        dated.push(DeadlineCalendarEntry {
+            date: pending.date,
+            days_remaining: pending.days_remaining,
+            bucket: pending.bucket,
+            resource: pending.resource,
+            source: pending.signal.source,
+        });
+    }
+    Ok(dated)
+}
+
+fn reserve_undated_source_ids<'a>(
+    report: &DeadlineReport<'a>,
+) -> Result<Vec<&'a str>, DeadlineError> {
+    let mut undated = Vec::new();
+    undated
+        .try_reserve_exact(report.unknown.len())
+        .map_err(|_| DeadlineError::Allocation)?;
+    for unknown in &report.unknown {
+        undated.push(unknown.signal.source);
+    }
+    Ok(undated)
+}
+
+/// Real consumption boundary: assembles signals into a deadline report and
+/// exports calendar-ready entries. Returns the exported calendar only on a
+/// fully successful assembly; a failed assembly yields no partial state.
+pub fn export_deadline_calendar<'a>(
+    signals: &'a [OperationalSignal<'a>],
+    as_of: CalendarDate,
+) -> Result<DeadlineCalendar<'a>, DeadlineError> {
+    let mut calendar = DeadlineCalendar::default();
+    calendar.replace_from_signals(signals, as_of)?;
+    Ok(calendar)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum DeadlineError {
     #[error("deadline signals {actual} exceed the bounded limit {limit}")]
