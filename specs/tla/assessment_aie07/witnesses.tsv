@@ -1,0 +1,5 @@
+AssessmentAie07.happy.expect-violation.cfg	12	Invariant NotReachedAssessedValid is violated.
+AssessmentAie07.adverse.expect-violation.cfg	12	Invariant NotReachedAdversePartial is violated.
+AssessmentAie07.recovery.expect-violation.cfg	12	Invariant NotReachedRecoveredValid is violated.
+AssessmentAie07.unverified.expect-violation.cfg	12	Invariant NotReachedAdverseUnverified is violated.
+AssessmentAie07.no-covered.expect-violation.cfg	12	Invariant NotReachedNoCoveredEligible is violated.
