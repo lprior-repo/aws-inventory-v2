@@ -89,7 +89,10 @@ fn publisher_rejects_clipped_writer_shaped_streams_without_publishing()
 
 #[test]
 fn pdf_page_stream_is_one_based_searchable_pdf_with_balanced_text_operators() {
-    let lines = ["Coverage status: PARTIAL".to_owned()];
+    let lines = [
+        "Executive summary".to_owned(),
+        "Coverage status: PARTIAL".to_owned(),
+    ];
     let pages = [lines.as_slice()];
     let output = encode_document(&pages, MAX_PDF_BYTES);
     let output = output.as_ref().ok();
