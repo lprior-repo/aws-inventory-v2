@@ -1,0 +1,8 @@
+# Configuration	TLC exit	Expected first diagnostic (excluding Error:)
+AsOfQuery.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AsOfQuery.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AsOfQuery.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AsOfQuery.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+AsOfQuery.partial.expect-violation.cfg	12	Invariant NotReachedPartial is violated.
+AsOfQuery.uncovered.expect-violation.cfg	12	Invariant NotReachedUncovered is violated.
+AsOfQuery.filtered-empty.expect-violation.cfg	12	Invariant NotReachedFilteredEmpty is violated.
