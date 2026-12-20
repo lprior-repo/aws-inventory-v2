@@ -318,7 +318,7 @@ pub fn resolve_item_rate_for_quantity<'index, 'query>(
 
 fn item_rate_unit_matches(rate_unit: &str, quantity_unit: Unit) -> bool {
     match quantity_unit {
-        Unit::Hours => matches!(rate_unit, "Hrs" | "Hours"),
+        Unit::Hours => matches!(rate_unit, "Hrs" | "Hours" | "hours"),
         Unit::GBMonth => rate_unit == "GB-Mo",
         Unit::Requests => rate_unit == "Requests",
         Unit::ProvisionedConcurrency => rate_unit == "Concurrency",
