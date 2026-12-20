@@ -264,6 +264,40 @@ pub(crate) fn coverage_scope_matches_bytes(
     coverage_scope_matches(subject_matches, account_matches, region_matches)
 }
 
+/// The production report fold and its executable proof witnesses share this
+/// exact match-and-accumulate step; no proof-only match flags are accepted.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.0 == (has_matching_scope || coverage_scope_match_spec(
+        scope, subject_kind, account, region,
+    )),
+    result.1 == (all_matching_complete && (!coverage_scope_match_spec(
+        scope, subject_kind, account, region,
+    ) || scope_complete)),
+))]
+pub(crate) fn coverage_scope_step_bytes(
+    has_matching_scope: bool,
+    all_matching_complete: bool,
+    scope: CoverageScope<'_>,
+    subject_kind: &[u8],
+    account: Option<&[u8]>,
+    region: Option<&[u8]>,
+    scope_complete: bool,
+) -> (bool, bool) {
+    let scope_matches = coverage_scope_matches_bytes(
+        scope,
+        subject_kind,
+        account,
+        region,
+    );
+    coverage_scope_step(
+        has_matching_scope,
+        all_matching_complete,
+        scope_matches,
+        scope_complete,
+    )
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetailMissingReason {

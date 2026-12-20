@@ -8,8 +8,7 @@ pub use super::decision_core::{
     require_scope_index,
 };
 pub(crate) use super::decision_core::{
-    coverage_scope_matches_bytes, coverage_scope_result, coverage_scope_step, native_kind_equality,
-    new_coverage_scope,
+    coverage_scope_result, coverage_scope_step_bytes, native_kind_equality, new_coverage_scope,
 };
 use super::projection::{CoverageReport, ScopeStatus, Subject};
 use inventory_core::inventory::Kind;
@@ -25,7 +24,9 @@ pub fn coverage_complete_by_scopes(
     let (has_matching_scope, all_matching_complete) = report.scopes().iter().fold(
         (false, true),
         |(has_matching_scope, all_matching_complete), scope| {
-            let scope_matches = coverage_scope_matches_bytes(
+            coverage_scope_step_bytes(
+                has_matching_scope,
+                all_matching_complete,
                 new_coverage_scope(
                     scope.kind().as_str().as_bytes(),
                     scope.account().as_str().as_bytes(),
@@ -34,11 +35,6 @@ pub fn coverage_complete_by_scopes(
                 subject.catalog_kind().as_bytes(),
                 account.map(|value| value.as_bytes()),
                 region.map(|value| value.as_bytes()),
-            );
-            coverage_scope_step(
-                has_matching_scope,
-                all_matching_complete,
-                scope_matches,
                 scope.status() == ScopeStatus::Complete,
             )
         },
