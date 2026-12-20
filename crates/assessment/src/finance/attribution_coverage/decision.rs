@@ -263,7 +263,9 @@ pub(super) fn aggregate_totals(
 ))]
 fn sum(total: Money, amount: Money) -> Result<Money, AttributionCoverageError> {
     if total.currency() != amount.currency() {
-        return Err(AttributionCoverageError::Amount(PriceError::CurrencyMismatch));
+        return Err(AttributionCoverageError::Amount(
+            PriceError::CurrencyMismatch,
+        ));
     }
     let units = checked_sum(
         total.scaled_units(),

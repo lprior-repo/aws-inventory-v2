@@ -358,15 +358,13 @@ fn validate_totals(
             .as_object()
             .ok_or(JsonError::InvalidField("finance_attribution.keys[]"))?;
         let currency = required_string(key, "currency")?;
-        let total = expected.entry(currency).or_insert_with(ExpectedTotal::default);
-        total.observed_lines = checked_count_sum(
-            total.observed_lines,
-            bounded_count(key, "observed_lines")?,
-        )?;
-        total.matched_lines = checked_count_sum(
-            total.matched_lines,
-            bounded_count(key, "matched_lines")?,
-        )?;
+        let total = expected
+            .entry(currency)
+            .or_insert_with(ExpectedTotal::default);
+        total.observed_lines =
+            checked_count_sum(total.observed_lines, bounded_count(key, "observed_lines")?)?;
+        total.matched_lines =
+            checked_count_sum(total.matched_lines, bounded_count(key, "matched_lines")?)?;
         total.unresolved_lines = checked_count_sum(
             total.unresolved_lines,
             bounded_count(key, "unresolved_lines")?,

@@ -112,9 +112,7 @@ pub(super) fn assert_published_totals(
 fn sum_coverage(
     coverage: &AttributionCoverage<'_, '_, '_>,
     currency: Currency,
-    select: impl Fn(
-        &inventory_assessment::finance::attribution_coverage::BillKeyCoverage<'_>,
-    ) -> Money,
+    select: impl Fn(&inventory_assessment::finance::attribution_coverage::BillKeyCoverage<'_>) -> Money,
 ) -> Result<Money, Box<dyn Error>> {
     coverage
         .key_totals()

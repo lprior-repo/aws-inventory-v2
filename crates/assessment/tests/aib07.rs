@@ -629,15 +629,21 @@ fn finance_publisher_invalidates_complete_result_when_aggregate_overflows()
         let overflowing_bill = reconcile_bill(std::slice::from_ref(&overflowing_file))?;
         let overflowing_report =
             attribute_reconciliation(&overflowing_bill, catalog, graph, index)?;
-        let overflowing_coverage = assess_attribution_coverage(AttributionCoverageInput::Reconciled(
-            &overflowing_report,
-        ))?;
+        let overflowing_coverage =
+            assess_attribution_coverage(AttributionCoverageInput::Reconciled(&overflowing_report))?;
         assert_eq!(overflowing_coverage.key_totals().len(), 2);
-        assert!(overflowing_coverage.key_totals().iter().all(|key| {
-            key.state() == AttributionCoverageState::Complete
-        }));
+        assert!(
+            overflowing_coverage
+                .key_totals()
+                .iter()
+                .all(|key| { key.state() == AttributionCoverageState::Complete })
+        );
         assert!(overflowing_coverage.totals().is_err());
-        assert!(builder.publish_finance_attribution(&overflowing_coverage).is_err());
+        assert!(
+            builder
+                .publish_finance_attribution(&overflowing_coverage)
+                .is_err()
+        );
 
         let encoded = encode_assessment_json(&builder.finish())?;
         let decoded = decode_assessment_json(&encoded)?;
@@ -700,33 +706,32 @@ fn finance_publisher_preserves_mixed_currency_totals_and_recovers_from_overflow(
         second_usd.usage = Some("BoxUsage:m7i.xlarge");
         let mut eur = cur_row(3, Some(RESOURCE_ID), "7");
         eur.currency = Some("EUR");
-        let overflowing = [
-            cur_row(1, Some(RESOURCE_ID), maximum),
-            second_usd,
-            eur,
-        ];
+        let overflowing = [cur_row(1, Some(RESOURCE_ID), maximum), second_usd, eur];
         let overflowing_file = BillFile::ingest("coverage-mixed-overflow", &overflowing)?;
         let overflowing_bill = reconcile_bill(std::slice::from_ref(&overflowing_file))?;
         let overflowing_report =
             attribute_reconciliation(&overflowing_bill, catalog, graph, index)?;
-        let overflowing_coverage = assess_attribution_coverage(AttributionCoverageInput::Reconciled(
-            &overflowing_report,
-        ))?;
+        let overflowing_coverage =
+            assess_attribution_coverage(AttributionCoverageInput::Reconciled(&overflowing_report))?;
         assert_eq!(overflowing_coverage.key_totals().len(), 3);
-        assert!(overflowing_coverage.key_totals().iter().all(|key| {
-            key.state() == AttributionCoverageState::Complete
-        }));
+        assert!(
+            overflowing_coverage
+                .key_totals()
+                .iter()
+                .all(|key| { key.state() == AttributionCoverageState::Complete })
+        );
         assert!(overflowing_coverage.totals().is_err());
 
         let mut recovery_builder = ViewBuilder::new();
         recovery_builder.publish_finance_attribution(&mixed_coverage)?;
-        assert!(recovery_builder
-            .publish_finance_attribution(&overflowing_coverage)
-            .is_err());
+        assert!(
+            recovery_builder
+                .publish_finance_attribution(&overflowing_coverage)
+                .is_err()
+        );
         recovery_builder.publish_finance_attribution(&mixed_coverage)?;
-        let recovered = decode_assessment_json(&encode_assessment_json(
-            &recovery_builder.finish(),
-        )?)?;
+        let recovered =
+            decode_assessment_json(&encode_assessment_json(&recovery_builder.finish())?)?;
         let recovered = recovered
             .finance_attribution()
             .ok_or("mixed-currency recovery publication missing")?;
