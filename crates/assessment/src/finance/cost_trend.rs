@@ -60,13 +60,7 @@ impl<'source, 'data> SourceCoverage<'source, 'data> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PeriodCoverage {
-    Complete,
-    Partial,
-    Unobserved,
-    Missing,
-}
+pub use decision::PeriodCoverage;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GapReason {
@@ -651,21 +645,17 @@ fn make_point<'a>(
     previous_coverage: Option<PeriodCoverage>,
     currency: Currency,
 ) -> Result<TrendPoint<'a>, TrendError> {
-    if total.is_some() && matches!(coverage, PeriodCoverage::Unobserved) {
-        return Err(TrendError::CoverageConflict);
-    }
-    let coverage_is_observed = coverage != PeriodCoverage::Unobserved;
-    let has_value = decision::point_has_value(
-        coverage == PeriodCoverage::Complete,
-        coverage_is_observed,
-        total.is_some(),
-    );
-    let value = match (total, coverage, has_value) {
-        (Some(units), _, true) => PointValue::Observed(Money::new(units, currency)),
-        (None, PeriodCoverage::Complete, true) => PointValue::Observed(Money::new(0, currency)),
-        (None, PeriodCoverage::Partial, false) => PointValue::Gap(GapReason::IncompleteSource),
-        (None, PeriodCoverage::Unobserved, false) => PointValue::Gap(GapReason::UnobservedSource),
-        (None, PeriodCoverage::Missing, false) => PointValue::Gap(GapReason::MissingCoverage),
+    let coverage_code = decision::coverage_code(coverage);
+    let arm = decision::point_value_arm(coverage_code, total.is_some());
+    let value = match arm {
+        decision::ARM_OBSERVED => match total {
+            Some(units) => PointValue::Observed(Money::new(units, currency)),
+            None => return Err(TrendError::CoverageConflict),
+        },
+        decision::ARM_OBSERVED_ZERO => PointValue::Observed(Money::new(0, currency)),
+        decision::ARM_GAP_PARTIAL => PointValue::Gap(GapReason::IncompleteSource),
+        decision::ARM_GAP_UNOBSERVED => PointValue::Gap(GapReason::UnobservedSource),
+        decision::ARM_GAP_MISSING => PointValue::Gap(GapReason::MissingCoverage),
         _ => return Err(TrendError::CoverageConflict),
     };
     let drift = calculate_drift(
@@ -832,6 +822,19 @@ fn period_index(periods: &[BillingPeriod<'_>], target: BillingPeriod<'_>) -> Opt
         .ok()
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == decision::period_ordering_spec(decision::period_order_code(
+        left.year(),
+        left.month(),
+        right.year(),
+        right.month(),
+    )),
+))]
 fn compare_period(left: BillingPeriod<'_>, right: BillingPeriod<'_>) -> Ordering {
-    (left.year(), left.month()).cmp(&(right.year(), right.month()))
+    match decision::period_order_code(left.year(), left.month(), right.year(), right.month()) {
+        code if code < 0 => Ordering::Less,
+        code if code > 0 => Ordering::Greater,
+        _ => Ordering::Equal,
+    }
 }

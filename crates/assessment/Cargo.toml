@@ -41,9 +41,18 @@ pdf-extract = "0.7.10"
 proptest.workspace = true
 sqlx.workspace = true
 xmlparser = "=0.13.6"
+
 [[test]]
 name = "aio22"
 path = "../../tests/aio22.rs"
+
+[[test]]
+name = "aib20"
+path = "tests/aib20.rs"
+
+[[test]]
+name = "aib21"
+path = "tests/aib21.rs"
 
 [lints]
 workspace = true
