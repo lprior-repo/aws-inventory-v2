@@ -411,22 +411,22 @@ fn export_boundary_unknown_only_replacement_clears_prior_dated_entries() -> Test
         Some("2031-04-17"),
         "health:export-valid",
     )?];
-    let accepted = export(&valid)?;
-    ensure_eq!(accepted.dated().len(), 1);
-    ensure_eq!(item(accepted.dated(), 0)?.days_remaining, 12);
-
     let missing = [signal(
         "function-export-unknown",
         SignalState::Pending,
         None,
         "health:export-missing-date",
     )?];
-    let adverse = export(&missing)?;
+    let mut accepted = export(&valid)?;
+    ensure_eq!(accepted.dated().len(), 1);
+    ensure_eq!(item(accepted.dated(), 0)?.days_remaining, 12);
 
-    ensure!(adverse.dated().is_empty());
-    ensure_eq!(adverse.undated_source_ids().len(), 1);
+    accepted.replace_from_signals(&missing, date(AS_OF)?)?;
+
+    ensure!(accepted.dated().is_empty());
+    ensure_eq!(accepted.undated_source_ids().len(), 1);
     ensure_eq!(
-        *item(adverse.undated_source_ids(), 0)?,
+        *item(accepted.undated_source_ids(), 0)?,
         "health:export-missing-date"
     );
     Ok(())
@@ -440,17 +440,17 @@ fn export_boundary_recovers_fresh_dates_after_unknown_only_export() -> TestResul
         None,
         "health:export-recovered-missing",
     )?];
-    let adverse = export(&missing)?;
-    ensure!(adverse.dated().is_empty());
-    ensure_eq!(adverse.undated_source_ids().len(), 1);
-
     let recovered = [signal(
         "function-export-recovered",
         SignalState::Pending,
         Some("2031-04-17"),
         "health:export-recovered",
     )?];
-    let fresh = export(&recovered)?;
+    let mut fresh = export(&missing)?;
+    ensure!(fresh.dated().is_empty());
+    ensure_eq!(fresh.undated_source_ids().len(), 1);
+
+    fresh.replace_from_signals(&recovered, date(AS_OF)?)?;
     ensure_eq!(fresh.dated().len(), 1);
     ensure_eq!(item(fresh.dated(), 0)?.days_remaining, 12);
     ensure_eq!(item(fresh.dated(), 0)?.bucket, DeadlineBucket::Within30Days);
@@ -465,15 +465,20 @@ fn export_boundary_recovers_fresh_dates_after_unknown_only_export() -> TestResul
 
 #[test]
 fn export_boundary_stays_transactional_when_a_later_assembly_fails() -> TestResult {
-    let valid = [signal(
-        "function-export-staged",
-        SignalState::Pending,
-        Some("2031-04-17"),
-        "health:export-staged",
-    )?];
-    let mut calendar = export(&valid)?;
-    ensure_eq!(calendar.dated().len(), 1);
-
+    let valid = [
+        signal(
+            "function-export-staged",
+            SignalState::Pending,
+            Some("2031-04-17"),
+            "health:export-staged",
+        )?,
+        signal(
+            "function-export-staged",
+            SignalState::Unknown,
+            None,
+            "health:export-staged-unknown",
+        )?,
+    ];
     let over_limit = (0..=MAX_DEADLINE_SIGNALS)
         .map(|_| {
             signal(
@@ -484,7 +489,31 @@ fn export_boundary_stays_transactional_when_a_later_assembly_fails() -> TestResu
             )
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let failed = export_deadline_calendar(&over_limit, date(AS_OF)?);
+    let adverse = [signal(
+        "function-export-staged",
+        SignalState::Pending,
+        None,
+        "health:export-adverse",
+    )?];
+    let recovered = [signal(
+        "function-export-recovered",
+        SignalState::Pending,
+        Some("2031-04-18"),
+        "health:export-recovered",
+    )?];
+
+    let mut calendar = export(&valid)?;
+    ensure_eq!(calendar.dated().len(), 1);
+    ensure_eq!(item(calendar.dated(), 0)?.source, "health:export-staged");
+    ensure_eq!(calendar.undated_source_ids().len(), 1);
+    ensure_eq!(
+        *item(calendar.undated_source_ids(), 0)?,
+        "health:export-staged-unknown"
+    );
+    let dated_before = calendar.dated().to_vec();
+    let undated_before = calendar.undated_source_ids().to_vec();
+
+    let failed = calendar.replace_from_signals(&over_limit, date(AS_OF)?);
     ensure_eq!(
         failed,
         Err(DeadlineError::InputLimitExceeded {
@@ -492,17 +521,26 @@ fn export_boundary_stays_transactional_when_a_later_assembly_fails() -> TestResu
             limit: MAX_DEADLINE_SIGNALS,
         })
     );
+    ensure_eq!(calendar.dated(), dated_before.as_slice());
+    ensure_eq!(calendar.undated_source_ids(), undated_before.as_slice());
 
-    let adverse = [signal(
-        "function-export-staged",
-        SignalState::Pending,
-        None,
-        "health:export-adverse",
-    )?];
-    let report = assemble_deadlines(&adverse, date(AS_OF)?)?;
-    calendar.replace(&report)?;
+    calendar.replace_from_signals(&adverse, date(AS_OF)?)?;
     ensure!(calendar.dated().is_empty());
     ensure_eq!(calendar.undated_source_ids().len(), 1);
+    ensure_eq!(
+        *item(calendar.undated_source_ids(), 0)?,
+        "health:export-adverse"
+    );
+
+    calendar.replace_from_signals(&recovered, date(AS_OF)?)?;
+    ensure_eq!(calendar.dated().len(), 1);
+    let entry = entry(calendar.dated(), 0)?;
+    ensure_eq!(entry.date, date("2031-04-18")?);
+    ensure_eq!(entry.days_remaining, 13);
+    ensure_eq!(entry.bucket, DeadlineBucket::Within30Days);
+    ensure_eq!(entry.resource, &signal_at(&recovered, 0)?.resource);
+    ensure_eq!(entry.source, "health:export-recovered");
+    ensure!(calendar.undated_source_ids().is_empty());
     Ok(())
 }
 

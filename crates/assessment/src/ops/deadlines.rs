@@ -111,6 +111,17 @@ impl<'a> DeadlineCalendar<'a> {
         &self.undated_source_ids
     }
 
+    /// Assembles `signals` and publishes the result only when assembly and
+    /// export both succeed, preserving the current snapshot on any error.
+    pub fn replace_from_signals(
+        &mut self,
+        signals: &'a [OperationalSignal<'a>],
+        as_of: CalendarDate,
+    ) -> Result<(), DeadlineError> {
+        let report = assemble_deadlines(signals, as_of)?;
+        self.replace(&report)
+    }
+
     /// Stages `report` and publishes it over the current calendar only when
     /// the whole export succeeds; unknown-only replacements clear prior
     /// dated entries, and a failed export preserves the prior snapshot.
@@ -162,9 +173,8 @@ pub fn export_deadline_calendar<'a>(
     signals: &'a [OperationalSignal<'a>],
     as_of: CalendarDate,
 ) -> Result<DeadlineCalendar<'a>, DeadlineError> {
-    let report = assemble_deadlines(signals, as_of)?;
     let mut calendar = DeadlineCalendar::default();
-    calendar.replace(&report)?;
+    calendar.replace_from_signals(signals, as_of)?;
     Ok(calendar)
 }
 
