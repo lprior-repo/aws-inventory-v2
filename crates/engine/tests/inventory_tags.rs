@@ -135,15 +135,19 @@ async fn given_complete_tags_when_only_tags_change_then_refresh_and_reopen_prese
         .await?
         .ok_or("missing resource")?;
     acknowledge(&store).await?;
-    commit(
+    commit_at(
         &store,
         "replacement",
         "same",
-        vec![snapshot(
-            "one",
-            TagCoverage::Complete,
-            &[("keep", "new"), ("empty", "")],
-        )?],
+        vec![
+            snapshot(
+                "one",
+                TagCoverage::Complete,
+                &[("keep", "new"), ("empty", "")],
+            )?
+            .with_observed_at_ms(12)?,
+        ],
+        12,
     )
     .await?;
     let after = projection_reads::projection_resource(&store, &support::resource("one")?)
@@ -177,11 +181,12 @@ async fn given_complete_tags_when_only_tags_change_then_refresh_and_reopen_prese
     store.close().await;
     let store = support::reopen(&directory).await?;
     acknowledge(&store).await?;
-    commit(
+    commit_at(
         &store,
         "remove",
         "same",
-        vec![snapshot("one", TagCoverage::Complete, &[])?],
+        vec![snapshot("one", TagCoverage::Complete, &[])?.with_observed_at_ms(13)?],
+        13,
     )
     .await?;
     assert_eq!(store.drain_projection(100).await?.len(), 1);
@@ -195,11 +200,12 @@ async fn given_complete_tags_when_only_tags_change_then_refresh_and_reopen_prese
         )]
     );
     acknowledge(&store).await?;
-    commit(
+    commit_at(
         &store,
         "same-empty",
         "same",
-        vec![snapshot("one", TagCoverage::Complete, &[])?],
+        vec![snapshot("one", TagCoverage::Complete, &[])?.with_observed_at_ms(13)?],
+        13,
     )
     .await?;
     assert!(store.drain_projection(100).await?.is_empty());
@@ -413,11 +419,12 @@ async fn given_same_id_in_two_regions_when_east_tags_are_removed_then_west_tags_
     )?];
     store.commit_page(page).await?;
     acknowledge(&store).await?;
-    commit(
+    commit_at(
         &store,
         "remove-east",
         "value",
-        vec![snapshot("one", TagCoverage::Complete, &[])?],
+        vec![snapshot("one", TagCoverage::Complete, &[])?.with_observed_at_ms(12)?],
+        12,
     )
     .await?;
     assert_eq!(

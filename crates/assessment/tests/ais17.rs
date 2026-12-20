@@ -1,3 +1,33 @@
+macro_rules! check {
+    ($condition:expr $(,)?) => {
+        if !$condition {
+            return Err("check failed".into());
+        }
+    };
+}
+
+macro_rules! check_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        match (&$left, &$right) {
+            (left, right) if left == right => {}
+            (left, right) => {
+                return Err(format!("expected {right:?}, got {left:?}").into());
+            }
+        }
+    };
+}
+
+macro_rules! check_ne {
+    ($left:expr, $right:expr $(,)?) => {
+        match (&$left, &$right) {
+            (left, right) if left != right => {}
+            (left, _) => {
+                return Err(format!("values unexpectedly equal: {left:?}").into());
+            }
+        }
+    };
+}
+
 #[path = "ais17/consumer.rs"]
 mod consumer;
 #[path = "ais17/fixture.rs"]
@@ -221,24 +251,6 @@ fn snapshot_file_from_history(history: &TagHistory<'_>, sweep_id: &str) -> TestR
     snapshot_file_from_histories(std::slice::from_ref(history), sweep_id)
 }
 
-fn sweep_record_for_scope(
-    history: &TagHistory<'_>,
-    sweep_id: &str,
-    finished_at_ms: i64,
-    service: &str,
-    operation: &str,
-) -> TestResult<Vec<u8>> {
-    sweep_record_with_outcome(
-        history,
-        sweep_id,
-        finished_at_ms,
-        service,
-        operation,
-        ScopeOutcome::Complete,
-        SweepCompletion::Complete,
-    )
-}
-
 fn sweep_record_with_failed_tuple(
     history: &TagHistory<'_>,
     sweep_id: &str,
@@ -331,6 +343,24 @@ fn sweep_record_for_account(
         )],
     )?
     .to_bytes()?)
+}
+
+fn sweep_record_for_scope(
+    history: &TagHistory<'_>,
+    sweep_id: &str,
+    finished_at_ms: i64,
+    service: &str,
+    operation: &str,
+) -> TestResult<Vec<u8>> {
+    sweep_record_with_outcome(
+        history,
+        sweep_id,
+        finished_at_ms,
+        service,
+        operation,
+        ScopeOutcome::Complete,
+        SweepCompletion::Complete,
+    )
 }
 
 fn sweep_record_with_outcome(

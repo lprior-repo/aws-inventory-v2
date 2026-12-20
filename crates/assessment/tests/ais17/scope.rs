@@ -65,7 +65,7 @@ fn local_region_completeness_is_independent_of_overall_sweep_completion() -> Tes
     let remote = Region::parse("us-west-2")?;
     let complete_local = multi_region_sweep(&listing, "scope-local-complete", &remote)?;
     let accepted = snapshot_file_with_sweep(std::slice::from_ref(&listing), complete_local)?;
-    assert_eq!(
+    check_eq!(
         read_snapshot(&accepted)?.sweep_id().as_str(),
         "scope-local-complete"
     );
@@ -80,14 +80,14 @@ fn local_region_completeness_is_independent_of_overall_sweep_completion() -> Tes
         SweepCompletion::Incomplete,
     )?;
     let accepted = snapshot_file_with_sweep(std::slice::from_ref(&listing), incomplete_global)?;
-    assert_eq!(
+    check_eq!(
         read_snapshot(&accepted)?.sweep_id().as_str(),
         "scope-incomplete-global",
     );
 
     let failed_tuple = sweep_record_with_failed_tuple(&listing, "scope-failed-tuple", 30)?;
     let rejected = snapshot_file_with_sweep(std::slice::from_ref(&listing), failed_tuple)?;
-    assert!(matches!(
+    check!(matches!(
         read_snapshot(&rejected),
         Err(SnapshotError::Payload(FrameValidationError::InvalidPayload))
     ));
@@ -95,7 +95,7 @@ fn local_region_completeness_is_independent_of_overall_sweep_completion() -> Tes
     let foreign = AccountId::parse("210987654321")?;
     let foreign_sweep = sweep_record_for_account(&listing, "scope-foreign", 30, foreign)?;
     let rejected = snapshot_file_with_sweep(std::slice::from_ref(&listing), foreign_sweep)?;
-    assert!(matches!(
+    check!(matches!(
         read_snapshot(&rejected),
         Err(SnapshotError::Payload(FrameValidationError::InvalidPayload))
     ));
@@ -114,7 +114,7 @@ fn local_region_completeness_is_independent_of_overall_sweep_completion() -> Tes
     )?;
     let failed_local = multi_region_sweep(&remote_listing, "scope-local-failed", &remote)?;
     let rejected = snapshot_file_with_sweep(std::slice::from_ref(&remote_listing), failed_local)?;
-    assert!(matches!(
+    check!(matches!(
         read_snapshot(&rejected),
         Err(SnapshotError::Payload(FrameValidationError::InvalidPayload))
     ));
@@ -133,7 +133,7 @@ fn other_invalid_scope_axes_do_not_poison_valid_open() -> TestResult {
         &[("team", "listing")],
     )?;
     let valid = snapshot_file_from_history(&listing, "scope-valid")?;
-    assert_eq!(read_snapshot(&valid)?.sweep_id().as_str(), "scope-valid");
+    check_eq!(read_snapshot(&valid)?.sweep_id().as_str(), "scope-valid");
 
     for (outcome, id) in [
         (ScopeOutcome::Partial, "scope-partial"),
@@ -149,11 +149,11 @@ fn other_invalid_scope_axes_do_not_poison_valid_open() -> TestResult {
             SweepCompletion::Incomplete,
         )?;
         let invalid = snapshot_file_with_sweep(std::slice::from_ref(&listing), sweep)?;
-        assert!(matches!(
+        check!(matches!(
             read_snapshot(&invalid),
             Err(SnapshotError::Payload(FrameValidationError::InvalidPayload))
         ));
-        assert_eq!(read_snapshot(&valid)?.sweep_id().as_str(), "scope-valid");
+        check_eq!(read_snapshot(&valid)?.sweep_id().as_str(), "scope-valid");
     }
     Ok(())
 }
