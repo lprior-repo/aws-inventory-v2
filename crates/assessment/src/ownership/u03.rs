@@ -518,15 +518,9 @@ fn walk(query: &InheritanceQuery<'_>) -> Result<WalkResult, InheritanceError> {
         }
         record_visited(&mut result, &state.resource)?;
         collect_direct(query, &state, &direct_index, &mut result, &mut work)?;
-        traversal::follow_edges(
-            query,
-            &state,
-            &edge_index,
-            &directory_index,
-            &mut queue,
-            &mut result,
-            &mut work,
-        )?;
+        let mut context =
+            traversal::TraversalContext::new(&directory_index, &mut queue, &mut result, &mut work);
+        traversal::follow_edges(query, &state, &edge_index, &mut context)?;
         if result.cycle.is_some() {
             return Ok(result);
         }
