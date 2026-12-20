@@ -36,41 +36,31 @@ fn optional_text_equal(left: Option<&str>, right: Option<&str>) -> (result: bool
 /// Identity is the production resource key projected into an InventoryRow.
 fn same_identity(left: &InventoryRow<'_>, right: &InventoryRow<'_>) -> (result: bool)
     ensures
-        result == (left.account_id@ == right.account_id@
-            && left.region@ == right.region@
-            && left.kind@ == right.kind@
-            && left.resource_id@ == right.resource_id@),
+        result == (left.account_id@ == right.account_id@ && left.region@ == right.region@
+            && left.kind@ == right.kind@ && left.resource_id@ == right.resource_id@),
 {
-    left.account_id == right.account_id
-        && left.region == right.region
-        && left.kind == right.kind
+    left.account_id == right.account_id && left.region == right.region && left.kind == right.kind
         && left.resource_id == right.resource_id
 }
 
 /// Payload equality covers every projected field outside the resource key.
 fn same_payload(left: &InventoryRow<'_>, right: &InventoryRow<'_>) -> (result: bool)
     ensures
-        result == (optional_text_matches(left.state, right.state)
-            && left.state_observed == right.state_observed
-            && left.details_complete == right.details_complete
+        result == (optional_text_matches(left.state, right.state) && left.state_observed
+            == right.state_observed && left.details_complete == right.details_complete
             && optional_text_matches(left.detail_missing_reason, right.detail_missing_reason)),
 {
-    optional_text_equal(left.state, right.state)
-        && left.state_observed == right.state_observed
-        && left.details_complete == right.details_complete
-        && optional_text_equal(left.detail_missing_reason, right.detail_missing_reason)
+    optional_text_equal(left.state, right.state) && left.state_observed == right.state_observed
+        && left.details_complete == right.details_complete && optional_text_equal(
+        left.detail_missing_reason,
+        right.detail_missing_reason,
+    )
 }
 
 /// Fold two independently constructed copies of alpha, then a distinct beta.
 /// Only the production classifier decides whether the second row is counted.
 pub fn duplicate_row_adds_no_aggregate() {
-    let original = ecs_row(
-        ACCOUNT_A,
-        EAST,
-        ARN_A_ACTIVE,
-        Some("ACTIVE"),
-        CapturedDetail::Complete,
-    );
+    let original = ecs_row(ACCOUNT_A, EAST, ARN_A_ACTIVE, Some("ACTIVE"), CapturedDetail::Complete);
     let duplicate = ecs_row(
         ACCOUNT_A,
         EAST,
