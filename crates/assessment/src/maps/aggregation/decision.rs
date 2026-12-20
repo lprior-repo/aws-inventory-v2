@@ -8,32 +8,42 @@ use vstd::prelude::*;
 #[cfg_attr(flux, flux::refined_by(scope_start: int, scope_end: int, source_start: int, source_end: int, next_cursor: int, aggregate: bool, unresolved_summary: int, incomplete_coverage: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
-pub(super) struct ProjectionStep {
+pub struct ProjectionStep {
     #[cfg_attr(flux, flux::field(usize[scope_start]))]
-    pub(super) scope_start: usize,
+    pub scope_start: usize,
     #[cfg_attr(flux, flux::field(usize[scope_end]))]
-    pub(super) scope_end: usize,
+    pub scope_end: usize,
     #[cfg_attr(flux, flux::field(usize[source_start]))]
-    pub(super) source_start: usize,
+    pub source_start: usize,
     #[cfg_attr(flux, flux::field(usize[source_end]))]
-    pub(super) source_end: usize,
+    pub source_end: usize,
     #[cfg_attr(flux, flux::field(usize[next_cursor]))]
-    pub(super) next_cursor: usize,
+    pub next_cursor: usize,
     #[cfg_attr(flux, flux::field(bool[aggregate]))]
-    pub(super) aggregate: bool,
+    pub aggregate: bool,
     #[cfg_attr(flux, flux::field(usize[unresolved_summary]))]
-    pub(super) unresolved_summary: usize,
+    pub unresolved_summary: usize,
     #[cfg_attr(flux, flux::field(bool[incomplete_coverage]))]
-    pub(super) incomplete_coverage: bool,
+    pub incomplete_coverage: bool,
 }
 
 #[cfg(inventory_verus)]
 verus! {
-    pub(super) open spec fn threshold_admitted_spec(members: int, threshold: int) -> bool {
+    pub open spec fn threshold_admitted_spec(members: int, threshold: int) -> bool {
         members >= threshold
     }
 
-    pub(super) open spec fn production_projection_step_spec(
+    pub open spec fn projection_step_spec_witness(
+        scope_start: usize,
+        scope_end: usize,
+        threshold: usize,
+    ) -> ProjectionStep
+        recommends scope_start < scope_end && threshold > 0,
+    {
+        production_projection_step_spec(scope_start, scope_end, threshold, 0, false).unwrap()
+    }
+
+    pub open spec fn production_projection_step_spec(
         scope_start: usize,
         scope_end: usize,
         threshold: usize,
@@ -63,7 +73,7 @@ verus! {
         }
     }
 
-    pub(super) open spec fn production_partition_from_step_spec(
+    pub open spec fn production_partition_from_step_spec(
         step: ProjectionStep,
         threshold: usize,
     ) -> bool {
