@@ -1,5 +1,5 @@
 #[cfg(inventory_verus)]
-use vstd::prelude::*;
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +58,106 @@ pub fn classify_codes(charge_code: u8, reservation_evidence: u8) -> Category {
     }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (kind@ == expected@),))]
+fn charge_kind_matches(kind: &str, expected: &str) -> bool {
+    let kind_bytes = kind.as_bytes();
+    let expected_bytes = expected.as_bytes();
+    if kind_bytes.len() != expected_bytes.len() {
+        #[cfg(inventory_verus)]
+        proof! {
+            vstd::utf8::encode_utf8_valid_utf8(kind@);
+            vstd::utf8::encode_utf8_valid_utf8(expected@);
+            assert(kind_bytes.len() != expected_bytes.len());
+            assert(kind_bytes@ != expected_bytes@);
+            assert(kind@ != expected@);
+        }
+        return false;
+    }
+    let mut index = 0usize;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            index <= kind_bytes.len(),
+            kind_bytes.len() == expected_bytes.len(),
+            forall|i: int| 0 <= i < index ==> kind_bytes@[i] == expected_bytes@[i],
+            kind_bytes@ =~= kind.spec_bytes(),
+            expected_bytes@ =~= expected.spec_bytes(),
+        decreases kind_bytes.len() - index,
+    ))]
+    while index < kind_bytes.len() {
+        if kind_bytes.get(index) != expected_bytes.get(index) {
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(kind_bytes@[index as int] != expected_bytes@[index as int]);
+                assert(kind_bytes@ != expected_bytes@);
+                assert(kind.spec_bytes() != expected.spec_bytes());
+                assert(kind@ != expected@);
+            }
+            return false;
+        }
+        index = index.saturating_add(1);
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        vstd::utf8::encode_utf8_valid_utf8(kind@);
+        vstd::utf8::encode_utf8_valid_utf8(expected@);
+        assert(kind.spec_bytes() =~= expected.spec_bytes());
+        vstd::utf8::decode_utf8_encode_utf8(kind.spec_bytes());
+        assert(
+            vstd::utf8::decode_utf8(vstd::utf8::encode_utf8(kind@))
+                == vstd::utf8::decode_utf8(vstd::utf8::encode_utf8(expected@))
+        );
+        vstd::utf8::encode_utf8_decode_utf8(kind@);
+        vstd::utf8::encode_utf8_decode_utf8(expected@);
+        assert(kind@ == expected@);
+    }
+    true
+}
+
+macro_rules! charge_literals_are_distinct {
+    (@check [$($seen:literal,)*]) => {};
+    (@check [$($seen:literal,)*] $next:literal, $($remaining:literal,)*) => {
+        #[cfg(inventory_verus)]
+        proof! {
+            reveal_strlit($next);
+            vstd::string::is_ascii_spec_bytes($next);
+            $(
+                reveal_strlit($seen);
+                vstd::string::is_ascii_spec_bytes($seen);
+                assert($next.spec_bytes().len() != $seen.spec_bytes().len()
+                    || $next.spec_bytes()[0] != $seen.spec_bytes()[0]
+                    || $next.spec_bytes()[1] != $seen.spec_bytes()[1]
+                    || $next.spec_bytes()[2] != $seen.spec_bytes()[2]
+                    || $next.spec_bytes()[3] != $seen.spec_bytes()[3]
+                    || $next.spec_bytes()[4] != $seen.spec_bytes()[4]
+                    || $next.spec_bytes()[5] != $seen.spec_bytes()[5]
+                    || $next.spec_bytes()[6] != $seen.spec_bytes()[6]
+                    || $next.spec_bytes()[7] != $seen.spec_bytes()[7]
+                    || $next.spec_bytes()[8] != $seen.spec_bytes()[8]
+                    || $next.spec_bytes()[9] != $seen.spec_bytes()[9]
+                    || $next.spec_bytes()[10] != $seen.spec_bytes()[10]
+                    || $next.spec_bytes()[11] != $seen.spec_bytes()[11]
+                    || $next.spec_bytes()[12] != $seen.spec_bytes()[12]
+                    || $next.spec_bytes()[13] != $seen.spec_bytes()[13]
+                    || $next.spec_bytes()[14] != $seen.spec_bytes()[14]
+                    || $next.spec_bytes()[15] != $seen.spec_bytes()[15]
+                    || $next.spec_bytes()[16] != $seen.spec_bytes()[16]
+                    || $next.spec_bytes()[17] != $seen.spec_bytes()[17]
+                    || $next.spec_bytes()[18] != $seen.spec_bytes()[18]
+                    || $next.spec_bytes()[19] != $seen.spec_bytes()[19]
+                    || $next.spec_bytes()[20] != $seen.spec_bytes()[20]
+                    || $next.spec_bytes()[21] != $seen.spec_bytes()[21]
+                    || $next.spec_bytes()[22] != $seen.spec_bytes()[22]);
+                assert($next@ != $seen@);
+            )*
+        }
+        charge_literals_are_distinct!(@check [$($seen,)* $next,] $($remaining,)*);
+    };
+    ($($literal:literal,)+) => {
+        charge_literals_are_distinct!(@check [] $($literal,)+);
+    };
+}
+
 macro_rules! charge_types {
     ($($code:literal => $first:literal $(| $alias:literal)*),+ $(,)?) => {
         #[cfg_attr(inventory_verus, verus_verify)]
@@ -67,7 +167,9 @@ macro_rules! charge_types {
         ))]
         #[cfg_attr(flux, flux::sig(fn(&str) -> u8{code: code == 0 $(|| code == $code)+}))]
         fn line_code(kind: &str) -> u8 {
-            $(if kind == $first $(|| kind == $alias)* {
+            #[cfg(inventory_verus)]
+            charge_literals_are_distinct!($($first, $($alias,)*)+);
+            $(if charge_kind_matches(kind, $first) $(|| charge_kind_matches(kind, $alias))* {
                 return $code;
             })+
             0
@@ -106,10 +208,53 @@ charge_types! {
         && kind@ != "RIFee"@ && kind@ != "SavingsPlanRecurringFee"@
         && kind@ != "SavingsPlanUpfrontFee"@ && kind@ != "CommitmentFee"@
     ),
+    (kind@ == "RIFee"@ || kind@ == "SavingsPlanRecurringFee"@
+        || kind@ == "SavingsPlanUpfrontFee"@ || kind@ == "CommitmentFee"@)
+        ==> result == Category::Commitment,
+    (kind@ == "Fee"@ && has_reservation) ==> result == Category::Commitment,
+    (kind@ == "Fee"@ && !has_reservation) ==> result == Category::Fee,
+    kind@ == "FlatRateSubscription"@ ==> result == Category::Fee,
 ))]
 pub(crate) fn classify(kind: &str, has_reservation: bool) -> Category {
+    #[cfg(inventory_verus)]
+    proof! {
+        reveal_strlit("Usage");
+        vstd::string::is_ascii_spec_bytes("Usage");
+        reveal_strlit("DiscountedUsage");
+        vstd::string::is_ascii_spec_bytes("DiscountedUsage");
+        reveal_strlit("SavingsPlanCoveredUsage");
+        vstd::string::is_ascii_spec_bytes("SavingsPlanCoveredUsage");
+        reveal_strlit("Credit");
+        vstd::string::is_ascii_spec_bytes("Credit");
+        reveal_strlit("Refund");
+        vstd::string::is_ascii_spec_bytes("Refund");
+        reveal_strlit("Tax");
+        vstd::string::is_ascii_spec_bytes("Tax");
+        reveal_strlit("Fee");
+        vstd::string::is_ascii_spec_bytes("Fee");
+        reveal_strlit("FlatRateSubscription");
+        vstd::string::is_ascii_spec_bytes("FlatRateSubscription");
+        reveal_strlit("Discount");
+        vstd::string::is_ascii_spec_bytes("Discount");
+        reveal_strlit("EdpDiscount");
+        vstd::string::is_ascii_spec_bytes("EdpDiscount");
+        reveal_strlit("PrivateRateDiscount");
+        vstd::string::is_ascii_spec_bytes("PrivateRateDiscount");
+        reveal_strlit("BundledDiscount");
+        vstd::string::is_ascii_spec_bytes("BundledDiscount");
+        reveal_strlit("SavingsPlanNegation");
+        vstd::string::is_ascii_spec_bytes("SavingsPlanNegation");
+        reveal_strlit("RIFee");
+        vstd::string::is_ascii_spec_bytes("RIFee");
+        reveal_strlit("SavingsPlanRecurringFee");
+        vstd::string::is_ascii_spec_bytes("SavingsPlanRecurringFee");
+        reveal_strlit("SavingsPlanUpfrontFee");
+        vstd::string::is_ascii_spec_bytes("SavingsPlanUpfrontFee");
+        reveal_strlit("CommitmentFee");
+        vstd::string::is_ascii_spec_bytes("CommitmentFee");
+    }
     let charge_code = line_code(kind);
-    let reservation = if has_reservation && charge_code == 5 && kind == "Fee" {
+    let reservation = if has_reservation && charge_code == 5 && charge_kind_matches(kind, "Fee") {
         1
     } else {
         0
