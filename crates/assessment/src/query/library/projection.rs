@@ -529,10 +529,11 @@ fn canonical_resources(
         let same_payload = prior.is_some_and(|value| {
             value.record == resource.record && value.detail == resource.detail
         });
-        if !decision::identity_repeat_is_consistent(same_identity, same_payload) {
+        let (_kept, fresh, conflict) = decision::identity_step(same_identity, same_payload);
+        if conflict {
             return Err(ProjectionError::ConflictingIdentity);
         }
-        if !same_identity {
+        if fresh {
             unique.push(resource);
         }
     }
@@ -999,6 +1000,286 @@ fn find_scope_index(scopes: &[CapturedScope], key: &ResourceKey) -> Option<usize
         .ok()
 }
 
+/// The published row contract for one admitted captured resource: the eight
+/// `inventory_resources` columns in schema order. The projection gate
+/// (`projection_is_safe`) decides inclusion before this row is built, so a
+/// retained row is exactly this field sequence and an unadmitted resource
+/// contributes no row (no invented zero).
+#[cfg(inventory_verus)]
+verus! {
+    pub open spec fn projected_row_fields(
+        account: &str,
+        region: &str,
+        kind: &str,
+        resource_id: &str,
+        state: Option<Scalar>,
+        state_observed: bool,
+        details_complete: bool,
+        detail_missing_reason: Scalar,
+    ) -> Seq<Scalar> {
+        seq![
+            Scalar::Text(account.to_string()),
+            Scalar::Text(region.to_string()),
+            Scalar::Text(kind.to_string()),
+            Scalar::Text(resource_id.to_string()),
+            state.unwrap_or(Scalar::Null),
+            Scalar::Boolean(state_observed),
+            Scalar::Boolean(details_complete),
+            detail_missing_reason,
+        ]
+    }
+
+    pub open spec fn state_field_result(
+        resource: &CapturedResource,
+        state_field: &SubjectFieldPath,
+    ) -> Option<Scalar> {
+        let complete = matches!(resource.detail, CapturedDetail::Complete);
+        match &state_field.extractor {
+            StateExtractor::Text => read_text_path_spec(
+                resource.record.root(),
+                state_field.path(),
+            ).map(|text| Scalar::Text(text.to_string())),
+            StateExtractor::StringLabel {
+                path,
+                true_value,
+                true_label,
+                false_value,
+                false_label,
+            } => {
+                let value = read_text_path_spec(resource.record.root(), path);
+                match value {
+                    Some(text) if text.eq_ignore_ascii_case(true_value) => {
+                        Some(Scalar::Text(true_label.to_string()))
+                    }
+                    Some(text) if text.eq_ignore_ascii_case(false_value) => {
+                        Some(Scalar::Text(false_label.to_string()))
+                    }
+                    Some(_) | None => None,
+                }
+            }
+            StateExtractor::NamedStringLabel {
+                parent_map_path,
+                field_name,
+                true_value,
+                true_label,
+                false_value,
+                false_label,
+            } => {
+                let value = read_named_text_path_spec(
+                    resource.record.root(),
+                    parent_map_path,
+                    field_name,
+                );
+                match value {
+                    Some(text) if text.eq_ignore_ascii_case(true_value) => {
+                        Some(Scalar::Text(true_label.to_string()))
+                    }
+                    Some(text) if text.eq_ignore_ascii_case(false_value) => {
+                        Some(Scalar::Text(false_label.to_string()))
+                    }
+                    Some(_) | None => None,
+                }
+            }
+            StateExtractor::EipAssociation {
+                association_id,
+                instance_id,
+                network_interface_id,
+            } => {
+                let associated = read_text_path_spec(resource.record.root(), association_id)
+                    .is_some_and(|value| value.len() > 0)
+                    || read_text_path_spec(resource.record.root(), instance_id)
+                        .is_some_and(|value| value.len() > 0)
+                    || read_text_path_spec(resource.record.root(), network_interface_id)
+                        .is_some_and(|value| value.len() > 0);
+                if associated {
+                    Some(Scalar::Text("associated".to_string()))
+                } else if complete {
+                    Some(Scalar::Text("unassociated".to_string()))
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    pub open spec fn state_field_observed(
+        resource: &CapturedResource,
+        state_field: &SubjectFieldPath,
+    ) -> bool {
+        let complete = matches!(resource.detail, CapturedDetail::Complete);
+        let value = state_field_result(resource, state_field);
+        let has_value = value.is_some();
+        match &state_field.extractor {
+            StateExtractor::Text => {
+                let absent_groupable = complete
+                    && !matches!(
+                        state_field.subject,
+                        Subject::Backups
+                            | Subject::Certificates
+                            | Subject::Endpoints
+                            | Subject::LogGroups
+                    );
+                has_value || absent_groupable
+            }
+            StateExtractor::StringLabel {
+                true_value,
+                false_value,
+                ..
+            } => {
+                let value = read_text_path_spec(resource.record.root(), state_field.path());
+                let mapped = match value {
+                    Some(text) if text.eq_ignore_ascii_case(true_value) => true,
+                    Some(text) if text.eq_ignore_ascii_case(false_value) => true,
+                    Some(_) | None => false,
+                };
+                mapped || (value.is_none() && complete)
+            }
+            StateExtractor::NamedStringLabel {
+                parent_map_path,
+                field_name,
+                true_value,
+                false_value,
+                ..
+            } => {
+                let value = read_named_text_path_spec(
+                    resource.record.root(),
+                    parent_map_path,
+                    field_name,
+                );
+                let mapped = match value {
+                    Some(text) if text.eq_ignore_ascii_case(true_value) => true,
+                    Some(text) if text.eq_ignore_ascii_case(false_value) => true,
+                    Some(_) | None => false,
+                };
+                mapped || (value.is_none() && complete)
+            }
+            StateExtractor::EipAssociation {
+                association_id,
+                instance_id,
+                network_interface_id,
+            } => {
+                let associated = read_text_path_spec(resource.record.root(), association_id)
+                    .is_some_and(|value| value.len() > 0)
+                    || read_text_path_spec(resource.record.root(), instance_id)
+                        .is_some_and(|value| value.len() > 0)
+                    || read_text_path_spec(resource.record.root(), network_interface_id)
+                        .is_some_and(|value| value.len() > 0);
+                associated || complete
+            }
+        }
+    }
+
+    pub open spec fn detail_missing_reason_scalar(detail: CapturedDetail) -> Scalar {
+        match detail {
+            CapturedDetail::Complete => Scalar::Null,
+            CapturedDetail::Missing(DetailMissingReason::NotCaptured) => {
+                Scalar::Text("not_captured".to_string())
+            }
+            CapturedDetail::Missing(DetailMissingReason::Truncated) => {
+                Scalar::Text("truncated".to_string())
+            }
+            CapturedDetail::Missing(DetailMissingReason::DecodeFailed) => {
+                Scalar::Text("decode_failed".to_string())
+            }
+            CapturedDetail::Unsupported => Scalar::Text("unsupported".to_string()),
+        }
+    }
+
+    /// Spec-level leaf lookup: the last key of `path` must be a bounded text
+    /// value in `root`, otherwise no value is projected. Mirrors the exec
+    /// `read_text_path` leaf match, fail-closed on malformed shapes.
+    pub open spec fn leaf_text_spec(root: MapRef<'_>, last: FieldId) -> Option<&str> {
+        match root.get_name(last) {
+            Ok(Some(ValueRef::Text(value))) if value.len() <= q03::MAX_VALUE_BYTES => Some(value),
+            Ok(_) | Err(_) => None,
+        }
+    }
+
+    /// Spec-level named map lookup by field id, mirroring the exec parent
+    /// walk: null or missing keys stop without a value, any other shape is a
+    /// malformed record with no projected value.
+    pub open spec fn leaf_map_spec(root: MapRef<'_>, last: FieldId) -> Option<MapRef<'_>> {
+        match root.get_name(last) {
+            Ok(Some(ValueRef::Map(attributes))) => Some(attributes),
+            Ok(_) | Err(_) => None,
+        }
+    }
+
+    pub open spec fn read_text_path_spec(
+        root: MapRef<'_>,
+        path: &[FieldId],
+    ) -> Option<&str>
+        recommends path.len() > 0,
+    {
+        if path.len() == 0 {
+            return None;
+        }
+        let last = path[path.len() - 1];
+        let parents = path.subslice(0, path.len() - 1);
+        let attributes = walk_to_map_spec(root, parents);
+        match attributes {
+            Some(attributes) => leaf_text_spec(attributes, last),
+            None => None,
+        }
+    }
+
+    pub open spec fn read_named_text_path_spec(
+        root: MapRef<'_>,
+        path: &[FieldId],
+        field_name: &str,
+    ) -> Option<&str>
+        recommends path.len() > 0,
+    {
+        if path.len() == 0 {
+            return None;
+        }
+        let last = path[path.len() - 1];
+        let parents = path.subslice(0, path.len() - 1);
+        let map = walk_to_map_spec(root, parents);
+        match map {
+            Some(map) => {
+                let attributes = leaf_map_spec(map, last);
+                match attributes {
+                    Some(attributes) => match attributes.get_name(field_name) {
+                        Ok(Some(ValueRef::Text(value)))
+                            if value.len() <= q03::MAX_VALUE_BYTES => Some(value),
+                        Ok(_) | Err(_) => None,
+                    },
+                    None => None,
+                }
+            }
+            None => None,
+        }
+    }
+
+    pub open spec fn walk_to_map_spec(
+        root: MapRef<'_>,
+        path: &[FieldId],
+    ) -> Option<MapRef<'_>> {
+        if path.len() == 0 {
+            return Some(root);
+        }
+        let nested = leaf_map_spec(root, path[0]);
+        match nested {
+            Some(nested) => walk_to_map_spec(nested, path.subslice(1, path.len())),
+            None => None,
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(row => ensures
+    row@ == projected_row_fields(
+        resource.key.account.as_str(),
+        resource.key.region.as_str(),
+        resource.key.kind.as_str(),
+        resource.key.id.as_str(),
+        state_field_result(resource, state_field),
+        state_field_observed(resource, state_field),
+        matches!(resource.detail, CapturedDetail::Complete),
+        detail_missing_reason_scalar(resource.detail),
+    ),
+))]
 fn project_row(
     resource: &CapturedResource,
     state_field: &SubjectFieldPath,
