@@ -1,17 +1,17 @@
 use super::*;
 #[path = "authority_tests/completion.rs"]
 mod completion;
-#[path = "authority_tests/partition.rs"]
-mod partition;
 #[path = "authority_tests/parents.rs"]
 mod parents;
+#[path = "authority_tests/partition.rs"]
+mod partition;
+use super::fixture::compiled_branched;
 use inventory_core::{
     catalog::runtime::ContextProjectionPlan,
     inventory::{DiscoveryFrame, ScopeOutcome},
     record::{Exclusions, FieldId, Key, Value},
 };
 use inventory_engine::inventory::WorkLease;
-use super::fixture::compiled_branched;
 
 fn portal_observation(
     catalog: &RuntimeCatalog<'_>,

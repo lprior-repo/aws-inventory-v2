@@ -6,10 +6,8 @@ fn projected_work(
     branch: Option<&str>,
     volatile: &str,
 ) -> TestResult<WorkSpec> {
-    let mut request = BTreeMap::from([(
-        Key::Field(FieldId::new(5)?),
-        Value::Text(PORTAL.to_owned()),
-    )]);
+    let mut request =
+        BTreeMap::from([(Key::Field(FieldId::new(5)?), Value::Text(PORTAL.to_owned()))]);
     if let Some(branch) = branch {
         request.insert(
             Key::Field(FieldId::new(11)?),
@@ -65,8 +63,40 @@ async fn projected_page(
     observations: Vec<Observation>,
     at: i64,
 ) -> TestResult<Vec<u8>> {
+    projected_page_with_writer(store, None, work, observations, at).await
+}
+
+async fn legacy_projected_page(
+    store: &PgStore,
+    pool: &PgPool,
+    work: WorkSpec,
+    observations: Vec<Observation>,
+    at: i64,
+) -> TestResult<Vec<u8>> {
+    projected_page_with_writer(store, Some(pool), work, observations, at).await
+}
+
+async fn projected_page_with_writer(
+    store: &PgStore,
+    legacy_pool: Option<&PgPool>,
+    work: WorkSpec,
+    observations: Vec<Observation>,
+    at: i64,
+) -> TestResult<Vec<u8>> {
     let sweep = work.sweep().clone();
+    let work_key = inventory_engine::inventory::encode_scope_key(work.scope())?;
     crate::test_store::seed_under_root(store, vec![work]).await?;
+    if let Some(pool) = legacy_pool {
+        let updated = sqlx::query(
+            "UPDATE work_queue SET authority_key=NULL WHERE sweep_id=$1 AND scope_key=$2",
+        )
+        .bind(sweep.as_str())
+        .bind(work_key)
+        .execute(pool)
+        .await?
+        .rows_affected();
+        assert_eq!(updated, 1, "legacy writer work absent");
+    }
     let lease = store
         .claim(&sweep, at, 100)
         .await?
@@ -76,18 +106,39 @@ async fn projected_page(
     Ok(bindings)
 }
 
+async fn mixed_writer_phase(
+    store: &PgStore,
+    pool: &PgPool,
+    catalog: &RuntimeCatalog<'_>,
+    sweep: &str,
+    work_key: &[u8],
+    legacy: bool,
+    positive: bool,
+    at: i64,
+) -> TestResult {
+    let work = projected_work(&SweepId::new(sweep.to_owned())?, 33, None, "shared")?;
+    let actual_key = inventory_engine::inventory::encode_scope_key(work.scope())?;
+    assert_eq!(actual_key.as_slice(), work_key);
+    let observations = if positive {
+        vec![portal_observation(catalog, "GetPortal", PORTAL, "stable")?]
+    } else {
+        Vec::new()
+    };
+    if legacy {
+        legacy_projected_page(store, pool, work, observations, at).await?;
+    } else {
+        projected_page(store, work, observations, at).await?;
+    }
+    Ok(())
+}
+
 async fn projected_member_page(
     store: &PgStore,
     catalog: &RuntimeCatalog<'_>,
     work: WorkSpec,
     at: i64,
 ) -> TestResult<Vec<u8>> {
-    let observations = vec![portal_observation(
-        catalog,
-        "GetPortal",
-        PORTAL,
-        "stable",
-    )?];
+    let observations = vec![portal_observation(catalog, "GetPortal", PORTAL, "stable")?];
     projected_member_page_with(store, work, at, "member-one", observations).await
 }
 
@@ -168,10 +219,7 @@ async fn load_owner_scope_identity(pool: &PgPool) -> TestResult<OwnerScopeIdenti
     })
 }
 
-async fn owner_scope_exists(
-    pool: &PgPool,
-    identity: &OwnerScopeIdentity,
-) -> TestResult<bool> {
+async fn owner_scope_exists(pool: &PgPool, identity: &OwnerScopeIdentity) -> TestResult<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM resource_scopes WHERE account=$1 AND region=$2 \
          AND kind=$3 AND id=$4 AND scope_key=$5)",
@@ -238,9 +286,11 @@ async fn member_identity_by_key(
 }
 
 async fn member_count(pool: &PgPool) -> TestResult<i64> {
-    Ok(sqlx::query_scalar("SELECT count(*) FROM inventory.scope_members")
-        .fetch_one(pool)
-        .await?)
+    Ok(
+        sqlx::query_scalar("SELECT count(*) FROM inventory.scope_members")
+            .fetch_one(pool)
+            .await?,
+    )
 }
 
 async fn member_miss_and_work_scope(
@@ -270,9 +320,15 @@ async fn given_scope_member_on_contextual_owner_when_work_key_drifts_then_only_d
     for reverse in [false, true] {
         let (database, store, pool) = store_with_reader(&catalog).await?;
         let owners = if reverse {
-            [("member-positive-two", 9, "new"), ("member-positive-one", 1, "old")]
+            [
+                ("member-positive-two", 9, "new"),
+                ("member-positive-one", 1, "old"),
+            ]
         } else {
-            [("member-positive-one", 1, "old"), ("member-positive-two", 9, "new")]
+            [
+                ("member-positive-one", 1, "old"),
+                ("member-positive-two", 9, "new"),
+            ]
         };
         let mut observed_work_scopes = Vec::new();
         for (sweep, ordinal, volatile) in owners {
@@ -283,7 +339,12 @@ async fn given_scope_member_on_contextual_owner_when_work_key_drifts_then_only_d
             assert_eq!(member.3, 1);
             let scopes = owner_work_scopes(&pool).await?;
             assert_eq!(scopes.len(), 1);
-            observed_work_scopes.push(scopes.into_iter().next().ok_or("physical owner scope absent")?);
+            observed_work_scopes.push(
+                scopes
+                    .into_iter()
+                    .next()
+                    .ok_or("physical owner scope absent")?,
+            );
         }
         let mut drift = observed_work_scopes.iter();
         let first_scope = drift.next().ok_or("first physical owner scope absent")?;
@@ -292,7 +353,12 @@ async fn given_scope_member_on_contextual_owner_when_work_key_drifts_then_only_d
         let latest_member = member_miss_and_work_scope(&pool, "member-one").await?;
         assert_eq!(owner_miss_counts(&pool).await?, vec![0]);
         assert_eq!(member_count(&pool).await?, 1);
-        let miss_one = projected_work(&SweepId::new("member-miss-one".to_owned())?, 18, None, "miss-one")?;
+        let miss_one = projected_work(
+            &SweepId::new("member-miss-one".to_owned())?,
+            18,
+            None,
+            "miss-one",
+        )?;
         projected_member_page_with(&store, miss_one, 20, "member-two", Vec::new()).await?;
         let member_miss_one = member_miss_and_work_scope(&pool, "member-one").await?;
         assert_eq!(member_miss_one.0, 1);
@@ -313,7 +379,12 @@ async fn given_scope_member_on_contextual_owner_when_work_key_drifts_then_only_d
         pool.close().await;
         let reopened = crate::test_store::open(&database).await?;
         let pool = crate::test_store::reader(&database).await?;
-        let miss_two = projected_work(&SweepId::new("member-miss-two".to_owned())?, 27, None, "miss-two")?;
+        let miss_two = projected_work(
+            &SweepId::new("member-miss-two".to_owned())?,
+            27,
+            None,
+            "miss-two",
+        )?;
         projected_page(&reopened, miss_two, Vec::new(), 30).await?;
         assert!(
             member_identity_by_key(&pool, &retiring).await?.is_none(),
@@ -427,6 +498,63 @@ async fn given_equal_bindings_with_different_unbound_selected_response_and_reque
     Ok(())
 }
 
+#[tokio::test]
+#[ignore = "requires INVENTORY_POSTGRES_URL"]
+async fn given_one_contextual_work_key_with_mixed_writers_when_a_legacy_miss_recovers_then_retires()
+-> TestResult {
+    let bytes = compiled()?;
+    let catalog = RuntimeCatalog::from_bytes(&bytes)?;
+    let (database, mut store, mut pool) = store_with_reader(&catalog).await?;
+    let initial = projected_work(&SweepId::new("key".to_owned())?, 33, None, "shared")?;
+    let work_key = inventory_engine::inventory::encode_scope_key(initial.scope())?;
+    let phases = [
+        ("initial", false, true, 1, Some(0)),
+        ("legacy-miss-one", true, false, 3, Some(1)),
+        ("canonical-recovery", false, true, 5, Some(0)),
+        ("legacy-miss-after-recovery", true, false, 7, Some(1)),
+        ("legacy-retirement", true, false, 9, None),
+    ];
+    let mut retiring_owner = None;
+    for (index, (sweep, legacy, positive, at, expected)) in phases.into_iter().enumerate() {
+        mixed_writer_phase(
+            &store, &pool, &catalog, sweep, &work_key, legacy, positive, at,
+        )
+        .await?;
+        match expected {
+            Some(miss) => {
+                assert!(
+                    crate::test_store::projection_resource(&store, &key()?)
+                        .await?
+                        .is_some(),
+                    "owner disappeared before retirement"
+                );
+                assert_eq!(owner_miss_counts(&pool).await?, vec![miss]);
+            }
+            None => {
+                assert!(
+                    crate::test_store::projection_resource(&store, &key()?)
+                        .await?
+                        .is_none(),
+                    "legacy second miss did not retire the owner"
+                );
+                let owner = retiring_owner.as_ref().ok_or("retiring owner key absent")?;
+                assert!(!owner_scope_exists(&pool, owner).await?);
+            }
+        }
+        if index == 3 {
+            retiring_owner = Some(load_owner_scope_identity(&pool).await?);
+            store.close().await;
+            pool.close().await;
+            store = crate::test_store::open(&database).await?;
+            pool = crate::test_store::reader(&database).await?;
+        }
+    }
+    store.close().await;
+    pool.close().await;
+    database.finish().await?;
+    Ok(())
+}
+
 fn branch_observation(
     catalog: &RuntimeCatalog<'_>,
     name: &str,
@@ -486,8 +614,8 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         }
         assert_eq!(reopened_name(&store).await?, "branch-B");
         assert_eq!(
-        field(&state(&pool, &catalog).await?.0, 10)?,
-        Some(Value::Text("alpha-metadata".to_owned()))
+            field(&state(&pool, &catalog).await?.0, 10)?,
+            Some(Value::Text("alpha-metadata".to_owned()))
         );
         assert_eq!(ownership(&pool).await?, (2, 0));
         assert_eq!(owner_miss_counts(&pool).await?, vec![0, 0]);
@@ -506,8 +634,8 @@ async fn given_two_branches_owning_the_same_resource_when_one_retires_then_only_
         .await?;
         assert_eq!(owner_miss_counts(&pool).await?, vec![1, 0]);
         assert_eq!(
-        field(&state(&pool, &catalog).await?.0, 10)?,
-        Some(Value::Text("alpha-metadata".to_owned()))
+            field(&state(&pool, &catalog).await?.0, 10)?,
+            Some(Value::Text("alpha-metadata".to_owned()))
         );
         store.close().await;
         pool.close().await;

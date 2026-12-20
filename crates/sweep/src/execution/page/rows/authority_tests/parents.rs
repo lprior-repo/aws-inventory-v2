@@ -77,13 +77,32 @@ async fn given_multiple_parent_and_root_owners_when_parent_retires_then_child_ke
     one.id = ResourceId::parse(PARENT_ONE)?;
     let mut two = key()?;
     two.id = ResourceId::parse(PARENT_TWO)?;
-    parent_detail(&store, &catalog, &one, "one-detail", 0, Some("parent-one"), 2).await?;
-    parent_detail(&store, &catalog, &two, "two-detail", 1, Some("parent-two"), 4).await?;
+    parent_detail(
+        &store,
+        &catalog,
+        &one,
+        "one-detail",
+        0,
+        Some("parent-one"),
+        2,
+    )
+    .await?;
+    parent_detail(
+        &store,
+        &catalog,
+        &two,
+        "two-detail",
+        1,
+        Some("parent-two"),
+        4,
+    )
+    .await?;
     assert_eq!(
         field(&state(&pool, &catalog).await?.0, 3)?,
         Some(Value::Text("parent-two".to_owned()))
     );
-    let surviving = json!({"portals":[{"portalArn":PARENT_ONE},{"portalArn":PORTAL,"displayName":"root"}]});
+    let surviving =
+        json!({"portals":[{"portalArn":PARENT_ONE},{"portalArn":PORTAL,"displayName":"root"}]});
     persist(&store, &catalog, "ListPortals", surviving.clone(), 6).await?;
     store.close().await;
     pool.close().await;

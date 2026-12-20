@@ -161,12 +161,14 @@ impl ValidatedCompletionRoster {
 struct LegacyLookup {
     roots: Vec<Vec<u8>>,
     work_scopes: Vec<Vec<u8>>,
+    sources: Vec<Vec<u8>>,
 }
 
 fn push_legacy_lookup(
     lookup: &mut LegacyLookup,
     root: Option<Vec<u8>>,
     work_scope: Vec<u8>,
+    source: &[u8],
     complete: bool,
 ) {
     if !complete {
@@ -177,6 +179,7 @@ fn push_legacy_lookup(
     };
     lookup.roots.push(root);
     lookup.work_scopes.push(work_scope);
+    lookup.sources.push(source.to_vec());
 }
 
 async fn stage_legacy(
@@ -201,7 +204,7 @@ async fn stage_legacy(
             let complete = row.try_get::<&str, _>("outcome")? == "complete";
             let prefix = row.try_get::<i64, _>("authority_complete")? != 0;
             let root: Option<Vec<u8>> = row.try_get("planned_root_scope_key")?;
-            push_legacy_lookup(&mut lookup, root, work_scope, complete);
+            push_legacy_lookup(&mut lookup, root, work_scope, &source, complete);
             reduce(&mut authorities, source, complete, prefix);
             last = Some(row);
         }
@@ -241,11 +244,12 @@ async fn insert_lookup(
     }
     sqlx::query(
         "INSERT INTO inventory_authority_lookup(planned_root_scope_key,source,work_scope_key,canonical) \
-         SELECT root,scope,scope,false FROM UNNEST($1::bytea[],$2::bytea[]) u(root,scope) \
+         SELECT root,source,scope,false FROM UNNEST($1::bytea[],$2::bytea[],$3::bytea[]) u(root,scope,source) \
          ON CONFLICT DO NOTHING",
     )
     .bind(&lookup.roots)
     .bind(&lookup.work_scopes)
+    .bind(&lookup.sources)
     .execute(&mut **tx)
     .await?;
     Ok(())
