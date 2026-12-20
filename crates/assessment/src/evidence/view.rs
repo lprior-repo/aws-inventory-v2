@@ -8,6 +8,7 @@ use super::fact::{
 };
 use crate::finance::annualized_cost::{FxRate, ObservationWindow};
 use crate::finance::attribution_coverage::AttributionCoverage;
+use crate::finance::gpu_sagemaker_spend::ComputeServiceTotals;
 use crate::report::finance::{FinanceAttributionReport, FinanceAttributionReportError};
 
 mod decision;
@@ -487,6 +488,7 @@ pub struct ViewBuilder<'a> {
     history: Vec<SectionView<'a>>,
     rejected_sections: Vec<&'a str>,
     finance_attribution: Option<FinanceAttributionReport<'a>>,
+    compute_finance_attribution: Option<FinanceAttributionReport<'a>>,
 }
 
 impl<'a> ViewBuilder<'a> {
@@ -511,6 +513,16 @@ impl<'a> ViewBuilder<'a> {
     ) -> Result<(), ViewError> {
         self.finance_attribution = None;
         self.finance_attribution = Some(FinanceAttributionReport::from_coverage(coverage)?);
+        Ok(())
+    }
+
+    pub fn publish_compute_finance_attribution(
+        &mut self,
+        spend: &ComputeServiceTotals<'a, '_>,
+    ) -> Result<(), ViewError> {
+        self.compute_finance_attribution = None;
+        self.compute_finance_attribution =
+            Some(FinanceAttributionReport::from_compute_spend(spend)?);
         Ok(())
     }
 
@@ -954,6 +966,7 @@ impl<'a> ViewBuilder<'a> {
             history: self.history,
             rejected_sections: self.rejected_sections,
             finance_attribution: self.finance_attribution,
+            compute_finance_attribution: self.compute_finance_attribution,
         }
     }
 }
@@ -1310,6 +1323,7 @@ pub struct AssessmentView<'a> {
     history: Vec<SectionView<'a>>,
     rejected_sections: Vec<&'a str>,
     finance_attribution: Option<FinanceAttributionReport<'a>>,
+    compute_finance_attribution: Option<FinanceAttributionReport<'a>>,
 }
 
 impl PartialEq for AssessmentView<'_> {
@@ -1331,6 +1345,10 @@ impl<'a> AssessmentView<'a> {
 
     pub fn finance_attribution(&self) -> Option<&FinanceAttributionReport<'a>> {
         self.finance_attribution.as_ref()
+    }
+
+    pub fn compute_finance_attribution(&self) -> Option<&FinanceAttributionReport<'a>> {
+        self.compute_finance_attribution.as_ref()
     }
 
     pub fn historical_sections(&self) -> &[SectionView<'a>] {

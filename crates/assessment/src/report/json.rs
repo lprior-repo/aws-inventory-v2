@@ -132,6 +132,7 @@ pub struct AssessmentJson {
     sections: Vec<Value>,
     historical_sections: Vec<Value>,
     finance_attribution: Option<Value>,
+    compute_finance_attribution: Option<Value>,
     extensions: Map<String, Value>,
     raw_extensions: HashMap<String, Arc<RawValue>>,
     raw_numbers: RawJsonNumbers,
@@ -185,6 +186,7 @@ impl PartialEq for AssessmentJson {
             && self.sections == other.sections
             && self.historical_sections == other.historical_sections
             && self.finance_attribution == other.finance_attribution
+            && self.compute_finance_attribution == other.compute_finance_attribution
             && self.extensions == other.extensions
             && self.raw_numbers == other.raw_numbers
             && self.raw_extensions.len() == other.raw_extensions.len()
@@ -220,6 +222,10 @@ impl AssessmentJson {
 
     pub fn finance_attribution(&self) -> Option<&Value> {
         self.finance_attribution.as_ref()
+    }
+
+    pub fn compute_finance_attribution(&self) -> Option<&Value> {
+        self.compute_finance_attribution.as_ref()
     }
 
     pub fn extensions(&self) -> &Map<String, Value> {
@@ -266,6 +272,12 @@ impl AssessmentJson {
         if let Some(finance_attribution) = self.finance_attribution {
             root.insert("finance_attribution".to_owned(), finance_attribution);
         }
+        if let Some(compute_finance_attribution) = self.compute_finance_attribution {
+            root.insert(
+                "compute_finance_attribution".to_owned(),
+                compute_finance_attribution,
+            );
+        }
         let mut value = Value::Object(root);
         canonicalize_unknown_denominators_in_document(&mut value);
         canonicalize_json_keys(&mut value);
@@ -280,7 +292,9 @@ impl AssessmentJson {
 pub fn encode(view: &AssessmentView<'_>) -> Result<String, JsonError> {
     let finance_report = view.finance_attribution();
     let finance_attribution = finance_report.map(crate::report::finance_json::encode);
-    preflight_json_size(view, finance_report)?;
+    let compute_report = view.compute_finance_attribution();
+    let compute_finance_attribution = compute_report.map(crate::report::finance_json::encode);
+    preflight_json_size(view, finance_report, compute_report)?;
     let sections = view.sections().iter().map(section_json).collect();
     let historical_sections = view
         .historical_sections()
@@ -298,6 +312,7 @@ pub fn encode(view: &AssessmentView<'_>) -> Result<String, JsonError> {
         sections,
         historical_sections,
         finance_attribution,
+        compute_finance_attribution,
         extensions,
         raw_extensions: HashMap::new(),
         raw_numbers: RawJsonNumbers::new(),
@@ -468,6 +483,7 @@ fn checked_schema_version(version: u64) -> Result<(), JsonError> {
 fn preflight_json_size(
     view: &AssessmentView<'_>,
     finance_report: Option<&FinanceAttributionReport<'_>>,
+    compute_report: Option<&FinanceAttributionReport<'_>>,
 ) -> Result<(), JsonError> {
     let mut extensions = Map::new();
     if view.has_rejected_sections() {
@@ -479,6 +495,7 @@ fn preflight_json_size(
         sections: Vec::new(),
         historical_sections: Vec::new(),
         finance_attribution: None,
+        compute_finance_attribution: None,
         extensions,
         raw_extensions: HashMap::new(),
         raw_numbers: RawJsonNumbers::new(),
@@ -496,15 +513,22 @@ fn preflight_json_size(
         .checked_sub(sections_size)
         .ok_or(JsonError::InvalidField("json_bytes"))?;
     let history_size = section_array_payload_size(view.historical_sections(), remaining)?;
-    let remaining = remaining
+    let mut remaining = remaining
         .checked_sub(history_size)
         .ok_or(JsonError::InvalidField("json_bytes"))?;
     let finance_size = match finance_report {
         Some(report) => crate::report::finance_json::encoded_size(report, remaining)?,
         None => 0,
     };
-    remaining
+    remaining = remaining
         .checked_sub(finance_size)
+        .ok_or(JsonError::InvalidField("json_bytes"))?;
+    let compute_size = match compute_report {
+        Some(report) => crate::report::finance_json::encoded_compute_size(report, remaining)?,
+        None => 0,
+    };
+    remaining
+        .checked_sub(compute_size)
         .ok_or(JsonError::InvalidField("json_bytes"))?;
     Ok(())
 }
@@ -876,6 +900,10 @@ fn decode_internal(
     if let Some(report) = &finance_attribution {
         crate::report::finance_json::validate(report)?;
     }
+    let compute_finance_attribution = root.remove("compute_finance_attribution");
+    if let Some(report) = &compute_finance_attribution {
+        crate::report::finance_json::validate_compute(report)?;
+    }
     if let CoverageState::Unknown(value) = &coverage_state {
         root.insert("coverage_state".to_owned(), Value::String(value.clone()));
     }
@@ -908,6 +936,7 @@ fn decode_internal(
             sections,
             historical_sections,
             finance_attribution,
+            compute_finance_attribution,
             extensions,
             raw_extensions,
             raw_numbers,
@@ -1315,6 +1344,7 @@ fn is_known_root_field(key: &str) -> bool {
             | "historical_sections"
             | "has_rejected_sections"
             | "finance_attribution"
+            | "compute_finance_attribution"
     )
 }
 

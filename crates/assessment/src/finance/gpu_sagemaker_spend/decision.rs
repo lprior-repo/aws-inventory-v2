@@ -13,6 +13,16 @@ pub enum ProductClass {
     SageMakerGpu,
 }
 
+impl ProductClass {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Unclassified => "unclassified",
+            Self::Ec2Gpu => "ec2_gpu",
+            Self::SageMakerGpu => "sagemaker_gpu",
+        }
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     (service_code == 1 && product_code == 1) ==> result == ProductClass::Ec2Gpu,
@@ -56,18 +66,17 @@ pub fn compute_service_code(service: &str) -> u8 {
     }
 }
 
-pub fn gpu_usage_product_code(service_code: u8, usage: &str) -> u8 {
+pub fn gpu_usage_product_code(service_code: u8, usage: &str, region: &str) -> u8 {
     u8::from(
-        (service_code == 1 && is_ec2_gpu_usage(usage))
-            || (service_code == 2 && is_sagemaker_gpu_usage(usage)),
+        (service_code == 1 && is_ec2_gpu_usage(usage, region))
+            || (service_code == 2 && is_sagemaker_gpu_usage(usage, region)),
     )
 }
 
-fn is_ec2_gpu_usage(usage: &str) -> bool {
+fn is_ec2_gpu_usage(usage: &str, region: &str) -> bool {
     let normalized = match usage.split_once('-') {
-        Some((region, suffix)) if valid_region_token(region) => suffix,
-        Some(_) => return false,
-        None => usage,
+        Some((token, suffix)) if valid_region_token(token, region) => suffix,
+        _ => usage,
     };
     let Some(instance_type) = normalized.strip_prefix("BoxUsage:") else {
         return false;
@@ -75,11 +84,10 @@ fn is_ec2_gpu_usage(usage: &str) -> bool {
     is_gpu_instance_type(instance_type)
 }
 
-fn is_sagemaker_gpu_usage(usage: &str) -> bool {
+fn is_sagemaker_gpu_usage(usage: &str, region: &str) -> bool {
     let normalized = match usage.split_once('-') {
-        Some((region, suffix)) if valid_region_token(region) => suffix,
-        Some(_) => return false,
-        None => usage,
+        Some((token, suffix)) if valid_region_token(token, region) => suffix,
+        _ => usage,
     };
     let product = match normalized.split_once(':') {
         Some((operation, product)) if known_sagemaker_operation(operation) => product,
@@ -92,11 +100,48 @@ fn is_sagemaker_gpu_usage(usage: &str) -> bool {
     is_gpu_instance_type(instance_type)
 }
 
-fn valid_region_token(value: &str) -> bool {
-    (2..=6).contains(&value.len())
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+fn valid_region_token(token: &str, region: &str) -> bool {
+    matches!(
+        (token, region),
+        ("USE1", "us-east-1")
+            | ("USE2", "us-east-2")
+            | ("USW1", "us-west-1")
+            | ("USW2", "us-west-2")
+            | ("AFS1", "af-south-1")
+            | ("APE1", "ap-east-1")
+            | ("APE2", "ap-east-2")
+            | ("APN1", "ap-northeast-1")
+            | ("APN2", "ap-northeast-2")
+            | ("APN3", "ap-northeast-3")
+            | ("APS1", "ap-southeast-1")
+            | ("APS2", "ap-southeast-2")
+            | ("APS3", "ap-south-1")
+            | ("APS4", "ap-southeast-3")
+            | ("APS5", "ap-south-2")
+            | ("APS6", "ap-southeast-4")
+            | ("APS7", "ap-southeast-5")
+            | ("APS8", "ap-southeast-6")
+            | ("APS9", "ap-southeast-7")
+            | ("CAN1", "ca-central-1")
+            | ("CAN2", "ca-west-1")
+            | ("CNN1", "cn-north-1")
+            | ("CNN2", "cn-northwest-1")
+            | ("EUC1", "eu-central-1")
+            | ("EUC2", "eu-central-2")
+            | ("EUN1", "eu-north-1")
+            | ("EUS1", "eu-south-1")
+            | ("EUS2", "eu-south-2")
+            | ("EUW1", "eu-west-1")
+            | ("EUW2", "eu-west-2")
+            | ("EUW3", "eu-west-3")
+            | ("ILC1", "il-central-1")
+            | ("MEC1", "me-central-1")
+            | ("MES1", "me-south-1")
+            | ("MXC1", "mx-central-1")
+            | ("SAE1", "sa-east-1")
+            | ("UGW1", "us-gov-west-1")
+            | ("UGE1", "us-gov-east-1")
+    )
 }
 
 fn known_sagemaker_operation(value: &str) -> bool {
@@ -148,24 +193,59 @@ fn is_gpu_instance_type(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{ProductClass, classify_codes, gpu_usage_product_code};
+    use super::ProductClass;
+
+    use super::{classify_codes, gpu_usage_product_code};
 
     #[test]
     fn gpu_product_grammar_requires_exact_service_and_instance_tokens() {
-        assert_eq!(gpu_usage_product_code(1, "USE1-BoxUsage:p3.2xlarge"), 1);
-        assert_eq!(gpu_usage_product_code(1, "BoxUsage:g5.12xlarge"), 1);
-        assert_eq!(gpu_usage_product_code(2, "ml.p4d.24xlarge"), 1);
-        assert_eq!(gpu_usage_product_code(2, "USE1-Training:ml.p3.2xlarge"), 1);
-        assert_eq!(gpu_usage_product_code(1, "USE1-BoxUsage:m7i.large"), 0);
-        assert_eq!(gpu_usage_product_code(1, "USE1-BoxUsage:p3.fake"), 0);
-        assert_eq!(gpu_usage_product_code(1, "xUSE1-BoxUsage:p3.2xlarge"), 0);
-        assert_eq!(gpu_usage_product_code(1, "prefix BoxUsage:p3.2xlarge"), 0);
         assert_eq!(
-            gpu_usage_product_code(2, "UnknownOperation:ml.p3.2xlarge"),
+            gpu_usage_product_code(1, "USE1-BoxUsage:p3.2xlarge", "us-east-1"),
+            1
+        );
+        assert_eq!(
+            gpu_usage_product_code(1, "BoxUsage:g5.12xlarge", "us-east-1"),
+            1
+        );
+        assert_eq!(
+            gpu_usage_product_code(1, "BoxUsage:p6-b200.48xlarge", "us-east-1"),
+            1
+        );
+        assert_eq!(gpu_usage_product_code(2, "ml.p4d.24xlarge", "us-east-1"), 1);
+        assert_eq!(
+            gpu_usage_product_code(2, "USE1-Training:ml.p3.2xlarge", "us-east-1"),
+            1
+        );
+        assert_eq!(
+            gpu_usage_product_code(1, "USE1-BoxUsage:m7i.large", "us-east-1"),
             0
         );
-        assert_eq!(gpu_usage_product_code(2, "ml.m7i.large"), 0);
-        assert_eq!(gpu_usage_product_code(3, "ml.p3.2xlarge"), 0);
+        assert_eq!(
+            gpu_usage_product_code(1, "USE1-BoxUsage:p3.fake", "us-east-1"),
+            0
+        );
+        assert_eq!(
+            gpu_usage_product_code(1, "xUSE1-BoxUsage:p3.2xlarge", "us-east-1"),
+            0
+        );
+        assert_eq!(
+            gpu_usage_product_code(1, "XX-BoxUsage:p3.2xlarge", "us-east-1"),
+            0
+        );
+        assert_eq!(
+            gpu_usage_product_code(1, "USE1-BoxUsage:p3.2xlarge", "us-west-2"),
+            0
+        );
+        assert_eq!(
+            gpu_usage_product_code(1, "prefix BoxUsage:p3.2xlarge", "us-east-1"),
+            0
+        );
+        assert_eq!(
+            gpu_usage_product_code(2, "UnknownOperation:ml.p3.2xlarge", "us-east-1"),
+            0
+        );
+        assert_eq!(gpu_usage_product_code(2, "ml.m7i.large", "us-east-1"), 0);
+        assert_eq!(gpu_usage_product_code(3, "ml.p3.2xlarge", "us-east-1"), 0);
     }
 
     #[test]
