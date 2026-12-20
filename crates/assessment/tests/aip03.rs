@@ -924,4 +924,3 @@ fn tier_arithmetic_reports_overflow_instead_of_wrapping() {
         Err(TieredPriceError::Price(PriceError::Overflow)),
     );
 }
-

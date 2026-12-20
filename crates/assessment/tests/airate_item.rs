@@ -607,7 +607,8 @@ fn check_ne<T: PartialEq + std::fmt::Debug>(
 }
 
 #[test]
-fn item_pricing_reports_unmatched_dimensions_then_recovers_when_applicability_admits_dimension() -> Result<(), Box<dyn std::error::Error>> {
+fn item_pricing_reports_unmatched_dimensions_then_recovers_when_applicability_admits_dimension()
+-> Result<(), Box<dyn std::error::Error>> {
     let rates = [(
         EARLY_CODE,
         "2026-01-01T00:00:00Z",
@@ -733,7 +734,11 @@ fn item_pricing_reports_unmatched_dimensions_then_recovers_when_applicability_ad
         priced.source().source_sha256(),
         &plain_digest,
     )?;
-    check_ne("restricted and plain digests differ", plain_digest, restricted_digest)?;
+    check_ne(
+        "restricted and plain digests differ",
+        plain_digest,
+        restricted_digest,
+    )?;
 
     let recovered = price_item_quantity(&plain_index, unrestricted, quantity(Unit::Requests))?;
     check_eq(

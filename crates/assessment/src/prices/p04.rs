@@ -464,7 +464,7 @@ fn eligible_ec2_hourly_rate(rate: &IndexedRate, query: &Ec2Query<'_>) -> bool {
     rate.term_type() == EC2_TERM
         && rate.amount().currency() == query.currency
         && rate.effective_interval().contains_instant(query.at)
-        && matches!(rate.unit(), "Hrs" | "Hours")
+        && matches!(rate.unit(), "Hrs" | "Hours" | "hours")
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

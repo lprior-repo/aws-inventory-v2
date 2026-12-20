@@ -305,11 +305,7 @@ fn unit_mismatch_is_rejected_and_valid_replay_recovers_without_stale_price()
     )?;
     let replay = price_tiered_usage(&valid_tiers, quantity(Unit::Requests, "150")?)
         .map_err(FixtureError::from)?;
-    check_eq(
-        "replay total",
-        replay.total().scaled_units(),
-        1_250_000_000,
-    )?;
+    check_eq("replay total", replay.total().scaled_units(), 1_250_000_000)?;
     check_eq(
         "replay first charge rate",
         replay
@@ -375,8 +371,7 @@ fn quote_index(unit: &str, tiered: bool) -> Result<PriceIndex, FixtureError> {
 }
 
 #[test]
-fn lowercase_hours_unit_matches_across_scalar_tiered_and_quote_paths()
--> Result<(), FixtureError> {
+fn lowercase_hours_unit_matches_across_scalar_tiered_and_quote_paths() -> Result<(), FixtureError> {
     let region = Region::parse(REGION).map_err(|_| FixtureError::Region)?;
     let at = PriceInstant::parse("2025-06-01T00:00:00Z").map_err(|_| FixtureError::Instant)?;
     let dimensions = [("regionCode", REGION), ("servicecode", SERVICE_CODE)];
@@ -446,9 +441,8 @@ fn lowercase_hours_unit_matches_across_scalar_tiered_and_quote_paths()
         at,
         tier: 0,
     };
-    let scalar_item =
-        price_item_quantity(&scalar, scalar_query, quantity(Unit::Hours, "150")?)
-            .map_err(FixtureError::from)?;
+    let scalar_item = price_item_quantity(&scalar, scalar_query, quantity(Unit::Hours, "150")?)
+        .map_err(FixtureError::from)?;
     check_eq(
         "lowercase hours scalar total",
         scalar_item.priced().amount().scaled_units(),

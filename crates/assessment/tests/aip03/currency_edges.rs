@@ -223,10 +223,7 @@ fn charge<'a, 'b>(
     priced: &'b TieredPrice<'a>,
     index: usize,
 ) -> Result<&'b inventory_assessment::prices::p03::TieredCharge<'a>, FixtureError> {
-    priced
-        .charges()
-        .get(index)
-        .ok_or(FixtureError::ChargeIndex)
+    priced.charges().get(index).ok_or(FixtureError::ChargeIndex)
 }
 
 #[test]
@@ -255,7 +252,10 @@ fn mixed_currency_tiers_are_rejected_then_single_currency_replay_succeeds()
     check_eq(
         "EUR replay total",
         replay.total(),
-        Money::new(expected_minor_units("0.001", "0.0005", "150")?, Currency::EUR),
+        Money::new(
+            expected_minor_units("0.001", "0.0005", "150")?,
+            Currency::EUR,
+        ),
     )?;
     check_eq("EUR replay charge count", replay.charges().len(), 2)?;
     check_eq(
@@ -283,7 +283,10 @@ fn single_currency_schedule_reports_eur_total_exactly() -> Result<(), FixtureErr
     check_eq(
         "EUR total",
         priced.total(),
-        Money::new(expected_minor_units("0.0015", "0.0004", "1234")?, Currency::EUR),
+        Money::new(
+            expected_minor_units("0.0015", "0.0004", "1234")?,
+            Currency::EUR,
+        ),
     )?;
     check_eq(
         "first EUR charge quantity",
@@ -324,7 +327,10 @@ fn adjacent_tier_boundary_belongs_to_exactly_one_tier() -> Result<(), FixtureErr
     check_eq(
         "boundary total",
         at_boundary.total(),
-        Money::new(expected_minor_units("0.001", "0.0005", "100")?, Currency::USD),
+        Money::new(
+            expected_minor_units("0.001", "0.0005", "100")?,
+            Currency::USD,
+        ),
     )?;
     check_eq("boundary charge count", at_boundary.charges().len(), 1)?;
     check_eq(

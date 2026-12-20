@@ -6,9 +6,7 @@ use inventory_assessment::prices::{
         EC2_FAMILY, Ec2PriceError, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy,
         price_ec2_hours,
     },
-    quote::{
-        ItemPricingError, ItemRateQuery, RateCandidate, price_item_tiered_quantity,
-    },
+    quote::{ItemPricingError, ItemRateQuery, RateCandidate, price_item_tiered_quantity},
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
@@ -292,7 +290,7 @@ fn assert_wrong_unit_is_rejected(region: &Region) -> Result<(), Box<dyn std::err
         ),
         "build wrong-unit query",
     )?;
-    let index = wrong_unit_offer(region)?;
+    let index = offer_with_linux_early_unit(region, "GB-Mo", "bad unit")?;
     let result = price_ec2_hours(&index, query);
     assert!(
         matches!(result, Err(Ec2PriceError::UnitMismatch)),
@@ -301,7 +299,11 @@ fn assert_wrong_unit_is_rejected(region: &Region) -> Result<(), Box<dyn std::err
     Ok(())
 }
 
-fn wrong_unit_offer(region: &Region) -> Result<PriceIndex, Box<dyn std::error::Error>> {
+fn offer_with_linux_early_unit(
+    region: &Region,
+    unit: &str,
+    description: &str,
+) -> Result<PriceIndex, Box<dyn std::error::Error>> {
     let mut offer = document(false, Some(EC2_FAMILY), false);
     let term_key = format!("{SKU_LINUX}.EARLY");
     let dimension_code = format!("{term_key}.hourly");
@@ -317,15 +319,15 @@ fn wrong_unit_offer(region: &Region) -> Result<PriceIndex, Box<dyn std::error::E
         .ok_or("valid offer is missing Linux early hourly dimension")?;
     *dimension
         .get_mut("unit")
-        .ok_or("hourly dimension has no unit")? = json!("GB-Mo");
+        .ok_or("hourly dimension has no unit")? = json!(unit);
     *dimension
         .get_mut("description")
-        .ok_or("hourly dimension has no description")? = json!("bad unit");
-    let offer_bytes = stage(serde_json::to_vec(&offer), "serialize wrong-unit offer")?;
-    let ingest_region = stage(parse_region(region.as_str()), "parse wrong-unit region")?;
+        .ok_or("hourly dimension has no description")? = json!(description);
+    let offer_bytes = stage(serde_json::to_vec(&offer), "serialize unit-variant offer")?;
+    let ingest_region = stage(parse_region(region.as_str()), "parse unit-variant region")?;
     stage(
         ingest_offer_file(Partition::Aws, ingest_region, &offer_bytes),
-        "ingest wrong-unit offer",
+        "ingest unit-variant offer",
     )
 }
 fn query_scaled<'a>(
@@ -778,6 +780,28 @@ fn zero_hours_requires_a_known_dated_rate_and_preserves_provenance()
     assert!(
         matches!(negative_hours, Err(PriceError::NegativeQuantity)),
         "negative hours must be rejected; got {negative_hours:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn lowercase_hour_units_are_accepted_by_public_ec2_pricing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let region = parse_region("us-east-1")?;
+    let query = query_quantity(
+        &region,
+        OperatingSystem::Linux,
+        LicenseModel::NoLicenseRequired,
+        Tenancy::Shared,
+        1,
+        "2026-01-15T00:00:00Z",
+    )?;
+    let index = offer_with_linux_early_unit(&region, "hours", "EC2 on demand")?;
+    let priced = price_ec2_hours(&index, query)?;
+    assert_eq!(priced.amount(), Money::new(1_000_000_000, Currency::USD));
+    assert_eq!(
+        priced.hourly_rate(),
+        Money::new(1_000_000_000, Currency::USD)
     );
     Ok(())
 }

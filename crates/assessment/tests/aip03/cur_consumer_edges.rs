@@ -79,10 +79,7 @@ fn hours(value: &str) -> UsageQuantity {
     .expect("hour quantity is nonnegative")
 }
 
-fn consumer_total(
-    index: &PriceIndex,
-    currency: Currency,
-) -> Result<Money, Cur2UsageEstimateError> {
+fn consumer_total(index: &PriceIndex, currency: Currency) -> Result<Money, Cur2UsageEstimateError> {
     let region = Region::parse(REGION).expect("fixture region is valid");
     let candidates = [RateCandidate {
         sku: SKU,
@@ -181,6 +178,16 @@ fn cur_mixed_currency_transitions_fail_while_parallel_schedules_price_with_lower
     );
     assert_eq!(
         consumer_total(&mixed, Currency::USD).err(),
+        Some(Cur2UsageEstimateError::Pricing(ItemPricingError::Tiered(
+            TieredPriceError::MixedCurrencies,
+        ))),
+    );
+    assert_eq!(
+        price_item_tiered_quantity(&mixed, query(Currency::EUR), hours("150")).map(|_| ()),
+        Err(ItemPricingError::Tiered(TieredPriceError::MixedCurrencies)),
+    );
+    assert_eq!(
+        consumer_total(&mixed, Currency::EUR).err(),
         Some(Cur2UsageEstimateError::Pricing(ItemPricingError::Tiered(
             TieredPriceError::MixedCurrencies,
         ))),
