@@ -51,6 +51,7 @@ pub enum DeclaredConfigPreviewInput<'a> {
 pub struct DeclaredConfigPreview {
     declaration_id: String,
     configuration: DeclaredConfiguration,
+    source: DeclaredConfigSource,
 }
 
 impl DeclaredConfigPreview {
@@ -60,6 +61,10 @@ impl DeclaredConfigPreview {
 
     pub fn configuration(&self) -> &DeclaredConfiguration {
         &self.configuration
+    }
+
+    pub fn source(&self) -> DeclaredConfigSource {
+        self.source
     }
 }
 
@@ -200,6 +205,7 @@ fn preview_cloudformation(
             Ok(DeclaredConfigPreview {
                 declaration_id: logical_id.as_str().to_owned(),
                 configuration,
+                source: DeclaredConfigSource::CloudFormation,
             })
         },
     )?;
@@ -386,6 +392,7 @@ impl<'a> PendingCdkPreview<'a> {
         Ok(DeclaredConfigPreview {
             declaration_id,
             configuration: self.configuration,
+            source: DeclaredConfigSource::Cdk,
         })
     }
 }
@@ -540,6 +547,7 @@ fn preview_terraform_state(
             output.push(DeclaredConfigPreview {
                 declaration_id: parsed.address().clone(),
                 configuration,
+                source,
             });
         }
     }
@@ -621,6 +629,7 @@ fn preview_pulumi(
         output.push(DeclaredConfigPreview {
             declaration_id: urn,
             configuration,
+            source,
         });
     }
     if live.next().is_some() {
