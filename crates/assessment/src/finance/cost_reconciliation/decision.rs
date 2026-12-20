@@ -8,11 +8,24 @@ pub struct DeltaDecision {
     within_tolerance: bool,
 }
 
+#[cfg(inventory_verus)]
+verus! {
+pub closed spec fn delta_view(decision: DeltaDecision) -> int {
+    decision.delta as int
+}
+
+pub closed spec fn within_tolerance_view(decision: DeltaDecision) -> bool {
+    decision.within_tolerance
+}
+}
+
 impl DeltaDecision {
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result as int == delta_view(self),))]
     pub const fn delta(self) -> i128 {
         self.delta
     }
 
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures result == within_tolerance_view(self),))]
     pub const fn within_tolerance(self) -> bool {
         self.within_tolerance
     }
@@ -126,11 +139,55 @@ pub closed spec fn successful_delta_is_exact_spec(
     result: Result<DeltaDecision, DeltaError>,
 ) -> bool {
     match result {
-        Ok(value) => value.delta as int == cur as int - ce as int
-            && value.within_tolerance == (-(tolerance as int) <= cur as int - ce as int
+        Ok(value) => delta_view(value) == cur as int - ce as int
+            && within_tolerance_view(value) == (-(tolerance as int) <= cur as int - ce as int
                 && cur as int - ce as int <= tolerance as int),
         Err(_) => false,
     }
+}
+
+pub proof fn equal_totals_zero_delta(cur: i128, tolerance: i128)
+    requires tolerance >= 0,
+    ensures match decide_delta(cur, cur, tolerance) {
+        Ok(decision) => delta_view(decision) == 0int && within_tolerance_view(decision),
+        Err(_) => false,
+    },
+{
+    reveal(decide_delta_spec);
+    assert(cur as int - cur as int == 0);
+    assert(-(tolerance as int) <= 0 && 0 <= tolerance as int);
+    assert(decide_delta_spec(cur, cur, tolerance).is_ok());
+    let decided = decide_delta(cur, cur, tolerance);
+    assert(decided == decide_delta_spec(cur, cur, tolerance));
+    assert(decided == Ok(DeltaDecision { delta: 0, within_tolerance: true }));
+    match decided {
+        Ok(decision) => {
+            assert(delta_view(decision) == 0int);
+            assert(within_tolerance_view(decision));
+        }
+        Err(_) => {}
+    }
+}
+
+pub proof fn successful_delta_projection(
+    cur: i128,
+    ce: i128,
+    tolerance: i128,
+)
+    requires tolerance >= 0,
+        (i128::MIN as int) <= (cur as int - ce as int)
+            && (cur as int - ce as int) <= (i128::MAX as int),
+    ensures match decide_delta(cur, ce, tolerance) {
+        Ok(value) => delta_view(value) == cur as int - ce as int
+            && within_tolerance_view(value) == (-(tolerance as int) <= cur as int - ce as int
+                && cur as int - ce as int <= tolerance as int),
+        Err(_) => false,
+    },
+{
+    reveal(delta_view);
+    reveal(within_tolerance_view);
+    reveal(successful_delta_is_exact_spec);
+    successful_delta_is_exact(cur, ce, tolerance);
 }
 }
 
