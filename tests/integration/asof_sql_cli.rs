@@ -1,10 +1,8 @@
 use std::{error::Error, fs};
 use tokio::process::Command;
 
-#[path = "../../crates/assessment/tests/aiq01/fixture.rs"]
+#[path = "asof_sql_cli/fixture.rs"]
 mod fixture;
-#[path = "../../crates/assessment/tests/aiq01/fixture_q01.rs"]
-mod q01_fixture;
 
 struct LocalHistory {
     directory: tempfile::TempDir,
@@ -20,9 +18,9 @@ impl LocalHistory {
     }
 
     fn write_snapshot(&self, file: &str, timestamp_ms: i64, id: &str) -> Result<(), Box<dyn Error>> {
-        let record = q01_fixture::record_with_name(&self.catalog, q01_fixture::KNOWN_KIND, id)?;
-        let resources = [fixture::InventoryRow { kind: q01_fixture::KNOWN_KIND, id, record: &record }];
-        let bytes = q01_fixture::snapshot(&self.catalog, timestamp_ms, &resources, &[], &[])?;
+        let record = fixture::record_with_name(&self.catalog, fixture::KNOWN_KIND, id)?;
+        let resources = [fixture::InventoryRow { kind: fixture::KNOWN_KIND, id, record: &record }];
+        let bytes = fixture::snapshot(&self.catalog, timestamp_ms, &resources)?;
         fs::write(self.directory.path().join(file), bytes)?;
         Ok(())
     }
