@@ -1,0 +1,387 @@
+     1	use super::{
+     2	    AccountAggregationObservation, AccountAllocationError, AccountCategoryTotal,
+     3	    AccountCategoryTotals, AccountCharge, AccountIdentity, AccountScopeTotal,
+     4	    AccountSourceIdentity, AccountTotal, MAX_ACCOUNT_SNAPSHOT_BYTES, allocate_account_charges,
+     5	    allocate_accounts,
+     6	};
+     7	use crate::finance::bill::BillReconciliation;
+     8	use crate::finance::charge_category::ChargeCategory;
+     9	use crate::prices::p01::{Currency, Money};
+    10	
+    11	#[derive(Clone, Debug, PartialEq, Eq)]
+    12	pub struct AccountAllocationSnapshot {
+    13	    observation: AccountAggregationObservation,
+    14	    categories: Vec<AccountCategorySnapshot>,
+    15	    accounts: Vec<AccountTotalSnapshot>,
+    16	    scopes: Vec<AccountScopeSnapshot>,
+    17	}
+    18	
+    19	impl AccountAllocationSnapshot {
+    20	    pub const fn observation(&self) -> AccountAggregationObservation {
+    21	        self.observation
+    22	    }
+    23	    pub fn categories(&self) -> &[AccountCategorySnapshot] {
+    24	        &self.categories
+    25	    }
+    26	    pub fn accounts(&self) -> &[AccountTotalSnapshot] {
+    27	        &self.accounts
+    28	    }
+    29	    pub fn scopes(&self) -> &[AccountScopeSnapshot] {
+    30	        &self.scopes
+    31	    }
+    32	}
+    33	
+    34	#[derive(Clone, Debug, PartialEq, Eq)]
+    35	pub struct AccountCategorySnapshot {
+    36	    period: String,
+    37	    payer_account: String,
+    38	    service: String,
+    39	    region: String,
+    40	    currency: Currency,
+    41	    account: OwnedAccountIdentity,
+    42	    category: ChargeCategory,
+    43	    amount: Money,
+    44	    line_count: usize,
+    45	    source_ids: Vec<OwnedAccountSourceIdentity>,
+    46	}
+    47	
+    48	#[derive(Clone, Debug, PartialEq, Eq)]
+    49	pub enum OwnedAccountIdentity {
+    50	    Account(String),
+    51	    UnallocatedAccount,
+    52	}
+    53	
+    54	impl OwnedAccountIdentity {
+    55	    pub fn account_id(&self) -> Option<&str> {
+    56	        match self {
+    57	            Self::Account(value) => Some(value),
+    58	            Self::UnallocatedAccount => None,
+    59	        }
+    60	    }
+    61	
+    62	    pub const fn is_unallocated(&self) -> bool {
+    63	        matches!(self, Self::UnallocatedAccount)
+    64	    }
+    65	}
+    66	
+    67	#[derive(Clone, Debug, PartialEq, Eq)]
+    68	pub enum OwnedAccountSourceIdentity {
+    69	    CurRow {
+    70	        source_file_id: String,
+    71	        source_line_index: usize,
+    72	    },
+    73	    External(String),
+    74	}
+    75	
+    76	impl OwnedAccountSourceIdentity {
+    77	    pub fn source_file_id(&self) -> Option<&str> {
+    78	        match self {
+    79	            Self::CurRow { source_file_id, .. } => Some(source_file_id),
+    80	            Self::External(_) => None,
+    81	        }
+    82	    }
+    83	
+    84	    pub const fn source_line_index(&self) -> Option<usize> {
+    85	        match self {
+    86	            Self::CurRow {
+    87	                source_line_index, ..
+    88	            } => Some(*source_line_index),
+    89	            Self::External(_) => None,
+    90	        }
+    91	    }
+    92	}
+    93	
+    94	#[derive(Clone, Debug, PartialEq, Eq)]
+    95	pub struct AccountTotalSnapshot {
+    96	    period: String,
+    97	    payer_account: String,
+    98	    service: String,
+    99	    region: String,
+   100	    currency: Currency,
+   101	    account: OwnedAccountIdentity,
+   102	    amount: Money,
+   103	    line_count: usize,
+   104	}
+   105	
+   106	#[derive(Clone, Debug, PartialEq, Eq)]
+   107	pub struct AccountScopeSnapshot {
+   108	    period: String,
+   109	    payer_account: String,
+   110	    service: String,
+   111	    region: String,
+   112	    currency: Currency,
+   113	    source_total: Money,
+   114	    attributed_total: Money,
+   115	    unallocated_total: Money,
+   116	    source_line_count: usize,
+   117	    attributed_line_count: usize,
+   118	    unallocated_line_count: usize,
+   119	}
+   120	
+   121	impl AccountCategorySnapshot {
+   122	    pub fn period(&self) -> &str {
+   123	        &self.period
+   124	    }
+   125	    pub fn payer_account(&self) -> &str {
+   126	        &self.payer_account
+   127	    }
+   128	    pub fn service(&self) -> &str {
+   129	        &self.service
+   130	    }
+   131	    pub fn region(&self) -> &str {
+   132	        &self.region
+   133	    }
+   134	    pub const fn currency(&self) -> Currency {
+   135	        self.currency
+   136	    }
+   137	    pub fn account(&self) -> &OwnedAccountIdentity {
+   138	        &self.account
+   139	    }
+   140	    pub const fn category(&self) -> ChargeCategory {
+   141	        self.category
+   142	    }
+   143	    pub const fn amount(&self) -> Money {
+   144	        self.amount
+   145	    }
+   146	    pub const fn line_count(&self) -> usize {
+   147	        self.line_count
+   148	    }
+   149	    pub fn source_ids(&self) -> &[OwnedAccountSourceIdentity] {
+   150	        &self.source_ids
+   151	    }
+   152	}
+   153	
+   154	impl AccountTotalSnapshot {
+   155	    pub fn period(&self) -> &str {
+   156	        &self.period
+   157	    }
+   158	    pub fn payer_account(&self) -> &str {
+   159	        &self.payer_account
+   160	    }
+   161	    pub fn service(&self) -> &str {
+   162	        &self.service
+   163	    }
+   164	    pub fn region(&self) -> &str {
+   165	        &self.region
+   166	    }
+   167	    pub const fn currency(&self) -> Currency {
+   168	        self.currency
+   169	    }
+   170	    pub fn account(&self) -> &OwnedAccountIdentity {
+   171	        &self.account
+   172	    }
+   173	    pub const fn amount(&self) -> Money {
+   174	        self.amount
+   175	    }
+   176	    pub const fn line_count(&self) -> usize {
+   177	        self.line_count
+   178	    }
+   179	}
+   180	
+   181	impl AccountScopeSnapshot {
+   182	    pub fn period(&self) -> &str {
+   183	        &self.period
+   184	    }
+   185	    pub fn payer_account(&self) -> &str {
+   186	        &self.payer_account
+   187	    }
+   188	    pub fn service(&self) -> &str {
+   189	        &self.service
+   190	    }
+   191	    pub fn region(&self) -> &str {
+   192	        &self.region
+   193	    }
+   194	    pub const fn currency(&self) -> Currency {
+   195	        self.currency
+   196	    }
+   197	    pub const fn source_total(&self) -> Money {
+   198	        self.source_total
+   199	    }
+   200	    pub const fn attributed_total(&self) -> Money {
+   201	        self.attributed_total
+   202	    }
+   203	    pub const fn unallocated_total(&self) -> Money {
+   204	        self.unallocated_total
+   205	    }
+   206	    pub const fn source_line_count(&self) -> usize {
+   207	        self.source_line_count
+   208	    }
+   209	    pub const fn attributed_line_count(&self) -> usize {
+   210	        self.attributed_line_count
+   211	    }
+   212	    pub const fn unallocated_line_count(&self) -> usize {
+   213	        self.unallocated_line_count
+   214	    }
+   215	}
+   216	
+   217	pub fn allocate_accounts_snapshot<'source, 'data>(
+   218	    reconciliation: &BillReconciliation<'source, 'data>,
+   219	) -> Result<AccountAllocationSnapshot, AccountAllocationError> {
+   220	    let totals = allocate_accounts(reconciliation)?;
+   221	    snapshot_totals(&totals)
+   222	}
+   223	
+   224	pub fn allocate_account_charges_snapshot<'a>(
+   225	    charges: &[AccountCharge<'a, 'a>],
+   226	) -> Result<AccountAllocationSnapshot, AccountAllocationError> {
+   227	    let totals = allocate_account_charges(charges)?;
+   228	    snapshot_totals(&totals)
+   229	}
+   230	
+   231	struct SnapshotBudget {
+   232	    used: usize,
+   233	}
+   234	
+   235	impl SnapshotBudget {
+   236	    fn reserve(&mut self, bytes: usize) -> Result<(), AccountAllocationError> {
+   237	        self.used = self
+   238	            .used
+   239	            .checked_add(bytes)
+   240	            .filter(|used| *used <= MAX_ACCOUNT_SNAPSHOT_BYTES)
+   241	            .ok_or(AccountAllocationError::SnapshotTooLarge)?;
+   242	        Ok(())
+   243	    }
+   244	
+   245	    fn copy(&mut self, value: &str) -> Result<String, AccountAllocationError> {
+   246	        self.reserve(value.len())?;
+   247	        let mut owned = String::new();
+   248	        owned
+   249	            .try_reserve_exact(value.len())
+   250	            .map_err(|_| AccountAllocationError::AllocationFailure)?;
+   251	        owned.push_str(value);
+   252	        Ok(owned)
+   253	    }
+   254	}
+   255	
+   256	fn snapshot_totals<'data, 'source>(
+   257	    totals: &AccountCategoryTotals<'data, 'source>,
+   258	) -> Result<AccountAllocationSnapshot, AccountAllocationError> {
+   259	    let mut budget = SnapshotBudget { used: 0 };
+   260	    let mut categories = Vec::new();
+   261	    categories
+   262	        .try_reserve_exact(totals.categories.len())
+   263	        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+   264	    for total in &totals.categories {
+   265	        categories.push(snapshot_category(total, &mut budget)?);
+   266	    }
+   267	    let mut accounts = Vec::new();
+   268	    accounts
+   269	        .try_reserve_exact(totals.accounts.len())
+   270	        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+   271	    for total in &totals.accounts {
+   272	        accounts.push(snapshot_account(total, &mut budget)?);
+   273	    }
+   274	    let mut scopes = Vec::new();
+   275	    scopes
+   276	        .try_reserve_exact(totals.scopes.len())
+   277	        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+   278	    for total in &totals.scopes {
+   279	        scopes.push(snapshot_scope(total, &mut budget)?);
+   280	    }
+   281	    Ok(AccountAllocationSnapshot {
+   282	        observation: totals.observation,
+   283	        categories,
+   284	        accounts,
+   285	        scopes,
+   286	    })
+   287	}
+   288	
+   289	fn snapshot_category<'data, 'source>(
+   290	    total: &AccountCategoryTotal<'data, 'source>,
+   291	    budget: &mut SnapshotBudget,
+   292	) -> Result<AccountCategorySnapshot, AccountAllocationError> {
+   293	    let mut source_ids = Vec::new();
+   294	    source_ids
+   295	        .try_reserve_exact(total.source_ids.len())
+   296	        .map_err(|_| AccountAllocationError::AllocationFailure)?;
+   297	    for source in &total.source_ids {
+   298	        source_ids.push(match source {
+   299	            AccountSourceIdentity::CurRow {
+   300	                source_file_id,
+   301	                source_line_index,
+   302	            } => OwnedAccountSourceIdentity::CurRow {
+   303	                source_file_id: budget.copy(source_file_id)?,
+   304	                source_line_index: *source_line_index,
+   305	            },
+   306	            AccountSourceIdentity::External(value) => {
+   307	                OwnedAccountSourceIdentity::External(budget.copy(value)?)
+   308	            }
+   309	        });
+   310	    }
+   311	    Ok(AccountCategorySnapshot {
+   312	        period: budget.copy(total.period.as_str())?,
+   313	        payer_account: budget.copy(total.payer_account)?,
+   314	        service: budget.copy(total.service)?,
+   315	        region: budget.copy(total.region)?,
+   316	        currency: total.currency,
+   317	        account: snapshot_identity(total.account, budget)?,
+   318	        category: total.category,
+   319	        amount: total.amount,
+   320	        line_count: total.line_count,
+   321	        source_ids,
+   322	    })
+   323	}
+   324	
+   325	fn snapshot_account(
+   326	    total: &AccountTotal<'_>,
+   327	    budget: &mut SnapshotBudget,
+   328	) -> Result<AccountTotalSnapshot, AccountAllocationError> {
+   329	    Ok(AccountTotalSnapshot {
+   330	        period: budget.copy(total.period.as_str())?,
+   331	        payer_account: budget.copy(total.payer_account)?,
+   332	        service: budget.copy(total.service)?,
+   333	        region: budget.copy(total.region)?,
+   334	        currency: total.currency,
+   335	        account: snapshot_identity(total.account, budget)?,
+   336	        amount: total.amount,
+   337	        line_count: total.line_count,
+   338	    })
+   339	}
+   340	
+   341	fn snapshot_scope(
+   342	    total: &AccountScopeTotal<'_>,
+   343	    budget: &mut SnapshotBudget,
+   344	) -> Result<AccountScopeSnapshot, AccountAllocationError> {
+   345	    Ok(AccountScopeSnapshot {
+   346	        period: budget.copy(total.period.as_str())?,
+   347	        payer_account: budget.copy(total.payer_account)?,
+   348	        service: budget.copy(total.service)?,
+   349	        region: budget.copy(total.region)?,
+   350	        currency: total.currency,
+   351	        source_total: total.source_total,
+   352	        attributed_total: total.attributed_total,
+   353	        unallocated_total: total.unallocated_total,
+   354	        source_line_count: total.source_line_count,
+   355	        attributed_line_count: total.attributed_line_count,
+   356	        unallocated_line_count: total.unallocated_line_count,
+   357	    })
+   358	}
+   359	
+   360	fn snapshot_identity(
+   361	    account: AccountIdentity<'_>,
+   362	    budget: &mut SnapshotBudget,
+   363	) -> Result<OwnedAccountIdentity, AccountAllocationError> {
+   364	    match account {
+   365	        AccountIdentity::Account(value) => Ok(OwnedAccountIdentity::Account(budget.copy(value)?)),
+   366	        AccountIdentity::UnallocatedAccount => Ok(OwnedAccountIdentity::UnallocatedAccount),
+   367	    }
+   368	}
+   369	
+   370	#[cfg(test)]
+   371	mod snapshot_budget_tests {
+   372	    use super::{AccountAllocationError, MAX_ACCOUNT_SNAPSHOT_BYTES, SnapshotBudget};
+   373	
+   374	    #[test]
+   375	    fn utf8_copy_budget_accepts_exact_limit_and_rejects_one_more() {
+   376	        let mut budget = SnapshotBudget { used: 0 };
+   377	        budget
+   378	            .reserve(MAX_ACCOUNT_SNAPSHOT_BYTES - "é".len())
+   379	            .expect("reserve leaves exact UTF-8 space");
+   380	        assert_eq!(budget.copy("é").expect("exact byte limit is accepted"), "é");
+   381	        assert_eq!(budget.used, MAX_ACCOUNT_SNAPSHOT_BYTES);
+   382	        assert_eq!(
+   383	            budget.copy("é"),
+   384	            Err(AccountAllocationError::SnapshotTooLarge)
+   385	        );
+   386	    }
+   387	}
