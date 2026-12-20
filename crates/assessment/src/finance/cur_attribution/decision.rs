@@ -1,5 +1,11 @@
+#[cfg(flux)]
+extern crate flux_core;
+
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
+
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(super) const MAX_CANDIDATE_RESOURCE_KINDS: usize = 256;
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(account_matches: bool, region_matches: bool, id_matches: bool, emitted_kind_matches: bool) -> bool{result: result == (account_matches && region_matches && id_matches && emitted_kind_matches)}))]
@@ -40,6 +46,18 @@ pub(super) fn ambiguous_relationship_takes_precedence(ambiguous: bool) -> bool {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(left: i64, right: i64) -> Option<i64[left + right]>[i64::MIN <= left + right && left + right <= i64::MAX]))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result matches Some(sum) ==> sum as int == left as int + right as int,
+    result matches Some(_) <==> (i64::MIN as int <= left as int + right as int
+        && left as int + right as int <= i64::MAX as int),
+))]
+fn checked_upper_bound(left: i64, right: i64) -> Option<i64> {
+    left.checked_add(right)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (inventory_finished_at as int >= 0
         && usage_end as int >= 0
@@ -53,7 +71,8 @@ pub(super) fn ambiguous_relationship_takes_precedence(ambiguous: bool) -> bool {
         && inventory_finished_at as int <= report_as_of as int
         && report_as_of as int - inventory_finished_at as int <= max_age_ms as int,
 ))]
-#[cfg_attr(flux, flux::sig(fn(inventory_finished_at: i64, usage_end: i64, report_as_of: i64, max_age_ms: i64) -> bool{result: result == (inventory_finished_at >= 0 && usage_end >= 0 && report_as_of >= 0 && max_age_ms >= 0 && inventory_finished_at >= usage_end && inventory_finished_at <= report_as_of && report_as_of - inventory_finished_at <= max_age_ms)}))]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(inventory_finished_at: i64, usage_end: i64, report_as_of: i64, max_age_ms: i64) -> bool{result: result == (inventory_finished_at >= 0 && usage_end >= 0 && report_as_of >= 0 && max_age_ms >= 0 && inventory_finished_at >= usage_end && inventory_finished_at <= report_as_of && report_as_of <= inventory_finished_at + max_age_ms)}))]
 pub(super) fn inventory_is_current_for_usage(
     inventory_finished_at: i64,
     usage_end: i64,
@@ -69,7 +88,11 @@ pub(super) fn inventory_is_current_for_usage(
     {
         return false;
     }
-    report_as_of - inventory_finished_at <= max_age_ms
+    // Positive overflow puts the inclusive upper bound beyond every i64 report time.
+    match checked_upper_bound(inventory_finished_at, max_age_ms) {
+        Some(latest) => report_as_of <= latest,
+        None => true,
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
