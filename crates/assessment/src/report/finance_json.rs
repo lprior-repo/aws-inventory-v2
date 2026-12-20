@@ -4,12 +4,17 @@ use std::io::{self, Write};
 
 use super::finance::{FinanceAttributionKey, FinanceAttributionReport, FinanceAttributionSource};
 use super::json::JsonError;
+use crate::finance::annualized_cost::{
+    Annualization, AnnualizationUnavailable, FX_SCALE, ObservationWindow, SeriesAnnualization,
+    SeriesUnavailable, recompute_annualized_units,
+};
 use crate::finance::attribution_coverage::AttributionCoverageState;
 use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification};
+use crate::finance::cost_trend::TrendScope;
 use crate::maps::graph::SnapshotCoverage;
 
 pub(super) fn encode(report: &FinanceAttributionReport<'_>) -> Value {
-    json!({
+    let mut encoded = json!({
         "state": coverage_state(report.state),
         "evidence": {
             "observed_lines": report.observed_lines(),
@@ -21,7 +26,18 @@ pub(super) fn encode(report: &FinanceAttributionReport<'_>) -> Value {
         "keys": report.keys().iter().map(key_json).collect::<Vec<_>>(),
         "totals": report.totals().iter().map(total_json).collect::<Vec<_>>(),
         "source": source_json(report.source()),
-    })
+    });
+    if let Some(annualization) = report
+        .annualization()
+        .filter(|annualization| self_evidencing_annualization(annualization))
+        && let Some(object) = encoded.as_object_mut()
+    {
+        object.insert(
+            "annualization".to_owned(),
+            annualization_json(annualization),
+        );
+    }
+    encoded
 }
 
 pub(super) fn encoded_size(
@@ -64,6 +80,7 @@ pub(super) fn validate(value: &Value) -> Result<(), JsonError> {
         .and_then(Value::as_array)
         .ok_or(JsonError::InvalidField("finance_attribution.totals"))?;
     validate_totals(totals, keys, (observed, matched, unresolved))?;
+    validate_annualization(object.get("annualization"), keys)?;
     validate_source(object.get("source"), observed, state, graph_coverage)
 }
 
@@ -522,6 +539,367 @@ fn qualification_status(value: BillEvidenceQualification) -> &'static str {
     }
 }
 
+fn self_evidencing_annualization(annualization: &Annualization<'_>) -> bool {
+    let Annualization::Series(series) = annualization else {
+        return true;
+    };
+    series.iter().all(|entry| {
+        let SeriesAnnualization::Estimate(estimate) = entry else {
+            return true;
+        };
+        let currency = estimate.source_total().currency();
+        estimate.annualized().currency() == currency
+            && estimate.periods().len() == usize::from(estimate.months())
+            && estimate.periods().iter().all(|period| {
+                period.observed().currency() == currency
+                    && period.destination() == currency
+                    && period.fx_rate_scaled_units() == FX_SCALE
+            })
+    })
+}
+
+fn annualization_json(annualization: &Annualization<'_>) -> Value {
+    match annualization {
+        Annualization::Unavailable(reason) => json!({
+            "kind": "unavailable",
+            "reason": annualization_unavailable(*reason),
+        }),
+        Annualization::Series(series) => json!({
+            "kind": "series",
+            "series": series.iter().map(series_annualization_json).collect::<Vec<_>>(),
+        }),
+    }
+}
+
+fn series_annualization_json(series: &SeriesAnnualization<'_>) -> Value {
+    match series {
+        SeriesAnnualization::Estimate(estimate) => json!({
+            "kind": "estimate",
+            "scope": scope_json(estimate.scope()),
+            "window": window_json(estimate.window()),
+            "source_total_scaled_units": estimate.source_total().scaled_units().to_string(),
+            "source_currency": String::from_utf8_lossy(&estimate.source_total().currency().code()),
+            "annualized_scaled_units": estimate.annualized().scaled_units().to_string(),
+            "annualized_currency": String::from_utf8_lossy(&estimate.annualized().currency().code()),
+            "months": estimate.months(),
+        }),
+        SeriesAnnualization::Unavailable { scope, reason } => json!({
+            "kind": "unavailable",
+            "scope": scope_json(*scope),
+            "reason": series_unavailable(*reason),
+        }),
+        SeriesAnnualization::Incomparable { scope, reason } => json!({
+            "kind": "incomparable",
+            "scope": scope_json(*scope),
+            "reason": series_unavailable(*reason),
+        }),
+    }
+}
+
+fn scope_json(scope: TrendScope<'_>) -> Value {
+    json!({
+        "payer_account": scope.payer_account(),
+        "usage_account": scope.usage_account(),
+        "region": scope.region(),
+        "service": scope.service(),
+        "usage": scope.usage(),
+        "resource_id": scope.resource_id(),
+        "currency": String::from_utf8_lossy(&scope.currency().code()),
+    })
+}
+
+fn window_json(window: ObservationWindow<'_>) -> Value {
+    json!({
+        "start_year": window.start().year(),
+        "start_month": window.start().month(),
+        "end_year": window.end().year(),
+        "end_month": window.end().month(),
+    })
+}
+
+fn annualization_unavailable(reason: AnnualizationUnavailable) -> &'static str {
+    match reason {
+        AnnualizationUnavailable::EmptyTrend => "empty_trend",
+        AnnualizationUnavailable::InvalidWindow => "invalid_window",
+        AnnualizationUnavailable::InputTooLarge => "input_too_large",
+        AnnualizationUnavailable::AllocationFailure => "allocation_failure",
+    }
+}
+
+fn series_unavailable(reason: SeriesUnavailable) -> &'static str {
+    match reason {
+        SeriesUnavailable::IncompleteWindow => "incomplete_window",
+        SeriesUnavailable::MissingFxRate => "missing_fx_rate",
+        SeriesUnavailable::FxScopeMismatch => "fx_scope_mismatch",
+        SeriesUnavailable::FxPeriodMismatch => "fx_period_mismatch",
+        SeriesUnavailable::ConflictingFxRate => "conflicting_fx_rate",
+        SeriesUnavailable::InvalidFxRate => "invalid_fx_rate",
+        SeriesUnavailable::UnsupportedCurrency => "unsupported_currency",
+        SeriesUnavailable::Overflow => "overflow",
+        SeriesUnavailable::AllocationFailure => "allocation_failure",
+    }
+}
+
+fn validate_annualization(value: Option<&Value>, keys: &[Value]) -> Result<(), JsonError> {
+    let Some(value) = value else {
+        return Ok(());
+    };
+    let object = value
+        .as_object()
+        .ok_or(JsonError::InvalidField("finance_attribution.annualization"))?;
+    match required_string(object, "kind")? {
+        "unavailable" => {
+            if matches!(
+                required_string(object, "reason")?,
+                "empty_trend" | "invalid_window" | "input_too_large" | "allocation_failure"
+            ) {
+                Ok(())
+            } else {
+                Err(JsonError::InvalidField(
+                    "finance_attribution.annualization.reason",
+                ))
+            }
+        }
+        "series" => {
+            let series = object
+                .get("series")
+                .and_then(Value::as_array)
+                .filter(|series| {
+                    series.len() <= crate::finance::annualized_cost::MAX_ANNUALIZED_SERIES
+                })
+                .ok_or(JsonError::InvalidField(
+                    "finance_attribution.annualization.series",
+                ))?;
+            for entry in series {
+                validate_series_annualization(entry, keys)?;
+            }
+            Ok(())
+        }
+        _ => Err(JsonError::InvalidField("finance_attribution.annualization")),
+    }
+}
+
+fn validate_series_annualization(value: &Value, keys: &[Value]) -> Result<(), JsonError> {
+    let object = value.as_object().ok_or(JsonError::InvalidField(
+        "finance_attribution.annualization.series[]",
+    ))?;
+    let scope = required_object(object, "scope")?;
+    validate_scope(scope)?;
+    match required_string(object, "kind")? {
+        "estimate" => validate_estimate(object, scope, keys),
+        "unavailable" | "incomparable" => {
+            if matches!(
+                required_string(object, "reason")?,
+                "incomplete_window"
+                    | "missing_fx_rate"
+                    | "fx_scope_mismatch"
+                    | "fx_period_mismatch"
+                    | "conflicting_fx_rate"
+                    | "invalid_fx_rate"
+                    | "unsupported_currency"
+                    | "overflow"
+                    | "allocation_failure"
+            ) {
+                Ok(())
+            } else {
+                Err(JsonError::InvalidField(
+                    "finance_attribution.annualization.series[].reason",
+                ))
+            }
+        }
+        _ => Err(JsonError::InvalidField(
+            "finance_attribution.annualization.series[]",
+        )),
+    }
+}
+
+fn validate_scope(scope: &Map<String, Value>) -> Result<(), JsonError> {
+    for field in ["payer_account", "region", "service", "usage"] {
+        required_string(scope, field)?;
+    }
+    for field in ["usage_account", "resource_id"] {
+        if !matches!(scope.get(field), Some(Value::Null | Value::String(_))) {
+            return Err(JsonError::InvalidField(
+                "finance_attribution.annualization.scope",
+            ));
+        }
+    }
+    if !matches!(required_string(scope, "currency")?, "USD" | "EUR") {
+        return Err(JsonError::InvalidField(
+            "finance_attribution.annualization.scope.currency",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_estimate(
+    object: &Map<String, Value>,
+    scope: &Map<String, Value>,
+    keys: &[Value],
+) -> Result<(), JsonError> {
+    let source_currency = required_string(object, "source_currency")?;
+    let annualized_currency = required_string(object, "annualized_currency")?;
+    if source_currency != required_string(scope, "currency")?
+        || !matches!(annualized_currency, "USD" | "EUR")
+    {
+        return Err(JsonError::InvalidField(
+            "finance_attribution.annualization.currency",
+        ));
+    }
+    let source_total = signed_amount(object, "source_total_scaled_units")?;
+    let annualized = signed_amount(object, "annualized_scaled_units")?;
+    if annualized_currency != source_currency {
+        return Err(JsonError::InvalidField(
+            "finance_attribution.annualization.currency",
+        ));
+    }
+    let months = object
+        .get("months")
+        .and_then(Value::as_u64)
+        .and_then(|months| u8::try_from(months).ok())
+        .filter(|months| (1..=12).contains(months))
+        .ok_or(JsonError::InvalidField(
+            "finance_attribution.annualization.months",
+        ))?;
+    let window = required_object(object, "window")?;
+    let (periods, observed_total) = validate_observed_window(window, months, scope, keys)?;
+    let recompute_matches = periods
+        .get(..usize::from(months))
+        .map(|window| recompute_annualized_units(window, months) == Some(annualized))
+        .unwrap_or(false);
+    if observed_total != source_total || !recompute_matches {
+        return Err(JsonError::InvalidField(
+            "finance_attribution.annualization.amount",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_observed_window(
+    window: &Map<String, Value>,
+    months: u8,
+    scope: &Map<String, Value>,
+    keys: &[Value],
+) -> Result<([(i128, i128); 12], i128), JsonError> {
+    let mut periods = [(0, FX_SCALE); 12];
+    let mut observed_total = 0i128;
+    let (start_year, start_month) = window_period(window, "start_year", "start_month")?;
+    let (end_year, end_month) = window_period(window, "end_year", "end_month")?;
+    let window_error = || JsonError::InvalidField("finance_attribution.annualization.window");
+    let start = start_year
+        .checked_mul(12)
+        .and_then(|value| {
+            start_month
+                .checked_sub(1)
+                .and_then(|month| value.checked_add(month))
+        })
+        .ok_or_else(window_error)?;
+    let end = end_year
+        .checked_mul(12)
+        .and_then(|value| {
+            end_month
+                .checked_sub(1)
+                .and_then(|month| value.checked_add(month))
+        })
+        .ok_or_else(window_error)?;
+    if end < start
+        || end.checked_sub(start).and_then(|span| span.checked_add(1)) != Some(u32::from(months))
+    {
+        return Err(window_error());
+    }
+    for offset in 0..u32::from(months) {
+        let period = start.checked_add(offset).ok_or_else(window_error)?;
+        let year = period.checked_div(12).ok_or_else(window_error)?;
+        let month = period
+            .checked_rem(12)
+            .and_then(|remainder| remainder.checked_add(1))
+            .ok_or_else(window_error)?;
+        let slot =
+            periods
+                .get_mut(usize::try_from(offset).map_err(|_| {
+                    JsonError::InvalidField("finance_attribution.annualization.window")
+                })?)
+                .ok_or(JsonError::InvalidField(
+                    "finance_attribution.annualization.window",
+                ))?;
+        let mut matched: Option<&Map<String, Value>> = None;
+        for key in keys {
+            let Some(object) = key.as_object() else {
+                return Err(JsonError::InvalidField(
+                    "finance_attribution.annualization.coverage",
+                ));
+            };
+            let in_window = key_scope_matches(key, scope)
+                && object.get("period_year").and_then(Value::as_u64) == Some(u64::from(year))
+                && object.get("period_month").and_then(Value::as_u64) == Some(u64::from(month));
+            if !in_window {
+                continue;
+            }
+            if matched.replace(object).is_some() {
+                return Err(JsonError::InvalidField(
+                    "finance_attribution.annualization.coverage",
+                ));
+            }
+        }
+        let Some(key) = matched else {
+            return Err(JsonError::InvalidField(
+                "finance_attribution.annualization.coverage",
+            ));
+        };
+        let state = key.get("state").and_then(Value::as_str);
+        if state != Some("complete") {
+            return Err(JsonError::InvalidField(
+                "finance_attribution.annualization.coverage",
+            ));
+        }
+        let observed = signed_amount(key, "observed_scaled_units")?;
+        *slot = (observed, FX_SCALE);
+        observed_total = observed_total
+            .checked_add(observed)
+            .ok_or(JsonError::InvalidField(
+                "finance_attribution.annualization.amount",
+            ))?;
+    }
+    Ok((periods, observed_total))
+}
+
+fn window_period(
+    window: &Map<String, Value>,
+    year_field: &'static str,
+    month_field: &'static str,
+) -> Result<(u32, u32), JsonError> {
+    let year = window
+        .get(year_field)
+        .and_then(Value::as_u64)
+        .and_then(|year| u32::try_from(year).ok())
+        .ok_or(JsonError::InvalidField(
+            "finance_attribution.annualization.window",
+        ))?;
+    let month = window
+        .get(month_field)
+        .and_then(Value::as_u64)
+        .and_then(|month| u32::try_from(month).ok())
+        .filter(|month| (1..=12).contains(month))
+        .ok_or(JsonError::InvalidField(
+            "finance_attribution.annualization.window",
+        ))?;
+    Ok((year, month))
+}
+
+fn key_scope_matches(key: &Value, scope: &Map<String, Value>) -> bool {
+    [
+        "payer_account",
+        "usage_account",
+        "region",
+        "service",
+        "usage",
+        "resource_id",
+        "currency",
+    ]
+    .iter()
+    .all(|field| key.get(*field) == scope.get(*field))
+}
+
 fn write_report(
     writer: &mut SizeWriter,
     report: &FinanceAttributionReport<'_>,
@@ -553,6 +931,17 @@ fn write_report(
     write_totals(writer, report.totals())?;
     write_field(writer, "source", &source_json(report.source()), true)?;
     write_field(writer, "state", &json!(coverage_state(report.state)), true)?;
+    if let Some(annualization) = report
+        .annualization()
+        .filter(|annualization| self_evidencing_annualization(annualization))
+    {
+        write_field(
+            writer,
+            "annualization",
+            &annualization_json(annualization),
+            true,
+        )?;
+    }
     write_bytes(writer, b"}")
 }
 
