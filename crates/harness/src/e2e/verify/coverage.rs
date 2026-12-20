@@ -92,7 +92,7 @@ impl Coverage {
                 input.sweep,
             )
             .await?;
-        report::validate_child_scope_expectations(
+        report::validate_child_scope_evidence(
             input.database,
             input.sweep,
             input.reported_child_census,

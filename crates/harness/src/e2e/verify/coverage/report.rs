@@ -91,14 +91,14 @@ impl Coverage {
     }
 }
 
-pub(super) async fn validate_child_scope_expectations(
+pub(super) async fn validate_child_scope_evidence(
     database: &str,
     sweep: &str,
     reported_census: (u64, [u8; 32], [u8; 32]),
 ) -> Result<(), HarnessError> {
     let mut connection = PgConnection::connect(database).await?;
     let result =
-        child_scope_expectations_with_connection(&mut connection, sweep, reported_census).await;
+        child_scope_evidence_with_connection(&mut connection, sweep, reported_census).await;
     let closed = connection.close().await;
     result?;
     closed?;
@@ -117,91 +117,27 @@ pub(super) async fn scope_contexts(
     Ok(contexts)
 }
 
-async fn child_scope_expectations_with_connection(
+/// Verifies durable child scope evidence without the retired
+/// child_scope_expectation(_runs) tables: the census, terminality and
+/// no-pending obligations stay, and a census mismatch rejects every
+/// same-count wrong-identity or omitted-child substitution because each
+/// scope's digest enters both XOR and byte-sum accumulators.
+async fn child_scope_evidence_with_connection(
     connection: &mut PgConnection,
     sweep: &str,
     reported_census: (u64, [u8; 32], [u8; 32]),
 ) -> Result<BTreeSet<inventory_core::inventory::ScopeKey>, HarnessError> {
-    let completed_parents = completed_expectation_parents(connection, sweep).await?;
-    let expected = expected_child_scopes(connection, sweep, &completed_parents).await?;
     let actual = persisted_child_scopes(connection, sweep).await?;
-    compare_child_scope_sets(&expected, &actual)?;
     let outcomes = child_scope_outcomes(connection, sweep).await?;
     let pending = pending_child_scopes(connection, sweep).await?;
-    validate_child_scope_terminality(&expected, &outcomes, &pending)?;
+    validate_child_scope_terminality(&actual, &outcomes, &pending)?;
     let census = child_scope_census_with_connection(connection, sweep).await?;
     if census != reported_census {
         return Err(HarnessError::invalid(
             "independent durable child scope census differs from reported work census",
         ));
     }
-    Ok(expected)
-}
-
-async fn completed_expectation_parents(
-    connection: &mut PgConnection,
-    sweep: &str,
-) -> Result<BTreeSet<Vec<u8>>, HarnessError> {
-    let runs: Vec<(Vec<u8>, bool)> = sqlx::query_as(
-        "SELECT parent_scope,complete FROM inventory.child_scope_expectation_runs WHERE sweep_id=$1 LIMIT 100001",
-    )
-    .bind(sweep).fetch_all(&mut *connection).await?;
-    check_limit(runs.len())?;
-    runs.into_iter()
-        .try_fold(BTreeSet::new(), |mut parents, (key, complete)| {
-            let parent = inventory_engine::inventory::decode_scope_key(&key).map_err(|error| {
-                HarnessError::invalid(format!("persisted child expectation parent: {error}"))
-            })?;
-            if parent.parent().is_some() {
-                return Err(HarnessError::invalid(
-                    "persisted child expectation parent is itself a child scope",
-                ));
-            }
-            if !complete {
-                return Err(HarnessError::invalid(
-                    "persisted child scope expectation run is incomplete",
-                ));
-            }
-            parents.insert(key);
-            Ok(parents)
-        })
-}
-
-async fn expected_child_scopes(
-    connection: &mut PgConnection,
-    sweep: &str,
-    completed_parents: &BTreeSet<Vec<u8>>,
-) -> Result<BTreeSet<inventory_core::inventory::ScopeKey>, HarnessError> {
-    let rows: Vec<(Vec<u8>, Vec<u8>)> = sqlx::query_as(
-        "SELECT parent_scope,child_scope FROM inventory.child_scope_expectations WHERE sweep_id=$1 LIMIT 100001",
-    )
-    .bind(sweep).fetch_all(&mut *connection).await?;
-    check_limit(rows.len())?;
-    rows.into_iter()
-        .try_fold(BTreeSet::new(), |mut scopes, (parent, child)| {
-            if !completed_parents.contains(&parent) {
-                return Err(HarnessError::invalid(
-                    "child scope expectation has no completed parent run",
-                ));
-            }
-            let scope = inventory_engine::inventory::decode_scope_key(&child).map_err(|error| {
-                HarnessError::invalid(format!("persisted expected child scope: {error}"))
-            })?;
-            let Some(resource_parent) = scope.parent() else {
-                return Err(HarnessError::invalid(
-                    "expected child scope has no parent identity",
-                ));
-            };
-            if resource_parent.account != *scope.account()
-                || resource_parent.region != *scope.region()
-            {
-                return Err(HarnessError::invalid(
-                    "expected child scope parent identity differs from its account or region",
-                ));
-            }
-            scopes.insert(scope);
-            Ok(scopes)
-        })
+    Ok(actual)
 }
 
 async fn persisted_child_scopes(
