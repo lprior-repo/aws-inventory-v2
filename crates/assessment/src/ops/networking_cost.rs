@@ -84,6 +84,8 @@ pub enum NetworkingCostError {
     MissingPrimaryComponent,
     #[error("inventory does not attest ownership of a shared address on this resource")]
     UnverifiedOwnership,
+    #[error("secondary shared address claim has no address identity")]
+    UnidentifiedAddress,
     #[error("networking hours are negative")]
     NegativeHours,
     #[error("shared address identity is empty")]
@@ -133,14 +135,12 @@ fn validate_evidence(evidence: NetworkingEvidence<'_>) -> Result<(), NetworkingC
         }
         if resource.component == binding.primary {
             primary_claimed = true;
-        } else if !binding.secondaries.contains(&resource.component) {
-            return Err(NetworkingCostError::ForeignResourceClaim);
-        } else if secondary_rejected(resource, evidence.ownership) {
-            return Err(match evidence.ownership {
-                AddressOwnership::Complete { .. } => NetworkingCostError::ForeignResourceClaim,
-                AddressOwnership::Unattested => NetworkingCostError::UnverifiedOwnership,
-            });
+            continue;
         }
+        if !binding.secondaries.contains(&resource.component) {
+            return Err(NetworkingCostError::ForeignResourceClaim);
+        }
+        validate_secondary(resource, evidence.ownership)?;
     }
     if !primary_claimed {
         return Err(NetworkingCostError::MissingPrimaryComponent);
@@ -148,14 +148,21 @@ fn validate_evidence(evidence: NetworkingEvidence<'_>) -> Result<(), NetworkingC
     Ok(())
 }
 
-/// A secondary public-address claim is rejected when it carries a shared
-/// address the boundary cannot attribute: complete inventory evidence proves
-/// it foreign, and an unattested inventory leaves provenance unknown. A claim
-/// with no address identity has nothing to attribute and is always accepted.
-fn secondary_rejected(resource: &NetworkingResource<'_>, ownership: AddressOwnership<'_>) -> bool {
-    match (ownership, resource.shared_address) {
-        (AddressOwnership::Complete { owned }, Some(address)) => !owned.contains(&address),
-        (AddressOwnership::Unattested, Some(_)) => true,
-        (_, _) => false,
+/// Secondary public-address claims must identify an address and the inventory
+/// must attest that this resource owns it. Complete evidence can prove a claim
+/// foreign; unattested evidence leaves ownership unverified; an absent address
+/// identity cannot be attributed at all. Primary claims, including standalone
+/// IPv4, are not subject to this secondary-claim check.
+fn validate_secondary(
+    resource: &NetworkingResource<'_>,
+    ownership: AddressOwnership<'_>,
+) -> Result<(), NetworkingCostError> {
+    let Some(address) = resource.shared_address else {
+        return Err(NetworkingCostError::UnidentifiedAddress);
+    };
+    match ownership {
+        AddressOwnership::Complete { owned } if owned.contains(&address) => Ok(()),
+        AddressOwnership::Complete { .. } => Err(NetworkingCostError::ForeignResourceClaim),
+        AddressOwnership::Unattested => Err(NetworkingCostError::UnverifiedOwnership),
     }
 }
