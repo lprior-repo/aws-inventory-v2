@@ -113,6 +113,25 @@ pub fn decide_comparison_gate(
 
 #[cfg(inventory_verus)]
 verus! {
+/// A genuinely different scope never reaches the comparable branch: the real
+/// executable `decide_comparison_gate` reports `ScopeMismatch`, which the
+/// production `reconcile` maps to
+/// `Reconciliation::Incomparable(IncomparableReason::ScopeMismatch)`.
+pub proof fn different_scope_is_incomparable(scope_matches: bool)
+    requires !scope_matches,
+    ensures decide_comparison_gate(true, scope_matches, true, true)
+        == ComparisonGate::ScopeMismatch,
+{
+    reveal(decide_comparison_gate_spec);
+    assert(decide_comparison_gate_spec(true, scope_matches, true, true)
+        == ComparisonGate::ScopeMismatch);
+    assert(decide_comparison_gate(true, scope_matches, true, true)
+        == ComparisonGate::ScopeMismatch);
+}
+}
+
+#[cfg(inventory_verus)]
+verus! {
 pub closed spec fn decide_delta_spec(
     cur: i128,
     ce: i128,

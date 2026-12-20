@@ -4,8 +4,10 @@
 mod cost_reconciliation_decision;
 
 use cost_reconciliation_decision::{
-    decide_delta, delta_view, equal_totals_zero_delta, out_of_range_subtraction_is_rejected,
-    within_tolerance_view, DeltaDecision, DeltaError,
+    decide_comparison_gate, decide_delta, delta_view,
+    different_scope_is_incomparable as different_scope_gate_proof, equal_totals_zero_delta,
+    out_of_range_subtraction_is_rejected, within_tolerance_view, ComparisonGate, DeltaDecision,
+    DeltaError,
 };
 use vstd::prelude::*;
 
@@ -59,6 +61,25 @@ fn symbolic_equal_totals_stay_within_tolerance(cur: i128, tolerance: i128) -> (w
         Ok(decision) => decision.delta() == 0 && decision.within_tolerance(),
         Err(_) => false,
     }
+}
+
+/// A genuinely different scope never yields a comparable delta: the real
+/// executable `decide_comparison_gate` reports `ScopeMismatch`, which the
+/// production `reconcile` maps to
+/// `Reconciliation::Incomparable(IncomparableReason::ScopeMismatch)`, so no
+/// delta can be presented for it.
+fn different_scope_yields_scope_mismatch_gate(scope_matches: bool) -> (gate: ComparisonGate)
+    requires
+        !scope_matches,
+    ensures
+        gate == ComparisonGate::ScopeMismatch,
+        gate != ComparisonGate::Comparable,
+{
+    let gate = decide_comparison_gate(true, scope_matches, true, true);
+    proof {
+        different_scope_gate_proof(scope_matches);
+    }
+    gate
 }
 
 /// An out-of-range difference is never reported as a comparable delta.
