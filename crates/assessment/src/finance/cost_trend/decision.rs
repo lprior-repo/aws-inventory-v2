@@ -171,17 +171,6 @@ pub(super) fn period_order_code(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::sig(fn(is_complete: bool, is_observed: bool, has_amount: bool) -> bool[
-    is_observed && (is_complete || has_amount)
-]))]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == point_has_value_spec(is_complete, is_observed, has_amount),
-))]
-pub(super) fn point_has_value(is_complete: bool, is_observed: bool, has_amount: bool) -> bool {
-    is_observed && (is_complete || has_amount)
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(current_complete: bool, previous_complete: bool) -> bool[
     current_complete && previous_complete
 ]))]
@@ -214,10 +203,6 @@ pub(super) fn checked_sub_units(left: i128, right: i128) -> Option<i128> {
 
 #[cfg(inventory_verus)]
 verus! {
-    pub closed spec fn point_has_value_spec(is_complete: bool, is_observed: bool, has_amount: bool) -> bool {
-        is_observed && (is_complete || has_amount)
-    }
-
     pub closed spec fn drift_allowed_spec(current_complete: bool, previous_complete: bool) -> bool {
         current_complete && previous_complete
     }
