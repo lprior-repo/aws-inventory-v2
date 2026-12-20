@@ -1,0 +1,4 @@
+AssessmentAiv05.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+AssessmentAiv05.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+AssessmentAiv05.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAiv05.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.

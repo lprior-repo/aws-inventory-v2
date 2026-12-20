@@ -105,6 +105,7 @@ pub mod maps {
     pub mod scene;
     pub mod serverless;
     pub mod svg;
+    pub mod vpc;
 }
 pub mod ops {
     pub mod calendar;
