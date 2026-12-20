@@ -1,10 +1,11 @@
 use super::super::graph::{self, CanonicalGraph};
 use super::super::layout::MAX_LAYOUT_COLUMNS;
 use super::super::scene::{ExportScene, SceneRoute};
+use super::nodes::WrapState;
 use super::{
-    EVIDENCE_CHARS_PER_LINE, EVIDENCE_FONT_PIXELS, EVIDENCE_ROW_HEIGHT, FINDING_CARD_WIDTH,
-    FINDING_FONT_PIXELS, FINDING_LINE_HEIGHT, FINDING_TEXT_X, LINE_HEIGHT, NODE_ROW_GAP,
-    NODE_TEXT_WIDTH, NODE_WIDTH, NODE_X_STEP, RenderError, TOPOLOGY_FONT_PIXELS,
+    EVIDENCE_CHARS_PER_LINE, EVIDENCE_FONT_PIXELS, EVIDENCE_ROW_HEIGHT, EVIDENCE_SECTION_BASE,
+    FINDING_CARD_WIDTH, FINDING_FONT_PIXELS, FINDING_LINE_HEIGHT, FINDING_TEXT_X, LINE_HEIGHT,
+    NODE_ROW_GAP, NODE_TEXT_WIDTH, NODE_WIDTH, NODE_X_STEP, RenderError, TOPOLOGY_FONT_PIXELS,
 };
 use crate::evidence::fact::Finding;
 use crate::snapshot::s05::{Endpoint, ReferenceOutcome, Resolution, ResolutionStatus};
@@ -67,7 +68,7 @@ pub(super) fn canvas_size(
     }
     if evidence_rows > 0 {
         height = height
-            .checked_add(40)
+            .checked_add(EVIDENCE_SECTION_BASE)
             .and_then(|value| value.checked_add(evidence_rows.checked_mul(EVIDENCE_ROW_HEIGHT)?))
             .ok_or(RenderError::SizeOverflow)?;
     }
@@ -167,16 +168,11 @@ fn evidence_rows(scene: &ExportScene<'_>) -> Result<usize, RenderError> {
                 |subtotal, (index, key)| {
                     let edge_digits = decimal_digits(edge_index)?;
                     let key_digits = decimal_digits(index)?;
-                    let prefix = 21usize
+                    let prefix = 18usize
                         .checked_add(edge_digits)
                         .and_then(|value| value.checked_add(key_digits))
                         .ok_or(RenderError::SizeOverflow)?;
-                    let content = text_display_width(key)?;
-                    let line_count = prefix
-                        .checked_add(content)
-                        .and_then(|value| value.checked_add(EVIDENCE_CHARS_PER_LINE - 1))
-                        .ok_or(RenderError::SizeOverflow)?
-                        / EVIDENCE_CHARS_PER_LINE;
+                    let line_count = wrap_lines(prefix, key)?;
                     subtotal
                         .checked_add(line_count)
                         .ok_or(RenderError::SizeOverflow)
@@ -377,16 +373,11 @@ fn evidence_rows_for_edge(
         .try_fold(total, |subtotal, (index, key)| {
             let edge_digits = decimal_digits(edge_index)?;
             let key_digits = decimal_digits(index)?;
-            let prefix = 21usize
+            let prefix = 18usize
                 .checked_add(edge_digits)
                 .and_then(|value| value.checked_add(key_digits))
                 .ok_or(RenderError::SizeOverflow)?;
-            let content = text_display_width(key)?;
-            let line_count = prefix
-                .checked_add(content)
-                .and_then(|value| value.checked_add(EVIDENCE_CHARS_PER_LINE - 1))
-                .ok_or(RenderError::SizeOverflow)?
-                / EVIDENCE_CHARS_PER_LINE;
+            let line_count = wrap_lines(prefix, key)?;
             subtotal
                 .checked_add(line_count)
                 .ok_or(RenderError::SizeOverflow)
@@ -409,7 +400,7 @@ fn finish_canvas_size(
         extent.width = extent.width.max(evidence_width);
         extent.height = extent
             .height
-            .checked_add(40)
+            .checked_add(EVIDENCE_SECTION_BASE)
             .and_then(|value| value.checked_add(evidence_rows.checked_mul(EVIDENCE_ROW_HEIGHT)?))
             .ok_or(RenderError::SizeOverflow)?;
     }
@@ -508,22 +499,19 @@ pub(super) fn reference_y(row: usize, index: usize, row_step: usize) -> Result<u
 }
 
 pub(super) fn identity_lines(key: &ResourceKey) -> Result<usize, RenderError> {
-    let width = [
+    let mut state = WrapState::new();
+    for value in [
         key.account.as_str(),
+        " / ",
         key.region.as_str(),
+        " / ",
         key.kind.as_str(),
+        " / ",
         key.id.as_str(),
-    ]
-    .iter()
-    .try_fold(9usize, |total, value| {
-        total
-            .checked_add(text_display_width(value)?)
-            .ok_or(RenderError::SizeOverflow)
-    })?;
-    Ok(width
-        .checked_add(NODE_TEXT_WIDTH - 1)
-        .ok_or(RenderError::SizeOverflow)?
-        / NODE_TEXT_WIDTH)
+    ] {
+        state.push_str(value, NODE_TEXT_WIDTH)?;
+    }
+    state.line().checked_add(1).ok_or(RenderError::SizeOverflow)
 }
 
 fn finding_text_display_width(finding: &Finding) -> Result<usize, RenderError> {
@@ -580,6 +568,17 @@ pub(super) fn finding_height(_finding: &Finding) -> Result<usize, RenderError> {
     FINDING_LINE_HEIGHT
         .checked_add(20)
         .ok_or(RenderError::SizeOverflow)
+}
+
+/// Lines an evidence key occupies after its fixed-width prefix.
+pub(super) fn wrap_lines(prefix: usize, text: &str) -> Result<usize, RenderError> {
+    let capacity = EVIDENCE_CHARS_PER_LINE
+        .checked_sub(prefix)
+        .ok_or(RenderError::SizeOverflow)?
+        .max(1);
+    let mut state = WrapState::new();
+    state.push_str(text, capacity)?;
+    state.line().checked_add(1).ok_or(RenderError::SizeOverflow)
 }
 
 fn decimal_digits(mut value: usize) -> Result<usize, RenderError> {

@@ -20,11 +20,24 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use xmlparser::{ElementEnd, Token, Tokenizer};
 
+#[path = "aiv19/stable_evidence.rs"]
+mod stable_evidence;
+#[path = "aiv19/xmlparse.rs"]
+mod xmlparse;
+use xmlparse::collect_xml;
+
 const KINDS: &[&str] = &["aws::ec2::instance"];
 
 fn key(id: &str) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
+    key_in_account("123456789012", id)
+}
+
+fn key_in_account(
+    account: &str,
+    id: &str,
+) -> Result<ResourceKey, inventory_core::inventory::InventoryError> {
     Ok(ResourceKey {
-        account: AccountId::parse("123456789012")?,
+        account: AccountId::parse(account)?,
         region: Region::parse("us-east-1")?,
         kind: Kind::parse("aws::ec2::instance")?,
         id: ResourceId::parse(id)?,
@@ -141,271 +154,6 @@ fn renderable_svg() -> Result<String, Box<dyn std::error::Error>> {
     )?];
     let graph = graph(&nodes, &edges, &[], SnapshotCoverage::Complete)?;
     Ok(render_svg(&graph, RenderLimits::default())?)
-}
-
-fn collect_xml(xml: &str) -> Result<ParsedSvg, Box<dyn std::error::Error>> {
-    let mut parsed = ParsedSvg::default();
-    let mut stack: Vec<String> = Vec::new();
-    let mut pending_element: Option<String> = None;
-    for token in Tokenizer::from(xml) {
-        collect_token(token?, &mut parsed, &mut stack, &mut pending_element)?;
-    }
-    if !parsed.root_seen
-        || !parsed.root_closed
-        || parsed.depth != 0
-        || !stack.is_empty()
-        || pending_element.is_some()
-    {
-        return Err("incomplete SVG document".into());
-    }
-    Ok(parsed)
-}
-
-fn collect_token(
-    token: Token<'_>,
-    parsed: &mut ParsedSvg,
-    stack: &mut Vec<String>,
-    pending_element: &mut Option<String>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    match token {
-        Token::ElementStart { prefix, local, .. } => {
-            start_element(prefix, local, parsed, pending_element)?
-        }
-        Token::Attribute {
-            prefix,
-            local,
-            value,
-            ..
-        } => {
-            let element = pending_element
-                .as_deref()
-                .ok_or("attribute outside an element start")?;
-            let decoded = decode_xml_text(value.as_str())?;
-            record_attribute(element, prefix.as_str(), local.as_str(), decoded, parsed)?;
-        }
-        Token::ElementEnd {
-            end: ElementEnd::Open,
-            ..
-        } => open_element(parsed, stack, pending_element)?,
-        Token::ElementEnd {
-            end: ElementEnd::Empty,
-            ..
-        } => empty_element(parsed, stack, pending_element)?,
-        Token::ElementEnd {
-            end: ElementEnd::Close(prefix, local),
-            ..
-        } => close_element(prefix, local, parsed, stack)?,
-        Token::Text { text } => record_text(text.as_str(), parsed, stack)?,
-        Token::Cdata { text, .. } if parsed.current_text.is_some() => {
-            parsed
-                .current_text
-                .as_mut()
-                .ok_or("missing text accumulator")?
-                .push_str(text.as_str());
-        }
-        Token::Declaration { .. } | Token::ProcessingInstruction { .. } | Token::Comment { .. }
-            if parsed.depth == 0 && parsed.root_seen =>
-        {
-            return Err("trailing markup after SVG root".into());
-        }
-        Token::DtdStart { .. } | Token::EmptyDtd { .. } | Token::EntityDeclaration { .. } => {
-            return Err("DTD is not permitted in SVG test input".into());
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn start_element(
-    prefix: xmlparser::StrSpan<'_>,
-    local: xmlparser::StrSpan<'_>,
-    parsed: &mut ParsedSvg,
-    pending_element: &mut Option<String>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let name = qualified_name(prefix.as_str(), local.as_str());
-    if parsed.depth == 0 && parsed.root_seen {
-        return Err("multiple XML roots".into());
-    }
-    if parsed.depth == 0 {
-        if name != "svg" || parsed.root_closed {
-            return Err("expected exactly one unqualified svg root".into());
-        }
-        parsed.root_seen = true;
-    }
-    parsed.pending_attributes.clear();
-    parsed.element_names.insert(name.clone());
-    *pending_element = Some(name);
-    Ok(())
-}
-
-fn qualified_name(prefix: &str, local: &str) -> String {
-    if prefix.is_empty() {
-        local.to_owned()
-    } else {
-        format!("{prefix}:{local}")
-    }
-}
-
-fn record_attribute(
-    element: &str,
-    prefix: &str,
-    local: &str,
-    decoded: String,
-    parsed: &mut ParsedSvg,
-) -> Result<(), Box<dyn std::error::Error>> {
-    if prefix.is_empty() && local == "id" && !parsed.ids.insert(decoded.clone()) {
-        return Err("duplicate SVG element id".into());
-    }
-    let attribute_key = qualified_name(prefix, local);
-    if parsed
-        .pending_attributes
-        .insert(attribute_key, decoded.clone())
-        .is_some()
-    {
-        return Err("duplicate XML attribute".into());
-    }
-    if prefix.is_empty() {
-        parsed
-            .attributes
-            .entry((element.to_owned(), local.to_owned()))
-            .or_default()
-            .push(decoded);
-    }
-    Ok(())
-}
-
-fn open_element(
-    parsed: &mut ParsedSvg,
-    stack: &mut Vec<String>,
-    pending_element: &mut Option<String>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let element = pending_element.take().ok_or("element start missing")?;
-    if matches!(element.as_str(), "title" | "desc" | "text") {
-        parsed.current_text = Some(String::new());
-        parsed.current_text_class = parsed.pending_attributes.get("class").cloned();
-    }
-    parsed.save_element_attributes()?;
-    stack.push(element);
-    parsed.depth = parsed.depth.checked_add(1).ok_or("SVG depth overflow")?;
-    Ok(())
-}
-
-fn empty_element(
-    parsed: &mut ParsedSvg,
-    stack: &[String],
-    pending_element: &mut Option<String>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let element = pending_element
-        .take()
-        .ok_or("empty element start missing")?;
-    if stack.is_empty() && element != "svg" {
-        return Err("non-SVG empty root element".into());
-    }
-    parsed.save_element_attributes()?;
-    if element == "svg" && stack.is_empty() {
-        parsed.root_closed = true;
-    }
-    Ok(())
-}
-
-fn close_element(
-    prefix: xmlparser::StrSpan<'_>,
-    local: xmlparser::StrSpan<'_>,
-    parsed: &mut ParsedSvg,
-    stack: &mut Vec<String>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let closing = qualified_name(prefix.as_str(), local.as_str());
-    let is_root = stack.len() == 1 && closing == "svg";
-    if stack.pop().as_deref() != Some(closing.as_str()) {
-        return Err("mismatched element close".into());
-    }
-    parsed.depth = parsed.depth.checked_sub(1).ok_or("SVG depth underflow")?;
-    if is_root {
-        parsed.root_closed = true;
-    }
-    if matches!(closing.as_str(), "title" | "desc" | "text") {
-        if let Some(text) = parsed.current_text.take() {
-            if parsed.current_text_class.as_deref() == Some("identity") {
-                parsed.identity_texts.push(text.clone());
-            }
-            parsed.texts.push(text);
-        }
-        parsed.current_text_class = None;
-    }
-    Ok(())
-}
-
-fn record_text(
-    text: &str,
-    parsed: &mut ParsedSvg,
-    stack: &[String],
-) -> Result<(), Box<dyn std::error::Error>> {
-    if !stack.is_empty() && parsed.current_text.is_some() {
-        parsed
-            .current_text
-            .as_mut()
-            .ok_or("missing text accumulator")?
-            .push_str(&decode_xml_text(text)?);
-    } else if stack.is_empty() && !text.trim().is_empty() {
-        return Err("non-whitespace text outside document root".into());
-    }
-    Ok(())
-}
-
-fn decode_xml_text(text: &str) -> Result<String, Box<dyn std::error::Error>> {
-    let mut stream = xmlparser::Stream::from(text);
-    let mut decoded = String::new();
-    while !stream.at_end() {
-        if stream.curr_byte()? == b'&' {
-            match stream.consume_reference()? {
-                xmlparser::Reference::Char(character) => decoded.push(character),
-                xmlparser::Reference::Entity(_) => return Err("unexpanded XML entity".into()),
-            }
-        } else {
-            let character = text
-                .get(stream.pos()..)
-                .ok_or("invalid XML byte cursor")?
-                .chars()
-                .next()
-                .ok_or("missing XML character")?;
-            decoded.push(character);
-            stream.advance(character.len_utf8());
-        }
-    }
-    Ok(decoded)
-}
-
-#[derive(Default)]
-struct ParsedSvg {
-    ids: BTreeSet<String>,
-    attributes: BTreeMap<(String, String), Vec<String>>,
-    texts: Vec<String>,
-    identity_texts: Vec<String>,
-    current_text_class: Option<String>,
-    root_seen: bool,
-    root_closed: bool,
-    depth: usize,
-    current_text: Option<String>,
-    pending_attributes: BTreeMap<String, String>,
-    element_attributes: BTreeMap<String, BTreeMap<String, String>>,
-    element_names: BTreeSet<String>,
-}
-
-impl ParsedSvg {
-    fn save_element_attributes(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(id) = self.pending_attributes.get("id") {
-            if self
-                .element_attributes
-                .insert(id.clone(), std::mem::take(&mut self.pending_attributes))
-                .is_some()
-            {
-                return Err("duplicate element attribute record".into());
-            }
-        } else {
-            self.pending_attributes.clear();
-        }
-        Ok(())
-    }
 }
 
 #[test]
@@ -547,420 +295,6 @@ fn preflight_svg_dimensions_match_the_rendered_root() -> Result<(), Box<dyn std:
             .and_then(|height| height.parse::<usize>().ok()),
         Some(dimensions.1)
     );
-    Ok(())
-}
-
-#[test]
-fn svg_is_stable_self_contained_and_preserves_typed_map_evidence()
--> Result<(), Box<dyn std::error::Error>> {
-    let nodes = [key("node-b<&\"'")?, key("node-a")?, key("\"><script>&")?];
-    let edges = [
-        edge("node-a", "node-b<&\"'", "owns")?,
-        unresolved("node-b<&\"'", "not-in-snapshot<&>", "claims")?,
-    ];
-    let evidence = [finding(9)?];
-    let canonical_graph = graph(&nodes, &edges, &evidence, SnapshotCoverage::Complete)?;
-    let first = render_svg(&canonical_graph, RenderLimits::default())?;
-    let second = render_svg(&canonical_graph, RenderLimits::default())?;
-    let reordered_nodes = [key("\"><script>&")?, key("node-a")?, key("node-b<&\"'")?];
-    let reordered_edges = [
-        unresolved("node-b<&\"'", "not-in-snapshot<&>", "claims")?,
-        edge("node-a", "node-b<&\"'", "owns")?,
-    ];
-    let reordered_graph = graph(
-        &reordered_nodes,
-        &reordered_edges,
-        &evidence,
-        SnapshotCoverage::Complete,
-    )?;
-    assert_eq!(first, second);
-    assert_eq!(
-        first,
-        render_svg(&reordered_graph, RenderLimits::default())?
-    );
-    let representative = renderable_svg()?;
-    assert!(representative.starts_with("<?xml version=\"1.0\""));
-    assert!(!representative.contains("<script"));
-    assert!(first.starts_with(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\""
-    ));
-    assert!(!first.contains("<script"));
-    let parsed = collect_xml(&first)?;
-    let view_box = parsed
-        .attributes
-        .get(&("svg".to_owned(), "viewBox".to_owned()))
-        .and_then(|values| values.first())
-        .ok_or("missing viewBox")?;
-    let measured = view_box.split_whitespace().skip(2).collect::<Vec<_>>();
-    assert_eq!(
-        parsed
-            .attributes
-            .get(&("svg".to_owned(), "width".to_owned()))
-            .and_then(|values| values.first())
-            .map(String::as_str),
-        measured.first().copied()
-    );
-    assert_eq!(
-        parsed
-            .attributes
-            .get(&("svg".to_owned(), "height".to_owned()))
-            .and_then(|values| values.first())
-            .map(String::as_str),
-        measured.get(1).copied()
-    );
-    assert!(!parsed.element_names.contains("script"));
-    let expected_nodes = BTreeSet::from([
-        (
-            "123456789012".to_owned(),
-            "us-east-1".to_owned(),
-            "aws::ec2::instance".to_owned(),
-            "node-a".to_owned(),
-        ),
-        (
-            "123456789012".to_owned(),
-            "us-east-1".to_owned(),
-            "aws::ec2::instance".to_owned(),
-            "node-b<&\"'".to_owned(),
-        ),
-        (
-            "123456789012".to_owned(),
-            "us-east-1".to_owned(),
-            "aws::ec2::instance".to_owned(),
-            "\"><script>&".to_owned(),
-        ),
-    ]);
-    let actual_nodes: BTreeSet<_> = parsed
-        .element_attributes
-        .iter()
-        .filter(|(_, attributes)| {
-            attributes
-                .get("class")
-                .is_some_and(|class| class.starts_with("node "))
-        })
-        .map(|(_, attributes)| {
-            (
-                attributes.get("data-account").cloned().unwrap_or_default(),
-                attributes.get("data-region").cloned().unwrap_or_default(),
-                attributes.get("data-kind").cloned().unwrap_or_default(),
-                attributes
-                    .get("data-resource-id")
-                    .cloned()
-                    .unwrap_or_default(),
-            )
-        })
-        .collect();
-    assert_eq!(actual_nodes, expected_nodes);
-    assert!(
-        parsed
-            .element_attributes
-            .values()
-            .filter(|attributes| attributes
-                .get("class")
-                .is_some_and(|class| class.starts_with("node ")))
-            .all(|attributes| attributes
-                .get("data-change")
-                .is_some_and(|change| change == "unknown"))
-    );
-    let expected_edges = BTreeSet::from([
-        (
-            "node-a".to_owned(),
-            "node-b<&\"'".to_owned(),
-            "owns".to_owned(),
-            "verified resolved".to_owned(),
-            "resource".to_owned(),
-        ),
-        (
-            "node-b<&\"'".to_owned(),
-            "not-in-snapshot<&>".to_owned(),
-            "claims".to_owned(),
-            "unresolved".to_owned(),
-            "reference".to_owned(),
-        ),
-    ]);
-    let actual_edges: BTreeSet<_> = parsed
-        .element_attributes
-        .values()
-        .filter(|attributes| {
-            attributes
-                .get("class")
-                .is_some_and(|class| class.starts_with("edge "))
-        })
-        .map(|attributes| {
-            (
-                attributes
-                    .get("data-source-id")
-                    .cloned()
-                    .unwrap_or_default(),
-                attributes
-                    .get("data-target-value")
-                    .cloned()
-                    .unwrap_or_default(),
-                attributes.get("data-relation").cloned().unwrap_or_default(),
-                attributes.get("data-status").cloned().unwrap_or_default(),
-                attributes
-                    .get("data-target-kind")
-                    .cloned()
-                    .unwrap_or_default(),
-            )
-        })
-        .collect();
-    assert_eq!(actual_edges, expected_edges);
-    for attributes in parsed.element_attributes.values().filter(|attributes| {
-        attributes
-            .get("class")
-            .is_some_and(|class| class.starts_with("edge "))
-    }) {
-        let target = attributes
-            .get("data-target-value")
-            .map(String::as_str)
-            .unwrap_or_default();
-        assert!(parsed.texts.iter().any(|text| text.contains(target)));
-    }
-    let expected_resource_ids: BTreeSet<_> =
-        expected_nodes.iter().map(|node| node.3.clone()).collect();
-    let observed_resource_ids: BTreeSet<_> = parsed
-        .element_attributes
-        .values()
-        .filter(|attributes| {
-            attributes
-                .get("class")
-                .is_some_and(|class| class.starts_with("node "))
-        })
-        .filter_map(|attributes| attributes.get("data-resource-id").cloned())
-        .collect();
-    let expected_node_labels: BTreeSet<_> = canonical_graph
-        .nodes()
-        .iter()
-        .map(|node| {
-            format!(
-                "{} / {} / {} / {}",
-                node.account.as_str(),
-                node.region.as_str(),
-                node.kind.as_str(),
-                node.id.as_str()
-            )
-        })
-        .collect();
-    let actual_node_labels: BTreeSet<_> = parsed.identity_texts.iter().cloned().collect();
-    assert_eq!(actual_node_labels, expected_node_labels);
-    assert_eq!(observed_resource_ids, expected_resource_ids);
-    let node_elements: BTreeSet<_> = parsed
-        .element_attributes
-        .iter()
-        .filter(|(_, attributes)| {
-            attributes
-                .get("class")
-                .is_some_and(|class| class.starts_with("node "))
-        })
-        .map(|(id, _)| id.clone())
-        .collect();
-    assert_eq!(node_elements.len(), expected_nodes.len());
-    assert!(node_elements.iter().all(|id| {
-        id.strip_prefix("resource-")
-            .and_then(|suffix| suffix.rsplit_once('-'))
-            .is_some_and(|(digest, index)| digest.len() == 64 && index.parse::<usize>().is_ok())
-    }));
-    let relationship_elements: BTreeSet<_> = parsed
-        .element_attributes
-        .iter()
-        .filter(|(_, attributes)| {
-            attributes
-                .get("class")
-                .is_some_and(|class| class.starts_with("edge "))
-        })
-        .map(|(id, _)| id.clone())
-        .collect();
-    assert_eq!(relationship_elements.len(), expected_edges.len());
-    assert!(relationship_elements.iter().all(|id| {
-        id.strip_prefix("relationship-")
-            .and_then(|suffix| suffix.split_once('-'))
-            .is_some_and(|(digest, index)| digest.len() == 64 && index.parse::<usize>().is_ok())
-    }));
-    for (id, attributes) in parsed.element_attributes.iter().filter(|(_, attributes)| {
-        attributes
-            .get("class")
-            .is_some_and(|class| class.starts_with("edge "))
-    }) {
-        assert!(id.strip_prefix("relationship-").and_then(|suffix| suffix.split_once('-'))
-            .is_some_and(|(digest, index)| digest.len() == 64 && index.parse::<usize>().is_ok()));
-        let decoded_source = (
-            attributes
-                .get("data-source-account")
-                .cloned()
-                .unwrap_or_default(),
-            attributes
-                .get("data-source-region")
-                .cloned()
-                .unwrap_or_default(),
-            attributes
-                .get("data-source-kind")
-                .cloned()
-                .unwrap_or_default(),
-            attributes
-                .get("data-source-id")
-                .cloned()
-                .unwrap_or_default(),
-        );
-        assert!(expected_nodes.contains(&decoded_source));
-        let target = attributes
-            .get("data-target-value")
-            .cloned()
-            .unwrap_or_default();
-        assert!(target == "node-b<&\"'" || target == "not-in-snapshot<&>");
-        assert_eq!(
-            attributes.get("data-target-account").map(String::as_str),
-            Some("123456789012")
-        );
-        assert_eq!(
-            attributes.get("data-target-region").map(String::as_str),
-            Some("us-east-1")
-        );
-        assert_eq!(
-            attributes
-                .get("data-target-resource-kind")
-                .map(String::as_str),
-            Some("aws::ec2::instance")
-        );
-        let expected_status = if target == "node-b<&\"'" {
-            "verified resolved"
-        } else {
-            "unresolved"
-        };
-        assert_eq!(
-            attributes.get("data-status").map(String::as_str),
-            Some(expected_status)
-        );
-        let expected_kind = if expected_status == "verified resolved" {
-            "resource"
-        } else {
-            "reference"
-        };
-        assert_eq!(
-            attributes.get("data-target-kind").map(String::as_str),
-            Some(expected_kind)
-        );
-    }
-    assert!(parsed.texts.iter().any(|text| text.contains("node-b<&\"'")));
-    assert!(parsed.texts.iter().any(|text| text.contains("owns")));
-    assert!(
-        parsed
-            .texts
-            .iter()
-            .any(|text| text.contains("\"><script>&"))
-    );
-    assert!(
-        parsed
-            .texts
-            .iter()
-            .any(|text| text.contains("not-in-snapshot<&>"))
-    );
-    assert!(parsed.texts.iter().any(|text| text.contains("claims")));
-    assert!(parsed.texts.iter().any(|text| text.contains("evidence-a")));
-    assert!(
-        parsed
-            .texts
-            .iter()
-            .any(|text| text.contains("evidence<&>key"))
-    );
-    assert!(
-        parsed
-            .texts
-            .iter()
-            .any(|text| text.contains("unresolved<&>-evidence"))
-    );
-    assert_eq!(
-        parsed
-            .ids
-            .iter()
-            .filter(|id| id.starts_with("relationship-evidence-"))
-            .count(),
-        3
-    );
-    assert!(first.contains("evidence&lt;&amp;&gt;key"));
-    assert!(first.contains("unresolved&lt;&amp;&gt;-evidence"));
-    assert!(
-        parsed
-            .attributes
-            .get(&("metadata".to_owned(), "data-reference-value".to_owned()))
-            .is_some_and(|values| values.iter().any(|value| value == "not-in-snapshot<&>"))
-    );
-    assert!(
-        parsed
-            .attributes
-            .get(&("g".to_owned(), "data-rule".to_owned()))
-            .is_some_and(|values| values.iter().any(|value| value == "6d61703c263e72756c6522"))
-    );
-    assert!(
-        parsed
-            .attributes
-            .get(&("g".to_owned(), "data-version".to_owned()))
-            .is_some_and(|values| values.iter().any(|value| value == "762231"))
-    );
-    assert!(
-        parsed
-            .attributes
-            .get(&("g".to_owned(), "data-subject".to_owned()))
-            .is_some_and(|values| values.iter().any(|value| value == "7375626a6563743c263e22"))
-    );
-    assert!(
-        parsed
-            .attributes
-            .get(&("g".to_owned(), "data-evidence-reference".to_owned()))
-            .is_some_and(|values| values.iter().any(|value| value.len() == 64))
-    );
-    assert!(
-        parsed
-            .attributes
-            .get(&("g".to_owned(), "data-observed-at-ms".to_owned()))
-            .is_some_and(|values| values.iter().any(|value| value == "123465"))
-    );
-    assert!(
-        parsed
-            .attributes
-            .get(&("g".to_owned(), "data-confidence-permille".to_owned()))
-            .is_some_and(|values| values.iter().any(|value| value == "901"))
-    );
-    assert!(
-        parsed
-            .attributes
-            .get(&("g".to_owned(), "data-amount-micros".to_owned()))
-            .is_some_and(|values| values.iter().any(|value| value == "230000"))
-    );
-    assert!(parsed.ids.contains("arrowhead"));
-    assert_eq!(
-        parsed
-            .ids
-            .iter()
-            .filter(|id| id.starts_with("resource-"))
-            .count(),
-        expected_nodes.len()
-    );
-    assert_eq!(
-        parsed
-            .ids
-            .iter()
-            .filter(|id| {
-                id.strip_prefix("relationship-")
-                    .and_then(|suffix| suffix.split_once('-'))
-                    .is_some_and(|(digest, index)| {
-                        digest.len() == 64 && index.parse::<usize>().is_ok()
-                    })
-            })
-            .count(),
-        expected_edges.len()
-    );
-    let finding_ids: BTreeSet<_> = parsed
-        .ids
-        .iter()
-        .filter(|id| id.starts_with("finding-") && !id.contains("provenance"))
-        .cloned()
-        .collect();
-    assert_eq!(finding_ids.len(), evidence.len());
-    assert!(finding_ids.iter().all(|id| {
-        id.strip_prefix("finding-")
-            .and_then(|suffix| suffix.split_once('-'))
-            .is_some_and(|(digest, index)| digest.len() == 64 && index.parse::<usize>().is_ok())
-    }));
     Ok(())
 }
 
@@ -1215,30 +549,191 @@ fn adverse_rejections_are_bounded_and_publication_recovers_in_order()
     Ok(())
 }
 
-#[test]
-fn wide_unicode_resource_identity_wraps_inside_canvas_without_losing_text()
--> Result<(), Box<dyn std::error::Error>> {
+struct WideIdentityFixture {
+    identity: String,
+    parsed: xmlparse::ParsedSvg,
+    coordinate_ys: Vec<usize>,
+    rect_height: usize,
+    canvas_height: usize,
+    last_identity_y: usize,
+}
+
+fn coordinate_y_values(svg: &str) -> Result<Vec<usize>, Box<dyn std::error::Error>> {
+    let mut values = Vec::new();
+    let mut remaining = svg;
+    while let Some((_, after)) = remaining.split_once("<text class=\"coordinate\"") {
+        let (attributes, rest) = after.split_once('>').ok_or("unterminated coordinate")?;
+        let y = attributes
+            .split("y=\"")
+            .nth(1)
+            .and_then(|tail| tail.split('"').next())
+            .and_then(|value| value.parse::<usize>().ok())
+            .ok_or("invalid coordinate y")?;
+        values.push(y);
+        remaining = rest;
+    }
+    Ok(values)
+}
+
+fn wide_identity_fixture() -> Result<WideIdentityFixture, Box<dyn std::error::Error>> {
     let id = "界".repeat(96);
-    let nodes = [key(&id)?];
+    let nodes = (0..65)
+        .map(|index| key_in_account(&format!("{index:012}"), &id))
+        .collect::<Result<Vec<_>, _>>()?;
     let graph = graph(&nodes, &[], &[], SnapshotCoverage::Complete)?;
     let svg = render_svg(&graph, RenderLimits::default())?;
     let parsed = collect_xml(&svg)?;
-    assert!(parsed.texts.iter().any(|text| text.contains(&id)));
-    assert!(parsed.element_attributes.values().any(|attributes| {
-        attributes
-            .get("data-resource-id")
-            .is_some_and(|rendered| rendered == &id)
+    let canvas_height = parsed
+        .attributes
+        .get(&("svg".to_owned(), "viewBox".to_owned()))
+        .and_then(|values| values.first())
+        .and_then(|value| value.split_whitespace().nth(3))
+        .and_then(|height| height.parse::<usize>().ok())
+        .ok_or("missing canvas height")?;
+    let rect_height = parsed
+        .attributes
+        .get(&("rect".to_owned(), "height".to_owned()))
+        .and_then(|values| values.first())
+        .and_then(|height| height.parse::<usize>().ok())
+        .ok_or("missing node height")?;
+    let (_, after_identity) = svg
+        .rsplit_once("<text class=\"identity\"")
+        .ok_or("missing wide identity")?;
+    let (identity, _) = after_identity
+        .split_once("</text>")
+        .ok_or("unterminated wide identity")?;
+    let last_identity_y = identity
+        .rsplit("y=\"")
+        .next()
+        .and_then(|tail| tail.split('"').next())
+        .and_then(|value| value.parse::<usize>().ok())
+        .ok_or("missing identity y")?;
+    Ok(WideIdentityFixture {
+        identity: identity.to_owned(),
+        coordinate_ys: coordinate_y_values(&svg)?,
+        parsed,
+        rect_height,
+        canvas_height,
+        last_identity_y,
+    })
+}
+
+#[test]
+fn wide_unicode_resource_identity_wraps_inside_canvas_without_losing_text() {
+    let rendered = wide_identity_fixture();
+    assert!(rendered.is_ok());
+    let Ok(fixture) = rendered else {
+        return;
+    };
+    let id = "界".repeat(96);
+    assert!(fixture.parsed.texts.iter().any(|text| text.contains(&id)));
+    assert!(
+        fixture
+            .parsed
+            .element_attributes
+            .values()
+            .any(|attributes| {
+                attributes
+                    .get("data-resource-id")
+                    .is_some_and(|rendered| rendered == &id)
+            })
+    );
+    assert_eq!(fixture.identity.matches("<tspan ").count(), 10);
+    assert_eq!(fixture.rect_height, 236);
+    assert_eq!(fixture.coordinate_ys.len(), 65);
+    assert_eq!(
+        fixture.coordinate_ys.last().and_then(|last| {
+            fixture
+                .coordinate_ys
+                .first()
+                .and_then(|first| last.checked_sub(*first))
+        }),
+        Some(308)
+    );
+    assert_eq!(fixture.canvas_height, 592);
+    assert!(fixture.coordinate_ys.last().is_some_and(|coordinate| {
+        fixture
+            .last_identity_y
+            .checked_add(19)
+            .is_some_and(|bottom| bottom <= *coordinate)
     }));
+    assert!(fixture.coordinate_ys.last().is_some_and(|coordinate| {
+        coordinate
+            .checked_add(16)
+            .is_some_and(|bottom| bottom <= fixture.canvas_height)
+    }));
+}
+
+fn long_evidence_key_fixture()
+-> Result<(String, xmlparse::ParsedSvg, usize, usize), Box<dyn std::error::Error>> {
+    let key_text = "e".repeat(120);
+    let nodes = [key("source")?];
+    let edges = [svg_test_support::resolved_outcome_for(
+        endpoint("source")?,
+        "links",
+        EdgeSource::ReviewedRule,
+        Reference::new(
+            "123456789012",
+            "us-east-1",
+            "aws::ec2::instance",
+            RelationTargetMode::SelectedFields,
+            &[101],
+            "source",
+            KINDS,
+        )?,
+        endpoint("source")?,
+        &[key_text.as_str()],
+    )?];
+    let graph = graph(&nodes, &edges, &[], SnapshotCoverage::Complete)?;
+    let svg = render_svg(&graph, RenderLimits::default())?;
+    let parsed = collect_xml(&svg)?;
+    let height = parsed
+        .attributes
+        .get(&("svg".to_owned(), "viewBox".to_owned()))
+        .and_then(|values| values.first())
+        .and_then(|value| value.split_whitespace().nth(3))
+        .and_then(|value| value.parse::<usize>().ok())
+        .ok_or("missing viewBox height")?;
+    let (_, evidence) = svg
+        .split_once("<text class=\"evidence-key\"")
+        .ok_or("missing evidence key")?;
+    let (evidence, _) = evidence
+        .split_once("</text>")
+        .ok_or("unterminated evidence key")?;
+    let last_tspan_y: usize = evidence
+        .rsplit("y=\"")
+        .next()
+        .and_then(|tail| tail.split('"').next())
+        .and_then(|value| value.parse().ok())
+        .ok_or("missing final evidence tspan y")?;
+    Ok((evidence.to_owned(), parsed, height, last_tspan_y))
+}
+
+#[test]
+fn long_evidence_key_wrapped_lines_fit_within_reserved_canvas_height() {
+    let rendered = long_evidence_key_fixture();
+    assert!(
+        rendered.is_ok(),
+        "long evidence fixture failed: {:?}",
+        rendered.as_ref().err()
+    );
+    let Ok((evidence, parsed, height, last_tspan_y)) = rendered else {
+        return;
+    };
     assert!(
         parsed
-            .attributes
-            .get(&("svg".to_owned(), "viewBox".to_owned()))
-            .and_then(|values| values.first())
-            .and_then(|value| value.split_whitespace().nth(3))
-            .and_then(|height| height.parse::<usize>().ok())
-            .is_some_and(|height| height > 180)
+            .texts
+            .iter()
+            .any(|text| text.contains(&"e".repeat(120)))
     );
-    Ok(())
+    // A 20-byte prefix leaves 52 columns; 120 characters require three lines.
+    assert_eq!(evidence.matches("<tspan ").count(), 3);
+    assert!(
+        last_tspan_y
+            .checked_add(16)
+            .is_some_and(|bottom| bottom <= height),
+        "last evidence line at y={last_tspan_y} exceeds reserved height {height}"
+    );
 }
 
 #[test]
