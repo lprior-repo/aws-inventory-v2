@@ -232,6 +232,9 @@ impl Question {
             (Subject::LogGroups, Self::ByState) => {
                 "Groups observed CloudWatch Logs logGroupClass storage classification (STANDARD, INFREQUENT_ACCESS, DELIVERY), not lifecycle or status; absent or unavailable values are excluded."
             }
+            (Subject::Databases, Self::ByState) => {
+                "Groups observed Amazon RDS DBInstanceStatus lifecycle values (for example available, modifying, backing-up) from the catalog-backed native status field; unavailable status values are excluded, while a complete capture with an absent status field produces a NULL state group."
+            }
             _ => eligibility,
         };
         let input_units = match subject {
