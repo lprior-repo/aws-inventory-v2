@@ -1408,4 +1408,200 @@ mod scope_completeness_tests {
         assert!(!index.is_complete_for("111111111111", "us-west-2"));
         assert!(!index.is_complete_for("333333333333", "us-east-1"));
     }
+
+    /// The public admission gate must be bound to the production fold over the
+    /// actually enumerated scopes (`decision::coverage_complete_by_scopes`),
+    /// never to hand-built match flags: an enumerated Partial scope rejects,
+    /// the remaining complete scope for another account/region still admits,
+    /// and removing a scope from the enumeration removes its match entirely so
+    /// that exact scope still rejects with no cross-account recovery.
+    #[test]
+    fn coverage_gate_binds_enumerated_scopes_not_hand_built_flags() {
+        let instances_kind = Kind::parse(Subject::Instances.catalog_kind())
+            .expect("instances catalog kind parses");
+        let full = CoverageReport::from_scopes(vec![
+            ScopeCoverage::new(
+                AccountId::parse("111111111111").expect("account id parses"),
+                Region::parse("us-east-1").expect("region parses"),
+                instances_kind.clone(),
+                ScopeStatus::Unknown(CoverageFailure::Partial),
+            ),
+            ScopeCoverage::new(
+                AccountId::parse("222222222222").expect("account id parses"),
+                Region::parse("us-west-2").expect("region parses"),
+                instances_kind,
+                ScopeStatus::Complete,
+            ),
+        ])
+        .expect("canonical coverage scopes build a report");
+
+        // The public predicate is exactly the production fold over the
+        // enumerated scopes, for every filtered and unfiltered selection.
+        let gate = |account: Option<&str>, region: Option<&str>| {
+            assert_eq!(
+                full.is_complete_for(Subject::Instances, account, region),
+                decision::coverage_complete_by_scopes(
+                    &full,
+                    Subject::Instances,
+                    account,
+                    region,
+                ),
+                "is_complete_for must be coverage_complete_by_scopes",
+            );
+            full.is_complete_for(Subject::Instances, account, region)
+        };
+        assert!(!gate(None, None));
+        assert!(!gate(Some("111111111111"), Some("us-east-1")));
+        assert!(!gate(Some("111111111111"), Some("us-west-2")));
+        assert!(gate(Some("222222222222"), Some("us-west-2")));
+
+        // Remove the East-A scope from the enumeration: the previously Partial
+        // scope is no longer listed at all, so an A-east selection matches
+        // nothing and must still reject - only the enumerated complete B scope
+        // admits, with no cross-account recovery.
+        let removed = CoverageReport::from_scopes(vec![ScopeCoverage::new(
+            AccountId::parse("222222222222").expect("account id parses"),
+            Region::parse("us-west-2").expect("region parses"),
+            Kind::parse(Subject::Instances.catalog_kind()).expect("kind parses"),
+            ScopeStatus::Complete,
+        )])
+        .expect("canonical coverage scopes build a report");
+        assert_eq!(
+            removed.is_complete_for(Subject::Instances, Some("111111111111"), Some("us-east-1")),
+            decision::coverage_complete_by_scopes(
+                &removed,
+                Subject::Instances,
+                Some("111111111111"),
+                Some("us-east-1"),
+            ),
+        );
+        assert!(!removed.is_complete_for(Subject::Instances, Some("111111111111"), Some("us-east-1")));
+        assert!(!removed.is_complete_for(Subject::Instances, None, None));
+        assert!(removed.is_complete_for(Subject::Instances, Some("222222222222"), Some("us-west-2")));
+    }
+
+    /// The same gate must bind end to end through the public capture path:
+    /// building a `CapturedInventory` from enumerated scopes and projecting it
+    /// yields a `CoverageReport` that the production fold admits or rejects
+    /// from the real enumeration, including a scope dropped from the capture.
+    #[test]
+    fn captured_inventory_projection_binds_the_public_coverage_gate() {
+        use inventory_read::native::NativeReadContract;
+        let contract = NativeReadContract {
+            endpoint_host: "fixture".to_owned(),
+            endpoint_port: 5432,
+            catalog_digest: [1; 32],
+            database_name: "inventory".to_owned(),
+            database_oid: 1,
+            collation: "C".to_owned(),
+            collation_version: Some("1".to_owned()),
+            collation_provider: "libc".to_owned(),
+            locale: Some("C".to_owned()),
+            actual_collation_version: Some("1".to_owned()),
+        };
+        let instances_kind =
+            Kind::parse(Subject::Instances.catalog_kind()).expect("instances kind parses");
+        let capture = CapturedInventory::new(
+            contract,
+            Vec::new(),
+            Vec::new(),
+            vec![
+                CapturedScope::new(
+                    AccountId::parse("111111111111").expect("account id parses"),
+                    Region::parse("us-east-1").expect("region parses"),
+                    instances_kind.clone(),
+                    CapturedCoverage::Unknown(CoverageFailure::Partial),
+                ),
+                CapturedScope::new(
+                    AccountId::parse("222222222222").expect("account id parses"),
+                    Region::parse("us-west-2").expect("region parses"),
+                    instances_kind,
+                    CapturedCoverage::Complete,
+                ),
+            ],
+            Vec::new(),
+            0xA11B_01FF,
+        )
+        .expect("captured inventory with enumerated scopes builds");
+        let (_, coverage) =
+            CapturedProjection::project(&capture, Subject::Instances).expect("projection succeeds");
+        assert_eq!(
+            coverage.is_complete_for(Subject::Instances, Some("111111111111"), Some("us-east-1")),
+            decision::coverage_complete_by_scopes(
+                &coverage,
+                Subject::Instances,
+                Some("111111111111"),
+                Some("us-east-1"),
+            ),
+        );
+        assert!(!coverage.is_complete_for(Subject::Instances, Some("111111111111"), Some("us-east-1")));
+        assert!(coverage.is_complete_for(Subject::Instances, Some("222222222222"), Some("us-west-2")));
+
+        let reduced_contract = NativeReadContract {
+            endpoint_host: "fixture-removed".to_owned(),
+            endpoint_port: 5432,
+            catalog_digest: [2; 32],
+            database_name: "inventory".to_owned(),
+            database_oid: 1,
+            collation: "C".to_owned(),
+            collation_version: Some("1".to_owned()),
+            collation_provider: "libc".to_owned(),
+            locale: Some("C".to_owned()),
+            actual_collation_version: Some("1".to_owned()),
+        };
+        let removed = CapturedInventory::new(
+            reduced_contract,
+            Vec::new(),
+            Vec::new(),
+            vec![CapturedScope::new(
+                AccountId::parse("222222222222").expect("account id parses"),
+                Region::parse("us-west-2").expect("region parses"),
+                Kind::parse(Subject::Instances.catalog_kind()).expect("instances kind parses"),
+                CapturedCoverage::Complete,
+            )],
+            Vec::new(),
+            0xA11B_01FF,
+        )
+        .expect("captured inventory with the reduced scope set builds");
+        let (_, removed_coverage) =
+            CapturedProjection::project(&removed, Subject::Instances).expect("projection succeeds");
+        // The East-A scope is no longer enumerated at all: an exact A-east
+        // selection matches nothing and must still reject, while the complete
+        // B scope admits.
+        assert!(!removed_coverage.is_complete_for(Subject::Instances, Some("111111111111"), Some("us-east-1")));
+        assert!(!removed_coverage.is_complete_for(Subject::Instances, None, None));
+        assert!(removed_coverage.is_complete_for(Subject::Instances, Some("222222222222"), Some("us-west-2")));
+    }
+
+    /// An explicit empty scope enumeration admits nothing: any selection
+    /// through the public gate rejects, so a capture with no coverage can
+    /// never masquerade as a complete run.
+    #[test]
+    fn empty_scope_enumeration_admits_nothing() {
+        let contract = NativeReadContract {
+            endpoint_host: "fixture-empty".to_owned(),
+            endpoint_port: 5432,
+            catalog_digest: [3; 32],
+            database_name: "inventory".to_owned(),
+            database_oid: 1,
+            collation: "C".to_owned(),
+            collation_version: Some("1".to_owned()),
+            collation_provider: "libc".to_owned(),
+            locale: Some("C".to_owned()),
+            actual_collation_version: Some("1".to_owned()),
+        };
+        let capture = CapturedInventory::new(
+            contract,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            0xA11B_01FF,
+        )
+        .expect("empty capture builds");
+        let (_, coverage) =
+            CapturedProjection::project(&capture, Subject::Instances).expect("projection succeeds");
+        assert!(!coverage.is_complete_for(Subject::Instances, Some("111111111111"), Some("us-east-1")));
+        assert!(!coverage.is_complete_for(Subject::Instances, None, None));
+    }
 }
