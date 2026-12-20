@@ -1,0 +1,88 @@
+---- MODULE AssessmentWrds07 ----
+EXTENDS Integers, FiniteSets, Sequences
+
+CONSTANT Scenario
+Scenarios == {"happy", "adverse", "boundary"}
+ASSUME Scenario \in Scenarios
+
+AssessmentID == "aws-inventory-v2-aiwrds07"
+ConsumerID == "aws-inventory-v2-aitsavings"
+IDs == {"wrds07.unmatched_reserved_db", "wrds07.stopped_retained_capacity"}
+Missing == -999
+FlagFalse == 0
+FlagTrue == 1
+StoppedThreshold == 24
+Input(id, kind, status, age, scope, observed, lookback, continuous, reserved, active, gib, protection, retention) ==
+    [id |-> id, kind |-> kind, status |-> status, age |-> age, scope |-> scope,
+     observed |-> observed, lookback |-> lookback, continuous |-> continuous,
+     reserved |-> reserved, active |-> active, gib |-> gib,
+     protection |-> protection, retention |-> retention]
+Reserved == Input("wrds07.unmatched_reserved_db", "RDS", "available", 720, 1, 24, 24, FlagTrue, 2, 1, 100, FlagFalse, FlagFalse)
+Stopped == Input("wrds07.stopped_retained_capacity", "RDS", "stopped", StoppedThreshold, 1, StoppedThreshold, StoppedThreshold, FlagTrue, 0, 0, 100, FlagFalse, FlagFalse)
+MissingLookback == [Stopped EXCEPT !.lookback = Missing]
+ZeroLookback == [Stopped EXCEPT !.lookback = 0]
+InvalidLookback == [Stopped EXCEPT !.lookback = -1]
+MissingScope == [Stopped EXCEPT !.scope = Missing]
+MissingProtection == [Stopped EXCEPT !.protection = Missing]
+MissingStatusAge == [Stopped EXCEPT !.age = Missing]
+InvalidStatusAge == [Stopped EXCEPT !.age = -1]
+MissingUnmatchedScope == [Reserved EXCEPT !.scope = Missing]
+MissingUnmatchedContinuity == [Reserved EXCEPT !.continuous = Missing]
+UnmatchedMissingProtection == [Reserved EXCEPT !.protection = Missing, !.retention = Missing]
+MatchedReservation == [Reserved EXCEPT !.continuous = FlagFalse]
+MismatchedReservationScope == [Reserved EXCEPT !.scope = 2]
+UnmatchedLookbackBelowThreshold == [Reserved EXCEPT !.lookback = 23]
+UnmatchedObservedBelowThreshold == [Reserved EXCEPT !.observed = 23]
+UnmatchedExactThreshold == Reserved
+Active == [Stopped EXCEPT !.status = "available"]
+BelowThreshold == [Stopped EXCEPT !.observed = StoppedThreshold - 1]
+BelowStatusAge == [Stopped EXCEPT !.age = StoppedThreshold - 1]
+ExactThreshold == Stopped
+Protected == [Stopped EXCEPT !.protection = FlagTrue]
+Inputs == {Reserved, Stopped, MissingLookback, ZeroLookback, InvalidLookback, MissingScope, MissingProtection, MissingStatusAge, InvalidStatusAge, MissingUnmatchedScope, MissingUnmatchedContinuity, UnmatchedMissingProtection, MatchedReservation, MismatchedReservationScope, UnmatchedLookbackBelowThreshold, UnmatchedObservedBelowThreshold, UnmatchedExactThreshold, Active, BelowThreshold, BelowStatusAge, ExactThreshold, Protected}
+Calls == CASE Scenario = "happy" -> <<Reserved, Stopped, Reserved, Stopped>>
+          [] Scenario = "adverse" -> <<Reserved, MissingUnmatchedScope, MissingUnmatchedContinuity, UnmatchedMissingProtection, MatchedReservation, MismatchedReservationScope, Stopped, MissingLookback, MissingScope, MissingProtection, MissingStatusAge, Active, ZeroLookback, InvalidLookback, Stopped, InvalidStatusAge, Stopped>>
+          [] Scenario = "boundary" -> <<UnmatchedLookbackBelowThreshold, UnmatchedObservedBelowThreshold, UnmatchedExactThreshold, BelowThreshold, BelowStatusAge, ExactThreshold, Protected>>
+CallsLimit == Len(Calls)
+
+Eligible(i) == i.kind = "RDS" /\ ((i.id = "wrds07.unmatched_reserved_db" /\ i.status = "available") \/ (i.id = "wrds07.stopped_retained_capacity" /\ i.status = "stopped"))
+Classify(i) ==
+    IF ~Eligible(i) THEN "not-eligible"
+    ELSE IF i.id = "wrds07.unmatched_reserved_db" THEN
+        IF i.scope = Missing THEN "not-assessed"
+        ELSE IF i.continuous = Missing THEN "not-assessed"
+        ELSE IF i.continuous = FlagFalse THEN "not-eligible"
+        ELSE IF i.lookback = Missing \/ i.observed = Missing THEN "not-assessed"
+        ELSE IF i.lookback < 24 \/ i.observed < 24 THEN "not-assessed"
+        ELSE IF i.scope # 1 THEN "not-eligible"
+        ELSE IF i.reserved = Missing \/ i.active = Missing THEN "not-assessed"
+        ELSE IF i.reserved > i.active THEN "unpriced" ELSE "not-eligible"
+    ELSE IF i.scope = Missing \/ i.lookback = Missing \/ i.observed = Missing \/ i.age = Missing \/ i.continuous = Missing \/ i.protection = Missing \/ i.retention = Missing THEN "not-assessed"
+    ELSE IF i.lookback < 0 \/ i.observed < 0 \/ i.age < 0 THEN "not-assessed"
+    ELSE IF i.lookback < StoppedThreshold \/ i.observed < StoppedThreshold THEN "not-assessed"
+    ELSE IF i.continuous = FlagFalse \/ i.age < StoppedThreshold THEN "not-eligible"
+    ELSE IF i.protection = Missing \/ i.retention = Missing THEN "not-assessed"
+    ELSE IF i.gib = Missing THEN "not-assessed"
+    ELSE IF i.gib > 0 THEN "unpriced" ELSE "not-eligible"
+Cleanup(i) == IF i.id # "wrds07.stopped_retained_capacity" THEN "not-applicable" ELSE IF Classify(i) = "not-eligible" THEN "not-applicable" ELSE IF Classify(i) = "not-assessed" THEN "blocked" ELSE IF i.protection = FlagTrue \/ i.retention = FlagTrue THEN "blocked" ELSE "review-only"
+Result(i) == [id |-> i.id, classification |-> Classify(i), amount |-> 0, cleanup |-> Cleanup(i), input |-> i]
+
+VARIABLES phase, call, public, consumer, history, publication
+vars == <<phase, call, public, consumer, history, publication>>
+Init == /\ phase = "ready" /\ call = 1 /\ public = Result(Reserved) /\ consumer = Result(Reserved) /\ history = <<>> /\ publication = <<>>
+Evaluate == /\ phase = "ready" /\ public' = Result(Calls[call]) /\ consumer' = Result(Calls[call]) /\ history' = Append(history, Result(Calls[call])) /\ publication' = <<>> /\ phase' = "consume" /\ UNCHANGED call
+Consume == /\ phase = "consume" /\ phase' = (IF call = CallsLimit THEN "done" ELSE "ready") /\ call' = (IF call = CallsLimit THEN call ELSE call + 1) /\ UNCHANGED <<public, consumer, history, publication>>
+Next == Evaluate \/ Consume \/ (phase = "done" /\ UNCHANGED vars)
+Spec == Init /\ [][Next]_vars /\ WF_vars(Evaluate) /\ WF_vars(Consume)
+TypeOK == /\ phase \in {"ready", "consume", "done"} /\ call \in 1..CallsLimit /\ public \in {Result(i) : i \in Inputs} /\ consumer \in {Result(i) : i \in Inputs} /\ Len(history) \in 0..CallsLimit /\ Len(publication) \in 0..CallsLimit
+NoUnverifiedBilling == publication = <<>>
+ConsumerMatches == consumer = public
+SuccessfulRepeat == Scenario = "happy" /\ phase = "done" => history = <<Result(Reserved), Result(Stopped), Result(Reserved), Result(Stopped)>> /\ history[1].id = "wrds07.unmatched_reserved_db" /\ history[2].id = "wrds07.stopped_retained_capacity" /\ history[3] = history[1] /\ history[4] = history[2] /\ history[1].classification = "unpriced" /\ history[2].classification = "unpriced" /\ history[1].amount = 0 /\ history[2].amount = 0
+AdverseFailsClosed == Scenario = "adverse" /\ phase = "done" => history = <<Result(Reserved), Result(MissingUnmatchedScope), Result(MissingUnmatchedContinuity), Result(UnmatchedMissingProtection), Result(MatchedReservation), Result(MismatchedReservationScope), Result(Stopped), Result(MissingLookback), Result(MissingScope), Result(MissingProtection), Result(MissingStatusAge), Result(Active), Result(ZeroLookback), Result(InvalidLookback), Result(Stopped), Result(InvalidStatusAge), Result(Stopped)>> /\ history[1].classification = "unpriced" /\ history[2].classification = "not-assessed" /\ history[3].classification = "not-assessed" /\ history[4].classification = "unpriced" /\ history[5].classification = "not-eligible" /\ history[6].classification = "not-eligible" /\ history[7].classification = "unpriced" /\ history[8].classification = "not-assessed" /\ history[9].classification = "not-assessed" /\ history[10].classification = "not-assessed" /\ history[11].classification = "not-assessed" /\ history[12].classification = "not-eligible" /\ history[13].classification = "not-assessed" /\ history[14].classification = "not-assessed" /\ history[15].classification = "unpriced" /\ history[16].classification = "not-assessed" /\ history[17].classification = "unpriced" /\ history[8].cleanup = "blocked" /\ history[9].cleanup = "blocked" /\ history[10].cleanup = "blocked" /\ history[11].cleanup = "blocked" /\ history[12].cleanup = "not-applicable" /\ history[13].cleanup = "blocked" /\ history[14].cleanup = "blocked" /\ history[15].cleanup = "review-only" /\ history[16].cleanup = "blocked" /\ history[17].cleanup = "review-only" /\ publication = <<>> /\ public = Result(Stopped) /\ consumer = public
+BoundaryExact == Scenario = "boundary" /\ phase = "done" => history = <<Result(UnmatchedLookbackBelowThreshold), Result(UnmatchedObservedBelowThreshold), Result(UnmatchedExactThreshold), Result(BelowThreshold), Result(BelowStatusAge), Result(ExactThreshold), Result(Protected)>> /\ history[1].classification = "not-assessed" /\ history[2].classification = "not-assessed" /\ history[3].classification = "unpriced" /\ history[4].classification = "not-assessed" /\ history[5].classification = "not-eligible" /\ history[6].classification = "unpriced" /\ history[4].cleanup = "blocked" /\ history[5].cleanup = "not-applicable" /\ history[6].cleanup = "review-only" /\ history[7].amount = history[6].amount /\ history[7].cleanup = "blocked"
+UnmatchedReservationPolicyBoundary == Scenario = "adverse" /\ phase = "done" => history[1].classification = "unpriced" /\ history[2].classification = "not-assessed" /\ history[3].classification = "not-assessed" /\ history[4].classification = "unpriced" /\ history[5].classification = "not-eligible" /\ history[6].classification = "not-eligible" /\ history[7].id = "wrds07.stopped_retained_capacity" /\ history[7].classification = "unpriced" /\ publication = <<>>
+WitnessReached == phase = "done" /\ IF Scenario = "happy" THEN Len(history) = CallsLimit /\ history[2].classification = "unpriced" /\ history[1].amount = 0 ELSE IF Scenario = "adverse" THEN Len(history) = CallsLimit /\ history[2].classification = "not-assessed" /\ history[3].classification = "not-assessed" /\ history[4].classification = "unpriced" /\ history[5].classification = "not-eligible" /\ history[6].classification = "not-eligible" /\ history[11].classification = "not-assessed" /\ history[12].classification = "not-eligible" /\ history[13].classification = "not-assessed" /\ history[14].classification = "not-assessed" /\ history[15].classification = "unpriced" /\ history[16].classification = "not-assessed" /\ history[17].classification = "unpriced" /\ history[8].cleanup = "blocked" /\ history[9].cleanup = "blocked" /\ history[10].cleanup = "blocked" /\ history[11].cleanup = "blocked" /\ history[12].cleanup = "not-applicable" /\ history[13].cleanup = "blocked" /\ history[14].cleanup = "blocked" /\ history[15].cleanup = "review-only" /\ history[16].cleanup = "blocked" /\ history[17].cleanup = "review-only" ELSE Len(history) = CallsLimit /\ history[1].classification = "not-assessed" /\ history[2].classification = "not-assessed" /\ history[3].classification = "unpriced" /\ history[4].classification = "not-assessed" /\ history[5].classification = "not-eligible" /\ history[4].cleanup = "blocked" /\ history[5].cleanup = "not-applicable" /\ history[6].classification = "unpriced" /\ history[6].cleanup = "review-only" /\ history[7].cleanup = "blocked"
+EventuallyWitness == <>WitnessReached
+NotReachedWitness == ~WitnessReached
+NoUnknownSavings == \A index \in 1..Len(history) : (history[index].classification = "not-assessed" => history[index].amount = 0)
+====
