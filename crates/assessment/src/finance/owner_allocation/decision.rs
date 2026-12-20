@@ -44,9 +44,13 @@ pub fn disposition_code(
     unknown: bool,
     conflicting: bool,
 ) -> u8 {
-    if unknown { 2 }
-    else if conflicting { 3 }
-    else if unowned { 1 }
-    else if owner.is_empty() || team.is_empty() { 1 }
-    else { 0 }
+    if unknown {
+        2
+    } else if conflicting {
+        3
+    } else if unowned || owner.is_empty() || team.is_empty() {
+        1
+    } else {
+        0
+    }
 }

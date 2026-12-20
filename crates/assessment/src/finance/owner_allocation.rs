@@ -89,7 +89,12 @@ impl<'a> Line<'a> {
         application: Option<&'a str>,
         amount_cents: i64,
     ) -> Self {
-        Self { resource_id, ownership, application, amount_cents }
+        Self {
+            resource_id,
+            ownership,
+            application,
+            amount_cents,
+        }
     }
 }
 
@@ -189,16 +194,23 @@ pub fn allocate<'a>(lines: &[Line<'a>]) -> Result<Vec<ApplicationTotal<'a>>, All
                 && total.disposition == disposition
         }) {
             Some(total) => {
-                total.total_cents = decision::checked_add_cents(total.total_cents, amount_cents).ok_or(AllocationError::Overflow)?;
-                total.line_count = total.line_count.checked_add(1).ok_or(AllocationError::Overflow)?;
+                total.total_cents = decision::checked_add_cents(total.total_cents, amount_cents)
+                    .ok_or(AllocationError::Overflow)?;
+                total.line_count = total
+                    .line_count
+                    .checked_add(1)
+                    .ok_or(AllocationError::Overflow)?;
             }
             None => totals.push(projected),
         }
     }
     totals.sort_by(|left, right| {
-        left.application.cmp(&right.application)
+        left.application
+            .cmp(&right.application)
             .then_with(|| left.team.cmp(&right.team))
-            .then_with(|| disposition_rank(left.disposition).cmp(&disposition_rank(right.disposition)))
+            .then_with(|| {
+                disposition_rank(left.disposition).cmp(&disposition_rank(right.disposition))
+            })
     });
     Ok(totals)
 }
@@ -218,7 +230,15 @@ mod tests {
 
     #[test]
     fn partial_resolved_owner_is_unassigned() {
-        let row = Line::new("r1", OwnerResolution::Resolved { owner: "owner-a", team: "" }, Some("app-a"), 11);
+        let row = Line::new(
+            "r1",
+            OwnerResolution::Resolved {
+                owner: "owner-a",
+                team: "",
+            },
+            Some("app-a"),
+            11,
+        );
         assert_eq!(classify(&row), Disposition::Unassigned);
         let totals = allocate(&[row]).unwrap();
         assert_eq!(totals[0].total_cents, 11);
@@ -228,9 +248,33 @@ mod tests {
     #[test]
     fn resolved_owner_maps_to_application_and_team_spend_deterministically() {
         let rows = [
-            Line::new("r1", OwnerResolution::Resolved { owner: "owner-a", team: "team-a" }, Some("app-a"), 170),
-            Line::new("r2", OwnerResolution::Resolved { owner: "owner-a", team: "team-a" }, Some("app-a"), 55),
-            Line::new("r3", OwnerResolution::Resolved { owner: "owner-b", team: "team-b" }, Some("app-b"), 20),
+            Line::new(
+                "r1",
+                OwnerResolution::Resolved {
+                    owner: "owner-a",
+                    team: "team-a",
+                },
+                Some("app-a"),
+                170,
+            ),
+            Line::new(
+                "r2",
+                OwnerResolution::Resolved {
+                    owner: "owner-a",
+                    team: "team-a",
+                },
+                Some("app-a"),
+                55,
+            ),
+            Line::new(
+                "r3",
+                OwnerResolution::Resolved {
+                    owner: "owner-b",
+                    team: "team-b",
+                },
+                Some("app-b"),
+                20,
+            ),
         ];
         let first = allocate(&rows).expect("fixture allocates");
         assert_eq!(first, allocate(&rows).expect("repeat output matches"));
@@ -245,7 +289,15 @@ mod tests {
 
     #[test]
     fn unowned_after_success_retains_unallocated_amount_then_recovers() {
-        let accepted = [Line::new("r1", OwnerResolution::Resolved { owner: "owner-a", team: "team-a" }, Some("app-a"), 17)];
+        let accepted = [Line::new(
+            "r1",
+            OwnerResolution::Resolved {
+                owner: "owner-a",
+                team: "team-a",
+            },
+            Some("app-a"),
+            17,
+        )];
         let prior = allocate(&accepted).expect("valid first call");
         let adverse = [Line::new("r2", OwnerResolution::Unowned, Some("app-a"), 29)];
         let result = allocate(&adverse).expect("unowned charge retained");
@@ -269,30 +321,80 @@ mod tests {
         assert_eq!(totals[0].total_cents, 31);
         assert_eq!(totals[1].disposition, Disposition::Conflicting);
         assert_eq!(totals[1].total_cents, 47);
-        assert!(totals.iter().all(|total| total.application.is_none() && total.team.is_none()));
+        assert!(
+            totals
+                .iter()
+                .all(|total| total.application.is_none() && total.team.is_none())
+        );
     }
 
     #[test]
     fn duplicate_resource_rejection_after_success_does_not_publish_or_poison() {
-        let good = [Line::new("r1", OwnerResolution::Resolved { owner: "owner-a", team: "team-a" }, Some("app-a"), 7)];
+        let good = [Line::new(
+            "r1",
+            OwnerResolution::Resolved {
+                owner: "owner-a",
+                team: "team-a",
+            },
+            Some("app-a"),
+            7,
+        )];
         let before = allocate(&good).expect("valid first call");
         let ambiguous = [
-            Line::new("r1", OwnerResolution::Resolved { owner: "owner-a", team: "team-a" }, Some("app-a"), 7),
-            Line::new("r1", OwnerResolution::Resolved { owner: "owner-b", team: "team-b" }, Some("app-b"), 9),
+            Line::new(
+                "r1",
+                OwnerResolution::Resolved {
+                    owner: "owner-a",
+                    team: "team-a",
+                },
+                Some("app-a"),
+                7,
+            ),
+            Line::new(
+                "r1",
+                OwnerResolution::Resolved {
+                    owner: "owner-b",
+                    team: "team-b",
+                },
+                Some("app-b"),
+                9,
+            ),
         ];
-        assert_eq!(allocate(&ambiguous), Err(AllocationError::DuplicateResource("r1")));
+        assert_eq!(
+            allocate(&ambiguous),
+            Err(AllocationError::DuplicateResource("r1"))
+        );
         assert_eq!(allocate(&good).expect("recovery"), before);
     }
 
     #[test]
     fn overflow_and_invalid_resource_are_errors_not_zero() {
         let overflow = [
-            Line::new("r1", OwnerResolution::Resolved { owner: "a", team: "x" }, Some("app"), i64::MAX),
-            Line::new("r2", OwnerResolution::Resolved { owner: "a", team: "x" }, Some("app"), 1),
+            Line::new(
+                "r1",
+                OwnerResolution::Resolved {
+                    owner: "a",
+                    team: "x",
+                },
+                Some("app"),
+                i64::MAX,
+            ),
+            Line::new(
+                "r2",
+                OwnerResolution::Resolved {
+                    owner: "a",
+                    team: "x",
+                },
+                Some("app"),
+                1,
+            ),
         ];
         assert_eq!(allocate(&overflow), Err(AllocationError::Overflow));
         let invalid = [Line::new("", OwnerResolution::Unowned, None, 9)];
-        assert_eq!(allocate(&invalid), Err(AllocationError::InvalidResource("")));
+        assert_eq!(
+            allocate(&invalid),
+            Err(AllocationError::InvalidResource(""))
+        );
         assert!(allocate(&[]).expect("observed empty input").is_empty());
     }
 }
