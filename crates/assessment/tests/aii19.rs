@@ -28,6 +28,30 @@ use std::error::Error;
 mod support;
 
 type TestResult = Result<(), Box<dyn Error>>;
+macro_rules! check {
+    ($condition:expr) => {
+        if !$condition {
+            return Err(
+                std::io::Error::other(format!("check failed: {}", stringify!($condition))).into(),
+            );
+        }
+    };
+}
+
+macro_rules! check_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        match (&($left), &($right)) {
+            (left, right) => {
+                if left != right {
+                    return Err(std::io::Error::other(format!(
+                        "check failed: {left:?} != {right:?}"
+                    ))
+                    .into());
+                }
+            }
+        }
+    };
+}
 
 const REPOSITORY: &str = "https://example.com/inventory";
 const REVISION: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -184,11 +208,11 @@ fn unadopted_inventory_and_separate_verified_custom_target_are_suggested_then_ad
         let accepted = preview_import_suggestions(graph, current, target)?;
         let index = target_index(graph, "bucket-1")?;
         let suggestion = suggested(accepted.get(index).ok_or("missing preview")?)?;
-        assert_eq!(suggestion.format(), DeclaredConfigSource::PulumiCustom);
-        assert_eq!(suggestion.target(), "bucket");
-        assert_eq!(suggestion.native_id(), "bucket-1");
+        check_eq!(suggestion.format(), DeclaredConfigSource::PulumiCustom);
+        check_eq!(suggestion.target(), "bucket");
+        check_eq!(suggestion.native_id(), "bucket-1");
         let command = suggestion.command().ok_or("missing Pulumi command")?;
-        assert_eq!(
+        check_eq!(
             words(command),
             [
                 "pulumi",
@@ -204,7 +228,7 @@ fn unadopted_inventory_and_separate_verified_custom_target_are_suggested_then_ad
             provider_scopes: &scopes,
         };
         let previews = preview_import_suggestions(graph, adopted, target)?;
-        assert_eq!(
+        check_eq!(
             rejected(previews.get(index).ok_or("missing preview")?)?,
             ImportRejection::AlreadyAdopted
         );
@@ -247,7 +271,7 @@ fn ambiguous_component_stale_and_unverified_targets_never_reuse_success() -> Tes
                 provider_scopes: &scopes,
             };
             let previews = preview_import_suggestions(graph, current, target)?;
-            assert_eq!(
+            check_eq!(
                 rejected(previews.get(index).ok_or("missing preview")?)?,
                 expected
             );
@@ -262,7 +286,7 @@ fn ambiguous_component_stale_and_unverified_targets_never_reuse_success() -> Tes
             provider_scopes: &scopes,
         };
         let previews = preview_import_suggestions(graph, stale, target)?;
-        assert_eq!(
+        check_eq!(
             rejected(previews.get(index).ok_or("missing preview")?)?,
             ImportRejection::StaleEvidence
         );
@@ -282,7 +306,7 @@ fn ambiguous_component_stale_and_unverified_targets_never_reuse_success() -> Tes
         };
         let previews = preview_import_suggestions(graph, current, target)?;
         let index = target_index(graph, "bucket-1")?;
-        assert_eq!(
+        check_eq!(
             rejected(previews.get(index).ok_or("missing preview")?)?,
             ImportRejection::UnverifiedEvidence
         );
@@ -318,9 +342,9 @@ fn native_identity_and_name_keep_exact_shell_escaping() -> TestResult {
                 .get(target_index(graph, id)?)
                 .ok_or("missing preview")?,
         )?;
-        assert_eq!(suggestion.native_id(), id);
+        check_eq!(suggestion.native_id(), id);
         let command = suggestion.command().ok_or("missing Pulumi command")?;
-        assert_eq!(
+        check_eq!(
             command.preview()?,
             "'pulumi' 'import' 'aws:s3/bucket:Bucket' 'bucket'\\''s' 'bucket'\\''s'"
         );
@@ -364,12 +388,12 @@ fn cloudformation_current_and_target_artifacts_are_assessed_independently() -> T
         let previews = preview_import_suggestions(graph, current, target)?;
         let index = target_index(graph, "bucket-1")?;
         let suggestion = suggested(previews.get(index).ok_or("missing preview")?)?;
-        assert_eq!(suggestion.format(), DeclaredConfigSource::CloudFormation);
-        assert_eq!(suggestion.target(), "Bucket");
-        assert_eq!(suggestion.native_id(), "bucket-1");
-        assert!(suggestion.command().is_none());
+        check_eq!(suggestion.format(), DeclaredConfigSource::CloudFormation);
+        check_eq!(suggestion.target(), "Bucket");
+        check_eq!(suggestion.native_id(), "bucket-1");
+        check!(suggestion.command().is_none());
         let adopted = preview_import_suggestions(graph, target, target)?;
-        assert_eq!(
+        check_eq!(
             rejected(adopted.get(index).ok_or("missing preview")?)?,
             ImportRejection::AlreadyAdopted
         );
@@ -409,17 +433,17 @@ fn terraform_and_opentofu_use_their_own_state_identity_and_commands() -> TestRes
             let previews = preview_import_suggestions(graph, make(EMPTY), make(target_bytes))?;
             let index = target_index(graph, "bucket-1")?;
             let suggestion = suggested(previews.get(index).ok_or("missing preview")?)?;
-            assert_eq!(suggestion.format(), format);
-            assert_eq!(suggestion.target(), "aws_s3_bucket.bucket");
-            assert_eq!(suggestion.native_id(), "bucket-1");
+            check_eq!(suggestion.format(), format);
+            check_eq!(suggestion.target(), "aws_s3_bucket.bucket");
+            check_eq!(suggestion.native_id(), "bucket-1");
             let command = suggestion.command().ok_or("missing Terraform command")?;
-            assert_eq!(
+            check_eq!(
                 words(command),
                 [program, "import", "aws_s3_bucket.bucket", "bucket-1",]
             );
             let adopted =
                 preview_import_suggestions(graph, make(target_bytes), make(target_bytes))?;
-            assert_eq!(
+            check_eq!(
                 rejected(adopted.get(index).ok_or("missing preview")?)?,
                 ImportRejection::AlreadyAdopted
             );
@@ -449,7 +473,7 @@ fn mismatched_native_formats_are_not_published() -> TestResult {
             mappings: &[],
             scopes: &[],
         };
-        assert_eq!(
+        check_eq!(
             preview_import_suggestions(graph, pulumi, terraform),
             Err(ImportSuggestionError::MismatchedNativeFormats)
         );
