@@ -232,25 +232,41 @@ pub(super) fn aggregate_totals(
         decreases keys.len() - key_index,
     ))]
     while key_index < keys.len() {
-        let key = keys[key_index];
+        let key = *keys
+            .get(key_index)
+            .ok_or(AttributionCoverageError::InconsistentReport)?;
         let currency = key.observed.currency();
         let mut total_index = 0usize;
         #[cfg_attr(inventory_verus, verus_spec(
             invariant total_index <= totals.len(),
             decreases totals.len() - total_index,
         ))]
-        while total_index < totals.len() && totals[total_index].currency != currency {
-            total_index += 1;
+        while total_index < totals.len()
+            && totals
+                .get(total_index)
+                .is_some_and(|total| total.currency != currency)
+        {
+            total_index = total_index
+                .checked_add(1)
+                .ok_or(AttributionCoverageError::InconsistentReport)?;
         }
         if total_index < totals.len() {
-            totals[total_index] = include_currency_total(totals[total_index], key)?;
+            let total = *totals
+                .get(total_index)
+                .ok_or(AttributionCoverageError::InconsistentReport)?;
+            let updated = include_currency_total(total, key)?;
+            *totals
+                .get_mut(total_index)
+                .ok_or(AttributionCoverageError::InconsistentReport)? = updated;
         } else {
             totals
                 .try_reserve(1)
                 .map_err(|_| AttributionCoverageError::AllocationFailure)?;
             totals.push(first_currency_total(key));
         }
-        key_index += 1;
+        key_index = key_index
+            .checked_add(1)
+            .ok_or(AttributionCoverageError::InconsistentReport)?;
     }
     Ok(totals)
 }
