@@ -43,13 +43,18 @@ use fixture_counts::{
     counted_identifiers,
     expected_row,
     fixture,
+    fixture_coverage_complete,
     question_admission,
     StateKey,
     ACCOUNT_A,
+    ACCOUNT_A_BYTES,
     ACCOUNT_B,
+    ACCOUNT_B_BYTES,
     EAST,
+    EAST_BYTES,
     INSTANCE_KIND_BYTES,
     WEST,
+    WEST_BYTES,
 };
 use production_query_core::Question;
 
@@ -212,110 +217,89 @@ fn grouped_count_preserves_nonmembers_and_rejects_overflow() {
     assert(invalid_group_value_rejected);
 }
 
-fn coverage_scope_flags() -> (result: (bool, bool, bool, bool, bool, bool))
-    ensures
-        result == (true, true, true, false, false, true),
-{
-    let account_a = [49u8;12];
-    let account_b = [50u8;12];
-    let east = [117u8, 115, 45, 101, 97, 115, 116, 45, 49];
-    let west = [117u8, 115, 45, 119, 101, 115, 116, 45, 50];
-    let partial_a = production_query_core::new_coverage_scope(
-        INSTANCE_KIND_BYTES.as_slice(),
-        account_a.as_slice(),
-        east.as_slice(),
-    );
-    let complete_b = production_query_core::new_coverage_scope(
-        INSTANCE_KIND_BYTES.as_slice(),
-        account_b.as_slice(),
-        west.as_slice(),
-    );
-    let a_unfiltered = production_query_core::coverage_scope_matches_bytes(
-        partial_a,
-        INSTANCE_KIND_BYTES.as_slice(),
-        None,
-        None,
-    );
-    let b_unfiltered = production_query_core::coverage_scope_matches_bytes(
-        complete_b,
-        INSTANCE_KIND_BYTES.as_slice(),
-        None,
-        None,
-    );
-    let a_for_a = production_query_core::coverage_scope_matches_bytes(
-        partial_a,
-        INSTANCE_KIND_BYTES.as_slice(),
-        Some(account_a.as_slice()),
-        Some(east.as_slice()),
-    );
-    let b_for_a = production_query_core::coverage_scope_matches_bytes(
-        complete_b,
-        INSTANCE_KIND_BYTES.as_slice(),
-        Some(account_a.as_slice()),
-        Some(east.as_slice()),
-    );
-    let a_for_b = production_query_core::coverage_scope_matches_bytes(
-        partial_a,
-        INSTANCE_KIND_BYTES.as_slice(),
-        Some(account_b.as_slice()),
-        Some(west.as_slice()),
-    );
-    let b_for_b = production_query_core::coverage_scope_matches_bytes(
-        complete_b,
-        INSTANCE_KIND_BYTES.as_slice(),
-        Some(account_b.as_slice()),
-        Some(west.as_slice()),
-    );
-    (a_unfiltered, b_unfiltered, a_for_a, b_for_a, a_for_b, b_for_b)
-}
-
-fn fold_coverage_flags(flags: (bool, bool, bool, bool, bool, bool)) -> (result: (bool, bool, bool))
-    requires
-        flags == (true, true, true, false, false, true),
-    ensures
-        result == (false, false, true),
-{
-    let (a_unfiltered, b_unfiltered, a_for_a, b_for_a, a_for_b, b_for_b) = flags;
-    let after_a = production_query_core::coverage_scope_step(false, true, a_unfiltered, false);
-    let after_b = production_query_core::coverage_scope_step(
-        after_a.0,
-        after_a.1,
-        b_unfiltered,
-        true,
-    );
-    let unfiltered = production_query_core::coverage_scope_result(after_b.0, after_b.1);
-    let after_a_filter = production_query_core::coverage_scope_step(false, true, a_for_a, false);
-    let after_b_filter = production_query_core::coverage_scope_step(
-        after_a_filter.0,
-        after_a_filter.1,
-        b_for_a,
-        true,
-    );
-    let filtered_a = production_query_core::coverage_scope_result(
-        after_b_filter.0,
-        after_b_filter.1,
-    );
-    let after_a_recovered = production_query_core::coverage_scope_step(false, true, a_for_b, false);
-    let after_b_recovered = production_query_core::coverage_scope_step(
-        after_a_recovered.0,
-        after_a_recovered.1,
-        b_for_b,
-        true,
-    );
-    let filtered_b = production_query_core::coverage_scope_result(
-        after_b_recovered.0,
-        after_b_recovered.1,
-    );
-    (unfiltered, filtered_a, filtered_b)
-}
-
 fn removed_account_scope_rejects_without_cross_account_recovery() {
-    let flags = coverage_scope_flags();
-    let (unfiltered, filtered_a, filtered_b) = fold_coverage_flags(flags);
+    let happy = fixture_coverage_complete(
+        true, true, true, true, INSTANCE_KIND_BYTES.as_slice(), None, None,
+    );
+    let unfiltered = fixture_coverage_complete(
+        false, true, true, true, INSTANCE_KIND_BYTES.as_slice(), None, None,
+    );
+    let filtered_a = fixture_coverage_complete(
+        false,
+        true,
+        true,
+        true,
+        INSTANCE_KIND_BYTES.as_slice(),
+        Some(ACCOUNT_A_BYTES.as_slice()),
+        Some(EAST_BYTES.as_slice()),
+    );
+    let filtered_a_west = fixture_coverage_complete(
+        false,
+        true,
+        true,
+        true,
+        INSTANCE_KIND_BYTES.as_slice(),
+        Some(ACCOUNT_A_BYTES.as_slice()),
+        Some(WEST_BYTES.as_slice()),
+    );
+    let filtered_b = fixture_coverage_complete(
+        false,
+        true,
+        true,
+        true,
+        INSTANCE_KIND_BYTES.as_slice(),
+        Some(ACCOUNT_B_BYTES.as_slice()),
+        Some(WEST_BYTES.as_slice()),
+    );
+    let b_account = fixture_coverage_complete(
+        false,
+        true,
+        true,
+        true,
+        INSTANCE_KIND_BYTES.as_slice(),
+        Some(ACCOUNT_B_BYTES.as_slice()),
+        None,
+    );
+    let b_east = fixture_coverage_complete(
+        false,
+        true,
+        true,
+        true,
+        INSTANCE_KIND_BYTES.as_slice(),
+        Some(ACCOUNT_B_BYTES.as_slice()),
+        Some(EAST_BYTES.as_slice()),
+    );
+    let unknown_account = [51u8; 12];
+    let unknown = fixture_coverage_complete(
+        false,
+        true,
+        true,
+        true,
+        INSTANCE_KIND_BYTES.as_slice(),
+        Some(unknown_account.as_slice()),
+        None,
+    );
+    let wrong_kind = [65u8; 18];
+    let wrong_kind_rejected = fixture_coverage_complete(
+        false, true, true, true, wrong_kind.as_slice(), None, None,
+    );
+    let recovered = fixture_coverage_complete(
+        true, true, true, true, INSTANCE_KIND_BYTES.as_slice(), None, None,
+    );
+    let repeated_rejection = fixture_coverage_complete(
+        false, true, true, true, INSTANCE_KIND_BYTES.as_slice(), None, None,
+    );
+    assert(happy && recovered && filtered_a_west && b_account && b_east);
+    assert(!unknown && !wrong_kind_rejected);
     assert(!unfiltered && !filtered_a && filtered_b);
+    let happy_admission = production_query_core::coverage_admission(happy);
     let unfiltered_admission = production_query_core::coverage_admission(unfiltered);
     let a_admission = production_query_core::coverage_admission(filtered_a);
     let b_admission = production_query_core::coverage_admission(filtered_b);
+    let recovery_admission = production_query_core::coverage_admission(recovered);
+    let repeated_admission = production_query_core::coverage_admission(repeated_rejection);
+    assert(happy_admission matches Ok(()));
+    assert(recovery_admission matches Ok(()));
     assert(unfiltered_admission matches Err(
         production_query_core::CoverageAdmissionError::CoverageIncomplete,
     ));
@@ -323,6 +307,9 @@ fn removed_account_scope_rejects_without_cross_account_recovery() {
         production_query_core::CoverageAdmissionError::CoverageIncomplete,
     ));
     assert(b_admission matches Ok(()));
+    assert(repeated_admission matches Err(
+        production_query_core::CoverageAdmissionError::CoverageIncomplete,
+    ));
     let rows = fixture();
     let rejected_publication = match a_admission {
         Err(production_query_core::CoverageAdmissionError::CoverageIncomplete) => false,

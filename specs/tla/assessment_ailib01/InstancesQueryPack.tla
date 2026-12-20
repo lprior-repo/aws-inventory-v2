@@ -356,9 +356,11 @@ RecoveryPublishesFreshResult == execution = "accepted" /\ adverseRejectedSeen
 ModelWitnessHappy == happySeen
 ModelWitnessAdverse == adverseRejectedSeen
 ModelWitnessStableInputs == stableInputsSeen
+ModelWitnessBoundary == ModelWitnessStableInputs
 NotReachedHappy == ~ModelWitnessHappy
 NotReachedAdverse == ~ModelWitnessAdverse
 NotReachedStableInputs == ~ModelWitnessStableInputs
+NotReachedBoundary == ~ModelWitnessBoundary
 
 \* Falsifiability of RejectedHasNoRows: after RemoveOneScope, four rows in
 \* still-complete scopes remain eligible, so BuiltResults is non-empty. A

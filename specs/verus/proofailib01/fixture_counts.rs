@@ -49,6 +49,91 @@ pub(crate) const INSTANCE_KIND_BYTES: [u8; 18] = [
     101,
 ];
 
+pub(crate) const ACCOUNT_A_BYTES: [u8; 12] = [49u8; 12];
+pub(crate) const ACCOUNT_B_BYTES: [u8; 12] = [50u8; 12];
+pub(crate) const EAST_BYTES: [u8; 9] = [117u8, 115, 45, 101, 97, 115, 116, 45, 49];
+pub(crate) const WEST_BYTES: [u8; 9] = [117u8, 115, 45, 119, 101, 115, 116, 45, 50];
+
+// Four real captured account/region/kind identities, not precomputed match
+// flags. Every decision uses the production report's match-and-fold step.
+pub(crate) const A_EAST_SCOPE: production_query_core::CoverageScope<'static> =
+    production_query_core::CoverageScope {
+        kind: &INSTANCE_KIND_BYTES,
+        account: &ACCOUNT_A_BYTES,
+        region: &EAST_BYTES,
+    };
+pub(crate) const A_WEST_SCOPE: production_query_core::CoverageScope<'static> =
+    production_query_core::CoverageScope {
+        kind: &INSTANCE_KIND_BYTES,
+        account: &ACCOUNT_A_BYTES,
+        region: &WEST_BYTES,
+    };
+pub(crate) const B_EAST_SCOPE: production_query_core::CoverageScope<'static> =
+    production_query_core::CoverageScope {
+        kind: &INSTANCE_KIND_BYTES,
+        account: &ACCOUNT_B_BYTES,
+        region: &EAST_BYTES,
+    };
+pub(crate) const B_WEST_SCOPE: production_query_core::CoverageScope<'static> =
+    production_query_core::CoverageScope {
+        kind: &INSTANCE_KIND_BYTES,
+        account: &ACCOUNT_B_BYTES,
+        region: &WEST_BYTES,
+    };
+
+pub(crate) fn fixture_coverage_complete(
+    a_east_complete: bool,
+    a_west_complete: bool,
+    b_east_complete: bool,
+    b_west_complete: bool,
+    subject_kind: &[u8],
+    account: Option<&[u8]>,
+    region: Option<&[u8]>,
+) -> (result: bool)
+    ensures
+        result == (
+            (production_query_core::coverage_scope_match_spec(
+                A_EAST_SCOPE, subject_kind, account, region,
+            ) || production_query_core::coverage_scope_match_spec(
+                A_WEST_SCOPE, subject_kind, account, region,
+            ) || production_query_core::coverage_scope_match_spec(
+                B_EAST_SCOPE, subject_kind, account, region,
+            ) || production_query_core::coverage_scope_match_spec(
+                B_WEST_SCOPE, subject_kind, account, region,
+            ))
+            && (!production_query_core::coverage_scope_match_spec(
+                A_EAST_SCOPE, subject_kind, account, region,
+            ) || a_east_complete)
+            && (!production_query_core::coverage_scope_match_spec(
+                A_WEST_SCOPE, subject_kind, account, region,
+            ) || a_west_complete)
+            && (!production_query_core::coverage_scope_match_spec(
+                B_EAST_SCOPE, subject_kind, account, region,
+            ) || b_east_complete)
+            && (!production_query_core::coverage_scope_match_spec(
+                B_WEST_SCOPE, subject_kind, account, region,
+            ) || b_west_complete)
+        ),
+{
+    let after_a_east = production_query_core::coverage_scope_step_bytes(
+        false, true, A_EAST_SCOPE, subject_kind, account, region,
+        a_east_complete,
+    );
+    let after_a_west = production_query_core::coverage_scope_step_bytes(
+        after_a_east.0, after_a_east.1, A_WEST_SCOPE, subject_kind,
+        account, region, a_west_complete,
+    );
+    let after_b_east = production_query_core::coverage_scope_step_bytes(
+        after_a_west.0, after_a_west.1, B_EAST_SCOPE, subject_kind,
+        account, region, b_east_complete,
+    );
+    let after_b_west = production_query_core::coverage_scope_step_bytes(
+        after_b_east.0, after_b_east.1, B_WEST_SCOPE, subject_kind,
+        account, region, b_west_complete,
+    );
+    production_query_core::coverage_scope_result(after_b_west.0, after_b_west.1)
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Fixture {
     pub(crate) a1: production_query_core::InventoryRow<'static>,
