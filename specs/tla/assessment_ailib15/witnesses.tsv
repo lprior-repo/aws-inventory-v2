@@ -1,1 +1,7 @@
+AssessmentAilib15.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 AssessmentAilib15.all-three-witnesses.expect-violation.cfg	12	Invariant NotReachedAllThreeWitnesses is violated.
+AssessmentAilib15.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+AssessmentAilib15.failure-after-success.expect-violation.cfg	12	Invariant NotReachedFailureAfterSuccess is violated.
+AssessmentAilib15.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentAilib15.payload-collision.expect-violation.cfg	12	Invariant NotReachedPayloadCollision is violated.
+AssessmentAilib15.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.

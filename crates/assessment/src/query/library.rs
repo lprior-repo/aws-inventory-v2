@@ -218,7 +218,7 @@ impl Question {
                 "Groups SNS FIFO classification from Attributes.FifoTopic (`true` = fifo, `false` = standard); this is not lifecycle state, and unavailable values are excluded."
             }
             (Subject::Containers, Self::ByState) => {
-                "Groups observed Amazon ECS cluster status values from the native Status field; unavailable status values are excluded, while a complete detail capture with an absent Status field forms a NULL group, and absent Status with incomplete detail is unobserved and excluded."
+                "Groups observed Amazon ECS cluster status values from the native status (`Status`) field; unavailable status values are excluded, while complete detail with absent Status forms a NULL group, and absent Status with incomplete detail is unobserved and excluded."
             }
             (Subject::Backups, Self::ByState) => {
                 "Groups observed AWS Backup native vaultType classification values (vault kind, not lifecycle state); absent or unavailable classification evidence is excluded."

@@ -28,6 +28,7 @@ Fixture == [id \in ResourceIds |->
       [] id = "epsilon" -> [account |-> "222222222222", region |-> "us-west-2",
                              kind |-> NativeKind, id |-> "epsilon", state |-> SqlNull,
                              state_observed |-> TRUE, detail |-> "complete"]]
+ConflictingAlpha == [Fixture["alpha"] EXCEPT !.state = "PROVISIONING"]
 FixtureOrder == <<"alpha", "beta", "gamma", "delta", "epsilon">>
 EmptyResult == [identifiers |-> {}, count_by_account |-> {}, count_by_region |-> {},
                 by_state |-> {}, missing_details |-> {}]
@@ -52,9 +53,11 @@ ExpectedAll == [identifiers |-> {
                     <<"222222222222", "us-west-2", "delta", "not_captured">>}]
 
 VARIABLES coverage, accountFilter, regionFilter, order, execution, results,
-          removed, reordered, repeated, acceptedWitness, adverseWitness, boundaryWitness
+          removed, reordered, repeated, acceptedWitness, adverseWitness, boundaryWitness,
+          payloadCollision, failedAfterSuccess
 vars == <<coverage, accountFilter, regionFilter, order, execution, results,
-          removed, reordered, repeated, acceptedWitness, adverseWitness, boundaryWitness>>
+          removed, reordered, repeated, acceptedWitness, adverseWitness, boundaryWitness,
+          payloadCollision, failedAfterSuccess>>
 
 Init ==
     /\ coverage = [scope \in Scopes |-> "complete"]
@@ -69,6 +72,8 @@ Init ==
     /\ acceptedWitness = FALSE
     /\ adverseWitness = FALSE
     /\ boundaryWitness = FALSE
+    /\ payloadCollision = FALSE
+    /\ failedAfterSuccess = FALSE
 
 SelectedScopes == {scope \in Scopes :
     (accountFilter = "all" \/ accountFilter = scope[1])
@@ -76,6 +81,7 @@ SelectedScopes == {scope \in Scopes :
 CoverageComplete == SelectedScopes # {} /\
     \A scope \in SelectedScopes : coverage[scope] = "complete"
 InputRows == {Fixture[order[index]] : index \in 1..Len(order)}
+    \cup (IF payloadCollision THEN {ConflictingAlpha} ELSE {})
 ProjectedRows == {row \in InputRows :
     <<row.account, row.region, row.kind>> \in SelectedScopes
         /\ coverage[<<row.account, row.region, row.kind>>] = "complete"
@@ -100,7 +106,7 @@ BuiltResults == [identifiers |-> {<<row.account, row.region, row.id>> : row \in 
                  count_by_region |-> RegionCounts,
                  by_state |-> StateGroups,
                  missing_details |-> MissingDetails]
-Admitted == CoverageComplete
+Admitted == CoverageComplete /\ ~payloadCollision
 
 Run ==
     /\ execution' = (IF Admitted THEN "accepted" ELSE "rejected")
@@ -109,8 +115,9 @@ Run ==
     /\ adverseWitness' = (adverseWitness \/ (removed /\ ~Admitted /\ results' = EmptyResult))
     /\ boundaryWitness' = (boundaryWitness \/
         (Admitted /\ (reordered \/ repeated) /\ BuiltResults = ExpectedAll))
+    /\ failedAfterSuccess' = (failedAfterSuccess \/ (acceptedWitness /\ ~Admitted))
     /\ UNCHANGED <<coverage, accountFilter, regionFilter, order, removed,
-                    reordered, repeated>>
+                    reordered, repeated, payloadCollision>>
 
 RemoveScopeCoverage ==
     /\ coverage[ScopeB] = "complete"
@@ -119,7 +126,8 @@ RemoveScopeCoverage ==
     /\ execution' = "idle"
     /\ results' = EmptyResult
     /\ UNCHANGED <<accountFilter, regionFilter, order, reordered, repeated,
-                    acceptedWitness, adverseWitness, boundaryWitness>>
+                    acceptedWitness, adverseWitness, boundaryWitness, payloadCollision,
+                    failedAfterSuccess>>
 RestoreScopeCoverage ==
     /\ removed
     /\ coverage' = [scope \in Scopes |-> "complete"]
@@ -127,21 +135,24 @@ RestoreScopeCoverage ==
     /\ execution' = "idle"
     /\ results' = EmptyResult
     /\ UNCHANGED <<accountFilter, regionFilter, order, reordered, repeated,
-                    acceptedWitness, adverseWitness, boundaryWitness>>
+                    acceptedWitness, adverseWitness, boundaryWitness, payloadCollision,
+                    failedAfterSuccess>>
 SelectAccountA ==
     /\ accountFilter' = "111111111111"
     /\ regionFilter' = "all"
     /\ execution' = "idle"
     /\ results' = EmptyResult
     /\ UNCHANGED <<coverage, order, removed, reordered, repeated,
-                    acceptedWitness, adverseWitness, boundaryWitness>>
+                    acceptedWitness, adverseWitness, boundaryWitness, payloadCollision,
+                    failedAfterSuccess>>
 SelectAll ==
     /\ accountFilter' = "all"
     /\ regionFilter' = "all"
     /\ execution' = "idle"
     /\ results' = EmptyResult
     /\ UNCHANGED <<coverage, order, removed, reordered, repeated,
-                    acceptedWitness, adverseWitness, boundaryWitness>>
+                    acceptedWitness, adverseWitness, boundaryWitness, payloadCollision,
+                    failedAfterSuccess>>
 ReorderInputs ==
     /\ ~reordered
     /\ order' = <<order[5], order[4], order[3], order[2], order[1]>>
@@ -149,7 +160,8 @@ ReorderInputs ==
     /\ execution' = "idle"
     /\ results' = EmptyResult
     /\ UNCHANGED <<coverage, accountFilter, regionFilter, removed, repeated,
-                    acceptedWitness, adverseWitness, boundaryWitness>>
+                    acceptedWitness, adverseWitness, boundaryWitness, payloadCollision,
+                    failedAfterSuccess>>
 RepeatIdentity ==
     /\ ~repeated
     /\ Len(order) < 6
@@ -158,7 +170,27 @@ RepeatIdentity ==
     /\ execution' = "idle"
     /\ results' = EmptyResult
     /\ UNCHANGED <<coverage, accountFilter, regionFilter, removed, reordered,
-                    acceptedWitness, adverseWitness, boundaryWitness>>
+                    acceptedWitness, adverseWitness, boundaryWitness, payloadCollision,
+                    failedAfterSuccess>>
+CollidePayload ==
+    /\ ~payloadCollision
+    /\ ~repeated
+    /\ Len(order) < 6
+    /\ order' = Append(order, "alpha")
+    /\ payloadCollision' = TRUE
+    /\ repeated' = TRUE
+    /\ execution' = "idle"
+    /\ results' = EmptyResult
+    /\ UNCHANGED <<coverage, accountFilter, regionFilter, removed, reordered,
+                    acceptedWitness, adverseWitness, boundaryWitness, failedAfterSuccess>>
+RepairPayloadCollision ==
+    /\ payloadCollision
+    /\ execution = "rejected"
+    /\ payloadCollision' = FALSE
+    /\ execution' = "idle"
+    /\ results' = EmptyResult
+    /\ UNCHANGED <<coverage, accountFilter, regionFilter, order, removed, reordered, repeated,
+                    acceptedWitness, adverseWitness, boundaryWitness, failedAfterSuccess>>
 RunAfterReorderOrRepeat ==
     /\ execution = "idle"
     /\ (reordered \/ repeated)
@@ -168,10 +200,12 @@ RunAfterReorderOrRepeat ==
     /\ adverseWitness' = (adverseWitness \/ (removed /\ ~Admitted /\ results' = EmptyResult))
     /\ boundaryWitness' = (boundaryWitness \/
         (Admitted /\ BuiltResults = ExpectedAll))
+    /\ failedAfterSuccess' = (failedAfterSuccess \/ (acceptedWitness /\ ~Admitted))
     /\ UNCHANGED <<coverage, accountFilter, regionFilter, order, removed,
-                    reordered, repeated>>
+                    reordered, repeated, payloadCollision>>
 Next == Run \/ RunAfterReorderOrRepeat \/ RemoveScopeCoverage \/ RestoreScopeCoverage
         \/ SelectAccountA \/ SelectAll \/ ReorderInputs \/ RepeatIdentity
+        \/ CollidePayload \/ RepairPayloadCollision
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -189,6 +223,8 @@ TypeOK ==
     /\ acceptedWitness \in BOOLEAN
     /\ adverseWitness \in BOOLEAN
     /\ boundaryWitness \in BOOLEAN
+    /\ payloadCollision \in BOOLEAN
+    /\ failedAfterSuccess \in BOOLEAN
 NoFalseAdmission == execution = "accepted" => Admitted
 NoStaleSuccessOnRejection == execution = "rejected" => results = EmptyResult
 ExactSuccessfulRows == execution = "accepted" => results = BuiltResults
@@ -202,5 +238,23 @@ NoDuplicateAggregates == execution = "accepted" =>
 EmptySelectionIsNotZero == SelectedScopes = {} => execution # "accepted"
 ReorderRepeatAreStable == execution = "accepted" /\ (reordered \/ repeated)
     /\ SelectedScopes = Scopes => results = ExpectedAll
+PayloadCollisionBlocksPublication == payloadCollision =>
+    (execution # "accepted" /\ results = EmptyResult)
+ReachedHappy == acceptedWitness /\ execution = "accepted" /\ results = ExpectedAll
+    /\ SelectedScopes = Scopes /\ ~payloadCollision
+ReachedAdverse == adverseWitness /\ execution = "rejected" /\ results = EmptyResult /\ removed
+ReachedBoundary == boundaryWitness /\ execution = "accepted" /\ (reordered \/ repeated)
+    /\ results = ExpectedAll
+ReachedPayloadCollision == payloadCollision /\ execution = "rejected" /\ results = EmptyResult
+ReachedFailureAfterSuccess == failedAfterSuccess /\ execution = "rejected"
+    /\ results = EmptyResult
+ReachedRecovery == failedAfterSuccess /\ execution = "accepted" /\ results = ExpectedAll
+    /\ ~removed /\ ~payloadCollision
+NotReachedHappy == ~ReachedHappy
+NotReachedAdverse == ~ReachedAdverse
+NotReachedBoundary == ~ReachedBoundary
+NotReachedPayloadCollision == ~ReachedPayloadCollision
+NotReachedFailureAfterSuccess == ~ReachedFailureAfterSuccess
+NotReachedRecovery == ~ReachedRecovery
 NotReachedAllThreeWitnesses == ~(acceptedWitness /\ adverseWitness /\ boundaryWitness)
 ====

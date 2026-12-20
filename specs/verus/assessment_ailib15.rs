@@ -939,9 +939,11 @@ fn duplicate_identity_adds_no_aggregate_and_conflicts_block_publication() {
     assert(safe_consistent);
     let conflict = classify_identity_repeat(true, false);
     assert(conflict == production_query_core::IdentityRepeat::Conflict);
-    let conflict_consistent = identity_repeat_consistency(true, true);
+    let conflict_consistent = identity_repeat_consistency(true, false);
     let conflict_safe = projection_is_safe(true, true, true, conflict_consistent, true);
-    assert(conflict_safe);
+    assert(!conflict_safe);
+    let conflict_publication = published_row(conflict_safe, Some(rows.alpha));
+    assert(conflict_publication.is_none());
 }
 
 /// Publication gate: unsafe projections publish nothing; safe ones publish
