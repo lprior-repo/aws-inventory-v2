@@ -222,7 +222,7 @@ fn one_nat_hour_bills_exactly_the_fixed_fee() {
         None,
     )
     .expect("valid networking fixture prices");
-    assert!(price.is_complete());
+    assert!(price.is_fixed_complete());
     assert_eq!(price.fixed_total(), Money::new(450_000_000, Currency::USD));
     assert!(price.variable().is_unknown());
     let ComponentCharge::Priced(nat) = charge_for(&price, NetworkingComponent::NatGateway) else {
@@ -253,6 +253,8 @@ fn zero_bytes_do_not_zero_fixed_fee_and_unknown_is_not_zero() {
     .expect("valid case prices");
     assert_eq!(valid.fixed_total(), Money::new(450_000_000, Currency::USD));
     assert!(valid.variable().is_unknown());
+    assert!(valid.is_fixed_complete());
+    assert!(!valid.is_complete());
 
     let zero_bytes = price_networking_fixed(
         &index,
@@ -269,6 +271,8 @@ fn zero_bytes_do_not_zero_fixed_fee_and_unknown_is_not_zero() {
         zero_bytes.fixed_total(),
         Money::new(450_000_000, Currency::USD)
     );
+    assert!(zero_bytes.is_fixed_complete());
+    assert!(zero_bytes.is_complete());
     let VariableTraffic::Bytes { quantity, priced } = zero_bytes.variable() else {
         panic!("zero bytes must be explicit zero evidence, not unknown");
     };
@@ -292,6 +296,8 @@ fn zero_bytes_do_not_zero_fixed_fee_and_unknown_is_not_zero() {
         unknown_again.fixed_total(),
         Money::new(450_000_000, Currency::USD)
     );
+    assert!(unknown_again.is_fixed_complete());
+    assert!(!unknown_again.is_complete());
 }
 
 #[test]
@@ -394,6 +400,7 @@ fn invalid_inputs_are_rejected_not_zeroed() {
         None,
     )
     .expect("missing sku surfaces as unpriced charge, not error");
+    assert!(!missing.is_fixed_complete());
     assert!(!missing.is_complete());
     let ComponentCharge::Unpriced { component, reason } =
         charge_for(&missing, NetworkingComponent::NatGateway)
@@ -488,6 +495,7 @@ fn currency_mismatch_is_unpriced() {
     };
     assert_eq!(component, NetworkingComponent::NatGateway);
     assert_eq!(reason, UnpricedReason::CurrencyAbsent);
+    assert!(!price.is_fixed_complete());
     assert!(!price.is_complete());
     assert_eq!(price.fixed_total(), Money::new(0, Currency::EUR));
 }
