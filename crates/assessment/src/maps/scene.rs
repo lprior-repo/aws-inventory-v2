@@ -2,6 +2,7 @@ use super::aggregation::{
     AggregateError, AggregateProjectionNode, AggregateProjectionRoute, AggregatedView,
     AggregationProjection, AggregationPublication,
 };
+use super::financial::{FinancialPublication, FinancialView};
 use super::graph::{CanonicalGraph, GraphPublication};
 use super::layout::{Layout, LayoutError, Position, Route, layout_graph};
 use crate::snapshot::s05::ReferenceOutcome;
@@ -52,6 +53,7 @@ impl<'s, 'g> SceneRoute<'s, 'g> {
 
 pub struct ExportScene<'g> {
     layout: Layout<'g>,
+    financial: Option<&'g FinancialView<'g>>,
 }
 
 pub struct AggregationScene<'v, 'a, 'g> {
@@ -112,6 +114,10 @@ impl<'g> ExportScene<'g> {
         &self.layout
     }
 
+    pub fn financial(&self) -> Option<&FinancialView<'g>> {
+        self.financial
+    }
+
     pub fn nodes(&self) -> impl Iterator<Item = SceneNode<'_, 'g>> + '_ {
         self.layout
             .positions()
@@ -135,7 +141,45 @@ impl<'g> ExportScene<'g> {
 
 pub fn prepare_scene<'g>(graph: &CanonicalGraph<'g>) -> Result<ExportScene<'g>, LayoutError> {
     let layout = layout_graph(graph)?;
-    Ok(ExportScene { layout })
+    Ok(ExportScene {
+        layout,
+        financial: None,
+    })
+}
+
+/// Attach the actual financial projection to the same laid-out scene consumed
+/// by the Mermaid exporter. The graph's coverage, nodes, edges, verification
+/// proof metadata, and evidence must exactly match the projection binding.
+/// Borrows shorten to the scene lifetime; no view or layout is cloned and
+/// graph-only scenes are unchanged.
+pub fn prepare_financial_scene<'scene, 'data>(
+    view: &'scene FinancialView<'data>,
+    graph: &CanonicalGraph<'data>,
+) -> Result<ExportScene<'scene>, LayoutError>
+where
+    'data: 'scene,
+{
+    if !view.is_bound_to_graph(graph) {
+        return Err(LayoutError::GraphRejected);
+    }
+    let layout = layout_graph(graph)?;
+    Ok(ExportScene {
+        layout,
+        financial: Some(view),
+    })
+}
+
+pub fn prepare_published_financial_scene<'scene, 'data>(
+    publication: &'scene FinancialPublication<'data>,
+    graph: &CanonicalGraph<'data>,
+) -> Result<Option<ExportScene<'scene>>, LayoutError>
+where
+    'data: 'scene,
+{
+    publication
+        .get()
+        .map(|view| prepare_financial_scene(view, graph))
+        .transpose()
 }
 
 pub fn prepare_published_scene<'g>(

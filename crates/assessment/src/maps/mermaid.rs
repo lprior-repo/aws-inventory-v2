@@ -6,8 +6,10 @@ extern crate flux_core;
 use vstd::prelude::*;
 
 use super::budget::{BudgetError, BudgetInput, BudgetLimits, BudgetResource, estimate_budget};
+use super::financial::{FinancialAvailability, FinancialNode, FinancialView};
 use super::layout::{MAX_LAYOUT_EDGES, MAX_LAYOUT_NODES};
 use super::scene::{ExportScene, SceneRoute};
+use crate::finance::bill::{BillCalculationStatus, BillEvidenceQualification};
 use crate::snapshot::s05::{Reference, Resolution, ResolutionStatus};
 use inventory_core::inventory::ResourceKey;
 use std::fmt::{self, Write as FmtWrite};
@@ -26,6 +28,8 @@ pub const MAX_MERMAID_OUTPUT_BYTES: usize = 8_388_608;
 const FLOWCHART_HEADER: &str = "flowchart LR\n";
 const UNKNOWN_STYLE: &str =
     "%% UNKNOWN_STYLE: unresolved claims are comments, never confirmed relationships\n";
+const FINANCIAL_UNAVAILABLE: &str =
+    "%% FINANCIAL_UNAVAILABLE: no CUR lines; spend is unknown, not zero\n";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RenderLimits {
@@ -110,10 +114,23 @@ pub fn render_mermaid(
             limit: limits.max_label_bytes,
         });
     }
+    let (financial_nodes, financial_edges) = financial_topology_counts(scene);
+    let nodes = scene
+        .layout()
+        .positions()
+        .len()
+        .checked_add(financial_nodes)
+        .ok_or(RenderError::SizeOverflow)?;
+    let edges = scene
+        .layout()
+        .routes()
+        .len()
+        .checked_add(financial_edges)
+        .ok_or(RenderError::SizeOverflow)?;
     estimate_budget(
         BudgetInput {
-            nodes: scene.layout().positions().len(),
-            edges: scene.layout().routes().len(),
+            nodes,
+            edges,
             labels,
         },
         BudgetLimits {
@@ -188,9 +205,42 @@ fn label_bytes(scene: &ExportScene<'_>) -> Result<usize, RenderError> {
     let nodes = scene.nodes().try_fold(0usize, |total, node| {
         add_bytes(total, identity_bytes(node.identity())?)
     })?;
-    scene.routes().try_fold(nodes, |total, route| {
+    let routes = scene.routes().try_fold(nodes, |total, route| {
         add_bytes(total, route_label_bytes(scene, route)?)
-    })
+    })?;
+    match scene.financial() {
+        Some(view) => financial_label_bytes(view, routes),
+        None => Ok(routes),
+    }
+}
+
+fn financial_topology_counts(scene: &ExportScene<'_>) -> (usize, usize) {
+    let Some(view) = scene.financial() else {
+        return (0, 0);
+    };
+    if view.availability() == FinancialAvailability::Unavailable {
+        return (0, 0);
+    }
+    // Resource amounts share their existing graph nodes; only the separate
+    // unattributed aggregate adds topology.
+    (usize::from(view.unattributed().is_some()), 0)
+}
+
+fn financial_label_bytes(view: &FinancialView<'_>, mut total: usize) -> Result<usize, RenderError> {
+    if view.availability() == FinancialAvailability::Unavailable {
+        return add_bytes(total, FINANCIAL_UNAVAILABLE.len());
+    }
+    for node in view.nodes() {
+        let mut counter = ByteCounter::default();
+        let written = if node.resource().is_some() {
+            write_financial_details(&mut counter, view, node)
+        } else {
+            write_unattributed_label(&mut counter, view, node)
+        };
+        written.map_err(|_| RenderError::SizeOverflow)?;
+        total = add_bytes(total, counter.0)?;
+    }
+    Ok(total)
 }
 
 fn route_label_bytes(
@@ -286,12 +336,19 @@ fn add_bytes(total: usize, amount: usize) -> Result<usize, RenderError> {
 fn render_diagram(output: &mut impl FmtWrite, scene: &ExportScene<'_>) -> fmt::Result {
     output.write_str(FLOWCHART_HEADER)?;
     for node in scene.nodes() {
-        write_node(output, node.identity())?;
+        let financial = scene.financial().and_then(|view| {
+            financial_resource_node(view, node.identity())
+                .map(|financial_node| (view, financial_node))
+        });
+        write_node(output, node.identity(), financial)?;
     }
     let mut link_index = 0usize;
     for (route_index, route) in scene.routes().enumerate() {
         let emitted = render_route(output, scene, route, route_index, link_index)?;
         link_index = link_index.checked_add(emitted).ok_or(fmt::Error)?;
+    }
+    if let Some(view) = scene.financial() {
+        render_financial(output, view)?;
     }
     if scene.routes().any(|route| unknown_is_comment(scene, route)) {
         output.write_str(UNKNOWN_STYLE)?;
@@ -299,11 +356,90 @@ fn render_diagram(output: &mut impl FmtWrite, scene: &ExportScene<'_>) -> fmt::R
     Ok(())
 }
 
-fn write_node(output: &mut impl FmtWrite, key: &ResourceKey) -> fmt::Result {
+fn render_financial(output: &mut impl FmtWrite, view: &FinancialView<'_>) -> fmt::Result {
+    if view.availability() == FinancialAvailability::Unavailable {
+        return output.write_str(FINANCIAL_UNAVAILABLE);
+    }
+    if let Some(node) = view.unattributed() {
+        write_unattributed_node(output, view, node)?;
+    }
+    Ok(())
+}
+
+fn write_unattributed_node(
+    output: &mut impl FmtWrite,
+    view: &FinancialView<'_>,
+    node: &FinancialNode<'_>,
+) -> fmt::Result {
+    output.write_str("nunattributed[\"")?;
+    write_unattributed_label(output, view, node)?;
+    output.write_str("\"]\n")
+}
+
+fn write_unattributed_label(
+    output: &mut impl FmtWrite,
+    view: &FinancialView<'_>,
+    node: &FinancialNode<'_>,
+) -> fmt::Result {
+    output.write_str("Unattributed CUR")?;
+    write_financial_details(output, view, node)
+}
+
+fn write_financial_details(
+    output: &mut impl FmtWrite,
+    view: &FinancialView<'_>,
+    node: &FinancialNode<'_>,
+) -> fmt::Result {
+    output.write_str("; source ")?;
+    match view.source_status() {
+        Some(BillCalculationStatus::ProvisionalUnverified) => {
+            output.write_str("provisional-unverified")?;
+        }
+        None => output.write_str("unavailable")?,
+    }
+    output.write_str("; qualification ")?;
+    match view.source_qualification() {
+        Some(BillEvidenceQualification::ValidatedCurRowsWithoutAuthenticatedSource) => {
+            output.write_str("validated-rows-without-authenticated-source")?;
+        }
+        None => output.write_str("unavailable")?,
+    }
+    for amount in node.amounts() {
+        output.write_str("; ")?;
+        for byte in amount.currency().code() {
+            output.write_char(char::from(byte))?;
+        }
+        write!(output, " {} scaled-units", amount.scaled_units())?;
+    }
+    write!(output, "; lines {}", node.line_count())
+}
+
+fn financial_resource_node<'view, 'data>(
+    view: &'view FinancialView<'data>,
+    key: &ResourceKey,
+) -> Option<&'view FinancialNode<'data>> {
+    let index = view
+        .nodes()
+        .binary_search_by(|node| match node.resource() {
+            Some(resource) => resource.cmp(key),
+            None => std::cmp::Ordering::Greater,
+        })
+        .ok()?;
+    view.nodes().get(index)
+}
+
+fn write_node(
+    output: &mut impl FmtWrite,
+    key: &ResourceKey,
+    financial: Option<(&FinancialView<'_>, &FinancialNode<'_>)>,
+) -> fmt::Result {
     output.write_str("n")?;
     write_identity_id(output, key)?;
     output.write_str("[\"")?;
     write_identity_label(output, key)?;
+    if let Some((view, node)) = financial {
+        write_financial_details(output, view, node)?;
+    }
     output.write_str("\"]\n")
 }
 

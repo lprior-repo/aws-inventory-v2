@@ -809,6 +809,25 @@ impl<'a> ReferenceOutcome<'a> {
         &self.evidence_keys.values
     }
 
+    /// Compare verification proof fields intentionally excluded from outcome equality.
+    pub(crate) fn proof_metadata_eq(&self, other: &Self) -> bool {
+        match (&self.verified, &other.verified) {
+            (None, None) => true,
+            (Some(left), Some(right)) => {
+                let endpoints_match = match (&left.endpoint, &right.endpoint) {
+                    (None, None) => true,
+                    (Some(left), Some(right)) => left.same_verified_endpoint(right),
+                    _ => false,
+                };
+                endpoints_match
+                    && left.authority == right.authority
+                    && left.scan_bytes == right.scan_bytes
+                    && left.standalone == right.standalone
+            }
+            _ => false,
+        }
+    }
+
     pub fn evidence_traceable(&self) -> bool {
         self.resolution() == ResolutionStatus::VerifiedResolved
             && self.evidence_keys.order == OrderedUniqueEvidence::Multiple
