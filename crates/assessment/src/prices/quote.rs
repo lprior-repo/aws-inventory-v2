@@ -187,6 +187,31 @@ impl<'index, 'query> PricedItemTiers<'index, 'query> {
 struct ItemTier<'a> {
     resolved: ResolvedRate<'a>,
     begin: i128,
+    end: Option<i128>,
+}
+
+impl ItemTier<'_> {
+    fn currency(&self) -> Currency {
+        self.resolved.rate().amount().currency()
+    }
+
+    fn range(&self) -> (i128, Option<i128>) {
+        (self.begin, self.end)
+    }
+}
+
+struct ItemTierSchedule<'a> {
+    requested: Vec<ItemTier<'a>>,
+    foreign: Vec<ItemTier<'a>>,
+    skipped_foreign_unit: bool,
+}
+
+fn tier_end(rate: &IndexedRate) -> Result<Option<i128>, PriceError> {
+    if rate.end_range() == "Inf" {
+        Ok(None)
+    } else {
+        Ok(Some(DecimalScaled::parse(rate.end_range())?.scaled_units()))
+    }
 }
 
 pub fn price_item_tiered_quantity<'index, 'query>(
@@ -204,18 +229,48 @@ fn price_selected_tiers<'index>(
     query: ItemRateQuery<'_>,
     quantity: UsageQuantity,
 ) -> Result<TieredPrice<'index>, ItemPricingError> {
+    let mut schedule = collect_item_tiers(selected, query, quantity.unit())?;
+    validate_parallel_currencies(&mut schedule)?;
+    let skipped_foreign_unit = schedule.skipped_foreign_unit;
+    let mut resolved_tiers = Vec::new();
+    resolved_tiers
+        .try_reserve_exact(schedule.requested.len())
+        .map_err(|_| TieredPriceError::AllocationFailed)?;
+    resolved_tiers.extend(schedule.requested.into_iter().map(|tier| tier.resolved));
+    price_tiered_usage(&resolved_tiers, quantity)
+        .map_err(|error| match error {
+            TieredPriceError::NoApplicableTier if skipped_foreign_unit => {
+                TieredPriceError::UnitMismatch
+            }
+            other => other,
+        })
+        .map_err(ItemPricingError::from)
+}
+
+fn collect_item_tiers<'index>(
+    selected: ResolvedItemRate<'index, '_>,
+    query: ItemRateQuery<'_>,
+    unit: Unit,
+) -> Result<ItemTierSchedule<'index>, ItemPricingError> {
     let anchor = selected.resolved();
     let first = selected.rate();
     let metadata = anchor.metadata();
-    let mut tiers = Vec::new();
-    tiers
+    let mut schedule = ItemTierSchedule {
+        requested: Vec::new(),
+        foreign: Vec::new(),
+        skipped_foreign_unit: false,
+    };
+    schedule
+        .requested
         .try_reserve_exact(selected.offer().rates().len())
         .map_err(|_| TieredPriceError::AllocationFailed)?;
-    let mut skipped_foreign_unit = false;
+    schedule
+        .foreign
+        .try_reserve_exact(selected.offer().rates().len())
+        .map_err(|_| TieredPriceError::AllocationFailed)?;
     for (position, rate) in selected.offer().rates().iter().enumerate() {
         if rate.tier_identity() != first.tier_identity()
             || rate.term_type() != first.term_type()
-            || rate.amount().currency() != first.amount().currency()
             || rate.effective_interval() != first.effective_interval()
             || !rate.effective_interval().contains_instant(query.at)
         {
@@ -230,29 +285,54 @@ fn price_selected_tiers<'index>(
         {
             continue;
         }
-        if !item_rate_unit_matches(rate.unit(), quantity.unit()) {
-            skipped_foreign_unit = true;
+        let requested_currency = rate.amount().currency() == first.amount().currency();
+        if !item_rate_unit_matches(rate.unit(), unit) {
+            if requested_currency {
+                schedule.skipped_foreign_unit = true;
+            }
             continue;
         }
-        let begin = DecimalScaled::parse(rate.begin_range())?.scaled_units();
-        let resolved =
-            ResolvedRate::sibling_at(anchor, position).ok_or(TieredPriceError::MixedOffers)?;
-        tiers.push(ItemTier { resolved, begin });
+        let tier = ItemTier {
+            resolved: ResolvedRate::sibling_at(anchor, position)
+                .ok_or(TieredPriceError::MixedOffers)?,
+            begin: DecimalScaled::parse(rate.begin_range())?.scaled_units(),
+            end: tier_end(rate)?,
+        };
+        if requested_currency {
+            schedule.requested.push(tier);
+        } else {
+            schedule.foreign.push(tier);
+        }
     }
-    tiers.sort_unstable_by_key(|tier| tier.begin);
-    let mut resolved_tiers = Vec::new();
-    resolved_tiers
-        .try_reserve_exact(tiers.len())
-        .map_err(|_| TieredPriceError::AllocationFailed)?;
-    resolved_tiers.extend(tiers.into_iter().map(|tier| tier.resolved));
-    price_tiered_usage(&resolved_tiers, quantity)
-        .map_err(|error| match error {
-            TieredPriceError::NoApplicableTier if skipped_foreign_unit => {
-                TieredPriceError::UnitMismatch
-            }
-            other => other,
-        })
-        .map_err(ItemPricingError::from)
+    Ok(schedule)
+}
+
+fn validate_parallel_currencies(
+    schedule: &mut ItemTierSchedule<'_>,
+) -> Result<(), ItemPricingError> {
+    schedule.requested.sort_unstable_by_key(|tier| tier.range());
+    schedule
+        .foreign
+        .sort_unstable_by_key(|tier| (tier.currency().code(), tier.range()));
+    // Each currency must independently duplicate the complete requested
+    // range set; unioning foreign ranges can hide a missing tier.
+    for foreign in schedule
+        .foreign
+        .chunk_by(|left, right| left.currency() == right.currency())
+    {
+        if !same_tier_ranges(&schedule.requested, foreign) {
+            return Err(ItemPricingError::Tiered(TieredPriceError::MixedCurrencies));
+        }
+    }
+    Ok(())
+}
+
+fn same_tier_ranges(requested: &[ItemTier<'_>], foreign: &[ItemTier<'_>]) -> bool {
+    requested.len() == foreign.len()
+        && requested
+            .iter()
+            .zip(foreign)
+            .all(|(left, right)| left.range() == right.range())
 }
 pub fn resolve_item_rate_for_quantity<'index, 'query>(
     index: &'index PriceIndex,
@@ -318,7 +398,7 @@ pub fn resolve_item_rate_for_quantity<'index, 'query>(
 
 fn item_rate_unit_matches(rate_unit: &str, quantity_unit: Unit) -> bool {
     match quantity_unit {
-        Unit::Hours => matches!(rate_unit, "Hrs" | "Hours"),
+        Unit::Hours => matches!(rate_unit, "Hrs" | "Hours" | "hours"),
         Unit::GBMonth => rate_unit == "GB-Mo",
         Unit::Requests => rate_unit == "Requests",
         Unit::ProvisionedConcurrency => rate_unit == "Concurrency",
