@@ -51,7 +51,7 @@ fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
                 return None;
             };
             let field_name = catalog.catalog().field_name(*field).ok()?;
-            let is_cluster_status = matches!(field_name, "status" | "Status");
+            let is_cluster_status = field_name == ailib10::STATE_FIELD_NAME;
             (column.scalar() == ScalarType::Text && is_cluster_status).then_some(vec![*field])
         })
         .ok_or_else(|| {
@@ -439,6 +439,32 @@ async fn all_five_cluster_questions_match_independent_native_fixture_answers() -
             rows,
         )?;
     }
+    assert_rows(
+        run_pack(
+            consumer,
+            Question::ByState,
+            &tables,
+            &coverage,
+            Some(ACCOUNT_B),
+            Some(WEST),
+        )
+        .await?,
+        Question::ByState,
+        vec![
+            row(vec![
+                text(ACCOUNT_B),
+                text(WEST),
+                text("ACTIVE"),
+                integer(1),
+            ]),
+            row(vec![
+                text(ACCOUNT_B),
+                text(WEST),
+                text("FAILED"),
+                integer(1),
+            ]),
+        ],
+    )?;
     Ok(())
 }
 
@@ -531,6 +557,69 @@ async fn unknown_cluster_scope_is_rejected_without_zero_or_cross_account_results
             Question::Identifiers,
             &adverse.0,
             &adverse.1,
+            Some(ACCOUNT_B),
+            Some(WEST),
+        )
+        .await?,
+        Question::Identifiers,
+        vec![
+            row(vec![text(ACCOUNT_B), text(WEST), text("cluster-b1")]),
+            row(vec![text(ACCOUNT_B), text(WEST), text("cluster-b2")]),
+        ],
+    )?;
+
+    let single_scope = fixture.without_coverage_at(ACCOUNT_A, EAST)?;
+    assert_eq!(
+        single_scope.capture().scopes().len(),
+        fixture.capture().scopes().len(),
+        "single-scope adverse must retain the full scope roster",
+    );
+    let single_parts = single_scope.project(Subject::Clusters)?.into_parts();
+    for question in Question::ALL {
+        assert!(matches!(
+            run_consumer(
+                &library,
+                question,
+                &single_parts.0,
+                &single_parts.1,
+                None,
+                None
+            )
+            .await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
+    }
+    assert!(matches!(
+        run_consumer(
+            &library,
+            Question::CountByAccount,
+            &single_parts.0,
+            &single_parts.1,
+            Some(ACCOUNT_A),
+            None
+        )
+        .await,
+        Err(LibraryRunError::CoverageIncomplete)
+    ));
+    assert_rows(
+        run_consumer(
+            &library,
+            Question::CountByAccount,
+            &single_parts.0,
+            &single_parts.1,
+            Some(ACCOUNT_B),
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![row(vec![text(ACCOUNT_B), integer(2)])],
+    )?;
+    assert_rows(
+        run_consumer(
+            &library,
+            Question::Identifiers,
+            &single_parts.0,
+            &single_parts.1,
             Some(ACCOUNT_B),
             Some(WEST),
         )
