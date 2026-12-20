@@ -10,8 +10,9 @@ EvidenceIds == {
 ResolutionStates == {"Resolved", "Ambiguous", "Unresolved"}
 CoverageStates == {"Complete", "Partial", "Failed", "Unobserved"}
 Phases == {"ready", "happy", "retry", "repaired", "unknown", "complete-none", "done"}
-NoPublication == "none"
-NotRun == "not-run"
+NoPublication == [variant |-> "None", paths |-> {}]
+NotRun == [variant |-> "NotRun", coverage |-> "none", nodes |-> {},
+    references |-> {}, edges |-> {}]
 
 FunctionTriggerHappy == [source |-> "function", relation |-> "invokes",
     reference |-> "trigger", resolution |-> "Resolved", resolved |-> "trigger",
@@ -62,17 +63,27 @@ HappyOraclePaths == {<<"function", "trigger", "target">>}
 RetryOraclePaths == {}
 RepairOraclePaths == HappyOraclePaths
 
+ObservedRefAdmitted(ref, nodes) ==
+    /\ ref.resolution = "Resolved"
+    /\ ref.source \in nodes
+    /\ ref.resolved \in nodes
+    /\ ref.evidence # {}
 ObservedEdges(nodes, refs) ==
-    {<<ref.source, ref.relation, ref.resolved>> : ref \in refs /\
-        ref.resolution = "Resolved" /\ ref.source \in nodes /\
-        ref.resolved \in nodes /\ ref.evidence # {}}
+    {<<ref.source, ref.relation, ref.resolved>> :
+        ref \in {candidate \in refs : ObservedRefAdmitted(candidate, nodes)}}
+PathAdmitted(source, trigger, target, edges) ==
+    /\ <<source, "invokes", trigger>> \in edges
+    /\ <<trigger, "activates", target>> \in edges
+MapPathsFromTrigger(edges, source) ==
+    UNION {{<<source, trigger, target>> :
+        target \in {route \in ResourceIds :
+            PathAdmitted(source, trigger, route, edges)}} :
+        trigger \in ResourceIds}
 MapPaths(edges) ==
-    {<<source, trigger, target>> : source, trigger, target \in ResourceIds /\
-        <<source, "invokes", trigger>> \in edges /\
-        <<trigger, "activates", target>> \in edges}
+    UNION {MapPathsFromTrigger(edges, source) : source \in ResourceIds}
 ReferenceEvidence(refs) ==
-    {<<ref.source, ref.relation, ref.reference, key>> :
-        ref \in refs, key \in ref.evidence}
+    UNION {{<<ref.source, ref.relation, ref.reference, key>> :
+        key \in ref.evidence} : ref \in refs}
 GraphValue(coverage, nodes, refs) ==
     [variant |-> "Graph", coverage |-> coverage, nodes |-> nodes,
         references |-> refs, edges |-> ObservedEdges(nodes, refs)]
@@ -192,7 +203,7 @@ ResolutionShape(ref) ==
         /\ ref.candidates = {}
      [] ref.resolution = "Ambiguous" ->
         /\ ref.resolved = "none"
-        /\ Cardinality(ref.candidates) \in 2..64
+        /\ Cardinality(ref.candidates) # 0 /\ Cardinality(ref.candidates) # 1
      [] OTHER ->
         /\ ref.resolved = "none"
         /\ ref.candidates = {}
@@ -203,7 +214,7 @@ ReferenceWellFormed(ref) ==
     /\ ref.resolution \in ResolutionStates
     /\ ref.candidates \subseteq ResourceIds
     /\ ref.evidence \subseteq EvidenceIds
-    /\ Cardinality(ref.evidence) \in 1..64
+    /\ Cardinality(ref.evidence) # 0
     /\ ResolutionShape(ref)
 InputWellFormed(inputNodes, inputRefs) ==
     /\ inputNodes \subseteq ResourceIds
