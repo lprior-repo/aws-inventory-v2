@@ -1,0 +1,761 @@
+use super::*;
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+fn rds_resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
+    let account = AccountId::parse("123456789012")?;
+    let region = Region::parse("us-east-1")?;
+    let kind = Kind::parse(kind)?;
+    let id = ResourceId::parse(id)?;
+    Ok(ResourceKey {
+        account,
+        region,
+        kind,
+        id,
+    })
+}
+
+fn rds_binding(
+    check: CheckId,
+    kind: &str,
+    subject: &str,
+    source: &str,
+    evidence_byte: u8,
+    period: u64,
+) -> RdsBinding {
+    RdsBinding {
+        resource: rds_resource(kind, subject).expect("valid rds resource"),
+        source: source.to_string(),
+        stable_id: consumer::rds_finding_version(
+            check.as_str().as_bytes(),
+            b"1",
+            subject,
+            source.as_bytes(),
+            crate::evidence::fact::AmountBasis::Gross { usd_micros: 1 },
+            evidence_byte,
+            period,
+        )
+        .expect("valid rds stable identity")
+        .stable_id(),
+        evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
+        period,
+    }
+}
+
+fn zero_connection_ev(connections: i128, quantity: i128, age_days: i128) -> RdsEvidence {
+    RdsEvidence {
+        connections_observed: true,
+        lookback_days: 30,
+        connections,
+        cpu_observed: true,
+        cpu_max_pct: 15,
+        memory_observed: true,
+        memory_used_pct: 61,
+        quantity,
+        age_days,
+    }
+}
+
+fn low_cpu_ev(
+    cpu_max_pct: i128,
+    memory_used_pct: i128,
+    quantity: i128,
+    age_days: i128,
+) -> RdsEvidence {
+    RdsEvidence {
+        connections_observed: true,
+        lookback_days: 30,
+        connections: 3,
+        cpu_observed: true,
+        cpu_max_pct,
+        memory_observed: true,
+        memory_used_pct,
+        quantity,
+        age_days,
+    }
+}
+
+fn unobserved_zero_connection_ev(quantity: i128, age_days: i128) -> RdsEvidence {
+    RdsEvidence {
+        connections_observed: false,
+        lookback_days: 30,
+        connections: 0,
+        cpu_observed: true,
+        cpu_max_pct: 50,
+        memory_observed: true,
+        memory_used_pct: 80,
+        quantity,
+        age_days,
+    }
+}
+
+fn unobserved_low_cpu_ev(quantity: i128, age_days: i128) -> RdsEvidence {
+    RdsEvidence {
+        connections_observed: true,
+        lookback_days: 30,
+        connections: 0,
+        cpu_observed: false,
+        cpu_max_pct: 0,
+        memory_observed: false,
+        memory_used_pct: 0,
+        quantity,
+        age_days,
+    }
+}
+
+fn zero_connection_input(subject: &str, quantity: i128) -> RdsInput {
+    RdsInput {
+        binding: rds_binding(
+            CheckId::ZeroConnectionInstance,
+            "AWS::RDS::DBInstance",
+            subject,
+            "cur://rds",
+            23,
+            17,
+        ),
+        check: CheckId::ZeroConnectionInstance,
+        evidence: zero_connection_ev(0, quantity, 45),
+    }
+}
+
+fn low_cpu_input(subject: &str, quantity: i128) -> RdsInput {
+    RdsInput {
+        binding: rds_binding(
+            CheckId::LowCpuMemoryHeadroom,
+            "AWS::RDS::DBInstance",
+            subject,
+            "cur://rds",
+            24,
+            18,
+        ),
+        check: CheckId::LowCpuMemoryHeadroom,
+        evidence: low_cpu_ev(5, 40, quantity, 45),
+    }
+}
+
+fn request(inputs: Vec<RdsInput>, rates: RdsRates) -> RdsRequest {
+    RdsRequest {
+        inputs,
+        rates,
+        policy: RdsPolicy::default_policy(),
+    }
+}
+
+fn test_price_index(region: &str, price: &str, family: &str, instance_type: &str) -> crate::prices::p02::PriceIndex {
+    let bytes = format!(
+        r#"{{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"{family}","attributes":{{"instanceType":"{instance_type}","regionCode":"{region}"}}}}},"terms":{{"OnDemand":{{"SKU-RDS":{{"SKU-RDS.term":{{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{{}},"priceDimensions":{{"SKU-RDS.term.hourly":{{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"USD":"{price}"}}}}}}}}}}}}}}}}"#
+    );
+    crate::prices::p02::ingest_offer_file(
+        inventory_fleet_core::Partition::Aws,
+        inventory_core::inventory::Region::parse(region).expect("test region"),
+        bytes.as_bytes(),
+    )
+    .expect("test offer file")
+}
+
+#[test]
+fn production_rate_requires_a_current_exact_regional_instance_offer_and_binds_authority() {
+    let resource = rds_resource("AWS::RDS::DBInstance", "db-1").expect("resource");
+    let dimensions = [("instanceType", "db.m6g.large"), ("regionCode", "us-east-1")];
+    let index = test_price_index("us-east-1", "0.096", "Database Instance", "db.m6g.large");
+    let at = crate::prices::p02::PriceInstant::parse("2026-03-01T00:00:00Z").expect("instant");
+    let rates = RdsRates::from_price_index(
+        &index, &resource, "SKU-RDS", &dimensions, "SKU-RDS.term.hourly", at,
+    ).expect("resolved exact regional SKU");
+    assert_eq!(rates.rate_per_unit, Some(7_008_000));
+    let authority = rates.authority().expect("bound price provenance");
+    assert_eq!(authority.resource(), &resource);
+    assert_eq!(authority.sku(), "SKU-RDS");
+    assert_eq!(authority.dimensions(), &[("instanceType".to_owned(), "db.m6g.large".to_owned()), ("regionCode".to_owned(), "us-east-1".to_owned())]);
+    assert_eq!(authority.currency(), *b"USD");
+    assert_eq!(authority.unit(), crate::prices::p01::Unit::Hours);
+    assert_eq!(authority.monthly_usd_micros(), 7_008_000);
+    assert_eq!(authority.index_date(), crate::prices::p01::PriceDate::new(2026, 3, 1).expect("date"));
+    assert!(authority.rate_date() <= authority.index_date());
+    assert!(authority.index_date() <= authority.assessment_date());
+    assert_eq!(authority.assessment_date(), at.date());
+    assert_eq!(authority.region(), "us-east-1");
+    assert_eq!(authority.rate_date(), crate::prices::p01::PriceDate::new(2026, 1, 1).expect("date"));
+    assert!(authority.index_sha256().iter().any(|byte| *byte != 0));
+    assert!(rates.applies_to(&resource));
+    let other = rds_resource("AWS::RDS::DBInstance", "db-2").expect("other resource");
+    assert!(!rates.applies_to(&other));
+}
+
+#[test]
+fn production_rate_rejects_missing_or_wrong_pricing_scope_and_recovers() {
+    let resource = rds_resource("AWS::RDS::DBInstance", "db-1").expect("resource");
+    let region_dimensions = [("instanceType", "db.m6g.large"), ("regionCode", "us-east-1")];
+    let at = crate::prices::p02::PriceInstant::parse("2026-03-01T00:00:00Z").expect("instant");
+    let index = test_price_index("us-east-1", "0.096", "Database Instance", "db.m6g.large");
+    let wrong_region = test_price_index("us-west-2", "0.096", "Database Instance", "db.m6g.large");
+    assert_eq!(RdsRates::from_price_index(&wrong_region, &resource, "SKU-RDS", &[("instanceType", "db.m6g.large"), ("regionCode", "us-west-2")], "SKU-RDS.term.hourly", at), Err(RdsPriceError::RegionMismatch));
+    assert_eq!(RdsRates::from_price_index(&index, &resource, "SKU-RDS", &[("regionCode", "us-east-1")], "SKU-RDS.term.hourly", at), Err(RdsPriceError::MissingInstanceType));
+    assert_eq!(RdsRates::from_price_index(&index, &resource, "SKU-RDS", &[("instanceType", ""), ("regionCode", "us-east-1")], "SKU-RDS.term.hourly", at), Err(RdsPriceError::MissingInstanceType));
+    assert_eq!(RdsRates::from_price_index(&index, &resource, "SKU-RDS", &region_dimensions, "unknown", at), Err(RdsPriceError::UnresolvedOffer));
+    assert_eq!(RdsRates::from_price_index(&index, &resource, "SKU-RDS", &[("instanceType", "db.m6g.large"), ("instanceType", "db.m6g.large"), ("regionCode", "us-east-1")], "SKU-RDS.term.hourly", at), Err(RdsPriceError::UnresolvedOffer));
+    let wrong_family = test_price_index("us-east-1", "0.096", "Database Storage", "db.m6g.large");
+    assert_eq!(RdsRates::from_price_index(&wrong_family, &resource, "SKU-RDS", &region_dimensions, "SKU-RDS.term.hourly", at), Err(RdsPriceError::WrongProductFamily));
+    let future = crate::prices::p02::PriceInstant::parse("2026-02-28T23:59:59Z").expect("instant");
+    assert_eq!(RdsRates::from_price_index(&index, &resource, "SKU-RDS", &region_dimensions, "SKU-RDS.term.hourly", future), Err(RdsPriceError::PriceIndexFromFuture));
+    let recovered = RdsRates::from_price_index(&index, &resource, "SKU-RDS", &region_dimensions, "SKU-RDS.term.hourly", at).expect("valid evidence recovers");
+    assert_eq!(recovered.rate_per_unit, Some(7_008_000));
+}
+
+fn assess_against(request: &RdsRequest, authoritative: &[RdsInput]) -> RdsAssessment {
+    let findings = authoritative
+        .iter()
+        .map(|input| consumer::rds_finding_for_input(input).expect("valid authoritative finding"))
+        .collect::<Vec<_>>();
+    let keys = authoritative
+        .iter()
+        .map(|input| input.binding.resource.clone())
+        .collect::<Vec<_>>();
+    let finding_refs = findings.iter().collect::<Vec<_>>();
+    let view = consumer::view_for(&finding_refs, &keys).expect("valid authoritative view");
+    assess_rds(&view, request)
+}
+
+fn assess_authoritative(request: &RdsRequest) -> RdsAssessment {
+    assess_against(request, &request.inputs)
+}
+
+#[test]
+fn production_pricing_rejects_wrong_resource_kind() {
+    let resource = rds_resource("AWS::RDS::DBCluster", "cluster-1").expect("resource");
+    let index = test_price_index("us-east-1", "0.096", "Database Instance", "db.m6g.large");
+    let at = crate::prices::p02::PriceInstant::parse("2026-03-01T00:00:00Z").expect("instant");
+    assert_eq!(
+        RdsRates::from_price_index(
+            &index,
+            &resource,
+            "SKU-RDS",
+            &[("instanceType", "db.m6g.large"), ("regionCode", "us-east-1")],
+            "SKU-RDS.term.hourly",
+            at,
+        ),
+        Err(RdsPriceError::WrongResourceKind),
+    );
+}
+
+#[test]
+fn production_price_authority_drives_each_finding_and_rejects_scope_transfer() {
+    let subject = "db-1";
+    let zero = zero_connection_input(subject, 10);
+    let low = low_cpu_input(subject, 24);
+    let authoritative = [zero.clone(), low.clone()];
+    let resource = zero.binding.resource.clone();
+    let index = test_price_index("us-east-1", "0.096", "Database Instance", "db.m6g.large");
+    let at = crate::prices::p02::PriceInstant::parse("2026-03-01T00:00:00Z").expect("instant");
+    let rates = RdsRates::from_price_index(
+        &index,
+        &resource,
+        "SKU-RDS",
+        &[("instanceType", "db.m6g.large"), ("regionCode", "us-east-1")],
+        "SKU-RDS.term.hourly",
+        at,
+    ).expect("bound current offer");
+    let assessment = assess_against(&request(vec![zero, low], rates.clone()), &authoritative);
+    assert_eq!(assessment.items()[0].check, CheckId::ZeroConnectionInstance);
+    assert_eq!(assessment.items()[0].classification, Classification::Priced { monthly_savings: 70_080_000 });
+    assert_eq!(assessment.items()[1].check, CheckId::LowCpuMemoryHeadroom);
+    assert_eq!(assessment.items()[1].classification, Classification::Priced { monthly_savings: 168_192_000 });
+    assert_eq!(assessment.priced_total_monthly_savings(), 238_272_000);
+
+    let other_resource = rds_resource("AWS::RDS::DBInstance", "db-2").expect("other resource");
+    let transferred = RdsRates::from_price_index(
+        &index,
+        &other_resource,
+        "SKU-RDS",
+        &[("instanceType", "db.m6g.large"), ("regionCode", "us-east-1")],
+        "SKU-RDS.term.hourly",
+        at,
+    ).expect("offer is valid, but bound to other db");
+    let rejected = assess_against(&request(vec![authoritative[0].clone()], transferred), &authoritative[..1]);
+    assert_eq!(rejected.items()[0].classification, Classification::NotAssessed(NotAssessedReason::InvalidBinding));
+    assert_eq!(rejected.priced_total_monthly_savings(), 0);
+}
+
+#[test]
+fn positive_volume_and_cluster_isolate_their_ids() {
+    let policy = RdsPolicy::default_policy();
+    let rates = RdsRates::resolved(1);
+    let vol = zero_connection_ev(0, 10, 45);
+    assert_eq!(
+        classify(CheckId::ZeroConnectionInstance, vol, policy, rates),
+        Classification::Priced {
+            monthly_savings: 10
+        }
+    );
+    assert_eq!(
+        classify(CheckId::LowCpuMemoryHeadroom, vol, policy, rates),
+        Classification::NotEligible
+    );
+    let cl = low_cpu_ev(5, 40, 24, 45);
+    assert_eq!(
+        classify(CheckId::LowCpuMemoryHeadroom, cl, policy, rates),
+        Classification::Priced {
+            monthly_savings: 24
+        }
+    );
+    assert_eq!(
+        classify(CheckId::ZeroConnectionInstance, cl, policy, rates),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        CheckId::ZeroConnectionInstance.as_str(),
+        "wrds01.zero_connection_instance"
+    );
+    assert_eq!(
+        CheckId::LowCpuMemoryHeadroom.as_str(),
+        "wrds01.low_cpu_memory_headroom"
+    );
+    assert_eq!(
+        CheckId::ZeroConnectionInstance.source_unit(),
+        ("rds:DescribeDBInstances+CloudWatch", "db instance-month")
+    );
+    assert_eq!(
+        CheckId::LowCpuMemoryHeadroom.source_unit(),
+        ("rds:DescribeDBInstances+CloudWatch", "db instance-month")
+    );
+}
+
+#[test]
+fn threshold_exact_and_either_side() {
+    let policy = RdsPolicy::default_policy();
+    let rates = RdsRates::resolved(1);
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 10, 45),
+            policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 10
+        }
+    );
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 9, 45),
+            policy,
+            rates
+        ),
+        Classification::BelowThreshold { monthly_cost: 9 }
+    );
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 11, 45),
+            policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 11
+        }
+    );
+    assert_eq!(
+        classify(
+            CheckId::LowCpuMemoryHeadroom,
+            low_cpu_ev(5, 40, 24, 45),
+            policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 24
+        }
+    );
+    assert_eq!(
+        classify(
+            CheckId::LowCpuMemoryHeadroom,
+            low_cpu_ev(5, 40, 23, 45),
+            policy,
+            rates
+        ),
+        Classification::BelowThreshold { monthly_cost: 23 }
+    );
+    assert_eq!(
+        classify(
+            CheckId::LowCpuMemoryHeadroom,
+            low_cpu_ev(5, 40, 25, 45),
+            policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 25
+        }
+    );
+    assert_eq!(
+        threshold_classification(10, 10),
+        Classification::Priced {
+            monthly_savings: 10
+        }
+    );
+    assert_eq!(
+        threshold_classification(9, 10),
+        Classification::BelowThreshold { monthly_cost: 9 }
+    );
+    assert_eq!(
+        threshold_classification(-1, 10),
+        Classification::BelowThreshold { monthly_cost: -1 }
+    );
+}
+
+#[test]
+fn duplicate_evidence_yields_one_item_per_subject_and_id() {
+    let inputs = vec![
+        zero_connection_input("db-1", 10),
+        zero_connection_input("db-1", 99),
+        low_cpu_input("db-1", 24),
+        low_cpu_input("db-1", 50),
+        zero_connection_input("db-2", 10),
+    ];
+    let authoritative = vec![
+        zero_connection_input("db-1", 10),
+        low_cpu_input("db-1", 24),
+        zero_connection_input("db-2", 10),
+    ];
+    let assessment = assess_against(&request(inputs, RdsRates::resolved(1)), &authoritative);
+    let results = assessment.items();
+    assert_eq!(results.len(), 3);
+    let v1 = results.iter().find(|r| {
+        r.binding.resource.id.as_str() == "db-1" && r.check == CheckId::ZeroConnectionInstance
+    });
+    assert!(matches!(
+        v1.map(|r| r.classification),
+        Some(Classification::Priced {
+            monthly_savings: 10
+        })
+    ));
+    let c1 = results.iter().find(|r| {
+        r.binding.resource.id.as_str() == "db-1" && r.check == CheckId::LowCpuMemoryHeadroom
+    });
+    assert!(matches!(
+        c1.map(|r| r.classification),
+        Some(Classification::Priced {
+            monthly_savings: 24
+        })
+    ));
+}
+
+#[test]
+fn missing_rate_is_not_assessed_with_no_savings() {
+    let rates = RdsRates::unresolved();
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 10, 45),
+            RdsPolicy::default_policy(),
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(
+        classify(
+            CheckId::LowCpuMemoryHeadroom,
+            low_cpu_ev(5, 40, 24, 45),
+            RdsPolicy::default_policy(),
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+}
+
+#[test]
+fn short_observation_window_is_unknown_not_a_negative_signal() {
+    let policy = RdsPolicy::default_policy();
+    let rates = RdsRates::resolved(1);
+    let short = RdsEvidence {
+        lookback_days: 29,
+        ..zero_connection_ev(0, 10, 45)
+    };
+    assert_eq!(
+        classify(CheckId::ZeroConnectionInstance, short, policy, rates),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    let short = RdsEvidence {
+        lookback_days: 29,
+        ..low_cpu_ev(5, 40, 24, 45)
+    };
+    assert_eq!(
+        classify(CheckId::LowCpuMemoryHeadroom, short, policy, rates),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+}
+
+#[test]
+fn missing_observation_is_not_assessed() {
+    for age_days in [29, 45] {
+        assert_eq!(
+            classify(
+                CheckId::LowCpuMemoryHeadroom,
+                unobserved_low_cpu_ev(24, age_days),
+                RdsPolicy::default_policy(),
+                RdsRates::resolved(1)
+            ),
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        );
+        assert_eq!(
+            classify(
+                CheckId::ZeroConnectionInstance,
+                unobserved_zero_connection_ev(10, 45),
+                RdsPolicy::default_policy(),
+                RdsRates::resolved(1)
+            ),
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        );
+    }
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 10, 29),
+            RdsPolicy::default_policy(),
+        RdsRates::unresolved()
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(
+        classify(
+            CheckId::LowCpuMemoryHeadroom,
+            low_cpu_ev(-1, 40, 24, 29),
+            RdsPolicy::default_policy(),
+            RdsRates::resolved(1)
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+    );
+}
+
+#[test]
+fn non_instance_resources_cannot_receive_rds_recommendations() {
+    let mut input = zero_connection_input("db-1", 10);
+    input.binding.resource.kind =
+        inventory_core::inventory::Kind::parse("AWS::RDS::DBCluster").expect("cluster kind");
+    let assessment = assess_authoritative(&request(vec![input], RdsRates::resolved(1)));
+    assert_eq!(assessment.items().len(), 1);
+    assert_eq!(
+        assessment.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    );
+    assert!(assessment.publication().is_empty());
+    assert_eq!(assessment.priced_total_monthly_savings(), 0);
+}
+
+#[test]
+fn active_counterexamples_are_not_eligible() {
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(3, 10, 45),
+            RdsPolicy::default_policy(),
+            RdsRates::resolved(1)
+        ),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        classify(
+            CheckId::LowCpuMemoryHeadroom,
+            low_cpu_ev(3, 40, 24, 45),
+            RdsPolicy::default_policy(),
+            RdsRates::resolved(1)
+        ),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        classify(
+            CheckId::LowCpuMemoryHeadroom,
+            zero_connection_ev(0, 10, 45),
+            RdsPolicy::default_policy(),
+            RdsRates::resolved(1)
+        ),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            low_cpu_ev(5, 40, 24, 45),
+            RdsPolicy::default_policy(),
+            RdsRates::resolved(1)
+        ),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn retention_blocks_guidance_including_adjacent_and_invalid() {
+    let policy = RdsPolicy::default_policy();
+    let rates = RdsRates::resolved(1);
+    // age 29 < retention 30 => blocked; adjacent age 30 => eligible.
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 10, 29),
+            policy,
+            rates
+        ),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 10, 30),
+            policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 10
+        }
+    );
+    assert_eq!(
+        classify(
+            CheckId::LowCpuMemoryHeadroom,
+            low_cpu_ev(5, 40, 24, 29),
+            policy,
+            rates
+        ),
+        Classification::NotEligible
+    );
+    // invalid adjacent values: negative age or negative retention.
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 10, -1),
+            policy,
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidAge)
+    );
+    let bad_policy = RdsPolicy {
+        retention_days: -1,
+        ..policy
+    };
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 10, 30),
+            bad_policy,
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    );
+    let zero_policy = RdsPolicy {
+        retention_days: 0,
+        ..policy
+    };
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 10, 0),
+            zero_policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 10
+        }
+    );
+    let invalid_lookback = RdsPolicy {
+        lookback_days: 0,
+        ..policy
+    };
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 10, 45),
+            invalid_lookback,
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    );
+    assert_eq!(
+        classify(
+            CheckId::LowCpuMemoryHeadroom,
+            low_cpu_ev(5, 40, 24, 45),
+            invalid_lookback,
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    );
+}
+
+#[test]
+fn negative_or_overflowing_quantities_are_invalid() {
+    let policy = RdsPolicy::default_policy();
+    let rates = RdsRates::resolved(1);
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, -1, 45),
+            policy,
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    let negative_rate = RdsRates::resolved(-2);
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 10, 45),
+            policy,
+            negative_rate
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+    );
+    let huge = RdsRates::resolved(i128::MAX);
+    assert_eq!(
+        classify(
+            CheckId::ZeroConnectionInstance,
+            zero_connection_ev(0, 2, 45),
+            policy,
+            huge
+        ),
+        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    );
+}
+
+#[test]
+fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
+    let valid = assess_authoritative(&request(
+        vec![zero_connection_input("db-1", 10), low_cpu_input("db-1", 24)],
+        RdsRates::resolved(1),
+    ));
+    assert_eq!(valid.items().len(), 2);
+    assert_eq!(valid.publication().len(), 2);
+    assert_eq!(valid.priced_total_monthly_savings(), 34);
+    assert!(valid
+        .publication()
+        .iter()
+        .all(|r| matches!(r.classification, Classification::Priced { .. })));
+
+    let rejected = assess_authoritative(&request(
+        vec![zero_connection_input("db-1", 10), low_cpu_input("db-1", 24)],
+        RdsRates::unresolved(),
+    ));
+    assert_eq!(rejected.priced_total_monthly_savings(), 0);
+    assert!(rejected.publication().is_empty());
+    assert!(rejected
+        .items()
+        .iter()
+        .all(|r| r.classification == Classification::NotAssessed(NotAssessedReason::MissingRate)));
+
+    let mixed = assess_authoritative(&request(
+        vec![
+            zero_connection_input("db-1", 10),
+            RdsInput {
+                binding: rds_binding(
+                    CheckId::ZeroConnectionInstance,
+                    "AWS::RDS::DBInstance",
+                    "db-2",
+                    "cur://rds",
+                    23,
+                    17,
+                ),
+                check: CheckId::ZeroConnectionInstance,
+                evidence: zero_connection_ev(3, 10, 45),
+            },
+            low_cpu_input("db-1", 5),
+        ],
+        RdsRates::resolved(1),
+    ));
+    assert_eq!(mixed.publication().len(), 1);
+    assert_eq!(mixed.publication()[0].binding.resource.id.as_str(), "db-1");
+    assert_eq!(mixed.priced_total_monthly_savings(), 10);
+}
