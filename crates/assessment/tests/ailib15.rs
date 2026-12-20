@@ -2,7 +2,8 @@ use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib15,
         projection::{
-            CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
+            CapturedDetail, CapturedInventory, CapturedProjection, CapturedResource,
+            DetailMissingReason, ProjectionError, Subject, SubjectFieldPath,
         },
     },
     q03::{
@@ -33,8 +34,16 @@ const WEST: &str = "us-west-2";
 const KIND: &str = "AWS::ECS::Cluster";
 const ARN_A_ACTIVE: &str = "arn:aws:ecs:us-east-1:111111111111:cluster/alpha";
 const ARN_A_PROVISIONING: &str = "arn:aws:ecs:us-east-1:111111111111:cluster/beta";
-const ARN_B_ACTIVE: &str = "arn:aws:ecs:us-west-2:222222222222:cluster/alpha";
-const ARN_B_UNOBSERVED: &str = "arn:aws:ecs:us-west-2:222222222222:cluster/gamma";
+const ARN_B_ACTIVE: &str = "arn:aws:ecs:us-west-2:222222222222:cluster/gamma";
+const ARN_B_ABSENT: &str = "arn:aws:ecs:us-west-2:222222222222:cluster/epsilon";
+const ARN_B_UNOBSERVED: &str = "arn:aws:ecs:us-west-2:222222222222:cluster/delta";
+
+#[test]
+fn container_subject_binding_matches_production_catalog() {
+    assert_eq!(Subject::Containers.pack_number(), 15);
+    assert_eq!(Subject::Containers.native_kind(), "aws::ecs::cluster");
+    assert_eq!(Subject::Containers.catalog_kind(), KIND);
+}
 
 fn native_schema() -> TestResult<(Arc<KindSchema>, Vec<FieldId>)> {
     let catalog = RuntimeCatalog::from_bytes(include_bytes!("../../../catalog/aws-api.catalog"))?;
@@ -144,6 +153,15 @@ fn fixture() -> FixtureResult<CapturedQuestionFixture> {
             &status_path,
             CapturedDetail::Missing(DetailMissingReason::NotCaptured),
         )?,
+        resource(
+            ACCOUNT_B,
+            WEST,
+            ARN_B_ABSENT,
+            None,
+            kind,
+            &status_path,
+            CapturedDetail::Complete,
+        )?,
     ];
     Ok(CapturedQuestionFixture::two_account(
         Subject::Containers,
@@ -173,16 +191,17 @@ fn expected(question: Question) -> Vec<EvalRow> {
         Question::Identifiers => vec![
             row(vec![text(ACCOUNT_A), text(EAST), text(ARN_A_ACTIVE)]),
             row(vec![text(ACCOUNT_A), text(EAST), text(ARN_A_PROVISIONING)]),
-            row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_ACTIVE)]),
             row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_UNOBSERVED)]),
+            row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_ABSENT)]),
+            row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_ACTIVE)]),
         ],
         Question::CountByAccount => vec![
             row(vec![text(ACCOUNT_A), integer(2)]),
-            row(vec![text(ACCOUNT_B), integer(2)]),
+            row(vec![text(ACCOUNT_B), integer(3)]),
         ],
         Question::CountByRegion => vec![
             row(vec![text(EAST), integer(2)]),
-            row(vec![text(WEST), integer(2)]),
+            row(vec![text(WEST), integer(3)]),
         ],
         Question::ByState => vec![
             row(vec![
@@ -197,6 +216,7 @@ fn expected(question: Question) -> Vec<EvalRow> {
                 text("PROVISIONING"),
                 integer(1),
             ]),
+            row(vec![text(ACCOUNT_B), text(WEST), Scalar::Null, integer(1)]),
             row(vec![
                 text(ACCOUNT_B),
                 text(WEST),
@@ -214,14 +234,14 @@ fn expected(question: Question) -> Vec<EvalRow> {
             row(vec![
                 text(ACCOUNT_B),
                 text(WEST),
-                text(ARN_B_ACTIVE),
-                text("decode_failed"),
+                text(ARN_B_UNOBSERVED),
+                text("not_captured"),
             ]),
             row(vec![
                 text(ACCOUNT_B),
                 text(WEST),
-                text(ARN_B_UNOBSERVED),
-                text("not_captured"),
+                text(ARN_B_ACTIVE),
+                text("decode_failed"),
             ]),
         ],
     }
@@ -398,7 +418,12 @@ fn assert_registration(pack: &InventoryPack<'_>) -> TestResult {
     assert!(
         example
             .description
-            .contains("unavailable status values are excluded")
+            .contains("complete detail with absent Status forms a NULL group")
+    );
+    assert!(
+        example
+            .description
+            .contains("absent Status with incomplete detail is unobserved and excluded")
     );
     Ok(())
 }
@@ -430,6 +455,15 @@ fn assert_projection(tables: &SnapshotTables) -> TestResult {
             .any(|row| row.get(3) == Some(&text(ARN_B_UNOBSERVED))
                 && row.get(4) == Some(&Scalar::Null)
                 && row.get(5) == Some(&Scalar::Boolean(false)))
+    );
+    assert!(
+        inventory
+            .rows()
+            .iter()
+            .any(|row| row.get(3) == Some(&text(ARN_B_ABSENT))
+                && row.get(4) == Some(&Scalar::Null)
+                && row.get(5) == Some(&Scalar::Boolean(true))
+                && row.get(6) == Some(&Scalar::Boolean(true)))
     );
     Ok(())
 }
@@ -468,7 +502,12 @@ async fn assert_all_answers(
             assert!(
                 documentation
                     .eligibility
-                    .contains("unavailable status values are excluded")
+                    .contains("complete detail with absent Status forms a NULL group")
+            );
+            assert!(
+                documentation
+                    .eligibility
+                    .contains("absent Status with incomplete detail is unobserved and excluded")
             );
         }
         let rows = expected(question);
@@ -575,7 +614,7 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         )
         .await?,
         Question::CountByAccount,
-        vec![row(vec![text(ACCOUNT_B), integer(2)])],
+        vec![row(vec![text(ACCOUNT_B), integer(3)])],
     )?;
     assert_rows(
         run_consumer(
@@ -589,15 +628,81 @@ async fn missing_container_coverage_is_unknown_without_zero_or_cross_account_res
         .await?,
         Question::Identifiers,
         vec![
-            row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_ACTIVE)]),
             row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_UNOBSERVED)]),
+            row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_ABSENT)]),
+            row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_ACTIVE)]),
         ],
     )?;
+    let single_scope = fixture
+        .without_coverage_at(ACCOUNT_B, WEST)?
+        .project(Subject::Containers)?
+        .into_parts();
+    for question in Question::ALL {
+        assert!(matches!(
+            run_consumer(
+                &consumer,
+                question,
+                &single_scope.0,
+                &single_scope.1,
+                None,
+                None
+            )
+            .await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
+    }
+    assert_rows(
+        run_consumer(
+            &consumer,
+            Question::CountByAccount,
+            &single_scope.0,
+            &single_scope.1,
+            Some(ACCOUNT_A),
+            None,
+        )
+        .await?,
+        Question::CountByAccount,
+        vec![row(vec![text(ACCOUNT_A), integer(2)])],
+    )?;
+
     let recovered = fixture
         .recovered()
         .project(Subject::Containers)?
         .into_parts();
     assert_all_answers(&direct, &consumer, &recovered.0, &recovered.1).await
+}
+
+fn assert_conflicting_container_identity(capture: &CapturedInventory) {
+    assert!(matches!(
+        CapturedProjection::project(capture, Subject::Containers),
+        Err(ProjectionError::ConflictingIdentity)
+    ));
+}
+
+#[test]
+fn conflicting_container_identity_repeat_is_rejected_by_public_projection() -> TestResult {
+    let fixture = fixture()?;
+    let capture = fixture.capture();
+    let original = capture
+        .resources()
+        .first()
+        .ok_or_else(|| std::io::Error::other("ECS fixture has no resource to repeat"))?;
+    let conflicting = CapturedResource::new(
+        original.key().clone(),
+        original.record().clone(),
+        CapturedDetail::Missing(DetailMissingReason::Truncated),
+    );
+    let mut resources = capture.resources().to_vec();
+    resources.push(conflicting);
+    let capture = CapturedInventory::new(
+        capture.contract().clone(),
+        capture.schemas().to_vec(),
+        capture.subject_fields().to_vec(),
+        capture.scopes().to_vec(),
+        resources,
+    )?;
+    assert_conflicting_container_identity(&capture);
+    Ok(())
 }
 
 proptest! {
