@@ -1,0 +1,407 @@
+---- MODULE AssessmentWebs05 ----
+EXTENDS Integers, Sequences, FiniteSets
+
+CONSTANT Scenario
+Scenarios == {"happy", "failure", "recovery", "edge"}
+ASSUME Scenario \in Scenarios
+
+Checks == {"stopped-instance-retention", "unclaimed-kubernetes-disk"}
+MissingInt == -1
+\* Representative published savings amounts (USD micros): the exact priced
+\* results (100 GiB * 5,000 = 500,000) and the mismatched recorded basis
+\* (5,000,000). Threshold edges are checked separately at 30/29 and 14/13 days.
+PublicationAmounts == {500000, 5000000}
+
+Threshold(check) ==
+    IF check = "stopped-instance-retention" THEN 30 ELSE 14
+Lookback(check) ==
+    IF check = "stopped-instance-retention" THEN 90 ELSE 30
+
+Ev(kind, instance, claim, window, observed, depScope, protected, retained,
+   quantity, priced, rate, priceScope) ==
+    [kind |-> kind,
+     instance |-> instance,
+     claim |-> claim,
+     window |-> window,
+     observed |-> observed,
+     depScope |-> depScope,
+     protected |-> protected,
+     retained |-> retained,
+     quantity |-> quantity,
+     priced |-> priced,
+     rate |-> rate,
+     priceScope |-> priceScope,
+     recorded |-> IF quantity = MissingInt \/ rate = MissingInt THEN 0 ELSE quantity * rate]
+
+StoppedEv(observed) ==
+    Ev("ebs-volume", "stopped", "missing", 90, observed, "complete", FALSE, FALSE,
+       100, 100, 5000, "complete")
+UnclaimedEv(observed) ==
+    Ev("ebs-volume", "missing", "released", 30, observed, "complete", FALSE, FALSE,
+       100, 100, 5000, "complete")
+
+SignalOutcome(check, ev) ==
+    IF check = "stopped-instance-retention"
+    THEN IF ev.instance = "missing" THEN "missing-instance-state"
+         ELSE IF ev.instance = "running" THEN "active-counterexample"
+         ELSE "ok"
+    ELSE IF ev.claim = "missing" THEN "missing-claim-state"
+         ELSE IF ev.claim = "bound" THEN "active-counterexample"
+         ELSE "ok"
+
+IntervalOutcome(check, ev) ==
+    IF ev.window = MissingInt THEN "missing-observation-window"
+    ELSE IF ev.observed = MissingInt THEN "missing-observations"
+    ELSE IF ev.window < 0 \/ ev.observed < 0 THEN "invalid-quantity"
+    ELSE IF ev.observed > ev.window THEN "inconsistent-observation"
+    ELSE IF ev.window < Lookback(check) THEN "short-lookback"
+    ELSE "ok"
+
+ScopeOutcome(ev) ==
+    IF ev.depScope = "missing" THEN "missing-dependency-scope"
+    ELSE IF ev.depScope = "incomplete" THEN "incomplete-dependency-scope"
+    ELSE "ok"
+
+RecordedAmountMatches(ev, savings) ==
+    savings > 0 /\ ev.recorded > 0 /\ savings = ev.recorded
+
+PriceOutcome(ev) ==
+    IF ev.quantity = MissingInt THEN "unpriced-missing-quantity"
+    ELSE IF ev.quantity <= 0 THEN "invalid-quantity"
+    ELSE IF ev.priceScope = "incomplete" THEN "unpriced-missing-price-scope"
+    ELSE IF ev.priced = MissingInt THEN "unpriced-missing-quantity"
+    ELSE IF ev.priced < 0 THEN "invalid-quantity"
+    ELSE IF ev.priced /= ev.quantity THEN "unpriced-quantity-mismatch"
+    ELSE IF ev.rate = MissingInt THEN "unpriced-missing-rate"
+    ELSE IF ev.rate <= 0 THEN "invalid-rate"
+    ELSE "priced"
+
+Res(classification, check, reason, component, savings, observed) ==
+    [classification |-> classification,
+     check |-> check,
+     reason |-> reason,
+     component |-> component,
+     savings |-> savings,
+     observed |-> observed]
+
+NoResult == Res("not-assessed", "", "none", "none", 0, MissingInt)
+
+UnknownRes(check, reason, observed) ==
+    Res("not-assessed", check, reason, "none", 0, observed)
+
+PriceRes(check, ev) ==
+    LET po == PriceOutcome(ev)
+    IN IF po = "priced"
+       THEN Res("match", check, "none", "priced", ev.quantity * ev.rate, ev.observed)
+       ELSE IF po \in {"invalid-quantity", "invalid-rate"}
+            THEN UnknownRes(check, po, ev.observed)
+            ELSE Res("match", check, po, "unpriced", 0, ev.observed)
+
+Result(check, ev) ==
+    IF ev.protected
+    THEN Res("no-match", check, "protected", "none", 0, ev.observed)
+    ELSE IF ev.retained
+         THEN Res("no-match", check, "retained", "none", 0, ev.observed)
+         ELSE IF ev.kind /= "ebs-volume"
+              THEN Res("no-match", check, "wrong-kind", "none", 0, ev.observed)
+              ELSE IF SignalOutcome(check, ev) = "active-counterexample"
+                   THEN Res("no-match", check, "active-counterexample", "none", 0, ev.observed)
+                   ELSE IF SignalOutcome(check, ev) /= "ok"
+                        THEN UnknownRes(check, SignalOutcome(check, ev), ev.observed)
+                        ELSE IF IntervalOutcome(check, ev) /= "ok"
+                             THEN UnknownRes(check, IntervalOutcome(check, ev), ev.observed)
+                             ELSE IF ScopeOutcome(ev) /= "ok"
+                                  THEN UnknownRes(check, ScopeOutcome(ev), ev.observed)
+                                  ELSE IF ev.observed < Threshold(check)
+                                       THEN Res("no-match", check, "below-threshold", "none", 0, ev.observed)
+                                       ELSE PriceRes(check, ev)
+
+Publication(r, ev) ==
+    IF r.classification = "match" /\ r.component = "priced"
+       /\ RecordedAmountMatches(ev, r.savings)
+    THEN <<r.savings>>
+    ELSE <<>>
+
+StoppedInput == [check |-> "stopped-instance-retention", ev |-> StoppedEv(30)]
+MispricedInput ==
+    [check |-> "stopped-instance-retention",
+     ev |-> [StoppedEv(30) EXCEPT !.recorded = 5000000]]
+StoppedNearMissInput == [check |-> "stopped-instance-retention", ev |-> StoppedEv(29)]
+RemovedWindowInput ==
+    [check |-> "stopped-instance-retention",
+     ev |-> Ev("ebs-volume", "stopped", "missing", MissingInt, 30, "complete",
+               FALSE, FALSE, 100, 100, 5000, "complete")]
+UnclaimedInput == [check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(14)]
+UnclaimedNearMissInput ==
+    [check |-> "unclaimed-kubernetes-disk", ev |-> UnclaimedEv(13)]
+UnpricedInput ==
+    [check |-> "stopped-instance-retention",
+     ev |-> Ev("ebs-volume", "stopped", "missing", 90, 40, "complete",
+               FALSE, FALSE, MissingInt, MissingInt, MissingInt, "incomplete")]
+RunningInput ==
+    [check |-> "stopped-instance-retention",
+     ev |-> Ev("ebs-volume", "running", "missing", 90, 40, "complete",
+               FALSE, FALSE, 100, 100, 5000, "complete")]
+SnapshotInput ==
+    [check |-> "stopped-instance-retention",
+     ev |-> Ev("snapshot", "stopped", "missing", 90, 40, "complete",
+               FALSE, FALSE, 100, 100, 5000, "complete")]
+ProtectedInput ==
+    [check |-> "stopped-instance-retention",
+     ev |-> Ev("ebs-volume", "stopped", "missing", 90, 40, "complete",
+               TRUE, FALSE, 100, 100, 5000, "complete")]
+RetainedInput ==
+    [check |-> "unclaimed-kubernetes-disk",
+     ev |-> Ev("ebs-volume", "missing", "released", 30, 20, "complete",
+               FALSE, TRUE, 100, 100, 5000, "complete")]
+
+AllInputs ==
+    {StoppedInput, StoppedNearMissInput, RemovedWindowInput, UnclaimedInput,
+     UnpricedInput, RunningInput, SnapshotInput, ProtectedInput, RetainedInput,
+     UnclaimedNearMissInput, MispricedInput}
+
+InputResult(input) == Result(input.check, input.ev)
+
+Calls ==
+    CASE Scenario = "happy" -> <<StoppedInput, StoppedInput>>
+      [] Scenario = "failure" -> <<StoppedInput, RemovedWindowInput>>
+      [] Scenario = "recovery" ->
+           <<StoppedInput, MispricedInput, StoppedInput>>
+      [] Scenario = "edge" -> <<StoppedInput>>
+CallLimit == Len(Calls)
+ResultDomain ==
+    {NoResult} \cup {Result(c, i.ev) : c \in Checks, i \in AllInputs}
+
+VARIABLES phase, call, public_result, consumer_result, history, publication, publication_history, current_input
+vars == <<phase, call, public_result, consumer_result, history, publication, publication_history, current_input>>
+
+Init ==
+    /\ Scenario \in Scenarios
+    /\ phase = "ready"
+    /\ call = 1
+    /\ public_result = NoResult
+    /\ consumer_result = NoResult
+    /\ history = <<>>
+    /\ publication = <<>>
+    /\ publication_history = <<>>
+    /\ current_input = NoResult
+
+Evaluate ==
+    /\ phase = "ready"
+    /\ call \in 1..CallLimit
+    /\ LET result == InputResult(Calls[call])
+       IN /\ public_result' = result
+          /\ consumer_result' = result
+          /\ history' = Append(history, result)
+          /\ publication' = Publication(result, Calls[call].ev)
+          /\ publication_history' = Append(publication_history, publication')
+          /\ current_input' = Calls[call]
+    /\ IF call < CallLimit
+       THEN /\ phase' = "ready"
+            /\ call' = call + 1
+       ELSE /\ phase' = "done"
+            /\ call' = call
+
+Terminal ==
+    /\ phase = "done"
+    /\ UNCHANGED vars
+
+Next == Evaluate \/ Terminal
+Spec == Init /\ [][Next]_vars
+
+TypeOK ==
+    /\ Scenario \in Scenarios
+    /\ phase \in {"ready", "done"}
+    /\ call \in 1..CallLimit
+    /\ Len(Calls) = CallLimit
+    /\ public_result \in ResultDomain
+    /\ consumer_result \in ResultDomain
+    /\ history \in Seq(ResultDomain)
+    /\ Len(history) <= CallLimit
+    /\ publication_history \in Seq({<<>>} \cup {<<n>> : n \in PublicationAmounts})
+    /\ Len(publication_history) <= CallLimit
+    /\ publication \in {<<>>} \cup {<<n>> : n \in PublicationAmounts}
+    /\ current_input \in {NoResult} \cup AllInputs
+
+EvidenceTypes ==
+    /\ \A input \in AllInputs :
+         /\ input.check \in Checks
+         /\ input.ev.kind \in {"ebs-volume", "snapshot"}
+         /\ input.ev.instance \in {"running", "stopped", "missing"}
+         /\ input.ev.claim \in {"bound", "released", "unbound", "missing"}
+         /\ input.ev.window \in {-1, 30, 90}
+         /\ input.ev.observed \in {-1, 13, 14, 20, 29, 30, 40}
+         /\ input.ev.depScope \in {"missing", "incomplete", "complete"}
+         /\ input.ev.quantity \in {-1, 100}
+         /\ input.ev.priced \in {-1, 100}
+         /\ input.ev.rate \in {-1, 5000}
+         /\ input.ev.recorded \in {0, 500000, 5000000}
+
+EligibilityIsolatesCheck ==
+    /\ \A i \in AllInputs :
+         i.ev.kind /= "ebs-volume" =>
+             ((Result(i.check, i.ev)).classification = "no-match"
+              /\ (Result(i.check, i.ev)).reason = "wrong-kind")
+    /\ (Result("stopped-instance-retention", UnclaimedInput.ev)).classification = "not-assessed"
+    /\ (Result("stopped-instance-retention", UnclaimedInput.ev)).reason = "missing-instance-state"
+    /\ (Result("unclaimed-kubernetes-disk", StoppedInput.ev)).classification = "not-assessed"
+    /\ (Result("unclaimed-kubernetes-disk", StoppedInput.ev)).reason = "missing-claim-state"
+    /\ (Result("stopped-instance-retention", SnapshotInput.ev)).reason = "wrong-kind"
+    /\ (Result("stopped-instance-retention", RunningInput.ev)).classification = "no-match"
+    /\ (Result("stopped-instance-retention", RunningInput.ev)).reason = "active-counterexample"
+
+HygieneFlagsSuppressMatch ==
+    /\ \A i \in AllInputs :
+         (i.ev.protected \/ i.ev.retained) =>
+             (Result(i.check, i.ev)).classification = "no-match"
+    /\ (InputResult(ProtectedInput)).reason = "protected"
+    /\ (InputResult(RetainedInput)).reason = "retained"
+
+ThresholdEitherSide ==
+    /\ \A i \in AllInputs :
+         (Result(i.check, i.ev)).classification = "match" =>
+             i.ev.observed >= Threshold(i.check)
+    /\ (InputResult(StoppedInput)).classification = "match"
+    /\ (InputResult(StoppedInput)).observed = Threshold(StoppedInput.check)
+    /\ (InputResult(StoppedNearMissInput)).classification = "no-match"
+    /\ (InputResult(StoppedNearMissInput)).reason = "below-threshold"
+    /\ (InputResult(UnclaimedInput)).classification = "match"
+    /\ (InputResult(UnclaimedInput)).observed = Threshold(UnclaimedInput.check)
+    /\ (InputResult(UnclaimedNearMissInput)).classification = "no-match"
+    /\ (InputResult(UnclaimedNearMissInput)).reason = "below-threshold"
+
+NotAssessedHasNoSavings ==
+    /\ \A i \in AllInputs :
+         (Result(i.check, i.ev)).classification = "not-assessed" =>
+             (Result(i.check, i.ev)).savings = 0
+    /\ \A i \in AllInputs :
+         (Result(i.check, i.ev)).component = "unpriced" =>
+             (Result(i.check, i.ev)).savings = 0
+    /\ (InputResult(RemovedWindowInput)).classification = "not-assessed"
+    /\ (InputResult(RemovedWindowInput)).reason = "missing-observation-window"
+    /\ (InputResult(UnpricedInput)).classification = "match"
+    /\ (InputResult(UnpricedInput)).component = "unpriced"
+    /\ (InputResult(UnpricedInput)).reason = "unpriced-missing-quantity"
+    /\ Publication(InputResult(UnpricedInput), UnpricedInput.ev) = <<>>
+    /\ Publication(InputResult(RemovedWindowInput), RemovedWindowInput.ev) = <<>>
+
+PricedSavingsEqualsProduct ==
+    /\ \A i \in AllInputs :
+         (Result(i.check, i.ev)).component = "priced" =>
+             (Result(i.check, i.ev)).savings = i.ev.quantity * i.ev.rate
+    /\ (InputResult(StoppedInput)).savings = 500000
+    /\ (InputResult(UnclaimedInput)).savings = 500000
+
+ProvenanceMismatchRejected ==
+    /\ ~RecordedAmountMatches(MispricedInput.ev, InputResult(MispricedInput).savings)
+    /\ Publication(InputResult(MispricedInput), MispricedInput.ev) = <<>>
+    /\ Publication(InputResult(StoppedInput), StoppedInput.ev) = <<500000>>
+    /\ (current_input = MispricedInput => publication = <<>>)
+    /\ (current_input = StoppedInput => publication = <<500000>>)
+
+PublicationHistoryMatchesCalls ==
+    /\ Len(publication_history) = Len(history)
+    /\ \A i \in 1..Len(publication_history) :
+         publication_history[i] = Publication(InputResult(Calls[i]), Calls[i].ev)
+    /\ (Len(publication_history) = 0 => publication = <<>>)
+    /\ (Len(publication_history) > 0 => publication = publication_history[Len(publication_history)])
+
+HistoryMatchesCalls ==
+    /\ (phase = "ready" => Len(history) = call - 1)
+    /\ (phase = "done" => Len(history) = call)
+    /\ \A i \in 1..Len(history) : history[i] = InputResult(Calls[i])
+    /\ (Len(history) = 0 => public_result = NoResult)
+    /\ (Len(history) > 0 => public_result = history[Len(history)])
+    \* Each priced history entry carries its own check ID: a priced result for
+    \* one ID can never be re-attributed to the other.
+    /\ \A i \in 1..Len(history) :
+         (history[i].classification = "match" /\ history[i].component = "priced")
+             => history[i].check = InputResult(Calls[i]).check
+
+ConsumerBoundaryMatchesPublic ==
+    /\ consumer_result = public_result
+    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+
+NoUnverifiedPublication ==
+    /\ (current_input = NoResult => publication = <<>>)
+    /\ (current_input \in AllInputs
+        => publication = Publication(public_result, current_input.ev))
+    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+
+HappyWitness ==
+    /\ Scenario = "happy"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = InputResult(StoppedInput)
+    /\ history[2] = InputResult(StoppedInput)
+    /\ history[1] = history[2]
+    /\ history[1].classification = "match"
+    /\ history[1].component = "priced"
+    /\ history[1].savings = 500000
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication = <<500000>>
+
+FailureWitness ==
+    /\ Scenario = "failure"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = InputResult(StoppedInput)
+    /\ history[1].classification = "match"
+    /\ history[1].savings = 500000
+    /\ history[2] = InputResult(RemovedWindowInput)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication = <<>>
+
+EdgeWitness ==
+    /\ Scenario = "edge"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = InputResult(StoppedInput)
+    /\ history[1].classification = "match"
+    /\ history[1].observed = Threshold(StoppedInput.check)
+    /\ history[1].savings = 500000
+    /\ public_result = history[1]
+    /\ consumer_result = history[1]
+    /\ publication = <<500000>>
+
+RecoveryWitness ==
+    /\ Scenario = "recovery"
+    /\ ProvenanceMismatchRejected
+    /\ Len(publication_history) = 3
+    /\ publication_history[1] = <<500000>>
+    /\ publication_history[2] = <<>>
+    /\ publication_history[3] = <<500000>>
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = InputResult(StoppedInput)
+    /\ history[1].classification = "match"
+    /\ history[1].component = "priced"
+    /\ history[1].savings = 500000
+    /\ history[2] = InputResult(MispricedInput)
+    /\ history[2].classification = "match"
+    /\ history[2].component = "priced"
+    /\ history[2].savings = 500000
+    /\ Publication(history[2], MispricedInput.ev) = <<>>
+    /\ history[3] = InputResult(StoppedInput)
+    /\ history[3].classification = "match"
+    /\ history[3].component = "priced"
+    /\ history[3].savings = 500000
+    \* The mismatch is rejected (no publication); a later exact recorded
+    \* amount recovers using fresh current input, not the rejected amount.
+    /\ public_result = history[3]
+    /\ consumer_result = history[3]
+    /\ publication = <<500000>>
+
+NotReachedHappy == ~HappyWitness
+NotReachedFailure == ~FailureWitness
+NotReachedRecovery == ~RecoveryWitness
+NotReachedEdge == ~EdgeWitness
+====

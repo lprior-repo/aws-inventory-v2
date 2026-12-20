@@ -1,0 +1,559 @@
+//! Consumer-level coverage for the two webs05 EBS policies. Observations go
+//! through the public pure assessment adapter, then the existing finding view,
+//! current recommendation and CSV encoder. Expected amounts are calculated
+//! independently from the fixture quantity and rate, never from a success
+//! output constructed by the classifier.
+
+use std::error::Error;
+
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode,
+};
+use inventory_assessment::evidence::view::{
+    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
+    SectionStatus, ViewBuilder,
+};
+use inventory_assessment::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER};
+use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_assessment::waste::webs05::savings::{
+    Assessment, AssessmentError, Observation, ProjectionError, assess_observations,
+};
+use inventory_assessment::waste::webs05::savings;
+use inventory_assessment::waste::webs05::{
+    CheckId, ClaimState, Component, Evidence, Exclusion, InstanceState, Outcome, ResourceKind,
+    Unpriced, Unknown,
+};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+const STOPPED: CheckId = CheckId::StoppedInstanceRetention;
+const UNCLAIMED: CheckId = CheckId::UnclaimedKubernetesDisk;
+const RULE_VERSION: &[u8] = b"1";
+const PERIOD: u64 = 90;
+const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
+const PROVISIONED_GIB: i128 = 40;
+const RATE_MICROS: i128 = 8_000;
+const EXPECTED_MICROS: i128 = PROVISIONED_GIB * RATE_MICROS;
+const EXPECTED_AMOUNT: &str = "0.320000";
+const EXPECTED_ROW: &str = "123456789012,0.320000,USD,monthly,known\r\n";
+const SOURCE: &[u8] = b"cur://webs05-consumer";
+
+#[derive(Clone, Copy)]
+struct Case {
+    check: CheckId,
+    subject: &'static [u8],
+    threshold: i128,
+    window: i128,
+    valid: Evidence,
+    active: Evidence,
+}
+
+fn evidence(
+    instance_state: Option<InstanceState>,
+    claim_state: Option<ClaimState>,
+    observed_days: i128,
+    window_days: i128,
+) -> Evidence {
+    Evidence {
+        resource_kind: ResourceKind::EbsVolume,
+        instance_state,
+        claim_state,
+        observation_window_days: Some(window_days),
+        observed_days: Some(observed_days),
+        dependency_scope_complete: Some(true),
+        protected: false,
+        retained: false,
+        provisioned_gib: Some(PROVISIONED_GIB),
+        priced_gib: Some(PROVISIONED_GIB),
+        rate_micros_per_gib_month: Some(RATE_MICROS),
+        price_scope_complete: true,
+    }
+}
+
+fn cases() -> [Case; 2] {
+    let stopped = evidence(Some(InstanceState::Stopped), None, 30, 90);
+    let mut stopped_active = stopped;
+    stopped_active.instance_state = Some(InstanceState::Running);
+    let unclaimed = evidence(None, Some(ClaimState::Released), 14, 30);
+    let mut unclaimed_active = unclaimed;
+    unclaimed_active.claim_state = Some(ClaimState::Bound);
+    [
+        Case {
+            check: STOPPED,
+            subject: b"vol-0web05stopped",
+            threshold: 30,
+            window: 90,
+            valid: stopped,
+            active: stopped_active,
+        },
+        Case {
+            check: UNCLAIMED,
+            subject: b"vol-0web05unclaimed",
+            threshold: 14,
+            window: 30,
+            valid: unclaimed,
+            active: unclaimed_active,
+        },
+    ]
+}
+
+fn sibling(check: CheckId) -> CheckId {
+    match check {
+        STOPPED => UNCLAIMED,
+        UNCLAIMED => STOPPED,
+    }
+}
+
+fn observation(case: &Case, check: CheckId, evidence: Evidence) -> Observation<'static> {
+    Observation {
+        subject_key: case.subject,
+        check,
+        evidence,
+    }
+}
+
+fn one(case: &Case, evidence: Evidence) -> Result<Assessment<'static>, AssessmentError> {
+    let assessments = assess_observations(&[observation(case, case.check, evidence)])?;
+    assert_eq!(assessments.len(), 1);
+    Ok(assessments[0])
+}
+
+fn volume_key(subject: &[u8]) -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::EC2::Volume")?,
+        id: ResourceId::parse(std::str::from_utf8(subject)?)?,
+    })
+}
+
+fn finding_for(
+    assessment: &Assessment<'_>,
+    usd_micros: u64,
+) -> Result<Finding, Box<dyn Error>> {
+    finding_with_reference(assessment, usd_micros, [5; 32])
+}
+
+fn finding_with_reference(
+    assessment: &Assessment<'_>,
+    usd_micros: u64,
+    reference: [u8; 32],
+) -> Result<Finding, Box<dyn Error>> {
+    let mut scope = Vec::new();
+    scope.try_reserve_exact(16)?;
+    scope.extend_from_slice(b"aws/123456789012");
+    let envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        OBSERVED_AT_MS,
+        1000,
+        AmountBasis::Gross { usd_micros },
+    )?;
+    Ok(Finding::new(
+        assessment.rule_id().as_bytes(),
+        RULE_VERSION,
+        assessment.subject_key,
+        SOURCE,
+        EvidenceReference::from_bytes(reference),
+        PERIOD,
+        envelope,
+    )?)
+}
+
+fn view_for<'a>(
+    assessment: &Assessment<'_>,
+    finding: &'a Finding,
+    key: &'a ResourceKey,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    view_for_findings(assessment, &[finding], key)
+}
+
+fn view_for_findings<'a>(
+    assessment: &Assessment<'_>,
+    findings: &[&'a Finding],
+    key: &'a ResourceKey,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let coverage = [ResourceCoverageEvidence::new(
+        key,
+        Eligibility::Eligible,
+        true,
+        SOURCE,
+    )];
+    let status = match assessment.outcome {
+        Outcome::NotAssessed(_) => SectionStatus::Partial,
+        Outcome::Match { .. } | Outcome::NoMatch(_) => SectionStatus::Complete,
+    };
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "webs05-consumer",
+        status,
+        findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &[(key, SOURCE)],
+        scope_explanations: &[],
+        observed_at_ms: OBSERVED_AT_MS,
+    })?;
+    Ok(builder.finish())
+}
+
+fn safe_report<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+    share_view(view, &policy).map_err(Into::into)
+}
+
+fn project(
+    assessment: &Assessment<'_>,
+    view: &AssessmentView<'_>,
+) -> Result<String, Box<dyn Error>> {
+    project_as_currency(assessment, view, "USD")
+}
+
+fn project_as_currency(
+    assessment: &Assessment<'_>,
+    view: &AssessmentView<'_>,
+    currency: &str,
+) -> Result<String, Box<dyn Error>> {
+    let safe = safe_report(view)?;
+    Ok(savings::project_assessment_csv(
+        assessment,
+        view,
+        &safe,
+        "webs05-consumer",
+        RULE_VERSION,
+        PERIOD,
+        currency,
+        BillingPeriod::Monthly,
+    )?)
+}
+
+fn publish(assessment: &Assessment<'_>) -> Result<String, Box<dyn Error>> {
+    let key = volume_key(assessment.subject_key)?;
+    // The fixture's recorded price is independent of the classifier output.
+    // Even adverse and unpriced cases retain it, proving the outcome gate
+    // cannot republish a stale successful amount.
+    let finding = finding_for(assessment, EXPECTED_MICROS as u64)?;
+    let view = view_for(assessment, &finding, &key)?;
+    project(assessment, &view)
+}
+
+fn assert_priced(assessment: &Assessment<'_>) {
+    assert_eq!(
+        assessment.outcome,
+        Outcome::Match {
+            check: assessment.check,
+            observed_days: assessment.evidence.observed_days.unwrap(),
+            component: Component::Priced {
+                monthly_micros: EXPECTED_MICROS,
+            },
+        }
+    );
+    assert!(assessment.remediation().is_some());
+}
+
+fn assert_header_only(csv: &str) {
+    assert_eq!(csv, SAVINGS_CSV_HEADER);
+    assert!(!csv.contains(EXPECTED_AMOUNT));
+    assert!(!csv.contains(",0,"));
+}
+
+#[test]
+fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent(
+) -> Result<(), Box<dyn Error>> {
+    for case in cases() {
+        let other = sibling(case.check);
+        let assessments = assess_observations(&[
+            observation(&case, case.check, case.valid),
+            observation(&case, case.check, case.valid),
+            observation(&case, other, case.valid),
+        ])?;
+        assert_eq!(assessments.len(), 2, "one item per subject and ID");
+        let own = &assessments[0];
+        let other = &assessments[1];
+        assert_eq!(own.rule_id(), case.check.as_str());
+        assert_eq!(own.evidence, case.valid);
+        assert_priced(own);
+        assert!(matches!(other.outcome, Outcome::NotAssessed(_)));
+        assert_eq!(other.remediation(), None);
+        assert_eq!(
+            publish(own)?,
+            format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
+        );
+        assert_header_only(&publish(other)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn exact_threshold_either_side_and_duplicates_are_stable() -> Result<(), Box<dyn Error>> {
+    for case in cases() {
+        for (days, matches) in [
+            (case.threshold - 1, false),
+            (case.threshold, true),
+            (case.threshold + 1, true),
+        ] {
+            let mut evidence = case.valid;
+            evidence.observed_days = Some(days);
+            let assessments = assess_observations(&[
+                observation(&case, case.check, evidence),
+                observation(&case, case.check, evidence),
+            ])?;
+            assert_eq!(assessments.len(), 1);
+            let assessment = &assessments[0];
+            if matches {
+                assert_priced(assessment);
+                assert_eq!(
+                    publish(assessment)?,
+                    format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
+                );
+            } else {
+                assert_eq!(assessment.outcome, Outcome::NoMatch(Exclusion::BelowThreshold));
+                assert_eq!(assessment.remediation(), None);
+                assert_header_only(&publish(assessment)?);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn adverse_then_recovery_never_republishes_a_stale_amount() -> Result<(), Box<dyn Error>> {
+    for case in cases() {
+        let mut missing_signal = case.valid;
+        match case.check {
+            STOPPED => missing_signal.instance_state = None,
+            UNCLAIMED => missing_signal.claim_state = None,
+        }
+        let missing_signal_unknown = match case.check {
+            STOPPED => Unknown::MissingInstanceState,
+            UNCLAIMED => Unknown::MissingClaimState,
+        };
+        let mut missing_window = case.valid;
+        missing_window.observation_window_days = None;
+        let mut missing_observations = case.valid;
+        missing_observations.observed_days = None;
+        let mut short_window = case.valid;
+        short_window.observation_window_days = Some(case.window - 1);
+        let mut missing_scope = case.valid;
+        missing_scope.dependency_scope_complete = None;
+        let mut incomplete_scope = case.valid;
+        incomplete_scope.dependency_scope_complete = Some(false);
+        let adverse = [
+            (missing_signal, missing_signal_unknown),
+            (missing_window, Unknown::MissingObservationWindow),
+            (missing_observations, Unknown::MissingObservations),
+            (short_window, Unknown::ShortLookback),
+            (missing_scope, Unknown::MissingDependencyScope),
+            (incomplete_scope, Unknown::IncompleteDependencyScope),
+        ];
+        for (evidence, unknown) in adverse {
+            let accepted = one(&case, case.valid)?;
+            assert_eq!(
+                publish(&accepted)?,
+                format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
+            );
+            let rejected = one(&case, evidence)?;
+            assert_eq!(rejected.check, case.check);
+            assert_eq!(rejected.outcome, Outcome::NotAssessed(unknown));
+            assert_eq!(rejected.remediation(), None);
+            assert_header_only(&publish(&rejected)?);
+            let recovered = one(&case, case.valid)?;
+            assert_priced(&recovered);
+            assert_eq!(
+                publish(&recovered)?,
+                format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn active_counterexample_is_rejected_after_a_valid_case() -> Result<(), Box<dyn Error>> {
+    for case in cases() {
+        let accepted = one(&case, case.valid)?;
+        assert_eq!(
+            publish(&accepted)?,
+            format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
+        );
+        let rejected = one(&case, case.active)?;
+        assert_eq!(
+            rejected.outcome,
+            Outcome::NoMatch(Exclusion::ActiveCounterexample)
+        );
+        assert_eq!(rejected.remediation(), None);
+        assert_header_only(&publish(&rejected)?);
+        let recovered = one(&case, case.valid)?;
+        assert_priced(&recovered);
+        assert_eq!(
+            publish(&recovered)?,
+            format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn protection_and_retention_block_guidance_for_both_ids() -> Result<(), Box<dyn Error>> {
+    for case in cases() {
+        for (protected, retained, exclusion) in [
+            (true, false, Exclusion::Protected),
+            (false, true, Exclusion::Retained),
+        ] {
+            let mut evidence = case.valid;
+            evidence.protected = protected;
+            evidence.retained = retained;
+            let assessment = one(&case, evidence)?;
+            assert_eq!(assessment.outcome, Outcome::NoMatch(exclusion));
+            assert_eq!(assessment.remediation(), None);
+
+            let key = volume_key(assessment.subject_key)?;
+            let no_finding = view_for_findings(&assessment, &[], &key)?;
+            assert_header_only(&project(&assessment, &no_finding)?);
+
+            let recovered = one(&case, case.valid)?;
+            assert_priced(&recovered);
+            assert_eq!(
+                publish(&recovered)?,
+                format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn unpriced_matches_keep_an_explicit_reason_without_a_billing_claim(
+) -> Result<(), Box<dyn Error>> {
+    for case in cases() {
+        let mut evidence = case.valid;
+        evidence.rate_micros_per_gib_month = None;
+        let assessment = one(&case, evidence)?;
+        assert_eq!(
+            assessment.outcome,
+            Outcome::Match {
+                check: case.check,
+                observed_days: case.threshold,
+                component: Component::Unpriced(Unpriced::MissingRate),
+            }
+        );
+        assert!(assessment.remediation().is_some());
+        assert_header_only(&publish(&assessment)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly(
+) -> Result<(), Box<dyn Error>> {
+    for case in cases() {
+        let assessment = one(&case, case.valid)?;
+        let key = volume_key(assessment.subject_key)?;
+        let first = finding_with_reference(&assessment, EXPECTED_MICROS as u64, [5; 32])?;
+        let second = finding_with_reference(&assessment, EXPECTED_MICROS as u64, [6; 32])?;
+        for findings in [[&first, &second], [&second, &first]] {
+            let view = view_for_findings(&assessment, &findings, &key)?;
+            assert_eq!(
+                savings::current_finding(
+                    view.sections(),
+                    "webs05-consumer",
+                    RULE_VERSION,
+                    assessment.subject_key,
+                    PERIOD,
+                    assessment.check,
+                ),
+                Err(ProjectionError::IdentityNotBound)
+            );
+            let safe = safe_report(&view)?;
+            assert!(matches!(
+                savings::project_assessment_csv(
+                    &assessment,
+                    &view,
+                    &safe,
+                    "webs05-consumer",
+                    RULE_VERSION,
+                    PERIOD,
+                    "USD",
+                    BillingPeriod::Monthly,
+                ),
+                Err(savings::AssessmentProjectionError::Projection(
+                    ProjectionError::IdentityNotBound
+                ))
+            ));
+        }
+        let recovered = view_for(&assessment, &first, &key)?;
+        assert_eq!(
+            project(&assessment, &recovered)?,
+            format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn conflicting_duplicates_reject_the_whole_batch() -> Result<(), Box<dyn Error>> {
+    for case in cases() {
+        let mut conflicting = case.valid;
+        conflicting.provisioned_gib = Some(PROVISIONED_GIB + 1);
+        assert_eq!(
+            assess_observations(&[
+                observation(&case, case.check, case.valid),
+                observation(&case, case.check, conflicting),
+            ]),
+            Err(AssessmentError::ConflictingEvidence)
+        );
+        let recovered = one(&case, case.valid)?;
+        assert_eq!(
+            publish(&recovered)?,
+            format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn usd_price_cannot_be_published_under_another_currency_and_recovers(
+) -> Result<(), Box<dyn Error>> {
+    for case in cases() {
+        let assessment = one(&case, case.valid)?;
+        let key = volume_key(assessment.subject_key)?;
+        let finding = finding_for(&assessment, EXPECTED_MICROS as u64)?;
+        let view = view_for(&assessment, &finding, &key)?;
+        let safe = safe_report(&view)?;
+        assert!(matches!(
+            savings::project_assessment_csv(
+                &assessment,
+                &view,
+                &safe,
+                "webs05-consumer",
+                RULE_VERSION,
+                PERIOD,
+                "EUR",
+                BillingPeriod::Monthly,
+            ),
+            Err(savings::AssessmentProjectionError::Projection(
+                ProjectionError::CurrencyMismatch
+            ))
+        ));
+        assert_eq!(
+            project(&assessment, &view)?,
+            format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
+        );
+    }
+    Ok(())
+}
