@@ -975,9 +975,20 @@ fn projection_item(
     let name = alias
         .map(str::to_owned)
         .unwrap_or_else(|| default_output_name(expr));
+    let nullable = match &expression {
+        ExprPlan::Column { source, column } => refs
+            .get(*source)
+            .and_then(|(_, relation)| relation.columns.get(*column))
+            .is_none_or(|column| column.nullable),
+        ExprPlan::Function {
+            function: AggregateKind::Count,
+            ..
+        } => false,
+        _ => true,
+    };
     Ok(ProjectionPlan {
         expression,
-        output: ColumnSchema::new(name, inferred, true),
+        output: ColumnSchema::new(name, inferred, nullable),
     })
 }
 

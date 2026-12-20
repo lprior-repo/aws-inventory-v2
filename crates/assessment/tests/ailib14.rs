@@ -2,7 +2,8 @@ use inventory_assessment::query::{
     library::{
         self, InventoryLibrary, InventoryPack, LibraryRunError, Question, ailib14,
         projection::{
-            CapturedDetail, CapturedResource, DetailMissingReason, Subject, SubjectFieldPath,
+            CapturedDetail, CapturedInventory, CapturedProjection, CapturedResource,
+            DetailMissingReason, ProjectionError, Subject, SubjectFieldPath,
         },
     },
     q03::{
@@ -288,11 +289,11 @@ fn assert_rows(
             assert_eq!(
                 columns
                     .iter()
-                    .map(|column| (column.name.as_str(), column.scalar_type))
+                    .map(|column| (column.name.as_str(), column.scalar_type, column.nullable))
                     .collect::<Vec<_>>(),
                 expected_columns
                     .iter()
-                    .map(|(name, scalar, _)| (*name, *scalar))
+                    .map(|(name, scalar, nullable)| (*name, *scalar, *nullable))
                     .collect::<Vec<_>>()
             );
             assert_eq!(rows, expected_rows);
@@ -300,6 +301,16 @@ fn assert_rows(
         }
         other => Err(std::io::Error::other(format!(
             "expected complete {question:?} result, received {other:?}"
+        ))
+        .into()),
+    }
+}
+
+fn require_coverage_incomplete(outcome: Result<QueryOutcome, LibraryRunError>) -> TestResult {
+    match outcome {
+        Err(LibraryRunError::CoverageIncomplete) => Ok(()),
+        other => Err(std::io::Error::other(format!(
+            "expected incomplete topic coverage, received {other:?}"
         ))
         .into()),
     }
@@ -526,6 +537,105 @@ fn assert_topic_state_projection(fixture: &CapturedQuestionFixture) -> TestResul
     Ok(())
 }
 
+fn capture_with_topic_label(
+    fixture: &CapturedQuestionFixture,
+    target_id: &str,
+    label: &str,
+    keep_original: bool,
+    attributes_path: &[FieldId],
+) -> TestResult<CapturedInventory> {
+    let source = fixture.capture();
+    let original = source
+        .resources()
+        .iter()
+        .find(|resource| resource.key().id.as_str() == target_id)
+        .ok_or_else(|| std::io::Error::other("topic fixture identity is absent"))?;
+    let replacement = CapturedResource::new(
+        original.key().clone(),
+        topic_record(Some(label), attributes_path)?,
+        original.detail(),
+    );
+    let mut resources = source
+        .resources()
+        .iter()
+        .filter(|resource| keep_original || resource.key().id.as_str() != target_id)
+        .cloned()
+        .collect::<Vec<_>>();
+    resources.push(replacement);
+    Ok(CapturedInventory::new(
+        source.contract().clone(),
+        source.schemas().to_vec(),
+        source.subject_fields().to_vec(),
+        source.scopes().to_vec(),
+        resources,
+    )?)
+}
+
+#[tokio::test]
+async fn invalid_topic_fifo_label_is_not_observed_or_grouped() -> TestResult {
+    let fixture = fixture()?;
+    let (_, attributes_path) = native_schema()?;
+    let capture = capture_with_topic_label(
+        &fixture,
+        ARN_A_STANDARD,
+        "not-a-boolean",
+        false,
+        &attributes_path,
+    )?;
+    let (tables, coverage) = CapturedProjection::project(&capture, Subject::Topics)?.into_parts();
+    let table = tables
+        .tables()
+        .first()
+        .ok_or_else(|| std::io::Error::other("topic projection has no inventory table"))?;
+    let projected = table
+        .rows()
+        .iter()
+        .find(|row| matches!(row.get(3), Some(Scalar::Text(id)) if id.as_ref() == ARN_A_STANDARD))
+        .ok_or_else(|| std::io::Error::other("invalid-label topic was not projected"))?;
+    if projected.get(4) != Some(&Scalar::Null) {
+        return Err(std::io::Error::other("invalid label produced a non-null state").into());
+    }
+    if projected.get(5) != Some(&Scalar::Boolean(false)) {
+        return Err(std::io::Error::other("invalid label was observed as valid").into());
+    }
+    let topics = table
+        .rows()
+        .iter()
+        .filter(|row| row.get(2) == Some(&text(KIND)))
+        .count();
+    if topics != 5 {
+        return Err(std::io::Error::other("invalid label changed topic cardinality").into());
+    }
+
+    let schema = snapshot_schema()?;
+    let registry = InventoryLibrary::new(&schema)?;
+    assert_rows(
+        run_consumer(&registry, Question::ByState, &tables, &coverage, None, None).await?,
+        Question::ByState,
+        vec![
+            row(vec![text(ACCOUNT_A), text(EAST), text("fifo"), integer(1)]),
+            row(vec![text(ACCOUNT_B), text(WEST), text("fifo"), integer(1)]),
+        ],
+    )?;
+    Ok(())
+}
+
+#[test]
+fn conflicting_repeat_of_topic_identity_is_rejected_by_projection() -> TestResult {
+    let fixture = fixture()?;
+    let (_, attributes_path) = native_schema()?;
+    let capture =
+        capture_with_topic_label(&fixture, ARN_A_STANDARD, "true", true, &attributes_path)?;
+    if !matches!(
+        CapturedProjection::project(&capture, Subject::Topics),
+        Err(ProjectionError::ConflictingIdentity)
+    ) {
+        return Err(std::io::Error::other("conflicting topic identity was accepted").into());
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_then_recovers()
 -> TestResult {
     let schema = snapshot_schema()?;
@@ -551,64 +661,73 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
         .without_coverage(ACCOUNT_A)?
         .project(Subject::Topics)?
         .into_parts();
-    assert!(matches!(
+    require_coverage_incomplete(
         run_consumer(
             &registry,
             Question::CountByAccount,
             &adverse.0,
             &adverse.1,
             None,
-            None
+            None,
         )
         .await,
-        Err(LibraryRunError::CoverageIncomplete)
-    ));
+    )?;
+    let region_adverse = fixture
+        .without_coverage_at(ACCOUNT_B, WEST)?
+        .project(Subject::Topics)?
+        .into_parts();
+    require_coverage_incomplete(
+        run_consumer(
+            &registry,
+            Question::Identifiers,
+            &region_adverse.0,
+            &region_adverse.1,
+            None,
+            None,
+        )
+        .await,
+    )?;
     for question in Question::ALL {
-        assert!(matches!(
+        require_coverage_incomplete(
             run_consumer(&registry, question, &adverse.0, &adverse.1, None, None).await,
-            Err(LibraryRunError::CoverageIncomplete)
-        ));
-        assert!(matches!(
+        )?;
+        require_coverage_incomplete(
             run_pack(&direct, question, &adverse.0, &adverse.1, None, None).await,
-            Err(LibraryRunError::CoverageIncomplete)
-        ));
+        )?;
     }
-    assert!(matches!(
+    require_coverage_incomplete(
         run_consumer(
             &registry,
             Question::CountByAccount,
             &adverse.0,
             &adverse.1,
             Some(ACCOUNT_A),
-            None
+            None,
         )
         .await,
-        Err(LibraryRunError::CoverageIncomplete)
-    ));
-    assert!(matches!(
+    )?;
+    require_coverage_incomplete(
         run_consumer(
             &registry,
             Question::Identifiers,
             &adverse.0,
             &adverse.1,
             Some(ACCOUNT_A),
-            Some(WEST)
+            Some(WEST),
         )
         .await,
-        Err(LibraryRunError::CoverageIncomplete)
-    ));
-    assert!(matches!(
+    )?;
+    require_coverage_incomplete(
         run_consumer(
             &registry,
             Question::Identifiers,
             &baseline.0,
             &baseline.1,
             Some(ACCOUNT_A),
-            Some(WEST)
+            Some(WEST),
         )
         .await,
-        Err(LibraryRunError::CoverageIncomplete)
-    ));
+    )?;
     assert_rows(
         run_consumer(
             &registry,
@@ -634,8 +753,8 @@ async fn missing_topic_scope_is_unknown_without_zero_or_cross_account_results_th
         .await?,
         Question::Identifiers,
         vec![
-            row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_FIFO)]),
             row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_UNOBSERVED)]),
+            row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_FIFO)]),
             row(vec![text(ACCOUNT_B), text(WEST), text(ARN_B_UNKNOWN)]),
         ],
     )?;
