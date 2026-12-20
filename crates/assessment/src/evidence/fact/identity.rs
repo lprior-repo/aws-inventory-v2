@@ -3,6 +3,7 @@ fact_codes! {
     pub const MAX_RULE_VERSION_BYTES: usize = 64;
     pub const MAX_SUBJECT_KEY_BYTES: usize = 256;
     pub const MAX_EVIDENCE_SOURCE_BYTES: usize = 128;
+    pub const MAX_GENERATION_IDENTITY_BYTES: usize = 1024;
     pub const MAX_SCOPE_ID_BYTES: usize = 128;
     pub const MAX_PROVENANCE_SOURCES: usize = 8;
     pub const STABLE_ID_BYTES: usize = 32;

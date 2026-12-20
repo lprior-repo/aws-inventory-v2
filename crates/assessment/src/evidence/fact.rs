@@ -12,6 +12,7 @@ pub use decision::{
     NextAction, ObservationKey, ReasonCode, ResourceScope, STABLE_ID_BYTES, ScopeId,
     SnapshotEnvelope, StableId, observation_keys_match,
 };
+pub(crate) use decision::MAX_GENERATION_IDENTITY_BYTES;
 use decision::{
     Attribution, BasisGateDecision, COVERAGE_FRESH, COVERAGE_NO_COVERAGE, COVERAGE_PARTIAL,
     COVERAGE_STALE, COVERAGE_UNREADABLE, Merge, REASON_FIELD_ABSENT, REASON_NONE,
@@ -110,6 +111,7 @@ pub enum Field {
     RuleVersion,
     SubjectKey,
     EvidenceSource,
+    GenerationIdentity,
     ScopeId,
 }
 
@@ -120,6 +122,7 @@ impl std::fmt::Display for Field {
             Field::RuleVersion => "rule_version",
             Field::SubjectKey => "subject_key",
             Field::EvidenceSource => "evidence_source",
+            Field::GenerationIdentity => "generation_identity",
             Field::ScopeId => "scope_id",
         };
         f.write_str(name)
@@ -133,6 +136,7 @@ impl Field {
             Field::RuleVersion => MAX_RULE_VERSION_BYTES,
             Field::SubjectKey => MAX_SUBJECT_KEY_BYTES,
             Field::EvidenceSource => MAX_EVIDENCE_SOURCE_BYTES,
+            Field::GenerationIdentity => MAX_GENERATION_IDENTITY_BYTES,
             Field::ScopeId => MAX_SCOPE_ID_BYTES,
         }
     }
@@ -327,12 +331,66 @@ impl Finding {
         period: u64,
         envelope: Envelope,
     ) -> Result<Self, FactError> {
+        Self::new_inner(
+            rule_id,
+            rule_version,
+            subject_key,
+            evidence_source,
+            evidence_reference,
+            period,
+            envelope,
+            None,
+        )
+    }
+
+    /// Binds both finding digests to the canonical generation of the resource
+    /// that produced the evidence while retaining the resource ID as subject.
+    pub(crate) fn new_with_generation(
+        rule_id: &[u8],
+        rule_version: &[u8],
+        subject_key: &[u8],
+        generation_identity: &[u8],
+        evidence_source: &[u8],
+        evidence_reference: EvidenceReference,
+        period: u64,
+        envelope: Envelope,
+    ) -> Result<Self, FactError> {
+        Self::new_inner(
+            rule_id,
+            rule_version,
+            subject_key,
+            evidence_source,
+            evidence_reference,
+            period,
+            envelope,
+            Some(generation_identity),
+        )
+    }
+
+    fn new_inner(
+        rule_id: &[u8],
+        rule_version: &[u8],
+        subject_key: &[u8],
+        evidence_source: &[u8],
+        evidence_reference: EvidenceReference,
+        period: u64,
+        envelope: Envelope,
+        generation_identity: Option<&[u8]>,
+    ) -> Result<Self, FactError> {
         validate_field(rule_id, Field::RuleId)?;
         validate_field(rule_version, Field::RuleVersion)?;
         validate_field(subject_key, Field::SubjectKey)?;
         validate_field(evidence_source, Field::EvidenceSource)?;
-        let stable_id = stable_digest(rule_id, rule_version, subject_key, evidence_source)?;
-        let identity_id = identity_digest(rule_id, rule_version, subject_key)?;
+        if let Some(generation) = generation_identity {
+            validate_field(generation, Field::GenerationIdentity)?;
+        }
+        let mut identity_hasher = identity_hasher(rule_id, rule_version, subject_key)?;
+        if let Some(generation) = generation_identity {
+            hash_field(&mut identity_hasher, generation, Field::GenerationIdentity)?;
+        }
+        let identity_id = identity_hasher.clone().finalize().into();
+        hash_field(&mut identity_hasher, evidence_source, Field::EvidenceSource)?;
+        let stable_id = identity_hasher.finalize().into();
         let envelope = SnapshotEnvelope(envelope.0);
         let provenance = EvidenceProvenance::new(evidence_source, evidence_reference, envelope)?;
         Ok(Self {
