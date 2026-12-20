@@ -3,6 +3,51 @@ use vstd::prelude::*;
 
 #[cfg(inventory_verus)]
 verus! {
+    proof fn eligible_revision_is_never_after_requested(
+        snapshot_id: u64,
+        timestamp: i64,
+        slot: usize,
+        file_count: usize,
+        requested: i64,
+        retention_start: i64,
+    )
+        requires super::decision::eligible_revision_spec(
+            snapshot_id, timestamp, slot, file_count, requested, retention_start,
+        )
+        ensures timestamp <= requested,
+    {
+    }
+
+    proof fn request_before_prior_is_ineligible(
+        requested_timestamp: i64,
+        snapshot_id: u64,
+        snapshot_timestamp: i64,
+        file_slot: usize,
+        file_count: usize,
+        retention_start_timestamp: i64,
+    )
+        requires
+            requested_timestamp < snapshot_timestamp,
+        ensures !super::decision::eligible_revision_spec(
+            snapshot_id, snapshot_timestamp, file_slot, file_count,
+            requested_timestamp, retention_start_timestamp,
+        ),
+    {
+    }
+    proof fn eligible_revision_is_not_before_retention(
+        snapshot_id: u64,
+        timestamp: i64,
+        slot: usize,
+        file_count: usize,
+        requested: i64,
+        retention_start: i64,
+    )
+        requires super::decision::eligible_revision_spec(
+            snapshot_id, timestamp, slot, file_count, requested, retention_start,
+        )
+        ensures timestamp >= retention_start,
+    {
+    }
     proof fn equal_timestamp_prefers_greater_id(
         timestamp: i64,
         greater_id: u64,
@@ -21,6 +66,37 @@ verus! {
     {
     }
 
+    proof fn eligible_revision_timestamp_bounds(
+        snapshot_id: u64,
+        timestamp: i64,
+        slot: usize,
+        file_count: usize,
+        requested: i64,
+        retention_start: i64,
+    )
+        requires super::decision::eligible_revision_spec(
+            snapshot_id, timestamp, slot, file_count, requested, retention_start,
+        )
+        ensures
+            timestamp <= requested,
+            timestamp >= retention_start,
+    {
+    }
+
+    proof fn future_revision_is_not_eligible(
+        snapshot_id: u64,
+        timestamp: i64,
+        slot: usize,
+        file_count: usize,
+        requested: i64,
+        retention_start: i64,
+    )
+        requires timestamp > requested,
+        ensures !super::decision::eligible_revision_spec(
+            snapshot_id, timestamp, slot, file_count, requested, retention_start,
+        ),
+    {
+    }
     proof fn unequal_digest_never_matches(
         expected: [u8; 32],
         observed: [u8; 32],
