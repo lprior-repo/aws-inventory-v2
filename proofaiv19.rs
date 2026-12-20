@@ -37,46 +37,67 @@ fn flux_bounded_limit(requested: usize, maximum: usize) -> usize {
 
 #[cfg(inventory_verus)]
 verus! {
-    fn markup_action_matches_production(scalar: u32) {
-        let action = svg_decision::markup_escape_action(scalar);
-        proof {
-            assert(action == if scalar == 38 { 1u8 } else if scalar == 60 { 2u8 } else if scalar == 62 { 3u8 } else if scalar == 34 { 4u8 } else if scalar == 39 { 5u8 } else { 0u8 });
-        }
-    }
 
-    fn allowed_xml_scalar_matches_production(scalar: u32) {
-        let allowed = svg_decision::xml_character_allowed(scalar);
-        proof {
-            assert(allowed == (scalar == 9 || scalar == 10 || scalar == 13 || (32 <= scalar && scalar <= 55295) || (57344 <= scalar && scalar <= 65533) || (65536 <= scalar && scalar <= 1114111)));
-        }
+fn markup_action_matches_production(scalar: u32) {
+    let action = svg_decision::markup_escape_action(scalar);
+    proof {
+        assert(action == if scalar == 38 {
+            1u8
+        } else if scalar == 60 {
+            2u8
+        } else if scalar == 62 {
+            3u8
+        } else if scalar == 34 {
+            4u8
+        } else if scalar == 39 {
+            5u8
+        } else {
+            0u8
+        });
     }
+}
 
-    fn output_limit_matches_production(actual: usize, limit: usize) {
-        let accepted = svg_decision::within_limit(actual, limit);
-        proof { assert(accepted == (actual <= limit)); }
+fn allowed_xml_scalar_matches_production(scalar: u32) {
+    let allowed = svg_decision::xml_character_allowed(scalar);
+    proof {
+        assert(allowed == (scalar == 9 || scalar == 10 || scalar == 13 || (32 <= scalar && scalar
+            <= 55295) || (57344 <= scalar && scalar <= 65533) || (65536 <= scalar && scalar
+            <= 1114111)));
     }
+}
 
-    fn requested_output_budget_never_exceeds_production_cap(requested: usize, maximum: usize) {
-        let bounded = svg_decision::bounded_limit(requested, maximum);
-        proof {
-            assert(bounded <= maximum);
-            assert(bounded == if requested < maximum { requested } else { maximum });
-        }
+fn output_limit_matches_production(actual: usize, limit: usize) {
+    let accepted = svg_decision::within_limit(actual, limit);
+    proof {
+        assert(accepted == (actual <= limit));
     }
+}
 
-    fn stable_enumerator_ordinals_are_injective(first: usize, second: usize) {
-        let first_ordinal = svg_decision::element_ordinal(first);
-        let second_ordinal = svg_decision::element_ordinal(second);
-        proof {
-            assert(first_ordinal == first);
-            assert(second_ordinal == second);
-            if first_ordinal == second_ordinal {
-                assert(first == second);
-            }
+fn requested_output_budget_never_exceeds_production_cap(requested: usize, maximum: usize) {
+    let bounded = svg_decision::bounded_limit(requested, maximum);
+    proof {
+        assert(bounded <= maximum);
+        assert(bounded == if requested < maximum {
+            requested
+        } else {
+            maximum
+        });
+    }
+}
+
+fn stable_enumerator_ordinals_are_injective(first: usize, second: usize) {
+    let first_ordinal = svg_decision::element_ordinal(first);
+    let second_ordinal = svg_decision::element_ordinal(second);
+    proof {
+        assert(first_ordinal == first);
+        assert(second_ordinal == second);
+        if first_ordinal == second_ordinal {
+            assert(first == second);
         }
     }
 }
 
+} // verus!
 #[cfg(inventory_verus)]
 fn main() {
     markup_action_matches_production(38);
