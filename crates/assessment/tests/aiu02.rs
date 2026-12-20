@@ -168,9 +168,15 @@ fn failed_tags_after_valid_result_return_unknown_without_stale_owner()
         )?,
         &policy,
     )?;
-    assert!(
-        matches!(explicit, OwnerResolution::Owner { selected, .. } if selected.owner.as_str() == "Team-Blue")
-    );
+    assert!(matches!(
+        explicit,
+        OwnerResolution::Owner {
+            selected,
+            coverage: TagCoverage::Failed,
+            ..
+        } if selected.owner.as_str() == "Team-Blue"
+            && selected.strategy == OwnershipStrategy::ExplicitOverride
+    ));
 
     let recovered = TagObservation::dedicated(
         key.clone(),

@@ -1,4 +1,6 @@
 use crate::maps::graph::{CanonicalGraph, SnapshotCoverage};
+use crate::ownership::owner::OperationalOwner;
+pub use crate::ownership::owner::OperationalOwnerStatus as InheritedOwnershipStatus;
 use crate::ownership::u01::OwnershipPolicy;
 use crate::ownership::u02::{DirectOwnerQuery, OwnerId};
 use crate::ownership::u03::{
@@ -7,20 +9,6 @@ use crate::ownership::u03::{
 };
 use inventory_core::inventory::{ResourceKey, ScopeOutcome};
 use thiserror::Error;
-
-/// Honest resolution states for an inherited-ownership publication.
-/// `Unowned` is a conclusive dedicated-account negative;
-/// `Unknown` keeps partial or missing evidence distinct from that negative;
-/// `NotAssigned` is the shared-account adverse state and is never an owner;
-/// `Conflicting` retains rejected evidence without publishing an owner.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InheritedOwnershipStatus {
-    Assigned,
-    Unowned,
-    NotAssigned,
-    Unknown,
-    Conflicting,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 #[non_exhaustive]
@@ -98,10 +86,8 @@ impl InheritedOwnershipView {
             });
         }
         let outcome = resolve_inherited_owner(&engine_query)?;
-        Ok(Self {
-            status: outcome_status(&outcome),
-            outcome,
-        })
+        let status = OperationalOwner::new(&outcome).status();
+        Ok(Self { status, outcome })
     }
 
     pub fn outcome(&self) -> &InheritanceOutcome {
@@ -112,18 +98,15 @@ impl InheritedOwnershipView {
         self.status
     }
 
+    /// Borrow the operational explanation without repeating selection logic.
+    pub fn operational_owner(&self) -> OperationalOwner<'_> {
+        OperationalOwner::new(&self.outcome)
+    }
+
     /// The assigned owner, present only for the three owner outcomes.
     /// Unknown, Unowned, NotAssigned and Conflicting never expose one.
     pub fn owner(&self) -> Option<&OwnerId> {
-        match &self.outcome {
-            InheritanceOutcome::Owner { selected, .. }
-            | InheritanceOutcome::Inherited { selected, .. } => Some(selected.owner()),
-            InheritanceOutcome::InheritedServiceOwner { owner, .. } => Some(owner),
-            InheritanceOutcome::Unowned { .. }
-            | InheritanceOutcome::Unknown { .. }
-            | InheritanceOutcome::NotAssigned { .. }
-            | InheritanceOutcome::Conflicting { .. } => None,
-        }
+        self.operational_owner().owner()
     }
 }
 
@@ -133,18 +116,6 @@ fn graph_scope_outcome(coverage: SnapshotCoverage) -> ScopeOutcome {
         SnapshotCoverage::Partial => ScopeOutcome::Partial,
         SnapshotCoverage::Failed => ScopeOutcome::Failed,
         SnapshotCoverage::Unobserved => ScopeOutcome::Unobserved,
-    }
-}
-
-fn outcome_status(outcome: &InheritanceOutcome) -> InheritedOwnershipStatus {
-    match outcome {
-        InheritanceOutcome::Owner { .. }
-        | InheritanceOutcome::Inherited { .. }
-        | InheritanceOutcome::InheritedServiceOwner { .. } => InheritedOwnershipStatus::Assigned,
-        InheritanceOutcome::Unowned { .. } => InheritedOwnershipStatus::Unowned,
-        InheritanceOutcome::NotAssigned { .. } => InheritedOwnershipStatus::NotAssigned,
-        InheritanceOutcome::Conflicting { .. } => InheritedOwnershipStatus::Conflicting,
-        InheritanceOutcome::Unknown { .. } => InheritedOwnershipStatus::Unknown,
     }
 }
 
