@@ -246,6 +246,9 @@ impl Question {
             (Subject::Containers, Self::ByState) => {
                 "Groups observed Amazon ECS cluster status values from the native status field; unavailable status values are excluded."
             }
+            (Subject::Databases, Self::ByState) => {
+                "Groups observed Amazon RDS DBInstanceStatus lifecycle values (for example available, modifying, backing-up) from the catalog-backed native status field; unavailable status values are excluded, while a complete capture with an absent status field produces a NULL state group."
+            }
             (Subject::Backups, Self::ByState) => {
                 "Groups observed AWS Backup native vaultType classification values (vault kind, not lifecycle state); absent or unavailable classification evidence is excluded."
             }
