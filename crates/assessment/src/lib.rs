@@ -51,6 +51,7 @@ pub mod waste {
     pub mod wcontainers03;
     pub mod webs02;
     pub mod wec207;
+    pub mod wrds04;
 }
 pub mod history {
     pub mod h01;

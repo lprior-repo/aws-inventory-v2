@@ -1,0 +1,724 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../crates/assessment/src/waste/wrds04/decision.rs"]
+mod decision;
+
+use decision::{
+    CheckId, Classification, NotAssessedReason, SavingsRate, WorkloadEvidence, WorkloadKind,
+};
+use vstd::prelude::*;
+
+verus! {
+
+pub open spec fn some_units(units: i128) -> Option<i128> {
+    Some(units)
+}
+
+/// Positive configured-capacity headroom is priced; equality or excess use
+/// cannot be projected as savings.
+proof fn threshold_boundary_exact(observed: i128, configured: i128, threshold: i128)
+    requires
+        configured > 0,
+        threshold > 0,
+        observed * threshold <= i128::MAX,
+    ensures
+        match decision::threshold_split_spec(observed, configured, threshold).1 {
+            Classification::Priced { excess_units, .. } => {
+                excess_units > 0 && configured > observed * threshold
+            }
+            Classification::BelowThreshold { headroom_units } => {
+                headroom_units <= 0 && configured <= observed * threshold
+            }
+            _ => false,
+        },
+{
+    assert(decision::either_side_spec(observed, configured, threshold));
+}
+
+/// A priced serverless-minimum classification uses exactly configured capacity
+/// headroom beyond threshold-adjusted utilization, times the resolved rate.
+proof fn priced_serverless_implies_proven_excess(
+    e: WorkloadEvidence,
+    rate: SavingsRate,
+    threshold: i128,
+)
+    requires
+        e.workload_kind == WorkloadKind::ServerlessCluster,
+        rate.usd_micros_per_unit == Some(1_000i128),
+        threshold == 2,
+        e.observed_utilization == some_units(4),
+        e.lookback_hours == some_units(744),
+        e.configured_capacity == some_units(64),
+        e.deployed_resource_digest.is_some(),
+    ensures
+        match decision::classify_spec(CheckId::OversizedServerlessMinimum, e, rate, threshold) {
+            Classification::Priced { excess_units, monthly_savings } => {
+                excess_units == 56 && monthly_savings == 56_000
+            }
+            _ => false,
+        },
+{
+    reveal(decision::checked_excess_spec);
+    reveal(decision::checked_savings_spec);
+    assert(decision::quantities_valid_spec(e));
+    assert(decision::utilization_within_interval_spec(2, 744));
+    assert(decision::classify_spec(
+        CheckId::OversizedServerlessMinimum, e, rate, threshold,
+    ) == (Classification::Priced { excess_units: 56, monthly_savings: 56_000 }));
+}
+
+/// A priced IOPS-headroom classification uses exactly configured capacity
+/// headroom beyond threshold-adjusted utilization, times the resolved rate.
+proof fn priced_iops_implies_proven_excess(
+    e: WorkloadEvidence,
+    rate: SavingsRate,
+    threshold: i128,
+)
+    requires
+        e.workload_kind == WorkloadKind::ProvisionedInstance,
+        rate.usd_micros_per_unit == Some(1_000i128),
+        threshold == 2,
+        e.observed_utilization == some_units(4),
+        e.lookback_hours == some_units(744),
+        e.configured_capacity == some_units(64),
+        e.deployed_resource_digest.is_some(),
+    ensures
+        match decision::classify_spec(CheckId::ProvisionedIopsHeadroom, e, rate, threshold) {
+            Classification::Priced { excess_units, monthly_savings } => {
+                excess_units == 56 && monthly_savings == 56_000
+            }
+            _ => false,
+        },
+{
+    reveal(decision::checked_excess_spec);
+    reveal(decision::checked_savings_spec);
+    assert(decision::quantities_valid_spec(e));
+    assert(decision::utilization_within_interval_spec(0, 744));
+    assert(decision::classify_spec(
+        CheckId::ProvisionedIopsHeadroom, e, rate, threshold,
+    ) == (Classification::Priced { excess_units: 56, monthly_savings: 56_000 }));
+}
+
+pub open spec fn witness_serverless_evidence(deployed_resource_digest: [u8; 32]) -> WorkloadEvidence {
+    WorkloadEvidence {
+        workload_kind: WorkloadKind::ServerlessCluster,
+        observed_utilization: some_units(4),
+        lookback_hours: some_units(744),
+        configured_capacity: some_units(64),
+        protected_duty: false,
+        deployed_resource_digest: Some(deployed_resource_digest),
+    }
+}
+
+pub open spec fn witness_iops_evidence(
+    deployed_resource_digest: [u8; 32],
+) -> WorkloadEvidence {
+    WorkloadEvidence {
+        workload_kind: WorkloadKind::ProvisionedInstance,
+        observed_utilization: some_units(4),
+        lookback_hours: some_units(744),
+        configured_capacity: some_units(64),
+        protected_duty: false,
+        deployed_resource_digest: Some(deployed_resource_digest),
+    }
+}
+
+pub open spec fn witness_resolved_rate() -> SavingsRate {
+    decision::SavingsRate { usd_micros_per_unit: Some(1_000i128) }
+}
+
+proof fn witness_serverless_priced(deployed_resource_digest: [u8; 32])
+    ensures
+        decision::classify_spec(
+            CheckId::OversizedServerlessMinimum,
+            witness_serverless_evidence(deployed_resource_digest),
+            witness_resolved_rate(),
+            2,
+        ) == (Classification::Priced { excess_units: 56, monthly_savings: 56_000 }),
+{
+    let e = witness_serverless_evidence(deployed_resource_digest);
+    let result = decision::classify_spec(
+        CheckId::OversizedServerlessMinimum, e, witness_resolved_rate(), 2,
+    );
+    reveal(decision::checked_excess_spec);
+    reveal(decision::checked_savings_spec);
+    assert(decision::quantities_valid_spec(e));
+    assert(decision::utilization_within_interval_spec(4, 744));
+    assert(result == (Classification::Priced { excess_units: 56, monthly_savings: 56_000 }));
+}
+
+proof fn witness_iops_priced(deployed_resource_digest: [u8; 32])
+    ensures
+        decision::classify_spec(
+            CheckId::ProvisionedIopsHeadroom,
+            witness_iops_evidence(deployed_resource_digest),
+            witness_resolved_rate(),
+            2,
+        ) == (Classification::Priced { excess_units: 56, monthly_savings: 56_000 }),
+{
+    let e = witness_iops_evidence(deployed_resource_digest);
+    let result = decision::classify_spec(
+        CheckId::ProvisionedIopsHeadroom, e, witness_resolved_rate(), 2,
+    );
+    reveal(decision::checked_excess_spec);
+    reveal(decision::checked_savings_spec);
+    assert(decision::quantities_valid_spec(e));
+    assert(decision::utilization_within_interval_spec(4, 744));
+    assert(result == (Classification::Priced {
+        excess_units: 56,
+        monthly_savings: 56_000,
+    }));
+}
+
+proof fn witness_serverless_missing_rate_not_assessed(deployed_resource_digest: [u8; 32])
+    ensures
+        decision::classify_spec(
+            CheckId::OversizedServerlessMinimum,
+            witness_serverless_evidence(deployed_resource_digest),
+            decision::SavingsRate { usd_micros_per_unit: None },
+            2,
+        ) == (Classification::NotAssessed(NotAssessedReason::MissingSavingsRate)),
+{
+    let e = witness_serverless_evidence(deployed_resource_digest);
+    let result = decision::classify_spec(
+        CheckId::OversizedServerlessMinimum,
+        e,
+        decision::SavingsRate { usd_micros_per_unit: None },
+        2,
+    );
+    reveal(decision::checked_excess_spec);
+    assert(decision::quantities_valid_spec(e));
+    assert(decision::utilization_within_interval_spec(8, 744));
+    assert(result == (Classification::NotAssessed(NotAssessedReason::MissingSavingsRate)));
+}
+
+proof fn witness_serverless_missing_lookback_not_assessed(deployed_resource_digest: [u8; 32])
+    ensures
+        decision::classify_spec(
+            CheckId::OversizedServerlessMinimum,
+            witness_no_lookback_evidence(deployed_resource_digest),
+            witness_resolved_rate(),
+            2,
+        ) == (Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)),
+{
+    let e = witness_no_lookback_evidence(deployed_resource_digest);
+    let result = decision::classify_spec(
+        CheckId::OversizedServerlessMinimum, e, witness_resolved_rate(), 2,
+    );
+    assert(decision::quantities_valid_spec(e));
+    assert(result == (Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)));
+}
+
+pub open spec fn witness_no_lookback_evidence(
+    deployed_resource_digest: [u8; 32],
+) -> WorkloadEvidence {
+    WorkloadEvidence {
+        workload_kind: WorkloadKind::ServerlessCluster,
+        observed_utilization: some_units(8),
+        lookback_hours: None,
+        configured_capacity: some_units(2),
+        protected_duty: false,
+        deployed_resource_digest: Some(deployed_resource_digest),
+    }
+}
+
+proof fn witness_iops_missing_configured_not_assessed(deployed_resource_digest: [u8; 32])
+    ensures
+        decision::classify_spec(
+            CheckId::ProvisionedIopsHeadroom,
+            witness_no_configured_evidence(deployed_resource_digest),
+            witness_resolved_rate(),
+            2,
+        ) == (Classification::NotAssessed(NotAssessedReason::MissingConfiguredCapacity)),
+{
+    let e = witness_no_configured_evidence(deployed_resource_digest);
+    let result = decision::classify_spec(
+        CheckId::ProvisionedIopsHeadroom, e, witness_resolved_rate(), 2,
+    );
+    assert(decision::quantities_valid_spec(e));
+    assert(result == (Classification::NotAssessed(
+        NotAssessedReason::MissingConfiguredCapacity)));
+}
+
+pub open spec fn witness_no_configured_evidence(
+    deployed_resource_digest: [u8; 32],
+) -> WorkloadEvidence {
+    WorkloadEvidence {
+        workload_kind: WorkloadKind::ProvisionedInstance,
+        observed_utilization: some_units(12_000),
+        lookback_hours: some_units(744),
+        configured_capacity: None,
+        protected_duty: false,
+        deployed_resource_digest: Some(deployed_resource_digest),
+    }
+}
+
+proof fn witness_protected_is_protected(deployed_resource_digest: [u8; 32])
+    ensures
+        decision::classify_spec(
+            CheckId::OversizedServerlessMinimum,
+            witness_protected_evidence(deployed_resource_digest),
+            witness_resolved_rate(),
+            2,
+        ) == (Classification::Protected),
+{
+    let e = witness_protected_evidence(deployed_resource_digest);
+    let result = decision::classify_spec(
+        CheckId::OversizedServerlessMinimum, e, witness_resolved_rate(), 2,
+    );
+    assert(e.protected_duty);
+    assert(result == (Classification::Protected));
+}
+
+pub open spec fn witness_protected_evidence(
+    deployed_resource_digest: [u8; 32],
+) -> WorkloadEvidence {
+    WorkloadEvidence {
+        workload_kind: WorkloadKind::ServerlessCluster,
+        observed_utilization: some_units(8),
+        lookback_hours: some_units(744),
+        configured_capacity: some_units(2),
+        protected_duty: true,
+        deployed_resource_digest: Some(deployed_resource_digest),
+    }
+}
+
+proof fn witness_wrong_kind_not_eligible(deployed_resource_digest: [u8; 32])
+    ensures
+        decision::classify_spec(
+            CheckId::OversizedServerlessMinimum,
+            witness_wrong_kind_evidence(deployed_resource_digest),
+            witness_resolved_rate(),
+            2,
+        ) == (Classification::NotEligible),
+{
+    let e = witness_wrong_kind_evidence(deployed_resource_digest);
+    let result = decision::classify_spec(
+        CheckId::OversizedServerlessMinimum, e, witness_resolved_rate(), 2,
+    );
+    assert(!decision::eligible_spec(e.workload_kind, CheckId::OversizedServerlessMinimum));
+    assert(result == (Classification::NotEligible));
+}
+
+pub open spec fn witness_wrong_kind_evidence(
+    deployed_resource_digest: [u8; 32],
+) -> WorkloadEvidence {
+    WorkloadEvidence {
+        workload_kind: WorkloadKind::ProvisionedInstance,
+        observed_utilization: some_units(8),
+        lookback_hours: some_units(744),
+        configured_capacity: some_units(2),
+        protected_duty: false,
+        deployed_resource_digest: Some(deployed_resource_digest),
+    }
+}
+
+// Executable witnesses call the production exec functions.  The spec theorems
+// above remain as symbolic properties; these functions exercise the exec/spec
+// postconditions with concrete evidence and an unbound rate. Genuine quote
+// binding and CSV projection are covered by native tests, not this proof.
+fn exec_witness_serverless_priced() -> (result: Classification)
+    ensures
+        result == (Classification::Priced { excess_units: 56, monthly_savings: 84_000_000 }),
+{
+    proof! {
+        reveal(decision::checked_excess_spec);
+        reveal(decision::checked_savings_spec);
+    }
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: Some(4),
+            lookback_hours: Some(744),
+            configured_capacity: Some(64),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_iops_priced() -> (result: Classification)
+    ensures
+        result == (Classification::Priced {
+            excess_units: 56,
+            monthly_savings: 84_000_000i128,
+        }),
+{
+    proof! {
+        reveal(decision::checked_excess_spec);
+        reveal(decision::checked_savings_spec);
+    }
+    decision::classify(
+        CheckId::ProvisionedIopsHeadroom,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ProvisionedInstance,
+            observed_utilization: Some(4),
+            lookback_hours: Some(744),
+            configured_capacity: Some(64),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_serverless_observed_exceeds_capacity() -> (result: Classification)
+    ensures
+        result == (Classification::BelowThreshold { headroom_units: -6 }),
+{
+    proof! {
+        reveal(decision::checked_excess_spec);
+        reveal(decision::checked_savings_spec);
+    }
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: Some(4),
+            lookback_hours: Some(744),
+            configured_capacity: Some(2),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_iops_observed_exceeds_capacity() -> (result: Classification)
+    ensures
+        result == (Classification::BelowThreshold { headroom_units: -6 }),
+{
+    proof! {
+        reveal(decision::checked_excess_spec);
+        reveal(decision::checked_savings_spec);
+    }
+    decision::classify(
+        CheckId::ProvisionedIopsHeadroom,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ProvisionedInstance,
+            observed_utilization: Some(4),
+            lookback_hours: Some(744),
+            configured_capacity: Some(2),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_serverless_just_below_boundary() -> (result: Classification)
+    ensures
+        result == (Classification::BelowThreshold { headroom_units: -1 }),
+{
+    proof! {
+        reveal(decision::checked_excess_spec);
+        reveal(decision::checked_savings_spec);
+    }
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: Some(3),
+            lookback_hours: Some(744),
+            configured_capacity: Some(5),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_serverless_protected() -> (result: Classification)
+    ensures
+        result == Classification::Protected,
+{
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: Some(2),
+            lookback_hours: Some(744),
+            configured_capacity: Some(8),
+            protected_duty: true,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_serverless_missing_rate_not_assessed() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::MissingSavingsRate),
+{
+    proof! {
+        reveal(decision::checked_excess_spec);
+        reveal(decision::checked_savings_spec);
+    }
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: Some(4),
+            lookback_hours: Some(744),
+            configured_capacity: Some(64),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(None),
+        2,
+    )
+}
+
+fn exec_witness_serverless_missing_lookback_not_assessed() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours),
+{
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: Some(2),
+            lookback_hours: None,
+            configured_capacity: Some(8),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_iops_missing_configured_not_assessed() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::MissingConfiguredCapacity),
+{
+    decision::classify(
+        CheckId::ProvisionedIopsHeadroom,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ProvisionedInstance,
+            observed_utilization: Some(4),
+            lookback_hours: Some(744),
+            configured_capacity: None,
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_serverless_missing_observed_not_assessed() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::MissingUtilization),
+{
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: None,
+            lookback_hours: Some(744),
+            configured_capacity: Some(8),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_missing_deployed_identity_not_assessed() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
+{
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: Some(2),
+            lookback_hours: Some(744),
+            configured_capacity: Some(8),
+            protected_duty: false,
+            deployed_resource_digest: None,
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_negative_observed_invalid_quantity() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+{
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: Some(-1),
+            lookback_hours: Some(744),
+            configured_capacity: Some(2),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_zero_configured_invalid_quantity() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+{
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: Some(8),
+            lookback_hours: Some(744),
+            configured_capacity: Some(0),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_zero_lookback_invalid_quantity() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+{
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: Some(8),
+            lookback_hours: Some(0),
+            configured_capacity: Some(2),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_over_interval_invalid_quantity() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+{
+    proof! {
+        reveal(decision::checked_excess_spec);
+        reveal(decision::checked_savings_spec);
+    }
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: Some(47_617),
+            lookback_hours: Some(744),
+            configured_capacity: Some(2),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_nonpositive_threshold_invalid_quantity() -> (result: (Classification, Classification))
+    ensures
+        result.0 == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+        result.1 == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+{
+    let evidence = WorkloadEvidence {
+        workload_kind: WorkloadKind::ServerlessCluster,
+        observed_utilization: Some(8),
+        lookback_hours: Some(744),
+        configured_capacity: Some(2),
+        protected_duty: false,
+        deployed_resource_digest: Some([8; 32]),
+    };
+    (
+        decision::classify(CheckId::OversizedServerlessMinimum, evidence,
+                           SavingsRate::unbound(Some(1_500_000)), 0),
+        decision::classify(CheckId::OversizedServerlessMinimum, evidence,
+                           SavingsRate::unbound(Some(1_500_000)), -2),
+    )
+}
+
+fn exec_witness_serverless_overflow_not_assessed() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+{
+    proof! {
+        reveal(decision::checked_excess_spec);
+        reveal(decision::checked_savings_spec);
+    }
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ServerlessCluster,
+            observed_utilization: Some(8),
+            lookback_hours: Some(744),
+            configured_capacity: Some(i128::MAX),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+fn exec_witness_savings_overflow_not_assessed() -> (result: Classification)
+    ensures
+        result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+{
+    proof! {
+        reveal(decision::checked_excess_spec);
+        reveal(decision::checked_savings_spec);
+    }
+    decision::classify(
+        CheckId::ProvisionedIopsHeadroom,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ProvisionedInstance,
+            observed_utilization: Some(744 * 64),
+            lookback_hours: Some(744),
+            configured_capacity: Some(1),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(i128::MAX)),
+        2,
+    )
+}
+
+fn exec_witness_wrong_kind_not_eligible() -> (result: Classification)
+    ensures
+        result == Classification::NotEligible,
+{
+    decision::classify(
+        CheckId::OversizedServerlessMinimum,
+        WorkloadEvidence {
+            workload_kind: WorkloadKind::ProvisionedInstance,
+            observed_utilization: Some(2),
+            lookback_hours: Some(744),
+            configured_capacity: Some(8),
+            protected_duty: false,
+            deployed_resource_digest: Some([8; 32]),
+        },
+        SavingsRate::unbound(Some(1_500_000)),
+        2,
+    )
+}
+
+} // verus!
+
+fn main() {}
