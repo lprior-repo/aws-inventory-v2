@@ -338,6 +338,28 @@ async fn run_library(
         .await
 }
 
+fn assert_coverage_flags(
+    coverage: &library::projection::CoverageReport,
+    account: Option<&str>,
+    region: Option<&str>,
+    expected: bool,
+) {
+    assert_eq!(coverage.is_complete_for(Subject::Instances, account, region), expected);
+    assert_eq!(
+        library::decision::coverage_complete_by_scopes(
+            coverage,
+            Subject::Instances,
+            account,
+            region,
+        ),
+        expected,
+    );
+    assert_eq!(
+        library::decision::coverage_complete(coverage, Subject::Instances, account, region),
+        expected,
+    );
+}
+
 #[tokio::test]
 async fn all_five_instance_questions_match_independent_native_fixture_answers() -> TestResult {
     let schema = snapshot_schema()?;
@@ -617,6 +639,9 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
     let library = InventoryLibrary::new(&schema)?;
     assert!(library.pack(Subject::Instances).is_some());
     let baseline = fixture.project(Subject::Instances)?.into_parts();
+    assert_coverage_flags(&baseline.1, None, None, true);
+    assert_coverage_flags(&baseline.1, Some(ACCOUNT_A), Some(EAST), true);
+    assert_coverage_flags(&baseline.1, Some("333333333333"), None, false);
 
     assert_rows(
         run_library(
@@ -636,6 +661,13 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         .without_coverage_at(ACCOUNT_A, EAST)?
         .project(Subject::Instances)?
         .into_parts();
+    assert_coverage_flags(&adverse.1, None, None, false);
+    assert_coverage_flags(&adverse.1, Some(ACCOUNT_A), Some(EAST), false);
+    assert_coverage_flags(&adverse.1, Some(ACCOUNT_A), Some(WEST), true);
+    assert_coverage_flags(&adverse.1, Some(ACCOUNT_B), None, true);
+    assert_coverage_flags(&adverse.1, Some(ACCOUNT_B), Some(EAST), true);
+    assert_coverage_flags(&adverse.1, Some(ACCOUNT_B), Some(WEST), true);
+    assert_coverage_flags(&adverse.1, Some("333333333333"), None, false);
     for question in Question::ALL {
         assert!(matches!(
             run_library(&library, question, &adverse.0, &adverse.1, None, None).await,
@@ -744,6 +776,9 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
         .recovered()
         .project(Subject::Instances)?
         .into_parts();
+    assert_coverage_flags(&recovered.1, None, None, true);
+    assert_coverage_flags(&recovered.1, Some(ACCOUNT_A), Some(EAST), true);
+    assert_coverage_flags(&recovered.1, Some("333333333333"), None, false);
     for question in Question::ALL {
         let rows = expected(question).1;
         assert_rows(
@@ -756,6 +791,24 @@ async fn unknown_scope_is_rejected_without_zero_or_cross_account_results_then_re
             question,
             rows,
         )?;
+    }
+
+    let repeated = fixture
+        .without_coverage_at(ACCOUNT_A, EAST)?
+        .project(Subject::Instances)?
+        .into_parts();
+    assert_coverage_flags(&repeated.1, None, None, false);
+    assert_coverage_flags(&repeated.1, Some(ACCOUNT_A), Some(EAST), false);
+    assert_coverage_flags(&repeated.1, Some(ACCOUNT_B), None, true);
+    for question in Question::ALL {
+        assert!(matches!(
+            run_library(&library, question, &repeated.0, &repeated.1, None, None).await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
+        assert!(matches!(
+            run_pack(&direct, question, &repeated.0, &repeated.1, None, None).await,
+            Err(LibraryRunError::CoverageIncomplete)
+        ));
     }
     Ok(())
 }
