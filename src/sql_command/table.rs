@@ -9,7 +9,7 @@ thread_local! {
     static BYTE_PREVIEW_ALLOCATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-pub(super) fn render(result: &SqlResult, max_bytes: usize) -> anyhow::Result<String> {
+pub(crate) fn render(result: &SqlResult, max_bytes: usize) -> anyhow::Result<String> {
     let mut remaining = max_bytes;
     let headers = result
         .columns

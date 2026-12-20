@@ -27,6 +27,75 @@ verus! {
             || (candidate_timestamp == current_timestamp && candidate_id >= current_id)
     }
 
+    pub open spec fn eligible_revision_spec(
+        snapshot_id: u64,
+        snapshot_timestamp: i64,
+        file_slot: usize,
+        file_count: usize,
+        requested_timestamp: i64,
+        retention_start_timestamp: i64,
+    ) -> bool {
+        snapshot_id > 0
+            && file_slot < file_count
+            && snapshot_timestamp >= retention_start_timestamp
+            && snapshot_timestamp <= requested_timestamp
+    }
+    pub open spec fn eligible_revision_is_never_after_requested(
+        snapshot_id: u64,
+        snapshot_timestamp: i64,
+        file_slot: usize,
+        file_count: usize,
+        requested_timestamp: i64,
+        retention_start_timestamp: i64,
+    ) -> bool {
+        eligible_revision_spec(snapshot_id, snapshot_timestamp, file_slot,
+            file_count, requested_timestamp, retention_start_timestamp)
+            ==> snapshot_timestamp <= requested_timestamp
+    }
+
+    pub open spec fn timestamp_after_requested_is_not_eligible(
+        snapshot_id: u64,
+        snapshot_timestamp: i64,
+        file_slot: usize,
+        file_count: usize,
+        requested_timestamp: i64,
+        retention_start_timestamp: i64,
+    ) -> bool {
+        snapshot_timestamp > requested_timestamp
+            ==> !eligible_revision_spec(snapshot_id, snapshot_timestamp, file_slot,
+                file_count, requested_timestamp, retention_start_timestamp)
+    }
+    pub open spec fn eligible_revision_is_not_before_retention(
+        snapshot_id: u64,
+        snapshot_timestamp: i64,
+        file_slot: usize,
+        file_count: usize,
+        requested_timestamp: i64,
+        retention_start_timestamp: i64,
+    ) -> bool {
+        eligible_revision_spec(snapshot_id, snapshot_timestamp, file_slot,
+            file_count, requested_timestamp, retention_start_timestamp)
+            ==> snapshot_timestamp >= retention_start_timestamp
+    }
+    pub open spec fn as_of_candidate_preferred_for_revision_spec(
+        candidate_id: u64,
+        candidate_timestamp: i64,
+        candidate_slot: usize,
+        current_id: u64,
+        current_timestamp: i64,
+        current_slot: usize,
+        current_present: bool,
+        file_count: usize,
+        as_of_timestamp: i64,
+        retention_start_timestamp: i64,
+    ) -> bool {
+        eligible_revision_spec(candidate_id, candidate_timestamp, candidate_slot,
+            file_count, as_of_timestamp, retention_start_timestamp)
+            && (!current_present
+                || candidate_timestamp > current_timestamp
+                || (candidate_timestamp == current_timestamp && candidate_id > current_id))
+    }
+
     pub open spec fn as_of_candidate_preferred_spec(
         candidate_timestamp: i64,
         candidate_id: u64,
