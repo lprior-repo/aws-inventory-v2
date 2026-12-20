@@ -28,3 +28,11 @@ fn model_only_owner_does_not_retain_group() -> bool {
 fn evidence_backed_empty_owner_is_retained() -> bool {
     production::retain_owner_group(true, false)
 }
+
+fn resolved_resource_uses_actual_owner_group_boundary() -> production::GroupMembership {
+    production::resource_group_membership(true, true)
+}
+
+fn missing_resource_uses_actual_unresolved_group_boundary() -> production::GroupMembership {
+    production::resource_group_membership(false, false)
+}
