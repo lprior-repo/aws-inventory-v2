@@ -1067,11 +1067,11 @@ fn select_candidates(
         .iter()
         .take_while(|candidate| candidate.priority == selected.priority)
         .any(|candidate| {
-            decision::candidate_relation_code(
+            super::owner::decision::candidate_relation_code(
                 selected.priority,
                 candidate.priority,
                 candidate.owner == selected.owner,
-            ) == decision::CANDIDATE_CONFLICTS
+            ) == super::owner::decision::CANDIDATE_CONFLICTS
         })
     {
         return Ok(InheritanceOutcome::Conflicting {

@@ -290,8 +290,11 @@ fn consume_direct_evidence(
             coverage,
             source,
             ..
-        } if decision::owner_resolution_code(false, coverage == TagCoverage::Complete, false)
-            == 1 =>
+        } if super::owner::decision::owner_resolution_code(
+            false,
+            coverage == TagCoverage::Complete,
+            false,
+        ) == super::owner::decision::OPERATIONAL_UNOWNED =>
         {
             Ok(OwnerResolution::Unowned { coverage, source })
         }
@@ -320,11 +323,22 @@ fn consume_direct_evidence(
             reason,
             coverage,
             source,
-        } => Ok(OwnerResolution::Unknown {
-            reason,
-            coverage,
-            source,
-        }),
+        } => {
+            let resolution = super::owner::decision::owner_resolution_code(
+                false,
+                coverage == TagCoverage::Complete,
+                false,
+            );
+            if resolution == super::owner::decision::OPERATIONAL_UNOWNED {
+                Ok(OwnerResolution::Unowned { coverage, source })
+            } else {
+                Ok(OwnerResolution::Unknown {
+                    reason,
+                    coverage,
+                    source,
+                })
+            }
+        }
     }
 }
 
@@ -631,7 +645,7 @@ fn candidate_selection(
     let conflict = minimum.is_some_and(|rank| has_top_priority_conflict(candidates, rank));
     let override_rank = strategy_rank(candidates, OwnershipStrategy::ExplicitOverride);
     let tag_rank = strategy_rank(candidates, OwnershipStrategy::Tags);
-    let code = decision::candidate_selection_code(
+    let code = super::owner::decision::candidate_selection_code(
         override_rank.is_some(),
         override_rank.unwrap_or(u8::MAX),
         tag_rank.is_some(),
