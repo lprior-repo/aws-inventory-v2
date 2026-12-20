@@ -184,6 +184,7 @@ fn missing_ownership_evidence_is_unknown_and_replaces_prior_publication()
 fn different_owner_for_same_resource_is_rejected_and_valid_recovery_publishes()
 -> Result<(), Box<dyn std::error::Error>> {
     let nodes = [key("111111111111", "i-a")?];
+    let resource = nodes.first().ok_or("missing fixture resource")?;
     let edges = [];
     let input = SnapshotEvidence {
         coverage: SnapshotCoverage::Complete,
@@ -193,46 +194,55 @@ fn different_owner_for_same_resource_is_rejected_and_valid_recovery_publishes()
     };
     let first_owner = account("111111111111")?;
     let different_owner = account("222222222222")?;
-    let first_evidence = [OwnershipEvidence::Resolved {
-        resource: &nodes[0],
+    let first_row = OwnershipEvidence::Resolved {
+        resource,
         owner: &first_owner,
         source: EdgeSource::ReviewedRule,
-    }];
+    };
+    let first_evidence = [first_row];
     let mut publication = OwnershipPublication::default();
     publication.replace(&input, &first_evidence)?;
-    assert_eq!(
-        publication
-            .get()
-            .ok_or("missing initial view")?
-            .owner_groups()[0]
-            .owner(),
-        &first_owner
-    );
+    let initial = publication.get().ok_or("missing initial view")?;
+    let [initial_group] = initial.owner_groups() else {
+        return Err("expected exactly one initial owner group".into());
+    };
+    if initial_group.owner() != &first_owner {
+        return Err("initial owner group changed".into());
+    }
 
-    let conflicting_evidence = [
-        first_evidence[0],
-        OwnershipEvidence::Resolved {
-            resource: &nodes[0],
-            owner: &different_owner,
-            source: EdgeSource::ReviewedRule,
-        },
-    ];
-    let error = publication
-        .replace(&input, &conflicting_evidence)
-        .expect_err("a second owner for the same resource must follow duplicate-resource policy");
-    assert!(matches!(
-        error,
-        OwnershipError::DuplicateResourceEvidence(resource) if resource == nodes[0]
-    ));
-    assert!(publication.get().is_none());
+    let different_row = OwnershipEvidence::Resolved {
+        resource,
+        owner: &different_owner,
+        source: EdgeSource::ReviewedRule,
+    };
+    let conflicting_evidence = [first_row, different_row];
+    let error = match publication.replace(&input, &conflicting_evidence) {
+        Err(error) => error,
+        Ok(()) => return Err("conflicting resource evidence was accepted".into()),
+    };
+    match error {
+        OwnershipError::DuplicateResourceEvidence(duplicate) if &duplicate == resource => {}
+        _ => return Err("conflicting owner did not follow duplicate-resource policy".into()),
+    }
+    if publication.get().is_some() {
+        return Err("rejected replacement retained a stale view".into());
+    }
 
-    let recovery_evidence = [conflicting_evidence[1]];
+    let recovery_evidence = [different_row];
     publication.replace(&input, &recovery_evidence)?;
     let recovered = publication.get().ok_or("missing recovered view")?;
-    assert_eq!(recovered.owner_groups().len(), 1);
-    assert_eq!(recovered.owner_groups()[0].owner(), &different_owner);
-    assert_eq!(recovered.owner_groups()[0].resources(), &[&nodes[0]]);
-    assert!(recovered.unresolved().resources().is_empty());
+    let [recovered_group] = recovered.owner_groups() else {
+        return Err("expected exactly one recovered owner group".into());
+    };
+    if recovered_group.owner() != &different_owner {
+        return Err("recovery did not publish the different owner".into());
+    }
+    if recovered_group.resources() != &[resource] {
+        return Err("recovery published incorrect resource grouping".into());
+    }
+    if !recovered.unresolved().resources().is_empty() {
+        return Err("recovered resource remained unresolved".into());
+    }
     Ok(())
 }
 
