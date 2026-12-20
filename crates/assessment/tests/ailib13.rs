@@ -757,6 +757,90 @@ async fn missing_queue_scope_is_unknown_without_zero_or_cross_account_results_th
     Ok(())
 }
 
+#[tokio::test]
+async fn complete_detail_with_missing_fifo_attribute_projects_observed_null_state() -> TestResult {
+    let (schema, state_path) = native_schema()?;
+    let kind = schema.kind();
+    let rows = vec![
+        resource(
+            ACCOUNT_A,
+            EAST,
+            ARN_A_STANDARD,
+            Some("FALSE"),
+            kind,
+            &state_path,
+            CapturedDetail::Complete,
+        )?,
+        resource(
+            ACCOUNT_B,
+            WEST,
+            ARN_B_ABSENT,
+            None,
+            kind,
+            &state_path,
+            CapturedDetail::Complete,
+        )?,
+    ];
+    let capture = CapturedQuestionFixture::two_account(
+        Subject::Queues,
+        vec![schema.clone()],
+        vec![SubjectFieldPath::queue_fifo(state_path)],
+        rows,
+        0xA11B_1314,
+    )?;
+    let (tables, coverage) = capture.project(Subject::Queues)?.into_parts();
+    let projected = tables
+        .tables()
+        .iter()
+        .find(|table| table.name() == library::INVENTORY_RELATION)
+        .ok_or_else(|| std::io::Error::other("queue projection has no resource relation"))?
+        .rows()
+        .iter()
+        .find(|row| row.get(3) == Some(&Scalar::Text(ARN_B_ABSENT.into())))
+        .ok_or_else(|| std::io::Error::other("missing-attribute queue row was not projected"))?
+        .clone();
+    if projected.get(4) != Some(&Scalar::Null) {
+        return Err(std::io::Error::other(format!(
+            "expected NULL state for missing FIFO attribute, got {:?}",
+            projected.get(4)
+        ))
+        .into());
+    }
+    if projected.get(5) != Some(&Scalar::Boolean(false)) {
+        return Err(std::io::Error::other(format!(
+            "expected unobserved state for missing FIFO attribute, got {:?}",
+            projected.get(5)
+        ))
+        .into());
+    }
+    let schema = library::inventory_snapshot_schema()?;
+    let pack = ailib13::new(&schema)?;
+    let by_state = run_pack(&pack, Question::ByState, &tables, &coverage, None, None).await?;
+    match by_state {
+        QueryOutcome::Complete { rows, .. } => {
+            if rows.iter().any(|row| row.0.get(2) == Some(&Scalar::Null)) {
+                return Err(std::io::Error::other(
+                    "missing FIFO attribute produced an observed NULL state group",
+                )
+                .into());
+            }
+            if rows.iter().any(|row| {
+                row.0.get(2) == Some(&text("standard")) && row.0.first() == Some(&text(ACCOUNT_B))
+            }) {
+                return Err(std::io::Error::other(
+                    "missing FIFO attribute was grouped as standard for account B",
+                )
+                .into());
+            }
+            Ok(())
+        }
+        other => Err(std::io::Error::other(format!(
+            "expected complete by_state result, received {other:?}"
+        ))
+        .into()),
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(8))]
 
