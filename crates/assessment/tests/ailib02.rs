@@ -45,6 +45,11 @@ fn catalog_schema() -> TestResult<Arc<KindSchema>> {
         )?],
     )?);
     let state_path = [FieldId::new(STATE_FIELD)?];
+    if catalog.catalog().field_name(state_path[0])? != "State" {
+        return Err(
+            std::io::Error::other("catalog field ID does not identify Volume.State").into(),
+        );
+    }
     if !schema
         .columns()
         .iter()
