@@ -1,0 +1,11 @@
+# EXPECTED WITNESSES ONLY: TLC was not run under the paused-check constraint.
+Configuration	Expected reach witness
+AssessmentAii19.unique.expect-violation.cfg	attempt 0 none -> attempt 1 suggestion/stable-id -> attempt 2 suggestion/stable-id; HappyPathNotReached violated at attempt 2.
+AssessmentAii19.ambiguous.expect-violation.cfg	attempt 0 none -> attempt 1 suggestion/stable-id -> attempt 2 none/ambiguous/stable-identity-cleared; AmbiguousNotReached violated at attempt 2.
+AssessmentAii19.adopted.expect-violation.cfg	attempt 0 none -> attempt 1 suggestion/stable-id -> attempt 2 none/adopted/stable-identity-cleared; AdoptedNotReached violated at attempt 2.
+AssessmentAii19.unsupported.expect-violation.cfg	attempt 1 suggestion/stable-id -> attempt 2 none/unsupported/stable-identity-cleared; UnsupportedNotReached violated.
+AssessmentAii19.unsupported-provider.expect-violation.cfg	attempt 1 suggestion/stable-id -> attempt 2 none/unsupported-provider/stable-identity-cleared; UnsupportedProviderNotReached violated.
+AssessmentAii19.unsupported-format.expect-violation.cfg	attempt 1 suggestion/stable-id -> attempt 2 none/unsupported-format/stable-identity-cleared; UnsupportedFormatNotReached violated.
+AssessmentAii19.stale.expect-violation.cfg	attempt 1 suggestion/stable-id -> attempt 2 none/stale/stable-identity-cleared; StaleNotReached violated.
+AssessmentAii19.unverified.expect-violation.cfg	attempt 1 suggestion/stable-id -> attempt 2 none/unverified/stable-identity-cleared; UnverifiedNotReached violated.
+AssessmentAii19.unknown.expect-violation.cfg	attempt 1 suggestion/stable-id -> attempt 2 none/unknown/stable-identity-cleared; UnknownNotReached violated.

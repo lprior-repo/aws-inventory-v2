@@ -3,7 +3,7 @@ use std::error::Error;
 use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::snapshot::s05::{Endpoint, Reference};
 #[path = "../ais05/support.rs"]
-mod edge_support;
+pub(crate) mod edge_support;
 use inventory_core::catalog::runtime::RelationTargetMode;
 use inventory_core::inventory::{AccountId, EdgeSource, Region};
 

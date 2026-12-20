@@ -71,6 +71,7 @@ pub mod iac {
     pub mod declared_config;
     mod evidence_json;
     pub mod git_source;
+    pub mod import_suggestions;
     pub mod pulumi_export;
     pub mod pulumi_ingest;
     pub mod pulumi_matching;
