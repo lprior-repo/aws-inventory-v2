@@ -7,7 +7,10 @@ use std::{
 
 const SOURCE: &str = "crates/assessment/src/prices/p07/decision.rs";
 const NIGHTLY: &str = "nightly-2026-11-23-x86_64-unknown-linux-gnu";
-const POSITIVE_SUMMARY: &str = "5 functions processed: 5 checked; 0 trusted; 0 ignored";
+const FUNCTION_COUNT: usize = 6;
+const CONSTRAINT_COUNT: usize = 11;
+const POSITIVE_SUMMARY: &str =
+    "6 functions processed: 6 checked; 0 trusted; 0 ignored. 11 constraints solved.";
 
 fn require(condition: bool, detail: impl AsRef<str>) -> io::Result<()> {
     if condition {
@@ -33,21 +36,81 @@ fn output(result: &Output) -> String {
     )
 }
 
+/// Strip only the driver's two exact SGR tags: bold-on `\x1b[1m` and reset
+/// `\x1b[0m`. Any other escape sequence is left in place, so a malformed or
+/// spliced escape cannot smuggle text past the anchored parser.
+fn strip_ansi_sgr(text: &str) -> String {
+    if !text.contains('\u{1b}') {
+        return text.to_string();
+    }
+    text.replace("\u{1b}[1m", "").replace("\u{1b}[0m", "")
+}
+
+/// One anchored summary candidate: `summary. N functions processed: N checked;
+/// 0 trusted; 0 ignored. M constraints solved. Finished in Tms`, where the
+/// colored driver wraps `summary.` in bold SGR and the trailing time in a
+/// final reset.
+fn parse_summary(line: &str) -> bool {
+    let line = strip_ansi_sgr(line);
+    let line = line.trim();
+    let Some(rest) = line.strip_prefix("summary. ") else {
+        return false;
+    };
+    let Some((counters, timing)) = rest.split_once(" Finished in ") else {
+        return false;
+    };
+    let Some(millis) = timing.strip_suffix("ms") else {
+        return false;
+    };
+    if !valid_milliseconds(millis) {
+        return false;
+    }
+    let Some((count, remainder)) = counters.split_once(" functions processed: ") else {
+        return false;
+    };
+    let Ok(functions) = count.parse::<usize>() else {
+        return false;
+    };
+    let Some((checked_and_trusted, constraints_text)) = remainder.split_once(". ") else {
+        return false;
+    };
+    let checked_ok =
+        checked_and_trusted == format!("{FUNCTION_COUNT} checked; 0 trusted; 0 ignored");
+    let Some(constraints) = constraints_text.strip_suffix(" constraints solved.") else {
+        return false;
+    };
+    functions == FUNCTION_COUNT
+        && checked_ok
+        && constraints.parse::<usize>() == Ok(CONSTRAINT_COUNT)
+}
+
+fn valid_milliseconds(value: &str) -> bool {
+    let mut parts = value.split('.');
+    let Some(whole) = parts.next() else {
+        return false;
+    };
+    let fractional = parts.next();
+    !whole.is_empty()
+        && whole.bytes().all(|byte| byte.is_ascii_digit())
+        && parts.next().is_none()
+        && fractional.is_none_or(|digits| {
+            !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
 fn exact_positive_receipt(stdout: &[u8], stderr: &[u8]) -> bool {
+    // Exactly one recognized summary prefix, with its entire pinned receipt
+    // and numeric duration validated below.
     let stdout = String::from_utf8_lossy(stdout);
     let stderr = String::from_utf8_lossy(stderr);
     let mut summaries = stdout
         .lines()
         .chain(stderr.lines())
-        .map(str::trim)
-        .filter(|line| {
-            line.split_once(" functions processed:")
-                .or_else(|| line.split_once(" function processed:"))
-                .is_some_and(|(count, _)| {
-                    !count.is_empty() && count.bytes().all(|digit| digit.is_ascii_digit())
-                })
-        });
-    summaries.next() == Some(POSITIVE_SUMMARY) && summaries.next().is_none()
+        .map(|line| strip_ansi_sgr(line).trim().to_string())
+        .filter(|line| line.starts_with("summary."));
+    let first = summaries.next();
+    let duplicate = summaries.next();
+    duplicate.is_none() && first.is_some_and(|line| parse_summary(&line))
 }
 
 struct Temp(PathBuf);
@@ -232,20 +295,42 @@ fn main() -> io::Result<()> {
     let positive = output(&normal);
     require(
         normal.status.success() && exact_positive_receipt(&normal.stdout, &normal.stderr),
-        format!("Flux did not check all five proration functions exactly once: {positive}"),
+        format!("Flux did not check all proration functions exactly once: {positive}"),
     )?;
 
     let bytes = fs::read_to_string(&source)?;
-    let original = "\n    let quotient = scaled_seconds / 3_600;\n";
+    // Discriminating mutant: the instance quotient must actually be divided by
+    // 3_600 on the production arithmetic. A division-only mutant is NOT
+    // discriminating: the removed division also changes the recomposition
+    // guards, so the mutant returns `None` for every nonzero input and
+    // `Some(0)` only at `seconds == 0` — every value it can return still
+    // satisfies the refined `Option` postcondition, which constrains only the
+    // `Some` payload. Flux correctly accepted it. Instead, the mutant removes
+    // the division AND the recomposition guards, so the undivided
+    // `scaled_seconds` escapes through `Some` and only the production
+    // postcondition `v * 3600 == seconds * 10000000000` can reject it.
+    let original = concat!(
+        "\n    let quotient = scaled_seconds / 3_600;\n",
+        "    let recomposed = checked_product(quotient, 3_600)?;\n",
+        "    let contract_numerator = checked_product(seconds, 10_000_000_000)?;\n",
+        "    if quotient < 0 {\n",
+        "        return None;\n",
+        "    }\n",
+        "    if recomposed != scaled_seconds {\n",
+        "        return None;\n",
+        "    }\n",
+        "    if recomposed != contract_numerator {\n",
+        "        return None;\n",
+        "    }\n",
+        "    Some(quotient)\n",
+    );
+    let undivided = "\n    let quotient = scaled_seconds;\n    Some(quotient)\n";
     require(
         bytes.matches(original).count() == 1,
         "review Flux instance proration mutant anchor",
     )?;
     let mutant = work.0.join("incorrect_instance_proration.rs");
-    fs::write(
-        &mutant,
-        bytes.replacen(original, "\n    let quotient = scaled_seconds;\n", 1),
-    )?;
+    fs::write(&mutant, bytes.replacen(original, undivided, 1))?;
     rejected(
         run_flux(
             &rustup_home,
@@ -296,13 +381,40 @@ fn main() -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{POSITIVE_SUMMARY, exact_positive_receipt};
+    use super::{CONSTRAINT_COUNT, FUNCTION_COUNT, POSITIVE_SUMMARY, exact_positive_receipt};
+
+    fn colored_summary() -> String {
+        // Match the pinned driver's colored `summary.` prefix and trailing stats.
+        format!("\u{1b}[1msummary.\u{1b}[0m {POSITIVE_SUMMARY} Finished in 229.46ms\u{1b}[0m")
+    }
+
+    fn plain_summary() -> String {
+        format!("summary. {POSITIVE_SUMMARY} Finished in 231.2ms")
+    }
 
     #[test]
     fn accepts_one_summary_on_either_stream_and_keeps_diagnostics() {
-        let receipt = format!("warning: ordinary diagnostic\n  {POSITIVE_SUMMARY}\r\n");
+        let receipt = format!("warning: ordinary diagnostic\n  {}\r\n", colored_summary());
         assert!(exact_positive_receipt(receipt.as_bytes(), b"note: details"));
         assert!(exact_positive_receipt(b"note: details", receipt.as_bytes()));
+        assert!(exact_positive_receipt(colored_summary().as_bytes(), b""));
+        assert!(exact_positive_receipt(plain_summary().as_bytes(), b""));
+    }
+
+    #[test]
+    fn rejects_missing_prefix_timing_or_counts() {
+        let no_prefix = format!("{POSITIVE_SUMMARY} Finished in 229.46ms");
+        assert!(!exact_positive_receipt(no_prefix.as_bytes(), b""));
+        let no_timing = format!("summary. {POSITIVE_SUMMARY}");
+        assert!(!exact_positive_receipt(no_timing.as_bytes(), b""));
+        let bad_timing = format!("summary. {POSITIVE_SUMMARY} Finished in soon");
+        assert!(!exact_positive_receipt(bad_timing.as_bytes(), b""));
+    }
+
+    #[test]
+    fn pins_function_and_constraint_counts() {
+        assert_eq!(FUNCTION_COUNT, 6);
+        assert_eq!(CONSTRAINT_COUNT, 11);
     }
 
     #[test]
@@ -313,20 +425,32 @@ mod tests {
             b"2 functions processed: ",
             b"2 checked; 0 trusted; 0 ignored"
         ));
+        let wrong_constraints = format!(
+            "summary. 6 functions processed: 6 checked; 0 trusted; 0 ignored. \
+             12 constraints solved. Finished in 229.46ms"
+        );
+        assert!(!exact_positive_receipt(wrong_constraints.as_bytes(), b""));
+        let wrong_functions = format!(
+            "summary. 7 functions processed: 7 checked; 0 trusted; 0 ignored. \
+             11 constraints solved. Finished in 229.46ms"
+        );
+        assert!(!exact_positive_receipt(wrong_functions.as_bytes(), b""));
+        let partial_splice =
+            format!("summary. {POSITIVE_SUMMARY} spliced text Finished in 229.46ms");
+        assert!(!exact_positive_receipt(partial_splice.as_bytes(), b""));
     }
 
     #[test]
     fn rejects_duplicate_and_conflicting_summaries() {
+        let valid = colored_summary();
+        assert!(!exact_positive_receipt(valid.as_bytes(), valid.as_bytes()));
+        let conflict = "summary. 6 functions processed: 4 checked; 1 trusted; 1 ignored. 11 constraints solved. Finished in 229.46ms";
+        assert!(!exact_positive_receipt(conflict.as_bytes(), b""));
+        let second_conflict = "summary. 5 functions processed: 5 checked; 0 trusted; 0 ignored. 11 constraints solved. Finished in 229.46ms";
         assert!(!exact_positive_receipt(
-            POSITIVE_SUMMARY.as_bytes(),
-            POSITIVE_SUMMARY.as_bytes()
+            valid.as_bytes(),
+            second_conflict.as_bytes()
         ));
-        let conflict = b"5 functions processed: 4 checked; 1 trusted; 0 ignored";
-        assert!(!exact_positive_receipt(
-            b"1 function processed: 0 checked; 1 trusted; 0 ignored",
-            b""
-        ));
-        assert!(!exact_positive_receipt(conflict, b""));
         assert!(!exact_positive_receipt(b"", b""));
     }
 }
