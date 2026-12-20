@@ -1,0 +1,6 @@
+InventoryPacks.AILIB18.happy.expect-violation.cfg	12	Invariant NotReachedHappyFixture is violated.
+InventoryPacks.AILIB18.adverse.expect-violation.cfg	12	Invariant NotReachedAdverseRejected is violated.
+InventoryPacks.AILIB18.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
+InventoryPacks.AILIB18.reordered.expect-violation.cfg	12	Invariant NotReachedReorderResult is violated.
+InventoryPacks.AILIB18.repeated.expect-violation.cfg	12	Invariant NotReachedRepeatResult is violated.
+InventoryPacks.AILIB18.all-scenarios.expect-violation.cfg	12	Invariant NotReachedAllScenarios is violated.
