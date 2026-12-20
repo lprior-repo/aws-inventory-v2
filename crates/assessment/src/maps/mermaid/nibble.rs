@@ -15,6 +15,27 @@ pub(crate) const fn checked_nibble(value: u8) -> Option<u8> {
     if value > 0x0f { None } else { Some(value) }
 }
 
+#[cfg_attr(flux, flux::sig(fn(value: u8) -> Option<u8{v: (48 <= v && v <= 57) || (65 <= v && v <= 70)}>[value <= 15]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(digit => ensures
+    digit.is_Some() == (value <= 15),
+    digit matches Some(encoded) ==> (encoded >= 48 && encoded <= 57) || (encoded >= 65 && encoded <= 70),
+    digit matches Some(encoded) ==> encoded as int == if value <= 9 {
+        48 + value as int
+    } else {
+        55 + value as int
+    },
+))]
+pub(crate) const fn uppercase_hex_digit(value: u8) -> Option<u8> {
+    if value > 0x0f {
+        None
+    } else if value <= 9 {
+        Some(b'0' + value)
+    } else {
+        Some(b'A' + (value - 10))
+    }
+}
+
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(
     flux,

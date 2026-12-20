@@ -16,8 +16,10 @@ use sha2::{Digest, Sha256};
 #[path = "s05/decision.rs"]
 mod decision;
 mod records;
+mod resolution_status;
 pub(super) use records::validate_records;
-pub use records::{ReferenceGrantKey, ReferenceGrants, ResolutionStatus};
+pub use records::{ReferenceGrantKey, ReferenceGrants};
+pub use resolution_status::ResolutionStatus;
 use records::{ScanBudget, write_records};
 mod section;
 mod terms;
