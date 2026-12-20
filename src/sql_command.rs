@@ -1,4 +1,4 @@
-mod table;
+pub(crate) mod table;
 
 use crate::cli::SqlArgs;
 use anyhow::Context;

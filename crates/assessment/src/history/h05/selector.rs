@@ -11,9 +11,10 @@ verus! {
         as_of_timestamp: i64,
         retention_start_timestamp: i64,
     ) -> bool {
-        record.2 < file_count
-            && record.1 >= retention_start_timestamp
-            && record.1 <= as_of_timestamp
+        decision::eligible_revision_spec(
+            record.0, record.1, record.2, file_count,
+            as_of_timestamp, retention_start_timestamp,
+        )
     }
 
     pub open spec fn selection_is_maximum(
@@ -86,7 +87,7 @@ pub(super) fn select_as_of_snapshot(
             $emit! {
                 while index < snapshots.len() $($spec)* {
                     if let Some(candidate) = snapshots.get(index) {
-                        let candidate_is_valid = candidate.2 < file_count;
+                        let candidate_is_valid = candidate.0 > 0 && candidate.2 < file_count;
                         let preferred = match selected {
                             Some(current_index) => match snapshots.get(current_index) {
                                 Some(current) => decision::as_of_candidate_preferred(
@@ -145,4 +146,39 @@ pub(super) fn selected_snapshot_record(
     let index = selected?;
     let record = snapshots.get(index)?;
     Some((record.0, record.1, record.2))
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    /// Verified exec bridge over the production selector: callers outside the
+    /// verus! macro cannot invoke the attributed exec fn directly, so proofs
+    /// that link the real selection loop route through this wrapper, which
+    /// carries the same spec.
+
+    pub open spec fn bridge_selection_is_maximum(
+        snapshots: Seq<(u64, i64, usize)>,
+        selected: Option<usize>,
+        file_count: usize,
+        as_of_timestamp: i64,
+        retention_start_timestamp: i64,
+    ) -> bool {
+        selection_is_maximum(
+            snapshots, selected, snapshots.len() as int, file_count,
+            as_of_timestamp, retention_start_timestamp,
+        )
+    }
+
+    pub fn select_as_of_snapshot_bridge(
+        snapshots: &[(u64, i64, usize)],
+        file_count: usize,
+        as_of_timestamp: i64,
+        retention_start_timestamp: i64,
+    ) -> (selected: Option<usize>)
+        ensures bridge_selection_is_maximum(
+            snapshots@, selected, file_count,
+            as_of_timestamp, retention_start_timestamp,
+        ),
+    {
+        select_as_of_snapshot(snapshots, file_count, as_of_timestamp, retention_start_timestamp)
+    }
 }

@@ -136,6 +136,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "aiq06"
+path = "fuzz_targets/aiq06.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "tags"
 path = "fuzz_targets/tags.rs"
 test = false

@@ -45,6 +45,10 @@ xmlparser = "=0.13.6"
 ciborium = "=0.2.2"
 
 [[test]]
+name = "aiq06"
+path = "tests/aiq06.rs"
+
+[[test]]
 name = "aio22"
 path = "../../tests/aio22.rs"
 
