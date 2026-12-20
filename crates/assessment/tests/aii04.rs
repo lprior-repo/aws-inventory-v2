@@ -900,14 +900,17 @@ fn assert_adoption_boundary_uses_verified_matcher() -> Result<(), Box<dyn Error>
             &[mapping()?],
             &coverage,
         )?;
-        assert_eq!(
-            declaration_at(&matched, 0)?.relationship,
-            RelationshipEvidence::Verified
-        );
-        assert_eq!(adopted, Adoption::Unknown);
+        if declaration_at(&matched, 0)?.relationship != RelationshipEvidence::Verified {
+            return Err("scoped match did not preserve verified relationship".into());
+        }
+        if adopted != Adoption::Unknown {
+            return Err("scoped match did not preserve unknown adoption".into());
+        }
         let (_, unmanaged) =
             match_and_classify_cloudformation(&index, &stack, &[], &[mapping()?], &coverage)?;
-        assert_eq!(unmanaged, Adoption::Unmanaged);
+        if unmanaged != Adoption::Unmanaged {
+            return Err("empty template did not preserve unmanaged adoption".into());
+        }
         Ok(())
     })
 }
