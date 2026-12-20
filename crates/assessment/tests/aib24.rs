@@ -461,15 +461,24 @@ fn reconciled_cur2_caller_preserves_unresolved_rows_and_provisional_source_scope
     require_eq(recognized.sources().len(), 1, "recognized source count")?;
     let source = recognized.sources().first().ok_or("expected source row")?;
     require(
-        matches!(
-            source.attribution(),
-            ComputeSpendAttribution::Unresolved(_)
-        ),
+        matches!(source.attribution(), ComputeSpendAttribution::Unresolved(_)),
         "recognized source must retain unresolved attribution",
     )?;
-    require_eq(source.source_row_number(), Some(51), "recognized source row")?;
-    require_eq(source.source_file_index(), Some(0), "recognized source file")?;
-    require_eq(source.source_line_index(), Some(0), "recognized source line")?;
+    require_eq(
+        source.source_row_number(),
+        Some(51),
+        "recognized source row",
+    )?;
+    require_eq(
+        source.source_file_index(),
+        Some(0),
+        "recognized source file",
+    )?;
+    require_eq(
+        source.source_line_index(),
+        Some(0),
+        "recognized source line",
+    )?;
     require(
         source.source_checksum().is_some(),
         "recognized source checksum must be present",
@@ -488,8 +497,16 @@ fn reconciled_cur2_caller_preserves_unresolved_rows_and_provisional_source_scope
         Some(52),
         "unknown source row",
     )?;
-    require_eq(unknown_source.source_file_index(), Some(0), "unknown source file")?;
-    require_eq(unknown_source.source_line_index(), Some(1), "unknown source line")?;
+    require_eq(
+        unknown_source.source_file_index(),
+        Some(0),
+        "unknown source file",
+    )?;
+    require_eq(
+        unknown_source.source_line_index(),
+        Some(1),
+        "unknown source line",
+    )?;
     require(
         matches!(
             unknown_source.attribution(),
@@ -525,7 +542,11 @@ fn reconciled_cur2_caller_preserves_unresolved_rows_and_provisional_source_scope
         published.finance_attribution().is_none(),
         "compute publication must not populate generic finance attribution",
     )?;
-    require_eq(json_str(&compute, &["state"])?, "partial", "published state")?;
+    require_eq(
+        json_str(&compute, &["state"])?,
+        "partial",
+        "published state",
+    )?;
     require_eq(
         json_u64(&compute, &["evidence", "observed_lines"])?,
         2,
