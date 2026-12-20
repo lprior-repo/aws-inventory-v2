@@ -1,0 +1,397 @@
+---- MODULE AssessmentWml01 ----
+EXTENDS Integers, Sequences, FiniteSets
+
+CONSTANT Scenario
+Scenarios == {"happy", "failure", "edge"}
+ASSUME Scenario \in Scenarios
+
+AssessmentID == "aws-inventory-v2-aiwml01"
+ConsumerID == "aws-inventory-v2-aitsavings"
+Checks == {"idle-endpoint", "oversized-inference-min"}
+Kinds == {"AWS::SageMaker::Endpoint", "other", ""}
+Missing == -1
+MissingText == "<missing>"
+Sources == {MissingText, "cloudwatch-invocations"}
+Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible"}
+\* TLC-safe bounded abstraction; BoundedMul preserves overflow as Missing.
+MaxModeledInteger == 1000000
+MinutesDomain == {Missing, 0, 10079, 10080}
+HoursDomain == {Missing, 0, 1, 168, MaxModeledInteger}
+InvocationsDomain == {Missing, 0, 5, 9, 10, 11}
+InstancesDomain == {Missing, 1, 2, 3}
+RateDomain == {Missing, 0, 1, 999, 1000, 2000, MaxModeledInteger}
+PeriodDomain == {Missing, 7}
+Threshold == 336000
+ThresholdDomain == {1, Threshold}
+MIN_OVERSIZED_SAVINGS_MICROS == Threshold
+MAX_OVERSIZED_INVOCATIONS_PER_MINUTE == 10
+
+\* The production consumer has no authoritative deployment/meter adapter.
+\* Classifier output is therefore never consumer output or publication.
+AuthoritativeEvidenceAvailable == FALSE
+
+Base(check, invocations, hours, instances, lookback, line, rate, threshold) ==
+    [check |-> check, kind |-> "AWS::SageMaker::Endpoint",
+     instance_type_digest |-> 11, deployed_resource_digest |-> 7,
+     invocations |-> invocations, instance_hours |-> hours,
+     instances |-> instances, lookback |-> lookback, line_observed |-> line,
+     source |-> "cloudwatch-invocations", protection |-> FALSE,
+     rate |-> rate, threshold |-> threshold,
+     subject |-> "ep-0abc1234", evidence |-> check, period |-> 7]
+
+IdleOK == Base("idle-endpoint", 0, 168, 2, 10080, TRUE, 1000, Threshold)
+AtThresholdIdle == Base("idle-endpoint", 0, 168, 2, 10080, TRUE, 1000, Threshold)
+NoLookback == [IdleOK EXCEPT !.lookback = Missing]
+NoInvocations == [IdleOK EXCEPT !.invocations = Missing]
+NoHours == [IdleOK EXCEPT !.instance_hours = Missing]
+NoInstances == [IdleOK EXCEPT !.instances = Missing]
+NoInstanceType == [IdleOK EXCEPT !.instance_type_digest = Missing]
+NoDeployed == [IdleOK EXCEPT !.deployed_resource_digest = Missing]
+NoPeriod == [IdleOK EXCEPT !.period = Missing]
+MissingKind == [IdleOK EXCEPT !.kind = ""]
+NoRate == [IdleOK EXCEPT !.rate = Missing]
+NoInstanceLine == [IdleOK EXCEPT !.line_observed = FALSE]
+Protected == [IdleOK EXCEPT !.protection = TRUE]
+WrongKind == [IdleOK EXCEPT !.kind = "other"]
+ShortLookback == [IdleOK EXCEPT !.lookback = 10079]
+ZeroHours == [IdleOK EXCEPT !.instance_hours = 0]
+ActiveCounterexample == [IdleOK EXCEPT !.invocations = 5]
+SingleInstance == Base("oversized-inference-min", 5, 168, 1, 10080, TRUE, 1000, MIN_OVERSIZED_SAVINGS_MICROS)
+
+BelowThresholdIdle == [IdleOK EXCEPT !.rate = 999]
+OverflowIdle == [IdleOK EXCEPT !.instance_hours = MaxModeledInteger, !.rate = MaxModeledInteger]
+OversizedOK == Base("oversized-inference-min", 5, 168, 3, 10080, TRUE, 1000, MIN_OVERSIZED_SAVINGS_MICROS)
+AtThresholdOver == Base("oversized-inference-min", 10, 168, 3, 10080, TRUE, 1000, MIN_OVERSIZED_SAVINGS_MICROS)
+TrafficAboveMin == Base("oversized-inference-min", 11, 168, 3, 10080, TRUE, 1000, MIN_OVERSIZED_SAVINGS_MICROS)
+NoMeter == [OversizedOK EXCEPT !.source = MissingText, !.invocations = Missing, !.lookback = Missing]
+ProtectedOver == [OversizedOK EXCEPT !.protection = TRUE]
+OverflowOver == [OversizedOK EXCEPT !.instance_hours = MaxModeledInteger, !.rate = MaxModeledInteger]
+LoweredOversizedFloor == [OversizedOK EXCEPT !.rate = 999, !.threshold = 1]
+ZeroTrafficTwoInstancesHighRate == [IdleOK EXCEPT !.rate = 2000]
+ZeroTrafficOversizedHighRate ==
+    [ZeroTrafficTwoInstancesHighRate EXCEPT
+        !.check = "oversized-inference-min",
+        !.evidence = "oversized-inference-min"]
+NonzeroLowInvocationTwoInstancesHighRate ==
+    [ZeroTrafficOversizedHighRate EXCEPT !.invocations = 5]
+
+AllInputs == {IdleOK, AtThresholdIdle, NoLookback, NoInvocations, NoHours,
+              NoInstances, NoInstanceType, NoDeployed, NoPeriod, MissingKind, NoRate, NoInstanceLine, Protected,
+              WrongKind, ShortLookback, ZeroHours, ActiveCounterexample,
+              SingleInstance, BelowThresholdIdle, OverflowIdle, OversizedOK,
+              AtThresholdOver, TrafficAboveMin, NoMeter, ProtectedOver, OverflowOver,
+              LoweredOversizedFloor, ZeroTrafficTwoInstancesHighRate,
+              ZeroTrafficOversizedHighRate, NonzeroLowInvocationTwoInstancesHighRate}
+Calls == CASE Scenario = "happy" -> <<IdleOK, OversizedOK>>
+          [] Scenario = "failure" ->
+              <<IdleOK, NoLookback, IdleOK, NoHours, OversizedOK, LoweredOversizedFloor>>
+          [] Scenario = "edge" -> <<AtThresholdIdle>>
+CallLimit == Len(Calls)
+
+OptNonNeg(value) == value = Missing \/ value >= 0
+QuantitiesValid(input) ==
+    OptNonNeg(input.invocations) /\ OptNonNeg(input.lookback)
+    /\ OptNonNeg(input.instance_hours)
+ResolvedRate(rate) == IF rate >= 0 THEN rate ELSE Missing
+IntervalValid(input) == input.lookback >= 10080
+EffectiveThreshold(input) ==
+    IF input.check = "oversized-inference-min"
+       /\ input.threshold < MIN_OVERSIZED_SAVINGS_MICROS
+    THEN MIN_OVERSIZED_SAVINGS_MICROS ELSE input.threshold
+
+BoundedMul(a, b) ==
+    IF a < 0 \/ b < 0 THEN Missing
+    ELSE IF a = 0 \/ b = 0 THEN 0
+    ELSE IF a > MaxModeledInteger \/ b > MaxModeledInteger THEN Missing
+    ELSE IF a > MaxModeledInteger \div b THEN Missing
+    ELSE a * b
+
+DeltaIdle(input) ==
+    BoundedMul(BoundedMul(input.instance_hours, input.instances), input.rate)
+
+DeltaOver(input) ==
+    BoundedMul(BoundedMul(input.instance_hours, input.instances - 1), input.rate)
+
+ThresholdClass(delta, threshold) ==
+    IF delta > 0 /\ delta >= threshold
+    THEN "priced" ELSE "below-threshold"
+
+\* Mirrors decision.rs classify_spec field order exactly.
+Classify(input) ==
+    IF input.deployed_resource_digest = Missing THEN "not-assessed"
+    ELSE IF input.period = Missing THEN "not-assessed"
+    ELSE IF input.kind = "" THEN "not-assessed"
+    ELSE IF input.kind # "AWS::SageMaker::Endpoint" THEN "not-eligible"
+    ELSE IF ~QuantitiesValid(input) THEN "not-assessed"
+    ELSE IF input.source = MissingText THEN "not-assessed"
+    ELSE IF input.invocations = Missing THEN "not-assessed"
+    ELSE IF input.lookback = Missing THEN "not-assessed"
+    ELSE IF input.instance_hours = Missing THEN "not-assessed"
+    ELSE IF input.instances = Missing THEN "not-assessed"
+    ELSE IF input.instance_type_digest = Missing THEN "not-assessed"
+    ELSE IF ~input.line_observed THEN "not-assessed"
+    ELSE IF ResolvedRate(input.rate) = Missing THEN "not-assessed"
+    ELSE IF input.protection THEN "not-eligible"
+    ELSE IF ~IntervalValid(input) THEN "not-assessed"
+    ELSE IF input.check = "idle-endpoint"
+         THEN IF input.invocations # 0 THEN "not-eligible"
+              ELSE IF DeltaIdle(input) = Missing THEN "not-assessed"
+              ELSE ThresholdClass(DeltaIdle(input), EffectiveThreshold(input))
+    ELSE IF input.invocations <= 0
+              \/ input.invocations > MAX_OVERSIZED_INVOCATIONS_PER_MINUTE
+         THEN "not-eligible"
+    ELSE IF input.instances <= 1 THEN "not-eligible"
+    ELSE IF DeltaOver(input) = Missing THEN "not-assessed"
+    ELSE ThresholdClass(DeltaOver(input), EffectiveThreshold(input))
+
+DeltaOf(input) == IF input.check = "idle-endpoint" THEN DeltaIdle(input) ELSE DeltaOver(input)
+Savings(input) == IF Classify(input) = "priced" THEN DeltaOf(input) ELSE 0
+Result(input) == [classification |-> Classify(input), savings |-> Savings(input), input |-> input]
+NoResult == [classification |-> "not-eligible", savings |-> 0, input |-> WrongKind]
+ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+
+\* A duplicate subject rejects the whole consumer batch before publication.
+BatchHasDuplicateSubjects ==
+    \E i \in 1..CallLimit: \E j \in 1..CallLimit:
+        i # j /\ Calls[i].subject = Calls[j].subject
+NoConsumerResult == [classification |-> "none", reason |-> "none", input |-> WrongKind]
+ConsumerResult(input) ==
+    [classification |-> "not-assessed",
+     reason |-> IF BatchHasDuplicateSubjects
+                THEN "duplicate-subject" ELSE "missing-authoritative-evidence",
+     input |-> input]
+ConsumerResultDomain == {NoConsumerResult} \cup {ConsumerResult(i) : i \in AllInputs}
+PublicationDomain == {<<>>}
+
+VARIABLES phase, call, classifier_result, consumer_result, history, publication
+vars == <<phase, call, classifier_result, consumer_result, history, publication>>
+
+Init ==
+    /\ Scenario \in Scenarios
+    /\ phase = "ready"
+    /\ call = 1
+    /\ classifier_result = NoResult
+    /\ consumer_result = NoConsumerResult
+    /\ history = <<>>
+    /\ publication = <<>>
+
+Evaluate ==
+    /\ phase = "ready"
+    /\ call \in 1..CallLimit
+    /\ LET result == Result(Calls[call])
+       IN /\ classifier_result' = result
+          /\ consumer_result' = ConsumerResult(Calls[call])
+          /\ history' = Append(history, result)
+          /\ publication' = <<>>
+    /\ IF call < CallLimit
+       THEN /\ phase' = "ready" /\ call' = call + 1
+       ELSE /\ phase' = "done" /\ call' = call
+
+Terminal == /\ phase = "done" /\ UNCHANGED vars
+Next == Evaluate \/ Terminal
+Spec == Init /\ [][Next]_vars
+
+TypeOK ==
+    /\ phase \in {"ready", "done"}
+    /\ call \in 1..CallLimit
+    /\ Calls \in Seq(AllInputs)
+    /\ Len(history) <= CallLimit
+    /\ classifier_result \in ResultDomain
+    /\ consumer_result \in ConsumerResultDomain
+    /\ history \in Seq(ResultDomain)
+    /\ publication \in PublicationDomain
+    /\ \A input \in AllInputs:
+        /\ input.check \in Checks
+        /\ input.kind \in Kinds
+        /\ input.source \in Sources
+        /\ input.invocations \in InvocationsDomain
+        /\ input.instance_hours \in HoursDomain
+        /\ input.instances \in InstancesDomain
+        /\ input.lookback \in MinutesDomain
+        /\ input.rate \in RateDomain
+        /\ input.instance_type_digest \in {Missing, 11}
+        /\ input.deployed_resource_digest \in {Missing, 7}
+        /\ input.line_observed \in BOOLEAN
+        /\ input.protection \in BOOLEAN
+        /\ input.threshold \in ThresholdDomain
+        /\ input.subject = "ep-0abc1234"
+        /\ input.period \in PeriodDomain
+
+EvidenceTypes ==
+    /\ IdleOK.check # OversizedOK.check
+    /\ IdleOK.evidence # OversizedOK.evidence
+    /\ IdleOK.subject = OversizedOK.subject
+    /\ IdleOK.invocations = 0 /\ IdleOK.instances = 2 /\ IdleOK.lookback = 10080
+    /\ NoLookback.lookback = Missing
+    /\ NoInvocations.invocations = Missing
+    /\ NoHours.instance_hours = Missing
+    /\ NoInstances.instances = Missing
+    /\ NoInstanceType.instance_type_digest = Missing
+    /\ NoDeployed.deployed_resource_digest = Missing
+    /\ NoPeriod.period = Missing
+    /\ MissingKind.kind = ""
+    /\ NoRate.rate = Missing
+    /\ NoInstanceLine.line_observed = FALSE
+    /\ Protected.protection = TRUE /\ ProtectedOver.protection = TRUE
+    /\ WrongKind.kind = "other"
+    /\ ShortLookback.lookback = 10079
+    /\ ZeroHours.instance_hours = 0
+    /\ BelowThresholdIdle.rate = 999
+    /\ DeltaIdle(BelowThresholdIdle) = 335664
+    /\ DeltaIdle(BelowThresholdIdle) < Threshold
+    /\ Classify(BelowThresholdIdle) = "below-threshold"
+    /\ DeltaIdle(OverflowIdle) = Missing
+    /\ DeltaOver(OverflowOver) = Missing
+    /\ ActiveCounterexample.invocations = 5
+    /\ SingleInstance.instances = 1
+    /\ OversizedOK.invocations = 5 /\ OversizedOK.instances = 3
+    /\ TrafficAboveMin.invocations = 11
+    /\ NoMeter.source = MissingText
+
+EligibilityIsolatesCheck ==
+    /\ OversizedOK.threshold = MIN_OVERSIZED_SAVINGS_MICROS
+    /\ AtThresholdOver.threshold = MIN_OVERSIZED_SAVINGS_MICROS
+    /\ Classify(IdleOK) = "priced"
+    /\ Classify(OversizedOK) = "priced"
+    /\ Classify(WrongKind) = "not-eligible"
+    /\ Classify(MissingKind) = "not-assessed"
+    /\ Classify(ShortLookback) = "not-assessed"
+    /\ Classify(ActiveCounterexample) = "not-eligible"
+    /\ Classify(TrafficAboveMin) = "not-eligible"
+    /\ Classify(SingleInstance) = "not-eligible"
+    /\ IdleOK.check # OversizedOK.check
+
+PolicyFloorCannotBeLowered ==
+    /\ LoweredOversizedFloor.threshold = 1
+    /\ DeltaOver(LoweredOversizedFloor) = 335664
+    /\ EffectiveThreshold(LoweredOversizedFloor) = MIN_OVERSIZED_SAVINGS_MICROS
+    /\ Classify(LoweredOversizedFloor) = "below-threshold"
+    /\ Savings(LoweredOversizedFloor) = 0
+    /\ \A input \in AllInputs:
+        input.check = "oversized-inference-min" =>
+            EffectiveThreshold(input) >= MIN_OVERSIZED_SAVINGS_MICROS
+
+NoDoubleCountedZeroTraffic ==
+    /\ ZeroTrafficTwoInstancesHighRate.invocations = 0
+    /\ ZeroTrafficTwoInstancesHighRate.instances = 2
+    /\ ZeroTrafficTwoInstancesHighRate.rate = 2000
+    /\ Classify(ZeroTrafficTwoInstancesHighRate) = "priced"
+    /\ Savings(ZeroTrafficTwoInstancesHighRate) = 672000
+    /\ Classify(ZeroTrafficOversizedHighRate) = "not-eligible"
+    /\ Savings(ZeroTrafficOversizedHighRate) = 0
+    /\ NonzeroLowInvocationTwoInstancesHighRate.invocations = 5
+    /\ Classify(NonzeroLowInvocationTwoInstancesHighRate) = "priced"
+    /\ Savings(NonzeroLowInvocationTwoInstancesHighRate) = 336000
+
+ThresholdEitherSide ==
+    /\ Classify(AtThresholdIdle) = "priced"
+    /\ DeltaIdle(AtThresholdIdle) = Threshold
+    /\ \A input \in AllInputs:
+         (Classify(input) = "priced" <=>
+             (input.deployed_resource_digest # Missing
+              /\ input.period # Missing
+              /\ input.kind = "AWS::SageMaker::Endpoint"
+              /\ QuantitiesValid(input) /\ input.source # MissingText
+              /\ input.invocations # Missing /\ input.lookback # Missing
+              /\ input.instance_hours # Missing /\ input.instances # Missing
+              /\ input.instance_type_digest # Missing
+              /\ input.line_observed
+              /\ ResolvedRate(input.rate) # Missing
+              /\ ~input.protection /\ IntervalValid(input)
+              /\ DeltaOf(input) > 0
+              /\ DeltaOf(input) >= EffectiveThreshold(input)
+              /\ (input.check = "idle-endpoint" => input.invocations = 0)
+              /\ (input.check # "idle-endpoint" =>
+                    input.invocations > 0
+                    /\ input.invocations <= MAX_OVERSIZED_INVOCATIONS_PER_MINUTE
+                    /\ input.instances > 1)))
+    /\ \A input \in AllInputs:
+         Classify(input) = "below-threshold" =>
+             DeltaOf(input) <= 0 \/ DeltaOf(input) < EffectiveThreshold(input)
+
+NotAssessedHasNoSavings ==
+    /\ Classify(NoLookback) = "not-assessed"
+    /\ Classify(ShortLookback) = "not-assessed"
+    /\ Classify(NoInvocations) = "not-assessed"
+    /\ Classify(NoHours) = "not-assessed"
+    /\ Classify(NoInstances) = "not-assessed"
+    /\ Classify(NoInstanceType) = "not-assessed"
+    /\ Classify(NoDeployed) = "not-assessed"
+    /\ Classify(NoPeriod) = "not-assessed"
+    /\ Classify(MissingKind) = "not-assessed"
+    /\ Savings(MissingKind) = 0
+    /\ Classify(NoRate) = "not-assessed"
+    /\ Classify(NoInstanceLine) = "not-assessed"
+    /\ Classify(NoMeter) = "not-assessed"
+    /\ Classify(OverflowIdle) = "not-assessed"
+    /\ Classify(OverflowOver) = "not-assessed"
+    /\ Savings(OverflowIdle) = 0
+    /\ Savings(OverflowOver) = 0
+    /\ \A input \in AllInputs: Classify(input) = "not-assessed" => Savings(input) = 0
+
+PricedSavingsEqualsDelta ==
+    \A input \in AllInputs: Classify(input) = "priced" => Savings(input) = DeltaOf(input)
+
+HistoryMatchesCalls ==
+    /\ (phase = "ready" => Len(history) = call - 1)
+    /\ (phase = "done" => Len(history) = call)
+    /\ \A i \in 1..Len(history): history[i] = Result(Calls[i])
+    /\ (Len(history) = 0 => classifier_result = NoResult)
+    /\ (Len(history) > 0 => classifier_result = history[Len(history)])
+
+ConsumerRejectsUnverifiedEvidence ==
+    /\ ~AuthoritativeEvidenceAvailable
+    /\ (Len(history) = 0 => consumer_result = NoConsumerResult)
+    /\ (Len(history) > 0 =>
+        /\ consumer_result = ConsumerResult(Calls[Len(history)])
+        /\ consumer_result.classification = "not-assessed"
+        /\ consumer_result.reason \in {"missing-authoritative-evidence", "duplicate-subject"}
+        /\ (BatchHasDuplicateSubjects => consumer_result.reason = "duplicate-subject"))
+
+NoUnverifiedPublication ==
+    /\ ~AuthoritativeEvidenceAvailable
+    /\ publication = <<>>
+
+HappyWitness ==
+    /\ Scenario = "happy" /\ phase = "done" /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(IdleOK) /\ history[1].savings = 336000
+    /\ history[2] = Result(OversizedOK) /\ history[2].savings = 336000
+    /\ DeltaOver(OversizedOK) = OversizedOK.instance_hours * (OversizedOK.instances - 1) * OversizedOK.rate
+    /\ classifier_result = history[2]
+    /\ consumer_result = ConsumerResult(OversizedOK)
+    /\ consumer_result.reason = "duplicate-subject"
+    /\ publication = <<>>
+
+FailureWitness ==
+    /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit
+    /\ Len(history) = 6
+    /\ history[1] = Result(IdleOK) /\ history[1].classification = "priced"
+    /\ history[2] = Result(NoLookback) /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ history[3] = Result(IdleOK) /\ history[3].classification = "priced"
+    /\ history[4] = Result(NoHours)
+    /\ history[4].classification = "not-assessed" /\ history[4].savings = 0
+    /\ history[5] = Result(OversizedOK) /\ history[5].classification = "priced"
+    /\ history[5].savings = 336000
+    /\ history[6] = Result(LoweredOversizedFloor)
+    /\ history[6].classification = "below-threshold" /\ history[6].savings = 0
+    /\ classifier_result = history[6]
+    /\ consumer_result = ConsumerResult(LoweredOversizedFloor)
+    /\ consumer_result.reason = "duplicate-subject"
+    /\ publication = <<>>
+
+EdgeWitness ==
+    /\ Scenario = "edge" /\ phase = "done" /\ call = CallLimit
+    /\ Len(history) = 1
+    /\ history[1] = Result(AtThresholdIdle) /\ history[1].savings = Threshold
+    /\ DeltaIdle(AtThresholdIdle) = Threshold
+    /\ classifier_result = history[1]
+    /\ consumer_result = ConsumerResult(AtThresholdIdle)
+    /\ consumer_result.reason = "missing-authoritative-evidence"
+    /\ publication = <<>>
+
+NotReachedHappy == ~HappyWitness
+NotReachedFailure == ~FailureWitness
+NotReachedEdge == ~EdgeWitness
+====

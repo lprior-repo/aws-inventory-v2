@@ -1,0 +1,241 @@
+//! Current-only projection boundary for the wml01 slice.
+//!
+//! No validated SageMaker deployment/configuration and invocation-meter
+//! adapter exists in assessment. Caller-supplied scalar evidence cannot
+//! authenticate AWS observations, so this boundary never publishes savings.
+use crate::evidence::view::{AssessmentView, FindingView};
+use crate::report::redaction::ShareSafeReport;
+
+use super::decision::{CheckId, EndpointEvidence};
+
+pub const MAX_SAVINGS_RECOMMENDATIONS: usize = crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS;
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ProjectionError {
+    #[error("finding is not bound to the current assessment")]
+    NotCurrentFinding,
+    #[error("finding rule does not match the selected waste check")]
+    FindingRuleMismatch,
+    #[error("authoritative SageMaker deployment and meter evidence is unavailable")]
+    MissingAuthoritativeEvidence,
+    #[error("duplicate subject across ML savings checks in batch")]
+    DuplicateBinding,
+    #[error("batch exceeds the savings recommendation limit")]
+    TooManyRows,
+    #[error("bounded allocation failed")]
+    AllocationFailed,
+}
+
+fn current_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>) -> Option<u32> {
+    let ordinal = view.findings().position(|candidate| {
+        candidate.stable_id() == requested.stable_id()
+            && candidate.finding() == requested.finding()
+            && candidate.resource() == requested.resource()
+            && candidate.rank() == requested.rank()
+            && candidate.finding().period() == requested.finding().period()
+            && candidate.finding().selected_provenance().evidence_reference()
+                == requested.finding().selected_provenance().evidence_reference()
+    })?;
+    u32::try_from(ordinal).ok()
+}
+
+fn validate_finding(
+    check: CheckId,
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    finding: FindingView<'_>,
+) -> Result<(), ProjectionError> {
+    let ordinal = current_ordinal(view, finding).ok_or(ProjectionError::NotCurrentFinding)?;
+    if finding.finding().rule_id() != check.finding_rule_id() {
+        return Err(ProjectionError::FindingRuleMismatch);
+    }
+    if !safe_report.finding_matches(ordinal, finding.finding(), finding.resource(), finding.rank()) {
+        return Err(ProjectionError::NotCurrentFinding);
+    }
+    Ok(())
+}
+
+/// Check current-view identity and rule binding, then fail closed: an
+/// EndpointEvidence value alone is not authoritative deployment evidence.
+pub fn project_savings_row(
+    check: CheckId,
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    finding: FindingView<'_>,
+    _evidence: EndpointEvidence,
+) -> Result<String, ProjectionError> {
+    validate_finding(check, view, safe_report, finding)?;
+    Err(ProjectionError::MissingAuthoritativeEvidence)
+}
+
+/// Validate every current finding and require one row per subject across both
+/// ML checks. Duplicate subjects or missing authoritative evidence reject the
+/// whole batch; no partial CSV escapes.
+pub fn project_savings_batch(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    rows: &[(CheckId, FindingView<'_>, EndpointEvidence)],
+) -> Result<String, ProjectionError> {
+    if rows.len() > MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(ProjectionError::TooManyRows);
+    }
+    let mut seen: Vec<[u8; 32]> = Vec::new();
+    seen.try_reserve_exact(rows.len()).map_err(|_| ProjectionError::AllocationFailed)?;
+    for (check, finding, _) in rows {
+        validate_finding(*check, view, safe_report, *finding)?;
+        let binding = *finding.resource().digest().as_bytes();
+        if seen.contains(&binding) {
+            return Err(ProjectionError::DuplicateBinding);
+        }
+        seen.push(binding);
+    }
+    if !rows.is_empty() {
+        return Err(ProjectionError::MissingAuthoritativeEvidence);
+    }
+    let mut csv = String::new();
+    csv.try_reserve_exact(crate::report::csv::savings::SAVINGS_CSV_HEADER.len())
+        .map_err(|_| ProjectionError::AllocationFailed)?;
+    csv.push_str(crate::report::csv::savings::SAVINGS_CSV_HEADER);
+    Ok(csv)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::decision::{CheckId, EndpointEvidence};
+    use super::{ProjectionError, project_savings_batch, project_savings_row};
+    use crate::evidence::fact::{
+        AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
+        Finding, ReasonCode,
+    };
+    use crate::evidence::view::{
+        ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
+        SectionInput, SectionStatus, ViewBuilder,
+    };
+    use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    use std::error::Error;
+
+    #[test]
+    fn unauthenticated_claims_and_cross_check_duplicate_subjects_never_publish(
+    ) -> Result<(), Box<dyn Error>> {
+        let account = AccountId::parse("123456789012")?;
+        let key = ResourceKey {
+            account: account.clone(),
+            region: Region::parse("us-east-1")?,
+            kind: Kind::parse("AWS::SageMaker::Endpoint")?,
+            id: ResourceId::parse("ep-0abc1234")?,
+        };
+        let source = b"cloudwatch://invocations";
+        let envelope = Envelope::new(
+            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            AmountBasis::Gross { usd_micros: 1 },
+        )?;
+        let finding = Finding::new(
+            CheckId::IdleEndpoint.finding_rule_id(),
+            b"2",
+            b"ep-0abc1234",
+            source,
+            EvidenceReference::from_bytes([17; 32]),
+            7,
+            envelope,
+        )?;
+        let oversized_envelope = Envelope::new(
+            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            AmountBasis::Gross { usd_micros: 1 },
+        )?;
+        let oversized_finding = Finding::new(
+            CheckId::OversizedInferenceMinimum.finding_rule_id(),
+            b"3",
+            b"ep-0abc1234",
+            source,
+            EvidenceReference::from_bytes([18; 32]),
+            7,
+            oversized_envelope,
+        )?;
+        let coverage = [ResourceCoverageEvidence::new(
+            &key,
+            Eligibility::Eligible,
+            true,
+            source,
+        )];
+        let findings = [&finding, &oversized_finding];
+        let source_links = [(&key, source.as_slice())];
+        let mut builder = ViewBuilder::new();
+        builder.add_section(SectionInput {
+            id: "wml01",
+            status: SectionStatus::Complete,
+            findings: &findings,
+            eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
+            default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
+        })?;
+        let view = builder.finish();
+        let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+        let safe: ShareSafeReport<'_> = share_view(&view, &policy)?;
+        let current = view
+            .findings()
+            .find(|candidate| {
+                candidate.finding().rule_id() == CheckId::IdleEndpoint.finding_rule_id()
+            })
+            .ok_or("idle fixture finding absent")?;
+        let oversized = view
+            .findings()
+            .find(|candidate| {
+                candidate.finding().rule_id()
+                    == CheckId::OversizedInferenceMinimum.finding_rule_id()
+            })
+            .ok_or("oversized fixture finding absent")?;
+        let evidence = EndpointEvidence {
+            deployed_digest: Some(*current.resource().digest().as_bytes()),
+            period: Some(7),
+            kind: "AWS::SageMaker::Endpoint",
+            source: Some(super::super::decision::SignalSource::InvocationMeter),
+            invocations_per_minute: Some(0),
+            lookback_minutes: Some(super::super::decision::MIN_LOOKBACK_MINUTES),
+            instance_hours_per_instance: Some(168),
+            deployed_instances: Some(2),
+            instance_type_digest: Some([11; 32]),
+            instance_line_observed: true,
+            protection_blocks_cleanup: false,
+        };
+        assert_eq!(
+            project_savings_row(CheckId::IdleEndpoint, &view, &safe, current, evidence),
+            Err(ProjectionError::MissingAuthoritativeEvidence),
+        );
+        assert_eq!(
+            project_savings_batch(
+                &view,
+                &safe,
+                &[(CheckId::IdleEndpoint, current, evidence)],
+            ),
+            Err(ProjectionError::MissingAuthoritativeEvidence),
+        );
+        assert_eq!(
+            project_savings_batch(
+                &view,
+                &safe,
+                &[
+                    (CheckId::IdleEndpoint, current, evidence),
+                    (CheckId::OversizedInferenceMinimum, oversized, evidence),
+                ],
+            ),
+            Err(ProjectionError::DuplicateBinding),
+        );
+        assert!(project_savings_batch(&view, &safe, &[])
+            .is_ok_and(|csv| csv == crate::report::csv::savings::SAVINGS_CSV_HEADER));
+        Ok(())
+    }
+}

@@ -1,0 +1,571 @@
+//! pure decision core for the wml01 SageMaker waste policy slice.
+//!
+//! Deterministic, no I/O. These functions are the single pure production
+//! decision core, proved by `specs/verus/proofAiwml01.rs`. The consumer does
+//! not call `classify`; it independently rejects unauthenticated publication.
+//! Missing
+//! evidence is `NotAssessed`, never zero and never a negative claim; a
+//! priced result is an arithmetic classification of supplied evidence and a
+//! rate; it does not authenticate either. Publication must establish both at
+//! its trust boundary. Protection or retention blocks cleanup guidance.
+//!
+//! Units: `instance_hours_per_instance` is the claimed hours per
+//! deployed instance over the lookback interval; `invocations_per_minute`
+//! is the metered per-minute invocation signal; `lookback_minutes` is the
+//! full observation interval in whole minutes.
+#[cfg(inventory_verus)]
+use vstd::prelude::*;
+
+/// Stable check IDs — one per policy slice. Never renumbered.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckId {
+    /// Deployed SageMaker endpoint with zero invocations across the full
+    /// lookback interval.
+    IdleEndpoint,
+    /// Deployed endpoint whose nonzero per-minute invocation signal stays
+    /// at or below the oversized-inference maximum while more than one
+    /// instance is deployed behind the endpoint configuration.
+    OversizedInferenceMinimum,
+}
+
+impl CheckId {
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result@ == match self {
+            CheckId::IdleEndpoint => "wml01.idle_endpoint"@,
+            CheckId::OversizedInferenceMinimum => "wml01.oversized_inference_min"@,
+        },
+    ))]
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            CheckId::IdleEndpoint => "wml01.idle_endpoint",
+            CheckId::OversizedInferenceMinimum => "wml01.oversized_inference_min",
+        }
+    }
+
+    /// Rule id bytes for `Finding` construction and consumer joins.
+    pub const fn finding_rule_id(&self) -> &'static [u8] {
+        match self {
+            CheckId::IdleEndpoint => b"wml01.idle_endpoint",
+            CheckId::OversizedInferenceMinimum => b"wml01.oversized_inference_min",
+        }
+    }
+}
+
+/// The only eligible deployed kind for both checks.
+#[cfg_attr(inventory_verus, verus_verify)]
+pub const ELIGIBLE_KIND: &str = "AWS::SageMaker::Endpoint";
+
+/// Minimum full observation interval in whole minutes (7 days).
+#[cfg_attr(inventory_verus, verus_verify)]
+pub const MIN_LOOKBACK_MINUTES: i128 = 7 * 24 * 60;
+
+/// Maximum observed invocations per minute to qualify as an oversized
+/// inference endpoint (currently tied to the minimum workload policy).
+#[cfg_attr(inventory_verus, verus_verify)]
+pub const MAX_OVERSIZED_INVOCATIONS_PER_MINUTE: i128 = 10;
+
+/// Minimum USD-micros savings used by the oversized-inference policy.
+#[cfg_attr(inventory_verus, verus_verify)]
+pub const MIN_OVERSIZED_SAVINGS_MICROS: i128 = 336_000;
+
+/// The one evidenced signal source: per-endpoint invocation meter
+/// observations covering the stated lookback interval.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignalSource {
+    InvocationMeter,
+}
+
+/// Per-endpoint evidence. Every `None` means unknown, never zero.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EndpointEvidence {
+    /// Digest of the deployed `AWS::SageMaker::Endpoint` subject.
+    pub deployed_digest: Option<[u8; 32]>,
+    /// Assessment period ordinal the meter and instance line describe.
+    pub period: Option<u64>,
+    /// Reported kind; must equal [`ELIGIBLE_KIND`] for either check.
+    pub kind: &'static str,
+    /// The evidenced signal source, when observations exist.
+    pub source: Option<SignalSource>,
+    /// Metered invocations per minute over the lookback interval.
+    pub invocations_per_minute: Option<i128>,
+    /// Observation interval length in whole minutes.
+    pub lookback_minutes: Option<i128>,
+    /// Claimed observed hours per deployed instance over the interval; this pure
+    /// input is not itself an authenticated AWS observation.
+    pub instance_hours_per_instance: Option<i128>,
+    /// Instances deployed behind the endpoint configuration.
+    pub deployed_instances: Option<u64>,
+    /// Instance-type digest binding the rate quote to the deployment.
+    pub instance_type_digest: Option<[u8; 32]>,
+    /// The hourly instance line was observed in the current period.
+    pub instance_line_observed: bool,
+    /// A protection or retention control blocks cleanup guidance.
+    pub protection_blocks_cleanup: bool,
+}
+
+/// Unbound on-demand quote in USD micros per instance-hour. This is only for
+/// pure classification; publication requires separate authoritative evidence.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RateQuote {
+    pub usd_micros_per_instance_hour: Option<i128>,
+}
+
+impl RateQuote {
+    /// Quote for pure classification only; the current consumer rejects every
+    /// nonempty publication batch because authoritative evidence is unavailable.
+    pub const fn unbound(usd_micros_per_instance_hour: Option<i128>) -> Self {
+        Self {
+            usd_micros_per_instance_hour,
+        }
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotAssessedReason {
+    MissingDeployedEndpoint,
+    MissingPeriod,
+    MissingKind,
+    MissingMeterObservations,
+    MissingInvocations,
+    MissingLookback,
+    MissingInstanceHours,
+    MissingInstanceCount,
+    MissingInstanceType,
+    MissingInstanceLine,
+    MissingOnDemandRate,
+    InvalidQuantity,
+    InvalidKind,
+    ArithmeticOverflow,
+    InsufficientLookback,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Classification {
+    Priced { period_savings_micros: i128 },
+    BelowThreshold,
+    NotEligible,
+    NotAssessed(NotAssessedReason),
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (value@ == expected@),
+))]
+fn text_matches(value: &str, expected: &str) -> bool {
+    value == expected
+}
+
+#[cfg(inventory_verus)]
+verus! {
+
+pub open spec fn opt_nonneg(value: Option<i128>) -> bool {
+    match value {
+        Some(v) => v >= 0,
+        None => true,
+    }
+}
+
+pub open spec fn quantities_valid(e: EndpointEvidence) -> bool {
+    opt_nonneg(e.invocations_per_minute)
+        && opt_nonneg(e.lookback_minutes)
+        && opt_nonneg(e.instance_hours_per_instance)
+}
+
+pub open spec fn resolved_rate(rate: RateQuote) -> Option<i128> {
+    match rate.usd_micros_per_instance_hour {
+        Some(value) if value >= 0 => Some(value),
+        _ => None,
+    }
+}
+
+pub open spec fn interval_valid(e: EndpointEvidence) -> bool {
+    match e.lookback_minutes {
+        Some(minutes) => minutes >= MIN_LOOKBACK_MINUTES,
+        None => false,
+    }
+}
+
+pub open spec fn idle_matches(e: EndpointEvidence) -> bool {
+    e.kind@ == ELIGIBLE_KIND@
+        && !e.protection_blocks_cleanup
+        && interval_valid(e)
+        && match e.invocations_per_minute {
+            Some(invocations) => invocations == 0,
+            None => false,
+        }
+}
+
+pub open spec fn oversized_matches(e: EndpointEvidence) -> bool {
+    e.kind@ == ELIGIBLE_KIND@
+        && !e.protection_blocks_cleanup
+        && interval_valid(e)
+        && match e.invocations_per_minute {
+            Some(invocations) => {
+                invocations > 0 && invocations <= MAX_OVERSIZED_INVOCATIONS_PER_MINUTE
+            }
+            None => false,
+        }
+        && match e.deployed_instances {
+            Some(count) => count > 1,
+            None => false,
+        }
+}
+
+pub open spec fn required_present(e: EndpointEvidence) -> bool {
+    e.deployed_digest.is_some()
+        && e.period.is_some()
+        && e.kind@ != ""@
+        && e.source.is_some()
+        && e.invocations_per_minute.is_some()
+        && e.lookback_minutes.is_some()
+        && e.instance_hours_per_instance.is_some()
+        && e.deployed_instances.is_some()
+        && e.instance_type_digest.is_some()
+        && e.instance_line_observed
+}
+
+pub open spec fn savings_delta(instance_hours: i128, instances: i128, rate: i128) -> Option<i128>
+    recommends
+        instance_hours >= 0,
+        instances >= 0,
+{
+    match instance_hours.checked_mul(instances) {
+        Some(total) => total.checked_mul(rate),
+        None => None,
+    }
+}
+
+pub open spec fn threshold_class(delta: i128, threshold: i128) -> Classification {
+    if delta > 0 && delta >= threshold {
+        Classification::Priced { period_savings_micros: delta }
+    } else {
+        Classification::BelowThreshold
+    }
+}
+
+pub open spec fn either_side(delta: i128, threshold: i128) -> bool {
+    match threshold_class(delta, threshold) {
+        Classification::Priced { period_savings_micros } => {
+            period_savings_micros == delta && delta > 0 && delta >= threshold
+        }
+        Classification::BelowThreshold => delta <= 0 || delta < threshold,
+        _ => false,
+    }
+}
+
+pub open spec fn priced_idles_only_when_idle(
+    check: CheckId, e: EndpointEvidence, rate: RateQuote, threshold: i128,
+) -> bool {
+    match check {
+        CheckId::IdleEndpoint => {
+            match classify_spec(check, e, rate, threshold) {
+                Classification::Priced { period_savings_micros: _ } =>
+                    idle_matches(e) && resolved_rate(rate).is_some(),
+                _ => true,
+            }
+        }
+        CheckId::OversizedInferenceMinimum => {
+            match classify_spec(check, e, rate, threshold) {
+                Classification::Priced { period_savings_micros: _ } =>
+                    oversized_matches(e) && resolved_rate(rate).is_some(),
+                _ => true,
+            }
+        }
+    }
+}
+
+pub open spec fn missing_field_not_priced(
+    check: CheckId, e: EndpointEvidence, rate: RateQuote, threshold: i128,
+) -> bool {
+    !required_present(e) ==> match classify_spec(check, e, rate, threshold) {
+        Classification::NotAssessed(_) => true,
+        _ => false,
+    }
+}
+
+pub open spec fn classify_idle_spec(e: EndpointEvidence, rate: i128, threshold: i128) -> Classification {
+    if e.protection_blocks_cleanup {
+        Classification::NotEligible
+    } else if !interval_valid(e) {
+        Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
+    } else if e.invocations_per_minute != Some(0) {
+        Classification::NotEligible
+    } else {
+        match e.instance_hours_per_instance {
+            None => Classification::NotAssessed(NotAssessedReason::MissingInstanceHours),
+            Some(hours) =>
+                match savings_delta(hours, e.deployed_instances.unwrap_or(0) as i128, rate) {
+                    None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                    Some(delta) => threshold_class(delta, threshold),
+                },
+        }
+    }
+}
+
+pub open spec fn oversized_policy_threshold(threshold: i128) -> i128 {
+    if threshold < MIN_OVERSIZED_SAVINGS_MICROS {
+        MIN_OVERSIZED_SAVINGS_MICROS
+    } else {
+        threshold
+    }
+}
+
+pub open spec fn classify_oversized_spec(e: EndpointEvidence, rate: i128, threshold: i128) -> Classification {
+    if e.protection_blocks_cleanup {
+        Classification::NotEligible
+    } else if !interval_valid(e) {
+        Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
+    } else if e.invocations_per_minute.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingInvocations)
+    } else if !match e.invocations_per_minute {
+        Some(invocations) => {
+            invocations > 0 && invocations <= MAX_OVERSIZED_INVOCATIONS_PER_MINUTE
+        }
+        None => false,
+    } {
+        Classification::NotEligible
+    } else {
+        match e.deployed_instances {
+            None => Classification::NotAssessed(NotAssessedReason::MissingInstanceCount),
+            Some(count) if count <= 1 => Classification::NotEligible,
+            Some(count) =>
+                match e.instance_hours_per_instance {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingInstanceHours),
+                    Some(hours) =>
+                        match savings_delta(hours, (count - 1) as i128, rate) {
+                            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                            Some(delta) => threshold_class(
+                                delta,
+                                oversized_policy_threshold(threshold),
+                            ),
+                        },
+                },
+        }
+    }
+}
+
+pub open spec fn classify_spec(
+    check: CheckId, e: EndpointEvidence, rate: RateQuote, threshold: i128,
+) -> Classification {
+    if e.deployed_digest.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingDeployedEndpoint)
+    } else if e.period.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingPeriod)
+    } else if e.kind@ == ""@ {
+        Classification::NotAssessed(NotAssessedReason::MissingKind)
+    } else if e.kind@ != ELIGIBLE_KIND@ {
+        Classification::NotEligible
+    } else if !quantities_valid(e) {
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    } else if e.source.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingMeterObservations)
+    } else if e.invocations_per_minute.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingInvocations)
+    } else if e.lookback_minutes.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingLookback)
+    } else if e.instance_hours_per_instance.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingInstanceHours)
+    } else if e.deployed_instances.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingInstanceCount)
+    } else if e.instance_type_digest.is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingInstanceType)
+    } else if !e.instance_line_observed {
+        Classification::NotAssessed(NotAssessedReason::MissingInstanceLine)
+    } else if resolved_rate(rate).is_none() {
+        Classification::NotAssessed(NotAssessedReason::MissingOnDemandRate)
+    } else {
+        let resolved = resolved_rate(rate).unwrap();
+        match check {
+            CheckId::IdleEndpoint => classify_idle_spec(e, resolved, threshold),
+            CheckId::OversizedInferenceMinimum => classify_oversized_spec(e, resolved, threshold),
+        }
+    }
+}
+
+} // verus!
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == !quantities_valid(*e),
+))]
+fn quantities_are_invalid(e: &EndpointEvidence) -> bool {
+    matches!(e.invocations_per_minute, Some(v) if v < 0)
+        || matches!(e.lookback_minutes, Some(v) if v < 0)
+        || matches!(e.instance_hours_per_instance, Some(v) if v < 0)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == resolved_rate(rate),
+))]
+fn exec_resolved_rate(rate: RateQuote) -> Option<i128> {
+    match rate.usd_micros_per_instance_hour {
+        Some(value) if value >= 0 => Some(value),
+        _ => None,
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == interval_valid(*e),
+))]
+fn exec_interval_valid(e: &EndpointEvidence) -> bool {
+    matches!(e.lookback_minutes, Some(minutes) if minutes >= MIN_LOOKBACK_MINUTES)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == oversized_policy_threshold(threshold),
+))]
+fn exec_oversized_policy_threshold(threshold: i128) -> i128 {
+    if threshold < MIN_OVERSIZED_SAVINGS_MICROS {
+        MIN_OVERSIZED_SAVINGS_MICROS
+    } else {
+        threshold
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == threshold_class(delta, threshold),
+))]
+fn exec_threshold_class(delta: i128, threshold: i128) -> Classification {
+    if delta > 0 && delta >= threshold {
+        Classification::Priced {
+            period_savings_micros: delta,
+        }
+    } else {
+        Classification::BelowThreshold
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == savings_delta(instance_hours, instances, rate),
+))]
+fn priced_delta(instance_hours: i128, instances: i128, rate: i128) -> Option<i128> {
+    let total = instance_hours.checked_mul(instances)?;
+    total.checked_mul(rate)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_idle_spec(*e, rate, threshold),
+))]
+fn classify_idle(e: &EndpointEvidence, rate: i128, threshold: i128) -> Classification {
+    if e.protection_blocks_cleanup {
+        return Classification::NotEligible;
+    }
+    if !exec_interval_valid(e) {
+        return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
+    }
+    if e.invocations_per_minute != Some(0) {
+        return Classification::NotEligible;
+    }
+    match e.instance_hours_per_instance {
+        None => Classification::NotAssessed(NotAssessedReason::MissingInstanceHours),
+        Some(hours) => match priced_delta(hours, i128::from(e.deployed_instances.unwrap_or(0)), rate) {
+            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+            Some(delta) => exec_threshold_class(delta, threshold),
+        },
+    }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_oversized_spec(*e, rate, threshold),
+))]
+fn classify_oversized(e: &EndpointEvidence, rate: i128, threshold: i128) -> Classification {
+    if e.protection_blocks_cleanup {
+        return Classification::NotEligible;
+    }
+    if !exec_interval_valid(e) {
+        return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
+    }
+    let Some(invocations) = e.invocations_per_minute else {
+        return Classification::NotAssessed(NotAssessedReason::MissingInvocations);
+    };
+    if invocations <= 0 || invocations > MAX_OVERSIZED_INVOCATIONS_PER_MINUTE {
+        return Classification::NotEligible;
+    }
+    match e.deployed_instances {
+        None => Classification::NotAssessed(NotAssessedReason::MissingInstanceCount),
+        Some(count) if count <= 1 => Classification::NotEligible,
+        Some(count) => match e.instance_hours_per_instance {
+            None => Classification::NotAssessed(NotAssessedReason::MissingInstanceHours),
+            Some(hours) => match priced_delta(hours, i128::from(count - 1), rate) {
+                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                Some(delta) => exec_threshold_class(
+                    delta,
+                    exec_oversized_policy_threshold(threshold),
+                ),
+            },
+        },
+    }
+}
+
+/// The exact threshold decision, shared by both checks: priced only above
+/// zero and at or above the threshold.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == threshold_class(delta, threshold),
+))]
+pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
+    exec_threshold_class(delta, threshold)
+}
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == classify_spec(check, *e, rate, threshold),
+))]
+pub fn classify(check: CheckId, e: &EndpointEvidence, rate: RateQuote, threshold: i128) -> Classification {
+    let Some(_) = e.deployed_digest else {
+        return Classification::NotAssessed(NotAssessedReason::MissingDeployedEndpoint);
+    };
+    if e.period.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingPeriod);
+    }
+    if text_matches(e.kind, "") {
+        return Classification::NotAssessed(NotAssessedReason::MissingKind);
+    }
+    if !text_matches(e.kind, ELIGIBLE_KIND) {
+        return Classification::NotEligible;
+    }
+    if quantities_are_invalid(e) {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if e.source.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingMeterObservations);
+    }
+    if e.invocations_per_minute.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingInvocations);
+    }
+    if e.lookback_minutes.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingLookback);
+    }
+    if e.instance_hours_per_instance.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingInstanceHours);
+    }
+    if e.deployed_instances.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingInstanceCount);
+    }
+    if e.instance_type_digest.is_none() {
+        return Classification::NotAssessed(NotAssessedReason::MissingInstanceType);
+    }
+    if !e.instance_line_observed {
+        return Classification::NotAssessed(NotAssessedReason::MissingInstanceLine);
+    }
+    let Some(resolved) = exec_resolved_rate(rate) else {
+        return Classification::NotAssessed(NotAssessedReason::MissingOnDemandRate);
+    };
+    match check {
+        CheckId::IdleEndpoint => classify_idle(e, resolved, threshold),
+        CheckId::OversizedInferenceMinimum => classify_oversized(e, resolved, threshold),
+    }
+}
