@@ -220,6 +220,10 @@ tasks:
     command: [bash, specs/verus/viewer_decisions.sh]
     options:
       cache: false
+  formal-ws307-hygiene:
+    command: [verus, specs/verus/proofAiws307.rs]
+    options:
+      cache: false
   formal-graph-tag-page-budget-flux:
     command: [cargo, run, --offline, --locked, --manifest-path, specs/checks/Cargo.toml, --target-dir, target/formal-checks, --bin, graph_tag_page_budget_flux]
   formal-sweep-claim-capacity-flux:

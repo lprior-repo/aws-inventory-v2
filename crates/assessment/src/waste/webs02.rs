@@ -350,7 +350,7 @@ pub struct ClassRates {
     pub io2_iops_rate_per_unit: Option<i128>,
 }
 
-#[cfg(all(not(inventory_verus), any(test, kani)))]
+#[cfg(all(not(inventory_verus), test))]
 impl ClassRates {
     /// Synthetic fixture: all six rates resolved with placeholder values. Test
     /// and proof builds only; production callers must supply resolved rates.
@@ -1194,5 +1194,3 @@ mod tests {
     }
 }
 
-#[cfg(kani)]
-mod kani_proofs;
