@@ -1,0 +1,4 @@
+MapPdf.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+MapPdf.limit.expect-violation.cfg	12	Invariant NotReachedLimit is violated.
+MapPdf.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
+MapPdf.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
