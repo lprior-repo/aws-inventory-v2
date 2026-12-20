@@ -134,8 +134,8 @@ verus! {
         assert(nine == Some(9u8));
         assert(lower == Some(10u8));
         assert(upper == Some(15u8));
-        assert(below == None);
-        assert(above == None);
+        assert(below.is_none());
+        assert(above.is_none());
     }
 
     fn combined_nibbles_stay_within_one_byte() {
@@ -144,7 +144,7 @@ verus! {
         let too_large = b27_decision::combine_hex_nibbles(16, 0);
         assert(high_sixteen == Some(240u8));
         assert(low_sixteen == Some(15u8));
-        assert(too_large == None);
+        assert(too_large.is_none());
     }
 }
 

@@ -1,7 +1,6 @@
-#![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
 #[cfg(inventory_verus)]
-use vstd::prelude::*;
+use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
 #[cfg(flux)]
 use std::option::Option;
@@ -222,6 +221,58 @@ pub(super) fn admitted_complete_shards(
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (left@ == right@),))]
+fn partition_ids_equal(left: &str, right: &str) -> bool {
+    let left_bytes = left.as_bytes();
+    let right_bytes = right.as_bytes();
+    if left_bytes.len() != right_bytes.len() {
+        #[cfg(inventory_verus)]
+        proof! {
+            vstd::utf8::encode_utf8_valid_utf8(left@);
+            vstd::utf8::encode_utf8_valid_utf8(right@);
+            assert(left.spec_bytes() != right.spec_bytes());
+            assert(left@ != right@);
+        }
+        return false;
+    }
+    let mut index = 0usize;
+    #[cfg_attr(inventory_verus, verus_spec(
+        invariant
+            index <= left_bytes.len(),
+            left_bytes.len() == right_bytes.len(),
+            forall|i: int| 0 <= i < index ==> left_bytes@[i] == right_bytes@[i],
+            left_bytes@ =~= left.spec_bytes(),
+            right_bytes@ =~= right.spec_bytes(),
+        decreases left_bytes.len() - index,
+    ))]
+    while index < left_bytes.len() {
+        if left_bytes.get(index) != right_bytes.get(index) {
+            #[cfg(inventory_verus)]
+            proof! {
+                assert(left_bytes[index as int] != right_bytes[index as int]);
+                assert(left_bytes@ != right_bytes@);
+                assert(left.spec_bytes() != right.spec_bytes());
+                assert(left@ != right@);
+            }
+            return false;
+        }
+        index = index.saturating_add(1);
+    }
+    #[cfg(inventory_verus)]
+    proof! {
+        vstd::utf8::encode_utf8_valid_utf8(left@);
+        assert(left.spec_bytes() =~= right.spec_bytes());
+        vstd::utf8::decode_utf8_encode_utf8(left.spec_bytes());
+        assert(vstd::utf8::decode_utf8(vstd::utf8::encode_utf8(left@))
+            == vstd::utf8::decode_utf8(vstd::utf8::encode_utf8(right@)));
+        vstd::utf8::encode_utf8_decode_utf8(left@);
+        vstd::utf8::encode_utf8_decode_utf8(right@);
+        assert(left@ == right@);
+    }
+    true
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == (selected_partition@ == loaded_partition@
         && (selected_checksum@[0] == loaded_checksum@[0]
@@ -308,9 +359,81 @@ pub(super) fn verified_shard_matches(
     loaded_rows: usize,
     exported_rows: usize,
 ) -> bool {
-    selected_partition == loaded_partition
-        && digest_bytes_equal(selected_checksum, loaded_checksum)
-        && digest_bytes_equal(loaded_checksum, verified_checksum)
+    let selected_checksum_matches = digest_bytes_equal(selected_checksum, loaded_checksum);
+    let verified_checksum_matches = digest_bytes_equal(loaded_checksum, verified_checksum);
+    #[cfg(inventory_verus)]
+    proof! {
+        broadcast use vstd::array::group_array_axioms;
+        assert(selected_checksum_matches == (
+            selected_checksum@[0] == loaded_checksum@[0]
+                && selected_checksum@[1] == loaded_checksum@[1]
+                && selected_checksum@[2] == loaded_checksum@[2]
+                && selected_checksum@[3] == loaded_checksum@[3]
+                && selected_checksum@[4] == loaded_checksum@[4]
+                && selected_checksum@[5] == loaded_checksum@[5]
+                && selected_checksum@[6] == loaded_checksum@[6]
+                && selected_checksum@[7] == loaded_checksum@[7]
+                && selected_checksum@[8] == loaded_checksum@[8]
+                && selected_checksum@[9] == loaded_checksum@[9]
+                && selected_checksum@[10] == loaded_checksum@[10]
+                && selected_checksum@[11] == loaded_checksum@[11]
+                && selected_checksum@[12] == loaded_checksum@[12]
+                && selected_checksum@[13] == loaded_checksum@[13]
+                && selected_checksum@[14] == loaded_checksum@[14]
+                && selected_checksum@[15] == loaded_checksum@[15]
+                && selected_checksum@[16] == loaded_checksum@[16]
+                && selected_checksum@[17] == loaded_checksum@[17]
+                && selected_checksum@[18] == loaded_checksum@[18]
+                && selected_checksum@[19] == loaded_checksum@[19]
+                && selected_checksum@[20] == loaded_checksum@[20]
+                && selected_checksum@[21] == loaded_checksum@[21]
+                && selected_checksum@[22] == loaded_checksum@[22]
+                && selected_checksum@[23] == loaded_checksum@[23]
+                && selected_checksum@[24] == loaded_checksum@[24]
+                && selected_checksum@[25] == loaded_checksum@[25]
+                && selected_checksum@[26] == loaded_checksum@[26]
+                && selected_checksum@[27] == loaded_checksum@[27]
+                && selected_checksum@[28] == loaded_checksum@[28]
+                && selected_checksum@[29] == loaded_checksum@[29]
+                && selected_checksum@[30] == loaded_checksum@[30]
+                && selected_checksum@[31] == loaded_checksum@[31]));
+        assert(verified_checksum_matches == (
+            loaded_checksum@[0] == verified_checksum@[0]
+                && loaded_checksum@[1] == verified_checksum@[1]
+                && loaded_checksum@[2] == verified_checksum@[2]
+                && loaded_checksum@[3] == verified_checksum@[3]
+                && loaded_checksum@[4] == verified_checksum@[4]
+                && loaded_checksum@[5] == verified_checksum@[5]
+                && loaded_checksum@[6] == verified_checksum@[6]
+                && loaded_checksum@[7] == verified_checksum@[7]
+                && loaded_checksum@[8] == verified_checksum@[8]
+                && loaded_checksum@[9] == verified_checksum@[9]
+                && loaded_checksum@[10] == verified_checksum@[10]
+                && loaded_checksum@[11] == verified_checksum@[11]
+                && loaded_checksum@[12] == verified_checksum@[12]
+                && loaded_checksum@[13] == verified_checksum@[13]
+                && loaded_checksum@[14] == verified_checksum@[14]
+                && loaded_checksum@[15] == verified_checksum@[15]
+                && loaded_checksum@[16] == verified_checksum@[16]
+                && loaded_checksum@[17] == verified_checksum@[17]
+                && loaded_checksum@[18] == verified_checksum@[18]
+                && loaded_checksum@[19] == verified_checksum@[19]
+                && loaded_checksum@[20] == verified_checksum@[20]
+                && loaded_checksum@[21] == verified_checksum@[21]
+                && loaded_checksum@[22] == verified_checksum@[22]
+                && loaded_checksum@[23] == verified_checksum@[23]
+                && loaded_checksum@[24] == verified_checksum@[24]
+                && loaded_checksum@[25] == verified_checksum@[25]
+                && loaded_checksum@[26] == verified_checksum@[26]
+                && loaded_checksum@[27] == verified_checksum@[27]
+                && loaded_checksum@[28] == verified_checksum@[28]
+                && loaded_checksum@[29] == verified_checksum@[29]
+                && loaded_checksum@[30] == verified_checksum@[30]
+                && loaded_checksum@[31] == verified_checksum@[31]));
+    }
+    partition_ids_equal(selected_partition, loaded_partition)
+        && selected_checksum_matches
+        && verified_checksum_matches
         && loaded_rows == exported_rows
 }
 
