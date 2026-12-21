@@ -76,12 +76,6 @@ pub(super) fn policy_source_matches(expected: &'static str, observed: &str) -> b
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (expected@ == observed@)))]
-pub(super) fn policy_source_matches(expected: &'static str, observed: &str) -> bool {
-    expected == observed
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == ((observed_at_ms / 86400000) as int >= window_end_day as int && (observed_at_ms / 86400000) as int - window_end_day as int <= evidence_period as int)))]
 pub(super) fn observation_interval_matches(
     window_end_day: i64,
