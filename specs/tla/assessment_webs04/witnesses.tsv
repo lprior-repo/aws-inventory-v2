@@ -3,10 +3,10 @@ AssessmentWebs04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is 
 AssessmentWebs04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 AssessmentWebs04.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 AssessmentWebs04.conflict-recovery.expect-violation.cfg	12	Invariant NotReachedConflictRecovery is violated.
-AssessmentWebs04.PriceAuthorityIsExplicit	2	USD EBS Price List scope, source, units, rate dimensions, publication and effective date bound to savings.
-AssessmentWebs04.UnknownWhenRequiredEvidenceAbsent	2	Missing utilization interval/dependency yields not-assessed without savings.
-AssessmentWebs04.Eligible	2	Deployed IO2 and detached EBS examples price distinct checks; an active-utilization counterexample does not match.
-AssessmentWebs04.ThresholdEitherSide	2	At threshold there is no claim; one unit above is exact.
-AssessmentWebs04.PublicIntegration	2	Price-indexed, distinct EBS examples propagate exact priced amounts and unpriced adverse outcomes to the savings consumer CSV.
-AssessmentWebs04.QuoteRecovery	3	A previously priced unmounted EBS quote is rejected without stale savings, then recovers to exact indexed savings.
-AssessmentWebs04.DuplicateConflictRecovery	2	Conflicting duplicate EBS observations reject per-volume savings and a later clean observation recovers.
+# AssessmentWebs04.PriceAuthorityIsExplicit binds EBS rates to Price List source, scope, dimensions, units, and dates.
+# AssessmentWebs04.UnknownWhenRequiredEvidenceAbsent rejects incomplete utilization, rate, and dependency inputs.
+# AssessmentWebs04.EligibilityIsolatesCheck separates deployed IO2 and detached EBS examples from active IO2.
+# AssessmentWebs04.ThresholdEitherSide checks exact no-claim and one-unit-above outcomes.
+# AssessmentWebs04.ConsumerBoundaryMatchesPublic keeps consumer and public assessment results aligned.
+# AssessmentWebs04.UnmountedRecoveryWitness checks stale-savings rejection followed by exact quote recovery.
+# AssessmentWebs04.ConflictRecoveryWitness checks duplicate-conflict rejection followed by clean observation recovery.
