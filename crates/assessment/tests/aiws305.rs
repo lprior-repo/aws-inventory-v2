@@ -23,6 +23,7 @@ use inventory_assessment::waste::ws305::{
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
 
 const PRICE_SOURCE: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"S3-IA":{"sku":"S3-IA","productFamily":"Storage","attributes":{"regionCode":"us-east-1","servicecode":"AmazonS3","storageClass":"Standard-IA"}},"S3-REQUEST":{"sku":"S3-REQUEST","productFamily":"API Request","attributes":{"regionCode":"us-east-1","servicecode":"AmazonS3","operation":"S3-SIATransition","usagetype":"Requests-Tier4"}},"S3-RETRIEVAL":{"sku":"S3-RETRIEVAL","productFamily":"Data Transfer","attributes":{"regionCode":"us-east-1","servicecode":"AmazonS3","operation":"","usagetype":"Retrieval-SIA"}},"S3-GLACIER":{"sku":"S3-GLACIER","productFamily":"Storage","attributes":{"regionCode":"us-east-1","servicecode":"AmazonS3","storageClass":"Glacier Flexible Retrieval"}},"S3-GLACIER-REQUEST":{"sku":"S3-GLACIER-REQUEST","productFamily":"API Request","attributes":{"regionCode":"us-east-1","servicecode":"AmazonS3","operation":"S3-GlacierTransition","usagetype":"Requests-Tier3"}},"S3-GLACIER-RETRIEVAL":{"sku":"S3-GLACIER-RETRIEVAL","productFamily":"Data Transfer","attributes":{"regionCode":"us-east-1","servicecode":"AmazonS3","operation":"RestoreObject","usagetype":"Standard-Retrieval-Bytes"}},"S3-GIR-REQUEST":{"sku":"S3-GIR-REQUEST","productFamily":"API Request","attributes":{"regionCode":"us-east-1","servicecode":"AmazonS3","operation":"S3-GIRTransition","usagetype":"Requests-Tier4"}},"S3-STANDARD":{"sku":"S3-STANDARD","productFamily":"Storage","attributes":{"regionCode":"us-east-1","servicecode":"AmazonS3","storageClass":"Standard"}}},"terms":{"OnDemand":{"S3-IA":{"S3-IA.T1":{"sku":"S3-IA","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3-IA.T1.GBMonth":{"rateCode":"S3-IA.T1.GBMonth","description":"S3 Standard-IA storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0125000000"}}}}},"S3-REQUEST":{"S3-REQUEST.T1":{"sku":"S3-REQUEST","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3-REQUEST.T1.Requests":{"rateCode":"S3-REQUEST.T1.Requests","description":"S3 Standard-IA transition requests","unit":"Requests","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000100000"}}}}},"S3-RETRIEVAL":{"S3-RETRIEVAL.T1":{"sku":"S3-RETRIEVAL","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3-RETRIEVAL.T1.GB":{"rateCode":"S3-RETRIEVAL.T1.GB","description":"S3 retrieval","unit":"GB","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0100000000"}}}}},"S3-GLACIER":{"S3-GLACIER.T1":{"sku":"S3-GLACIER","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3-GLACIER.T1.GBMonth":{"rateCode":"S3-GLACIER.T1.GBMonth","description":"S3 Glacier Flexible Retrieval storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0040000000"}}}}},"S3-GLACIER-REQUEST":{"S3-GLACIER-REQUEST.T1":{"sku":"S3-GLACIER-REQUEST","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3-GLACIER-REQUEST.T1.Requests":{"rateCode":"S3-GLACIER-REQUEST.T1.Requests","description":"S3 Glacier transition requests","unit":"Requests","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000100000"}}}}},"S3-GLACIER-RETRIEVAL":{"S3-GLACIER-RETRIEVAL.T1":{"sku":"S3-GLACIER-RETRIEVAL","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3-GLACIER-RETRIEVAL.T1.GB":{"rateCode":"S3-GLACIER-RETRIEVAL.T1.GB","description":"S3 Glacier standard retrieval","unit":"GB","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0200000000"}}}}},"S3-GIR-REQUEST":{"S3-GIR-REQUEST.T1":{"sku":"S3-GIR-REQUEST","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3-GIR-REQUEST.T1.Requests":{"rateCode":"S3-GIR-REQUEST.T1.Requests","description":"S3 Glacier Instant Retrieval transition requests","unit":"Requests","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0000100000"}}}}},"S3-STANDARD":{"S3-STANDARD.T1":{"sku":"S3-STANDARD","offerTermCode":"T1","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S3-STANDARD.T1.GBMonth":{"rateCode":"S3-STANDARD.T1.GBMonth","description":"S3 standard storage","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.0230000000"}}}}}}}}"#;
 
@@ -247,6 +248,112 @@ fn rates() -> RateTable {
     RateTable {
         transition_overhead_per_gib_month: Some(1),
         destination_per_gib_month: Some(1),
+    }
+}
+
+fn scaled_interval_consumer_case(months: u32) -> Result<(), Box<dyn Error>> {
+    let resource = resource_key(
+        "123456789012",
+        "us-east-1",
+        "AWS::S3::Bucket",
+        "scaled-interval",
+    )?;
+    let observed_at_ms = 1_772_323_200_000;
+    let cases = [
+        (
+            CheckId::SmallObjectTransitionOverhead,
+            transition(Some(100), Some(45)),
+            TransitionMeasurement {
+                observation_days: Some(30 * months),
+                request_count: Some(1_000_000 * u64::from(months)),
+                retrieval_gib: Some(100 * i128::from(months)),
+            },
+            "ws305.scaled.transition",
+            Classification::Priced { monthly_cents: 995 },
+            "9950000",
+        ),
+        (
+            CheckId::UnusedReplicationDestination,
+            replication(Some(50), Some(60)),
+            TransitionMeasurement::default(),
+            "ws305.scaled.replication",
+            Classification::Priced { monthly_cents: 123 },
+            "1230000",
+        ),
+    ];
+    let mut log = FindingLog::new();
+    let mut builder = ViewBuilder::new();
+    for (check, evidence, measurement, section_id, expected_classification, expected_amount) in
+        cases
+    {
+        let record = BucketEvidenceRecord::new(
+            source_for(check),
+            &resource,
+            1,
+            observed_at_ms,
+            evidence,
+            measurement,
+            1,
+            1,
+            format!("scaled-fixture-{check:?}-{months}").as_bytes(),
+        )?;
+        let quote =
+            resolve_fixture_quote(&price_index(), check, &record, &resource, observed_at_ms)?;
+        let evidence_provenance = record.provenance(&quote)?;
+        let outcome = classify_and_record_bucket(
+            &mut log,
+            &mut builder,
+            check,
+            evidence,
+            Some(evidence_provenance),
+            Some(quote),
+            &resource,
+            1,
+            observed_at_ms,
+            section_id,
+        )?;
+        assert_eq!(outcome.classification, expected_classification);
+        let mut actual_amount = String::new();
+        let recommendation = current_savings_recommendation(
+            &builder,
+            &BucketFindingIdentity {
+                rule_id: rule_for(check),
+                rule_version: RULE_VERSION,
+                resource: &resource,
+                period: 1,
+            },
+            section_id,
+            &mut actual_amount,
+            "USD",
+            BillingPeriod::Monthly,
+        )?;
+        assert_eq!(
+            recommendation.amount().map(|amount| amount.as_str()),
+            Some(expected_amount)
+        );
+        assert_eq!(actual_amount, expected_amount);
+        assert_eq!(
+            builder
+                .section(section_id)
+                .map(|section| section.findings().len()),
+            Some(1)
+        );
+    }
+    assert_eq!(log.entries().len(), 2);
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 12,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1_05_0305),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn scaled_observation_windows_preserve_both_public_policy_results(months in 1_u32..=12) {
+        let result = scaled_interval_consumer_case(months);
+        prop_assert!(result.is_ok(), "scaled consumer case failed: {result:?}");
     }
 }
 
