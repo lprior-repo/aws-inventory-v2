@@ -5,6 +5,9 @@
 #[cfg(inventory_verus)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
 
+#[path = "wbackup06/flux_core.rs"]
+mod flux_core;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub enum CheckId {
@@ -112,8 +115,8 @@ backup_policy_table! {
         kind: BackupKind::EbsSnapshot,
         aws_source: "EC2 EBS snapshots and migration-purpose tag/plan",
         unit: "unpriced: missing typed USD/GiB-month price source",
-        age_threshold_days: 30,
-        lookback_days: 30,
+        age_threshold_days: flux_core::MIGRATION_AGE_THRESHOLD_DAYS,
+        lookback_days: flux_core::POLICY_LOOKBACK_DAYS,
         evidence_signal: "migration-purpose=true, migration-completed=true, age >= 30 days",
         exclusions: "live dependency; incomplete or unknown migration status",
         remediation: "verify migration completion, then review snapshot for deletion",
@@ -123,8 +126,8 @@ backup_policy_table! {
         kind: BackupKind::AmiArchive,
         aws_source: "EC2 archived AMI lifecycle and associated EBS snapshot size",
         unit: "unpriced: missing typed USD/GiB-month price source",
-        age_threshold_days: 90,
-        lookback_days: 30,
+        age_threshold_days: flux_core::ARCHIVE_AGE_THRESHOLD_DAYS,
+        lookback_days: flux_core::POLICY_LOOKBACK_DAYS,
         evidence_signal: "archive-expired=true and age >= 90 days",
         exclusions: "live dependency; retention, legal hold or protection active",
         remediation: "verify recovery and dependency scope, then review archived AMI for deletion",
@@ -165,7 +168,7 @@ verus! {
                 if days < required_days {
                     Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
                 } else {
-                    let eligible = ev.kind == Some(policy.kind) && age >= policy.age_threshold_days && match check {
+                    let eligible = ev.kind == Some(policy.kind)         && flux_core::age_meets_threshold(age, policy.age_threshold_days) && match check {
                         CheckId::TemporaryMigrationBackup => ev.temporary_migration == Some(true) && ev.migration_completed == Some(true),
                         CheckId::ExpiredAmiArchive => ev.archive_expired == Some(true),
                     };
@@ -192,21 +195,25 @@ pub fn classify(
     _threshold: i128,
     lookback: i128,
 ) -> Classification {
-    if ev.recovery_point_id.is_none()
-        || ev.kind.is_none()
-        || ev.scope_id.is_none()
-        || ev.dependent_resource_present.is_none()
-        || ev.protection_or_retention_active.is_none()
-        || ev.age_days.is_none()
-        || ev.stored_gib.is_none()
-        || ev.observed_days.is_none()
-        || (match check {
-            CheckId::TemporaryMigrationBackup => {
-                ev.temporary_migration.is_none() || ev.migration_completed.is_none()
-            }
-            CheckId::ExpiredAmiArchive => ev.archive_expired.is_none(),
-        })
-    {
+    let shared_evidence_present = ev.recovery_point_id.is_some()
+        && ev.kind.is_some()
+        && ev.scope_id.is_some()
+        && ev.dependent_resource_present.is_some()
+        && ev.protection_or_retention_active.is_some()
+        && ev.age_days.is_some()
+        && ev.stored_gib.is_some()
+        && ev.observed_days.is_some();
+    let required_evidence_present = match check {
+        CheckId::TemporaryMigrationBackup => flux_core::migration_evidence_is_present(
+            shared_evidence_present,
+            ev.temporary_migration.is_some() && ev.migration_completed.is_some(),
+        ),
+        CheckId::ExpiredAmiArchive => flux_core::archive_evidence_is_present(
+            shared_evidence_present,
+            ev.archive_expired.is_some(),
+        ),
+    };
+    if !required_evidence_present {
         return Classification::NotAssessed(NotAssessedReason::MissingEvidence);
     }
     let age = match ev.age_days {
@@ -225,31 +232,29 @@ pub fn classify(
         Some(value) => value,
         None => 0,
     };
-    if age < 0 || gib < 0 || days < 0 {
+    if !flux_core::quantities_are_admissible(age, gib, days) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if rate < 0 {
+    if !flux_core::rate_is_admissible(rate) {
         return Classification::NotAssessed(NotAssessedReason::InvalidRate);
     }
     let policy = match check {
         CheckId::TemporaryMigrationBackup => TEMPORARY_MIGRATION_POLICY,
         CheckId::ExpiredAmiArchive => EXPIRED_AMI_ARCHIVE_POLICY,
     };
-    let required_days = if lookback > policy.lookback_days {
-        lookback
-    } else {
-        policy.lookback_days
-    };
-    if days < required_days {
+    if !flux_core::lookback_is_sufficient(days, lookback, policy.lookback_days) {
         return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
     }
     let eligible = ev.kind == Some(policy.kind)
-        && age >= policy.age_threshold_days
+        && flux_core::age_meets_threshold(age, policy.age_threshold_days)
         && match check {
-            CheckId::TemporaryMigrationBackup => {
-                ev.temporary_migration == Some(true) && ev.migration_completed == Some(true)
+            CheckId::TemporaryMigrationBackup => flux_core::migration_signals_are_eligible(
+                ev.temporary_migration == Some(true),
+                ev.migration_completed == Some(true),
+            ),
+            CheckId::ExpiredAmiArchive => {
+                flux_core::archive_expiry_is_eligible(ev.archive_expired == Some(true))
             }
-            CheckId::ExpiredAmiArchive => ev.archive_expired == Some(true),
         };
     if !eligible {
         return Classification::NotEligible;
