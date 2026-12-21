@@ -821,7 +821,8 @@ proptest! {
         };
         let finding = report_finding(b"backup://rp/22", check.as_str().as_bytes())
             .expect("fixed finding fixture");
-        let view = view_for(&finding, &key()).expect("fixed report view");
+        let resource_key = key();
+        let view = view_for(&finding, &resource_key).expect("fixed report view");
         let finding_view = view.findings().next().expect("fixture finding");
         let safe = safe_report(&view, true).expect("fixed safe report");
         let mut evidence = priced_orphan();
