@@ -5,10 +5,10 @@ AiwBalancing01.cross_resource.expect-violation.cfg	12	Invariant NotReachedCrossR
 AiwBalancing01.cross_period.expect-violation.cfg	12	Invariant NotReachedCrossPeriod is violated.
 AiwBalancing01.replacement.expect-violation.cfg	12	Invariant NotReachedReplacement is violated.
 AiwBalancing01.duplicate.expect-violation.cfg	12	Invariant NotReachedDuplicate is violated.
-AiwBalancing01.dependency_recovery.expect-violation.cfg	12	Invariant NotReachedDependencyRemoval is violated.
+AiwBalancing01.dependency_removal.expect-violation.cfg	12	Invariant NotReachedDependencyRemoval is violated.
 AiwBalancing01.dependency_recovery.expect-violation.cfg	12	Invariant NotReachedDependencyRecovery is violated.
 AiwBalancing01.source_swap.expect-violation.cfg	12	Invariant NotReachedSourceSwap is violated.
-AiwBalancing01.source_swap.expect-violation.cfg	12	Invariant NotReachedSourceRecovery is violated.
+AiwBalancing01.source_recovery.expect-violation.cfg	12	Invariant NotReachedSourceRecovery is violated.
 AiwBalancing01.bad_source_pair.expect-violation.cfg	12	Invariant NotReachedBrokenSourcePair is violated.
 AiwBalancing01.no_targets_missing_signal.expect-violation.cfg	12	Invariant NotReachedNoTargetsMissingSignal is violated.
 AiwBalancing01.empty_listeners_missing_signal.expect-violation.cfg	12	Invariant NotReachedEmptyListenersMissingSignal is violated.
