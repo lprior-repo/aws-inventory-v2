@@ -222,6 +222,45 @@ pub enum AssessError {
     AllocationFailed(TryReserveError),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssessmentReport<'a> {
+    pub items: Vec<Assessment<'a>>,
+    pub total_projected_savings_micro_usd: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReportError {
+    Assessment(AssessError),
+    SavingsOverflow,
+}
+
+/// Build a consuming batch report from the policy's real observation and price inputs.
+/// Unpriced and nonmatching outcomes remain visible in `items`; only projected
+/// amounts contribute to the checked total.
+pub fn assess_report<'a>(
+    observations: &[Observation<'a>],
+    prices: &[VcpuHourPrice],
+    now: u64,
+) -> Result<AssessmentReport<'a>, ReportError> {
+    let items = assess_current(observations, prices, now).map_err(ReportError::Assessment)?;
+    let total_projected_savings_micro_usd = items.iter().try_fold(0_u64, |total, item| {
+        let amount = match item.decision {
+            Decision::Projected {
+                monthly_savings_micro_usd,
+                ..
+            } => monthly_savings_micro_usd,
+            Decision::NoMatch | Decision::NotAssessed(_) => 0,
+        };
+        total
+            .checked_add(amount)
+            .ok_or(ReportError::SavingsOverflow)
+    })?;
+    Ok(AssessmentReport {
+        items,
+        total_projected_savings_micro_usd,
+    })
+}
+
 /// Assess bounded observations and return at most one item for each stable
 /// policy/subject. Exact duplicates collapse; conflicting duplicates become
 /// unknown. Price facts are similarly de-duplicated and ambiguity rejects pricing.

@@ -102,10 +102,11 @@ RejectServiceEvidence ==
     /\ phase = "valid-service"
     /\ serviceEvidence = "valid"
     /\ serviceEvidence' = "missing-window"
+    /\ serviceSignal' = "unknown"
     /\ result' = "unknown"
     /\ published' = {}
     /\ phase' = "rejected-service"
-    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal>>
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal>>
 
 RecoverCurrentEvidence ==
     /\ phase = "rejected"
@@ -121,19 +122,20 @@ RecoverServiceEvidence ==
     /\ phase = "rejected-service"
     /\ serviceEvidence = "missing-window"
     /\ serviceEvidence' = "valid"
+    /\ serviceSignal' = "eligible"
     /\ priceEvidence = "valid"
     /\ result' = "priced"
     /\ published' = {"wcontainers05.underutilized_ecs_cpu"}
     /\ phase' = "recovered-service"
-    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal>>
+    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal>>
 
 ActiveCounterexample ==
     /\ phase = "empty"
-    /\ serviceEvidence' = "active-deployment"
+    /\ serviceSignal' = "active-deployment"
     /\ result' = "no-match"
     /\ published' = {}
     /\ phase' = "counterexample"
-    /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal, serviceSignal>>
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal>>
 
 ZeroReducibleCpu ==
     /\ phase = "empty"
@@ -170,7 +172,7 @@ Next == RejectAttachedTask
 TypeOK ==
     /\ phase \in {"empty", "valid", "valid-service", "rejected", "rejected-service", "recovered", "recovered-service", "counterexample", "zero-reducible", "zero-target", "latest-price-valid", "hour-alias-valid", "price-rejected", "price-recovered", "attached-task", "active-service"}
     /\ taskSignal \in {"eligible", "attached"}
-    /\ serviceSignal \in {"eligible", "active-deployment"}
+    /\ serviceSignal \in {"eligible", "active-deployment", "unknown"}
     /\ result \in {"none", "priced", "unknown", "no-match"}
     /\ published \subseteq {"wcontainers05.orphaned_fargate_task", "wcontainers05.underutilized_ecs_cpu"}
     /\ priceEvidence \in {"valid", "older-and-latest-active", "canonical-hour-alias", "unrelated-usage-type", "future-only-price", "distinct-active-offers"}
@@ -185,8 +187,10 @@ AttachedTaskClassifierExcluded == phase = "attached-task" => taskSignal = "attac
 OrphanTaskClassifierPublished == phase = "valid" => taskSignal = "eligible" /\ result = "priced" /\ published = {"wcontainers05.orphaned_fargate_task"}
 UnderutilizedServiceClassifierPublished == phase = "valid-service" => serviceSignal = "eligible" /\ result = "priced" /\ published = {"wcontainers05.underutilized_ecs_cpu"}
 ActiveServiceClassifierExcluded == phase = "active-service" => serviceSignal = "active-deployment" /\ result = "no-match" /\ published = {}
+RejectedServiceClassifierUnknown == phase = "rejected-service" => serviceSignal = "unknown" /\ result = "unknown" /\ published = {}
+RecoveredServiceClassifierEligible == phase = "recovered-service" => serviceSignal = "eligible" /\ result = "priced" /\ published = {"wcontainers05.underutilized_ecs_cpu"}
 
-ActiveCounterexampleExcluded == phase = "counterexample" => result = "no-match" /\ published = {}
+ActiveCounterexampleExcluded == phase = "counterexample" => serviceSignal = "active-deployment" /\ result = "no-match" /\ published = {}
 ZeroReducibleCpuExcluded == phase = "zero-reducible" => result = "no-match" /\ published = {}
 ZeroTargetCpuExcluded == phase = "zero-target" => result = "no-match" /\ published = {}
 

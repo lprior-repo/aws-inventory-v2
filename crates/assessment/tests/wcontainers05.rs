@@ -1,6 +1,7 @@
 use inventory_assessment::waste::wcontainers05::{
     Assessment, CPU_LOOKBACK_SECONDS, Decision, EcsServiceCpu, FargateTask, NotAssessedReason,
     ORPHAN_LOOKBACK_SECONDS, Observation, ScopeEvidence, VcpuHourPrice, assess_current,
+    assess_report,
 };
 
 const NOW: u64 = 2_000_000_000;
@@ -280,6 +281,159 @@ fn missing_scope_after_success_is_unknown_without_stale_projection_and_recovers(
 
     let recovered = assess_current(&[orphan_task()], &[PRICE, MEMORY_PRICE], NOW).unwrap();
     assert_eq!(one(&recovered).decision, one(&accepted).decision);
+}
+
+#[test]
+fn service_rejection_after_success_has_no_stale_result_and_recovers_at_public_boundary() {
+    let accepted = assess_current(&[service()], &[PRICE], NOW).unwrap();
+    assert!(matches!(
+        one(&accepted).decision,
+        Decision::Projected { .. }
+    ));
+
+    let Observation::EcsServiceCpu(mut missing_window) = service() else {
+        unreachable!()
+    };
+    missing_window.metric_window_seconds = None;
+    let rejected =
+        assess_current(&[Observation::EcsServiceCpu(missing_window)], &[PRICE], NOW).unwrap();
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(
+        one(&rejected).policy_id,
+        "wcontainers05.underutilized_ecs_cpu"
+    );
+    assert_eq!(
+        one(&rejected).decision,
+        Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
+    );
+
+    let recovered = assess_current(&[service()], &[PRICE], NOW).unwrap();
+    assert_eq!(recovered, accepted);
+}
+
+#[test]
+fn batch_report_consumer_preserves_success_rejection_and_recovery_per_policy() {
+    let task_ok = assess_report(&[orphan_task(), orphan_task()], &[], NOW).unwrap();
+    assert_eq!(task_ok.items.len(), 1);
+    assert_eq!(
+        task_ok.items[0].policy_id,
+        "wcontainers05.orphaned_fargate_task"
+    );
+    assert_eq!(
+        task_ok.items[0].decision,
+        Decision::NotAssessed(NotAssessedReason::MissingPrice)
+    );
+    assert_eq!(task_ok.total_projected_savings_micro_usd, 0);
+
+    let Observation::FargateTask(mut task_missing_scope) = orphan_task() else {
+        unreachable!()
+    };
+    task_missing_scope.scope = None;
+    let task_rejected =
+        assess_report(&[Observation::FargateTask(task_missing_scope)], &[], NOW).unwrap();
+    assert_eq!(task_rejected.items.len(), 1);
+    assert_eq!(
+        task_rejected.items[0].decision,
+        Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
+    );
+    assert_eq!(task_rejected.total_projected_savings_micro_usd, 0);
+    assert_eq!(assess_report(&[orphan_task()], &[], NOW).unwrap(), task_ok);
+
+    let service_ok = assess_report(&[service()], &[], NOW).unwrap();
+    assert_eq!(service_ok.items.len(), 1);
+    assert_eq!(
+        service_ok.items[0].policy_id,
+        "wcontainers05.underutilized_ecs_cpu"
+    );
+    assert_eq!(
+        service_ok.items[0].decision,
+        Decision::NotAssessed(NotAssessedReason::MissingPrice)
+    );
+    assert_eq!(service_ok.total_projected_savings_micro_usd, 0);
+
+    let Observation::EcsServiceCpu(mut service_missing_window) = service() else {
+        unreachable!()
+    };
+    service_missing_window.metric_window_seconds = None;
+    let service_rejected = assess_report(
+        &[Observation::EcsServiceCpu(service_missing_window)],
+        &[],
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(service_rejected.items.len(), 1);
+    assert_eq!(
+        service_rejected.items[0].decision,
+        Decision::NotAssessed(NotAssessedReason::MissingRequiredEvidence)
+    );
+    assert_eq!(service_rejected.total_projected_savings_micro_usd, 0);
+    assert_eq!(assess_report(&[service()], &[], NOW).unwrap(), service_ok);
+
+    let Observation::EcsServiceCpu(mut active_service) = service() else {
+        unreachable!()
+    };
+    active_service.active_deployment = Some(true);
+    let excluded = assess_report(&[Observation::EcsServiceCpu(active_service)], &[], NOW).unwrap();
+    assert_eq!(excluded.items.len(), 1);
+    assert_eq!(excluded.items[0].decision, Decision::NoMatch);
+    assert_eq!(excluded.total_projected_savings_micro_usd, 0);
+}
+
+#[test]
+fn eligible_observations_without_authoritative_price_records_remain_unpriced() {
+    assert_eq!(
+        one(&assess_current(&[orphan_task()], &[], NOW).unwrap()).decision,
+        Decision::NotAssessed(NotAssessedReason::MissingPrice)
+    );
+    assert_eq!(
+        one(&assess_current(&[service()], &[], NOW).unwrap()).decision,
+        Decision::NotAssessed(NotAssessedReason::MissingPrice)
+    );
+}
+
+#[test]
+fn stale_and_future_observations_are_unknown_at_the_public_boundary() {
+    let Observation::FargateTask(mut stale_task) = orphan_task() else {
+        unreachable!()
+    };
+    stale_task.observed_at = NOW - 1;
+    assert_eq!(
+        one(&assess_current(
+            &[Observation::FargateTask(stale_task)],
+            &[PRICE, MEMORY_PRICE],
+            NOW
+        )
+        .unwrap())
+        .decision,
+        Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval)
+    );
+    stale_task.observed_at = NOW + 1;
+    assert_eq!(
+        one(&assess_current(
+            &[Observation::FargateTask(stale_task)],
+            &[PRICE, MEMORY_PRICE],
+            NOW
+        )
+        .unwrap())
+        .decision,
+        Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval)
+    );
+
+    let Observation::EcsServiceCpu(mut stale_service) = service() else {
+        unreachable!()
+    };
+    stale_service.observed_at = NOW - 1;
+    assert_eq!(
+        one(&assess_current(&[Observation::EcsServiceCpu(stale_service)], &[PRICE], NOW).unwrap())
+            .decision,
+        Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval)
+    );
+    stale_service.observed_at = NOW + 1;
+    assert_eq!(
+        one(&assess_current(&[Observation::EcsServiceCpu(stale_service)], &[PRICE], NOW).unwrap())
+            .decision,
+        Decision::NotAssessed(NotAssessedReason::InvalidObservationInterval)
+    );
 }
 
 #[test]
