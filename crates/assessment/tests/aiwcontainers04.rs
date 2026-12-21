@@ -41,7 +41,7 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use inventory_fleet_core::Partition;
 
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000_u64;
-const PERIOD: u64 = 17;
+const PERIOD: u64 = 202603;
 const SOURCE: &[u8] = b"containers://wcontainers04";
 const CURRENCY: &str = "USD";
 const REGION: &str = "us-east-1";
@@ -346,17 +346,14 @@ fn current_finding(
             None,
         ),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => (
-            CoverageClass::Unknown,
+            CoverageClass::Partial,
             ReasonCode::FieldAbsent,
             AmountBasis::Absent,
             None,
         ),
-        Classification::NotEligible => (
-            CoverageClass::Excluded,
-            ReasonCode::ScopeExcluded,
-            AmountBasis::Absent,
-            None,
-        ),
+        Classification::NotEligible => {
+            return Err("ineligible assessment items do not have report findings".into());
+        }
         other => {
             return Err(
                 format!("unsupported classification for report projection: {other:?}").into(),
@@ -859,6 +856,40 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
         &index,
         QueryFixture::new()?.extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
     )?;
+    assert!(matches!(
+        assess_to_report(
+            &rejected_safe,
+            &[BoundObservation {
+                observation: valid,
+                finding: rejected_safe
+                    .findings()
+                    .next()
+                    .ok_or("incomplete-scope finding missing")?,
+            }],
+            &index,
+            QueryFixture::new()?
+                .extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
+        ),
+        Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
+    ));
+    let hygiene_view = current_view(&hygiene_finding, &resource_key(hygiene)?)?;
+    let hygiene_safe = safe_report(&hygiene_view, true)?;
+    assert!(matches!(
+        assess_to_report(
+            &hygiene_safe,
+            &[BoundObservation {
+                observation: incomplete,
+                finding: hygiene_safe
+                    .findings()
+                    .next()
+                    .ok_or("hygiene finding missing")?,
+            }],
+            &index,
+            QueryFixture::new()?
+                .extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
+        ),
+        Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
+    ));
     let rejected_inputs = rejected_projection.savings_inputs(BillingPeriod::Monthly)?;
     assert_eq!(rejected_inputs.len(), 1);
     assert_eq!(rejected_inputs[0].amount(), None);
@@ -939,6 +970,51 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
     wrong_currency_bridge.currency = Currency::EUR;
     assert!(assess_to_report(&safe, &[bound], &index, wrong_currency_bridge).is_err());
 
+    let stale_query = queries.extended_support_query(PriceInstant::parse("2026-02-28T23:59:59Z")?);
+    assert!(matches!(
+        assess_to_report(&safe, &[bound], &index, stale_query),
+        Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
+    ));
+
+    let wrong_period_finding = Finding::new(
+        item.check.as_str().as_bytes(),
+        b"1-123456789012",
+        b"123456789012/1",
+        SOURCE,
+        EvidenceReference::from_bytes(*index.source_sha256()),
+        202602,
+        Envelope::new(
+            EvidenceContext::known(
+                Eligibility::Eligible,
+                b"aws/123456789012/us-east-1/AWS::EKS::Cluster/1",
+            )?,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            OBSERVED_AT_MS,
+            1000,
+            AmountBasis::Gross {
+                usd_micros: 200_000_000,
+            },
+        )?,
+    )?;
+    let wrong_period_view = current_view(&wrong_period_finding, &key)?;
+    let wrong_period_safe = safe_report(&wrong_period_view, true)?;
+    let wrong_period_bound = BoundObservation {
+        observation,
+        finding: wrong_period_safe
+            .findings()
+            .next()
+            .ok_or("wrong-period finding missing")?,
+    };
+    assert!(matches!(
+        assess_to_report(
+            &wrong_period_safe,
+            &[wrong_period_bound],
+            &index,
+            queries.extended_support_query(at),
+        ),
+        Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
+    ));
     let (foreign_index, _) =
         fixture_price_index_override(CheckId::ExtendedSupportPremium, None, Some("EUR"))?;
     let foreign = current_finding(item, &foreign_index)?.0;
@@ -979,6 +1055,33 @@ fn active_fargate_profile_never_publishes_hygiene_savings() -> Result<(), Box<dy
     let report = assess_checked(&[active])?;
     assert!(report.items.is_empty());
     assert_eq!(report.total_savings, 0);
+
+    let key = ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse(REGION)?,
+        kind: Kind::parse("AWS::EKS::FargateProfile")?,
+        id: ResourceId::parse("2")?,
+    };
+    let valid_profile = profile_observation(*b"123456789012");
+    let valid_item = assess_checked(&[valid_profile])?;
+    let (finding, _) = current_finding(&valid_item.items[0], &index)?;
+    let view = current_view(&finding, &key)?;
+    let safe = safe_report(&view, true)?;
+    let bound = BoundObservation {
+        observation: active,
+        finding: safe.findings().next().ok_or("profile finding missing")?,
+    };
+    let projection = assess_to_report(
+        &safe,
+        &[bound],
+        &index,
+        QueryFixture::new()?.extended_support_query(at),
+    )?;
+    assert!(projection.assessment.items.is_empty());
+    assert_eq!(projection.assessment.total_savings, 0);
+    let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
+    assert!(inputs.is_empty());
+    assert_eq!(encode_savings_csv(&inputs)?, SAVINGS_CSV_HEADER);
     Ok(())
 }
 

@@ -600,6 +600,7 @@ pub fn assess_to_report<'view>(
             || index.region() != expected_region
             || !finding_matches_observation(finding, item)
             || !finding_is_current_complete(view, finding)
+            || !finding_matches_classification(finding, item.classification)
         {
             return Err(ReportProjectionError::FindingBinding);
         }
@@ -611,6 +612,9 @@ pub fn assess_to_report<'view>(
                 None
             }
             Classification::Priced { monthly_savings } => {
+                if finding.finding().period() != price_period(extended_support.at) {
+                    return Err(ReportProjectionError::FindingBinding);
+                }
                 let usd_micros = u64::try_from(monthly_savings)
                     .ok()
                     .and_then(|whole_usd| whole_usd.checked_mul(1_000_000))
@@ -665,6 +669,54 @@ fn price_query_matches_check(query: ItemRateQuery<'_>, check: CheckId) -> bool {
 }
 
 #[cfg(not(inventory_verus))]
+fn finding_matches_classification(
+    finding: FindingView<'_>,
+    classification: Classification,
+) -> bool {
+    use crate::evidence::fact::{CoverageClass, ReasonCode};
+
+    let envelope = finding.finding().envelope();
+    let expected = match classification {
+        Classification::Priced { .. } => (CoverageClass::Fresh, ReasonCode::None),
+        Classification::BelowThreshold { .. } => return false,
+        Classification::HygieneOnly => {
+            if finding.amount_basis() != AmountBasis::Absent {
+                return false;
+            }
+            (CoverageClass::Fresh, ReasonCode::None)
+        }
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => {
+            if finding.amount_basis() != AmountBasis::Absent {
+                return false;
+            }
+            (CoverageClass::Partial, ReasonCode::FieldAbsent)
+        }
+        Classification::NotAssessed(
+            NotAssessedReason::MissingObservation
+            | NotAssessedReason::MissingQuantity
+            | NotAssessedReason::MissingRate,
+        ) => {
+            if finding.amount_basis() != AmountBasis::Absent {
+                return false;
+            }
+            (CoverageClass::NoCoverage, ReasonCode::FieldAbsent)
+        }
+        Classification::NotEligible
+        | Classification::NotAssessed(
+            NotAssessedReason::InvalidQuantity
+            | NotAssessedReason::InvalidRate
+            | NotAssessedReason::InvalidPolicy
+            | NotAssessedReason::CleanupBlocked
+            | NotAssessedReason::ArithmeticOverflow,
+        ) => return false,
+    };
+    envelope.coverage_class() == expected.0 && envelope.reason_code() == expected.1
+}
+
+#[cfg(not(inventory_verus))]
+fn price_period(at: crate::prices::p02::PriceInstant) -> u64 {
+    u64::from(at.date().year()) * 100 + u64::from(at.date().month())
+}
 fn finding_matches_observation(finding: FindingView<'_>, item: &AssessmentItem) -> bool {
     let expected_kind = match item.check {
         CheckId::ExtendedSupportPremium => "AWS::EKS::Cluster",
