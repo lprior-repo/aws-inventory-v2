@@ -82,7 +82,9 @@ fn page_text_rows(stream: &[u8]) -> Result<Vec<(String, bool)>, Box<dyn Error>> 
         let Some(text_start) = operator.rfind("\n(") else {
             continue;
         };
-        let text_start = text_start.checked_add(2).ok_or("PDF text offset overflow")?;
+        let text_start = text_start
+            .checked_add(2)
+            .ok_or("PDF text offset overflow")?;
         let text = operator
             .get(text_start..)
             .ok_or("PDF text operand missing")?
@@ -113,7 +115,22 @@ fn page_text_rows(stream: &[u8]) -> Result<Vec<(String, bool)>, Box<dyn Error>> 
                     if !(b'0'..=b'7').contains(&second) || !(b'0'..=b'7').contains(&third) {
                         return Err("invalid PDF octal escape".into());
                     }
-                    let value = (escaped - b'0') * 64 + (second - b'0') * 8 + (third - b'0');
+                    let value = usize::from(escaped)
+                        .checked_sub(usize::from(b'0'))
+                        .and_then(|high| high.checked_mul(64))
+                        .and_then(|high| {
+                            usize::from(second)
+                                .checked_sub(usize::from(b'0'))
+                                .and_then(|middle| middle.checked_mul(8))
+                                .and_then(|middle| high.checked_add(middle))
+                        })
+                        .and_then(|value| {
+                            usize::from(third)
+                                .checked_sub(usize::from(b'0'))
+                                .and_then(|low| value.checked_add(low))
+                        })
+                        .and_then(|value| u8::try_from(value).ok())
+                        .ok_or("PDF octal value overflow")?;
                     decoded.push(value);
                     index = index.checked_add(2).ok_or("PDF text index overflow")?;
                 }
@@ -129,12 +146,13 @@ fn page_text_rows(stream: &[u8]) -> Result<Vec<(String, bool)>, Box<dyn Error>> 
 }
 
 fn logical_pdf_text(pdf: &[u8]) -> Result<String, Box<dyn Error>> {
-    Ok(page_text_rows(page_stream(pdf)?)?
-        .into_iter()
-        .fold(String::new(), |mut output, (text, _)| {
+    Ok(page_text_rows(page_stream(pdf)?)?.into_iter().fold(
+        String::new(),
+        |mut output, (text, _)| {
             output.push_str(&text);
             output
-        }))
+        },
+    ))
 }
 
 fn page_stream(pdf: &[u8]) -> Result<&[u8], Box<dyn Error>> {
@@ -272,7 +290,10 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
         "oversized PDF did not exceed minimum limit",
     )?;
     let one_byte_short = required.checked_sub(1).ok_or("PDF size underflow")?;
-    let rejection = publication.replace(&oversized, PdfLimits::new(one_byte_short, 2)?);
+    let rejection = publication.replace(
+        &oversized,
+        PdfLimits::new(one_byte_short, MAX_MAP_PDF_LINES)?,
+    );
     ensure(
         matches!(
             rejection,
@@ -284,7 +305,7 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
         publication.bytes().is_none(),
         "failed output-limit render retained stale bytes",
     )?;
-    publication.replace(&oversized, PdfLimits::new(required, 2)?)?;
+    publication.replace(&oversized, PdfLimits::new(required, MAX_MAP_PDF_LINES)?)?;
     ensure(
         publication.bytes().map(<[u8]>::len) == Some(required),
         "exact-size output limit did not recover",
@@ -327,7 +348,9 @@ fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length()
         .and_then(|offset| media_start.checked_add(offset))
         .ok_or("MediaBox dimensions truncated")?;
     let dimensions = std::str::from_utf8(
-        bytes.get(media_start..media_end).ok_or("MediaBox dimensions missing")?,
+        bytes
+            .get(media_start..media_end)
+            .ok_or("MediaBox dimensions missing")?,
     )?;
     let mut dimensions = dimensions.split_whitespace();
     let width = dimensions
@@ -373,7 +396,10 @@ fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length()
         !evidence_chunks.is_empty() && evidence_chunks.iter().all(|(_, styled)| *styled),
         "evidence text lost its evidence style",
     )?;
-    let emitted_evidence: String = evidence_chunks.iter().map(|(text, _)| text.as_str()).collect();
+    let emitted_evidence: String = evidence_chunks
+        .iter()
+        .map(|(text, _)| text.as_str())
+        .collect();
     let expected_evidence = evidence_line(0, &evidence[0]);
     ensure(
         emitted_evidence == expected_evidence,
@@ -428,8 +454,7 @@ fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length()
         let visible_text = row
             .get(text_start + 1..)
             .ok_or("PDF text string missing")?
-            .split_once(") Tj")
-            .map(|(text, _)| text)
+            .strip_suffix(')')
             .ok_or("PDF text string terminator missing")?;
         ensure(
             visible_text.len() <= 72,
@@ -586,7 +611,10 @@ fn distinct_sources_keep_distinct_public_pdf_identities() -> Result<(), Box<dyn 
     let text = logical_pdf_text(&bytes)?;
     let styled_rows = page_text_rows(page_stream(&bytes)?)?;
     ensure(
-        !styled_rows.is_empty() && styled_rows.iter().all(|(_, evidence_style)| *evidence_style),
+        !styled_rows.is_empty()
+            && styled_rows
+                .iter()
+                .all(|(_, evidence_style)| *evidence_style),
         "every wrapped evidence text chunk must retain evidence styling",
     )?;
     let first_row = rows.first().ok_or("first evidence row missing")?;
