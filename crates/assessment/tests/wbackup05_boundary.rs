@@ -179,7 +179,7 @@ fn monthly_recommendation<'a>(
 }
 
 #[test]
-fn public_batch_preserves_no_price_then_rejects_later_evidence_without_publication()
+fn public_batch_recovers_after_rejected_evidence_without_inventing_price_or_savings()
 -> Result<(), Box<dyn Error>> {
     let key = key();
     let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
@@ -202,6 +202,7 @@ fn public_batch_preserves_no_price_then_rejects_later_evidence_without_publicati
         THRESHOLD,
         LOOKBACK,
     )];
+    // A complete current observation is accepted, but with no authoritative rate it remains unpriced.
     let accepted = assess_current_batch(&view, &safe, &accepted_rows)?;
     assert_eq!(accepted.assessments.len(), 1);
     assert_eq!(
@@ -229,6 +230,7 @@ fn public_batch_preserves_no_price_then_rejects_later_evidence_without_publicati
         observation_interval: None,
         ..evidence
     };
+    // Immediately after valid evidence, an incomplete observation is rejected without stale output.
     let rejected_after_valid = [(
         CheckId::OrphanedClusterSnapshot,
         finding_view,
@@ -252,6 +254,34 @@ fn public_batch_preserves_no_price_then_rejects_later_evidence_without_publicati
             .is_some()
     );
     assert_eq!(rejected_after_valid_result.savings_csv, SAVINGS_CSV_HEADER);
+
+    // The same valid observation recovers through the public consumer, still without fabricated USD.
+    let recovered_rows = [(
+        CheckId::OrphanedClusterSnapshot,
+        finding_view,
+        evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    )];
+    let recovered = assess_current_batch(&view, &safe, &recovered_rows)?;
+    assert_eq!(recovered.assessments.len(), 1);
+    assert_eq!(
+        recovered.assessments[0].findings[1].outcome,
+        Classification::NotAssessed(EvidenceUnavailable::MissingPrice)
+    );
+    assert_eq!(
+        recovered.assessments[0].findings[1]
+            .recovery_point_id
+            .as_deref(),
+        Some("22")
+    );
+    assert!(
+        recovered.assessments[0].findings[1]
+            .unpriced_reason
+            .is_some()
+    );
+    assert_eq!(recovered.savings_csv, SAVINGS_CSV_HEADER);
 
     let missing_scope = BackupEvidence {
         dependency_scope: None,

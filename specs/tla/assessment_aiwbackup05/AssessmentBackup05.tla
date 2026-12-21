@@ -5,6 +5,8 @@ EXTENDS Integers, Sequences, FiniteSets
 \* boundary. Every call assesses both stable IDs over the same evidence.
 \* Source: crates/assessment/src/waste/wbackup05.rs
 
+\* Rates, observations, and amounts below are abstract model fixtures only,
+\* not AWS source data, authoritative prices, or realized savings.
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge"}
 ASSUME Scenario \in Scenarios
@@ -155,8 +157,10 @@ Finding(check, ev, rate) ==
 
 Batch(ev, rate) == <<Finding(VaultID, ev, rate), Finding(OrphanID, ev, rate)>>
 PricedComponent(f) == IF f.outcome = "priced" THEN f.component ELSE NoSavings
+\* fractional is the unscaled remainder; fractionalDigits preserves required zero padding.
 MinorUnitsToMajor(amount, digits) ==
-    [whole |-> amount \div (10 ^ digits), fractional |-> amount % (10 ^ digits)]
+    [whole |-> amount \div (10 ^ digits),
+     fractional |-> amount % (10 ^ digits), fractionalDigits |-> digits]
 Publication(batch) ==
     IF batch[2].outcome = "priced" /\ batch[2].currency = "USD"
         /\ batch[2].rateDigits = 2
@@ -246,7 +250,8 @@ CallLimit == Len(Calls)
 ResultDomain == {Finding(c, e, RateFor(e, r)) : c \in Checks, e \in Fixtures, r \in RateDomain}
 MajorAmountDomain ==
     {[whole |-> amount \div (10 ^ RateFractionalDigits),
-      fractional |-> amount % (10 ^ RateFractionalDigits)] : amount \in AmountDomain}
+      fractional |-> amount % (10 ^ RateFractionalDigits),
+      fractionalDigits |-> RateFractionalDigits] : amount \in AmountDomain}
 PublicationDomain == {<<>>} \union {<<amount>> : amount \in MajorAmountDomain}
 
 VARIABLES phase, call, public_result, consumer_result, history, publication
@@ -416,11 +421,11 @@ HappyWitness ==
     /\ history[4].check = OrphanID /\ history[4].subject = "cluster-1"
     /\ history[4].scope = "scope-1"
     /\ history[4].outcome = "priced" /\ history[4].component = 12500
-    /\ Publication(public_result) = <<[whole |-> 125, fractional |-> 0]>>
-    /\ Publication(<<Finding(VaultID, OrphanCluster, RateFor(OrphanCluster, RateOrphan)), Finding(OrphanID, OrphanCluster, RateFor(OrphanCluster, RateOrphan))>>) = <<[whole |-> 125, fractional |-> 0]>>
+    /\ Publication(public_result) = <<[whole |-> 125, fractional |-> 0, fractionalDigits |-> 2]>>
+    /\ Publication(<<Finding(VaultID, OrphanCluster, RateFor(OrphanCluster, RateOrphan)), Finding(OrphanID, OrphanCluster, RateFor(OrphanCluster, RateOrphan))>>) = <<[whole |-> 125, fractional |-> 0, fractionalDigits |-> 2]>>
     /\ public_result = <<history[3], history[4]>>
     /\ consumer_result = public_result
-    /\ publication = <<125>>
+    /\ publication = <<[whole |-> 125, fractional |-> 0, fractionalDigits |-> 2]>>
 
 \* Witness 2: valid immediately before missing scope; no stale priced result.
 MissingPriceRecoveryWitness ==
@@ -433,7 +438,7 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done" /\ Len(history) = 4
     /\ history[2].outcome = "priced" /\ history[2].component = 12500
-    /\ Publication(history[1..2]) = <<[whole |-> 125, fractional |-> 0]>>
+    /\ Publication(history[1..2]) = <<[whole |-> 125, fractional |-> 0, fractionalDigits |-> 2]>>
     /\ history[4].check = OrphanID
     /\ history[4].outcome = "not-assessed-missing"
     /\ history[4].component = NoSavings
