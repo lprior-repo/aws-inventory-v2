@@ -93,8 +93,8 @@ impl Wec206Check {
     #[cfg(not(inventory_verus))]
     pub const fn policy(self) -> &'static Wec206Policy {
         match self {
-            Self::StaleLaunchTemplate => &WEC206_POLICIES[0],
-            Self::UnderusedInstanceStorage => &WEC206_POLICIES[1],
+            Self::StaleLaunchTemplate => &WEC206_STALE_LAUNCH_TEMPLATE_POLICY,
+            Self::UnderusedInstanceStorage => &WEC206_UNDERUSED_INSTANCE_STORAGE_POLICY,
         }
     }
 }
@@ -113,27 +113,33 @@ pub struct Wec206Policy {
 }
 
 #[cfg(not(inventory_verus))]
+const WEC206_STALE_LAUNCH_TEMPLATE_POLICY: Wec206Policy = Wec206Policy {
+    check: Wec206Check::StaleLaunchTemplate,
+    resource_kind: "AWS::EC2::LaunchTemplate",
+    aws_source: "EC2 DescribeLaunchTemplateVersions plus deployed-version evidence from DescribeInstances or Auto Scaling DescribeAutoScalingGroups",
+    signal_units: "version count and whole days since creation of the deployed version",
+    threshold: "at least 2 versions and deployed version age > 180 days",
+    lookback: "deployment and creation timestamps at the observation instant; no rolling lookback",
+    exclusions: "protected templates",
+    remediation: "review and remove obsolete template versions",
+};
+
+#[cfg(not(inventory_verus))]
+const WEC206_UNDERUSED_INSTANCE_STORAGE_POLICY: Wec206Policy = Wec206Policy {
+    check: Wec206Check::UnderusedInstanceStorage,
+    resource_kind: "AWS::EC2::Instance",
+    aws_source: "guest telemetry (for example, CloudWatch Agent custom metric); not an EC2 standard metric",
+    signal_units: "peak instance-store utilization in milli-ratio (1000 = 100%) over proven windows",
+    threshold: "peak < 200 (20%) over at least 6 proven windows",
+    lookback: "producer-defined windows; metric name, cadence, timestamps, and duration must be externally bound",
+    exclusions: "protected instances and EBS-backed utilization signals",
+    remediation: "review the workload before resizing or changing instance-store use",
+};
+
+#[cfg(not(inventory_verus))]
 pub const WEC206_POLICIES: [Wec206Policy; 2] = [
-    Wec206Policy {
-        check: Wec206Check::StaleLaunchTemplate,
-        resource_kind: "AWS::EC2::LaunchTemplate",
-        aws_source: "EC2 DescribeLaunchTemplateVersions plus deployed-version evidence from DescribeInstances or Auto Scaling DescribeAutoScalingGroups",
-        signal_units: "version count and whole days since creation of the deployed version",
-        threshold: "at least 2 versions and deployed version age > 180 days",
-        lookback: "deployment and creation timestamps at the observation instant; no rolling lookback",
-        exclusions: "protected templates",
-        remediation: "review and remove obsolete template versions",
-    },
-    Wec206Policy {
-        check: Wec206Check::UnderusedInstanceStorage,
-        resource_kind: "AWS::EC2::Instance",
-        aws_source: "guest telemetry (for example, CloudWatch Agent custom metric); not an EC2 standard metric",
-        signal_units: "peak instance-store utilization in milli-ratio (1000 = 100%) over proven windows",
-        threshold: "peak < 200 (20%) over at least 6 proven windows",
-        lookback: "producer-defined windows; metric name, cadence, timestamps, and duration must be externally bound",
-        exclusions: "protected instances and EBS-backed utilization signals",
-        remediation: "review the workload before resizing or changing instance-store use",
-    },
+    WEC206_STALE_LAUNCH_TEMPLATE_POLICY,
+    WEC206_UNDERUSED_INSTANCE_STORAGE_POLICY,
 ];
 
 /// Proven per-subject evidence. Absent fields mean unknown, never zero.

@@ -1,4 +1,25 @@
 use std::error::Error;
+use std::fmt::Debug;
+
+fn assert_equal<T: Debug + PartialEq>(actual: &T, expected: &T) {
+    std::assert_eq!(actual, expected);
+}
+
+fn assert_condition(condition: bool) {
+    std::assert!(condition);
+}
+
+macro_rules! check_eq {
+    ($actual:expr, $expected:expr $(,)?) => {
+        assert_equal(&$actual, &$expected);
+    };
+}
+
+macro_rules! check_assert {
+    ($condition:expr $(,)?) => {
+        assert_condition($condition);
+    };
+}
 
 use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
@@ -135,23 +156,28 @@ fn evidence_binding(
             version_in_use_age_days,
             ..
         } => {
-            let age = version_in_use_age_days.unwrap_or(0);
-            (
-                Some("17".to_owned()),
-                Some(OBSERVED_AT - age as i64 * 86_400_000),
-                None,
-                Vec::new(),
-            )
+            let created_at = version_in_use_age_days
+                .and_then(|age| i64::try_from(age).ok())
+                .and_then(|age| age.checked_mul(86_400_000))
+                .and_then(|age_ms| OBSERVED_AT.checked_sub(age_ms));
+            (Some("17".to_owned()), created_at, None, Vec::new())
         }
         Wec206Evidence::InstanceStorage { proven_windows, .. } => {
             let metric = "custom/instance-store-utilization";
             let count = proven_windows
                 .and_then(|value| usize::try_from(value).ok())
+                .filter(|count| *count <= 10)
                 .unwrap_or(0);
-            let samples = (0..count)
-                .map(|index| {
-                    let end = OBSERVED_AT - (count - index) as i64 * 86_400_000;
-                    Wec206TimedSample {
+            let mut samples = Vec::new();
+            for index in 0..count {
+                let window = count
+                    .checked_sub(index)
+                    .and_then(|days| i64::try_from(days).ok())
+                    .and_then(|days| days.checked_mul(86_400_000))
+                    .and_then(|offset| OBSERVED_AT.checked_sub(offset))
+                    .and_then(|end| end.checked_sub(86_400_000).map(|start| (start, end)));
+                if let Some((window_start_ms, window_end_ms)) = window {
+                    samples.push(Wec206TimedSample {
                         account_id: "123456789012".to_owned(),
                         region: "us-east-1".to_owned(),
                         resource_id: String::from_utf8_lossy(subject_key).into_owned(),
@@ -162,14 +188,14 @@ fn evidence_binding(
                             "InstanceId".to_owned(),
                             String::from_utf8_lossy(subject_key).into_owned(),
                         )],
-                        window_start_ms: end - 86_400_000,
-                        window_end_ms: end,
+                        window_start_ms,
+                        window_end_ms,
                         cadence_ms: 60_000,
                         query_complete: true,
-                        observed_at_ms: end,
-                    }
-                })
-                .collect();
+                        observed_at_ms: window_end_ms,
+                    });
+                }
+            }
             (None, None, Some(metric.to_owned()), samples)
         }
     };
@@ -323,19 +349,19 @@ fn wec206_arithmetic_rates_are_not_public_savings_quotes() -> Result<(), Box<dyn
         protected: false,
     };
     let lt_class = classify(Wec206Check::StaleLaunchTemplate, lt_evidence.clone(), rates);
-    assert_eq!(
+    check_eq!(
         classify_intake(Wec206Check::StaleLaunchTemplate, lt_evidence.clone()),
         Wec206Classification::Unpriced {
             reason: Wec206NotAssessedReason::MissingRate,
         },
     );
-    assert_eq!(
+    check_eq!(
         lt_class,
         Wec206Classification::Priced {
             monthly_micros: 500
         }
     );
-    assert_eq!(priced_amount_decimal(lt_class).as_deref(), Some("0.000500"));
+    check_eq!(priced_amount_decimal(lt_class).as_deref(), Some("0.000500"));
 
     let is_evidence = Wec206Evidence::InstanceStorage {
         peak_utilization_milli: 50,
@@ -347,24 +373,24 @@ fn wec206_arithmetic_rates_are_not_public_savings_quotes() -> Result<(), Box<dyn
         is_evidence.clone(),
         rates,
     );
-    assert_eq!(
+    check_eq!(
         classify_intake(Wec206Check::UnderusedInstanceStorage, is_evidence.clone()),
         Wec206Classification::Unpriced {
             reason: Wec206NotAssessedReason::MissingRate,
         },
     );
-    assert_eq!(
+    check_eq!(
         is_class,
         Wec206Classification::Priced {
             monthly_micros: 1200
         }
     );
-    assert_eq!(priced_amount_decimal(is_class).as_deref(), Some("0.001200"));
-    assert_eq!(
+    check_eq!(priced_amount_decimal(is_class).as_deref(), Some("0.001200"));
+    check_eq!(
         priced_amount_decimal(Wec206Classification::Priced { monthly_micros: 0 }),
         None
     );
-    assert_eq!(
+    check_eq!(
         priced_amount_decimal(Wec206Classification::Priced { monthly_micros: -1 }),
         None
     );
@@ -379,7 +405,7 @@ fn wec206_arithmetic_rates_are_not_public_savings_quotes() -> Result<(), Box<dyn
         lt_evidence,
         Some(500),
     )?;
-    assert_eq!(
+    check_eq!(
         lt_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
@@ -394,7 +420,7 @@ fn wec206_arithmetic_rates_are_not_public_savings_quotes() -> Result<(), Box<dyn
         is_evidence,
         Some(1200),
     )?;
-    assert_eq!(
+    check_eq!(
         is_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
@@ -405,22 +431,22 @@ fn wec206_arithmetic_rates_are_not_public_savings_quotes() -> Result<(), Box<dyn
 fn wec206_policy_metadata_names_distinct_aws_resources_and_evidence() {
     use inventory_assessment::waste::wec206::{WEC206_POLICIES, Wec206Check};
 
-    assert_eq!(WEC206_POLICIES.len(), 2);
-    assert_eq!(
+    check_eq!(WEC206_POLICIES.len(), 2);
+    check_eq!(
         Wec206Check::StaleLaunchTemplate.policy().resource_kind,
         "AWS::EC2::LaunchTemplate"
     );
-    assert_eq!(
+    check_eq!(
         Wec206Check::UnderusedInstanceStorage.policy().resource_kind,
         "AWS::EC2::Instance"
     );
-    assert!(
+    check_assert!(
         Wec206Check::StaleLaunchTemplate
             .policy()
             .aws_source
             .contains("DescribeLaunchTemplateVersions")
     );
-    assert!(
+    check_assert!(
         Wec206Check::UnderusedInstanceStorage
             .policy()
             .aws_source
@@ -491,7 +517,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         },
         ..instance_observation.clone()
     };
-    assert_eq!(
+    check_eq!(
         build_report(
             &view,
             &report,
@@ -512,7 +538,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         },
         ..observation.clone()
     };
-    assert_eq!(
+    check_eq!(
         build_report(
             &view,
             &report,
@@ -533,7 +559,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         },
         ..instance_observation.clone()
     };
-    assert_eq!(
+    check_eq!(
         build_report(
             &view,
             &report,
@@ -548,60 +574,149 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     );
     let observations = [observation.clone(), instance_observation.clone()];
     let outcome = build_report(&view, &report, &observations, "USD", BillingPeriod::Monthly)?;
-    assert_eq!(outcome.findings.len(), 2);
-    assert_eq!(outcome.findings[0].check, Wec206Check::StaleLaunchTemplate);
-    assert_eq!(outcome.findings[0].rule_id, "wec206.stale_launch_template");
-    assert_eq!(outcome.findings[0].evidence, observations[0].evidence);
-    assert_eq!(
-        outcome.findings[0].resource_type,
+    check_eq!(outcome.findings.len(), 2);
+    check_eq!(
+        outcome
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .check,
+        Wec206Check::StaleLaunchTemplate
+    );
+    check_eq!(
+        outcome
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .rule_id,
+        "wec206.stale_launch_template"
+    );
+    check_eq!(
+        outcome
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .evidence,
+        observations
+            .first()
+            .ok_or("missing WEC206 observation")?
+            .evidence
+    );
+    check_eq!(
+        outcome
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .resource_type,
         "AWS::EC2::LaunchTemplate"
     );
-    assert_eq!(outcome.findings[0].resource_id, "lt-0wec206");
-    assert_eq!(
-        outcome.findings[0].classification,
+    check_eq!(
+        outcome
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .resource_id,
+        "lt-0wec206"
+    );
+    check_eq!(
+        outcome
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .classification,
         Wec206Classification::Unpriced {
             reason: Wec206NotAssessedReason::MissingRate,
         },
     );
-    assert_eq!(outcome.findings[0].monthly_savings, None);
-    assert_eq!(
-        outcome.findings[1].check,
+    check_eq!(
+        outcome
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .monthly_savings,
+        None
+    );
+    check_eq!(
+        outcome
+            .findings
+            .get(1)
+            .ok_or("missing second WEC206 finding")?
+            .check,
         Wec206Check::UnderusedInstanceStorage
     );
-    assert_eq!(
-        outcome.findings[1].rule_id,
+    check_eq!(
+        outcome
+            .findings
+            .get(1)
+            .ok_or("missing second WEC206 finding")?
+            .rule_id,
         "wec206.underused_instance_storage"
     );
-    assert_eq!(outcome.findings[1].evidence, observations[1].evidence);
-    assert_eq!(outcome.findings[1].resource_type, "AWS::EC2::Instance");
-    assert_eq!(outcome.findings[1].resource_id, "i-0wec206is");
-    assert_eq!(
-        outcome.findings[1].classification,
+    check_eq!(
+        outcome
+            .findings
+            .get(1)
+            .ok_or("missing second WEC206 finding")?
+            .evidence,
+        observations
+            .get(1)
+            .ok_or("missing second WEC206 observation")?
+            .evidence
+    );
+    check_eq!(
+        outcome
+            .findings
+            .get(1)
+            .ok_or("missing second WEC206 finding")?
+            .resource_type,
+        "AWS::EC2::Instance"
+    );
+    check_eq!(
+        outcome
+            .findings
+            .get(1)
+            .ok_or("missing second WEC206 finding")?
+            .resource_id,
+        "i-0wec206is"
+    );
+    check_eq!(
+        outcome
+            .findings
+            .get(1)
+            .ok_or("missing second WEC206 finding")?
+            .classification,
         Wec206Classification::Unpriced {
             reason: Wec206NotAssessedReason::MissingRate,
         },
     );
-    assert_eq!(outcome.findings[1].monthly_savings, None);
+    check_eq!(
+        outcome
+            .findings
+            .get(1)
+            .ok_or("missing second WEC206 finding")?
+            .monthly_savings,
+        None
+    );
     let mut csv_rows = outcome.csv.lines();
-    assert_eq!(
+    check_eq!(
         csv_rows.next(),
         Some(
             "rule_id,resource_type,resource_id,evidence_kind,total_versions,version_in_use_age_days,peak_utilization_milli,proven_windows,protected,classification,reason,monthly_savings,currency,period"
         ),
     );
-    assert_eq!(
+    check_eq!(
         csv_rows.next(),
         Some(
             "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,181,,,,unpriced,missing-rate,,USD,monthly"
         ),
     );
-    assert_eq!(
+    check_eq!(
         csv_rows.next(),
         Some(
             "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,,unpriced,missing-rate,,USD,monthly"
         ),
     );
-    assert_eq!(csv_rows.next(), None);
+    check_eq!(csv_rows.next(), None);
 
     let missing_age = scoped_inputs(
         &finding,
@@ -620,11 +735,15 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(
-        missing_age_report.findings[0].classification,
+    check_eq!(
+        missing_age_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .classification,
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal),
     );
-    assert_eq!(
+    check_eq!(
         missing_age_report.csv.lines().nth(1),
         Some(
             "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,missing,,,,not_assessed,missing_signal,,USD,monthly"
@@ -648,18 +767,22 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(
-        missing_interval_report.findings[0].classification,
+    check_eq!(
+        missing_interval_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .classification,
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal),
     );
-    assert_eq!(
+    check_eq!(
         missing_interval_report.csv.lines().nth(1),
         Some(
             "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,missing,,not_assessed,missing_signal,,USD,monthly"
         ),
     );
 
-    assert_eq!(
+    check_eq!(
         build_report(
             &view,
             &report,
@@ -678,29 +801,37 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(recovered.findings.len(), 1);
-    assert_eq!(
-        recovered.findings[0].rule_id,
+    check_eq!(recovered.findings.len(), 1);
+    check_eq!(
+        recovered
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .rule_id,
         "wec206.stale_launch_template"
     );
-    assert!(
+    check_assert!(
         recovered
             .csv
             .starts_with("rule_id,resource_type,resource_id,evidence_kind,")
     );
-    assert_eq!(
-        recovered.findings[0].classification,
+    check_eq!(
+        recovered
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .classification,
         Wec206Classification::Unpriced {
             reason: Wec206NotAssessedReason::MissingRate
         }
     );
     let duplicates = [observation.clone(), observation.clone()];
-    assert_eq!(
+    check_eq!(
         build_report(&view, &report, &duplicates, "USD", BillingPeriod::Monthly,).err(),
         Some(Wec206BatchError::DuplicateObservation),
     );
     let duplicate_storage = [instance_observation.clone(), instance_observation.clone()];
-    assert_eq!(
+    check_eq!(
         build_report(
             &view,
             &report,
@@ -728,26 +859,56 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(protected_report.findings.len(), 1);
-    assert_eq!(
-        protected_report.findings[0].check,
+    check_eq!(protected_report.findings.len(), 1);
+    check_eq!(
+        protected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .check,
         Wec206Check::UnderusedInstanceStorage
     );
-    assert_eq!(
-        protected_report.findings[0].rule_id,
+    check_eq!(
+        protected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .rule_id,
         "wec206.underused_instance_storage"
     );
-    assert_eq!(protected_report.findings[0].resource_id, "i-0wec206is");
-    assert_eq!(
-        protected_report.findings[0].evidence,
+    check_eq!(
+        protected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .resource_id,
+        "i-0wec206is"
+    );
+    check_eq!(
+        protected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .evidence,
         protected_storage.evidence
     );
-    assert_eq!(
-        protected_report.findings[0].classification,
+    check_eq!(
+        protected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .classification,
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::Protected)
     );
-    assert_eq!(protected_report.findings[0].monthly_savings, None);
-    assert_eq!(
+    check_eq!(
+        protected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .monthly_savings,
+        None
+    );
+    check_eq!(
         protected_report.csv.lines().nth(1),
         Some(
             "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,true,not_assessed,protected,,USD,monthly"
@@ -757,7 +918,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
         subject_key: b"lt-other",
         ..observation
     };
-    assert_eq!(
+    check_eq!(
         build_report(
             &view,
             &report,
@@ -794,11 +955,11 @@ fn wec206_no_quote_required_because_hygiene_never_claims_avoided_spend()
             lt_evidence.clone(),
             manual_rate,
         )?;
-        assert_eq!(
+        check_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
         );
-        assert!(!csv.contains("0.000001"));
+        check_assert!(!csv.contains("0.000001"));
     }
 
     let is_key = resource_key("i-0wec206is")?;
@@ -816,7 +977,7 @@ fn wec206_no_quote_required_because_hygiene_never_claims_avoided_spend()
             },
             manual_rate,
         )?;
-        assert_eq!(
+        check_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
         );
@@ -841,11 +1002,11 @@ fn wec206_missing_evidence_and_rates_remain_unknown_through_public_intake()
         },
         rates,
     );
-    assert_eq!(
+    check_eq!(
         missing_age,
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
     );
-    assert_eq!(priced_amount_decimal(missing_age), None);
+    check_eq!(priced_amount_decimal(missing_age), None);
 
     // The arithmetic classifier can accept synthetic micros in isolated policy
     // arithmetic. Production always retains MissingRate for these hygiene rules.
@@ -861,13 +1022,13 @@ fn wec206_missing_evidence_and_rates_remain_unknown_through_public_intake()
             underused_storage_monthly_micros: None,
         },
     );
-    assert_eq!(
+    check_eq!(
         unpriced,
         Wec206Classification::Unpriced {
             reason: Wec206NotAssessedReason::MissingRate
         }
     );
-    assert_eq!(
+    check_eq!(
         classify_intake(
             Wec206Check::UnderusedInstanceStorage,
             Wec206Evidence::InstanceStorage {
@@ -881,7 +1042,7 @@ fn wec206_missing_evidence_and_rates_remain_unknown_through_public_intake()
         },
     );
 
-    assert_eq!(priced_amount_decimal(unpriced), None);
+    check_eq!(priced_amount_decimal(unpriced), None);
 
     // The unpriced item flows through the public intake and real projection as
     // unknown coverage with an empty amount, never a zero.
@@ -899,11 +1060,11 @@ fn wec206_missing_evidence_and_rates_remain_unknown_through_public_intake()
         },
         Some(1200),
     )?;
-    assert_eq!(
+    check_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
-    assert!(!csv.contains(",0,"));
+    check_assert!(!csv.contains(",0,"));
     Ok(())
 }
 
@@ -924,8 +1085,8 @@ fn wec206_wrong_evidence_for_a_check_is_not_eligible_and_not_projected()
         },
         rates,
     );
-    assert_eq!(wrong_kind, Wec206Classification::NotEligible);
-    assert_eq!(priced_amount_decimal(wrong_kind), None);
+    check_eq!(wrong_kind, Wec206Classification::NotEligible);
+    check_eq!(priced_amount_decimal(wrong_kind), None);
 
     // Storage evidence run through the template check: NotEligible.
     let wrong_kind_other = classify(
@@ -937,8 +1098,8 @@ fn wec206_wrong_evidence_for_a_check_is_not_eligible_and_not_projected()
         },
         rates,
     );
-    assert_eq!(wrong_kind_other, Wec206Classification::NotEligible);
-    assert_eq!(priced_amount_decimal(wrong_kind_other), None);
+    check_eq!(wrong_kind_other, Wec206Classification::NotEligible);
+    check_eq!(priced_amount_decimal(wrong_kind_other), None);
     Ok(())
 }
 
@@ -958,7 +1119,7 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         },
         rates,
     );
-    assert_eq!(
+    check_eq!(
         at_boundary,
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
     );
@@ -972,7 +1133,7 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         },
         rates,
     );
-    assert_eq!(
+    check_eq!(
         past_boundary,
         Wec206Classification::Priced {
             monthly_micros: 500
@@ -989,7 +1150,7 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         },
         rates,
     );
-    assert_eq!(
+    check_eq!(
         peak_at_boundary,
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
     );
@@ -1002,7 +1163,7 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         },
         rates,
     );
-    assert_eq!(
+    check_eq!(
         peak_below,
         Wec206Classification::Priced {
             monthly_micros: 1200
@@ -1019,7 +1180,7 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         },
         rates,
     );
-    assert_eq!(
+    check_eq!(
         windows_at_min,
         Wec206Classification::Priced {
             monthly_micros: 1200
@@ -1034,7 +1195,7 @@ fn wec206_threshold_boundaries_hold_on_both_sides() -> Result<(), Box<dyn Error>
         },
         rates,
     );
-    assert_eq!(
+    check_eq!(
         windows_short,
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
     );
@@ -1056,7 +1217,7 @@ fn wec206_negative_quantities_never_price() -> Result<(), Box<dyn Error>> {
         },
         rates,
     );
-    assert_eq!(
+    check_eq!(
         negative_versions,
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::InvalidQuantity)
     );
@@ -1069,7 +1230,7 @@ fn wec206_negative_quantities_never_price() -> Result<(), Box<dyn Error>> {
         },
         rates,
     );
-    assert_eq!(
+    check_eq!(
         negative_windows,
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::InvalidQuantity)
     );
@@ -1097,7 +1258,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
         evidence(Some(200)),
         Some(500),
     )?;
-    assert_eq!(
+    check_eq!(
         valid_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
@@ -1115,22 +1276,48 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(valid_report.findings.len(), 1);
-    assert_eq!(
-        valid_report.findings[0].check,
+    check_eq!(valid_report.findings.len(), 1);
+    check_eq!(
+        valid_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .check,
         Wec206Check::StaleLaunchTemplate
     );
-    assert_eq!(
-        valid_report.findings[0].rule_id,
+    check_eq!(
+        valid_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .rule_id,
         "wec206.stale_launch_template"
     );
-    assert_eq!(valid_report.findings[0].resource_id, "lt-0wec206");
-    assert_eq!(
-        valid_report.findings[0].evidence,
+    check_eq!(
+        valid_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .resource_id,
+        "lt-0wec206"
+    );
+    check_eq!(
+        valid_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .evidence,
         valid_observation.evidence
     );
-    assert_eq!(valid_report.findings[0].monthly_savings, None);
-    assert_eq!(
+    check_eq!(
+        valid_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .monthly_savings,
+        None
+    );
+    check_eq!(
         valid_report.csv.lines().nth(1),
         Some(
             "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,200,,,,unpriced,missing-rate,,USD,monthly"
@@ -1148,11 +1335,11 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
         evidence(None),
         Some(500),
     )?;
-    assert_eq!(
+    check_eq!(
         rejected_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
-    assert!(!rejected_csv.contains("0.000500"));
+    check_assert!(!rejected_csv.contains("0.000500"));
     let rejected_observation = scoped_inputs(
         &rejected_f,
         Wec206Check::StaleLaunchTemplate,
@@ -1167,26 +1354,56 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(rejected_report.findings.len(), 1);
-    assert_eq!(
-        rejected_report.findings[0].check,
+    check_eq!(rejected_report.findings.len(), 1);
+    check_eq!(
+        rejected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .check,
         Wec206Check::StaleLaunchTemplate
     );
-    assert_eq!(
-        rejected_report.findings[0].rule_id,
+    check_eq!(
+        rejected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .rule_id,
         "wec206.stale_launch_template"
     );
-    assert_eq!(rejected_report.findings[0].resource_id, "lt-0wec206");
-    assert_eq!(
-        rejected_report.findings[0].evidence,
+    check_eq!(
+        rejected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .resource_id,
+        "lt-0wec206"
+    );
+    check_eq!(
+        rejected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .evidence,
         rejected_observation.evidence
     );
-    assert_eq!(
-        rejected_report.findings[0].classification,
+    check_eq!(
+        rejected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .classification,
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
     );
-    assert_eq!(rejected_report.findings[0].monthly_savings, None);
-    assert_eq!(
+    check_eq!(
+        rejected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .monthly_savings,
+        None
+    );
+    check_eq!(
         rejected_report.csv.lines().nth(1),
         Some(
             "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,missing,,,,not_assessed,missing_signal,,USD,monthly"
@@ -1202,7 +1419,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
         evidence(Some(181)),
         Some(500),
     )?;
-    assert_eq!(
+    check_eq!(
         recovered_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
@@ -1220,28 +1437,58 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(recovered_report.findings.len(), 1);
-    assert_eq!(
-        recovered_report.findings[0].check,
+    check_eq!(recovered_report.findings.len(), 1);
+    check_eq!(
+        recovered_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .check,
         Wec206Check::StaleLaunchTemplate
     );
-    assert_eq!(
-        recovered_report.findings[0].rule_id,
+    check_eq!(
+        recovered_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .rule_id,
         "wec206.stale_launch_template"
     );
-    assert_eq!(recovered_report.findings[0].resource_id, "lt-0wec206");
-    assert_eq!(
-        recovered_report.findings[0].evidence,
+    check_eq!(
+        recovered_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .resource_id,
+        "lt-0wec206"
+    );
+    check_eq!(
+        recovered_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .evidence,
         recovered_observation.evidence
     );
-    assert_eq!(
-        recovered_report.findings[0].classification,
+    check_eq!(
+        recovered_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .classification,
         Wec206Classification::Unpriced {
             reason: Wec206NotAssessedReason::MissingRate
         }
     );
-    assert_eq!(recovered_report.findings[0].monthly_savings, None);
-    assert_eq!(
+    check_eq!(
+        recovered_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .monthly_savings,
+        None
+    );
+    check_eq!(
         recovered_report.csv.lines().nth(1),
         Some(
             "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,,unpriced,missing-rate,,USD,monthly"
@@ -1252,11 +1499,11 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
 
 #[test]
 fn wec206_check_ids_are_stable() {
-    assert_eq!(
+    check_eq!(
         Wec206Check::StaleLaunchTemplate.as_str(),
         "wec206.stale_launch_template"
     );
-    assert_eq!(
+    check_eq!(
         Wec206Check::UnderusedInstanceStorage.as_str(),
         "wec206.underused_instance_storage"
     );
@@ -1276,7 +1523,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         proven_windows: Some(6),
         protected: false,
     };
-    assert_eq!(
+    check_eq!(
         public_intake_amount(
             &finding,
             &complete,
@@ -1291,7 +1538,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         proven_windows: None,
         protected: false,
     };
-    assert_eq!(
+    check_eq!(
         public_intake_amount(
             &finding,
             &partial,
@@ -1325,7 +1572,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         },
     );
     let mut amount_buffer = None;
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &is_finding,
             wrong_kind,
@@ -1346,7 +1593,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
         IS_SOURCE,
         SectionStatus::Complete,
     )?;
-    assert_eq!(
+    check_eq!(
         public_intake_amount(
             &finding,
             &foreign_view,
@@ -1379,13 +1626,13 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
             protected: false,
         },
     );
-    assert_eq!(
+    check_eq!(
         priced_f.rule_id(),
         Wec206Check::StaleLaunchTemplate.as_str().as_bytes()
     );
-    assert_eq!(priced_f.subject_key(), observation.subject_key);
-    assert_eq!(priced_f.subject_key(), price_context.subject_key);
-    assert_eq!(
+    check_eq!(priced_f.subject_key(), observation.subject_key);
+    check_eq!(priced_f.subject_key(), price_context.subject_key);
+    check_eq!(
         classify_intake(observation.check, observation.evidence.clone()),
         Wec206Classification::Unpriced {
             reason: Wec206NotAssessedReason::MissingRate
@@ -1400,9 +1647,9 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         BillingPeriod::Monthly,
         &mut amount_buffer,
     )?;
-    assert!(recommendation.is_none());
-    assert_eq!(amount_buffer, None);
-    assert_eq!(
+    check_assert!(recommendation.is_none());
+    check_eq!(amount_buffer, None);
+    check_eq!(
         public_intake_csv(
             &priced_f,
             &priced_view,
@@ -1426,7 +1673,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
     )?;
     let mut foreign_context = price_context;
     foreign_context.subject_key = other_f.subject_key();
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &priced_f,
             view_finding,
@@ -1441,7 +1688,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
     );
     let mut foreign_rule_context = price_context;
     foreign_rule_context.check = Wec206Check::UnderusedInstanceStorage;
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &priced_f,
             view_finding,
@@ -1456,7 +1703,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
     );
     let mut foreign_currency_context = price_context;
     foreign_currency_context.currency = "EUR";
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &priced_f,
             view_finding,
@@ -1481,7 +1728,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
             protected: false,
         },
     );
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &priced_f,
             view_finding,
@@ -1503,13 +1750,13 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
             protected: false,
         },
     );
-    assert_eq!(
+    check_eq!(
         classify_intake(observation.check, observation.evidence.clone()),
         Wec206Classification::Unpriced {
             reason: Wec206NotAssessedReason::MissingRate,
         },
     );
-    assert!(
+    check_assert!(
         recommendation_for_finding(
             &priced_f,
             view_finding,
@@ -1532,7 +1779,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
             protected: true,
         },
     );
-    assert!(
+    check_assert!(
         recommendation_for_finding(
             &priced_f,
             view_finding,
@@ -1559,7 +1806,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
             protected: false,
         },
     );
-    assert!(
+    check_assert!(
         recommendation_for_finding(
             &storage_f,
             storage_view_finding,
@@ -1582,7 +1829,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         },
         Some(1200),
     )?;
-    assert!(storage_csv.contains(&format!(",,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}")));
+    check_assert!(storage_csv.contains(&format!(",,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}")));
     let (valid_observation, valid_context) = scoped_inputs(
         &storage_f,
         Wec206Check::UnderusedInstanceStorage,
@@ -1604,7 +1851,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         sample.window_start_ms = window_start_ms;
         sample.window_end_ms = window_end_ms;
     }
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &storage_f,
             storage_view_finding,
@@ -1618,10 +1865,13 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         Some(Wec206IntakeError::InvalidEvidenceBinding),
     );
     let mut wrong_timing = valid_observation.clone();
-    if let Some(sample) = wrong_timing.binding.samples.get_mut(0) {
-        sample.observed_at_ms += 31 * 24 * 60 * 60 * 1_000;
+    if let Some(sample) = wrong_timing.binding.samples.first_mut() {
+        sample.observed_at_ms = sample
+            .observed_at_ms
+            .checked_add(2_678_400_000)
+            .ok_or("fixture timestamp overflow")?;
     }
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &storage_f,
             storage_view_finding,
@@ -1636,7 +1886,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
     );
     let mut wrong_account = valid_observation.clone();
     wrong_account.binding.account_id = "999999999999".to_owned();
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &storage_f,
             storage_view_finding,
@@ -1651,7 +1901,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
     );
     let mut incomplete_scope = valid_observation.clone();
     incomplete_scope.binding.scope_complete = false;
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &storage_f,
             storage_view_finding,
@@ -1666,9 +1916,11 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
     );
     let mut wrong_dimension = valid_observation.clone();
     if let Some(sample) = wrong_dimension.binding.samples.get_mut(0) {
-        sample.metric_dimensions[0].1 = "i-other".to_owned();
+        if let Some((_, value)) = sample.metric_dimensions.first_mut() {
+            *value = "i-other".to_owned();
+        }
     }
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &storage_f,
             storage_view_finding,
@@ -1685,7 +1937,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
     if let Some(sample) = incomplete_query.binding.samples.get_mut(0) {
         sample.query_complete = false;
     }
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &storage_f,
             storage_view_finding,
@@ -1700,7 +1952,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
     );
     let mut wrong_deployment = valid_observation.clone();
     wrong_deployment.binding.deployed_version_id = "i-old-deployment".to_owned();
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &storage_f,
             storage_view_finding,
@@ -1735,8 +1987,8 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         BillingPeriod::Monthly,
         &mut amount_buffer,
     )?;
-    assert!(recovered.is_none());
-    assert_eq!(amount_buffer, None);
+    check_assert!(recovered.is_none());
+    check_eq!(amount_buffer, None);
     let recovered_csv = public_intake_csv(
         &recovered_f,
         &recovered_view,
@@ -1748,7 +2000,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         },
         Some(500),
     )?;
-    assert!(recovered_csv.contains(&format!(",,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}")));
+    check_assert!(recovered_csv.contains(&format!(",,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}")));
     Ok(())
 }
 
@@ -1770,7 +2022,7 @@ fn wec206_public_intake_never_claims_launch_template_hygiene_savings() -> Result
             },
             Some(500),
         )?;
-        assert_eq!(amount, None);
+        check_eq!(amount, None);
     }
 
     let finding = lt_finding(AmountBasis::Gross {
@@ -1788,7 +2040,7 @@ fn wec206_public_intake_never_claims_launch_template_hygiene_savings() -> Result
         },
         Some(i128::MAX),
     )?;
-    assert_eq!(fresh, None);
+    check_eq!(fresh, None);
     let protected = public_intake_amount(
         &finding,
         &view,
@@ -1800,7 +2052,7 @@ fn wec206_public_intake_never_claims_launch_template_hygiene_savings() -> Result
         },
         Some(i128::MAX),
     )?;
-    assert_eq!(protected, None);
+    check_eq!(protected, None);
     Ok(())
 }
 
@@ -1830,9 +2082,9 @@ fn wec206_duplicate_evidence_is_idempotent_per_subject_and_check() -> Result<(),
     )?;
     let expected =
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
-    assert_eq!(first, expected);
-    assert_eq!(duplicate, expected);
-    assert_eq!(duplicate.lines().count(), 2);
+    check_eq!(first, expected);
+    check_eq!(duplicate, expected);
+    check_eq!(duplicate.lines().count(), 2);
 
     let is_key = resource_key("i-0wec206is")?;
     let is_f = is_finding(AmountBasis::KnownZero)?;
@@ -1858,9 +2110,9 @@ fn wec206_duplicate_evidence_is_idempotent_per_subject_and_check() -> Result<(),
     )?;
     let expected =
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
-    assert_eq!(first, expected);
-    assert_eq!(duplicate, expected);
-    assert_eq!(duplicate.lines().count(), 2);
+    check_eq!(first, expected);
+    check_eq!(duplicate, expected);
+    check_eq!(duplicate.lines().count(), 2);
     Ok(())
 }
 
@@ -1885,7 +2137,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         evidence(Some(6)),
         Some(1200),
     )?;
-    assert_eq!(
+    check_eq!(
         valid_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
@@ -1903,28 +2155,58 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(valid_report.findings.len(), 1);
-    assert_eq!(
-        valid_report.findings[0].check,
+    check_eq!(valid_report.findings.len(), 1);
+    check_eq!(
+        valid_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .check,
         Wec206Check::UnderusedInstanceStorage
     );
-    assert_eq!(
-        valid_report.findings[0].rule_id,
+    check_eq!(
+        valid_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .rule_id,
         "wec206.underused_instance_storage"
     );
-    assert_eq!(valid_report.findings[0].resource_id, "i-0wec206is");
-    assert_eq!(
-        valid_report.findings[0].evidence,
+    check_eq!(
+        valid_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .resource_id,
+        "i-0wec206is"
+    );
+    check_eq!(
+        valid_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .evidence,
         valid_observation.evidence
     );
-    assert_eq!(
-        valid_report.findings[0].classification,
+    check_eq!(
+        valid_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .classification,
         Wec206Classification::Unpriced {
             reason: Wec206NotAssessedReason::MissingRate
         }
     );
-    assert_eq!(valid_report.findings[0].monthly_savings, None);
-    assert_eq!(
+    check_eq!(
+        valid_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .monthly_savings,
+        None
+    );
+    check_eq!(
         valid_report.csv.lines().nth(1),
         Some(
             "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,,unpriced,missing-rate,,USD,monthly"
@@ -1943,11 +2225,11 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         evidence(None),
         Some(1200),
     )?;
-    assert_eq!(
+    check_eq!(
         rejected_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
-    assert!(!rejected_csv.contains("0.001200"));
+    check_assert!(!rejected_csv.contains("0.001200"));
     let rejected_observation = scoped_inputs(
         &rejected_f,
         Wec206Check::UnderusedInstanceStorage,
@@ -1962,26 +2244,56 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(rejected_report.findings.len(), 1);
-    assert_eq!(
-        rejected_report.findings[0].check,
+    check_eq!(rejected_report.findings.len(), 1);
+    check_eq!(
+        rejected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .check,
         Wec206Check::UnderusedInstanceStorage
     );
-    assert_eq!(
-        rejected_report.findings[0].rule_id,
+    check_eq!(
+        rejected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .rule_id,
         "wec206.underused_instance_storage"
     );
-    assert_eq!(rejected_report.findings[0].resource_id, "i-0wec206is");
-    assert_eq!(
-        rejected_report.findings[0].evidence,
+    check_eq!(
+        rejected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .resource_id,
+        "i-0wec206is"
+    );
+    check_eq!(
+        rejected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .evidence,
         rejected_observation.evidence
     );
-    assert_eq!(
-        rejected_report.findings[0].classification,
+    check_eq!(
+        rejected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .classification,
         Wec206Classification::NotAssessed(Wec206NotAssessedReason::MissingSignal)
     );
-    assert_eq!(rejected_report.findings[0].monthly_savings, None);
-    assert_eq!(
+    check_eq!(
+        rejected_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .monthly_savings,
+        None
+    );
+    check_eq!(
         rejected_report.csv.lines().nth(1),
         Some(
             "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,missing,,not_assessed,missing_signal,,USD,monthly"
@@ -1998,7 +2310,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         evidence(Some(6)),
         Some(1200),
     )?;
-    assert_eq!(
+    check_eq!(
         recovered_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
     );
@@ -2016,28 +2328,58 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(recovered_report.findings.len(), 1);
-    assert_eq!(
-        recovered_report.findings[0].check,
+    check_eq!(recovered_report.findings.len(), 1);
+    check_eq!(
+        recovered_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .check,
         Wec206Check::UnderusedInstanceStorage
     );
-    assert_eq!(
-        recovered_report.findings[0].rule_id,
+    check_eq!(
+        recovered_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .rule_id,
         "wec206.underused_instance_storage"
     );
-    assert_eq!(recovered_report.findings[0].resource_id, "i-0wec206is");
-    assert_eq!(
-        recovered_report.findings[0].evidence,
+    check_eq!(
+        recovered_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .resource_id,
+        "i-0wec206is"
+    );
+    check_eq!(
+        recovered_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .evidence,
         recovered_observation.evidence
     );
-    assert_eq!(
-        recovered_report.findings[0].classification,
+    check_eq!(
+        recovered_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .classification,
         Wec206Classification::Unpriced {
             reason: Wec206NotAssessedReason::MissingRate
         }
     );
-    assert_eq!(recovered_report.findings[0].monthly_savings, None);
-    assert_eq!(
+    check_eq!(
+        recovered_report
+            .findings
+            .first()
+            .ok_or("missing WEC206 finding")?
+            .monthly_savings,
+        None
+    );
+    check_eq!(
         recovered_report.csv.lines().nth(1),
         Some(
             "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,,unpriced,missing-rate,,USD,monthly"
@@ -2103,15 +2445,15 @@ fn wec206_public_binding_property_case(
     } else {
         "wec206.underused_instance_storage"
     };
-    assert_eq!(check.as_str(), id);
-    assert_eq!(finding.rule_id(), id.as_bytes());
-    assert_eq!(
+    check_eq!(check.as_str(), id);
+    check_eq!(finding.rule_id(), id.as_bytes());
+    check_eq!(
         classify_intake(check, observation.evidence.clone()),
         expected
     );
     let mut amount_buffer = None;
     if policy == 1 && windows < 6 {
-        assert_eq!(
+        check_eq!(
             recommendation_for_finding(
                 &finding,
                 view_finding,
@@ -2124,10 +2466,10 @@ fn wec206_public_binding_property_case(
             .err(),
             Some(Wec206IntakeError::InvalidEvidenceBinding),
         );
-        assert_eq!(amount_buffer, None);
+        check_eq!(amount_buffer, None);
         return Ok(());
     }
-    assert!(
+    check_assert!(
         recommendation_for_finding(
             &finding,
             view_finding,
@@ -2139,7 +2481,7 @@ fn wec206_public_binding_property_case(
         )?
         .is_none()
     );
-    assert_eq!(amount_buffer, None);
+    check_eq!(amount_buffer, None);
 
     let mut invalid_binding = observation;
     if policy == 0 {
@@ -2151,7 +2493,7 @@ fn wec206_public_binding_property_case(
         sample.window_start_ms = sample.window_end_ms;
     }
     amount_buffer = Some("stale-result".to_owned());
-    assert_eq!(
+    check_eq!(
         recommendation_for_finding(
             &finding,
             view_finding,
@@ -2164,7 +2506,7 @@ fn wec206_public_binding_property_case(
         .err(),
         Some(Wec206IntakeError::InvalidEvidenceBinding),
     );
-    assert_eq!(amount_buffer, None);
+    check_eq!(amount_buffer, None);
     Ok(())
 }
 
@@ -2212,7 +2554,7 @@ fn wec206_public_intake_never_claims_storage_hygiene_savings() -> Result<(), Box
             },
             Some(1200),
         )?;
-        assert_eq!(amount, None);
+        check_eq!(amount, None);
     }
 
     let finding = is_finding(AmountBasis::Gross {
@@ -2230,7 +2572,7 @@ fn wec206_public_intake_never_claims_storage_hygiene_savings() -> Result<(), Box
         },
         Some(1200),
     )?;
-    assert_eq!(utilized, None);
+    check_eq!(utilized, None);
     let protected = public_intake_amount(
         &finding,
         &view,
@@ -2242,6 +2584,6 @@ fn wec206_public_intake_never_claims_storage_hygiene_savings() -> Result<(), Box
         },
         Some(i128::MAX),
     )?;
-    assert_eq!(protected, None);
+    check_eq!(protected, None);
     Ok(())
 }

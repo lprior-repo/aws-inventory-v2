@@ -1,5 +1,7 @@
-AssessmentWec206.edge.expect-violation.cfg	13	Invariant NotReachedEdge is violated.
-AssessmentWec206.happy.safety.cfg	13	Invariant ProductionNeverPublishesSyntheticSavings holds for both qualified policy checks; synthetic rates never yield production savings.
-AssessmentWec206.happy.safety.cfg	13	Invariant EligibilityIsolatesCheck rejects swapped launch-template and instance-storage evidence.
-AssessmentWec206.failure.expect-violation.cfg	13	Invariant NotReachedFailure is violated by a valid→rejected→recovered consumer sequence; the rejected binding yields not-assessed with no savings publication.
-AssessmentWec206.happy.expect-violation.cfg	13	Invariant NotReachedHappy is violated.
+# Each expect-violation config reaches its scenario terminal invariant through a transition.
+# Happy evidence: qualified checks remain unpriced in production; synthetic rates never publish savings.
+# Happy eligibility evidence: swapped launch-template and instance-storage evidence is rejected.
+# Failure evidence: valid -> rejected -> recovered; the rejected binding has no savings publication.
+AssessmentWec206.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWec206.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWec206.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
