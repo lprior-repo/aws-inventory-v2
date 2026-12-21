@@ -200,9 +200,7 @@ pub enum NotAssessedReason {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
-    Unpriced {
-        reason: UnpricedReason,
-    },
+    Unpriced { reason: UnpricedReason },
     NotAssessed(NotAssessedReason),
     NotEligible,
 }

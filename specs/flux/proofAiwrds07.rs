@@ -3,7 +3,6 @@
 #[path = "../../crates/assessment/src/waste/wrds07/decision.rs"]
 mod rds_decision;
 
-
 #[cfg_attr(flux, flux::sig(fn(value: i128) -> bool[value >= 0]))]
 fn quantity_nonnegative_contract_is_exact(value: i128) -> bool {
     rds_decision::quantity_is_nonnegative(value)

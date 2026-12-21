@@ -871,4 +871,5 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
             CleanupGuidance::Blocked
         );
     }
+    Ok(())
 }
