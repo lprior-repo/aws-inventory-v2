@@ -96,6 +96,18 @@ fn asg_excess_is_unit_evidence_only() {
     });
 }
 
+/// Both production decisions return unit evidence rather than a priced outcome.
+fn both_qualifying_decisions_are_unpriced_unit_only() {
+    let reservation = decision::classify(reservation_input(true));
+    let asg = decision::classify(asg_input(6, 2, true));
+    assert(reservation == Outcome::ReservationExcess {
+        reserved_units: 4, peak_used_units: 0, lookback_days: 30, excess_units: 4,
+    });
+    assert(asg == Outcome::AsgExcess {
+        min_size: 6, peak_in_service: 2, lookback_days: 30, excess_units: 4,
+    });
+}
+
 fn active_reservation_counterexample_never_matches() {
     let input = Input {
         peak_used_units: Some(1),

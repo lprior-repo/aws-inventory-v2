@@ -1,9 +1,8 @@
 //! EC2 capacity waste checks: unused Capacity Reservations and excessive ASG floors.
 //!
-//! Decisions are pure and fail closed. The signal is sourced from EC2
-//! Capacity Reservation inventory or Auto Scaling group inventory plus a
-//! complete, scoped observation window. An excess quantity is evidence of
-//! potential waste, not a savings estimate. This API has no authoritative quote
+//! Decisions are pure and fail closed. Callers provide inventory and historical
+//! observations; this leaf does not collect those sources. An excess quantity is
+//! potential waste evidence, not a savings estimate. No authoritative quote is
 //! input, so qualifying signals stay unpriced.
 
 mod decision;
@@ -55,8 +54,8 @@ pub const POLICIES: [Policy; 2] = [
     Policy {
         id: PolicyId::UnusedCapacityReservation,
         eligible_kind: EligibleKind::CapacityReservation,
-        aws_source: "EC2 DescribeCapacityReservations + metered reservation usage",
-        evidenced_signal: "zero peak used capacity throughout the complete lookback",
+        aws_source: "EC2 DescribeCapacityReservations (historical usage source missing)",
+        evidenced_signal: "zero peak used capacity over the full lookback",
         signal_units: "reserved instance capacity units",
         threshold_units: 1,
         required_lookback_days: 14,
@@ -66,8 +65,8 @@ pub const POLICIES: [Policy; 2] = [
     Policy {
         id: PolicyId::OverprovisionedAsgFloor,
         eligible_kind: EligibleKind::AutoScalingGroup,
-        aws_source: "Auto Scaling DescribeAutoScalingGroups + scoped in-service observations",
-        evidenced_signal: "minimum size above peak in-service demand throughout the complete lookback",
+        aws_source: "Auto Scaling DescribeAutoScalingGroups (historical in-service source missing)",
+        evidenced_signal: "minimum size above peak in-service demand over the full lookback",
         signal_units: "instances above observed peak in-service demand",
         threshold_units: 1,
         required_lookback_days: 14,
@@ -167,8 +166,39 @@ pub enum UnpricedReason {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assessment {
+    pub subject_id: SubjectId,
     pub id: PolicyId,
     pub outcome: Outcome,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReportState {
+    Unpriced,
+    NotAssessed,
+    NoMatch,
+    NotEligible,
+    Excluded,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReportEvidence {
+    pub subject_id: SubjectId,
+    pub policy_id: PolicyId,
+    pub state: ReportState,
+    pub signal: Option<SignalEvidence>,
+    pub excess_units: Option<i128>,
+    pub unpriced_reason: Option<UnpricedReason>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AssessmentReport {
+    rows: Vec<ReportEvidence>,
+}
+
+impl AssessmentReport {
+    pub fn rows(&self) -> &[ReportEvidence] {
+        &self.rows
+    }
 }
 
 /// A policy lookup is total over the two stable IDs.
@@ -220,9 +250,10 @@ pub fn assess(id: PolicyId, evidence: Evidence) -> Assessment {
         required_lookback_days: policy.required_lookback_days,
     };
     match decision::classify(input) {
-        decision::Outcome::NoMatch => result(id, Outcome::NoMatch),
-        decision::Outcome::NotEligible => result(id, Outcome::NotEligible),
+        decision::Outcome::NoMatch => result(evidence.subject_id, id, Outcome::NoMatch),
+        decision::Outcome::NotEligible => result(evidence.subject_id, id, Outcome::NotEligible),
         decision::Outcome::Excluded(exclusion) => result(
+            evidence.subject_id,
             id,
             Outcome::Excluded(match exclusion {
                 decision::Exclusion::Protection => Exclusion::Protection,
@@ -230,6 +261,7 @@ pub fn assess(id: PolicyId, evidence: Evidence) -> Assessment {
             }),
         ),
         decision::Outcome::NotAssessed(reason) => result(
+            evidence.subject_id,
             id,
             Outcome::NotAssessed(match reason {
                 decision::Reason::MissingObservation => NotAssessedReason::MissingObservation,
@@ -248,6 +280,7 @@ pub fn assess(id: PolicyId, evidence: Evidence) -> Assessment {
             lookback_days,
             excess_units,
         } => classify_unpriced(
+            evidence.subject_id,
             id,
             SignalEvidence::UnusedReservation {
                 reserved_units,
@@ -262,6 +295,7 @@ pub fn assess(id: PolicyId, evidence: Evidence) -> Assessment {
             lookback_days,
             excess_units,
         } => classify_unpriced(
+            evidence.subject_id,
             id,
             SignalEvidence::OverprovisionedAsg {
                 min_size,
@@ -281,10 +315,16 @@ fn eligible(id: PolicyId, kind: SubjectKind) -> bool {
     )
 }
 
-fn classify_unpriced(id: PolicyId, signal_evidence: SignalEvidence, excess: i128) -> Assessment {
+fn classify_unpriced(
+    subject_id: SubjectId,
+    id: PolicyId,
+    signal_evidence: SignalEvidence,
+    excess: i128,
+) -> Assessment {
     // No authoritative quote is supplied to this policy; an evidenced unit count
     // cannot be converted to currency or a savings component.
     result(
+        subject_id,
         id,
         Outcome::Unpriced {
             evidence: signal_evidence,
@@ -307,6 +347,35 @@ pub fn assess_all(evidence: Evidence) -> [Assessment; 2] {
         consume(PolicyId::UnusedCapacityReservation, evidence),
         consume(PolicyId::OverprovisionedAsgFloor, evidence),
     ]
+}
+
+/// Consume all subjects and project their outcomes into stable report rows.
+/// Rows are ordered by subject ID, then policy-table order. Only qualifying
+/// unit evidence is carried; no amount is emitted without authoritative pricing.
+pub fn consume_report(rows: &[Evidence]) -> AssessmentReport {
+    let assessments = consume_subjects(rows);
+    let rows = assessments.into_iter().map(project_report_evidence).collect();
+    AssessmentReport { rows }
+}
+
+fn project_report_evidence(assessment: Assessment) -> ReportEvidence {
+    let (state, signal, excess_units, unpriced_reason) = match assessment.outcome {
+        Outcome::Unpriced { evidence, excess_units, reason } => {
+            (ReportState::Unpriced, Some(evidence), Some(excess_units), Some(reason))
+        }
+        Outcome::NotAssessed(_) => (ReportState::NotAssessed, None, None, None),
+        Outcome::NoMatch => (ReportState::NoMatch, None, None, None),
+        Outcome::NotEligible => (ReportState::NotEligible, None, None, None),
+        Outcome::Excluded(_) => (ReportState::Excluded, None, None, None),
+    };
+    ReportEvidence {
+        subject_id: assessment.subject_id,
+        policy_id: assessment.id,
+        state,
+        signal,
+        excess_units,
+        unpriced_reason,
+    }
 }
 
 /// Consume inventory rows into one result per stable subject and policy.
@@ -332,24 +401,25 @@ pub fn consume_subjects(rows: &[Evidence]) -> Vec<Assessment> {
         }
     }
 
-    let mut results = Vec::with_capacity(subjects.len() * POLICIES.len());
-    for (_, policies) in subjects {
+    let mut results = Vec::with_capacity(subjects.len().saturating_mul(POLICIES.len()));
+    for (subject_id, policies) in subjects {
         for (index, policy) in POLICIES.iter().enumerate() {
             results.push(match policies[index] {
                 Some((evidence, false)) => consume(policy.id, evidence),
                 Some((_, true)) => result(
+                    subject_id,
                     policy.id,
                     Outcome::NotAssessed(NotAssessedReason::ConflictingEvidence),
                 ),
-                None => result(policy.id, Outcome::NotEligible),
+                None => result(subject_id, policy.id, Outcome::NotEligible),
             });
         }
     }
     results
 }
 
-const fn result(id: PolicyId, outcome: Outcome) -> Assessment {
-    Assessment { id, outcome }
+const fn result(subject_id: SubjectId, id: PolicyId, outcome: Outcome) -> Assessment {
+    Assessment { subject_id, id, outcome }
 }
 
 #[cfg(test)]
@@ -459,7 +529,7 @@ mod tests {
         assert_eq!(reservation.eligible_kind, EligibleKind::CapacityReservation);
         assert_eq!(
             reservation.aws_source,
-            "EC2 DescribeCapacityReservations + metered reservation usage"
+            "EC2 DescribeCapacityReservations (historical usage source missing)"
         );
         assert_eq!(
             reservation.evidenced_signal,
@@ -478,7 +548,7 @@ mod tests {
         assert_eq!(asg.eligible_kind, EligibleKind::AutoScalingGroup);
         assert_eq!(
             asg.aws_source,
-            "Auto Scaling DescribeAutoScalingGroups + scoped in-service observations"
+            "Auto Scaling DescribeAutoScalingGroups (historical in-service source missing)"
         );
         assert_eq!(
             asg.evidenced_signal,
@@ -502,6 +572,7 @@ mod tests {
         assert_eq!(
             consume(PolicyId::UnusedCapacityReservation, reservation()),
             Assessment {
+                subject_id: SubjectId(101),
                 id: PolicyId::UnusedCapacityReservation,
                 outcome: Outcome::Unpriced {
                     evidence: SignalEvidence::UnusedReservation {
@@ -521,6 +592,7 @@ mod tests {
         assert_eq!(
             consume(PolicyId::OverprovisionedAsgFloor, asg()),
             Assessment {
+                subject_id: SubjectId(202),
                 id: PolicyId::OverprovisionedAsgFloor,
                 outcome: Outcome::Unpriced {
                     evidence: SignalEvidence::OverprovisionedAsg {
@@ -589,6 +661,7 @@ mod tests {
     #[test]
     fn all_policy_results_remain_bound_to_exact_ids() {
         let results = assess_all(reservation());
+        assert_eq!(results[0].subject_id, SubjectId(101));
         assert_eq!(results[0].id, PolicyId::UnusedCapacityReservation);
         assert_eq!(
             results[0].outcome,
@@ -605,6 +678,7 @@ mod tests {
         assert_eq!(
             results[1],
             Assessment {
+                subject_id: SubjectId(101),
                 id: PolicyId::OverprovisionedAsgFloor,
                 outcome: Outcome::NotEligible
             }
@@ -828,6 +902,7 @@ mod tests {
             assert_eq!(
                 consume(id, evidence),
                 Assessment {
+                    subject_id: evidence.subject_id,
                     id,
                     outcome: Outcome::NotAssessed(reason),
                 }
@@ -949,6 +1024,7 @@ mod tests {
             assert_eq!(
                 consume(id, evidence),
                 Assessment {
+                    subject_id: evidence.subject_id,
                     id,
                     outcome: Outcome::Excluded(exclusion),
                 }

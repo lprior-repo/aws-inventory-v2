@@ -164,6 +164,7 @@ ActiveCounterexampleWitness ==
     /\ history[2].excess = 0 /\ history[2].component = 0
     /\ publicResult = history[2] /\ consumedResult = history[2] /\ published = 0
 
+
 ScopeRecoveryWitness ==
     Scenario = "scope-recovery" /\ phase = "done" /\ Len(history) = 4
     /\ history[1].id = ReservationID /\ history[1].classification = "not-assessed"
@@ -181,4 +182,6 @@ AsgReached == <>AsgWitness
 FailureReached == <>FailureWitness
 ScopeRecoveryReached == <>ScopeRecoveryWitness
 ActiveCounterexampleReached == <>ActiveCounterexampleWitness
+NotReachedFailure == ~FailureWitness
+NotReachedScopeRecovery == ~ScopeRecoveryWitness
 ====

@@ -2,8 +2,8 @@
 
 use inventory_assessment::waste::wec205::{
     AsgSignal, Assessment, Evidence, Exclusion, NotAssessedReason, Observation, Outcome, PolicyId,
-    ReservationSignal, SignalEvidence, SubjectId, SubjectKind, UnpricedReason, assess_all, consume,
-    consume_subjects,
+    ReportEvidence, ReportState, ReservationSignal, SignalEvidence, SubjectId, SubjectKind,
+    UnpricedReason, assess_all, consume, consume_report, consume_subjects,
 };
 
 fn reservation() -> Evidence {
@@ -45,6 +45,7 @@ fn public_consumer_reports_only_matching_id_and_evidenced_excess() {
     assert_eq!(
         consume(PolicyId::UnusedCapacityReservation, reservation()),
         Assessment {
+            subject_id: SubjectId(101),
             id: PolicyId::UnusedCapacityReservation,
             outcome: Outcome::Unpriced {
                 evidence: SignalEvidence::UnusedReservation {
@@ -64,6 +65,7 @@ fn public_consumer_reports_only_matching_id_and_evidenced_excess() {
     assert_eq!(
         consume(PolicyId::OverprovisionedAsgFloor, asg()),
         Assessment {
+            subject_id: SubjectId(202),
             id: PolicyId::OverprovisionedAsgFloor,
             outcome: Outcome::Unpriced {
                 evidence: SignalEvidence::OverprovisionedAsg {
@@ -297,6 +299,7 @@ fn rejected_call_after_unpriced_result_does_not_reuse_savings() {
         assert_eq!(
             consume(id, rejected),
             Assessment {
+                subject_id: rejected.subject_id,
                 id,
                 outcome: expected
             }
@@ -307,6 +310,7 @@ fn rejected_call_after_unpriced_result_does_not_reuse_savings() {
         assert_eq!(
             batch[index],
             Assessment {
+                subject_id: rejected.subject_id,
                 id,
                 outcome: expected
             }
@@ -320,6 +324,83 @@ fn rejected_call_after_unpriced_result_does_not_reuse_savings() {
     });
     assert_eq!(all[0].outcome, Outcome::Excluded(Exclusion::Retention));
     assert_eq!(all[1].outcome, Outcome::NotEligible);
+}
+
+#[test]
+fn public_batch_report_projects_subject_policy_and_unit_only_evidence() {
+    let report = consume_report(&[asg(), reservation(), reservation(), asg()]);
+    assert_eq!(report.rows().len(), 4);
+    assert_eq!(report.rows()[0], ReportEvidence {
+        subject_id: SubjectId(101),
+        policy_id: PolicyId::UnusedCapacityReservation,
+        state: ReportState::Unpriced,
+        signal: Some(SignalEvidence::UnusedReservation {
+            reserved_units: 4, peak_used_units: 0, lookback_days: 30,
+        }),
+        excess_units: Some(4),
+        unpriced_reason: Some(UnpricedReason::NoAuthoritativeQuote),
+    });
+    assert_eq!(report.rows()[1], ReportEvidence {
+        subject_id: SubjectId(101),
+        policy_id: PolicyId::OverprovisionedAsgFloor,
+        state: ReportState::NotEligible,
+        signal: None, excess_units: None, unpriced_reason: None,
+    });
+    assert_eq!(report.rows()[2], ReportEvidence {
+        subject_id: SubjectId(202),
+        policy_id: PolicyId::UnusedCapacityReservation,
+        state: ReportState::NotEligible,
+        signal: None, excess_units: None, unpriced_reason: None,
+    });
+    assert_eq!(report.rows()[3], ReportEvidence {
+        subject_id: SubjectId(202),
+        policy_id: PolicyId::OverprovisionedAsgFloor,
+        state: ReportState::Unpriced,
+        signal: Some(SignalEvidence::OverprovisionedAsg {
+            min_size: 6, peak_in_service: 2, lookback_days: 30,
+        }),
+        excess_units: Some(4),
+        unpriced_reason: Some(UnpricedReason::NoAuthoritativeQuote),
+    });
+
+    let valid = consume_report(&[reservation()]);
+    let invalid = Evidence {
+        reservation: Some(ReservationSignal { reserved_units: Some(4), peak_used_units: None }),
+        ..reservation()
+    };
+    let rejected = consume_report(&[invalid]);
+    assert_eq!(valid.rows()[0].state, ReportState::Unpriced);
+    assert_eq!(valid.rows()[0].excess_units, Some(4));
+    assert_eq!(rejected.rows()[0].subject_id, SubjectId(101));
+    assert_eq!(rejected.rows()[0].policy_id, PolicyId::UnusedCapacityReservation);
+    assert_eq!(rejected.rows()[0].state, ReportState::NotAssessed);
+    assert_eq!(rejected.rows()[0].signal, None);
+    assert_eq!(rejected.rows()[0].excess_units, None);
+    assert_eq!(rejected.rows()[0].unpriced_reason, None);
+
+    let recovered = consume_report(&[reservation()]);
+    assert_eq!(recovered.rows()[0], ReportEvidence {
+        subject_id: SubjectId(101),
+        policy_id: PolicyId::UnusedCapacityReservation,
+        state: ReportState::Unpriced,
+        signal: Some(SignalEvidence::UnusedReservation {
+            reserved_units: 4, peak_used_units: 0, lookback_days: 30,
+        }),
+        excess_units: Some(4),
+        unpriced_reason: Some(UnpricedReason::NoAuthoritativeQuote),
+    });
+
+    let conflict = Evidence {
+        reservation: Some(ReservationSignal { reserved_units: Some(5), peak_used_units: Some(0) }),
+        ..reservation()
+    };
+    let conflicted = consume_report(&[reservation(), conflict]);
+    assert_eq!(conflicted.rows()[0].subject_id, SubjectId(101));
+    assert_eq!(conflicted.rows()[0].policy_id, PolicyId::UnusedCapacityReservation);
+    assert_eq!(conflicted.rows()[0].state, ReportState::NotAssessed);
+    assert_eq!(conflicted.rows()[0].signal, None);
+    assert_eq!(conflicted.rows()[0].excess_units, None);
+    assert_eq!(conflicted.rows()[0].unpriced_reason, None);
 }
 
 #[test]
