@@ -25,7 +25,10 @@ fn invalid_interval_tombstones_previous_price() -> Result<(), Box<dyn Error>> {
     );
     assert_eq!(amount, "9950000");
     assert_eq!(log.entries().len(), 1);
-    let retained = log.entries()[0];
+    let retained = format!(
+        "{:?}",
+        log.entries().first().ok_or("initial finding missing")?
+    );
 
     let result = classify_and_record_bucket(
         &mut log,
@@ -53,7 +56,8 @@ fn invalid_interval_tombstones_previous_price() -> Result<(), Box<dyn Error>> {
     assert!(unavailable.findings().is_empty());
     assert_eq!(builder.sections().len(), 1);
     assert_eq!(log.entries().len(), 1);
-    assert_eq!(format!("{:?}", log.entries()[0]), format!("{retained:?}"));
+    let current_entry = log.entries().first().ok_or("retained finding missing")?;
+    assert_eq!(format!("{current_entry:?}"), retained);
     let mut stale_amount = String::new();
     assert!(
         current_savings_recommendation(
@@ -179,7 +183,10 @@ fn adverse_replacement_cannot_reuse_previous_successful_price() -> Result<(), Bo
         )?;
         assert_eq!(priced, expected);
         assert_eq!(amount, expected_amount);
-        let retained = log.entries()[0];
+        let retained = format!(
+            "{:?}",
+            log.entries().first().ok_or("initial finding missing")?
+        );
 
         // The counterexample has complete evidence and resolved prices, but its
         // observation interval is inside the lookback, so it must not publish.
@@ -192,7 +199,7 @@ fn adverse_replacement_cannot_reuse_previous_successful_price() -> Result<(), Bo
             section_id,
             2,
         );
-        let error = adverse.expect_err("active counterexample must be rejected");
+        let error = adverse.err().ok_or("active counterexample was accepted")?;
         assert!(matches!(
             error.downcast_ref::<BucketIntakeError>(),
             Some(BucketIntakeError::UnpricedObservation)
@@ -205,7 +212,8 @@ fn adverse_replacement_cannot_reuse_previous_successful_price() -> Result<(), Bo
         assert!(unavailable.findings().is_empty());
         assert_eq!(builder.sections().len(), 1);
         assert_eq!(log.entries().len(), 1);
-        assert_eq!(format!("{:?}", log.entries()[0]), format!("{retained:?}"));
+        let current_entry = log.entries().first().ok_or("retained finding missing")?;
+        assert_eq!(format!("{current_entry:?}"), retained);
         let mut stale_amount = String::new();
         assert!(
             current_savings_recommendation(
@@ -244,7 +252,15 @@ fn adverse_replacement_cannot_reuse_previous_successful_price() -> Result<(), Bo
             inventory_assessment::evidence::status::SectionStatus::Complete
         );
         assert_eq!(current.findings().len(), 1);
-        assert_eq!(current.findings()[0].finding().rule_id(), rule_for(check));
+        assert_eq!(
+            current
+                .findings()
+                .first()
+                .ok_or("recovered finding missing")?
+                .finding()
+                .rule_id(),
+            rule_for(check)
+        );
         assert_eq!(log.entries().len(), 2);
         assert!(
             log.entries()

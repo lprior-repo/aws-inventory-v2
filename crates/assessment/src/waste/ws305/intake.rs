@@ -774,7 +774,10 @@ impl ChargeFraction {
         if denominator <= 0 {
             return Err(BucketIntakeError::InvalidPriceQuote);
         }
-        let divisor = gcd(numerator.unsigned_abs(), denominator as u128);
+        let divisor = gcd(
+            numerator.unsigned_abs(),
+            u128::try_from(denominator).map_err(|_| BucketIntakeError::InvalidPriceQuote)?,
+        );
         let divisor = i128::try_from(divisor).map_err(|_| BucketIntakeError::InvalidPriceQuote)?;
         Ok(Self {
             numerator: numerator / divisor,
@@ -1045,28 +1048,28 @@ fn evidence_matches_check(check: CheckId, evidence: BucketEvidence) -> bool {
 fn hash_measurement(hasher: &mut Sha256, measurement: TransitionMeasurement) {
     match measurement.request_count {
         Some(value) => {
-            hasher.update([1]);
+            hasher.update(&[1]);
             hasher.update(value.to_le_bytes());
         }
-        None => hasher.update([0]),
+        None => hasher.update(&[0]),
     }
     hash_optional_amount(hasher, measurement.retrieval_gib);
     match measurement.observation_days {
         Some(days) => {
-            hasher.update([1]);
+            hasher.update(&[1]);
             hasher.update(days.to_le_bytes());
         }
-        None => hasher.update([0]),
+        None => hasher.update(&[0]),
     }
 }
 
 fn hash_optional_amount(hasher: &mut Sha256, value: Option<i128>) {
     match value {
         Some(value) => {
-            hasher.update([1]);
+            hasher.update(&[1]);
             hasher.update(value.to_le_bytes());
         }
-        None => hasher.update([0]),
+        None => hasher.update(&[0]),
     }
 }
 
@@ -1516,19 +1519,25 @@ fn write_decimal(text: &mut String, value: u64) -> Result<(), BucketProjectionEr
     let mut len = 0usize;
     let mut remaining = value;
     while remaining > 0 {
-        let digit = (remaining % 10) as u8;
-        if let Some(slot) = reversed.get_mut(len) {
-            *slot = b'0' + digit;
-        }
-        len += 1;
+        let digit = u8::try_from(remaining % 10).map_err(|_| BucketProjectionError::Allocation)?;
+        let slot = reversed
+            .get_mut(len)
+            .ok_or(BucketProjectionError::Allocation)?;
+        *slot = b'0'
+            .checked_add(digit)
+            .ok_or(BucketProjectionError::Allocation)?;
+        len = len
+            .checked_add(1)
+            .ok_or(BucketProjectionError::Allocation)?;
         remaining /= 10;
     }
     for index in (0..len).rev() {
-        if let Some(byte) = reversed.get(index)
-            && let Some(character) = char::from_u32(u32::from(*byte))
-        {
-            text.push(character);
-        }
+        let byte = reversed
+            .get(index)
+            .copied()
+            .ok_or(BucketProjectionError::Allocation)?;
+        let character = char::from_u32(u32::from(byte)).ok_or(BucketProjectionError::Allocation)?;
+        text.push(character);
     }
     Ok(())
 }
@@ -1552,19 +1561,19 @@ pub fn resource_key(
 mod tests {
     use super::*;
 
-    fn key() -> ResourceKey {
+    fn key() -> Result<ResourceKey, InventoryError> {
         resource_key("123456789012", "us-east-1", "AWS::S3::Bucket", "bucket-1")
-            .expect("valid resource key")
     }
 
     #[test]
-    fn subject_key_is_canonical_and_repeatable() {
-        let key = key();
+    fn subject_key_is_canonical_and_repeatable() -> Result<(), InventoryError> {
+        let key = key()?;
         let first = bucket_subject_key(&key);
         let second = bucket_subject_key(&key);
         assert_eq!(first, second);
         assert!(!first.is_empty());
         assert!(first.ends_with(&[0u8]));
+        Ok(())
     }
 
     #[test]
@@ -1578,16 +1587,18 @@ mod tests {
     }
 
     #[test]
-    fn write_decimal_is_bounded_ascii_without_padding_or_stale_leak() {
+    fn write_decimal_is_bounded_ascii_without_padding_or_stale_leak()
+    -> Result<(), BucketProjectionError> {
         let mut buffer = String::new();
-        write_decimal(&mut buffer, 0).expect("zero");
+        write_decimal(&mut buffer, 0)?;
         assert_eq!(buffer, "0");
-        write_decimal(&mut buffer, 1_000_000).expect("million");
+        write_decimal(&mut buffer, 1_000_000)?;
         assert_eq!(buffer, "1000000");
-        write_decimal(&mut buffer, u64::MAX).expect("max");
+        write_decimal(&mut buffer, u64::MAX)?;
         assert_eq!(buffer, "18446744073709551615");
         // Reuse never leaks the previous amount.
-        write_decimal(&mut buffer, 5).expect("small after max");
+        write_decimal(&mut buffer, 5)?;
         assert_eq!(buffer, "5");
+        Ok(())
     }
 }

@@ -27,8 +27,8 @@ verus! {
 /// Spec-level view of the policy row selection; `policy_for` must match this.
 pub open spec fn policy_for_spec(check: CheckId) -> CheckPolicy {
     match check {
-        CheckId::SmallObjectTransitionOverhead => POLICY_TABLE[0],
-        CheckId::UnusedReplicationDestination => POLICY_TABLE[1],
+        CheckId::SmallObjectTransitionOverhead => TRANSITION_POLICY,
+        CheckId::UnusedReplicationDestination => REPLICATION_POLICY,
     }
 }
 
@@ -341,41 +341,42 @@ pub struct CheckPolicy {
     pub remediation: &'static str,
 }
 
+const TRANSITION_POLICY: CheckPolicy = CheckPolicy {
+    id: "ws305.small_object_transition_overhead",
+    check: CheckId::SmallObjectTransitionOverhead,
+    eligible_kind: "s3.bucket.transition_rule_observed",
+    aws_source: "s3:GetLifecycleConfiguration+s3:GetBucketInventory",
+    evidenced_signal: "inventory object-size and storage-class records prove transitioned small-object GiB older than the 30-day lookback; join only to resolved net monthly overhead rate",
+    signal_units: "GiB × monthly USD cents/GiB = monthly USD cents",
+    lookback_days: 30,
+    threshold_cents: 100,
+    exclusions: "buckets without an observed transition rule are not eligible",
+    remediation: "remove the transition rule for objects below 128 KiB",
+};
+
+const REPLICATION_POLICY: CheckPolicy = CheckPolicy {
+    id: "ws305.unused_replication_destination",
+    check: CheckId::UnusedReplicationDestination,
+    eligible_kind: "s3.bucket.replication_configured",
+    aws_source: "s3:GetBucketReplication+s3:GetBucketMetrics+complete destination dependency inventory",
+    evidenced_signal: "replication inactivity days and destination GiB with complete replication-only dependency scope; join only to resolved monthly storage rate",
+    signal_units: "inactivity days; GiB × monthly USD cents/GiB = monthly USD cents",
+    lookback_days: 30,
+    threshold_cents: 100,
+    exclusions: "buckets without configured replication are not eligible",
+    remediation: "remove or repurpose the unused replication destination",
+};
+
 /// The table-driven policy: every check ID's full specification in one place.
 #[cfg_attr(inventory_verus, verus_verify)]
-pub const POLICY_TABLE: [CheckPolicy; 2] = [
-    CheckPolicy {
-        id: "ws305.small_object_transition_overhead",
-        check: CheckId::SmallObjectTransitionOverhead,
-        eligible_kind: "s3.bucket.transition_rule_observed",
-        aws_source: "s3:GetLifecycleConfiguration+s3:GetBucketInventory",
-        evidenced_signal: "inventory object-size and storage-class records prove transitioned small-object GiB older than the 30-day lookback; join only to resolved net monthly overhead rate",
-        signal_units: "GiB × monthly USD cents/GiB = monthly USD cents",
-        lookback_days: 30,
-        threshold_cents: 100,
-        exclusions: "buckets without an observed transition rule are not eligible",
-        remediation: "remove the transition rule for objects below 128 KiB",
-    },
-    CheckPolicy {
-        id: "ws305.unused_replication_destination",
-        check: CheckId::UnusedReplicationDestination,
-        eligible_kind: "s3.bucket.replication_configured",
-        aws_source: "s3:GetBucketReplication+s3:GetBucketMetrics+complete destination dependency inventory",
-        evidenced_signal: "replication inactivity days and destination GiB with complete replication-only dependency scope; join only to resolved monthly storage rate",
-        signal_units: "inactivity days; GiB × monthly USD cents/GiB = monthly USD cents",
-        lookback_days: 30,
-        threshold_cents: 100,
-        exclusions: "buckets without configured replication are not eligible",
-        remediation: "remove or repurpose the unused replication destination",
-    },
-];
+pub const POLICY_TABLE: [CheckPolicy; 2] = [TRANSITION_POLICY, REPLICATION_POLICY];
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures *result == policy_for_spec(check)))]
 pub const fn policy_for(check: CheckId) -> &'static CheckPolicy {
     match check {
-        CheckId::SmallObjectTransitionOverhead => &POLICY_TABLE[0],
-        CheckId::UnusedReplicationDestination => &POLICY_TABLE[1],
+        CheckId::SmallObjectTransitionOverhead => &TRANSITION_POLICY,
+        CheckId::UnusedReplicationDestination => &REPLICATION_POLICY,
     }
 }
 

@@ -8,8 +8,8 @@
 //! in both configurations.
 
 use super::{
-    classify, policy_for, threshold_classification, BucketEvidence, CheckId, Classification,
-    NotAssessedReason, RateTable,
+    BucketEvidence, CheckId, Classification, NotAssessedReason, RateTable, classify, policy_for,
+    threshold_classification,
 };
 #[cfg(inventory_verus)]
 use super::{classify_spec, policy_for_spec, threshold_classification_spec};
@@ -111,8 +111,10 @@ pub open spec fn priced_amount_micros_spec(
     match classification {
         Classification::Priced { monthly_cents } => {
             let amount = (monthly_cents as int) * 10000;
-            if amount > 0 && amount <= u64::MAX as int {
-                Ok(Some(amount as u64))
+            if amount > 0 && amount <= i128::from(u64::MAX) as int {
+                u64::try_from(amount)
+                    .map(Some)
+                    .map_err(|_| PricedAmountError::InvalidPricedAmount)
             } else {
                 Err(PricedAmountError::InvalidPricedAmount)
             }
@@ -293,12 +295,7 @@ pub fn exact_classification(
     let probe = classify(check, evidence, rates);
     let policy = *policy_for(check);
     let window_elapsed = lookback_elapsed(check, evidence, policy.lookback_days);
-    let result = reclassify_probe(
-        probe,
-        monthly_cents,
-        policy.threshold_cents,
-        window_elapsed,
-    );
+    let result = reclassify_probe(probe, monthly_cents, policy.threshold_cents, window_elapsed);
     #[cfg(inventory_verus)]
     proof! {
         assert(rates == probe_rates_spec(check));
@@ -351,16 +348,16 @@ pub fn priced_amount_micros_from_classification(
             proof! {
                 assert((monthly_cents as int) * 10000 == amount as int);
                 assert((monthly_cents as int) * 10000 >= i128::MIN as int);
-                assert((monthly_cents as int) * 10000 <= i128::MAX as int);
+                assert((monthly_cents as int) * 10000 <= i128::from(u64::MAX) as int);
             }
-            if amount <= 0 || amount > u64::MAX as i128 {
+            if amount <= 0 || u64::try_from(amount).is_err() {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert((monthly_cents as int) * 10000 == amount as int);
                     if amount <= 0 {
                         assert((monthly_cents as int) * 10000 <= 0);
                     } else {
-                        assert((monthly_cents as int) * 10000 > u64::MAX as int);
+                        assert((monthly_cents as int) * 10000 > i128::from(u64::MAX) as int);
                     }
                     assert(Err(PricedAmountError::InvalidPricedAmount)
                         == priced_amount_micros_spec(Classification::Priced { monthly_cents })) by {
@@ -369,13 +366,14 @@ pub fn priced_amount_micros_from_classification(
                 }
                 return Err(PricedAmountError::InvalidPricedAmount);
             }
-            let micros = amount as u64;
+            let micros =
+                u64::try_from(amount).map_err(|_| PricedAmountError::InvalidPricedAmount)?;
             #[cfg(inventory_verus)]
             proof! {
                 assert(micros as int == amount as int) by(bit_vector);
                 assert((monthly_cents as int) * 10000 == micros as int);
                 assert(micros as int > 0);
-                assert(micros as int <= u64::MAX as int);
+                assert(micros as int <= i128::from(u64::MAX) as int);
                 assert(Ok(Some(micros)) == priced_amount_micros_spec(Classification::Priced { monthly_cents })) by {
                     reveal(priced_amount_micros_spec);
                 }
@@ -399,7 +397,7 @@ pub fn priced_amount_micros_from_classification(
 #[cfg(test)]
 mod tests {
     use super::{
-        exact_classification, priced_amount_micros_from_classification, PricedAmountError,
+        PricedAmountError, exact_classification, priced_amount_micros_from_classification,
     };
     use crate::waste::ws305::{
         BucketEvidence, CheckId, Classification, NotAssessedReason, ReplicationConfig,
@@ -463,11 +461,7 @@ mod tests {
     fn zero_quantity_is_not_a_lookback_result() {
         let mut elapsed = transition_evidence();
         elapsed.small_object_gib = Some(0);
-        let priced = exact_classification(
-            CheckId::SmallObjectTransitionOverhead,
-            elapsed,
-            300,
-        );
+        let priced = exact_classification(CheckId::SmallObjectTransitionOverhead, elapsed, 300);
         assert_eq!(priced, Classification::Priced { monthly_cents: 300 });
         assert_eq!(
             priced_amount_micros_from_classification(priced),
@@ -477,11 +471,7 @@ mod tests {
         let mut recent = transition_evidence();
         recent.small_object_gib = Some(0);
         recent.oldest_small_object_age_days = Some(10);
-        let below = exact_classification(
-            CheckId::SmallObjectTransitionOverhead,
-            recent,
-            300,
-        );
+        let below = exact_classification(CheckId::SmallObjectTransitionOverhead, recent, 300);
         assert_eq!(below, Classification::BelowThreshold { delta_cents: 0 });
         assert_eq!(priced_amount_micros_from_classification(below), Ok(None));
     }
@@ -503,11 +493,8 @@ mod tests {
 
         let mut missing_scope = replication_evidence();
         missing_scope.replication_scope = None;
-        let unknown = exact_classification(
-            CheckId::UnusedReplicationDestination,
-            missing_scope,
-            250,
-        );
+        let unknown =
+            exact_classification(CheckId::UnusedReplicationDestination, missing_scope, 250);
         assert_eq!(
             unknown,
             Classification::NotAssessed(NotAssessedReason::MissingReplicationScope)
@@ -519,9 +506,7 @@ mod tests {
     fn invalid_priced_amounts_are_rejected() {
         for monthly_cents in [0, -1, i128::MAX] {
             assert_eq!(
-                priced_amount_micros_from_classification(Classification::Priced {
-                    monthly_cents,
-                }),
+                priced_amount_micros_from_classification(Classification::Priced { monthly_cents }),
                 Err(PricedAmountError::InvalidPricedAmount)
             );
         }
@@ -531,11 +516,7 @@ mod tests {
     fn lookback_and_missing_intervals_do_not_publish_savings() {
         let mut recent = transition_evidence();
         recent.oldest_small_object_age_days = Some(10);
-        let below = exact_classification(
-            CheckId::SmallObjectTransitionOverhead,
-            recent,
-            300,
-        );
+        let below = exact_classification(CheckId::SmallObjectTransitionOverhead, recent, 300);
         assert_eq!(below, Classification::BelowThreshold { delta_cents: 0 });
         assert_eq!(priced_amount_micros_from_classification(below), Ok(None));
 
@@ -551,11 +532,8 @@ mod tests {
 
         let mut missing_age = transition_evidence();
         missing_age.oldest_small_object_age_days = None;
-        let unknown = exact_classification(
-            CheckId::SmallObjectTransitionOverhead,
-            missing_age,
-            300,
-        );
+        let unknown =
+            exact_classification(CheckId::SmallObjectTransitionOverhead, missing_age, 300);
         assert_eq!(
             unknown,
             Classification::NotAssessed(NotAssessedReason::MissingSmallObjectAge)
@@ -564,11 +542,8 @@ mod tests {
 
         let mut missing_days = replication_evidence();
         missing_days.days_unused = None;
-        let unknown = exact_classification(
-            CheckId::UnusedReplicationDestination,
-            missing_days,
-            250,
-        );
+        let unknown =
+            exact_classification(CheckId::UnusedReplicationDestination, missing_days, 250);
         assert_eq!(
             unknown,
             Classification::NotAssessed(NotAssessedReason::MissingUnusedDays)

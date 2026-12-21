@@ -73,13 +73,12 @@ const GIR_REQUEST_DIMENSIONS: &[(&str, &str)] = &[
     ("usagetype", "Requests-Tier4"),
 ];
 
-fn price_index() -> PriceIndex {
-    ingest_offer_file(
+fn price_index() -> Result<PriceIndex, Box<dyn Error>> {
+    Ok(ingest_offer_file(
         Partition::Aws,
-        Region::parse("us-east-1").expect("fixture region is valid"),
+        Region::parse("us-east-1")?,
         PRICE_SOURCE,
-    )
-    .expect("fixture quote is indexed")
+    )?)
 }
 
 fn query<'a>(
@@ -193,9 +192,9 @@ fn resolve_fixture_quote<'a>(
     resource: &'a inventory_core::inventory::ResourceKey,
     observed_at_ms: u64,
 ) -> Result<RateProvenance<'a>, BucketIntakeError> {
-    let region = Region::parse("us-east-1").expect("fixture region is valid");
-    let at =
-        PriceInstant::from_unix_millis(observed_at_ms).expect("fixture instant is representable");
+    let region = Region::parse("us-east-1").map_err(|_| BucketIntakeError::InvalidPriceQuote)?;
+    let at = PriceInstant::from_unix_millis(observed_at_ms)
+        .ok_or(BucketIntakeError::InvalidPriceQuote)?;
     let quote = match check {
         CheckId::SmallObjectTransitionOverhead => {
             BucketPriceQuote::Transition(fixture_transition_quote(&region, at))
@@ -219,7 +218,8 @@ fn try_fixture_provenance<'a>(
     observed_at_ms: u64,
 ) -> Result<(BucketEvidenceRecord<'a>, RateProvenance<'a>), BucketIntakeError> {
     let record = fixture_record(check, evidence, resource, period, observed_at_ms)?;
-    let rate = resolve_fixture_quote(&price_index(), check, &record, resource, observed_at_ms)?;
+    let index = price_index().map_err(|_| BucketIntakeError::InvalidPriceQuote)?;
+    let rate = resolve_fixture_quote(&index, check, &record, resource, observed_at_ms)?;
     Ok((record, rate))
 }
 
@@ -239,9 +239,8 @@ fn price_provenance<'a>(
     resource: &'a inventory_core::inventory::ResourceKey,
     period: u64,
     observed_at_ms: u64,
-) -> RateProvenance<'a> {
+) -> Result<RateProvenance<'a>, BucketIntakeError> {
     try_price_provenance(check, evidence, resource, period, observed_at_ms)
-        .expect("fixture S3 components are resolved through PriceIndex")
 }
 
 fn rates() -> RateTable {
@@ -298,7 +297,7 @@ fn scaled_interval_consumer_case(months: u32) -> Result<(), Box<dyn Error>> {
             format!("scaled-fixture-{check:?}-{months}").as_bytes(),
         )?;
         let quote =
-            resolve_fixture_quote(&price_index(), check, &record, &resource, observed_at_ms)?;
+            resolve_fixture_quote(&price_index()?, check, &record, &resource, observed_at_ms)?;
         let evidence_provenance = record.provenance(&quote)?;
         let outcome = classify_and_record_bucket(
             &mut log,
@@ -435,7 +434,13 @@ fn protection_and_retention_block_each_check_at_the_consumer() -> Result<(), Box
             );
             assert!(current.findings().is_empty());
             assert_eq!(log.entries().len(), 1);
-            assert_eq!(log.entries()[0].rule_id(), rule_id);
+            assert_eq!(
+                log.entries()
+                    .first()
+                    .ok_or("valid finding missing")?
+                    .rule_id(),
+                rule_id
+            );
             let mut stale_amount = String::new();
             assert!(
                 current_savings_recommendation(
@@ -460,19 +465,17 @@ fn protection_and_retention_block_each_check_at_the_consumer() -> Result<(), Box
 }
 
 #[test]
-fn transition_rejects_storage_only_and_incomplete_component_quotes() {
+fn transition_rejects_storage_only_and_incomplete_component_quotes() -> Result<(), Box<dyn Error>> {
     let resource = resource_key(
         "123456789012",
         "us-east-1",
         "AWS::S3::Bucket",
         "component-quote",
-    )
-    .expect("valid bucket key");
+    )?;
     let evidence = transition(Some(100), Some(45));
-    let index = price_index();
-    let region = Region::parse("us-east-1").expect("fixture region is valid");
-    let at = PriceInstant::from_unix_millis(1_772_323_200_000)
-        .expect("fixture instant is representable");
+    let index = price_index()?;
+    let region = Region::parse("us-east-1")?;
+    let at = PriceInstant::from_unix_millis(1_772_323_200_000).ok_or("fixture instant invalid")?;
     let dimensions = [
         ("regionCode", region.as_str()),
         ("servicecode", "AmazonS3"),
@@ -491,8 +494,7 @@ fn transition_rejects_storage_only_and_incomplete_component_quotes() {
         &resource,
         1,
         1_772_323_200_000,
-    )
-    .expect("valid captured transition record");
+    )?;
     let storage_only = RateProvenance::resolve(
         &index,
         CheckId::SmallObjectTransitionOverhead,
@@ -518,6 +520,7 @@ fn transition_rejects_storage_only_and_incomplete_component_quotes() {
         incomplete,
         Err(BucketIntakeError::IncompletePriceComponents)
     ));
+    Ok(())
 }
 
 fn transition(gib: Option<i128>, age: Option<i128>) -> BucketEvidence {
@@ -690,11 +693,21 @@ fn each_check_isolated_through_the_consuming_boundary() -> Result<(), Box<dyn Er
     assert_eq!(transition_section.findings().len(), 1);
     assert_eq!(replication_section.findings().len(), 1);
     assert_eq!(
-        transition_section.findings()[0].finding().rule_id(),
+        transition_section
+            .findings()
+            .first()
+            .ok_or("transition finding missing")?
+            .finding()
+            .rule_id(),
         TRANSITION_RULE_ID
     );
     assert_eq!(
-        replication_section.findings()[0].finding().rule_id(),
+        replication_section
+            .findings()
+            .first()
+            .ok_or("replication finding missing")?
+            .finding()
+            .rule_id(),
         REPLICATION_RULE_ID
     );
     let missing_record = classify_and_record_bucket(
@@ -734,11 +747,10 @@ fn each_check_isolated_through_the_consuming_boundary() -> Result<(), Box<dyn Er
 }
 
 #[test]
-fn source_and_price_receipts_must_bind_to_same_bucket_period_and_timestamp() {
-    let first = resource_key("123456789012", "us-east-1", "AWS::S3::Bucket", "bucket-one")
-        .expect("valid resource");
-    let other = resource_key("123456789012", "us-east-1", "AWS::S3::Bucket", "bucket-two")
-        .expect("valid resource");
+fn source_and_price_receipts_must_bind_to_same_bucket_period_and_timestamp()
+-> Result<(), Box<dyn Error>> {
+    let first = resource_key("123456789012", "us-east-1", "AWS::S3::Bucket", "bucket-one")?;
+    let other = resource_key("123456789012", "us-east-1", "AWS::S3::Bucket", "bucket-two")?;
     let evidence = transition(Some(100), Some(45));
     let quote = price_provenance(
         CheckId::SmallObjectTransitionOverhead,
@@ -746,7 +758,7 @@ fn source_and_price_receipts_must_bind_to_same_bucket_period_and_timestamp() {
         &first,
         1,
         1_772_323_200_000,
-    );
+    )?;
     assert!(
         fixture_record(
             CheckId::SmallObjectTransitionOverhead,
@@ -754,8 +766,7 @@ fn source_and_price_receipts_must_bind_to_same_bucket_period_and_timestamp() {
             &other,
             1,
             1_772_323_200_000,
-        )
-        .expect("valid source record")
+        )?
         .provenance(&quote)
         .is_err()
     );
@@ -766,29 +777,28 @@ fn source_and_price_receipts_must_bind_to_same_bucket_period_and_timestamp() {
             &first,
             2,
             1_772_323_200_000,
-        )
-        .expect("valid source record")
+        )?
         .provenance(&quote)
         .is_err()
     );
+    Ok(())
 }
 
 #[test]
-fn price_provenance_rejects_a_different_captured_record_or_measurement() {
+fn price_provenance_rejects_a_different_captured_record_or_measurement()
+-> Result<(), Box<dyn Error>> {
     let resource = resource_key(
         "123456789012",
         "us-east-1",
         "AWS::S3::Bucket",
         "measurement-binding",
-    )
-    .expect("valid resource");
+    )?;
     let evidence = transition(Some(100), Some(45));
     let observed_at_ms = 1_772_323_200_000;
     let check = CheckId::SmallObjectTransitionOverhead;
-    let original = fixture_record(check, evidence, &resource, 1, observed_at_ms)
-        .expect("valid original record");
-    let quote = resolve_fixture_quote(&price_index(), check, &original, &resource, observed_at_ms)
-        .expect("original record resolves");
+    let original = fixture_record(check, evidence, &resource, 1, observed_at_ms)?;
+    let index = price_index()?;
+    let quote = resolve_fixture_quote(&index, check, &original, &resource, observed_at_ms)?;
     let source_id = format!("fixture-source-record-{check:?}-1");
     let changed_measurement = BucketEvidenceRecord::new(
         source_for(check),
@@ -800,8 +810,7 @@ fn price_provenance_rejects_a_different_captured_record_or_measurement() {
         1,
         1,
         source_id.as_bytes(),
-    )
-    .expect("changed measurement is a valid captured record");
+    )?;
     assert!(matches!(
         changed_measurement.provenance(&quote),
         Err(BucketIntakeError::ProvenanceBindingMismatch)
@@ -816,42 +825,42 @@ fn price_provenance_rejects_a_different_captured_record_or_measurement() {
         1,
         1,
         b"a-different-captured-source-record",
-    )
-    .expect("changed source ID is a valid captured record");
+    )?;
     assert!(matches!(
         changed_source.provenance(&quote),
         Err(BucketIntakeError::ProvenanceBindingMismatch)
     ));
+    Ok(())
 }
 
 #[test]
-fn transition_rejects_non_colder_unknown_storage_and_mismatched_class_components() {
+fn transition_rejects_non_colder_unknown_storage_and_mismatched_class_components()
+-> Result<(), Box<dyn Error>> {
     let resource = resource_key(
         "123456789012",
         "us-east-1",
         "AWS::S3::Bucket",
         "component-roles",
-    )
-    .expect("valid resource");
+    )?;
     let evidence = transition(Some(100), Some(45));
     let observed_at_ms = 1_772_323_200_000;
     let check = CheckId::SmallObjectTransitionOverhead;
-    let record = fixture_record(check, evidence, &resource, 1, observed_at_ms)
-        .expect("valid captured record");
-    let index = price_index();
-    let region = Region::parse("us-east-1").expect("fixture region is valid");
-    let at =
-        PriceInstant::from_unix_millis(observed_at_ms).expect("fixture instant is representable");
+    let record = fixture_record(check, evidence, &resource, 1, observed_at_ms)?;
+    let index = price_index()?;
+    let region = Region::parse("us-east-1")?;
+    let at = PriceInstant::from_unix_millis(observed_at_ms).ok_or("fixture instant invalid")?;
     let unknown_dimensions = [
         ("regionCode", region.as_str()),
         ("servicecode", "AmazonS3"),
         ("storageClass", "Unknown"),
     ];
     let valid = fixture_transition_quote(&region, at);
-    let standard = valid.source_storage.expect("fixture source storage");
+    let standard = valid
+        .source_storage
+        .ok_or("fixture source storage missing")?;
     let ia = valid
         .destination_storage
-        .expect("fixture destination storage");
+        .ok_or("fixture destination storage missing")?;
 
     let mut warmer = valid;
     warmer.source_storage = Some(ia);
@@ -1051,6 +1060,7 @@ fn transition_rejects_non_colder_unknown_storage_and_mismatched_class_components
         ),
         Err(BucketIntakeError::PriceComponentMismatch)
     ));
+    Ok(())
 }
 
 #[test]
@@ -1077,7 +1087,7 @@ fn normalized_offline_request_rate_prices_one_and_one_thousand_requests()
             b"offline-request-scale",
         )?;
         Ok(
-            resolve_fixture_quote(&price_index(), check, &record, &resource, observed_at_ms)?
+            resolve_fixture_quote(&price_index()?, check, &record, &resource, observed_at_ms)?
                 .monthly_cents(),
         )
     };
@@ -1143,14 +1153,14 @@ fn transition_rejects_a_colder_destination_with_a_higher_rate() -> Result<(), Bo
 }
 
 #[test]
-fn captured_record_rejects_partial_scope_and_invalid_observation_window() {
+fn captured_record_rejects_partial_scope_and_invalid_observation_window()
+-> Result<(), Box<dyn Error>> {
     let resource = resource_key(
         "123456789012",
         "us-east-1",
         "AWS::S3::Bucket",
         "source-record",
-    )
-    .expect("valid bucket key");
+    )?;
     let evidence = transition(Some(100), Some(45));
     let partial_record = BucketEvidenceRecord::new(
         BucketEvidenceSource::LifecycleAndInventory,
@@ -1162,19 +1172,15 @@ fn captured_record_rejects_partial_scope_and_invalid_observation_window() {
         2,
         1,
         b"partial-source-record",
-    )
-    .expect("partial measurement is a valid adverse record");
+    )?;
     let quote = resolve_fixture_quote(
-        &price_index(),
+        &price_index()?,
         CheckId::SmallObjectTransitionOverhead,
         &partial_record,
         &resource,
         1_772_323_200_000,
-    )
-    .expect("partial scope still resolves against the same captured record");
-    let evidence_receipt = partial_record
-        .provenance(&quote)
-        .expect("partial scope binds to quote");
+    )?;
+    let evidence_receipt = partial_record.provenance(&quote)?;
     let mut log = FindingLog::new();
     let mut builder = ViewBuilder::new();
     let partial = classify_and_record_bucket(
@@ -1220,20 +1226,18 @@ fn captured_record_rejects_partial_scope_and_invalid_observation_window() {
         )
         .is_err()
     );
-    assert!(
-        BucketEvidenceRecord::new(
-            BucketEvidenceSource::LifecycleAndInventory,
-            &resource,
-            1,
-            1_772_323_200_000,
-            evidence,
-            measurement_for(CheckId::SmallObjectTransitionOverhead),
-            1,
-            1,
-            b"captured-source-record",
-        )
-        .is_ok()
-    );
+    BucketEvidenceRecord::new(
+        BucketEvidenceSource::LifecycleAndInventory,
+        &resource,
+        1,
+        1_772_323_200_000,
+        evidence,
+        measurement_for(CheckId::SmallObjectTransitionOverhead),
+        1,
+        1,
+        b"captured-source-record",
+    )?;
+    Ok(())
 }
 
 #[test]
@@ -1302,7 +1306,7 @@ fn transition_totals_are_normalized_to_monthly_rate_before_thresholding()
             format!("interval-fixture-{days}").as_bytes(),
         )?;
         Ok(resolve_fixture_quote(
-            &price_index(),
+            &price_index()?,
             CheckId::SmallObjectTransitionOverhead,
             &record,
             &resource,
@@ -1326,7 +1330,7 @@ fn transition_totals_are_normalized_to_monthly_rate_before_thresholding()
         b"annual-transition-evidence",
     )?;
     let annual_quote = resolve_fixture_quote(
-        &price_index(),
+        &price_index()?,
         CheckId::SmallObjectTransitionOverhead,
         &annual_record,
         &resource,
@@ -1469,7 +1473,7 @@ fn transition_totals_are_normalized_to_monthly_rate_before_thresholding()
         b"annual-unfavorable-transition-evidence",
     )?;
     let annual_unfavorable_quote = resolve_fixture_quote(
-        &price_index(),
+        &price_index()?,
         CheckId::SmallObjectTransitionOverhead,
         &annual_unfavorable_record,
         &resource,
@@ -1693,7 +1697,7 @@ fn exact_threshold_and_adjacent_cases_reach_consumer() -> Result<(), Box<dyn Err
         "AWS::S3::Bucket",
         "consumer-threshold",
     )?;
-    let index = price_index();
+    let index = price_index()?;
     let at_ms = 1_772_323_200_000;
     let region = Region::parse("us-east-1")?;
     let at = PriceInstant::from_unix_millis(at_ms).ok_or("fixture instant invalid")?;
@@ -1794,7 +1798,7 @@ fn exact_threshold_and_adjacent_cases_reach_consumer() -> Result<(), Box<dyn Err
     assert!(
         transition_builder
             .section("ws305.threshold.transition")
-            .expect("transition section remains available")
+            .ok_or("transition section missing")?
             .findings()
             .is_empty()
     );
@@ -1925,7 +1929,7 @@ fn exact_threshold_and_adjacent_cases_reach_consumer() -> Result<(), Box<dyn Err
     assert!(
         replication_builder
             .section("ws305.threshold.replication")
-            .expect("replication section remains available")
+            .ok_or("replication section missing")?
             .findings()
             .is_empty()
     );
