@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "precedence", "scope", "period"}
+Scenarios == {"happy", "failure", "edge", "precedence", "scope", "period", "observation"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcontainers06"
@@ -25,7 +25,8 @@ AgeDomain == {28, 29, 30}
 Evidence(kind, mem_obs, prov, peak_mem, task_obs, desired, peak_tasks, age, prot) ==
     [kind |-> kind, mem_obs |-> mem_obs, prov |-> prov, peak_mem |-> peak_mem,
      task_obs |-> task_obs, desired |-> desired, peak_tasks |-> peak_tasks,
-     age |-> age, prot |-> prot, scope_known |-> TRUE, period |-> 17]
+     age |-> age, prot |-> prot, scope_known |-> TRUE, period |-> 17,
+     evidence_reference |-> "observation-A"]
 
 Rates(mem, task) == [mem |-> mem, task |-> task]
 FullRates == Rates(1, 10)
@@ -34,10 +35,13 @@ OverflowRates == Rates(I128Max, 10)
 
 Input(check, ev, rates) ==
     [check |-> check, ev |-> ev, rates |-> rates, finding_period |-> ev.period,
+     finding_reference |-> ev.evidence_reference,
      th_mem |-> ThresholdMemory, th_des |-> ThresholdDesired,
      retention |-> RetentionDays]
 InputAtPeriod(check, ev, rates, finding_period) ==
     [Input(check, ev, rates) EXCEPT !.finding_period = finding_period]
+InputAtReference(check, ev, rates, finding_reference) ==
+    [Input(check, ev, rates) EXCEPT !.finding_reference = finding_reference]
 
 SvcMemPriced == Evidence("EcsService", TRUE, 100, 90, TRUE, 1, 1, 30, FALSE)
 SvcDesiredPriced == Evidence("EcsService", TRUE, 100, 100, TRUE, 3, 1, 30, FALSE)
@@ -67,7 +71,8 @@ Inputs ==
      Input("desired", SvcDesiredPriced, NoRates),
      Input("memory", SvcUnknownScope, FullRates),
      Input("memory", SvcOtherPeriod, FullRates),
-     InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17)}
+     InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17),
+     InputAtReference("memory", SvcMemPriced, FullRates, "observation-B")}
 
 NoResult ==
     [classification |-> "not-eligible", savings |-> 0,
@@ -135,6 +140,9 @@ Calls ==
                                   Input("memory", SvcMemPriced, FullRates)>>
       [] Scenario = "period" -> <<InputAtPeriod("memory", SvcOtherPeriod, FullRates, 17),
                                    Input("memory", SvcMemPriced, FullRates)>>
+      [] Scenario = "observation" -> <<InputAtReference("memory", SvcMemPriced, FullRates,
+                                                         "observation-B"),
+                                        Input("memory", SvcMemPriced, FullRates)>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in Inputs}
 
@@ -156,20 +164,23 @@ Evaluate ==
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
        IN /\ public_result' = result
-          /\ consumer_result' = IF result.input.ev.scope_known
-                                    /\ result.period = result.input.finding_period
-                                  THEN result ELSE NoResult
+           /\ consumer_result' = IF result.input.ev.scope_known
+                                     /\ result.period = result.input.finding_period
+                                     /\ result.input.ev.evidence_reference = result.input.finding_reference
+                                   THEN result ELSE NoResult
           /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                                  /\ result.input.ev.scope_known
-                                  /\ result.period = result.input.finding_period
-                             THEN <<result.savings>>
+           /\ publication' = IF result.classification = "priced"
+                                   /\ result.input.ev.scope_known
+                                   /\ result.period = result.input.finding_period
+                                   /\ result.input.ev.evidence_reference = result.input.finding_reference
+                              THEN <<result.savings>>
                              ELSE <<>>
           /\ publication_history' = Append(
                  publication_history,
-                 IF result.classification = "priced" /\ result.input.ev.scope_known
-                      /\ result.period = result.input.finding_period
-                 THEN <<result.savings>> ELSE <<>>)
+                  IF result.classification = "priced" /\ result.input.ev.scope_known
+                       /\ result.period = result.input.finding_period
+                       /\ result.input.ev.evidence_reference = result.input.finding_reference
+                  THEN <<result.savings>> ELSE <<>>)
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -206,6 +217,8 @@ EvidenceTypes ==
          /\ input.ev.desired \in QuantDomain
          /\ input.ev.peak_tasks \in QuantDomain
          /\ input.ev.age \in AgeDomain
+         /\ input.ev.evidence_reference \in {"observation-A"}
+         /\ input.finding_reference \in {"observation-A", "observation-B"}
          /\ input.rates.mem \in RateDomain
          /\ input.rates.task \in RateDomain
 
@@ -217,10 +230,12 @@ UnknownScopeClassifiesButConsumerWithholds ==
 UnknownScopeWithheldByConsumer ==
     /\ (Len(history) = 0 => consumer_result = NoResult)
     /\ (Len(history) > 0 =>
-        consumer_result = IF history[Len(history)].input.ev.scope_known
-                              /\ history[Len(history)].period =
-                                  history[Len(history)].input.finding_period
-                          THEN history[Len(history)] ELSE NoResult)
+         consumer_result = IF history[Len(history)].input.ev.scope_known
+                               /\ history[Len(history)].period =
+                                   history[Len(history)].input.finding_period
+                               /\ history[Len(history)].input.ev.evidence_reference =
+                                   history[Len(history)].input.finding_reference
+                           THEN history[Len(history)] ELSE NoResult)
     /\ \A i \in 1..Len(history) :
         ~history[i].input.ev.scope_known => publication_history[i] = <<>>
 
@@ -283,10 +298,23 @@ HistoryMatchesCalls ==
 ConsumerBoundaryMatchesPublic ==
     /\ (Len(history) = 0 => consumer_result = NoResult)
     /\ (Len(history) > 0 =>
-        consumer_result = IF history[Len(history)].input.ev.scope_known
-                              /\ history[Len(history)].period =
-                                  history[Len(history)].input.finding_period
-                          THEN history[Len(history)] ELSE NoResult)
+         consumer_result = IF history[Len(history)].input.ev.scope_known
+                               /\ history[Len(history)].period =
+                                   history[Len(history)].input.finding_period
+                               /\ history[Len(history)].input.ev.evidence_reference =
+                                   history[Len(history)].input.finding_reference
+                           THEN history[Len(history)] ELSE NoResult)
+
+ObservationReferenceGatesConsumerProjection ==
+    /\ (Len(history) > 0 =>
+        ((consumer_result # NoResult)
+            <=> (history[Len(history)].input.ev.evidence_reference =
+                 history[Len(history)].input.finding_reference
+                 /\ history[Len(history)].input.ev.scope_known
+                 /\ history[Len(history)].period = history[Len(history)].input.finding_period)))
+    /\ \A i \in 1..Len(history) :
+        (history[i].input.ev.evidence_reference # history[i].input.finding_reference
+            => publication_history[i] = <<>>)
 
 ScopeGatesConsumerProjection ==
     /\ Len(history) = Len(publication_history)
@@ -294,9 +322,11 @@ ScopeGatesConsumerProjection ==
          (history[i].classification = "priced"
              /\ history[i].input.ev.scope_known
              /\ history[i].period = history[i].input.finding_period
+             /\ history[i].input.ev.evidence_reference = history[i].input.finding_reference
              => publication_history[i] = <<history[i].savings>>)
          /\ ((~history[i].input.ev.scope_known
-             \/ history[i].period # history[i].input.finding_period)
+             \/ history[i].period # history[i].input.finding_period
+             \/ history[i].input.ev.evidence_reference # history[i].input.finding_reference)
              => publication_history[i] = <<>>)
 
 NoUnverifiedPublication ==
@@ -305,9 +335,11 @@ NoUnverifiedPublication ==
     /\ (public_result.classification = "priced"
         /\ public_result.input.ev.scope_known
         /\ public_result.period = public_result.input.finding_period
+        /\ public_result.input.ev.evidence_reference = public_result.input.finding_reference
         => publication = <<public_result.savings>>)
     /\ ((~public_result.input.ev.scope_known
         \/ public_result.period # public_result.input.finding_period
+        \/ public_result.input.ev.evidence_reference # public_result.input.finding_reference
         \/ public_result.classification # "priced")
         => publication = <<>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
@@ -415,6 +447,31 @@ PeriodWitness ==
     /\ publication_history = << <<>>, <<10>> >>
     /\ publication = <<10>>
 
+ObservationWitness ==
+    /\ Scenario = "observation"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 2
+    /\ history[1] = Result(InputAtReference("memory", SvcMemPriced, FullRates,
+                                           "observation-B"))
+    /\ history[1].classification = "priced"
+    /\ history[1].savings = 10
+    /\ history[1].input.ev.evidence_reference = "observation-A"
+    /\ history[1].input.finding_reference = "observation-B"
+    /\ history[1].period = history[1].input.finding_period
+    /\ publication_history[1] = <<>>
+    /\ history[2] = Result(Input("memory", SvcMemPriced, FullRates))
+    /\ history[2].classification = "priced"
+    /\ history[2].savings = 10
+    /\ history[2].input.ev.evidence_reference = "observation-A"
+    /\ history[2].input.finding_reference = "observation-A"
+    /\ history[2].period = history[2].input.finding_period
+    /\ public_result = history[2]
+    /\ consumer_result = history[2]
+    /\ publication_history = << <<>>, <<10>> >>
+    /\ publication = <<10>>
+
+NotReachedObservation == ~ObservationWitness
 NotReachedPeriod == ~PeriodWitness
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
