@@ -137,6 +137,26 @@ pub const fn scope_nonzero(scope: i128) -> bool {
     scope != 0
 }
 
+/// Select the check-specific evidence count used to establish unused status.
+/// DMS uses proven dependent tasks; CodePipeline uses observed executions.
+#[cfg_attr(flux, flux::sig(fn(
+    check: CheckId[@kind, @threshold, @lookback],
+    dms_dependents: Option<i128[@dms]>[@dms_present],
+    pipeline_executions: Option<i128[@executions]>[@executions_present],
+) -> Option<i128[if kind == 0 { dms } else { executions }]>
+    [if kind == 0 { dms_present } else { executions_present }]
+))]
+pub const fn scope_value(
+    check: CheckId,
+    dms_dependents: Option<i128>,
+    pipeline_executions: Option<i128>,
+) -> Option<i128> {
+    match check {
+        CheckId::UnusedDmsInstance => dms_dependents,
+        CheckId::StaleCodepipeline => pipeline_executions,
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == match activity {
@@ -144,7 +164,7 @@ pub const fn scope_nonzero(scope: i128) -> bool {
         None => false,
     },
 ))]
-#[cfg_attr(flux, flux::sig(fn(activity: Option<i128[@days]>[@present], lookback: i128) -> bool[if present { days >= 0 && days > lookback } else { false }]))]
+#[cfg_attr(flux, flux::sig(fn(activity: Option<i128[@days]>[@has_activity], lookback: i128) -> bool[if has_activity { days >= 0 && days > lookback } else { false }]))]
 pub const fn activity_stale(activity: Option<i128>, lookback: i128) -> bool {
     match activity {
         Some(days) => days >= 0 && days > lookback,
@@ -191,7 +211,7 @@ pub const fn supports_unit_rate(check: CheckId) -> bool {
     result is Some ==> result->Some_0 as int == billed as int * unit_rate as int,
 ))]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(billed: i128, unit_rate: i128) -> Option<i128[billed * unit_rate]>[i128::MIN <= billed * unit_rate && billed * unit_rate <= i128::MAX]))]
+#[cfg_attr(flux, flux::sig(fn(billed: i128, unit_rate: i128) -> Option<i128[billed * unit_rate]>[billed * unit_rate >= i128::MIN && billed * unit_rate <= i128::MAX]))]
 pub fn monthly_cost(billed: i128, unit_rate: i128) -> Option<i128> {
     billed.checked_mul(unit_rate)
 }

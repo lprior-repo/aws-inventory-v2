@@ -140,6 +140,42 @@ fn pipeline_negative_activity_is_inadmissible() -> bool {
     )
 }
 
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[0]>[true]))]
+fn dms_selects_proven_dependency_scope() -> Option<i128> {
+    flux_core::scope_value(CheckId::UnusedDmsInstance, Some(0), Some(4))
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[4]>[true]))]
+fn pipeline_selects_observed_execution_scope() -> Option<i128> {
+    flux_core::scope_value(CheckId::StaleCodepipeline, Some(0), Some(4))
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[0]>[false]))]
+fn dms_missing_scope_stays_missing_with_pipeline_observed() -> Option<i128> {
+    flux_core::scope_value(CheckId::UnusedDmsInstance, None, Some(4))
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[0]>[false]))]
+fn pipeline_missing_scope_stays_missing_with_dms_observed() -> Option<i128> {
+    flux_core::scope_value(CheckId::StaleCodepipeline, Some(0), None)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn dms_negative_dependency_count_is_inadmissible() -> bool {
+    match flux_core::scope_value(CheckId::UnusedDmsInstance, Some(-1), Some(7)) {
+        Some(scope) => flux_core::quantity_negative(scope),
+        None => false,
+    }
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn pipeline_negative_execution_count_is_inadmissible() -> bool {
+    match flux_core::scope_value(CheckId::StaleCodepipeline, Some(7), Some(-1)) {
+        Some(scope) => flux_core::quantity_negative(scope),
+        None => false,
+    }
+}
+
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn dms_zero_scope_is_unused() -> bool {
     !flux_core::scope_nonzero(0)
@@ -196,8 +232,13 @@ fn dms_monthly_cost_is_exact() -> Option<i128> {
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
-fn dms_monthly_cost_overflow_is_unknown() -> bool {
+fn positive_monthly_product_overflow_is_unknown() -> bool {
     flux_core::monthly_cost(i128::MAX, 2).is_none()
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn negative_monthly_product_overflow_is_unknown() -> bool {
+    flux_core::monthly_cost(i128::MIN, -1).is_none()
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
@@ -240,6 +281,21 @@ fn pipeline_one_below_threshold_is_not_priced() -> bool {
 #[cfg_attr(flux, flux::sig(fn() -> Option<i128[100]>[true]))]
 fn dms_usd_micros_conversion_is_exact() -> Option<i128> {
     flux_core::unit_rate_micros(1_000_000)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[0]>[true]))]
+fn zero_usd_micros_convert_exactly() -> Option<i128> {
+    flux_core::unit_rate_micros(0)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[100]>[true]))]
+fn largest_scaled_value_converts_exactly() -> Option<i128> {
+    flux_core::unit_rate_micros(i128::MAX - (i128::MAX % 10_000))
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn largest_non_multiple_is_inexact() -> bool {
+    flux_core::unit_rate_micros(i128::MAX - (i128::MAX % 10_000) + 1).is_none()
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]

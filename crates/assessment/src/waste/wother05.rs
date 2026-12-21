@@ -421,10 +421,7 @@ verus! {
     }
 
     pub open spec fn scope_value_spec(check: CheckId, ev: OtherEvidence) -> Option<i128> {
-        match check {
-            CheckId::UnusedDmsInstance => ev.dependents,
-            CheckId::StaleCodepipeline => ev.executions_in_lookback,
-        }
+        flux_core::scope_value(check, ev.dependents, ev.executions_in_lookback)
     }
 
     pub open spec fn scope_reason_spec(check: CheckId) -> NotAssessedReason {
@@ -514,7 +511,7 @@ macro_rules! classify_core {
             Some(value) => value,
             None => return Classification::NotAssessed(scope_reason($check)),
         };
-        if scope < 0 {
+        if flux_core::quantity_negative(scope) {
             return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
         }
         if flux_core::scope_nonzero(scope) {
@@ -524,7 +521,7 @@ macro_rules! classify_core {
             Some(days) => days,
             None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
         };
-        if days < 0 {
+        if flux_core::quantity_negative(days) {
             return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
         }
         if !flux_core::activity_stale(Some(days), lookback) {
@@ -597,10 +594,7 @@ pub const fn lookback_value(check: CheckId) -> i128 {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == scope_value_spec(check, ev),))]
 pub const fn scope_value(check: CheckId, ev: OtherEvidence) -> Option<i128> {
-    match check {
-        CheckId::UnusedDmsInstance => ev.dependents,
-        CheckId::StaleCodepipeline => ev.executions_in_lookback,
-    }
+    flux_core::scope_value(check, ev.dependents, ev.executions_in_lookback)
 }
 
 /// Absent dependency scope is reported against the field that check requires.
