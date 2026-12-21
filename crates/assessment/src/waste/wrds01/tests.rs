@@ -372,8 +372,8 @@ fn assess_against(request: &RdsRequest, authoritative: &[RdsInput]) -> RdsAssess
         .map(|input| input.binding.resource.clone())
         .collect::<Vec<_>>();
     let finding_refs = findings.iter().collect::<Vec<_>>();
-    let view = consumer_tests::consumer::view_for(&finding_refs, &keys)
-        .expect("valid authoritative view");
+    let view =
+        consumer_tests::consumer::view_for(&finding_refs, &keys).expect("valid authoritative view");
     assess_rds(&view, request)
 }
 
@@ -704,7 +704,12 @@ fn short_observation_window_is_unknown_not_a_negative_signal() {
         ..zero_connection_ev(0, 10, 45)
     };
     assert_eq!(
-        classify(CheckId::ZeroConnectionInstance, short, policy, rates.clone()),
+        classify(
+            CheckId::ZeroConnectionInstance,
+            short,
+            policy,
+            rates.clone()
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
     let short = RdsEvidence {

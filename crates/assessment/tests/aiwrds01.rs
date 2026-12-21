@@ -222,10 +222,10 @@ fn consume(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-    let safe = share_view(view, &policy)
-        .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
-    encode_savings_csv(view, &safe, &inputs)
-        .map_err(|error| std::io::Error::other(format!("{error:?}")))
+    let safe =
+        share_view(view, &policy).map_err(|error| std::io::Error::other(format!("{error:?}")))?;
+    Ok(encode_savings_csv(view, &safe, &inputs)
+        .map_err(|error| std::io::Error::other(format!("{error:?}")))?)
 }
 
 fn exercise_public_consumer(
