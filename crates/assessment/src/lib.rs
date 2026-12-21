@@ -56,6 +56,7 @@ pub mod waste {
     pub mod wml03;
     pub mod wml04;
     pub mod wother06;
+    pub mod wother07;
     pub mod wrds07;
 }
 pub mod experience {
