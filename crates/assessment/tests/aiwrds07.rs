@@ -18,6 +18,26 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 
 const SOURCE: &[u8] = b"aws/rds/instances";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
+macro_rules! ensure {
+    ($condition:expr $(, $($message:tt)*)?) => {
+        if !$condition {
+            return Err(std::io::Error::other(stringify!($condition)).into());
+        }
+    };
+}
+
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(, $($message:tt)*)?) => {
+        if $left != $right {
+            return Err(std::io::Error::other(concat!(
+                stringify!($left),
+                " == ",
+                stringify!($right)
+            ))
+            .into());
+        }
+    };
+}
 
 fn threshold(check: CheckId) -> Result<i128, Box<dyn std::error::Error>> {
     POLICIES
@@ -207,7 +227,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         &reservations,
         window(unmatched_hours, stopped_hours),
     ));
-    assert_eq!(accepted.items().len(), 2);
+    ensure_eq!(accepted.items().len(), 2);
     let unmatched = accepted
         .items()
         .iter()
@@ -218,21 +238,21 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         .iter()
         .find(|item| item.check() == CheckId::StoppedRetainedCapacity)
         .ok_or("stopped result missing")?;
-    assert_eq!(
+    ensure_eq!(
         unmatched.evidence().subject,
         *unmatched_key.digest().as_bytes()
     );
-    assert_eq!(unmatched.evidence().reserved_units, Some(2));
-    assert_eq!(unmatched.evidence().active_matching_units, Some(1));
-    assert_eq!(
+    ensure_eq!(unmatched.evidence().reserved_units, Some(2));
+    ensure_eq!(unmatched.evidence().active_matching_units, Some(1));
+    ensure_eq!(
         unmatched.classification(),
         Classification::Unpriced {
             reason: UnpricedReason::ReservationCommitmentNotAvoidable,
         }
     );
-    assert_eq!(unmatched.cleanup_guidance(), CleanupGuidance::NotApplicable);
-    assert_eq!(unmatched.finding().resource().id.as_str(), "db-unmatched");
-    assert_eq!(
+    ensure_eq!(unmatched.cleanup_guidance(), CleanupGuidance::NotApplicable);
+    ensure_eq!(unmatched.finding().resource().id.as_str(), "db-unmatched");
+    ensure_eq!(
         unmatched
             .finding()
             .finding()
@@ -240,18 +260,18 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
             .evidence_reference(),
         EvidenceReference::from_bytes([31; 32])
     );
-    assert_eq!(unmatched.finding().finding().period(), 7);
-    assert_eq!(stopped.evidence().subject, *stopped_key.digest().as_bytes());
-    assert_eq!(stopped.evidence().retained_storage_gib, Some(100));
-    assert_eq!(
+    ensure_eq!(unmatched.finding().finding().period(), 7);
+    ensure_eq!(stopped.evidence().subject, *stopped_key.digest().as_bytes());
+    ensure_eq!(stopped.evidence().retained_storage_gib, Some(100));
+    ensure_eq!(
         stopped.classification(),
         Classification::Unpriced {
             reason: UnpricedReason::RetainedStoragePriceUnbound,
         }
     );
-    assert_eq!(stopped.cleanup_guidance(), CleanupGuidance::ReviewOnly);
-    assert_eq!(stopped.finding().resource().id.as_str(), "db-stopped");
-    assert_eq!(
+    ensure_eq!(stopped.cleanup_guidance(), CleanupGuidance::ReviewOnly);
+    ensure_eq!(stopped.finding().resource().id.as_str(), "db-stopped");
+    ensure_eq!(
         stopped
             .finding()
             .finding()
@@ -259,8 +279,8 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
             .evidence_reference(),
         EvidenceReference::from_bytes([32; 32])
     );
-    assert_eq!(stopped.finding().finding().period(), 8);
-    assert!(
+    ensure_eq!(stopped.finding().finding().period(), 8);
+    ensure!(
         accepted
             .items()
             .iter()
@@ -278,7 +298,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         &fully_utilized_reservation,
         window(unmatched_hours, unmatched_hours),
     ));
-    assert!(
+    ensure!(
         fully_utilized.items().is_empty(),
         "an exactly utilized reservation must not publish unmatched-reservation findings"
     );
@@ -288,8 +308,8 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         &reservations,
         window(unmatched_hours, unmatched_hours),
     ));
-    assert_eq!(after_fully_utilized.items().len(), 1);
-    assert_eq!(
+    ensure_eq!(after_fully_utilized.items().len(), 1);
+    ensure_eq!(
         test_value!(at(after_fully_utilized.items(), 0)).classification(),
         Classification::Unpriced {
             reason: UnpricedReason::ReservationCommitmentNotAvoidable,
@@ -302,16 +322,16 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         &reservations,
         window(unmatched_hours, unmatched_hours),
     ));
-    assert_eq!(isolated_unmatched.items().len(), 1);
-    assert_eq!(
+    ensure_eq!(isolated_unmatched.items().len(), 1);
+    ensure_eq!(
         test_value!(at(isolated_unmatched.items(), 0)).check(),
         CheckId::UnmatchedReservedDb
     );
-    assert_eq!(
+    ensure_eq!(
         test_value!(at(isolated_unmatched.items(), 0)).evidence(),
         unmatched.evidence()
     );
-    assert_eq!(
+    ensure_eq!(
         test_value!(at(isolated_unmatched.items(), 0)).classification(),
         unmatched.classification()
     );
@@ -321,16 +341,16 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         &reservations,
         window(stopped_hours, stopped_hours),
     ));
-    assert_eq!(isolated_stopped.items().len(), 1);
-    assert_eq!(
+    ensure_eq!(isolated_stopped.items().len(), 1);
+    ensure_eq!(
         test_value!(at(isolated_stopped.items(), 0)).check(),
         CheckId::StoppedRetainedCapacity
     );
-    assert_eq!(
+    ensure_eq!(
         test_value!(at(isolated_stopped.items(), 0)).evidence(),
         stopped.evidence()
     );
-    assert_eq!(
+    ensure_eq!(
         test_value!(at(isolated_stopped.items(), 0)).classification(),
         stopped.classification()
     );
@@ -341,7 +361,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         &reservations,
         window(unmatched_hours, stopped_hours),
     ));
-    assert_eq!(repeated.items(), accepted.items());
+    ensure_eq!(repeated.items(), accepted.items());
     let duplicated = test_value!(assess_report(
         &view,
         &[
@@ -353,10 +373,10 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         &reservations,
         window(unmatched_hours, stopped_hours),
     ));
-    assert_eq!(duplicated.items(), accepted.items());
+    ensure_eq!(duplicated.items(), accepted.items());
 
     let missing_window = test_value!(assess_report(&view, &rows, &reservations, None));
-    assert_eq!(missing_window.items().len(), 2);
+    ensure_eq!(missing_window.items().len(), 2);
     for check in [
         CheckId::UnmatchedReservedDb,
         CheckId::StoppedRetainedCapacity,
@@ -366,7 +386,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
             .iter()
             .find(|item| item.check() == check)
             .ok_or("missing-window ID result missing")?;
-        assert_eq!(
+        ensure_eq!(
             item.evidence().subject,
             if check == CheckId::UnmatchedReservedDb {
                 *unmatched_key.digest().as_bytes()
@@ -374,12 +394,12 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
                 *stopped_key.digest().as_bytes()
             }
         );
-        assert!(matches!(
+        ensure!(matches!(
             item.classification(),
             Classification::NotAssessed(NotAssessedReason::MissingObservation)
         ));
     }
-    assert!(missing_window.items().iter().all(|item| matches!(
+    ensure!(missing_window.items().iter().all(|item| matches!(
         item.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     )));
@@ -389,7 +409,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         &reservations,
         window(unmatched_hours, stopped_hours),
     ));
-    assert_eq!(recovered.items(), accepted.items());
+    ensure_eq!(recovered.items(), accepted.items());
 
     for protected in [
         DeployedDb {
@@ -414,13 +434,13 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
             .iter()
             .find(|item| item.check() == CheckId::StoppedRetainedCapacity)
             .ok_or("guarded stopped result missing")?;
-        assert_eq!(
+        ensure_eq!(
             guarded_stopped.classification(),
             Classification::Unpriced {
                 reason: UnpricedReason::RetainedStoragePriceUnbound,
             }
         );
-        assert_eq!(guarded_stopped.cleanup_guidance(), CleanupGuidance::Blocked);
+        ensure_eq!(guarded_stopped.cleanup_guidance(), CleanupGuidance::Blocked);
     }
 
     let mut missing_scope = rows;
@@ -436,11 +456,11 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         .iter()
         .find(|item| item.check() == CheckId::UnmatchedReservedDb)
         .ok_or("scope-affected result missing")?;
-    assert_eq!(
+    ensure_eq!(
         affected.evidence().subject,
         *unmatched_key.digest().as_bytes()
     );
-    assert_eq!(
+    ensure_eq!(
         affected.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingScope)
     );
@@ -449,20 +469,20 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         .iter()
         .find(|item| item.check() == CheckId::StoppedRetainedCapacity)
         .ok_or("unaffected result missing")?;
-    assert_eq!(unaffected.classification(), stopped.classification());
+    ensure_eq!(unaffected.classification(), stopped.classification());
     let recovered_after_scope = test_value!(assess_report(
         &view,
         &rows,
         &reservations,
         window(unmatched_hours, stopped_hours),
     ));
-    assert_eq!(recovered_after_scope.items(), accepted.items());
+    ensure_eq!(recovered_after_scope.items(), accepted.items());
 
     let mut conflicting = rows;
     test_value!(at_mut(&mut conflicting, 0))
         .deployed
         .retained_storage_gib = Some(200);
-    assert_eq!(
+    ensure_eq!(
         assess_report(
             &view,
             &[
@@ -480,7 +500,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
     test_value!(at_mut(&mut wrong_lifecycle, 1))
         .deployed
         .lifecycle = Lifecycle::Available;
-    assert_eq!(
+    ensure_eq!(
         assess_report(
             &view,
             &wrong_lifecycle,
@@ -540,7 +560,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
     }));
     let historical_view = historical_builder.finish();
     let historical_sections = historical_view.historical_sections();
-    assert_eq!(historical_sections.len(), 1);
+    ensure_eq!(historical_sections.len(), 1);
     let historical = *historical_sections
         .first()
         .and_then(|section| section.findings().first())
@@ -549,7 +569,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         finding: historical,
         deployed: test_value!(at(&rows, 0)).deployed,
     };
-    assert_eq!(
+    ensure_eq!(
         assess_report(
             &historical_view,
             &[historical_row],
@@ -564,7 +584,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls()
         &reservations,
         window(unmatched_hours, stopped_hours),
     ));
-    assert_eq!(recovered_after_rejection.items(), accepted.items());
+    ensure_eq!(recovered_after_rejection.items(), accepted.items());
     Ok(())
 }
 
@@ -587,8 +607,8 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         &reservations,
         window(stopped_hours, stopped_hours),
     );
-    assert_eq!(accepted_unmatched.items.len(), 1);
-    assert_eq!(accepted_stopped.items.len(), 1);
+    ensure_eq!(accepted_unmatched.items.len(), 1);
+    ensure_eq!(accepted_stopped.items.len(), 1);
     let unmatched_evidence = test_value!(at(&accepted_unmatched.items, 0)).evidence;
     let stopped_evidence = test_value!(at(&accepted_stopped.items, 0)).evidence;
 
@@ -596,8 +616,8 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         check: CheckId::UnmatchedReservedDb,
         evidence: unmatched_evidence,
     }]);
-    assert_eq!(exact_unmatched.items.len(), 1);
-    assert_eq!(
+    ensure_eq!(exact_unmatched.items.len(), 1);
+    ensure_eq!(
         test_value!(at(&exact_unmatched.items, 0)).classification,
         Classification::Unpriced {
             reason: UnpricedReason::ReservationCommitmentNotAvoidable,
@@ -611,7 +631,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         lookback_hours: Some(unmatched_below_hour),
         ..unmatched_evidence
     };
-    assert_eq!(
+    ensure_eq!(
         classify(CheckId::UnmatchedReservedDb, below_unmatched),
         Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
     );
@@ -619,7 +639,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         observed_hours: Some(unmatched_below_hour),
         ..unmatched_evidence
     };
-    assert_eq!(
+    ensure_eq!(
         classify(CheckId::UnmatchedReservedDb, below_observed),
         Classification::NotAssessed(NotAssessedReason::InsufficientLookback)
     );
@@ -627,7 +647,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         lookback_hours: Some(unmatched_above_hour),
         ..unmatched_evidence
     };
-    assert_eq!(
+    ensure_eq!(
         classify(CheckId::UnmatchedReservedDb, above_unmatched),
         Classification::Unpriced {
             reason: UnpricedReason::ReservationCommitmentNotAvoidable,
@@ -651,7 +671,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         ),
     ] {
         let result = classify(CheckId::StoppedRetainedCapacity, below);
-        assert_eq!(
+        ensure_eq!(
             result,
             Classification::NotAssessed(NotAssessedReason::InsufficientLookback),
             "stopped observation interval field {observed_field} below threshold"
@@ -667,7 +687,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
             ..stopped_evidence
         },
     ] {
-        assert_eq!(
+        ensure_eq!(
             classify(CheckId::StoppedRetainedCapacity, above),
             Classification::Unpriced {
                 reason: UnpricedReason::RetainedStoragePriceUnbound,
@@ -679,8 +699,8 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         check: CheckId::StoppedRetainedCapacity,
         evidence: stopped_evidence,
     }]);
-    assert_eq!(exact_stopped.items.len(), 1);
-    assert_eq!(
+    ensure_eq!(exact_stopped.items.len(), 1);
+    ensure_eq!(
         test_value!(at(&exact_stopped.items, 0)).classification,
         Classification::Unpriced {
             reason: UnpricedReason::RetainedStoragePriceUnbound,
@@ -690,7 +710,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         status_age_hours: Some(stopped_below_hour),
         ..stopped_evidence
     };
-    assert_eq!(
+    ensure_eq!(
         classify(CheckId::StoppedRetainedCapacity, below_stopped),
         Classification::NotEligible
     );
@@ -698,17 +718,17 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         check: CheckId::StoppedRetainedCapacity,
         evidence: below_stopped,
     }]);
-    assert!(below_stopped_fixture.items.is_empty());
+    ensure!(below_stopped_fixture.items.is_empty());
     let below_stopped_report = assess(&[Input {
         check: CheckId::StoppedRetainedCapacity,
         evidence: below_stopped,
     }]);
-    assert!(below_stopped_report.items.is_empty());
+    ensure!(below_stopped_report.items.is_empty());
     let above_stopped = Evidence {
         status_age_hours: Some(stopped_above_hour),
         ..stopped_evidence
     };
-    assert_eq!(
+    ensure_eq!(
         classify(CheckId::StoppedRetainedCapacity, above_stopped),
         Classification::Unpriced {
             reason: UnpricedReason::RetainedStoragePriceUnbound,
@@ -723,7 +743,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         active_matching_units: Some(2),
         ..unmatched_evidence
     };
-    assert_eq!(
+    ensure_eq!(
         classify(CheckId::UnmatchedReservedDb, equal_reservation),
         Classification::NotEligible
     );
@@ -731,11 +751,11 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         check: CheckId::UnmatchedReservedDb,
         evidence: equal_reservation,
     }]);
-    assert!(
+    ensure!(
         equal_reservation_report.items.is_empty(),
         "fully utilized reservation must not escape the public assessment boundary"
     );
-    assert_eq!(
+    ensure_eq!(
         classify(CheckId::StoppedRetainedCapacity, active_stopped),
         Classification::NotEligible
     );
@@ -743,7 +763,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         check: CheckId::StoppedRetainedCapacity,
         evidence: active_stopped,
     }]);
-    assert!(active_stopped_report.items.is_empty());
+    ensure!(active_stopped_report.items.is_empty());
 
     let both = assess(&[
         Input {
@@ -763,22 +783,22 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
             evidence: stopped_evidence,
         },
     ]);
-    assert_eq!(both.items.len(), 2);
-    assert_eq!(
+    ensure_eq!(both.items.len(), 2);
+    ensure_eq!(
         both.items
             .iter()
             .filter(|item| item.check == CheckId::UnmatchedReservedDb)
             .count(),
         1
     );
-    assert_eq!(
+    ensure_eq!(
         both.items
             .iter()
             .filter(|item| item.check == CheckId::StoppedRetainedCapacity)
             .count(),
         1
     );
-    assert!(
+    ensure!(
         both.items
             .iter()
             .all(|item| item.subject == *key.digest().as_bytes())
@@ -792,7 +812,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         check: CheckId::UnmatchedReservedDb,
         evidence: missing_observation,
     }]);
-    assert_eq!(
+    ensure_eq!(
         test_value!(at(&missing.items, 0)).classification,
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
@@ -805,11 +825,11 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         check: CheckId::StoppedRetainedCapacity,
         evidence: missing_scope,
     }]);
-    assert_eq!(
+    ensure_eq!(
         test_value!(at(&missing_scope_result.items, 0)).classification,
         Classification::NotAssessed(NotAssessedReason::MissingScope)
     );
-    assert_eq!(
+    ensure_eq!(
         test_value!(at(&missing_scope_result.items, 0)).cleanup_guidance,
         CleanupGuidance::Blocked
     );
@@ -821,11 +841,11 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         check: CheckId::StoppedRetainedCapacity,
         evidence: missing_storage,
     }]);
-    assert_eq!(
+    ensure_eq!(
         test_value!(at(&missing_storage_result.items, 0)).classification,
         Classification::NotAssessed(NotAssessedReason::MissingStorageQuantity)
     );
-    assert_eq!(
+    ensure_eq!(
         test_value!(at(&missing_storage_result.items, 0)).cleanup_guidance,
         CleanupGuidance::Blocked
     );
@@ -837,7 +857,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         check: CheckId::UnmatchedReservedDb,
         evidence: missing_reservation,
     }]);
-    assert_eq!(
+    ensure_eq!(
         test_value!(at(&missing_reservation_result.items, 0)).classification,
         Classification::NotAssessed(NotAssessedReason::MissingReservationQuantity)
     );
@@ -845,7 +865,7 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
         check: CheckId::UnmatchedReservedDb,
         evidence: unmatched_evidence,
     }]);
-    assert_eq!(recovered.items, exact_unmatched.items);
+    ensure_eq!(recovered.items, exact_unmatched.items);
 
     for (deletion_protected, backup_retention_blocks_deletion) in
         [(Some(true), Some(false)), (Some(false), Some(true))]
@@ -859,14 +879,14 @@ fn public_policy_api_covers_threshold_duplicate_and_cleanup_edges()
             check: CheckId::StoppedRetainedCapacity,
             evidence: guarded,
         }]);
-        assert_eq!(guarded_result.items.len(), 1);
-        assert_eq!(
+        ensure_eq!(guarded_result.items.len(), 1);
+        ensure_eq!(
             test_value!(at(&guarded_result.items, 0)).classification,
             Classification::Unpriced {
                 reason: UnpricedReason::RetainedStoragePriceUnbound,
             }
         );
-        assert_eq!(
+        ensure_eq!(
             test_value!(at(&guarded_result.items, 0)).cleanup_guidance,
             CleanupGuidance::Blocked
         );
