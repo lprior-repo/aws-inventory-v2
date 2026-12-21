@@ -122,7 +122,7 @@ pub struct PolicyPriceSelection<'a> {
     pub applicable_to: &'a [&'a str],
     pub term_type: &'a str,
     pub at: PriceInstant,
-    pub tier: usize,
+    pub tier: u64,
 }
 
 /// One report item with the typed pricing provenance, or an explicit
@@ -564,7 +564,7 @@ mod tests {
 
     fn price_index() -> TestResult<PriceIndex> {
         let term = |sku: &str, dimension: &str, unit: &str, amount: &str| {
-            let rate_code = format!("{sku}-rate");
+            let rate_code = dimension;
             json!({
                 "sku": sku,
                 "offerTermCode": "ondemand",

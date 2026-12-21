@@ -98,7 +98,7 @@ fn observation(policy: PolicyId) -> ScopedEvidence {
 
 fn catalog() -> TestResult<PriceIndex> {
     let term = |sku: &str, dimension: &str, unit: &str, amount: &str| {
-        let rate_code = format!("{sku}-rate");
+        let rate_code = dimension;
         json!({
             "sku": sku,
             "offerTermCode": "ondemand",
