@@ -11,6 +11,55 @@ fn priced_billing_projects_a_known_savings_row() {
 }
 
 #[test]
+fn deployed_same_table_dual_ids_project_independently() {
+    let subject = "tbl-0abc1234";
+    let premium = premium_input(subject, 2);
+    let billing = billing_input(subject, 50);
+    let premium_finding = consumer::dynamo_finding_for_input(&premium).expect("premium finding");
+    let billing_finding = consumer::dynamo_finding_for_input(&billing).expect("billing finding");
+    let findings = [&premium_finding, &billing_finding];
+    let key = premium.binding.resource.clone();
+    assert_eq!(key, billing.binding.resource);
+    let view = consumer::shared_resource_view_for(&findings, &key).expect("shared table view");
+    let safe = share_view(
+        &view,
+        &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
+    )
+    .expect("cost-consented report");
+    let assessment = assess_dynamodb(
+        &view,
+        &request(vec![premium, billing], DynamoDbRates::resolved(1)),
+    );
+    let rows = project_savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly)
+        .expect("both same-table recommendations project");
+    assert_eq!(assessment.items().len(), 2);
+    assert_eq!(assessment.publication().len(), 2);
+    assert_eq!(assessment.priced_total_monthly_savings(), 2930);
+    let recommendations = current_recommendations(&view, &assessment);
+    assert_eq!(recommendations.len(), 2);
+    for (check, reference) in [
+        (
+            CheckId::AutoscalingMinimumPremium,
+            EvidenceReference::from_bytes([23; 32]),
+        ),
+        (
+            CheckId::ProvisionedVsOnDemand,
+            EvidenceReference::from_bytes([24; 32]),
+        ),
+    ] {
+        let recommendation = recommendations
+            .iter()
+            .find(|recommendation| recommendation.check == check)
+            .expect("both check IDs have current recommendations");
+        assert_eq!(recommendation.subject_id(), subject);
+        assert_eq!(recommendation.evidence_reference(), reference);
+    }
+    assert!(rows.contains("123456789012,0.002880,USD,monthly,known\r\n"));
+    assert!(rows.contains("123456789012,0.000050,USD,monthly,known\r\n"));
+    assert_eq!(rows.lines().count(), 3);
+}
+
+#[test]
 fn valid_adverse_recovery_is_id_scoped_and_never_stale() {
     let premium_valid = premium_input("tbl-0abc1234", 2);
     let mut premium_adverse = premium_valid.clone();

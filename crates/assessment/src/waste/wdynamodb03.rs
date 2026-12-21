@@ -322,6 +322,8 @@ pub open spec fn billing_delta_spec(
         1,
     ) {
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    } else if delta <= 0 {
+        Classification::NotEligible
     } else {
         threshold_classification_spec(delta, policy.billing_delta_threshold)
     }

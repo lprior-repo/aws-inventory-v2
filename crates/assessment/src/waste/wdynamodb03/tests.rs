@@ -660,6 +660,21 @@ fn billing_comparison_rejects_nonpositive_and_checks_thresholds() {
             monthly_savings: 11
         }
     );
+    let sub_micros_per_month = DynamoDbEvidence {
+        provisioned_rate_micros_per_request: 1,
+        on_demand_rate_micros_per_request: 0,
+        interval_hours: 721,
+        ..billing_ev(1)
+    };
+    assert_eq!(
+        classify(
+            CheckId::ProvisionedVsOnDemand,
+            sub_micros_per_month,
+            policy,
+            DynamoDbRates::resolved(1),
+        ),
+        Classification::NotEligible
+    );
     // The same measured rate and quantity are normalized to a 720-hour month.
     for (interval_hours, expected) in [
         (
@@ -828,6 +843,47 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
         }
     ));
     assert_eq!(assessment.priced_total_monthly_savings(), 5810);
+}
+
+#[test]
+fn same_table_keeps_both_independent_check_ids_in_one_batch() {
+    let subject = "tbl-same-table";
+    let premium = premium_input(subject, 2);
+    let billing = billing_input(subject, 50);
+    let findings = [
+        consumer::dynamo_finding_for_input(&premium).expect("premium finding"),
+        consumer::dynamo_finding_for_input(&billing).expect("billing finding"),
+    ];
+    let finding_refs = [&findings[0], &findings[1]];
+    let key = premium.binding.resource.clone();
+    assert_eq!(key, billing.binding.resource);
+    let view = consumer::shared_resource_view_for(&finding_refs, &key).expect("shared table view");
+    let assessment = assess_dynamodb(
+        &view,
+        &request(vec![premium, billing], DynamoDbRates::resolved(1)),
+    );
+    assert_eq!(assessment.items().len(), 2);
+    assert_eq!(assessment.publication().len(), 2);
+    assert_eq!(assessment.priced_total_monthly_savings(), 2880 + 50);
+    for (check, expected) in [
+        (CheckId::AutoscalingMinimumPremium, 2880),
+        (CheckId::ProvisionedVsOnDemand, 50),
+    ] {
+        let result = assessment
+            .items()
+            .iter()
+            .find(|result| result.binding.resource.id.as_str() == subject && result.check == check)
+            .expect("each policy ID has a result for the shared table");
+        assert!(matches!(
+            result.classification,
+            Classification::Priced { monthly_savings } if monthly_savings == expected
+        ));
+    }
+    assert_eq!(
+        assessment.items()[0].binding.resource,
+        assessment.items()[1].binding.resource
+    );
+    assert_ne!(assessment.items()[0].check, assessment.items()[1].check);
 }
 
 #[test]
@@ -1076,6 +1132,47 @@ mod consumer {
     ) -> Result<AssessmentView<'a>, Box<dyn std::error::Error>> {
         let mut builder = ViewBuilder::new();
         put_section(&mut builder, "dynamodb-waste", findings, keys, false)?;
+        Ok(builder.finish())
+    }
+
+    pub(super) fn shared_resource_view_for<'a>(
+        findings: &'a [&'a Finding],
+        key: &'a ResourceKey,
+    ) -> Result<AssessmentView<'a>, Box<dyn std::error::Error>> {
+        let coverage = [ResourceCoverageEvidence::new(
+            key,
+            Eligibility::Eligible,
+            true,
+            b"cur://dynamodb",
+        )];
+        let source_links = [(key, b"cur://dynamodb" as &[u8])];
+        let bindings: Vec<_> = findings
+            .iter()
+            .map(|finding| FindingResourceBinding::new(finding, key))
+            .collect();
+        let mut builder = ViewBuilder::new();
+        builder.add_section_with_finding_resources(
+            SectionInput {
+                id: "dynamodb-waste",
+                status: SectionStatus::Complete,
+                findings,
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: 1,
+                    observed: 1,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &source_links,
+                scope_explanations: &[],
+                observed_at_ms: 1_735_689_600_000,
+            },
+            &bindings,
+        )?;
         Ok(builder.finish())
     }
 
