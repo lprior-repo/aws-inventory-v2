@@ -880,9 +880,9 @@ fn public_price_backed_counterexample_does_not_reuse_prior_result() -> Result<()
                 monthly_savings: expected_savings,
             }
         );
-        let accepted_csv = publish(&[accepted])?;
+        let accepted_csv = publish(&[accepted.clone()])?;
         ensure_eq!(
-            accepted_csv,
+            accepted_csv.clone(),
             format!(
                 "{HEADER}{},{},true,{expected_savings},,123456789012,us-east-1,aws::ec2::instance\n",
                 fixture.subject_id, fixture.id
@@ -914,7 +914,7 @@ fn public_price_backed_counterexample_does_not_reuse_prior_result() -> Result<()
 
         let recovered = Finding::from_assessment(evaluate(evidence)?);
         ensure_eq!(recovered.classification(), accepted.classification());
-        ensure_eq!(publish(&[recovered])?, accepted_csv);
+        ensure_eq!(publish(&[recovered])?, accepted_csv.clone());
 
         if fixture.check == CheckId::OversizedMemory {
             let missing_signal = Finding::from_assessment(evaluate(InstanceEvidence {
@@ -937,7 +937,7 @@ fn public_price_backed_counterexample_does_not_reuse_prior_result() -> Result<()
                 recovered_after_missing.classification(),
                 accepted.classification()
             );
-            ensure_eq!(publish(&[recovered_after_missing])?, accepted_csv);
+            ensure_eq!(publish(&[recovered_after_missing])?, accepted_csv.clone());
         }
     }
     Ok(())
@@ -974,28 +974,26 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
             (Ok(source_query), Ok(target_query)) => Ok(classify_with_ec2_prices(
                 Ec2AssessmentContext {
                     identity: fixture.identity,
-                    index: index,
-                    source_query: source_query,
-                    target_query: target_query,
+                    index,
+                    source_query,
+                    target_query,
                     remediation_target: remediation_target(CheckId::OversizedMemory, target_type),
                 },
                 fixture.check,
                 evidence,
                 Wec202Config::default(),
-            )),
+            )
+            .classification()),
             (Err(error), _) | (_, Err(error)) => Err(error),
         }
     };
 
     let missing = run(&missing_target_index, &region, "mem.small")?;
     ensure_eq!(
-        missing.classification(),
+        missing,
         Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget)
     );
-    ensure!(!matches!(
-        missing.classification(),
-        Classification::Priced { .. }
-    ));
+    ensure!(!matches!(missing, Classification::Priced { .. }));
     let missing_source = classify_with_ec2_prices(
         Ec2AssessmentContext {
             identity: fixture.identity,
@@ -1036,17 +1034,14 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
 
     let bad_scope = run(&full_index, &other_region, "mem.small")?;
     ensure_eq!(
-        bad_scope.classification(),
+        bad_scope,
         Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote)
     );
-    ensure!(!matches!(
-        bad_scope.classification(),
-        Classification::Priced { .. }
-    ));
+    ensure!(!matches!(bad_scope, Classification::Priced { .. }));
 
     let recovered = run(&full_index, &region, "mem.small")?;
     ensure_eq!(
-        recovered.classification(),
+        recovered,
         Classification::Priced {
             monthly_savings: 3_650
         }
@@ -1054,7 +1049,7 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
     let mismatched_memory_cpu_index = price_index_with_mismatched_vcpu()?;
     let mismatched_memory_cpu_offer = run(&mismatched_memory_cpu_index, &region, "mem.small")?;
     ensure_eq!(
-        mismatched_memory_cpu_offer.classification(),
+        mismatched_memory_cpu_offer,
         Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget)
     );
     let accelerator = accelerator_fixture()?;
