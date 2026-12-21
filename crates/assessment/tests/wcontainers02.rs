@@ -32,6 +32,7 @@ use inventory_assessment::waste::wcontainers02::{
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
+use proptest::test_runner::{Config as ProptestConfig, TestRunner};
 use serde_json::json;
 
 fn mem(requested: i128, p95: Observed, rate: Option<i128>) -> ContainerEvidence {
@@ -541,6 +542,133 @@ fn priced_container(
     Ok(price_item_quantity(index, query, quantity)?)
 }
 
+fn assert_generated_memory_projection(
+    requested_gib: u32,
+    p95_quarters: u32,
+    memory_rate: u32,
+    finding: inventory_assessment::evidence::view::FindingView<'_>,
+) -> Result<u32, Box<dyn Error>> {
+    let requested = i128::from(requested_gib) * 1024;
+    let p95 = i128::from(p95_quarters % requested_gib) * 256;
+    let delta = requested - p95;
+    let expected_savings = delta * i128::from(memory_rate);
+    let evidence = mem(requested, Observed::Known(p95), Some(i128::from(memory_rate)));
+    let expected = Classification::Priced { monthly_savings: expected_savings };
+    ensure(classify(CheckId::LowRequestedMemory, evidence) == expected,
+        "generated memory classification differed from (request - p95) * rate")?;
+    ensure(finding.finding().rule_id() == CheckId::LowRequestedMemory.as_str().as_bytes(),
+        "memory projection used the wrong policy ID")?;
+
+    let price_amount = (memory_rate * 1024).to_string();
+    let index = container_price_index("us-east-1", &price_amount,
+        "2024-12-31T00:00:00Z", "2024-01-01T00:00:00Z")?;
+    let quantity = format!("{}.{:02}", delta / 1024, (delta % 1024) * 100 / 1024);
+    let price = priced_container(&index, &quantity)?;
+    let mut buffer = String::from("prefix:");
+    let result = assess_and_project_recommendation(
+        finding, CheckId::LowRequestedMemory, evidence, price, BillingPeriod::Monthly, &mut buffer,
+    );
+    ensure(result.classification == expected, "consumer classification changed")?;
+    ensure(result.eligibility == ConsumerEligibility::EligibleForProjection,
+        "priced low-memory evidence was withheld")?;
+    let recommendation = result.projection
+        .map_err(|error| format!("generated memory projection failed: {error}"))?
+        .ok_or("priced memory evidence produced no recommendation")?;
+    let expected_amount = expected_savings.to_string();
+    ensure(recommendation.amount().map(|amount| amount.as_str()) == Some(expected_amount.as_str()),
+        "consumer amount differed from independently calculated savings")?;
+    ensure(recommendation.finding_id() == finding.stable_id(),
+        "consumer recommendation changed its finding identity")?;
+    drop(recommendation);
+    ensure(buffer == format!("prefix:{expected_savings}"), "consumer buffer changed incorrectly")?;
+    Ok(memory_rate * 1024)
+}
+
+fn assert_generated_reservation_withheld(
+    reserved_units: u32,
+    reserved_rate: u32,
+    finding: inventory_assessment::evidence::view::FindingView<'_>,
+    price: PricedItemRate<'_, '_>,
+) -> Result<(), Box<dyn Error>> {
+    let evidence = svc(i128::from(reserved_units), Observed::Known(0), Some(i128::from(reserved_rate)));
+    let expected = Classification::Priced {
+        monthly_savings: i128::from(reserved_units) * i128::from(reserved_rate),
+    };
+    ensure(classify(CheckId::UnscheduledReservedCapacity, evidence) == expected,
+        "generated reservation classification differed from units * rate")?;
+    ensure(finding.finding().rule_id() == CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
+        "reservation projection used the wrong policy ID")?;
+    let mut buffer = String::from("reservation-prefix");
+    let result = assess_and_project_recommendation(finding,
+        CheckId::UnscheduledReservedCapacity, evidence, price, BillingPeriod::Monthly, &mut buffer);
+    ensure(result.classification == expected, "reservation classification changed at consumer")?;
+    ensure(matches!(result.eligibility,
+        ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit)),
+        "reservation policy was not withheld")?;
+    ensure(matches!(result.projection, Err(RecommendationError::UnsupportedPriceUnit)),
+        "reservation consumer accepted unsupported units")?;
+    ensure(buffer == "reservation-prefix", "withheld projection changed caller buffer")?;
+    Ok(())
+}
+
+fn run_generated_policy_cases(
+    memory_finding: inventory_assessment::evidence::view::FindingView<'_>,
+    reservation_finding: inventory_assessment::evidence::view::FindingView<'_>,
+) -> Result<(), Box<dyn Error>> {
+    let mut runner = TestRunner::new(ProptestConfig {
+        cases: 24,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0x0C02_2026),
+        ..ProptestConfig::default()
+    });
+    runner.run(
+        &(1_u32..=8, 0_u32..=8, 1_u32..=8, 1_u32..=8, 0_u32..=8),
+        |(requested_gib, p95_quarters, memory_rate, reserved_units, reserved_rate)| {
+            let amount = assert_generated_memory_projection(
+                requested_gib, p95_quarters, memory_rate, memory_finding,
+            ).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+            let index = container_price_index("us-east-1", &amount.to_string(),
+                "2024-12-31T00:00:00Z", "2024-01-01T00:00:00Z")
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+            let price = priced_container(&index, "1")
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+            assert_generated_reservation_withheld(
+                reserved_units, reserved_rate, reservation_finding, price,
+            ).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
+        },
+    ).map_err(|error| std::io::Error::other(error.to_string()))?;
+    Ok(())
+}
+
+fn generated_policy_findings() -> Result<(Finding, ContainerKey, Finding, ContainerKey), Box<dyn Error>> {
+    let (memory, memory_key) = container_finding_for_rule(
+        CheckId::LowRequestedMemory.as_str().as_bytes(), b"ecs-task-wcontainers02",
+        b"cur://wcontainers02-generated-memory", 72,
+        "AWS::ECS::TaskDefinition", "ecs-task-wcontainers02",
+    )?;
+    let (reservation, reservation_key) = container_finding_for_rule(
+        CheckId::UnscheduledReservedCapacity.as_str().as_bytes(), b"ecs-task-wcontainers02",
+        b"cur://wcontainers02-generated-reservation", 73,
+        "AWS::ECS::Service", "ecs-task-wcontainers02",
+    )?;
+    Ok((memory, memory_key, reservation, reservation_key))
+}
+
+#[test]
+fn generated_policy_ids_preserve_memory_savings_and_withhold_reservations(
+) -> Result<(), Box<dyn Error>> {
+    let (memory, memory_key, reservation, reservation_key) = generated_policy_findings()?;
+    let view = container_view_pair(
+        &memory, &memory_key, b"cur://wcontainers02-generated-memory",
+        &reservation, &reservation_key, b"cur://wcontainers02-generated-reservation",
+    )?;
+    let memory_finding = view.findings().find(|finding|
+        finding.finding().rule_id() == CheckId::LowRequestedMemory.as_str().as_bytes())
+        .ok_or("generated memory finding missing")?;
+    let reservation_finding = view.findings().find(|finding|
+        finding.finding().rule_id() == CheckId::UnscheduledReservedCapacity.as_str().as_bytes())
+        .ok_or("generated reservation finding missing")?;
+    run_generated_policy_cases(memory_finding, reservation_finding)
+}
 #[test]
 fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dyn Error>> {
     use inventory_assessment::report::csv::savings::SAVINGS_CSV_HEADER;
