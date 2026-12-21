@@ -54,7 +54,15 @@ fn resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
 }
 
 fn finding(check: CheckId, subject: &str) -> Result<Finding, Box<dyn Error>> {
-    let context = EvidenceContext::known(Eligibility::Eligible, b"123456789012")?;
+    finding_in_scope(check, subject, b"123456789012")
+}
+
+fn finding_in_scope(
+    check: CheckId,
+    subject: &str,
+    scope: &[u8],
+) -> Result<Finding, Box<dyn Error>> {
+    let context = EvidenceContext::known(Eligibility::Eligible, scope)?;
     let envelope = Envelope::new(
         context,
         CoverageClass::Fresh,
@@ -321,6 +329,147 @@ fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundarie
     assert_eq!(
         project_row_public(&view, &wrong_check),
         Err(BoundaryBindingError::FindingUnavailable)
+    );
+    Ok(())
+}
+
+#[test]
+fn same_local_id_in_distinct_account_scopes_keeps_full_resource_bindings()
+-> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
+    let index = price_index(&region)?;
+    let first_resource = resource("AWS::RDS::DBInstance", "db-reader")?;
+    let second_resource = ResourceKey {
+        account: AccountId::parse("987654321098")?,
+        ..first_resource.clone()
+    };
+    let first_finding = finding_in_scope(CheckId::IdleReader, "db-reader", b"aws/123456789012")?;
+    let second_finding = finding_in_scope(CheckId::IdleReader, "db-reader", b"aws/987654321098")?;
+    let findings = [&first_finding, &second_finding];
+    let coverage = [
+        ResourceCoverageEvidence::new(&first_resource, Eligibility::Eligible, true, SOURCE),
+        ResourceCoverageEvidence::new(&second_resource, Eligibility::Eligible, true, SOURCE),
+    ];
+    let bindings = [
+        FindingResourceBinding::new(&first_finding, &first_resource),
+        FindingResourceBinding::new(&second_finding, &second_resource),
+    ];
+    let source_links = [(&first_resource, SOURCE), (&second_resource, SOURCE)];
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "wrds02-scoped-integration",
+            status: SectionStatus::Complete,
+            findings: &findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 2,
+                observed: 2,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: 1,
+        },
+        &bindings,
+    )?;
+    let view = builder.finish();
+
+    let first_digest = *first_resource.digest().as_bytes();
+    let second_digest = *second_resource.digest().as_bytes();
+    let first_evidence = reader_evidence(&first_resource);
+    let second_evidence = reader_evidence(&second_resource);
+    let first_request = pricing(&index, &region, first_digest)?;
+    let second_request = pricing(&index, &region, second_digest)?;
+    let first_row = row(CheckId::IdleReader, first_evidence, first_request, RATE);
+    let second_row = row(CheckId::IdleReader, second_evidence, second_request, RATE);
+
+    let projected = project_batch(&view, &[first_row, second_row])?;
+    assert_eq!(projected.len(), 2);
+    let first_bound = projected.first().ok_or("missing first account result")?;
+    let second_bound = projected.get(1).ok_or("missing second account result")?;
+    assert_binding(first_bound, &first_finding, &first_resource);
+    assert_binding(second_bound, &second_finding, &second_resource);
+    assert_eq!(
+        first_bound.outcome(),
+        BoundaryOutcome::Priced {
+            check: CheckId::IdleReader,
+            deployed_resource_digest: first_digest,
+            monthly_savings: RATE,
+        }
+    );
+    assert_eq!(
+        second_bound.outcome(),
+        BoundaryOutcome::Priced {
+            check: CheckId::IdleReader,
+            deployed_resource_digest: second_digest,
+            monthly_savings: RATE,
+        }
+    );
+
+    assert_eq!(
+        project_batch(&view, &[first_row, first_row]),
+        Err(BatchError::DuplicateBinding)
+    );
+    let mut adverse_evidence = first_evidence;
+    adverse_evidence.lookback_hours = None;
+    let adverse_row = row(CheckId::IdleReader, adverse_evidence, first_request, RATE);
+    assert_eq!(
+        project_batch(&view, &[first_row, adverse_row]),
+        Err(BatchError::DuplicateBinding)
+    );
+    assert_eq!(
+        project_batch(&view, &[adverse_row, first_row]),
+        Err(BatchError::DuplicateBinding)
+    );
+    let adverse = project_row_public(&view, &adverse_row)?;
+    assert_eq!(
+        adverse.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        }
+    );
+    let recovered = project_row_public(&view, &first_row)?;
+    assert_eq!(recovered.outcome(), first_bound.outcome());
+    assert_eq!(recovered.finding().resource(), &first_resource);
+
+    let identical_finding = finding(CheckId::IdleReader, "db-reader")?;
+    let identical_findings = [&identical_finding, &identical_finding];
+    let identical_bindings = [
+        FindingResourceBinding::new(&identical_finding, &first_resource),
+        FindingResourceBinding::new(&identical_finding, &second_resource),
+    ];
+    let mut ambiguous_builder = ViewBuilder::new();
+    assert_eq!(
+        ambiguous_builder.add_section_with_finding_resources(
+            SectionInput {
+                id: "wrds02-ambiguous-integration",
+                status: SectionStatus::Complete,
+                findings: &identical_findings,
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: 2,
+                    observed: 2,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &source_links,
+                scope_explanations: &[],
+                observed_at_ms: 1,
+            },
+            &identical_bindings,
+        ),
+        Err(inventory_assessment::evidence::view::ViewError::FindingWithoutEvidence)
     );
     Ok(())
 }
