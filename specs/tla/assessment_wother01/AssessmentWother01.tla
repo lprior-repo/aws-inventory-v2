@@ -230,7 +230,8 @@ Calls ==
       [] Scenario = "failure" -> <<"cache-idle", "cache-wrong-unit", "cache-recovered">>
       [] Scenario = "edge" -> <<"redshift-scope-mismatch">>
       [] Scenario = "active" -> <<"cache-active", "redshift-cpu-active", "redshift-connection-active">>
-      [] Scenario = "combined" -> <<"cache-idle", "redshift-idle", "cache-active">>
+      [] Scenario = "combined" -> <<"cache-idle", "redshift-idle", "cache-active",
+                                     "redshift-cpu-active", "redshift-connection-active">>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(c) : c \in Cases}
 
@@ -492,15 +493,24 @@ EdgeWitness ==
 CombinedWitness ==
     /\ Scenario = "combined"
     /\ phase = "done"
-    /\ Len(history) = 3
+    /\ Len(history) = 5
     /\ history[1] = Result("cache-idle")
     /\ history[1].classification = "idle"
     /\ history[2] = Result("redshift-idle")
     /\ history[2].classification = "idle"
     /\ history[3] = Result("cache-active")
     /\ history[3].classification = "no-finding"
-    /\ publication = <<Published(history[2]), Published(history[3])>>
-    /\ publication[1].state = "idle"
+    /\ history[4] = Result("redshift-cpu-active")
+    /\ history[4].classification = "no-finding"
+    /\ history[5] = Result("redshift-connection-active")
+    /\ history[5].classification = "no-finding"
+    /\ publication = <<Published(history[3]), Published(history[5])>>
+    /\ publication[1].check = CacheCheck
+    /\ publication[1].state = "unknown"
+    /\ publication[1].savings = "none"
+    /\ publication[1].evidence = "none"
+    /\ publication[1].unpriced_reason = "none"
+    /\ publication[2].check = RedshiftCheck
     /\ publication[2].state = "unknown"
     /\ publication[2].savings = "none"
     /\ publication[2].evidence = "none"
