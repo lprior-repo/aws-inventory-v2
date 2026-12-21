@@ -42,12 +42,14 @@ impl CheckId {
     #[cfg(not(inventory_verus))]
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
-            CheckId::IdleProvisionedConcurrency => {
-                ("lambda:GetFunctionConfiguration+CloudWatch", "concurrency-hour")
-            }
-            CheckId::ExcessProvisionedConcurrency => {
-                ("lambda:GetFunctionConfiguration+CloudWatch", "concurrency-hour")
-            }
+            CheckId::IdleProvisionedConcurrency => (
+                "lambda:GetFunctionConfiguration+CloudWatch",
+                "concurrency-hour",
+            ),
+            CheckId::ExcessProvisionedConcurrency => (
+                "lambda:GetFunctionConfiguration+CloudWatch",
+                "concurrency-hour",
+            ),
         }
     }
 }
@@ -303,17 +305,17 @@ pub open spec fn policy_valid_spec(policy: LambdaPolicy) -> bool {
     policy.idle_threshold >= 0 && policy.excess_threshold >= 0 && policy.retention_days >= 0
 }
 
-pub open spec fn idle_delta_spec(provisioned: i128, lookback: i128, rate: i128) -> int {
-    provisioned * lookback * rate
+pub open spec fn idle_delta_spec(provisioned: i128, _lookback: i128, rate: i128) -> int {
+    provisioned * 730 * rate
 }
 
 pub open spec fn excess_delta_spec(
     provisioned: i128,
     peak: i128,
-    lookback: i128,
+    _lookback: i128,
     rate: i128,
 ) -> int {
-    (provisioned - peak) * lookback * rate
+    (provisioned - peak) * 730 * rate
 }
 
 pub open spec fn threshold_classification_spec(delta: i128, threshold: i128) -> Classification {
@@ -342,21 +344,21 @@ pub open spec fn checked_level_product_spec(a: i128, b: i128) -> Option<i128> {
 }
 
 #[verifier::opaque]
-pub open spec fn checked_excess_product_spec(provisioned: i128, peak: i128, lookback: i128) -> Option<i128> {
+pub open spec fn checked_excess_product_spec(provisioned: i128, peak: i128) -> Option<i128> {
     match provisioned.checked_sub(peak) {
         None => None,
-        Some(levels) => levels.checked_mul(lookback),
+        Some(levels) => levels.checked_mul(730),
     }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == checked_excess_product_spec(provisioned, peak, lookback),
+    result == checked_excess_product_spec(provisioned, peak),
 ))]
-fn checked_excess_product(provisioned: i128, peak: i128, lookback: i128) -> Option<i128> {
+fn checked_excess_product(provisioned: i128, peak: i128) -> Option<i128> {
     let result = match provisioned.checked_sub(peak) {
         None => None,
-        Some(levels) => checked_level_product(levels, lookback),
+        Some(levels) => checked_level_product(levels, 730),
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -381,8 +383,8 @@ pub open spec fn priced_gate_spec(
     threshold: i128,
 ) -> Classification {
     match (e.provisioned_concurrency, e.lookback_hours) {
-        (Some(provisioned), Some(lookback)) => {
-            match checked_level_product_spec(provisioned, lookback) {
+        (Some(provisioned), Some(_)) => {
+            match checked_level_product_spec(provisioned, 730) {
                 None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                 Some(scaled) => match checked_rate_delta_spec(scaled, rate) {
                     None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
@@ -447,8 +449,8 @@ pub open spec fn classify_excess_spec(
         (Some(_), Some(_), Some(_), None) => {
             Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
         }
-        (Some(_), Some(peak), Some(provisioned), Some(lookback)) => {
-            match checked_excess_product_spec(provisioned, peak, lookback) {
+        (Some(_), Some(peak), Some(provisioned), Some(_)) => {
+            match checked_excess_product_spec(provisioned, peak) {
                     None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                     Some(scaled) => match checked_rate_delta_spec(scaled, rate) {
                         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
@@ -576,10 +578,11 @@ fn checked_rate_delta(scaled: i128, rate: i128) -> Option<i128> {
     scaled.checked_mul(rate)
 }
 
-/// The single threshold decision: a strictly positive monthly delta at or
-/// above the threshold flags; anything else (below threshold, zero or
-/// negative) does not, so a non-positive threshold can never turn a zero into
-/// a savings claim.
+/// `lookback_hours` is an evidence-coverage requirement, not a billing
+/// multiplier: configured concurrency is a standing capacity charge, so the
+/// estimate uses a normalized 730-hour month. The single threshold decision
+/// uses this monthly delta; anything below threshold, zero, or negative does
+/// not qualify, so a non-positive threshold can never turn zero into savings.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == priced_gate_spec(e, policy, rate, threshold),
@@ -591,7 +594,7 @@ fn priced_gate(
     threshold: i128,
 ) -> Classification {
     let result = match (e.provisioned_concurrency, e.lookback_hours) {
-        (Some(provisioned), Some(lookback)) => match checked_level_product(provisioned, lookback) {
+        (Some(provisioned), Some(_)) => match checked_level_product(provisioned, 730) {
             None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
             Some(scaled) => match checked_rate_delta(scaled, rate) {
                 None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
@@ -669,31 +672,38 @@ fn classify_excess(e: LambdaEvidence, policy: LambdaPolicy, rate: i128) -> Class
         e.provisioned_concurrency,
         e.lookback_hours,
     ) {
-        (None, _, _, _) => Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation),
-        (Some(_), None, _, _) => Classification::NotAssessed(NotAssessedReason::MissingPeakObservation),
+        (None, _, _, _) => {
+            Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation)
+        }
+        (Some(_), None, _, _) => {
+            Classification::NotAssessed(NotAssessedReason::MissingPeakObservation)
+        }
         (Some(0), _, _, _) => Classification::NotEligible,
         (Some(_), Some(_), None, _) => {
             Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
         }
-        (Some(_), Some(peak), Some(provisioned), _) if peak >= provisioned => Classification::NotEligible,
+        (Some(_), Some(peak), Some(provisioned), _) if peak >= provisioned => {
+            Classification::NotEligible
+        }
         (Some(_), Some(peak), Some(provisioned), None) => {
             let _ = (peak, provisioned);
             Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
         }
-        (Some(_), Some(peak), Some(provisioned), Some(lookback)) => match checked_excess_product(provisioned, peak, lookback)
-        {
-            None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-            Some(scaled) => match checked_rate_delta(scaled, rate) {
+        (Some(_), Some(peak), Some(provisioned), Some(_)) => {
+            match checked_excess_product(provisioned, peak) {
                 None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                Some(delta) => {
-                    if e.age_days < policy.retention_days {
-                        Classification::NotEligible
-                    } else {
-                        threshold_classification(delta, policy.excess_threshold)
+                Some(scaled) => match checked_rate_delta(scaled, rate) {
+                    None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                    Some(delta) => {
+                        if e.age_days < policy.retention_days {
+                            Classification::NotEligible
+                        } else {
+                            threshold_classification(delta, policy.excess_threshold)
+                        }
                     }
-                }
-            },
-        },
+                },
+            }
+        }
     };
     #[cfg(inventory_verus)]
     proof! {
@@ -780,9 +790,8 @@ pub fn classify(
         }
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    let policy_valid = policy.idle_threshold >= 0
-        && policy.excess_threshold >= 0
-        && policy.retention_days >= 0;
+    let policy_valid =
+        policy.idle_threshold >= 0 && policy.excess_threshold >= 0 && policy.retention_days >= 0;
     if !policy_valid {
         #[cfg(inventory_verus)]
         proof! {

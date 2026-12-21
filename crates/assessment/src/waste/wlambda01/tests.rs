@@ -1,5 +1,8 @@
 use super::*;
-use crate::evidence::fact::{AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, FactError, Finding, ReasonCode};
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, FactError, Finding,
+    ReasonCode,
+};
 use crate::evidence::view::{
     AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
@@ -15,6 +18,7 @@ use inventory_fleet_core::Partition;
 
 const RATE: i128 = 1_125_000; // exact conversion of $0.0025/GB-second at 128 MiB
 const MEMORY_MIB: i128 = 128;
+const MONTHLY_HOURS: i128 = 730;
 
 fn resolved() -> ResolvedRate {
     let region = Region::parse("us-east-1").expect("valid region");
@@ -29,25 +33,79 @@ fn resolved() -> ResolvedRate {
 }
 
 fn lambda_offer_index(region: &Region, amount: &str, unit: &str) -> crate::prices::p02::PriceIndex {
-    let code = "LAMBDA-ONDEMAND";
-    let sku = "LAMBDA-TEST";
-    let source = format!(
-        r#"{{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{{"{sku}":{{"sku":"{sku}","productFamily":"AWSLambda","attributes":{{"regionCode":"{}","memorytype":""}}}}}},"terms":{{"OnDemand":{{"{sku}":{{"{sku}.{code}":{{"sku":"{sku}","offerTermCode":"{code}","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{{}},"priceDimensions":{{"{sku}.{code}.gb-second":{{"rateCode":"{sku}.{code}.gb-second","description":"Lambda GB-second","unit":"{unit}","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"USD":"{amount}"}}}}}}}}}}}}}}}}"#,
-        region.as_str(),
-    );
+    lambda_offer_index_with_group(
+        region,
+        amount,
+        unit,
+        Some("AWS-Lambda-Provisioned-Concurrency-GB-Second"),
+    )
+}
+
+fn lambda_offer_index_with_group(
+    region: &Region,
+    amount: &str,
+    unit: &str,
+    group: Option<&str>,
+) -> crate::prices::p02::PriceIndex {
+    let group_attribute = group.map_or_else(String::new, |value| format!(",\"group\":\"{value}\""));
+    let source = r#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"LAMBDA-TEST":{"sku":"LAMBDA-TEST","productFamily":"AWSLambda","attributes":{"regionCode":"REGION","memorytype":"128 MB","group":"GROUP"}}},"terms":{"OnDemand":{"LAMBDA-TEST":{"LAMBDA-ONDEMAND":{"sku":"LAMBDA-TEST","offerTermCode":"LAMBDA-ONDEMAND","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"LAMBDA-ONDEMAND.gb-second":{"rateCode":"LAMBDA-ONDEMAND.gb-second","description":"Lambda GB-second","unit":"UNIT","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"AMOUNT"}}}}}}}}}"#
+        .replace("REGION", region.as_str())
+        .replace("UNIT", unit)
+        .replace("AMOUNT", amount)
+        .replace("GROUP", group.unwrap_or("GROUP"))
+        .replace(",\"group\":\"GROUP\"", &group_attribute);
     crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), source.as_bytes())
         .expect("well-formed Lambda offer file")
+}
+
+#[test]
+fn published_rate_rejects_generic_lambda_gb_second_offer() {
+    let region = Region::parse("us-east-1").expect("valid region");
+    let index = lambda_offer_index_with_group(
+        &region,
+        "0.0025",
+        "GB-Second",
+        Some("AWS-Lambda-Execution-GB-Second"),
+    );
+    let quote = resolve_published_rate(
+        &index,
+        Partition::Aws,
+        &region,
+        PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid price instant"),
+        Some(MEMORY_MIB),
+    );
+    assert_eq!(quote.usd_micros_per_concurrency_hour, None);
+    assert_eq!(quote.source_digest, None);
+}
+
+#[test]
+fn published_rate_rejects_quote_without_provisioned_group() {
+    let region = Region::parse("us-east-1").expect("valid region");
+    let index = lambda_offer_index_with_group(&region, "0.0025", "GB-Second", None);
+    let quote = resolve_published_rate(
+        &index,
+        Partition::Aws,
+        &region,
+        PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid price instant"),
+        Some(MEMORY_MIB),
+    );
+    assert_eq!(quote.usd_micros_per_concurrency_hour, None);
+    assert_eq!(quote.source_digest, None);
 }
 
 #[test]
 fn published_rate_rejects_non_usd_currency() {
     let region = Region::parse("us-east-1").expect("valid region");
     let source = r#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"S":{"sku":"S","productFamily":"AWSLambda","attributes":{"regionCode":"us-east-1"}}},"terms":{"OnDemand":{"S":{"S.T":{"sku":"S","offerTermCode":"T","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"S.T.D":{"rateCode":"S.T.D","description":"Lambda GB-second","unit":"GB-Second","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"EUR":"0.0025"}}}}}}}}"#;
-    let index = crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), source.as_bytes())
-        .expect("valid offer with non-USD quote");
+    let index =
+        crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), source.as_bytes())
+            .expect("valid offer with non-USD quote");
     let quote = resolve_published_rate(
-        &index, Partition::Aws, &region,
-        PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"), Some(MEMORY_MIB),
+        &index,
+        Partition::Aws,
+        &region,
+        PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
+        Some(MEMORY_MIB),
     );
     assert_eq!(quote.usd_micros_per_concurrency_hour, None);
     assert_eq!(quote.source_digest, None);
@@ -61,11 +119,15 @@ fn published_rate_rejects_ambiguous_matching_quotes() {
         r#"{{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{{"{sku}":{{"sku":"{sku}","productFamily":"AWSLambda","attributes":{{"regionCode":"{}"}}}}}},"terms":{{"OnDemand":{{"{sku}":{{"{sku}.{code}":{{"sku":"{sku}","offerTermCode":"{code}","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{{}},"priceDimensions":{{"{sku}.{code}.a":{{"rateCode":"{sku}.{code}.a","description":"Lambda first","unit":"GB-Second","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"USD":"0.0025"}}}},"{sku}.{code}.b":{{"rateCode":"{sku}.{code}.b","description":"Lambda second","unit":"GB-Second","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"USD":"0.0025"}}}}}}}}}}}}}}}}"#,
         region.as_str(),
     );
-    let index = crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), source.as_bytes())
-        .expect("well-formed ambiguous quote index");
+    let index =
+        crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), source.as_bytes())
+            .expect("well-formed ambiguous quote index");
     let quote = resolve_published_rate(
-        &index, Partition::Aws, &region,
-        PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"), Some(MEMORY_MIB),
+        &index,
+        Partition::Aws,
+        &region,
+        PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
+        Some(MEMORY_MIB),
     );
     assert_eq!(quote.usd_micros_per_concurrency_hour, None);
     assert_eq!(quote.source_digest, None);
@@ -75,7 +137,8 @@ fn published_rate_rejects_ambiguous_matching_quotes() {
 fn invalid_published_quote_does_not_publish_savings_and_valid_recovery_does() {
     let invalid = unresolved();
     let invalid_assessment = assess_authoritative(&request(
-        vec![idle_input("fn-invalid-quote", 10, 744, 0)], invalid,
+        vec![idle_input("fn-invalid-quote", 10, 744, 0)],
+        invalid,
     ));
     assert_eq!(
         invalid_assessment.items()[0].classification,
@@ -85,21 +148,30 @@ fn invalid_published_quote_does_not_publish_savings_and_valid_recovery_does() {
     assert_eq!(invalid_assessment.priced_total_monthly_savings(), 0);
 
     let recovered = assess_authoritative(&request(
-        vec![idle_input("fn-recovered-quote", 10, 744, 0)], resolved(),
+        vec![idle_input("fn-recovered-quote", 10, 744, 0)],
+        resolved(),
     ));
     assert_eq!(
         recovered.items()[0].classification,
-        Classification::Priced { monthly_savings: 10 * 744 * RATE },
+        Classification::Priced {
+            monthly_savings: 10 * MONTHLY_HOURS * RATE
+        },
     );
     assert_eq!(recovered.publication().len(), 1);
-    assert_eq!(recovered.priced_total_monthly_savings(), 10 * 744 * RATE);
+    assert_eq!(
+        recovered.priced_total_monthly_savings(),
+        10 * MONTHLY_HOURS * RATE
+    );
 }
 
 #[test]
 fn caller_supplied_numeric_rate_is_not_authoritative() {
     let region = Region::parse("us-east-1").expect("valid region");
     let forged = ResolvedRate::for_memory(
-        Some(RATE), Some(MEMORY_MIB), Some(region_binding(&region)), Some([77; 32]),
+        Some(RATE),
+        Some(MEMORY_MIB),
+        Some(region_binding(&region)),
+        Some([77; 32]),
     );
     assert_eq!(
         classify(
@@ -112,9 +184,13 @@ fn caller_supplied_numeric_rate_is_not_authoritative() {
     );
 
     let assessment = assess_authoritative(&request(
-        vec![idle_input("fn-forged-publication", 10, 744, 0)], forged,
+        vec![idle_input("fn-forged-publication", 10, 744, 0)],
+        forged,
     ));
-    assert_eq!(assessment.items()[0].classification, Classification::NotAssessed(NotAssessedReason::InvalidRate));
+    assert_eq!(
+        assessment.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+    );
     assert!(assessment.publication().is_empty());
     assert_eq!(assessment.priced_total_monthly_savings(), 0);
 
@@ -130,9 +206,13 @@ fn caller_supplied_numeric_rate_is_not_authoritative() {
         Classification::NotAssessed(NotAssessedReason::InvalidRate),
     );
     let assessment = assess_authoritative(&request(
-        vec![idle_input("fn-unpriced-publication", 10, 744, 0)], unpriced,
+        vec![idle_input("fn-unpriced-publication", 10, 744, 0)],
+        unpriced,
     ));
-    assert_eq!(assessment.items()[0].classification, Classification::NotAssessed(NotAssessedReason::InvalidRate));
+    assert_eq!(
+        assessment.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+    );
     assert!(assessment.publication().is_empty());
     assert_eq!(assessment.priced_total_monthly_savings(), 0);
 }
@@ -168,7 +248,13 @@ fn deployed_digest(id: &str) -> [u8; 32] {
         .as_bytes()
 }
 
-fn idle_ev(id: &str, provisioned: i128, lookback: i128, invocations: i128, age_days: i128) -> LambdaEvidence {
+fn idle_ev(
+    id: &str,
+    provisioned: i128,
+    lookback: i128,
+    invocations: i128,
+    age_days: i128,
+) -> LambdaEvidence {
     LambdaEvidence {
         resource_kind: ResourceKind::LambdaFunction,
         provisioned_concurrency: Some(provisioned),
@@ -176,7 +262,9 @@ fn idle_ev(id: &str, provisioned: i128, lookback: i128, invocations: i128, age_d
         observed_invocations: Some(invocations),
         observed_peak_concurrency: None,
         memory_mib: Some(MEMORY_MIB),
-        region_digest: Some(region_binding(&Region::parse("us-east-1").expect("valid region"))),
+        region_digest: Some(region_binding(
+            &Region::parse("us-east-1").expect("valid region"),
+        )),
         deployed_resource_digest: Some(deployed_digest(id)),
         age_days,
     }
@@ -196,23 +284,26 @@ fn excess_ev(
         observed_invocations: Some(120),
         observed_peak_concurrency: peak,
         memory_mib: Some(MEMORY_MIB),
-        region_digest: Some(region_binding(&Region::parse("us-east-1").expect("valid region"))),
+        region_digest: Some(region_binding(
+            &Region::parse("us-east-1").expect("valid region"),
+        )),
         deployed_resource_digest: Some(deployed_digest(id)),
         age_days,
     }
 }
 
-fn lambda_binding(
-    check: CheckId,
-    subject: &str,
-    evidence_byte: u8,
-    period: u64,
-) -> LambdaBinding {
+fn lambda_binding(check: CheckId, subject: &str, evidence_byte: u8, period: u64) -> LambdaBinding {
     LambdaBinding {
         resource: lambda_resource(subject).expect("valid lambda resource"),
         source: "lambda://provisioned-concurrency".to_string(),
-        stable_id: finding_version(check.finding_rule_id(), b"1", subject, evidence_byte, period)
-            .expect("valid lambda stable identity"),
+        stable_id: finding_version(
+            check.finding_rule_id(),
+            b"1",
+            subject,
+            evidence_byte,
+            period,
+        )
+        .expect("valid lambda stable identity"),
         evidence_reference: EvidenceReference::from_bytes([evidence_byte; 32]),
         period,
     }
@@ -226,7 +317,12 @@ fn idle_input(subject: &str, provisioned: i128, lookback: i128, invocations: i12
     }
 }
 
-fn excess_input(subject: &str, provisioned: i128, lookback: i128, peak: Option<i128>) -> LambdaInput {
+fn excess_input(
+    subject: &str,
+    provisioned: i128,
+    lookback: i128,
+    peak: Option<i128>,
+) -> LambdaInput {
     LambdaInput {
         binding: lambda_binding(CheckId::ExcessProvisionedConcurrency, subject, 32, 22),
         check: CheckId::ExcessProvisionedConcurrency,
@@ -250,27 +346,47 @@ fn idle_and_excess_happy_paths_isolate_ids() {
     let policy = LambdaPolicy::default_policy();
     let idle = idle_ev("fn-idle", 10, 744, 0, 14);
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, idle, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            idle,
+            policy,
+            resolved()
+        ),
         Classification::Priced {
-            monthly_savings: 10 * 744 * RATE
+            monthly_savings: 10 * MONTHLY_HOURS * RATE
         }
     );
     let excess = excess_ev("fn-excess", 10, 744, Some(3), 14);
     assert_eq!(
-        classify(CheckId::ExcessProvisionedConcurrency, excess, policy, resolved()),
+        classify(
+            CheckId::ExcessProvisionedConcurrency,
+            excess,
+            policy,
+            resolved()
+        ),
         Classification::Priced {
-            monthly_savings: 7 * 744 * RATE
+            monthly_savings: 7 * MONTHLY_HOURS * RATE
         }
     );
     // Cross-ID evaluation does not infer unused excess capacity from idle
     // evidence; zero invocations make excess capacity ineligible. Excess
     // evidence under the idle check remains ineligible because it serves traffic.
     assert_eq!(
-        classify(CheckId::ExcessProvisionedConcurrency, idle, policy, resolved()),
+        classify(
+            CheckId::ExcessProvisionedConcurrency,
+            idle,
+            policy,
+            resolved()
+        ),
         Classification::NotEligible
     );
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, excess, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            excess,
+            policy,
+            resolved()
+        ),
         Classification::NotEligible
     );
 }
@@ -295,17 +411,32 @@ fn active_functions_are_not_eligible() {
     let policy = LambdaPolicy::default_policy();
     let serving = idle_ev("fn-busy", 10, 744, 5_000, 14);
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, serving, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            serving,
+            policy,
+            resolved()
+        ),
         Classification::NotEligible
     );
     let at_capacity = excess_ev("fn-hot", 10, 744, Some(10), 14);
     assert_eq!(
-        classify(CheckId::ExcessProvisionedConcurrency, at_capacity, policy, resolved()),
+        classify(
+            CheckId::ExcessProvisionedConcurrency,
+            at_capacity,
+            policy,
+            resolved()
+        ),
         Classification::NotEligible
     );
     let over_capacity = excess_ev("fn-surge", 10, 744, Some(12), 14);
     assert_eq!(
-        classify(CheckId::ExcessProvisionedConcurrency, over_capacity, policy, resolved()),
+        classify(
+            CheckId::ExcessProvisionedConcurrency,
+            over_capacity,
+            policy,
+            resolved()
+        ),
         Classification::NotEligible
     );
 }
@@ -320,55 +451,100 @@ fn missing_required_fields_are_not_assessed() {
     let mut no_deployed = base;
     no_deployed.deployed_resource_digest = None;
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, no_deployed, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            no_deployed,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
     );
     let mut no_memory = base;
     no_memory.memory_mib = None;
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, no_memory, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            no_memory,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingMemoryConfiguration)
     );
     let mut no_region = base;
     no_region.region_digest = None;
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, no_region, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            no_region,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
     let other_region = Region::parse("us-west-2").expect("valid region");
     let mut wrong_region_rate = resolved();
     wrong_region_rate.region_digest = Some(region_binding(&other_region));
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, base, policy, wrong_region_rate),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            base,
+            policy,
+            wrong_region_rate
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, no_memory, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            no_memory,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingMemoryConfiguration)
     );
     let mut no_level = base;
     no_level.provisioned_concurrency = None;
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, no_level, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            no_level,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
     );
     let mut no_lookback = base;
     no_lookback.lookback_hours = None;
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, no_lookback, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            no_lookback,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
     );
     let mut no_invocations = base;
     no_invocations.observed_invocations = None;
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, no_invocations, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            no_invocations,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation)
     );
     let excess_base = excess_ev("fn-excess", 10, 744, Some(3), 14);
     let mut no_peak = excess_base;
     no_peak.observed_peak_concurrency = None;
     assert_eq!(
-        classify(CheckId::ExcessProvisionedConcurrency, no_peak, policy, resolved()),
+        classify(
+            CheckId::ExcessProvisionedConcurrency,
+            no_peak,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingPeakObservation)
     );
     let mut zero_invocations_missing_peak = excess_base;
@@ -403,7 +579,12 @@ fn unresolved_rate_is_not_assessed_not_zero() {
     let policy = LambdaPolicy::default_policy();
     let idle = idle_ev("fn-idle", 10, 744, 0, 14);
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, idle, policy, unresolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            idle,
+            policy,
+            unresolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
 }
@@ -414,13 +595,23 @@ fn invalid_quantities_and_policy_are_not_assessed() {
     let mut negative_level = idle_ev("fn-idle", 10, 744, 0, 14);
     negative_level.provisioned_concurrency = Some(-1);
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, negative_level, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            negative_level,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
     let mut negative_age = idle_ev("fn-idle", 10, 744, 0, 14);
     negative_age.age_days = -1;
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, negative_age, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            negative_age,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
     let bad_policy = LambdaPolicy {
@@ -440,7 +631,9 @@ fn invalid_quantities_and_policy_are_not_assessed() {
     let negative_rate = ResolvedRate::for_memory(
         Some(-5),
         Some(MEMORY_MIB),
-        Some(region_binding(&Region::parse("us-east-1").expect("valid region"))),
+        Some(region_binding(
+            &Region::parse("us-east-1").expect("valid region"),
+        )),
         Some([7; 32]),
     );
     assert_eq!(
@@ -461,14 +654,24 @@ fn overflow_is_bounded_not_panicked() {
     huge.provisioned_concurrency = Some(i128::MAX);
     huge.lookback_hours = Some(i128::MAX);
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, huge, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            huge,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
     let mut huge_excess = excess_ev("fn-excess", i128::MAX, i128::MAX, Some(0), 14);
     huge_excess.provisioned_concurrency = Some(i128::MAX);
     huge_excess.lookback_hours = Some(i128::MAX);
     assert_eq!(
-        classify(CheckId::ExcessProvisionedConcurrency, huge_excess, policy, resolved()),
+        classify(
+            CheckId::ExcessProvisionedConcurrency,
+            huge_excess,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
 }
@@ -479,7 +682,7 @@ fn overflow_is_bounded_not_panicked() {
 #[test]
 fn idle_exactly_at_threshold_is_priced() {
     let policy = LambdaPolicy {
-        idle_threshold: 10 * 744 * RATE,
+        idle_threshold: 10 * MONTHLY_HOURS * RATE,
         excess_threshold: 1_000_000,
         retention_days: 7,
     };
@@ -491,7 +694,7 @@ fn idle_exactly_at_threshold_is_priced() {
             resolved(),
         ),
         Classification::Priced {
-            monthly_savings: 10 * 744 * RATE
+            monthly_savings: 10 * MONTHLY_HOURS * RATE
         }
     );
 }
@@ -499,7 +702,7 @@ fn idle_exactly_at_threshold_is_priced() {
 #[test]
 fn idle_just_below_threshold_is_below() {
     let policy = LambdaPolicy {
-        idle_threshold: 10 * 744 * RATE + 1,
+        idle_threshold: 10 * MONTHLY_HOURS * RATE + 1,
         excess_threshold: 1_000_000,
         retention_days: 7,
     };
@@ -511,14 +714,14 @@ fn idle_just_below_threshold_is_below() {
             resolved(),
         ),
         Classification::BelowThreshold {
-            delta: 10 * 744 * RATE
+            delta: 10 * MONTHLY_HOURS * RATE
         }
     );
 }
 
 #[test]
 fn excess_exactly_at_threshold_is_priced() {
-    let delta = 7 * 744 * RATE;
+    let delta = 7 * MONTHLY_HOURS * RATE;
     let policy = LambdaPolicy {
         idle_threshold: 1_000_000,
         excess_threshold: delta,
@@ -531,13 +734,15 @@ fn excess_exactly_at_threshold_is_priced() {
             policy,
             resolved(),
         ),
-        Classification::Priced { monthly_savings: delta }
+        Classification::Priced {
+            monthly_savings: delta
+        }
     );
 }
 
 #[test]
 fn excess_just_below_threshold_is_below() {
-    let delta = 7 * 744 * RATE;
+    let delta = 7 * MONTHLY_HOURS * RATE;
     let policy = LambdaPolicy {
         idle_threshold: 1_000_000,
         excess_threshold: delta + 1,
@@ -594,19 +799,44 @@ fn nonpositive_threshold_never_flags_loss() {
 fn retention_blocks_cleanup_guidance() {
     let policy = LambdaPolicy::default_policy();
     let fresh_idle = idle_ev("fn-idle", 10, 744, 0, 6);
+    let fresh_excess = excess_ev("fn-excess", 10, 744, Some(3), 6);
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, fresh_idle, policy, resolved()),
+        classify(
+            CheckId::ExcessProvisionedConcurrency,
+            fresh_excess,
+            policy,
+            resolved()
+        ),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            fresh_idle,
+            policy,
+            resolved()
+        ),
         Classification::NotEligible
     );
     let fresh_excess = excess_ev("fn-excess", 10, 744, Some(3), 6);
     assert_eq!(
-        classify(CheckId::ExcessProvisionedConcurrency, fresh_excess, policy, resolved()),
+        classify(
+            CheckId::ExcessProvisionedConcurrency,
+            fresh_excess,
+            policy,
+            resolved()
+        ),
         Classification::NotEligible
     );
     // Evidence missing before the retention gate is not eaten by it.
     let fresh_no_peak = excess_ev("fn-excess", 10, 744, None, 6);
     assert_eq!(
-        classify(CheckId::ExcessProvisionedConcurrency, fresh_no_peak, policy, resolved()),
+        classify(
+            CheckId::ExcessProvisionedConcurrency,
+            fresh_no_peak,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingPeakObservation)
     );
 }
@@ -619,7 +849,12 @@ fn rejected_case_after_valid_case_has_no_stale_result() {
     let policy = LambdaPolicy::default_policy();
     let valid = idle_ev("fn-idle", 10, 744, 0, 14);
     assert!(matches!(
-        classify(CheckId::IdleProvisionedConcurrency, valid, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            valid,
+            policy,
+            resolved()
+        ),
         Classification::Priced { .. }
     ));
     // Immediately re-run with the observation interval removed: the result is
@@ -628,12 +863,22 @@ fn rejected_case_after_valid_case_has_no_stale_result() {
     let mut rejected = valid;
     rejected.lookback_hours = None;
     assert_eq!(
-        classify(CheckId::IdleProvisionedConcurrency, rejected, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            rejected,
+            policy,
+            resolved()
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
     );
     // And the valid evidence still prices deterministically afterwards.
     assert!(matches!(
-        classify(CheckId::IdleProvisionedConcurrency, valid, policy, resolved()),
+        classify(
+            CheckId::IdleProvisionedConcurrency,
+            valid,
+            policy,
+            resolved()
+        ),
         Classification::Priced { .. }
     ));
 }
@@ -831,10 +1076,7 @@ fn assess_authoritative(request: &LambdaRequest) -> LambdaAssessment {
 /// `authoritative` inputs (deduplication is exercised by passing distinct
 /// authoritative rows). Duplicate request rows are assessed but deduped to
 /// the first authentic binding.
-fn assess_against(
-    request: &LambdaRequest,
-    authoritative: &[LambdaInput],
-) -> LambdaAssessment {
+fn assess_against(request: &LambdaRequest, authoritative: &[LambdaInput]) -> LambdaAssessment {
     let findings = authoritative
         .iter()
         .map(|input| {
@@ -867,7 +1109,10 @@ fn exact_duplicate_input_with_same_stable_id_is_counted_once() {
     let assessment = assess_authoritative(&request(vec![idle.clone(), idle], resolved()));
     assert_eq!(assessment.items().len(), 1);
     assert_eq!(assessment.publication().len(), 1);
-    assert_eq!(assessment.priced_total_monthly_savings(), 10 * 744 * RATE);
+    assert_eq!(
+        assessment.priced_total_monthly_savings(),
+        10 * MONTHLY_HOURS * RATE
+    );
 }
 
 #[test]
@@ -899,7 +1144,7 @@ fn same_subject_different_checks_are_distinct_without_double_counting() {
     assert_eq!(assessment.publication().len(), 1);
     assert_eq!(
         assessment.priced_total_monthly_savings(),
-        10 * 744 * RATE
+        10 * MONTHLY_HOURS * RATE
     );
     assert_eq!(
         assessment.items()[1].classification,
@@ -924,11 +1169,33 @@ fn conflicting_cross_check_current_observations_reject_both_claims() {
 #[test]
 fn published_lambda_quote_requires_exact_scope_unit_currency_date_and_conversion() {
     let region = Region::parse("us-east-1").expect("valid region");
-    let other_region_index = lambda_offer_index(&Region::parse("us-west-2").expect("valid region"), "0.0025", "GB-Second");
+    let generic_lambda = lambda_offer_index_with_group(&region, "0.0025", "GB-Second", None);
     assert_eq!(
-        resolve_published_rate(&other_region_index, Partition::Aws, &region,
-            PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"), Some(MEMORY_MIB))
-            .usd_micros_per_concurrency_hour,
+        resolve_published_rate(
+            &generic_lambda,
+            Partition::Aws,
+            &region,
+            PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid price instant"),
+            Some(MEMORY_MIB),
+        )
+        .usd_micros_per_concurrency_hour,
+        None,
+    );
+
+    let other_region_index = lambda_offer_index(
+        &Region::parse("us-west-2").expect("valid region"),
+        "0.0025",
+        "GB-Second",
+    );
+    assert_eq!(
+        resolve_published_rate(
+            &other_region_index,
+            Partition::Aws,
+            &region,
+            PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
+            Some(MEMORY_MIB)
+        )
+        .usd_micros_per_concurrency_hour,
         None,
     );
     let valid = lambda_offer_index(&region, "0.0025", "GB-Second");
@@ -946,28 +1213,48 @@ fn published_lambda_quote_requires_exact_scope_unit_currency_date_and_conversion
 
     let wrong_unit = lambda_offer_index(&region, "0.0025", "Hrs");
     assert_eq!(
-        resolve_published_rate(&wrong_unit, Partition::Aws, &region,
-            PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"), Some(MEMORY_MIB))
-            .usd_micros_per_concurrency_hour,
+        resolve_published_rate(
+            &wrong_unit,
+            Partition::Aws,
+            &region,
+            PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
+            Some(MEMORY_MIB)
+        )
+        .usd_micros_per_concurrency_hour,
         None,
     );
     assert_eq!(
-        resolve_published_rate(&valid, Partition::Aws, &region,
-            PriceInstant::parse("2026-04-01T00:00:00Z").expect("valid instant"), Some(MEMORY_MIB))
-            .usd_micros_per_concurrency_hour,
+        resolve_published_rate(
+            &valid,
+            Partition::Aws,
+            &region,
+            PriceInstant::parse("2026-04-01T00:00:00Z").expect("valid instant"),
+            Some(MEMORY_MIB)
+        )
+        .usd_micros_per_concurrency_hour,
         None,
     );
     assert_eq!(
-        resolve_published_rate(&valid, Partition::Aws, &region,
-            PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"), Some(0))
-            .usd_micros_per_concurrency_hour,
+        resolve_published_rate(
+            &valid,
+            Partition::Aws,
+            &region,
+            PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
+            Some(0)
+        )
+        .usd_micros_per_concurrency_hour,
         None,
     );
     let other_region = Region::parse("us-west-2").expect("valid region");
     assert_eq!(
-        resolve_published_rate(&valid, Partition::Aws, &other_region,
-            PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"), Some(MEMORY_MIB))
-            .usd_micros_per_concurrency_hour,
+        resolve_published_rate(
+            &valid,
+            Partition::Aws,
+            &other_region,
+            PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant"),
+            Some(MEMORY_MIB)
+        )
+        .usd_micros_per_concurrency_hour,
         None,
     );
 }
@@ -979,7 +1266,9 @@ fn mismatched_memory_rate_is_not_assessed() {
     let rate = ResolvedRate::for_memory(
         Some(RATE),
         Some(256),
-        Some(region_binding(&Region::parse("us-east-1").expect("valid region"))),
+        Some(region_binding(
+            &Region::parse("us-east-1").expect("valid region"),
+        )),
         Some([7; 32]),
     );
     assert_eq!(
@@ -1016,7 +1305,8 @@ fn same_subject_check_distinct_evidence_reference_and_stable_id_are_rejected() {
 fn deployed_digest_must_match_binding_resource_and_valid_case_recovers() {
     let valid = idle_input("fn-digest-bound", 10, 744, 0);
     let mut wrong_deployment = valid.clone();
-    wrong_deployment.evidence.deployed_resource_digest = Some(deployed_digest("fn-other-deployment"));
+    wrong_deployment.evidence.deployed_resource_digest =
+        Some(deployed_digest("fn-other-deployment"));
     let view_finding = lambda_finding_with_reference(
         valid.check.finding_rule_id(),
         b"1",
@@ -1039,7 +1329,10 @@ fn deployed_digest_must_match_binding_resource_and_valid_case_recovers() {
 
     let recovered = assess_lambda(&view, &request(vec![valid.clone()], resolved()));
     assert_eq!(recovered.publication().len(), 1);
-    assert_eq!(recovered.priced_total_monthly_savings(), 10 * 744 * RATE);
+    assert_eq!(
+        recovered.priced_total_monthly_savings(),
+        10 * MONTHLY_HOURS * RATE
+    );
     let rejected_again = assess_lambda(&view, &request(vec![wrong_deployment], resolved()));
     assert_eq!(rejected_again.publication().len(), 0);
     assert_eq!(
@@ -1095,7 +1388,10 @@ fn distinct_current_stable_ids_reject_single_input_at_csv_boundary() {
     assert_ne!(first.stable_id(), second.stable_id());
 
     let findings = [&first, &second];
-    let duplicated_keys = [input.binding.resource.clone(), input.binding.resource.clone()];
+    let duplicated_keys = [
+        input.binding.resource.clone(),
+        input.binding.resource.clone(),
+    ];
     let unique_coverage = [input.binding.resource.clone()];
     let view = view_for_counted(&findings, &duplicated_keys, &unique_coverage, 1)
         .expect("view with competing current findings");
@@ -1112,10 +1408,10 @@ fn distinct_current_stable_ids_reject_single_input_at_csv_boundary() {
             .copied()
             .expect("current ambiguous finding"),
         outcome: SavingsOutcome::Priced {
-            monthly_savings_micros: 10 * 744 * RATE,
+            monthly_savings_micros: 10 * MONTHLY_HOURS * RATE,
         },
     };
-    let amount = "7440.00";
+    let amount = "7300.00";
     assert_eq!(
         savings_input(
             &view,
@@ -1126,6 +1422,89 @@ fn distinct_current_stable_ids_reject_single_input_at_csv_boundary() {
             BillingPeriod::Monthly,
         ),
         Err(SavingsInputError::InvalidAmount)
+    );
+}
+
+#[test]
+fn excess_missing_interval_after_valid_has_no_stale_consumer_result() {
+    let valid = excess_input("fn-excess-interval", 10, 5, Some(3));
+    let finding = lambda_finding_with_reference(
+        valid.check.finding_rule_id(),
+        b"1",
+        "fn-excess-interval",
+        valid.binding.evidence_reference,
+        valid.binding.period,
+    )
+    .expect("valid excess finding");
+    let keys = [valid.binding.resource.clone()];
+    let findings = [&finding];
+    let view = view_for(&findings, &keys).expect("valid excess view");
+
+    let accepted = assess_lambda(&view, &request(vec![valid.clone()], resolved()));
+    assert_eq!(accepted.publication().len(), 1);
+    assert_eq!(
+        accepted.priced_total_monthly_savings(),
+        7 * MONTHLY_HOURS * RATE
+    );
+    let accepted_recommendations = current_recommendations(&view, &accepted);
+    let accepted_recommendation = accepted_recommendations
+        .iter()
+        .find(|item| item.check == CheckId::ExcessProvisionedConcurrency)
+        .expect("accepted excess recommendation");
+    assert_eq!(
+        priced_amount_text(accepted_recommendation).as_deref(),
+        Some("5748.75")
+    );
+    let accepted_amount = priced_amount_text(accepted_recommendation).expect("accepted amount");
+    let projected = savings_input(
+        &view,
+        &accepted,
+        accepted_recommendation,
+        Some(&accepted_amount),
+        "USD",
+        BillingPeriod::Monthly,
+    )
+    .expect("valid excess projects")
+    .expect("priced excess remains visible to consumer");
+    assert_eq!(
+        projected.amount().map(SavingsAmount::as_str),
+        Some("5748.75")
+    );
+    assert_eq!(projected.billing_period(), BillingPeriod::Monthly);
+
+    let mut missing_interval = valid;
+    missing_interval.evidence.lookback_hours = None;
+    let rejected = assess_lambda(&view, &request(vec![missing_interval], resolved()));
+    assert_eq!(rejected.items().len(), 1);
+    assert_eq!(
+        rejected.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
+    );
+    assert!(rejected.publication().is_empty());
+    assert_eq!(rejected.priced_total_monthly_savings(), 0);
+    let rejected_recommendations = current_recommendations(&view, &rejected);
+    let rejected_recommendation = rejected_recommendations
+        .iter()
+        .find(|item| item.check == CheckId::ExcessProvisionedConcurrency)
+        .expect("explicit unpriced excess recommendation");
+    assert!(matches!(
+        rejected_recommendation.outcome,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingLookbackHours
+        }
+    ));
+    assert_eq!(priced_amount_text(rejected_recommendation), None);
+    assert!(
+        savings_input(
+            &view,
+            &rejected,
+            rejected_recommendation,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .expect("unpriced recommendation is not a consumer error")
+        .is_none()
     );
 }
 
@@ -1171,11 +1550,7 @@ fn safe_report_with_consent<'view, 'data>(
 /// Drive the full public path: pure assessment -> view findings ->
 /// `recommendations` -> `savings_input` -> `encode_savings_csv`. Returns the
 /// CSV, or the error string on the expected failure branch.
-fn project_priced(
-    check: CheckId,
-    subject: &str,
-    cost_consent: bool,
-) -> Result<String, String> {
+fn project_priced(check: CheckId, subject: &str, cost_consent: bool) -> Result<String, String> {
     let input = match check {
         CheckId::IdleProvisionedConcurrency => idle_input(subject, 10, 744, 0),
         CheckId::ExcessProvisionedConcurrency => excess_input(subject, 10, 744, Some(3)),
@@ -1217,10 +1592,7 @@ fn project_priced(
 /// The adverse branch: unresolved rate, so the recommendation is not-assessed
 /// with an explicit unpriced reason and no amount. Returns the projected CSV
 /// (empty) or the error string.
-fn project_unpriced(
-    check: CheckId,
-    subject: &str,
-) -> Result<String, String> {
+fn project_unpriced(check: CheckId, subject: &str) -> Result<String, String> {
     let input = idle_input(subject, 10, 744, 0);
     let resource_finding = lambda_finding_with_reference(
         check.finding_rule_id(),
@@ -1262,20 +1634,24 @@ fn project_unpriced(
 }
 
 #[test]
-fn priced_idle_projects_through_savings_csv() {
-    // Proven quantity: 10 concurrency levels over a 744-hour lookback at RATE
-    // micros per concurrency-hour = 7,440,000,000 micros = "7440.00".
+fn priced_idle_and_excess_project_monthly_savings_through_csv() {
+    // A 744-hour demand lookback establishes the signal; the independent
+    // 730-hour monthly estimate at RATE micros per concurrency-hour is
+    // 8,212,500,000 micros = "8212.50".
     let csv = project_priced(CheckId::IdleProvisionedConcurrency, "fn-idle", true)
         .expect("priced idle projects");
-    assert!(csv.contains("7440.00,USD,monthly,"));
+    assert!(csv.contains("8212.50,USD,monthly,"));
     let excess_csv = project_priced(CheckId::ExcessProvisionedConcurrency, "fn-excess", true)
         .expect("priced excess projects");
-    // (10 - 3) * 744 * 1,000,000 = 5,208,000,000 micros = "5208.00".
-    assert!(excess_csv.contains("5208.00,USD,monthly,"));
+    // (10 - 3) * 730 * 1,125,000 = 5,748,750,000 micros = "5748.75".
+    assert!(excess_csv.contains("5748.75,USD,monthly,"));
 }
 
 #[test]
 fn priced_without_cost_consent_withholds_amount() {
+    let excess_withheld = project_priced(CheckId::ExcessProvisionedConcurrency, "fn-excess", false)
+        .expect_err("cost-consent is required");
+    assert!(excess_withheld.contains("consent"));
     let withheld = project_priced(CheckId::IdleProvisionedConcurrency, "fn-idle", false)
         .expect("projection without consent");
     assert!(withheld.contains(",,USD,monthly,"));
@@ -1305,6 +1681,23 @@ fn ineligible_subjects_are_skipped() {
     let assessment = assess_lambda(&view, &request(vec![input], resolved()));
     assert!(current_recommendations(&view, &assessment).is_empty());
     assert_eq!(assessment.publication().len(), 0);
+
+    let excess_check = CheckId::ExcessProvisionedConcurrency;
+    let hot_subject = "fn-hot-consumer";
+    let hot_key = lambda_resource(hot_subject).expect("valid hot key");
+    let hot_finding = lambda_finding(excess_check, hot_subject, 52, 22).expect("hot finding");
+    let hot_keys = [hot_key];
+    let hot_findings = [&hot_finding];
+    let hot_view = view_for(&hot_findings, &hot_keys).expect("hot view");
+    let mut hot_input = excess_input(hot_subject, 10, 744, Some(10));
+    hot_input.binding = lambda_binding(excess_check, hot_subject, 52, 22);
+    let hot_assessment = assess_lambda(&hot_view, &request(vec![hot_input], resolved()));
+    assert_eq!(
+        hot_assessment.items()[0].classification,
+        Classification::NotEligible
+    );
+    assert!(current_recommendations(&hot_view, &hot_assessment).is_empty());
+    assert!(hot_assessment.publication().is_empty());
 }
 
 #[test]

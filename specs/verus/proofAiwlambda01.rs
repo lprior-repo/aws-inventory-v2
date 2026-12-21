@@ -19,17 +19,27 @@ exec fn policy() -> (result: LambdaPolicy)
 }
 
 exec fn price_source_digest() -> (result: [u8; 32])
-    ensures result == [5u8; 32],
+    ensures
+        result == [5u8;32],
 {
-    [5u8; 32]
+    [5u8;32]
 }
 
-spec fn quote_unit_code_spec() -> u8 { 1 }
-spec fn quote_currency_code_spec() -> u8 { 1 }
-spec fn quote_date_spec() -> u64 { 20260301 }
+spec fn quote_unit_code_spec() -> u8 {
+    1
+}
+
+spec fn quote_currency_code_spec() -> u8 {
+    1
+}
+
+spec fn quote_date_spec() -> u64 {
+    20260301
+}
 
 exec fn memory_digest() -> (result: [u8; 32])
-    ensures result == region_digest_spec(),
+    ensures
+        result == region_digest_spec(),
 {
     region_digest()
 }
@@ -72,13 +82,14 @@ spec fn memory_digest_spec() -> [u8; 32] {
 }
 
 spec fn region_digest_spec() -> [u8; 32] {
-    [4u8; 32]
+    [4u8;32]
 }
 
 exec fn region_digest() -> (result: [u8; 32])
-    ensures result == region_digest_spec(),
+    ensures
+        result == region_digest_spec(),
 {
-    [4u8; 32]
+    [4u8;32]
 }
 
 spec fn deployed_digest_spec() -> [u8; 32] {
@@ -126,9 +137,10 @@ exec fn deployed_digest() -> (result: [u8; 32])
 }
 
 exec fn other_region_digest() -> (result: [u8; 32])
-    ensures result != region_digest_spec(),
+    ensures
+        result != region_digest_spec(),
 {
-    [3u8; 32]
+    [3u8;32]
 }
 
 exec fn evidence(
@@ -143,9 +155,8 @@ exec fn evidence(
         result.resource_kind == kind && result.provisioned_concurrency == provisioned
             && result.lookback_hours == hours && result.observed_invocations == invocations
             && result.observed_peak_concurrency == peak && result.memory_mib == Some(128)
-            && result.region_digest == Some(region_digest_spec())
-            && result.deployed_resource_digest == Some(deployed_digest_spec()) && result.age_days
-            == age,
+            && result.region_digest == Some(region_digest_spec()) && result.deployed_resource_digest
+            == Some(deployed_digest_spec()) && result.age_days == age,
 {
     let region: [u8; 32] = region_digest();
     let deployed: [u8; 32] = deployed_digest();
@@ -164,19 +175,24 @@ exec fn evidence(
 
 exec fn rate() -> (result: ResolvedRate)
     ensures
-        result.usd_micros_per_concurrency_hour == Some(1i128)
-            && result.memory_mib == Some(128)
-            && result.region_digest == Some(region_digest_spec())
-            && result.source_digest == Some(price_source_digest()),
+        result.usd_micros_per_concurrency_hour == Some(1i128) && result.memory_mib == Some(128)
+            && result.region_digest == Some(region_digest_spec()) && result.source_digest == Some(
+            price_source_digest(),
+        ),
 {
-    ResolvedRate::for_published_quote(Some(1i128), Some(128), Some(region_digest()), Some(price_source_digest()))
+    ResolvedRate::for_published_quote(
+        Some(1i128),
+        Some(128),
+        Some(region_digest()),
+        Some(price_source_digest()),
+    )
 }
 
 /// Linked to the production `decision.rs` executable `classify` function.
 exec fn idle_priced_only() {
     let idle = evidence(ResourceKind::LambdaFunction, Some(2), Some(5), Some(0), None, 7);
     let result = classify(CheckId::IdleProvisionedConcurrency, idle, policy(), rate());
-    assert(result == Classification::Priced { monthly_savings: 10 }) by {
+    assert(result == Classification::Priced { monthly_savings: 1_460 }) by {
         reveal(decision::classify_spec);
         reveal(decision::classify_idle_spec);
         reveal(decision::priced_gate_spec);
@@ -185,17 +201,29 @@ exec fn idle_priced_only() {
         reveal(decision::threshold_classification_spec);
     }
     let caller_minted = ResolvedRate::for_memory(
-        Some(1i128), Some(128), Some(region_digest()), Some(price_source_digest()),
+        Some(1i128),
+        Some(128),
+        Some(region_digest()),
+        Some(price_source_digest()),
     );
     let forged_authority = ResolvedRate::for_published_quote(
-        Some(1i128), Some(128), Some(region_digest()), None,
+        Some(1i128),
+        Some(128),
+        Some(region_digest()),
+        None,
     );
     let forged_result = classify(
-        CheckId::IdleProvisionedConcurrency, idle, policy(), forged_authority,
+        CheckId::IdleProvisionedConcurrency,
+        idle,
+        policy(),
+        forged_authority,
     );
     assert(forged_result == Classification::NotAssessed(NotAssessedReason::InvalidRate));
     let forged_result = classify(
-        CheckId::IdleProvisionedConcurrency, idle, policy(), caller_minted,
+        CheckId::IdleProvisionedConcurrency,
+        idle,
+        policy(),
+        caller_minted,
     );
     assert(forged_result == Classification::NotAssessed(NotAssessedReason::InvalidRate));
     let mut idle_with_peak = idle;
@@ -211,13 +239,31 @@ exec fn idle_priced_only() {
 exec fn excess_priced_only() {
     let excess = evidence(ResourceKind::LambdaFunction, Some(4), Some(5), Some(3), Some(2), 7);
     let result = classify(CheckId::ExcessProvisionedConcurrency, excess, policy(), rate());
-    assert(result == Classification::Priced { monthly_savings: 10 }) by {
+    assert(result == Classification::Priced { monthly_savings: 1_460 }) by {
         reveal(decision::classify_spec);
         reveal(decision::classify_excess_spec);
         reveal(decision::checked_excess_product_spec);
         reveal(decision::checked_rate_delta_spec);
         reveal(decision::threshold_classification_spec);
     }
+    let mut missing_interval = excess;
+    missing_interval.lookback_hours = None;
+    let missing_result = classify(
+        CheckId::ExcessProvisionedConcurrency,
+        missing_interval,
+        policy(),
+        rate(),
+    );
+    assert(missing_result == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours));
+    let recovery = classify(CheckId::ExcessProvisionedConcurrency, excess, policy(), rate());
+    assert(recovery == Classification::Priced { monthly_savings: 1_460 }) by {
+        reveal(decision::classify_spec);
+        reveal(decision::classify_excess_spec);
+        reveal(decision::checked_excess_product_spec);
+        reveal(decision::checked_rate_delta_spec);
+        reveal(decision::threshold_classification_spec);
+    }
+    assert(missing_result != recovery);
     let other = classify(CheckId::IdleProvisionedConcurrency, excess, policy(), rate());
     assert(other == Classification::NotEligible) by {
         reveal(decision::classify_spec);
@@ -289,7 +335,12 @@ exec fn missing_and_active_are_not_success() {
     );
     assert(missing_rate_result == Classification::NotAssessed(NotAssessedReason::InvalidRate));
     let mismatched_digest = other_region_digest();
-    let mismatched_rate = ResolvedRate::for_published_quote(Some(1i128), Some(128), Some(mismatched_digest), Some(price_source_digest()));
+    let mismatched_rate = ResolvedRate::for_published_quote(
+        Some(1i128),
+        Some(128),
+        Some(mismatched_digest),
+        Some(price_source_digest()),
+    );
     let mismatched_result = classify(
         CheckId::IdleProvisionedConcurrency,
         complete,
@@ -300,10 +351,10 @@ exec fn missing_and_active_are_not_success() {
 }
 
 exec fn threshold_and_retention_boundaries() {
-    let at_threshold = threshold_classification(10, 10);
-    assert(at_threshold == Classification::Priced { monthly_savings: 10 });
-    let below_threshold = threshold_classification(9, 10);
-    assert(below_threshold == Classification::BelowThreshold { delta: 9 });
+    let at_threshold = threshold_classification(1_460, 1_460);
+    assert(at_threshold == Classification::Priced { monthly_savings: 1_460 });
+    let below_threshold = threshold_classification(1_459, 1_460);
+    assert(below_threshold == Classification::BelowThreshold { delta: 1_459 });
     let retained = evidence(ResourceKind::LambdaFunction, Some(2), Some(5), Some(0), None, 6);
     let retained_result = classify(CheckId::IdleProvisionedConcurrency, retained, policy(), rate());
     assert(retained_result == Classification::NotEligible) by {

@@ -9,7 +9,7 @@ IDs == {"wlambda01.idle_provisioned_concurrency", "wlambda01.excess_provisioned_
 LambdaKind == "AWS::Lambda::Function"
 Missing == -1
 MissingDeployment == "missing-deployment"
-Threshold == 10
+Threshold == 2 * MonthlyHours
 PriceAuthority == "aws-offer-index"
 PriceUnit == "GB-Second"
 PriceCurrency == "USD"
@@ -17,6 +17,8 @@ PriceRegion == "us-east-1"
 PriceDate == 20260301
 PriceSku == "LAMBDA-TEST"
 PriceOffer == "LAMBDA-ONDEMAND"
+PriceGroup == "AWS-Lambda-Provisioned-Concurrency-GB-Second"
+MonthlyHours == 730
 Subject == "arn:aws:lambda:us-east-1:123456789012:function:fixture"
 OtherSubject == "arn:aws:lambda:us-east-1:123456789012:function:other"
 Base(id, provisioned, hours, invocations, peak, memory, age, rate) ==
@@ -28,12 +30,16 @@ Base(id, provisioned, hours, invocations, peak, memory, age, rate) ==
      evidenceRef |-> 1, rateMemory |-> memory, rateSource |-> PriceAuthority,
      rateUnit |-> PriceUnit, rateCurrency |-> PriceCurrency,
      rateRegion |-> PriceRegion, rateDate |-> PriceDate,
-     rateSku |-> PriceSku, rateOffer |-> PriceOffer]
+     rateSku |-> PriceSku, rateOffer |-> PriceOffer, rateGroup |-> PriceGroup]
 Idle == Base("wlambda01.idle_provisioned_concurrency", 2, 5, 0, Missing, 1, 7, 1)
 Excess == Base("wlambda01.excess_provisioned_concurrency", 4, 5, 12, 2, 1, 7, 1)
 WrongSubject == [Idle EXCEPT !.deployed = OtherSubject]
 WrongSkuRate == [Idle EXCEPT !.rateSku = "OTHER-SKU"]
 WrongOfferRate == [Idle EXCEPT !.rateOffer = "OTHER-OFFER"]
+WrongGroupRate == [Idle EXCEPT !.rateGroup = "AWS-Lambda-Execution-GB-Second"]
+WrongProductFamily == [Idle EXCEPT !.kind = "AWS::EC2::Instance"]
+MissingDeploymentScope == [Idle EXCEPT !.deployed = MissingDeployment]
+MissingExcessDeploymentScope == [Excess EXCEPT !.deployed = MissingDeployment]
 NoPriceAuthority == [Idle EXCEPT !.rateSource = Missing]
 Below == [Idle EXCEPT !.provisioned = 1]
 ZeroInvocations == [Excess EXCEPT !.invocations = 0]
@@ -46,25 +52,33 @@ ExpiredPrice == [Idle EXCEPT !.rateDate = 20260401]
 CallerMintedRate == [Idle EXCEPT !.rateSource = "caller-digest"]
 ConflictingIdle == [Idle EXCEPT !.provisioned = 3, !.evidenceRef = 2]
 ExactDuplicate == Idle
-MissingHours == [Excess EXCEPT !.hours = Missing]
+MissingHours == [Idle EXCEPT !.hours = Missing]
+MissingExcessHours == [Excess EXCEPT !.hours = Missing]
 Busy == [Idle EXCEPT !.invocations = 1]
 Hot == [Excess EXCEPT !.peak = 4]
 WrongKind == [Idle EXCEPT !.kind = "other"]
 NoRate == [Idle EXCEPT !.rate = Missing]
 NonpositiveRate == [Idle EXCEPT !.rate = 0]
 AtThreshold == [Idle EXCEPT !.provisioned = 2, !.hours = 5]
-Inputs == {Idle, Excess, MissingHours, Busy, Hot, WrongKind, NoRate, Below, AtThreshold,
+AboveThreshold == [Idle EXCEPT !.provisioned = 3, !.hours = 5]
+Retained == [Idle EXCEPT !.age = 6]
+Inputs == {Idle, Excess, MissingHours, MissingExcessHours, Busy, Hot, WrongKind, NoRate, Below, AtThreshold,
            ZeroInvocations, ZeroInvocationsMissingPeak, WrongMemoryRate, ConflictingIdle,
            WrongSubject, WrongUnitRate, WrongCurrencyRate, WrongRegionRate, ExpiredPrice,
-           CallerMintedRate, WrongSkuRate, WrongOfferRate, NoPriceAuthority, NonpositiveRate}
+           CallerMintedRate, WrongSkuRate, WrongOfferRate, WrongGroupRate, WrongProductFamily,
+           MissingDeploymentScope, MissingExcessDeploymentScope, NoPriceAuthority, NonpositiveRate,
+           Retained}
 Calls == CASE Scenario = "happy" -> <<Idle, Excess, Idle, Excess>>
-          [] Scenario = "adverse" -> <<Idle, WrongSubject, Idle, NoRate, WrongUnitRate, WrongCurrencyRate, WrongRegionRate, ExpiredPrice, CallerMintedRate, WrongSkuRate, WrongOfferRate, NoPriceAuthority, MissingHours, ZeroInvocationsMissingPeak, Busy, Idle>>
-          [] Scenario = "boundary" -> <<AtThreshold, Below>>
+          [] Scenario = "adverse" -> <<Idle, WrongSubject, Idle, MissingHours, Excess, MissingExcessHours,
+              MissingDeploymentScope, MissingExcessDeploymentScope, WrongProductFamily, NoRate, WrongUnitRate, WrongCurrencyRate,
+              WrongRegionRate, ExpiredPrice, CallerMintedRate, WrongSkuRate, WrongOfferRate,
+              WrongGroupRate, NoPriceAuthority, ZeroInvocationsMissingPeak, Busy, Idle>>
+          [] Scenario = "boundary" -> <<Below, AtThreshold, AboveThreshold>>
 CallLimit == Len(Calls)
 PriceAuthorityBound(x) == x.rateSource = PriceAuthority
     /\ x.rateUnit = PriceUnit /\ x.rateCurrency = PriceCurrency
     /\ x.rateRegion = PriceRegion /\ x.rateDate <= PriceDate
-    /\ x.rateSku = PriceSku /\ x.rateOffer = PriceOffer
+    /\ x.rateSku = PriceSku /\ x.rateOffer = PriceOffer /\ x.rateGroup = PriceGroup
     /\ x.rateMemory = x.memory
 Eligible(x) == x.kind = LambdaKind /\ x.id \in IDs
 Required(x) == x.provisioned >= 0 /\ x.hours >= 0 /\ x.invocations >= 0
@@ -74,8 +88,8 @@ Required(x) == x.provisioned >= 0 /\ x.hours >= 0 /\ x.invocations >= 0
              /\ IF x.id = "wlambda01.idle_provisioned_concurrency"
                 THEN x.invocations >= 0 ELSE x.peak >= 0
 Delta(x) == IF x.id = "wlambda01.idle_provisioned_concurrency"
-            THEN x.provisioned * x.hours * x.rate
-            ELSE (x.provisioned - x.peak) * x.hours * x.rate
+            THEN x.provisioned * MonthlyHours * x.rate
+            ELSE (x.provisioned - x.peak) * MonthlyHours * x.rate
 Classify(x) == IF ~Eligible(x) THEN "not-eligible"
                ELSE IF ~Required(x) THEN "not-assessed"
                ELSE IF x.id = "wlambda01.idle_provisioned_concurrency" /\ x.invocations # 0
@@ -89,9 +103,10 @@ Classify(x) == IF ~Eligible(x) THEN "not-eligible"
                ELSE "below-threshold"
 Savings(x) == IF Classify(x) = "priced" THEN Delta(x) ELSE 0
 DeploymentDiagnostic(x) ==
-    [field |-> "deployed_resource_digest",
+    [field |-> IF x.hours = Missing THEN "lookback_hours" ELSE "deployed_resource_digest",
      reason |-> IF x.deployed = MissingDeployment THEN "MissingDeployedIdentity"
-                ELSE IF x.deployed # x.subject THEN "InvalidBinding" ELSE "None",
+                ELSE IF x.deployed # x.subject THEN "InvalidBinding"
+                ELSE IF x.hours = Missing THEN "MissingLookbackHours" ELSE "None",
      bindingSubject |-> x.subject, deployedSubject |-> x.deployed]
 Result(x) == [input |-> x, classification |-> Classify(x), savings |-> Savings(x),
               diagnostic |-> DeploymentDiagnostic(x)]
@@ -118,7 +133,9 @@ CheckIsolation == /\ Classify(Idle) = "priced" /\ Classify(Excess) = "priced"
                   /\ Idle.id # Excess.id /\ Classify(Busy) = "not-eligible"
                   /\ Classify(Hot) = "not-eligible" /\ Classify(WrongKind) = "not-eligible"
 MissingIsUnknown == /\ Classify(MissingHours) = "not-assessed"
-                   /\ Savings(MissingHours) = 0 /\ Classify(NoRate) = "not-assessed"
+                   /\ Savings(MissingHours) = 0
+                   /\ Classify(MissingExcessHours) = "not-assessed"
+                   /\ Savings(MissingExcessHours) = 0 /\ Classify(NoRate) = "not-assessed"
                    /\ Classify(WrongMemoryRate) = "not-assessed"
                    /\ Savings(WrongMemoryRate) = 0
                    /\ Classify(ZeroInvocationsMissingPeak) = "not-assessed"
@@ -149,11 +166,27 @@ ExactDuplicateRetainedOnce ==
     /\ BatchClassify(Idle, <<Idle, Idle>>) = "priced"
     /\ SumSavings(<<Idle, Idle>>, 2) = Delta(Idle)
 ThresholdBoundary == /\ Classify(AtThreshold) = "priced" /\ Delta(AtThreshold) = Threshold
-                    /\ Classify(Below) = "below-threshold"
+                    /\ Classify(Below) = "below-threshold" /\ Delta(Below) = MonthlyHours
+                    /\ Classify(AboveThreshold) = "priced"
+                    /\ Delta(AboveThreshold) = 3 * MonthlyHours
+                    /\ Classify(Excess) = "priced" /\ Delta(Excess) = MonthlyHours * 2
+                    /\ Classify(Hot) = "not-eligible" /\ Savings(Hot) = 0
+                    /\ Classify(Retained) = "not-eligible" /\ Savings(Retained) = 0
 BoundaryEvidence == /\ Idle.source = "lambda:GetFunctionConfiguration+CloudWatch"
                     /\ Idle.hours = 5 /\ Excess.peak < Excess.provisioned
+RetentionGate == /\ Classify(Retained) = "not-eligible"
+                /\ Savings(Retained) = 0
 IdentityBound == /\ Idle.subject = Excess.subject /\ Idle.id # Excess.id
                   /\ Idle.deployed = Idle.subject /\ Idle.memory = 1
+MissingDeploymentAndFamilyRejected ==
+    /\ Classify(MissingDeploymentScope) = "not-assessed"
+    /\ Savings(MissingDeploymentScope) = 0
+    /\ Result(MissingDeploymentScope).diagnostic.reason = "MissingDeployedIdentity"
+    /\ Classify(MissingExcessDeploymentScope) = "not-assessed"
+    /\ Savings(MissingExcessDeploymentScope) = 0
+    /\ Result(MissingExcessDeploymentScope).diagnostic.reason = "MissingDeployedIdentity"
+    /\ Classify(WrongProductFamily) = "not-eligible"
+    /\ Savings(WrongProductFamily) = 0
 DeploymentIdentityRejected ==
     /\ WrongSubject.subject = Subject /\ WrongSubject.deployed = OtherSubject
     /\ WrongSubject.subject # WrongSubject.deployed
@@ -172,6 +205,7 @@ EvidenceConflictSafe == ConflictingEvidenceRejected
 RateBoundToMemory == Classify(WrongMemoryRate) = "not-assessed" /\ Savings(WrongMemoryRate) = 0
                     /\ RateAuthorityBound
 RateAuthorityBound == /\ Classify(WrongUnitRate) = "not-assessed"
+                      /\ Classify(WrongGroupRate) = "not-assessed"
                       /\ Classify(WrongCurrencyRate) = "not-assessed"
                       /\ Classify(WrongRegionRate) = "not-assessed"
                       /\ Classify(ExpiredPrice) = "not-assessed"
@@ -182,7 +216,8 @@ RateAuthorityBound == /\ Classify(WrongUnitRate) = "not-assessed"
                       /\ Classify(NonpositiveRate) = "below-threshold"
                       /\ PriceAuthorityBound(Idle)
                       /\ ~PriceAuthorityBound(NoPriceAuthority)
-                      /\ Savings(WrongUnitRate) = 0 /\ Savings(WrongCurrencyRate) = 0
+                      /\ Savings(WrongUnitRate) = 0 /\ Savings(WrongGroupRate) = 0
+                      /\ Savings(WrongCurrencyRate) = 0
                       /\ Savings(WrongRegionRate) = 0 /\ Savings(ExpiredPrice) = 0
                       /\ Savings(CallerMintedRate) = 0
                       /\ Savings(WrongSkuRate) = 0 /\ Savings(WrongOfferRate) = 0
@@ -199,36 +234,56 @@ HappyWitness == Scenario = "happy" /\ phase = "done" /\ Len(history) = 4
                 /\ history[1] = Result(Idle) /\ history[2] = Result(Excess)
                 /\ history[3] = Result(Idle) /\ history[4] = Result(Excess)
                 /\ current = history[4] /\ consumer = current
-                /\ publication = <<Excess.id, 10>>
-AdverseWitness == Scenario = "adverse" /\ phase = "done" /\ Len(history) = 16
+                /\ publication = <<Excess.id, 1460>>
+AdverseWitness == Scenario = "adverse" /\ phase = "done" /\ Len(history) = 22
                   /\ history[1] = Result(Idle) /\ history[1].classification = "priced"
                   /\ history[2] = Result(WrongSubject)
                   /\ history[2].classification = "not-assessed" /\ history[2].savings = 0
                   /\ history[2].diagnostic.reason = "InvalidBinding"
                   /\ history[2].diagnostic.field = "deployed_resource_digest"
                   /\ history[3] = Result(Idle) /\ history[3].classification = "priced"
-                  /\ history[4] = Result(NoRate)
+                  /\ history[4] = Result(MissingHours)
                   /\ history[4].classification = "not-assessed" /\ history[4].savings = 0
-                  /\ history[5] = Result(WrongUnitRate) /\ history[5].classification = "not-assessed"
-                  /\ history[6] = Result(WrongCurrencyRate) /\ history[6].classification = "not-assessed"
-                  /\ history[7] = Result(WrongRegionRate) /\ history[7].classification = "not-assessed"
-                  /\ history[8] = Result(ExpiredPrice) /\ history[8].classification = "not-assessed"
-                  /\ history[9] = Result(CallerMintedRate) /\ history[9].classification = "not-assessed"
-                  /\ history[10] = Result(WrongSkuRate) /\ history[10].classification = "not-assessed"
-                  /\ history[11] = Result(WrongOfferRate) /\ history[11].classification = "not-assessed"
-                  /\ history[12] = Result(NoPriceAuthority)
-                  /\ history[12].classification = "not-assessed" /\ history[12].savings = 0
-                  /\ history[13] = Result(MissingHours)
-                  /\ history[13].classification = "not-assessed" /\ history[13].savings = 0
-                  /\ history[14] = Result(ZeroInvocationsMissingPeak)
-                  /\ history[14].classification = "not-assessed" /\ history[14].savings = 0
-                  /\ history[15].classification = "not-eligible"
-                  /\ history[16] = Result(Idle) /\ publication = <<Idle.id, 10>>
-                  /\ current = history[16] /\ consumer = current
-BoundaryWitness == Scenario = "boundary" /\ phase = "done" /\ Len(history) = 2
-                   /\ history[1] = Result(AtThreshold) /\ history[1].savings = Threshold
-                   /\ history[2] = Result(Below) /\ history[2].classification = "below-threshold"
-                   /\ history[2].savings = 0 /\ publication = <<>>
+                  /\ history[4].input.id = "wlambda01.idle_provisioned_concurrency"
+                  /\ history[5] = Result(Excess) /\ history[5].classification = "priced"
+                  /\ history[6] = Result(MissingExcessHours)
+                  /\ history[6].classification = "not-assessed" /\ history[6].savings = 0
+                  /\ history[6].input.id = "wlambda01.excess_provisioned_concurrency"
+                  /\ history[6].input.hours = Missing
+                  /\ history[6].diagnostic.field = "lookback_hours"
+                  /\ history[6].diagnostic.reason = "MissingLookbackHours"
+                  /\ history[6].savings = 0
+                  /\ history[7] = Result(MissingDeploymentScope)
+                  /\ history[7].classification = "not-assessed" /\ history[7].savings = 0
+                  /\ history[7].diagnostic.reason = "MissingDeployedIdentity"
+                  /\ history[8] = Result(MissingExcessDeploymentScope)
+                  /\ history[8].classification = "not-assessed" /\ history[8].savings = 0
+                  /\ history[8].diagnostic.reason = "MissingDeployedIdentity"
+                  /\ history[9] = Result(WrongProductFamily)
+                  /\ history[9].classification = "not-eligible"
+                  /\ history[10] = Result(NoRate) /\ history[10].classification = "not-assessed"
+                  /\ history[11] = Result(WrongUnitRate) /\ history[11].classification = "not-assessed"
+                  /\ history[12] = Result(WrongCurrencyRate) /\ history[12].classification = "not-assessed"
+                  /\ history[13] = Result(WrongRegionRate) /\ history[13].classification = "not-assessed"
+                  /\ history[14] = Result(ExpiredPrice) /\ history[14].classification = "not-assessed"
+                  /\ history[15] = Result(CallerMintedRate) /\ history[15].classification = "not-assessed"
+                  /\ history[16] = Result(WrongSkuRate) /\ history[16].classification = "not-assessed"
+                  /\ history[17] = Result(WrongOfferRate) /\ history[17].classification = "not-assessed"
+                  /\ history[18] = Result(WrongGroupRate) /\ history[18].classification = "not-assessed"
+                  /\ history[19] = Result(NoPriceAuthority)
+                  /\ history[19].classification = "not-assessed" /\ history[19].savings = 0
+                  /\ history[20] = Result(ZeroInvocationsMissingPeak)
+                  /\ history[20].classification = "not-assessed" /\ history[20].savings = 0
+                  /\ history[21] = Result(Busy) /\ history[21].classification = "not-eligible"
+                  /\ history[22] = Result(Idle) /\ publication = <<Idle.id, 1460>>
+                  /\ current = history[22] /\ consumer = current
+BoundaryWitness == Scenario = "boundary" /\ phase = "done" /\ Len(history) = 3
+                   /\ history[1] = Result(Below) /\ history[1].classification = "below-threshold"
+                   /\ history[1].savings = 0
+                   /\ history[2] = Result(AtThreshold) /\ history[2].savings = Threshold
+                   /\ history[3] = Result(AboveThreshold) /\ history[3].savings = 3 * MonthlyHours
+                   /\ publication = <<AboveThreshold.id, 3 * MonthlyHours>>
+                   /\ current = history[3] /\ consumer = current
 NotReachedHappy == ~HappyWitness
 NotReachedAdverse == ~AdverseWitness
 NotReachedBoundary == ~BoundaryWitness

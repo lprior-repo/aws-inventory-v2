@@ -2,10 +2,10 @@
 //! concurrency and excess provisioned concurrency.
 //!
 //! Pure, deterministic, table-driven; no I/O. Pricing is joined only on proven
-//! quantities: an authority-resolved published Lambda GB-second quote,
-//! configured function memory, and the proven monthly billable quantity
-//! (provisioned concurrency-hours within the observed
-//! lookback). Missing required evidence yields
+//! quantities: an authority-resolved published Lambda provisioned-concurrency
+//! GB-second quote, configured function memory, and a fixed 730-hour monthly
+//! estimate. The observation lookback is required to establish demand evidence,
+//! but is not itself a billing period. Missing required evidence yields
 //! [`Classification::NotAssessed`], never a zero or a savings claim. A hygiene
 //! flag alone (provisioned level configured) never produces a billing claim
 //! without a proven quantity and a resolved rate; an unresolved rate yields an
@@ -29,8 +29,8 @@
 mod decision;
 
 pub use decision::{
-    CheckId, Classification, LambdaEvidence, LambdaPolicy, NotAssessedReason, ResourceKind,
-    ResolvedRate, classify, threshold_classification,
+    CheckId, Classification, LambdaEvidence, LambdaPolicy, NotAssessedReason, ResolvedRate,
+    ResourceKind, classify, threshold_classification,
 };
 
 /// Bind a region to assessment evidence using the same stable representation
@@ -40,10 +40,11 @@ pub fn region_binding(region: &Region) -> [u8; 32] {
     *blake3::hash(region.as_str().as_bytes()).as_bytes()
 }
 
-/// Resolve AWS Lambda's published GB-second rate from the parsed regional
-/// offer index. Missing, ambiguous, stale-scope, wrong-unit, or otherwise
-/// invalid offers remain explicitly unpriced; callers cannot provide a USD
-/// number or source digest themselves.
+/// Resolve AWS Lambda's published provisioned-concurrency GB-second rate
+/// from the parsed regional offer index. A generic Lambda execution GB-second
+/// quote is not a provisioned-concurrency price. Missing, ambiguous,
+/// stale-scope, wrong-unit, or otherwise invalid offers remain explicitly
+/// unpriced; callers cannot provide a USD number or source digest themselves.
 #[cfg(not(inventory_verus))]
 pub fn resolve_published_rate(
     index: &PriceIndex,
@@ -66,7 +67,11 @@ pub fn resolve_published_rate(
     }
     let mut selected = None;
     for offer in index.products() {
-        if offer.product_family() != Some("AWSLambda") {
+        if offer.product_family() != Some("AWSLambda")
+            || !offer.dimensions().iter().any(|(key, value)| {
+                key == "group" && value == "AWS-Lambda-Provisioned-Concurrency-GB-Second"
+            })
+        {
             continue;
         }
         for (position, rate) in offer.rates().iter().enumerate() {
@@ -246,8 +251,8 @@ pub fn classify_batch(
         };
         let deployed_identity_matches = result.evidence.deployed_resource_digest
             == Some(*result.binding.resource.digest().as_bytes());
-        let region_matches = result.evidence.region_digest
-            == Some(region_binding(&result.binding.resource.region));
+        let region_matches =
+            result.evidence.region_digest == Some(region_binding(&result.binding.resource.region));
         let binding_valid = deployed_identity_matches
             && region_matches
             && finding_for_result(view, &result).is_some();
@@ -263,8 +268,7 @@ pub fn classify_batch(
             .iter_mut()
             .zip(binding_validity.iter_mut())
             .find(|(existing, _)| {
-                existing.check == input.check
-                    && existing.binding.resource == input.binding.resource
+                existing.check == input.check && existing.binding.resource == input.binding.resource
             })
         {
             if matches!(
@@ -279,9 +283,8 @@ pub fn classify_batch(
                 || existing.binding.period != input.binding.period
                 || existing.evidence != input.evidence
             {
-                existing.classification = Classification::NotAssessed(
-                    NotAssessedReason::ConflictingEvidence,
-                );
+                existing.classification =
+                    Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
                 *existing_valid = false;
             } else if binding_valid && !*existing_valid {
                 *existing = result;
@@ -321,10 +324,7 @@ pub fn classify_batch(
 /// Consuming boundary: validates every input against the current view before
 /// evaluating publication and publishes only authentic priced items.
 #[cfg(not(inventory_verus))]
-pub fn assess_lambda(
-    view: &AssessmentView<'_>,
-    request: &LambdaRequest,
-) -> LambdaAssessment {
+pub fn assess_lambda(view: &AssessmentView<'_>, request: &LambdaRequest) -> LambdaAssessment {
     let items = classify_batch(view, &request.inputs, request.policy, request.rate);
     let mut priced_total_monthly_savings: i128 = 0;
     let mut publication: Vec<LambdaResult> = Vec::new();
