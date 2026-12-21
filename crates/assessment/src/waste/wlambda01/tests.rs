@@ -1116,6 +1116,18 @@ fn exact_duplicate_input_with_same_stable_id_is_counted_once() {
 }
 
 #[test]
+fn exact_excess_duplicate_input_is_counted_once() {
+    let excess = excess_input("fn-exact-excess-duplicate", 10, 744, Some(3));
+    let assessment = assess_authoritative(&request(vec![excess.clone(), excess], resolved()));
+    assert_eq!(assessment.items().len(), 1);
+    assert_eq!(assessment.publication().len(), 1);
+    assert_eq!(
+        assessment.priced_total_monthly_savings(),
+        7 * MONTHLY_HOURS * RATE
+    );
+}
+
+#[test]
 fn contradictory_evidence_for_one_subject_and_id_is_not_priced() {
     // Distinct current evidence references for the same subject/check are a
     // conflict, not two possible price claims or a first-row-wins decision.
