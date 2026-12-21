@@ -334,6 +334,7 @@ mod tests {
     fn given_an_api_only_kind_when_folded_then_service_is_the_aws_service() {
         let counts = vec![("AWS::ApiOnly::Bedrock::Agent".to_string(), 1)];
         let model = fold_ontology(std::iter::empty(), &counts, MAX_EDGES_SCANNED);
-        assert_eq!(model.kinds[0].service, "Bedrock");
+        let service = model.kinds.first().map(|kind| kind.service.as_str());
+        assert_eq!(service, Some("Bedrock"));
     }
 }

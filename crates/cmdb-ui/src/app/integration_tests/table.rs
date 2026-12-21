@@ -529,6 +529,8 @@ fn given_a_changed_window_when_a_page_lands_with_a_hidden_first_row_then_a_shown
             changed_row("fresh", Some(HOUR_MS)),
         ],
     )?;
-    assert_eq!(selected_key(&app, &mut cx).as_deref(), Some("key-fresh"));
-    Ok(())
+    match selected_key(&app, &mut cx).as_deref() {
+        Some("key-fresh") => Ok(()),
+        other => Err(format!("the selection sits on {other:?}, not the shown row").into()),
+    }
 }
