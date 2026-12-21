@@ -7,6 +7,7 @@ use crate::prices::quote::{
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
 
 const RETAIN_THRESHOLD: i128 = 100;
 const STALE_THRESHOLD: i128 = 100;
@@ -1732,6 +1733,112 @@ fn savings_projection_preserves_locked_remediation_boundary() {
             remediation: Some(Remediation::SetRetention),
         }
     );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xC10D_0101),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_policy_projection_matches_independent_cloudwatch_signal_oracle(
+        gib in 0_i128..=120,
+        observation in 0_i128..=140,
+    ) {
+        let index = quote_index();
+        let region = Region::parse("us-east-1").expect("fixture region");
+        let quantity = UsageQuantity::new(
+            Unit::GBMonth,
+            DecimalScaled::from_scaled(CLOUDWATCH_MONEY_SCALE),
+        )
+        .expect("one GiB-month");
+        for mode in 0_u8..4 {
+        let (evidence, expected_infinite, expected_stale) = match mode {
+            0 => {
+                let evidence = group_unlocked(None, Some(5), gib);
+                let cost = gib * 20_000_000_000;
+                let expected = if cost >= 1_000_000_000_000 {
+                    SavingsOutcome::Priced {
+                        monthly_savings: cost,
+                        remediation: Some(Remediation::SetRetention),
+                    }
+                } else {
+                    SavingsOutcome::Unpriced(Classification::BelowThreshold { monthly_cost: cost })
+                };
+                (evidence, expected, SavingsOutcome::Unpriced(Classification::NotEligible))
+            }
+            1 => {
+                let days_ago = LOOKBACK + 1 + observation % 50;
+                let evidence = group_unlocked(Some(365), Some(days_ago), gib);
+                let cost = gib * 20_000_000_000;
+                let expected = if cost >= 1_000_000_000_000 {
+                    SavingsOutcome::Priced {
+                        monthly_savings: cost,
+                        remediation: Some(Remediation::DeleteStaleGroup),
+                    }
+                } else {
+                    SavingsOutcome::Unpriced(Classification::BelowThreshold { monthly_cost: cost })
+                };
+                (evidence, SavingsOutcome::Unpriced(Classification::NotEligible), expected)
+            }
+            2 => {
+                let days_ago = observation % (LOOKBACK + 1);
+                let evidence = group_unlocked(Some(365), Some(days_ago), gib);
+                (
+                    evidence,
+                    SavingsOutcome::Unpriced(Classification::NotEligible),
+                    SavingsOutcome::Unpriced(Classification::NotEligible),
+                )
+            }
+            _ => {
+                let evidence = group_unlocked(Some(365), None, gib);
+                (
+                    evidence,
+                    SavingsOutcome::Unpriced(Classification::NotEligible),
+                    SavingsOutcome::Unpriced(Classification::NotAssessed(
+                        NotAssessedReason::MissingObservation,
+                    )),
+                )
+            }
+        };
+        let rows = [RegionalLogGroupEvidence {
+            subject: "property-log-group",
+            region: &region,
+            evidence,
+        }];
+        let projected = assess_and_project_log_groups(
+            &rows,
+            policy(),
+            &index,
+            quote_query(
+                &region,
+                Currency::USD,
+                PriceInstant::parse("2026-03-01").expect("fixture instant"),
+            ),
+            quantity,
+            &region,
+            FIXTURE_PERIOD,
+            FIXTURE_PERIOD,
+        )
+        .expect("indexed fixture quote projects bounded evidence");
+
+        prop_assert_eq!(projected.len(), 2);
+        prop_assert_eq!(projected[0].subject(), "property-log-group");
+        prop_assert_eq!(projected[0].check(), CheckId::InfiniteLogRetention);
+        prop_assert_eq!(projected[0].evidence(), evidence);
+        prop_assert_eq!(projected[0].evidence_period(), FIXTURE_PERIOD);
+        prop_assert_eq!(projected[0].authority().subject(), projected[0].subject());
+        prop_assert_eq!(projected[0].outcome(), expected_infinite);
+        prop_assert_eq!(projected[1].subject(), "property-log-group");
+        prop_assert_eq!(projected[1].check(), CheckId::StaleBilledStorage);
+        prop_assert_eq!(projected[1].evidence(), evidence);
+        prop_assert_eq!(projected[1].evidence_period(), FIXTURE_PERIOD);
+        prop_assert_eq!(projected[1].authority().subject(), projected[1].subject());
+        prop_assert_eq!(projected[1].outcome(), expected_stale);
+        }
+    }
 }
 
 #[test]
