@@ -143,7 +143,16 @@ pub fn resource_identity_digest(identity: &crate::snapshot::s03::ResourceIdentit
         identity.kind(),
         identity.id(),
     ] {
-        hasher.update(&(part.len() as u64).to_be_bytes());
+        let mut encoded_length = [0_u8; 8];
+        let source_length = part.len().to_be_bytes();
+        for (target, source) in encoded_length
+            .iter_mut()
+            .rev()
+            .zip(source_length.iter().rev())
+        {
+            *target = *source;
+        }
+        hasher.update(&encoded_length);
         hasher.update(part.as_bytes());
     }
     *hasher.finalize().as_bytes()

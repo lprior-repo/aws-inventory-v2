@@ -266,10 +266,9 @@ mod tests {
 
     #[test]
     fn header_is_always_emitted() {
-        let csv = encode_savings_csv_for_findings(&[]).expect("empty batch projects");
         assert_eq!(
-            csv,
-            "subject_id,check_id,priced,amount_cents,unpriced_reason\n"
+            encode_savings_csv_for_findings(&[]),
+            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n".to_owned())
         );
     }
 
@@ -284,11 +283,11 @@ mod tests {
             CheckId::OversizedMemory,
             super::super::classify(CheckId::OversizedMemory, inst, cfg()),
         );
-        let csv = encode_savings_csv_for_findings(&[finding]).expect("projects");
         assert_eq!(
-            csv,
-            "subject_id,check_id,priced,amount_cents,unpriced_reason\n\
-             7,wec202.oversized_memory,false,,missing-observation\n"
+            encode_savings_csv_for_findings(&[finding]),
+            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n\
+                 7,wec202.oversized_memory,false,,missing-observation\n"
+                .to_owned())
         );
     }
 
@@ -303,20 +302,20 @@ mod tests {
             CheckId::OversizedMemory,
             super::super::classify(CheckId::OversizedMemory, inst, cfg()),
         );
-        let csv = encode_savings_csv_for_findings(&[finding]).expect("projects");
         assert_eq!(
-            csv,
-            "subject_id,check_id,priced,amount_cents,unpriced_reason\n\
-             9,wec202.oversized_memory,false,,excluded-protection\n"
+            encode_savings_csv_for_findings(&[finding]),
+            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n\
+                 9,wec202.oversized_memory,false,,excluded-protection\n"
+                .to_owned())
         );
     }
 
     #[cfg(not(inventory_verus))]
     #[test]
-    fn price_bound_assessment_projects_priced_amount_for_its_identity() {
+    fn price_bound_assessment_projects_priced_amount_for_its_identity() -> Result<(), String> {
         let identity =
             ResourceIdentity::new("123456789012", "us-east-1", "aws::ec2::instance", "101")
-                .expect("valid identity");
+                .map_err(|error| error.to_string())?;
         let resource_identity_digest = super::super::resource_identity_digest(&identity);
         let assessment = PriceBoundAssessment {
             identity,
@@ -326,21 +325,22 @@ mod tests {
                 monthly_savings: 25_000,
             },
         };
-        let csv = encode_savings_csv_for_findings(&[Finding::from_assessment(assessment)])
-            .expect("bound result projects");
-        assert_eq!(
-            csv,
-            "subject_id,check_id,priced,amount_cents,unpriced_reason\n\
-             101,wec202.oversized_memory,true,25000,\n"
-        );
+        let actual = encode_savings_csv_for_findings(&[Finding::from_assessment(assessment)])
+            .map_err(|error| format!("{error:?}"))?;
+        let expected = "subject_id,check_id,priced,amount_cents,unpriced_reason\n\
+             101,wec202.oversized_memory,true,25000,\n";
+        if actual != expected {
+            return Err(format!("unexpected projection: {actual:?}"));
+        }
+        Ok(())
     }
 
     #[cfg(not(inventory_verus))]
     #[test]
-    fn priced_finding_rejects_subject_relabeling() {
+    fn priced_finding_rejects_subject_relabeling() -> Result<(), String> {
         let identity =
             ResourceIdentity::new("123456789012", "us-east-1", "aws::ec2::instance", "101")
-                .expect("valid identity");
+                .map_err(|error| error.to_string())?;
         let digest = super::super::resource_identity_digest(&identity);
         let finding = Finding {
             identity: Some(identity),
@@ -351,10 +351,12 @@ mod tests {
                 monthly_savings: 25_000,
             },
         };
-        assert_eq!(
-            encode_savings_csv_for_findings(&[finding]),
-            Err(Wec202ProjectionError::UnboundPricedFinding)
-        );
+        if encode_savings_csv_for_findings(&[finding])
+            != Err(Wec202ProjectionError::UnboundPricedFinding)
+        {
+            return Err("relabelled priced finding was accepted".to_owned());
+        }
+        Ok(())
     }
 
     #[test]
@@ -379,8 +381,7 @@ mod tests {
             CheckId::UnderusedAccelerator,
             Classification::NotEligible,
         );
-        let csv = encode_savings_csv_for_findings(&[pure_projection_finding(1), accelerator])
-            .expect("projects");
+        let csv = encode_savings_csv_for_findings(&[pure_projection_finding(1), accelerator]);
         assert_eq!(
             csv,
             "subject_id,check_id,priced,amount_cents,unpriced_reason\n\\
@@ -392,17 +393,18 @@ mod tests {
     #[test]
     fn exact_duplicate_same_key_collapses_to_one_row() {
         let finding = pure_projection_finding(1);
-        let csv = encode_savings_csv_for_findings(&[
-            finding,
-            pure_projection_finding(2),
-            finding,
-            finding,
-        ])
-        .expect("exact duplicates collapse");
-        let lines: Vec<&str> = csv.lines().collect();
-        assert_eq!(lines.len(), 3);
-        assert_eq!(lines[1], "1,wec202.oversized_memory,false,,not-eligible");
-        assert_eq!(lines[2], "2,wec202.oversized_memory,false,,not-eligible");
+        assert_eq!(
+            encode_savings_csv_for_findings(&[
+                finding,
+                pure_projection_finding(2),
+                finding,
+                finding,
+            ]),
+            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n\
+                 1,wec202.oversized_memory,false,,not-eligible\n\
+                 2,wec202.oversized_memory,false,,not-eligible\n"
+                .to_owned())
+        );
     }
 
     #[test]
@@ -425,9 +427,13 @@ mod tests {
             CheckId::UnderusedAccelerator,
             Classification::NotEligible,
         );
-        let csv = encode_savings_csv_for_findings(&[pure_projection_finding(1), accelerator])
-            .expect("distinct check keys remain separate");
-        assert_eq!(csv.lines().count(), 3);
+        assert_eq!(
+            encode_savings_csv_for_findings(&[pure_projection_finding(1), accelerator]),
+            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n\\
+                 1,wec202.oversized_memory,false,,not-eligible\n\\
+                 1,wec202.underused_accelerator,false,,not-eligible\n"
+                .to_owned())
+        );
     }
 
     #[test]
