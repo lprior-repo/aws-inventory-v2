@@ -431,7 +431,8 @@ pub fn consume(
         .ok_or(ConsumerError::AmbiguousSubjectComponents)?
         .hours
         .scaled_units();
-    if quantity < 0 || quantity != i128::from(LOOKBACK_HOURS) * HOUR_SCALE {
+    let expected_quantity = i128::from(LOOKBACK_HOURS).checked_mul(HOUR_SCALE);
+    if quantity < 0 || Some(quantity) != expected_quantity {
         let charge = ChargeEvidence {
             quantity_scaled: Some(quantity),
             ..empty_charge()
@@ -456,10 +457,10 @@ pub fn consume(
         .find(|charge| charge.component() == wanted)
         .copied()
         .ok_or(ConsumerError::MissingComponentCharge)?;
-    if let ComponentCharge::Priced(priced) = charge {
-        if priced.billed_hours().scaled_units() != quantity {
-            return Ok(conflict_assessment(&input, policy));
-        }
+    if let ComponentCharge::Priced(priced) = charge
+        && priced.billed_hours().scaled_units() != quantity
+    {
+        return Ok(conflict_assessment(&input, policy));
     }
     let (charge_evidence, amount, provenance) = charge_parts(&price, charge, quantity)?;
     let assessment = assess(

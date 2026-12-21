@@ -261,8 +261,8 @@ pub fn priced(amount: i128, threshold: i128) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == interval_valid_spec(interval)))]
-pub const fn interval_valid(interval: Interval) -> bool {
-    interval.end_hour as i128 - interval.start_hour as i128 == 720
+pub fn interval_valid(interval: Interval) -> bool {
+    interval.end_hour.checked_sub(interval.start_hour) == Some(720)
 }
 
 #[cfg(inventory_verus)]
@@ -429,10 +429,7 @@ verus! {
 ))]
 pub fn charge_conflict(charge: ChargeEvidence) -> bool {
     match charge.amount_minor {
-        Some(_) => match charge.unpriced_reason {
-            Some(_) => true,
-            None => false,
-        },
+        Some(_) => charge.unpriced_reason.is_some(),
         None => match charge.currency {
             Some(_) => true,
             None => match charge.source {

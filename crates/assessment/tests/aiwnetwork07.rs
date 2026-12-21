@@ -223,12 +223,12 @@ impl Fixture {
         )
     }
 
-    fn input_for_resource(
-        &self,
+    fn input_for_resource<'a>(
+        &'a self,
         id: PolicyId,
         observation: Evidence,
-        resource: &ResourceKey,
-    ) -> ConsumerInput<'_> {
+        resource: &'a ResourceKey,
+    ) -> ConsumerInput<'a> {
         let resources = match id {
             PolicyId::UnreferencedEndpoint => &self.endpoint_usage,
             PolicyId::DisabledRegionRetainedAddress => &self.address_usage,
