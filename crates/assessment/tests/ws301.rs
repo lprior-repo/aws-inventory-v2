@@ -709,11 +709,11 @@ fn public_report_deduplicates_exact_resource_check_period_only() {
 
     let other_resource = ResourceKey {
         id: ResourceId::parse("bucket-2").expect("valid fixture id"),
-        ..*bucket()
+        ..bucket().clone()
     };
     let partition_bucket = ResourceKey {
         region: Region::parse("cn-north-1").expect("valid fixture region"),
-        ..*bucket()
+        ..bucket().clone()
     };
     let other_partition = PolicyInput {
         resource: &partition_bucket,
@@ -813,6 +813,32 @@ fn public_intake_rejects_stale_or_incomplete_identity() {
         ),
         Err(IntakeError::StalePeriod)
     );
+    let stale_observation = PolicyInput {
+        observed_at_ms: 1_793_491_200_000,
+        ..input("evidence-stale-observation", abandoned_bucket())
+    };
+    assert_eq!(
+        assess_all(
+            &[stale_observation],
+            CURRENT_PERIOD,
+            LOOKBACK_DAYS,
+            THRESHOLD
+        ),
+        Err(IntakeError::StalePeriod)
+    );
+    let period_start = PolicyInput {
+        observed_at_ms: 1_796_083_200_000,
+        ..input("evidence-period-start", abandoned_bucket())
+    };
+    assert!(assess_all(&[period_start], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD).is_ok());
+    let next_period = PolicyInput {
+        observed_at_ms: 1_797_724_800_000,
+        ..input("evidence-next-period", abandoned_bucket())
+    };
+    assert_eq!(
+        assess_all(&[next_period], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
+        Err(IntakeError::StalePeriod)
+    );
     let incomplete = [
         PolicyInput {
             evidence: "",
@@ -829,7 +855,7 @@ fn public_intake_rejects_stale_or_incomplete_identity() {
         PolicyInput {
             resource: &ResourceKey {
                 id: ResourceId::parse("other-bucket").expect("valid fixture id"),
-                ..*bucket()
+                ..bucket().clone()
             },
             ..input("evidence-1", abandoned_bucket())
         },

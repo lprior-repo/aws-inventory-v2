@@ -786,6 +786,44 @@ fn period_key(period: &str) -> Option<u64> {
     (year > 0 && (1..=12).contains(&month)).then(|| year * 100 + month)
 }
 
+fn month_start_ms(period_key: u64) -> Option<u64> {
+    let year = i64::try_from(period_key / 100).ok()?;
+    let month = i64::try_from(period_key % 100).ok()?;
+    if year <= 0 || !(1..=12).contains(&month) {
+        return None;
+    }
+    let prior_year = year.checked_sub(1)?;
+    let leap_year = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let month_days = [0i64, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+    let days_before_month = *month_days.get(usize::try_from(month - 1).ok()?)?;
+    let leap_adjustment = if leap_year && month > 2 { 1 } else { 0 };
+    let days_since_epoch = prior_year
+        .checked_mul(365)?
+        .checked_add(prior_year / 4)?
+        .checked_sub(prior_year / 100)?
+        .checked_add(prior_year / 400)?
+        .checked_add(days_before_month)?
+        .checked_add(leap_adjustment)?
+        .checked_sub(719_162)?;
+    u64::try_from(days_since_epoch.checked_mul(86_400_000)?).ok()
+}
+
+fn period_bounds_ms(period_key: u64) -> Option<(u64, u64)> {
+    let month = period_key % 100;
+    let next_period_key = if month == 12 {
+        (period_key / 100)
+            .checked_add(1)?
+            .checked_mul(100)?
+            .checked_add(1)?
+    } else {
+        period_key.checked_add(1)?
+    };
+    Some((
+        month_start_ms(period_key)?,
+        month_start_ms(next_period_key)?,
+    ))
+}
+
 fn validate_input(input: &PolicyInput<'_>, current_period: &str) -> Result<u64, IntakeError> {
     if input.subject.is_empty()
         || input.evidence.is_empty()
@@ -804,6 +842,11 @@ fn validate_input(input: &PolicyInput<'_>, current_period: &str) -> Result<u64, 
     let period_key = period_key(input.period).ok_or(IntakeError::MissingIdentity)?;
     let current_period_key = period_key(current_period).ok_or(IntakeError::MissingIdentity)?;
     if period_key != current_period_key {
+        return Err(IntakeError::StalePeriod);
+    }
+    let (period_start_ms, next_period_start_ms) =
+        period_bounds_ms(period_key).ok_or(IntakeError::MissingIdentity)?;
+    if !(period_start_ms..next_period_start_ms).contains(&input.observed_at_ms) {
         return Err(IntakeError::StalePeriod);
     }
     Ok(period_key)
@@ -1388,7 +1431,7 @@ mod tests {
                 account: inventory_core::inventory::AccountId::parse("123456789012").unwrap(),
                 region: inventory_core::inventory::Region::parse("us-east-1").unwrap(),
                 kind: inventory_core::inventory::Kind::parse("AWS::S3::Bucket").unwrap(),
-                id: inventory_core::inventory::ResourceId::parse("bucket-a").unwrap(),
+                id: inventory_core::inventory::ResourceId::parse("bucket-1").unwrap(),
             });
         &RESOURCE
     }
