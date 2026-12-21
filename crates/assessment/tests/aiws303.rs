@@ -266,12 +266,19 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
     let valid_observation = ObservationInput {
         context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
         ..ws303_observation(
-            CheckId::S3VersionAccumulation, subject, source, assessment, 1_735_689_600_000,
+            CheckId::S3VersionAccumulation,
+            subject,
+            source,
+            assessment,
+            1_735_689_600_000,
         )?
     };
     assert_eq!(valid_observation.coverage_class, CoverageClass::Partial);
     assert_eq!(valid_observation.reason_code, ReasonCode::PartialCoverage);
-    assert_eq!(log.record_observation(valid_observation)?, DedupOutcome::Added);
+    assert_eq!(
+        log.record_observation(valid_observation)?,
+        DedupOutcome::Added
+    );
     let rejected_observation = ws303_observation(
         CheckId::S3VersionAccumulation,
         subject,
@@ -279,7 +286,10 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         rejected,
         1_735_689_601_000,
     )?;
-    assert_eq!(rejected_observation.coverage_class, CoverageClass::NoCoverage);
+    assert_eq!(
+        rejected_observation.coverage_class,
+        CoverageClass::NoCoverage
+    );
     assert_eq!(rejected_observation.reason_code, ReasonCode::FieldAbsent);
     assert!(matches!(
         log.record_observation(rejected_observation)?,
@@ -295,7 +305,10 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         log.entries()[0].envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
-    assert_eq!(log.entries()[0].envelope().observed_at_ms(), 1_735_689_601_000);
+    assert_eq!(
+        log.entries()[0].envelope().observed_at_ms(),
+        1_735_689_601_000
+    );
     let recovered_observation = ws303_observation(
         CheckId::S3VersionAccumulation,
         subject,
@@ -304,7 +317,10 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         1_735_689_602_000,
     )?;
     assert_eq!(recovered_observation.coverage_class, CoverageClass::Partial);
-    assert_eq!(recovered_observation.reason_code, ReasonCode::PartialCoverage);
+    assert_eq!(
+        recovered_observation.reason_code,
+        ReasonCode::PartialCoverage
+    );
     assert!(matches!(
         log.record_observation(recovered_observation)?,
         DedupOutcome::Replaced { .. }
@@ -319,8 +335,14 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
         log.entries()[0].envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
-    assert_eq!(log.entries()[0].envelope().observed_at_ms(), 1_735_689_601_000);
-    let finding = log.entries().first().ok_or("selected version finding missing")?;
+    assert_eq!(
+        log.entries()[0].envelope().observed_at_ms(),
+        1_735_689_601_000
+    );
+    let finding = log
+        .entries()
+        .first()
+        .ok_or("selected version finding missing")?;
     let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
     let safe = safe_report(&view, true)?;
     let row = recommendation(
@@ -360,7 +382,6 @@ fn version_accumulation_without_authoritative_s3_prices_stays_unpriced()
     Ok(())
 }
 
-
 #[test]
 fn projection_rejects_a_non_s3_resource_even_when_subject_id_matches() -> Result<(), Box<dyn Error>>
 {
@@ -394,7 +415,6 @@ fn projection_rejects_a_non_s3_resource_even_when_subject_id_matches() -> Result
     );
     Ok(())
 }
-
 
 #[test]
 fn unknown_amount_and_withheld_consent_stay_unknown_never_zero() -> Result<(), Box<dyn Error>> {
@@ -461,7 +481,6 @@ fn unknown_amount_and_withheld_consent_stay_unknown_never_zero() -> Result<(), B
     Ok(())
 }
 
-
 #[test]
 fn cold_standard_stable_id_projects_through_the_same_consumer() -> Result<(), Box<dyn Error>> {
     let subject = b"ws303-cold-standard-bucket";
@@ -496,7 +515,6 @@ fn cold_standard_stable_id_projects_through_the_same_consumer() -> Result<(), Bo
     );
     Ok(())
 }
-
 
 #[test]
 fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_observation()
@@ -567,12 +585,18 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
     };
     assert_eq!(valid_observation.coverage_class, CoverageClass::Partial);
     assert_eq!(valid_observation.reason_code, ReasonCode::PartialCoverage);
-    assert_eq!(log.record_observation(valid_observation)?, DedupOutcome::Added);
+    assert_eq!(
+        log.record_observation(valid_observation)?,
+        DedupOutcome::Added
+    );
     assert_eq!(
         log.entries()[0].envelope().coverage_class(),
         CoverageClass::Partial
     );
-    assert_eq!(log.entries()[0].envelope().reason_code(), ReasonCode::PartialCoverage);
+    assert_eq!(
+        log.entries()[0].envelope().reason_code(),
+        ReasonCode::PartialCoverage
+    );
     let rejected_observation = ObservationInput {
         context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
         ..ws303_observation(
@@ -583,7 +607,10 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
             1_735_689_601_000,
         )?
     };
-    assert_eq!(rejected_observation.coverage_class, CoverageClass::NoCoverage);
+    assert_eq!(
+        rejected_observation.coverage_class,
+        CoverageClass::NoCoverage
+    );
     assert_eq!(rejected_observation.reason_code, ReasonCode::FieldAbsent);
     assert!(matches!(
         log.record_observation(rejected_observation)?,
@@ -599,7 +626,10 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
         log.entries()[0].envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
-    assert_eq!(log.entries()[0].envelope().observed_at_ms(), 1_735_689_601_000);
+    assert_eq!(
+        log.entries()[0].envelope().observed_at_ms(),
+        1_735_689_601_000
+    );
     let recovered_observation = ObservationInput {
         context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
         ..ws303_observation(
@@ -611,7 +641,10 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
         )?
     };
     assert_eq!(recovered_observation.coverage_class, CoverageClass::Partial);
-    assert_eq!(recovered_observation.reason_code, ReasonCode::PartialCoverage);
+    assert_eq!(
+        recovered_observation.reason_code,
+        ReasonCode::PartialCoverage
+    );
     assert!(matches!(
         log.record_observation(recovered_observation)?,
         DedupOutcome::Replaced { .. }
@@ -626,9 +659,18 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
         log.entries()[0].envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
-    assert_eq!(log.entries()[0].envelope().observed_at_ms(), 1_735_689_601_000);
-    let finding = log.entries().first().ok_or("selected cold finding missing")?;
-    assert_eq!(finding.envelope().coverage_class(), CoverageClass::NoCoverage);
+    assert_eq!(
+        log.entries()[0].envelope().observed_at_ms(),
+        1_735_689_601_000
+    );
+    let finding = log
+        .entries()
+        .first()
+        .ok_or("selected cold finding missing")?;
+    assert_eq!(
+        finding.envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
     assert_eq!(finding.envelope().reason_code(), ReasonCode::FieldAbsent);
     assert_eq!(finding.envelope().observed_at_ms(), 1_735_689_601_000);
     let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
@@ -654,7 +696,6 @@ fn cold_standard_missing_lookback_scope_and_rate_stay_unpriced_after_valid_obser
     assert_eq!(encode_savings_csv(&view, &safe, &[row])?, valid_csv);
     Ok(())
 }
-
 
 #[test]
 fn missing_or_short_cold_lookback_projects_unknown_through_consumer() -> Result<(), Box<dyn Error>>
@@ -703,7 +744,6 @@ fn missing_or_short_cold_lookback_projects_unknown_through_consumer() -> Result<
     }
     Ok(())
 }
-
 
 #[test]
 fn both_stable_policy_ids_keep_unpriced_observations_unknown_at_consumer()
@@ -759,7 +799,6 @@ fn both_stable_policy_ids_keep_unpriced_observations_unknown_at_consumer()
     Ok(())
 }
 
-
 #[test]
 fn absent_evidence_is_unknown_not_assessed_not_zeroed() -> Result<(), Box<dyn Error>> {
     let subject = b"ws303-no-evidence-bucket";
@@ -786,6 +825,39 @@ fn absent_evidence_is_unknown_not_assessed_not_zeroed() -> Result<(), Box<dyn Er
     Ok(())
 }
 
+#[test]
+fn threshold_reached_with_unresolved_rates_projects_missing_rate_metadata() {
+    for (check, subject, evidence) in [
+        (
+            CheckId::S3VersionAccumulation,
+            "ws303-threshold-version-missing-rate",
+            versioned_bucket(VERSION_COUNT_THRESHOLD, 25),
+        ),
+        (
+            CheckId::S3ColdStandardObjects,
+            "ws303-threshold-cold-missing-rate",
+            cold_bucket(COLD_DAYS_THRESHOLD, 25),
+        ),
+    ] {
+        let source = format!("cur://{subject}");
+        let assessment =
+            production_assessment(check, evidence, resolved_rates(), subject.as_bytes());
+        assert_eq!(
+            assessment.classification(),
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        );
+        assert_eq!(assessment.amount_basis(), AmountBasis::Absent);
+        let finding = ws303_finding(check, subject.as_bytes(), source.as_bytes(), assessment)
+            .expect("threshold finding must be retained");
+        assert_eq!(finding.rule_id(), check.as_str().as_bytes());
+        assert_eq!(finding.envelope().coverage_class(), CoverageClass::Partial);
+        assert_eq!(
+            finding.envelope().reason_code(),
+            ReasonCode::PartialCoverage
+        );
+    }
+}
+
 proptest! {
     #![proptest_config(proptest::test_runner::Config {
         cases: 32,
@@ -808,6 +880,7 @@ proptest! {
                 versioned_bucket(version_count, bytes_gib),
                 version_count,
                 version_count >= VERSION_COUNT_THRESHOLD,
+                version_count == VERSION_COUNT_THRESHOLD,
                 "ws303-property-version",
             ),
             (
@@ -815,10 +888,11 @@ proptest! {
                 cold_bucket(cold_days, bytes_gib),
                 cold_days,
                 cold_days >= COLD_DAYS_THRESHOLD,
+                cold_days == COLD_DAYS_THRESHOLD,
                 "ws303-property-cold",
             ),
         ];
-        for (check, evidence, signal, signal_reached, subject) in policies {
+        for (check, evidence, signal, signal_reached, exactly_at_threshold, subject) in policies {
             let source = format!("cur://{subject}");
             let assessment = assess(
                 check,
@@ -830,11 +904,13 @@ proptest! {
                 COLD_DAYS_THRESHOLD,
                 SAVINGS_THRESHOLD,
             ).expect("bounded subject must bind");
-            if signal_reached {
-                prop_assert!(matches!(
+            if exactly_at_threshold {
+                prop_assert_eq!(
                     assessment.classification(),
-                    Classification::NotAssessed(_)
-                ));
+                    Classification::NotAssessed(NotAssessedReason::MissingRate)
+                );
+            } else if signal_reached {
+                prop_assert!(matches!(assessment.classification(), Classification::NotAssessed(_)));
             } else {
                 prop_assert_eq!(
                     assessment.classification(),
@@ -845,6 +921,10 @@ proptest! {
             let finding = ws303_finding(check, subject.as_bytes(), source.as_bytes(), assessment)
                 .expect("production finding construction must succeed");
             prop_assert_eq!(finding.rule_id(), check.as_str().as_bytes());
+            if signal_reached {
+                prop_assert_eq!(finding.envelope().coverage_class(), CoverageClass::Partial);
+                prop_assert_eq!(finding.envelope().reason_code(), ReasonCode::PartialCoverage);
+            }
             let key = bucket_key(subject).expect("fixed S3 subject must parse");
             let view = view_for(&finding, &key, source.as_bytes(), SectionStatus::Partial)
                 .expect("production view construction must succeed");
@@ -864,4 +944,3 @@ proptest! {
         }
     }
 }
-
