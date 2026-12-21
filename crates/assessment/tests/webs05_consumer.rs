@@ -113,19 +113,27 @@ struct Case {
 }
 
 fn monthly_rate(currency: Currency) -> Result<MonthlyRateEvidence, Box<dyn Error>> {
-    rate_for_usage_type(currency, Some("EBS:VolumeUsage.gp3"))
+    monthly_rate_in_region(currency, "us-east-1")
+}
+
+fn monthly_rate_in_region(
+    currency: Currency,
+    region: &str,
+) -> Result<MonthlyRateEvidence, Box<dyn Error>> {
+    rate_for_usage_type(currency, Some("EBS:VolumeUsage.gp3"), region)
         .ok_or_else(|| "fixture rate has an invalid EBS capacity meter".into())
 }
 
 fn rate_for_usage_type(
     currency: Currency,
     usage_type: Option<&str>,
+    region: &str,
 ) -> Option<MonthlyRateEvidence> {
-    let region = Region::parse("us-east-1").ok()?;
+    let region = Region::parse(region).ok()?;
     let mut offer = serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-01-15T00:00:00Z",
-        "products": {"WEB-S05": {"sku": "WEB-S05", "productFamily": "Storage", "attributes": {"regionCode": "us-east-1", "servicecode": "AmazonEC2", "volumeApiName": "gp3"}}},
+        "products": {"WEB-S05": {"sku": "WEB-S05", "productFamily": "Storage", "attributes": {"regionCode": region.as_str(), "servicecode": "AmazonEC2", "volumeApiName": "gp3"}}},
         "terms": {"OnDemand": {"WEB-S05": {"WEB-S05.TERM": {
             "sku": "WEB-S05",
             "offerTermCode": "TERM",
@@ -157,7 +165,7 @@ fn rate_for_usage_type(
             region: &region,
             sku: "WEB-S05",
             dimensions: &[
-                ("regionCode", "us-east-1"),
+                ("regionCode", region.as_str()),
                 ("servicecode", "AmazonEC2"),
                 ("volumeApiName", "gp3"),
                 ("usagetype", usage_type?),
@@ -603,9 +611,16 @@ fn unclaimed_gp2_volume_with_gp3_rate_is_unpriced_at_public_boundary() -> Result
 
 #[test]
 fn capacity_meter_rejection_is_publicly_unpriced() -> Result<(), Box<dyn Error>> {
-    ensure!(rate_for_usage_type(Currency::USD, None).is_none());
-    ensure!(rate_for_usage_type(Currency::USD, Some("EBS:VolumeUsage.gp2")).is_none());
-    ensure!(rate_for_usage_type(Currency::USD, Some("EBS:VolumeUsage.gp3-extra")).is_none());
+    ensure!(rate_for_usage_type(Currency::USD, None, "us-east-1").is_none());
+    ensure!(rate_for_usage_type(Currency::USD, Some("EBS:VolumeUsage.gp2"), "us-east-1").is_none());
+    ensure!(
+        rate_for_usage_type(
+            Currency::USD,
+            Some("EBS:VolumeUsage.gp3-extra"),
+            "us-east-1"
+        )
+        .is_none()
+    );
 
     let [case, _] = cases()?;
     let mut missing = case.valid;
@@ -701,6 +716,8 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     let mut first_evidence = evidence(Some(InstanceState::Stopped), None, 30, 90)?;
     first_evidence.provisioned_gib = Some(40);
     first_evidence.priced_gib = Some(40);
+    let mut second_region_evidence = first_evidence;
+    second_region_evidence.monthly_rate = Some(monthly_rate_in_region(Currency::USD, "us-west-2")?);
     let first = Observation {
         subject_key: subject,
         resource: first_resource.clone(),
@@ -711,7 +728,7 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
         subject_key: subject,
         resource: second_resource.clone(),
         check: STOPPED,
-        evidence: first_evidence,
+        evidence: second_region_evidence,
     };
     let same_evidence_scopes = [first.clone(), same_evidence_in_other_scope];
     let same_evidence_assessments = assess_observations(&same_evidence_scopes)?;
@@ -723,8 +740,20 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     let same_evidence_second = same_evidence_iter
         .next()
         .ok_or("same-evidence second assessment missing")?;
-    ensure_eq!(same_evidence_first.evidence, same_evidence_second.evidence);
+    ensure_eq!(
+        same_evidence_first.evidence.provisioned_gib,
+        same_evidence_second.evidence.provisioned_gib,
+    );
+    ensure_eq!(
+        same_evidence_first.evidence.priced_gib,
+        same_evidence_second.evidence.priced_gib,
+    );
+    ensure_ne!(
+        same_evidence_first.evidence.monthly_rate,
+        same_evidence_second.evidence.monthly_rate,
+    );
     ensure_eq!(same_evidence_first.check, same_evidence_second.check);
+    ensure_eq!(same_evidence_first.outcome, same_evidence_second.outcome,);
     ensure_ne!(same_evidence_first.resource, same_evidence_second.resource);
     let same_evidence_findings = [
         finding_for_resource(same_evidence_first, 320_000, b"inventory://east-same")?,
@@ -749,11 +778,12 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     )?;
     ensure_eq!(
         same_evidence_csv,
-        format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"),
+        format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}{EXPECTED_ROW}"),
     );
     let mut second_evidence = first_evidence;
     second_evidence.provisioned_gib = Some(80);
     second_evidence.priced_gib = Some(80);
+    second_evidence.monthly_rate = Some(monthly_rate_in_region(Currency::USD, "us-west-2")?);
     let second = Observation {
         subject_key: subject,
         resource: second_resource.clone(),
@@ -934,7 +964,11 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
     ];
     let [first_finding, second_finding, third_finding] = findings;
     let finding_refs = [&first_finding, &second_finding, &third_finding];
-    let keys = [first.resource.clone(), second.resource.clone(), third.resource.clone()];
+    let keys = [
+        first.resource.clone(),
+        second.resource.clone(),
+        third.resource.clone(),
+    ];
     let view = view_for_batch(&finding_refs, &keys)?;
     let safe = safe_report(&view)?;
     let csv = savings::project_observations_csv(
