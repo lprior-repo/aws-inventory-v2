@@ -422,8 +422,8 @@ mod consumer {
             subject,
             b"cur://rds",
             AmountBasis::Gross { usd_micros: 24_000_000 },
-            23,
-            17,
+            24,
+            18,
         )
         .expect("finding");
         let keys = [key.clone()];
