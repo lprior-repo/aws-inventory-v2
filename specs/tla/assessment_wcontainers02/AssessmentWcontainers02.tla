@@ -4,7 +4,8 @@ EXTENDS Integers, Sequences, FiniteSets
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge", "reservation", "reservation-failure", "reservation-edge",
     "reservation-missing-rate", "reservation-no-stale", "reservation-missing-history",
-    "reservation-safety", "reservation-safety-recovery", "memory-projection-recovery"}
+    "reservation-safety", "reservation-safety-recovery", "memory-projection-recovery",
+    "memory-missing-observation-recovery", "reservation-duplicate", "memory-batch-duplicate"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcontainers02"
@@ -225,6 +226,8 @@ Calls ==
       [] Scenario = "failure" -> <<MemPriced, MemNoRate>>
       [] Scenario = "edge" -> <<MemPriced>>
       [] Scenario = "reservation" -> <<ResPriced>>
+      [] Scenario = "reservation-duplicate" -> <<ResPriced, ResPriced>>
+      [] Scenario = "memory-batch-duplicate" -> <<MemPriced, MemPriced>>
       [] Scenario = "reservation-failure" -> <<ResPriced, ResMissingWindow, ResPriced>>
       [] Scenario = "reservation-edge" -> <<ResPriced, ResOneTask>>
       [] Scenario = "reservation-missing-rate" -> <<ResPriced, ResMissingRate>>
@@ -233,6 +236,7 @@ Calls ==
       [] Scenario = "reservation-safety" -> <<ResProtected, ResRetained, ResUnknownSafety>>
       [] Scenario = "reservation-safety-recovery" -> <<ResProtected, ResUnknownSafety, ResPriced>>
       [] Scenario = "memory-projection-recovery" -> <<MemProjectionMismatch, MemZeroPrice>>
+      [] Scenario = "memory-missing-observation-recovery" -> <<MemPriced, MemMissingP95, MemPriced>>
 
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
@@ -591,5 +595,56 @@ NotReachedReservationFailure == ~ReservationFailureWitness
 NotReachedReservationEdge == ~ReservationEdgeWitness
 NotReachedReservationMissingRate == ~ReservationMissingRateWitness
 NotReachedReservationNoStale == ~ReservationNoStaleWitness
-NotReachedReservationMissingHistory == ~ReservationMissingHistoryWitness
+ReservationDuplicateWitness ==
+    /\ Scenario = "reservation-duplicate"
+    /\ phase = "done"
+    /\ Len(history) = 2
+    /\ history[1] = Result(ResPriced)
+    /\ history[2] = Result(ResPriced)
+    /\ history[1].input.check = "unscheduled-reserved-capacity"
+    /\ history[1].input = history[2].input
+    /\ history[1].savings = 30
+    /\ history[2].savings = 30
+    /\ ConsumerResult(history[1].input).classification = "unpriced"
+    /\ ConsumerResult(history[2].input).classification = "unpriced"
+    /\ ConsumerResult(history[1].input).reason = "unsupported-price-unit"
+    /\ ConsumerResult(history[2].input).reason = "unsupported-price-unit"
+    /\ consumer_result = ConsumerResult(ResPriced)
+    /\ consumer_result.savings = 0
+    /\ publication = <<>>
+NotReachedReservationDuplicate == ~ReservationDuplicateWitness
+MemoryBatchDuplicateWitness ==
+    /\ Scenario = "memory-batch-duplicate"
+    /\ phase = "done"
+    /\ Len(history) = 2
+    /\ history[1] = Result(MemPriced)
+    /\ history[2] = Result(MemPriced)
+    /\ history[1].input.check = "low-requested-memory"
+    /\ history[1].input = history[2].input
+    /\ history[1].savings = 768
+    /\ history[2].savings = 768
+    /\ ConsumerResult(history[1].input).projection = "succeeded"
+    /\ ConsumerResult(history[2].input).projection = "succeeded"
+    /\ consumer_result = ConsumerResult(MemPriced)
+    /\ consumer_result.savings = 768
+    /\ publication = <<768>>
+NotReachedMemoryBatchDuplicate == ~MemoryBatchDuplicateWitness
+MemoryMissingObservationRecoveryWitness ==
+    /\ Scenario = "memory-missing-observation-recovery"
+    /\ phase = "done"
+    /\ Len(history) = 3
+    /\ history[1] = Result(MemPriced)
+    /\ history[2] = Result(MemMissingP95)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ ConsumerResult(history[2].input).classification = "not-assessed"
+    /\ ConsumerResult(history[2].input).savings = 0
+    /\ history[3] = Result(MemPriced)
+    /\ history[3].classification = "priced"
+    /\ history[3].savings = 768
+    /\ consumer_result = ConsumerResult(MemPriced)
+    /\ consumer_result.projection = "succeeded"
+    /\ consumer_result.savings = 768
+    /\ publication = <<768>>
+NotReachedMemoryMissingObservationRecovery == ~MemoryMissingObservationRecoveryWitness
 ====

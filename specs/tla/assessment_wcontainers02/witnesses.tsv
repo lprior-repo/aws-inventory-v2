@@ -16,6 +16,12 @@ AssessmentWcontainers02.reservation-safety-recovery.safety.cfg	12	A protected re
 AssessmentWcontainers02.reservation-safety-recovery.expect-violation.cfg	12	Invariant NotReachedReservationSafetyRecovery is violated.
 AssessmentWcontainers02.memory-projection-recovery.safety.cfg	12	A priced classification whose price identity fails is withheld, then current zero-rate evidence recovers with a successful zero-amount projection.
 AssessmentWcontainers02.memory-projection-recovery.expect-violation.cfg	12	Invariant NotReachedProjectionRecovery is violated.
+AssessmentWcontainers02.memory-missing-observation-recovery.safety.cfg	12	Priced memory evidence is followed by missing p95 and then recovery; the consumer withholds current savings on the missing observation, then publishes only current priced evidence.
+AssessmentWcontainers02.memory-missing-observation-recovery.expect-violation.cfg	12	Invariant NotReachedMemoryMissingObservationRecovery is violated.
+AssessmentWcontainers02.reservation-duplicate.safety.cfg	12	Two reservation submissions are classified priced but rejected as unsupported-price-unit with no publication.
+AssessmentWcontainers02.reservation-duplicate.expect-violation.cfg	12	Invariant NotReachedReservationDuplicate is violated.
+AssessmentWcontainers02.memory-batch-duplicate.safety.cfg	12	Repeated low-memory consumption emits only the current priced amount for the same finding evidence.
+AssessmentWcontainers02.memory-batch-duplicate.expect-violation.cfg	12	Invariant NotReachedMemoryBatchDuplicate is violated.
 AssessmentWcontainers02.reservation-missing-history.expect-violation.cfg	12	Invariant NotReachedReservationMissingHistory is violated.
 AssessmentWcontainers02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWcontainers02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.

@@ -602,6 +602,110 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         csv == format!("{SAVINGS_CSV_HEADER}123456789012,768,USD,monthly,known\r\n"),
         "valid savings CSV changed",
     )?;
+    ensure(
+        finding_view.finding().rule_id() == CheckId::LowRequestedMemory.as_str().as_bytes(),
+        "memory recommendation was not bound to the memory check ID",
+    )?;
+    ensure(
+        finding_view.resource().id.as_str() == "ecs-task-wcontainers02",
+        "memory example changed its resource ID",
+    )?;
+    ensure(
+        recommendation.finding_id() == finding_view.stable_id(),
+        "memory recommendation changed its finding ID",
+    )?;
+
+    // Consume a missing observation immediately after success through the
+    // public current-evidence boundary; it must not retain the earlier amount.
+    let mut current_buffer = String::from("caller-prefix");
+    {
+        let initial_result = assess_and_project_recommendation(
+            finding_view,
+            CheckId::LowRequestedMemory,
+            priced,
+            price,
+            BillingPeriod::Monthly,
+            &mut current_buffer,
+        );
+        ensure(
+            initial_result.classification == classification,
+            "initial current memory observation changed its classification",
+        )?;
+        let initial_recommendation = initial_result
+            .projection
+            .map_err(|error| format!("initial memory recommendation failed: {error}"))?
+            .ok_or("initial current memory evidence did not project")?;
+        ensure(
+            initial_recommendation.finding_id() == finding_view.stable_id(),
+            "initial memory recommendation changed its finding ID",
+        )?;
+        ensure(
+            initial_recommendation.evidence_reference()
+                == finding_view.finding().selected_provenance().evidence_reference(),
+            "initial memory recommendation changed its evidence identity",
+        )?;
+        ensure(
+            initial_recommendation.amount().map(|amount| amount.as_str()) == Some("768"),
+            "initial current memory observation published the wrong savings",
+        )?;
+    }
+    current_buffer.truncate("caller-prefix".len());
+    let missing_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::LowRequestedMemory,
+        mem(1024, Observed::Missing, Some(1)),
+        price,
+        BillingPeriod::Monthly,
+        &mut current_buffer,
+    );
+    ensure(
+        missing_result.classification
+            == Classification::NotAssessed(NotAssessedReason::MissingP95Usage),
+        "missing current memory observation reused the previous classification",
+    )?;
+    ensure(
+        missing_result.eligibility
+            == ConsumerEligibility::Withheld(Withheld::NotAssessed(
+                NotAssessedReason::MissingP95Usage,
+            )),
+        "missing current memory observation remained eligible for projection",
+    )?;
+    ensure(
+        matches!(missing_result.projection, Ok(None)),
+        "missing current memory observation reached the savings consumer",
+    )?;
+    ensure(
+        current_buffer == "caller-prefix",
+        "missing current memory observation changed prior caller output",
+    )?;
+    let recovered_result = assess_and_project_recommendation(
+        finding_view,
+        CheckId::LowRequestedMemory,
+        priced,
+        price,
+        BillingPeriod::Monthly,
+        &mut current_buffer,
+    );
+    ensure(
+        recovered_result.classification == classification,
+        "valid current memory evidence failed to recover",
+    )?;
+    let recovered_recommendation = recovered_result
+        .projection
+        .map_err(|error| format!("recovered memory recommendation failed: {error}"))?
+        .ok_or("recovered memory evidence did not project")?;
+    ensure(
+        recovered_recommendation.amount().map(|amount| amount.as_str()) == Some("768"),
+        "recovery emitted stale or duplicated memory savings",
+    )?;
+    ensure(
+        recovered_recommendation.finding_id() == finding_view.stable_id(),
+        "recovered memory recommendation changed its finding ID",
+    )?;
+    ensure(
+        current_buffer == "caller-prefix768",
+        "recovered memory projection did not append exactly the current amount",
+    )?;
 
     // A zero unit rate still yields a valid, exactly-zero priced classification;
     // it must pass the real consumer and preserve the zero amount through CSV.
@@ -732,6 +836,14 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     )?;
     let deduplicated = deduplicate_batch(&[first, second])?;
     ensure(deduplicated.len() == 1, "exact duplicate was not collapsed")?;
+    ensure(
+        deduplicated[0].finding_id() == finding_view.stable_id(),
+        "deduplicated recommendation changed its finding ID",
+    )?;
+    ensure(
+        deduplicated[0].evidence_reference() == recommendation.evidence_reference(),
+        "deduplicated recommendation changed its evidence identity",
+    )?;
     let repeated_csv = encode_savings_csv(&view, &safe, &deduplicated)?;
     ensure(repeated_csv == csv, "deduplicated savings CSV changed")?;
 
@@ -951,6 +1063,94 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         reserved_buffer.is_empty(),
         "rejected reservation changed the output buffer",
     )?;
+    ensure(
+        reserved_view.finding().rule_id()
+            == CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
+        "reservation example was not bound to the reservation check ID",
+    )?;
+    ensure(
+        reserved_view.resource().id.as_str() == "ecs-container-wcontainers02",
+        "reservation example changed its resource ID",
+    )?;
+    ensure(
+        reserved_view.stable_id() == reserved.finding().stable_id(),
+        "reservation example changed its finding ID",
+    )?;
+    ensure(
+        reserved_view.finding().selected_provenance().evidence_reference()
+            == reserved_key.evidence_reference(),
+        "reservation example changed its evidence identity",
+    )?;
+    // Repeated reservation submissions remain explicit unpriced outcomes and
+    // cannot create savings rows before the batch intake.
+    let duplicate_reservation = svc(3, Observed::Known(0), Some(10));
+    let mut duplicate_reservation_buffer = String::from("caller-prefix");
+    for evidence in [duplicate_reservation, duplicate_reservation] {
+        let current = assess_and_project_recommendation(
+            reserved_view,
+            CheckId::UnscheduledReservedCapacity,
+            evidence,
+            reserved_price,
+            BillingPeriod::Monthly,
+            &mut duplicate_reservation_buffer,
+        );
+        ensure(
+            current.classification == reserved_classification,
+            "duplicate reservation changed the classified evidence",
+        )?;
+        ensure(
+            current.eligibility
+                == ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit),
+            "duplicate reservation lost its explicit unpriced reason",
+        )?;
+        ensure(
+            matches!(current.projection, Err(RecommendationError::UnsupportedPriceUnit)),
+            "duplicate reservation entered the savings batch despite unsupported units",
+        )?;
+        ensure(
+            duplicate_reservation_buffer == "caller-prefix",
+            "duplicate reservation changed prior caller output",
+        )?;
+    }
+    let forged_reservation = SavingsRecommendationInput::new(
+        reserved_view,
+        Some("30"),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    ensure(
+        forged_reservation.finding_id() == reserved_view.stable_id(),
+        "reservation batch candidate changed its finding ID",
+    )?;
+    ensure(
+        forged_reservation.evidence_reference()
+            == reserved_view.finding().selected_provenance().evidence_reference(),
+        "reservation batch candidate changed its evidence identity",
+    )?;
+    for _ in 0..2 {
+        ensure(
+            matches!(
+                BatchRecommendation::new(
+                    CheckId::UnscheduledReservedCapacity,
+                    reserved_view,
+                    duplicate_reservation,
+                    reserved_classification,
+                    forged_reservation,
+                    reserved_price,
+                ),
+                Err(RecommendationError::UnsupportedPriceUnit)
+            ),
+            "duplicate reservation entered batch intake without a supported unit",
+        )?;
+        ensure(
+            duplicate_reservation_buffer == "caller-prefix",
+            "rejected reservation changed prior caller output",
+        )?;
+        ensure(
+            reserved_buffer.is_empty(),
+            "rejected reservation batch candidate partially published savings",
+        )?;
+    }
     for (safety, reason) in [
         (
             CleanupSafety::ProtectionEnabled,
@@ -1052,6 +1252,11 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
     ensure(
         memory_view.stable_id() != reserved_view.stable_id(),
         "distinct rules shared a finding ID",
+    )?;
+    ensure(
+        memory_view.resource().id.as_str() == "ecs-task-wcontainers02"
+            && reserved_view.resource().id.as_str() == "ecs-container-wcontainers02",
+        "container checks were not bound to their distinct resource IDs",
     )?;
     let batch = [BatchRecommendation::new(
         CheckId::LowRequestedMemory,
