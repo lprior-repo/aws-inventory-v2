@@ -18,38 +18,11 @@ use inventory_fleet_core::Partition;
 use thiserror::Error;
 #[path = "wec208/decision.rs"]
 mod decision;
-pub use decision::{CoverageScope, NotAssessedReason};
+pub use decision::{CheckId, CoverageScope, NotAssessedReason, PlanKind};
 
 pub const REQUIRED_LOOKBACK_HOURS: i128 = 720;
 pub const LOW_COVERAGE_THRESHOLD_PERMILLE: i128 = 950;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CheckId {
-    ComputePlanUnscopedCoverage,
-    Ec2InstancePlanUnscopedCoverage,
-}
-
-impl CheckId {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::ComputePlanUnscopedCoverage => "wec208.compute_plan_unscoped_coverage",
-            Self::Ec2InstancePlanUnscopedCoverage => "wec208.ec2_instance_plan_unscoped_coverage",
-        }
-    }
-
-    pub const fn finding_rule_id(self) -> &'static [u8] {
-        match self {
-            Self::ComputePlanUnscopedCoverage => b"wec208.compute_plan_unscoped_coverage",
-            Self::Ec2InstancePlanUnscopedCoverage => b"wec208.ec2_instance_plan_unscoped_coverage",
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlanKind {
-    Compute,
-    Ec2Instance,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exclusion {
@@ -204,7 +177,7 @@ pub fn assess<'a>(id: CheckId, evidence: &'a Evidence<'a>) -> Assessment<'a> {
     if evidence.resource.kind.as_str() != policy(id).eligible_kind
         || evidence.subject_key != evidence.resource.id.as_str()
         || evidence.deployed_instance_type.is_empty()
-        || evidence.plan_kind != policy(id).plan_kind
+        || !decision::plan_kind_matches(id, evidence.plan_kind)
     {
         return result(Outcome::NotEligible);
     }
@@ -217,7 +190,9 @@ pub fn assess<'a>(id: CheckId, evidence: &'a Evidence<'a>) -> Assessment<'a> {
         }
         None => {}
     }
-    match decision::classify_coverage(
+    match decision::classify_plan_coverage(
+        id,
+        evidence.plan_kind,
         evidence.coverage_scope,
         evidence.coverage_permille,
         evidence.lookback_hours,
@@ -629,9 +604,11 @@ fn finding_text(bytes: &[u8]) -> Result<&str, PublicationError> {
 }
 
 fn hex_digit(nibble: u8) -> char {
-    match nibble {
-        0..=9 => char::from(b'0' + nibble),
-        10..=15 => char::from(b'a' + (nibble - 10)),
+    let digit = nibble & 0x0f;
+    if digit <= 9 {
+        char::from(b'0' + digit)
+    } else {
+        char::from(b'a' + (digit - 10))
     }
 }
 

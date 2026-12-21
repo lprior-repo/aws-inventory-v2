@@ -1,15 +1,19 @@
+#[path = "flux_core.rs"]
+mod flux_core;
+
+pub use flux_core::{CheckId, CoverageDecision, CoverageScope, PlanKind};
+
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CoverageScope {
-    /// Coverage is explicitly aggregate, not resource- or family-scoped.
-    Unscoped,
-    /// Coverage is bound to the deployed subject; this is a counterexample.
-    SubjectScoped,
-    /// The source did not provide enough scope information to decide.
-    Unknown,
-}
+
+
+
+
+pub use flux_core::plan_kind_matches;
+
+
+
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
@@ -65,13 +69,12 @@ verus! {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == coverage_is_unscoped(scope),
-))]
+#[cfg_attr(flux, flux::sig(fn(scope: CoverageScope[@scope]) -> bool{v: v == (scope == 0)}))]
 pub fn is_unscoped(scope: CoverageScope) -> bool {
     matches!(scope, CoverageScope::Unscoped)
 }
+
+pub use flux_core::{coverage_is_admissible, is_below_threshold};
 
 #[cfg(inventory_verus)]
 verus! {
@@ -80,29 +83,24 @@ verus! {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == threshold_matches(coverage, threshold),
-))]
+#[cfg_attr(flux, flux::sig(fn(coverage: i128, threshold: i128) -> bool{v: v == (0 <= coverage && coverage < threshold)}))]
 pub fn is_below_threshold(coverage: i128, threshold: i128) -> bool {
     coverage >= 0 && coverage < threshold
 }
 
+#[cfg_attr(flux, flux::refined_by(kind: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoverageFailure {
+    #[cfg_attr(flux, flux::variant(CoverageFailure[0]))]
     MissingCoverageObservation,
+    #[cfg_attr(flux, flux::variant(CoverageFailure[1]))]
     MissingLookback,
+    #[cfg_attr(flux, flux::variant(CoverageFailure[2]))]
     InvalidQuantity,
+    #[cfg_attr(flux, flux::variant(CoverageFailure[3]))]
     IncompleteLookback,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CoverageDecision {
-    Flagged,
-    BelowThreshold,
-    NotAssessed(CoverageFailure),
-    NotEligible,
-}
 
 #[cfg(inventory_verus)]
 verus! {
@@ -124,7 +122,9 @@ verus! {
         } else {
             let observed = coverage->Some_0;
             let interval = lookback->Some_0;
-            if observed < 0 || observed > 1000 || interval < 0 {
+            if observed < 0 || observed > 1000 {
+                CoverageDecision::NotAssessed(CoverageFailure::InvalidQuantity)
+            } else if interval < 0 {
                 CoverageDecision::NotAssessed(CoverageFailure::InvalidQuantity)
             } else if interval < required_lookback {
                 CoverageDecision::NotAssessed(CoverageFailure::IncompleteLookback)
@@ -137,16 +137,23 @@ verus! {
     }
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == classify_coverage_spec(
-        scope,
-        coverage,
-        lookback,
-        required_lookback,
-        threshold,
-    ),
-))]
+#[cfg_attr(flux, flux::sig(fn(id: CheckId[@check], plan: PlanKind[@plan], scope: CoverageScope[@scope], coverage: Option<i128>, lookback: Option<i128>, required_lookback: i128, threshold: i128) -> CoverageDecision[if check != plan || scope == 1 { CoverageDecision[3, 0] } else if scope == 2 { CoverageDecision[2, CoverageFailure[0]] } else if coverage is None { CoverageDecision[2, CoverageFailure[0]] } else if lookback is None { CoverageDecision[2, CoverageFailure[1]] } else if coverage->Some_0 < 0 || coverage->Some_0 > 1000 || lookback->Some_0 < 0 { CoverageDecision[2, CoverageFailure[2]] } else if lookback->Some_0 < required_lookback { CoverageDecision[2, CoverageFailure[3]] } else if coverage->Some_0 < threshold { CoverageDecision[0, 0] } else { CoverageDecision[1, 0] }]))]
+pub fn classify_plan_coverage(
+    id: CheckId,
+    plan: PlanKind,
+    scope: CoverageScope,
+    coverage: Option<i128>,
+    lookback: Option<i128>,
+    required_lookback: i128,
+    threshold: i128,
+) -> CoverageDecision {
+    if !plan_kind_matches(id, plan) {
+        CoverageDecision::NotEligible
+    } else {
+        classify_coverage(scope, coverage, lookback, required_lookback, threshold)
+    }
+}
+
 pub fn classify_coverage(
     scope: CoverageScope,
     coverage: Option<i128>,
@@ -154,11 +161,12 @@ pub fn classify_coverage(
     required_lookback: i128,
     threshold: i128,
 ) -> CoverageDecision {
-    if scope == CoverageScope::SubjectScoped {
-        return CoverageDecision::NotEligible;
-    }
-    if scope == CoverageScope::Unknown {
-        return CoverageDecision::NotAssessed(CoverageFailure::MissingCoverageObservation);
+    if !is_unscoped(scope) {
+        return if scope == CoverageScope::SubjectScoped {
+            CoverageDecision::NotEligible
+        } else {
+            CoverageDecision::NotAssessed(CoverageFailure::MissingCoverageObservation)
+        };
     }
     let Some(observed) = coverage else {
         return CoverageDecision::NotAssessed(CoverageFailure::MissingCoverageObservation);
@@ -166,7 +174,7 @@ pub fn classify_coverage(
     let Some(interval) = lookback else {
         return CoverageDecision::NotAssessed(CoverageFailure::MissingLookback);
     };
-    if !(0..=1000).contains(&observed) || interval < 0 {
+    if !coverage_is_admissible(observed) || interval < 0 {
         return CoverageDecision::NotAssessed(CoverageFailure::InvalidQuantity);
     }
     if interval < required_lookback {
