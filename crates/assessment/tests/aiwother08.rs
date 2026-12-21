@@ -414,6 +414,77 @@ fn production_assessment_prices_only_the_exact_dated_offer_and_rejects_bad_quote
 }
 
 #[test]
+fn public_assessment_collapses_retained_duplicates_and_recovers_cleanup_at_threshold() {
+    let (index, region) = price_evidence("2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z", "USD");
+    let mut threshold_quote = quote(&index, &region, Currency::USD);
+    threshold_quote.monthly_usage = Some(monthly_usage(
+        UsageQuantity::new(
+            Unit::Requests,
+            DecimalScaled::parse("10000000").expect("fixture quantity is valid"),
+        )
+        .expect("fixture quantity is nonnegative"),
+    ));
+    let good = record(40, stack_evidence(Some(false)), Some(threshold_quote));
+    assert_eq!(
+        consume(&[good]),
+        vec![Assessment {
+            subject: 40,
+            stack_id: STACK_ID,
+            resource_id: RESOURCE_ID,
+            check: CheckId::SandboxStackExpiredCleanup,
+            classification: Classification::Priced { monthly_savings: 1000 },
+        }]
+    );
+
+    let rejected = record(
+        40,
+        StackEvidence { status: None, ..stack_evidence(Some(false)) },
+        good.price,
+    );
+    assert_eq!(
+        consume(&[rejected]),
+        vec![
+            Assessment {
+                subject: 40,
+                stack_id: STACK_ID,
+                resource_id: RESOURCE_ID,
+                check: CheckId::SandboxStackExpiredCleanup,
+                classification: Classification::NotAssessed(NotAssessedReason::MissingStatus),
+            },
+            Assessment {
+                subject: 40,
+                stack_id: STACK_ID,
+                resource_id: RESOURCE_ID,
+                check: CheckId::SandboxStackExpiredRetained,
+                classification: Classification::NotAssessed(NotAssessedReason::MissingStatus),
+            },
+        ]
+    );
+    assert_eq!(
+        consume(&[good]),
+        vec![Assessment {
+            subject: 40,
+            stack_id: STACK_ID,
+            resource_id: RESOURCE_ID,
+            check: CheckId::SandboxStackExpiredCleanup,
+            classification: Classification::Priced { monthly_savings: 1000 },
+        }]
+    );
+
+    let retained = record(41, stack_evidence(Some(true)), None);
+    assert_eq!(
+        consume(&[retained, retained]),
+        vec![Assessment {
+            subject: 41,
+            stack_id: STACK_ID,
+            resource_id: RESOURCE_ID,
+            check: CheckId::SandboxStackExpiredRetained,
+            classification: Classification::Retained,
+        }]
+    );
+}
+
+#[test]
 fn production_missing_quote_protected_active_and_recovery_paths_are_safe() {
     let (index, region) = price_evidence("2026-12-01T00:00:00Z", "2026-12-01T00:00:00Z", "USD");
     let good = record(
