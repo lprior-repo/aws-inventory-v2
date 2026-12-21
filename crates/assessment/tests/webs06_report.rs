@@ -487,7 +487,7 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
         EvidenceReference::from_bytes([23; 32]),
         Some(EvidenceReference::from_bytes(*index.source_sha256())),
     )?;
-    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,
@@ -812,7 +812,7 @@ fn oversized_filesystem_savings_use_the_computed_removal_not_a_placeholder()
         EvidenceReference::from_bytes([23; 32]),
         Some(EvidenceReference::from_bytes(*index.source_sha256())),
     )?;
-    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, &source, SectionStatus::Complete)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,

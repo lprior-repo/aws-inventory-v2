@@ -995,10 +995,9 @@ verified_classification_items! {
     rates: EbsRates,
     threshold: i128,
 ) -> Classification {
-    let guest = vol.guest_filesystem.map(|observation| observation.used_gib);
-    let complete = match vol.guest_filesystem {
-        Some(observation) => observation.window_complete,
-        None => false,
+    let (guest, complete) = match vol.guest_filesystem {
+        Some(observation) => (Some(observation.used_gib), observation.window_complete),
+        None => (None, false),
     };
     let legacy = match check {
         CheckId::LegacyMagneticRateGap => true,
@@ -1033,7 +1032,8 @@ verified_classification_items! {
         assert(input.gp3_volume == matches!(vol.volume_type, VolumeType::Gp3));
         assert(input.provisioned == vol.provisioned_gib);
         assert(input.lookback_hours == vol.lookback_hours);
-        assert(input.used == match vol.guest_filesystem {
+        assert(input.used == guest);
+        assert(guest == match vol.guest_filesystem {
             Some(observation) => Some(observation.used_gib),
             None => None,
         });

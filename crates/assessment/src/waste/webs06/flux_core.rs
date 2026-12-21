@@ -104,18 +104,17 @@ verified_core_items! {
         ensures result == if provisioned > target { provisioned - target } else { 0 },
     ))]
     pub(crate) fn oversized_removable(provisioned: i128, target: i128) -> i128 {
-        if provisioned >= 0 && target >= 0 {
-            if provisioned > target {
-                provisioned - target
-            } else {
-                0
+        match provisioned.checked_sub(target) {
+            Some(removable) if provisioned >= 0 && target >= 0 => {
+                if provisioned > target {
+                    removable
+                } else {
+                    0
+                }
             }
-        } else if target < 0 && provisioned > i128::MAX + target {
-            i128::MAX
-        } else if target > 0 && provisioned < i128::MIN + target {
-            i128::MIN
-        } else {
-            provisioned - target
+            Some(removable) => removable,
+            None if provisioned >= 0 && target < 0 => i128::MAX,
+            None => i128::MIN,
         }
     }
 
