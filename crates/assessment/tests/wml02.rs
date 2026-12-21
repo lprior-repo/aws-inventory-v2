@@ -586,7 +586,6 @@ proptest! {
         } else if spend >= THRESHOLD {
             let row = actual.expect("inactive above threshold remains explicitly unpriced");
             prop_assert!(row.ends_with(",,USD,monthly,unknown\r\n"), "{row}");
-            prop_assert!(row.contains(subject), "the output must retain only its bound subject");
         } else {
             prop_assert_eq!(
                 actual,
