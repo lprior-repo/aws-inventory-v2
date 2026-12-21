@@ -573,8 +573,77 @@ fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows(
         },
     ];
     let result = consume_batch_and_publish(&requests, &prices, &contexts).unwrap();
-    assert_eq!(result.assessments.len(), 2);
+    let expected_target = consume(target_request, Some(target_price));
+    let expected_capacity = consume(capacity_request, Some(capacity_price));
+    assert_eq!(result.assessments, vec![expected_target, expected_capacity]);
+    assert_eq!(result.assessments[0].id, CheckId::UnattachedTargetGroup);
+    assert_eq!(
+        result.assessments[0].subject,
+        target_request.evidence.subject
+    );
+    assert_eq!(
+        result.assessments[0].evidence_reference,
+        ASSESSED_EVIDENCE_REFERENCE
+    );
+    assert!(matches!(
+        result.assessments[0].decision,
+        Decision::Priced(PricedComponent {
+            quantity,
+            amount_minor,
+            currency: [85, 83, 68],
+            rate_date: PriceDate { year: 2026, month: 12, day: 19 },
+            price_provenance: Provenance::AwsPrice(id),
+        }) if quantity == 24 * SCALE && amount_minor == 72 * SCALE && id > 0
+    ));
+    assert_eq!(result.assessments[1].id, CheckId::UnusedCapacityReservation);
+    assert_eq!(
+        result.assessments[1].subject,
+        capacity_request.evidence.subject
+    );
+    assert_eq!(
+        result.assessments[1].evidence_reference,
+        ASSESSED_EVIDENCE_REFERENCE
+    );
+    assert!(matches!(
+        result.assessments[1].decision,
+        Decision::Priced(PricedComponent { quantity, amount_minor, currency: [85, 83, 68], .. })
+            if quantity == 24 * SCALE && amount_minor == 12 * SCALE
+    ));
     assert_eq!(result.publications.len(), 2);
+    let expected_target_publication = consume_and_publish(
+        target_request,
+        Some(target_price),
+        ACCOUNT,
+        REGION,
+        RESOURCE,
+        evidence_reference(),
+    )
+    .unwrap();
+    let expected_capacity_publication = consume_and_publish(
+        capacity_request,
+        Some(capacity_price),
+        ACCOUNT,
+        REGION,
+        RESOURCE,
+        evidence_reference(),
+    )
+    .unwrap();
+    assert_eq!(
+        result.publications,
+        vec![expected_target_publication, expected_capacity_publication]
+    );
+    assert_eq!(
+        result.publications[0].finding_id,
+        expected_target_publication.finding_id
+    );
+    assert_eq!(
+        result.publications[1].finding_id,
+        expected_capacity_publication.finding_id
+    );
+    assert_ne!(
+        result.publications[0].finding_id,
+        result.publications[1].finding_id
+    );
     assert_eq!(result.publications[0].usd_micros, 72_000_000);
     assert_eq!(result.publications[1].usd_micros, 12_000_000);
     assert!(

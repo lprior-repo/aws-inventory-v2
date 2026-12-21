@@ -215,6 +215,36 @@ PublicationFor(result) ==
     ELSE {}
 Publications == { {} } \cup (UNION {PublicationFor(result) : result \in ResultDomain})
 
+ConsumerSavingsFor(assessment) ==
+    IF assessment.classification = "priced" /\ assessment.savings % ScaledPerMicro = 0 /\
+        assessment.input.projection_identity_match /\
+        assessment.input.projected_evidence_reference = assessment.evidence_reference /\
+        assessment.input.publication_evidence_reference = assessment.evidence_reference
+    THEN {[id |-> assessment.id,
+           finding_id |-> assessment.subject_key,
+           subject |-> assessment.subject,
+           scaled_usd |-> assessment.savings,
+           micros |-> assessment.savings \\div ScaledPerMicro,
+           period |-> "weekly",
+           account |-> assessment.input.subject_account,
+           resource |-> assessment.input.subject_resource,
+           evidence_reference |-> assessment.evidence_reference,
+           scope |-> assessment.input.subject_scope,
+           source |-> assessment.input.source,
+           unit |-> assessment.input.unit,
+           region |-> assessment.input.subject_region]}
+    ELSE {}
+
+ConsumerOutput(input) ==
+    LET assessment == Result(input)
+        savings_output == ConsumerSavingsFor(assessment)
+    IN [assessment |-> assessment,
+        publications |-> savings_output,
+        status |-> IF assessment.classification = "priced" /\ savings_output = {}
+            THEN "publication-error" ELSE "ok"]
+ConsumerNoResult == [assessment |-> NoResult, publications |-> {}, status |-> "none"]
+ConsumerOutputDomain == {ConsumerNoResult} \cup {ConsumerOutput(input) : input \in AllInputs}
+
 VARIABLES phase, call, public_result, consumer_result, history, publication
 vars == <<phase, call, public_result, consumer_result, history, publication>>
 
@@ -232,9 +262,9 @@ Evaluate ==
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
        IN /\ public_result' = result
-          /\ consumer_result' = result
+          /\ consumer_result' = ConsumerOutput(Calls[call])
           /\ history' = Append(history, result)
-          /\ publication' = PublicationFor(result)
+          /\ publication' = ConsumerSavingsFor(result)
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -252,7 +282,7 @@ TypeOK ==
     /\ \A index \in 1..Len(Calls) : Calls[index] \in AllInputs
     /\ Len(Calls) = CallLimit
     /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
+    /\ consumer_result \in ConsumerOutputDomain
     /\ \A index \in 1..Len(history) : history[index] \in ResultDomain
     /\ Len(history) <= CallLimit
     /\ publication \in Publications
@@ -349,12 +379,23 @@ HistoryMatchesCalls ==
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ consumer_result.assessment = public_result
+    /\ consumer_result.publications = publication
+    /\ publication = ConsumerSavingsFor(public_result)
+    /\ (Len(history) > 0 => consumer_result.assessment = history[Len(history)])
+    /\ (consumer_result.status = "publication-error" => consumer_result.publications = {})
+    /\ (consumer_result.status = "ok" /\ public_result.classification = "priced" =>
+        /\ consumer_result.publications = PublicationFor(public_result)
+        /\ \A item \in consumer_result.publications :
+            /\ item.id = public_result.id
+            /\ item.evidence_reference = public_result.evidence_reference
+            /\ item.finding_id = public_result.subject_key)
+    /\ (consumer_result.status = "ok" /\ public_result.classification # "priced" =>
+        consumer_result.publications = {})
 
 NoUnverifiedPublication ==
     /\ (public_result.classification # "priced" => publication = {})
-    /\ (public_result.classification = "priced" => publication = PublicationFor(public_result))
+    /\ (public_result.classification = "priced" => publication = ConsumerSavingsFor(public_result))
     /\ Cardinality(publication) <= 1
     /\ (phase = "ready" /\ call = 1 => publication = {})
     /\ PublicationFor(Result(TargetAt)) = {}
@@ -398,7 +439,9 @@ NoStaleSuccessfulResult ==
         /\ history[3].reason = "active"
         /\ history[3].savings = 0
         /\ public_result = history[3]
-        /\ consumer_result = history[3]
+        /\ consumer_result.assessment = history[3]
+        /\ consumer_result.publications = {}
+        /\ consumer_result.status = "ok"
         /\ publication = {}
 
 TargetWitness ==
@@ -410,7 +453,9 @@ TargetWitness ==
     /\ history[1].classification = "priced"
     /\ history[1].savings = LookbackQuantity
     /\ public_result = history[2]
-    /\ consumer_result = history[2]
+    /\ consumer_result.assessment = history[2]
+    /\ consumer_result.status = "ok"
+    /\ Cardinality(consumer_result.publications) = 1
     /\ Cardinality(publication) = 1
 
 CapacityWitness ==
@@ -422,7 +467,9 @@ CapacityWitness ==
     /\ history[1].classification = "priced"
     /\ history[1].savings = 12 * Scale
     /\ public_result = history[2]
-    /\ consumer_result = history[2]
+    /\ consumer_result.assessment = history[2]
+    /\ consumer_result.status = "ok"
+    /\ Cardinality(consumer_result.publications) = 1
     /\ Cardinality(publication) = 1
 
 FailureWitness ==
@@ -436,7 +483,9 @@ FailureWitness ==
     /\ history[3].classification = "no-match"
     /\ history[3].reason = "active"
     /\ public_result = history[3]
-    /\ consumer_result = history[3]
+    /\ consumer_result.assessment = history[3]
+    /\ consumer_result.publications = {}
+    /\ consumer_result.status = "ok"
     /\ publication = {}
 
 NotReachedTarget == ~TargetWitness
