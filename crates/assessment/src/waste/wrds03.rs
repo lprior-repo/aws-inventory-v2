@@ -201,8 +201,6 @@ pub open spec fn either_side_spec(delta: i128, threshold: i128) -> bool {
 pub open spec fn classify_proxy_spec(e: RdsEvidence, cost: i128, threshold: i128) -> Classification {
     if e.kind != EligibleKind::RdsProxy {
         Classification::NotEligible
-    } else if cost < 0 {
-        Classification::NotAssessed(NotAssessedReason::MissingComponentCost)
     } else {
         match e.proxy_capacity_units {
             None => Classification::NotAssessed(NotAssessedReason::MissingProxyCapacity),
@@ -466,13 +464,14 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> Classification 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(e: RdsEvidence, cost: i128, threshold: i128) -> Classification{v:
     if e.kind != EligibleKind::RdsProxy { v == Classification::NotEligible }
-    else if cost < 0 { v == Classification::NotAssessed(NotAssessedReason::MissingComponentCost) }
     else if e.proxy_capacity_units == None { v == Classification::NotAssessed(NotAssessedReason::MissingProxyCapacity) }
     else if e.observed_needed_capacity_units == None { v == Classification::NotAssessed(NotAssessedReason::MissingObservedNeed) }
-    else if !flux_core::proxy_evidence_quantities_valid(e.proxy_capacity_units.unwrap(), e.observed_needed_capacity_units.unwrap()) { v == Classification::NotAssessed(NotAssessedReason::InvalidQuantity) }
     else if e.lookback_hours == None { v == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours) }
     else if e.lookback_hours.unwrap() < 720 { v == Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours) }
-    else if cost > 0 && e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap() > i128::MAX / cost { v == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow) }
+    else if i128::MIN > e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()
+        || e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap() > i128::MAX
+        || i128::MIN > (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost
+        || (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost > i128::MAX { v == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow) }
     else if flux_core::meets_monthly_threshold((e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost, threshold) { v == Classification::Priced { monthly_savings: (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost } }
     else { v == Classification::BelowThreshold { delta: (e.proxy_capacity_units.unwrap() - e.observed_needed_capacity_units.unwrap()) * cost } }
 }))]
@@ -480,9 +479,6 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> Classification 
 pub fn classify_proxy(e: RdsEvidence, cost: i128, threshold: i128) -> Classification {
     if e.kind != EligibleKind::RdsProxy {
         return Classification::NotEligible;
-    }
-    if !flux_core::admissible_monthly_cost(true, cost) {
-        return Classification::NotAssessed(NotAssessedReason::MissingComponentCost);
     }
     let capacity = match e.proxy_capacity_units {
         Some(v) => v,
@@ -492,9 +488,6 @@ pub fn classify_proxy(e: RdsEvidence, cost: i128, threshold: i128) -> Classifica
         Some(v) => v,
         None => return Classification::NotAssessed(NotAssessedReason::MissingObservedNeed),
     };
-    if !flux_core::proxy_evidence_quantities_valid(capacity, needed) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
     let (lookback_present, lookback_hours) = match e.lookback_hours {
         Some(hours) => (true, hours),
         None => (false, 0),
@@ -505,7 +498,10 @@ pub fn classify_proxy(e: RdsEvidence, cost: i128, threshold: i128) -> Classifica
             None => NotAssessedReason::MissingLookbackHours,
         });
     }
-    match flux_core::proxy_candidate_savings(true, capacity, true, needed, true, cost) {
+    match capacity
+        .checked_sub(needed)
+        .and_then(|units| units.checked_mul(cost))
+    {
         Some(delta) => threshold_classification(delta, threshold),
         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
     }
@@ -514,11 +510,10 @@ pub fn classify_proxy(e: RdsEvidence, cost: i128, threshold: i128) -> Classifica
 #[cfg_attr(flux, flux::sig(fn(e: RdsEvidence, cost: i128, threshold: i128) -> Classification{v:
     if e.kind != EligibleKind::AuroraCluster { v == Classification::NotEligible }
     else if e.connection_count == None { v == Classification::NotAssessed(NotAssessedReason::MissingConnectionCount) }
-    else if e.connection_count != None && e.connection_count.unwrap() < 0 { v == Classification::NotAssessed(NotAssessedReason::InvalidQuantity) }
     else if e.lookback_hours == None { v == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours) }
     else if e.lookback_hours != None && e.lookback_hours.unwrap() < 720 { v == Classification::NotAssessed(NotAssessedReason::InsufficientLookbackHours) }
-    else if e.connection_count == Some(0) { v == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope) }
-    else { v == Classification::BelowThreshold { delta: 0 } }
+    else if e.connection_count.unwrap() > 0 { v == Classification::BelowThreshold { delta: 0 } }
+    else { v == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope) }
 }))]
 pub fn classify_idle(e: RdsEvidence, _cost: i128, _threshold: i128) -> Classification {
     if e.kind != EligibleKind::AuroraCluster {
@@ -528,9 +523,6 @@ pub fn classify_idle(e: RdsEvidence, _cost: i128, _threshold: i128) -> Classific
         Some(v) => v,
         None => return Classification::NotAssessed(NotAssessedReason::MissingConnectionCount),
     };
-    if !flux_core::nonnegative_quantity(connections) {
-        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
-    }
     let (lookback_present, lookback_hours) = match e.lookback_hours {
         Some(hours) => (true, hours),
         None => (false, 0),
@@ -541,13 +533,7 @@ pub fn classify_idle(e: RdsEvidence, _cost: i128, _threshold: i128) -> Classific
             None => NotAssessedReason::MissingLookbackHours,
         });
     }
-    if !flux_core::idle_aurora_candidate(
-        e.kind == EligibleKind::AuroraCluster,
-        true,
-        connections,
-        lookback_present,
-        lookback_hours,
-    ) {
+    if connections > 0 {
         // Observed activity over the lookback: the cluster is not idle, no claim.
         return Classification::BelowThreshold { delta: 0 };
     }

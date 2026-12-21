@@ -1,6 +1,6 @@
 use super::{
     CheckId, Classification, ComponentCost, EligibleKind, NotAssessedReason, RdsEvidence, classify,
-    threshold_classification,
+    classify_idle, classify_proxy, threshold_classification,
 };
 
 const THRESHOLD: i128 = 100;
@@ -186,9 +186,27 @@ fn proxy_overflow_is_not_assessed_not_panicked() {
     );
 }
 
+#[test]
+fn direct_proxy_zero_excess_has_zero_delta_with_negative_cost() {
+    let e = proxy_evidence(Some(0), Some(0), Some(720));
+    assert_eq!(
+        classify_proxy(e, -1, THRESHOLD),
+        Classification::BelowThreshold { delta: 0 }
+    );
+}
+
 // ---------------------------------------------------------------------
 // Idle Aurora cluster
 // ---------------------------------------------------------------------
+#[test]
+fn direct_idle_negative_connections_keep_incomplete_scope() {
+    let e = aurora_evidence(Some(-1), Some(720));
+    assert_eq!(
+        classify_idle(e, 5_000, THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope)
+    );
+}
+
 #[test]
 fn aurora_idle_scalar_instance_price_is_incomplete_scope() {
     // One scalar instance cost does not cover every member of the cluster.
