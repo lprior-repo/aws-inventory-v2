@@ -1,3 +1,4 @@
+use proptest::prelude::*;
 use std::error::Error;
 
 #[path = "networking_cost/support.rs"]
@@ -309,6 +310,87 @@ fn consumer_csv<'data>(
     Ok(encode_savings_csv(view, &safe, &[recommendation])?)
 }
 
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 16,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1B0_0202),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_consumer_tracks_bounded_policy_transition_sequences(
+        events in prop::collection::vec(0_u8..4, 1..=8),
+    ) {
+        let fixtures = Fixtures::new().expect("test fixtures are valid");
+        let key = fixtures.resource(KIND).expect("test resource is valid");
+        let index = fixtures.index().expect("test price index is valid");
+        let price = resolved_price(&fixtures, &key, &index, false)
+            .expect("fixed load-balancer rate is supported");
+
+        for (check, kind, signal) in [
+            (CheckId::ZeroRequests, BalancerKind::Application, Signal::Requests),
+            (CheckId::ZeroConnections, BalancerKind::Network, Signal::Connections),
+        ] {
+            let mut log = BalancingLog::new();
+            let mut oracle_current = None;
+            for (step, event) in events.iter().enumerate() {
+                let mut observed = shifted(observation(kind, signal), step as u64 + 1);
+                match event {
+                    1 => observed.value = Some(1),
+                    2 => observed.interval = None,
+                    3 => observed.retention = Retention::Required,
+                    _ => (),
+                }
+                let actual = record(&mut log, input(check, observed, (step + 1) as u8, &key), &price)
+                    .expect("bounded deterministic input records successfully");
+                match event {
+                    0 => {
+                        prop_assert_eq!(actual.classification.priced_micros(), Some(4_200_000));
+                        oracle_current = Some((true, true));
+                    }
+                    1 => {
+                        prop_assert_eq!(actual.classification, Classification::NotMatched);
+                        oracle_current = None;
+                    }
+                    2 => {
+                        prop_assert_eq!(actual.classification, Classification::Unknown(UnknownReason::MissingInterval));
+                        oracle_current = Some((false, false));
+                    }
+                    _ => {
+                        prop_assert_eq!(actual.classification, Classification::Excluded(Exclusion::Retention));
+                        oracle_current = None;
+                    }
+                }
+
+                let report = if let Some(finding) = log.entries().first() {
+                    let view = view_for(finding, &key).expect("current finding forms a view");
+                    savings_report_csv(&log, &view, &safe_report(&view).expect("view is shareable"), &[&price])
+                        .expect("current finding reaches savings consumer")
+                } else {
+                    let view = ViewBuilder::new().finish();
+                    let safe = safe_report(&view).expect("empty view is shareable");
+                    savings_report_csv(&log, &view, &safe, &[&price])
+                        .expect("empty current state reaches savings consumer")
+                };
+                match oracle_current {
+                    Some((true, true)) => {
+                        prop_assert_eq!(log.len(), 1);
+                        prop_assert_eq!(report, format!("{SAVINGS_CSV_HEADER}123456789012,4.2,USD,weekly,known\r\n"));
+                    }
+                    Some((false, false)) => {
+                        prop_assert_eq!(log.len(), 1);
+                        prop_assert!(report.contains(UNKNOWN_SAVINGS_COVERAGE));
+                        prop_assert!(!report.contains(",4.2,"));
+                    }
+                    None => {
+                        prop_assert!(log.is_empty());
+                        prop_assert_eq!(report, SAVINGS_CSV_HEADER);
+                    }
+                }
+            }
+        }
+    }
+}
 #[test]
 fn table_ids_and_deployed_examples_are_isolated() {
     assert_ne!(
