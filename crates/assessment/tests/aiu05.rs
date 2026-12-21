@@ -354,7 +354,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         repeated_composed.ownership_coverage(),
         Some(composed_coverage)
     );
-    let duplicate_composition = compose_main!(&redaction, &[accepted_binding, accepted_binding])?;
+    let duplicate_composition = compose_main!(&redaction, &[accepted_binding, accepted_binding]);
     assert!(matches!(
         duplicate_composition,
         Err(inventory_assessment::report::compose::ComposeError::OwnershipCoverage(_))
@@ -941,7 +941,16 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         Err(inventory_assessment::report::ownership_coverage::OwnershipCoverageError::OwnershipResourceMismatch)
     ));
 
-    for (contact, owner) in [("redacted", "team-redacted"), ("[", "[")] {
+    let sensitive = "team-\"private\"\\path";
+    let quoted = "team-\"private\"";
+    let payment_resources = [ResourceId::parse("payments")?];
+    let no_resources: [ResourceId; 0] = [];
+    for (contact, owner, resources, expect_error) in [
+        ("redacted", "team-redacted", &no_resources[..], true),
+        ("[", "[", &no_resources[..], true),
+        (sensitive, sensitive, &payment_resources[..], false),
+        ("\\", quoted, &no_resources[..], true),
+    ] {
         let collision_facts = [ServiceOwnerDirectoryFact::new(
             service.clone(),
             DirectoryScope::for_service(&service),
@@ -962,22 +971,29 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         publication.replace(&graph, &collision_query)?;
         let collision_binding =
             OwnershipCoverageBinding::from_group(&service, service_group, true, publication.get())?;
-        let collision_policy = RedactionPolicy::new(&[], &[], &[contact]);
+        let collision_contacts = [contact];
+        let collision_policy = RedactionPolicy::new(&[], resources, &collision_contacts);
         let collision = compose_main!(&collision_policy, &[collision_binding]);
-        assert!(matches!(
-            collision,
-            Err(
-                inventory_assessment::report::compose::ComposeError::Redaction(
-                    inventory_assessment::report::redaction::RedactionError::ReportEncoding
+        if expect_error {
+            assert!(matches!(
+                &collision,
+                Err(
+                    inventory_assessment::report::compose::ComposeError::Redaction(
+                        inventory_assessment::report::redaction::RedactionError::ReportEncoding
+                    )
                 )
-            )
-        ));
+            ));
+        } else {
+            let redacted = collision?;
+            let coverage = redacted.ownership_coverage().ok_or("missing coverage")?;
+            assert!(!coverage.contains("private"));
+            assert!(coverage.contains("service\t\"[redacted]\""));
+            assert!(coverage.contains("team\t\"[redacted]\""));
+        }
         let recovered = compose_main!(&permitted_policy, &[collision_binding])?;
-        assert!(
-            recovered
-                .ownership_coverage()
-                .is_some_and(|coverage| { coverage.contains(&format!("team\t\"{owner}\"")) })
-        );
+        let recovered_coverage = recovered.ownership_coverage().ok_or("missing coverage")?;
+        assert!(recovered_coverage.contains("service\t\"payments\""));
+        assert!(recovered_coverage.contains(&format!("team\t{owner:?}")));
     }
     Ok(())
 }
