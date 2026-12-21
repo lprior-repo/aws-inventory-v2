@@ -464,6 +464,18 @@ pub(super) mod tests {
             }),
         )?;
         assert_eq!(accepted.items().len(), 1);
+        let exact_duplicate = assess_report(
+            &view,
+            &[good, good],
+            &reservations,
+            Some(ObservationWindow {
+                lookback_hours: 24,
+                observed_hours: 24,
+            }),
+        )?;
+        assert_eq!(exact_duplicate.items().len(), 1);
+        assert_eq!(exact_duplicate.items()[0].check(), CheckId::UnmatchedReservedDb);
+        assert_eq!(exact_duplicate.items()[0].finding(), finding_view);
         let excessive_reservations = vec![reservations[0]; MAX_RDS_RESERVATION_SCOPES + 1];
         assert_eq!(
             assess_report(
