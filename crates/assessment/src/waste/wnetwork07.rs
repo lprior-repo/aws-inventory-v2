@@ -140,18 +140,18 @@ pub enum DependencyScope {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(deployed_present: bool, deployed_value: bool, interval_present: bool, interval_start: int, interval_end: int, dependency_scope_present: bool, active_references: int, region_enabled_present: bool, region_enabled_value: bool, address_retained_present: bool, address_retained_value: bool, protected: bool, retention_required: bool))]
+#[cfg_attr(flux, flux::refined_by(deployed: Option<bool>, interval: Option<Interval>, dependency_scope: Option<DependencyScope>, region_enabled: Option<bool>, address_retained: Option<bool>, protected: bool, retention_required: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Evidence {
-    #[cfg_attr(flux, flux::field(Option<bool[deployed_value]>[deployed_present]))]
+    #[cfg_attr(flux, flux::field(Option<bool>[deployed]))]
     pub deployed: Option<bool>,
-    #[cfg_attr(flux, flux::field(Option<Interval[interval_start, interval_end]>[interval_present]))]
+    #[cfg_attr(flux, flux::field(Option<Interval[interval_start, interval_end]>[interval]))]
     pub interval: Option<Interval>,
-    #[cfg_attr(flux, flux::field(Option<DependencyScope[active_references]>[dependency_scope_present]))]
+    #[cfg_attr(flux, flux::field(Option<DependencyScope[active_references]>[dependency_scope]))]
     pub dependency_scope: Option<DependencyScope>,
-    #[cfg_attr(flux, flux::field(Option<bool[region_enabled_value]>[region_enabled_present]))]
+    #[cfg_attr(flux, flux::field(Option<bool>[region_enabled]))]
     pub region_enabled: Option<bool>,
-    #[cfg_attr(flux, flux::field(Option<bool[address_retained_value]>[address_retained_present]))]
+    #[cfg_attr(flux, flux::field(Option<bool>[address_retained]))]
     pub address_retained: Option<bool>,
     #[cfg_attr(flux, flux::field(bool[protected]))]
     pub protected: bool,
@@ -171,13 +171,13 @@ pub struct ChargeEvidence {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(flux, flux::refined_by(policy_index: int, deployed_present: bool, deployed_value: bool, interval_present: bool, interval_start: int, interval_end: int, dependency_scope_present: bool, active_references: int, region_enabled_present: bool, region_enabled_value: bool, address_retained_present: bool, address_retained_value: bool, evidence_protected: bool, evidence_retention_required: bool))]
+#[cfg_attr(flux, flux::refined_by(policy_index: int, evidence_deployed: Option<bool>, evidence_interval: Option<Interval>, evidence_dependency_scope: Option<DependencyScope>, evidence_region_enabled: Option<bool>, evidence_address_retained: Option<bool>, evidence_protected: bool, evidence_retention_required: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assessment {
     #[cfg_attr(flux, flux::field(PolicyId[policy_index]))]
     pub id: PolicyId,
     pub kind: NetworkKind,
-    #[cfg_attr(flux, flux::field(Evidence[deployed_present, deployed_value, interval_present, interval_start, interval_end, dependency_scope_present, active_references, region_enabled_present, region_enabled_value, address_retained_present, address_retained_value, evidence_protected, evidence_retention_required]))]
+    #[cfg_attr(flux, flux::field(Evidence[evidence_deployed, evidence_interval, evidence_dependency_scope, evidence_region_enabled, evidence_address_retained, evidence_protected, evidence_retention_required]))]
     pub evidence: Evidence,
     pub charge: ChargeEvidence,
     pub decision: Decision,
@@ -582,7 +582,7 @@ pub const fn guidance(evidence: Evidence, decision: Decision) -> Guidance {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(id: PolicyId[@input_policy], kind: NetworkKind, evidence: Evidence[@input_deployed_present, @input_deployed_value, @input_interval_present, @input_interval_start, @input_interval_end, @input_dependency_scope_present, @input_active_references, @input_region_enabled_present, @input_region_enabled_value, @input_address_retained_present, @input_address_retained_value, @input_protected, @input_retention_required], charge: ChargeEvidence) -> Assessment{result: result.policy_index == input_policy && result.deployed_present == input_deployed_present && result.deployed_value == input_deployed_value && result.interval_present == input_interval_present && result.interval_start == input_interval_start && result.interval_end == input_interval_end && result.dependency_scope_present == input_dependency_scope_present && result.active_references == input_active_references && result.region_enabled_present == input_region_enabled_present && result.region_enabled_value == input_region_enabled_value && result.address_retained_present == input_address_retained_present && result.address_retained_value == input_address_retained_value && result.evidence_protected == input_protected && result.evidence_retention_required == input_retention_required}))]
+#[cfg_attr(flux, flux::sig(fn(id: PolicyId[@input_policy], kind: NetworkKind, evidence: Evidence[@input_deployed, @input_interval, @input_dependency_scope, @input_region_enabled, @input_address_retained, @input_protected, @input_retention_required], charge: ChargeEvidence) -> Assessment{result: result.policy_index == input_policy && result.evidence_deployed == input_deployed && result.evidence_interval == input_interval && result.evidence_dependency_scope == input_dependency_scope && result.evidence_region_enabled == input_region_enabled && result.evidence_address_retained == input_address_retained && result.evidence_protected == input_protected && result.evidence_retention_required == input_retention_required}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result.id == id

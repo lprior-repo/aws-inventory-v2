@@ -11,8 +11,9 @@ use crate::ops::networking_cost::AddressOwnership;
 use crate::prices::p01::DecimalScaled;
 use crate::prices::p02::{PriceInstant, ingest_offer_file};
 use crate::prices::p06::{ComponentRateSpec, NetworkingResource};
-use crate::report::csv::savings::{SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE};
+use crate::report::csv::savings::UNKNOWN_SAVINGS_COVERAGE;
 use crate::report::redaction::{RedactionPolicy, share_view};
+use crate::waste::wnetwork07::{Currency as WasteCurrency, DependencyScope};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
 use inventory_fleet_core::Partition;
 use proptest::prelude::*;
@@ -234,7 +235,7 @@ fn evaluate_with_components(
             networking: NetworkingEvidence {
                 resource: &resource,
                 resources: &resources,
-                components,
+                components: &components,
                 bytes_spec: None,
                 variable_bytes: None,
                 ownership: AddressOwnership::Unattested,
@@ -337,7 +338,7 @@ fn evaluate_scope_case(
             networking: NetworkingEvidence {
                 resource: &resource,
                 resources: &resources,
-                components,
+                components: &components,
                 bytes_spec: None,
                 variable_bytes: None,
                 ownership: AddressOwnership::Unattested,
@@ -628,7 +629,7 @@ fn public_batch_deduplicates_suppresses_conflicts_and_recovers() {
     };
     let mut missing_evidence = observation();
     missing_evidence.dependency_scope = None;
-    let rejected = ConsumerInput {
+    let rejected_input = ConsumerInput {
         observation: missing_evidence,
         ..valid
     };
@@ -650,40 +651,36 @@ fn public_batch_deduplicates_suppresses_conflicts_and_recovers() {
     );
     assert_eq!(duplicate.total_savings_minor, 720);
 
-    let rejected_result = assess_batch(&index, &[valid, rejected]);
+    let rejected_result = assess_batch(&index, &[valid, rejected_input]);
     assert!(rejected_result.is_ok());
-    let rejected = rejected_result.ok();
-    assert!(rejected.is_some());
-    let Some(rejected) = rejected else {
+    let Some(rejected_report) = rejected_result.ok() else {
         return;
     };
-    assert_eq!(rejected.assessments.len(), 1);
+    assert_eq!(rejected_report.assessments.len(), 1);
     assert_eq!(
-        rejected
+        rejected_report
             .assessments
             .first()
             .map(|item| item.assessment.decision),
         Some(Decision::Unknown(UnknownReason::ConflictingEvidence))
     );
-    assert_eq!(rejected.total_savings_minor, 0);
+    assert_eq!(rejected_report.total_savings_minor, 0);
     assert!(
-        rejected
+        rejected_report
             .assessments
             .first()
             .is_some_and(|item| item.amount.is_none())
     );
     assert!(
-        rejected
+        rejected_report
             .assessments
             .first()
             .is_some_and(|item| item.provenance.is_none())
     );
 
-    let recovered_result = assess_batch(&index, &[valid, rejected, valid]);
+    let recovered_result = assess_batch(&index, &[valid, rejected_input, valid]);
     assert!(recovered_result.is_ok());
-    let recovered = recovered_result.ok();
-    assert!(recovered.is_some());
-    let Some(recovered) = recovered else {
+    let Some(recovered) = recovered_result.ok() else {
         return;
     };
     assert_eq!(recovered.assessments.len(), 1);
@@ -795,7 +792,7 @@ proptest! {
             let expected_minor = i128::from(hourly_millis) * 72;
             prop_assert_eq!(result.assessment.charge.quantity_scaled, Some(720 * super::super::HOUR_SCALE));
             prop_assert_eq!(result.assessment.charge.amount_minor, Some(expected_minor));
-            prop_assert_eq!(result.assessment.charge.currency, Some(Currency::Usd));
+            prop_assert_eq!(result.assessment.charge.currency, Some(WasteCurrency::Usd));
             prop_assert_eq!(result.assessment.charge.source, Some(PriceSource::AwsPriceIndex));
             prop_assert!(result.assessment.charge.provenance_present);
             prop_assert!(result.provenance.is_some());
@@ -854,7 +851,7 @@ fn deployed_finding<'a>(id: PolicyId, resource: &'a ResourceKey, period: u64) ->
 
 #[test]
 fn production_batch_publishes_network_assessments_into_the_live_report() {
-    let index = index(true);
+    let price_index = index(true);
     let account = AccountId::parse("123456789012").expect("fixture account");
     let region = Region::parse(REGION).expect("fixture region");
     let endpoint_resource = ResourceKey {
@@ -1425,7 +1422,7 @@ fn production_batch_publishes_network_assessments_into_the_live_report() {
             .contains("123456789012,3.6,USD,monthly,known\r\n")
     );
 
-    let no_rate_index = index(false);
+    let no_rate_index = super::index(false);
     let unpriced_report = assess_and_publish_batch(
         &no_rate_index,
         &view,
