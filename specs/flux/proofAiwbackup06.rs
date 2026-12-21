@@ -35,6 +35,15 @@ pub fn migration_age_above_boundary() -> bool {
     )
 }
 
+#[flux::sig(fn() -> bool[true])]
+pub fn migration_age_31_satisfies_actual_policy() -> bool {
+    backup_core::age_meets_threshold(31, backup_core::MIGRATION_AGE_THRESHOLD_DAYS)
+}
+
+#[flux::sig(fn() -> bool[true])]
+pub fn archive_age_91_satisfies_actual_policy() -> bool {
+    backup_core::age_meets_threshold(91, backup_core::ARCHIVE_AGE_THRESHOLD_DAYS)
+}
 #[flux::sig(fn(left: i128, right: i128) -> bool[backup_core::max_days(left, right) >= left && backup_core::max_days(left, right) >= right])]
 pub fn max_lookback_preserves_both_bounds(left: i128, right: i128) -> bool {
     backup_core::max_days(left, right) >= left && backup_core::max_days(left, right) >= right

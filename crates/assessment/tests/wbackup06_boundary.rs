@@ -659,6 +659,39 @@ fn missing_evidence_and_candidate_rates_stay_unpriced_at_the_batch_boundary()
     Ok(())
 }
 
+#[test]
+fn ages_one_day_above_each_policy_threshold_remain_eligible_but_unpriced()
+-> Result<(), Box<dyn Error>> {
+    for (check, evidence) in [
+        (CheckId::TemporaryMigrationBackup, {
+            let mut ev = migration(31);
+            ev.age_days = Some(31);
+            ev
+        }),
+        (CheckId::ExpiredAmiArchive, {
+            let mut ev = archive(91);
+            ev.age_days = Some(91);
+            ev
+        }),
+    ] {
+        let assessments = consume_subjects(&[evidence], THRESHOLD, LOOKBACK);
+        let assessment = assessments.first().ok_or("expected subject assessment")?;
+        let finding = match check {
+            CheckId::TemporaryMigrationBackup => assessment.temporary_migration_backup,
+            CheckId::ExpiredAmiArchive => assessment.expired_ami_archive,
+        };
+        assert!(matches!(
+            finding,
+            Finding::Unknown {
+                reason: NotAssessedReason::MissingPrice,
+                ..
+            }
+        ));
+        assert_eq!(priced_component(&finding), None);
+    }
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 48,

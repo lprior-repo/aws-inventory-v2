@@ -206,7 +206,8 @@ pub fn classify(
     let required_evidence_present = match check {
         CheckId::TemporaryMigrationBackup => flux_core::migration_evidence_is_present(
             shared_evidence_present,
-            ev.temporary_migration.is_some() && ev.migration_completed.is_some(),
+            ev.temporary_migration.is_some(),
+            ev.migration_completed.is_some(),
         ),
         CheckId::ExpiredAmiArchive => flux_core::archive_evidence_is_present(
             shared_evidence_present,
