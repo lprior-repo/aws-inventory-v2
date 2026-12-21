@@ -35,20 +35,20 @@ RequestsAsConnections == Input("zero-connections", "application", "requests", 0,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-c", WindowEnd)
 ConnectionsAsRequests == Input("zero-requests", "network", "connections", 0, <<WindowStart, WindowEnd>>,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-d", WindowEnd)
-MissingValue == Input("zero-requests", "application", "requests", Missing, <<WindowStart, WindowEnd>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-e", WindowEnd)
+MissingValue == Input("zero-requests", "application", "requests", Missing, <<WindowStart + 1, WindowEnd + 1>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-e", WindowEnd + 1)
 MissingInterval == Input("zero-requests", "application", "requests", 0, Missing,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-f", WindowEnd)
-MissingScope == Input("zero-requests", "application", "requests", 0, <<WindowStart, WindowEnd>>,
-    FALSE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-g", WindowEnd)
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-f", WindowEnd + 4)
+MissingScope == Input("zero-requests", "application", "requests", 0, <<WindowStart + 5, WindowEnd + 5>>,
+    FALSE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-g", WindowEnd + 5)
 MissingConnectionsValue == Input("zero-connections", "network", "connections", Missing, <<WindowStart, WindowEnd>>,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-h", WindowEnd)
 MissingConnectionsInterval == Input("zero-connections", "network", "connections", 0, Missing,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-i", WindowEnd)
 MissingConnectionsScope == Input("zero-connections", "network", "connections", 0, <<WindowStart, WindowEnd>>,
     FALSE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-j", WindowEnd)
-ActiveRequests == Input("zero-requests", "application", "requests", 1, <<WindowStart, WindowEnd>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-k", WindowEnd)
+ActiveRequests == Input("zero-requests", "application", "requests", 1, <<WindowStart + 2, WindowEnd + 2>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-k", WindowEnd + 2)
 ActiveConnections == Input("zero-connections", "network", "connections", 1, <<WindowStart, WindowEnd>>,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-l", WindowEnd)
 Protected == Input("zero-requests", "application", "requests", 0, <<WindowStart, WindowEnd>>,
@@ -63,8 +63,8 @@ Unpriced == [Input("zero-requests", "application", "requests", 0, <<WindowStart,
     EXCEPT !.priceReason = "sku-absent"]
 CredibleZeroPrice == Input("zero-requests", "application", "requests", 0, <<WindowStart, WindowEnd>>,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 0, "evidence-p", WindowEnd)
-Recovery == Input("zero-requests", "application", "requests", 0, <<WindowStart + 1, WindowEnd + 1>>,
-    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-q", WindowEnd + 1)
+Recovery == Input("zero-requests", "application", "requests", 0, <<WindowStart + 3, WindowEnd + 3>>,
+    TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-q", WindowEnd + 3)
 FinalRecovery == Input("zero-requests", "application", "requests", 0, <<WindowStart + 5, WindowEnd + 5>>,
     TRUE, TRUE, TRUE, TRUE, "complete", 0, FALSE, FALSE, "priced", 4200000, "evidence-r", WindowEnd + 5)
 StaleRequests == Input("zero-requests", "application", "requests", 0, <<WindowStart, WindowEnd>>,
