@@ -32,6 +32,13 @@ pub enum BackupKind {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackupStorageClass {
+    Warm,
+    Cold,
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ObservationStatus {
     Complete,
     Partial,
@@ -174,6 +181,7 @@ pub struct BackupEvidence<'a> {
     pub observation_interval: Option<ObservationInterval>,
     pub observation_status: ObservationStatus,
     pub stored_gib: Option<i128>,
+    pub storage_class: Option<BackupStorageClass>,
     pub rate: Option<ScopedMonthlyRate<'a>>,
     pub vault_lock_status: VaultLockStatus,
     pub cluster_absence_proof_status: AbsenceProofStatus,
@@ -340,6 +348,10 @@ verus! {
                                     || evidence.retention_status != RetentionStatus::None
                                 {
                                     Classification::Excluded
+                                } else if evidence.storage_class.is_none() {
+                                    Classification::NotAssessed(
+                                        EvidenceUnavailable::MissingEvidence,
+                                    )
                                 } else {
                                     match (evidence.stored_gib, evidence.rate) {
                                         (Some(stored_gib), Some(rate)) => {
@@ -571,6 +583,9 @@ pub fn classify(
             let Some(stored_gib) = evidence.stored_gib else {
                 return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
             };
+            if evidence.storage_class.is_none() {
+                return Classification::NotAssessed(EvidenceUnavailable::MissingEvidence);
+            }
             let Some(rate) = evidence.rate else {
                 return Classification::NotAssessed(EvidenceUnavailable::MissingPrice);
             };
@@ -889,6 +904,7 @@ mod tests {
             }),
             observation_status: ObservationStatus::Complete,
             stored_gib: Some(10),
+            storage_class: Some(BackupStorageClass::Warm),
             rate: Some(ScopedMonthlyRate {
                 minor_units_per_gib_month: 25,
                 unit: PriceUnit::GibibyteMonth,

@@ -19,10 +19,10 @@ use inventory_assessment::report::csv::savings::{
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wbackup05::{
-    AbsenceProofStatus, BackupConsumerError, BackupEvidence, BackupKind, CheckId, Classification,
-    ClusterOwnershipStatus, EvidenceUnavailable, ObservationInterval, ObservationStatus,
-    ProtectionStatus, RecommendationError, RetentionStatus, ScopedMonthlyRate, VaultLockStatus,
-    assess, assess_current_batch, priced_recommendation,
+    AbsenceProofStatus, BackupConsumerError, BackupEvidence, BackupKind, BackupStorageClass,
+    CheckId, Classification, ClusterOwnershipStatus, EvidenceUnavailable, ObservationInterval,
+    ObservationStatus, ProtectionStatus, RecommendationError, RetentionStatus, ScopedMonthlyRate,
+    VaultLockStatus, assess, assess_current_batch, priced_recommendation,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 const THRESHOLD: i128 = 100;
@@ -137,6 +137,7 @@ fn priced_orphan() -> BackupEvidence<'static> {
         }),
         observation_status: ObservationStatus::Complete,
         stored_gib: Some(500),
+        storage_class: Some(BackupStorageClass::Warm),
         rate: Some(
             ScopedMonthlyRate::new(
                 25,
@@ -358,6 +359,7 @@ fn public_batch_keeps_vault_lock_excluded_cleanup_unpriced() -> Result<(), Box<d
         }),
         observation_status: ObservationStatus::Complete,
         stored_gib: Some(500),
+        storage_class: Some(BackupStorageClass::Warm),
         rate: None,
         vault_lock_status: VaultLockStatus::Enabled,
         cluster_absence_proof_status: AbsenceProofStatus::Trusted,
@@ -415,6 +417,7 @@ fn public_batch_keeps_unlocked_vault_unmatched() -> Result<(), Box<dyn Error>> {
         }),
         observation_status: ObservationStatus::Complete,
         stored_gib: Some(500),
+        storage_class: Some(BackupStorageClass::Warm),
         rate: None,
         vault_lock_status: VaultLockStatus::Disabled,
         cluster_absence_proof_status: AbsenceProofStatus::Trusted,

@@ -335,7 +335,7 @@ NotAssessedHasNoSavings ==
     /\ Classify(OrphanID, MissingInterval, RateFor(MissingInterval, RateOrphan)) = "not-assessed-missing"
     /\ Classify(OrphanID, ShortLookback, RateFor(ShortLookback, RateOrphan)) = "not-assessed-missing"
     /\ Classify(OrphanID, OrphanCluster, NoRate) = "not-assessed-price"
-    /\ Classify(OrphanID, NegativeQuantity, RateFor(NegativeQuantity, RateOrphan)) = "not-assessed-missing"
+    /\ Classify(OrphanID, NegativeQuantity, RateFor(NegativeQuantity, RateOrphan)) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.amount = -25]) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.digits = 0]) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.digits = 11]) = "not-assessed-invalid-price"

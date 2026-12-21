@@ -69,6 +69,22 @@ pub struct BackupBatchResult {
     pub savings_csv: String,
 }
 
+fn offer_matches_storage_class(
+    dimensions: &[(&str, &str)],
+    storage_class: super::BackupStorageClass,
+) -> bool {
+    let expected = match storage_class {
+        super::BackupStorageClass::Warm => "Warm",
+        super::BackupStorageClass::Cold => "Cold",
+    };
+    dimensions
+        .iter()
+        .any(|(key, value)| *key == "storagetype" && *value == expected)
+        && dimensions
+            .iter()
+            .any(|(key, value)| *key == "operation" && *value == "Storage")
+}
+
 fn date_millis(date: PriceDate) -> Option<i64> {
     let date = time::Date::from_calendar_date(
         i32::from(date.year()),
@@ -97,7 +113,15 @@ fn resolve_monthly_rate<'a>(
     }
     let dimensions = [
         ("regionCode", finding.resource().region.as_str()),
-        ("servicecode", "AmazonBackup"),
+        ("servicecode", "AWSBackup"),
+        ("operation", "Storage"),
+        (
+            "storagetype",
+            match evidence.storage_class? {
+                super::BackupStorageClass::Warm => "Warm",
+                super::BackupStorageClass::Cold => "Cold",
+            },
+        ),
     ];
     let candidates = [RateCandidate {
         sku: lookup.sku,
@@ -106,7 +130,7 @@ fn resolve_monthly_rate<'a>(
     let query = ItemRateQuery {
         partition: index.partition(),
         region: &finding.resource().region,
-        service_code: "AmazonBackup",
+        service_code: "AWSBackup",
         dimensions: &dimensions,
         candidates: &candidates,
         term_attributes: &[],
@@ -116,8 +140,13 @@ fn resolve_monthly_rate<'a>(
         at: PriceInstant::midnight(index.source_date()),
         tier: 0,
     };
-    let rate = resolve_item_rate(index, query).ok()?.rate();
-    if rate.unit() != "GB-Mo" || rate.amount().currency() != Currency::USD {
+    let resolved = resolve_item_rate(index, query).ok()?;
+    let rate = resolved.rate();
+    if !offer_matches_storage_class(resolved.offer().dimensions(), evidence.storage_class?)
+        || resolved.candidate().dimension_code != rate.dimension_code()
+        || rate.unit() != "GB-Mo"
+        || rate.amount().currency() != Currency::USD
+    {
         return None;
     }
     let amount = usd_minor_units_from_scaled_price(rate.amount().scaled_units())?;
@@ -158,6 +187,39 @@ fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: Findin
         && evidence.dependency_scope.is_none_or(|scope| {
             scope.is_empty() || finding.finding().evidence_source() == scope.as_bytes()
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::offer_matches_storage_class;
+    use crate::waste::wbackup05::BackupStorageClass;
+
+    #[test]
+    fn selected_backup_offer_must_bind_exact_storage_tier_and_storage_operation() {
+        assert!(offer_matches_storage_class(
+            &[("storagetype", "Warm"), ("operation", "Storage")],
+            BackupStorageClass::Warm,
+        ));
+        assert!(offer_matches_storage_class(
+            &[("storagetype", "Cold"), ("operation", "Storage")],
+            BackupStorageClass::Cold,
+        ));
+        assert!(!offer_matches_storage_class(
+            &[("storagetype", "Cold"), ("operation", "Storage")],
+            BackupStorageClass::Warm,
+        ));
+        assert!(!offer_matches_storage_class(
+            &[
+                ("storagetype", "AWSBackup-DataTransfer"),
+                ("operation", "Storage")
+            ],
+            BackupStorageClass::Warm,
+        ));
+        assert!(!offer_matches_storage_class(
+            &[("storagetype", "Warm"), ("operation", "DataTransfer")],
+            BackupStorageClass::Warm,
+        ));
+    }
 }
 
 fn current_finding(view: &AssessmentView<'_>, requested: FindingView<'_>) -> bool {
