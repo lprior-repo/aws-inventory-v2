@@ -1,0 +1,648 @@
+//! External regressions for the DynamoDB waste consumer. These fixtures use
+//! only public fact, view, price-ingestion, assessment, and report APIs.
+
+use std::error::Error;
+
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode,
+};
+use inventory_assessment::evidence::view::{
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+};
+use inventory_assessment::prices::p02::{PriceIndex, ingest_offer_file};
+use inventory_assessment::report::csv::savings::{
+    BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv,
+};
+use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_assessment::waste::wdynamodb01::{
+    BillingMode, CheckId, Classification, DynamoDbCapacityQuoteSelector, DynamoDbEvidence,
+    DynamoDbInput, DynamoDbPolicy, DynamoDbQuoteSelector, DynamoDbRates, DynamoDbRequest,
+    DynamoDbResult, NotAssessedReason, ResourceKind, SavingsOutcome, assess_dynamodb_with_quotes,
+    current_recommendations, evidence_reference, priced_amount_text, recommendations,
+    savings_input,
+};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
+
+const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
+const SCOPE: &[u8] = b"aws/123456789012";
+const SOURCE: &[u8] = b"cur://dynamodb";
+
+#[derive(Debug, PartialEq)]
+struct PublicRecommendation {
+    check: CheckId,
+    subject: String,
+    evidence_reference: EvidenceReference,
+    period: u64,
+    outcome: SavingsOutcome,
+    savings_micros: Option<i128>,
+    amount: Option<String>,
+    savings_row: bool,
+}
+
+#[derive(Debug, PartialEq)]
+struct PublicOutcome {
+    results: Vec<DynamoDbResult>,
+    publication_len: usize,
+    total: i128,
+    recommendations: Vec<PublicRecommendation>,
+    csv: String,
+}
+
+fn resource_key(kind: &str, subject: &str) -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse(kind)?,
+        id: ResourceId::parse(subject)?,
+    })
+}
+
+fn index_identity(table_id: &str, index_name: &str) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"aws-inventory/wdynamodb01/gsi/v1\0");
+    hasher.update(table_id.as_bytes());
+    hasher.update(&[0]);
+    hasher.update(index_name.as_bytes());
+    *hasher.finalize().as_bytes()
+}
+
+fn finding_for_parts(
+    check: CheckId,
+    subject: &str,
+    source: &[u8],
+    evidence_reference: EvidenceReference,
+    period: u64,
+) -> Result<Finding, Box<dyn Error>> {
+    let envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, SCOPE)?,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        OBSERVED_AT_MS,
+        1000,
+        AmountBasis::Gross { usd_micros: 1 },
+    )?;
+    Ok(Finding::new(
+        check.as_str().as_bytes(),
+        b"1",
+        subject.as_bytes(),
+        source,
+        evidence_reference,
+        period,
+        envelope,
+    )?)
+}
+
+fn finding_for_input(input: &DynamoDbInput) -> Result<Finding, Box<dyn Error>> {
+    finding_for_parts(
+        input.check,
+        input.binding.resource.id.as_str(),
+        input.binding.source.as_bytes(),
+        input.binding.evidence_reference,
+        input.binding.period,
+    )
+}
+
+fn make_input(
+    check: CheckId,
+    subject: &str,
+    quantity: i128,
+) -> Result<DynamoDbInput, Box<dyn Error>> {
+    let (kind, period) = match check {
+        CheckId::IdleProvisionedTable => ("AWS::DynamoDB::Table", 19),
+        CheckId::UnusedSecondaryIndex => ("AWS::DynamoDB::Table", 20),
+    };
+    let resource = resource_key(kind, subject)?;
+    let mut evidence = match check {
+        CheckId::IdleProvisionedTable => DynamoDbEvidence {
+            resource_kind: ResourceKind::Table,
+            billing_mode: BillingMode::ProvisionedOnly,
+            observations_available: true,
+            lookback_hours: Some(336),
+            observed_read_units: Some(0),
+            table_read_units: None,
+            age_days: 45,
+            read_capacity_unit_hours: Some(quantity),
+            write_capacity_unit_hours: None,
+            index_identity: None,
+            deployed_resource_digest: None,
+        },
+        CheckId::UnusedSecondaryIndex => DynamoDbEvidence {
+            resource_kind: ResourceKind::SecondaryIndex,
+            billing_mode: BillingMode::ProvisionedOnly,
+            observations_available: true,
+            lookback_hours: Some(336),
+            observed_read_units: Some(0),
+            table_read_units: Some(1),
+            age_days: 45,
+            read_capacity_unit_hours: Some(quantity),
+            write_capacity_unit_hours: None,
+            index_identity: Some(index_identity(subject, "default")),
+            deployed_resource_digest: None,
+        },
+    };
+    evidence.deployed_resource_digest = Some(*resource.digest().as_bytes());
+    let reference = evidence_reference(&evidence, &resource, SCOPE, SOURCE, period)
+        .ok_or("DynamoDB evidence did not bind to the deployed resource")?;
+    let finding = finding_for_parts(check, subject, SOURCE, reference, period)?;
+    Ok(DynamoDbInput {
+        binding: inventory_assessment::waste::wdynamodb01::DynamoDbBinding {
+            resource,
+            source: String::from_utf8(SOURCE.to_vec())?,
+            scope: SCOPE.to_vec(),
+            stable_id: finding.stable_id(),
+            evidence_reference: reference,
+            period,
+            index_identity: evidence.index_identity,
+        },
+        check,
+        evidence,
+    })
+}
+
+fn rebind(input: &mut DynamoDbInput) -> Result<(), Box<dyn Error>> {
+    let resource = input.binding.resource.clone();
+    input.evidence.deployed_resource_digest = Some(*resource.digest().as_bytes());
+    let period = input.binding.period;
+    let reference = evidence_reference(
+        &input.evidence,
+        &resource,
+        SCOPE,
+        input.binding.source.as_bytes(),
+        period,
+    )
+    .ok_or("rebound DynamoDB evidence did not bind")?;
+    let finding = finding_for_parts(
+        input.check,
+        input.binding.resource.id.as_str(),
+        input.binding.source.as_bytes(),
+        reference,
+        period,
+    )?;
+    input.binding.evidence_reference = reference;
+    input.binding.stable_id = finding.stable_id();
+    input.binding.index_identity = input.evidence.index_identity;
+    Ok(())
+}
+
+fn view_for<'a>(
+    findings: &'a [&'a Finding],
+    keys: &'a [ResourceKey],
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let unique_keys = keys
+        .iter()
+        .fold(Vec::<&ResourceKey>::new(), |mut unique, key| {
+            if !unique.contains(&key) {
+                unique.push(key);
+            }
+            unique
+        });
+    let coverage: Vec<ResourceCoverageEvidence> = unique_keys
+        .iter()
+        .map(|key| ResourceCoverageEvidence::new(*key, Eligibility::Eligible, true, SOURCE))
+        .collect();
+    let source_links: Vec<(&ResourceKey, &[u8])> = unique_keys
+        .iter()
+        .map(|key| (*key, SOURCE as &[u8]))
+        .collect();
+    let finding_resources: Vec<FindingResourceBinding> = findings
+        .iter()
+        .copied()
+        .zip(keys.iter())
+        .map(|(finding, key)| FindingResourceBinding::new(finding, key))
+        .collect();
+    let eligible = u32::try_from(unique_keys.len())?;
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "dynamodb-waste",
+            status: SectionStatus::Complete,
+            findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible,
+                observed: eligible,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT_MS,
+        },
+        &finding_resources,
+    )?;
+    Ok(builder.finish())
+}
+
+fn quote_index() -> Result<PriceIndex, Box<dyn Error>> {
+    let offer = serde_json::json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2024-12-01T00:00:00Z",
+        "products": {
+            "DDBREAD": {
+                "sku": "DDBREAD",
+                "productFamily": "Database",
+                "attributes": {
+                    "servicecode": "AmazonDynamoDB",
+                    "regionCode": "us-east-1",
+                    "group": "Provisioned read capacity"
+                }
+            },
+            "DDBWRITE": {
+                "sku": "DDBWRITE",
+                "productFamily": "Database",
+                "attributes": {
+                    "servicecode": "AmazonDynamoDB",
+                    "regionCode": "us-east-1",
+                    "group": "Provisioned write capacity"
+                }
+            }
+        },
+        "terms": {
+            "OnDemand": {
+                "DDBREAD": {
+                    "DDBREADTERM": {
+                        "sku": "DDBREAD",
+                        "offerTermCode": "DDBREADTERM",
+                        "effectiveDate": "2024-01-01",
+                        "termAttributes": {},
+                        "priceDimensions": {
+                            "DDBREADDIM": {
+                                "rateCode": "DDBREADDIM",
+                                "description": "DynamoDB read capacity hour",
+                                "unit": "ReadCapacityUnit-Hrs",
+                                "beginRange": "0",
+                                "endRange": "Inf",
+                                "appliesTo": [],
+                                "pricePerUnit": { "USD": "0.000001" }
+                            }
+                        }
+                    }
+                },
+                "DDBWRITE": {
+                    "DDBWRITETERM": {
+                        "sku": "DDBWRITE",
+                        "offerTermCode": "DDBWRITETERM",
+                        "effectiveDate": "2024-01-01",
+                        "termAttributes": {},
+                        "priceDimensions": {
+                            "DDBWRITEDIM": {
+                                "rateCode": "DDBWRITEDIM",
+                                "description": "DynamoDB write capacity hour",
+                                "unit": "WriteCapacityUnit-Hrs",
+                                "beginRange": "0",
+                                "endRange": "Inf",
+                                "appliesTo": [],
+                                "pricePerUnit": { "USD": "0.000001" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    });
+    let bytes = offer.to_string();
+    Ok(ingest_offer_file(
+        Partition::Aws,
+        Region::parse("us-east-1")?,
+        bytes.as_bytes(),
+    )?)
+}
+
+fn capacity_selector(sku: &str, dimension_code: &str) -> DynamoDbCapacityQuoteSelector {
+    DynamoDbCapacityQuoteSelector {
+        sku: sku.to_owned(),
+        dimension_code: dimension_code.to_owned(),
+    }
+}
+
+fn quote_selector(input: &DynamoDbInput) -> DynamoDbQuoteSelector {
+    DynamoDbQuoteSelector {
+        check: input.check,
+        stable_id: input.binding.stable_id,
+        read: input
+            .evidence
+            .read_capacity_unit_hours
+            .map(|_| capacity_selector("DDBREAD", "DDBREADDIM")),
+        write: input
+            .evidence
+            .write_capacity_unit_hours
+            .map(|_| capacity_selector("DDBWRITE", "DDBWRITEDIM")),
+    }
+}
+
+fn safe_report_with_consent<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+    cost_consent: bool,
+) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let mut policy = RedactionPolicy::new(&accounts, &resources, &contacts);
+    if cost_consent {
+        policy = policy.with_cost_consent();
+    }
+    Ok(share_view(view, &policy)?)
+}
+
+fn assess_public(inputs: Vec<DynamoDbInput>) -> Result<PublicOutcome, Box<dyn Error>> {
+    let mut findings = Vec::<Finding>::new();
+    let mut keys = Vec::<ResourceKey>::new();
+    for input in &inputs {
+        let finding = finding_for_input(input)?;
+        if !findings.contains(&finding) {
+            findings.push(finding);
+            keys.push(input.binding.resource.clone());
+        }
+    }
+    let finding_refs = findings.iter().collect::<Vec<_>>();
+    let view = view_for(&finding_refs, &keys)?;
+    let mut bound_inputs = Vec::new();
+    for input in &inputs {
+        let finding = finding_for_input(input)?;
+        let current = view
+            .findings()
+            .find(|candidate| candidate.finding() == &finding)
+            .ok_or("current finding missing for DynamoDB input")?;
+        bound_inputs.push(
+            DynamoDbInput::from_finding(input.check, input.evidence, current)
+                .ok_or("DynamoDB input did not rebind to its current finding")?,
+        );
+    }
+    let index = quote_index()?;
+    let selectors = bound_inputs.iter().map(quote_selector).collect::<Vec<_>>();
+    let request = DynamoDbRequest {
+        inputs: bound_inputs,
+        rates: DynamoDbRates::unpriced(),
+        policy: DynamoDbPolicy::default_policy(),
+    };
+    let assessment = assess_dynamodb_with_quotes(&view, &request, &index, &selectors);
+    let recommendations = recommendations(&view, &assessment);
+    let current = current_recommendations(&view, &assessment);
+    if recommendations != current {
+        return Err("current and general recommendation projections differ".into());
+    }
+    let amounts = recommendations
+        .iter()
+        .map(priced_amount_text)
+        .collect::<Vec<_>>();
+    let mut savings_inputs = Vec::new();
+    let mut savings_rows = Vec::new();
+    for (recommendation, amount) in recommendations.iter().zip(&amounts) {
+        let input = savings_input(
+            &view,
+            &assessment,
+            recommendation,
+            amount.as_deref(),
+            "USD",
+            BillingPeriod::Monthly,
+        )?;
+        savings_rows.push(input.is_some());
+        if let Some(input) = input {
+            savings_inputs.push(input);
+        }
+    }
+    let safe = safe_report_with_consent(&view, true)?;
+    let csv = encode_savings_csv(&view, &safe, &savings_inputs)?;
+    let projected = recommendations
+        .iter()
+        .zip(&amounts)
+        .zip(savings_rows)
+        .map(
+            |((recommendation, amount), savings_row)| PublicRecommendation {
+                check: recommendation.check,
+                subject: recommendation.subject_id().to_owned(),
+                evidence_reference: recommendation.evidence_reference(),
+                period: recommendation.evidence_period(),
+                outcome: recommendation.outcome,
+                savings_micros: recommendation.priced_monthly_savings_micros(),
+                amount: amount.as_deref().map(str::to_owned),
+                savings_row,
+            },
+        )
+        .collect();
+    Ok(PublicOutcome {
+        results: assessment.items().to_vec(),
+        publication_len: assessment.publication().len(),
+        total: assessment.priced_total_monthly_savings(),
+        recommendations: projected,
+        csv,
+    })
+}
+
+fn only_result(outcome: &PublicOutcome) -> &DynamoDbResult {
+    assert_eq!(outcome.results.len(), 1, "expected one assessed result");
+    &outcome.results[0]
+}
+
+fn recommendation_for<'a>(
+    outcome: &'a PublicOutcome,
+    check: CheckId,
+    subject: &str,
+) -> &'a PublicRecommendation {
+    outcome
+        .recommendations
+        .iter()
+        .find(|recommendation| recommendation.check == check && recommendation.subject == subject)
+        .unwrap_or_else(|| panic!("missing recommendation for {check:?} {subject}"))
+}
+
+fn assert_no_savings(outcome: &PublicOutcome) {
+    assert_eq!(outcome.publication_len, 0);
+    assert_eq!(outcome.total, 0);
+    assert!(outcome.recommendations.iter().all(|recommendation| {
+        recommendation.savings_micros.is_none()
+            && recommendation.amount.is_none()
+            && !recommendation.savings_row
+    }));
+    assert_eq!(outcome.csv, SAVINGS_CSV_HEADER);
+}
+
+#[test]
+fn quoted_table_and_index_reach_the_real_savings_report() -> Result<(), Box<dyn Error>> {
+    let table = make_input(CheckId::IdleProvisionedTable, "tb-0abc1234", 100)?;
+    let index = make_input(CheckId::UnusedSecondaryIndex, "ix-0abc1234", 200)?;
+    let outcome = assess_public(vec![table.clone(), index.clone()])?;
+    assert_eq!(outcome.results.len(), 2);
+    assert_eq!(outcome.publication_len, 2);
+    assert_eq!(outcome.total, 300);
+    for (input, expected) in [(&table, 100), (&index, 200)] {
+        let result = outcome
+            .results
+            .iter()
+            .find(|result| result.check == input.check)
+            .unwrap_or_else(|| panic!("missing result for {:?}", input.check));
+        assert_eq!(
+            result.classification,
+            Classification::Priced {
+                monthly_savings: expected
+            }
+        );
+        assert_eq!(
+            result.binding.resource.id.as_str(),
+            input.binding.resource.id.as_str()
+        );
+        let recommendation =
+            recommendation_for(&outcome, input.check, input.binding.resource.id.as_str());
+        assert_eq!(
+            recommendation.outcome,
+            SavingsOutcome::Priced {
+                monthly_savings_micros: expected
+            }
+        );
+        assert_eq!(
+            recommendation.evidence_reference,
+            input.binding.evidence_reference
+        );
+        assert_eq!(recommendation.period, input.binding.period);
+        assert_eq!(recommendation.savings_micros, Some(expected));
+        assert!(recommendation.savings_row);
+    }
+    let table_row = "123456789012,0.000100,USD,monthly,known\r\n";
+    let index_row = "123456789012,0.000200,USD,monthly,known\r\n";
+    assert!(outcome.csv.starts_with(SAVINGS_CSV_HEADER));
+    assert!(outcome.csv.contains(table_row));
+    assert!(outcome.csv.contains(index_row));
+    assert_eq!(outcome.csv.matches("123456789012").count(), 2);
+    assert_eq!(
+        outcome.csv.len(),
+        SAVINGS_CSV_HEADER.len() + table_row.len() + index_row.len()
+    );
+    Ok(())
+}
+
+#[test]
+fn negative_quantities_are_adverse_and_valid_recovery_is_repeatable() -> Result<(), Box<dyn Error>>
+{
+    for (check, subject) in [
+        (CheckId::IdleProvisionedTable, "tb-0abc1234"),
+        (CheckId::UnusedSecondaryIndex, "ix-0abc1234"),
+    ] {
+        let valid = make_input(check, subject, 100)?;
+        let first = assess_public(vec![valid.clone()])?;
+        let repeated = assess_public(vec![valid.clone()])?;
+        assert_eq!(first, repeated);
+        let mut adverse = valid.clone();
+        match check {
+            CheckId::IdleProvisionedTable => adverse.evidence.observed_read_units = Some(-1),
+            CheckId::UnusedSecondaryIndex => adverse.evidence.table_read_units = Some(-1),
+        }
+        rebind(&mut adverse)?;
+        let rejected = assess_public(vec![adverse])?;
+        assert_eq!(
+            only_result(&rejected).classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+        assert_no_savings(&rejected);
+        assert_eq!(rejected.recommendations.len(), 1);
+        assert_eq!(
+            rejected.recommendations[0].outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::InvalidQuantity
+            }
+        );
+        let recovered = assess_public(vec![valid])?;
+        assert_eq!(recovered, first);
+    }
+    Ok(())
+}
+
+#[test]
+fn public_boundaries_duplicates_and_counterexamples_do_not_publish_savings()
+-> Result<(), Box<dyn Error>> {
+    let exact = make_input(CheckId::IdleProvisionedTable, "tb-threshold", 100)?;
+    let exact_outcome = assess_public(vec![exact])?;
+    assert_eq!(
+        only_result(&exact_outcome).classification,
+        Classification::Priced {
+            monthly_savings: 100
+        }
+    );
+
+    let below = make_input(CheckId::IdleProvisionedTable, "tb-below", 99)?;
+    let below_outcome = assess_public(vec![below])?;
+    assert_eq!(
+        only_result(&below_outcome).classification,
+        Classification::BelowThreshold { monthly_cost: 99 }
+    );
+    assert_no_savings(&below_outcome);
+
+    let mut retained = make_input(CheckId::IdleProvisionedTable, "tb-retained", 100)?;
+    retained.evidence.age_days = 30;
+    rebind(&mut retained)?;
+    let retained_outcome = assess_public(vec![retained])?;
+    assert_eq!(
+        only_result(&retained_outcome).classification,
+        Classification::Priced {
+            monthly_savings: 100
+        }
+    );
+
+    let mut too_young = make_input(CheckId::IdleProvisionedTable, "tb-young", 100)?;
+    too_young.evidence.age_days = 29;
+    rebind(&mut too_young)?;
+    let young_outcome = assess_public(vec![too_young])?;
+    assert_eq!(
+        only_result(&young_outcome).classification,
+        Classification::NotEligible
+    );
+    assert_no_savings(&young_outcome);
+    assert!(young_outcome.recommendations.is_empty());
+
+    let mut short_lookback = make_input(CheckId::IdleProvisionedTable, "tb-lookback", 100)?;
+    short_lookback.evidence.lookback_hours = Some(335);
+    rebind(&mut short_lookback)?;
+    let lookback_outcome = assess_public(vec![short_lookback])?;
+    assert_eq!(
+        only_result(&lookback_outcome).classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+    );
+    assert_no_savings(&lookback_outcome);
+
+    let mut active = make_input(CheckId::IdleProvisionedTable, "tb-active", 100)?;
+    active.evidence.observed_read_units = Some(1);
+    rebind(&mut active)?;
+    let active_outcome = assess_public(vec![active])?;
+    assert_eq!(
+        only_result(&active_outcome).classification,
+        Classification::NotEligible
+    );
+    assert_no_savings(&active_outcome);
+    assert!(active_outcome.recommendations.is_empty());
+
+    let mut missing = make_input(CheckId::IdleProvisionedTable, "tb-missing", 100)?;
+    missing.evidence.observations_available = false;
+    rebind(&mut missing)?;
+    let missing_outcome = assess_public(vec![missing])?;
+    assert_eq!(
+        only_result(&missing_outcome).classification,
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    assert_no_savings(&missing_outcome);
+
+    let duplicate = make_input(CheckId::IdleProvisionedTable, "tb-duplicate", 100)?;
+    let duplicate_outcome = assess_public(vec![duplicate.clone(), duplicate])?;
+    assert_eq!(duplicate_outcome.results.len(), 1);
+    assert_eq!(duplicate_outcome.publication_len, 1);
+    assert_eq!(duplicate_outcome.total, 100);
+    assert_eq!(duplicate_outcome.recommendations.len(), 1);
+    assert_eq!(duplicate_outcome.csv.matches("123456789012").count(), 1);
+
+    let mut index_active = make_input(CheckId::UnusedSecondaryIndex, "ix-active", 100)?;
+    index_active.evidence.table_read_units = Some(0);
+    rebind(&mut index_active)?;
+    let index_outcome = assess_public(vec![index_active])?;
+    assert_eq!(
+        only_result(&index_outcome).classification,
+        Classification::NotEligible
+    );
+    assert_no_savings(&index_outcome);
+    assert!(index_outcome.recommendations.is_empty());
+    Ok(())
+}
