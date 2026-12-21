@@ -1,5 +1,6 @@
 use crate::age::{now_ms, recently_changed};
 use crate::data::{Edge, Graph as DataGraph, Row};
+use crate::naming::short_name;
 use std::collections::BTreeSet;
 
 use super::graph::{DagGraph, NodeKind, truncate_label};
@@ -67,12 +68,7 @@ fn project<'a>(
 }
 
 fn resource_card_label(row: &Row) -> String {
-    let title = if row.name.trim().is_empty() {
-        &row.id
-    } else {
-        &row.name
-    };
-    let title = title.replace(['\n', '\r'], " ");
+    let title = short_name(&row.name, &row.id).replace(['\n', '\r'], " ");
     // A stack's title already carries its kind (`+3 more · Subnet`).
     if row.key.starts_with(crate::explore::canvas::STACK_PREFIX) {
         return format!("{title}\n");
@@ -120,7 +116,7 @@ fn add_row(dag: &mut DagGraph, row: &Row, recent: bool) {
     let Some((_, _, kind)) = add_containment(dag, row) else {
         return;
     };
-    let label = truncate_label(&row.name);
+    let label = truncate_label(short_name(&row.name, &row.id));
     let Some(resource) = dag.add_node(NodeKind::from_facet(&row.kind), &row.key, label) else {
         return;
     };
