@@ -35,7 +35,7 @@ fn stale_iops_example() -> VolumeEvidence {
 }
 
 fn fully_proven_rates() -> ResolvedRates {
-    ResolvedRates { storage_per_gib_month: Some(8), iops_per_unit_month: Some(1) }
+    ResolvedRates::from_usd_micros(Some(8_000_000), Some(1_000_000))
 }
 
 /// Deployed unattached-volume example => priced 800 with delete guidance for
@@ -46,7 +46,7 @@ fn witness_unattached_priced() {
     let result = classify(CheckId::UnattachedVolume, evidence, rates);
     match result {
         Classification::Priced { monthly_savings, remediation } => {
-            assert(monthly_savings == 800);
+            assert(monthly_savings == 800_000_000);
             assert(remediation == Some(Remediation::DeleteVolume));
         },
         _ => assert(false),
@@ -67,7 +67,7 @@ fn witness_stale_iops_priced() {
     let result = classify(CheckId::DetachedStaleIops, evidence, rates);
     match result {
         Classification::Priced { monthly_savings, remediation } => {
-            assert(monthly_savings == 5000);
+            assert(monthly_savings == 5_000_000_000);
             assert(remediation == Some(Remediation::ReduceIopsToBaseline));
         },
         _ => assert(false),
@@ -121,10 +121,10 @@ fn witness_missing_scope_not_assessed() {
 
 /// Missing required rate or IOPS evidence => not assessed, never zero.
 fn witness_missing_rate_or_iops_not_assessed() {
-    let no_storage = ResolvedRates { storage_per_gib_month: None, iops_per_unit_month: Some(1) };
+    let no_storage = ResolvedRates::from_usd_micros(None, Some(1_000_000));
     assert(classify(CheckId::UnattachedVolume, unattached_example(), no_storage)
         == Classification::NotAssessed(NotAssessedReason::MissingStorageRate));
-    let no_iops_rate = ResolvedRates { storage_per_gib_month: Some(8), iops_per_unit_month: None };
+    let no_iops_rate = ResolvedRates::from_usd_micros(Some(8_000_000), None);
     assert(classify(CheckId::DetachedStaleIops, stale_iops_example(), no_iops_rate)
         == Classification::NotAssessed(NotAssessedReason::MissingIopsRate));
 }
@@ -144,7 +144,7 @@ fn witness_gp2_stale_iops_not_eligible() {
     );
     match result {
         Classification::Priced { monthly_savings, remediation } => {
-            assert(monthly_savings == 800);
+            assert(monthly_savings == 800_000_000);
             assert(remediation == Some(Remediation::DeleteVolume));
         },
         _ => assert(false),
@@ -174,7 +174,7 @@ fn witness_retention_blocks_guidance() {
     );
     match unattached {
         Classification::Priced { monthly_savings, remediation } => {
-            assert(monthly_savings == 800);
+            assert(monthly_savings == 800_000_000);
             assert(remediation.is_none());
         },
         _ => assert(false),
@@ -186,7 +186,7 @@ fn witness_retention_blocks_guidance() {
     );
     match stale_iops {
         Classification::Priced { monthly_savings, remediation } => {
-            assert(monthly_savings == 5000);
+            assert(monthly_savings == 5_000_000_000);
             assert(remediation.is_none());
         },
         _ => assert(false),

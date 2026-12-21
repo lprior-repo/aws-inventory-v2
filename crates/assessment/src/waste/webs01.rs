@@ -120,12 +120,99 @@ pub struct VolumeEvidence {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResolvedRates {
-    /// Monthly storage rate per GiB resolved from the price list; `None` when
-    /// not resolved.
-    pub storage_per_gib_month: Option<i128>,
-    /// Monthly rate per provisioned IOPS unit resolved from the price list;
-    /// `None` when not resolved.
-    pub iops_per_unit_month: Option<i128>,
+    /// Monthly USD micros per GiB-month, resolved from an authoritative price;
+    /// `None` means no supported price is available.
+    storage_usd_micros_per_gib_month: Option<i128>,
+    /// Monthly USD micros per provisioned IOPS-month; `None` means no supported
+    /// price is available. Values use the USD-micros scale, not whole dollars.
+    iops_usd_micros_per_unit_month: Option<i128>,
+}
+
+/// A resolved EBS price cannot be represented as a USD-micros rate.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum RateResolutionError {
+    #[error("EBS price has the wrong currency")]
+    Currency,
+    #[error("EBS price has the wrong billing unit")]
+    Unit,
+    #[error("EBS price is not exact at USD-micros precision")]
+    InexactMicros,
+}
+
+impl ResolvedRates {
+    /// Constructs rates already resolved to USD micros per billing unit.
+    /// Prefer [`Self::from_price_rates`] whenever authoritative price data exists.
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result.storage_usd_micros_per_gib_month == storage_usd_micros_per_gib_month,
+        result.iops_usd_micros_per_unit_month == iops_usd_micros_per_unit_month,
+    ))]
+    pub const fn from_usd_micros(
+        storage_usd_micros_per_gib_month: Option<i128>,
+        iops_usd_micros_per_unit_month: Option<i128>,
+    ) -> Self {
+        Self {
+            storage_usd_micros_per_gib_month,
+            iops_usd_micros_per_unit_month,
+        }
+    }
+
+    /// Monthly USD micros per GiB-month, if an authoritative rate was resolved.
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result == self.storage_usd_micros_per_gib_month
+    ))]
+    pub const fn storage_usd_micros_per_gib_month(self) -> Option<i128> {
+        self.storage_usd_micros_per_gib_month
+    }
+
+    /// Monthly USD micros per provisioned IOPS-month, if resolved.
+    #[cfg_attr(inventory_verus, verus_verify)]
+    #[cfg_attr(inventory_verus, verus_spec(result => ensures
+        result == self.iops_usd_micros_per_unit_month
+    ))]
+    pub const fn iops_usd_micros_per_unit_month(self) -> Option<i128> {
+        self.iops_usd_micros_per_unit_month
+    }
+}
+
+#[cfg(not(inventory_verus))]
+impl ResolvedRates {
+    /// USD-micros-per-unit scale, validating currency, unit, and exactness.
+    pub fn from_price_rates(
+        storage: Option<crate::prices::p01::Rate>,
+        iops: Option<crate::prices::p01::Rate>,
+    ) -> Result<Self, RateResolutionError> {
+        use crate::prices::p01::{Currency, Unit};
+
+        fn usd_micros(
+            rate: crate::prices::p01::Rate,
+            unit: Unit,
+        ) -> Result<i128, RateResolutionError> {
+            if rate.unit() != unit {
+                return Err(RateResolutionError::Unit);
+            }
+            let amount = rate.amount();
+            if amount.currency() != Currency::USD {
+                return Err(RateResolutionError::Currency);
+            }
+            let scaled = amount.scaled_units();
+            if scaled % 10_000 != 0 {
+                return Err(RateResolutionError::InexactMicros);
+            }
+            Ok(scaled / 10_000)
+        }
+
+        Ok(Self {
+            storage_usd_micros_per_gib_month: storage
+                .map(|rate| usd_micros(rate, Unit::GBMonth))
+                .transpose()?,
+            iops_usd_micros_per_unit_month: iops
+                .map(|rate| usd_micros(rate, Unit::MonthlyIOPS))
+                .transpose()?,
+        })
+    }
 }
 
 #[cfg(all(not(inventory_verus), any(test, kani)))]
@@ -134,8 +221,8 @@ impl ResolvedRates {
     /// proof builds only; production callers must supply resolved rates.
     pub const fn fully_proven() -> Self {
         Self {
-            storage_per_gib_month: Some(8),
-            iops_per_unit_month: Some(1),
+            storage_usd_micros_per_gib_month: Some(8_000_000),
+            iops_usd_micros_per_unit_month: Some(1_000_000),
         }
     }
 }
@@ -404,7 +491,7 @@ fn checked_difference(left: i128, right: i128) -> Option<i128> {
     if days < 0 || invalid_quantity(vol) {
         result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else {
-        match rates.storage_per_gib_month {
+        match rates.storage_usd_micros_per_gib_month {
             None => result == Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
             Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
             Some(rate) if days < UNATTACHED_STALE_DAYS => result == Classification::BelowThreshold { unattached_days: days },
@@ -426,7 +513,7 @@ pub fn classify_unattached(
     if days < 0 || !quantities_valid(vol) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    let storage_rate = match rates.storage_per_gib_month {
+    let storage_rate = match rates.storage_usd_micros_per_gib_month {
         Some(rate) => rate,
         None => return Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
     };
@@ -467,7 +554,7 @@ pub fn classify_unattached(
             Some(iops) if days < 0 || invalid_quantity(vol) => result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
             Some(iops) if !difference_fits(iops as int, iops_baseline(vol.volume_type)) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
             Some(iops) if iops as int - iops_baseline(vol.volume_type) <= 0 => result == Classification::BelowThreshold { unattached_days: days },
-            Some(iops) => match rates.iops_per_unit_month {
+            Some(iops) => match rates.iops_usd_micros_per_unit_month {
                 None => result == Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
                 Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
                 Some(rate) if days < STALE_IOPS_STALE_DAYS => result == Classification::BelowThreshold { unattached_days: days },
@@ -507,7 +594,7 @@ pub fn classify_stale_iops(
             unattached_days: days,
         };
     }
-    let rate = match rates.iops_per_unit_month {
+    let rate = match rates.iops_usd_micros_per_unit_month {
         Some(rate) => rate,
         None => return Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
     };
@@ -551,7 +638,7 @@ pub fn classify_stale_iops(
                 None => result == Classification::NotAssessed(NotAssessedReason::MissingObservationInterval),
                 Some(days) if days < 0 || invalid_quantity(vol) => result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
                 Some(days) => match check {
-                    CheckId::UnattachedVolume => match rates.storage_per_gib_month {
+                    CheckId::UnattachedVolume => match rates.storage_usd_micros_per_gib_month {
                         None => result == Classification::NotAssessed(NotAssessedReason::MissingStorageRate),
                         Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
                         Some(rate) if days < UNATTACHED_STALE_DAYS => result == Classification::BelowThreshold { unattached_days: days },
@@ -566,7 +653,7 @@ pub fn classify_stale_iops(
                             None => result == Classification::NotAssessed(NotAssessedReason::MissingProvisionedIops),
                             Some(iops) if !difference_fits(iops as int, iops_baseline(vol.volume_type)) => result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
                             Some(iops) if iops as int - iops_baseline(vol.volume_type) <= 0 => result == Classification::BelowThreshold { unattached_days: days },
-                            Some(iops) => match rates.iops_per_unit_month {
+                            Some(iops) => match rates.iops_usd_micros_per_unit_month {
                                 None => result == Classification::NotAssessed(NotAssessedReason::MissingIopsRate),
                                 Some(rate) if rate < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
                                 Some(rate) if days < STALE_IOPS_STALE_DAYS => result == Classification::BelowThreshold { unattached_days: days },

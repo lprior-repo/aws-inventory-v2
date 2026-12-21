@@ -17,7 +17,7 @@ Remediations == {"delete-volume", "reduce-iops-to-baseline", "none"}
 MissingRate == -1
 MissingDays == -1
 MissingIops == -1
-RateDomain == {MissingRate, 0, 1, 8}
+RateDomain == {MissingRate, 0, 1_000_000, 8_000_000}
 DaysDomain == {MissingDays} \cup 0..60
 IopsDomain == {MissingIops} \cup 0..10000
 
@@ -30,9 +30,9 @@ Vol(state, vtype, gib, iops, days, locked, scope) ==
      iops |-> iops, days |-> days, locked |-> locked, scope |-> scope]
 
 Rates(storage, iops) == [storage |-> storage, iops |-> iops]
-FullRates == Rates(8, 1)
-NoStorageRates == Rates(MissingRate, 1)
-NoIopsRates == Rates(8, MissingRate)
+FullRates == Rates(8_000_000, 1_000_000)
+NoStorageRates == Rates(MissingRate, 1_000_000)
+NoIopsRates == Rates(8_000_000, MissingRate)
 
 Input(check, vol, rates) ==
     [check |-> check, vol |-> vol, rates |-> rates,
@@ -110,8 +110,8 @@ NegativeIopsInput ==
 
 AllInputs ==
     {UnattachedPricedInput, StaleIopsPricedInput, MissingObservationInput,
-     InvalidSourceInput, StaleIopsInvalidSourceInput, StaleIopsMissingObservationInput,
-     MissingScopeInput, BelowWindowInput, ExactWindowInput, StaleBelowWindowInput,
+     InvalidSourceInput, StaleIopsInvalidSourceInput, MissingScopeInput,
+     BelowWindowInput, ExactWindowInput, StaleBelowWindowInput,
      StaleExactWindowInput, UnknownStateInput, InUseInput, StaleIopsInUseInput, Gp3AtBaselineInput,
      LockedInput, MissingIopsInput, NoStorageRateInput, Gp2StaleIopsInput,
      StandardStaleIopsInput, NegativeDaysInput, NegativeGibInput, NegativeIopsInput}
@@ -186,7 +186,7 @@ ComponentOf(input) ==
     ELSE ComponentStaleIops(input)
 
 Savings(input) ==
-    IF Classify(input) = "priced" THEN ComponentOf(input) * 1000000 ELSE 0
+    IF Classify(input) = "priced" THEN ComponentOf(input) ELSE 0
 
 Remediation(input) ==
     IF Classify(input) # "priced"
@@ -214,8 +214,9 @@ NoResult ==
 
 Calls ==
     CASE Scenario = "happy" -> <<UnattachedPricedInput, StaleIopsPricedInput>>
-      [] Scenario = "failure" -> <<UnattachedPricedInput, StaleIopsPricedInput,
-                                    StaleIopsMissingObservationInput>>
+      [] Scenario = "failure" -> <<UnattachedPricedInput, InvalidSourceInput,
+                                    UnattachedPricedInput, StaleIopsPricedInput,
+                                    StaleIopsInvalidSourceInput, StaleIopsPricedInput>>
       [] Scenario = "edge" -> <<BelowWindowInput, ExactWindowInput,
                                  StaleBelowWindowInput, StaleExactWindowInput>>
 CallLimit == Len(Calls)
@@ -337,9 +338,9 @@ NotAssessedHasNoSavings ==
 
 PricedSavingsEqualsComponent ==
     \A input \in AllInputs :
-        Classify(input) = "priced" => Savings(input) = ComponentOf(input) * 1000000
-    /\ ComponentOf(UnattachedPricedInput) = 800
-    /\ ComponentOf(StaleIopsPricedInput) = 5000
+        Classify(input) = "priced" => Savings(input) = ComponentOf(input)
+    /\ ComponentOf(UnattachedPricedInput) = 800000000
+    /\ ComponentOf(StaleIopsPricedInput) = 5000000000
     /\ Savings(UnattachedPricedInput) = 800000000
     /\ Savings(StaleIopsPricedInput) = 5000000000
     /\ Savings(Gp3AtBaselineInput) = 0
@@ -433,6 +434,18 @@ NoUnverifiedPublication ==
     /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
+RejectionAfterPricedHasNoStalePublication ==
+    /\ (Scenario = "failure" /\ call = 3 => publication = <<>>)
+    /\ (Scenario = "failure" /\ call = 5 => publication = <<>>)
+    /\ (Scenario = "failure" /\ call = 6 => publication = <<5000000000>>)
+    /\ (Scenario = "failure" /\ phase = "done" => publication = <<5000000000>>)
+
+ValidRecoveryPublishesAgain ==
+    /\ (Scenario = "failure" /\ phase = "done" =>
+        public_result = Result(StaleIopsPricedInput)
+        /\ publication = <<public_result.savings>>
+        /\ section_status = "complete")
+
 HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
@@ -456,20 +469,35 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 3
+    /\ Len(history) = 6
     /\ history[1] = Result(UnattachedPricedInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = 800000000
-    /\ history[2] = Result(StaleIopsPricedInput)
-    /\ history[2].classification = "priced"
-    /\ history[2].savings = 5000000000
-    /\ history[3] = Result(StaleIopsMissingObservationInput)
-    /\ history[3].classification = "not-assessed"
-    /\ history[3].savings = 0
-    /\ section_status = "partial"
-    /\ public_result = history[3]
-    /\ consumer_result = history[3]
-    /\ publication = <<>>
+    /\ history[2] = Result(InvalidSourceInput)
+    /\ history[2].classification = "rejected"
+    /\ history[2].savings = 0
+    /\ history[3] = Result(UnattachedPricedInput)
+    /\ history[3].classification = "priced"
+    /\ history[3].savings = 800000000
+    /\ history[4] = Result(StaleIopsPricedInput)
+    /\ history[4].classification = "priced"
+    /\ history[4].savings = 5000000000
+    /\ history[5] = Result(StaleIopsInvalidSourceInput)
+    /\ history[5].classification = "rejected"
+    /\ history[5].savings = 0
+    /\ history[6] = Result(StaleIopsPricedInput)
+    /\ history[6].classification = "priced"
+    /\ history[6].savings = 5000000000
+    /\ history[2].input.evidence_source = ""
+    /\ history[5].input.evidence_source = ""
+    /\ history[2].check # history[5].check
+    /\ history[2].remediation = "none"
+    /\ history[5].remediation = "none"
+    /\ history[4].check # history[6].check
+    /\ section_status = "complete"
+    /\ public_result = history[6]
+    /\ consumer_result = history[6]
+    /\ publication = <<5000000000>>
 
 EdgeWitness ==
     /\ Scenario = "edge"

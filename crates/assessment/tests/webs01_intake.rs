@@ -2,7 +2,8 @@
 
 use inventory_assessment::evidence::fact::{Eligibility, EvidenceReference, FactError};
 use inventory_assessment::evidence::view::{ResourceDenominator, ScopeDenominator, SectionStatus};
-use inventory_assessment::report::csv::savings::BillingPeriod;
+use inventory_assessment::report::csv::savings::{BillingPeriod, encode_savings_csv};
+use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::webs01::intake::*;
 use inventory_assessment::waste::webs01::{
     DependencyScope, ResolvedRates, VolumeEvidence, VolumeState, VolumeType,
@@ -62,10 +63,7 @@ fn observation<'a>(
         period,
         observed_at_ms,
         volume,
-        rates: ResolvedRates {
-            storage_per_gib_month: Some(8),
-            iops_per_unit_month: Some(1),
-        },
+        rates: ResolvedRates::from_usd_micros(Some(8_000_000), Some(1_000_000)),
     }
 }
 
@@ -740,10 +738,7 @@ fn duplicate_does_not_rebuild_missing_view_over_newer_adverse_ledger() {
         .is_ok()
     );
     let missing_rate = Webs01Observation {
-        rates: ResolvedRates {
-            storage_per_gib_month: None,
-            ..observation(&key, CheckId::UnattachedVolume, 2, 2_000).rates
-        },
+        rates: ResolvedRates::from_usd_micros(None, None),
         ..observation(&key, CheckId::UnattachedVolume, 2, 2_000)
     };
     assert_eq!(
@@ -785,14 +780,8 @@ fn missing_rate_after_price_clears_the_current_recommendation() {
 
         let missing_rate = Webs01Observation {
             rates: match check {
-                CheckId::UnattachedVolume => ResolvedRates {
-                    storage_per_gib_month: None,
-                    ..observation(&key, check, 2, 2_000).rates
-                },
-                CheckId::DetachedStaleIops => ResolvedRates {
-                    iops_per_unit_month: None,
-                    ..observation(&key, check, 2, 2_000).rates
-                },
+                CheckId::UnattachedVolume => ResolvedRates::from_usd_micros(None, Some(1_000_000)),
+                CheckId::DetachedStaleIops => ResolvedRates::from_usd_micros(Some(8_000_000), None),
             },
             ..observation(&key, check, 2, 2_000)
         };
@@ -861,33 +850,80 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
         let key = key();
         let mut log = FindingLog::new();
         let mut builder = ViewBuilder::new();
+        assert_eq!(
+            record_volume_observation(
+                &mut log,
+                &mut builder,
+                observation(&key, check, 1, 1_000),
+            ),
+            Ok(Webs01IntakeOutcome::Published)
+        );
+        assert_eq!(
+            recommendation(&builder, check, &key, 1)
+                .expect("initial detached finding is priced")
+                .amount()
+                .expect("priced")
+                .as_str(),
+            match check {
+                CheckId::UnattachedVolume => "800000000",
+                CheckId::DetachedStaleIops => "5000000000",
+            }
+        );
+
         let active = Webs01Observation {
             volume: VolumeEvidence {
                 state: VolumeState::InUse,
-                ..observation(&key, check, 1, 1_000).volume
+                ..observation(&key, check, 2, 2_000).volume
             },
-            ..observation(&key, check, 1, 1_000)
+            ..observation(&key, check, 2, 2_000)
         };
         assert_eq!(
             record_volume_observation(&mut log, &mut builder, active),
             Ok(Webs01IntakeOutcome::Published)
         );
         assert_eq!(
-            log.len(),
-            1,
-            "the non-waste known-zero observation is retained"
-        );
-        assert_eq!(
             builder
                 .section(section_id(check))
-                .expect("complete assessment is published")
+                .expect("complete negative assessment replaces prior section")
                 .status(),
             SectionStatus::Complete
         );
         assert_eq!(
             recommendation(&builder, check, &key, 1),
+            Err(Webs01ProjectionError::IdentityNotBound)
+        );
+        assert_eq!(
+            recommendation(&builder, check, &key, 2),
             Err(Webs01ProjectionError::NoPricedAmount)
         );
+        assert_eq!(
+            builder.section(section_id(check)).expect("active section").findings().len(),
+            2,
+            "the replaced section carries one active result per ID, not the old priced result"
+        );
+        assert_eq!(log.len(), 2, "only the priced and active periods are recorded");
+
+        assert_eq!(
+            record_volume_observation(
+                &mut log,
+                &mut builder,
+                observation(&key, check, 3, 3_000),
+            ),
+            Ok(Webs01IntakeOutcome::Published),
+            "a valid interval can recover after an active counterexample"
+        );
+        assert_eq!(
+            recommendation(&builder, check, &key, 3)
+                .expect("recovered valid interval is current")
+                .amount()
+                .expect("recovered valid interval is priced")
+                .as_str(),
+            match check {
+                CheckId::UnattachedVolume => "800000000",
+                CheckId::DetachedStaleIops => "5000000000",
+            }
+        );
+        assert_eq!(log.len(), 3, "recovery follows its adverse counterexample");
     }
 }
 
@@ -971,7 +1007,7 @@ fn classified_priced_outcome_maps_to_a_gross_amount() {
     assert_eq!(
         classified,
         inventory_assessment::waste::webs01::Classification::Priced {
-            monthly_savings: 800,
+            monthly_savings: 800_000_000,
             remediation: Some(inventory_assessment::waste::webs01::Remediation::DeleteVolume),
         }
     );
@@ -1026,11 +1062,140 @@ fn stale_iops_gp2_is_not_eligible_through_intake() {
     );
 }
 
-fn rates_fixture() -> inventory_assessment::waste::webs01::ResolvedRates {
-    inventory_assessment::waste::webs01::ResolvedRates {
-        storage_per_gib_month: Some(8),
-        iops_per_unit_month: Some(1),
+#[test]
+fn authoritative_fractional_rate_reaches_current_consumer_as_ten_usd() {
+    use inventory_assessment::prices::p01::{Currency, Money, PriceDate, Rate, Unit};
+
+    let key = key();
+    let date = PriceDate::parse("2026-01-01").expect("valid date");
+    let rates = ResolvedRates::from_price_rates(
+        Some(Rate::new(
+            Money::new(1_000_000_000, Currency::USD),
+            Unit::GBMonth,
+            date,
+        )),
+        None,
+    )
+    .expect("fractional authoritative USD storage rate");
+    let observation = Webs01Observation {
+        rates,
+        ..observation(&key, CheckId::UnattachedVolume, 1, 1_000)
+    };
+    let mut log = FindingLog::new();
+    let mut builder = ViewBuilder::new();
+    assert_eq!(
+        record_volume_observation(&mut log, &mut builder, observation),
+        Ok(Webs01IntakeOutcome::Published)
+    );
+    assert_eq!(
+        recommendation(&builder, CheckId::UnattachedVolume, &key, 1)
+            .expect("current recommendation")
+            .amount()
+            .expect("priced")
+            .as_str(),
+        "10000000"
+    );
+}
+
+#[test]
+fn deterministic_batch_consumer_builds_share_safe_unpriced_report() {
+    use inventory_assessment::waste::webs01::{Classification, NotAssessedReason};
+
+    let unattached = key_for("vol-0123456789abcdef0");
+    let stale_iops = key_for("vol-0123456789abcdef1");
+    let no_price = ResolvedRates::from_usd_micros(None, None);
+    let unattached_evidence = observation(&unattached, CheckId::UnattachedVolume, 7, 7_000);
+    let stale_evidence = observation(&stale_iops, CheckId::DetachedStaleIops, 14, 14_000);
+    let batch = [
+        ("vol-0123456789abcdef0", unattached_evidence.volume),
+        ("vol-0123456789abcdef1", stale_evidence.volume),
+    ];
+    let assessments = inventory_assessment::waste::webs01::assess_ebs(&batch, no_price)
+        .expect("bounded deterministic fixture batch");
+    assert_eq!(assessments.len(), 4);
+    assert_eq!(assessments[0].check, CheckId::UnattachedVolume);
+    assert_eq!(assessments[0].subject, "vol-0123456789abcdef0");
+    assert_eq!(
+        assessments[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+    );
+    assert_eq!(assessments[1].check, CheckId::DetachedStaleIops);
+    assert_eq!(assessments[1].subject, "vol-0123456789abcdef0");
+    assert_eq!(
+        assessments[1].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingProvisionedIops)
+    );
+    assert_eq!(assessments[2].check, CheckId::UnattachedVolume);
+    assert_eq!(assessments[2].subject, "vol-0123456789abcdef1");
+    assert_eq!(
+        assessments[2].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+    );
+    assert_eq!(assessments[3].check, CheckId::DetachedStaleIops);
+    assert_eq!(assessments[3].subject, "vol-0123456789abcdef1");
+    assert_eq!(
+        assessments[3].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingIopsRate)
+    );
+
+    let mut log = FindingLog::new();
+    let mut builder = ViewBuilder::new();
+    for (base, subject, observed_at_ms) in [
+        (unattached_evidence, &unattached, 7_000),
+        (stale_evidence, &stale_iops, 14_000),
+    ] {
+        for check in [CheckId::UnattachedVolume, CheckId::DetachedStaleIops] {
+            let observation = Webs01Observation {
+                check,
+                resource: subject,
+                rates: no_price,
+                ..base
+            };
+            assert_eq!(
+                record_volume_observation(&mut log, &mut builder, Webs01Observation {
+                    observed_at_ms,
+                    ..observation
+                }),
+                Ok(Webs01IntakeOutcome::Published)
+            );
+        }
     }
+    let view = builder.finish();
+    let policy = RedactionPolicy::new(&[], &[], &[]);
+    let safe = share_view(&view, &policy).expect("actual no-price report is share-safe");
+    let findings: Vec<_> = safe.findings().collect();
+    assert_eq!(findings.len(), 4);
+    assert!(findings.iter().all(|finding| finding.amount_basis() == Some("absent")));
+    assert_eq!(
+        findings.iter().filter(|finding| {
+            finding.rule_id().and_then(serde_json::Value::as_str)
+                == Some("webs01.unattached_volume")
+        }).count(),
+        2
+    );
+    assert_eq!(
+        findings.iter().filter(|finding| {
+            finding.rule_id().and_then(serde_json::Value::as_str)
+                == Some("webs01.detached_stale_iops")
+        }).count(),
+        2
+    );
+    assert!(view.findings().all(|finding| !matches!(
+        finding.finding().envelope().amount_basis(),
+        inventory_assessment::evidence::fact::AmountBasis::Gross { .. }
+    )));
+    let report = encode_savings_csv(&view, &safe, &[])
+        .expect("consumer builds a no-savings report, not an invented priced row");
+    assert!(report.ends_with("\r\n"));
+    assert!(!report.contains("vol-0123456789abcdef0"));
+    assert!(!report.contains("vol-0123456789abcdef1"));
+}
+
+fn rates_fixture() -> inventory_assessment::waste::webs01::ResolvedRates {
+    inventory_assessment::waste::webs01::ResolvedRates::from_usd_micros(
+        Some(8_000_000),
+        Some(1_000_000),
+    )
 }
 
 #[cfg(test)]

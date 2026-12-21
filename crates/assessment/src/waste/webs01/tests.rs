@@ -33,15 +33,74 @@ fn available(volume_type: VolumeType, gib: i128, iops: Option<i128>, days: i128)
     )
 }
 
-fn rates(storage: Option<i128>, iops: Option<i128>) -> ResolvedRates {
-    ResolvedRates {
-        storage_per_gib_month: storage,
-        iops_per_unit_month: iops,
-    }
+fn rates(storage_usd_micros_per_gib_month: Option<i128>, iops_usd_micros_per_unit_month: Option<i128>) -> ResolvedRates {
+    ResolvedRates::from_usd_micros(
+        storage_usd_micros_per_gib_month,
+        iops_usd_micros_per_unit_month,
+    )
 }
 
 fn full_rates() -> ResolvedRates {
-    rates(Some(8), Some(1))
+    rates(Some(8_000_000), Some(1_000_000))
+}
+
+// Price-list amounts are scaled by 1e10: $0.10/GiB-month resolves to 100,000 micros.
+#[test]
+fn price_rate_adapter_preserves_usd_micros_and_validates_units() {
+    use crate::prices::p01::{Currency, Money, PriceDate, Rate, Unit};
+
+    let date = PriceDate::parse("2026-01-01").expect("valid effective date");
+    let storage = Rate::new(
+        Money::new(1_000_000_000, Currency::USD),
+        Unit::GBMonth,
+        date,
+    );
+    let iops = Rate::new(
+        Money::new(10_000_000, Currency::USD),
+        Unit::MonthlyIOPS,
+        date,
+    );
+    let resolved = ResolvedRates::from_price_rates(Some(storage), Some(iops))
+        .expect("authoritative USD EBS rates have matching units");
+    assert_eq!(resolved.storage_usd_micros_per_gib_month(), Some(100_000));
+    assert_eq!(resolved.iops_usd_micros_per_unit_month(), Some(1_000));
+
+    let evidence = available(VolumeType::Gp3, 100, None, 7);
+    assert_eq!(
+        classify(CheckId::UnattachedVolume, evidence, resolved),
+        Classification::Priced {
+            monthly_savings: 10_000_000,
+            remediation: Some(Remediation::DeleteVolume),
+        }
+    );
+
+    let wrong_currency = Rate::new(
+        Money::new(100_000_000, Currency::EUR),
+        Unit::GBMonth,
+        date,
+    );
+    assert_eq!(
+        ResolvedRates::from_price_rates(Some(wrong_currency), Some(iops)),
+        Err(RateResolutionError::Currency)
+    );
+    let wrong_unit = Rate::new(
+        Money::new(100_000_000, Currency::USD),
+        Unit::Hours,
+        date,
+    );
+    assert_eq!(
+        ResolvedRates::from_price_rates(Some(wrong_unit), Some(iops)),
+        Err(RateResolutionError::Unit)
+    );
+    let inexact_micros = Rate::new(
+        Money::new(1, Currency::USD),
+        Unit::GBMonth,
+        date,
+    );
+    assert_eq!(
+        ResolvedRates::from_price_rates(Some(inexact_micros), Some(iops)),
+        Err(RateResolutionError::InexactMicros)
+    );
 }
 
 #[test]
@@ -54,7 +113,7 @@ fn unattached_priced_at_exact_stale_days() {
     assert_eq!(
         c,
         Classification::Priced {
-            monthly_savings: 800,
+            monthly_savings: 800_000_000,
             remediation: Some(Remediation::DeleteVolume),
         }
     );
@@ -80,7 +139,7 @@ fn stale_iops_priced_at_exact_stale_days() {
     assert_eq!(
         c,
         Classification::Priced {
-            monthly_savings: 5000,
+            monthly_savings: 5_000_000_000,
             remediation: Some(Remediation::ReduceIopsToBaseline),
         }
     );
@@ -126,7 +185,7 @@ fn stale_iops_gp3_above_free_baseline_prices_only_excess() {
     assert_eq!(
         c,
         Classification::Priced {
-            monthly_savings: 1000,
+            monthly_savings: 1_000_000_000,
             remediation: Some(Remediation::ReduceIopsToBaseline),
         }
     );
@@ -157,7 +216,7 @@ fn stale_iops_io1_and_io2_price_from_first_iops_unit() {
     assert_eq!(
         classify(CheckId::DetachedStaleIops, v, full_rates()),
         Classification::Priced {
-            monthly_savings: 300,
+            monthly_savings: 300_000_000,
             remediation: Some(Remediation::ReduceIopsToBaseline),
         }
     );
@@ -334,13 +393,13 @@ fn negative_provisioned_iops_is_invalid_quantity() {
 fn missing_storage_rate_is_not_assessed_for_unattached_id_only() {
     let v = available(VolumeType::Gp3, 100, Some(5000), 20);
     assert_eq!(
-        classify(CheckId::UnattachedVolume, v, rates(None, Some(1))),
+        classify(CheckId::UnattachedVolume, v, rates(None, Some(1_000_000))),
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     assert_eq!(
-        classify(CheckId::DetachedStaleIops, v, rates(None, Some(1))),
+        classify(CheckId::DetachedStaleIops, v, rates(None, Some(1_000_000))),
         Classification::Priced {
-            monthly_savings: 2000,
+            monthly_savings: 2_000_000_000,
             remediation: Some(Remediation::ReduceIopsToBaseline),
         }
     );
@@ -350,13 +409,13 @@ fn missing_storage_rate_is_not_assessed_for_unattached_id_only() {
 fn missing_iops_rate_is_not_assessed_for_stale_id_only() {
     let v = available(VolumeType::Io2, 100, Some(5000), 14);
     assert_eq!(
-        classify(CheckId::DetachedStaleIops, v, rates(Some(8), None)),
+        classify(CheckId::DetachedStaleIops, v, rates(Some(8_000_000), None)),
         Classification::NotAssessed(NotAssessedReason::MissingIopsRate)
     );
     assert_eq!(
-        classify(CheckId::UnattachedVolume, v, rates(Some(8), None)),
+        classify(CheckId::UnattachedVolume, v, rates(Some(8_000_000), None)),
         Classification::Priced {
-            monthly_savings: 800,
+            monthly_savings: 800_000_000,
             remediation: Some(Remediation::DeleteVolume),
         }
     );
@@ -366,12 +425,12 @@ fn missing_iops_rate_is_not_assessed_for_stale_id_only() {
 fn negative_rates_are_invalid_rate_not_savings() {
     let v = available(VolumeType::Gp3, 100, None, 7);
     assert_eq!(
-        classify(CheckId::UnattachedVolume, v, rates(Some(-8), Some(1))),
+        classify(CheckId::UnattachedVolume, v, rates(Some(-8_000_000), Some(1_000_000))),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
     let v2 = available(VolumeType::Io2, 100, Some(5000), 14);
     assert_eq!(
-        classify(CheckId::DetachedStaleIops, v2, rates(Some(8), Some(-1))),
+        classify(CheckId::DetachedStaleIops, v2, rates(Some(8_000_000), Some(-1_000_000))),
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
 }
@@ -383,7 +442,7 @@ fn storage_overflow_is_not_assessed_not_panicked() {
         classify(
             CheckId::UnattachedVolume,
             v,
-            rates(Some(i128::MAX), Some(1))
+            rates(Some(i128::MAX), Some(1_000_000))
         ),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
@@ -396,7 +455,7 @@ fn iops_overflow_is_not_assessed_not_panicked() {
         classify(
             CheckId::DetachedStaleIops,
             v,
-            rates(Some(8), Some(i128::MAX))
+            rates(Some(8_000_000), Some(i128::MAX))
         ),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
@@ -415,7 +474,7 @@ fn retention_lock_blocks_guidance_but_not_pricing() {
     assert_eq!(
         classify(CheckId::UnattachedVolume, locked, full_rates()),
         Classification::Priced {
-            monthly_savings: 800,
+            monthly_savings: 800_000_000,
             remediation: None,
         }
     );
@@ -426,7 +485,7 @@ fn retention_lock_blocks_guidance_but_not_pricing() {
     assert_eq!(
         classify(CheckId::DetachedStaleIops, locked_iops, full_rates()),
         Classification::Priced {
-            monthly_savings: 5000,
+            monthly_savings: 5_000_000_000,
             remediation: None,
         }
     );
@@ -440,14 +499,14 @@ fn each_id_is_independent_and_single() {
     assert_eq!(
         a,
         Classification::Priced {
-            monthly_savings: 800,
+            monthly_savings: 800_000_000,
             remediation: Some(Remediation::DeleteVolume),
         }
     );
     assert_eq!(
         b,
         Classification::Priced {
-            monthly_savings: 1000,
+            monthly_savings: 1_000_000_000,
             remediation: Some(Remediation::ReduceIopsToBaseline),
         }
     );
@@ -510,7 +569,7 @@ fn only_io1_io2_gp3_bill_provisioned_iops() {
 fn zero_iops_rate_never_claims_savings() {
     let v = available(VolumeType::Io2, 100, Some(5000), 14);
     assert_eq!(
-        classify(CheckId::DetachedStaleIops, v, rates(Some(8), Some(0))),
+        classify(CheckId::DetachedStaleIops, v, rates(Some(8_000_000), Some(0))),
         Classification::BelowThreshold {
             unattached_days: 14
         }
@@ -530,7 +589,7 @@ fn consumer_emits_one_item_per_subject_and_id() {
     assert_eq!(
         out[0].classification,
         Classification::Priced {
-            monthly_savings: 800,
+            monthly_savings: 800_000_000,
             remediation: Some(Remediation::DeleteVolume),
         }
     );
@@ -538,7 +597,7 @@ fn consumer_emits_one_item_per_subject_and_id() {
     assert_eq!(
         out[1].classification,
         Classification::Priced {
-            monthly_savings: 1000,
+            monthly_savings: 1_000_000_000,
             remediation: Some(Remediation::ReduceIopsToBaseline),
         }
     );

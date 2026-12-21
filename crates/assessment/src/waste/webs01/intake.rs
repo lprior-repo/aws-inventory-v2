@@ -226,10 +226,8 @@ fn classification_evidence(
         Classification::Priced {
             monthly_savings, ..
         } if monthly_savings > 0 => {
-            let usd_micros = monthly_savings
-                .checked_mul(1_000_000)
-                .and_then(|amount| u64::try_from(amount).ok())
-                .ok_or(ClassificationInvalid::AmountOutOfRange)?;
+            let usd_micros = u64::try_from(monthly_savings)
+                .map_err(|_| ClassificationInvalid::AmountOutOfRange)?;
             Ok((
                 CoverageClass::Fresh,
                 ReasonCode::None,
