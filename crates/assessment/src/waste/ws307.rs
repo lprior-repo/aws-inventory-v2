@@ -85,6 +85,7 @@ const INVENTORY_DESTINATION_POLICY: Policy = Policy {
     remediation: "Repair the inventory destination and verify a successful delivery; retention protection blocks cleanup guidance.",
 };
 
+#[cfg_attr(inventory_verus, verus_verify)]
 const ANALYTICS_EXPORT_POLICY: Policy = Policy {
     id: CheckId::AnalyticsExport,
     eligible_kind: ResourceKind::S3Bucket,
