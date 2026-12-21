@@ -1,24 +1,3 @@
-//! Verus root proof for the wml01 SageMaker waste policy slice.
-//!
-//! Establishes properties of the real pure decision core `classify` and its
-//! executable Verus contract. The consumer calls this classifier, then
-//! independently rejects priced publication without authoritative evidence.
-//! - each check prices only its own deployed-ML example: the idle witness
-//!   prices only under `IdleEndpoint` and the nonzero low-invocation oversized
-//!   witness only under `OversizedInferenceMinimum`, each yielding its computed
-//!   delta rather than authenticated AWS savings;
-//! - zero traffic cannot price under both IDs, and callers cannot lower the
-//!   authoritative oversized savings floor;
-//! - removing a required field, the observation interval or the meter
-//!   dependency scope leaves the affected subject `NotAssessed` with no
-//!   savings;
-//! - an active counterexample (live traffic under the idle ID, traffic
-//!   above the minimum or a single instance under the oversized ID) never
-//!   matches;
-//! - the threshold decision is exact either side, including at the
-//!   boundary;
-//! - protection or retention on the subject blocks cleanup guidance
-//!   (`NotEligible`, no guidance).
 #![feature(proc_macro_hygiene)]
 
 #[path = "../../crates/assessment/src/waste/wml01/decision.rs"]
@@ -93,7 +72,6 @@ pub open spec fn no_field(e: EndpointEvidence, which: u8) -> EndpointEvidence {
     }
 }
 
-/// The idle witness prices for its own ID at its computed delta.
 proof fn witness_idle_prices_for_its_own_id(subject: [u8; 32], instance_type: [u8; 32])
     ensures
         classify_spec(
@@ -112,7 +90,6 @@ proof fn witness_idle_prices_for_its_own_id(subject: [u8; 32], instance_type: [u
     }));
 }
 
-/// The oversized witness prices for its own ID, removing instances - 1.
 proof fn witness_oversized_prices_for_its_own_id(subject: [u8; 32], instance_type: [u8; 32])
     ensures
         classify_spec(
@@ -160,7 +137,6 @@ proof fn dependency_scope_is_required_for_both_ids(
     ));
 }
 
-/// A priced idle classification implies the idle signal and a resolved rate.
 proof fn priced_idle_implies_idle_signal(
     check: CheckId,
     e: EndpointEvidence,
@@ -207,7 +183,6 @@ proof fn priced_idle_implies_idle_signal(
     }
 }
 
-/// Instance-hours above the aligned observation window cannot be priced.
 proof fn instance_hours_are_bounded_by_lookback(subject: [u8; 32], instance_type: [u8; 32])
     ensures
         !quantities_valid(
@@ -235,8 +210,6 @@ proof fn instance_hours_are_bounded_by_lookback(subject: [u8; 32], instance_type
         == Classification::NotAssessed(decision::NotAssessedReason::InvalidQuantity));
 }
 
-/// Removing any required field, the observation interval or the meter
-/// dependency scope leaves the subject not-assessed: unknown, no savings.
 proof fn missing_required_field_is_never_priced(
     check: CheckId,
     e: EndpointEvidence,
@@ -270,7 +243,6 @@ proof fn missing_required_field_is_never_priced(
     }
 }
 
-/// A recognized but different kind remains ineligible, distinct from missing kind.
 proof fn recognized_other_kind_is_not_eligible(
     check: CheckId,
     subject: [u8; 32],
@@ -290,7 +262,6 @@ proof fn recognized_other_kind_is_not_eligible(
     assert(classify_spec(check, e, rate, threshold) == Classification::NotEligible);
 }
 
-/// An active endpoint (any traffic) never matches the idle signal.
 proof fn active_endpoint_never_matches_idle(
     subject: [u8; 32],
     instance_type: [u8; 32],
@@ -319,7 +290,6 @@ proof fn active_endpoint_never_matches_idle(
     assert(classify_spec(CheckId::IdleEndpoint, e, rate, threshold) == Classification::NotEligible);
 }
 
-/// Traffic above the minimum never matches the oversized signal.
 proof fn traffic_above_minimum_never_matches_oversized(
     subject: [u8; 32],
     instance_type: [u8; 32],
@@ -352,8 +322,6 @@ proof fn traffic_above_minimum_never_matches_oversized(
         == Classification::NotEligible);
 }
 
-/// Zero traffic has only the idle price; nonzero low invocation remains a
-/// separate positive oversized control at the same rate and instance count.
 proof fn zero_traffic_cannot_be_double_counted(subject: [u8; 32], instance_type: [u8; 32])
     ensures
         classify_spec(
@@ -395,7 +363,6 @@ proof fn zero_traffic_cannot_be_double_counted(subject: [u8; 32], instance_type:
     Classification::Priced { period_savings_micros: 336_000 }));
 }
 
-/// A caller threshold below the policy floor cannot price a smaller delta.
 proof fn lowered_oversized_threshold_cannot_bypass_floor(subject: [u8; 32], instance_type: [u8; 32])
     ensures
         decision::oversized_policy_threshold(1) == decision::MIN_OVERSIZED_SAVINGS_MICROS,
@@ -415,9 +382,6 @@ proof fn lowered_oversized_threshold_cannot_bypass_floor(subject: [u8; 32], inst
         == Classification::BelowThreshold);
 }
 
-/// These non-proof functions call the actual production classifier through
-/// its Verus-checked ensures contract. This prevents spec-only witnesses
-/// from standing in for executable behavior.
 fn exec_idle_classifier_witness() -> (result: Classification)
     ensures
         result == (Classification::Priced { period_savings_micros: 336_000 }),
@@ -641,7 +605,6 @@ fn exec_lowered_oversized_threshold_is_below_floor() -> (result: Classification)
     result
 }
 
-/// The threshold decision is exact either side, including at the boundary.
 proof fn threshold_boundary_exact(delta: i128, threshold: i128)
     ensures
         match decision::threshold_class(delta, threshold) {
@@ -655,7 +618,6 @@ proof fn threshold_boundary_exact(delta: i128, threshold: i128)
     assert(either_side(delta, threshold));
 }
 
-/// Protection or retention blocks cleanup guidance for both checks.
 proof fn protection_blocks_cleanup_guidance(
     subject: [u8; 32],
     instance_type: [u8; 32],

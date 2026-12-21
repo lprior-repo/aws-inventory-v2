@@ -1,34 +1,10 @@
-//! pure decision core for the wml01 SageMaker waste policy slice.
-//!
-//! Deterministic, no I/O. These functions are the single pure production
-//! decision core, proved by `specs/verus/proofAiwml01.rs`. The consumer calls
-//! `classify`, but rejects unauthenticated publication even for priced input.
-//! Missing
-//! evidence is `NotAssessed`, never zero and never a negative claim; a
-//! priced result is an arithmetic classification of supplied evidence and a
-//! rate; it does not authenticate either. Publication must establish both at
-//! its trust boundary. Dependency-scope completeness is also required; its
-//! absent typed marker cannot produce a priced classification.
-//! Protection or retention blocks cleanup guidance.
-//!
-//! Units: `instance_hours_per_instance` is the claimed hours per
-//! deployed instance over the lookback interval; `invocations_per_minute`
-//! is the metered per-minute invocation signal; `lookback_minutes` is the
-//! full observation interval in whole minutes. Because evidence stores whole
-//! instance-hours, claimed hours may not exceed complete hours in that window.
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
-/// Stable check IDs — one per policy slice. Never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
-    /// Deployed SageMaker endpoint with zero invocations across the full
-    /// lookback interval.
     IdleEndpoint,
-    /// Deployed endpoint whose nonzero per-minute invocation signal stays
-    /// at or below the oversized-inference maximum while more than one
-    /// instance is deployed behind the endpoint configuration.
     OversizedInferenceMinimum,
 }
 
@@ -47,7 +23,6 @@ impl CheckId {
         }
     }
 
-    /// Rule id bytes for `Finding` construction and consumer joins.
     pub const fn finding_rule_id(&self) -> &'static [u8] {
         match self {
             CheckId::IdleEndpoint => b"wml01.idle_endpoint",
@@ -56,73 +31,47 @@ impl CheckId {
     }
 }
 
-/// The only eligible deployed kind for both checks.
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const ELIGIBLE_KIND: &str = "AWS::SageMaker::Endpoint";
 
-/// Minimum full observation interval in whole minutes (7 days).
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const MIN_LOOKBACK_MINUTES: i128 = 7 * 24 * 60;
 
-/// Maximum observed invocations per minute to qualify as an oversized
-/// inference endpoint (currently tied to the minimum workload policy).
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const MAX_OVERSIZED_INVOCATIONS_PER_MINUTE: i128 = 10;
 
-/// Minimum USD-micros savings used by the oversized-inference policy.
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const MIN_OVERSIZED_SAVINGS_MICROS: i128 = 336_000;
 
-/// Complete dependency scope is a typed eligibility condition for either
-/// finding; this caller-supplied marker is not independently authenticated.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DependencyScope {
     Complete,
 }
 
-/// The one evidenced signal source: per-endpoint invocation meter
-/// observations covering the stated lookback interval.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignalSource {
     InvocationMeter,
 }
 
-/// Per-endpoint evidence. Every `None` means unknown, never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EndpointEvidence {
-    /// Digest of the deployed `AWS::SageMaker::Endpoint` subject.
     pub deployed_digest: Option<[u8; 32]>,
-    /// Assessment period ordinal the meter and instance line describe.
     pub period: Option<u64>,
-    /// Reported kind; must equal [`ELIGIBLE_KIND`] for either check.
     pub kind: &'static str,
-    /// The evidenced signal source, when observations exist.
     pub source: Option<SignalSource>,
-    /// Metered invocations per minute over the lookback interval.
     pub invocations_per_minute: Option<i128>,
-    /// Observation interval length in whole minutes.
     pub lookback_minutes: Option<i128>,
-    /// Claimed observed hours per deployed instance over the interval; this pure
-    /// input is not itself an authenticated AWS observation.
     pub instance_hours_per_instance: Option<i128>,
-    /// Instances deployed behind the endpoint configuration.
     pub deployed_instances: Option<u64>,
-    /// Instance-type digest binding the rate quote to the deployment.
     pub instance_type_digest: Option<[u8; 32]>,
-    /// The hourly instance line was observed in the current period.
     pub instance_line_observed: bool,
-    /// A protection or retention control blocks cleanup guidance.
     pub protection_blocks_cleanup: bool,
-    /// Complete dependent-resource scope was observed; this claim is untrusted
-    /// until a production observation adapter binds it to AWS evidence.
     pub dependency_scope: Option<DependencyScope>,
 }
 
-/// Unbound on-demand quote in USD micros per instance-hour. This is only for
-/// pure classification; publication requires separate authoritative evidence.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RateQuote {
@@ -130,8 +79,6 @@ pub struct RateQuote {
 }
 
 impl RateQuote {
-    /// Quote for pure classification only; the current consumer rejects every
-    /// nonempty publication batch because authoritative evidence is unavailable.
     pub const fn unbound(usd_micros_per_instance_hour: Option<i128>) -> Self {
         Self {
             usd_micros_per_instance_hour,
@@ -735,8 +682,6 @@ fn classify_oversized(e: &EndpointEvidence, rate: i128, threshold: i128) -> Clas
     }
 }
 
-/// The exact threshold decision, shared by both checks: priced only above
-/// zero and at or above the threshold.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_class(delta, threshold),

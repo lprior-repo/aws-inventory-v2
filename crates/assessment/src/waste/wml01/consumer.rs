@@ -1,9 +1,3 @@
-//! Current-only projection boundary for the wml01 slice.
-//!
-//! Assessment has no validated SageMaker deployment/configuration, invocation
-//! meter, or region/date/instance-bound pricing adapter. Caller-supplied
-//! scalar evidence cannot authenticate observations; this boundary therefore
-//! refuses priced claims instead of publishing fabricated savings.
 use crate::evidence::view::{AssessmentView, FindingView};
 use crate::report::redaction::ShareSafeReport;
 
@@ -95,8 +89,6 @@ fn require_priced(classification: Classification) -> Result<(), ProjectionError>
     }
 }
 
-/// Check current-view identity and rule binding, then fail closed: an
-/// EndpointEvidence value alone is not authoritative deployment evidence.
 pub fn project_savings_row(
     check: CheckId,
     view: &AssessmentView<'_>,
@@ -113,9 +105,6 @@ pub fn project_savings_row(
     Err(ProjectionError::MissingAuthoritativeEvidence)
 }
 
-/// Validate every current finding and require one row per `(check, subject)`.
-/// Duplicate bindings or missing authoritative evidence reject the batch; no
-/// partial or unauthenticated CSV escapes. An empty batch returns only a header.
 pub fn project_savings_batch(
     view: &AssessmentView<'_>,
     safe_report: &ShareSafeReport<'_>,

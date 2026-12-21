@@ -1,4 +1,3 @@
-//! Stable reviewable policy metadata. Cost decisions remain in the pure core.
 use super::decision::{
     CheckId, ELIGIBLE_KIND, MAX_OVERSIZED_INVOCATIONS_PER_MINUTE, MIN_LOOKBACK_MINUTES,
     MIN_OVERSIZED_SAVINGS_MICROS,
@@ -26,7 +25,7 @@ pub struct PolicySpec {
     pub signal_unit: &'static str,
     pub pricing_unit: &'static str,
     pub minimum_lookback_minutes: i128,
-    /// USD micros for the assessment period; callers cannot lower this floor.
+    pub minimum_savings_micros: i128,
     pub minimum_savings_micros: i128,
     pub required_fields: &'static [&'static str],
     pub exclusions: &'static [&'static str],

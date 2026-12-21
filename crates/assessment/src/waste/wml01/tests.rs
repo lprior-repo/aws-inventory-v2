@@ -1,15 +1,9 @@
-//! Table-driven behavioral tests for the wml01 decision core. Every test
-//! drives the one real production classifier `classify`; the Verus root
-//! proof proves the same symbols, so these are regression guards rather
-//! than a parallel model.
-
 use super::decision::{
     CheckId, Classification, ELIGIBLE_KIND, EndpointEvidence, MIN_LOOKBACK_MINUTES, RateQuote,
     SignalSource, classify, threshold_classification,
 };
 
 const RATE: i128 = 1_000;
-/// Exactly the idle witness delta (168h * 2 * 1_000 USD micros/hour).
 const IDLE_THRESHOLD: i128 = 336_000;
 const OVERSIZE_MIN_THRESHOLD: i128 = super::decision::MIN_OVERSIZED_SAVINGS_MICROS;
 const MAX_OVERSIZED_INVOCATIONS: i128 = super::decision::MAX_OVERSIZED_INVOCATIONS_PER_MINUTE;
@@ -128,12 +122,8 @@ fn with_field_removed(mut evidence: EndpointEvidence, field: &str) -> EndpointEv
     evidence
 }
 
-// ---------------------------------------------------------------------
-// Idle SageMaker endpoint
-// ---------------------------------------------------------------------
 #[test]
 fn idle_endpoint_with_zero_invocations_is_priced_for_its_own_id() {
-    // 168 hours * 2 instances * 1_000 micros/hour = 336_000.
     let priced = classify(
         CheckId::IdleEndpoint,
         &evidence(Some(0), 168, 2),
@@ -160,7 +150,6 @@ fn idle_delta_below_threshold_is_below_threshold_not_priced() {
 }
 #[test]
 fn idle_endpoint_requires_zero_invocations() {
-    // A live counterexample (any traffic) never matches the idle signal.
     let active = classify(
         CheckId::IdleEndpoint,
         &evidence(Some(1), 168, 2),
@@ -170,12 +159,8 @@ fn idle_endpoint_requires_zero_invocations() {
     assert_eq!(active, Classification::NotEligible);
 }
 
-// ---------------------------------------------------------------------
-// Oversized inference minimum
-// ---------------------------------------------------------------------
 #[test]
 fn oversized_inference_above_minimum_instances_is_priced_for_its_own_id() {
-    // Removes instances - 1 = 2: 168 hours * 2 * 1_000 = 336_000.
     let priced = classify(
         CheckId::OversizedInferenceMinimum,
         &evidence(Some(5), 168, 3),
@@ -192,8 +177,6 @@ fn oversized_inference_above_minimum_instances_is_priced_for_its_own_id() {
 
 #[test]
 fn oversized_invocation_ceiling_and_savings_floor_are_independent() {
-    // 10 invocations/minute is the signal ceiling; 336,000 USD micros is
-    // the independent minimum savings floor.
     let at_invocation_ceiling = classify(
         CheckId::OversizedInferenceMinimum,
         &evidence(Some(MAX_OVERSIZED_INVOCATIONS), 168, 3),
@@ -224,8 +207,6 @@ fn oversized_invocation_ceiling_and_savings_floor_are_independent() {
 
 #[test]
 fn oversized_caller_cannot_lower_authoritative_savings_floor() {
-    // Delta is 168 * (3 - 1) * 999 = 335_664 USD micros. A caller
-    // threshold of 1 must not bypass the policy floor of 336_000.
     let result = classify(
         CheckId::OversizedInferenceMinimum,
         &evidence(Some(MAX_OVERSIZED_INVOCATIONS), 168, 3),
@@ -246,13 +227,8 @@ fn oversized_inference_single_instance_is_not_eligible() {
     assert_eq!(single, Classification::NotEligible);
 }
 
-// ---------------------------------------------------------------------
-// ID isolation
-// ---------------------------------------------------------------------
 #[test]
 fn each_check_only_answers_its_own_signal() {
-    // Zero invocations belong exclusively to the idle ID. Nonzero low
-    // invocation belongs exclusively to the oversized ID.
     let idle = evidence(Some(0), 168, 2);
     assert!(matches!(
         classify(
@@ -313,7 +289,6 @@ fn zero_traffic_cannot_be_counted_under_both_ml_ids() {
         Classification::NotEligible,
     );
 
-    // Nonzero low invocation remains a distinct positive oversized signal.
     let low = evidence(Some(5), 168, 2);
     assert_eq!(
         classify(
@@ -328,9 +303,6 @@ fn zero_traffic_cannot_be_counted_under_both_ml_ids() {
     );
 }
 
-// ---------------------------------------------------------------------
-// Adverse: required field / interval / dependency removed
-// ---------------------------------------------------------------------
 #[test]
 fn removing_a_required_field_yields_not_assessed_and_no_savings() {
     let base = evidence(Some(0), 168, 2);
@@ -358,7 +330,6 @@ fn removing_a_required_field_yields_not_assessed_and_no_savings() {
             matches!(result, Classification::NotAssessed(_)),
             "expected not-assessed after removing {field}, got {result:?}"
         );
-        // Never a zero or negative priced claim from missing evidence.
         assert!(
             !matches!(result, Classification::Priced { period_savings_micros } if period_savings_micros <= 0)
         );
@@ -596,9 +567,6 @@ fn observation_interval_below_minimum_is_not_assessed_for_both_checks() {
     );
 }
 
-// ---------------------------------------------------------------------
-// Protection / retention blocks cleanup guidance
-// ---------------------------------------------------------------------
 #[test]
 fn protection_blocks_cleanup_guidance_for_both_ids() {
     let mut protected_idle = evidence(Some(0), 168, 2);
@@ -625,9 +593,6 @@ fn protection_blocks_cleanup_guidance_for_both_ids() {
     );
 }
 
-// ---------------------------------------------------------------------
-// Threshold boundary, exact either side
-// ---------------------------------------------------------------------
 #[test]
 fn savings_boundary_exact_either_side() {
     let below = threshold_classification(IDLE_THRESHOLD - 1, IDLE_THRESHOLD);
@@ -643,9 +608,6 @@ fn savings_boundary_exact_either_side() {
     assert_eq!(negative, Classification::BelowThreshold);
 }
 
-// ---------------------------------------------------------------------
-// Rejected case immediately after a valid case: no stale success
-// ---------------------------------------------------------------------
 #[test]
 fn rejected_case_after_valid_case_yields_no_stale_success() {
     let valid = evidence(Some(0), 168, 2);
@@ -656,7 +618,6 @@ fn rejected_case_after_valid_case_yields_no_stale_success() {
         IDLE_THRESHOLD,
     );
     assert!(matches!(priced, Classification::Priced { .. }));
-    // Same subject, evidence removed right after the accepted case.
     let degraded = with_field_removed(valid, "instance_hours");
     let after = classify(
         CheckId::IdleEndpoint,
@@ -665,7 +626,6 @@ fn rejected_case_after_valid_case_yields_no_stale_success() {
         IDLE_THRESHOLD,
     );
     assert!(matches!(after, Classification::NotAssessed(_)));
-    // Re-running the accepted case reproduces the same observable result.
     let repeat = classify(
         CheckId::IdleEndpoint,
         &valid,
@@ -675,9 +635,6 @@ fn rejected_case_after_valid_case_yields_no_stale_success() {
     assert_eq!(repeat, priced);
 }
 
-// ---------------------------------------------------------------------
-// Duplicate evidence: one item per subject and ID
-// ---------------------------------------------------------------------
 #[test]
 fn repeated_classify_of_the_same_subject_is_deterministic() {
     let subject = evidence(Some(0), 168, 2);
@@ -696,12 +653,8 @@ fn repeated_classify_of_the_same_subject_is_deterministic() {
     assert_eq!(first, second);
 }
 
-// ---------------------------------------------------------------------
-// Overflow safety
-// ---------------------------------------------------------------------
 #[test]
 fn overflowing_savings_is_not_assessed() {
-    // The maximum lookback makes these hours valid; the first product overflows.
     let mut huge = evidence(Some(0), i128::MAX / 60, u64::MAX);
     huge.lookback_minutes = Some(i128::MAX);
     let result = classify(

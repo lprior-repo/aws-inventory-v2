@@ -161,7 +161,6 @@ fn public_classifier_isolates_ids_and_preserves_recovery() {
             Classification::NotEligible
         );
 
-        // Recovery reproduces the original public classification, not a stale result.
         assert_eq!(classify(check, &valid, rate, THRESHOLD), first);
     }
 
@@ -251,7 +250,6 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication()
             oversized_valid,
         ),
     ] {
-        // A priced pure result still cannot be published without authority.
         assert_eq!(
             project_savings_row(check, &view, &safe, current_finding, valid, rate, THRESHOLD,),
             Err(ProjectionError::MissingAuthoritativeEvidence)
@@ -367,14 +365,12 @@ fn public_projection_rejects_reachable_overflow_without_partial_publication()
             )))
         );
 
-        // The accepted case immediately after rejection has the same fail-closed result.
         assert_eq!(
             project_savings_row(check, &view, &safe, current_finding, valid, rate, THRESHOLD,),
             Err(ProjectionError::MissingAuthoritativeEvidence)
         );
     }
 
-    // Rule identity is enforced at the public boundary for both the row and batch APIs.
     assert_eq!(
         project_savings_row(
             CheckId::OversizedInferenceMinimum,
