@@ -52,6 +52,7 @@ const fn archive_object(gib: i128, retrieval: i128) -> ObjectEvidence {
     }
 }
 
+#[allow(clippy::panic)]
 fn checked<T>(values: &[T], index: usize) -> &T {
     match values.get(index) {
         Some(value) => value,

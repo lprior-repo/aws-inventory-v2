@@ -12,6 +12,8 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+mod flux_core;
+
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -164,33 +166,31 @@ pub(super) fn classify_ws304_core(input: Ws304CoreInput) -> Ws304CoreOutput {
     if days < input.lookback_days {
         return ws304_core_output(0, 0, 0, 0);
     }
-    let gib = match input.stored_gib {
-        Some(value) => value,
-        None => return ws304_core_output(1, 4, 0, 0),
-    };
-    if gib < 0 {
-        return ws304_core_output(1, 1, 0, 0);
-    }
     if check_is_ia {
-        if input.threshold_hundredths_month < 0 {
-            return ws304_core_output(1, 3, 0, 0);
-        }
-    } else {
-        let retrieval = match input.retrieval_cost_hundredths_month {
-            Some(value) => value,
-            None => return ws304_core_output(1, 7, 0, 0),
+        let (quantity_present, gib) = match input.stored_gib {
+            Some(value) => (true, value),
+            None => (false, 0),
         };
-        if retrieval < 0 {
-            return ws304_core_output(1, 1, 0, 0);
-        }
-        if input.threshold_hundredths_month < 0 {
-            return ws304_core_output(1, 3, 0, 0);
-        }
+        let reason =
+            flux_core::cold_ia_reason(quantity_present, gib, input.threshold_hundredths_month);
+        return ws304_core_output(1, reason, 0, 0);
     }
-    // No authoritative, scoped offer quote is available to this classifier.
-    // Keep the valid evidence, but do not compute hypothetical savings or
-    // allow them across the publication API.
-    ws304_core_output(1, 5, 0, 0)
+    let (quantity_present, gib) = match input.stored_gib {
+        Some(value) => (true, value),
+        None => (false, 0),
+    };
+    let (retrieval_present, retrieval) = match input.retrieval_cost_hundredths_month {
+        Some(value) => (true, value),
+        None => (false, 0),
+    };
+    let reason = flux_core::archive_reason(
+        quantity_present,
+        gib,
+        retrieval_present,
+        retrieval,
+        input.threshold_hundredths_month,
+    );
+    ws304_core_output(1, reason, 0, 0)
 }
 
 // =====================================================================
