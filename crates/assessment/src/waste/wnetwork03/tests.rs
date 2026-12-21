@@ -109,7 +109,7 @@ proptest::proptest! {
         let mut vpn = observation(PolicyId::VpnSustainedIdle);
         let mut samples = vpn.series.unwrap().samples;
         samples[0].traffic_bytes = traffic;
-        samples[VPN_SERIES_DAYS - 1].tunnels_up = u32::from(tunnel_up);
+        samples[VPN_SERIES_DAYS - 1].tunnels_up = i64::from(tunnel_up);
         vpn.series = Some(VpnSeries { samples, present: [true; VPN_SERIES_DAYS] });
         let vpn_result = assess(Request::new(vpn, None));
         prop_assert_eq!(vpn_result.policy, PolicyId::VpnSustainedIdle);
@@ -123,7 +123,7 @@ proptest::proptest! {
         let mut second_vpn = observation(PolicyId::VpnSustainedIdle);
         let mut second_samples = second_vpn.series.unwrap().samples;
         second_samples[0].traffic_bytes = second_traffic;
-        second_samples[VPN_SERIES_DAYS - 1].tunnels_up = u32::from(tunnel_up);
+        second_samples[VPN_SERIES_DAYS - 1].tunnels_up = i64::from(tunnel_up);
         second_vpn.series = Some(VpnSeries {
             samples: second_samples,
             present: [true; VPN_SERIES_DAYS],
