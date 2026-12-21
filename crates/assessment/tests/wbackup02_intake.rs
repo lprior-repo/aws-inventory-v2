@@ -973,6 +973,17 @@ fn classified_consumer_returns_typed_nonpriced_reasons_with_unpriced_facts() {
         31_000,
         "wbackup02.missing-window",
     ).expect("publish missing-window observation");
+    let absent_window = inventory_assessment::waste::wbackup02::classify(
+        CheckId::ExpiredRecoveryPoint,
+        missing_window,
+        BackupPolicy::aws_default(),
+    );
+    assert_eq!(
+        absent_window,
+        Classification::NotAssessed(
+            inventory_assessment::waste::wbackup02::NotAssessedReason::MissingObservationWindow
+        )
+    );
     let missing_identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 31);
     assert_eq!(
         project(&builder, &missing_identity, 31, "USD", "wbackup02.missing-window"),
@@ -994,7 +1005,11 @@ fn classified_consumer_returns_typed_nonpriced_reasons_with_unpriced_facts() {
     let excluded = intake.record_classified(
         &mut builder,
         CheckId::ExpiredRecoveryPoint,
-        RecoveryPointEvidence { legal_hold: Some(true), ..missing_window },
+        RecoveryPointEvidence {
+            legal_hold: Some(true),
+            observed_window_days: Some(31),
+            ..missing_window
+        },
         BackupPolicy::aws_default(),
         &key,
         SOURCE,
@@ -1012,6 +1027,7 @@ fn classified_consumer_returns_typed_nonpriced_reasons_with_unpriced_facts() {
     assert_eq!(excluded.check(), CheckId::ExpiredRecoveryPoint);
     assert_eq!(excluded.resource(), &key);
     assert_eq!(excluded.evidence().legal_hold, Some(true));
+    assert_eq!(excluded.evidence().observed_window_days, Some(31));
     assert_eq!(excluded.classification(), Classification::Excluded(
         inventory_assessment::waste::wbackup02::ExclusionReason::LegalHold
     ));
@@ -1020,6 +1036,183 @@ fn classified_consumer_returns_typed_nonpriced_reasons_with_unpriced_facts() {
     assert_eq!(excluded_finding.envelope().coverage_class(), inventory_assessment::evidence::fact::CoverageClass::NoCoverage);
     assert_eq!(excluded_finding.envelope().reason_code(), inventory_assessment::evidence::fact::ReasonCode::FieldAbsent);
     assert_eq!(excluded_finding.envelope().amount_basis(), inventory_assessment::evidence::fact::AmountBasis::Absent);
+}
+
+#[test]
+fn both_backup_checks_preserve_threshold_boundaries_and_duplicate_identity() {
+    let key = key();
+    let policy = BackupPolicy::aws_default();
+    let expired = RecoveryPointEvidence {
+        subject_id: 7,
+        kind: RecoveryPointKind::AwsBackupVault,
+        primary_region: 1,
+        copy_region: None,
+        copy_region_dr_role: None,
+        copy_region_inventory_complete: None,
+        legal_hold: Some(false),
+        vault_lock: Some(false),
+        lifecycle_configured: Some(true),
+        days_since_expiry: Some(31),
+        observed_window_days: Some(1),
+        storage_bytes: Some(10),
+        storage_rate_per_byte_month: Some(10),
+        copy_storage_rate_per_byte_month: None,
+    };
+    assert_eq!(
+        inventory_assessment::waste::wbackup02::classify(
+            CheckId::ExpiredRecoveryPoint,
+            expired,
+            policy,
+        ),
+        Classification::Priced { monthly_savings: 100 }
+    );
+    assert_eq!(
+        inventory_assessment::waste::wbackup02::classify(
+            CheckId::ExpiredRecoveryPoint,
+            RecoveryPointEvidence {
+                storage_bytes: Some(9),
+                ..expired
+            },
+            policy,
+        ),
+        Classification::BelowThreshold { delta: 90 }
+    );
+    assert_eq!(
+        inventory_assessment::waste::wbackup02::classify(
+            CheckId::ExpiredRecoveryPoint,
+            RecoveryPointEvidence {
+                days_since_expiry: Some(30),
+                ..expired
+            },
+            policy,
+        ),
+        Classification::BelowThreshold { delta: 30 }
+    );
+
+    let redundant = RecoveryPointEvidence {
+        copy_region: Some(2),
+        copy_region_dr_role: Some(false),
+        copy_region_inventory_complete: Some(true),
+        ..expired
+    };
+    assert_eq!(
+        inventory_assessment::waste::wbackup02::classify(
+            CheckId::RedundantCrossRegionCopy,
+            redundant,
+            policy,
+        ),
+        Classification::Priced { monthly_savings: 100 }
+    );
+    assert_eq!(
+        inventory_assessment::waste::wbackup02::classify(
+            CheckId::RedundantCrossRegionCopy,
+            RecoveryPointEvidence {
+                copy_storage_rate_per_byte_month: Some(9),
+                ..redundant
+            },
+            policy,
+        ),
+        Classification::BelowThreshold { delta: 90 }
+    );
+
+    let intake = BackupIntake::new();
+    let mut builder = ViewBuilder::new();
+    let expired_section = "wbackup02.boundary-expired";
+    let first_expired = intake
+        .record_classified(
+            &mut builder,
+            CheckId::ExpiredRecoveryPoint,
+            expired,
+            policy,
+            &key,
+            SOURCE,
+            EvidenceReference::from_bytes([71; 32]),
+            71,
+            71_000,
+            expired_section,
+        )
+        .expect("publish exact-threshold expired point");
+    assert_eq!(
+        first_expired.classification(),
+        Classification::Priced { monthly_savings: 100 }
+    );
+    assert_eq!(first_expired.intake_outcome(), BackupIntakeOutcome::Published);
+    let duplicate_expired = intake
+        .record_classified(
+            &mut builder,
+            CheckId::ExpiredRecoveryPoint,
+            expired,
+            policy,
+            &key,
+            SOURCE,
+            EvidenceReference::from_bytes([71; 32]),
+            71,
+            71_000,
+            expired_section,
+        )
+        .expect("deduplicate exact-threshold expired point");
+    assert_eq!(
+        duplicate_expired.intake_outcome(),
+        BackupIntakeOutcome::Duplicate
+    );
+    assert_eq!(
+        builder
+            .section(expired_section)
+            .expect("expired section")
+            .findings()
+            .len(),
+        1
+    );
+
+    let redundant_section = "wbackup02.boundary-redundant";
+    let first_redundant = intake
+        .record_classified(
+            &mut builder,
+            CheckId::RedundantCrossRegionCopy,
+            redundant,
+            policy,
+            &key,
+            b"backup:ListRecoveryPointsByBackupVault",
+            EvidenceReference::from_bytes([72; 32]),
+            71,
+            71_000,
+            redundant_section,
+        )
+        .expect("publish exact-threshold redundant copy");
+    assert_eq!(
+        first_redundant.classification(),
+        Classification::Priced { monthly_savings: 100 }
+    );
+    assert_eq!(
+        first_redundant.intake_outcome(),
+        BackupIntakeOutcome::Published
+    );
+    let duplicate_redundant = intake
+        .record_classified(
+            &mut builder,
+            CheckId::RedundantCrossRegionCopy,
+            redundant,
+            policy,
+            &key,
+            b"backup:ListRecoveryPointsByBackupVault",
+            EvidenceReference::from_bytes([72; 32]),
+            71,
+            71_000,
+            redundant_section,
+        )
+        .expect("deduplicate exact-threshold redundant copy");
+    assert_eq!(
+        duplicate_redundant.intake_outcome(),
+        BackupIntakeOutcome::Duplicate
+    );
+    assert_eq!(
+        builder
+            .section(redundant_section)
+            .expect("redundant section")
+            .findings()
+            .len(),
+        1
+    );
 }
 
 #[test]
