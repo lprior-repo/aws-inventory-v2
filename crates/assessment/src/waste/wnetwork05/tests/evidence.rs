@@ -805,6 +805,25 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
         ..inputs[1]
     };
     let distinct_accounts = assess_inventory_report(&[inputs[1], other_account_input]).unwrap();
+    let retained_ipam_input = NetworkInventoryInput {
+        retention_blocks_cleanup: true,
+        ..inputs[0]
+    };
+    let retained_ipam = assess_inventory_report(&[retained_ipam_input]).unwrap();
+    assert_eq!(retained_ipam.items().len(), 1);
+    assert_eq!(retained_ipam.priced_total_micro_usd(), 0);
+    assert!(matches!(
+        retained_ipam.items(),
+        [Assessment::Match {
+            id: PolicyId::UnassociatedIpamAllocationCost,
+            evidence: Evidence { quantity, .. },
+            decision: CostDecision::Excluded {
+                reason: ExclusionReason::Retention,
+            },
+            remediation: None,
+        }] if quantity.value() == 256
+    ));
+
     let duplicate_ipam = assess_inventory_report(&[inputs[0], inputs[0]]).unwrap();
     assert_eq!(duplicate_ipam.items().len(), 1);
     assert_eq!(duplicate_ipam.priced_total_micro_usd(), 0);
