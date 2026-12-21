@@ -899,6 +899,46 @@ fn deployed_batch_consumer_replaces_valid_with_missing_window_evidence() -> Cons
         assert_eq!(finding["envelope"]["context"]["eligibility"], "unknown");
     }
 
+    let reversed_caches = [caches[1].clone(), caches[0].clone()];
+    let reversed_redshifts = [redshifts[1].clone(), redshifts[0].clone()];
+    let reversed_cache_evidence = [cache_evidence[1], cache_evidence[0]];
+    let reversed_redshift_evidence = [redshift_evidence[1], redshift_evidence[0]];
+    let reversed = wother01::assess_idle_batch(
+        &reversed_caches,
+        &reversed_cache_evidence,
+        &reversed_redshifts,
+        &reversed_redshift_evidence,
+    )?;
+    assert!(reversed.unpriced_findings.is_empty());
+    assert_eq!(reversed.savings_csv, SAVINGS_CSV_HEADER);
+    let reversed_public: Value = serde_json::from_str(&reversed.assessment_json)?;
+    let reversed_findings = reversed_public["sections"][0]["findings"]
+        .as_array()
+        .ok_or("reversed missing-window findings missing")?;
+    assert_eq!(reversed_findings.len(), 2);
+    assert!(reversed_findings.iter().all(|finding| {
+        finding["envelope"]["amount_basis"]["state"] == "absent"
+            && finding["envelope"]["context"]["eligibility"] == "unknown"
+    }));
+
+    let invalid_only = wother01::assess_idle_batch(
+        &caches[1..],
+        &cache_evidence[1..],
+        &[],
+        &[],
+    )?;
+    assert!(invalid_only.unpriced_findings.is_empty());
+    assert_eq!(invalid_only.savings_csv, SAVINGS_CSV_HEADER);
+    let invalid_only_public: Value = serde_json::from_str(&invalid_only.assessment_json)?;
+    assert!(invalid_only_public["sections"][0]["findings"]
+        .as_array()
+        .is_some_and(Vec::is_empty));
+    assert_eq!(invalid_only_public["sections"][0]["coverage"]["unknown_resources"], 1);
+    assert!(invalid_only_public["sections"][0]["coverage"]["eligible_resources"].is_null());
+    assert_eq!(invalid_only_public["sections"][0]["coverage"]["resources"][0]["eligibility"], "unknown");
+    assert_eq!(invalid_only_public["sections"][0]["coverage"]["resources"][0]["observed"], true);
+    assert_eq!(invalid_only_public["sections"][0]["source_links"].as_array().map(Vec::len), Some(1));
+
     let recovered_caches = [caches[0].clone(), caches[1].clone(), caches[0].clone()];
     let recovered_redshifts = [
         redshifts[0].clone(),

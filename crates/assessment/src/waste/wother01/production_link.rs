@@ -407,11 +407,16 @@ pub enum IdleAssessmentError {
     Allocation,
 }
 
-/// Classify both deployed checks, record every current outcome, and build one actual report.
-///
-/// Evidence bindings are adapter-provided provenance; this boundary does not synthesize
-/// CloudWatch evidence or pricing. Invalid/adverse classifications are recorded as unknown
-/// by the existing fact intake and can never leave a stale idle result in the publication.
+#[derive(Clone, Debug)]
+struct PeriodlessObservation<'a> {
+    check: CheckId,
+    account_id: String,
+    region_id: String,
+    resource_id: String,
+    evidence_source: &'a [u8],
+    observed_at_ms: u64,
+}
+
 pub fn assess_idle_batch(
     caches: &[CacheInput],
     cache_evidence: &[IdleEvidenceBinding<'_>],
@@ -434,41 +439,99 @@ pub fn assess_idle_batch(
     unpriced_findings
         .try_reserve_exact(subject_count)
         .map_err(|_| IdleAssessmentError::Allocation)?;
-    for (input, evidence) in caches.iter().zip(cache_evidence) {
+    let mut periodless = Vec::new();
+    periodless
+        .try_reserve_exact(subject_count)
+        .map_err(|_| IdleAssessmentError::Allocation)?;
+    let mut cache_classifications = Vec::new();
+    cache_classifications
+        .try_reserve_exact(caches.len())
+        .map_err(|_| IdleAssessmentError::Allocation)?;
+    for input in caches {
         let classification = classify_cache_bound(input);
         push_resource_key(&classification, CheckId::IdleElastiCacheCluster, &mut keys)?;
-        record_batch_outcome(
-            &classification,
-            evidence,
-            CheckId::IdleElastiCacheCluster,
-            &mut log,
-            &mut unpriced_findings,
-        )?;
+        cache_classifications.push(classification);
     }
-    for (input, evidence) in redshift.iter().zip(redshift_evidence) {
+    let mut redshift_classifications = Vec::new();
+    redshift_classifications
+        .try_reserve_exact(redshift.len())
+        .map_err(|_| IdleAssessmentError::Allocation)?;
+    for input in redshift {
         let classification = classify_redshift_bound(input);
         push_resource_key(&classification, CheckId::IdleRedshiftCluster, &mut keys)?;
+        redshift_classifications.push(classification);
+    }
+    for (classification, evidence) in cache_classifications.iter().zip(cache_evidence) {
+        let period_hint = find_batch_period(
+            classification,
+            CheckId::IdleElastiCacheCluster,
+            &cache_classifications,
+            &redshift_classifications,
+        );
         record_batch_outcome(
-            &classification,
+            classification,
             evidence,
-            CheckId::IdleRedshiftCluster,
+            CheckId::IdleElastiCacheCluster,
+            period_hint,
             &mut log,
             &mut unpriced_findings,
+            &mut periodless,
         )?;
     }
-    publish_idle_batch(log, subject_count, &keys, unpriced_findings)
+    for (classification, evidence) in redshift_classifications.iter().zip(redshift_evidence) {
+        let period_hint = find_batch_period(
+            classification,
+            CheckId::IdleRedshiftCluster,
+            &cache_classifications,
+            &redshift_classifications,
+        );
+        record_batch_outcome(
+            classification,
+            evidence,
+            CheckId::IdleRedshiftCluster,
+            period_hint,
+            &mut log,
+            &mut unpriced_findings,
+            &mut periodless,
+        )?;
+    }
+    publish_idle_batch(log, subject_count, &keys, unpriced_findings, &periodless)
+}
+
+fn find_batch_period(
+    classification: &BoundClassification,
+    check: CheckId,
+    caches: &[BoundClassification],
+    redshifts: &[BoundClassification],
+) -> Option<u64> {
+    classification
+        .period()
+        .or_else(|| {
+            caches
+                .iter()
+                .chain(redshifts)
+                .find(|candidate| {
+                    candidate.resource_id() == classification.resource_id()
+                        && candidate.account_id() == classification.account_id()
+                        && candidate.region_id() == classification.region_id()
+                        && candidate.classification().check() == check
+                })
+                .and_then(BoundClassification::period)
+        })
 }
 
 fn record_batch_outcome(
     classification: &BoundClassification,
     evidence: &IdleEvidenceBinding<'_>,
     check: CheckId,
+    period_hint: Option<u64>,
     log: &mut crate::evidence::fact::FindingLog,
     unpriced_findings: &mut Vec<IdleUnpricedFinding>,
+    periodless: &mut Vec<PeriodlessObservation<'_>>,
 ) -> Result<(), IdleAssessmentError> {
-    // An invalid window has no period of its own. Reuse the existing same-subject
-    // fact period so the adverse observation replaces, rather than duplicates, it.
-    let period = classification.period().or_else(|| {
+    // Keep invalid-window outcomes pending until their subject period is known from
+    // another same-batch observation, or the existing fact log.
+    let period = period_hint.or_else(|| {
         log.entries()
             .iter()
             .find(|finding| {
@@ -478,7 +541,15 @@ fn record_batch_outcome(
             .map(|finding| finding.period())
     });
     let Some(period) = period else {
-        return Err(IdleAssessmentError::Record(RecordError::InvalidWindow));
+        periodless.push(PeriodlessObservation {
+            check,
+            account_id: classification.account_id().to_owned(),
+            region_id: classification.region_id().to_owned(),
+            resource_id: classification.resource_id().to_owned(),
+            evidence_source: evidence.source,
+            observed_at_ms: evidence.observed_at_ms,
+        });
+        return Ok(());
     };
     let observation = IdleObservation {
         check,
@@ -545,6 +616,7 @@ fn publish_idle_batch(
     subject_count: usize,
     keys: &[ResourceKey],
     unpriced_findings: Vec<IdleUnpricedFinding>,
+    periodless: &[PeriodlessObservation<'_>],
 ) -> Result<IdleAssessmentReport, IdleAssessmentError> {
     use crate::evidence::fact::{AmountBasis, Eligibility, ResourceScope};
     use crate::evidence::view::{
@@ -557,19 +629,44 @@ fn publish_idle_batch(
     finding_refs
         .try_reserve_exact(entries.len())
         .map_err(|_| IdleAssessmentError::Allocation)?;
+    let coverage_capacity = entries
+        .len()
+        .checked_add(periodless.len())
+        .ok_or(IdleAssessmentError::TooManySubjects)?;
     let mut coverage = Vec::new();
     coverage
-        .try_reserve_exact(entries.len())
+        .try_reserve_exact(coverage_capacity)
         .map_err(|_| IdleAssessmentError::Allocation)?;
     let mut source_links = Vec::new();
     source_links
-        .try_reserve_exact(entries.len())
+        .try_reserve_exact(coverage_capacity)
         .map_err(|_| IdleAssessmentError::Allocation)?;
     let mut bindings = Vec::new();
     bindings
         .try_reserve_exact(entries.len())
         .map_err(|_| IdleAssessmentError::Allocation)?;
 
+    for pending in periodless {
+        let key = keys
+            .iter()
+            .find(|key| {
+                key.kind.as_str() == pending.check.kind_str()
+                    && key.id.as_str() == pending.resource_id
+                    && key.account.as_str() == pending.account_id
+                    && key.region.as_str() == pending.region_id
+            })
+            .ok_or(IdleAssessmentError::ResourceIdentity)?;
+        if coverage.iter().any(|row| row.resource() == key) {
+            continue;
+        }
+        coverage.push(ResourceCoverageEvidence::new(
+            key,
+            Eligibility::Unknown,
+            true,
+            pending.evidence_source,
+        ));
+        source_links.push((key, pending.evidence_source));
+    }
     for finding in entries {
         let check =
             check_from_rule(finding.rule_id()).ok_or(IdleAssessmentError::ResourceIdentity)?;
@@ -607,9 +704,21 @@ fn publish_idle_batch(
     .map_err(|_| IdleAssessmentError::TooManySubjects)?;
     let observed =
         u32::try_from(entries.len()).map_err(|_| IdleAssessmentError::TooManySubjects)?;
+    let (eligible_resources, default_resources) = if periodless.is_empty() {
+        (
+            ResourceDenominator::Known { eligible, observed },
+            ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+        )
+    } else {
+        (ResourceDenominator::Unknown, ResourceDenominator::Unknown)
+    };
     let observed_at_ms = entries
         .iter()
         .map(|finding| finding.envelope().observed_at_ms())
+        .chain(periodless.iter().map(|pending| pending.observed_at_ms))
         .max()
         .unwrap_or(0);
     let mut builder = ViewBuilder::new();
@@ -619,11 +728,8 @@ fn publish_idle_batch(
                 id: "other-waste",
                 status: SectionStatus::Partial,
                 findings: &finding_refs,
-                eligible_resources: ResourceDenominator::Known { eligible, observed },
-                default_resources: ResourceDenominator::Known {
-                    eligible: 0,
-                    observed: 0,
-                },
+                eligible_resources,
+                default_resources,
                 resource_coverage: &coverage,
                 expected_scopes: ScopeDenominator::Unknown,
                 scope_outcomes: &[],
