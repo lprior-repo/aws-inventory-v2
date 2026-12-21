@@ -68,7 +68,7 @@ pub struct Policy {
     stream_retention_ms: i128,
 }
 
-pub closed spec fn policy_standard_spec() -> Policy {
+pub open spec fn policy_standard_spec() -> Policy {
     Policy {
         stale_latency_ms: 900_000,
         lookback_ms: 3_600_000,
@@ -76,15 +76,15 @@ pub closed spec fn policy_standard_spec() -> Policy {
     }
 }
 
-pub closed spec fn policy_stale_latency_ms_spec(policy: Policy) -> i128 {
+pub open spec fn policy_stale_latency_ms_spec(policy: Policy) -> i128 {
     policy.stale_latency_ms
 }
 
-pub closed spec fn policy_lookback_ms_spec(policy: Policy) -> i128 {
+pub open spec fn policy_lookback_ms_spec(policy: Policy) -> i128 {
     policy.lookback_ms
 }
 
-pub closed spec fn policy_stream_retention_ms_spec(policy: Policy) -> i128 {
+pub open spec fn policy_stream_retention_ms_spec(policy: Policy) -> i128 {
     policy.stream_retention_ms
 }
 

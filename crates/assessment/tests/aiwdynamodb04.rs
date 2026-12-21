@@ -579,7 +579,7 @@ fn public_consumers_cover_deployed_ids_fail_closed_and_recover() -> TestResult<(
             );
             let adverse_first_report =
                 encode_dynamodb_report(&assessment_view, &adverse_first_batch, policy)
-                .map_err(|error| context_error("adverse-first report", error))?;
+                    .map_err(|error| context_error("adverse-first report", error))?;
             assert_empty_report(&adverse_first_report)?;
         }
 

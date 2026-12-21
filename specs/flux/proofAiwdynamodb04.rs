@@ -144,12 +144,36 @@ const RETENTION_MS: i128 = 86_400_000;
 
 #[cfg_attr(flux, flux::sig(fn() -> ReplicaDecisionInput[true, true, true, LOOKBACK_MS, true, 2, true, STALE_MS, STALE_MS, LOOKBACK_MS]))]
 fn replica_input_preserves_refined_fields() -> ReplicaDecisionInput {
-    replica(true, true, true, LOOKBACK_MS, true, 2, true, STALE_MS, STALE_MS, LOOKBACK_MS)
+    replica(
+        true,
+        true,
+        true,
+        LOOKBACK_MS,
+        true,
+        2,
+        true,
+        STALE_MS,
+        STALE_MS,
+        LOOKBACK_MS,
+    )
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> StreamDecisionInput[true, true, true, LOOKBACK_MS, true, true, true, 0, true, RETENTION_MS, RETENTION_MS, LOOKBACK_MS]))]
 fn stream_input_preserves_refined_fields() -> StreamDecisionInput {
-    stream(true, true, true, LOOKBACK_MS, true, true, true, 0, true, RETENTION_MS, RETENTION_MS, LOOKBACK_MS)
+    stream(
+        true,
+        true,
+        true,
+        LOOKBACK_MS,
+        true,
+        true,
+        true,
+        0,
+        true,
+        RETENTION_MS,
+        RETENTION_MS,
+        LOOKBACK_MS,
+    )
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> dynamodb_core::Classification[0]))]
@@ -612,7 +636,5 @@ fn stream_nonpositive_retention_policy_is_invalid_policy() -> dynamodb_core::Cla
 
 #[cfg_attr(flux, flux::sig(fn() -> dynamodb_core::Classification[8]))]
 fn stream_invalid_policy_precedes_invalid_observation() -> dynamodb_core::Classification {
-    classify_unconsumed_stream_retention(
-        true, true, true, 0, true, true, true, -1, true, -1, 0, 0,
-    )
+    classify_unconsumed_stream_retention(true, true, true, 0, true, true, true, -1, true, -1, 0, 0)
 }

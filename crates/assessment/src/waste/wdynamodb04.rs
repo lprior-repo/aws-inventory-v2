@@ -14,7 +14,7 @@ pub use flux_core::{
 pub use flux_core::{
     classify_spec, classify_stale_global_replica_input_spec,
     classify_unconsumed_stream_retention_input_spec, policy_lookback_ms_spec,
-    policy_standard_spec, policy_stale_latency_ms_spec, policy_stream_retention_ms_spec,
+    policy_stale_latency_ms_spec, policy_standard_spec, policy_stream_retention_ms_spec,
 };
 
 #[cfg(not(inventory_verus))]
@@ -634,6 +634,14 @@ mod tests {
             case: &DeployedCase,
             basis: AmountBasis,
         ) -> Result<Finding, TestCaseError> {
+            deployed_finding_with_evidence_and_basis(case, case.valid, basis)
+        }
+
+        fn deployed_finding_with_evidence_and_basis(
+            case: &DeployedCase,
+            evidence: DynamoDbEvidence,
+            basis: AmountBasis,
+        ) -> Result<Finding, TestCaseError> {
             let resource = deployed_resource(case)?;
             let (coverage, reason) = match basis {
                 AmountBasis::Absent => (CoverageClass::NoCoverage, ReasonCode::FieldAbsent),
@@ -660,7 +668,7 @@ mod tests {
                 dynamodb_evidence_reference(
                     case.check,
                     &resource,
-                    case.valid,
+                    evidence,
                     case.period,
                     FIXTURE_OBSERVED_AT_MS,
                 ),
@@ -790,14 +798,39 @@ mod tests {
         }
 
         fn assert_public_threshold(
-            view: &AssessmentView<'_>,
+            stale_view: &AssessmentView<'_>,
             case: &DeployedCase,
             evidence: DynamoDbEvidence,
             expected: bool,
         ) -> TestCaseResult {
             let observation = [deployed_observation(case, evidence)?];
-            let recommendations = recommendations_for_view(view, &observation, Policy::standard())
-                .map_err(|error| TestCaseError::fail(format!("recommendations: {error:?}")))?;
+            if evidence != case.valid {
+                let stale = recommendations_for_view(stale_view, &observation, Policy::standard())
+                    .map_err(|error| {
+                        TestCaseError::fail(format!("stale recommendations: {error:?}"))
+                    })?;
+                prop_assert!(stale.is_empty());
+                let stale_report =
+                    encode_dynamodb_report(stale_view, &observation, Policy::standard())
+                        .map_err(|error| TestCaseError::fail(format!("stale report: {error:?}")))?;
+                let stale_report: serde_json::Value = serde_json::from_str(&stale_report)
+                    .map_err(|error| TestCaseError::fail(format!("stale report JSON: {error}")))?;
+                prop_assert!(
+                    stale_report
+                        .get("dynamodb_hygiene")
+                        .and_then(serde_json::Value::as_array)
+                        .is_some_and(Vec::is_empty)
+                );
+            }
+            let resource = deployed_resource(case)?;
+            let finding =
+                deployed_finding_with_evidence_and_basis(case, evidence, AmountBasis::Absent)?;
+            let findings = [finding];
+            let keys = [resource];
+            let view = deployed_view(&findings, &keys)?;
+            let recommendations =
+                recommendations_for_view(&view, &observation, Policy::standard())
+                    .map_err(|error| TestCaseError::fail(format!("recommendations: {error:?}")))?;
             let expected_count = usize::from(expected);
             prop_assert_eq!(recommendations.len(), expected_count);
             if expected {
@@ -807,13 +840,28 @@ mod tests {
                 prop_assert_eq!(recommendation.check, case.check);
                 prop_assert_eq!(recommendation.finding.resource().id.as_str(), case.subject);
                 prop_assert_eq!(recommendation.finding.amount_basis(), AmountBasis::Absent);
+                prop_assert_eq!(recommendation.evidence, evidence);
+                prop_assert_eq!(
+                    recommendation
+                        .finding
+                        .finding()
+                        .selected_provenance()
+                        .evidence_reference(),
+                    dynamodb_evidence_reference(
+                        case.check,
+                        recommendation.finding.resource(),
+                        evidence,
+                        case.period,
+                        FIXTURE_OBSERVED_AT_MS,
+                    )
+                );
                 prop_assert_eq!(
                     recommendation.unpriced_reason,
                     NotAssessedReason::NoBillableQuantity
                 );
             }
 
-            let report = encode_dynamodb_report(view, &observation, Policy::standard())
+            let report = encode_dynamodb_report(&view, &observation, Policy::standard())
                 .map_err(|error| TestCaseError::fail(format!("report: {error:?}")))?;
             let report: serde_json::Value = serde_json::from_str(&report)
                 .map_err(|error| TestCaseError::fail(format!("report JSON: {error}")))?;
@@ -835,6 +883,17 @@ mod tests {
                     Some(&serde_json::json!(case.subject))
                 );
                 prop_assert_eq!(item.get("pricing"), Some(&serde_json::Value::Null));
+                prop_assert_eq!(
+                    item.get("evidence_reference"),
+                    Some(&serde_json::json!(dynamodb_evidence_reference(
+                        case.check,
+                        &deployed_resource(case)?,
+                        evidence,
+                        case.period,
+                        FIXTURE_OBSERVED_AT_MS,
+                    )
+                    .as_bytes()))
+                );
                 prop_assert_eq!(
                     item.get("unpriced_reason"),
                     Some(&serde_json::json!("no_proven_billable_quantity"))
@@ -1107,7 +1166,17 @@ mod tests {
                 );
 
                 let above = [deployed_observation(case, case.above)?];
-                let above_result = recommendations_for_view(&view, &above, policy)
+                assert!(
+                    recommendations_for_view(&view, &above, policy)
+                        .must("stale view rejects changed above-threshold evidence")?
+                        .is_empty()
+                );
+                let above_finding =
+                    deployed_finding_with_evidence_and_basis(case, case.above, AmountBasis::Absent)?;
+                let above_findings = [above_finding];
+                let above_keys = [deployed_resource(case)?];
+                let above_view = deployed_view(&above_findings, &above_keys)?;
+                let above_result = recommendations_for_view(&above_view, &above, policy)
                     .must("bounded above-threshold evidence")?;
                 assert_eq!(above_result.len(), 1);
                 assert_eq!(
@@ -1117,7 +1186,7 @@ mod tests {
                         .check,
                     case.check
                 );
-                let above_report = encode_dynamodb_report(&view, &above, policy)
+                let above_report = encode_dynamodb_report(&above_view, &above, policy)
                     .must("report accepts above-threshold evidence")?;
                 let above_json: serde_json::Value =
                     serde_json::from_str(&above_report).must("valid above-threshold report")?;
@@ -1479,9 +1548,21 @@ mod tests {
                     current_recommendations(&view, &[(case.check, current, case.below)], policy)
                         .is_empty()
                 );
-                let above =
+                let stale_above =
                     current_recommendations(&view, &[(case.check, current, case.above)], policy);
-                assert_eq!(above, accepted);
+                assert!(stale_above.is_empty());
+                let above_finding =
+                    deployed_finding_with_evidence_and_basis(&case, case.above, AmountBasis::Absent)?;
+                let above_findings = [above_finding];
+                let above_keys = [deployed_resource(&case)?];
+                let above_view = deployed_view(&above_findings, &above_keys)?;
+                let above_current = finding_for(&above_view, case.check)?;
+                let above = current_recommendations(
+                    &above_view,
+                    &[(case.check, above_current, case.above)],
+                    policy,
+                );
+                assert_eq!(above.len(), 1);
                 let sibling = cases(policy)
                     .into_iter()
                     .find(|sibling| sibling.check != case.check)
