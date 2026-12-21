@@ -330,7 +330,9 @@ pub open spec fn classify_unused_index_spec(
     policy: DynamoDbPolicy,
     rates: DynamoDbRates,
 ) -> Classification {
-    if ev.resource_kind != ResourceKind::SecondaryIndex {
+    if ev.resource_kind != ResourceKind::SecondaryIndex
+        || ev.billing_mode != BillingMode::ProvisionedOnly
+    {
         Classification::NotEligible
     } else if !ev.observations_available {
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
@@ -480,7 +482,9 @@ fn classify_unused_index(
     policy: DynamoDbPolicy,
     rates: DynamoDbRates,
 ) -> Classification {
-    let result = if ev.resource_kind != ResourceKind::SecondaryIndex {
+    let result = if ev.resource_kind != ResourceKind::SecondaryIndex
+        || ev.billing_mode != BillingMode::ProvisionedOnly
+    {
         Classification::NotEligible
     } else if !ev.observations_available {
         Classification::NotAssessed(NotAssessedReason::MissingObservation)

@@ -99,6 +99,9 @@ TableShortLookback == Input(TableEv(TRUE, 24, 0, 100, 0), FullRates,
 TableOnDemand ==
     Input([TableEv(TRUE, 336, 0, 100, 45) EXCEPT !.mode = |-> "on-demand"],
           FullRates, "idle-provisioned-table")
+IndexOnDemand ==
+    Input([IndexEv(TRUE, 336, 0, 500, 200, 45) EXCEPT !.mode = |-> "on-demand"],
+          FullRates, "unused-secondary-index")
 IndexRunning == Input(IndexEv(TRUE, 336, 7, 500, 200, 45), FullRates,
                       "unused-secondary-index")
 IndexNoTableObs == Input(
@@ -161,8 +164,8 @@ BindingCalls ==
 
 AllInputs == {TablePriced, IndexPriced, TableBoundary, TableBelow, TableAbove,
               TableNoRate, TableInvalidQty, TableActiveReads, TableYoung,
-              TableNoObs, TableShortLookback, TableOnDemand, IndexRunning,
-              IndexNoTableObs, IndexTableIdle, IndexYoung}
+              TableNoObs, TableShortLookback, TableOnDemand, IndexOnDemand,
+              IndexRunning, IndexNoTableObs, IndexTableIdle, IndexYoung}
              \cup BindingAdverseInputs
 
 MonthlyCost(input) == input.ev.qty * input.rates.rate
@@ -189,7 +192,7 @@ Signal(input) ==
          ELSE IF input.ev.reads > input.policy.idle_read_threshold
          THEN "not-eligible"
          ELSE "eligible"
-    ELSE IF input.ev.kind # "index"
+    ELSE IF input.ev.kind # "index" \/ input.ev.mode # "provisioned"
          THEN "not-eligible"
          ELSE IF ~input.ev.observations
          THEN "not-assessed"
@@ -262,6 +265,7 @@ Calls ==
              TableInvalidQty, TableActiveReads, IndexRunning, IndexNoTableObs,
              TableOnDemand, IndexTableIdle>>
       [] Scenario = "binding" -> BindingCalls
+      [] Scenario = "ondemand" -> <<IndexOnDemand>>
       [] OTHER -> <<TableBoundary, TableAbove, TableBelow, TableYoung,
                     IndexYoung>>
 
@@ -462,6 +466,18 @@ FailureWitness ==
     /\ public_result = history[14]
     /\ consumer_result = history[14]
     /\ publication = <<>>
+OnDemandIndexWitness ==
+    /\ Scenario = "ondemand"
+    /\ phase = "done"
+    /\ Len(history) = 1
+    /\ history[1] = Result(IndexOnDemand)
+    /\ history[1].classification = "not-eligible"
+    /\ history[1].savings = 0
+    /\ publication_history[1] = <<>>
+    /\ public_result = history[1]
+    /\ consumer_result = history[1]
+    /\ publication = <<>>
+
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
@@ -500,4 +516,5 @@ NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
 NotReachedBinding == ~BindingWitness
+NotReachedOnDemand == ~OnDemandIndexWitness
 ====

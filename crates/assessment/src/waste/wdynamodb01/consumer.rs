@@ -144,9 +144,16 @@ impl DynamoDbRates {
             .rate()
             .as_rate()
             .ok_or(crate::prices::quote::ItemPricingError::UnsupportedRate)?;
+        let expected_total_scaled = rate
+            .amount()
+            .scaled_units()
+            .checked_mul(quantity_scaled / 10_000_000_000)
+            .ok_or(crate::prices::quote::ItemPricingError::Calculation(
+                crate::prices::p01::PriceError::AmountOverflow,
+            ))?;
         if rate.unit() != Unit::DatabaseThroughputUnits
             || rate.amount().currency() != Currency::USD
-            || priced.priced().amount().scaled_units() != rate.amount().scaled_units()
+            || priced.priced().amount().scaled_units() != expected_total_scaled
         {
             return Err(crate::prices::quote::ItemPricingError::UnsupportedRate);
         }

@@ -624,6 +624,43 @@ mod consumer {
     }
 
     #[test]
+    fn quoted_consumer_prices_multiple_capacity_units() {
+        let input = table_input("tb-0abc1234", 200);
+        let finding = consumer::dynamodb_finding_for_input(&input).expect("bound finding");
+        let keys = [input.binding.resource.clone()];
+        let findings = [&finding];
+        let view = view_for(&findings, &keys).expect("bound view");
+        let current_finding = view.findings().next().expect("current finding");
+        let rebound = DynamoDbInput::from_finding(
+            CheckId::IdleProvisionedTable,
+            input.evidence,
+            current_finding,
+        )
+        .expect("input remains bound");
+        let price_index = quoted_test_index(
+            current_finding,
+            "DatabaseThroughput",
+            "USD",
+            "2024-01-01",
+        )
+        .expect("regional quote index");
+        let selectors = [DynamoDbQuoteSelector {
+            check: CheckId::IdleProvisionedTable,
+            stable_id: rebound.binding.stable_id,
+            sku: "DDBSKU".to_string(),
+            dimension_code: "DDBDIM".to_string(),
+        }];
+        let assessment = assess_dynamodb_with_quotes(
+            &view,
+            &request(vec![rebound], DynamoDbRates::unpriced()),
+            &price_index,
+            &selectors,
+        );
+        assert_eq!(assessment.publication().len(), 1);
+        assert_eq!(assessment.priced_total_monthly_savings(), 200);
+    }
+
+    #[test]
     fn quote_authority_rejects_wrong_unit_currency_and_future_date() {
         let input = table_input("tb-0abc1234", 100);
         let resource_finding = dynamodb_finding_for_input(&input).expect("valid finding");
@@ -944,6 +981,18 @@ fn on_demand_table_is_not_eligible_for_idle_provisioned() {
     evidence.billing_mode = BillingMode::OnDemand;
     assert_eq!(
         classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn on_demand_index_is_not_eligible_for_unused_secondary_index() {
+    let policy = DynamoDbPolicy::default_policy();
+    let rates = DynamoDbRates::resolved(1);
+    let mut evidence = index_ev(true, 0, 1, 45);
+    evidence.billing_mode = BillingMode::OnDemand;
+    assert_eq!(
+        classify(CheckId::UnusedSecondaryIndex, evidence, policy, rates),
         Classification::NotEligible
     );
 }
