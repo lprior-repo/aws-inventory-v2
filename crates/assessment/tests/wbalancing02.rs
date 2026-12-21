@@ -370,7 +370,7 @@ proptest! {
                     }
                     1 => {
                         prop_assert_eq!(actual.classification, Classification::NotMatched);
-                        oracle_current = None;
+                        oracle_current = Some((true, false));
                     }
                     2 => {
                         prop_assert_eq!(actual.classification, Classification::Unknown(UnknownReason::MissingInterval));
@@ -378,7 +378,7 @@ proptest! {
                     }
                     _ => {
                         prop_assert_eq!(actual.classification, Classification::Excluded(Exclusion::Retention));
-                        oracle_current = None;
+                        oracle_current = Some((false, true));
                     }
                 }
 
@@ -405,6 +405,14 @@ proptest! {
                         prop_assert_eq!(log.len(), 1);
                         prop_assert!(report.contains(UNKNOWN_SAVINGS_COVERAGE));
                         prop_assert!(!report.contains(",4.2,"));
+                    }
+                    Some((true, false)) => {
+                        prop_assert!(log.is_empty());
+                        prop_assert_eq!(report, SAVINGS_CSV_HEADER);
+                    }
+                    Some((false, true)) => {
+                        prop_assert!(log.is_empty());
+                        prop_assert_eq!(report, SAVINGS_CSV_HEADER);
                     }
                     None => {
                         prop_assert!(log.is_empty());

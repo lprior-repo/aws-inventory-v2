@@ -36,11 +36,7 @@ pub fn zero_connections_threshold_matches(value: u64) -> bool {
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (end > start && (end as int) - (start as int) == lookback as int)))]
 pub fn interval_matches(start: u64, end: u64, lookback: u64) -> bool {
-    if end > start {
-        end - start == lookback
-    } else {
-        false
-    }
+    end.checked_sub(start) == Some(lookback)
 }
 
 #[cfg_attr(flux, flux::sig(fn(start: u64, end: u64, observed_at: u64, lookback: u64) -> bool[
