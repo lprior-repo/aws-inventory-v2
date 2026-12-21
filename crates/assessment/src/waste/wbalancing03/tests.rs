@@ -737,6 +737,13 @@ fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows(
     );
     assert_eq!(result.publications[0].usd_micros, 72_000_000);
     assert_eq!(result.publications[1].usd_micros, 12_000_000);
+    assert_eq!(
+        result.publications[1].csv,
+        concat!(
+            "account,amount,currency,period,coverage\r\n",
+            "123456789012,12.00,USD,weekly,known\r\n"
+        )
+    );
     assert!(
         result
             .publications
