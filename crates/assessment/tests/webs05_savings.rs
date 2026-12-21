@@ -22,16 +22,15 @@ use inventory_assessment::evidence::view::{
     AssessmentView, FindingView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
     SectionInput, SectionStatus, ViewBuilder,
 };
+use inventory_assessment::prices::p01::Currency;
+use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::rate::{RateQuery, resolve_rate};
 use inventory_assessment::report::csv::savings::{
     BillingPeriod, SAVINGS_CSV_HEADER, SavingsRecommendationInput, UNKNOWN_SAVINGS_COVERAGE,
     encode_savings_csv,
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
-use inventory_assessment::prices::p01::Currency;
-use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
-use inventory_assessment::prices::rate::{RateQuery, resolve_rate};
 use inventory_assessment::waste::webs05::MonthlyRateEvidence;
-use inventory_fleet_core::Partition;
 use inventory_assessment::waste::webs05::savings;
 use inventory_assessment::waste::webs05::savings::{
     ProjectionError, priced_monthly_micros, recommendation, savings_amount_text,
@@ -41,6 +40,7 @@ use inventory_assessment::waste::webs05::{
     Unknown, Unpriced, classify,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
 
 const STOPPED: CheckId = CheckId::StoppedInstanceRetention;
 const UNCLAIMED: CheckId = CheckId::UnclaimedKubernetesDisk;
@@ -62,7 +62,7 @@ fn monthly_rate(currency: Currency) -> MonthlyRateEvidence {
     let offer = serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-01-15T00:00:00Z",
-        "products": {"WEB-S05": {"sku": "WEB-S05", "attributes": {"regionCode": "us-east-1"}}},
+        "products": {"WEB-S05": {"sku": "WEB-S05", "productFamily": "Storage", "attributes": {"regionCode": "us-east-1", "servicecode": "AmazonEC2", "volumeApiName": "gp3"}}},
         "terms": {"OnDemand": {"WEB-S05": {"WEB-S05.TERM": {
             "sku": "WEB-S05", "offerTermCode": "TERM", "effectiveDate": "2025-01-01T00:00:00Z",
             "termAttributes": {}, "priceDimensions": {"WEB-S05.TERM.RATE": {
@@ -90,7 +90,7 @@ fn monthly_rate(currency: Currency) -> MonthlyRateEvidence {
         },
     )
     .expect("fixture rate resolves");
-    MonthlyRateEvidence::from_resolved(resolved, &region, at)
+    MonthlyRateEvidence::from_resolved(resolved, &region, at, "WEB-S05", "gp3")
         .expect("fixture rate is admitted")
 }
 

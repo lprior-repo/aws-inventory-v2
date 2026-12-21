@@ -21,7 +21,7 @@ ensures it is not published.
 
 ## Scenarios and configurations
 
-Four bounded scenario constants, each with a `.safety.cfg` (invariants only)
+Six bounded scenario constants, each with a `.safety.cfg` (invariants only)
 and a `.expect-violation.cfg` (invariants plus the negated witness). The
 finite model bounds use observed days {-1, 13, 14, 20, 29, 30, 40}, windows
 {-1, 30, 90}, quantities {-1, 100} GiB and rates {-1, 5,000}
@@ -35,6 +35,8 @@ near misses (30/29 and 14/13 days).
 | `happy` | two identical priced stopped-instance calls | `HappyWitness` |
 | `failure` | priced call, then window withdrawn (`RemovedWindowInput`) | `FailureWitness` |
 | `recovery` | priced, mismatched recorded basis (publication rejected), then fresh exact-basis priced match | `RecoveryWitness` |
+| `unclaimed-recovery` | priced unclaimed disk, retained exclusion, then fresh unclaimed match | `UnclaimedRecoveryWitness` |
+| `active-recovery` | priced stopped instance, running counterexample, then fresh stopped match | `ActiveRecoveryWitness` |
 | `edge` | single call at the exact 30-day threshold | `EdgeWitness` |
 
 ## Invariants

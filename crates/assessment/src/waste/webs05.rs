@@ -411,22 +411,36 @@ pub struct MonthlyRateEvidence(crate::prices::p01::Rate);
 
 #[cfg(not(inventory_verus))]
 impl MonthlyRateEvidence {
-    /// Admits a parsed monthly rate only when resolved from a source index for
-    /// this region and effective at the requested instant.
+    /// Admits a monthly rate only when its resolved AWS offer matches the
+    /// EBS volume SKU and API name, region, unit, term, and effective instant.
     pub fn from_resolved(
         resolved: crate::prices::rate::ResolvedRate<'_>,
         region: &inventory_core::inventory::Region,
         at: crate::prices::p02::PriceInstant,
+        volume_sku: &str,
+        volume_api_name: &str,
     ) -> Option<Self> {
         let indexed = resolved.rate();
+        let offer = resolved.offer();
         let rate = indexed.as_rate()?;
+        let is_ebs_volume = offer.product_family() == Some("Storage")
+            && offer
+                .dimensions()
+                .iter()
+                .any(|(key, value)| key == "servicecode" && value == "AmazonEC2")
+            && offer
+                .dimensions()
+                .iter()
+                .any(|(key, value)| key == "volumeApiName" && value == volume_api_name);
         (resolved.source().region() == region
+            && resolved.offer().sku() == volume_sku
+            && is_ebs_volume
             && indexed.term_type() == "OnDemand"
             && indexed.unit() == "GB-Mo"
             && resolved.metadata().applies_to().is_empty()
             && rate.unit() == crate::prices::p01::Unit::GBMonth
             && indexed.effective_interval().contains_instant(at))
-            .then_some(Self(rate))
+        .then_some(Self(rate))
     }
 
     const fn rate_micros(self) -> Option<i128> {
@@ -728,7 +742,11 @@ fn price(check: CheckId, ev: &Evidence, observed_days: i128) -> Result<Outcome, 
     let rate = match ev.monthly_rate {
         None => return Ok(unpriced(check, observed_days, Unpriced::MissingRate)),
         Some(rate) if !rate.is_usd() => {
-            return Ok(unpriced(check, observed_days, Unpriced::UnsupportedCurrency));
+            return Ok(unpriced(
+                check,
+                observed_days,
+                Unpriced::UnsupportedCurrency,
+            ));
         }
         Some(rate) => rate,
     };

@@ -21,13 +21,39 @@ fn monthly_rate(
     term_type: &str,
     unit: &str,
 ) -> Option<MonthlyRateEvidence> {
+    monthly_rate_for_offer(
+        currency,
+        amount,
+        term_type,
+        unit,
+        "WEB-S05",
+        "WEB-S05",
+        "Storage",
+        "AmazonEC2",
+        "gp3",
+        "gp3",
+    )
+}
+
+fn monthly_rate_for_offer(
+    currency: &str,
+    amount: &str,
+    term_type: &str,
+    unit: &str,
+    sku: &str,
+    expected_sku: &str,
+    product_family: &str,
+    servicecode: &str,
+    volume_api_name: &str,
+    expected_volume_api_name: &str,
+) -> Option<MonthlyRateEvidence> {
     let region = Region::parse("us-east-1").ok()?;
     let offer = json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-01-15T00:00:00Z",
-        "products": {"WEB-S05": {"sku": "WEB-S05", "attributes": {"regionCode": "us-east-1"}}},
-        "terms": {"OnDemand": {"WEB-S05": {"WEB-S05.TERM": {
-            "sku": "WEB-S05", "offerTermCode": "TERM", "effectiveDate": "2025-01-01T00:00:00Z",
+        "products": {(sku): {"sku": sku, "productFamily": product_family, "attributes": {"regionCode": "us-east-1", "servicecode": servicecode, "volumeApiName": volume_api_name}}},
+        "terms": {"OnDemand": {(sku): {"WEB-S05.TERM": {
+            "sku": sku, "offerTermCode": "TERM", "effectiveDate": "2025-01-01T00:00:00Z",
             "termAttributes": {}, "priceDimensions": {"WEB-S05.TERM.RATE": {
                 "rateCode": "WEB-S05.TERM.RATE", "description": "monthly storage rate",
                 "unit": unit, "beginRange": "0", "endRange": "Inf", "appliesTo": [],
@@ -42,7 +68,7 @@ fn monthly_rate(
         &index,
         RateQuery {
             region: &region,
-            sku: "WEB-S05",
+            sku,
             dimensions: &[("regionCode", "us-east-1")],
             term_type,
             dimension_code: "WEB-S05.TERM.RATE",
@@ -50,8 +76,15 @@ fn monthly_rate(
             at,
             tier: 0,
         },
-    ).ok()?;
-    MonthlyRateEvidence::from_resolved(resolved, &region, at)
+    )
+    .ok()?;
+    MonthlyRateEvidence::from_resolved(
+        resolved,
+        &region,
+        at,
+        expected_sku,
+        expected_volume_api_name,
+    )
 }
 
 fn stopped_evidence(observed: i128) -> Evidence {
@@ -207,6 +240,73 @@ fn incomplete_price_scope_is_explicitly_unpriced() {
 fn monthly_rate_evidence_requires_monthly_on_demand_source_rate() {
     assert!(monthly_rate("USD", "0.005", "Reserved", "GB-Mo").is_none());
     assert!(monthly_rate("USD", "0.005", "OnDemand", "GB").is_none());
+    assert!(
+        monthly_rate_for_offer(
+            "USD",
+            "0.005",
+            "OnDemand",
+            "GB-Mo",
+            "OTHER-SKU",
+            "WEB-S05",
+            "Storage",
+            "AmazonEC2",
+            "gp3",
+            "gp3"
+        )
+        .is_none()
+    );
+    assert!(
+        monthly_rate_for_offer(
+            "USD",
+            "0.005",
+            "OnDemand",
+            "GB-Mo",
+            "WEB-S05",
+            "WEB-S05",
+            "Compute Instance",
+            "AmazonEC2",
+            "gp3",
+            "gp3"
+        )
+        .is_none()
+    );
+    assert!(
+        monthly_rate_for_offer(
+            "USD", "0.005", "OnDemand", "GB-Mo", "WEB-S05", "WEB-S05", "Storage", "AmazonS3",
+            "gp3", "gp3"
+        )
+        .is_none()
+    );
+    assert!(
+        monthly_rate_for_offer(
+            "USD",
+            "0.005",
+            "OnDemand",
+            "GB-Mo",
+            "WEB-S05",
+            "WEB-S05",
+            "Storage",
+            "AmazonEC2",
+            "gp2",
+            "gp3"
+        )
+        .is_none()
+    );
+    assert!(
+        monthly_rate_for_offer(
+            "USD",
+            "0.005",
+            "OnDemand",
+            "GB-Mo",
+            "WEB-S05",
+            "WEB-S05",
+            "Storage",
+            "AmazonEC2",
+            "gp3",
+            "gp2"
+        )
+        .is_none()
+    );
 }
 
 #[test]

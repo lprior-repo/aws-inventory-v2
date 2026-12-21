@@ -14,12 +14,11 @@ use inventory_assessment::evidence::view::{
     AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
     SectionStatus, ViewBuilder,
 };
-use inventory_assessment::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER};
-use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::rate::{RateQuery, resolve_rate};
-use inventory_fleet_core::Partition;
+use inventory_assessment::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER};
+use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::webs05::savings;
 use inventory_assessment::waste::webs05::savings::{
     Assessment, AssessmentError, Observation, ProjectionError, assess_observations,
@@ -29,6 +28,7 @@ use inventory_assessment::waste::webs05::{
     Outcome, ResourceKind, Unknown, Unpriced,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
 
 const STOPPED: CheckId = CheckId::StoppedInstanceRetention;
 const UNCLAIMED: CheckId = CheckId::UnclaimedKubernetesDisk;
@@ -57,7 +57,7 @@ fn monthly_rate(currency: Currency) -> MonthlyRateEvidence {
     let offer = serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-01-15T00:00:00Z",
-        "products": {"WEB-S05": {"sku": "WEB-S05", "attributes": {"regionCode": "us-east-1"}}},
+        "products": {"WEB-S05": {"sku": "WEB-S05", "productFamily": "Storage", "attributes": {"regionCode": "us-east-1", "servicecode": "AmazonEC2", "volumeApiName": "gp3"}}},
         "terms": {"OnDemand": {"WEB-S05": {"WEB-S05.TERM": {
             "sku": "WEB-S05",
             "offerTermCode": "TERM",
@@ -95,6 +95,8 @@ fn monthly_rate(currency: Currency) -> MonthlyRateEvidence {
         resolved,
         &region,
         PriceInstant::parse("2025-06-01T00:00:00Z").expect("fixture instant is valid"),
+        "WEB-S05",
+        "gp3",
     )
     .expect("resolved monthly rate is admissible")
 }
