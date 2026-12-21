@@ -1089,19 +1089,26 @@ mod bridge_tests {
                 ContainersRates::resolved(1, 10),
             ));
             proptest::prop_assert_eq!(classified.items().len(), 2);
-            let memory_result = classified
+            let classifications: Vec<_> = classified
                 .items()
                 .iter()
-                .find(|item| item.check == CheckId::UnderutilizedEcsMemory)
-                .expect("one memory result");
-            let desired_result = classified
-                .items()
-                .iter()
-                .find(|item| item.check == CheckId::ExcessDesiredMinimum)
-                .expect("one desired-minimum result");
-            proptest::prop_assert_eq!(memory_result.classification, expected_memory);
-            proptest::prop_assert_eq!(desired_result.classification, expected_desired);
-            proptest::prop_assert_eq!(desired_result.evidence.age_days, 30);
+                .map(|item| (item.check, item.classification))
+                .collect();
+            proptest::prop_assert_eq!(
+                classifications,
+                vec![
+                    (CheckId::UnderutilizedEcsMemory, expected_memory),
+                    (CheckId::ExcessDesiredMinimum, expected_desired),
+                ]
+            );
+            proptest::prop_assert_eq!(
+                classified
+                    .items()
+                    .iter()
+                    .find(|item| item.check == CheckId::ExcessDesiredMinimum)
+                    .map(|item| item.evidence.age_days),
+                Some(30)
+            );
             let expected_total = match expected_memory {
                 Classification::Priced { monthly_savings } => monthly_savings,
                 _ => 0,
@@ -1161,12 +1168,15 @@ mod bridge_tests {
             let report = public_batch_report(&unresolved, &view);
             proptest::prop_assert_eq!(report.unpriced().len(), 2);
             proptest::prop_assert_eq!(
-                report.unpriced()[0].check(),
-                CheckId::UnderutilizedEcsMemory
-            );
-            proptest::prop_assert_eq!(
-                report.unpriced()[1].check(),
-                CheckId::ExcessDesiredMinimum
+                report
+                    .unpriced()
+                    .iter()
+                    .map(UnpricedContainersFinding::check)
+                    .collect::<Vec<_>>(),
+                vec![
+                    CheckId::UnderutilizedEcsMemory,
+                    CheckId::ExcessDesiredMinimum,
+                ]
             );
             proptest::prop_assert!(report.unpriced().iter().all(|finding| {
                 finding.subject_id() == "svc-1"
@@ -1187,29 +1197,33 @@ mod bridge_tests {
                 ContainersRates::unresolved(),
             ));
             proptest::prop_assert_eq!(conflicting.items().len(), 2);
-            let conflicted_memory = conflicting
+            let conflicting_classifications: Vec<_> = conflicting
                 .items()
                 .iter()
-                .find(|item| item.check == CheckId::UnderutilizedEcsMemory)
-                .expect("memory ID remains represented");
-            let surviving_desired = conflicting
-                .items()
-                .iter()
-                .find(|item| item.check == CheckId::ExcessDesiredMinimum)
-                .expect("desired ID remains represented");
+                .map(|item| (item.check, item.classification))
+                .collect();
             proptest::prop_assert_eq!(
-                conflicted_memory.classification,
-                Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
-            );
-            proptest::prop_assert_eq!(
-                surviving_desired.classification,
-                Classification::NotAssessed(NotAssessedReason::MissingRate)
+                conflicting_classifications,
+                vec![
+                    (
+                        CheckId::UnderutilizedEcsMemory,
+                        Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
+                    ),
+                    (
+                        CheckId::ExcessDesiredMinimum,
+                        Classification::NotAssessed(NotAssessedReason::MissingRate),
+                    ),
+                ]
             );
             let conflict_report = public_batch_report(&conflicting, &view);
             proptest::prop_assert_eq!(conflict_report.unpriced().len(), 1);
             proptest::prop_assert_eq!(
-                conflict_report.unpriced()[0].check(),
-                CheckId::ExcessDesiredMinimum
+                conflict_report
+                    .unpriced()
+                    .iter()
+                    .map(UnpricedContainersFinding::check)
+                    .collect::<Vec<_>>(),
+                vec![CheckId::ExcessDesiredMinimum]
             );
             proptest::prop_assert_eq!(
                 conflict_report.csv(),
