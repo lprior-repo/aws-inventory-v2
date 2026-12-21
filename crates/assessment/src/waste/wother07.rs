@@ -36,6 +36,11 @@ verus! {
             CheckId::UnusedRoute53HealthCheck => route53_policy(),
         }
     }
+    pub open spec fn valid_policy_for(check: CheckId, policy: ResourcePolicy) -> bool {
+        policy.max_signal == 0
+            && policy.required_lookback_days == if check == CheckId::IdleMemoryDbCluster { 14 } else { 7 }
+            && policy.savings_threshold_cents == if check == CheckId::IdleMemoryDbCluster { 100 } else { 50 }
+    }
     pub open spec fn threshold_classification_spec(cost: i128, threshold: i128) -> Classification {
         if cost > 0 && cost >= threshold {
             Classification::Priced { monthly_savings: cost }
@@ -62,7 +67,10 @@ verus! {
                             Some(days) => {
                                 if days < 0 {
                                     Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                                } else if days < policy.required_lookback_days {
+                                } else if !flux_core::observation_window_is_sufficient(
+                                    days,
+                                    policy.required_lookback_days,
+                                ) {
                                     Classification::NotAssessed(NotAssessedReason::ShortObservationWindow)
                                 } else {
                                     match ev.dependency_scope {
@@ -98,6 +106,9 @@ verus! {
     }
 }
 
+#[path = "wother07/flux_core.rs"]
+mod flux_core;
+
 macro_rules! shared_decisions {
     ($($item:item)*) => {
         $($item)*
@@ -109,7 +120,8 @@ shared_decisions! {
     #[cfg_attr(inventory_verus, verifier::when_used_as_spec(threshold_classification_spec))]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_classification_spec(cost, threshold),))]
     pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-        if cost > 0 && cost >= threshold {
+        let priced = flux_core::cost_meets_price_threshold(cost, threshold);
+        if priced {
             Classification::Priced { monthly_savings: cost }
         } else {
             Classification::BelowThreshold { monthly_cost_cents: cost }
@@ -133,6 +145,9 @@ shared_decisions! {
         #[cfg(inventory_verus)]
         proof! { reveal(classify_spec); }
 
+        #[cfg(not(inventory_verus))]
+        let policy = policy;
+
         let kind = check_kind(check);
         if ev.kind != kind {
             Classification::NotEligible
@@ -151,7 +166,10 @@ shared_decisions! {
                             Some(days) => {
                                 if days < 0 {
                                     Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                                } else if days < policy.required_lookback_days {
+                                } else if !flux_core::observation_window_is_sufficient(
+                                    days,
+                                    policy.required_lookback_days,
+                                ) {
                                     Classification::NotAssessed(NotAssessedReason::ShortObservationWindow)
                                 } else {
                                     match ev.dependency_scope {
@@ -160,9 +178,11 @@ shared_decisions! {
                                         Some(DependencyStatus::Complete) => match ev.observed_signal {
                                             None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
                                             Some(signal) => {
-                                                if signal < 0 {
+                                                let negative = flux_core::signal_is_negative(signal);
+                                                let above_idle_max = flux_core::signal_exceeds_max(signal, policy.max_signal);
+                                                if negative {
                                                     Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                                                } else if signal > policy.max_signal {
+                                                } else if above_idle_max {
                                                     Classification::NotIdle { observed_signal: signal }
                                                 } else {
                                                     Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
@@ -253,6 +273,8 @@ pub struct PolicyRow {
     pub savings_threshold_cents: i128,
     pub remediation: &'static str,
 }
+
+
 #[cfg(not(inventory_verus))]
 pub const IDLE_MEMORYDB_POLICY: PolicyRow = PolicyRow {
     check: CheckId::IdleMemoryDbCluster,
@@ -260,9 +282,9 @@ pub const IDLE_MEMORYDB_POLICY: PolicyRow = PolicyRow {
     source: "AWS/MemoryDB",
     metric: "CurrConnections",
     unit: "Count",
-    max_signal: 0,
-    required_lookback_days: 14,
-    savings_threshold_cents: 100,
+    max_signal: flux_core::memorydb_max_idle_signal(),
+    required_lookback_days: flux_core::memorydb_required_lookback_days(),
+    savings_threshold_cents: flux_core::memorydb_savings_threshold_cents(),
     remediation: "Delete the idle MemoryDB cluster after confirming no client or migration still targets it.",
 };
 #[cfg(not(inventory_verus))]
@@ -272,9 +294,9 @@ pub const UNUSED_ROUTE53_POLICY: PolicyRow = PolicyRow {
     source: "AWS/Route53",
     metric: "HealthCheckAssociations",
     unit: "Count",
-    max_signal: 0,
-    required_lookback_days: 7,
-    savings_threshold_cents: 50,
+    max_signal: flux_core::route53_max_idle_signal(),
+    required_lookback_days: flux_core::route53_required_lookback_days(),
+    savings_threshold_cents: flux_core::route53_savings_threshold_cents(),
     remediation: "Delete the unassociated health check, or attach it to the intended record or alarm.",
 };
 #[cfg(not(inventory_verus))]
@@ -291,14 +313,14 @@ impl ResourcePolicy {
     pub const fn for_check(check: CheckId) -> Self {
         match check {
             CheckId::IdleMemoryDbCluster => Self {
-                max_signal: 0,
-                required_lookback_days: 14,
-                savings_threshold_cents: 100,
+                max_signal: flux_core::memorydb_max_idle_signal(),
+                required_lookback_days: flux_core::memorydb_required_lookback_days(),
+                savings_threshold_cents: flux_core::memorydb_savings_threshold_cents(),
             },
             CheckId::UnusedRoute53HealthCheck => Self {
-                max_signal: 0,
-                required_lookback_days: 7,
-                savings_threshold_cents: 50,
+                max_signal: flux_core::route53_max_idle_signal(),
+                required_lookback_days: flux_core::route53_required_lookback_days(),
+                savings_threshold_cents: flux_core::route53_savings_threshold_cents(),
             },
         }
     }
@@ -397,19 +419,20 @@ fn check_id_str(check: CheckId) -> &'static str {
     }
 }
 
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == policy_for(check),))]
 fn policy_for_check(check: CheckId) -> ResourcePolicy {
     match check {
         CheckId::IdleMemoryDbCluster => ResourcePolicy {
-            max_signal: 0,
-            required_lookback_days: 14,
-            savings_threshold_cents: 100,
+            max_signal: flux_core::memorydb_max_idle_signal(),
+            required_lookback_days: flux_core::memorydb_required_lookback_days(),
+            savings_threshold_cents: flux_core::memorydb_savings_threshold_cents(),
         },
         CheckId::UnusedRoute53HealthCheck => ResourcePolicy {
-            max_signal: 0,
-            required_lookback_days: 7,
-            savings_threshold_cents: 50,
+            max_signal: flux_core::route53_max_idle_signal(),
+            required_lookback_days: flux_core::route53_required_lookback_days(),
+            savings_threshold_cents: flux_core::route53_savings_threshold_cents(),
         },
     }
 }
@@ -423,9 +446,9 @@ fn policy_row_for(check: CheckId) -> PolicyRow {
             source: "AWS/MemoryDB",
             metric: "CurrConnections",
             unit: "Count",
-            max_signal: 0,
-            required_lookback_days: 14,
-            savings_threshold_cents: 100,
+            max_signal: flux_core::memorydb_max_idle_signal(),
+            required_lookback_days: flux_core::memorydb_required_lookback_days(),
+            savings_threshold_cents: flux_core::memorydb_savings_threshold_cents(),
             remediation: "Delete the idle MemoryDB cluster after confirming no client or migration still targets it.",
         },
         CheckId::UnusedRoute53HealthCheck => PolicyRow {
@@ -434,9 +457,9 @@ fn policy_row_for(check: CheckId) -> PolicyRow {
             source: "AWS/Route53",
             metric: "HealthCheckAssociations",
             unit: "Count",
-            max_signal: 0,
-            required_lookback_days: 7,
-            savings_threshold_cents: 50,
+            max_signal: flux_core::route53_max_idle_signal(),
+            required_lookback_days: flux_core::route53_required_lookback_days(),
+            savings_threshold_cents: flux_core::route53_savings_threshold_cents(),
             remediation: "Delete the unassociated health check, or attach it to the intended record or alarm.",
         },
     }
