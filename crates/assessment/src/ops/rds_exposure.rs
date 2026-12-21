@@ -4,6 +4,10 @@ use self::decision::{
 };
 use super::calendar::{CalendarDate, MilestoneKind};
 use super::maintenance_calendar::MAX_CALENDAR_ENTRIES;
+use super::o24::{
+    AssessmentInputError, ConditionalReason, ExtendedSupportAssessment, ExtendedSupportRequest,
+    assess_extended_support,
+};
 use super::rds_lifecycle::{EngineId, EngineVersion, RdsMilestone};
 use inventory_core::inventory::{ResourceKey, ScopeOutcome};
 use time::Duration;
@@ -122,6 +126,35 @@ pub struct RdsUnknownLifecycle<'resource> {
     pub engine: &'resource EngineId,
     pub version: &'resource EngineVersion,
     pub reason: RdsExposureUnknownReason,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RdsCostReport<'a> {
+    lifecycle: RdsExposureReport<'a, 'a>,
+    extended_support: ExtendedSupportAssessment<'a>,
+    calendar: Vec<&'a RdsMilestone>,
+}
+
+impl<'a> RdsCostReport<'a> {
+    pub const fn lifecycle(&self) -> &RdsExposureReport<'a, 'a> {
+        &self.lifecycle
+    }
+    pub const fn extended_support(&self) -> &ExtendedSupportAssessment<'a> {
+        &self.extended_support
+    }
+    pub fn lifecycle_milestones(&self) -> impl ExactSizeIterator<Item = &'a RdsMilestone> + '_ {
+        self.calendar.iter().copied()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum RdsCostReportError {
+    #[error("extended support request refers to a different RDS deployment")]
+    DeploymentMismatch,
+    #[error(transparent)]
+    Assessment(#[from] AssessmentInputError),
+    #[error("RDS cost report allocation failed")]
+    Allocation,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -497,4 +530,92 @@ fn report_with_issue<'resource, 'calendar>(
         issue: Some(issue),
         absence_asserted: absence_asserted(status, true),
     }
+}
+
+pub fn assess_rds_cost_report<'a>(
+    deployment: &'a RdsDeployment<'a>,
+    request: ExtendedSupportRequest<'a>,
+    as_of: CalendarDate,
+    horizon_days: u16,
+    coverage: ScopeOutcome,
+) -> Result<RdsCostReport<'a>, RdsCostReportError> {
+    if request.lifecycle.len() > MAX_CALENDAR_ENTRIES {
+        return Err(AssessmentInputError::TooManyItems.into());
+    }
+    if !same_deployment(deployment, request.deployment) {
+        return Err(RdsCostReportError::DeploymentMismatch);
+    }
+    let lifecycle = assess_rds_exposure(
+        std::slice::from_ref(deployment),
+        request.lifecycle,
+        as_of,
+        horizon_days,
+        coverage,
+    );
+    let report_horizon = horizon_end(as_of, horizon_days);
+    let mut milestones: Vec<&'a RdsMilestone> = Vec::new();
+    if lifecycle.issue.is_none() {
+        let count = request
+            .lifecycle
+            .iter()
+            .filter(|milestone| {
+                same_engine_version(
+                    deployment.engine().as_str(),
+                    deployment.version().as_str(),
+                    milestone.engine().as_str(),
+                    milestone.version().as_str(),
+                ) && milestone_in_horizon(as_of, report_horizon, milestone.date())
+            })
+            .count();
+        milestones
+            .try_reserve_exact(count)
+            .map_err(|_| RdsCostReportError::Allocation)?;
+        milestones.extend(request.lifecycle.iter().filter(|milestone| {
+            same_engine_version(
+                deployment.engine().as_str(),
+                deployment.version().as_str(),
+                milestone.engine().as_str(),
+                milestone.version().as_str(),
+            ) && milestone_in_horizon(as_of, report_horizon, milestone.date())
+        }));
+    }
+    milestones.sort_unstable_by(|left, right| compare_milestones(left, right));
+    let enrollment_source_id = request.enrollment.source_id();
+    let extended_support = assess_extended_support(request)?;
+    let extended_support = match (lifecycle.status, extended_support) {
+        (RdsExposureStatus::Unknown, ExtendedSupportAssessment::Charged(_)) => {
+            ExtendedSupportAssessment::Conditional {
+                reason: ConditionalReason::LifecycleUnavailable,
+                source_id: enrollment_source_id,
+            }
+        }
+        (_, assessment) => assessment,
+    };
+    Ok(RdsCostReport {
+        lifecycle,
+        extended_support,
+        calendar: milestones,
+    })
+}
+
+fn compare_milestones(left: &RdsMilestone, right: &RdsMilestone) -> std::cmp::Ordering {
+    left.date()
+        .cmp(&right.date())
+        .then_with(|| milestone_kind_order(left.kind()).cmp(&milestone_kind_order(right.kind())))
+        .then_with(|| left.source_id().cmp(right.source_id()))
+}
+
+fn milestone_kind_order(kind: MilestoneKind) -> u8 {
+    match kind {
+        MilestoneKind::StandardSupportEnd => 0,
+        MilestoneKind::ExtendedSupportEnd => 1,
+        MilestoneKind::Deprecation => 2,
+        MilestoneKind::Block => 3,
+    }
+}
+
+fn same_deployment(left: &RdsDeployment<'_>, right: &RdsDeployment<'_>) -> bool {
+    left.resource() == right.resource()
+        && left.engine().as_str() == right.engine().as_str()
+        && left.version().as_str() == right.version().as_str()
 }

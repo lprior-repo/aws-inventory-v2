@@ -410,6 +410,7 @@ fn item_rate_unit_matches(rate_unit: &str, quantity_unit: Unit) -> bool {
         Unit::Throughput => rate_unit == "Throughput",
         Unit::MonthlyThroughput => rate_unit == "MBps-Mo",
         Unit::Bytes => rate_unit == "Bytes",
+        Unit::VcpuHours => rate_unit == "vCPU-hour",
         Unit::FixedFee => false,
     }
 }
