@@ -159,14 +159,7 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
         );
         assert_eq!(priced_component(&at_finding), None);
         assert_eq!(
-            consume_savings_csv(
-                &[at_threshold],
-                &report,
-                &report_safe,
-                THRESHOLD,
-                LOOKBACK,
-                "USD"
-            )?,
+            consume_savings_csv(&[at_threshold], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
             SAVINGS_CSV_HEADER,
         );
         let coverage = [ResourceCoverageEvidence::new(
@@ -377,10 +370,38 @@ fn batch_consumer_keeps_backup_rates_unpriced_for_each_policy() -> Result<(), Bo
             Finding::NoMatch { .. }
         ));
         assert_eq!(
-            consume_savings_csv(&[evidence], &view, &safe, THRESHOLD, LOOKBACK, "USD")?,
+            consume_savings_csv(
+                &[evidence],
+                &report,
+                &report_safe,
+                THRESHOLD,
+                LOOKBACK,
+                "USD"
+            )?,
             SAVINGS_CSV_HEADER,
-            "valid input after an adverse case must not inherit stale publication",
+            "valid input after an adverse case remains explicitly unpriced at the report boundary",
         );
+        let recovered = consume_subjects(&[evidence], THRESHOLD, LOOKBACK);
+        assert_eq!(recovered.len(), 1);
+        let recovered_finding = match check {
+            CheckId::TemporaryMigrationBackup => recovered[0].temporary_migration_backup,
+            CheckId::ExpiredAmiArchive => recovered[0].expired_ami_archive,
+        };
+        let recovered_other = match check {
+            CheckId::TemporaryMigrationBackup => recovered[0].expired_ami_archive,
+            CheckId::ExpiredAmiArchive => recovered[0].temporary_migration_backup,
+        };
+        assert!(matches!(
+            recovered_finding,
+            Finding::Unknown {
+                check_id,
+                recovery_point_id: Some(id),
+                scope_id: Some(7),
+                reason: NotAssessedReason::MissingPrice,
+            } if check_id == check.as_str() && id == expected_id
+        ));
+        assert_eq!(priced_component(&recovered_finding), None);
+        assert!(matches!(recovered_other, Finding::NoMatch { .. }));
         let recovery_rows = [evidence, evidence];
         assert_eq!(
             consume_savings_csv(&recovery_rows, &view, &safe, THRESHOLD, LOOKBACK, "USD",)?,
