@@ -188,6 +188,84 @@ fn stateful_consumer_rejects_new_observations_and_recovers_without_stale_results
     assert_eq!(stopped_result.priced_component, None);
     assert_eq!(stopped_result.savings, None);
     assert_eq!(stopped_result.guidance, None);
+
+    let stopped_missing_rate = subject(
+        identity("i-stopped"),
+        "stop-missing-rate",
+        Ec2Evidence {
+            attached_ebs_rate_per_gib_month: None,
+            ..stopped()
+        },
+    );
+    let rejected = first(consumer.consume(&[stopped_missing_rate], &THRESHOLDS))?;
+    assert_eq!(consumer.current(), &[rejected]);
+    assert_eq!(rejected.check_id, "wec201.stopped_with_attached_charges");
+    assert_eq!(rejected.identity, identity("i-stopped"));
+    assert_eq!(rejected.evidence_id, "stop-missing-rate");
+    assert_eq!(rejected.billing_period, "2026-12");
+    assert_eq!(
+        rejected.evidence,
+        Ec2Evidence {
+            attached_ebs_rate_per_gib_month: None,
+            ..stopped()
+        }
+    );
+    assert_eq!(
+        rejected.classification,
+        Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
+    );
+    assert_eq!(
+        rejected.reason,
+        Some(NotAssessedReason::MissingAttachedCharge)
+    );
+    assert_eq!(rejected.priced_component, None);
+    assert_eq!(rejected.savings, None);
+    assert_eq!(rejected.guidance, None);
+
+    let recovered = first(consumer.consume(&[stopped], &THRESHOLDS))?;
+    assert_eq!(recovered.check_id, "wec201.stopped_with_attached_charges");
+    assert_eq!(recovered.identity, identity("i-stopped"));
+    assert_eq!(recovered.evidence_id, "stop-consumer");
+    assert_eq!(recovered.billing_period, "2026-12");
+    assert_eq!(recovered.evidence, stopped());
+    assert_eq!(
+        recovered.classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(
+        recovered.reason,
+        Some(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(recovered.priced_component, None);
+    assert_eq!(recovered.savings, None);
+    assert_eq!(recovered.guidance, None);
+
+    let duplicate = subject(identity("i-stopped"), "stop-other-evidence", stopped());
+    let rejected = first(consumer.consume(&[stopped, duplicate], &THRESHOLDS))?;
+    assert_eq!(consumer.current(), &[rejected]);
+    assert_eq!(rejected.check_id, "wec201.stopped_with_attached_charges");
+    assert_eq!(rejected.identity, identity("i-stopped"));
+    assert_eq!(rejected.evidence_id, "stop-consumer");
+    assert_eq!(
+        rejected.classification,
+        Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
+    );
+    assert_eq!(rejected.reason, Some(NotAssessedReason::DuplicateEvidence));
+    assert_eq!(rejected.priced_component, None);
+    assert_eq!(rejected.savings, None);
+    assert_eq!(rejected.guidance, None);
+
+    let recovered = first(consumer.consume(&[stopped], &THRESHOLDS))?;
+    assert_eq!(recovered.check_id, "wec201.stopped_with_attached_charges");
+    assert_eq!(recovered.identity, identity("i-stopped"));
+    assert_eq!(recovered.evidence_id, "stop-consumer");
+    assert_eq!(
+        recovered.classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(recovered.priced_component, None);
+    assert_eq!(recovered.savings, None);
+    assert_eq!(recovered.guidance, None);
     Ok(())
 }
 
@@ -650,13 +728,28 @@ fn public_thresholds_duplicates_and_protection_are_enforced() -> Result<(), Box<
     }
 
     let valid = subject(identity("i-duplicate"), "duplicate-evidence", running());
-    let duplicates = run_slice(&[valid, valid], &THRESHOLDS);
+    let mut consumer = Ec2AssessmentConsumer::new();
+    let duplicates = consumer.consume(&[valid, valid], &THRESHOLDS);
+    assert_eq!(consumer.current(), duplicates);
     assert_eq!(duplicates.len(), 1);
     assert_eq!(
-        first(&duplicates)?.classification,
+        first(duplicates)?.check_id,
+        "wec201.low_peak_cpu_memory_headroom"
+    );
+    assert_eq!(first(duplicates)?.identity, identity("i-duplicate"));
+    assert_eq!(first(duplicates)?.evidence_id, "duplicate-evidence");
+    assert_eq!(first(duplicates)?.billing_period, "2026-12");
+    assert_eq!(first(duplicates)?.evidence, running());
+    assert_eq!(
+        first(duplicates)?.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
-    assert_eq!(first(&duplicates)?.priced_component, None);
+    assert_eq!(
+        first(duplicates)?.reason,
+        Some(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(first(duplicates)?.priced_component, None);
+    assert_eq!(first(duplicates)?.savings, None);
     assert_eq!(first(&duplicates)?.guidance, None);
 
     for protection in [Protection::Protected, Protection::Retained] {
