@@ -32,13 +32,20 @@ StandardRate == 23
 ColdRate == 13
 
 VersionBucket == [check |-> "version-accumulation",
-                  rule |-> FALSE, retention |-> FALSE, versioningKnown |-> TRUE]
+                  rule |-> FALSE, ruleKnown |-> TRUE, retention |-> FALSE,
+                  versioningKnown |-> TRUE]
 ColdBucket == [check |-> "cold-standard-objects",
-               rule |-> FALSE, retention |-> FALSE, versioningKnown |-> TRUE]
+               rule |-> FALSE, ruleKnown |-> TRUE, retention |-> FALSE,
+               versioningKnown |-> TRUE]
+UnknownColdRuleBucket == [check |-> "cold-standard-objects",
+                          rule |-> FALSE, ruleKnown |-> FALSE, retention |-> FALSE,
+                          versioningKnown |-> TRUE]
 UnmanagedVersion == [check |-> "version-accumulation",
-                     rule |-> TRUE, retention |-> FALSE, versioningKnown |-> TRUE]
+                     rule |-> TRUE, ruleKnown |-> TRUE, retention |-> FALSE,
+                     versioningKnown |-> TRUE]
 ProtectedVersion == [check |-> "version-accumulation",
-                     rule |-> FALSE, retention |-> TRUE, versioningKnown |-> TRUE]
+                     rule |-> FALSE, ruleKnown |-> TRUE, retention |-> TRUE,
+                     versioningKnown |-> TRUE]
 
 Input(bucket, rates) ==
     [bucket |-> bucket, rates |-> rates]
@@ -49,19 +56,31 @@ FullColdRates == [noncurrent |-> NoncurrentRate, standard |-> StandardRate,
                   cold |-> ColdRate]
 NoNoncurrentRates == [noncurrent |-> MissingRate, standard |-> StandardRate,
                       cold |-> ColdRate]
+NoStandardRates == [noncurrent |-> NoncurrentRate, standard |-> MissingRate,
+                    cold |-> ColdRate]
+NoColdRates == [noncurrent |-> NoncurrentRate, standard |-> StandardRate,
+                cold |-> MissingRate]
 
 VersionInput == Input(VersionBucket, FullVersionRates)
 NoRateInput == Input(VersionBucket, NoNoncurrentRates)
 ColdInput == Input(ColdBucket, FullColdRates)
+UnknownColdRuleInput == Input(UnknownColdRuleBucket, FullColdRates)
+NoStandardRateInput == Input(ColdBucket, NoStandardRates)
+NoColdRateInput == Input(ColdBucket, NoColdRates)
 UnmanagedInput == Input(UnmanagedVersion, FullVersionRates)
 ProtectedInput == Input(ProtectedVersion, FullVersionRates)
-AllInputs == {VersionInput, NoRateInput, ColdInput, UnmanagedInput, ProtectedInput}
+AllInputs == {VersionInput, NoRateInput, ColdInput, NoStandardRateInput,
+              NoColdRateInput, UnknownColdRuleInput, UnmanagedInput, ProtectedInput}
 
 Signal(bucket) ==
     IF bucket.check = "version-accumulation" THEN VersionCount ELSE DaysThreshold
 
-SignalPresent(bucket) == TRUE
-RatePresent(rates) == rates.noncurrent # MissingRate
+SignalPresent(bucket) ==
+    IF bucket.check = "cold-standard-objects" THEN bucket.ruleKnown ELSE TRUE
+RatePresent(bucket, rates) ==
+    IF bucket.check = "version-accumulation"
+    THEN rates.noncurrent # MissingRate
+    ELSE (rates.standard # MissingRate) /\ (rates.cold # MissingRate)
 
 QuantityProven(bucket) ==
     IF bucket.check = "version-accumulation" THEN VersionGiB ELSE ColdGiB
@@ -79,9 +98,11 @@ Savings(bucket, rates) ==
     ELSE QuantityProven(bucket) * (rates.standard - rates.cold)
 
 Classify(input) ==
-    IF ~Eligible(input.bucket)
+    IF ~SignalPresent(input.bucket)
+    THEN "not-assessed"
+    ELSE IF ~Eligible(input.bucket)
     THEN "not-eligible"
-    ELSE IF ~RatePresent(input.rates)
+    ELSE IF ~RatePresent(input.bucket, input.rates)
          THEN "not-assessed"
          ELSE IF Savings(input.bucket, input.rates) >= SavingsThreshold
               THEN "priced"
@@ -99,10 +120,35 @@ NoResult ==
      savings |-> 0,
      input |-> Input(ProtectedVersion, NoNoncurrentRates)]
 
+NoConsumerResult ==
+    [account |-> "123456789012",
+     amount |-> "",
+     currency |-> "USD",
+     period |-> "monthly",
+     coverage |-> "unknown"]
+
+CsvAmount(result) ==
+    IF result.classification # "priced" THEN ""
+    ELSE IF PricedSavings(result) = 5000 THEN "0.005000"
+    ELSE IF PricedSavings(result) = 4000 THEN "0.004000"
+    ELSE "invalid"
+
+SavingsRow(result) ==
+    [account |-> "123456789012",
+     amount |-> CsvAmount(result),
+     currency |-> "USD",
+     period |-> "monthly",
+     coverage |-> IF result.classification = "priced" THEN "known" ELSE "unknown"]
+
+UnsupportedProjection == [error |-> "unsupported-billing-period"]
+Project(period, result) ==
+    IF period = "monthly" THEN SavingsRow(result) ELSE UnsupportedProjection
+
 Calls ==
     CASE Scenario = "happy" -> <<VersionInput, VersionInput>>
       [] Scenario = "failure" -> <<VersionInput, NoRateInput>>
-      [] Scenario = "edge" -> <<ColdInput>>
+      [] Scenario = "edge" -> <<ColdInput, UnknownColdRuleInput,
+                                 NoStandardRateInput, NoColdRateInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -114,7 +160,7 @@ Init ==
     /\ phase = "ready"
     /\ call = 1
     /\ public_result = NoResult
-    /\ consumer_result = NoResult
+    /\ consumer_result = NoConsumerResult
     /\ history = <<>>
     /\ publication = <<>>
 
@@ -123,11 +169,11 @@ Evaluate ==
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
        IN /\ public_result' = result
-          /\ consumer_result' = result
+          /\ consumer_result' = Project("monthly", result)
           /\ history' = Append(history, result)
           /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>>
-                            ELSE <<>>
+                               THEN <<SavingsRow(result)>>
+                               ELSE <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -148,15 +194,17 @@ TypeOK ==
     /\ Calls \in Seq(AllInputs)
     /\ Len(Calls) = CallLimit
     /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
+    /\ consumer_result \in {NoConsumerResult, UnsupportedProjection}
+       \cup {SavingsRow(r) : r \in ResultDomain}
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ publication \in {<<n>> : n \in 0..10000} \cup {<<>>}
+    /\ publication \in {<<SavingsRow(result)>> : result \in ResultDomain} \cup {<<>>}
 
 EvidenceTypes ==
     /\ \A input \in AllInputs :
          /\ input.bucket.check \in Checks
          /\ input.bucket.rule \in BOOLEAN
+         /\ input.bucket.ruleKnown \in BOOLEAN
          /\ input.bucket.retention \in BOOLEAN
          /\ input.bucket.versioningKnown \in BOOLEAN
          /\ input.rates.noncurrent \in RateDomain
@@ -165,11 +213,15 @@ EvidenceTypes ==
 
 EligibilityIsolatesCheck ==
     \A input \in AllInputs :
-        (Eligible(input.bucket) <=> Classify(input) # "not-eligible")
+        (Classify(input) = "not-eligible" => ~Eligible(input.bucket))
+    /\ (Eligible(input.bucket) => Classify(input) # "not-eligible")
     /\ Classify(UnmanagedInput) = "not-eligible"
     /\ Classify(ProtectedInput) = "not-eligible"
     /\ Classify(VersionInput) = "priced"
     /\ Classify(ColdInput) = "priced"
+    /\ Classify(UnknownColdRuleInput) = "not-assessed"
+    /\ Classify(NoStandardRateInput) = "not-assessed"
+    /\ Classify(NoColdRateInput) = "not-assessed"
 
 \* An existing lifecycle rule, retention protection, or unknown versioning
 \* removes eligibility entirely: no cleanup guidance, no savings.
@@ -181,7 +233,7 @@ BlockedSignalBlocksGuidance ==
 \* Exact threshold either side on the priced join.
 ThresholdEitherSide ==
     \A input \in AllInputs :
-        (Eligible(input.bucket) /\ RatePresent(input.rates) =>
+        (Eligible(input.bucket) /\ RatePresent(input.bucket, input.rates) =>
             (Classify(input) = "priced" <=> Savings(input.bucket, input.rates) >= SavingsThreshold)
             /\ (Classify(input) = "below-threshold" <=>
                     Savings(input.bucket, input.rates) < SavingsThreshold))
@@ -194,6 +246,12 @@ NotAssessedHasNoSavings ==
         Classify(input) = "not-assessed" => PricedSavings(input) = 0
     /\ Classify(NoRateInput) = "not-assessed"
     /\ PricedSavings(NoRateInput) = 0
+    /\ Classify(NoStandardRateInput) = "not-assessed"
+    /\ PricedSavings(NoStandardRateInput) = 0
+    /\ Classify(NoColdRateInput) = "not-assessed"
+    /\ PricedSavings(NoColdRateInput) = 0
+    /\ Classify(UnknownColdRuleInput) = "not-assessed"
+    /\ PricedSavings(UnknownColdRuleInput) = 0
 
 PricedSavingsEqualsDelta ==
     \A input \in AllInputs :
@@ -207,16 +265,28 @@ HistoryMatchesCalls ==
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ consumer_result = Project("monthly", public_result)
+    /\ (Len(history) > 0 =>
+         consumer_result = Project("monthly", history[Len(history)]))
+    /\ Project("monthly", Result(VersionInput)) = SavingsRow(Result(VersionInput))
+    /\ Project("hourly", Result(VersionInput)) = UnsupportedProjection
+    /\ (public_result.classification = "priced" =>
+         /\ consumer_result.account = "123456789012"
+         /\ consumer_result.currency = "USD"
+         /\ consumer_result.period = "monthly"
+         /\ consumer_result.coverage = "known"
+         /\ consumer_result.amount = CsvAmount(public_result))
+    /\ (public_result.classification # "priced" =>
+         /\ consumer_result.amount = ""
+         /\ consumer_result.coverage = "unknown")
 
 \* No double counting: one classification per (check, bucket) evaluation and
 \* publication only for priced results.
 NoUnverifiedPublication ==
-    /\ (public_result.classification = "not-assessed" => publication = <<>>)
-    /\ (public_result.classification = "not-eligible" => publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
-    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+    /\ (Len(history) = 0 => publication = <<>>)
+    /\ (Len(history) > 0 =>
+         publication = IF public_result.classification = "priced"
+                        THEN <<SavingsRow(public_result)>> ELSE <<>>)
 
 HappyWitness ==
     /\ Scenario = "happy"
@@ -229,8 +299,13 @@ HappyWitness ==
     /\ history[1].classification = "priced"
     /\ history[1].savings = 5000
     /\ public_result = history[2]
-    /\ consumer_result = history[2]
-    /\ publication = <<5000>>
+    /\ consumer_result = SavingsRow(history[2])
+    /\ consumer_result.account = "123456789012"
+    /\ consumer_result.amount = "0.005000"
+    /\ consumer_result.currency = "USD"
+    /\ consumer_result.period = "monthly"
+    /\ consumer_result.coverage = "known"
+    /\ publication = <<SavingsRow(history[2])>>
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -244,21 +319,36 @@ FailureWitness ==
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ public_result = history[2]
-    /\ consumer_result = history[2]
+    /\ consumer_result = SavingsRow(history[2])
+    /\ consumer_result.amount = ""
+    /\ consumer_result.coverage = "unknown"
     /\ publication = <<>>
 
 EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 1
+    /\ Len(history) = 4
     /\ history[1] = Result(ColdInput)
     /\ history[1].classification = "priced"
     /\ history[1].savings = 4000
+    /\ history[2] = Result(UnknownColdRuleInput)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
+    /\ history[3] = Result(NoStandardRateInput)
+    /\ history[3].classification = "not-assessed"
+    /\ history[3].savings = 0
+    /\ history[4] = Result(NoColdRateInput)
+    /\ history[4].classification = "not-assessed"
+    /\ history[4].savings = 0
+    /\ Classify(UnknownColdRuleInput) = "not-assessed"
+    /\ PricedSavings(UnknownColdRuleInput) = 0
     /\ Savings(ColdBucket, FullColdRates) >= SavingsThreshold
-    /\ public_result = history[1]
-    /\ consumer_result = history[1]
-    /\ publication = <<4000>>
+    /\ public_result = history[4]
+    /\ consumer_result = SavingsRow(history[4])
+    /\ consumer_result.amount = ""
+    /\ consumer_result.coverage = "unknown"
+    /\ publication = <<>>
 
 \* Invariants checked by the generated cfgs (safety + expect-violation):
 \* TypeOK, EvidenceTypes, EligibilityIsolatesCheck, BlockedSignalBlocksGuidance,

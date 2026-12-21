@@ -8,9 +8,7 @@
 
 use crate::evidence::fact::{AmountBasis, MAX_SUBJECT_KEY_BYTES};
 use crate::evidence::view::FindingView;
-use crate::report::csv::savings::{
-    BillingPeriod, SavingsInputError, SavingsRecommendationInput,
-};
+use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
 
 use super::{BucketEvidence, CheckId, Classification, Rates, classify};
 
@@ -22,6 +20,8 @@ pub enum ProjectionError {
     BasisMismatch,
     #[error("WS303 recommendation amount does not exactly match its AmountBasis")]
     AmountMismatch,
+    #[error("WS303 savings assessments are monthly; other billing periods are unsupported")]
+    UnsupportedBillingPeriod,
     #[error("WS303 assessment does not match the finding's check, identity, or period")]
     FindingMismatch,
     #[error("WS303 subject identity is invalid for assessment binding")]
@@ -116,8 +116,7 @@ pub fn assess(
         },
         Classification::BelowThreshold { signal } if price_signal_reached => match signal.cmp(&0) {
             std::cmp::Ordering::Greater => AmountBasis::Gross {
-                usd_micros: u64::try_from(signal)
-                    .map_err(|_| ProjectionError::AmountOutOfRange)?,
+                usd_micros: u64::try_from(signal).map_err(|_| ProjectionError::AmountOutOfRange)?,
             },
             std::cmp::Ordering::Equal => AmountBasis::KnownZero,
             std::cmp::Ordering::Less => AmountBasis::Absent,
@@ -145,6 +144,9 @@ pub fn project_recommendation<'a>(
     currency: &'a str,
     billing_period: BillingPeriod,
 ) -> Result<SavingsRecommendationInput<'a>, ProjectionError> {
+    if billing_period != BillingPeriod::Monthly {
+        return Err(ProjectionError::UnsupportedBillingPeriod);
+    }
     // Validate the original public input even when policy suppresses its amount.
     let input = SavingsRecommendationInput::new(finding, amount, currency, billing_period)?;
     let fact = finding.finding();
@@ -209,13 +211,9 @@ fn decimal_usd_micros(text: &str) -> Result<u64, ProjectionError> {
                 .ok_or(ProjectionError::AmountMismatch)?;
             scale /= 10;
         }
-        if fraction[significant..]
-            .iter()
-            .any(|byte| *byte != b'0')
-        {
+        if fraction[significant..].iter().any(|byte| *byte != b'0') {
             return Err(ProjectionError::AmountMismatch);
         }
     }
     Ok(micros)
 }
-

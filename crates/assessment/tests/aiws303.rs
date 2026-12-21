@@ -269,6 +269,20 @@ fn valid_priced_then_rejected_then_recovered_projects_the_same_row() -> Result<(
         format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},12.500000,USD,monthly,known\r\n")
     );
     assert_eq!(
+        recommendation(&view, priced, Some(&amount), "USD", BillingPeriod::Hourly,),
+        Err(ProjectionError::UnsupportedBillingPeriod)
+    );
+    let unchanged_period_input = SavingsRecommendationInput::new(
+        view.findings().next().ok_or("missing WS303 finding")?,
+        Some(&amount),
+        "USD",
+        BillingPeriod::Hourly,
+    )?;
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &[unchanged_period_input])?,
+        format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},12.500000,USD,hourly,known\r\n")
+    );
+    assert_eq!(
         recommendation(
             &view,
             priced,
@@ -657,6 +671,46 @@ fn cold_standard_valid_then_rejected_then_recovered_projects_the_same_row()
         format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
+    let unknown_transition = BucketEvidence {
+        has_cold_transition_rule: None,
+        ..evidence
+    };
+    let missing_scope = production_assessment(
+        CheckId::S3ColdStandardObjects,
+        unknown_transition,
+        resolved_rates(),
+        subject,
+    );
+    assert_eq!(
+        missing_scope.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingSignal)
+    );
+    assert_eq!(missing_scope.amount_basis(), AmountBasis::Absent);
+    let missing_scope_finding = ws303_finding(
+        CheckId::S3ColdStandardObjects,
+        subject,
+        source,
+        missing_scope,
+    )?;
+    let missing_scope_view =
+        view_for(&missing_scope_finding, &key, source, SectionStatus::Partial)?;
+    let missing_scope_recommendation = recommendation(
+        &missing_scope_view,
+        missing_scope,
+        Some("9.00"),
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert!(missing_scope_recommendation.amount().is_none());
+    let missing_scope_safe = safe_report(&missing_scope_view, true)?;
+    assert_eq!(
+        encode_savings_csv(
+            &missing_scope_view,
+            &missing_scope_safe,
+            &[missing_scope_recommendation],
+        )?,
+        format!("{SAVINGS_CSV_HEADER}{BUCKET_ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
     let managed = BucketEvidence {
         has_cold_transition_rule: Some(true),
         ..evidence
@@ -739,6 +793,13 @@ fn public_thresholds_and_duplicate_evidence_project_one_row_per_subject_and_id()
         let view = view_for_findings(&findings, &key, source.as_bytes(), SectionStatus::Complete)?;
         let row = recommendation(&view, at, Some(&amount), "USD", BillingPeriod::Monthly)?;
         let safe = safe_report(&view, true)?;
+        if check == CheckId::S3VersionAccumulation {
+            assert_eq!(amount, "0.005000");
+            assert_eq!(
+                recommendation(&view, at, Some(&amount), "USD", BillingPeriod::Hourly),
+                Err(ProjectionError::UnsupportedBillingPeriod)
+            );
+        }
         let recommendations = [row];
         let mut projected = rows(&view, &safe, &recommendations)?;
         let projected_row = projected.next().ok_or("missing projected ws303 row")?;
