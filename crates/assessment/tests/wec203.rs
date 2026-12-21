@@ -544,7 +544,9 @@ proptest! {
 
         let legacy_outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &legacy);
         // Independent oracle: ($0.133 - $0.096) * 10^10 scaled units/hour.
-        let expected_gap = billed_hours * 370_000_000;
+        let expected_gap = billed_hours
+            .checked_mul(370_000_000)
+            .ok_or_else(|| TestCaseError::fail("oracle savings overflow"))?;
         prop_assert_eq!(legacy_outcome.savings_scaled(), Some(expected_gap));
         let legacy_component = wec203::priced_component(CheckId::LegacyGenerationPriceGap, &legacy)
             .ok_or_else(|| TestCaseError::fail("legacy gap lacks priced component"))?;
@@ -559,8 +561,12 @@ proptest! {
             b"aws.ec2.instance-description+aws.pricing.offer-file",
         )
         .map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let expected_whole = expected_gap / UNIT_SCALED;
-        let expected_fraction = expected_gap % UNIT_SCALED;
+        let expected_whole = expected_gap
+            .checked_div(UNIT_SCALED)
+            .ok_or_else(|| TestCaseError::fail("oracle whole-unit division failed"))?;
+        let expected_fraction = expected_gap
+            .checked_rem(UNIT_SCALED)
+            .ok_or_else(|| TestCaseError::fail("oracle fractional remainder failed"))?;
         let expected_amount = format!("{expected_whole}.{expected_fraction:010}");
         prop_assert!(legacy_csv.ends_with(&format!(
             "123456789012,{expected_amount},USD,monthly,known\r\n"
@@ -656,12 +662,14 @@ fn assess_all_yields_one_item_per_subject_and_id() -> Result<(), Box<dyn Error>>
     };
     let evidence = full_legacy(&case, &key)?;
     let outcomes = wec203::assess_all(&evidence);
-    assert_eq!(outcomes.len(), 2);
-    assert_eq!(outcomes[0].check_id, CheckId::LegacyGenerationPriceGap);
-    assert_eq!(savings_of(&outcomes[0]), Some(185_000_000_000));
-    assert_eq!(outcomes[1].check_id, CheckId::BurstableCreditPremium);
-    assert_eq!(savings_of(&outcomes[1]), None);
-    assert_eq!(outcomes[1].unpriced(), Some(Unpriced::NotEligible));
+    let [legacy_outcome, burstable_outcome] = outcomes.as_slice() else {
+        return Err("expected one outcome per policy ID".into());
+    };
+    assert_eq!(legacy_outcome.check_id, CheckId::LegacyGenerationPriceGap);
+    assert_eq!(savings_of(legacy_outcome), Some(185_000_000_000));
+    assert_eq!(burstable_outcome.check_id, CheckId::BurstableCreditPremium);
+    assert_eq!(savings_of(burstable_outcome), None);
+    assert_eq!(burstable_outcome.unpriced(), Some(Unpriced::NotEligible));
     let again = wec203::assess_all(&evidence);
     assert_eq!(
         outcomes
@@ -679,14 +687,12 @@ fn assess_all_yields_one_item_per_subject_and_id() -> Result<(), Box<dyn Error>>
 }
 
 #[test]
-fn check_table_and_registration_are_stable() {
+fn check_table_and_registration_are_stable() -> Result<(), Box<dyn Error>> {
     assert_eq!(wec203::registration_entries().len(), 2);
     let legacy = wec203::spec_for(CheckId::LegacyGenerationPriceGap);
     assert_eq!(legacy.check_id.as_str(), "legacy-generation-price-gap");
     assert_eq!(
-        finding_for_check(CheckId::LegacyGenerationPriceGap, b"source", b"subject", 1)
-            .expect("valid legacy finding")
-            .rule_id(),
+        finding_for_check(CheckId::LegacyGenerationPriceGap, b"source", b"subject", 1)?.rule_id(),
         b"aws.ec2.legacy_generation_price_gap",
     );
     assert_eq!(legacy.source, "inventory+price-index");
@@ -702,9 +708,7 @@ fn check_table_and_registration_are_stable() {
     let burstable = wec203::spec_for(CheckId::BurstableCreditPremium);
     assert_eq!(burstable.check_id.as_str(), "burstable-credit-premium");
     assert_eq!(
-        finding_for_check(CheckId::BurstableCreditPremium, b"source", b"subject", 1)
-            .expect("valid burstable finding")
-            .rule_id(),
+        finding_for_check(CheckId::BurstableCreditPremium, b"source", b"subject", 1)?.rule_id(),
         b"aws.ec2.burstable_credit_premium",
     );
     assert_eq!(burstable.source, "billing-ledger");
@@ -717,6 +721,7 @@ fn check_table_and_registration_are_stable() {
     assert_eq!(burstable.default_lookback_hours, 720);
     assert_eq!(burstable.exclusions_blocked, "protection|retention");
     assert!(!burstable.remediation.is_empty());
+    Ok(())
 }
 
 // ---------------------------------------------------------------------
@@ -1148,7 +1153,8 @@ fn protection_blocks_cleanup_guidance_and_savings() -> Result<(), Box<dyn Error>
     let outcomes = exclusion_case(&index, &region, &key, Exclusion::Protection, false)?;
     assert!(!any_priced(&outcomes));
     assert_eq!(cleanup_guidance(&outcomes), None);
-    assert_eq!(outcomes[0].unpriced(), Some(Unpriced::Excluded));
+    let legacy_outcome = outcomes.first().ok_or("missing legacy outcome")?;
+    assert_eq!(legacy_outcome.unpriced(), Some(Unpriced::Excluded));
     Ok(())
 }
 
@@ -1160,7 +1166,8 @@ fn retention_blocks_cleanup_guidance_and_savings() -> Result<(), Box<dyn Error>>
     let outcomes = exclusion_case(&index, &region, &key, Exclusion::Retention, true)?;
     assert!(!any_priced(&outcomes));
     assert_eq!(cleanup_guidance(&outcomes), None);
-    assert_eq!(outcomes[1].unpriced(), Some(Unpriced::Excluded));
+    let burstable_outcome = outcomes.get(1).ok_or("missing burstable outcome")?;
+    assert_eq!(burstable_outcome.unpriced(), Some(Unpriced::Excluded));
     Ok(())
 }
 
@@ -1226,7 +1233,9 @@ fn negative_quantities_are_invalid_not_savings() -> Result<(), Box<dyn Error>> {
         None,
         Some(credit_charge(
             hours(1)?,
-            -5 * UNIT_SCALED,
+            UNIT_SCALED
+                .checked_mul(-5)
+                .ok_or("negative quote overflow")?,
             Currency::USD,
             Unit::Hours,
         )?),
@@ -1240,7 +1249,7 @@ fn negative_quantities_are_invalid_not_savings() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn negative_config_is_invalid_config_not_savings() {
+fn negative_config_is_invalid_config_not_savings() -> Result<(), Box<dyn Error>> {
     let bad_threshold = PolicyConfig {
         required_lookback_hours: 720,
         savings_threshold_scaled: -1,
@@ -1248,13 +1257,19 @@ fn negative_config_is_invalid_config_not_savings() {
     assert_eq!(
         wec203::core::classify(
             CheckId::LegacyGenerationPriceGap,
-            wec203::profile_for(LEGACY_TYPE).expect("legacy profile is known"),
+            wec203::profile_for(LEGACY_TYPE).ok_or("legacy profile is unknown")?,
             wec203::profile_for(CURRENT_TYPE),
             wec203::core::EvidenceFacts {
                 observation: Some(legacy_window()),
-                billed_hours_scaled: Some(500 * UNIT_SCALED),
-                legacy_cost_scaled: Some(12 * UNIT_SCALED),
-                target_cost_scaled: Some(8 * UNIT_SCALED),
+                billed_hours_scaled: Some(
+                    UNIT_SCALED
+                        .checked_mul(500)
+                        .ok_or("billed hours overflow")?
+                ),
+                legacy_cost_scaled: Some(
+                    UNIT_SCALED.checked_mul(12).ok_or("legacy cost overflow")?
+                ),
+                target_cost_scaled: Some(UNIT_SCALED.checked_mul(8).ok_or("target cost overflow")?),
                 credit_hours_scaled: None,
                 credit_cost_scaled: None,
                 exclusion: None,
@@ -1264,11 +1279,12 @@ fn negative_config_is_invalid_config_not_savings() {
         .classification,
         Classification::NotAssessed(NotAssessedReason::InvalidConfig)
     );
+    Ok(())
 }
 
 #[test]
-fn overflow_is_not_assessed_not_panicked() {
-    let legacy = wec203::profile_for(LEGACY_TYPE).expect("legacy profile is known");
+fn overflow_is_not_assessed_not_panicked() -> Result<(), Box<dyn Error>> {
+    let legacy = wec203::profile_for(LEGACY_TYPE).ok_or("legacy profile is unknown")?;
     let target = wec203::profile_for(CURRENT_TYPE);
     let facts = wec203::core::EvidenceFacts {
         observation: Some(legacy_window()),
@@ -1292,6 +1308,7 @@ fn overflow_is_not_assessed_not_panicked() {
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
             | Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     ));
+    Ok(())
 }
 
 // ---------------------------------------------------------------------
@@ -1299,9 +1316,9 @@ fn overflow_is_not_assessed_not_panicked() {
 // ---------------------------------------------------------------------
 
 #[test]
-fn family_and_generation_gate_each_id() {
+fn family_and_generation_gate_each_id() -> Result<(), Box<dyn Error>> {
     // Current-generation general-purpose is not legacy: not eligible for gap.
-    let current = wec203::profile_for(CURRENT_TYPE).expect("current profile is known");
+    let current = wec203::profile_for(CURRENT_TYPE).ok_or("current profile is unknown")?;
     let facts = wec203::core::EvidenceFacts::default();
     assert_eq!(
         wec203::core::classify(
@@ -1315,7 +1332,7 @@ fn family_and_generation_gate_each_id() {
         Classification::NotEligible
     );
     // Burstable is not general-purpose legacy: not eligible for the gap.
-    let burstable = wec203::profile_for(BURSTABLE_TYPE).expect("burstable profile is known");
+    let burstable = wec203::profile_for(BURSTABLE_TYPE).ok_or("burstable profile is unknown")?;
     assert_eq!(
         wec203::core::classify(
             CheckId::LegacyGenerationPriceGap,
@@ -1328,12 +1345,13 @@ fn family_and_generation_gate_each_id() {
         Classification::NotEligible
     );
     // Legacy general-purpose is not burstable: not eligible for the premium.
-    let legacy = wec203::profile_for(LEGACY_TYPE).expect("legacy profile is known");
+    let legacy = wec203::profile_for(LEGACY_TYPE).ok_or("legacy profile is unknown")?;
     assert_eq!(
         wec203::core::classify(CheckId::BurstableCreditPremium, legacy, None, facts, CONFIG)
             .classification,
         Classification::NotEligible
     );
+    Ok(())
 }
 
 #[test]
@@ -1386,8 +1404,11 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() -> Result<(), Box<dyn
         );
     }
     assert_eq!(total(&burstable_outcomes), Some(0));
+    let burstable_outcome = burstable_outcomes
+        .get(1)
+        .ok_or("missing burstable outcome")?;
     assert_eq!(
-        burstable_outcomes[1].classification,
+        burstable_outcome.classification,
         Classification::NotAssessed(NotAssessedReason::MissingCreditCharge),
     );
     Ok(())

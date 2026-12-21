@@ -178,23 +178,27 @@ wec203_core! {
         pub remediation: Remediation,
     }
 
+    const LEGACY_GENERATION_PRICE_GAP_SPEC: CheckSpec = CheckSpec {
+        id: CheckId::LegacyGenerationPriceGap,
+        source: PricingSource::LegacyPriceIndex,
+        unit: PricingUnit::HourlyCost,
+        signal: SavingsSignal::GenerationCostDelta,
+        default_threshold_scaled: MONEY_SCALE,
+        remediation: Remediation::UpgradeLegacyInstance,
+    };
+
+    const BURSTABLE_CREDIT_PREMIUM_SPEC: CheckSpec = CheckSpec {
+        id: CheckId::BurstableCreditPremium,
+        source: PricingSource::BilledCreditLedger,
+        unit: PricingUnit::CreditCharge,
+        signal: SavingsSignal::CreditPremium,
+        default_threshold_scaled: MONEY_SCALE,
+        remediation: Remediation::ReclaimBurstableCredit,
+    };
+
     pub const CHECK_TABLE: [CheckSpec; 2] = [
-        CheckSpec {
-            id: CheckId::LegacyGenerationPriceGap,
-            source: PricingSource::LegacyPriceIndex,
-            unit: PricingUnit::HourlyCost,
-            signal: SavingsSignal::GenerationCostDelta,
-            default_threshold_scaled: MONEY_SCALE,
-            remediation: Remediation::UpgradeLegacyInstance,
-        },
-        CheckSpec {
-            id: CheckId::BurstableCreditPremium,
-            source: PricingSource::BilledCreditLedger,
-            unit: PricingUnit::CreditCharge,
-            signal: SavingsSignal::CreditPremium,
-            default_threshold_scaled: MONEY_SCALE,
-            remediation: Remediation::ReclaimBurstableCredit,
-        },
+        LEGACY_GENERATION_PRICE_GAP_SPEC,
+        BURSTABLE_CREDIT_PREMIUM_SPEC,
     ];
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,8 +234,8 @@ wec203_core! {
 
     pub fn check_spec(id: CheckId) -> &'static CheckSpec {
         match id {
-            CheckId::LegacyGenerationPriceGap => &CHECK_TABLE[0],
-            CheckId::BurstableCreditPremium => &CHECK_TABLE[1],
+            CheckId::LegacyGenerationPriceGap => &LEGACY_GENERATION_PRICE_GAP_SPEC,
+            CheckId::BurstableCreditPremium => &BURSTABLE_CREDIT_PREMIUM_SPEC,
         }
     }
 
@@ -252,8 +256,8 @@ wec203_core! {
         if window.end_ms < window.start_ms {
             return Err(NotAssessedReason::InvalidObservation);
         }
-        let duration = (window.end_ms as i128)
-            .checked_sub(window.start_ms as i128)
+        let duration = i128::from(window.end_ms)
+            .checked_sub(i128::from(window.start_ms))
             .ok_or(NotAssessedReason::ArithmeticOverflow)?;
         if duration % MILLIS_PER_HOUR != 0 {
             return Err(NotAssessedReason::InvalidObservation);

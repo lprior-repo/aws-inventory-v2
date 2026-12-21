@@ -187,27 +187,31 @@ pub struct CheckSpec {
     pub remediation: &'static str,
 }
 
+const LEGACY_GENERATION_PRICE_GAP_SPEC: CheckSpec = CheckSpec {
+    check_id: CheckId::LegacyGenerationPriceGap,
+    source: "inventory+price-index",
+    unit: "hourly-cost",
+    signal: "legacy-generation hourly rate above the same-size current-generation rate",
+    default_threshold_scaled: SAVINGS_THRESHOLD_SCALED,
+    default_lookback_hours: REQUIRED_LOOKBACK_HOURS,
+    exclusions_blocked: "protection|retention",
+    remediation: core::Remediation::UpgradeLegacyInstance.guidance(),
+};
+
+const BURSTABLE_CREDIT_PREMIUM_SPEC: CheckSpec = CheckSpec {
+    check_id: CheckId::BurstableCreditPremium,
+    source: "billing-ledger",
+    unit: "credit-charge",
+    signal: "billed surplus (unbanked) CPU credits over the proven window",
+    default_threshold_scaled: SAVINGS_THRESHOLD_SCALED,
+    default_lookback_hours: REQUIRED_LOOKBACK_HOURS,
+    exclusions_blocked: "protection|retention",
+    remediation: core::Remediation::ReclaimBurstableCredit.guidance(),
+};
+
 pub const CHECK_TABLE: [CheckSpec; 2] = [
-    CheckSpec {
-        check_id: CheckId::LegacyGenerationPriceGap,
-        source: "inventory+price-index",
-        unit: "hourly-cost",
-        signal: "legacy-generation hourly rate above the same-size current-generation rate",
-        default_threshold_scaled: SAVINGS_THRESHOLD_SCALED,
-        default_lookback_hours: REQUIRED_LOOKBACK_HOURS,
-        exclusions_blocked: "protection|retention",
-        remediation: core::Remediation::UpgradeLegacyInstance.guidance(),
-    },
-    CheckSpec {
-        check_id: CheckId::BurstableCreditPremium,
-        source: "billing-ledger",
-        unit: "credit-charge",
-        signal: "billed surplus (unbanked) CPU credits over the proven window",
-        default_threshold_scaled: SAVINGS_THRESHOLD_SCALED,
-        default_lookback_hours: REQUIRED_LOOKBACK_HOURS,
-        exclusions_blocked: "protection|retention",
-        remediation: core::Remediation::ReclaimBurstableCredit.guidance(),
-    },
+    LEGACY_GENERATION_PRICE_GAP_SPEC,
+    BURSTABLE_CREDIT_PREMIUM_SPEC,
 ];
 
 /// Registration rows for the assessment module, in registration order.
@@ -217,8 +221,8 @@ pub fn registration_entries() -> &'static [CheckSpec; 2] {
 
 pub fn spec_for(check: CheckId) -> &'static CheckSpec {
     match check {
-        CheckId::LegacyGenerationPriceGap => &CHECK_TABLE[0],
-        CheckId::BurstableCreditPremium => &CHECK_TABLE[1],
+        CheckId::LegacyGenerationPriceGap => &LEGACY_GENERATION_PRICE_GAP_SPEC,
+        CheckId::BurstableCreditPremium => &BURSTABLE_CREDIT_PREMIUM_SPEC,
     }
 }
 
@@ -769,10 +773,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn burstable_profile_preserves_the_exact_small_size() {
-        let profile = profile_for("t3.small").expect("t3.small is a stable EC2 type");
+    fn burstable_profile_preserves_the_exact_small_size() -> Result<(), &'static str> {
+        let profile =
+            profile_for("t3.small").ok_or("expected t3.small to be a supported EC2 type")?;
         assert_eq!(profile.family, Family::Burstable);
         assert_eq!(profile.generation, Generation::Current);
         assert_eq!(profile.size_code, core::SizeCode::Small);
+        Ok(())
     }
 }
