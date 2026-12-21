@@ -88,7 +88,23 @@ impl<'a> HtmlPathSelection<'a> {
         let target = find_node(graph.nodes(), target).ok_or(PathError::TargetMissing)?;
         let authoritative = graph.explain_paths(source, target, limits)?;
         let result_matches_search = result == authoritative;
-        Ok(Self {
+        Ok(Self::from_authoritative_search(
+            graph,
+            source,
+            target,
+            result,
+            result_matches_search,
+        ))
+    }
+
+    fn from_authoritative_search(
+        graph: &'a CanonicalGraph<'a>,
+        source: &'a ResourceKey,
+        target: &'a ResourceKey,
+        result: PathSearch<'a>,
+        result_matches_search: bool,
+    ) -> Self {
+        Self {
             graph,
             outcome: SelectionOutcome::Explained {
                 source,
@@ -96,7 +112,7 @@ impl<'a> HtmlPathSelection<'a> {
                 result,
             },
             result_matches_search,
-        })
+        }
     }
 }
 
@@ -146,7 +162,9 @@ pub fn select_path<'a>(
             let source = source.ok_or(PathError::SourceMissing)?;
             let target = target.ok_or(PathError::TargetMissing)?;
             let result = graph.explain_paths(source, target, limits)?;
-            HtmlPathSelection::from_search_with_limits(graph, source, target, limits, result)
+            Ok(HtmlPathSelection::from_authoritative_search(
+                graph, source, target, result, true,
+            ))
         }
     }
 }
