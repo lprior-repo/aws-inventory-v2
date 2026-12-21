@@ -769,6 +769,74 @@ mod bridge_tests {
             .expect("public batch consumer composes report")
     }
 
+    fn view_for_two<'a>(
+        first: &'a Finding,
+        second: &'a Finding,
+        key: &'a ResourceKey,
+    ) -> crate::evidence::view::AssessmentView<'a> {
+        let first_source = first.evidence_source();
+        let second_source = second.evidence_source();
+        let first_coverage = [ResourceCoverageEvidence::new(
+            key,
+            Eligibility::Eligible,
+            true,
+            first_source,
+        )];
+        let second_coverage = [ResourceCoverageEvidence::new(
+            key,
+            Eligibility::Eligible,
+            true,
+            second_source,
+        )];
+        let first_links = [(key, first_source)];
+        let second_links = [(key, second_source)];
+        let empty_scopes = [];
+        let mut builder = ViewBuilder::new();
+        builder
+            .add_section(SectionInput {
+                id: "containers-memory",
+                status: SectionStatus::Complete,
+                findings: core::slice::from_ref(first),
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: 1,
+                    observed: 1,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &first_coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &empty_scopes,
+                source_links: &first_links,
+                scope_explanations: &empty_scopes,
+                observed_at_ms: 1_735_689_600_000,
+            })
+            .expect("valid memory section");
+        builder
+            .add_section(SectionInput {
+                id: "containers-desired",
+                status: SectionStatus::Complete,
+                findings: core::slice::from_ref(second),
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: 1,
+                    observed: 1,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &second_coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &empty_scopes,
+                source_links: &second_links,
+                scope_explanations: &empty_scopes,
+                observed_at_ms: 1_735_689_600_000,
+            })
+            .expect("valid desired-minimum section");
+        builder.finish()
+    }
+
     fn memory_assessment() -> ContainersAssessment {
         assess_containers(&request(
             vec![memory_input("svc-1", 10)],
@@ -835,7 +903,10 @@ mod bridge_tests {
 
     #[test]
     fn deployed_examples_project_valid_rejected_then_recovered_per_id() {
-        for (check, input, savings, amount) in deployed_cases() {
+        for (check, mut input, savings, amount) in deployed_cases() {
+            if check == CheckId::ExcessDesiredMinimum {
+                input.evidence.age_days = 30;
+            }
             let evidence = input.evidence;
             let valid = assess_containers(&request(
                 vec![input.clone()],
@@ -928,9 +999,13 @@ mod bridge_tests {
 
     #[test]
     fn public_batch_withholds_unknown_scope_and_recovers_each_id() {
-        for (check, input, savings, amount) in deployed_cases() {
+        for (check, mut input, _, _) in deployed_cases() {
+            if check == CheckId::ExcessDesiredMinimum {
+                input.evidence.age_days = 30;
+            }
+            let expected_evidence = input.evidence;
             let assessment =
-                assess_containers(&request(vec![input], ContainersRates::resolved(1, 10)));
+                assess_containers(&request(vec![input], ContainersRates::unresolved()));
             let finding = container_finding(check.as_str().as_bytes(), 17);
             let key = resource_key();
             let view = view_for(
@@ -940,11 +1015,21 @@ mod bridge_tests {
                 SectionStatus::Complete,
             );
             let accepted = public_batch_report(&assessment, &view);
-            let expected =
-                format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
-            assert_eq!(accepted.csv(), expected);
-            assert!(accepted.unpriced().is_empty());
+            let expected_csv =
+                format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n");
+            assert_eq!(accepted.csv(), expected_csv);
+            assert_eq!(accepted.unpriced().len(), 1);
+            assert_eq!(accepted.unpriced()[0].check(), check);
+            assert_eq!(accepted.unpriced()[0].subject_id(), "svc-1");
+            assert_eq!(
+                accepted.unpriced()[0].reason(),
+                NotAssessedReason::MissingRate
+            );
             assert!(accepted.unknown_scope().is_empty());
+            let item = only_item(&assessment);
+            assert_eq!(item.check, check);
+            assert_eq!(item.subject_id, "svc-1");
+            assert_eq!(item.evidence, expected_evidence);
 
             let unknown = unknown_scope_finding(check.as_str().as_bytes(), 17);
             let unknown_view = view_for(
@@ -962,27 +1047,74 @@ mod bridge_tests {
 
             let recovered = public_batch_report(&assessment, &view);
             assert_eq!(recovered, accepted);
-            assert_eq!(recovered.csv(), expected);
-            assert!(recovered.unknown_scope().is_empty());
-            assert!(recovered.unpriced().is_empty());
-            assert_eq!(assessment.publication().len(), 1);
-            assert_eq!(assessment.publication()[0].check, check);
-            assert_eq!(
-                assessment.publication()[0].classification,
-                Classification::Priced {
-                    monthly_savings: savings
-                }
-            );
+            assert_eq!(recovered.csv(), expected_csv);
         }
     }
 
     #[test]
+    fn public_batch_reports_both_ids_without_inventing_rates_at_age_boundary() {
+        let memory = memory_input("svc-1", 10);
+        let mut desired = desired_input("svc-1", 2);
+        desired.evidence.age_days = 30;
+        let memory_evidence = memory.evidence;
+        let desired_evidence = desired.evidence;
+        let assessment = assess_containers(&request(
+            vec![memory, desired],
+            ContainersRates::unresolved(),
+        ));
+        let memory_finding = container_finding(RULE_MEMORY, 17);
+        let desired_finding = container_finding(RULE_DESIRED, 17);
+        let key = resource_key();
+        let view = view_for_two(&memory_finding, &desired_finding, &key);
+        let report = public_batch_report(&assessment, &view);
+
+        assert_eq!(report.unpriced().len(), 2);
+        assert_eq!(report.unpriced()[0].check(), CheckId::UnderutilizedEcsMemory);
+        assert_eq!(report.unpriced()[1].check(), CheckId::ExcessDesiredMinimum);
+        assert!(report
+            .unpriced()
+            .iter()
+            .all(|item| item.subject_id() == "svc-1"));
+        assert!(report
+            .unpriced()
+            .iter()
+            .all(|item| item.reason() == NotAssessedReason::MissingRate));
+        assert_eq!(
+            report.csv(),
+            format!(
+                "{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n123456789012,,USD,monthly,unknown\r\n"
+            )
+        );
+        assert!(report.unknown_scope().is_empty());
+        assert_eq!(assessment.publication().len(), 2);
+        assert_eq!(
+            assessment.publication()[0].check,
+            CheckId::UnderutilizedEcsMemory
+        );
+        assert_eq!(assessment.publication()[0].subject_id, "svc-1");
+        assert_eq!(assessment.publication()[0].evidence, memory_evidence);
+        assert_eq!(
+            assessment.publication()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        );
+        assert_eq!(
+            assessment.publication()[1].check,
+            CheckId::ExcessDesiredMinimum
+        );
+        assert_eq!(assessment.publication()[1].subject_id, "svc-1");
+        assert_eq!(assessment.publication()[1].evidence, desired_evidence);
+        assert_eq!(
+            assessment.publication()[1].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        );
+        assert_eq!(assessment.publication()[1].evidence.age_days, 30);
+    }
+
+    #[test]
     fn public_batch_rejects_missing_observation_after_success_and_recovers_each_id() {
-        for (check, input, savings, amount) in deployed_cases() {
-            let accepted_assessment = assess_containers(&request(
-                vec![input.clone()],
-                ContainersRates::resolved(1, 10),
-            ));
+        for (check, input, _, _) in deployed_cases() {
+            let accepted_assessment =
+                assess_containers(&request(vec![input.clone()], ContainersRates::unresolved()));
             let finding = container_finding(check.as_str().as_bytes(), 17);
             let key = resource_key();
             let valid_view = view_for(
@@ -993,9 +1125,12 @@ mod bridge_tests {
             );
             let accepted = public_batch_report(&accepted_assessment, &valid_view);
             let expected =
-                format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
+                format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n");
             assert_eq!(accepted.csv(), expected);
-            assert!(accepted.unpriced().is_empty());
+            assert_eq!(accepted.unpriced().len(), 1);
+            assert_eq!(accepted.unpriced()[0].check(), check);
+            assert_eq!(accepted.unpriced()[0].subject_id(), "svc-1");
+            assert_eq!(accepted.unpriced()[0].reason(), NotAssessedReason::MissingRate);
 
             let mut adverse_input = input;
             match check {
@@ -1008,7 +1143,7 @@ mod bridge_tests {
             }
             let adverse_assessment = assess_containers(&request(
                 vec![adverse_input],
-                ContainersRates::resolved(1, 10),
+                ContainersRates::unresolved(),
             ));
             let adverse = public_batch_report(&adverse_assessment, &valid_view);
             assert_eq!(adverse.csv(), SAVINGS_CSV_HEADER);
@@ -1028,9 +1163,7 @@ mod bridge_tests {
             assert_eq!(accepted_assessment.publication()[0].check, check);
             assert_eq!(
                 accepted_assessment.publication()[0].classification,
-                Classification::Priced {
-                    monthly_savings: savings
-                }
+                Classification::NotAssessed(NotAssessedReason::MissingRate)
             );
         }
     }
@@ -1113,7 +1246,7 @@ mod bridge_tests {
     fn public_batch_consumer_binds_period_and_recovers_matching_evidence() {
         let mut input = memory_input("svc-1", 10);
         input.evidence.period = 18;
-        let assessment = assess_containers(&request(vec![input], ContainersRates::resolved(1, 10)));
+        let assessment = assess_containers(&request(vec![input], ContainersRates::unresolved()));
         assert_eq!(only_item(&assessment).period, 18);
         assert_eq!(only_item(&assessment).evidence.period, 18);
         let key = resource_key();
@@ -1145,18 +1278,16 @@ mod bridge_tests {
             .findings()
             .next()
             .expect("view binds matching finding");
-        assert_eq!(
-            ClassifiedSubject::from_publication(&assessment, matching_binding)
-                .expect("matching period is published")
-                .period,
-            18
-        );
+        assert!(ClassifiedSubject::from_publication(&assessment, matching_binding).is_none());
         let recovered = public_batch_report(&assessment, &matching_view);
         assert_eq!(
             recovered.csv(),
-            format!("{SAVINGS_CSV_HEADER}123456789012,0.10,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
         );
-        assert!(recovered.unpriced().is_empty());
+        assert_eq!(recovered.unpriced().len(), 1);
+        assert_eq!(recovered.unpriced()[0].check(), CheckId::UnderutilizedEcsMemory);
+        assert_eq!(recovered.unpriced()[0].subject_id(), "svc-1");
+        assert_eq!(recovered.unpriced()[0].reason(), NotAssessedReason::MissingRate);
         assert!(recovered.unknown_scope().is_empty());
     }
 
@@ -1183,7 +1314,7 @@ mod bridge_tests {
     fn public_bridge_rejects_a_different_evidence_reference_for_the_same_period() {
         let assessment = assess_containers(&request(
             vec![memory_input("svc-1", 10)],
-            ContainersRates::resolved(1, 10),
+            ContainersRates::unresolved(),
         ));
         let key = resource_key();
         let mismatched = container_finding_with_reference(RULE_MEMORY, 17, [30; 32]);
@@ -1211,27 +1342,16 @@ mod bridge_tests {
             .findings()
             .next()
             .expect("matching finding in view");
-        let subject = ClassifiedSubject::from_publication(&assessment, matching_binding)
-            .expect("exact assessment evidence reference is published");
-        let mismatched_binding = mismatched_view
-            .findings()
-            .next()
-            .expect("finding is in view");
-        assert!(matches!(
-            recommendation_input(
-                mismatched_binding,
-                &subject,
-                Some("0.10"),
-                "USD",
-                BillingPeriod::Monthly,
-            ),
-            Err(ProjectionError::SubjectMismatch)
-        ));
+        assert!(ClassifiedSubject::from_publication(&assessment, matching_binding).is_none());
         let recovered = public_batch_report(&assessment, &matching_view);
         assert_eq!(
             recovered.csv(),
-            format!("{SAVINGS_CSV_HEADER}123456789012,0.10,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
         );
+        assert_eq!(recovered.unpriced().len(), 1);
+        assert_eq!(recovered.unpriced()[0].check(), CheckId::UnderutilizedEcsMemory);
+        assert_eq!(recovered.unpriced()[0].subject_id(), "svc-1");
+        assert_eq!(recovered.unpriced()[0].reason(), NotAssessedReason::MissingRate);
     }
 
     #[test]
