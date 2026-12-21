@@ -110,7 +110,11 @@ mod tests {
             assert_eq!(valid_kind(kind), Kind::is_valid(kind), "{kind}");
         }
         for service in ["ec2", "elastic-load-balancing", "-ec2", "s3v2", "EC2", ""] {
-            assert_eq!(valid_service(service), ServiceId::is_valid(service), "{service}");
+            assert_eq!(
+                valid_service(service),
+                ServiceId::is_valid(service),
+                "{service}"
+            );
         }
     }
 }

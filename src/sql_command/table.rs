@@ -85,10 +85,7 @@ fn append_row(output: &mut String, row: &[String], widths: &[usize]) -> std::fmt
                 output.push_str(" | ");
             }
             output.push_str(cell);
-            output.extend(std::iter::repeat_n(
-                ' ',
-                width.saturating_sub(cell.width()),
-            ));
+            output.extend(std::iter::repeat_n(' ', width.saturating_sub(cell.width())));
             Ok::<_, std::fmt::Error>(())
         })?;
     output.write_char('\n')

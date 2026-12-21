@@ -17,14 +17,16 @@ pub(super) fn field(shape: &Shape) -> Result<Option<(CatalogKey, Value)>, Compil
                 return Err(invalid());
             }
             let integer = matches!(&shape.kind, ShapeKind::IntEnum { .. });
+            // Smithy 2.0: an enum member's value defaults to its name; intEnum requires one.
             members
                 .iter()
-                .map(|(name, member)| match member.traits.get("smithy.api#enumValue") {
-                    Some(value) => modern(value, integer, &mut bytes),
-                    // Smithy 2.0: an enum member's value defaults to its name; intEnum requires one.
-                    None if !integer => text(name, &mut bytes),
-                    None => Err(invalid()),
-                })
+                .map(
+                    |(name, member)| match (member.traits.get("smithy.api#enumValue"), integer) {
+                        (Some(value), _) => modern(value, integer, &mut bytes),
+                        (None, false) => text(name, &mut bytes),
+                        (None, true) => Err(invalid()),
+                    },
+                )
                 .collect::<Result<Vec<_>, _>>()?
         }
         ShapeKind::String => {
@@ -91,8 +93,8 @@ mod tests {
     }
 
     #[test]
-    fn enum_member_without_enum_value_defaults_to_its_name() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn enum_member_without_enum_value_defaults_to_its_name()
+    -> Result<(), Box<dyn std::error::Error>> {
         let shape = shape(serde_json::json!({
             "type": "enum",
             "members": {
