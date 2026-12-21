@@ -2,7 +2,7 @@ use inventory_assessment::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
     ReasonCode,
 };
-use inventory_assessment::maps::graph::{CanonicalGraph, SnapshotCoverage, SnapshotEvidence};
+use inventory_assessment::maps::graph::{CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence};
 use inventory_assessment::maps::pdf::{
     MAX_MAP_PDF_BYTES, PdfError, PdfLimits, PdfPublication, render_pdf,
 };
@@ -104,6 +104,20 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
         "resource details missing",
     )?;
     ensure(text.contains("/Count 1"), "PDF page count missing")?;
+    ensure(text.contains("/MediaBox [0 0 842 595]"), "map PDF must use bounded landscape page geometry")?;
+    ensure(
+        bytes.windows(b"(NODE ".len()).any(|window| window == b"(NODE "),
+        "resource labels must remain ordinary PDF text",
+    )?;
+    ensure(
+        bytes.windows(b" re B Q\n".len()).any(|window| window == b" re B Q\n"),
+        "resource node should be emitted as a native PDF rectangle",
+    )?;
+    ensure(
+        !bytes.windows(b"0.322 0.400 0.478 rg\n/F2 9 Tf\n(NODE ".len())
+            .any(|window| window == b"0.322 0.400 0.478 rg\n/F2 9 Tf\n(NODE "),
+        "ordinary resource label must not receive evidence styling",
+    )?;
 
     let empty = graph(&[])?;
     ensure(
@@ -219,6 +233,10 @@ fn evidence_rows_remain_distinct_from_topology_across_periods() -> Result<(), Bo
     let bytes = render_pdf(&canonical, PdfLimits::maximum())?;
     let text = String::from_utf8_lossy(&bytes);
     let earlier = evidence.get(1).ok_or("earlier finding missing")?;
+    ensure(bytes.windows(b" 1.5 w ".len()).any(|window| window == b" 1.5 w "),
+        "map topology should be emitted as a native PDF vector path")?;
+    ensure(bytes.windows(b" m ".len()).any(|window| window == b" m "),
+        "edge source point should be present in the vector path")?;
     let later = evidence.first().ok_or("later finding missing")?;
     let first_line = evidence_line(0, earlier);
     let second_line = evidence_line(1, later);
@@ -272,5 +290,35 @@ fn distinct_sources_keep_distinct_public_pdf_identities() -> Result<(), Box<dyn 
         .find(second_line.as_str())
         .ok_or("second source stable identity missing")?;
     ensure(first < second, "source identities are not ordered")?;
+    let first_styled = [
+        b"0.322 0.400 0.478 rg\n/F2 9 Tf\n(".as_slice(),
+        first_line.as_bytes(),
+        b") Tj\nT*\n0 0 0 rg\n/F1 10 Tf\n".as_slice(),
+    ].concat();
+    let second_styled = [
+        b"0.322 0.400 0.478 rg\n/F2 9 Tf\n(".as_slice(),
+        second_line.as_bytes(),
+        b") Tj\nT*\n0 0 0 rg\n/F1 10 Tf\n".as_slice(),
+    ].concat();
+    ensure(bytes.windows(first_styled.len()).any(|window| window == first_styled),
+        "first evidence row must carry evidence styling")?;
+    ensure(bytes.windows(second_styled.len()).any(|window| window == second_styled),
+        "second evidence row must carry evidence styling")?;
+    ensure(text.contains("/F1 3 0 R /F2 4 0 R"), "evidence font resource missing")?;
+    ensure(text.contains("/BaseFont /Courier-Bold"), "evidence typography must use the semantic evidence face")?;
+    Ok(())
+}
+
+#[test]
+fn duplicate_evidence_observation_is_rejected_for_pdf_input() -> Result<(), Box<dyn Error>> {
+    let duplicate = [finding(b"source-a", 0)?, finding(b"source-a", 0)?];
+    let rejected = CanonicalGraph::from_snapshot(&SnapshotEvidence {
+        coverage: SnapshotCoverage::Complete,
+        nodes: &[],
+        edges: &[],
+        evidence: &duplicate,
+    });
+    ensure(matches!(rejected, Err(GraphError::DuplicateEvidence(_))),
+        "duplicate full evidence observation identity must be rejected")?;
     Ok(())
 }

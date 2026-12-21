@@ -1,4 +1,5 @@
 use std::fmt::Write as FmtWrite;
+use std::io::Write as IoWrite;
 
 use super::{CONTENT_HEADER, MAX_PDF_PAGES, PAGE_LINES, PDF_HEADER, PdfError};
 
@@ -19,14 +20,90 @@ pub(super) fn paginate(lines: &[String]) -> Result<Vec<&[String]>, PdfError> {
     Ok(pages)
 }
 
-pub(crate) fn encode_document(pages: &[&[String]], limit: usize) -> Result<Vec<u8>, PdfError> {
+pub(crate) trait PdfLine {
+    fn text(&self) -> &str;
+    fn style(&self) -> PdfTextStyle;
+    fn position(&self) -> Option<(usize, usize)>;
+    fn vector(&self) -> Option<PdfVector>;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PdfTextStyle {
+    Regular,
+    Evidence,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PdfVector {
+    Node { x: usize, y: usize, width: usize, height: usize },
+    Edge { x1: usize, y1: usize, x2: usize, y2: usize },
+}
+
+pub(crate) struct StyledPdfLine {
+    text: String,
+    style: PdfTextStyle,
+    position: Option<(usize, usize)>,
+    vector: Option<PdfVector>,
+}
+
+impl StyledPdfLine {
+    pub(crate) fn regular(text: String) -> Self {
+        Self { text, style: PdfTextStyle::Regular, position: None, vector: None }
+    }
+
+    pub(crate) fn evidence(text: String) -> Self {
+        Self { text, style: PdfTextStyle::Evidence, position: None, vector: None }
+    }
+}
+
+impl StyledPdfLine {
+    pub(crate) fn positioned(mut self, x: usize, y: usize) -> Self {
+        self.position = Some((x, y));
+        self
+    }
+
+    pub(crate) fn with_vector(mut self, vector: PdfVector) -> Self {
+        self.vector = Some(vector);
+        self
+    }
+}
+
+impl PdfLine for String {
+    fn text(&self) -> &str { self }
+    fn style(&self) -> PdfTextStyle { PdfTextStyle::Regular }
+    fn position(&self) -> Option<(usize, usize)> { None }
+    fn vector(&self) -> Option<PdfVector> { None }
+}
+
+impl PdfLine for StyledPdfLine {
+    fn text(&self) -> &str { &self.text }
+    fn style(&self) -> PdfTextStyle { self.style }
+    fn position(&self) -> Option<(usize, usize)> { self.position }
+    fn vector(&self) -> Option<PdfVector> { self.vector }
+}
+
+pub(crate) fn encode_document<L: PdfLine>(pages: &[&[L]], limit: usize) -> Result<Vec<u8>, PdfError> {
+    encode_document_with_page_size(pages, limit, (612, 792))
+}
+
+pub(crate) fn encode_document_with_page_size<L: PdfLine>(
+    pages: &[&[L]],
+    limit: usize,
+    page_size: (usize, usize),
+) -> Result<Vec<u8>, PdfError> {
     if pages.is_empty() {
         return Err(PdfError::InvalidDocument);
     }
+    if page_size.0 == 0 || page_size.1 == 0 {
+        return Err(PdfError::InvalidDocument);
+    }
+    let includes_evidence = pages.iter().flat_map(|page| page.iter())
+        .any(|line| line.style() == PdfTextStyle::Evidence);
+    let first_page_id = if includes_evidence { 5usize } else { 4usize };
     let object_count = pages
         .len()
         .checked_mul(2)
-        .and_then(|count| count.checked_add(3))
+        .and_then(|count| count.checked_add(3 + usize::from(includes_evidence)))
         .ok_or(PdfError::TooManyBytes)?;
     let mut output = PdfBuffer::new(limit);
     output.push(PDF_HEADER)?;
@@ -41,19 +118,34 @@ pub(crate) fn encode_document(pages: &[&[String]], limit: usize) -> Result<Vec<u
         1,
         b"<< /Type /Catalog /Pages 2 0 R >>",
     )?;
-    write_pages_object(&mut output, &mut offsets, pages.len())?;
+    write_pages_object(&mut output, &mut offsets, pages.len(), first_page_id)?;
     write_object(
         &mut output,
         &mut offsets,
         3,
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     )?;
+    if includes_evidence {
+        write_object(
+            &mut output,
+            &mut offsets,
+            4,
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >>",
+        )?;
+    }
     for (index, page) in pages.iter().enumerate() {
-        let page_id = 4usize
+        let page_id = first_page_id
             .checked_add(index.checked_mul(2).ok_or(PdfError::TooManyBytes)?)
             .ok_or(PdfError::TooManyBytes)?;
         let content_id = page_id.checked_add(1).ok_or(PdfError::TooManyBytes)?;
-        write_page_object(&mut output, &mut offsets, page_id, content_id)?;
+        write_page_object(
+            &mut output,
+            &mut offsets,
+            page_id,
+            content_id,
+            includes_evidence,
+            page_size,
+        )?;
         write_content_object(&mut output, &mut offsets, content_id, page)?;
     }
     write_xref(output, &offsets)
@@ -63,6 +155,7 @@ fn write_pages_object(
     output: &mut PdfBuffer,
     offsets: &mut Vec<u64>,
     count: usize,
+    first_page_id: usize,
 ) -> Result<(), PdfError> {
     let mut body = String::new();
     let capacity = count
@@ -74,7 +167,7 @@ fn write_pages_object(
     write!(&mut body, "<< /Type /Pages /Count {count} /Kids [")
         .map_err(|_| PdfError::Allocation)?;
     for index in 0..count {
-        let page_id = 4usize
+        let page_id = first_page_id
             .checked_add(index.checked_mul(2).ok_or(PdfError::TooManyBytes)?)
             .ok_or(PdfError::TooManyBytes)?;
         write!(&mut body, " {page_id} 0 R").map_err(|_| PdfError::Allocation)?;
@@ -88,23 +181,34 @@ fn write_page_object(
     offsets: &mut Vec<u64>,
     object_id: usize,
     content_id: usize,
+    includes_evidence: bool,
+    page_size: (usize, usize),
 ) -> Result<(), PdfError> {
     let mut body = String::new();
     body.try_reserve_exact(128)
         .map_err(|_| PdfError::Allocation)?;
-    write!(
-        &mut body,
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>"
-    )
+    if includes_evidence {
+        write!(
+            &mut body,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {content_id} 0 R >>",
+            page_size.0, page_size.1
+        )
+    } else {
+        write!(
+            &mut body,
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>",
+            page_size.0, page_size.1
+        )
+    }
     .map_err(|_| PdfError::Allocation)?;
     write_object(output, offsets, object_id, body.as_bytes())
 }
 
-fn write_content_object(
+fn write_content_object<L: PdfLine>(
     output: &mut PdfBuffer,
     offsets: &mut Vec<u64>,
     object_id: usize,
-    lines: &[String],
+    lines: &[L],
 ) -> Result<(), PdfError> {
     let content = page_content(lines)?;
     let mut header = String::new();
@@ -122,13 +226,14 @@ fn write_content_object(
     write_object(output, offsets, object_id, body.as_slice())
 }
 
-pub(super) fn page_content(lines: &[String]) -> Result<Vec<u8>, PdfError> {
+pub(super) fn page_content<L: PdfLine>(lines: &[L]) -> Result<Vec<u8>, PdfError> {
     let base_capacity = CONTENT_HEADER
         .len()
         .checked_add(b"ET\n".len())
         .ok_or(PdfError::TooManyBytes)?;
     let capacity = lines.iter().try_fold(base_capacity, |total, line| {
-        let escaped = line.bytes().try_fold(0usize, |count, byte| {
+        let text = line.text();
+        let escaped = text.bytes().try_fold(0usize, |count, byte| {
             let extra = if matches!(byte, b'(' | b')' | b'\\') {
                 1
             } else if !(0x20..=0x7e).contains(&byte) {
@@ -138,20 +243,51 @@ pub(super) fn page_content(lines: &[String]) -> Result<Vec<u8>, PdfError> {
             };
             count.checked_add(extra).ok_or(PdfError::TooManyBytes)
         })?;
+        let style_bytes = match line.style() {
+            PdfTextStyle::Regular => 0,
+            PdfTextStyle::Evidence => b"0.322 0.400 0.478 rg\n/F2 9 Tf\n0 0 0 rg\n/F1 10 Tf\n".len(),
+        };
+        let position_bytes = if line.position().is_some() { 128 } else { 0 };
+        let vector_bytes = match line.vector() {
+            Some(PdfVector::Node { .. }) => 256,
+            Some(PdfVector::Edge { .. }) => 256,
+            None => 0,
+        };
         total
-            .checked_add(line.len())
+            .checked_add(text.len())
             .and_then(|value| value.checked_add(escaped))
-            .and_then(|value| value.checked_add(b"() Tj\\nT*\\n".len()))
+            .and_then(|value| value.checked_add(style_bytes))
+            .and_then(|value| value.checked_add(position_bytes))
+            .and_then(|value| value.checked_add(vector_bytes))
+            .and_then(|value| value.checked_add(b"() Tj\nT*\n".len()))
             .ok_or(PdfError::TooManyBytes)
     })?;
     let mut content = Vec::new();
     content
         .try_reserve_exact(capacity)
         .map_err(|_| PdfError::Allocation)?;
+    for line in lines.iter().filter(|line| matches!(line.vector(), Some(PdfVector::Edge { .. }))) {
+        if let Some(PdfVector::Edge { x1, y1, x2, y2 }) = line.vector() {
+            write!(content, "q 0.282 0.400 0.506 RG 1.5 w {x1} {y1} m {x2} {y2} l S Q\n")
+                .map_err(|_| PdfError::Allocation)?;
+        }
+    }
+    for line in lines.iter().filter(|line| matches!(line.vector(), Some(PdfVector::Node { .. }))) {
+        if let Some(PdfVector::Node { x, y, width, height }) = line.vector() {
+            write!(content, "q 0.510 0.647 0.757 RG 1.000 1.000 1.000 rg 1 w {x} {y} {width} {height} re B Q\\n")
+                .map_err(|_| PdfError::Allocation)?;
+        }
+    }
     content.extend_from_slice(CONTENT_HEADER);
     for line in lines {
+        if let Some((x, y)) = line.position() {
+            write!(content, "1 0 0 1 {x} {y} Tm\n").map_err(|_| PdfError::Allocation)?;
+        }
+        if line.style() == PdfTextStyle::Evidence {
+            content.extend_from_slice(b"0.322 0.400 0.478 rg\n/F2 9 Tf\n");
+        }
         content.extend_from_slice(b"(");
-        for byte in line.bytes() {
+        for byte in line.text().bytes() {
             match byte {
                 b'(' | b')' | b'\\' => {
                     content.push(b'\\');
@@ -176,6 +312,9 @@ pub(super) fn page_content(lines: &[String]) -> Result<Vec<u8>, PdfError> {
             }
         }
         content.extend_from_slice(b") Tj\nT*\n");
+        if line.style() == PdfTextStyle::Evidence {
+            content.extend_from_slice(b"0 0 0 rg\n/F1 10 Tf\n");
+        }
     }
     content.extend_from_slice(b"ET\n");
     Ok(content)

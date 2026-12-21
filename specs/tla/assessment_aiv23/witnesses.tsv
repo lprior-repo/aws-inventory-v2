@@ -11,3 +11,6 @@ MapPdf.period-mismatch.expect-violation.cfg	12	Invariant IdentityPreserved is vi
 MapPdf.recovery.expect-violation.cfg	12	Invariant NotReachedRecovery is violated.
 MapPdf.source-mismatch.expect-violation.cfg	12	Invariant IdentityPreserved is violated.
 MapPdf.limit.expect-violation.cfg	12	Invariant NotReachedGeneralLimitReject is violated.
+MapPdf.same-period.expect-violation.cfg	12	Invariant NotReachedSamePeriodDistinctSources is violated.
+MapPdf.same-period-duplicate.expect-violation.cfg	12	Invariant NotReachedSamePeriodDuplicateReject is violated.
+MapPdf.duplicate-evidence.expect-violation.cfg	12	Invariant NotReachedDuplicateEvidenceReject is violated.

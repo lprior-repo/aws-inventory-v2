@@ -9,7 +9,8 @@ vars == <<expectedRows, renderedRows, pageItems, outputBytes, outputLimit,
 Phases == {"idle", "ready", "published", "rejected", "recovered"}
 RenderModes == {"correct", "wrong-node", "wrong-source", "wrong-period"}
 Witnesses == {"happy", "page-boundary", "page-overflow", "byte-exact",
-              "byte-short", "limit", "unverified", "recovery"}
+              "byte-short", "limit", "unverified", "recovery",
+              "same-period", "duplicate-evidence", "same-period-duplicate"}
 NodeIds == {"node-a", "node-b", "node-c"}
 EdgeIds == {"attaches", "routes"}
 Sources == {"source-a", "source-b"}
@@ -18,7 +19,7 @@ Periods == {"period-07", "period-08"}
 NodeRow(id) == [kind |-> "NODE", identity |-> id, source |-> "", period |-> ""]
 EdgeRow(id) == [kind |-> "EDGE", identity |-> id, source |-> "", period |-> ""]
 EvidenceRow(src, per) ==
-    [kind |-> "EVIDENCE", identity |-> "", source |-> src, period |-> per]
+    [kind |-> "EVIDENCE", identity |-> src, source |-> src, period |-> per]
 NodeRows == {NodeRow(id) : id \in NodeIds}
 EdgeRows == {EdgeRow(id) : id \in EdgeIds}
 EvidenceRows == {EvidenceRow(src, per) : src \in Sources, per \in Periods}
@@ -52,6 +53,10 @@ HappyRows == <<NodeRow("node-a"), NodeRow("node-b"), EdgeRow("attaches"),
               EvidenceRow("source-b", "period-08")>>
 ByteRows == <<NodeRow("node-a"), EvidenceRow("source-a", "period-07")>>
 RecoveryRows == <<NodeRow("node-b"), EvidenceRow("source-b", "period-08")>>
+SamePeriodRows == <<EvidenceRow("source-a", "period-07"),
+                    EvidenceRow("source-b", "period-07")>>
+DuplicateEvidenceRows == <<EvidenceRow("source-a", "period-07"),
+                           EvidenceRow("source-a", "period-07")>>
 OverflowRows == <<NodeRow("node-a"), NodeRow("node-b"), NodeRow("node-c"),
                   EdgeRow("attaches"), EdgeRow("routes"),
                   EvidenceRow("source-a", "period-07")>>
@@ -65,6 +70,9 @@ ScenarioRows ==
       [] Witness = "unverified" -> ByteRows
       [] Witness = "recovery" ->
           IF hadPriorSuccess /\ rejectedAfterSuccess THEN ByteRows ELSE RecoveryRows
+      [] Witness = "same-period" -> SamePeriodRows
+      [] Witness = "same-period-duplicate" -> SamePeriodRows
+      [] Witness = "duplicate-evidence" -> DuplicateEvidenceRows
 ScenarioPageItems ==
     IF Witness = "page-overflow" THEN PageCap + 1
     ELSE IF Witness = "page-boundary" THEN PageCap
@@ -85,14 +93,13 @@ EvidenceIndices(rows) == {i \in 1..Len(rows) : rows[i].kind = "EVIDENCE"}
 EvidenceRowsOf(rows) == {rows[i] : i \in EvidenceIndices(rows)}
 EvidenceSources(rows) == {row.source : row \in EvidenceRowsOf(rows)}
 EvidencePeriods(rows) == {row.period : row \in EvidenceRowsOf(rows)}
-EvidencePairs(rows) == {<<row.source, row.period>> : row \in EvidenceRowsOf(rows)}
+EvidencePairs(rows) == {<<row.identity, row.period>> : row \in EvidenceRowsOf(rows)}
 DistinctEvidenceRows(rows) ==
-    /\ Cardinality(EvidencePairs(rows)) = EvidenceCount(rows)
-    /\ Cardinality(EvidenceSources(rows)) = EvidenceCount(rows)
-    /\ Cardinality(EvidencePeriods(rows)) = EvidenceCount(rows)
+    Cardinality(EvidencePairs(rows)) = EvidenceCount(rows)
 RowsWellFormed(rows) ==
     /\ Len(rows) <= PageCap + 1
     /\ \A i \in 1..Len(rows) : rows[i] \in RowAlphabet
+    /\ \A i \in EvidenceIndices(rows) : rows[i].identity = rows[i].source
 
 Init ==
     /\ expectedRows = <<>>
@@ -183,6 +190,10 @@ EvidenceMappingPreserved == Successful =>
         <<renderedRows[i].source, renderedRows[i].period>> =
             <<expectedRows[i].source, expectedRows[i].period>>
 DistinctEvidenceIdentity == Successful => DistinctEvidenceRows(expectedRows)
+SamePeriodSourcesRemainDistinct == Successful =>
+    /\ \A i, j \in EvidenceIndices(expectedRows) :
+        i # j /\ expectedRows[i].period = expectedRows[j].period
+            => expectedRows[i].identity # expectedRows[j].identity
 EvidenceMappingDistinct == Successful =>
     /\ DistinctEvidenceRows(renderedRows)
     /\ EvidencePairs(renderedRows) = EvidencePairs(expectedRows)
@@ -242,6 +253,26 @@ ReachedRecovery ==
     /\ outputLimit = SerializedBytes(expectedRows)
     /\ outputBytes = outputLimit
     /\ renderedRows = expectedRows
+ReachedSamePeriodDistinctSources ==
+    /\ phase = "published" /\ Witness = "same-period"
+    /\ EvidenceCount(expectedRows) = 2
+    /\ Cardinality(EvidencePairs(expectedRows)) = 2
+    /\ Cardinality(EvidencePeriods(expectedRows)) = 1
+    /\ Cardinality(EvidenceSources(expectedRows)) = 2
+    /\ SamePeriodSourcesRemainDistinct
+    /\ renderedRows = expectedRows
+ReachedSamePeriodDuplicateReject ==
+    /\ phase = "rejected" /\ Witness = "same-period-duplicate"
+    /\ expectedRows = SamePeriodRows
+    /\ ~DistinctEvidenceRows(expectedRows)
+    /\ ~docPresent /\ outputBytes = 0 /\ renderedRows = <<>>
+ReachedDuplicateEvidenceReject ==
+    /\ phase = "rejected" /\ Witness = "duplicate-evidence"
+    /\ expectedRows = DuplicateEvidenceRows
+    /\ ~docPresent /\ outputBytes = 0 /\ renderedRows = <<>>
+NotReachedSamePeriodDistinctSources == ~ReachedSamePeriodDistinctSources
+NotReachedSamePeriodDuplicateReject == ~ReachedSamePeriodDuplicateReject
+NotReachedDuplicateEvidenceReject == ~ReachedDuplicateEvidenceReject
 ReachedIdentityMismatch == Successful /\ RenderMode = "wrong-node" /\ renderedRows # expectedRows
 ReachedSourceMismatch ==
     Successful /\ RenderMode = "wrong-source" /\ \E i \in 1..Len(expectedRows) :
