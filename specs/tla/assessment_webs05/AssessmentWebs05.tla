@@ -2,11 +2,12 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "recovery", "unclaimed-recovery", "active-recovery", "edge"}
+Scenarios == {"happy", "failure", "recovery", "unclaimed-recovery", "active-recovery", "edge", "region-recovery"}
 ASSUME Scenario \in Scenarios
 
 Checks == {"stopped-instance-retention", "unclaimed-kubernetes-disk"}
 MissingInt == -1
+Regions == {"us-east-1", "us-west-2"}
 PublicationAmounts == {500000, 5000000}
 
 Threshold(check) ==
@@ -28,6 +29,8 @@ Ev(kind, instance, claim, window, observed, depScope, protected, retained,
      priced |-> priced,
      rate |-> rate,
      currency |-> "USD",
+     resourceRegion |-> "us-east-1",
+     rateRegion |-> "us-east-1",
      priceScope |-> priceScope,
      billingPeriod |-> "monthly",
      recorded |-> IF quantity = MissingInt \/ rate = MissingInt THEN 0 ELSE quantity * rate]
@@ -63,6 +66,11 @@ ScopeOutcome(ev) ==
 
 RecordedAmountMatches(ev, savings) ==
     savings > 0 /\ ev.recorded > 0 /\ savings = ev.recorded
+
+RegionOutcome(ev) ==
+    IF ev.rate /= MissingInt /\ ev.resourceRegion /= ev.rateRegion
+    THEN "price-region-mismatch"
+    ELSE "ok"
 
 PriceOutcome(ev) ==
     IF ev.quantity = MissingInt THEN "unpriced-missing-quantity"
@@ -114,7 +122,9 @@ Result(check, ev) ==
                                   THEN UnknownRes(check, ScopeOutcome(ev), ev.observed)
                                   ELSE IF ev.observed < Threshold(check)
                                        THEN Res("no-match", check, "below-threshold", "none", 0, ev.observed)
-                                       ELSE PriceRes(check, ev)
+                                       ELSE IF RegionOutcome(ev) /= "ok"
+                                            THEN UnknownRes(check, RegionOutcome(ev), ev.observed)
+                                            ELSE PriceRes(check, ev)
 
 Publication(r, ev) ==
     IF r.classification = "match" /\ r.component = "priced"
@@ -130,6 +140,9 @@ NonUsdInput ==
     [check |-> "stopped-instance-retention",
      ev |-> [StoppedEv(40) EXCEPT !.currency = "EUR"]]
 StoppedInput == [check |-> "stopped-instance-retention", ev |-> StoppedEv(30)]
+RegionMismatchInput ==
+    [check |-> "stopped-instance-retention",
+     ev |-> [StoppedEv(30) EXCEPT !.rateRegion = "us-west-2"]]
 ScopedResource(region) ==
     [account |-> "123456789012", region |-> region,
      kind |-> "AWS::EC2::Volume", id |-> "vol-0web05regional"]
@@ -206,6 +219,7 @@ AllInputs ==
     {StoppedInput, StoppedNearMissInput, RemovedWindowInput, UnclaimedInput,
      UnpricedInput, RunningInput, SnapshotInput, ProtectedInput, RetainedInput,
      UnclaimedNearMissInput, MispricedInput, AnnualInput, NonUsdInput,
+     RegionMismatchInput,
      UnclaimedRecoveryInput}
 
 InputResult(input) == Result(input.check, input.ev)
@@ -219,6 +233,8 @@ Calls ==
            <<UnclaimedInput, RetainedInput, UnclaimedRecoveryInput>>
       [] Scenario = "active-recovery" ->
            <<StoppedInput, RunningInput, StoppedInput>>
+      [] Scenario = "region-recovery" ->
+           <<StoppedInput, RegionMismatchInput, StoppedInput>>
       [] Scenario = "edge" ->
            <<StoppedInput, StoppedNearMissInput, UnclaimedInput, UnclaimedNearMissInput>>
 CallLimit == Len(Calls)
@@ -318,6 +334,8 @@ EvidenceTypes ==
          /\ input.ev.recorded \in {0, 500000, 5000000}
          /\          input.ev.billingPeriod \in {"monthly", "annual"}
          /\ input.ev.currency \in {"USD", "EUR"}
+         /\ input.ev.resourceRegion \in Regions
+         /\ input.ev.rateRegion \in Regions
 
 EligibilityIsolatesCheck ==
     /\ \A i \in AllInputs :
@@ -352,6 +370,20 @@ ThresholdEitherSide ==
     /\ (InputResult(UnclaimedNearMissInput)).classification = "no-match"
     /\ (InputResult(UnclaimedNearMissInput)).reason = "below-threshold"
 
+PriceRegionBinding ==
+    /\ StoppedInput.ev.resourceRegion = StoppedInput.ev.rateRegion
+    /\ (InputResult(StoppedInput)).classification = "match"
+    /\ (InputResult(StoppedInput)).component = "priced"
+    /\ (InputResult(StoppedInput)).savings = 500000
+    /\ Publication(InputResult(StoppedInput), StoppedInput.ev) = <<500000>>
+    /\ RegionMismatchInput.ev.resourceRegion /= RegionMismatchInput.ev.rateRegion
+    /\ (InputResult(RegionMismatchInput)).classification = "not-assessed"
+    /\ (InputResult(RegionMismatchInput)).reason = "price-region-mismatch"
+    /\ (InputResult(RegionMismatchInput)).savings = 0
+    /\ Publication(InputResult(RegionMismatchInput), RegionMismatchInput.ev) = <<>>
+    /\ \A i \in AllInputs :
+         (Result(i.check, i.ev)).component = "priced" =>
+             i.ev.resourceRegion = i.ev.rateRegion
 UnsupportedCurrencyNeverPriced ==
     /\ (InputResult(NonUsdInput)).classification = "match"
     /\ (InputResult(NonUsdInput)).component = "unpriced"
@@ -554,6 +586,28 @@ UnclaimedRecoveryWitness ==
     /\ public_result = history[3]
     /\ consumer_result = history[3]
     /\ publication = <<500000>>
+RegionRecoveryWitness ==
+    /\ Scenario = "region-recovery"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ history[1] = InputResult(StoppedInput)
+    /\ history[1].classification = "match"
+    /\ history[1].component = "priced"
+    /\ history[1].savings = 500000
+    /\ history[2] = InputResult(RegionMismatchInput)
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].reason = "price-region-mismatch"
+    /\ history[2].savings = 0
+    /\ history[3] = InputResult(StoppedInput)
+    /\ history[3].classification = "match"
+    /\ history[3].component = "priced"
+    /\ history[3].savings = 500000
+    /\ publication_history = <<<<500000>>, <<>>, <<500000>>>>
+    /\ public_result = history[3]
+    /\ consumer_result = history[3]
+    /\ publication = <<500000>>
+
 ActiveRecoveryWitness ==
     /\ Scenario = "active-recovery"
     /\ phase = "done"
@@ -613,4 +667,5 @@ NotReachedRecovery == ~RecoveryWitness
 NotReachedUnclaimedRecovery == ~UnclaimedRecoveryWitness
 NotReachedActiveRecovery == ~ActiveRecoveryWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedRegionRecovery == ~RegionRecoveryWitness
 ====
