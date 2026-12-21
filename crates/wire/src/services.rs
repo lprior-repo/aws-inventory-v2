@@ -330,6 +330,14 @@ mod tests {
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+    fn same<T: PartialEq + std::fmt::Debug + ?Sized>(left: &T, right: &T) -> TestResult {
+        if left == right {
+            Ok(())
+        } else {
+            Err(format!("{left:?} != {right:?}").into())
+        }
+    }
+
     fn member(name: &str, json_name: Option<&str>, xml_name: Option<&str>) -> TestResult<MemberIr> {
         Ok(MemberIr {
             field: FieldId::new(1)?,
@@ -419,14 +427,13 @@ mod tests {
     fn aws_json_presence_ignores_json_name() -> TestResult {
         for protocol in [RuntimeProtocol::AwsJson10, RuntimeProtocol::AwsJson11] {
             let service = service(protocol, member("Tags", Some("tags"), None)?);
-            assert_eq!(&*presence(&service)?.names, ["Tags".to_owned()]);
+            same(&*presence(&service)?.names, &["Tags".to_owned()])?;
         }
         let rest = service(
             RuntimeProtocol::RestJson1,
             member("Tags", Some("tags"), None)?,
         );
-        assert_eq!(&*presence(&rest)?.names, ["tags".to_owned()]);
-        Ok(())
+        same(&*presence(&rest)?.names, &["tags".to_owned()])
     }
 
     #[test]
@@ -437,10 +444,9 @@ mod tests {
             member("Tags", None, Some("tagSet"))?,
         );
         let found = presence(&ec2)?;
-        assert_eq!(found.protocol, WireProtocol::Xml);
-        assert_eq!(&*found.names, ["tagSet".to_owned()]);
+        same(&found.protocol, &WireProtocol::Xml)?;
+        same(&*found.names, &["tagSet".to_owned()])?;
         let query = service(RuntimeProtocol::AwsQuery, member("Tags", None, None)?);
-        assert_eq!(presence(&query)?.protocol, WireProtocol::QueryXml);
-        Ok(())
+        same(&presence(&query)?.protocol, &WireProtocol::QueryXml)
     }
 }

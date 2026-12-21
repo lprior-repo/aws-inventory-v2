@@ -605,15 +605,18 @@ fn given_throttled_provider_failure_when_replayed_from_cache_then_throttle_signa
     let store = cache::Cache::default();
     let throttled =
         CredentialError::Provider(CredentialsError::provider_error(UnhandledSts("Throttling")));
-    assert!(
-        store
-            .publish(Err(throttled), now, Duration::from_secs(1))
-            .is_err()
-    );
+    if store
+        .publish(Err(throttled), now, Duration::from_secs(1))
+        .is_ok()
+    {
+        return Err("publishing a failure should return it".into());
+    }
     let Err(replayed) = store.read(now, |_| ()) else {
         return Err("a cached failure should be replayed".into());
     };
-    assert!(replayed.is_retryable());
+    if !replayed.is_retryable() {
+        return Err("a throttled failure should stay retryable".into());
+    }
     let provider = replayed.into_provider();
     let mut current: Option<&(dyn Error + 'static)> = Some(&provider);
     let mut throttle = false;
@@ -621,6 +624,9 @@ fn given_throttled_provider_failure_when_replayed_from_cache_then_throttle_signa
         throttle |= cause.to_string() == "AWS credential provider was throttled";
         current = cause.source();
     }
-    assert!(throttle, "replayed failure lost the throttle signal");
-    Ok(())
+    if throttle {
+        Ok(())
+    } else {
+        Err("replayed failure lost the throttle signal".into())
+    }
 }
