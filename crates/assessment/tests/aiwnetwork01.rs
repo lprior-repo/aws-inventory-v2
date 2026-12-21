@@ -12,7 +12,8 @@ use inventory_assessment::evidence::view::{
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wnetwork01::{
     Association, CheckId, CurrencyCode, Decision, DependencyScope, DeployedNetwork, Evidence,
-    Interval, NetworkConsumerError, NetworkKind, PriceEvidence, PriceObservation, Protection,
+    Interval, NetworkConsumerError, NetworkKind, NetworkReportError, PriceEvidence,
+    PriceObservation, Protection,
     Provenance, Source, Unit, UnknownReason, UnpricedReason, assess_batch, assess_deployed,
     assess_report_batch, classify, interval_within_lookback, policy_for, stable_id,
 };
@@ -330,6 +331,13 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
     let active_nat_decision = assess_deployed(&index, active_nat)?;
     ensure_eq(active_nat_decision, Decision::NoMatch, "active NAT counterexample")?;
     ensure_eq(active_nat_decision.savings(), None, "active NAT has no savings")?;
+    ensure(
+        matches!(
+            assess_batch(&index, &[nat_input, active_nat]),
+            Err(NetworkConsumerError::ConflictingEvidence { .. })
+        ),
+        "active NAT conflicting with the valid row rejects the whole batch",
+    )?;
 
     ensure_eq(
         classify(
@@ -702,6 +710,198 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
         subject_of(&forward[1]),
         Some(later_subject),
         "sorted second subject",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> FixtureResult<()> {
+    let fixtures = Fixtures::new()?;
+    let index = fixtures.index()?;
+    let specs = all_specs();
+    let resource = fixtures.resource("AWS::EC2::EIP")?;
+    let resources = [NetworkingResource {
+        component: NetworkingComponent::PublicIpv4,
+        hours: hours("1")?,
+        shared_address: None,
+    }];
+    let input = deployed(
+        CheckId::UnassociatedElasticIp,
+        stable_resource_subject_id(&resource),
+        hygiene(CheckId::UnassociatedElasticIp),
+        &resource,
+        &resources,
+        &specs,
+        fixtures.instant(),
+    );
+    let observed_at = u64::try_from(INTERVAL.end_ms)?;
+    let finding = network_finding(
+        &resource,
+        CheckId::UnassociatedElasticIp,
+        observed_at,
+        50_000_000,
+    )?;
+    let findings = [&finding];
+    let keys = [&resource];
+    let view = report_view(&findings, &keys, b"eip-protection-fixture", observed_at)?;
+    let safe = share_view(&view, &RedactionPolicy::new(&[], &[], &[]).with_cost_consent())?;
+    let valid_report = assess_report_batch(&index, &[input], &view, &safe)?;
+    ensure(
+        valid_report.savings_csv().contains(",0.005,USD,hourly,known\r\n"),
+        "valid EIP first publishes its priced result",
+    )?;
+    ensure(
+        valid_report.decisions()[0].cleanup_guidance_allowed(),
+        "valid EIP cleanup guidance is available for review",
+    )?;
+    let active = DeployedNetwork {
+        evidence: Evidence {
+            active_counterexample: Some(true),
+            ..input.evidence
+        },
+        ..input
+    };
+    let rejected = assess_report_batch(&index, &[active], &view, &safe)?;
+    ensure(
+        rejected.decisions().is_empty(),
+        "active EIP is omitted rather than retaining a stale decision",
+    )?;
+    ensure(rejected.savings_csv().is_empty(), "active EIP immediately clears savings")?;
+    for protection in [Protection::Protected, Protection::RetentionBlocked] {
+        let protected = DeployedNetwork {
+            evidence: Evidence {
+                protection: Some(protection),
+                ..input.evidence
+            },
+            ..input
+        };
+        let report = assess_report_batch(&index, &[protected], &view, &safe)?;
+        ensure_eq(report.decisions().len(), 1, "EIP protection remains the current result")?;
+        ensure(report.savings_csv().is_empty(), "protected EIP emits no cleanup savings")?;
+        ensure(
+            matches!(report.decisions()[0], Decision::Protected { evidence } if evidence.protection == protection),
+            "protection reason remains explicit",
+        )?;
+        ensure(
+            !report.decisions()[0].cleanup_guidance_allowed(),
+            "protected EIP blocks cleanup guidance",
+        )?;
+    }
+    let active = DeployedNetwork {
+        evidence: Evidence {
+            active_counterexample: Some(true),
+            ..input.evidence
+        },
+        ..input
+    };
+    let rejected = assess_report_batch(&index, &[active], &view, &safe)?;
+    ensure(rejected.decisions().is_empty(), "active EIP after success publishes no stale result")?;
+    ensure(rejected.savings_csv().is_empty(), "active EIP after success publishes no savings")?;
+    ensure(
+        matches!(
+            assess_report_batch(&index, &[input, active], &view, &safe),
+            Err(NetworkReportError::Assessment(
+                NetworkConsumerError::ConflictingEvidence { .. }
+            ))
+        ),
+        "active EIP conflicting with a valid report row blocks publication",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> FixtureResult<()> {
+    let fixtures = Fixtures::new()?;
+    let index = fixtures.index()?;
+    let specs = all_specs();
+    let resource = fixtures.resource("AWS::EC2::NatGateway")?;
+    let resources = [NetworkingResource {
+        component: NetworkingComponent::NatGateway,
+        hours: hours("1")?,
+        shared_address: None,
+    }];
+    let input = deployed(
+        CheckId::NatWithoutRouteReferences,
+        stable_resource_subject_id(&resource),
+        hygiene(CheckId::NatWithoutRouteReferences),
+        &resource,
+        &resources,
+        &specs,
+        fixtures.instant(),
+    );
+    let observed_at = u64::try_from(INTERVAL.end_ms)?;
+    let finding = network_finding(
+        &resource,
+        CheckId::NatWithoutRouteReferences,
+        observed_at,
+        450_000_000,
+    )?;
+    let findings = [&finding];
+    let keys = [&resource];
+    let view = report_view(&findings, &keys, b"nat-protection-fixture", observed_at)?;
+    let safe = share_view(&view, &RedactionPolicy::new(&[], &[], &[]).with_cost_consent())?;
+    let valid_report = assess_report_batch(&index, &[input], &view, &safe)?;
+    ensure(
+        valid_report.savings_csv().contains(",0.045,USD,hourly,known\r\n"),
+        "valid NAT first publishes its priced result",
+    )?;
+    ensure(
+        valid_report.decisions()[0].cleanup_guidance_allowed(),
+        "valid NAT cleanup guidance is available for review",
+    )?;
+    let active = DeployedNetwork {
+        evidence: Evidence {
+            active_counterexample: Some(true),
+            route_references: Some(0),
+            ..input.evidence
+        },
+        ..input
+    };
+    let rejected = assess_report_batch(&index, &[active], &view, &safe)?;
+    ensure(
+        rejected.decisions().is_empty(),
+        "active NAT is omitted rather than retaining a stale decision",
+    )?;
+    ensure(rejected.savings_csv().is_empty(), "active NAT immediately clears savings")?;
+    for protection in [Protection::Protected, Protection::RetentionBlocked] {
+        let protected = DeployedNetwork {
+            evidence: Evidence {
+                protection: Some(protection),
+                ..input.evidence
+            },
+            ..input
+        };
+        let report = assess_report_batch(&index, &[protected], &view, &safe)?;
+        ensure_eq(report.decisions().len(), 1, "NAT protection remains the current result")?;
+        ensure(report.savings_csv().is_empty(), "protected NAT emits no cleanup savings")?;
+        ensure(
+            matches!(report.decisions()[0], Decision::Protected { evidence } if evidence.protection == protection),
+            "protection reason remains explicit",
+        )?;
+        ensure(
+            !report.decisions()[0].cleanup_guidance_allowed(),
+            "protected NAT blocks cleanup guidance",
+        )?;
+    }
+    let active = DeployedNetwork {
+        evidence: Evidence {
+            active_counterexample: Some(true),
+            route_references: Some(0),
+            ..input.evidence
+        },
+        ..input
+    };
+    let rejected = assess_report_batch(&index, &[active], &view, &safe)?;
+    ensure(rejected.decisions().is_empty(), "active NAT after success publishes no stale result")?;
+    ensure(rejected.savings_csv().is_empty(), "active NAT after success publishes no savings")?;
+    ensure(
+        matches!(
+            assess_report_batch(&index, &[input, active], &view, &safe),
+            Err(NetworkReportError::Assessment(
+                NetworkConsumerError::ConflictingEvidence { .. }
+            ))
+        ),
+        "active NAT conflicting with a valid report row blocks publication",
     )?;
     Ok(())
 }

@@ -39,7 +39,7 @@ pub open spec fn eip_evidence_spec() -> Evidence {
 
 pub open spec fn nat_evidence_spec() -> Evidence {
     Evidence {
-        subject: Some(41),
+        subject: Some(42),
         resource_identity: None,
         kind: Some(NetworkKind::NatGateway),
         association: None,
@@ -60,7 +60,7 @@ pub open spec fn witness_price_spec(check: CheckId, amount: i128) -> PriceEviden
     PriceEvidence::Priced(
         PriceObservation {
             check,
-            subject: Some(41),
+            subject: Some(if check == CheckId::UnassociatedElasticIp { 41 } else { 42 }),
             interval: Some(witness_interval()),
             quantity: Some(10_000_000_000),
             unit: Some(Unit::Hours),
@@ -105,7 +105,7 @@ fn eip_evidence() -> Evidence {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == nat_evidence_spec()))]
 fn nat_evidence() -> Evidence {
     Evidence {
-        subject: Some(41),
+        subject: Some(42),
         resource_identity: None,
         kind: Some(NetworkKind::NatGateway),
         association: None,
@@ -127,7 +127,7 @@ fn nat_evidence() -> Evidence {
 fn witness_price(check: CheckId, amount: i128) -> PriceEvidence {
     PriceEvidence::Priced(PriceObservation {
         check,
-        subject: Some(41),
+        subject: Some(if check == CheckId::UnassociatedElasticIp { 41 } else { 42 }),
         interval: Some(witness_interval_exec()),
         quantity: Some(10_000_000_000),
         unit: Some(Unit::Hours),
@@ -158,6 +158,8 @@ fn HappyWitness() -> (Decision, Decision) {
         Decision::Priced { evidence, component } => {
             assert!(evidence.check == CheckId::UnassociatedElasticIp);
             assert!(evidence.subject == 41);
+            assert!(evidence.kind == NetworkKind::ElasticIp);
+            assert!(evidence.source == Source::Ec2Addresses);
             assert!(evidence.signal == Signal::UnassociatedElasticIp);
             assert!(component.amount == 50_000_000);
             assert!(component.quantity == 10_000_000_000);
@@ -183,6 +185,9 @@ fn HappyWitness() -> (Decision, Decision) {
     match nat_decision {
         Decision::Priced { evidence, component } => {
             assert!(evidence.check == CheckId::NatWithoutRouteReferences);
+            assert!(evidence.subject == 42);
+            assert!(evidence.kind == NetworkKind::NatGateway);
+            assert!(evidence.source == Source::Ec2NatGateways);
             assert!(evidence.signal == Signal::NatWithoutRouteReferences);
             assert!(component.amount == 450_000_000);
             assert!(component.quantity == 10_000_000_000);
