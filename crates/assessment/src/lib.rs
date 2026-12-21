@@ -52,10 +52,10 @@ pub mod finance {
 pub mod waste {
     pub mod wcontainers03;
     pub mod webs02;
-    pub mod wnetwork08;
     pub mod wec207;
     pub mod wml03;
     pub mod wml04;
+    pub mod wnetwork08;
     pub mod wrds07;
 }
 pub mod experience {

@@ -8,8 +8,8 @@ use proptest::test_runner::{Config as ProptestConfig, TestRunner};
 use std::collections::BTreeMap;
 
 use existing::{
-    FixtureResult, Fixtures, Kind, PriceIndex, PriceInstant, ResourceId, ResourceKey, ensure,
-    ensure_eq,
+    Currency, FixtureResult, Fixtures, Kind, Money, PriceIndex, PriceInstant, ResourceId,
+    ResourceKey, VariableTraffic, ensure, ensure_eq, resolve_networking_price,
 };
 use fixture::{ABOVE_THRESHOLD, NatInput};
 use inventory_assessment::ops::networking_cost::NetworkingEvidence;
@@ -164,6 +164,17 @@ fn deployed_example_isolates_id_evidence_and_unpriced_status() -> FixtureResult<
 fn real_p06_consumer_preserves_evidenced_unpriced_result() -> FixtureResult<()> {
     let fixture = RealFixture::new()?;
     let input = fixture.input(Some(ABOVE_THRESHOLD))?;
+    let resolved_price = resolve_networking_price(&fixture.index, input)?;
+    let fixed_total: Money = resolved_price.fixed_total();
+    ensure_eq(
+        fixed_total.currency(),
+        Currency::USD,
+        "fixed NAT quote is in the resolver currency",
+    )?;
+    ensure(
+        matches!(resolved_price.variable(), VariableTraffic::Unknown),
+        "fixture does not invent an unsupported NAT byte rate",
+    )?;
     let evidence = observation(11, Some(ABOVE_THRESHOLD));
     let result = assess_networking(fixture.bound(evidence), &fixture.index, Some(input));
     ensure(
@@ -228,7 +239,7 @@ fn resource_and_subject_kinds_must_match_before_pricing() -> FixtureResult<()> {
         ..fixture.resource.clone()
     };
     let non_nat_input = fixture.input_for(&non_nat_resource, Some(ABOVE_THRESHOLD))?;
-    let observation = NetworkingObservation {
+    let non_nat_observation = NetworkingObservation {
         evidence: observation(14, Some(ABOVE_THRESHOLD)),
         resource: &non_nat_resource,
         at: fixture.fixtures.instant(),
@@ -247,7 +258,7 @@ fn resource_and_subject_kinds_must_match_before_pricing() -> FixtureResult<()> {
         Assessment::NoMatch,
         "missing policy kind cannot produce a NAT finding for non-NAT inventory",
     )?;
-    let result = assess_networking(observation, &fixture.index, Some(non_nat_input));
+    let result = assess_networking(non_nat_observation, &fixture.index, Some(non_nat_input));
     ensure_eq(
         result,
         Assessment::NoMatch,
@@ -911,7 +922,7 @@ fn batch_duplicate_and_conflict_order_property() -> FixtureResult<()> {
         ..ProptestConfig::default()
     });
     let strategy = (0_i128..=3_000_000, 0_u8..=1);
-    let mut check_case = |(bytes, differs)| {
+    let check_case = |(bytes, differs)| {
         let first = fixture.bound(observation(88, Some(bytes)));
         let second_bytes = bytes
             .checked_add(i128::from(differs))

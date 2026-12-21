@@ -1,6 +1,7 @@
 use super::existing::*;
 
 pub const ABOVE_THRESHOLD: i128 = 2_000_000_000;
+const DECIMAL_SCALE: i128 = 10_000_000_000;
 
 pub struct NatInput {
     resources: [NetworkingResource<'static>; 1],

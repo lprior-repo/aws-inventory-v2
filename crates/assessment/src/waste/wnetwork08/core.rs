@@ -671,7 +671,7 @@ pub fn assess(
                                                 {
                                                     Assessment::Priced { finding, price }
                                                 }
-                                                Some(price) => Assessment::Unpriced {
+                                                Some(_) => Assessment::Unpriced {
                                                     finding,
                                                     reason: UnpricedReason::InvalidPrice,
                                                 },
