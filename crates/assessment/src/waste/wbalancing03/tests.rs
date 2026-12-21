@@ -634,11 +634,27 @@ fn production_consumer_publishes_exact_scaled_usd_and_rejects_mismatches() {
 fn batch_public_boundary_publishes_each_priced_id_and_preserves_unassessed_rows() {
     let target_request = target(24 * SCALE);
     let capacity_request = capacity(24 * SCALE);
-    let requests = [target_request, capacity_request, target_request];
+    let requests = [
+        target_request,
+        capacity_request,
+        target_request,
+        capacity_request,
+    ];
     let target_price = parsed_price(target_request, "3");
     let capacity_price = parsed_price(capacity_request, "0.5");
-    let prices = [Some(target_price), Some(capacity_price), Some(target_price)];
+    let prices = [
+        Some(target_price),
+        Some(capacity_price),
+        Some(target_price),
+        Some(capacity_price),
+    ];
     let contexts = [
+        PublicationContext {
+            account: ACCOUNT,
+            region: REGION,
+            resource_id: RESOURCE,
+            evidence_reference: evidence_reference(),
+        },
         PublicationContext {
             account: ACCOUNT,
             region: REGION,
