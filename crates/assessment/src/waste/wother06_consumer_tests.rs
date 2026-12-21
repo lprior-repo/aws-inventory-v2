@@ -708,10 +708,29 @@ fn docdb_missing_interval_after_success_rejects_then_recovers() -> Result<(), Bo
     );
     let (recovered_provenance, recovered_observations, recovered_start) =
         proven_daily_series(DOCDB, &key, 1)?;
+    let recovered_period = PERIOD.checked_add(1).ok_or("period overflow")?;
+    let (recovered_evidence, recovered_source) = observation::evidence_from_daily_series(
+        DOCDB,
+        &recovered_provenance,
+        key.clone(),
+        recovered_period,
+        recovered_start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        &recovered_observations,
+    )?;
+    let recovered_finding =
+        finding_for(DOCDB, SUBJECT_DOCDB, &recovered_evidence, recovered_source)?
+            .ok_or("recovered DocDB finding absent")?;
+    let recovered_findings = [&recovered_finding];
+    let recovered_bindings = [FindingResourceBinding::new(&recovered_finding, key_ref)];
+    let (recovered_view, recovered_safe_report) =
+        bound_report(&keys, &recovered_findings, &recovered_bindings)?;
     let recovered = projection::CurrentObservation {
         provenance: &recovered_provenance,
         observations: &recovered_observations,
-        period: PERIOD.checked_add(1).ok_or("period overflow")?,
+        period: recovered_period,
         window_start_ms: recovered_start,
         ..candidate
     };
@@ -732,7 +751,11 @@ fn docdb_missing_interval_after_success_rejects_then_recovers() -> Result<(), Bo
         expected_csv(1),
     );
     assert_eq!(
-        projection::encode_current_savings_csv(&view, &safe_report, &[recovered])?,
+        projection::encode_current_savings_csv(
+            &recovered_view,
+            &recovered_safe_report,
+            &[recovered],
+        )?,
         expected_csv(1),
     );
     Ok(())
