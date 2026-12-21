@@ -598,7 +598,7 @@ verus! {
                             Err(unknown_spec(request, UnknownReason::MissingSignal))
                         }
                         (Some(total), Some(available), Some(hours), Some(_), Some(_), Some(_)) => {
-                            let maximum = i128::from(available) * LOOKBACK_SCALED_HOURS;
+                            let maximum = (available as i128) * LOOKBACK_SCALED_HOURS;
                             if total == 0 || available > total || hours < 0 || hours > maximum {
                                 Err(unknown_spec(request, UnknownReason::InvalidQuantity))
                             } else if (available == 0) != (hours == 0) {
