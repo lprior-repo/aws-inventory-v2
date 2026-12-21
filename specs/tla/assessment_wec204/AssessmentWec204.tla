@@ -5,9 +5,8 @@ EXTENDS Integers, Sequences, FiniteSets
 \* Consume abstracts `intake_publications` and `consume_publications` in
 \* waste/wec204/savings.rs. Scenario inputs assume an observation/evidence binding;
 \* this model does not establish the external producer's metric provenance.
-\* An unbound priced row is rejected with MissingPriceAuthority. The happy case
-\* batches two identical publications into one intake call; the intake transition
-\* appends one outcome after exact-retry deduplication.
+\* No authoritative quote is available in these scenarios; observations remain
+\* unpriced. The happy case batches exact duplicate observations for one outcome.
 
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge"}
@@ -22,6 +21,7 @@ ResourceKinds == {"reserved-capacity", "dedicated-host", "instance"}
 Exclusions == {"none", "protection", "retention"}
 Missing == -1
 NoSavings == "no-savings"
+\* Price inputs are absent: policy matches stay unpriced without authoritative quotes.
 NoResult == [classification |-> "empty", savings |-> NoSavings,
              subject |-> "", period |-> 0, check |-> ""]
 Horizon == 30
@@ -30,16 +30,24 @@ RequiredMinDays == 14
 RiInput ==
     [subject |-> "ri-1", period |-> 70, check |-> ReservedID, reference |-> 70,
      kind |-> "reserved-capacity", end_days |-> 10, count |-> 2,
-     reserved |-> 50000, on_demand |-> 60000, hours |-> Missing,
-     utilization |-> Missing, utilization_lookback |-> Missing,
-     host_cost |-> Missing, lookback |-> 30, scope |-> 1, exclusion |-> "none"]
+     reserved |-> 50000, on_demand |-> 60000, host_cost |-> Missing,
+     price_source |-> Missing, currency |-> Missing, price_unit |-> Missing,
+     effective_date |-> Missing,
+     hours |-> Missing, utilization |-> Missing, utilization_lookback |-> Missing,
+     lookback |-> 30, scope |-> 1, exclusion |-> "none"]
 
 BoundaryInput ==
     [subject |-> "edge-at", period |-> 72, check |-> ReservedID, reference |-> 72,
-     kind |-> "reserved-capacity", end_days |-> 10, count |-> 1,
+     kind |-> "reserved-capacity", end_days |-> 30, count |-> 1,
      reserved |-> 11000, on_demand |-> 12000, hours |-> Missing,
      utilization |-> Missing, utilization_lookback |-> Missing,
-     host_cost |-> Missing, lookback |-> 30, scope |-> 1, exclusion |-> "none"]
+     host_cost |-> Missing, price_source |-> Missing, currency |-> Missing,
+     price_unit |-> Missing, effective_date |-> Missing,
+     lookback |-> 30, scope |-> 1, exclusion |-> "none"]
+
+ActiveReservationInput ==
+    [BoundaryInput EXCEPT !.subject = "edge-above-horizon", !.period = 73,
+     !.reference = 73, !.end_days = 31]
 
 BoundaryBelowInput ==
     [BoundaryInput EXCEPT !.subject = "edge-below", !.period = 71, !.reference = 71,
@@ -57,6 +65,12 @@ MissingEndInput ==
 MissingScopeInput ==
     [RiInput EXCEPT !.scope = Missing]
 
+MissingHostScopeInput ==
+    [HostInput EXCEPT !.scope = Missing]
+
+MissingHostWindowInput ==
+    [HostInput EXCEPT !.utilization_lookback = 13]
+
 MissingSubjectInput ==
     [RiInput EXCEPT !.subject = ""]
 
@@ -68,7 +82,10 @@ HostInput ==
      kind |-> "dedicated-host", end_days |-> Missing, count |-> 1,
      reserved |-> Missing, on_demand |-> Missing, hours |-> 0,
      utilization |-> 0, utilization_lookback |-> 30,
-     host_cost |-> 30000, lookback |-> 30, scope |-> 1, exclusion |-> "none"]
+     host_cost |-> 30000,
+     price_source |-> Missing, currency |-> Missing, price_unit |-> Missing,
+     effective_date |-> Missing,
+     lookback |-> 30, scope |-> 1, exclusion |-> "none"]
 
 ExcludedInput ==
     [RiInput EXCEPT !.subject = "excluded-1", !.exclusion = "protection"]
@@ -85,10 +102,11 @@ MismatchedHostWindowInput ==
 RiAsHost == [RiInput EXCEPT !.check = HostID]
 HostAsRi == [HostInput EXCEPT !.check = ReservedID]
 
-AllInputs == {RiInput, BoundaryInput, BoundaryBelowInput, BoundaryAboveInput, OtherPeriodInput,
-              MissingEndInput, MissingScopeInput, MissingSubjectInput, InvalidCountInput,
-              HostInput, ExcludedInput, ShortLookbackInput, ActiveSameHostInput,
-              MismatchedHostWindowInput, RiAsHost, HostAsRi}
+AllInputs == {RiInput, BoundaryInput, ActiveReservationInput, BoundaryBelowInput, BoundaryAboveInput,
+              OtherPeriodInput, MissingEndInput, MissingScopeInput, MissingHostScopeInput,
+              MissingHostWindowInput, MissingSubjectInput, InvalidCountInput, HostInput,
+              ExcludedInput, ShortLookbackInput, ActiveSameHostInput, MismatchedHostWindowInput,
+              RiAsHost, HostAsRi}
 
 Eligible(input) ==
     CASE input.check = ReservedID ->
@@ -128,18 +146,23 @@ Classify(input) ==
     ELSE IF ~SignalGate(input) THEN "not-eligible"
     ELSE "not-assessed"
 
+\* Scalar price amounts lack source, currency, unit, and effective-date authority.
 PricedSavings(input) == NoSavings
 
 ConsumerReason(input) ==
-    IF Classify(input) = "not-assessed"
-       /\ input.subject # ""
-       /\ input.lookback # Missing /\ input.lookback >= RequiredMinDays
-       /\ input.scope # Missing /\ input.exclusion = "none"
-       /\ input.count >= 0 /\ Eligible(input)
-       /\ SignalPresent(input) /\ SignalValid(input)
-       /\ SignalWindowMatches(input) /\ SignalGate(input)
-    THEN "unpriced-cost"
-    ELSE Classify(input)
+    IF input.subject = "" THEN "missing-resource-identity"
+    ELSE IF input.lookback = Missing THEN "missing-observation"
+    ELSE IF input.lookback < 0 THEN "invalid-quantity"
+    ELSE IF input.lookback < RequiredMinDays THEN "short-observation-window"
+    ELSE IF input.scope = Missing THEN "missing-dependency-scope"
+    ELSE IF input.exclusion # "none" THEN "excluded"
+    ELSE IF input.count < 0 THEN "invalid-quantity"
+    ELSE IF ~Eligible(input) THEN "not-eligible"
+    ELSE IF ~SignalPresent(input) THEN "missing-signal"
+    ELSE IF ~SignalValid(input) THEN "invalid-quantity"
+    ELSE IF ~SignalWindowMatches(input) THEN "mismatched-observation-window"
+    ELSE IF ~SignalGate(input) THEN "not-eligible"
+    ELSE "unpriced-cost"
 
 Result(input) ==
     [classification |-> Classify(input), savings |-> PricedSavings(input),
@@ -164,9 +187,12 @@ UnboundPriceAttempt(input) ==
 
 Calls ==
     CASE Scenario = "happy" -> <<DuplicateObservationBatch(RiInput), Observe(HostInput)>>
-      [] Scenario = "failure" -> <<Observe(HostInput), Observe(ActiveSameHostInput),
+      [] Scenario = "failure" -> <<Observe(HostInput), Observe(MissingHostScopeInput),
+                                    Observe(MissingHostWindowInput), Observe(ActiveSameHostInput),
                                     UnboundPriceAttempt(HostInput), Observe(HostInput)>>
-      [] Scenario = "edge" -> <<Observe(BoundaryBelowInput), Observe(BoundaryInput), Observe(OtherPeriodInput)>>
+      [] Scenario = "edge" -> <<Observe(BoundaryInput), Observe(ActiveReservationInput),
+                                   Observe(BoundaryBelowInput), Observe(BoundaryAboveInput),
+                                   Observe(OtherPeriodInput)>>
 CallLimit == Len(Calls)
 CallDomain == {Observe(input) : input \in AllInputs} \cup
               {DuplicateObservationBatch(input) : input \in AllInputs} \cup
@@ -287,19 +313,23 @@ EvidenceTypes ==
          /\ input.check \in Checks
          /\ input.kind \in ResourceKinds
          /\ input.exclusion \in Exclusions
-         /\ input.reference \in 70..75
-         /\ input.subject \in {"", "ri-1", "edge-at", "edge-below", "edge-above",
+         /\ input.reference \in 70..76
+         /\ input.subject \in {"", "ri-1", "edge-at", "edge-above-horizon", "edge-below", "edge-above",
                               "host-1", "excluded-1", "short-1", "active-host", "invalid-count",
                               "mismatched-host"}
-         /\ input.period \in 70..75
-         /\ input.end_days \in {Missing, -2, 10, 31}
-         /\ input.count \in -1..10
+         /\ input.period \in 70..76
+         /\ input.price_source = Missing
+         /\ input.currency = Missing
+         /\ input.price_unit = Missing
+         /\ input.effective_date = Missing
          /\ input.reserved \in {Missing, -2, 11000, 50000}
          /\ input.on_demand \in {Missing, -2, 11999, 12000, 12001, 60000}
+         /\ input.host_cost \in {Missing, -2, 30000}
+         /\ input.end_days \in {Missing, -2, 10, 30, 31}
+         /\ input.count \in -1..10
          /\ input.hours \in {Missing, -2, 0, 1}
          /\ input.utilization \in {Missing, -2, 0, 5, 6, 100}
          /\ input.utilization_lookback \in {Missing, -2, 13, 30}
-         /\ input.host_cost \in {Missing, -2, 30000}
          /\ input.lookback \in {Missing, -2, 7, 30}
          /\ input.scope \in {Missing, 1}
 
@@ -327,18 +357,19 @@ EligibilityIsolatesCheck ==
     /\ \A input \in AllInputs : Classify(input) = "not-assessed" => PricedSavings(input) = NoSavings
 
 MatchingSignalsRemainUnpriced ==
+    /\ Classify(BoundaryInput) = "not-assessed"
+    /\ ConsumerReason(BoundaryInput) = "unpriced-cost"
+    /\ PricedSavings(BoundaryInput) = NoSavings
+    /\ Classify(ActiveReservationInput) = "not-eligible"
+    /\ PricedSavings(ActiveReservationInput) = NoSavings
     /\ Classify(BoundaryBelowInput) = "not-assessed"
     /\ Classify(BoundaryInput) = "not-assessed"
     /\ Classify(BoundaryAboveInput) = "not-assessed"
     /\ PricedSavings(BoundaryBelowInput) = NoSavings
     /\ PricedSavings(BoundaryInput) = NoSavings
     /\ PricedSavings(BoundaryAboveInput) = NoSavings
-    /\ Classify(BoundaryInput) = Classify([BoundaryInput EXCEPT !.reserved = Missing, !.on_demand = Missing])
-    /\ Classify(BoundaryInput) = Classify([BoundaryInput EXCEPT !.reserved = -2, !.on_demand = 12001])
-    /\ Classify(RiInput) = Classify([RiInput EXCEPT !.reserved = Missing, !.on_demand = Missing])
-    /\ Classify(RiInput) = Classify([RiInput EXCEPT !.reserved = -2, !.on_demand = 60000])
-    /\ Classify(HostInput) = Classify([HostInput EXCEPT !.host_cost = Missing])
-    /\ Classify(HostInput) = Classify([HostInput EXCEPT !.host_cost = -2])
+    /\ PricedSavings(RiInput) = NoSavings
+    /\ PricedSavings(HostInput) = NoSavings
 
 NotAssessedHasNoSavings ==
     /\ NoSavings # 0
@@ -365,6 +396,28 @@ NoClassifiedInputCreatesSavings ==
     /\ \A input \in AllInputs : PricedSavings(input) = NoSavings
     /\ \A input \in AllInputs : Classify(input) = "not-assessed" => PricedSavings(input) = NoSavings
 
+NoLegacyScalarPriceAuthority ==
+    /\ RiInput.reserved > 0
+    /\ RiInput.on_demand > RiInput.reserved
+    /\ HostInput.host_cost > 0
+    /\ RiInput.price_source = Missing
+    /\ RiInput.currency = Missing
+    /\ RiInput.price_unit = Missing
+    /\ RiInput.effective_date = Missing
+    /\ HostInput.price_source = Missing
+    /\ HostInput.currency = Missing
+    /\ HostInput.price_unit = Missing
+    /\ HostInput.effective_date = Missing
+    /\ Classify(RiInput) = "not-assessed"
+    /\ Classify(HostInput) = "not-assessed"
+    /\ ConsumerReason(RiInput) = "unpriced-cost"
+    /\ ConsumerReason(HostInput) = "unpriced-cost"
+    /\ PricedSavings(RiInput) = NoSavings
+    /\ PricedSavings(HostInput) = NoSavings
+    /\ \A input \in AllInputs :
+         input.price_source = Missing /\ input.currency = Missing
+         /\ input.price_unit = Missing /\ input.effective_date = Missing
+
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "consuming" => Len(history) = call)
@@ -374,6 +427,10 @@ HistoryMatchesCalls ==
 
 ConsumerBoundaryMatchesPublic ==
     /\ (phase = "consuming" => consumer_result = NoResult)
+    /\ (phase = "consuming" /\ Calls[call].kind \in {"observation", "duplicate-observation-batch"} =>
+         public_result = Result(Calls[call].input))
+    /\ (phase = "consuming" /\ Calls[call].kind = "unbound-priced-publication" =>
+         public_result = NoResult)
     /\ (phase = "ready" /\ call = 1 => public_result = NoResult /\ consumer_result = NoResult)
     /\ (phase = "ready" /\ call > 1 /\ Calls[call - 1].kind \in {"observation", "duplicate-observation-batch"} =>
          /\ public_result = Result(Calls[call - 1].input)
@@ -437,6 +494,13 @@ NoUnverifiedPublication ==
     /\ publication = <<>>
     /\ (phase = "ready" /\ call = 1 => outcomes = <<>> /\ price_rejections = <<>> /\ publication = <<>>)
 
+ReservationHorizonWitness ==
+    /\ Classify(BoundaryInput) = "not-assessed"
+    /\ ConsumerReason(BoundaryInput) = "unpriced-cost"
+    /\ Classify(ActiveReservationInput) = "not-eligible"
+    /\ PricedSavings(BoundaryInput) = NoSavings
+    /\ PricedSavings(ActiveReservationInput) = NoSavings
+
 HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
@@ -463,23 +527,31 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 4
+    /\ Len(history) = 6
     /\ history[1] = Observe(HostInput)
-    /\ history[2] = Observe(ActiveSameHostInput)
-    /\ history[3] = UnboundPriceAttempt(HostInput)
-    /\ history[4] = Observe(HostInput)
-    /\ Len(outcomes) = 3
+    /\ history[2] = Observe(MissingHostScopeInput)
+    /\ history[3] = Observe(MissingHostWindowInput)
+    /\ history[4] = Observe(ActiveSameHostInput)
+    /\ history[5] = UnboundPriceAttempt(HostInput)
+    /\ history[6] = Observe(HostInput)
+    /\ Len(outcomes) = 5
     /\ outcomes[1] = ConsumerOutcome(HostInput)
     /\ outcomes[1].reason = "unpriced-cost"
-    /\ outcomes[2] = ConsumerOutcome(ActiveSameHostInput)
-    /\ outcomes[2].reason = "not-eligible"
+    /\ outcomes[2] = ConsumerOutcome(MissingHostScopeInput)
+    /\ outcomes[2].reason = "missing-dependency-scope"
     /\ outcomes[2].savings = NoSavings
-    /\ outcomes[1].subject = outcomes[2].subject
-    /\ outcomes[1].check = outcomes[2].check
-    /\ outcomes[1].period = outcomes[2].period
-    /\ outcomes[1].reference = outcomes[2].reference
-    /\ outcomes[3] = ConsumerOutcome(HostInput)
-    /\ outcomes[3].reason = "unpriced-cost"
+    /\ outcomes[3] = ConsumerOutcome(MissingHostWindowInput)
+    /\ outcomes[3].reason = "mismatched-observation-window"
+    /\ outcomes[3].savings = NoSavings
+    /\ outcomes[4] = ConsumerOutcome(ActiveSameHostInput)
+    /\ outcomes[4].reason = "not-eligible"
+    /\ outcomes[4].savings = NoSavings
+    /\ outcomes[1].subject = outcomes[4].subject
+    /\ outcomes[1].check = outcomes[4].check
+    /\ outcomes[1].period = outcomes[4].period
+    /\ outcomes[1].reference = outcomes[4].reference
+    /\ outcomes[5] = ConsumerOutcome(HostInput)
+    /\ outcomes[5].reason = "unpriced-cost"
     /\ price_rejections = <<PriceRejection(UnboundPriceAttempt(HostInput))>>
     /\ price_rejections[1].reason = "missing-price-authority"
     /\ price_rejections[1].attempted_amount = "positive-scalar-without-authority"
@@ -488,17 +560,29 @@ FailureWitness ==
     /\ consumer_result = ConsumerOutcome(HostInput)
 
 EdgeWitness ==
-    /\ outcomes = <<ConsumerOutcome(BoundaryBelowInput),
-                     ConsumerOutcome(BoundaryInput),
+    /\ outcomes = <<ConsumerOutcome(BoundaryInput),
+                     ConsumerOutcome(ActiveReservationInput),
+                     ConsumerOutcome(BoundaryBelowInput),
+                     ConsumerOutcome(BoundaryAboveInput),
                      ConsumerOutcome(OtherPeriodInput)>>
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 3
-    /\ history[1] = Observe(BoundaryBelowInput)
-    /\ history[2] = Observe(BoundaryInput)
-    /\ history[3] = Observe(OtherPeriodInput)
-    /\ Len(outcomes) = 3
+    /\ Len(history) = 5
+    /\ history[1] = Observe(BoundaryInput)
+    /\ history[2] = Observe(ActiveReservationInput)
+    /\ history[3] = Observe(BoundaryBelowInput)
+    /\ history[4] = Observe(BoundaryAboveInput)
+    /\ history[5] = Observe(OtherPeriodInput)
+    /\ outcomes[1] = ConsumerOutcome(BoundaryInput)
+    /\ outcomes[1].reason = "unpriced-cost"
+    /\ outcomes[2] = ConsumerOutcome(ActiveReservationInput)
+    /\ outcomes[2].reason = "not-eligible"
+    /\ outcomes[2].savings = NoSavings
+    /\ outcomes[3] = ConsumerOutcome(BoundaryBelowInput)
+    /\ outcomes[4] = ConsumerOutcome(BoundaryAboveInput)
+    /\ outcomes[5] = ConsumerOutcome(OtherPeriodInput)
+    /\ Len(outcomes) = 5
     /\ price_rejections = <<>>
     /\ publication = <<>>
     /\ public_result = Result(OtherPeriodInput)

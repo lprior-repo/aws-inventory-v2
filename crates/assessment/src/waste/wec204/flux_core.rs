@@ -15,6 +15,7 @@ pub const SIGNAL_UNPRICED_COST: u8 = 4;
 /// Reserve-capacity signal decisions, including missing and invalid evidence.
 #[cfg_attr(flux, flux::sig(fn(end_days_away_present: bool, end_days_away: i128, expiry_horizon_days: i128) -> u8[v == if !end_days_away_present { 0 } else if end_days_away < 0 { 1 } else if end_days_away > expiry_horizon_days { 3 } else { 4 }]))]
 #[cfg_attr(inventory_verus, verus_verify)]
+// Each total gate returns the exact reason code for every presence/value combination.
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == if !end_days_away_present {
         0

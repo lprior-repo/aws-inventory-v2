@@ -193,6 +193,48 @@ fn assert_unpriced_projection(
 #[test]
 fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Result<(), Box<dyn Error>>
 {
+    let horizon = reserved_at(30);
+    let horizon_classified = ClassifiedResource::new(
+        b"ri-at-horizon",
+        103,
+        CheckId::ExpiringReservedCapacity,
+        horizon,
+        EvidenceReference::from_bytes([103; 32]),
+        config(),
+    );
+    assert_eq!(
+        horizon_classified.classification(),
+        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+    );
+    let (horizon_finding, horizon_resource) = deployed_finding(
+        CheckId::ExpiringReservedCapacity,
+        b"ri-at-horizon",
+        103,
+        EvidenceReference::from_bytes([103; 32]),
+    )?;
+    let horizon_report = assessment_view(&horizon_finding, &horizon_resource)?;
+    let horizon_safe_report = share_report(&horizon_report)?;
+    let horizon_batch =
+        consume_batch(&horizon_report, &horizon_safe_report, &[horizon_classified])?;
+    assert_unpriced_projection(
+        &horizon_batch,
+        CheckId::ExpiringReservedCapacity,
+        b"ri-at-horizon",
+        103,
+        EvidenceReference::from_bytes([103; 32]),
+        horizon,
+        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+    );
+    assert_eq!(
+        consume_batch(
+            &horizon_report,
+            &horizon_safe_report,
+            &[horizon_classified, horizon_classified]
+        )?
+        .publications()
+        .len(),
+        1,
+    );
     let cases = [
         (
             CheckId::ExpiringReservedCapacity,
@@ -274,6 +316,121 @@ fn deployed_boundaries_and_neighbors_survive_the_public_consumer_flow() -> Resul
         );
 
         // A later valid observation recovers without reusing the adverse row.
+        let recovered = consume_batch(&report, &safe_report, &[valid])?;
+        assert_unpriced_projection(
+            &recovered,
+            check,
+            subject,
+            period,
+            reference,
+            valid_evidence,
+            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn rejected_deployed_observations_do_not_reuse_prior_publication() -> Result<(), Box<dyn Error>> {
+    let cases = [
+        (
+            CheckId::ExpiringReservedCapacity,
+            b"ri-0a0b0c0d".as_slice(),
+            92u64,
+            reserved_at(30),
+            Wec204Evidence {
+                observation: ObservationEvidence {
+                    lookback_days: None,
+                    dependency_scope: Some(DependencyScope::AccountRegion),
+                },
+                ..reserved_at(30)
+            },
+            Wec204Evidence {
+                end_days_away: Some(31),
+                ..reserved_at(30)
+            },
+            NotAssessedReason::MissingObservation,
+        ),
+        (
+            CheckId::IdleDedicatedHost,
+            b"h-0123456789abcdef7".as_slice(),
+            93u64,
+            host_at(5),
+            Wec204Evidence {
+                observation: ObservationEvidence {
+                    lookback_days: Some(14),
+                    dependency_scope: None,
+                },
+                ..host_at(5)
+            },
+            Wec204Evidence {
+                hours_used_over_lookback: Some(1),
+                ..host_at(5)
+            },
+            NotAssessedReason::MissingDependencyScope,
+        ),
+    ];
+
+    for (
+        check,
+        subject,
+        period,
+        valid_evidence,
+        missing_evidence,
+        active_evidence,
+        missing_reason,
+    ) in cases
+    {
+        let reference = EvidenceReference::from_bytes([period as u8; 32]);
+        let (fact, resource) = deployed_finding(check, subject, period, reference)?;
+        let report = assessment_view(&fact, &resource)?;
+        let safe_report = share_report(&report)?;
+
+        let valid =
+            ClassifiedResource::new(subject, period, check, valid_evidence, reference, config());
+        let valid_batch = consume_batch(&report, &safe_report, &[valid])?;
+        assert_unpriced_projection(
+            &valid_batch,
+            check,
+            subject,
+            period,
+            reference,
+            valid_evidence,
+            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+        );
+
+        let missing = ClassifiedResource::new(
+            subject,
+            period,
+            check,
+            missing_evidence,
+            reference,
+            config(),
+        );
+        let missing_batch = consume_batch(&report, &safe_report, &[missing])?;
+        assert_unpriced_projection(
+            &missing_batch,
+            check,
+            subject,
+            period,
+            reference,
+            missing_evidence,
+            UnpricedReason::NotAssessed(missing_reason),
+        );
+
+        let active =
+            ClassifiedResource::new(subject, period, check, active_evidence, reference, config());
+        let active_batch = consume_batch(&report, &safe_report, &[active])?;
+        assert_unpriced_projection(
+            &active_batch,
+            check,
+            subject,
+            period,
+            reference,
+            active_evidence,
+            UnpricedReason::NotEligible,
+        );
+
         let recovered = consume_batch(&report, &safe_report, &[valid])?;
         assert_unpriced_projection(
             &recovered,

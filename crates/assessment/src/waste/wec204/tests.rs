@@ -375,6 +375,22 @@ fn active_counterexamples_and_adjacent_invalid_values_do_not_match() {
         end_days_away: Some(30),
         ..reserved()
     };
+    let horizon_classified = ClassifiedResource::new(
+        b"reservation-at-horizon",
+        104,
+        CheckId::ExpiringReservedCapacity,
+        horizon,
+        EvidenceReference::from_bytes([104; 32]),
+        cfg(),
+    );
+    assert_eq!(
+        horizon_classified.classification(),
+        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+    );
+    assert_unpriced(
+        &horizon_classified,
+        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+    );
     assert_eq!(
         classify(CheckId::ExpiringReservedCapacity, horizon, cfg()),
         Classification::NotAssessed(NotAssessedReason::UnpricedCost),

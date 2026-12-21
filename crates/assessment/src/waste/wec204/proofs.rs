@@ -69,6 +69,26 @@ fn reserved_capacity_signal_isolated_but_unpriced() {
     assert(classification_view(wrong_id) == ClassificationView::NotEligible);
 }
 
+/// The inclusive reservation horizon accepts day 30 as an explicitly
+/// unpriced match and rejects day 31 as an active reservation.
+fn reservation_horizon_is_inclusive_but_never_prices() {
+    let cfg = proof_cfg();
+    let exact = Wec204Evidence {
+        end_days_away: Some(30),
+        ..reserved_witness_evidence()
+    };
+    let active = Wec204Evidence {
+        end_days_away: Some(31),
+        ..reserved_witness_evidence()
+    };
+    let exact_result = classify(CheckId::ExpiringReservedCapacity, exact, cfg);
+    let active_result = classify(CheckId::ExpiringReservedCapacity, active, cfg);
+    assert(classification_view(exact_result) == ClassificationView::NotAssessed(
+        NotAssessedReason::UnpricedCost,
+    ));
+    assert(classification_view(active_result) == ClassificationView::NotEligible);
+}
+
 /// Calls the production executable, not a test-only classifier.
 fn idle_host_signal_isolated_but_unpriced() {
     let ev = host_witness_evidence();
