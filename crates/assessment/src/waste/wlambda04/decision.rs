@@ -362,6 +362,13 @@ pub open spec fn classify_retry_spec(
                 Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
             } else if !quantities_valid_spec(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else if e.lookback_days.is_none() {
+                Classification::NotAssessed(NotAssessedReason::MissingLookback)
+            } else if match e.lookback_days {
+                Some(days) => days < 0 || days < policy.min_lookback_days,
+                None => false,
+            } {
+                Classification::NotAssessed(NotAssessedReason::InvalidLookback)
             } else if !e.retries_observed {
                 Classification::NotEligible
             } else if e.retry_count <= 0 {
@@ -394,6 +401,13 @@ pub open spec fn classify_recursion_spec(
                 Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
             } else if !quantities_valid_spec(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else if e.lookback_days.is_none() {
+                Classification::NotAssessed(NotAssessedReason::MissingLookback)
+            } else if match e.lookback_days {
+                Some(days) => days < 0 || days < policy.min_lookback_days,
+                None => false,
+            } {
+                Classification::NotAssessed(NotAssessedReason::InvalidLookback)
             } else if !e.recursion_observed {
                 Classification::NotEligible
             } else if e.recursive_cycles <= 0 {
@@ -563,6 +577,13 @@ fn classify_retry(e: LambdaEvidence, policy: LambdaPolicy, rates: LambdaRates) -
                 Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
             } else if !quantities_are_valid(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else if e.lookback_days.is_none() {
+                Classification::NotAssessed(NotAssessedReason::MissingLookback)
+            } else if e
+                .lookback_days
+                .is_some_and(|days| days < 0 || days < policy.min_lookback_days)
+            {
+                Classification::NotAssessed(NotAssessedReason::InvalidLookback)
             } else if !e.retries_observed {
                 Classification::NotEligible
             } else if e.retry_count <= 0 {
@@ -609,6 +630,13 @@ fn classify_recursion(
                 Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
             } else if !quantities_are_valid(e) {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            } else if e.lookback_days.is_none() {
+                Classification::NotAssessed(NotAssessedReason::MissingLookback)
+            } else if e
+                .lookback_days
+                .is_some_and(|days| days < 0 || days < policy.min_lookback_days)
+            {
+                Classification::NotAssessed(NotAssessedReason::InvalidLookback)
             } else if !e.recursion_observed {
                 Classification::NotEligible
             } else if e.recursive_cycles <= 0 {

@@ -195,7 +195,7 @@ fn public_constructor_returns_only_unobserved_bound_evidence()
         assert_eq!(assessment.priced_total_monthly_savings(), 0);
         assert!(matches!(
             assessment.items()[0].classification,
-            super::Classification::NotEligible
+            super::Classification::NotAssessed(super::NotAssessedReason::MissingLookback)
         ));
     }
     Ok(())

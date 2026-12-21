@@ -563,6 +563,59 @@ fn recursion_not_observed_is_not_eligible_not_assessed() {
 }
 
 #[test]
+fn missing_lookback_is_unknown_even_without_a_signal() {
+    let retry = evidence(
+        FunctionClass::DeployedFunction,
+        false,
+        0,
+        false,
+        0,
+        None,
+        None,
+        None,
+    );
+    let recursion = evidence(
+        FunctionClass::DeployedFunction,
+        false,
+        0,
+        false,
+        0,
+        None,
+        None,
+        None,
+    );
+    for (check, e) in [
+        (CheckId::HighRetrySpend, retry),
+        (CheckId::RecursiveInvocationCost, recursion),
+    ] {
+        assert_eq!(
+            classify(check, e, policy(), resolved()),
+            na(NotAssessedReason::MissingLookback)
+        );
+    }
+}
+
+#[test]
+fn short_lookback_is_unknown_even_without_a_signal() {
+    let e = evidence(
+        FunctionClass::DeployedFunction,
+        false,
+        0,
+        false,
+        0,
+        None,
+        None,
+        Some(MIN_LOOKBACK_DAYS - 1),
+    );
+    for check in [CheckId::HighRetrySpend, CheckId::RecursiveInvocationCost] {
+        assert_eq!(
+            classify(check, e, policy(), resolved()),
+            na(NotAssessedReason::InvalidLookback)
+        );
+    }
+}
+
+#[test]
 fn non_deployed_kind_is_active_counterexample() {
     let e = evidence(
         FunctionClass::Other,

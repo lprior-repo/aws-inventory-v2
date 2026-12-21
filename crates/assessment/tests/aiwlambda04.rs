@@ -1,8 +1,8 @@
 //! External-consumer coverage for the public Lambda policy and report boundary.
 //!
 //! `LambdaEvidence::from_finding` is the only production external constructor;
-//! it deliberately records no telemetry observation. These tests therefore
-//! exercise its fail-closed result and binding/projection behavior without
+//! it deliberately records no telemetry observation. These tests exercise its
+//! fail-closed unknown result and binding/projection behavior without
 //! manufacturing a priced success. The pure public threshold decision is checked
 //! at and immediately below the boundary for both policy IDs.
 
@@ -174,7 +174,12 @@ fn exercise_public_sequence(check: CheckId, id: &str) -> Result<(), Box<dyn Erro
     let rates = LambdaRates::unresolved();
 
     let accepted = assess_lambda_bound(&current_view, &[valid.clone()], policy, rates);
-    assert_unpriced_result(&accepted, check, &key, Classification::NotEligible);
+    assert_unpriced_result(
+        &accepted,
+        check,
+        &key,
+        Classification::NotAssessed(NotAssessedReason::MissingLookback),
+    );
 
     let repeated = assess_lambda_bound(
         &current_view,
@@ -183,7 +188,12 @@ fn exercise_public_sequence(check: CheckId, id: &str) -> Result<(), Box<dyn Erro
         rates,
     );
     assert_eq!(repeated, accepted);
-    assert_unpriced_result(&repeated, check, &key, Classification::NotEligible);
+    assert_unpriced_result(
+        &repeated,
+        check,
+        &key,
+        Classification::NotAssessed(NotAssessedReason::MissingLookback),
+    );
     assert_eq!(
         public_csv(&current_view, &[valid.clone(), valid.clone()])?,
         SAVINGS_CSV_HEADER
@@ -200,7 +210,12 @@ fn exercise_public_sequence(check: CheckId, id: &str) -> Result<(), Box<dyn Erro
 
     let recovered = assess_lambda_bound(&current_view, &[valid.clone()], policy, rates);
     assert_eq!(recovered, accepted);
-    assert_unpriced_result(&recovered, check, &key, Classification::NotEligible);
+    assert_unpriced_result(
+        &recovered,
+        check,
+        &key,
+        Classification::NotAssessed(NotAssessedReason::MissingLookback),
+    );
     assert_eq!(public_csv(&current_view, &[valid])?, SAVINGS_CSV_HEADER);
     Ok(())
 }
