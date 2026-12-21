@@ -13,9 +13,9 @@ use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::wnetwork01::{
     Association, CheckId, CurrencyCode, Decision, DependencyScope, DeployedNetwork, Evidence,
     Interval, NetworkConsumerError, NetworkKind, NetworkReportError, PriceEvidence,
-    PriceObservation, Protection,
-    Provenance, Source, Unit, UnknownReason, UnpricedReason, assess_batch, assess_deployed,
-    assess_report_batch, classify, interval_within_lookback, policy_for, stable_id,
+    PriceObservation, Protection, Provenance, Source, Unit, UnknownReason, UnpricedReason,
+    assess_batch, assess_deployed, assess_report_batch, classify, interval_within_lookback,
+    policy_for, stable_id,
 };
 use inventory_core::inventory::{AccountId, ResourceId};
 use proptest::prelude::*;
@@ -52,8 +52,8 @@ fn report_view<'a>(
         status: SectionStatus::Complete,
         findings,
         eligible_resources: ResourceDenominator::Known {
-            eligible: keys.len() as u32,
-            observed: keys.len() as u32,
+            eligible: u32::try_from(keys.len())?,
+            observed: u32::try_from(keys.len())?,
         },
         default_resources: ResourceDenominator::Known {
             eligible: 0,
@@ -82,7 +82,9 @@ fn network_finding<'a>(
         ReasonCode::None,
         observed_at_ms,
         1000,
-        AmountBasis::Gross { usd_micros: u64::try_from(amount / 10_000)? },
+        AmountBasis::Gross {
+            usd_micros: u64::try_from(amount / 10_000)?,
+        },
     )?;
     let rule = stable_id(check);
     Ok(Finding::new(
@@ -295,7 +297,11 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         },
         "same-kind evidence cannot price a different resource key",
     )?;
-    ensure_eq(mismatch_decision.savings(), None, "resource mismatch has no savings")?;
+    ensure_eq(
+        mismatch_decision.savings(),
+        None,
+        "resource mismatch has no savings",
+    )?;
     let missing_nat_routes = DeployedNetwork {
         evidence: Evidence {
             route_references: None,
@@ -331,8 +337,16 @@ fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
         ..nat_input
     };
     let active_nat_decision = assess_deployed(&index, active_nat)?;
-    ensure_eq(active_nat_decision, Decision::NoMatch, "active NAT counterexample")?;
-    ensure_eq(active_nat_decision.savings(), None, "active NAT has no savings")?;
+    ensure_eq(
+        active_nat_decision,
+        Decision::NoMatch,
+        "active NAT counterexample",
+    )?;
+    ensure_eq(
+        active_nat_decision.savings(),
+        None,
+        "active NAT has no savings",
+    )?;
     ensure(
         matches!(
             assess_batch(&index, &[nat_input, active_nat]),
@@ -373,8 +387,9 @@ fn real_caller_preserves_an_explicit_unpriced_reason() -> FixtureResult<()> {
         shared_address: None,
     }];
     let mut specs = all_specs();
-    specs[0].sku = "MISSING-EIP-SKU";
-    specs[0].dimension_code = "MISSING-EIP-RATE";
+    let eip_spec = specs.first_mut().ok_or("EIP rate fixture is absent")?;
+    eip_spec.sku = "MISSING-EIP-SKU";
+    eip_spec.dimension_code = "MISSING-EIP-RATE";
     let decision = assess_deployed(
         &index,
         deployed(
@@ -520,8 +535,11 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
     ] {
         let threshold = policy_for(check).threshold;
         let evidence = hygiene(check);
+        let below_threshold = threshold
+            .checked_sub(1)
+            .ok_or("policy threshold cannot be decremented")?;
         ensure_eq(
-            classify(check, evidence, priced(check, threshold - 1)).savings(),
+            classify(check, evidence, priced(check, below_threshold)).savings(),
             Some(0),
             "below threshold is an evidenced zero",
         )?;
@@ -530,9 +548,12 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
             Some(threshold),
             "exact threshold matches",
         )?;
+        let above_threshold = threshold
+            .checked_add(1)
+            .ok_or("policy threshold cannot be incremented")?;
         ensure_eq(
-            classify(check, evidence, priced(check, threshold + 1)).savings(),
-            Some(threshold + 1),
+            classify(check, evidence, priced(check, above_threshold)).savings(),
+            Some(above_threshold),
             "above threshold matches",
         )?;
     }
@@ -578,12 +599,19 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
         },
         "same-kind evidence cannot price a different resource key",
     )?;
-    ensure_eq(mismatch_decision.savings(), None, "resource mismatch has no savings")?;
+    ensure_eq(
+        mismatch_decision.savings(),
+        None,
+        "resource mismatch has no savings",
+    )?;
     let duplicate = assess_batch(&index, &[input, input])?;
     ensure_eq(duplicate.len(), 1, "exact duplicate deduplication")?;
 
+    let conflicting_quantity = HOUR_SCALE
+        .checked_mul(2)
+        .ok_or("fixture quantity overflow")?;
     let conflicting_evidence = Evidence {
-        quantity: Some(2 * HOUR_SCALE),
+        quantity: Some(conflicting_quantity),
         ..hygiene(CheckId::UnassociatedElasticIp)
     };
     let conflicting = deployed(
@@ -689,7 +717,11 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
         },
         "caller subject cannot price a different resource",
     )?;
-    ensure_eq(subject_mismatch.savings(), None, "subject mismatch has no savings")?;
+    ensure_eq(
+        subject_mismatch.savings(),
+        None,
+        "subject mismatch has no savings",
+    )?;
     let later = deployed(
         CheckId::UnassociatedElasticIp,
         later_subject,
@@ -702,14 +734,18 @@ fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureR
     let forward = assess_batch(&index, &[input, later])?;
     let reverse = assess_batch(&index, &[later, input])?;
     ensure_eq(&forward, &reverse, "batch reordering")?;
-    ensure_eq(forward.len(), 2, "distinct subjects remain distinct")?;
+    let (first, second) = forward
+        .as_slice()
+        .split_first()
+        .ok_or("two batch results were expected")?;
+    let second = second.first().ok_or("two batch results were expected")?;
     ensure_eq(
-        subject_of(&forward[0]),
+        subject_of(first),
         Some(stable_resource_subject_id(&resource)),
         "sorted first subject",
     )?;
     ensure_eq(
-        subject_of(&forward[1]),
+        subject_of(second),
         Some(later_subject),
         "sorted second subject",
     )?;
@@ -746,14 +782,22 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
     let findings = [&finding];
     let keys = [&resource];
     let view = report_view(&findings, &keys, b"eip-protection-fixture", observed_at)?;
-    let safe = share_view(&view, &RedactionPolicy::new(&[], &[], &[]).with_cost_consent())?;
+    let safe = share_view(
+        &view,
+        &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
+    )?;
     let valid_report = assess_report_batch(&index, &[input], &view, &safe)?;
     ensure(
-        valid_report.savings_csv().contains(",0.005,USD,hourly,known\r\n"),
+        valid_report
+            .savings_csv()
+            .contains(",0.005,USD,hourly,known\r\n"),
         "valid EIP first publishes its priced result",
     )?;
     ensure(
-        valid_report.decisions()[0].cleanup_guidance_allowed(),
+        valid_report
+            .decisions()
+            .first()
+            .is_some_and(Decision::cleanup_guidance_allowed),
         "valid EIP cleanup guidance is available for review",
     )?;
     let active = DeployedNetwork {
@@ -768,7 +812,10 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         rejected.decisions().is_empty(),
         "active EIP is omitted rather than retaining a stale decision",
     )?;
-    ensure(rejected.savings_csv().is_empty(), "active EIP immediately clears savings")?;
+    ensure(
+        rejected.savings_csv().is_empty(),
+        "active EIP immediately clears savings",
+    )?;
     for protection in [Protection::Protected, Protection::RetentionBlocked] {
         let protected = DeployedNetwork {
             evidence: Evidence {
@@ -778,14 +825,25 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
             ..input
         };
         let report = assess_report_batch(&index, &[protected], &view, &safe)?;
-        ensure_eq(report.decisions().len(), 1, "EIP protection remains the current result")?;
-        ensure(report.savings_csv().is_empty(), "protected EIP emits no cleanup savings")?;
+        ensure_eq(
+            report.decisions().len(),
+            1,
+            "EIP protection remains the current result",
+        )?;
         ensure(
-            matches!(report.decisions()[0], Decision::Protected { evidence } if evidence.protection == protection),
+            report.savings_csv().is_empty(),
+            "protected EIP emits no cleanup savings",
+        )?;
+        let decision = report
+            .decisions()
+            .first()
+            .ok_or("protected EIP decision is absent")?;
+        ensure(
+            matches!(decision, Decision::Protected { evidence } if evidence.protection == protection),
             "protection reason remains explicit",
         )?;
         ensure(
-            !report.decisions()[0].cleanup_guidance_allowed(),
+            !decision.cleanup_guidance_allowed(),
             "protected EIP blocks cleanup guidance",
         )?;
     }
@@ -797,8 +855,14 @@ fn eip_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         ..input
     };
     let rejected = assess_report_batch(&index, &[active], &view, &safe)?;
-    ensure(rejected.decisions().is_empty(), "active EIP after success publishes no stale result")?;
-    ensure(rejected.savings_csv().is_empty(), "active EIP after success publishes no savings")?;
+    ensure(
+        rejected.decisions().is_empty(),
+        "active EIP after success publishes no stale result",
+    )?;
+    ensure(
+        rejected.savings_csv().is_empty(),
+        "active EIP after success publishes no savings",
+    )?;
     ensure(
         matches!(
             assess_report_batch(&index, &[input, active], &view, &safe),
@@ -841,14 +905,22 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
     let findings = [&finding];
     let keys = [&resource];
     let view = report_view(&findings, &keys, b"nat-protection-fixture", observed_at)?;
-    let safe = share_view(&view, &RedactionPolicy::new(&[], &[], &[]).with_cost_consent())?;
+    let safe = share_view(
+        &view,
+        &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
+    )?;
     let valid_report = assess_report_batch(&index, &[input], &view, &safe)?;
     ensure(
-        valid_report.savings_csv().contains(",0.045,USD,hourly,known\r\n"),
+        valid_report
+            .savings_csv()
+            .contains(",0.045,USD,hourly,known\r\n"),
         "valid NAT first publishes its priced result",
     )?;
     ensure(
-        valid_report.decisions()[0].cleanup_guidance_allowed(),
+        valid_report
+            .decisions()
+            .first()
+            .is_some_and(Decision::cleanup_guidance_allowed),
         "valid NAT cleanup guidance is available for review",
     )?;
     let active = DeployedNetwork {
@@ -864,7 +936,10 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         rejected.decisions().is_empty(),
         "active NAT is omitted rather than retaining a stale decision",
     )?;
-    ensure(rejected.savings_csv().is_empty(), "active NAT immediately clears savings")?;
+    ensure(
+        rejected.savings_csv().is_empty(),
+        "active NAT immediately clears savings",
+    )?;
     for protection in [Protection::Protected, Protection::RetentionBlocked] {
         let protected = DeployedNetwork {
             evidence: Evidence {
@@ -874,14 +949,25 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
             ..input
         };
         let report = assess_report_batch(&index, &[protected], &view, &safe)?;
-        ensure_eq(report.decisions().len(), 1, "NAT protection remains the current result")?;
-        ensure(report.savings_csv().is_empty(), "protected NAT emits no cleanup savings")?;
+        ensure_eq(
+            report.decisions().len(),
+            1,
+            "NAT protection remains the current result",
+        )?;
         ensure(
-            matches!(report.decisions()[0], Decision::Protected { evidence } if evidence.protection == protection),
+            report.savings_csv().is_empty(),
+            "protected NAT emits no cleanup savings",
+        )?;
+        let decision = report
+            .decisions()
+            .first()
+            .ok_or("protected NAT decision is absent")?;
+        ensure(
+            matches!(decision, Decision::Protected { evidence } if evidence.protection == protection),
             "protection reason remains explicit",
         )?;
         ensure(
-            !report.decisions()[0].cleanup_guidance_allowed(),
+            !decision.cleanup_guidance_allowed(),
             "protected NAT blocks cleanup guidance",
         )?;
     }
@@ -894,8 +980,14 @@ fn nat_adverse_and_protected_results_do_not_publish_cleanup_savings() -> Fixture
         ..input
     };
     let rejected = assess_report_batch(&index, &[active], &view, &safe)?;
-    ensure(rejected.decisions().is_empty(), "active NAT after success publishes no stale result")?;
-    ensure(rejected.savings_csv().is_empty(), "active NAT after success publishes no savings")?;
+    ensure(
+        rejected.decisions().is_empty(),
+        "active NAT after success publishes no stale result",
+    )?;
+    ensure(
+        rejected.savings_csv().is_empty(),
+        "active NAT after success publishes no savings",
+    )?;
     ensure(
         matches!(
             assess_report_batch(&index, &[input, active], &view, &safe),
@@ -946,13 +1038,18 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
     );
     let decisions = assess_batch(&index, &[eip, nat, eip, nat])?;
     ensure_eq(decisions.len(), 2, "one item per subject and ID")?;
+    let (eip_decision, remaining) = decisions
+        .as_slice()
+        .split_first()
+        .ok_or("EIP and NAT decisions were expected")?;
+    let nat_decision = remaining.first().ok_or("NAT decision was expected")?;
     ensure_eq(
-        decisions[0].check(),
+        eip_decision.check(),
         Some(CheckId::UnassociatedElasticIp),
         "EIP remains a separate ID",
     )?;
     ensure_eq(
-        decisions[1].check(),
+        nat_decision.check(),
         Some(CheckId::NatWithoutRouteReferences),
         "NAT remains a separate ID",
     )?;
@@ -972,7 +1069,10 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
     let findings = [&eip_finding, &nat_finding];
     let keys = [&eip_resource, &nat_resource];
     let view = report_view(&findings, &keys, b"network-fixture", observed_at)?;
-    let safe = share_view(&view, &RedactionPolicy::new(&[], &[], &[]).with_cost_consent())?;
+    let safe = share_view(
+        &view,
+        &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
+    )?;
     let report = assess_report_batch(&index, &[eip, nat], &view, &safe)?;
     ensure_eq(report.decisions().len(), 2, "report caller keeps both IDs")?;
     let eip_subject = stable_resource_subject_id(&eip_resource);
@@ -1012,13 +1112,17 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
         1,
         "report retains only the unaffected EIP decision",
     )?;
+    let remaining_decisions = rejected_report.decisions();
+    let only_decision = remaining_decisions
+        .first()
+        .ok_or("the unaffected EIP decision is absent")?;
     ensure_eq(
-        rejected_report.decisions()[0].check(),
+        only_decision.check(),
         Some(CheckId::UnassociatedElasticIp),
         "the only report decision belongs to the EIP ID",
     )?;
     ensure(
-        rejected_report.decisions().iter().any(|decision| {
+        remaining_decisions.iter().any(|decision| {
             decision.check() == Some(CheckId::UnassociatedElasticIp)
                 && subject_of(decision) == Some(eip_subject)
                 && decision.savings() == Some(50_000_000)
@@ -1026,8 +1130,12 @@ fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResul
         "active NAT does not displace the independent EIP result",
     )?;
     ensure(
-        rejected_report.savings_csv().contains(",0.005,USD,hourly,known\r\n")
-            && !rejected_report.savings_csv().contains(",0.045,USD,hourly,known\r\n"),
+        rejected_report
+            .savings_csv()
+            .contains(",0.005,USD,hourly,known\r\n")
+            && !rejected_report
+                .savings_csv()
+                .contains(",0.045,USD,hourly,known\r\n"),
         "adverse NAT emits no priced row and does not retain prior savings",
     )?;
     Ok(())
@@ -1171,17 +1279,17 @@ fn valid_then_removed_then_recovered_never_leaves_a_stale_result() -> FixtureRes
 }
 
 #[test]
-fn lookback_interval_overflow_fails_closed() {
-    assert!(!interval_within_lookback(
-        i64::MIN,
-        i64::MAX,
-        i64::MAX,
-        86_400_000,
-    ));
+fn lookback_interval_overflow_fails_closed() -> FixtureResult<()> {
+    ensure(
+        !interval_within_lookback(i64::MIN, i64::MAX, i64::MAX, 86_400_000),
+        "overflowing interval fails closed",
+    )?;
+    Ok(())
 }
 
 #[test]
 fn deployed_active_counterexample_never_prices_eip_or_nat() -> FixtureResult<()> {
+    // Bounded property inputs keep p06's real integer arithmetic far from its limits.
     let fixtures = Fixtures::new()?;
     let index = fixtures.index()?;
     let specs = all_specs();
@@ -1194,7 +1302,9 @@ fn deployed_active_counterexample_never_prices_eip_or_nat() -> FixtureResult<()>
     });
     runner
         .run(&(any::<bool>(), 1_u8..=4_u8), |(active, usage_hours)| {
-            let billed_hours = i128::from(usage_hours) * HOUR_SCALE;
+            let billed_hours = i128::from(usage_hours)
+                .checked_mul(HOUR_SCALE)
+                .ok_or_else(|| TestCaseError::fail("generated billed hours overflow"))?;
             let hours_value = hours(&format!("{usage_hours}.0"))
                 .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let eip_resources = [NetworkingResource {
@@ -1212,13 +1322,13 @@ fn deployed_active_counterexample_never_prices_eip_or_nat() -> FixtureResult<()>
                 (
                     CheckId::UnassociatedElasticIp,
                     &eip_resource,
-                    &eip_resources[..],
+                    &eip_resources,
                     50_000_000_i128,
                 ),
                 (
                     CheckId::NatWithoutRouteReferences,
                     &nat_resource,
-                    &nat_resources[..],
+                    &nat_resources,
                     450_000_000_i128,
                 ),
             ] {
@@ -1241,7 +1351,12 @@ fn deployed_active_counterexample_never_prices_eip_or_nat() -> FixtureResult<()>
                     prop_assert_eq!(decision.savings(), None);
                     prop_assert!(!decision.cleanup_guidance_allowed());
                 } else {
-                    let expected = unit_rate * i128::from(usage_hours);
+                    let expected =
+                        unit_rate
+                            .checked_mul(i128::from(usage_hours))
+                            .ok_or_else(|| {
+                                TestCaseError::fail("generated expected savings overflow")
+                            })?;
                     prop_assert_eq!(decision.check(), Some(check));
                     prop_assert_eq!(decision.savings(), Some(expected));
                     prop_assert!(decision.cleanup_guidance_allowed());
@@ -1258,7 +1373,7 @@ fn price_binding_mismatch_is_unknown_not_a_negative_or_zero() -> FixtureResult<(
     let check = CheckId::UnassociatedElasticIp;
     let evidence = hygiene(check);
     let wrong_subject = PriceEvidence::Priced(PriceObservation {
-        subject: Some(SUBJECT + 1),
+        subject: Some(SUBJECT.checked_add(1).ok_or("subject fixture overflow")?),
         ..match priced(check, policy_for(check).threshold) {
             PriceEvidence::Priced(observation) => observation,
             PriceEvidence::Unpriced(_) | PriceEvidence::Missing => {
