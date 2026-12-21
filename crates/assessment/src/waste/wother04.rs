@@ -95,18 +95,24 @@ impl PriceDate {
     }
     pub const fn ordinal(self) -> i128 { self.day }
 
-    fn from_indexed(date: crate::prices::p01::PriceDate) -> Self {
+    fn from_indexed(date: crate::prices::p01::PriceDate) -> Option<Self> {
         let year = i128::from(date.year());
         let month = date.month();
         let day = i128::from(date.day());
-        let prior_year = year - 1;
-        let mut ordinal = 365 * prior_year + prior_year / 4 - prior_year / 100 + prior_year / 400;
+        let prior_year = year.checked_sub(1)?;
+        let mut ordinal = 365i128.checked_mul(prior_year)?
+            .checked_add(prior_year / 4)?
+            .checked_sub(prior_year / 100)?
+            .checked_add(prior_year / 400)?;
         let month_days = [31i128, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
         for current in 1..month {
             let leap = current == 2 && (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0));
-            ordinal += month_days[usize::from(current - 1)] + if leap { 1 } else { 0 };
+            let days = month_days.get(usize::from(current.checked_sub(1)?))?;
+            ordinal = ordinal.checked_add(*days)?.checked_add(i128::from(leap))?;
         }
-        Self { day: ordinal + day - 1 }
+        Some(Self {
+            day: ordinal.checked_add(day)?.checked_sub(1)?,
+        })
     }
 
 }
@@ -181,16 +187,16 @@ impl PriceQuote {
             return None;
         }
         let raw = resolved.rate();
-        let effective_start = PriceDate::from_indexed(raw.effective_interval().starts_on());
+        let effective_start = PriceDate::from_indexed(raw.effective_interval().starts_on())?;
         if assessment_date.day < effective_start.day {
             return None;
         }
         if let Some(end) = raw.effective_interval().ends_before() {
-            if assessment_date.day >= PriceDate::from_indexed(end).day {
+            if assessment_date.day >= PriceDate::from_indexed(end)?.day {
                 return None;
             }
         }
-        let source_date = PriceDate::from_indexed(index.source_date());
+        let source_date = PriceDate::from_indexed(index.source_date())?;
         if source_date.day > assessment_date.day {
             return None;
         }
@@ -723,9 +729,13 @@ verus! {
             Some(NotAssessedReason::WrongPriceUnit)
         } else if quote.assessment_date != as_of {
             Some(NotAssessedReason::StalePriceQuote)
-        } else if quote.effective_date.day > as_of.day || as_of.day - quote.effective_date.day > 30 {
+        } else if quote.effective_date.day > as_of.day
+            || as_of.day.saturating_sub(quote.effective_date.day) > 30
+        {
             Some(NotAssessedReason::StalePriceQuote)
-        } else if quote.source_date.day > as_of.day || as_of.day - quote.source_date.day > 30 {
+        } else if quote.source_date.day > as_of.day
+            || as_of.day.saturating_sub(quote.source_date.day) > 30
+        {
             Some(NotAssessedReason::StalePriceQuote)
         } else if quote.scope != scope || quote.period != period {
             Some(NotAssessedReason::UnboundPriceScope)
@@ -1073,17 +1083,27 @@ fn validate_quote(
     scope: [u8; 32],
     period: u64,
 ) -> Option<NotAssessedReason> {
-    if quote.amount_micros < 0 || quote.source_document_sha256 == [0; 32] {
-        Some(NotAssessedReason::PricingEvidenceMismatch)
-    } else if quote.currency != *b"USD" {
+        if quote.amount_micros < 0 || quote.source_document_sha256 == [0; 32] {
+            Some(NotAssessedReason::PricingEvidenceMismatch)
+        } else if quote.currency != *b"USD" {
         Some(NotAssessedReason::WrongPriceCurrency)
     } else if quote.unit != expected_unit || quote.service != expected_service {
         Some(NotAssessedReason::WrongPriceUnit)
     } else if quote.assessment_date != as_of {
         Some(NotAssessedReason::StalePriceQuote)
-    } else if quote.effective_date.day > as_of.day || as_of.day - quote.effective_date.day > 30 {
+    } else if quote.effective_date.day > as_of.day
+        || as_of
+            .day
+            .checked_sub(quote.effective_date.day)
+            .is_none_or(|age| age > 30)
+    {
         Some(NotAssessedReason::StalePriceQuote)
-    } else if quote.source_date.day > as_of.day || as_of.day - quote.source_date.day > 30 {
+    } else if quote.source_date.day > as_of.day
+        || as_of
+            .day
+            .checked_sub(quote.source_date.day)
+            .is_none_or(|age| age > 30)
+    {
         Some(NotAssessedReason::StalePriceQuote)
     } else if quote.scope != scope || quote.period != period {
         Some(NotAssessedReason::UnboundPriceScope)

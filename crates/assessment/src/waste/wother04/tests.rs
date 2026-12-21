@@ -986,41 +986,55 @@ mod tests {
             let workspace = stopped_workspace(ws_days);
             let directory = unused_directory(dir_days);
             let second_workspace = stopped_workspace(ws_days);
-            let mut rows = Vec::with_capacity(duplicate_count * 3);
+            let mut rows = Vec::with_capacity(duplicate_count.saturating_mul(3));
             for _ in 0..duplicate_count {
                 rows.push(("ws-property", workspace));
                 rows.push(("dir-property", directory));
                 rows.push(("ws-property-2", second_workspace));
             }
 
-            let findings = assess_other(&rows, rates()).expect("bounded generated rows");
-            prop_assert_eq!(findings.len(), 3);
-            prop_assert_eq!(findings[0].subject, "ws-property");
-            prop_assert_eq!(findings[0].check, IDLE);
-            prop_assert_eq!(findings[0].evidence_reference, workspace.evidence_reference);
-            prop_assert_eq!(findings[0].period, workspace.period);
+            let findings = match assess_other(&rows, rates()) {
+                Ok(findings) => findings,
+                Err(error) => {
+                    return Err(proptest::test_runner::TestCaseError::fail(format!(
+                        "bounded generated input was rejected: {error:?}"
+                    )));
+                }
+            };
+            let mut findings_iter = findings.iter();
+            let (Some(workspace_finding), Some(directory_finding), Some(second_workspace_finding)) =
+                (findings_iter.next(), findings_iter.next(), findings_iter.next())
+            else {
+                prop_assert!(false, "expected one finding per distinct subject and ID");
+                return Ok(());
+            };
+            prop_assert!(findings_iter.next().is_none(), "unexpected extra findings");
+            prop_assert_eq!(workspace_finding.subject, "ws-property");
+            prop_assert_eq!(workspace_finding.check, IDLE);
+            prop_assert_eq!(workspace_finding.evidence_reference, workspace.evidence_reference);
+            prop_assert_eq!(workspace_finding.period, workspace.period);
             prop_assert_eq!(
-                findings[0].classification,
+                workspace_finding.classification,
                 priced(1000, Some(Remediation::StopWorkspace)),
             );
 
-            prop_assert_eq!(findings[1].subject, "dir-property");
-            prop_assert_eq!(findings[1].check, DIR);
-            prop_assert_eq!(findings[1].evidence_reference, directory.evidence_reference);
-            prop_assert_eq!(findings[1].period, directory.period);
+            prop_assert_eq!(directory_finding.subject, "dir-property");
+            prop_assert_eq!(directory_finding.check, DIR);
+            prop_assert_eq!(directory_finding.evidence_reference, directory.evidence_reference);
+            prop_assert_eq!(directory_finding.period, directory.period);
             let directory_expected = if dir_days < IDLE_THRESHOLD_DAYS {
                 Classification::BelowThreshold { unused_days: dir_days }
             } else {
                 Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
             };
-            prop_assert_eq!(findings[1].classification, directory_expected);
+            prop_assert_eq!(directory_finding.classification, directory_expected);
 
-            prop_assert_eq!(findings[2].subject, "ws-property-2");
-            prop_assert_eq!(findings[2].check, IDLE);
-            prop_assert_eq!(findings[2].evidence_reference, second_workspace.evidence_reference);
-            prop_assert_eq!(findings[2].period, second_workspace.period);
+            prop_assert_eq!(second_workspace_finding.subject, "ws-property-2");
+            prop_assert_eq!(second_workspace_finding.check, IDLE);
+            prop_assert_eq!(second_workspace_finding.evidence_reference, second_workspace.evidence_reference);
+            prop_assert_eq!(second_workspace_finding.period, second_workspace.period);
             prop_assert_eq!(
-                findings[2].classification,
+                second_workspace_finding.classification,
                 priced(1000, Some(Remediation::StopWorkspace)),
             );
         }
