@@ -36,7 +36,7 @@ fn ev(kind: ResourceKind, signal: Signal, unit: SignalUnit, max: Option<i64>) ->
         },
         observed_days: 30,
         window_complete: true,
-        max_value: max,
+        max_value: max.and_then(|value| value.checked_mul(1000)),
         protected: false,
     }
 }
@@ -67,7 +67,7 @@ fn docdb_idle() -> Evidence {
 }
 
 fn with_max(mut e: Evidence, max: Option<i64>) -> Evidence {
-    e.max_value = max;
+    e.max_value = max.and_then(|value| value.checked_mul(1000));
     e
 }
 
@@ -297,6 +297,29 @@ fn daily_metric_adapter_rejects_other_metrics_and_recovers() -> Result<(), Box<d
     Ok(())
 }
 
+#[test]
+fn docdb_fractional_percentages_are_not_truncated_below_the_idle_threshold() -> Result<(), Box<dyn Error>> {
+    let key = cluster_key()?;
+    let (provenance, mut observations, start) = proven_daily_series(DOCDB, &key, 1)?;
+    for observation in &mut observations {
+        observation.value_milli = 1000;
+    }
+    let (at_threshold, _) = observation::evidence_from_daily_series(
+        DOCDB, &provenance, key.clone(), PERIOD, start, OBSERVED_AT_MS, 1000, false, &observations,
+    )?;
+    assert_eq!(at_threshold.max_value, Some(1000));
+    assert_eq!(classify(DOCDB, at_threshold), Classification::FindingUnpriced);
+    for observation in &mut observations {
+        observation.value_milli = 1001;
+    }
+    let (above_threshold, _) = observation::evidence_from_daily_series(
+        DOCDB, &provenance, key, PERIOD, start, OBSERVED_AT_MS, 1000, false, &observations,
+    )?;
+    assert_eq!(above_threshold.max_value, Some(1001));
+    assert_eq!(classify(DOCDB, above_threshold), Classification::NotEligible);
+    Ok(())
+}
+
 fn missing_day_finding(
     provenance: &SeriesProvenance,
     resource: &ResourceKey,
@@ -490,8 +513,8 @@ fn table_has_distinct_rules_and_never_permits_priced_amounts() {
     assert_eq!(RULES.first().map(|rule| rule.id), Some(MQ));
     assert_eq!(RULES.get(1).map(|rule| rule.id), Some(DOCDB));
     assert_ne!(RULES.first().map(|rule| rule.kind), RULES.get(1).map(|rule| rule.kind));
-    assert_eq!(rule_for(MQ).idle_threshold, 0);
-    assert_eq!(rule_for(DOCDB).idle_threshold, 1);
+    assert_eq!(rule_for(MQ).idle_threshold_milli, 0);
+    assert_eq!(rule_for(DOCDB).idle_threshold_milli, 1000);
     assert_eq!(rule_for(MQ).lookback_days, 30);
     assert_eq!(rule_for(DOCDB).lookback_days, 30);
     assert!(!projection::permits_priced_amount(MQ));

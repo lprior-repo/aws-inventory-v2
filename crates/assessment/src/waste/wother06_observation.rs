@@ -102,10 +102,10 @@ fn maximum_daily_value(
             Signal::Connections
                 if observation.value_milli >= 0 && observation.value_milli % 1000 == 0 =>
             {
-                observation.value_milli / 1000
+                observation.value_milli
             }
             Signal::CpuPercent if (0..=100_000).contains(&observation.value_milli) => {
-                observation.value_milli / 1000
+                observation.value_milli
             }
             _ => return Err(ObservationError::InvalidValue),
         };

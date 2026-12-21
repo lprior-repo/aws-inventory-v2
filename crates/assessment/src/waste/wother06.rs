@@ -6,7 +6,8 @@
 //! (dependency scope, 30-day observation interval, the evidenced signal)
 //! yields an explicit not-assessed outcome, never a zero, a negative, or a
 //! savings claim. An active counterexample (signal above threshold on the
-//! required window) never matches.
+//! required window) never matches. Metric values and thresholds use thousandths
+//! of each declared unit, so fractional CPU values cannot round down into idle.
 //!
 //! Each check ID is isolated: a resource only ever matches the check whose
 //! eligible kind it actually is. Both IDs share one evidence contract: scope
@@ -54,9 +55,9 @@ pub enum ResourceKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Signal {
-    /// AWS/AmazonMQ: CurrentConnectionsCount Maximum, aggregate Count per day.
+    /// AWS/AmazonMQ: CurrentConnectionsCount Maximum, milli-count per day.
     Connections,
-    /// AWS/DocDB: CPUUtilization Maximum, Percent.
+    /// AWS/DocDB: CPUUtilization Maximum, milli-percent.
     CpuPercent,
 }
 
@@ -79,8 +80,8 @@ pub struct Rule {
     pub signal: Signal,
     pub unit: SignalUnit,
     pub metric: MetricId,
-    /// Idle requires every daily aggregate to be at or below this value.
-    pub idle_threshold: i64,
+    /// Idle threshold in thousandths of the declared signal unit.
+    pub idle_threshold_milli: i64,
     pub lookback_days: u16,
 }
 
@@ -97,7 +98,7 @@ pub struct Evidence {
     pub observed_days: u16,
     /// Every day of the lookback was observed and none were partial.
     pub window_complete: bool,
-    /// Maximum daily aggregate over the interval; None = absent.
+    /// Maximum daily aggregate in thousandths of its declared unit; None = absent.
     pub max_value: Option<i64>,
     /// A delete-protection or backup-retention flag is active. Provenance
     /// only: it never turns an idle finding into a non-finding or a priced one.
@@ -131,6 +132,7 @@ pub const LOOKBACK_DAYS: u16 = 30;
 pub const MQ_IDLE_THRESHOLD: i64 = 0;
 /// DocumentDB: CPU utilization at most 1 percent every day of the lookback.
 pub const DOCDB_IDLE_THRESHOLD: i64 = 1;
+pub const DOCDB_IDLE_THRESHOLD_MILLI: i64 = DOCDB_IDLE_THRESHOLD * 1000;
 }
 
 #[cfg(inventory_verus)]
@@ -145,7 +147,7 @@ pub open spec fn rule_for_spec(id: CheckId) -> Rule
             signal: Signal::Connections,
             unit: SignalUnit::Count,
             metric: MetricId::AmazonMqCurrentConnectionsMaximum,
-            idle_threshold: MQ_IDLE_THRESHOLD,
+            idle_threshold_milli: MQ_IDLE_THRESHOLD,
             lookback_days: LOOKBACK_DAYS,
         },
         CheckId::IdleDocumentDbCluster => Rule {
@@ -154,7 +156,7 @@ pub open spec fn rule_for_spec(id: CheckId) -> Rule
             signal: Signal::CpuPercent,
             unit: SignalUnit::Percent,
             metric: MetricId::DocumentDbCpuUtilizationMaximum,
-            idle_threshold: DOCDB_IDLE_THRESHOLD,
+            idle_threshold_milli: DOCDB_IDLE_THRESHOLD_MILLI,
             lookback_days: LOOKBACK_DAYS,
         },
     }
@@ -190,7 +192,7 @@ pub open spec fn classify_spec(id: CheckId, ev: Evidence) -> Classification {
         match ev.max_value {
             None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
             Some(v) if v < 0 => Classification::NotAssessed(NotAssessedReason::InvalidValue),
-            Some(v) if v > rule.idle_threshold => Classification::NotEligible,
+            Some(v) if v > rule.idle_threshold_milli => Classification::NotEligible,
             Some(_) => Classification::FindingUnpriced,
         }
     }
@@ -207,7 +209,7 @@ pub const fn rule_for(id: CheckId) -> Rule {
             signal: Signal::Connections,
             unit: SignalUnit::Count,
             metric: MetricId::AmazonMqCurrentConnectionsMaximum,
-            idle_threshold: MQ_IDLE_THRESHOLD,
+            idle_threshold_milli: MQ_IDLE_THRESHOLD,
             lookback_days: LOOKBACK_DAYS,
         },
         CheckId::IdleDocumentDbCluster => Rule {
@@ -216,7 +218,7 @@ pub const fn rule_for(id: CheckId) -> Rule {
             signal: Signal::CpuPercent,
             unit: SignalUnit::Percent,
             metric: MetricId::DocumentDbCpuUtilizationMaximum,
-            idle_threshold: DOCDB_IDLE_THRESHOLD,
+            idle_threshold_milli: DOCDB_IDLE_THRESHOLD_MILLI,
             lookback_days: LOOKBACK_DAYS,
         },
     }
@@ -270,7 +272,7 @@ pub fn classify(id: CheckId, ev: Evidence) -> Classification {
     match ev.max_value {
         None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
         Some(v) if v < 0 => Classification::NotAssessed(NotAssessedReason::InvalidValue),
-        Some(v) if v > rule.idle_threshold => Classification::NotEligible,
+        Some(v) if v > rule.idle_threshold_milli => Classification::NotEligible,
         Some(_) => Classification::FindingUnpriced,
     }
 }

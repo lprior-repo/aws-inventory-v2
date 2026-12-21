@@ -362,6 +362,168 @@ fn unknown_scope_rejects_publication_then_recovers() -> Result<(), Box<dyn Error
     Ok(())
 }
 
+
+#[test]
+fn docdb_fractional_active_observation_is_rejected_then_valid_result_recovers() -> Result<(), Box<dyn Error>> {
+    let key = cluster_key()?;
+    let (provenance, observations, start) = proven_daily_series(DOCDB, &key, 1)?;
+    let mut active_observations = observations.clone();
+    for observation in &mut active_observations {
+        observation.value_milli = 1001;
+    }
+    let (evidence, source) = observation::evidence_from_daily_series(
+        DOCDB, &provenance, key.clone(), PERIOD, start, OBSERVED_AT_MS, 1000, false, &observations,
+    )?;
+    let finding = finding_for(DOCDB, SUBJECT_DOCDB, &evidence, source)?
+        .ok_or("DocDB finding absent")?;
+    let keys = [key];
+    let findings = [&finding];
+    let resource = keys.first().ok_or("DocDB key absent")?;
+    let bindings = [FindingResourceBinding::new(&finding, resource)];
+    let (view, safe_report) = bound_report(&keys, &findings, &bindings)?;
+    let candidate = projection::CurrentObservation {
+        check: DOCDB,
+        provenance: &provenance,
+        resource,
+        period: PERIOD,
+        window_start_ms: start,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        cleanup_blocked: false,
+        observations: &observations,
+    };
+    let active_candidate = projection::CurrentObservation {
+        observations: &active_observations,
+        ..candidate
+    };
+    assert_eq!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[candidate])?,
+        expected_csv(1),
+    );
+    assert_eq!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[active_candidate])?,
+        SAVINGS_CSV_HEADER,
+    );
+    assert_eq!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[candidate])?,
+        expected_csv(1),
+    );
+    Ok(())
+}
+
+#[test]
+fn docdb_unknown_scope_has_no_consumable_savings_then_recovers() -> Result<(), Box<dyn Error>> {
+    let key = cluster_key()?;
+    let (provenance, observations, start) = proven_daily_series(DOCDB, &key, 1)?;
+    let (evidence, source) = observation::evidence_from_daily_series(
+        DOCDB,
+        &provenance,
+        key.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        &observations,
+    )?;
+    let finding = finding_for(DOCDB, SUBJECT_DOCDB, &evidence, source)?
+        .ok_or("DocDB fixture finding absent")?;
+    let keys = [key.clone()];
+    let findings = [&finding];
+    let key_ref = keys.first().ok_or("DocDB resource key absent")?;
+    let bindings = [FindingResourceBinding::new(&finding, key_ref)];
+    let (view, safe_report) = bound_report(&keys, &findings, &bindings)?;
+    let candidate = projection::CurrentObservation {
+        check: DOCDB,
+        provenance: &provenance,
+        resource: key_ref,
+        period: PERIOD,
+        window_start_ms: start,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+        cleanup_blocked: false,
+        observations: &observations,
+    };
+    assert_eq!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[candidate])?,
+        expected_csv(1),
+    );
+
+    let mut unknown_provenance = provenance.clone();
+    unknown_provenance.scope = ResourceScope::Unknown {
+        explanation: "dependency scope unavailable".to_owned(),
+        evidence_id: "response/wother06-docdb-scope".to_owned(),
+    };
+    unknown_provenance.eligibility = ResourceEligibility::Unknown {
+        explanation: "dependency scope unavailable".to_owned(),
+        evidence_id: "response/wother06-docdb-scope".to_owned(),
+    };
+    let (unknown, _) = observation::evidence_from_daily_series(
+        DOCDB,
+        &unknown_provenance,
+        key.clone(),
+        PERIOD,
+        start,
+        OBSERVED_AT_MS,
+        1000,
+        false,
+        &observations,
+    )?;
+    assert_eq!(
+        classify(DOCDB, unknown),
+        Classification::NotAssessed(NotAssessedReason::MissingScope),
+    );
+    let unknown_candidate = projection::CurrentObservation {
+        provenance: &unknown_provenance,
+        ..candidate
+    };
+    assert!(projection::current_savings_inputs(&view, &[unknown_candidate])?.is_empty());
+    assert_eq!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[unknown_candidate])?,
+        SAVINGS_CSV_HEADER,
+    );
+    assert!(matches!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[candidate, unknown_candidate]),
+        Err(projection::CurrentProjectionError::ConflictingObservation),
+    ));
+    let (active_provenance, active_observations, active_start) =
+        proven_daily_series(DOCDB, &key, 2)?;
+    let active_candidate = projection::CurrentObservation {
+        provenance: &active_provenance,
+        observations: &active_observations,
+        window_start_ms: active_start,
+        ..candidate
+    };
+    assert!(matches!(
+        projection::encode_current_savings_csv(
+            &view,
+            &safe_report,
+            &[candidate, active_candidate],
+        ),
+        Err(projection::CurrentProjectionError::ConflictingObservation),
+    ));
+    assert!(matches!(
+        projection::encode_current_savings_csv(
+            &view,
+            &safe_report,
+            &[active_candidate, candidate],
+        ),
+        Err(projection::CurrentProjectionError::ConflictingObservation),
+    ));
+    assert_eq!(
+        projection::encode_current_savings_csv(&view, &safe_report, &[candidate])?,
+        expected_csv(1),
+    );
+
+    let (recovered_evidence, recovered_finding) = series_finding(DOCDB, &key, 1)?;
+    assert_eq!(classify(DOCDB, recovered_evidence), Classification::FindingUnpriced);
+    assert_eq!(
+        publish_one(DOCDB, SUBJECT_DOCDB, &recovered_evidence, &recovered_finding, &key)?,
+        expected_csv(1),
+    );
+    Ok(())
+}
+
 fn accepted_mq_publication() -> Result<(ResourceKey, Evidence, Finding, String), Box<dyn Error>> {
     let key = broker_key()?;
     let (evidence, finding) = series_finding(MQ, &key, 0)?;

@@ -12,13 +12,13 @@ Checks == {"unused-mq-broker", "idle-docdb-cluster"}
 ResourceKinds == {"broker", "cluster", "other"}
 Signals == {"connections", "cpu-percent"}
 Units == {"count", "percent"}
-MaxDomain == {-1, 0, 1, 2}
+MaxDomain == {-1, 0, 1000, 1001, 2000}
 NoneSentinel == -100
 DaysDomain == {0, 29, 30}
 
 LookbackDays == 30
 MqIdleThreshold == 0
-DocDbIdleThreshold == 1
+DocDbIdleThresholdMilli == 1000
 
 Broker(id) == [kind |-> "broker", id |-> id]
 Cluster(id) == [kind |-> "cluster", id |-> id]
@@ -39,15 +39,17 @@ Metric(check) ==
     ELSE "AWS/DocDB:CPUUtilization:Maximum"
 
 MqIdleEvidence == Evidence("broker", TRUE, 30, TRUE, "connections", "count", Metric("unused-mq-broker"), 0)
-DocDbIdleEvidence == Evidence("cluster", TRUE, 30, TRUE, "cpu-percent", "percent", Metric("idle-docdb-cluster"), 1)
+DocDbIdleEvidence == Evidence("cluster", TRUE, 30, TRUE, "cpu-percent", "percent", Metric("idle-docdb-cluster"), DocDbIdleThresholdMilli)
 MqMissingScope == Evidence("broker", FALSE, 30, TRUE, "connections", "count", Metric("unused-mq-broker"), 0)
+DocDbMissingScope == Evidence("cluster", FALSE, 30, TRUE, "cpu-percent", "percent", Metric("idle-docdb-cluster"), DocDbIdleThresholdMilli)
+DocDbAbovePrecision == Evidence("cluster", TRUE, 30, TRUE, "cpu-percent", "percent", Metric("idle-docdb-cluster"), 1001)
 MqMissingInterval == Evidence("broker", TRUE, 29, FALSE, "connections", "count", Metric("unused-mq-broker"), 0)
 MqMissingSignal == Evidence("broker", TRUE, 30, TRUE, "connections", "count", Metric("unused-mq-broker"), NoneSentinel)
 MqWrongSignal == Evidence("broker", TRUE, 30, TRUE, "cpu-percent", "count", Metric("unused-mq-broker"), 0)
 MqWrongUnit == Evidence("broker", TRUE, 30, TRUE, "connections", "percent", Metric("unused-mq-broker"), 0)
 MqInvalidValue == Evidence("broker", TRUE, 30, TRUE, "connections", "count", Metric("unused-mq-broker"), -1)
-MqActive == Evidence("broker", TRUE, 30, TRUE, "connections", "count", Metric("unused-mq-broker"), 1)
-DocDbActive == Evidence("cluster", TRUE, 30, TRUE, "cpu-percent", "percent", Metric("idle-docdb-cluster"), 2)
+MqActive == Evidence("broker", TRUE, 30, TRUE, "connections", "count", Metric("unused-mq-broker"), 1000)
+DocDbActive == Evidence("cluster", TRUE, 30, TRUE, "cpu-percent", "percent", Metric("idle-docdb-cluster"), 2000)
 DocDbOnMq == Evidence("cluster", TRUE, 30, TRUE, "connections", "count", Metric("unused-mq-broker"), 0)
 OtherKind == Evidence("other", TRUE, 30, TRUE, "connections", "count", Metric("unused-mq-broker"), 0)
 MqWrongMetric == Evidence("broker", TRUE, 30, TRUE, "connections", "count", "AWS/AmazonMQ:ConcurrentConnections:Average", 0)
@@ -59,6 +61,8 @@ MqPricedInput == Input("unused-mq-broker", MqResource, MqIdleEvidence)
 MqWrongMetricInput == Input("unused-mq-broker", MqResource, MqWrongMetric)
 DocDbPricedInput == Input("idle-docdb-cluster", DocDbResource, DocDbIdleEvidence)
 MissingScopeInput == Input("unused-mq-broker", MqResource, MqMissingScope)
+DocDbMissingScopeInput == Input("idle-docdb-cluster", DocDbResource, DocDbMissingScope)
+DocDbAbovePrecisionInput == Input("idle-docdb-cluster", DocDbResource, DocDbAbovePrecision)
 MissingIntervalInput == Input("unused-mq-broker", MqResource, MqMissingInterval)
 MissingSignalInput == Input("unused-mq-broker", MqResource, MqMissingSignal)
 WrongSignalInput == Input("unused-mq-broker", MqResource, MqWrongSignal)
@@ -74,7 +78,8 @@ DocDbAboveInput == Input("idle-docdb-cluster", DocDbResource, DocDbActive)
 AllInputs == {MqPricedInput, DocDbPricedInput, MissingScopeInput, MissingIntervalInput,
               MissingSignalInput, WrongSignalInput, WrongUnitInput, InvalidValueInput,
               ActiveCounterexampleInput, DocDbActiveInput, DocDbOnMqInput,
-              OtherKindInput, DocDbBoundaryInput, DocDbAboveInput, MqWrongMetricInput}
+              OtherKindInput, DocDbBoundaryInput, DocDbAboveInput, MqWrongMetricInput,
+              DocDbMissingScopeInput, DocDbAbovePrecisionInput}
 
 Rule(check) ==
     IF check = "unused-mq-broker"
@@ -82,7 +87,7 @@ Rule(check) ==
           metric |-> Metric(check), idle_threshold |-> MqIdleThreshold,
           lookback_days |-> LookbackDays]
     ELSE [kind |-> "cluster", signal |-> "cpu-percent", unit |-> "percent",
-          metric |-> Metric(check), idle_threshold |-> DocDbIdleThreshold,
+          metric |-> Metric(check), idle_threshold |-> DocDbIdleThresholdMilli,
           lookback_days |-> LookbackDays]
 
 Classify(input) ==
@@ -119,7 +124,7 @@ NoResult == Result(OtherKindInput)
 
 Calls ==
     CASE Scenario = "happy" -> <<MqPricedInput, DocDbPricedInput>>
-      [] Scenario = "failure" -> <<MqPricedInput, MissingScopeInput, MqPricedInput>>
+      [] Scenario = "failure" -> <<DocDbPricedInput, DocDbMissingScopeInput, DocDbPricedInput>>
       [] Scenario = "edge" -> <<MqPricedInput, MqWrongMetricInput, MqPricedInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
@@ -183,7 +188,7 @@ EvidenceTypes ==
          /\ input.ev.observed_days \in DaysDomain
          /\ input.ev.max_value \in {NoneSentinel} \cup MaxDomain
     /\ Rule("unused-mq-broker").idle_threshold = MqIdleThreshold
-    /\ Rule("idle-docdb-cluster").idle_threshold = DocDbIdleThreshold
+    /\ Rule("idle-docdb-cluster").idle_threshold = DocDbIdleThresholdMilli
 
 EligibilityIsolatesCheck ==
     \A input \in AllInputs :
@@ -214,6 +219,7 @@ ThresholdEitherSide ==
                 /\ input.ev.max_value >= 0))
     /\ Classify(DocDbBoundaryInput) = "finding-unpriced"
     /\ Classify(DocDbAboveInput) = "not-eligible"
+    /\ Classify(DocDbAbovePrecisionInput) = "not-eligible"
 
 NotAssessedNeverASavingsClaim ==
     \A input \in AllInputs :
@@ -232,6 +238,8 @@ NotAssessedNeverASavingsClaim ==
     /\ Classify(WrongUnitInput) = "not-assessed-wrong-signal"
     /\ Classify(InvalidValueInput) = "not-assessed-invalid-value"
     /\ Savings(MissingScopeInput) = "none"
+    /\ Classify(DocDbMissingScopeInput) = "not-assessed-missing-scope"
+    /\ Savings(DocDbMissingScopeInput) = "none"
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -279,6 +287,7 @@ FailureWitness ==
     /\ Len(history) = 3
     /\ history[1].classification = "finding-unpriced"
     /\ history[2].classification = "not-assessed-missing-scope"
+    /\ history[2].input.check = "idle-docdb-cluster"
     /\ history[2].savings = "none"
     /\ history[2].coverage = "unknown"
     /\ history[3].classification = "finding-unpriced"

@@ -49,7 +49,7 @@ pub enum CurrentProjectionError {
 }
 
 #[derive(Clone)]
-struct BatchIdentity {
+struct BatchIdentity<'a> {
     check: CheckId,
     resource: inventory_core::inventory::ResourceKey,
     evidence_reference: EvidenceReference,
@@ -57,6 +57,9 @@ struct BatchIdentity {
     observed_at_ms: u64,
     confidence_permille: u16,
     evidence: Evidence,
+    observations: &'a [super::observation::DailyMetricObservation],
+    evidence_source: &'a [u8],
+    context: EvidenceContext,
 }
 
 /// Join source daily series to exact current findings and build only unpriced
@@ -83,10 +86,10 @@ pub fn current_savings_inputs<'data>(
     Ok(recommendations)
 }
 
-fn project_candidate<'data>(
+fn project_candidate<'data, 'input>(
     view: &AssessmentView<'data>,
-    candidate: &CurrentObservation<'_>,
-    identities: &mut Vec<BatchIdentity>,
+    candidate: &CurrentObservation<'input>,
+    identities: &mut Vec<BatchIdentity<'input>>,
     recommendations: &mut Vec<SavingsRecommendationInput<'data>>,
 ) -> Result<(), CurrentProjectionError> {
     let (evidence, source) = super::observation::evidence_from_daily_series(
@@ -100,9 +103,7 @@ fn project_candidate<'data>(
         candidate.cleanup_blocked,
         candidate.observations,
     )?;
-    if classify(candidate.check, evidence) != Classification::FindingUnpriced {
-        return Ok(());
-    }
+    let classification = classify(candidate.check, evidence);
     let identity = BatchIdentity {
         check: candidate.check,
         resource: candidate.resource.clone(),
@@ -111,6 +112,9 @@ fn project_candidate<'data>(
         observed_at_ms: source.observed_at_ms,
         confidence_permille: source.confidence_permille,
         evidence,
+        observations: candidate.observations,
+        evidence_source: source.evidence_source,
+        context: source.context,
     };
     if let Some(prior) = identities
         .iter()
@@ -121,6 +125,9 @@ fn project_candidate<'data>(
             && prior.observed_at_ms == identity.observed_at_ms
             && prior.confidence_permille == identity.confidence_permille
             && prior.evidence == identity.evidence
+            && prior.observations == identity.observations
+            && prior.evidence_source == identity.evidence_source
+            && prior.context == identity.context
         {
             Ok(())
         } else {
@@ -128,6 +135,9 @@ fn project_candidate<'data>(
         };
     }
     identities.push(identity);
+    if classification != Classification::FindingUnpriced {
+        return Ok(());
+    }
     let expected = finding_for(
         candidate.check,
         source.source_subject,

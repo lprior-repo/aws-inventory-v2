@@ -35,7 +35,7 @@ fn witness_docdb_unpriced() {
         metric: MetricId::DocumentDbCpuUtilizationMaximum,
         observed_days: LOOKBACK_DAYS,
         window_complete: true,
-        max_value: Some(1),
+        max_value: Some(DOCDB_IDLE_THRESHOLD_MILLI),
         protected: false,
     };
     assert(classify_spec(CheckId::IdleDocumentDbCluster, ev) == Classification::FindingUnpriced);
@@ -56,6 +56,24 @@ fn witness_missing_scope_not_assessed() {
         protected: false,
     };
     assert(classify_spec(CheckId::UnusedMqBroker, ev) == Classification::NotAssessed(
+        NotAssessedReason::MissingScope,
+    ));
+}
+
+/// The deployed DocDB policy also fails closed when dependency scope is unknown.
+fn witness_docdb_missing_scope_not_assessed() {
+    let ev = Evidence {
+        kind: ResourceKind::DocumentDbCluster,
+        scope_matches: false,
+        signal: Signal::CpuPercent,
+        unit: SignalUnit::Percent,
+        metric: MetricId::DocumentDbCpuUtilizationMaximum,
+        observed_days: LOOKBACK_DAYS,
+        window_complete: true,
+        max_value: Some(DOCDB_IDLE_THRESHOLD_MILLI),
+        protected: false,
+    };
+    assert(classify_spec(CheckId::IdleDocumentDbCluster, ev) == Classification::NotAssessed(
         NotAssessedReason::MissingScope,
     ));
 }
@@ -104,7 +122,7 @@ fn witness_active_counterexample_not_eligible() {
         metric: MetricId::AmazonMqCurrentConnectionsMaximum,
         observed_days: LOOKBACK_DAYS,
         window_complete: true,
-        max_value: Some(1),
+        max_value: Some(1000),
         protected: false,
     };
     assert(classify_spec(CheckId::UnusedMqBroker, active) == Classification::NotEligible);
@@ -137,9 +155,9 @@ fn witness_threshold_either_side_symbolic() {
             Some(max) if max < 0 => classify_spec(id, ev) == Classification::NotAssessed(
                 NotAssessedReason::InvalidValue,
             ),
-            Some(max) if max > rule_for_spec(id).idle_threshold => classify_spec(id, ev)
+            Some(max) if max > rule_for_spec(id).idle_threshold_milli => classify_spec(id, ev)
                 == Classification::NotEligible,
-            Some(max) if max >= 0 && max <= rule_for_spec(id).idle_threshold => classify_spec(
+            Some(max) if max >= 0 && max <= rule_for_spec(id).idle_threshold_milli => classify_spec(
                 id,
                 ev,
             ) == Classification::FindingUnpriced,
@@ -147,8 +165,8 @@ fn witness_threshold_either_side_symbolic() {
         });
 }
 
-/// Boundary exactness on concrete values: DocDB at exactly 1 percent flags,
-/// at 2 percent the cluster is active and does not.
+/// Boundary exactness: DocDB at exactly 1 percent flags, at one thousandth
+/// above that the cluster is active and does not.
 fn witness_threshold_boundary() {
     let at = Evidence {
         kind: ResourceKind::DocumentDbCluster,
@@ -158,11 +176,11 @@ fn witness_threshold_boundary() {
         metric: MetricId::DocumentDbCpuUtilizationMaximum,
         observed_days: LOOKBACK_DAYS,
         window_complete: true,
-        max_value: Some(DOCDB_IDLE_THRESHOLD),
+        max_value: Some(DOCDB_IDLE_THRESHOLD_MILLI),
         protected: false,
     };
     assert(classify_spec(CheckId::IdleDocumentDbCluster, at) == Classification::FindingUnpriced);
-    let above = Evidence { max_value: Some(2), ..at };
+    let above = Evidence { max_value: Some(DOCDB_IDLE_THRESHOLD_MILLI + 1), ..at };
     assert(classify_spec(CheckId::IdleDocumentDbCluster, above) == Classification::NotEligible);
 }
 
