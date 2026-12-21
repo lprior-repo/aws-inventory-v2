@@ -444,6 +444,58 @@ fn dormant_dashboard_flags_hygiene_only_and_stream_flags_priced() -> Result<(), 
 }
 
 #[test]
+fn dashboard_lookback_boundary_is_checked_through_public_consumer() -> Result<(), Box<dyn Error>> {
+    let key = dashboard_key()?;
+    let mut at_boundary = input(
+        CheckId::DormantDashboard,
+        &key,
+        dashboard_evidence(),
+        b"cw://dashboard-boundary-active",
+    );
+    at_boundary.evidence.last_update_days_ago = Some(90);
+    let active = assess(at_boundary)?;
+    assert_eq!(active.classification(), Classification::NotEligible);
+    assert_eq!(active.amount(), None);
+    assert_eq!(
+        active.finding().rule_id(),
+        CheckId::DormantDashboard.as_str().as_bytes()
+    );
+    assert_eq!(
+        active.finding().evidence_source(),
+        b"cw://dashboard-boundary-active"
+    );
+    assert_eq!(publish(&[&active])?, SAVINGS_CSV_HEADER);
+
+    let mut beyond_boundary = input(
+        CheckId::DormantDashboard,
+        &key,
+        dashboard_evidence(),
+        b"cw://dashboard-boundary-dormant",
+    );
+    beyond_boundary.evidence.last_update_days_ago = Some(91);
+    let dormant = assess(beyond_boundary)?;
+    assert_eq!(dormant.classification(), Classification::UnpricedHygiene);
+    assert_eq!(dormant.amount(), None);
+    assert_eq!(
+        dormant.finding().rule_id(),
+        CheckId::DormantDashboard.as_str().as_bytes()
+    );
+    assert_eq!(
+        dormant.finding().evidence_source(),
+        b"cw://dashboard-boundary-dormant"
+    );
+    assert_eq!(
+        dormant.finding().envelope().amount_basis(),
+        AmountBasis::Absent
+    );
+    assert_eq!(
+        publish(&[&dormant])?,
+        expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
+    );
+    Ok(())
+}
+
+#[test]
 fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
 -> Result<(), Box<dyn Error>> {
     let key = stream_key()?;
