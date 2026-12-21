@@ -76,8 +76,7 @@ fn historical_finding_never_prices_even_when_still_current() {
     let duplicate_findings = [&old, &other];
     let new_findings = [&new];
     let mut builder = ViewBuilder::new();
-    put_section(&mut builder, "rds-a", &old_findings, &keys, false)
-        .expect("old current section");
+    put_section(&mut builder, "rds-a", &old_findings, &keys, false).expect("old current section");
     put_section(
         &mut builder,
         "rds-b",
@@ -86,8 +85,7 @@ fn historical_finding_never_prices_even_when_still_current() {
         false,
     )
     .expect("duplicate current section");
-    put_section(&mut builder, "rds-a", &new_findings, &keys, true)
-        .expect("replace old section");
+    put_section(&mut builder, "rds-a", &new_findings, &keys, true).expect("replace old section");
     let view = builder.finish();
     let mut input = zero_connection_input("db-0abc1234", 10);
     input.binding.evidence_reference = EvidenceReference::from_bytes([24; 32]);
@@ -177,34 +175,59 @@ fn bound_production_rate_publishes_only_for_its_bound_resource() {
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
         "db-0abc1234",
         b"cur://rds",
-        AmountBasis::Gross { usd_micros: 10_000_000 },
-        23, 17,
-    ).expect("finding");
+        AmountBasis::Gross {
+            usd_micros: 10_000_000,
+        },
+        23,
+        17,
+    )
+    .expect("finding");
     let keys = [resource.clone()];
     let findings = [&finding];
     let view = view_for(&findings, &keys).expect("view");
     let input = zero_connection_input("db-0abc1234", 10);
-    let dimensions = [("instanceType", "db.m6g.large"), ("regionCode", "us-east-1")];
+    let dimensions = [
+        ("instanceType", "db.m6g.large"),
+        ("regionCode", "us-east-1"),
+    ];
     let bytes = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}}}}}"#;
     let index = crate::prices::p02::ingest_offer_file(
         inventory_fleet_core::Partition::Aws,
         inventory_core::inventory::Region::parse("us-east-1").expect("region"),
         bytes,
-    ).expect("price index");
+    )
+    .expect("price index");
     let at = crate::prices::p02::PriceInstant::parse("2026-03-01T00:00:00Z").expect("instant");
-    let rates = RdsRates::from_price_index(&index, &resource, "SKU-RDS", &dimensions, "SKU-RDS.term.hourly", at).expect("resolved rate");
+    let rates = RdsRates::from_price_index(
+        &index,
+        &resource,
+        "SKU-RDS",
+        &dimensions,
+        "SKU-RDS.term.hourly",
+        at,
+    )
+    .expect("resolved rate");
     let authority = rates.authority().expect("authority");
     assert_eq!(authority.resource(), &resource);
     assert_eq!(authority.region(), "us-east-1");
     assert_eq!(authority.sku(), "SKU-RDS");
     assert_eq!(authority.currency(), *b"USD");
     assert_eq!(authority.unit(), crate::prices::p01::Unit::Hours);
-    assert_eq!(authority.dimensions(), &[("instanceType".to_owned(), "db.m6g.large".to_owned()), ("regionCode".to_owned(), "us-east-1".to_owned())]);
-    assert_eq!(authority.index_date(), crate::prices::p01::PriceDate::new(2026, 3, 1).expect("date"));
+    assert_eq!(
+        authority.dimensions(),
+        &[
+            ("instanceType".to_owned(), "db.m6g.large".to_owned()),
+            ("regionCode".to_owned(), "us-east-1".to_owned())
+        ]
+    );
+    assert_eq!(
+        authority.index_date(),
+        crate::prices::p01::PriceDate::new(2026, 3, 1).expect("date")
+    );
     assert!(authority.rate_date() <= authority.index_date());
     assert!(authority.index_sha256().iter().any(|byte| *byte != 0));
     let assessment = assess_rds(&view, &request(vec![input.clone()], rates));
-    assert_eq!(assessment.priced_total_monthly_savings(), 7_008_000);
+    assert_eq!(assessment.priced_total_monthly_savings(), 70_080_000);
     assert_eq!(assessment.publication().len(), 1);
     let other = rds_resource("AWS::RDS::DBInstance", "db-other").expect("other resource");
     let mut foreign = input;
@@ -212,6 +235,9 @@ fn bound_production_rate_publishes_only_for_its_bound_resource() {
     let rejected = assess_rds(&view, &request(vec![foreign], rates));
     assert_eq!(rejected.priced_total_monthly_savings(), 0);
     assert!(rejected.publication().is_empty());
+    let recovered = assess_rds(&view, &request(vec![input.clone()], priced_rates("db-0abc1234", Some(1))));
+    assert_eq!(recovered.priced_total_monthly_savings(), 70_080_000);
+    assert_eq!(recovered.publication().len(), 1);
 }
 
 #[test]
@@ -298,12 +324,9 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
     let findings = [&finding];
     let view = view_for(&findings, &keys).expect("view");
     let input = zero_connection_input("db-0abc1234", 10);
-    let previous_assessment = assess_rds(
-        &view,
-        &request(vec![input.clone()], RdsRates::resolved(1)),
-    );
-    let current_assessment =
-        assess_rds(&view, &request(vec![input], RdsRates::resolved(2)));
+    let previous_assessment =
+        assess_rds(&view, &request(vec![input.clone()], RdsRates::resolved(1)));
+    let current_assessment = assess_rds(&view, &request(vec![input], RdsRates::resolved(2)));
     let previous = current_recommendations(&view, &previous_assessment);
     let current = current_recommendations(&view, &current_assessment);
     assert_eq!(previous.len(), 1);
@@ -493,7 +516,10 @@ fn same_id_different_stable_evidence_cannot_transfer_finding() {
 
 #[test]
 fn invalid_duplicate_cannot_suppress_authentic_publication() {
-    for check in [CheckId::ZeroConnectionInstance, CheckId::LowCpuMemoryHeadroom] {
+    for check in [
+        CheckId::ZeroConnectionInstance,
+        CheckId::LowCpuMemoryHeadroom,
+    ] {
         let (authentic_input, expected_total) = match check {
             CheckId::ZeroConnectionInstance => (zero_connection_input("db-0abc1234", 10), 10),
             CheckId::LowCpuMemoryHeadroom => (low_cpu_input("db-0abc5678", 24), 24),
@@ -517,10 +543,7 @@ fn invalid_duplicate_cannot_suppress_authentic_publication() {
                 &authoritative,
             );
             let authentic_first = assess_against(
-                &request(
-                    vec![authentic_input.clone(), forged],
-                    RdsRates::resolved(1),
-                ),
+                &request(vec![authentic_input.clone(), forged], RdsRates::resolved(1)),
                 &authoritative,
             );
             assert_eq!(forged_first, authentic_first);
@@ -541,7 +564,10 @@ fn invalid_duplicate_cannot_suppress_authentic_publication() {
 
 #[test]
 fn changed_stable_period_and_evidence_never_reach_publication() {
-    for check in [CheckId::ZeroConnectionInstance, CheckId::LowCpuMemoryHeadroom] {
+    for check in [
+        CheckId::ZeroConnectionInstance,
+        CheckId::LowCpuMemoryHeadroom,
+    ] {
         let (kind, subject, evidence_byte, period, expected_total) = match check {
             CheckId::ZeroConnectionInstance => ("AWS::RDS::DBInstance", "db-0abc1234", 23, 17, 10),
             CheckId::LowCpuMemoryHeadroom => ("AWS::RDS::DBInstance", "db-0abc5678", 24, 18, 24),
@@ -597,8 +623,7 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
                 }
                 _ => unreachable!(),
             }
-            let assessment =
-                assess_rds(&view, &request(vec![input], RdsRates::resolved(1)));
+            let assessment = assess_rds(&view, &request(vec![input], RdsRates::resolved(1)));
             assert_eq!(assessment.items().len(), 1);
             assert_eq!(
                 assessment.items()[0].classification,

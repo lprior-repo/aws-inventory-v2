@@ -407,7 +407,7 @@ pub fn classify(
 ) -> Classification {
     #[cfg(not(inventory_verus))]
     if rates.authority.is_some() {
-        return Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+        return Classification::NotAssessed(NotAssessedReason::MissingRate);
     }
     classify_impl(check, ev, policy, rates)
 }
@@ -421,7 +421,12 @@ fn classify_for_resource(
     resource: &ResourceKey,
 ) -> Classification {
     if !rates.applies_to(resource) {
-        return Classification::NotAssessed(NotAssessedReason::MissingRate);
+        let reason = if rates.authority.is_some() {
+            NotAssessedReason::InvalidBinding
+        } else {
+            NotAssessedReason::MissingRate
+        };
+        return Classification::NotAssessed(reason);
     }
     classify_impl(check, ev, policy, rates)
 }
@@ -693,6 +698,7 @@ pub fn classify_batch(
         let rate_scope_valid = rates.applies_to(&input.binding.resource);
         let binding_valid = is_instance && finding_for_result(view, &result).is_some();
         if !is_instance
+            || (rates.authority.is_some() && !rate_scope_valid)
             || (rate_scope_valid
                 && !binding_valid
                 && matches!(

@@ -200,7 +200,7 @@ mod consumer {
             at,
         )
         .expect("bound test rate");
-        assert_eq!(rate.rate_per_unit, Some(7_008_000));
+        assert_eq!(rate.rate_per_unit, Some(70_080_000));
         rate
     }
     fn project_savings(
@@ -236,7 +236,7 @@ mod consumer {
         assert_eq!(
             assessment.priced_total_monthly_savings(),
             if rate.is_some() {
-                quantity * 7_008_000
+                quantity * 70_080_000
             } else {
                 0
             }
@@ -276,7 +276,7 @@ mod consumer {
         .expect("priced subject projects");
         assert_eq!(
             csv,
-            format!("{SAVINGS_CSV_HEADER}123456789012,0.000010,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,700.800000,USD,monthly,known\r\n")
         );
     }
 
@@ -293,7 +293,7 @@ mod consumer {
         .expect("priced cluster projects");
         assert_eq!(
             csv,
-            format!("{SAVINGS_CSV_HEADER}123456789012,0.000024,USD,monthly,known\r\n")
+            format!("{SAVINGS_CSV_HEADER}123456789012,1681.920000,USD,monthly,known\r\n")
         );
     }
 
@@ -317,6 +317,22 @@ mod consumer {
 
     #[test]
     fn rejected_subject_projects_nothing_and_recovery_projects_again() {
+        // Begin with a real priced report row, then immediately exercise the
+        // rejected case through the same assessment-to-CSV library boundary.
+        let accepted = project_savings(
+            CheckId::ZeroConnectionInstance,
+            "AWS::RDS::DBInstance",
+            "db-0abc1234",
+            10,
+            Some(1),
+            true,
+        )
+        .expect("accepted report projection");
+        assert_eq!(
+            accepted,
+            format!("{SAVINGS_CSV_HEADER}123456789012,700.800000,USD,monthly,known\r\n")
+        );
+
         // Rejected: the rate is unresolved, so nothing is priced and no
         // recommendation exists to project — never an amount, never a zero.
         let rejected = project_savings(
@@ -339,7 +355,10 @@ mod consumer {
             true,
         )
         .expect("recovered projection");
-        assert!(recovered.contains("0.000010"));
+        assert_eq!(
+            recovered,
+            format!("{SAVINGS_CSV_HEADER}123456789012,700.800000,USD,monthly,known\r\n")
+        );
         assert!(!recovered.contains(",0,"));
     }
 

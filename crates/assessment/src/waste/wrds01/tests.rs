@@ -175,7 +175,7 @@ fn production_rate_requires_a_current_exact_regional_instance_offer_and_binds_au
         at,
     )
     .expect("resolved exact regional SKU");
-    assert_eq!(rates.rate_per_unit, Some(7_008_000));
+    assert_eq!(rates.rate_per_unit, Some(70_080_000));
     assert_eq!(
         classify(
             CheckId::ZeroConnectionInstance,
@@ -183,7 +183,7 @@ fn production_rate_requires_a_current_exact_regional_instance_offer_and_binds_au
             RdsPolicy::default_policy(),
             rates.clone(),
         ),
-        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     let authority = rates.authority().expect("bound price provenance");
     assert_eq!(authority.resource(), &resource);
@@ -197,7 +197,10 @@ fn production_rate_requires_a_current_exact_regional_instance_offer_and_binds_au
     );
     assert_eq!(authority.currency(), *b"USD");
     assert_eq!(authority.unit(), crate::prices::p01::Unit::Hours);
-    assert_eq!(authority.monthly_usd_micros(), 7_008_000);
+        assert_eq!(
+            authority.monthly_usd_micros(),
+            70_080_000
+        );
     assert_eq!(
         authority.index_date(),
         crate::prices::p01::PriceDate::new(2026, 3, 1).expect("date")
@@ -391,7 +394,7 @@ fn production_price_authority_drives_each_finding_and_rejects_scope_transfer() {
             RdsPolicy::default_policy(),
             rates.clone(),
         ),
-        Classification::NotAssessed(NotAssessedReason::MissingRate),
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding),
         "a resource-bound production rate cannot be used without the resource binding",
     );
     let assessment = assess_against(&request(vec![zero, low], rates.clone()), &authoritative);
@@ -433,6 +436,18 @@ fn production_price_authority_drives_each_finding_and_rejects_scope_transfer() {
         Classification::NotAssessed(NotAssessedReason::InvalidBinding)
     );
     assert_eq!(rejected.priced_total_monthly_savings(), 0);
+    let recovered = assess_against(
+        &request(vec![authoritative[0].clone()], rates),
+        &authoritative[..1],
+    );
+    assert_eq!(recovered.items().len(), 1);
+    assert_eq!(
+        recovered.items()[0].classification,
+        Classification::Priced {
+            monthly_savings: 700_800_000
+        }
+    );
+    assert_eq!(recovered.priced_total_monthly_savings(), 700_800_000);
 }
 
 #[test]
@@ -577,25 +592,30 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
     ];
     let assessment = assess_against(&request(inputs, RdsRates::resolved(1)), &authoritative);
     let results = assessment.items();
-    assert_eq!(results.len(), 3);
-    let v1 = results.iter().find(|r| {
-        r.binding.resource.id.as_str() == "db-1" && r.check == CheckId::ZeroConnectionInstance
-    });
-    assert!(matches!(
-        v1.map(|r| r.classification),
-        Some(Classification::Priced {
-            monthly_savings: 10
-        })
-    ));
-    let c1 = results.iter().find(|r| {
-        r.binding.resource.id.as_str() == "db-1" && r.check == CheckId::LowCpuMemoryHeadroom
-    });
-    assert!(matches!(
-        c1.map(|r| r.classification),
-        Some(Classification::Priced {
-            monthly_savings: 24
-        })
-    ));
+    let db1 = rds_resource("AWS::RDS::DBInstance", "db-1").expect("db-1 resource");
+    let db2 = rds_resource("AWS::RDS::DBInstance", "db-2").expect("db-2 resource");
+    let expected = [
+        (db1.clone(), CheckId::ZeroConnectionInstance, 10),
+        (db1, CheckId::LowCpuMemoryHeadroom, 24),
+        (db2, CheckId::ZeroConnectionInstance, 10),
+    ];
+    assert_eq!(results.len(), expected.len());
+    assert_eq!(assessment.publication().len(), expected.len());
+    for (resource, check, savings) in expected {
+        let matches: Vec<_> = results
+            .iter()
+            .filter(|result| result.binding.resource == resource && result.check == check)
+            .collect();
+        assert_eq!(matches.len(), 1, "exactly one result for {resource:?}/{check:?}");
+        assert_eq!(matches[0].classification, Classification::Priced { monthly_savings: savings });
+        let published: Vec<_> = assessment
+            .publication()
+            .iter()
+            .filter(|result| result.binding.resource == resource && result.check == check)
+            .collect();
+        assert_eq!(published.len(), 1, "exactly one publication for {resource:?}/{check:?}");
+        assert_eq!(published[0].classification, Classification::Priced { monthly_savings: savings });
+    }
 }
 
 #[test]

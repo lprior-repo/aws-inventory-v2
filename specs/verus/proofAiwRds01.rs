@@ -8,161 +8,176 @@ use vstd::prelude::{verus, *};
 
 #[cfg(inventory_verus)]
 verus! {
-    use wrds01::*;
 
-    exec fn policy() -> (result: RdsPolicy)
-        ensures result.zero_connection_threshold == 10
-            && result.low_cpu_threshold == 10
-            && result.cpu_max_pct_threshold == 15
-            && result.memory_used_pct_limit == 60
-            && result.lookback_days == 30
-            && result.retention_days == 30,
-    {
-        RdsPolicy {
-            zero_connection_threshold: 10,
-            low_cpu_threshold: 10,
-            cpu_max_pct_threshold: 15,
-            memory_used_pct_limit: 60,
-            lookback_days: 30,
-            retention_days: 30,
-        }
+use wrds01::*;
+
+exec fn policy() -> (result: RdsPolicy)
+    ensures
+        result.zero_connection_threshold == 10 && result.low_cpu_threshold == 10
+            && result.cpu_max_pct_threshold == 15 && result.memory_used_pct_limit == 60
+            && result.lookback_days == 30 && result.retention_days == 30,
+{
+    RdsPolicy {
+        zero_connection_threshold: 10,
+        low_cpu_threshold: 10,
+        cpu_max_pct_threshold: 15,
+        memory_used_pct_limit: 60,
+        lookback_days: 30,
+        retention_days: 30,
     }
-
-    exec fn rates() -> (result: RdsRates)
-        ensures result.rate_per_unit == Some(1i128),
-    {
-        RdsRates::resolved(1i128)
-    }
-
-    exec fn zero_connections(connections: i128, quantity: i128, age_days: i128) -> (result: RdsEvidence)
-        ensures result.connections_observed
-            && result.connections == connections
-            && result.cpu_observed
-            && result.memory_observed
-            && result.quantity == quantity
-            && result.age_days == age_days,
-    {
-        RdsEvidence {
-            connections_observed: true,
-            lookback_days: 30,
-            connections,
-            cpu_observed: true,
-            cpu_max_pct: 15,
-            memory_observed: true,
-            memory_used_pct: 61,
-            quantity,
-            age_days,
-        }
-    }
-
-    exec fn low_cpu(cpu: i128, memory: i128, quantity: i128, age_days: i128) -> (result: RdsEvidence)
-        ensures result.connections_observed
-            && result.connections == 0
-            && result.cpu_observed
-            && result.cpu_max_pct == cpu
-            && result.memory_observed
-            && result.memory_used_pct == memory
-            && result.quantity == quantity
-            && result.age_days == age_days,
-    {
-        RdsEvidence {
-            connections_observed: true,
-            lookback_days: 30,
-            connections: 3,
-            cpu_observed: true,
-            cpu_max_pct: cpu,
-            memory_observed: true,
-            memory_used_pct: memory,
-            quantity,
-            age_days,
-        }
-    }
-
-    fn witness_classifier_uses_only_supplied_test_rate() {
-        let ev = zero_connections(0, 10, 45);
-        let outcome = classify(CheckId::ZeroConnectionInstance, ev, policy(), rates());
-        assert(outcome == Classification::Priced { monthly_savings: 10 });
-    }
-
-    fn witness_zero_connection_only() {
-        proof {
-            reveal(classify_spec);
-            reveal(classify_zero_connection_spec);
-            reveal(classify_low_cpu_spec);
-            reveal(priced_gate_spec);
-            reveal(threshold_classification_spec);
-        }
-        let ev = zero_connections(0, 10, 45);
-        let result = classify(CheckId::ZeroConnectionInstance, ev, policy(), rates());
-        assert(result == Classification::Priced { monthly_savings: 10 });
-        let other = classify(CheckId::LowCpuMemoryHeadroom, ev, policy(), rates());
-        assert(other == Classification::NotEligible);
-    }
-
-    fn witness_low_cpu_headroom_only() {
-        proof {
-            reveal(classify_spec);
-            reveal(classify_zero_connection_spec);
-            reveal(classify_low_cpu_spec);
-            reveal(priced_gate_spec);
-            reveal(threshold_classification_spec);
-        }
-        let ev = low_cpu(5, 40, 24, 45);
-        let result = classify(CheckId::LowCpuMemoryHeadroom, ev, policy(), rates());
-        assert(result == Classification::Priced { monthly_savings: 24 });
-        let other = classify(CheckId::ZeroConnectionInstance, ev, policy(), rates());
-        assert(other == Classification::NotEligible);
-    }
-
-    fn witness_missing_evidence_and_rate_are_not_assessed() {
-        proof {
-            reveal(classify_spec);
-            reveal(classify_zero_connection_spec);
-            reveal(classify_low_cpu_spec);
-            reveal(priced_gate_spec);
-        }
-        let mut missing = zero_connections(0, 10, 45);
-        missing.connections_observed = false;
-        let result = classify(CheckId::ZeroConnectionInstance, missing, policy(), rates());
-        assert(result == Classification::NotAssessed(NotAssessedReason::MissingObservation));
-        let missing_rate = RdsRates { rate_per_unit: None };
-        let result = classify(CheckId::LowCpuMemoryHeadroom, low_cpu(5, 40, 24, 45), policy(), missing_rate);
-        assert(result == Classification::NotAssessed(NotAssessedReason::MissingRate));
-    }
-
-    fn witness_active_counterexamples_and_boundaries() {
-        proof {
-            reveal(classify_spec);
-            reveal(classify_zero_connection_spec);
-            reveal(classify_low_cpu_spec);
-            reveal(priced_gate_spec);
-            reveal(threshold_classification_spec);
-        }
-        let active_connections = classify(
-            CheckId::ZeroConnectionInstance,
-            zero_connections(3, 10, 45), policy(), rates(),
-        );
-        assert(active_connections == Classification::NotEligible);
-        let active_cpu = classify(
-            CheckId::LowCpuMemoryHeadroom,
-            low_cpu(15, 40, 24, 45), policy(), rates(),
-        );
-        assert(active_cpu == Classification::NotEligible);
-        let active_memory = classify(
-            CheckId::LowCpuMemoryHeadroom,
-            low_cpu(5, 61, 24, 45), policy(), rates(),
-        );
-        assert(active_memory == Classification::NotEligible);
-        let retained = classify(
-            CheckId::ZeroConnectionInstance,
-            zero_connections(0, 10, 29), policy(), rates(),
-        );
-        assert(retained == Classification::NotEligible);
-        let boundary = threshold_classification(10, 10);
-        assert(boundary == Classification::Priced { monthly_savings: 10 });
-        let below = threshold_classification(9, 10);
-        assert(below == Classification::BelowThreshold { monthly_cost: 9 });
-    }
-
-    fn main() {}
 }
+
+exec fn test_rates() -> (result: RdsRates)
+    ensures
+        result.rate_per_unit == Some(1i128),
+{
+    RdsRates::resolved(1i128)
+}
+
+exec fn zero_connections(connections: i128, quantity: i128, age_days: i128) -> (result: RdsEvidence)
+    ensures
+        result.connections_observed && result.connections == connections && result.cpu_observed
+            && result.memory_observed && result.quantity == quantity && result.age_days == age_days,
+{
+    RdsEvidence {
+        connections_observed: true,
+        lookback_days: 30,
+        connections,
+        cpu_observed: true,
+        cpu_max_pct: 15,
+        memory_observed: true,
+        memory_used_pct: 61,
+        quantity,
+        age_days,
+    }
+}
+
+exec fn low_cpu(cpu: i128, memory: i128, quantity: i128, age_days: i128) -> (result: RdsEvidence)
+    ensures
+        result.connections_observed && result.connections == 0 && result.cpu_observed
+            && result.cpu_max_pct == cpu && result.memory_observed && result.memory_used_pct
+            == memory && result.quantity == quantity && result.age_days == age_days,
+{
+    RdsEvidence {
+        connections_observed: true,
+        lookback_days: 30,
+        connections: 3,
+        cpu_observed: true,
+        cpu_max_pct: cpu,
+        memory_observed: true,
+        memory_used_pct: memory,
+        quantity,
+        age_days,
+    }
+}
+
+fn witness_classifier_uses_only_supplied_test_rate() {
+    let ev = zero_connections(0, 10, 45);
+    let outcome = classify(CheckId::ZeroConnectionInstance, ev, policy(), test_rates());
+    assert(outcome == Classification::Priced { monthly_savings: 10 });
+}
+
+fn witness_zero_connection_only() {
+    proof {
+        reveal(classify_spec);
+        reveal(classify_zero_connection_spec);
+        reveal(classify_low_cpu_spec);
+        reveal(priced_gate_spec);
+        reveal(threshold_classification_spec);
+    }
+    let ev = zero_connections(0, 10, 45);
+    let result = classify(CheckId::ZeroConnectionInstance, ev, policy(), test_rates());
+    assert(result == Classification::Priced { monthly_savings: 10 });
+    let other = classify(CheckId::LowCpuMemoryHeadroom, ev, policy(), test_rates());
+    assert(other == Classification::NotEligible);
+}
+
+fn witness_low_cpu_headroom_only() {
+    proof {
+        reveal(classify_spec);
+        reveal(classify_zero_connection_spec);
+        reveal(classify_low_cpu_spec);
+        reveal(priced_gate_spec);
+        reveal(threshold_classification_spec);
+    }
+    let ev = low_cpu(5, 40, 24, 45);
+    let result = classify(CheckId::LowCpuMemoryHeadroom, ev, policy(), test_rates());
+    assert(result == Classification::Priced { monthly_savings: 24 });
+    let other = classify(CheckId::ZeroConnectionInstance, ev, policy(), test_rates());
+    assert(other == Classification::NotEligible);
+}
+
+fn witness_missing_evidence_and_rate_are_not_assessed() {
+    proof {
+        reveal(classify_spec);
+        reveal(classify_zero_connection_spec);
+        reveal(classify_low_cpu_spec);
+        reveal(priced_gate_spec);
+    }
+    let mut missing = zero_connections(0, 10, 45);
+    missing.connections_observed = false;
+    let result = classify(CheckId::ZeroConnectionInstance, missing, policy(), test_rates());
+    assert(result == Classification::NotAssessed(NotAssessedReason::MissingObservation));
+    let missing_rate = RdsRates { rate_per_unit: None };
+    let result = classify(
+        CheckId::LowCpuMemoryHeadroom,
+        low_cpu(5, 40, 24, 45),
+        policy(),
+        missing_rate,
+    );
+    assert(result == Classification::NotAssessed(NotAssessedReason::MissingRate));
+}
+
+fn witness_active_counterexamples_and_boundaries() {
+    proof {
+        reveal(classify_spec);
+        reveal(classify_zero_connection_spec);
+        reveal(classify_low_cpu_spec);
+        reveal(priced_gate_spec);
+        reveal(threshold_classification_spec);
+    }
+    let active_connections = classify(
+        CheckId::ZeroConnectionInstance,
+        zero_connections(3, 10, 45),
+        policy(),
+        test_rates(),
+    );
+    assert(active_connections == Classification::NotEligible);
+    let active_cpu = classify(
+        CheckId::LowCpuMemoryHeadroom,
+        low_cpu(15, 40, 24, 45),
+        policy(),
+        test_rates(),
+    );
+    assert(active_cpu == Classification::NotEligible);
+    let active_memory = classify(
+        CheckId::LowCpuMemoryHeadroom,
+        low_cpu(5, 61, 24, 45),
+        policy(),
+        test_rates(),
+    );
+    assert(active_memory == Classification::NotEligible);
+    let retained = classify(
+        CheckId::ZeroConnectionInstance,
+        zero_connections(0, 10, 29),
+        policy(),
+        test_rates(),
+    );
+    assert(retained == Classification::NotEligible);
+    let boundary = threshold_classification(10, 10);
+    assert(boundary == Classification::Priced { monthly_savings: 10 });
+    let below = threshold_classification(9, 10);
+    assert(below == Classification::BelowThreshold { monthly_cost: 9 });
+}
+
+fn witness_production_price_month_conversion_is_exact() {
+    let hourly_rate_scaled = 960_000_000i128;
+    let monthly_quantity_scaled = 730i128 * 10_000_000_000i128;
+    let monthly_usd_micros = hourly_rate_scaled * monthly_quantity_scaled / 10_000_000_000i128 / 10_000i128;
+    assert(monthly_usd_micros == 70_080_000i128);
+}
+
+fn main() {
+}
+
+} // verus!

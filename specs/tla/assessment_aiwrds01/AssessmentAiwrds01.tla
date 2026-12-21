@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "history"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwrds01"
@@ -62,15 +62,19 @@ WrongPriceUnit == [ZeroConn EXCEPT !.price_unit = "Bytes"]
 ZeroDigest == [ZeroConn EXCEPT !.price_index_sha256_nonzero = FALSE]
 FuturePrice == [ZeroConn EXCEPT !.price_index_date = 4]
 NegativeAge == [ZeroConn EXCEPT !.age_days = -1]
+BelowThreshold == [ZeroConn EXCEPT !.quantity = 9, !.age_days = 30]
 
-AllInputs == {ZeroConn, LowCpu, AtThreshold, Counterexample, NoRate,
+AllInputs == {ZeroConn, LowCpu, BelowThreshold, AtThreshold, Counterexample, NoRate,
               NoObservation, NoScope, NoPriceAuthority, WrongPriceUnit,
               FuturePrice, NegativeAge, ZeroDigest}
 Calls == CASE Scenario = "happy" -> <<ZeroConn, LowCpu>>
           [] Scenario = "failure" ->
               <<ZeroConn, NoRate, NoObservation, NoScope, Counterexample,
                 NoPriceAuthority, WrongPriceUnit, FuturePrice, ZeroDigest, ZeroConn>>
-          [] Scenario = "edge" -> <<AtThreshold, Counterexample>>
+          [] Scenario = "edge" -> <<BelowThreshold, AtThreshold, Counterexample>>
+          [] Scenario = "history" -> <<ZeroConn, NoRate, NoObservation, NoScope, Counterexample,
+                                        NoPriceAuthority, WrongPriceUnit, FuturePrice, ZeroDigest,
+                                        ZeroConn>>
 CallLimit == Len(Calls)
 
 Eligible(input) ==
@@ -214,6 +218,7 @@ EligibilityIsolatesCheck ==
                Eligible(input) /\ ~ActiveCounterexample(input)
 
 ThresholdEitherSide ==
+    /\ Delta(BelowThreshold) = 9 /\ Classify(BelowThreshold) = "below-threshold"
     /\ Delta(AtThreshold) = 10 /\ Classify(AtThreshold) = "priced"
     /\ \A input \in AllInputs:
            Classify(input) = "priced" <=>
@@ -245,6 +250,7 @@ ConsumerBoundaryMatchesPublic ==
 
 NoUnverifiedPublication ==
     /\ (public_result.classification # "priced" => publication = <<>>)
+    /\ (publication # <<>> => public_result.classification = "priced")
     /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
@@ -260,7 +266,7 @@ HappyWitness ==
 
 FailureWitness ==
     /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit
-    /\ Len(history) = 9
+    /\ Len(history) = 10
     /\ history[1] = Result(ZeroConn) /\ history[1].classification = "priced"
     /\ history[2] = Result(NoRate) /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
@@ -273,21 +279,29 @@ FailureWitness ==
     /\ history[6] = Result(NoPriceAuthority) /\ history[6].classification = "not-assessed"
     /\ history[7] = Result(WrongPriceUnit) /\ history[7].classification = "not-assessed"
     /\ history[8] = Result(FuturePrice) /\ history[8].classification = "not-assessed"
-    /\ history[9] = Result(ZeroConn) /\ history[9].classification = "priced"
-    /\ history[9].savings = 10
-    /\ public_result = history[9] /\ consumer_result = history[9]
+    /\ history[8].savings = 0
+    /\ history[9] = Result(ZeroDigest) /\ history[9].classification = "not-assessed"
+    /\ history[9].savings = 0
+    /\ history[10] = Result(ZeroConn) /\ history[10].classification = "priced"
+    /\ history[10].savings = 10
+    /\ public_result = history[10] /\ consumer_result = history[10]
     /\ publication = <<10>>
 
 EdgeWitness ==
     /\ Scenario = "edge" /\ phase = "done" /\ call = CallLimit
-    /\ Len(history) = 2
-    /\ history[1] = Result(AtThreshold) /\ history[1].savings = 10
+    /\ Len(history) = 3
+    /\ history[1] = Result(BelowThreshold) /\ history[1].classification = "below-threshold"
+    /\ history[1].savings = 0
+    /\ Delta(BelowThreshold) = 9
+    /\ history[2] = Result(AtThreshold) /\ history[2].classification = "priced"
+    /\ history[2].savings = 10
     /\ Delta(AtThreshold) = 10
-    /\ history[2] = Result(Counterexample) /\ history[2].classification = "not-eligible"
+    /\ history[3] = Result(Counterexample) /\ history[3].classification = "not-eligible"
     /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
+NotReachedRecovery == ~RecoveryNoStalePublication
 NotReachedEdge == ~EdgeWitness
 
 PriceAuthorityValid(authority) ==
@@ -322,9 +336,21 @@ SavingsPublished(evidence, authority) ==
     /\ PriceAuthorityValid(authority)
     /\ evidence.quantity > 0
     /\ evidence.quantity_unit = "db instance-month"
-    /\ evidence.unit = "db instance-month"
+    /\ evidence.price_unit = "Hrs"
+    /\ PriceAuthorityValidForInput(evidence)
 
 THEOREM PublicationRequiresBoundCurrentPrice ==
     \A evidence, authority : SavingsPublished(evidence, authority)
         => PriceAuthorityValid(authority)
+
+RecoveryNoStalePublication ==
+    /\ Scenario = "history"
+    /\ phase = "done" /\ call = CallLimit
+    /\ Len(history) = 10
+    /\ history[2] = Result(NoRate)
+    /\ history[2].classification = "not-assessed" /\ history[2].savings = 0
+    /\ history[10] = Result(ZeroConn)
+    /\ history[10].classification = "priced" /\ history[10].savings = 10
+    /\ public_result = history[10] /\ consumer_result = history[10]
+    /\ publication = <<10>>
 ====
