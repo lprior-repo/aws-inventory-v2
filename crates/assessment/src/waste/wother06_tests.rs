@@ -1,9 +1,9 @@
 use super::observation;
 use super::projection;
-use super::projection::{finding_for, ObservationProvenance, SUBJECT_DOCDB, SUBJECT_MQ};
+use super::projection::{ObservationProvenance, SUBJECT_DOCDB, SUBJECT_MQ, finding_for};
 use super::{
-    classify, rule_for, CheckId, Classification, Evidence, MetricId, NotAssessedReason,
-    ResourceKind, Signal, SignalUnit, RULES,
+    CheckId, Classification, Evidence, MetricId, NotAssessedReason, RULES, ResourceKind, Signal,
+    SignalUnit, classify, cleanup_guidance, rule_for,
 };
 use crate::evidence::fact::{
     AmountBasis, CoverageClass, Eligibility, EvidenceContext, EvidenceReference, Finding,
@@ -16,6 +16,9 @@ use crate::evidence::meter::{
 use crate::evidence::view::FindingResourceBinding;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use std::error::Error;
+#[cfg(all(test, not(flux)))]
+#[path = "wother06_consumer_tests.rs"]
+mod consumer_tests;
 
 const SOURCE: &[u8] = b"wother06/test-evidence";
 const PERIOD: u64 = 1;
@@ -265,18 +268,20 @@ fn check_subject(check: CheckId) -> &'static [u8] {
 fn daily_metric_adapter_rejects_other_metrics_and_recovers() -> Result<(), Box<dyn Error>> {
     let resource = broker_key()?;
     let (mut provenance, observations, start) = proven_daily_series(MQ, &resource, 0)?;
-    assert!(observation::evidence_from_daily_series(
-        MQ,
-        &provenance,
-        resource.clone(),
-        PERIOD,
-        start,
-        OBSERVED_AT_MS,
-        1000,
-        false,
-        &observations,
-    )
-    .is_ok());
+    assert!(
+        observation::evidence_from_daily_series(
+            MQ,
+            &provenance,
+            resource.clone(),
+            PERIOD,
+            start,
+            OBSERVED_AT_MS,
+            1000,
+            false,
+            &observations,
+        )
+        .is_ok()
+    );
     assert_wrong_metric_unit_rejected(MQ, &provenance, &resource, start, &observations);
     assert_rejected_metric_ids(
         MQ,
@@ -329,8 +334,8 @@ fn daily_metric_adapter_rejects_other_metrics_and_recovers() -> Result<(), Box<d
 }
 
 #[test]
-fn docdb_fractional_percentages_are_not_truncated_below_the_idle_threshold(
-) -> Result<(), Box<dyn Error>> {
+fn docdb_fractional_percentages_are_not_truncated_below_the_idle_threshold()
+-> Result<(), Box<dyn Error>> {
     let key = cluster_key()?;
     let (provenance, mut observations, start) = proven_daily_series(DOCDB, &key, 1)?;
     for observation in &mut observations {
@@ -1018,33 +1023,41 @@ fn finding_exists_exactly_for_flagged_classification() -> Result<(), Box<dyn Err
     );
     let mut scoped_out = mq_idle();
     scoped_out.scope_matches = false;
-    assert!(finding_for(
-        MQ,
-        SUBJECT_MQ,
-        &mq_idle(),
-        test_provenance(true, broker_key()?)?
-    )
-    .is_some());
-    assert!(finding_for(
-        DOCDB,
-        SUBJECT_DOCDB,
-        &docdb_idle(),
-        test_provenance(true, cluster_key()?)?
-    )
-    .is_some());
-    assert!(finding_for(
-        MQ,
-        SUBJECT_MQ,
-        &active,
-        test_provenance(true, broker_key()?)?
-    )
-    .is_none());
-    assert!(finding_for(
-        MQ,
-        SUBJECT_MQ,
-        &scoped_out,
-        test_provenance(true, broker_key()?)?
-    )
-    .is_none());
+    assert!(
+        finding_for(
+            MQ,
+            SUBJECT_MQ,
+            &mq_idle(),
+            test_provenance(true, broker_key()?)?
+        )
+        .is_some()
+    );
+    assert!(
+        finding_for(
+            DOCDB,
+            SUBJECT_DOCDB,
+            &docdb_idle(),
+            test_provenance(true, cluster_key()?)?
+        )
+        .is_some()
+    );
+    assert!(
+        finding_for(
+            MQ,
+            SUBJECT_MQ,
+            &active,
+            test_provenance(true, broker_key()?)?
+        )
+        .is_none()
+    );
+    assert!(
+        finding_for(
+            MQ,
+            SUBJECT_MQ,
+            &scoped_out,
+            test_provenance(true, broker_key()?)?
+        )
+        .is_none()
+    );
     Ok(())
 }

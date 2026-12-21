@@ -380,8 +380,5 @@ impl From<crate::evidence::fact::FactError> for FactBuildError {
 }
 
 #[cfg(all(test, not(flux)))]
-#[path = "wother06_consumer_tests.rs"]
-mod consumer_tests;
-#[cfg(all(test, not(flux)))]
 #[path = "wother06_tests.rs"]
 mod tests;
