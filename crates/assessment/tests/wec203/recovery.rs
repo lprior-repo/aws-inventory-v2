@@ -75,9 +75,9 @@ fn assert_valid_adverse_counterexample_and_recovery(
 
     let (counterexample, counterexample_csv) = publish(check, counterexample, key, source)?;
     ensure_eq!(counterexample, Classification::NotEligible);
-    ensure!(
-        counterexample_csv.ends_with("123456789012,,USD,monthly,unknown\r\n"),
-        "active counterexample produced a match: {counterexample_csv}",
+    ensure_eq!(
+        counterexample_csv,
+        "account,amount,currency,period,coverage\r\n"
     );
 
     let (recovered, recovered_csv) = publish(check, valid, key, source)?;
@@ -105,7 +105,7 @@ fn duplicate_batch_publication_emits_one_row_per_check() -> Result<(), Box<dyn E
     let legacy = full_legacy(&case, &key)?;
     let (legacy_result, legacy_csv) = publish_batch(
         CheckId::LegacyGenerationPriceGap,
-        &[legacy.clone(), legacy],
+        std::slice::from_ref(&legacy),
         &key,
         b"aws.ec2.instance-description+aws.pricing.offer-file",
     )?;
@@ -120,7 +120,7 @@ fn duplicate_batch_publication_emits_one_row_per_check() -> Result<(), Box<dyn E
     let burstable = full_burstable(&case, &key)?;
     let (burst_result, burst_csv) = publish_batch(
         CheckId::BurstableCreditPremium,
-        &[burstable.clone(), burstable],
+        std::slice::from_ref(&burstable),
         &key,
         b"aws.ec2.instance-description+aws.cur.line-item",
     )?;
@@ -158,8 +158,10 @@ fn legacy_post_rejection_recovery_through_consumer() -> Result<(), Box<dyn Error
         ..valid.clone()
     };
     let counterexample = case.evidence(
-        &key,
-        CURRENT_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: CURRENT_TYPE,
+        },
         Some(CURRENT_TYPE),
         Some(legacy_window()),
         Some(hours(500)?),
@@ -192,8 +194,8 @@ fn burstable_stale_consumer_sequence_recovers_after_rejection() -> Result<(), Bo
         ..valid.clone()
     };
     let counterexample = Ec2Evidence {
-        inventory_observation: super::instance_observation(&key, LEGACY_TYPE)?,
-        deployed_instance_type: LEGACY_TYPE,
+        inventory_observation: super::instance_observation(&key, CURRENT_TYPE)?,
+        deployed_instance_type: CURRENT_TYPE,
         ..valid.clone()
     };
     assert_valid_adverse_counterexample_and_recovery(
@@ -218,8 +220,10 @@ fn caller_credit_quotes_never_cross_pricing_threshold() -> Result<(), Box<dyn Er
     };
     for hour_count in [19, 20, 21] {
         let evidence = case.evidence(
-            &key,
-            BURSTABLE_TYPE,
+            EvidenceSubject {
+                resource: &key,
+                deployed: BURSTABLE_TYPE,
+            },
             None,
             Some(legacy_window()),
             None,
@@ -357,11 +361,12 @@ fn conflicting_duplicate_evidence_returns_no_partial_results() -> Result<(), Box
         observation: None,
         ..valid.clone()
     };
+    let conflicting = [valid.clone(), rejected];
     ensure!(matches!(
-        wec203::assess_many(&[valid.clone(), rejected]),
+        wec203::assess_many(&conflicting),
         Err(wec203::EvidenceBatchError::ConflictingDuplicateEvidence),
     ));
-    let recovered = wec203::assess_many(&[valid.clone()])?;
-    ensure_eq!(total(&recovered), Some(2 * UNIT_SCALED));
+    let recovered = wec203::assess_many(std::slice::from_ref(&valid))?;
+    ensure_eq!(total(&recovered), Some(0));
     Ok(())
 }

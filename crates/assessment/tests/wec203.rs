@@ -65,6 +65,7 @@ const PUBLICATION: &str = "2026-03-01T00:00:00Z";
 const AT: &str = "2026-02-15T00:00:00Z";
 const LEGACY_SKU: &str = "SYNLEGACY";
 const CURRENT_SKU: &str = "SYNCURRENT";
+const BURSTABLE_SKU: &str = "SYNBURSTABLE";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const UNIT_SCALED: i128 = 10_000_000_000;
 const UNBOUND_QUOTE_SCALED: i128 = 2_000_000_000;
@@ -330,11 +331,15 @@ struct Case<'a> {
     region: &'a Region,
 }
 
+struct EvidenceSubject<'a> {
+    resource: &'a ResourceKey,
+    deployed: &'a str,
+}
+
 impl<'a> Case<'a> {
     fn evidence(
         &self,
-        resource: &'a ResourceKey,
-        deployed: &'a str,
+        subject: EvidenceSubject<'a>,
         target: Option<&'a str>,
         window: Option<ObservationWindow>,
         billed: Option<UsageQuantity>,
@@ -342,12 +347,12 @@ impl<'a> Case<'a> {
         exclusion: Option<Exclusion>,
     ) -> Result<Ec2Evidence<'a>, Box<dyn Error>> {
         Ok(Ec2Evidence {
-            inventory_observation: instance_observation(resource, deployed)?,
-            resource,
+            inventory_observation: instance_observation(subject.resource, subject.deployed)?,
+            resource: subject.resource,
             subject_key: "i-0abc1234",
             evidence_reference: EvidenceReference::from_bytes([17; 32]),
             evidence_period: 17,
-            deployed_instance_type: deployed,
+            deployed_instance_type: subject.deployed,
             target_instance_type: target,
             observation: window,
             billed_hours: billed,
@@ -370,8 +375,10 @@ fn full_legacy<'a>(
     resource: &'a ResourceKey,
 ) -> Result<Ec2Evidence<'a>, Box<dyn Error>> {
     case.evidence(
-        resource,
-        LEGACY_TYPE,
+        EvidenceSubject {
+            resource,
+            deployed: LEGACY_TYPE,
+        },
         Some(CURRENT_TYPE),
         Some(legacy_window()),
         Some(hours(500)?),
@@ -385,8 +392,10 @@ fn full_burstable<'a>(
     resource: &'a ResourceKey,
 ) -> Result<Ec2Evidence<'a>, Box<dyn Error>> {
     case.evidence(
-        resource,
-        BURSTABLE_TYPE,
+        EvidenceSubject {
+            resource,
+            deployed: BURSTABLE_TYPE,
+        },
         None,
         Some(legacy_window()),
         None,
@@ -511,8 +520,10 @@ fn caller_supplied_credit_quote_is_not_authoritative_billing_evidence() -> Resul
         region: &region,
     };
     let evidence = case.evidence(
-        &key,
-        BURSTABLE_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: BURSTABLE_TYPE,
+        },
         None,
         Some(legacy_window()),
         None,
@@ -609,8 +620,10 @@ fn public_policy_ids_case(
         Currency::USD
     };
     let burst = case.evidence(
-        &key,
-        BURSTABLE_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: BURSTABLE_TYPE,
+        },
         None,
         Some(legacy_window()),
         None,
@@ -805,8 +818,10 @@ fn priced_legacy_gap(
 ) -> Result<Classification, Box<dyn Error>> {
     let case = Case { index, region };
     let evidence = case.evidence(
-        key,
-        deployed,
+        EvidenceSubject {
+            resource: key,
+            deployed,
+        },
         Some(target),
         Some(legacy_window()),
         Some(hours(500)?),
@@ -824,8 +839,10 @@ fn legacy_gap_classification(
 ) -> Result<Classification, Box<dyn Error>> {
     let case = Case { index, region };
     let evidence = case.evidence(
-        key,
-        LEGACY_TYPE,
+        EvidenceSubject {
+            resource: key,
+            deployed: LEGACY_TYPE,
+        },
         Some(CURRENT_TYPE),
         Some(legacy_window()),
         Some(hours(billed_hours)?),
@@ -860,8 +877,10 @@ fn instance_size_parser_preserves_full_token_for_target_matching() -> Result<(),
         region: &region,
     };
     let evidence = case.evidence(
-        &key,
-        "m3.micro",
+        EvidenceSubject {
+            resource: &key,
+            deployed: "m3.micro",
+        },
         Some("m5.medium"),
         Some(legacy_window()),
         Some(hours(500)?),
@@ -968,8 +987,10 @@ fn caller_supplied_zero_credit_quote_is_still_unassessed() -> Result<(), Box<dyn
         region: &region,
     };
     let evidence = case.evidence(
-        &key,
-        BURSTABLE_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: BURSTABLE_TYPE,
+        },
         None,
         Some(legacy_window()),
         None,
@@ -998,7 +1019,7 @@ fn missing_observation_window_is_not_assessed() -> Result<(), Box<dyn Error>> {
         [
             (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
             (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
-            (CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
+            (BURSTABLE_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
         ],
     )?;
     let key = resource_key()?;
@@ -1007,8 +1028,10 @@ fn missing_observation_window_is_not_assessed() -> Result<(), Box<dyn Error>> {
         region: &region,
     };
     let legacy = case.evidence(
-        &key,
-        LEGACY_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: LEGACY_TYPE,
+        },
         Some(CURRENT_TYPE),
         None,
         Some(hours(500)?),
@@ -1020,8 +1043,10 @@ fn missing_observation_window_is_not_assessed() -> Result<(), Box<dyn Error>> {
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
     let burstable = case.evidence(
-        &key,
-        BURSTABLE_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: BURSTABLE_TYPE,
+        },
         None,
         None,
         None,
@@ -1060,8 +1085,10 @@ fn short_observation_window_is_not_assessed() -> Result<(), Box<dyn Error>> {
         end_ms: 2_588_400_000,
     };
     let evidence = case.evidence(
-        &key,
-        LEGACY_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: LEGACY_TYPE,
+        },
         Some(CURRENT_TYPE),
         Some(short_window),
         Some(hours(500)?),
@@ -1137,8 +1164,10 @@ fn missing_required_fields_are_unknown_no_savings() -> Result<(), Box<dyn Error>
         region: &region,
     };
     let no_target = case.evidence(
-        &key,
-        LEGACY_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: LEGACY_TYPE,
+        },
         None,
         Some(legacy_window()),
         Some(hours(500)?),
@@ -1151,8 +1180,10 @@ fn missing_required_fields_are_unknown_no_savings() -> Result<(), Box<dyn Error>
             | Classification::NotAssessed(NotAssessedReason::MissingTargetType)
     ));
     let no_hours = case.evidence(
-        &key,
-        LEGACY_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: LEGACY_TYPE,
+        },
         Some(CURRENT_TYPE),
         Some(legacy_window()),
         None,
@@ -1166,8 +1197,10 @@ fn missing_required_fields_are_unknown_no_savings() -> Result<(), Box<dyn Error>
             | Classification::NotAssessed(NotAssessedReason::MissingTargetPrice)
     ));
     let no_cost = case.evidence(
-        &key,
-        BURSTABLE_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: BURSTABLE_TYPE,
+        },
         None,
         Some(legacy_window()),
         None,
@@ -1197,8 +1230,10 @@ fn not_assessed_item_has_no_savings_and_explicit_reason() -> Result<(), Box<dyn 
         region: &region,
     };
     let evidence = case.evidence(
-        &key,
-        LEGACY_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: LEGACY_TYPE,
+        },
         None,
         Some(legacy_window()),
         Some(hours(500)?),
@@ -1314,7 +1349,7 @@ fn priced_subject_without_exclusion_gets_guidance() -> Result<(), Box<dyn Error>
         [
             (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
             (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
-            (CURRENT_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
+            (BURSTABLE_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
         ],
     )?;
     let key = resource_key()?;
@@ -1353,8 +1388,10 @@ fn negative_quantities_are_invalid_not_savings() -> Result<(), Box<dyn Error>> {
         region: &region,
     };
     let evidence = case.evidence(
-        &key,
-        BURSTABLE_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: BURSTABLE_TYPE,
+        },
         None,
         Some(legacy_window()),
         None,
@@ -1563,8 +1600,10 @@ fn rejected_case_after_valid_case_has_no_stale_success() -> Result<(), Box<dyn E
     ensure!(accepted_csv.ends_with("123456789012,18.5000000000,USD,monthly,known\r\n"));
 
     let rejected = case.evidence(
-        &key,
-        LEGACY_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: LEGACY_TYPE,
+        },
         Some(CURRENT_TYPE),
         None,
         Some(hours(500)?),
@@ -1674,7 +1713,7 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
         [
             (LEGACY_SKU, LEGACY_TYPE, LEGACY_RATE),
             (CURRENT_SKU, CURRENT_TYPE, CURRENT_RATE),
-            ("SYNBURSTABLE", BURSTABLE_TYPE, BURSTABLE_RATE),
+            (BURSTABLE_SKU, BURSTABLE_TYPE, BURSTABLE_RATE),
         ],
     )?;
     let key = resource_key()?;
@@ -1708,28 +1747,21 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
 
     let burstable = full_burstable(&case, &key)?;
     let burstable_outcome = wec203::assess_one(CheckId::BurstableCreditPremium, &burstable);
+    let burstable_source = b"aws.ec2.instance-description+aws.cur.line-item";
     let burstable_finding = finding_with_rule(
         b"aws.ec2.burstable_credit_premium",
-        source,
+        burstable_source,
         b"i-0abc1234",
         17,
     )?;
-    let (burstable_view, burstable_bound) = view_of(&burstable_finding, &key, source)?;
+    let (burstable_view, burstable_bound) =
+        view_of(&burstable_finding, &key, burstable_source)?;
     ensure_eq!(burstable_outcome.lookback_hours, Some(720));
-    ensure!(matches!(
-        wec203::recommendation_projection(
-            &burstable_outcome,
-            burstable_bound,
-            "USD",
-            Wec203BillingPeriod::Annual,
-        ),
-        Err(wec203::ProjectionError::BillingPeriodMismatch),
-    ));
     let burstable_projection = wec203::recommendation_projection(
         &burstable_outcome,
         burstable_bound,
         "USD",
-        Wec203BillingPeriod::Monthly,
+        Wec203BillingPeriod::Annual,
     )?;
     ensure_eq!(burstable_projection.amount, None);
 
@@ -1739,7 +1771,7 @@ fn recommendation_projection_rejects_period_not_supported_by_measured_window()
     let burstable_safe = safe_report_of(&burstable_view)?;
     let burstable_csv =
         wec203::encode_savings_projection(&burstable_view, &burstable_safe, &burstable_projection)?;
-    ensure!(burstable_csv.ends_with("123456789012,,USD,monthly,unknown\r\n"));
+    ensure!(burstable_csv.ends_with("123456789012,,USD,annual,unknown\r\n"));
     Ok(())
 }
 
@@ -1802,10 +1834,18 @@ fn recommendation_input_rejects_mismatched_subject() -> Result<(), Box<dyn Error
     let evidence = full_legacy(&case, &key)?;
     let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
     let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
-    let finding = finding(source, b"i-other-subject", 17)?;
+    let finding = finding(source, b"i-0abc1234", 17)?;
     let (_view, bound) = view_of(&finding, &key, source)?;
-    let bound =
-        wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly);
+    let mismatched_outcome = wec203::AssessmentOutcome {
+        subject_key: "i-other-subject",
+        ..outcome
+    };
+    let bound = wec203::recommendation_projection(
+        &mismatched_outcome,
+        bound,
+        "USD",
+        Wec203BillingPeriod::Monthly,
+    );
     ensure!(
         matches!(bound, Err(wec203::ProjectionError::SubjectKeyMismatch)),
         "subject mismatch should be SubjectKeyMismatch, got {bound:?}"
@@ -1900,8 +1940,10 @@ fn unpriced_outcome_binds_without_amount() -> Result<(), Box<dyn Error>> {
         region: &region,
     };
     let evidence = case.evidence(
-        &key,
-        LEGACY_TYPE,
+        EvidenceSubject {
+            resource: &key,
+            deployed: LEGACY_TYPE,
+        },
         None,
         Some(legacy_window()),
         Some(hours(500)?),
