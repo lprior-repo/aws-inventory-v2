@@ -221,7 +221,7 @@ pub open spec fn classify_alias_spec(
         Classification::NotEligible
     } else if ev.alias_age_days.is_none() {
         Classification::NotAssessed(NotAssessedReason::MissingAliasAge)
-    } else if !quantities_valid(ev) {
+    } else if ev.alias_age_days.unwrap_or(0) < 0 {
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     } else if !policy_valid(policy) {
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)

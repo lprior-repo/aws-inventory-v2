@@ -586,6 +586,54 @@ fn consumer_alias_policy_threshold_rejects_then_recovers() -> Result<(), Box<dyn
     let near_assessment = assess_lambda(&view, &near_request);
     assert!(current_recommendations(&view, &near_assessment).is_empty());
 
+    let valid_assessment = assess_lambda(&view, &alias_request(&finding, &resource));
+    let valid_recommendations = current_recommendations(&view, &valid_assessment);
+    assert_eq!(valid_recommendations.len(), 1);
+    assert_eq!(
+        valid_recommendations[0].outcome,
+        SavingsOutcome::BelowThreshold
+    );
+    assert!(
+        savings_input(
+            &view,
+            &valid_assessment,
+            &valid_recommendations[0],
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        )?
+        .is_none()
+    );
+
+    let mut missing_age_request = near_request.clone();
+    missing_age_request.inputs[0].evidence = alias_evidence(AliasState::ExpiredTest, None);
+    let missing_age_assessment = assess_lambda(&view, &missing_age_request);
+    assert_eq!(
+        missing_age_assessment.items()[0].classification,
+        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+            NotAssessedReason::MissingAliasAge,
+        )
+    );
+    let missing_age_recommendations = current_recommendations(&view, &missing_age_assessment);
+    assert_eq!(missing_age_recommendations.len(), 1);
+    assert_eq!(
+        missing_age_recommendations[0].outcome,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::MissingAliasAge,
+        }
+    );
+    assert!(
+        savings_input(
+            &view,
+            &missing_age_assessment,
+            &missing_age_recommendations[0],
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        )?
+        .is_none()
+    );
+
     let mut eligible_request = near_request;
     eligible_request.inputs[0].evidence.alias_age_days = Some(46);
     let eligible_assessment = assess_lambda(&view, &eligible_request);

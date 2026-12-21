@@ -74,6 +74,23 @@ proof fn expired_test_alias_is_unpriced()
     Classification::BelowThreshold { monthly_cost: 0 }));
 }
 
+/// The alias check ignores irrelevant architecture billing fields, matching
+/// executable alias classification even when duration is malformed.
+proof fn alias_ignores_invalid_architecture_quantity()
+    ensures
+        wlambda05::classify_spec(
+            CheckId::ExpiredTestAlias,
+            FunctionEvidence { duration_gb_seconds: Some(-1), ..expired_test_alias() },
+            policy(),
+            rates(),
+        ) == (Classification::BelowThreshold { monthly_cost: 0 }),
+{
+    assert(wlambda05::classify_alias_spec(
+        FunctionEvidence { duration_gb_seconds: Some(-1), ..expired_test_alias() },
+        policy(),
+    ) == (Classification::BelowThreshold { monthly_cost: 0 }));
+}
+
 /// Removing the duration observation makes the architecture check unknown.
 proof fn missing_arch_observation_has_no_savings()
     ensures
