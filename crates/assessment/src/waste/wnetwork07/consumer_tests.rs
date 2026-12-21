@@ -626,12 +626,17 @@ proptest! {
     #[test]
     fn public_consumer_tracks_network_evidence_and_hourly_offer(policy_index in 0_u8..=1, hourly_millis in 1_u8..=10, gate in 0_u8..=7) {
         let (id, kind, threshold, active) = match policy_index {
-            0 => (PolicyId::UnreferencedEndpoint, "AWS::EC2::VPCEndpoint", 100, gate != 1),
+            0 => (
+                PolicyId::UnreferencedEndpoint,
+                "AWS::EC2::VPCEndpoint",
+                100,
+                gate != 1 && gate != 3,
+            ),
             _ => (
                 PolicyId::DisabledRegionRetainedAddress,
                 "AWS::EC2::EIP",
                 200,
-                gate != 1 && gate != 7,
+                gate != 1 && gate != 3 && gate != 7,
             ),
         };
         let rate = format!("0.{hourly_millis:03}");
@@ -649,6 +654,7 @@ proptest! {
             evidence.region_enabled = match gate {
                 2 => None,
                 3 => Some(true),
+                7 => Some(false),
                 _ => Some(!active),
             };
             evidence.address_retained = Some(gate != 7);
