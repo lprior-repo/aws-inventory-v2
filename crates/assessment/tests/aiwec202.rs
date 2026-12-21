@@ -1024,7 +1024,18 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
             "{HEADER}101,wec202.oversized_memory,false,,missing-source-cost,123456789012,us-east-1,aws::ec2::instance\n"
         )
     );
-    let missing_finding = Finding::from_assessment(missing);
+    let missing_finding = Finding::from_assessment(classify_with_ec2_prices(
+        Ec2AssessmentContext {
+            identity: fixture.identity,
+            index: &missing_target_index,
+            source_query: ec2_query("mem.large", &region)?,
+            target_query: ec2_query("mem.small", &region)?,
+            remediation_target: remediation_target(CheckId::OversizedMemory, "mem.small"),
+        },
+        fixture.check,
+        evidence,
+        Wec202Config::default(),
+    ));
     ensure_eq!(
         publish(&[missing_finding])?,
         format!(
