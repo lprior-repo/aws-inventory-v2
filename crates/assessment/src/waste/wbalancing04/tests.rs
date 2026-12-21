@@ -1,5 +1,7 @@
 use super::*;
 use crate::prices::p01::{Currency, Money, PriceDate, Rate, Unit};
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 
 const SCALE: i128 = DECIMAL_SCALE;
 fn caller_rate() -> PriceRequest {
@@ -1347,4 +1349,50 @@ fn pack_input_is_bounded() {
         assess_pack(&observations, caller_rate()),
         Err(PackError::TooManyObservations)
     );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 64,
+        rng_seed: RngSeed::Fixed(0xA1B0_0404),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_assessment_thresholds_match_policy_oracle(
+        requests in prop_oneof![
+            Just(0i128),
+            Just(THRESHOLD),
+            Just(THRESHOLD + 1),
+            0i128..=(THRESHOLD + SCALE),
+        ]
+    ) {
+        for (mut observation, threshold) in [
+            (orphan(), 0),
+            (offhours(), THRESHOLD),
+        ] {
+            observation.requests_per_hour = Some(requests);
+            if observation.check == CheckId::NonproductionOffHoursLb {
+                observation.off_hours_requests = Some(requests);
+            }
+            let expected = if requests <= threshold {
+                Decision::Match(PricedComponent::Unpriced(UnpricedReason::RateNotResolved))
+            } else {
+                Decision::NoMatch(AboveThreshold)
+            };
+
+            let assessment = assess(&observation, caller_rate());
+            prop_assert_eq!(assessment.check, observation.check);
+            prop_assert_eq!(assessment.decision, expected);
+            prop_assert_eq!(assessment.item.is_some(), requests <= threshold);
+            prop_assert_eq!(assessment.item.as_ref().and_then(WasteItem::amount), None);
+
+            let pack = assess_pack(std::slice::from_ref(&observation), caller_rate()).unwrap();
+            prop_assert_eq!(pack.assessments.len(), 1);
+            prop_assert_eq!(pack.assessments[0].check, observation.check);
+            prop_assert_eq!(pack.assessments[0].decision, expected);
+            prop_assert_eq!(pack.assessments[0].item.is_some(), requests <= threshold);
+            prop_assert!(pack.priced_totals().unwrap().is_empty());
+        }
+    }
 }
