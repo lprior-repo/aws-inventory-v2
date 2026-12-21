@@ -189,7 +189,11 @@ fn owns_path(dependency: &[Key], facet: usize, owners: &BTreeMap<Path, usize>) -
     }
     (0..dependency.len())
         .rev()
-        .find_map(|length| dependency.get(..length).and_then(|prefix| owners.get(prefix)))
+        .find_map(|length| {
+            dependency
+                .get(..length)
+                .and_then(|prefix| owners.get(prefix))
+        })
         .is_some_and(|owner| *owner == facet)
 }
 
