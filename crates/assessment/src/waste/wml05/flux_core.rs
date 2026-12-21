@@ -47,5 +47,7 @@ pub(crate) fn vector_at_or_above_ceiling(
     utilization_pct: i128,
     ceiling_pct: i128,
 ) -> bool {
-    observed && (0..=100).contains(&utilization_pct) && utilization_pct >= ceiling_pct
+    let at_least_zero = utilization_pct >= 0;
+    let at_most_hundred = utilization_pct <= 100;
+    observed && at_least_zero && at_most_hundred && utilization_pct >= ceiling_pct
 }

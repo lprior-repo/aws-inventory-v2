@@ -33,21 +33,12 @@ fn assert_same_id_transfer_denied<'view>(
 
 #[test]
 fn unsupported_catalog_rate_never_authorizes_usd_consumer_projection() -> TestResult<()> {
-    let key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-unsupported")?;
-    let finding = wml_finding(
-        CheckId::UnusedInferenceComponent.as_str().as_bytes(),
-        "ic-unsupported",
-        b"cw://sagemaker",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
-        31,
-        17,
-    )?;
+    let input = component_input("ic-unsupported", 10)?;
+    let key = input.binding.resource.clone();
+    let finding = wml_finding_for_input(&input)?;
     let keys = [key];
     let findings = [&finding];
     let view = view_for(&findings, &keys)?;
-    let input = component_input("ic-unsupported", 10)?;
     let assessment = assess_wml(&view, &request(vec![input], WmlRates::unsupported()));
 
     assert_eq!(assessment.items().len(), 1);
@@ -67,27 +58,27 @@ fn unsupported_catalog_rate_never_authorizes_usd_consumer_projection() -> TestRe
 
 #[test]
 fn historical_finding_never_prices_even_when_still_current() -> TestResult<()> {
-    let key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
-    let old = wml_finding(
-        CheckId::UnusedInferenceComponent.as_str().as_bytes(),
+    let old_input = captured_input(
+        CheckId::UnusedInferenceComponent,
+        "AWS::SageMaker::InferenceComponent",
         "ic-0abc1234",
-        b"cw://sagemaker",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        "cw://sagemaker",
         31,
         17,
+        component_ev(true, 0, 10, 14, 45),
     )?;
-    let new = wml_finding(
-        CheckId::UnusedInferenceComponent.as_str().as_bytes(),
+    let new_input = captured_input(
+        CheckId::UnusedInferenceComponent,
+        "AWS::SageMaker::InferenceComponent",
         "ic-0abc1234",
-        b"cw://sagemaker",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
+        "cw://sagemaker",
         33,
         18,
+        component_ev(true, 0, 10, 14, 45),
     )?;
+    let key = old_input.binding.resource.clone();
+    let old = wml_finding_for_input(&old_input)?;
+    let new = wml_finding_for_input(&new_input)?;
     let other_key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc0000")?;
     let other = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
@@ -117,16 +108,7 @@ fn historical_finding_never_prices_even_when_still_current() -> TestResult<()> {
     )?;
     put_section(&mut builder, "wml-a", &new_findings, &keys, true)?;
     let view = builder.finish();
-    let input = captured_input(
-        CheckId::UnusedInferenceComponent,
-        "AWS::SageMaker::InferenceComponent",
-        "ic-0abc1234",
-        "cw://sagemaker",
-        33,
-        18,
-        component_ev(true, 0, 10, 14, 45),
-    )?;
-    let assessment = assess_wml(&view, &request(vec![input], WmlRates::test_rate(1)));
+    let assessment = assess_wml(&view, &request(vec![new_input], WmlRates::test_rate(1)));
 
     let current = current_recommendations(&view, &assessment);
     assert_eq!(current.len(), 1);
@@ -209,27 +191,13 @@ fn historical_finding_never_prices_even_when_still_current() -> TestResult<()> {
 
 #[test]
 fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() -> TestResult<()> {
-    let key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
-    let finding = wml_finding(
-        CheckId::UnusedInferenceComponent.as_str().as_bytes(),
-        "ic-0abc1234",
-        b"cw://sagemaker",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
-        31,
-        17,
-    )?;
+    let input = component_input("ic-0abc1234", 10)?;
+    let key = input.binding.resource.clone();
+    let finding = wml_finding_for_input(&input)?;
     let keys = [key];
     let findings = [&finding];
     let view = view_for(&findings, &keys)?;
-    let assessment = assess_wml(
-        &view,
-        &request(
-            vec![component_input("ic-0abc1234", 10)?],
-            WmlRates::test_rate(1),
-        ),
-    );
+    let assessment = assess_wml(&view, &request(vec![input], WmlRates::test_rate(1)));
     let current = current_recommendations(&view, &assessment);
     assert_eq!(current.len(), 1);
     let current_recommendation = current.first().ok_or("current recommendation missing")?;
@@ -275,21 +243,12 @@ fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() -> TestResult<
 
 #[test]
 fn stale_amounts_are_rejected_after_authentic_repricing() -> TestResult<()> {
-    let key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
-    let finding = wml_finding(
-        CheckId::UnusedInferenceComponent.as_str().as_bytes(),
-        "ic-0abc1234",
-        b"cw://sagemaker",
-        AmountBasis::Gross {
-            usd_micros: 10_000_000,
-        },
-        31,
-        17,
-    )?;
+    let input = component_input("ic-0abc1234", 10)?;
+    let key = input.binding.resource.clone();
+    let finding = wml_finding_for_input(&input)?;
     let keys = [key];
     let findings = [&finding];
     let view = view_for(&findings, &keys)?;
-    let input = component_input("ic-0abc1234", 10)?;
     let previous_assessment =
         assess_wml(&view, &request(vec![input.clone()], WmlRates::test_rate(1)));
     let current_assessment = assess_wml(&view, &request(vec![input], WmlRates::test_rate(2)));
@@ -647,24 +606,15 @@ fn changed_stable_period_and_evidence_never_reach_publication() -> TestResult<()
                 24,
             ),
         };
-        let key = wml_resource(kind, subject)?;
-        let finding = wml_finding(
-            check.as_str().as_bytes(),
-            subject,
-            source.as_bytes(),
-            AmountBasis::Gross {
-                usd_micros: 10_000_000,
-            },
-            evidence_byte,
-            period,
-        )?;
-        let keys = [key];
-        let findings = [&finding];
-        let view = view_for(&findings, &keys)?;
         let authentic_input = match check {
             CheckId::UnusedInferenceComponent => component_input(subject, quantity)?,
             CheckId::OverprovisionedVectorCapacity => vector_input(subject, quantity)?,
         };
+        let key = authentic_input.binding.resource.clone();
+        let finding = wml_finding_for_input(&authentic_input)?;
+        let keys = [key];
+        let findings = [&finding];
+        let view = view_for(&findings, &keys)?;
         let authentic = assess_wml(
             &view,
             &request(vec![authentic_input.clone()], WmlRates::test_rate(1)),

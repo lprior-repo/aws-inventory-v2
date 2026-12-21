@@ -393,7 +393,7 @@ fn exercise_transitions(
         ensure_eq!(
             assessment
                 .items()
-                .get(0)
+                .first()
                 .ok_or("assessment item missing")?
                 .classification,
             expected

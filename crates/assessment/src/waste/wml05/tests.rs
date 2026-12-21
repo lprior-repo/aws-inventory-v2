@@ -942,7 +942,7 @@ fn invalid_policy_fields_are_not_assessed() {
                     bad_policy,
                     rates
                 ),
-                Classification::NotEligible
+                Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
             );
         }
     }
