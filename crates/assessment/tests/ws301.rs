@@ -832,7 +832,7 @@ fn public_intake_rejects_stale_or_incomplete_identity() {
     };
     assert!(assess_all(&[period_start], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD).is_ok());
     let next_period = PolicyInput {
-        observed_at_ms: 1_797_724_800_000,
+        observed_at_ms: 1_798_761_600_000,
         ..input("evidence-next-period", abandoned_bucket())
     };
     assert_eq!(
