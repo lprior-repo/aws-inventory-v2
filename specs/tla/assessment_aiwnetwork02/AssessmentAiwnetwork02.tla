@@ -475,11 +475,17 @@ RecoveryEndpointStaleRateIdentityIsUnpricedWitness ==
 
 RecoveryStaleRateIdentityIsUnpricedWitness ==
     /\ Scenario = "recovery"
-    /\ phase = "done"
+    /\ phase = "ready"
+    /\ call = 7
+    /\ Calls[call - 1] = NatStaleRateIdentity
+    /\ result = Evaluate(NatStaleRateIdentity)
+    /\ result.id = NatID
+    /\ result.status = "match"
     /\ result.reason = "unpriced"
     /\ result.rate_identity = "none"
     /\ result.provenance = "none"
     /\ ~result.amount_known
+    /\ result.amount = 0
 HappyEndpointWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"

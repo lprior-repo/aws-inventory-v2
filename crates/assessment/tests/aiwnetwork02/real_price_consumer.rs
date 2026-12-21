@@ -454,14 +454,30 @@ fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none
     let region = Region::parse(REGION).expect("fixture region");
     let query = query(&region, specs());
     for (id, daily) in [(NAT, "1.08"), (ENDPOINT, "0.24")] {
+        let subject = if id == ENDPOINT {
+            Subject {
+                resource_id: "vpce-0123456789abcdef0",
+                ..SUBJECT
+            }
+        } else {
+            SUBJECT
+        };
         let valid = FixedAssessmentInput {
             id,
-            subject: SUBJECT,
-            observation: observation(id),
+            subject,
+            observation: observation_for_subject(id, subject),
             index: &index,
             query,
         };
-        let key = key(id);
+        let key = if id == ENDPOINT {
+            ResourceKey {
+                id: ResourceId::parse(subject.resource_id).expect("fixture endpoint resource"),
+                ..key(id)
+            }
+        } else {
+            key(id)
+        };
+        assert_eq!(key.id.as_str(), subject.resource_id);
         let valid_csv = project(valid, &key).expect("valid evidence publishes one priced row");
         assert_eq!(valid_csv, expected_row(daily, "known"));
 
