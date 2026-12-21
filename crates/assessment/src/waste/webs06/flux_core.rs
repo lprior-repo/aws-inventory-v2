@@ -96,18 +96,18 @@ verified_core_items! {
 
     #[cfg_attr(
         flux,
-        flux::sig(fn(provisioned: i128{provisioned >= 0}, target: i128{target >= 0}) -> i128{v: v == (if provisioned > target { provisioned - target } else { 0 })})
+        flux::sig(fn(provisioned: i128{provisioned >= 0}, target: i128{target >= 0}) -> Option<i128{v: v == (if provisioned > target { provisioned - target } else { 0 })}>)
     )]
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => requires
         provisioned >= 0 && target >= 0,
-        ensures result == if provisioned > target { provisioned - target } else { 0 },
+        ensures result == if provisioned > target { provisioned.checked_sub(target) } else { Some(0i128) },
     ))]
-    pub(crate) fn oversized_removable(provisioned: i128, target: i128) -> i128 {
+    pub(crate) fn oversized_removable(provisioned: i128, target: i128) -> Option<i128> {
         if provisioned > target {
-            provisioned - target
+            provisioned.checked_sub(target)
         } else {
-            0
+            Some(0)
         }
     }
 

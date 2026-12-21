@@ -152,7 +152,7 @@ fn oversized_negative_used_is_rejected() -> bool {
 #[cfg_attr(flux, flux::sig(fn() -> Option<i128[885]>))]
 fn oversized_removable_capacity_is_exact() -> Option<i128> {
     match webs06_core::checked_oversized_target(100i128) {
-        Some(target) => Some(webs06_core::oversized_removable(1000i128, target)),
+        Some(target) => webs06_core::oversized_removable(1000i128, target),
         None => None,
     }
 }
@@ -160,11 +160,11 @@ fn oversized_removable_capacity_is_exact() -> Option<i128> {
 #[cfg_attr(flux, flux::sig(fn() -> Option<i128[7080]>))]
 fn oversized_monthly_savings_is_exact() -> Option<i128> {
     let target = webs06_core::checked_oversized_target(100i128)?;
-    let removable = webs06_core::oversized_removable(1000i128, target);
+    let removable = webs06_core::oversized_removable(1000i128, target)?;
     webs06_core::checked_monthly_delta(removable, 8i128)
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> i128[0]))]
-fn oversized_adjacent_nonremovable_capacity_is_zero() -> i128 {
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[0]>))]
+fn oversized_adjacent_nonremovable_capacity_is_zero() -> Option<i128> {
     webs06_core::oversized_removable(99i128, 100i128)
 }

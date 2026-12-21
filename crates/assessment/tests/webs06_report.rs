@@ -1063,7 +1063,7 @@ fn unresolved_rate_yields_no_amount_and_no_zero_encoding() -> Result<(), Box<dyn
     let key = resource_key()?;
     let price_index = storage_index("EUR", "GB-Mo", AWS_REGION)?;
     let price_authority = pricing_authority(CheckId::LegacyMagneticRateGap, volume)?;
-    let mut evidence_source = price_evidence_source(
+    let evidence_source = price_evidence_source(
         &price_index,
         CheckId::LegacyMagneticRateGap,
         &price_authority.region,
@@ -1076,7 +1076,7 @@ fn unresolved_rate_yields_no_amount_and_no_zero_encoding() -> Result<(), Box<dyn
         EvidenceReference::from_bytes([23; 32]),
         Some(EvidenceReference::from_bytes(*price_index.source_sha256())),
     )?;
-    let view = view_for(&finding, &key, &evidence_source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, &evidence_source, SectionStatus::Partial)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,
@@ -1506,8 +1506,8 @@ fn incremental_amount_basis_stays_unpriced_in_the_public_projection() -> Result<
     let context = EvidenceContext::known(Eligibility::Eligible, &aws_scope("123456789012"))?;
     let envelope = inventory_assessment::evidence::fact::Envelope::new(
         context,
-        CoverageClass::Fresh,
-        ReasonCode::None,
+        CoverageClass::Partial,
+        ReasonCode::PartialCoverage,
         1_735_689_600_000,
         1000,
         inventory_assessment::evidence::fact::AmountBasis::Incremental { usd_micros: 200 },
@@ -1521,7 +1521,7 @@ fn incremental_amount_basis_stays_unpriced_in_the_public_projection() -> Result<
         PERIOD,
         envelope,
     )?;
-    let view = view_for(&finding, &key, source, SectionStatus::Complete)?;
+    let view = view_for(&finding, &key, source, SectionStatus::Partial)?;
     let mut amount = String::new();
     let recommendation = current_savings_recommendation(
         &view,

@@ -389,7 +389,10 @@ verified_classification_items! {
         };
         #[cfg(inventory_verus)]
         assert(provisioned >= 0 && target >= 0);
-        let removable = super::flux_core::oversized_removable(provisioned, target);
+        let removable = match super::flux_core::oversized_removable(provisioned, target) {
+            Some(removable) => removable,
+            None => return CoreClassification::NotAssessed(CoreReason::ArithmeticOverflow),
+        };
         #[cfg(inventory_verus)]
         assert(removable == if provisioned > target { provisioned - target } else { 0 });
         if removable == 0 {
