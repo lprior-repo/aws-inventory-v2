@@ -16,8 +16,7 @@ use inventory_assessment::waste::wlambda05::consumer::{
     current_recommendations, priced_amount_text, recommendations, savings_input,
 };
 use inventory_assessment::waste::wlambda05::{
-    AliasState, Architecture, CheckId, FunctionEvidence, LambdaPolicy,
-    NotAssessedReason,
+    AliasState, Architecture, CheckId, FunctionEvidence, LambdaPolicy, NotAssessedReason,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -275,9 +274,15 @@ fn missing_pricing_input_is_explicit_and_never_published() -> Result<(), Box<dyn
     let view = view_for(&evidence, &resource)?;
     let mut unknown_request = request(&evidence, &resource);
     let assessment = assess_lambda(&view, &unknown_request);
-    assert_eq!(assessment.items()[0].evidence.duration_gb_seconds, Some(200));
+    assert_eq!(
+        assessment.items()[0].evidence.duration_gb_seconds,
+        Some(200)
+    );
     assert_eq!(assessment.items()[0].evidence.requests, Some(10_000));
-    assert_eq!(assessment.items()[0].evidence.arch_share_scaled, Some(10_000));
+    assert_eq!(
+        assessment.items()[0].evidence.arch_share_scaled,
+        Some(10_000)
+    );
     let projected = current_recommendations(&view, &assessment);
     assert_eq!(projected.len(), 1);
     assert_eq!(
@@ -333,7 +338,10 @@ fn consumer_supported_duration_without_rates_never_publishes() -> Result<(), Box
         let mut request = request(&evidence, &resource);
         request.inputs[0].evidence.duration_gb_seconds = Some(duration);
         let assessment = assess_lambda(&view, &request);
-        assert_eq!(assessment.items()[0].evidence.duration_gb_seconds, Some(duration));
+        assert_eq!(
+            assessment.items()[0].evidence.duration_gb_seconds,
+            Some(duration)
+        );
         let projected = current_recommendations(&view, &assessment);
 
         assert_eq!(projected.len(), 1);
@@ -431,7 +439,7 @@ fn valid_duplicate_recovers_after_invalid_observation_binding() -> Result<(), Bo
 
     let results = classify_batch(
         &view,
-        &[invalid, valid],
+        &[invalid.clone(), valid.clone()],
         LambdaPolicy::default_policy(),
     );
     assert_eq!(results.len(), 1);
@@ -660,6 +668,48 @@ fn consumer_alias_exact_age_threshold_and_adjacent_controls_are_guidance_only()
     Ok(())
 }
 
+#[test]
+fn consumer_arch_negative_policy_is_unpriced_for_its_own_id() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let finding = finding(34, 74)?;
+    let view = view_for(&finding, &resource)?;
+    let mut request = request(&finding, &resource);
+    request.policy.arch_threshold = -1;
+
+    let assessment = assess_lambda(&view, &request);
+    assert_eq!(assessment.items().len(), 1);
+    assert_eq!(assessment.items()[0].check, CheckId::ArchPriceDelta);
+    assert_eq!(
+        assessment.items()[0].classification,
+        inventory_assessment::waste::wlambda05::Classification::NotAssessed(
+            NotAssessedReason::InvalidPolicy,
+        )
+    );
+    let recommendations = current_recommendations(&view, &assessment);
+    assert_eq!(recommendations.len(), 1);
+    assert_eq!(recommendations[0].check_id().as_bytes(), RULE);
+    assert_eq!(recommendations[0].rule_id(), RULE);
+    assert_eq!(
+        recommendations[0].outcome,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::InvalidPolicy,
+        }
+    );
+    assert_eq!(priced_amount_text(&recommendations[0]), None);
+    assert!(
+        savings_input(
+            &view,
+            &assessment,
+            &recommendations[0],
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        )?
+        .is_none()
+    );
+    Ok(())
+}
+
 proptest! {
         #![proptest_config(ProptestConfig {
             cases: 24,
@@ -668,7 +718,7 @@ proptest! {
         })]
 
         #[test]
-        fn generated_public_lambda_ids_preserve_unpriced_and_hygiene_outcomes(
+    fn generated_public_lambda_ids_preserve_unpriced_and_hygiene_outcomes(
             (
                 reference,
                 duration,
