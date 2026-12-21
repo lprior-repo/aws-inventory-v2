@@ -125,7 +125,7 @@ fn priced_unattached_observation_publishes_and_projects() {
 }
 
 #[test]
-fn non_volume_resource_after_price_invalidates_claim_and_valid_volume_recovers() {
+fn non_volume_resource_is_unbound_and_preserves_current_volume_claim() {
     let volume = key();
     let instance = instance_key("i-1");
     let other_volume = key_for("vol-2");
@@ -203,27 +203,10 @@ fn non_volume_resource_after_price_invalidates_claim_and_valid_volume_recovers()
             .as_str(),
         "800000000"
     );
-    assert_eq!(
-        record_volume_observation(
-            &mut log,
-            &mut builder,
-            observation(&volume, CheckId::UnattachedVolume, 3, 3_000),
-        ),
-        Ok(Webs01IntakeOutcome::Published),
-        "a new valid observation recovers the denied volume"
-    );
-    assert_eq!(
-        recommendation(&builder, CheckId::UnattachedVolume, &volume, 3)
-            .expect("new volume result recovers")
-            .amount()
-            .expect("priced")
-            .as_str(),
-        "800000000"
-    );
 }
 
 #[test]
-fn non_volume_stale_iops_observation_rejects_and_recovers() {
+fn non_volume_stale_iops_observation_preserves_unrelated_volume() {
     let volume = key();
     let instance = instance_key("i-2");
     let check = CheckId::DetachedStaleIops;
@@ -257,34 +240,21 @@ fn non_volume_stale_iops_observation_rejects_and_recovers() {
     assert_eq!(
         builder
             .section(STALE_IOPS_SECTION)
-            .expect("rejected subject invalidates the section")
+            .expect("unrelated volume keeps its section current")
             .status(),
-        SectionStatus::Unavailable
+        SectionStatus::Complete
     );
     assert_eq!(
-        recommendation(&builder, check, &volume, 1),
-        Err(Webs01ProjectionError::SectionNotCurrent)
-    );
-    assert_eq!(
-        recommendation(&builder, check, &instance, 2),
-        Err(Webs01ProjectionError::SectionNotCurrent)
-    );
-
-    assert_eq!(
-        record_volume_observation(
-            &mut log,
-            &mut builder,
-            observation(&volume, check, 3, 3_000),
-        ),
-        Ok(Webs01IntakeOutcome::Published)
-    );
-    assert_eq!(
-        recommendation(&builder, check, &volume, 3)
-            .expect("valid stale-IOPS evidence recovers")
+        recommendation(&builder, check, &volume, 1)
+            .expect("unrelated volume remains priced")
             .amount()
             .expect("priced")
             .as_str(),
         "5000000000"
+    );
+    assert_eq!(
+        recommendation(&builder, check, &instance, 2),
+        Err(Webs01ProjectionError::IdentityNotBound)
     );
 }
 
@@ -573,7 +543,6 @@ fn competing_amount_is_rejected_by_the_ledger() {
         .is_ok()
     );
     let competing = Webs01Observation {
-        evidence_source: b"ec2:DescribeVolumesSnapshot",
         volume: VolumeEvidence {
             provisioned_gib: 200,
             ..observation(&key, CheckId::UnattachedVolume, 1, 1_100).volume
@@ -590,6 +559,66 @@ fn competing_amount_is_rejected_by_the_ledger() {
         ),
         "competing amount must be rejected, got {result:?}"
     );
+}
+
+#[test]
+fn unsupported_source_rejects_clears_current_price_and_valid_source_recovers() {
+    for (check, expected_amount) in [
+        (CheckId::UnattachedVolume, "800000000"),
+        (CheckId::DetachedStaleIops, "5000000000"),
+    ] {
+        let key = key();
+        let mut log = FindingLog::new();
+        let mut builder = ViewBuilder::new();
+        assert_eq!(
+            record_volume_observation(&mut log, &mut builder, observation(&key, check, 1, 1_000),),
+            Ok(Webs01IntakeOutcome::Published)
+        );
+        assert_eq!(
+            recommendation(&builder, check, &key, 1)
+                .expect("canonical source creates a price")
+                .amount()
+                .expect("priced")
+                .as_str(),
+            expected_amount
+        );
+        let unsupported = Webs01Observation {
+            evidence_source: b"ec2:DescribeVolumesSnapshot",
+            ..observation(&key, check, 2, 2_000)
+        };
+        assert_eq!(
+            record_volume_observation(&mut log, &mut builder, unsupported),
+            Err(Webs01IntakeError::UnsupportedEvidenceSource)
+        );
+        assert_eq!(
+            log.len(),
+            1,
+            "unsupported provenance never enters the ledger"
+        );
+        assert_eq!(
+            builder
+                .section(section_id(check))
+                .expect("rejected source invalidates the prior section")
+                .status(),
+            SectionStatus::Unavailable
+        );
+        assert_eq!(
+            recommendation(&builder, check, &key, 1),
+            Err(Webs01ProjectionError::SectionNotCurrent)
+        );
+        assert_eq!(
+            record_volume_observation(&mut log, &mut builder, observation(&key, check, 3, 3_000),),
+            Ok(Webs01IntakeOutcome::Published)
+        );
+        assert_eq!(
+            recommendation(&builder, check, &key, 3)
+                .expect("canonical source recovers")
+                .amount()
+                .expect("priced")
+                .as_str(),
+            expected_amount
+        );
+    }
 }
 
 // A missing observation interval is a published partial assessment, not a

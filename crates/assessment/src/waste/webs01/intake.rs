@@ -57,6 +57,7 @@ pub fn volume_subject_key(resource: &ResourceKey) -> Vec<u8> {
 pub const UNATTACHED_RULE_ID: &[u8] = b"webs01.unattached_volume";
 pub const STALE_IOPS_RULE_ID: &[u8] = b"webs01.detached_stale_iops";
 pub const RULE_VERSION: &[u8] = b"1";
+pub const CANONICAL_VOLUME_EVIDENCE_SOURCE: &[u8] = b"ec2:DescribeVolumes";
 pub const UNATTACHED_SECTION_ID: &str = "webs01.unattached.current";
 pub const STALE_IOPS_SECTION_ID: &str = "webs01.detached_stale_iops.current";
 
@@ -111,6 +112,8 @@ pub enum Webs01IntakeError {
     InvalidClassification(ClassificationInvalid),
     #[error("EBS observations require an AWS::EC2::Volume resource key")]
     UnsupportedResourceKind,
+    #[error("EBS observations require canonical ec2:DescribeVolumes evidence")]
+    UnsupportedEvidenceSource,
     #[error("observation rejected by finding log: {0}")]
     Fact(#[from] FactError),
     #[error("section rejected by view builder: {0}")]
@@ -157,6 +160,14 @@ pub fn record_volume_observation(
             observation,
             section_id,
             Webs01IntakeError::UnsupportedResourceKind,
+        );
+    }
+    if observation.evidence_source != CANONICAL_VOLUME_EVIDENCE_SOURCE {
+        return invalidate_after_rejection(
+            builder,
+            observation,
+            section_id,
+            Webs01IntakeError::UnsupportedEvidenceSource,
         );
     }
     let classification = classify(observation.check, observation.volume, observation.rates);
