@@ -119,6 +119,12 @@ fn exact_threshold_and_adjacent_values() {
             wcontainers07::NotAssessedReason::MissingStorageRate,
         ));
     }
+    assert(wcontainers07::threshold_classification(30, 30)
+        == wcontainers07::Classification::Priced { monthly_savings: 30 });
+    assert(wcontainers07::threshold_classification(29, 30)
+        == wcontainers07::Classification::BelowThreshold { delta: 29 });
+    assert(wcontainers07::threshold_classification(31, 30)
+        == wcontainers07::Classification::Priced { monthly_savings: 31 });
     assert(wcontainers07::threshold_classification(0, 0)
         == wcontainers07::Classification::BelowThreshold { delta: 0 });
     assert(wcontainers07::threshold_classification(-1, -2)
@@ -227,9 +233,7 @@ fn missing_provider_cluster_association_is_unknown() {
         recovered,
         rates(None),
         config(10),
-    ) == wcontainers07::Classification::Unpriced(
-        wcontainers07::UnpricedReason::NoDirectCharge,
-    ));
+    ) == wcontainers07::Classification::Unpriced(wcontainers07::UnpricedReason::NoDirectCharge));
 }
 
 fn missing_ecr_evidence_is_unknown_not_zero() {

@@ -18,16 +18,17 @@ use inventory_assessment::evidence::view::{
     SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::csv::savings::{
-    encode_savings_csv, BillingPeriod, SavingsRecommendationInput, SAVINGS_CSV_HEADER,
-    UNKNOWN_SAVINGS_COVERAGE,
+    BillingPeriod, SAVINGS_CSV_HEADER, SavingsRecommendationInput, UNKNOWN_SAVINGS_COVERAGE,
+    encode_savings_csv,
 };
-use inventory_assessment::report::redaction::{share_view, RedactionPolicy, ShareSafeReport};
+use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wcontainers07::savings_projection::{
-    carries_savings_claim, format_priced_amount, project_unique_recommendations, SavingsAssessment,
-    SavingsBatchProjectionError, SavingsProjectionError,
+    ProjectedSavingsAssessment, SavingsAssessment, SavingsBatchProjectionError,
+    SavingsProjectionError, carries_savings_claim, csv_recommendations, format_priced_amount,
+    project_unique_assessments,
 };
 use inventory_assessment::waste::wcontainers07::{
-    classify, CheckId, ClassRates, Classification, SubjectEvidence, SubjectKind, ThresholdConfig,
+    CheckId, ClassRates, Classification, SubjectEvidence, SubjectKind, ThresholdConfig, classify,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -220,10 +221,11 @@ fn recommendation<'a>(
         classification: *classification,
         amount,
     }];
-    project_unique_recommendations(&assessments, "USD", BillingPeriod::Monthly)
+    project_unique_assessments(&assessments, "USD", BillingPeriod::Monthly)
         .map_err(|error| std::io::Error::other(format!("savings projection: {error:?}")))?
         .into_iter()
         .next()
+        .map(|assessment| assessment.recommendation)
         .ok_or_else(|| "batch projection dropped its unique assessment".into())
 }
 
@@ -246,12 +248,14 @@ fn assert_projection_rejected<'a>(
         classification,
         amount: Some(amount),
     };
-    match project_unique_recommendations(&[assessment], currency, billing_period) {
+    match project_unique_assessments(&[assessment], currency, billing_period) {
         Err(SavingsBatchProjectionError::Projection(actual)) if actual == expected => {}
         Err(error) => return Err(format!("unexpected projection error: {error:?}").into()),
         Ok(recommendations) => {
             let safe = safe_report(view, true)?;
-            let csv = encode_savings_csv(view, &safe, &recommendations)?;
+            let csv_inputs = csv_recommendations(&recommendations)
+                .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
+            let csv = encode_savings_csv(view, &safe, &csv_inputs)?;
             return Err(format!("relabelled priced CSV was published: {csv}").into());
         }
     }
@@ -262,7 +266,8 @@ fn assert_projection_rejected<'a>(
 /// ECR Standard offer quote. Findings stay amountless until quote linkage is
 /// supported in this policy.
 #[test]
-fn ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim() -> Result<(), Box<dyn Error>> {
+fn ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim()
+-> Result<(), Box<dyn Error>> {
     // An available scalar is adverse evidence: absent a dated scoped quote it
     // must not make this valid quantity look priced.
     let classification = classify(
@@ -279,15 +284,24 @@ fn ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim() -> 
     );
     let key = ecr_key()?;
     let finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
-    let view = view_for(&finding, &key, b"aws.containers.scan", SectionStatus::Complete)?;
-    let external_claim = Classification::Priced { monthly_savings: 48 };
-    assert!(recommendation(
-        &view,
-        CheckId::UnreferencedEcrLayerBytes,
-        &external_claim,
-        Some("48")
-    )
-    .is_err());
+    let view = view_for(
+        &finding,
+        &key,
+        b"aws.containers.scan",
+        SectionStatus::Complete,
+    )?;
+    let external_claim = Classification::Priced {
+        monthly_savings: 48,
+    };
+    assert!(
+        recommendation(
+            &view,
+            CheckId::UnreferencedEcrLayerBytes,
+            &external_claim,
+            Some("48")
+        )
+        .is_err()
+    );
     let safe = safe_report(&view, true)?;
     let recommendation = recommendation(
         &view,
@@ -364,17 +378,21 @@ fn stale_priced_classification_is_rejected_for_unknown_scope_csv() -> Result<(),
     let stale = SavingsAssessment {
         check: CheckId::UnreferencedEcrLayerBytes,
         finding: stale_view_finding,
-        classification: Classification::Priced { monthly_savings: 48 },
+        classification: Classification::Priced {
+            monthly_savings: 48,
+        },
         amount: Some("48"),
     };
-    match project_unique_recommendations(&[stale], "USD", BillingPeriod::Monthly) {
+    match project_unique_assessments(&[stale], "USD", BillingPeriod::Monthly) {
         Err(SavingsBatchProjectionError::Projection(
             SavingsProjectionError::ClassificationDoesNotMatchCheck,
         )) => {}
         Err(error) => return Err(format!("unexpected stale projection error: {error:?}").into()),
         Ok(recommendations) => {
             let stale_safe = safe_report(&stale_view, true)?;
-            let csv = encode_savings_csv(&stale_view, &stale_safe, &recommendations)?;
+            let csv_inputs = csv_recommendations(&recommendations)
+                .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
+            let csv = encode_savings_csv(&stale_view, &stale_safe, &csv_inputs)?;
             return Err(format!("stale priced CSV was published: {csv}").into());
         }
     }
@@ -399,11 +417,7 @@ fn priced_projection_rejects_currency_period_and_amount_relabeling() -> Result<(
     );
 
     let key = ecr_key()?;
-    let valid_finding = finding(
-        RULE_ECR,
-        b"backend-images",
-        AmountBasis::Absent,
-    )?;
+    let valid_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
     let view = view_for(
         &valid_finding,
         &key,
@@ -423,7 +437,9 @@ fn priced_projection_rejects_currency_period_and_amount_relabeling() -> Result<(
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n")
     );
 
-    let external_claim = Classification::Priced { monthly_savings: 48 };
+    let external_claim = Classification::Priced {
+        monthly_savings: 48,
+    };
     assert_projection_rejected(
         &view,
         external_claim,
@@ -454,8 +470,8 @@ fn priced_projection_rejects_currency_period_and_amount_relabeling() -> Result<(
 /// Known-zero and mismatched-gross evidence still report Assess, but cannot
 /// legitimize an external positive ECR price without quote authority.
 #[test]
-fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv(
-) -> Result<(), Box<dyn Error>> {
+fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv()
+-> Result<(), Box<dyn Error>> {
     let classification = classify(
         CheckId::UnreferencedEcrLayerBytes,
         ecr_evidence(16 * 1_073_741_824, true),
@@ -470,11 +486,7 @@ fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv(
     );
 
     let key = ecr_key()?;
-    let valid_finding = finding(
-        RULE_ECR,
-        b"backend-images",
-        AmountBasis::Absent,
-    )?;
+    let valid_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
     let valid_view = view_for(
         &valid_finding,
         &key,
@@ -512,10 +524,12 @@ fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv(
         let stale = SavingsAssessment {
             check: CheckId::UnreferencedEcrLayerBytes,
             finding: stale_view_finding,
-            classification: Classification::Priced { monthly_savings: 48 },
+            classification: Classification::Priced {
+                monthly_savings: 48,
+            },
             amount: Some("48"),
         };
-        match project_unique_recommendations(&[stale], "USD", BillingPeriod::Monthly) {
+        match project_unique_assessments(&[stale], "USD", BillingPeriod::Monthly) {
             Err(SavingsBatchProjectionError::Projection(
                 SavingsProjectionError::ClassificationDoesNotMatchCheck,
             )) => {}
@@ -524,7 +538,9 @@ fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv(
             }
             Ok(recommendations) => {
                 let stale_safe = safe_report(&stale_view, true)?;
-                let csv = encode_savings_csv(&stale_view, &stale_safe, &recommendations)?;
+                let csv_inputs = csv_recommendations(&recommendations)
+                    .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
+                let csv = encode_savings_csv(&stale_view, &stale_safe, &csv_inputs)?;
                 return Err(
                     format!("stale priced CSV was published for {amount_basis:?}: {csv}").into(),
                 );
@@ -544,8 +560,8 @@ fn stale_priced_classification_rejects_known_zero_and_mismatched_gross_csv(
 /// rejects contradictory evidence, and sends the unique result through the
 /// existing savings CSV boundary.
 #[test]
-fn duplicate_subject_assessment_is_published_once_and_conflict_rejected(
-) -> Result<(), Box<dyn Error>> {
+fn duplicate_subject_assessment_is_published_once_and_conflict_rejected()
+-> Result<(), Box<dyn Error>> {
     let classification = classify(
         CheckId::UnreferencedEcrLayerBytes,
         ecr_evidence(16 * 1_073_741_824, true),
@@ -553,11 +569,7 @@ fn duplicate_subject_assessment_is_published_once_and_conflict_rejected(
         config(),
     );
     let key = ecr_key()?;
-    let finding = finding(
-        RULE_ECR,
-        b"backend-images",
-        AmountBasis::Absent,
-    )?;
+    let finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
     let view = view_for(
         &finding,
         &key,
@@ -575,11 +587,14 @@ fn duplicate_subject_assessment_is_published_once_and_conflict_rejected(
         classification,
         amount: None,
     };
-    let unique = project_unique_recommendations(&[first, first], "USD", BillingPeriod::Monthly)
+    let unique = project_unique_assessments(&[first, first], "USD", BillingPeriod::Monthly)
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
     assert_eq!(unique.len(), 1);
+    assert_eq!(unique[0].classification, first.classification);
     let safe = safe_report(&view, true)?;
-    let csv = encode_savings_csv(&view, &safe, &unique)?;
+    let csv_inputs = csv_recommendations(&unique)
+        .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
+    let csv = encode_savings_csv(&view, &safe, &csv_inputs)?;
     assert_eq!(csv.matches("\r\n").count(), 2);
     assert_eq!(
         csv,
@@ -591,7 +606,7 @@ fn duplicate_subject_assessment_is_published_once_and_conflict_rejected(
         ..first
     };
     assert!(matches!(
-        project_unique_recommendations(&[first, conflicting], "USD", BillingPeriod::Monthly,),
+        project_unique_assessments(&[first, conflicting], "USD", BillingPeriod::Monthly,),
         Err(SavingsBatchProjectionError::ConflictingEvidence)
     ));
     Ok(())
@@ -638,16 +653,22 @@ fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), 
         classification,
         amount: None,
     };
-    let unique = project_unique_recommendations(&[first, first], "USD", BillingPeriod::Monthly)
+    let unique = project_unique_assessments(&[first, first], "USD", BillingPeriod::Monthly)
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
     assert_eq!(unique.len(), 1);
-    assert!(unique
-        .first()
-        .ok_or("missing recommendation")?
-        .amount()
-        .is_none());
+    assert!(
+        unique
+            .first()
+            .ok_or("missing recommendation")?
+            .recommendation
+            .amount()
+            .is_none()
+    );
+    assert_eq!(unique[0].classification, classification);
     let safe = safe_report(&view, true)?;
-    let csv = encode_savings_csv(&view, &safe, &unique)?;
+    let csv_inputs = csv_recommendations(&unique)
+        .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
+    let csv = encode_savings_csv(&view, &safe, &csv_inputs)?;
     assert_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
@@ -669,7 +690,7 @@ fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), 
         ..first
     };
     assert!(matches!(
-        project_unique_recommendations(
+        project_unique_assessments(
             &[conflicting_first, conflicting_second],
             "USD",
             BillingPeriod::Monthly,
@@ -713,13 +734,15 @@ fn active_provider_counterexample_is_rejected_before_projection() -> Result<(), 
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    assert!(recommendation(
-        &view,
-        CheckId::EmptyEcsCapacityProvider,
-        &classification,
-        None
-    )
-    .is_err());
+    assert!(
+        recommendation(
+            &view,
+            CheckId::EmptyEcsCapacityProvider,
+            &classification,
+            None
+        )
+        .is_err()
+    );
     Ok(())
 }
 
@@ -903,11 +926,7 @@ fn missing_dependency_scope_projects_as_unknown_without_savings() -> Result<(), 
 #[test]
 fn unpriced_classification_without_cost_consent_stays_amountless() -> Result<(), Box<dyn Error>> {
     let key = ecr_key()?;
-    let finding = finding(
-        RULE_ECR,
-        b"backend-images",
-        AmountBasis::Absent,
-    )?;
+    let finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
     let view = view_for(
         &finding,
         &key,

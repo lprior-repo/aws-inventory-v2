@@ -26,6 +26,14 @@ pub struct SavingsAssessment<'a> {
     pub amount: Option<&'a str>,
 }
 
+/// One validated assessment preserves its policy decision next to the
+/// canonical report input, so amountless reasons are not erased at projection.
+#[derive(Clone, Copy, Debug)]
+pub struct ProjectedSavingsAssessment<'a> {
+    pub classification: Classification,
+    pub recommendation: SavingsRecommendationInput<'a>,
+}
+
 /// Bind observed inventory to its policy result and the existing savings
 /// recommendation boundary in one production-callable operation.
 ///
@@ -71,13 +79,14 @@ pub enum InventorySavingsProjectionError {
     Projection(#[from] SavingsProjectionError),
 }
 
-/// Project one recommendation per finding scope, check, and stable subject.
-/// Exact duplicates are idempotent; contradictory evidence fails closed.
-pub fn project_unique_recommendations<'a>(
+/// Project one policy classification beside each canonical recommendation,
+/// unique by finding scope, check, and stable subject. Exact duplicates are
+/// idempotent; contradictory evidence fails closed.
+pub fn project_unique_assessments<'a>(
     assessments: &[SavingsAssessment<'a>],
     currency: &'a str,
     billing_period: BillingPeriod,
-) -> Result<Vec<SavingsRecommendationInput<'a>>, SavingsBatchProjectionError> {
+) -> Result<Vec<ProjectedSavingsAssessment<'a>>, SavingsBatchProjectionError> {
     let max = crate::report::csv::savings::MAX_SAVINGS_RECOMMENDATIONS;
     if assessments.len() > max {
         return Err(SavingsBatchProjectionError::TooManyAssessments {
@@ -108,8 +117,9 @@ pub fn project_unique_recommendations<'a>(
             }
             continue;
         }
-        recommendations.push(
-            project_savings_recommendation(
+        recommendations.push(ProjectedSavingsAssessment {
+            classification: assessment.classification,
+            recommendation: project_savings_recommendation(
                 assessment.check,
                 assessment.finding,
                 &assessment.classification,
@@ -118,8 +128,20 @@ pub fn project_unique_recommendations<'a>(
                 billing_period,
             )
             .map_err(SavingsBatchProjectionError::Projection)?,
-        );
+        });
     }
+    Ok(recommendations)
+}
+
+/// Produce canonical CSV rows from typed policy results at the report boundary.
+pub fn csv_recommendations<'a>(
+    projected: &[ProjectedSavingsAssessment<'a>],
+) -> Result<Vec<SavingsRecommendationInput<'a>>, SavingsBatchProjectionError> {
+    let mut recommendations = Vec::new();
+    recommendations
+        .try_reserve_exact(projected.len())
+        .map_err(|_| SavingsBatchProjectionError::Allocation)?;
+    recommendations.extend(projected.iter().map(|assessment| assessment.recommendation));
     Ok(recommendations)
 }
 
