@@ -30,13 +30,15 @@ Base(check, kind, retries, retry_qty, recursion, rec_qty, lookback, rate) ==
      resource_digest |-> 7,
      retry_count |-> IF retries THEN 1000 ELSE 0,
      recursive_cycles |-> IF recursion THEN 500 ELSE 0,
-     subject |-> "fn-0abc1234",
+     resource |-> [account |-> "123456789012", region |-> "us-east-1",
+                   kind |-> kind, id |-> "fn-0abc1234"],
      source |-> "lambda:telemetry", bound_source |-> "lambda:telemetry",
      stable_id |-> 11, bound_stable_id |-> 11,
      evidence_reference |-> 13, bound_evidence_reference |-> 13,
      evidence |-> check, period |-> lookback, bound_period |-> lookback]
 
 RetryPriced == Base("high-retry-spend", "AWS::Lambda::Function", TRUE, 10000, FALSE, Missing, 30, 1000)
+RetryOtherAccount == [RetryPriced EXCEPT !.resource.account = "210987654321"]
 RetryZeroCount == [RetryPriced EXCEPT !.retry_count = 0]
 RecursionPriced == Base("recursive-invocation-cost", "AWS::Lambda::Function", FALSE, Missing, TRUE, 12000, 30, 1000)
 RecursionZeroCycles == [RecursionPriced EXCEPT !.recursive_cycles = 0]
@@ -75,7 +77,7 @@ RetryTampered == BindingAdverse(RetryPriced)
 RecursionTampered == BindingAdverse(RecursionPriced)
 OtherKindTampered == BindingAdverse(OtherKind)
 
-AllInputs == {RetryPriced, RecursionPriced, RetryZeroCount, RecursionZeroCycles, Below, NoLookback, ShortLookback,
+AllInputs == {RetryPriced, RetryOtherAccount, RecursionPriced, RetryZeroCount, RecursionZeroCycles, Below, NoLookback, ShortLookback,
               NegativeLookback, Young, NoRate, NoRetryQty, NoRecQty,
               NegativeQty, NegativeRate, ZeroCost, RetriesAbsent,
               RecursionAbsent, OtherKind, NoIdentity, RetryTampered, RecursionTampered,
@@ -184,9 +186,11 @@ NoResult == [check |-> "none", classification |-> "not-eligible",
 Publication(input) == [check |-> input.check, savings |-> Savings(input),
                        evidence |-> input.evidence, period |-> input.period]
 
+\* ResourceKey equality includes account, region, kind and id; bare IDs are
+\* not sufficient to deduplicate across accounts or regions.
 SameAssessmentKey(first, second) ==
     /\ first.check = second.check
-    /\ first.subject = second.subject
+    /\ first.resource = second.resource
 
 SelectDuplicate(first, second) ==
     IF SameAssessmentKey(first, second)
@@ -201,6 +205,9 @@ BatchResults(first, second) ==
     ELSE <<Result(first), Result(second)>>
 
 SameBatchDedupSemantics ==
+    /\ RetryPriced.resource # RetryOtherAccount.resource
+    /\ BatchResults(RetryPriced, RetryOtherAccount)
+       = <<Result(RetryPriced), Result(RetryOtherAccount)>>
     /\ BatchResults(RetryPriced, NoLookback) = <<Result(RetryPriced)>>
     /\ BatchResults(NoLookback, RetryPriced) = <<Result(NoLookback)>>
     /\ BatchResults(RetryTampered, RetryPriced) = <<Result(RetryPriced)>>
