@@ -4,9 +4,6 @@
 //! emits no savings amounts: DynamoDB Streams retention and replication lag do
 //! not establish a removable billable quantity. Missing observations, a
 //! partial dependency census, or an active consumer fail closed.
-#[cfg(inventory_verus)]
-use vstd::prelude::*;
-
 #[cfg(not(inventory_verus))]
 use crate::evidence::fact::EvidenceReference;
 #[cfg(not(inventory_verus))]
@@ -14,6 +11,12 @@ use inventory_core::inventory::ResourceKey;
 
 #[cfg(not(inventory_verus))]
 const DYNAMODB_EVIDENCE_SOURCE: &[u8] = b"aws/dynamodb";
+mod flux_core;
+#[cfg(inventory_verus)]
+pub use flux_core::classify_spec;
+pub use flux_core::{
+    CheckId, Classification, DynamoDbEvidence, NotAssessedReason, Policy, ResourceKind, classify,
+};
 
 /// A service observation bound to the exact assessment evidence it describes.
 /// Timestamp must be nonzero and match both the current section snapshot and
@@ -32,229 +35,6 @@ pub struct DynamoDbObservation {
 /// The batch consumer is bounded by the maximum findings retained in a view.
 #[cfg(not(inventory_verus))]
 pub const MAX_DYNAMODB_OBSERVATIONS: usize = crate::evidence::view::MAX_FINDINGS;
-
-/// Stable, independent policy IDs.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CheckId {
-    StaleGlobalReplica,
-    UnconsumedStreamRetention,
-}
-
-impl CheckId {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::StaleGlobalReplica => "wdynamodb04.stale_global_replica",
-            Self::UnconsumedStreamRetention => "wdynamodb04.unconsumed_stream_retention",
-        }
-    }
-
-    /// Service-side signals and their AWS units; neither is a price source.
-    pub const fn source_unit(self) -> (&'static str, &'static str) {
-        match self {
-            Self::StaleGlobalReplica => (
-                "DynamoDB:DescribeTable+CloudWatch ReplicationLatency",
-                "milliseconds",
-            ),
-            Self::UnconsumedStreamRetention => (
-                "DynamoDB:DescribeStream+CloudWatch IteratorAgeMilliseconds",
-                "milliseconds",
-            ),
-        }
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResourceKind {
-    GlobalTable,
-    Stream,
-}
-
-/// A single source-bound observation. `dependency_scope_complete` means the
-/// producer enumerated every in-scope stream consumer; false is unknown, not
-/// evidence of no consumers. Time fields are milliseconds.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DynamoDbEvidence {
-    pub resource_kind: ResourceKind,
-    pub observed_interval_ms: Option<i128>,
-    pub dependency_scope_complete: bool,
-    pub replica_count: Option<i128>,
-    pub replication_latency_ms: Option<i128>,
-    pub stream_enabled: Option<bool>,
-    pub active_consumer_count: Option<i128>,
-    pub iterator_age_ms: Option<i128>,
-}
-
-/// Fixed policy constants are explicit and bounded; no caller can weaken them.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Policy {
-    pub stale_latency_ms: i128,
-    pub lookback_ms: i128,
-    pub stream_retention_ms: i128,
-}
-
-impl Policy {
-    pub const fn standard() -> Self {
-        Self {
-            stale_latency_ms: 900_000,
-            lookback_ms: 3_600_000,
-            stream_retention_ms: 86_400_000,
-        }
-    }
-}
-
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotAssessedReason {
-    MissingObservation,
-    IncompleteDependencyScope,
-    InvalidObservation,
-    MissingSignal,
-    NoBillableQuantity,
-    InvalidPolicy,
-}
-
-/// Guidance never implies savings or authorizes deletion by itself.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Classification {
-    ReviewReplica,
-    ReviewStream,
-    NotEligible,
-    NotAssessed(NotAssessedReason),
-}
-
-#[cfg(inventory_verus)]
-verus! {
-
-pub open spec fn classify_spec(check: CheckId, e: DynamoDbEvidence, p: Policy) -> Classification {
-    match check {
-        CheckId::StaleGlobalReplica => match e.resource_kind {
-            ResourceKind::GlobalTable => {
-                if !e.dependency_scope_complete {
-                    Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope)
-                } else if e.observed_interval_ms.is_none() {
-                    Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                } else if e.replica_count.is_none() || e.replication_latency_ms.is_none() {
-                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
-                } else if p.stale_latency_ms <= 0 || p.lookback_ms <= 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                } else if e.observed_interval_ms.unwrap() < p.lookback_ms
-                    || e.replica_count.unwrap() < 2 || e.replication_latency_ms.unwrap() < 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                } else if e.replication_latency_ms.unwrap() >= p.stale_latency_ms {
-                    Classification::ReviewReplica
-                } else {
-                    Classification::NotEligible
-                }
-            },
-            ResourceKind::Stream => Classification::NotEligible,
-        },
-        CheckId::UnconsumedStreamRetention => match e.resource_kind {
-            ResourceKind::Stream => {
-                if !e.dependency_scope_complete {
-                    Classification::NotAssessed(NotAssessedReason::IncompleteDependencyScope)
-                } else if e.observed_interval_ms.is_none() {
-                    Classification::NotAssessed(NotAssessedReason::MissingObservation)
-                } else if e.stream_enabled.is_none() || e.active_consumer_count.is_none()
-                    || e.iterator_age_ms.is_none() {
-                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
-                } else if p.stream_retention_ms <= 0 || p.lookback_ms <= 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                } else if e.observed_interval_ms.unwrap() < p.lookback_ms
-                    || e.active_consumer_count.unwrap() < 0 || e.iterator_age_ms.unwrap() < 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                } else if !e.stream_enabled.unwrap() || e.active_consumer_count.unwrap() > 0 {
-                    Classification::NotEligible
-                } else if e.iterator_age_ms.unwrap() >= p.stream_retention_ms {
-                    Classification::ReviewStream
-                } else {
-                    Classification::NotEligible
-                }
-            },
-            ResourceKind::GlobalTable => Classification::NotEligible,
-        },
-    }
-}
-
-} // verus!
-/// Deterministic decision; no service calls, pricing, or cleanup effects.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, evidence, policy)))]
-pub fn classify(check: CheckId, evidence: DynamoDbEvidence, policy: Policy) -> Classification {
-    match check {
-        CheckId::StaleGlobalReplica => match evidence.resource_kind {
-            ResourceKind::Stream => Classification::NotEligible,
-            ResourceKind::GlobalTable => {
-                if !evidence.dependency_scope_complete {
-                    return Classification::NotAssessed(
-                        NotAssessedReason::IncompleteDependencyScope,
-                    );
-                }
-                let (Some(interval), Some(replicas), Some(latency)) = (
-                    evidence.observed_interval_ms,
-                    evidence.replica_count,
-                    evidence.replication_latency_ms,
-                ) else {
-                    return Classification::NotAssessed(
-                        if evidence.observed_interval_ms.is_none() {
-                            NotAssessedReason::MissingObservation
-                        } else {
-                            NotAssessedReason::MissingSignal
-                        },
-                    );
-                };
-                if policy.stale_latency_ms <= 0 || policy.lookback_ms <= 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                } else if interval < policy.lookback_ms || replicas < 2 || latency < 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                } else if latency >= policy.stale_latency_ms {
-                    Classification::ReviewReplica
-                } else {
-                    Classification::NotEligible
-                }
-            }
-        },
-        CheckId::UnconsumedStreamRetention => match evidence.resource_kind {
-            ResourceKind::GlobalTable => Classification::NotEligible,
-            ResourceKind::Stream => {
-                if !evidence.dependency_scope_complete {
-                    return Classification::NotAssessed(
-                        NotAssessedReason::IncompleteDependencyScope,
-                    );
-                }
-                let (Some(interval), Some(enabled), Some(consumers), Some(age)) = (
-                    evidence.observed_interval_ms,
-                    evidence.stream_enabled,
-                    evidence.active_consumer_count,
-                    evidence.iterator_age_ms,
-                ) else {
-                    return Classification::NotAssessed(
-                        if evidence.observed_interval_ms.is_none() {
-                            NotAssessedReason::MissingObservation
-                        } else {
-                            NotAssessedReason::MissingSignal
-                        },
-                    );
-                };
-                if policy.stream_retention_ms <= 0 || policy.lookback_ms <= 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                } else if interval < policy.lookback_ms || consumers < 0 || age < 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-                } else if !enabled || consumers > 0 {
-                    Classification::NotEligible
-                } else if age >= policy.stream_retention_ms {
-                    Classification::ReviewStream
-                } else {
-                    Classification::NotEligible
-                }
-            }
-        },
-    }
-}
 
 /// A current finding's identity paired with a decision. No savings component is
 /// represented in this type, preventing hygiene from entering cost exports.
@@ -294,8 +74,8 @@ fn current_recommendations<'view>(
         rows.iter()
             .enumerate()
             .any(|(index, (check, finding, evidence))| {
-                rows.iter().skip(index.saturating_add(1))
-                    .any(|(other_check, other_finding, other_evidence)| {
+                rows.iter().skip(index.saturating_add(1)).any(
+                    |(other_check, other_finding, other_evidence)| {
                         other_check == check
                             && other_finding.resource() == finding.resource()
                             && other_finding.stable_id() == finding.stable_id()
@@ -306,7 +86,8 @@ fn current_recommendations<'view>(
                                 == finding.finding().selected_provenance().evidence_reference()
                             && other_finding.finding().period() == finding.finding().period()
                             && other_evidence != evidence
-                    })
+                    },
+                )
             });
     if invalid_decision || conflicting_duplicate {
         return Vec::new();
@@ -494,7 +275,10 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
-                global(Some(p.stale_latency_ms.saturating_sub(1)), Some(p.lookback_ms)),
+                global(
+                    Some(p.stale_latency_ms.saturating_sub(1)),
+                    Some(p.lookback_ms)
+                ),
                 p
             ),
             Classification::NotEligible
@@ -502,7 +286,10 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
-                global(Some(p.stale_latency_ms.saturating_add(1)), Some(p.lookback_ms)),
+                global(
+                    Some(p.stale_latency_ms.saturating_add(1)),
+                    Some(p.lookback_ms)
+                ),
                 p
             ),
             Classification::ReviewReplica
@@ -650,7 +437,10 @@ mod tests {
         assert_eq!(
             classify(
                 CheckId::StaleGlobalReplica,
-                global(Some(p.stale_latency_ms), Some(p.lookback_ms.saturating_sub(1))),
+                global(
+                    Some(p.stale_latency_ms),
+                    Some(p.lookback_ms.saturating_sub(1))
+                ),
                 p
             ),
             Classification::NotAssessed(NotAssessedReason::InvalidObservation),
@@ -874,9 +664,10 @@ mod tests {
                     observed_at_ms: FIXTURE_OBSERVED_AT_MS,
                 },
                 &finding_resources,
-            )
-            {
-                return Err(std::io::Error::other(format!("valid deployed view: {error:?}")).into());
+            ) {
+                return Err(
+                    std::io::Error::other(format!("valid deployed view: {error:?}")).into(),
+                );
             }
             Ok(builder.finish())
         }
@@ -1068,7 +859,10 @@ mod tests {
                 assert!(json_field(item, "check_id").is_string());
                 assert!(json_field(item, "evidence_reference").is_array());
                 assert_eq!(json_field(item, "pricing"), &serde_json::Value::Null);
-                assert_eq!(json_field(item, "unpriced_reason"), "no_proven_billable_quantity");
+                assert_eq!(
+                    json_field(item, "unpriced_reason"),
+                    "no_proven_billable_quantity"
+                );
             }
             let published_ids = published
                 .iter()
@@ -1088,7 +882,10 @@ mod tests {
             for item in published {
                 assert!(json_field(item, "evidence_reference").is_array());
                 assert_eq!(json_field(item, "pricing"), &serde_json::Value::Null);
-                assert_eq!(json_field(item, "unpriced_reason"), "no_proven_billable_quantity");
+                assert_eq!(
+                    json_field(item, "unpriced_reason"),
+                    "no_proven_billable_quantity"
+                );
                 assert!(json_field(item, "evidence").is_object());
                 assert!(json_field(item, "resource_id").is_string());
             }
@@ -1118,10 +915,16 @@ mod tests {
                 assert_eq!(json_field(isolated_item, "resource_kind"), case.kind);
                 assert_eq!(json_field(isolated_item, "resource_id"), case.subject);
                 assert_eq!(
-                    json_field(json_field(isolated_item, "evidence"), "dependency_scope_complete"),
+                    json_field(
+                        json_field(isolated_item, "evidence"),
+                        "dependency_scope_complete"
+                    ),
                     &serde_json::Value::Bool(true)
                 );
-                assert_eq!(json_field(isolated_item, "pricing"), &serde_json::Value::Null);
+                assert_eq!(
+                    json_field(isolated_item, "pricing"),
+                    &serde_json::Value::Null
+                );
                 assert_eq!(
                     json_field(isolated_item, "unpriced_reason"),
                     "no_proven_billable_quantity"
@@ -1170,10 +973,7 @@ mod tests {
                     .must("bounded exact-threshold evidence");
                 assert_eq!(exact.len(), 1);
                 assert_eq!(
-                    exact
-                        .first()
-                        .must("exact recommendation missing")
-                        .check,
+                    exact.first().must("exact recommendation missing").check,
                     case.check
                 );
                 let exact_report = encode_dynamodb_report(&view, &at_threshold, policy)
@@ -1343,8 +1143,8 @@ mod tests {
                     );
                     let recovered_report = encode_dynamodb_report(&view, &recovered, policy)
                         .must("report recovers after stale evidence");
-                    let recovered_json: serde_json::Value = serde_json::from_str(&recovered_report)
-                        .must("valid recovered report JSON");
+                    let recovered_json: serde_json::Value =
+                        serde_json::from_str(&recovered_report).must("valid recovered report JSON");
                     assert_eq!(
                         json_field(&recovered_json, "dynamodb_hygiene")
                             .as_array()
@@ -1430,12 +1230,7 @@ mod tests {
                 )
                 .must("bounded recovery after conflicting duplicate");
                 assert_eq!(recovered.len(), 1);
-                assert_unpriced(
-                    recovered
-                        .first()
-                        .must("duplicate recovery missing"),
-                    case,
-                );
+                assert_unpriced(recovered.first().must("duplicate recovery missing"), case);
 
                 let oversized = vec![
                     deployed_observation(case, case.valid);
@@ -1499,9 +1294,7 @@ mod tests {
                     current_recommendations(&view, &[(case.check, current, case.valid)], policy);
                 assert_eq!(accepted.len(), 1);
                 assert_unpriced(
-                    accepted
-                        .first()
-                        .must("accepted recommendation missing"),
+                    accepted.first().must("accepted recommendation missing"),
                     &case,
                 );
 
