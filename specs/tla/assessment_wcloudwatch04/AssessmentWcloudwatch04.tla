@@ -82,6 +82,8 @@ WrongEffectiveIntervalInput == [check |-> "wcloudwatch04.unused_metric_stream",
                                 lookback |-> 7, threshold |-> 100]
 StreamBoundaryInput == [check |-> "wcloudwatch04.unused_metric_stream",
                         ev |-> Stream(7, 1000000, 3, "clear"), lookback |-> 7, threshold |-> 100]
+InvalidThresholdInput == [check |-> "wcloudwatch04.unused_metric_stream",
+                          ev |-> Stream(7, 0, 3, "clear"), lookback |-> 7, threshold |-> 0]
 StreamEqualInput == [check |-> "wcloudwatch04.unused_metric_stream",
                      ev |-> Stream(8, 100000, 1, "clear"), lookback |-> 7, threshold |-> 100]
 StreamBelowInput == [check |-> "wcloudwatch04.unused_metric_stream",
@@ -147,11 +149,11 @@ Classify(input) ==
     ELSE IF input.ev.protection = "unknown" THEN "not-assessed"
     ELSE IF ~Observed(input) THEN "not-assessed"
     ELSE IF input.lookback <= 0 THEN "not-assessed"
+    ELSE IF input.check = "wcloudwatch04.unused_metric_stream" /\ input.threshold <= 0 THEN "not-assessed"
     ELSE IF ~StrictlyDormant(input) THEN "not-eligible"
     ELSE IF input.check = "wcloudwatch04.dormant_dashboard" THEN "unpriced-hygiene"
     ELSE IF input.ev.records = Missing THEN "not-assessed"
     ELSE IF input.ev.records < 0 THEN "not-assessed"
-    ELSE IF input.threshold <= 0 THEN "not-assessed"
     ELSE IF input.ev.rate = Missing THEN "not-assessed"
     ELSE IF ~input.ev.offerVerified THEN "not-assessed"
     ELSE IF input.ev.offerRegion # "resource-region" THEN "not-assessed"
@@ -280,6 +282,8 @@ NotAssessedHasNoSavings ==
     /\ Classify(NoObservationInput) = "not-assessed"
     /\ Classify(NoProtectionInput) = "not-assessed"
     /\ Classify(MissingRecordsInput) = "not-assessed"
+    /\ Classify(InvalidThresholdInput) = "not-assessed"
+    /\ Savings(InvalidThresholdInput) = 0
     /\ Classify(StreamBelowInput) = "below-threshold"
     /\ Classify(DashInput) = "unpriced-hygiene"
     /\ Savings(NoRateInput) = 0
