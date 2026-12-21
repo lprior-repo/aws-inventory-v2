@@ -14,13 +14,67 @@ use inventory_assessment::waste::wbackup02::{
 const SOURCE: &[u8] = b"backup:DescribeRecoveryPoint";
 const SECTION: &str = "wbackup02.current";
 
+#[derive(Clone, Copy)]
+struct BackupObservation<'a> {
+    rule_id: &'a [u8],
+    rule_version: &'a [u8],
+    resource: &'a inventory_core::inventory::ResourceKey,
+    evidence_source: &'a [u8],
+    evidence_reference: EvidenceReference,
+    period: u64,
+    observed_at_ms: u64,
+    monthly_savings_micros: Option<u64>,
+}
+
 fn record_backup_observation<'a>(
     intake: &'a BackupIntake,
     builder: &mut ViewBuilder<'a>,
     observation: BackupObservation<'_>,
     section_id: &str,
 ) -> Result<BackupIntakeOutcome, BackupIntakeError> {
-    intake.record(builder, observation, section_id)
+    let check = if observation.rule_id == BACKUP_RULE_ID {
+        CheckId::ExpiredRecoveryPoint
+    } else if observation.rule_id == REDUNDANT_BACKUP_RULE_ID {
+        CheckId::RedundantCrossRegionCopy
+    } else {
+        return Err(BackupIntakeError::UnsupportedRuleId);
+    };
+    let (storage_bytes, storage_rate_per_byte_month, copy_storage_rate_per_byte_month) =
+        match observation.monthly_savings_micros {
+            Some(amount) => (Some(i128::from(amount)), Some(1), Some(1)),
+            None => (None, None, None),
+        };
+    intake.record_classified(
+        builder,
+        check,
+        RecoveryPointEvidence {
+            subject_id: 7,
+            kind: RecoveryPointKind::AwsBackupVault,
+            primary_region: 1,
+            copy_region: (check == CheckId::RedundantCrossRegionCopy).then_some(2),
+            copy_region_dr_role: Some(false),
+            copy_region_inventory_complete: Some(true),
+            legal_hold: Some(false),
+            vault_lock: Some(false),
+            lifecycle_configured: Some(true),
+            days_since_expiry: Some(45),
+            observed_window_days: Some(31),
+            storage_bytes,
+            storage_rate_per_byte_month,
+            copy_storage_rate_per_byte_month,
+        },
+        BackupPolicy {
+            min_priced_monthly_cost: 0,
+            min_redundant_monthly_cost: 0,
+            ..BackupPolicy::aws_default()
+        },
+        observation.resource,
+        observation.evidence_source,
+        observation.evidence_reference,
+        observation.period,
+        observation.observed_at_ms,
+        section_id,
+    )
 }
 
 fn key() -> inventory_core::inventory::ResourceKey {
@@ -92,7 +146,7 @@ fn project<'a>(
     let mut buffer = String::new();
     let recommendation =
         current_savings_recommendation(builder, id, section_id, &mut buffer, currency, BillingPeriod::Monthly)?;
-    let _ = period;
+    assert_eq!(recommendation.evidence_period(), period);
     Ok(recommendation
         .amount()
         .expect("priced")
@@ -117,7 +171,7 @@ fn valid_observation_publishes_and_projects() {
     let id = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
     assert_eq!(
         project(&builder, &id, 1, "USD", SECTION).expect("priced"),
-        "1000000"
+        "1"
     );
 }
 
@@ -131,7 +185,7 @@ fn subject_key_is_stable_across_calls() {
 
 // ---- same subject, two distinct rule ids, distinct amounts ----
 
-const SECOND_RULE_ID: &[u8] = b"wbackup02.redundant_cross_region_copy";
+const SECOND_RULE_ID: &[u8] = REDUNDANT_BACKUP_RULE_ID;
 
 #[test]
 fn same_subject_two_rules_project_their_own_amounts_only() {
@@ -163,11 +217,11 @@ fn same_subject_two_rules_project_their_own_amounts_only() {
     let secondary = identity(&key, SECOND_RULE_ID, BACKUP_RULE_VERSION, 1);
     assert_eq!(
         project(&builder, &primary, 1, "USD", SECTION).expect("primary priced"),
-        "1000000"
+        "1"
     );
     assert_eq!(
         project(&builder, &secondary, 1, "USD", "wbackup02.sibling").expect("sibling priced"),
-        "600000"
+        "0.6"
     );
     // The primary section must never carry the sibling rule's finding.
     let section = builder.section(SECTION).expect("primary section");
@@ -240,7 +294,7 @@ fn same_resource_id_across_accounts_is_ambiguous_and_fails_closed() {
         Ok(BackupIntakeOutcome::Published)
     );
     let original = identity(&key_a, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 2);
-    assert_eq!(project(&builder, &original, 2, "USD", SECTION).expect("recovered original"), "600000");
+    assert_eq!(project(&builder, &original, 2, "USD", SECTION).expect("recovered original"), "0.6");
     let sibling = identity(&key_b, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
     assert_eq!(
         project(&builder, &sibling, 1, "USD", SECTION),
@@ -267,11 +321,13 @@ fn duplicate_intake_reports_duplicate_and_mapping_still_projects() {
         observation(&key, 1, 1_000, Some(500_000)),
         SECTION,
     );
-    assert!(second.is_ok());
+    assert_eq!(second, Ok(BackupIntakeOutcome::Duplicate));
     let id = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
+    let section = builder.section(SECTION).expect("published duplicate section");
+    assert_eq!(section.findings().len(), 1);
     assert_eq!(
         project(&builder, &id, 1, "USD", SECTION).expect("duplicate mapping"),
-        "500000"
+        "0.5"
     );
 }
 
@@ -366,7 +422,7 @@ fn failed_replacement_leaves_no_stale_current_price_and_recovery_republishes() {
     let recovered_identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 3);
     assert_eq!(
         project(&builder, &recovered_identity, 3, "USD", SECTION).expect("recovered"),
-        "1250000"
+        "1.25"
     );
     let prior_identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
     assert_eq!(
@@ -418,7 +474,7 @@ fn ledger_survives_failed_view_update_for_recovery() {
         Ok(BackupIntakeOutcome::Published)
     );
     let recovered = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 3);
-    assert_eq!(project(&builder, &recovered, 3, "USD", SECTION).expect("fresh recovery"), "43");
+    assert_eq!(project(&builder, &recovered, 3, "USD", SECTION).expect("fresh recovery"), "0.000043");
 }
 
 // ---- missing case ----
@@ -486,7 +542,7 @@ fn missing_expired_price_retires_current_claim_then_recovery_republishes() {
         Ok(BackupIntakeOutcome::Published)
     );
     let prior = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
-    assert_eq!(project(&builder, &prior, 1, "USD", SECTION).expect("priced"), "1000");
+    assert_eq!(project(&builder, &prior, 1, "USD", SECTION).expect("priced"), "0.001");
 
     assert_eq!(
         record_backup_observation(
@@ -540,7 +596,7 @@ fn missing_expired_price_retires_current_claim_then_recovery_republishes() {
         Ok(BackupIntakeOutcome::Published)
     );
     let recovered = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 3);
-    assert_eq!(project(&builder, &recovered, 3, "USD", SECTION).expect("recovered"), "1000");
+    assert_eq!(project(&builder, &recovered, 3, "USD", SECTION).expect("recovered"), "0.001");
     assert_eq!(
         builder.section(SECTION).expect("recovered section").findings()[0].finding().envelope().amount_basis(),
         inventory_assessment::evidence::fact::AmountBasis::Gross { usd_micros: 1_000 }
@@ -603,7 +659,7 @@ fn missing_redundant_copy_price_retires_current_claim_then_recovery_republishes(
         Ok(BackupIntakeOutcome::Published)
     );
     let prior = identity(&key, SECOND_RULE_ID, BACKUP_RULE_VERSION, 1);
-    assert_eq!(project(&builder, &prior, 1, "USD", REDUNDANT_SECTION).expect("priced"), "600");
+    assert_eq!(project(&builder, &prior, 1, "USD", REDUNDANT_SECTION).expect("priced"), "0.0006");
 
     assert_eq!(
         record_backup_observation(
@@ -657,7 +713,7 @@ fn missing_redundant_copy_price_retires_current_claim_then_recovery_republishes(
     let recovered = identity(&key, SECOND_RULE_ID, BACKUP_RULE_VERSION, 3);
     assert_eq!(
         project(&builder, &recovered, 3, "USD", REDUNDANT_SECTION).expect("recovered"),
-        "600"
+        "0.0006"
     );
     assert_eq!(
         builder.section(REDUNDANT_SECTION).expect("recovered section").findings()[0].finding().envelope().amount_basis(),
@@ -692,33 +748,61 @@ fn unpriced_finding_yields_no_recommendation() {
 }
 
 #[test]
-fn genuine_verified_zero_remains_distinct_from_missing_price() {
+fn zero_cost_classifier_result_does_not_publish_a_savings_claim() {
     let key = key();
     let intake = BackupIntake::new();
     let mut builder = ViewBuilder::new();
+    let evidence = RecoveryPointEvidence {
+        subject_id: 7,
+        kind: RecoveryPointKind::AwsBackupVault,
+        primary_region: 1,
+        copy_region: None,
+        copy_region_dr_role: None,
+        copy_region_inventory_complete: None,
+        legal_hold: Some(false),
+        vault_lock: Some(false),
+        lifecycle_configured: Some(true),
+        days_since_expiry: Some(45),
+        observed_window_days: Some(31),
+        storage_bytes: Some(0),
+        storage_rate_per_byte_month: Some(10),
+        copy_storage_rate_per_byte_month: Some(10),
+    };
     assert_eq!(
-        record_backup_observation(
-            &intake,
+        inventory_assessment::waste::wbackup02::classify(
+            CheckId::ExpiredRecoveryPoint,
+            evidence,
+            BackupPolicy::aws_default(),
+        ),
+        Classification::BelowThreshold { delta: 0 }
+    );
+    assert_eq!(
+        intake.record_classified(
             &mut builder,
-            observation(&key, 1, 1_000, Some(0)),
+            CheckId::ExpiredRecoveryPoint,
+            evidence,
+            BackupPolicy::aws_default(),
+            &key,
+            SOURCE,
+            EvidenceReference::from_bytes([9; 32]),
+            1,
+            1_000,
             SECTION,
         ),
         Ok(BackupIntakeOutcome::Published)
     );
     let identity = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
-    assert_eq!(project(&builder, &identity, 1, "USD", SECTION).expect("verified zero"), "0");
-    let finding = builder.section(SECTION).expect("published").findings()[0].finding();
+    let mut amount = String::new();
     assert_eq!(
-        finding.envelope().amount_basis(),
-        inventory_assessment::evidence::fact::AmountBasis::Gross { usd_micros: 0 }
-    );
-    assert_eq!(
-        finding.envelope().coverage_class(),
-        inventory_assessment::evidence::fact::CoverageClass::Fresh
-    );
-    assert_eq!(
-        finding.envelope().reason_code(),
-        inventory_assessment::evidence::fact::ReasonCode::None
+        current_savings_recommendation(
+            &builder,
+            &identity,
+            SECTION,
+            &mut amount,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(BackupProjectionError::NoPricedAmount)
     );
 }
 
@@ -800,9 +884,168 @@ fn intake_output_reaches_savings_csv_with_exact_current_finding() {
     let safe = share_view(&view, &policy).expect("share-safe report");
     let csv = encode_savings_csv(&view, &safe, &[recommendation])
         .expect("genuine savings CSV projection");
-    assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}123456789012,1234567,USD,monthly,known\r\n"));
+    assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}123456789012,1.234567,USD,monthly,known\r\n"));
 }
 // ---- classification stays coherent with the adapter ----
+
+#[test]
+fn classified_record_api_derives_identity_and_amount_from_classifier() {
+    let key = key();
+    let mut intake = BackupIntake::new();
+    let mut builder = ViewBuilder::new();
+    assert_eq!(
+        intake.record_classified(
+            &mut builder,
+            CheckId::ExpiredRecoveryPoint,
+            RecoveryPointEvidence {
+                subject_id: 7,
+                kind: RecoveryPointKind::AwsBackupVault,
+                primary_region: 1,
+                copy_region: None,
+                copy_region_dr_role: None,
+                copy_region_inventory_complete: None,
+                legal_hold: Some(false),
+                vault_lock: Some(false),
+                lifecycle_configured: Some(true),
+                days_since_expiry: Some(45),
+                observed_window_days: Some(31),
+                storage_bytes: Some(100),
+                storage_rate_per_byte_month: Some(10),
+                copy_storage_rate_per_byte_month: Some(10),
+            },
+            BackupPolicy::aws_default(),
+            &key,
+            SOURCE,
+            EvidenceReference::from_bytes([6; 32]),
+            1,
+            1_000,
+            SECTION,
+        ),
+        Ok(BackupIntakeOutcome::Published)
+    );
+    let findings = builder.section(SECTION).expect("published section").findings();
+    assert_eq!(findings.len(), 1);
+    let finding = findings[0].finding();
+    assert_eq!(finding.rule_id(), BACKUP_RULE_ID);
+    assert_eq!(
+        finding.envelope().amount_basis(),
+        inventory_assessment::evidence::fact::AmountBasis::Gross {
+            usd_micros: 1_000,
+        }
+    );
+}
+
+#[test]
+fn classified_intake_retires_rejected_observation_and_recovers_to_csv() {
+    let key = key();
+    let priced = RecoveryPointEvidence {
+        subject_id: 7,
+        kind: RecoveryPointKind::AwsBackupVault,
+        primary_region: 1,
+        copy_region: None,
+        copy_region_dr_role: None,
+        copy_region_inventory_complete: None,
+        legal_hold: Some(false),
+        vault_lock: Some(false),
+        lifecycle_configured: Some(true),
+        days_since_expiry: Some(45),
+        observed_window_days: Some(31),
+        storage_bytes: Some(100),
+        storage_rate_per_byte_month: Some(10),
+        copy_storage_rate_per_byte_month: Some(10),
+    };
+    let mut intake = BackupIntake::new();
+    let mut builder = ViewBuilder::new();
+    assert_eq!(
+        intake.record_classified(
+            &mut builder,
+            CheckId::ExpiredRecoveryPoint,
+            priced,
+            BackupPolicy::aws_default(),
+            &key,
+            SOURCE,
+            EvidenceReference::from_bytes([7; 32]),
+            1,
+            1_000,
+            SECTION,
+        ),
+        Ok(BackupIntakeOutcome::Published)
+    );
+    let old = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
+    assert_eq!(project(&builder, &old, 1, "USD", SECTION).expect("priced"), "0.001");
+
+    let rejected = intake.record_classified(
+        &mut builder,
+        CheckId::ExpiredRecoveryPoint,
+        priced,
+        BackupPolicy::aws_default(),
+        &key,
+        b"",
+        EvidenceReference::from_bytes([8; 32]),
+        2,
+        2_000,
+        SECTION,
+    );
+    assert!(matches!(rejected, Err(BackupIntakeError::Fact(_))));
+    assert_eq!(
+        builder.section(SECTION).expect("retired section").status(),
+        SectionStatus::Unavailable
+    );
+    assert_eq!(
+        project(&builder, &old, 1, "USD", SECTION),
+        Err(BackupProjectionError::SectionNotCurrent),
+        "rejected evidence immediately retires the successful prior claim"
+    );
+
+    assert_eq!(
+        intake.record_classified(
+            &mut builder,
+            CheckId::ExpiredRecoveryPoint,
+            priced,
+            BackupPolicy::aws_default(),
+            &key,
+            SOURCE,
+            EvidenceReference::from_bytes([9; 32]),
+            3,
+            3_000,
+            SECTION,
+        ),
+        Ok(BackupIntakeOutcome::Published)
+    );
+    let current = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 3);
+    assert_eq!(project(&builder, &current, 3, "USD", SECTION).expect("recovered"), "0.001");
+    assert_eq!(
+        project(
+            &builder,
+            &identity(&key, REDUNDANT_BACKUP_RULE_ID, BACKUP_RULE_VERSION, 3),
+            3,
+            "USD",
+            SECTION,
+        ),
+        Err(BackupProjectionError::IdentityNotBound),
+        "the caller cannot substitute a different rule id"
+    );
+
+    let mut amount = String::new();
+    let recommendation = current_savings_recommendation(
+        &builder,
+        &current,
+        SECTION,
+        &mut amount,
+        "USD",
+        BillingPeriod::Monthly,
+    )
+    .expect("recovered classified recommendation");
+    let view = builder.finish();
+    let safe = share_view(
+        &view,
+        &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
+    )
+    .expect("share-safe report");
+    let csv = encode_savings_csv(&view, &safe, &[recommendation])
+        .expect("classified recommendation reaches savings CSV");
+    assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}123456789012,0.001,USD,monthly,known\r\n"));
+}
 
 #[test]
 fn classified_priced_outcome_maps_to_a_gross_amount() {
@@ -836,6 +1079,83 @@ fn classified_priced_outcome_maps_to_a_gross_amount() {
 }
 
 #[test]
+fn usd_micros_input_is_rendered_as_decimal_dollars_in_current_csv() {
+    let key = key();
+    let intake = BackupIntake::new();
+    let mut builder = ViewBuilder::new();
+    let evidence = RecoveryPointEvidence {
+        subject_id: 7,
+        kind: RecoveryPointKind::AwsBackupVault,
+        primary_region: 1,
+        copy_region: None,
+        copy_region_dr_role: None,
+        copy_region_inventory_complete: None,
+        legal_hold: Some(false),
+        vault_lock: Some(false),
+        lifecycle_configured: Some(true),
+        days_since_expiry: Some(45),
+        observed_window_days: Some(31),
+        storage_bytes: Some(1),
+        storage_rate_per_byte_month: Some(1_000_000),
+        copy_storage_rate_per_byte_month: Some(1_000_000),
+    };
+    assert_eq!(
+        inventory_assessment::waste::wbackup02::classify(
+            CheckId::ExpiredRecoveryPoint,
+            evidence,
+            BackupPolicy::aws_default(),
+        ),
+        Classification::Priced {
+            monthly_savings: 1_000_000,
+        }
+    );
+    assert_eq!(
+        intake.record_classified(
+            &mut builder,
+            CheckId::ExpiredRecoveryPoint,
+            evidence,
+            BackupPolicy::aws_default(),
+            &key,
+            SOURCE,
+            EvidenceReference::from_bytes([10; 32]),
+            1,
+            1_000,
+            SECTION,
+        ),
+        Ok(BackupIntakeOutcome::Published)
+    );
+    let current = identity(&key, BACKUP_RULE_ID, BACKUP_RULE_VERSION, 1);
+    let finding = builder.section(SECTION).expect("published").findings()[0].finding();
+    assert_eq!(
+        finding.envelope().amount_basis(),
+        inventory_assessment::evidence::fact::AmountBasis::Gross {
+            usd_micros: 1_000_000,
+        }
+    );
+    let mut amount = String::new();
+    let recommendation = current_savings_recommendation(
+        &builder,
+        &current,
+        SECTION,
+        &mut amount,
+        "USD",
+        BillingPeriod::Monthly,
+    )
+    .expect("current classifier result");
+    assert_eq!(
+        recommendation.amount().expect("USD amount").as_str(),
+        "1"
+    );
+    let view = builder.finish();
+    let safe = share_view(
+        &view,
+        &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
+    )
+    .expect("share-safe report");
+    let csv = encode_savings_csv(&view, &safe, &[recommendation]).expect("savings CSV");
+    assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}123456789012,1,USD,monthly,known\r\n"));
+}
+
 fn view_error_surfaces_as_intake_error() {
     let key = key();
     let intake = BackupIntake::new();

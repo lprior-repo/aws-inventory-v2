@@ -5,8 +5,10 @@
 //! `backup:ListRecoveryPointsByBackupVault` / `DescribeRecoveryPoint`:
 //! recovery-point identity, region, retention/expiry in UTC days, lifecycle
 //! config, protection flags and storage bytes. Units: storage bytes are whole
-//! bytes scaled 1:1; resolved rates are per-byte-month. Pricing is joined only
-//! on proven quantities: missing required evidence yields
+//! bytes scaled 1:1; resolved rates are USD micros per byte-month. Classification
+//! returns monthly savings in USD micros; the intake renders that value as
+//! decimal dollars for user-facing output. Pricing is joined only on proven
+//! quantities: missing required evidence yields
 //! [`Classification::NotAssessed`], never a zero, a negative, or a savings
 //! claim. A hygiene flag alone never produces a billing claim — the priced
 //! component is the computed monthly storage cost itself.
@@ -150,9 +152,9 @@ pub struct RecoveryPointEvidence {
     pub observed_window_days: Option<i128>,
     /// Storage bytes of the recovery point (whole bytes, scaled 1:1).
     pub storage_bytes: Option<i128>,
-    /// Resolved per-byte-month storage rate for the primary region.
+    /// Resolved USD-micros-per-byte-month storage rate for the primary region.
     pub storage_rate_per_byte_month: Option<i128>,
-    /// Resolved per-byte-month storage rate for the copy region.
+    /// Resolved USD-micros-per-byte-month storage rate for the copy region.
     pub copy_storage_rate_per_byte_month: Option<i128>,
 }
 

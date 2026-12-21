@@ -48,6 +48,7 @@ use crate::evidence::view::{
     SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
 use crate::report::csv::savings::{BillingPeriod, SavingsRecommendationInput};
+use super::{BackupPolicy, Classification, RecoveryPointEvidence, classify};
 
 use std::cell::{Cell, Ref, RefCell};
 use std::collections::TryReserveError;
@@ -98,23 +99,24 @@ fn finding_scope_matches(resource: &ResourceKey, finding: &Finding) -> bool {
             .all(|provenance| scope_matches(resource, provenance.context()))
 }
 
-/// Single check served by this adapter.
+/// Registered checks served by this adapter. The corresponding evidence and
+/// resolved storage rates are classified by the executable assessment before
+/// a finding can be recorded.
 pub const BACKUP_RULE_ID: &[u8] = b"wbackup02.expired_recovery_point";
+pub const REDUNDANT_BACKUP_RULE_ID: &[u8] = b"wbackup02.redundant_cross_region_copy";
 pub const BACKUP_RULE_VERSION: &[u8] = b"1";
 
-/// Proven observation for one recovery point at one period. `Some` is an
-/// already-classified monthly USD micros amount, including a genuine zero;
-/// `None` means no amount was assessed and remains explicitly absent.
+/// Internal ledger entry created only by the classification adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BackupObservation<'a> {
-    pub rule_id: &'a [u8],
-    pub rule_version: &'a [u8],
-    pub resource: &'a ResourceKey,
-    pub evidence_source: &'a [u8],
-    pub evidence_reference: EvidenceReference,
-    pub period: u64,
-    pub observed_at_ms: u64,
-    pub monthly_savings_micros: Option<u64>,
+struct BackupObservation<'a> {
+    rule_id: &'a [u8],
+    rule_version: &'a [u8],
+    resource: &'a ResourceKey,
+    evidence_source: &'a [u8],
+    evidence_reference: EvidenceReference,
+    period: u64,
+    observed_at_ms: u64,
+    monthly_savings_micros: Option<u64>,
 }
 
 /// Identity of one ledger entry as mirrored in the arena: the ledger's
@@ -157,6 +159,8 @@ pub enum BackupIntakeError {
     Capacity { limit: usize },
     #[error("resource identity is ambiguous for this finding key")]
     AmbiguousResourceIdentity,
+    #[error("classified monthly savings do not fit the ledger's USD-micros amount")]
+    ClassifiedAmountOutOfRange,
 }
 
 /// Any rejected ledger fact, ambiguous identity, or same-identity conflict
@@ -345,11 +349,65 @@ impl BackupIntake {
         Ok(&finding.1)
     }
 
-    /// Record one observation and publish or replace the current section
-    /// carrying it. On any validation failure the ledger rejects the
-    /// observation before the builder is touched, so the previously
-    /// published assessment stays current and no new price is invented.
-    pub fn record<'a>(
+    /// Classify the actual recovery-point evidence and feed only that result
+    /// to the ledger. Callers cannot select a rule or manufacture a savings
+    /// amount through this path; rule identity and monthly USD micros are
+    /// derived from the executable classifier. The evidence's storage rates
+    /// are USD micros per byte-month; classification's result remains USD
+    /// micros as it flows into the ledger and its decimal-USD consumers.
+    pub fn record_classified<'a>(
+        &'a self,
+        builder: &mut ViewBuilder<'a>,
+        check: CheckId,
+        evidence: RecoveryPointEvidence,
+        policy: BackupPolicy,
+        resource: &'_ ResourceKey,
+        evidence_source: &'_ [u8],
+        evidence_reference: EvidenceReference,
+        period: u64,
+        observed_at_ms: u64,
+        section_id: &str,
+    ) -> Result<BackupIntakeOutcome, BackupIntakeError> {
+        // The check ID, evidence, policy and provenance metadata are explicit
+        // inputs to a single operation so there is no caller-supplied amount
+        // or rule ID to drift from the classifier's result.
+        let monthly_savings_micros = match classify(check, evidence, policy) {
+            Classification::Priced { monthly_savings } => match u64::try_from(monthly_savings) {
+                Ok(amount) => Some(amount),
+                Err(_) => {
+                    self.retire_current_section(builder, section_id)?;
+                    return Err(BackupIntakeError::ClassifiedAmountOutOfRange);
+                }
+            },
+            Classification::BelowThreshold { .. }
+            | Classification::Excluded(_)
+            | Classification::NotAssessed(_)
+            | Classification::NotEligible => None,
+        };
+        let rule_id = match check {
+            CheckId::ExpiredRecoveryPoint => BACKUP_RULE_ID,
+            CheckId::RedundantCrossRegionCopy => REDUNDANT_BACKUP_RULE_ID,
+        };
+        self.record(
+            builder,
+            BackupObservation {
+                rule_id,
+                rule_version: BACKUP_RULE_VERSION,
+                resource,
+                evidence_source,
+                evidence_reference,
+                period,
+                observed_at_ms,
+                monthly_savings_micros,
+            },
+            section_id,
+        )
+    }
+
+    /// Record the classified observation and publish or replace the current
+    /// section carrying it. On any validation failure the ledger rejects the
+    /// observation and stale current claims are retired.
+    fn record<'a>(
         &'a self,
         builder: &mut ViewBuilder<'a>,
         observation: BackupObservation<'_>,
@@ -701,19 +759,38 @@ fn priced_amount_micros(finding: &Finding) -> Option<u64> {
     }
 }
 
-/// Bounded decimal rendering of a non-negative USD micros figure into a
-/// caller-owned buffer: at most 20 ASCII digits, no sign, no exponent. The
-/// buffer is cleared first so a stale amount can never leak through a
-/// reused buffer.
+/// Render monthly USD micros as exact decimal USD, omitting insignificant
+/// trailing fractional zeroes. The largest `u64` input needs 26 bytes.
 fn write_decimal(text: &mut String, value: u64) -> Result<(), BackupProjectionError> {
+    const MICROS_PER_USD: u64 = 1_000_000;
     const MAX_DIGITS: usize = 20;
     text.clear();
-    text.try_reserve_exact(MAX_DIGITS)
+    text.try_reserve_exact(MAX_DIGITS + 7)
         .map_err(|_| BackupProjectionError::Allocation)?;
-    if value == 0 {
-        text.push('0');
+    let whole = value / MICROS_PER_USD;
+    let fractional = value % MICROS_PER_USD;
+    write_integer_decimal(text, whole)?;
+    if fractional == 0 {
         return Ok(());
     }
+    text.push('.');
+    let mut divisor = 100_000;
+    while divisor > 0 {
+        let digit = ((fractional / divisor) % 10) as u8;
+        text.push(char::from(b'0' + digit));
+        divisor /= 10;
+    }
+    while text.ends_with('0') {
+        text.pop();
+    }
+    if text.ends_with('.') {
+        text.pop();
+    }
+    Ok(())
+}
+
+fn write_integer_decimal(text: &mut String, value: u64) -> Result<(), BackupProjectionError> {
+    const MAX_DIGITS: usize = 20;
     let mut reversed = [0u8; MAX_DIGITS];
     let mut len = 0usize;
     let mut remaining = value;
@@ -724,6 +801,10 @@ fn write_decimal(text: &mut String, value: u64) -> Result<(), BackupProjectionEr
         }
         len += 1;
         remaining /= 10;
+    }
+    if len == 0 {
+        text.push('0');
+        return Ok(());
     }
     for index in (0..len).rev() {
         if let Some(byte) = reversed.get(index)

@@ -480,6 +480,14 @@ proof fn witness_zero_cost_never_prices() {
         == Classification::BelowThreshold { delta: 0 });
 }
 
+/// Production API witness: the public classifier computes the exact savings
+/// for a one-byte priced point at one USD per byte-month (1,000,000 micros).
+proof fn witness_usd_micros_are_not_whole_dollars() {
+    let ev = expired_vol(Some(45), 1, 1_000_000);
+    assert(classify(CheckId::ExpiredRecoveryPoint, ev, policy_default())
+        == Classification::Priced { monthly_savings: 1_000_000 });
+}
+
 pub open spec fn redundant_base() -> RecoveryPointEvidence {
     RecoveryPointEvidence {
         subject_id: 9,
