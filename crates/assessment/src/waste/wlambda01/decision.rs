@@ -352,10 +352,23 @@ pub open spec fn checked_excess_product_spec(provisioned: i128, peak: i128) -> O
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(
+    flux,
+    flux::sig(fn(provisioned: i128, peak: i128)
+        -> Option<i128[(provisioned - peak) * 730][
+            i128::MIN <= provisioned - peak && provisioned - peak <= i128::MAX
+                && i128::MIN <= (provisioned - peak) * 730
+                && (provisioned - peak) * 730 <= i128::MAX
+        ])
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (i128::MIN as int <= provisioned as int - peak as int <= i128::MAX as int
+        && i128::MIN as int <= (provisioned as int - peak as int) * 730 <= i128::MAX as int),
+    result.is_some() ==> result->Some_0 as int == (provisioned as int - peak as int) * 730,
     result == checked_excess_product_spec(provisioned, peak),
 ))]
-fn checked_excess_product(provisioned: i128, peak: i128) -> Option<i128> {
+pub(super) fn checked_excess_product(provisioned: i128, peak: i128) -> Option<i128> {
     let result = match provisioned.checked_sub(peak) {
         None => None,
         Some(levels) => checked_level_product(levels, 730),
@@ -544,12 +557,21 @@ fn resolved_rate(rate: ResolvedRate) -> Option<i128> {
     }
 }
 
+#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> bool[delta > 0 && delta >= threshold]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (delta > 0 && delta >= threshold),
+))]
+pub(super) fn delta_meets_threshold(delta: i128, threshold: i128) -> bool {
+    delta > 0 && delta >= threshold
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(delta, threshold),
 ))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if delta > 0 && delta >= threshold {
+    if delta_meets_threshold(delta, threshold) {
         Classification::Priced {
             monthly_savings: delta,
         }
@@ -559,20 +581,32 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> Classification 
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(a: i128, b: i128) -> Option<i128[a * b][
+    i128::MIN <= a * b && a * b <= i128::MAX
+]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (i128::MIN as int <= a as int * b as int <= i128::MAX as int),
+    result.is_some() ==> result->Some_0 as int == a as int * b as int,
     result == checked_level_product_spec(a, b),
 ))]
-fn checked_level_product(a: i128, b: i128) -> Option<i128> {
+pub(super) fn checked_level_product(a: i128, b: i128) -> Option<i128> {
     #[cfg(inventory_verus)]
     proof! { reveal(checked_level_product_spec); }
     a.checked_mul(b)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(scaled: i128, rate: i128) -> Option<i128[scaled * rate][
+    i128::MIN <= scaled * rate && scaled * rate <= i128::MAX
+]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (i128::MIN as int <= scaled as int * rate as int <= i128::MAX as int),
+    result.is_some() ==> result->Some_0 as int == scaled as int * rate as int,
     result == checked_rate_delta_spec(scaled, rate),
 ))]
-fn checked_rate_delta(scaled: i128, rate: i128) -> Option<i128> {
+pub(super) fn checked_rate_delta(scaled: i128, rate: i128) -> Option<i128> {
     #[cfg(inventory_verus)]
     proof! { reveal(checked_rate_delta_spec); }
     scaled.checked_mul(rate)
@@ -622,6 +656,77 @@ fn priced_gate(
     result
 }
 
+#[cfg_attr(flux, flux::sig(fn(invocations: Option<i128[@count]>[@present]) -> bool[present && count == 0]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == (invocations == Some(0)),
+))]
+pub(super) fn idle_observation_is_idle(invocations: Option<i128>) -> bool {
+    match invocations {
+        Some(count) => count == 0,
+        None => false,
+    }
+}
+
+#[cfg_attr(flux, flux::sig(fn(
+    peak: Option<i128[@observed_peak]>[@has_peak],
+    provisioned: Option<i128[@configured]>[@has_provisioned],
+) -> bool[
+    has_peak && has_provisioned && observed_peak >= 0 && configured >= 0
+        && observed_peak < configured]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == match (peak, provisioned) {
+        (Some(observed_peak), Some(configured)) =>
+            observed_peak >= 0 && configured >= 0 && observed_peak < configured,
+        _ => false,
+    },
+))]
+pub(super) fn excess_capacity_is_reducible(peak: Option<i128>, provisioned: Option<i128>) -> bool {
+    match (peak, provisioned) {
+        (Some(observed_peak), Some(configured)) => {
+            observed_peak >= 0 && configured >= 0 && observed_peak < configured
+        }
+        _ => false,
+    }
+}
+
+/// Convert the parsed USD decimal rate and configured memory into exact USD
+/// micros per concurrency-hour. Fractional micros and overflow stay unpriced.
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(rate_scaled_usd: i128, memory_mib: i128)
+    -> Option<i128[rate_scaled_usd * memory_mib * 3_600 / 10_240_000][
+            rate_scaled_usd >= 0 && memory_mib > 0
+                && rate_scaled_usd * memory_mib <= i128::MAX
+                && rate_scaled_usd * memory_mib * 3_600 <= i128::MAX
+                && rate_scaled_usd * memory_mib * 3_600 % 10_240_000 == 0
+        ]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result.is_some() == (rate_scaled_usd >= 0 && memory_mib > 0
+        && rate_scaled_usd as int * memory_mib as int * 3_600 >= 0
+        && rate_scaled_usd as int * memory_mib as int * 3_600 <= i128::MAX as int
+        && rate_scaled_usd as int * memory_mib as int * 3_600 % 10_240_000 == 0),
+    result.is_some() ==> result->Some_0 as int
+        == rate_scaled_usd as int * memory_mib as int * 3_600 / 10_240_000,
+))]
+pub(super) fn rate_micros_per_concurrency_hour(
+    rate_scaled_usd: i128,
+    memory_mib: i128,
+) -> Option<i128> {
+    if rate_scaled_usd < 0 || memory_mib <= 0 {
+        return None;
+    }
+    let numerator = rate_scaled_usd
+        .checked_mul(memory_mib)?
+        .checked_mul(3_600)?;
+    let denominator = 10_240_000i128;
+    if numerator < 0 || numerator % denominator != 0 {
+        return None;
+    }
+    numerator.checked_div(denominator)
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_idle_spec(e, policy, rate),
@@ -638,7 +743,7 @@ fn classify_idle(e: LambdaEvidence, policy: LambdaPolicy, rate: i128) -> Classif
             }
             Classification::NotAssessed(NotAssessedReason::MissingInvocationObservation)
         }
-        Some(invocations) if invocations != 0 => {
+        Some(invocations) if !idle_observation_is_idle(e.observed_invocations) => {
             #[cfg(inventory_verus)]
             proof! {
                 assert(Classification::NotEligible == classify_idle_spec(e, policy, rate)) by {
@@ -678,11 +783,18 @@ fn classify_excess(e: LambdaEvidence, policy: LambdaPolicy, rate: i128) -> Class
         (Some(_), None, _, _) => {
             Classification::NotAssessed(NotAssessedReason::MissingPeakObservation)
         }
-        (Some(0), _, _, _) => Classification::NotEligible,
+        (Some(invocations), _, _, _) if idle_observation_is_idle(Some(invocations)) => {
+            Classification::NotEligible
+        }
         (Some(_), Some(_), None, _) => {
             Classification::NotAssessed(NotAssessedReason::MissingProvisionedLevel)
         }
-        (Some(_), Some(peak), Some(provisioned), _) if peak >= provisioned => {
+        (Some(_), Some(peak), Some(provisioned), _)
+            if !excess_capacity_is_reducible(
+                e.observed_peak_concurrency,
+                e.provisioned_concurrency,
+            ) =>
+        {
             Classification::NotEligible
         }
         (Some(_), Some(peak), Some(provisioned), None) => {

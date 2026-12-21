@@ -120,17 +120,9 @@ pub fn resolve_published_rate(
     // Convert USD/GB-second to USD micros per concurrency-hour. The published
     // decimal and binary-MiB conversion must be exact; rounding would invent
     // a price, so unrepresentable quotes stay not-assessed.
-    let Some(numerator) = rate_scaled_usd
-        .checked_mul(memory_mib)
-        .and_then(|value| value.checked_mul(3_600))
+    let Some(rate_micros_per_concurrency_hour) =
+        decision::rate_micros_per_concurrency_hour(rate_scaled_usd, memory_mib)
     else {
-        return unpriced();
-    };
-    let denominator = 10_240_000i128; // 1,024 MiB/GB * 10,000 price-scale to micros
-    if numerator < 0 || numerator % denominator != 0 {
-        return unpriced();
-    }
-    let Some(rate_micros_per_concurrency_hour) = numerator.checked_div(denominator) else {
         return unpriced();
     };
     ResolvedRate::from_published_quote(
