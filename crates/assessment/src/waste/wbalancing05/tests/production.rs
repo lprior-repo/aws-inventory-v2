@@ -631,14 +631,9 @@ fn exact_thresholds_duplicates_and_protection_hold_at_report_boundary() {
     assert_eq!(report.items.len(), 1);
     assert_eq!(report.items[0].id(), Duplicate);
     assert_eq!(report.items[0].subject(), &95);
-    assert_eq!(report.recommended_savings_minor, 0);
-    assert!(matches!(
-        report.items[0],
-        Item::Unknown {
-            reason: N::ConflictingEvidence,
-            ..
-        }
-    ));
+    assert_eq!(report.items[0].amount_minor(), Some(25));
+    assert_eq!(report.recommended_savings_minor, 25);
+    assert_eq!(report.items[0].publication().unwrap().amount_minor, 25);
 
     let mut protected = observation_in_region(Duplicate, 96, &region);
     protected.protection = Prot::Protected;
