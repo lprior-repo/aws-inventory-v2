@@ -1355,6 +1355,99 @@ fn deployed_digest_must_match_binding_resource_and_valid_case_recovers() {
 }
 
 #[test]
+fn excess_deployed_digest_must_match_binding_and_recovers_at_consumer() {
+    let valid = excess_input("fn-excess-digest-bound", 10, 744, Some(3));
+    let mut wrong_deployment = valid.clone();
+    wrong_deployment.evidence.deployed_resource_digest =
+        Some(deployed_digest("fn-other-excess-deployment"));
+    let finding = lambda_finding_with_reference(
+        valid.check.finding_rule_id(),
+        b"1",
+        "fn-excess-digest-bound",
+        valid.binding.evidence_reference,
+        valid.binding.period,
+    )
+    .expect("finding bound to requested excess resource");
+    let keys = [valid.binding.resource.clone()];
+    let findings = [&finding];
+    let view = view_for(&findings, &keys).expect("valid excess view");
+
+    let rejected = assess_lambda(&view, &request(vec![wrong_deployment.clone()], resolved()));
+    assert_eq!(rejected.items().len(), 1);
+    assert_eq!(
+        rejected.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    );
+    assert!(rejected.publication().is_empty());
+    assert_eq!(rejected.priced_total_monthly_savings(), 0);
+    let rejected_recommendations = current_recommendations(&view, &rejected);
+    let rejected_recommendation = rejected_recommendations
+        .iter()
+        .find(|item| item.check == CheckId::ExcessProvisionedConcurrency)
+        .expect("explicitly unpriced excess recommendation");
+    assert!(matches!(
+        rejected_recommendation.outcome,
+        SavingsOutcome::NotPriced {
+            reason: NotAssessedReason::InvalidBinding
+        }
+    ));
+    assert_eq!(priced_amount_text(rejected_recommendation), None);
+    assert!(
+        savings_input(
+            &view,
+            &rejected,
+            rejected_recommendation,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .expect("invalid binding remains an explicit unpriced result")
+        .is_none()
+    );
+
+    let recovered = assess_lambda(&view, &request(vec![valid], resolved()));
+    assert_eq!(recovered.items().len(), 1);
+    assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(
+        recovered.priced_total_monthly_savings(),
+        7 * MONTHLY_HOURS * RATE
+    );
+    let recovered_recommendations = current_recommendations(&view, &recovered);
+    let recovered_recommendation = recovered_recommendations
+        .iter()
+        .find(|item| item.check == CheckId::ExcessProvisionedConcurrency)
+        .expect("recovered excess recommendation");
+    let amount = priced_amount_text(recovered_recommendation).expect("recovered price");
+    assert_eq!(amount, "5748.75");
+    let projected = savings_input(
+        &view,
+        &recovered,
+        recovered_recommendation,
+        Some(&amount),
+        "USD",
+        BillingPeriod::Monthly,
+    )
+    .expect("recovered excess projects")
+    .expect("recovered savings remains visible to consumer");
+    assert_eq!(
+        projected.amount().map(SavingsAmount::as_str),
+        Some("5748.75")
+    );
+    assert_eq!(projected.billing_period(), BillingPeriod::Monthly);
+
+    let rejected_again = assess_lambda(&view, &request(vec![wrong_deployment], resolved()));
+    assert_eq!(rejected_again.items().len(), 1);
+    assert!(rejected_again.publication().is_empty());
+    assert_eq!(rejected_again.priced_total_monthly_savings(), 0);
+    assert!(
+        current_recommendations(&view, &rejected_again)
+            .iter()
+            .filter(|item| item.check == CheckId::ExcessProvisionedConcurrency)
+            .all(|item| item.priced_monthly_savings_micros().is_none())
+    );
+}
+
+#[test]
 fn unbound_binding_is_never_priced() {
     // A priced classification whose identity does not match the current view
     // is downgraded to an explicit unpriced reason, never published.
