@@ -19,7 +19,7 @@ pub(super) fn paginate(lines: &[String]) -> Result<Vec<&[String]>, PdfError> {
     Ok(pages)
 }
 
-pub(super) fn encode_document(pages: &[&[String]], limit: usize) -> Result<Vec<u8>, PdfError> {
+pub(crate) fn encode_document(pages: &[&[String]], limit: usize) -> Result<Vec<u8>, PdfError> {
     if pages.is_empty() {
         return Err(PdfError::InvalidDocument);
     }
