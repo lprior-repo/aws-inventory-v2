@@ -20,6 +20,7 @@ use inventory_assessment::waste::wlambda02::{
     CheckId, Classification, LambdaEvidence, NotAssessedReason, ResourceKind,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use proptest::prelude::*;
 
 fn resource(check: CheckId, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
     let kind = match check {
@@ -648,10 +649,71 @@ fn public_boundary_thresholds_scope_and_protection_fail_closed() -> Result<(), B
     Ok(())
 }
 
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 8,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1_02_17),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn seeded_public_consumer_deduplicates_conflicts_and_recovers(
+        (case, duplicate_count) in (0_u8..8, 1_usize..=3),
+    ) {
+        for check in [
+            CheckId::UnusedFunctionHygiene,
+            CheckId::UnreferencedPublishedVersion,
+        ] {
+            let id = format!("lambda-prop-{case}-{}", check.as_str());
+            let key = resource(check, &id).expect("bounded Lambda resource ID is valid");
+            let mut accepted = input(check, &key, false);
+            accepted.period = u64::from(case) + 1;
+            accepted.evidence_reference = EvidenceReference::from_bytes([case; 32]);
+            let finding = finding(&accepted, &key, AmountBasis::Absent)
+                .expect("accepted input produces its public finding fixture");
+            let view = view_for(&finding, &key).expect("finding binds to its Lambda resource");
+            let expected = match check {
+                CheckId::UnusedFunctionHygiene => Classification::Flagged,
+                CheckId::UnreferencedPublishedVersion => Classification::NotAssessed(
+                    NotAssessedReason::MissingStorageRate,
+                ),
+            };
+
+            let duplicates = vec![accepted; duplicate_count];
+            let (deduplicated, bound, publication) = assess_view(&view, &duplicates, 30, 100);
+            prop_assert_eq!(deduplicated.results().len(), 1);
+            prop_assert_eq!(deduplicated.results()[0].check, check);
+            prop_assert_eq!(deduplicated.results()[0].subject, accepted.subject);
+            prop_assert_eq!(deduplicated.results()[0].classification, expected);
+            prop_assert_eq!(bound.len(), 1);
+            prop_assert_eq!(bound[0].classification, expected);
+            assert_projection(&bound[0], &accepted, &key);
+            prop_assert!(publication.is_empty());
+
+            let adverse = input(check, &key, true);
+            for conflicted in [[accepted, adverse], [adverse, accepted]] {
+                let (assessment, conflict_bound, conflict_publication) =
+                    assess_view(&view, &conflicted, 30, 100);
+                prop_assert_eq!(assessment.results().len(), 1);
+                prop_assert_eq!(assessment.results()[0].classification, Classification::NotEligible);
+                prop_assert!(conflict_bound.is_empty());
+                prop_assert!(conflict_publication.is_empty());
+            }
+
+            let (recovered, recovered_bound, recovered_publication) =
+                assess_view(&view, &[accepted], 30, 100);
+            prop_assert_eq!(recovered.results().len(), 1);
+            prop_assert_eq!(recovered.results()[0].classification, expected);
+            prop_assert_eq!(recovered_bound.len(), 1);
+            assert_projection(&recovered_bound[0], &accepted, &key);
+            prop_assert!(recovered_publication.is_empty());
+        }
+    }
+}
+
 #[test]
 fn conflicting_counterexamples_win_in_either_order_at_public_boundary() -> Result<(), Box<dyn Error>>
 {
-    let check = CheckId::UnreferencedPublishedVersion;
     let key = resource(check, "lambda-version-conflict")?;
     let accepted = input(check, &key, false);
     let active = input(check, &key, true);
