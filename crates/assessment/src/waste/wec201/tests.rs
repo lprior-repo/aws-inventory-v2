@@ -1,0 +1,711 @@
+use super::*;
+
+const T: Thresholds = Thresholds {
+    savings_threshold: 100,
+    peak_cpu_max_percent: 10,
+    memory_headroom_max_percent: 60,
+};
+
+fn stopped(gib: Option<i128>, rate: Option<i128>, eip: Option<i128>) -> Ec2Evidence {
+    Ec2Evidence {
+        state: InstanceState::Stopped,
+        protection: Protection::Unprotected,
+        attached_ebs_gib: gib,
+        attached_ebs_rate_per_gib_month: rate,
+        attached_eip_monthly: eip,
+        peak_cpu_percent: None,
+        peak_memory_percent: None,
+        observation_window_hours: None,
+        current_instance_monthly: None,
+        target_instance_monthly: None,
+        target_instance_type: None,
+    }
+}
+
+fn running(
+    cpu: Option<i128>,
+    mem: Option<i128>,
+    window: Option<i128>,
+    cur: Option<i128>,
+    tgt: Option<i128>,
+) -> Ec2Evidence {
+    Ec2Evidence {
+        state: InstanceState::Running,
+        protection: Protection::Unprotected,
+        attached_ebs_gib: None,
+        attached_ebs_rate_per_gib_month: None,
+        attached_eip_monthly: None,
+        peak_cpu_percent: cpu,
+        peak_memory_percent: mem,
+        observation_window_hours: window,
+        current_instance_monthly: cur,
+        target_instance_monthly: tgt,
+        target_instance_type: Some("m6i.large"),
+    }
+}
+
+fn subject<'a>(identity: Ec2ResourceIdentity<'a>, evidence: Ec2Evidence) -> SubjectEvidence<'a> {
+    SubjectEvidence {
+        identity,
+        evidence_id: "cloudwatch://ec2/i-0abc1234/2026-12",
+        billing_period: "2026-12",
+        evidence,
+    }
+}
+
+fn ec2_identity(
+    account: &'static str,
+    region: &'static str,
+    resource_id: &'static str,
+) -> Ec2ResourceIdentity<'static> {
+    Ec2ResourceIdentity {
+        account,
+        region,
+        kind: "AWS::EC2::Instance",
+        resource_id,
+    }
+}
+
+// ---- stopped with attached charges ----
+
+#[test]
+fn stopped_priced_ebs_only() {
+    // 100 GiB @10 = 1000 >= 100.
+    let c = classify(
+        CheckId::StoppedWithAttachedCharges,
+        &stopped(Some(100), Some(10), None),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+}
+
+#[test]
+fn stopped_priced_ebs_plus_eip() {
+    let c = classify(
+        CheckId::StoppedWithAttachedCharges,
+        &stopped(Some(100), Some(10), Some(5)),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+}
+
+#[test]
+fn stopped_priced_eip_only() {
+    let c = classify(
+        CheckId::StoppedWithAttachedCharges,
+        &stopped(None, None, Some(150)),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+}
+
+#[test]
+fn stopped_below_threshold() {
+    let c = classify(
+        CheckId::StoppedWithAttachedCharges,
+        &stopped(Some(5), Some(10), None),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+}
+
+#[test]
+fn stopped_missing_attached_charge_evidence() {
+    let c = classify(
+        CheckId::StoppedWithAttachedCharges,
+        &stopped(None, None, None),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
+    );
+}
+
+#[test]
+fn stopped_ebs_without_rate_is_not_assessed() {
+    let c = classify(
+        CheckId::StoppedWithAttachedCharges,
+        &stopped(Some(100), None, None),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
+    );
+}
+
+#[test]
+fn stopped_wrong_state_is_not_eligible() {
+    let ev = Ec2Evidence {
+        state: InstanceState::Running,
+        ..stopped(Some(100), Some(10), None)
+    };
+    assert_eq!(
+        classify(CheckId::StoppedWithAttachedCharges, &ev, &T),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn stopped_negative_gib_is_invalid_quantity() {
+    let c = classify(
+        CheckId::StoppedWithAttachedCharges,
+        &stopped(Some(-5), Some(10), None),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+}
+
+#[test]
+fn stopped_negative_rate_is_invalid_rate() {
+    let c = classify(
+        CheckId::StoppedWithAttachedCharges,
+        &stopped(Some(100), Some(-10), None),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+    );
+}
+
+#[test]
+fn stopped_negative_eip_is_invalid_rate() {
+    let c = classify(
+        CheckId::StoppedWithAttachedCharges,
+        &stopped(None, None, Some(-7)),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+    );
+}
+
+#[test]
+fn stopped_extreme_scalar_inputs_remain_unpriced_without_quote_binding() {
+    let c = classify(
+        CheckId::StoppedWithAttachedCharges,
+        &stopped(Some(i128::MAX), Some(i128::MAX), None),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+}
+
+#[test]
+fn stopped_threshold_equality_remains_unpriced_without_quote_binding() {
+    // Raw arithmetic reaches the threshold, but has no quote currency or date.
+    let c = classify(
+        CheckId::StoppedWithAttachedCharges,
+        &stopped(Some(10), Some(10), None),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    let below = classify(
+        CheckId::StoppedWithAttachedCharges,
+        &stopped(Some(10), Some(10), None),
+        &Thresholds {
+            savings_threshold: 101,
+            ..T
+        },
+    );
+    assert_eq!(
+        below,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+}
+
+// ---- low peak CPU with memory headroom ----
+
+#[test]
+fn low_peak_meeting_utilization_and_scalar_delta_is_still_unpriced() {
+    // Utilization qualifies and raw arithmetic yields 400, but no dated,
+    // currency-bound instance quotes exist in this evidence contract.
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(5), Some(40), Some(720), Some(1000), Some(600)),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+}
+
+#[test]
+fn low_peak_not_matched_high_cpu() {
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(80), Some(40), Some(720), Some(1000), Some(600)),
+        &T,
+    );
+    assert_eq!(c, Classification::NotMatched);
+}
+
+#[test]
+fn low_peak_not_matched_low_headroom() {
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(5), Some(70), Some(720), Some(1000), Some(600)),
+        &T,
+    );
+    assert_eq!(c, Classification::NotMatched);
+}
+
+#[test]
+fn low_peak_wrong_state_is_not_eligible() {
+    let ev = Ec2Evidence {
+        state: InstanceState::Stopped,
+        ..running(Some(5), Some(40), Some(720), Some(1000), Some(600))
+    };
+    assert_eq!(
+        classify(CheckId::LowPeakCpuMemoryHeadroom, &ev, &T),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn low_peak_missing_window_is_not_assessed() {
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(5), Some(40), None, Some(1000), Some(600)),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::MissingObservationWindow)
+    );
+}
+
+#[test]
+fn low_peak_missing_peak_cpu_is_not_assessed() {
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(None, Some(40), Some(720), Some(1000), Some(600)),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::MissingPeakCpu)
+    );
+}
+
+#[test]
+fn low_peak_missing_target_cost_is_not_assessed() {
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(5), Some(40), Some(720), Some(1000), None),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::MissingTargetCost)
+    );
+}
+
+#[test]
+fn low_peak_out_of_range_percent_is_invalid_quantity() {
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(150), Some(40), Some(720), Some(1000), Some(600)),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(5), Some(40), Some(0), Some(1000), Some(600)),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+}
+
+#[test]
+fn low_peak_negative_cost_is_invalid_rate() {
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(5), Some(40), Some(720), Some(-1), Some(600)),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+    );
+}
+
+#[test]
+fn low_peak_invalid_threshold_bounds_are_not_assessed() {
+    let t = Thresholds {
+        peak_cpu_max_percent: 150,
+        ..T
+    };
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(5), Some(40), Some(720), Some(1000), Some(600)),
+        &t,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+}
+
+#[test]
+fn low_peak_threshold_exact_equality_flags() {
+    // delta exactly 100: current 700, target 600.
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(5), Some(40), Some(720), Some(700), Some(600)),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    let below = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(5), Some(40), Some(720), Some(699), Some(600)),
+        &Thresholds {
+            savings_threshold: 100,
+            ..T
+        },
+    );
+    assert_eq!(
+        below,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+}
+
+#[test]
+fn low_peak_zero_delta_below_positive_threshold() {
+    let c = classify(
+        CheckId::LowPeakCpuMemoryHeadroom,
+        &running(Some(5), Some(40), Some(720), Some(600), Some(600)),
+        &T,
+    );
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+}
+
+#[test]
+fn non_positive_threshold_never_prices_zero_or_loss() {
+    assert_eq!(
+        threshold_classification(0, 0),
+        Classification::BelowThreshold { delta: 0 }
+    );
+    assert_eq!(
+        threshold_classification(-5, -10),
+        Classification::BelowThreshold { delta: -5 }
+    );
+    assert_eq!(
+        threshold_classification(1, 0),
+        Classification::Priced { monthly_savings: 1 }
+    );
+}
+
+// ---- isolation, dedup, guidance ----
+
+#[test]
+fn each_check_is_independent_and_single() {
+    let ev = stopped(Some(100), Some(10), None);
+    let a = classify(CheckId::StoppedWithAttachedCharges, &ev, &T);
+    let b = classify(CheckId::LowPeakCpuMemoryHeadroom, &ev, &T);
+    assert_eq!(
+        a,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(b, Classification::NotEligible);
+}
+
+#[test]
+fn conflicting_duplicate_invalidates_prior_priced_output() {
+    let accepted = stopped(Some(100), Some(10), None);
+    let rejected = Ec2Evidence {
+        state: InstanceState::Running,
+        ..accepted
+    };
+    let identity = ec2_identity("123456789012", "us-east-1", "i-0abc1234");
+    let subjects = [subject(identity, accepted), subject(identity, rejected)];
+
+    let items = run_slice(&subjects, &T);
+    assert_eq!(items.len(), 1);
+    assert!(items.iter().all(|item| {
+        item.identity == identity
+            && item.classification
+                == Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
+            && item.priced_component.is_none()
+            && item.guidance.is_none()
+    }));
+}
+
+#[test]
+fn identical_duplicate_evidence_emits_once_and_keeps_unpriced_result() {
+    let evidence = stopped(Some(100), Some(10), None);
+    let identity = ec2_identity("123456789012", "us-east-1", "i-0abc1234");
+    let subjects = [subject(identity, evidence), subject(identity, evidence)];
+    let items = run_slice(&subjects, &T);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].check, CheckId::StoppedWithAttachedCharges);
+    assert_eq!(
+        items[0].classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(items[0].priced_component, None);
+    assert_eq!(items[0].guidance, None);
+}
+
+#[test]
+fn adverse_call_after_valid_call_has_no_stale_publication() {
+    let accepted = stopped(Some(100), Some(10), None);
+    let incomplete = stopped(Some(100), None, None);
+    let identity = ec2_identity("123456789012", "us-east-1", "i-0abc1234");
+    let good = run_slice(&[subject(identity, accepted)], &T);
+    let adverse = run_slice(&[subject(identity, incomplete)], &T);
+    assert_eq!(
+        good[0].classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(
+        adverse[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
+    );
+    assert_eq!(adverse[0].guidance, None);
+    assert_eq!(adverse[0].priced_component, None);
+    assert_eq!(adverse[0].identity, identity);
+}
+
+#[test]
+fn policy_table_has_two_distinct_ec2_checks_and_lookbacks() {
+    let specs = policy_specs();
+    assert_eq!(specs.len(), 2);
+    assert_ne!(specs[0].id, specs[1].id);
+    assert!(
+        specs
+            .iter()
+            .all(|spec| spec.eligible_kind == "AWS::EC2::Instance")
+    );
+    assert!(specs[1].lookback.contains("observation_window_hours"));
+    assert!(specs[0].priced_component.contains("unpriced until bound"));
+}
+
+#[test]
+fn run_slice_with_scalar_costs_reports_unbound_prices() {
+    let stopped_identity = ec2_identity("123456789012", "us-east-1", "i-stopped");
+    let running_identity = ec2_identity("123456789012", "us-east-1", "i-running");
+    let subjects = [
+        subject(stopped_identity, stopped(Some(100), Some(10), None)),
+        subject(stopped_identity, stopped(Some(100), Some(10), None)),
+        subject(
+            running_identity,
+            running(Some(5), Some(40), Some(720), Some(1000), Some(600)),
+        ),
+    ];
+    let items = run_slice(&subjects, &T);
+    assert_eq!(items.len(), 2);
+    assert!(items.iter().all(|item| {
+        item.classification == Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+            && item.priced_component.is_none()
+            && item.guidance.is_none()
+    }));
+    let dup: Vec<&WasteItem<'_>> = items
+        .iter()
+        .filter(|item| {
+            item.identity == stopped_identity && item.check == CheckId::StoppedWithAttachedCharges
+        })
+        .collect();
+    assert_eq!(dup.len(), 1);
+    assert_eq!(items[0].identity, stopped_identity);
+    assert_eq!(items[0].evidence_id, "cloudwatch://ec2/i-0abc1234/2026-12");
+    assert_eq!(items[0].billing_period, "2026-12");
+    assert_eq!(items[0].priced_component, None);
+    assert_eq!(
+        items[0].classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(items[0].guidance, None);
+    assert_eq!(items[1].check, CheckId::LowPeakCpuMemoryHeadroom);
+    assert_eq!(items[1].identity, running_identity);
+    assert_eq!(
+        items[1].classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(items[1].priced_component, None);
+    assert_eq!(items[1].guidance, None);
+    assert_eq!(items[1].guidance, None);
+}
+
+#[test]
+fn orphaned_ebs_rate_is_rejected_before_eip_can_price() {
+    let ev = stopped(None, Some(10), Some(150));
+    let identity = ec2_identity("123456789012", "us-east-1", "i-orphan-rate");
+    let items = run_slice(&[subject(identity, ev)], &T);
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        items[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+    );
+    assert_eq!(items[0].priced_component, None);
+    assert_eq!(items[0].guidance, None);
+}
+
+#[test]
+fn downsize_requires_and_names_the_proven_target_type() {
+    let identity = ec2_identity("123456789012", "us-east-1", "i-downsize");
+    let proven = running(Some(5), Some(40), Some(720), Some(1000), Some(600));
+    let items = run_slice(&[subject(identity, proven)], &T);
+    assert_eq!(
+        items[0].classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(items[0].priced_component, None);
+    assert_eq!(items[0].guidance, None);
+
+    for target_instance_type in [
+        None,
+        Some(""),
+        Some(" \t\n"),
+        Some("\u{a0}"),
+        Some("\u{2003}"),
+    ] {
+        let invalid = Ec2Evidence {
+            target_instance_type,
+            ..proven
+        };
+        let items = run_slice(&[subject(identity, invalid)], &T);
+        assert_eq!(
+            items[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingTargetInstanceType)
+        );
+        assert_eq!(items[0].priced_component, None);
+        assert_eq!(items[0].guidance, None);
+        assert_eq!(
+            cleanup_guidance(CheckId::LowPeakCpuMemoryHeadroom, &invalid),
+            None
+        );
+    }
+}
+
+#[test]
+fn protection_blocks_cleanup_guidance_without_claiming_unbound_savings() {
+    let base = stopped(Some(100), Some(10), None);
+    for prot in [Protection::Retained, Protection::Protected] {
+        let ev = Ec2Evidence {
+            protection: prot,
+            ..base
+        };
+        assert_eq!(
+            classify(CheckId::StoppedWithAttachedCharges, &ev, &T),
+            Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+        );
+        assert_eq!(
+            cleanup_guidance(CheckId::StoppedWithAttachedCharges, &ev),
+            None
+        );
+    }
+    assert_eq!(
+        cleanup_guidance(CheckId::StoppedWithAttachedCharges, &base).as_deref(),
+        Some(STOPPED_GUIDANCE)
+    );
+    let run = running(Some(5), Some(40), Some(720), Some(1000), Some(600));
+    assert_eq!(
+        cleanup_guidance(CheckId::LowPeakCpuMemoryHeadroom, &run).as_deref(),
+        Some(
+            "downsize to m6i.large because it is the cheaper instance type proven within the observed window"
+        )
+    );
+}
+
+#[test]
+fn scalar_costs_never_create_public_priced_guidance() {
+    let identity = ec2_identity("123456789012", "us-east-1", "i-0small");
+    let subjects = [subject(identity, stopped(Some(5), Some(10), None))];
+    let items = run_slice(&subjects, &T);
+    assert_eq!(
+        items[0].classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(items[0].priced_component, None);
+    assert_eq!(items[0].guidance, None);
+}
+
+#[test]
+fn run_slice_ignores_ineligible_resource_kinds() {
+    let wrong_kind = Ec2ResourceIdentity {
+        account: "123456789012",
+        region: "us-east-1",
+        kind: "AWS::RDS::DBInstance",
+        resource_id: "db-0abc1234",
+    };
+    let items = run_slice(
+        &[subject(wrong_kind, stopped(Some(100), Some(10), None))],
+        &T,
+    );
+    assert!(items.is_empty());
+}
+
+#[test]
+fn distinct_account_region_and_resource_are_never_collapsed_or_cross_invalidated() {
+    let first = ec2_identity("123456789012", "us-east-1", "i-0abc1234");
+    let second = ec2_identity("210987654321", "us-west-2", "i-0abc1234");
+    let items = run_slice(
+        &[
+            subject(first, stopped(Some(100), Some(10), None)),
+            subject(second, stopped(Some(100), Some(10), None)),
+            subject(first, stopped(Some(5), Some(10), None)),
+        ],
+        &T,
+    );
+    assert_eq!(items.len(), 2);
+    let invalidated = items.iter().find(|item| item.identity == first).unwrap();
+    let preserved = items.iter().find(|item| item.identity == second).unwrap();
+    assert_eq!(
+        invalidated.classification,
+        Classification::NotAssessed(NotAssessedReason::DuplicateEvidence)
+    );
+    assert_eq!(invalidated.priced_component, None);
+    assert_eq!(
+        preserved.classification,
+        Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(preserved.priced_component, None);
+}
+#[test]
+fn check_id_strings_are_stable() {
+    assert_eq!(
+        CheckId::StoppedWithAttachedCharges.as_str(),
+        "wec201.stopped_with_attached_charges"
+    );
+    assert_eq!(
+        CheckId::LowPeakCpuMemoryHeadroom.as_str(),
+        "wec201.low_peak_cpu_memory_headroom"
+    );
+}

@@ -1,0 +1,8 @@
+config	expectation	witness
+AssessmentWcontainers06.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWcontainers06.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated: priced, missing observation, recovered priced result.
+AssessmentWcontainers06.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWcontainers06.precedence.expect-violation.cfg	12	Invariant NotReachedPrecedence is violated.
+AssessmentWcontainers06.scope.expect-violation.cfg	12	Invariant NotReachedScope is violated.
+AssessmentWcontainers06.period.expect-violation.cfg	12	Invariant NotReachedPeriod is violated.
+AssessmentWcontainers06.observation.expect-violation.cfg	12	Invariant NotReachedObservation is violated: mismatched evidence reference withheld, exact-reference recovery published.

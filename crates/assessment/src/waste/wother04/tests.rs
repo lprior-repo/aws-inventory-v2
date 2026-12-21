@@ -1,0 +1,1480 @@
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::report::redaction::{RedactionPolicy, share_view};
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+    const IDLE: CheckId = CheckId::IdleWorkspace;
+    const DIR: CheckId = CheckId::UnusedDirectory;
+    fn stopped_workspace(days: i128) -> SubjectEvidence {
+        SubjectEvidence {
+            kind: SubjectKind::Workspace,
+            evidence_reference: Some([7; 32]),
+            period: Some(1),
+            pricing_scope: Some([9; 32]),
+            pricing_as_of: Some(PriceDate::new(120).unwrap()),
+            workspace_state: WorkspaceState::Stopped,
+            directory_state: DirectoryState::Active,
+            edition: Some(DirectoryEdition::MicrosoftAd),
+            unused_days: Some(days),
+            active_dependencies: Some(0),
+            retention_locked: false,
+            scope: DependencyScope::DirectoryScope,
+        }
+    }
+    fn unused_directory(days: i128) -> SubjectEvidence {
+        SubjectEvidence {
+            kind: SubjectKind::Directory,
+            evidence_reference: Some([7; 32]),
+            period: Some(1),
+            pricing_scope: Some([9; 32]),
+            pricing_as_of: Some(PriceDate::new(120).unwrap()),
+            workspace_state: WorkspaceState::Stopped,
+            directory_state: DirectoryState::Active,
+            edition: Some(DirectoryEdition::MicrosoftAd),
+            unused_days: Some(days),
+            active_dependencies: Some(0),
+            retention_locked: false,
+            scope: DependencyScope::DirectoryScope,
+        }
+    }
+    fn rates() -> ResolvedRates {
+        let evidence_reference = [7; 32];
+        let scope = [9; 32];
+        let source_document_sha256 = [3; 32];
+        let source_date = PriceDate::new(100).unwrap();
+        ResolvedRates {
+            unused_bundle_hours: Some(40),
+            rate_per_hour_month: Some(25),
+            directory_fee: Some(DirectoryRate {
+                edition: DirectoryEdition::MicrosoftAd,
+                fee_per_month: 1500,
+            }),
+            pricing_evidence: Some(PricingEvidence {
+                unused_hours: Some(ProvenQuantity {
+                    amount: 40,
+                    unit: ProvenQuantityUnit::BundleHours,
+                    evidence_reference,
+                    period: 1,
+                    scope,
+                }),
+                workspace_hourly_rate: Some(PriceQuote::witnessed(
+                    25,
+                    *b"USD",
+                    PriceUnit::BundleHour,
+                    PriceService::WorkSpaces,
+                    source_document_sha256,
+                    source_date,
+                    PriceDate::new(110).unwrap(),
+                    PriceDate::new(120).unwrap(),
+                    scope,
+                    1,
+                )),
+                directory_count: Some(ProvenQuantity {
+                    amount: 1,
+                    unit: ProvenQuantityUnit::DirectoryCount,
+                    evidence_reference,
+                    period: 1,
+                    scope,
+                }),
+                directory_monthly_rate: Some(PriceQuote::witnessed(
+                    1500,
+                    *b"USD",
+                    PriceUnit::DirectoryMonth,
+                    PriceService::DirectoryService,
+                    source_document_sha256,
+                    source_date,
+                    PriceDate::new(110).unwrap(),
+                    PriceDate::new(120).unwrap(),
+                    scope,
+                    1,
+                )),
+            }),
+        }
+    }
+    fn with_pricing(
+        mut rates: ResolvedRates,
+        hours: Option<i128>,
+        hourly: Option<i128>,
+        fee: Option<i128>,
+        workspace_quote: Option<PriceQuote>,
+        directory_quote: Option<PriceQuote>,
+    ) -> ResolvedRates {
+        let mut evidence = rates.pricing_evidence.unwrap();
+        evidence.unused_hours = hours.map(|amount| ProvenQuantity {
+            amount,
+            unit: ProvenQuantityUnit::BundleHours,
+            evidence_reference: [7; 32],
+            period: 1,
+            scope: [9; 32],
+        });
+        evidence.workspace_hourly_rate = workspace_quote;
+        evidence.directory_count = fee.map(|_| ProvenQuantity {
+            amount: 1,
+            unit: ProvenQuantityUnit::DirectoryCount,
+            evidence_reference: [7; 32],
+            period: 1,
+            scope: [9; 32],
+        });
+        evidence.directory_monthly_rate = directory_quote;
+        rates.unused_bundle_hours = hours;
+        rates.rate_per_hour_month = hourly;
+        rates.directory_fee = fee.map(|amount| DirectoryRate {
+            edition: DirectoryEdition::MicrosoftAd,
+            fee_per_month: amount,
+        });
+        rates.pricing_evidence = Some(evidence);
+        rates
+    }
+
+    fn workspace_quote(amount: i128) -> PriceQuote {
+        PriceQuote::witnessed(
+            amount,
+            *b"USD",
+            PriceUnit::BundleHour,
+            PriceService::WorkSpaces,
+            [3; 32],
+            PriceDate::new(110).unwrap(),
+            PriceDate::new(100).unwrap(),
+            PriceDate::new(120).unwrap(),
+            [9; 32],
+            1,
+        )
+    }
+
+    fn directory_quote(amount: i128) -> PriceQuote {
+        let mut quote = PriceQuote::witnessed(
+            amount,
+            *b"USD",
+            PriceUnit::DirectoryMonth,
+            PriceService::DirectoryService,
+            [3; 32],
+            PriceDate::new(110).unwrap(),
+            PriceDate::new(100).unwrap(),
+            PriceDate::new(120).unwrap(),
+            [9; 32],
+            1,
+        );
+        quote.directory_edition = None;
+        quote
+    }
+    fn priced(savings: i128, remediation: Option<Remediation>) -> Classification {
+        Classification::Priced {
+            monthly_savings: savings,
+            remediation,
+        }
+    }
+    #[test]
+    fn mismatched_kind_is_not_eligible_for_other_id() {
+        let workspace = stopped_workspace(60);
+        let directory = unused_directory(60);
+        assert_eq!(
+            classify(IDLE, directory, rates()),
+            Classification::NotEligible
+        );
+        assert_eq!(
+            classify(DIR, workspace, rates()),
+            Classification::NotEligible
+        );
+    }
+    #[test]
+    fn check_id_strings_are_stable() {
+        assert_eq!(IDLE.as_str(), "wother04.idle_workspace");
+        assert_eq!(DIR.as_str(), "wother04.unused_directory");
+    }
+    #[test]
+    fn policy_table_documents_source_units_signal_lookback_and_remediation() {
+        assert_eq!(CHECK_TABLE.len(), 2);
+        for spec in CHECK_TABLE {
+            assert_eq!(spec.lookback_days, LOOKBACK_DAYS);
+            assert_eq!(spec.lookback_days, 30);
+            assert_eq!(spec.unused_days_threshold, IDLE_THRESHOLD_DAYS);
+            assert_eq!(spec.unused_days_threshold, 30);
+        }
+        assert_eq!(spec_for(IDLE).eligible_kind, "AWS::WorkSpaces::Workspace");
+        assert!(
+            spec_for(IDLE)
+                .aws_source
+                .contains("workspaces:DescribeWorkspaces")
+        );
+        assert_eq!(spec_for(IDLE).quantity_unit, "USD-micros per bundle-hour");
+        assert_eq!(spec_for(IDLE).remediation, Remediation::StopWorkspace);
+        assert!(spec_for(DIR).aws_source.contains("ds:DescribeDirectories"));
+        assert_eq!(
+            spec_for(DIR).quantity_unit,
+            "USD-micros per directory-month"
+        );
+        assert_eq!(spec_for(DIR).remediation, Remediation::DeleteDirectory);
+    }
+    #[test]
+    fn idle_workspace_priced_joins_proven_hours_to_hour_rate() {
+        assert_eq!(
+            classify(IDLE, stopped_workspace(30), rates()),
+            priced(1000, Some(Remediation::StopWorkspace))
+        );
+    }
+    #[test]
+    fn directory_without_authoritative_indexed_quote_is_not_priced() {
+        assert_eq!(
+            classify(DIR, unused_directory(45), rates()),
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+    }
+    #[test]
+    fn priced_findings_require_resolved_dated_usd_quotes_and_exact_scope() {
+        let evidence = stopped_workspace(60);
+        let baseline = rates();
+        let no_price_source = with_pricing(
+            baseline,
+            Some(40),
+            Some(25),
+            Some(1500),
+            Some(PriceQuote::witnessed(
+                25,
+                *b"USD",
+                PriceUnit::BundleHour,
+                PriceService::WorkSpaces,
+                [0; 32],
+                PriceDate::new(110).unwrap(),
+                PriceDate::new(100).unwrap(),
+                PriceDate::new(120).unwrap(),
+                [9; 32],
+                1,
+            )),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, evidence, no_price_source),
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+        let unresolved = with_pricing(
+            baseline,
+            Some(40),
+            Some(25),
+            Some(1500),
+            None,
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, evidence, unresolved),
+            Classification::NotAssessed(NotAssessedReason::PriceQuoteUnresolved)
+        );
+        assert_eq!(
+            classify(IDLE, evidence, baseline),
+            priced(1000, Some(Remediation::StopWorkspace))
+        );
+        let exact_quote = workspace_quote(25);
+        assert_eq!(exact_quote.amount_micros(), 25);
+        assert_eq!(exact_quote.currency(), *b"USD");
+        assert_eq!(exact_quote.unit(), PriceUnit::BundleHour);
+        assert_eq!(exact_quote.service(), PriceService::WorkSpaces);
+        assert_eq!(exact_quote.source_date().ordinal(), 110);
+        assert_eq!(exact_quote.effective_date().ordinal(), 100);
+        assert_eq!(exact_quote.assessment_date().ordinal(), 120);
+        assert_eq!(exact_quote.scope(), [9; 32]);
+        assert_eq!(exact_quote.period(), 1);
+        assert_eq!(exact_quote.source_document_sha256(), [3; 32]);
+        assert_eq!(exact_quote.source_offer_ordinal(), 0);
+        assert_eq!(exact_quote.source_rate_ordinal(), 0);
+
+        let mut wrong_currency = workspace_quote(25);
+        wrong_currency.currency = *b"EUR";
+        let rates_bad_currency = with_pricing(
+            baseline,
+            Some(40),
+            Some(25),
+            Some(1500),
+            Some(wrong_currency),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, evidence, rates_bad_currency),
+            Classification::NotAssessed(NotAssessedReason::WrongPriceCurrency)
+        );
+
+        let mut stale = workspace_quote(25);
+        stale.effective_date = PriceDate::new(89).unwrap();
+        stale.source_date = PriceDate::new(89).unwrap();
+        let stale_rates = with_pricing(
+            baseline,
+            Some(40),
+            Some(25),
+            Some(1500),
+            Some(stale),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, evidence, stale_rates),
+            Classification::NotAssessed(NotAssessedReason::StalePriceQuote)
+        );
+
+        let mut wrong_service = workspace_quote(25);
+        wrong_service.service = PriceService::DirectoryService;
+        let wrong_service_rates = with_pricing(
+            baseline,
+            Some(40),
+            Some(25),
+            Some(1500),
+            Some(wrong_service),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, evidence, wrong_service_rates),
+            Classification::NotAssessed(NotAssessedReason::WrongPriceUnit)
+        );
+
+        let mut wrong_period = workspace_quote(25);
+        wrong_period.period = 2;
+        let wrong_period_rates = with_pricing(
+            baseline,
+            Some(40),
+            Some(25),
+            Some(1500),
+            Some(wrong_period),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, evidence, wrong_period_rates),
+            Classification::NotAssessed(NotAssessedReason::UnboundPriceScope)
+        );
+        let mut wrong_unit = workspace_quote(25);
+        wrong_unit.unit = PriceUnit::DirectoryMonth;
+        let unit_rates = with_pricing(
+            baseline,
+            Some(40),
+            Some(25),
+            Some(1500),
+            Some(wrong_unit),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, evidence, unit_rates),
+            Classification::NotAssessed(NotAssessedReason::WrongPriceUnit)
+        );
+
+        let mut missing_source = workspace_quote(25);
+        missing_source.source_document_sha256 = [0; 32];
+        let no_source = with_pricing(
+            baseline,
+            Some(40),
+            Some(25),
+            Some(1500),
+            Some(missing_source),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, evidence, no_source),
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+
+        let mut wrong_scope = workspace_quote(25);
+        wrong_scope.scope = [10; 32];
+        let wrong_scope_rates = with_pricing(
+            baseline,
+            Some(40),
+            Some(25),
+            Some(1500),
+            Some(wrong_scope),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, evidence, wrong_scope_rates),
+            Classification::NotAssessed(NotAssessedReason::UnboundPriceScope)
+        );
+
+        let mut wrong_as_of = workspace_quote(25);
+        wrong_as_of.assessment_date = PriceDate::new(119).unwrap();
+        let wrong_as_of_rates = with_pricing(
+            baseline,
+            Some(40),
+            Some(25),
+            Some(1500),
+            Some(wrong_as_of),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, evidence, wrong_as_of_rates),
+            Classification::NotAssessed(NotAssessedReason::StalePriceQuote)
+        );
+
+        let mut future_source = workspace_quote(25);
+        future_source.source_date = PriceDate::new(130).unwrap();
+        let future_rates = with_pricing(
+            baseline,
+            Some(40),
+            Some(25),
+            Some(1500),
+            Some(future_source),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, evidence, future_rates),
+            Classification::NotAssessed(NotAssessedReason::StalePriceQuote)
+        );
+
+        let recovered = with_pricing(
+            baseline,
+            Some(40),
+            Some(25),
+            Some(1500),
+            Some(workspace_quote(25)),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, evidence, recovered),
+            priced(1000, Some(Remediation::StopWorkspace))
+        );
+    }
+
+    #[test]
+    fn directory_without_authoritative_indexed_quote_is_not_assessed() {
+        let evidence = unused_directory(60);
+        let mut unresolved = rates();
+        let mut pricing = unresolved.pricing_evidence.unwrap();
+        let mut quote = directory_quote(1500);
+        quote.directory_edition = None;
+        pricing.directory_monthly_rate = Some(quote);
+        unresolved.pricing_evidence = Some(pricing);
+        assert_eq!(
+            classify(DIR, evidence, unresolved),
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
+        );
+    }
+
+    #[test]
+    fn batch_report_keeps_unpriced_directory_reason_and_emits_no_savings() {
+        let evidence = unused_directory(60);
+        let rows = [("dir-1", evidence)];
+        let mut rates = rates();
+        let mut pricing = rates.pricing_evidence.unwrap();
+        let mut quote = directory_quote(1500);
+        quote.directory_edition = None;
+        pricing.directory_monthly_rate = Some(quote);
+        rates.pricing_evidence = Some(pricing);
+        let assessments = assess_other(&rows, rates).expect("directory assessment");
+        let finding = finding_for(&assessments[0], 15_000_000);
+        let key = resource_key_with_kind("dir-1", "AWS::DirectoryService::MicrosoftAD");
+        let findings = [finding];
+        let keys = [key];
+        let view = view_for_findings(&findings, &keys);
+        let safe = safe_for(&view);
+        let amount = [BatchReportAmount {
+            subject: "dir-1",
+            amount: "15.00",
+            currency: "USD",
+            period: BillingPeriod::Monthly,
+        }];
+        let report = assess_other_csv(&rows, rates, &view, &safe, &amount)
+            .expect("unsubstantiated edition remains an explicit assessment");
+        assert_eq!(report.assessments.len(), 1);
+        assert_eq!(
+            report.assessments[0].check.as_str(),
+            "wother04.unused_directory"
+        );
+        assert_eq!(
+            report.assessments[0].classification,
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
+        );
+        assert_eq!(report.csv.matches("\r\n").count(), 1);
+        assert!(!report.csv.contains("15.00"));
+    }
+
+    #[test]
+    fn directory_quote_rejections_do_not_hide_workspace_price() {
+        let evidence = unused_directory(60);
+        let mut pricing_rates = rates();
+        let mut pricing = pricing_rates.pricing_evidence.unwrap();
+        let mut quote = directory_quote(1500);
+        quote.unit = PriceUnit::BundleHour;
+        pricing.directory_monthly_rate = Some(quote);
+        pricing_rates.pricing_evidence = Some(pricing);
+        assert_eq!(
+            classify(DIR, evidence, pricing_rates),
+            Classification::NotAssessed(NotAssessedReason::WrongPriceUnit)
+        );
+        assert_eq!(
+            classify(IDLE, stopped_workspace(60), pricing_rates),
+            priced(1000, Some(Remediation::StopWorkspace))
+        );
+
+        let no_interval = SubjectEvidence {
+            pricing_as_of: None,
+            ..stopped_workspace(60)
+        };
+        assert_eq!(
+            classify(IDLE, no_interval, rates()),
+            Classification::NotAssessed(NotAssessedReason::MissingPricingDate)
+        );
+        let no_scope = SubjectEvidence {
+            pricing_scope: None,
+            ..stopped_workspace(60)
+        };
+        assert_eq!(
+            classify(IDLE, no_scope, rates()),
+            Classification::NotAssessed(NotAssessedReason::MissingPricingScope)
+        );
+    }
+
+    #[test]
+    fn proven_pricing_quantity_is_bound_to_evidence_reference_period_unit_and_scope() {
+        let evidence = stopped_workspace(60);
+        let mut pricing = rates().pricing_evidence.unwrap();
+        let mut quantity = pricing.unused_hours.unwrap();
+        quantity.period = 2;
+        pricing.unused_hours = Some(quantity);
+        let mismatched = ResolvedRates {
+            pricing_evidence: Some(pricing),
+            ..rates()
+        };
+        assert_eq!(
+            classify(IDLE, evidence, mismatched),
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+        quantity.period = 1;
+        quantity.unit = ProvenQuantityUnit::DirectoryCount;
+        pricing.unused_hours = Some(quantity);
+        let wrong_unit = ResolvedRates {
+            pricing_evidence: Some(pricing),
+            ..rates()
+        };
+        assert_eq!(
+            classify(IDLE, evidence, wrong_unit),
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+        quantity.unit = ProvenQuantityUnit::BundleHours;
+        quantity.scope = [10; 32];
+        pricing.unused_hours = Some(quantity);
+        let wrong_scope = ResolvedRates {
+            pricing_evidence: Some(pricing),
+            ..rates()
+        };
+        assert_eq!(
+            classify(IDLE, evidence, wrong_scope),
+            Classification::NotAssessed(NotAssessedReason::UnboundPriceScope)
+        );
+    }
+    #[test]
+    fn running_workspace_is_not_eligible_for_the_idle_id() {
+        let evidence = SubjectEvidence {
+            evidence_reference: Some([7; 32]),
+            period: Some(1),
+            workspace_state: WorkspaceState::Running,
+            ..stopped_workspace(60)
+        };
+        assert_eq!(
+            classify(IDLE, evidence, rates()),
+            Classification::NotEligible
+        );
+    }
+    #[test]
+    fn active_dependency_is_a_counterexample_for_the_directory_id() {
+        let evidence = SubjectEvidence {
+            evidence_reference: Some([7; 32]),
+            period: Some(1),
+            active_dependencies: Some(3),
+            ..unused_directory(60)
+        };
+        assert_eq!(
+            classify(DIR, evidence, rates()),
+            Classification::NotEligible
+        );
+    }
+    #[test]
+    fn unknown_states_are_not_assessed_per_id() {
+        let ws = SubjectEvidence {
+            workspace_state: WorkspaceState::Unknown,
+            ..stopped_workspace(60)
+        };
+        assert_eq!(
+            classify(IDLE, ws, rates()),
+            Classification::NotAssessed(NotAssessedReason::WorkspaceStateUnknown)
+        );
+        let dir = SubjectEvidence {
+            directory_state: DirectoryState::Unknown,
+            ..unused_directory(60)
+        };
+        assert_eq!(
+            classify(DIR, dir, rates()),
+            Classification::NotAssessed(NotAssessedReason::DirectoryStateUnknown)
+        );
+    }
+    #[test]
+    fn deleted_directory_is_not_eligible() {
+        let evidence = SubjectEvidence {
+            evidence_reference: Some([7; 32]),
+            period: Some(1),
+            directory_state: DirectoryState::Deleted,
+            ..unused_directory(60)
+        };
+        assert_eq!(
+            classify(DIR, evidence, rates()),
+            Classification::NotEligible
+        );
+    }
+    #[test]
+    fn missing_observation_interval_is_not_assessed_for_both_ids() {
+        let evidence = SubjectEvidence {
+            evidence_reference: Some([7; 32]),
+            period: Some(1),
+            unused_days: None,
+            ..stopped_workspace(0)
+        };
+        assert_eq!(
+            classify(IDLE, evidence, rates()),
+            Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
+        );
+        let dir = SubjectEvidence {
+            unused_days: None,
+            ..unused_directory(0)
+        };
+        assert_eq!(
+            classify(DIR, dir, rates()),
+            Classification::NotAssessed(NotAssessedReason::MissingObservationInterval)
+        );
+    }
+    #[test]
+    fn unknown_dependency_scope_only_blocks_directory_assessment() {
+        let evidence = SubjectEvidence {
+            evidence_reference: Some([7; 32]),
+            period: Some(1),
+            scope: DependencyScope::Unknown,
+            ..stopped_workspace(60)
+        };
+        assert_eq!(
+            classify(IDLE, evidence, rates()),
+            priced(1000, Some(Remediation::StopWorkspace)),
+            "workspace pricing does not depend on directory dependency coverage"
+        );
+        let directory = SubjectEvidence {
+            scope: DependencyScope::Unknown,
+            ..unused_directory(60)
+        };
+        assert_eq!(
+            classify(DIR, directory, rates()),
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+    }
+    #[test]
+    fn missing_edition_precedes_unknown_dependency_scope() {
+        let evidence = SubjectEvidence {
+            edition: None,
+            scope: DependencyScope::Unknown,
+            ..unused_directory(60)
+        };
+        assert_eq!(
+            classify(DIR, evidence, rates()),
+            Classification::NotAssessed(NotAssessedReason::MissingDirectoryEdition)
+        );
+    }
+
+    #[test]
+    fn below_window_days_is_below_threshold_not_priced() {
+        assert_eq!(
+            classify(IDLE, stopped_workspace(29), rates()),
+            Classification::BelowThreshold { unused_days: 29 }
+        );
+        assert_eq!(
+            classify(DIR, unused_directory(29), rates()),
+            Classification::BelowThreshold { unused_days: 29 }
+        );
+    }
+    #[test]
+    fn missing_identity_is_not_assessed() {
+        let missing_identity = SubjectEvidence {
+            evidence_reference: None,
+            ..stopped_workspace(60)
+        };
+        assert_eq!(
+            classify(IDLE, missing_identity, rates()),
+            Classification::NotAssessed(NotAssessedReason::MissingEvidenceIdentity)
+        );
+        let missing_period = SubjectEvidence {
+            period: None,
+            ..stopped_workspace(60)
+        };
+        assert_eq!(
+            classify(DIR, missing_period, rates()),
+            Classification::NotAssessed(NotAssessedReason::MissingEvidenceIdentity)
+        );
+    }
+    #[test]
+    fn exact_threshold_days_is_priced() {
+        assert_eq!(
+            classify(IDLE, stopped_workspace(30), rates()),
+            priced(1000, Some(Remediation::StopWorkspace))
+        );
+        assert_eq!(
+            classify(DIR, unused_directory(30), rates()),
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+    }
+    #[test]
+    fn negative_days_is_invalid_quantity_for_both_ids() {
+        assert_eq!(
+            classify(IDLE, stopped_workspace(-1), rates()),
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+        assert_eq!(
+            classify(DIR, unused_directory(-1), rates()),
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+    }
+    #[test]
+    fn negative_dependency_count_is_invalid_quantity_for_the_directory_id() {
+        let evidence = SubjectEvidence {
+            evidence_reference: Some([7; 32]),
+            period: Some(1),
+            active_dependencies: Some(-2),
+            ..unused_directory(60)
+        };
+        assert_eq!(
+            classify(DIR, evidence, rates()),
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+    }
+    #[test]
+    fn invalid_directory_dependency_count_does_not_affect_workspace_id() {
+        let evidence = SubjectEvidence {
+            active_dependencies: Some(-2),
+            ..stopped_workspace(60)
+        };
+        assert_eq!(
+            classify(IDLE, evidence, rates()),
+            priced(1000, Some(Remediation::StopWorkspace))
+        );
+    }
+    #[test]
+    fn missing_proven_hours_is_not_assessed_for_the_idle_id_only() {
+        let workspace_rates = with_pricing(
+            rates(),
+            None,
+            Some(25),
+            Some(1500),
+            None,
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, stopped_workspace(60), workspace_rates),
+            Classification::NotAssessed(NotAssessedReason::MissingUnusedHours)
+        );
+        assert_eq!(
+            classify(DIR, unused_directory(60), workspace_rates),
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+    }
+    #[test]
+    fn missing_hour_rate_is_not_assessed_for_the_idle_id_only() {
+        let workspace_rates = with_pricing(
+            rates(),
+            Some(40),
+            None,
+            Some(1500),
+            Some(workspace_quote(25)),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, stopped_workspace(60), workspace_rates),
+            Classification::NotAssessed(NotAssessedReason::MissingHourRate)
+        );
+        assert_eq!(
+            classify(DIR, unused_directory(60), workspace_rates),
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+    }
+    #[test]
+    fn missing_directory_fee_is_not_assessed_for_the_directory_id_only() {
+        let directory_rates = with_pricing(
+            rates(),
+            Some(40),
+            Some(25),
+            None,
+            Some(workspace_quote(25)),
+            None,
+        );
+        assert_eq!(
+            classify(IDLE, stopped_workspace(60), directory_rates),
+            priced(1000, Some(Remediation::StopWorkspace))
+        );
+        assert_eq!(
+            classify(DIR, unused_directory(60), directory_rates),
+            Classification::NotAssessed(NotAssessedReason::MissingDirectoryFee)
+        );
+    }
+    #[test]
+    fn negative_rates_are_invalid_rate_not_savings() {
+        let bad_hours = with_pricing(
+            rates(),
+            Some(-40),
+            Some(25),
+            Some(1500),
+            Some(workspace_quote(25)),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, stopped_workspace(60), bad_hours),
+            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+        );
+        let bad_fee = with_pricing(
+            rates(),
+            Some(40),
+            Some(25),
+            Some(-1500),
+            Some(workspace_quote(25)),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(DIR, unused_directory(60), bad_fee),
+            Classification::NotAssessed(NotAssessedReason::InvalidRate)
+        );
+    }
+    #[test]
+    fn zero_savings_quantity_is_below_threshold_not_priced() {
+        let zero_hours = with_pricing(
+            rates(),
+            Some(0),
+            Some(25),
+            Some(1500),
+            Some(workspace_quote(25)),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, stopped_workspace(60), zero_hours),
+            Classification::BelowThreshold { unused_days: 60 }
+        );
+        let zero_fee = with_pricing(
+            rates(),
+            Some(40),
+            Some(25),
+            Some(0),
+            Some(workspace_quote(25)),
+            Some(directory_quote(0)),
+        );
+        assert_eq!(
+            classify(DIR, unused_directory(60), zero_fee),
+            Classification::BelowThreshold { unused_days: 60 }
+        );
+    }
+    #[test]
+    fn large_representable_hour_multiplication_is_priced() {
+        let large = with_pricing(
+            rates(),
+            Some(10_000),
+            Some(1_000),
+            Some(1500),
+            Some(workspace_quote(1_000)),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, stopped_workspace(60), large),
+            priced(10_000_000, Some(Remediation::StopWorkspace))
+        );
+    }
+    #[test]
+    fn hour_multiplication_overflow_is_not_assessed_not_panicked() {
+        let huge = with_pricing(
+            rates(),
+            Some(i128::MAX),
+            Some(i128::MAX),
+            Some(1500),
+            Some(workspace_quote(i128::MAX)),
+            Some(directory_quote(1500)),
+        );
+        assert_eq!(
+            classify(IDLE, stopped_workspace(60), huge),
+            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+        );
+    }
+    #[test]
+    fn retention_lock_blocks_guidance_but_not_pricing() {
+        let locked = SubjectEvidence {
+            retention_locked: true,
+            ..stopped_workspace(60)
+        };
+        assert_eq!(classify(IDLE, locked, rates()), priced(1000, None));
+        let locked_dir = SubjectEvidence {
+            retention_locked: true,
+            ..unused_directory(60)
+        };
+        assert_eq!(
+            classify(DIR, locked_dir, rates()),
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
+        );
+    }
+    #[test]
+    fn each_id_is_independent_and_single() {
+        let workspace = stopped_workspace(60);
+        let directory = unused_directory(60);
+        assert_eq!(
+            classify(IDLE, workspace, rates()),
+            priced(1000, Some(Remediation::StopWorkspace))
+        );
+        assert_eq!(
+            classify(DIR, directory, rates()),
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+    }
+    #[test]
+    fn consumer_emits_one_item_per_subject_and_id() {
+        let rows = [
+            ("ws-1", stopped_workspace(60)),
+            ("ws-1", stopped_workspace(60)),
+        ];
+        let out = assess_other(&rows, rates()).expect("bounded rows");
+        assert_eq!(out.len(), 1);
+        let Some(idle) = out.first() else {
+            assert!(false, "workspace emits only its idle-workspace check");
+            return;
+        };
+        assert_eq!(idle.subject, "ws-1");
+        assert_eq!(idle.check, IDLE);
+        assert_eq!(idle.check.as_str(), "wother04.idle_workspace");
+        assert_eq!(
+            idle.classification,
+            priced(1000, Some(Remediation::StopWorkspace))
+        );
+
+        let directory_rows = [
+            ("dir-1", unused_directory(60)),
+            ("dir-1", unused_directory(60)),
+        ];
+        let directory_out = assess_other(&directory_rows, rates()).expect("bounded rows");
+        assert_eq!(directory_out.len(), 1);
+        let Some(directory) = directory_out.first() else {
+            assert!(false, "directory emits only its unused-directory check");
+            return;
+        };
+        assert_eq!(directory.subject, "dir-1");
+        assert_eq!(directory.check, DIR);
+        assert_eq!(directory.check.as_str(), "wother04.unused_directory");
+        assert_eq!(
+            directory.classification,
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+    }
+    #[test]
+    fn consumer_rejects_conflicting_evidence_without_savings() {
+        let rows = [
+            ("ws-1", stopped_workspace(60)),
+            ("ws-1", stopped_workspace(90)),
+        ];
+        let out = assess_other(&rows, rates()).expect("bounded rows");
+        assert_eq!(out.len(), 1);
+        let Some(item) = out.first() else {
+            assert!(false, "conflicting workspace rows retain one check result");
+            return;
+        };
+        assert_eq!(item.check, IDLE);
+        assert_eq!(
+            item.classification,
+            Classification::NotAssessed(NotAssessedReason::ConflictingEvidence)
+        );
+    }
+    #[test]
+    fn consumer_unknown_scope_only_hides_directory_price() {
+        let evidence = SubjectEvidence {
+            evidence_reference: Some([7; 32]),
+            period: Some(1),
+            scope: DependencyScope::Unknown,
+            ..unused_directory(60)
+        };
+        let out = assess_other(&[("ws-1", evidence)], rates()).expect("bounded rows");
+        assert_eq!(out.len(), 1);
+        let Some(directory) = out.first() else {
+            assert!(false, "directory emits its scoped policy result");
+            return;
+        };
+        assert_eq!(directory.check, DIR);
+        assert_eq!(
+            directory.classification,
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+    }
+    #[test]
+    fn batch_report_binds_independent_ids_currency_unit_and_period() {
+        let workspace = stopped_workspace(60);
+        let directory = unused_directory(60);
+        let rows = [("ws-1", workspace), ("dir-1", directory)];
+        let rates = with_pricing(
+            rates(),
+            Some(10_000_000),
+            Some(1),
+            Some(20_000_000),
+            Some(workspace_quote(1)),
+            Some(directory_quote(20_000_000)),
+        );
+        let assessments = assess_other(&rows, rates).expect("assess independent rows");
+        assert_eq!(assessments.len(), 2);
+        let workspace_finding = finding_for(&assessments[0], 10_000_000);
+        let directory_finding = finding_for(&assessments[1], 20_000_000);
+        let workspace_key = resource_key("ws-1");
+        let directory_key = resource_key_with_kind("dir-1", "AWS::DirectoryService::MicrosoftAD");
+        let findings = [workspace_finding, directory_finding];
+        let keys = [workspace_key, directory_key];
+        let view = view_for_findings(&findings, &keys);
+        let safe = safe_for(&view);
+        let amounts = [
+            BatchReportAmount {
+                subject: "ws-1",
+                amount: "10.00",
+                currency: "USD",
+                period: BillingPeriod::Monthly,
+            },
+            BatchReportAmount {
+                subject: "dir-1",
+                amount: "20.00",
+                currency: "USD",
+                period: BillingPeriod::Monthly,
+            },
+        ];
+        let report = assess_other_csv(&rows, rates, &view, &safe, &amounts)
+            .expect("both classified items bind into one report");
+        assert_eq!(report.assessments.len(), 2);
+        assert_eq!(
+            report.assessments[0].check.as_str(),
+            "wother04.idle_workspace"
+        );
+        assert_eq!(
+            report.assessments[1].check.as_str(),
+            "wother04.unused_directory"
+        );
+        assert_eq!(report.csv.matches("\r\n").count(), 2);
+        assert!(report.csv.contains("10.00"));
+        assert!(!report.csv.contains("20.00"));
+        assert_eq!(
+            report.assessments[1].classification,
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
+        );
+        assert!(report.csv.contains("USD"));
+        assert!(report.csv.contains("monthly"));
+
+        let wrong_currency = [
+            BatchReportAmount {
+                currency: "EUR",
+                ..amounts[0]
+            },
+            amounts[1],
+        ];
+        assert_eq!(
+            assess_other_csv(&rows, rates, &view, &safe, &wrong_currency),
+            Err(ProjectionError::UnprovenAmount),
+            "a directory EUR amount cannot be emitted as USD savings",
+        );
+        let wrong_unit = [
+            BatchReportAmount {
+                period: BillingPeriod::Hourly,
+                ..amounts[0]
+            },
+            amounts[1],
+        ];
+        assert_eq!(
+            assess_other_csv(&rows, rates, &view, &safe, &wrong_unit),
+            Err(ProjectionError::UnprovenAmount),
+            "monthly directory pricing cannot be projected as hourly",
+        );
+        let wrong_id = [
+            BatchReportAmount {
+                subject: "other",
+                ..amounts[0]
+            },
+            amounts[1],
+        ];
+        assert_eq!(
+            assess_other_csv(&rows, rates, &view, &safe, &wrong_id),
+            Err(ProjectionError::UnprovenAmount),
+            "ambiguous duplicate amount subjects must fail closed",
+        );
+    }
+
+    #[test]
+    fn consumer_rejects_over_bound_rows() {
+        let evidence = stopped_workspace(60);
+        let rows: Vec<(&str, SubjectEvidence)> = (0..=MAX_EVIDENCE_ROWS)
+            .map(|_| ("ws-1", evidence))
+            .collect();
+        assert_eq!(
+            assess_other(&rows, rates()).err(),
+            Some(ConsumerError::TooManyRows)
+        );
+    }
+    #[test]
+    fn consumer_projects_only_the_bound_priced_finding_and_rejects_then_recovers() {
+        let evidence = stopped_workspace(60);
+        let rates = with_pricing(
+            rates(),
+            Some(10),
+            Some(1_000_000),
+            Some(1500),
+            Some(workspace_quote(1_000_000)),
+            Some(directory_quote(1500)),
+        );
+        let assessments = assess_other(&[("ws-1", evidence)], rates).expect("assessment");
+        assert_eq!(assessments.len(), 1);
+        let Some(assessment) = assessments.first().copied() else {
+            assert!(false, "assessment row is required");
+            return;
+        };
+        let key = resource_key("ws-1");
+        let finding = finding_for(&assessment, 10_000_000);
+        let view = view_for(&finding, &key);
+        let safe = safe_for(&view);
+        let csv =
+            project_assessment_csv(&assessment, &view, &safe, "10.00").expect("bound projection");
+        assert!(csv.contains("10.00"));
+        assert_eq!(csv.matches("\r\n").count(), 2);
+        assert_eq!(assessment.check.as_str(), "wother04.idle_workspace");
+        let directory = unused_directory(60);
+        let multi_rows = [("ws-1", evidence), ("dir-1", directory)];
+        let batch = assess_other(&multi_rows, rates()).expect("independent assessments");
+        assert_eq!(batch.len(), 2);
+        assert_eq!(batch[0].check.as_str(), "wother04.idle_workspace");
+        assert_eq!(batch[1].check.as_str(), "wother04.unused_directory");
+
+        let active = SubjectEvidence {
+            workspace_state: WorkspaceState::Running,
+            ..evidence
+        };
+        let active_rows = assess_other(&[("ws-1", active)], rates).expect("assessment");
+        assert_eq!(active_rows.len(), 1);
+        let Some(active) = active_rows.first().copied() else {
+            assert!(
+                false,
+                "active workspace still produces its non-priced assessment"
+            );
+            return;
+        };
+        assert_eq!(active.check, IDLE);
+        assert_eq!(active.classification, Classification::NotEligible);
+        assert_eq!(
+            project_assessment_csv(&active, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced),
+            "an active counterexample immediately after a valid result cannot republish it"
+        );
+        let recovered_rows = assess_other(&[("ws-1", evidence)], rates).expect("assessment");
+        let Some(recovered) = recovered_rows.first().copied() else {
+            assert!(false, "recovered workspace produces an assessment row");
+            return;
+        };
+        assert_eq!(
+            project_assessment_csv(&recovered, &view, &safe, "10.00")
+                .expect("recovered projection"),
+            csv
+        );
+
+        let mut rejected_evidence = evidence;
+        rejected_evidence.evidence_reference = None;
+        let rejected_rows =
+            assess_other(&[("ws-1", rejected_evidence)], rates).expect("assessment");
+        let Some(rejected) = rejected_rows.first().copied() else {
+            assert!(
+                false,
+                "rejected evidence still produces a non-priced assessment"
+            );
+            return;
+        };
+        assert_eq!(
+            project_assessment_csv(&rejected, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced),
+            "missing identity after a valid result cannot reuse or republish it"
+        );
+        let missing_interval = SubjectEvidence {
+            unused_days: None,
+            ..evidence
+        };
+        let unobserved_rows =
+            assess_other(&[("ws-1", missing_interval)], rates).expect("assessment");
+        let Some(unobserved) = unobserved_rows.first().copied() else {
+            assert!(
+                false,
+                "unobserved evidence still emits its non-priced assessment"
+            );
+            return;
+        };
+        assert_eq!(
+            project_assessment_csv(&unobserved, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced),
+            "missing interval after a valid result cannot reuse or republish it"
+        );
+
+        let recovered_rows = assess_other(&[("ws-1", evidence)], rates).expect("assessment");
+        let Some(recovered) = recovered_rows.first().copied() else {
+            assert!(false, "recovered evidence produces an assessment row");
+            return;
+        };
+        assert_eq!(
+            project_assessment_csv(&recovered, &view, &safe, "10.00")
+                .expect("recovered projection"),
+            csv
+        );
+    }
+
+    fn resource_key(id: &str) -> ResourceKey {
+        resource_key_with_kind(id, "AWS::WorkSpaces::Workspace")
+    }
+
+    fn resource_key_with_kind(id: &str, kind: &str) -> ResourceKey {
+        ResourceKey {
+            account: AccountId::parse("123456789012").expect("account"),
+            region: Region::parse("us-east-1").expect("region"),
+            kind: Kind::parse(kind).expect("kind"),
+            id: ResourceId::new(id).expect("resource id"),
+        }
+    }
+
+    fn finding_for(assessment: &Assessment<'_>, usd_micros: u64) -> crate::evidence::fact::Finding {
+        let scope = b"aws/123456789012";
+        let context = crate::evidence::fact::EvidenceContext::known(
+            crate::evidence::fact::Eligibility::Eligible,
+            scope,
+        )
+        .expect("scope");
+        let envelope = crate::evidence::fact::Envelope::new(
+            context,
+            crate::evidence::fact::CoverageClass::Fresh,
+            crate::evidence::fact::ReasonCode::None,
+            1_800_000_000_000,
+            crate::evidence::fact::MAX_CONFIDENCE_PERMILLE,
+            crate::evidence::fact::AmountBasis::Gross { usd_micros },
+        )
+        .expect("envelope");
+        crate::evidence::fact::Finding::new(
+            assessment.check.as_str().as_bytes(),
+            b"v1",
+            assessment.subject.as_bytes(),
+            EVIDENCE_SOURCE,
+            crate::evidence::fact::EvidenceReference::from_bytes(
+                assessment
+                    .evidence_reference
+                    .expect("fixture evidence reference"),
+            ),
+            assessment.period.expect("fixture evidence period"),
+            envelope,
+        )
+        .expect("finding")
+    }
+
+    #[test]
+    fn directory_consumer_stays_unpriced_without_authoritative_indexed_quote() {
+        let evidence = unused_directory(60);
+        let rates = with_pricing(
+            rates(),
+            Some(40),
+            Some(25),
+            Some(10_000_000),
+            Some(workspace_quote(25)),
+            Some(directory_quote(10_000_000)),
+        );
+        let assessments = assess_other(&[("dir-1", evidence)], rates).expect("assessment");
+        let Some(assessment) = assessments.first().copied() else {
+            assert!(false, "directory emits one scoped assessment");
+            return;
+        };
+        assert_eq!(assessment.check, DIR);
+        assert_eq!(
+            assessment.classification,
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+        let key = resource_key_with_kind("dir-1", "AWS::DirectoryService::MicrosoftAD");
+        let finding = finding_for(&assessment, 10_000_000);
+        let view = view_for(&finding, &key);
+        let safe = safe_for(&view);
+        assert_eq!(
+            project_assessment_csv(&assessment, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced)
+        );
+        assert_eq!(assessment.check.as_str(), "wother04.unused_directory");
+        assert_eq!(assessment.edition, Some(DirectoryEdition::MicrosoftAd));
+
+        let locked = SubjectEvidence {
+            retention_locked: true,
+            ..evidence
+        };
+        let locked_rows = assess_other(&[("dir-1", locked)], rates).expect("assessment");
+        let Some(locked_result) = locked_rows.first().copied() else {
+            assert!(false, "locked directory still produces one assessment");
+            return;
+        };
+        assert_eq!(locked_result.check, DIR);
+        assert_eq!(
+            locked_result.classification,
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch),
+            "retention blocks cleanup guidance and unavailable pricing remains explicit"
+        );
+        assert_eq!(
+            project_assessment_csv(&locked_result, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced),
+            "a retention-locked directory cannot publish a cleanup saving"
+        );
+
+        let active = SubjectEvidence {
+            active_dependencies: Some(1),
+            ..evidence
+        };
+        let active_rows = assess_other(&[("dir-1", active)], rates).expect("assessment");
+        assert_eq!(active_rows.len(), 1);
+        let Some(active) = active_rows.first().copied() else {
+            assert!(
+                false,
+                "active directory still produces its non-priced assessment"
+            );
+            return;
+        };
+        assert_eq!(active.check, DIR);
+        assert_eq!(active.classification, Classification::NotEligible);
+        assert_eq!(
+            project_assessment_csv(&active, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced),
+            "an active dependency remains unpriced"
+        );
+        let recovered_rows = assess_other(&[("dir-1", evidence)], rates).expect("assessment");
+        let Some(recovered) = recovered_rows.first().copied() else {
+            assert!(false, "recovered directory yields a result");
+            return;
+        };
+        assert_eq!(
+            recovered.classification,
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+        assert_eq!(
+            project_assessment_csv(&recovered, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced),
+            "recovery without an authoritative indexed offer remains not-assessed"
+        );
+
+        let simple_ad_key = resource_key_with_kind("dir-1", "AWS::DirectoryService::SimpleAD");
+        let simple_ad_view = view_for(&finding, &simple_ad_key);
+        let simple_ad_safe = safe_for(&simple_ad_view);
+        assert_eq!(
+            project_assessment_csv(&assessment, &simple_ad_view, &simple_ad_safe, "10.00"),
+            Err(ProjectionError::UnboundFinding)
+        );
+        let missing_edition = SubjectEvidence {
+            edition: None,
+            ..evidence
+        };
+        let missing_rows = assess_other(&[("dir-1", missing_edition)], rates).expect("assessment");
+        let Some(missing) = missing_rows.first() else {
+            assert!(
+                false,
+                "missing-edition directory still has a not-assessed result"
+            );
+            return;
+        };
+        assert_eq!(
+            missing.classification,
+            Classification::NotAssessed(NotAssessedReason::MissingDirectoryEdition)
+        );
+        assert_eq!(
+            project_assessment_csv(missing, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced)
+        );
+        let mismatched_edition = SubjectEvidence {
+            edition: Some(DirectoryEdition::SimpleAd),
+            ..evidence
+        };
+        let mismatched_rows =
+            assess_other(&[("dir-1", mismatched_edition)], rates).expect("assessment");
+        let Some(mismatched) = mismatched_rows.first() else {
+            assert!(
+                false,
+                "mismatched-edition directory still has a not-assessed result"
+            );
+            return;
+        };
+        assert_eq!(
+            mismatched.classification,
+            Classification::NotAssessed(NotAssessedReason::DirectoryEditionMismatch)
+        );
+        assert_eq!(
+            project_assessment_csv(mismatched, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced)
+        );
+        let unscoped = SubjectEvidence {
+            scope: DependencyScope::Unknown,
+            ..evidence
+        };
+        let rejected_rows = assess_other(&[("dir-1", unscoped)], rates).expect("assessment");
+        let Some(rejected) = rejected_rows.first() else {
+            assert!(false, "unscoped directory still has a not-assessed result");
+            return;
+        };
+        assert_eq!(
+            rejected.classification,
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+        assert_eq!(
+            project_assessment_csv(rejected, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced)
+        );
+        let recovered_rows = assess_other(&[("dir-1", evidence)], rates).expect("assessment");
+        let Some(recovered) = recovered_rows.first() else {
+            assert!(false, "recovered directory yields a result");
+            return;
+        };
+        assert_eq!(
+            recovered.classification,
+            Classification::NotAssessed(NotAssessedReason::PricingEvidenceMismatch)
+        );
+        assert_eq!(
+            project_assessment_csv(recovered, &view, &safe, "10.00"),
+            Err(ProjectionError::NotPriced)
+        );
+    }
+
+    fn view_for<'a>(
+        finding: &'a crate::evidence::fact::Finding,
+        key: &'a ResourceKey,
+    ) -> crate::evidence::view::AssessmentView<'a> {
+        view_for_findings(std::slice::from_ref(finding), std::slice::from_ref(key))
+    }
+
+    fn view_for_findings<'a>(
+        findings: &'a [crate::evidence::fact::Finding],
+        keys: &'a [ResourceKey],
+    ) -> crate::evidence::view::AssessmentView<'a> {
+        use crate::evidence::view::{
+            ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
+            SectionStatus, ViewBuilder,
+        };
+        let coverage: Vec<_> = keys
+            .iter()
+            .map(|key| {
+                ResourceCoverageEvidence::new(
+                    key,
+                    crate::evidence::fact::Eligibility::Eligible,
+                    true,
+                    EVIDENCE_SOURCE,
+                )
+            })
+            .collect();
+        let source_links: Vec<_> = keys.iter().map(|key| (key, EVIDENCE_SOURCE)).collect();
+        let mut builder = ViewBuilder::new();
+        builder
+            .add_section(SectionInput {
+                id: "wother04",
+                status: SectionStatus::Complete,
+                findings,
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: keys.len() as u64,
+                    observed: keys.len() as u64,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &source_links,
+                scope_explanations: &[],
+                observed_at_ms: 1_800_000_000_000,
+            })
+            .expect("section");
+        builder.finish()
+    }
+
+    fn safe_for<'a>(
+        view: &crate::evidence::view::AssessmentView<'a>,
+    ) -> crate::report::redaction::ShareSafeReport<'a> {
+        let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+        share_view(view, &policy).expect("share-safe report")
+    }
+}

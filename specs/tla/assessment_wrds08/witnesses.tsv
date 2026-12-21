@@ -1,0 +1,7 @@
+AssessmentWrds08.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWrds08.adverse.expect-violation.cfg	12	Invariant NotReachedAdverseAfterSuccess is violated.
+AssessmentWrds08.adverse-recovery.expect-violation.cfg	12	Invariant NotReachedAdverseRecovery is violated.
+AssessmentWrds08.boundary.expect-violation.cfg	12	Invariant NotReachedBoundaryBelow is violated.
+AssessmentWrds08.boundary-at-threshold.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.
+AssessmentWrds08.quote-recovery.expect-violation.cfg	12	Invariant NotReachedQuoteRecovery is violated.
+AssessmentWrds08.quote-binding-adverse.expect-violation.cfg	12	Invariant NotReachedQuoteRejectedAfterPriorSuccess is violated.

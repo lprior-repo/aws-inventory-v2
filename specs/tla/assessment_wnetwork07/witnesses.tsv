@@ -1,0 +1,8 @@
+AssessmentWnetwork07.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWnetwork07.happy.safety.cfg	0	Keyed endpoint publication trace: exact duplicate is idempotent, missing-scope evidence conflicts and clears savings, later valid evidence recovers; one endpoint subject/policy key publishes 720 minor units.
+AssessmentWnetwork07.threshold.safety.cfg	0	Separate one-call endpoint threshold witness: exact 100 minor-unit boundary is priced.
+AssessmentWnetwork07.threshold.expect-violation.cfg	12	Invariant NotReachedThreshold is violated.
+AssessmentWnetwork07.failure.safety.cfg	0	Finite 720-minor endpoint followed by missing interval, endpoint dependency scope, EIP region status, EIP retention, and active-reference cases; every assessment preserves its ID/evidence, rejected cases clear savings, and active references do not match.
+AssessmentWnetwork07.edge.safety.cfg	0	Named finite AddressBoundary trace; distinct address policy prices exactly 200 minor units.
+AssessmentWnetwork07.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWnetwork07.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.

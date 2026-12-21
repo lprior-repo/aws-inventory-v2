@@ -1,0 +1,609 @@
+#[cfg(test)]
+mod consumer {
+    use super::super::*;
+    use crate::evidence::fact::{
+        AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
+        FactError, Finding, ReasonCode,
+    };
+    use crate::evidence::view::{
+        AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+        ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+    };
+    use crate::report::csv::savings::{
+        BillingPeriod, SAVINGS_CSV_HEADER, SavingsInputError, UNKNOWN_SAVINGS_COVERAGE,
+        encode_savings_csv,
+    };
+    use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+    fn rds_finding(
+        rule_id: &[u8],
+        subject: &str,
+        source: &[u8],
+        basis: AmountBasis,
+        evidence_byte: u8,
+        period: u64,
+    ) -> Result<Finding, FactError> {
+        rds_finding_version(rule_id, b"1", subject, source, basis, evidence_byte, period)
+    }
+
+    pub(super) fn rds_finding_version(
+        rule_id: &[u8],
+        rule_version: &[u8],
+        subject: &str,
+        source: &[u8],
+        basis: AmountBasis,
+        evidence_byte: u8,
+        period: u64,
+    ) -> Result<Finding, FactError> {
+        rds_finding_with_reference(
+            rule_id,
+            rule_version,
+            subject,
+            source,
+            basis,
+            EvidenceReference::from_bytes([evidence_byte; 32]),
+            period,
+        )
+    }
+
+    pub(super) fn rds_finding_for_input(input: &RdsInput) -> Result<Finding, FactError> {
+        rds_finding_with_reference(
+            input.check.as_str().as_bytes(),
+            b"1",
+            input.binding.resource.id.as_str(),
+            input.binding.source.as_bytes(),
+            AmountBasis::Gross { usd_micros: 1 },
+            input.binding.evidence_reference,
+            input.binding.period,
+        )
+    }
+
+    fn rds_finding_with_reference(
+        rule_id: &[u8],
+        rule_version: &[u8],
+        subject: &str,
+        source: &[u8],
+        basis: AmountBasis,
+        evidence_reference: EvidenceReference,
+        period: u64,
+    ) -> Result<Finding, FactError> {
+        let scope = b"aws/123456789012";
+        let envelope = Envelope::new(
+            EvidenceContext::known(Eligibility::Eligible, scope)?,
+            if basis == AmountBasis::Absent {
+                CoverageClass::NoCoverage
+            } else {
+                CoverageClass::Fresh
+            },
+            if basis == AmountBasis::Absent {
+                ReasonCode::FieldAbsent
+            } else {
+                ReasonCode::None
+            },
+            1_735_689_600_000,
+            1000,
+            basis,
+        )?;
+        Finding::new(
+            rule_id,
+            rule_version,
+            subject.as_bytes(),
+            source,
+            evidence_reference,
+            period,
+            envelope,
+        )
+    }
+
+    fn put_section<'a>(
+        builder: &mut ViewBuilder<'a>,
+        id: &'a str,
+        findings: &[&'a Finding],
+        keys: &'a [ResourceKey],
+        replace: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let coverage: Vec<ResourceCoverageEvidence> = keys
+            .iter()
+            .map(|key| {
+                ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"cur://rds")
+            })
+            .collect();
+        let source_links: Vec<_> = keys
+            .iter()
+            .map(|key| (key, b"cur://rds" as &[u8]))
+            .collect();
+        // Bare subject IDs are not unique across resource kinds. Bind each
+        // finding to its full resource key instead of using ambiguous fallback.
+        let finding_resources: Vec<_> = findings
+            .iter()
+            .copied()
+            .zip(keys.iter())
+            .map(|(finding, key)| FindingResourceBinding::new(finding, key))
+            .collect();
+        let input = SectionInput {
+            id,
+            status: SectionStatus::Complete,
+            findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
+                observed: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
+        };
+        if replace {
+            builder.replace_section_with_finding_resources(input, &finding_resources)?;
+        } else {
+            builder.add_section_with_finding_resources(input, &finding_resources)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn view_for<'a>(
+        findings: &'a [&'a Finding],
+        keys: &'a [ResourceKey],
+    ) -> Result<AssessmentView<'a>, Box<dyn std::error::Error>> {
+        let mut builder = ViewBuilder::new();
+        put_section(&mut builder, "rds-waste", findings, keys, false)?;
+        Ok(builder.finish())
+    }
+
+    fn safe_report_with_consent<'view, 'data>(
+        view: &'view AssessmentView<'data>,
+        cost_consent: bool,
+    ) -> Result<ShareSafeReport<'data>, Box<dyn std::error::Error>> {
+        let accounts: [AccountId; 0] = [];
+        let resources: [ResourceId; 0] = [];
+        let contacts: [&str; 0] = [];
+        let mut policy = RedactionPolicy::new(&accounts, &resources, &contacts);
+        if cost_consent {
+            policy = policy.with_cost_consent();
+        }
+        Ok(share_view(view, &policy)?)
+    }
+
+    fn consume_assessment(
+        view: &AssessmentView<'_>,
+        assessment: &RdsAssessment,
+        cost_consent: bool,
+    ) -> Result<String, String> {
+        let recommendations = recommendations(view, assessment);
+        assert_eq!(recommendations, current_recommendations(view, assessment));
+        let mut inputs = Vec::with_capacity(recommendations.len());
+        let amount_texts: Vec<_> = recommendations.iter().map(priced_amount_text).collect();
+        for (recommendation, amount_text) in recommendations.iter().zip(&amount_texts) {
+            if let Some(input) = savings_input(
+                view,
+                assessment,
+                recommendation,
+                amount_text.as_deref(),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .map_err(|error| error.to_string())?
+            {
+                inputs.push(input);
+            }
+        }
+        let safe =
+            safe_report_with_consent(view, cost_consent).map_err(|error| error.to_string())?;
+        encode_savings_csv(view, &safe, &inputs).map_err(|error| error.to_string())
+    }
+
+    /// Drive the full public path: pure assessment -> view findings ->
+    /// `recommendations` -> `savings_input` -> `encode_savings_csv`.
+    /// Returns the CSV, or the error string on the expected failure branch.
+    fn priced_rates(subject: &str, rate: Option<i128>) -> RdsRates {
+        if rate.is_none() {
+            return RdsRates::unresolved();
+        }
+        let resource = rds_resource("AWS::RDS::DBInstance", subject).expect("resource key");
+        let dimensions = [
+            ("instanceType", "db.m6g.large"),
+            ("regionCode", "us-east-1"),
+        ];
+        let bytes = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"SKU-RDS":{"sku":"SKU-RDS","productFamily":"Database Instance","attributes":{"instanceType":"db.m6g.large","regionCode":"us-east-1"}}},"terms":{"OnDemand":{"SKU-RDS":{"SKU-RDS.term":{"sku":"SKU-RDS","offerTermCode":"term","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"SKU-RDS.term.hourly":{"rateCode":"SKU-RDS.term.hourly","description":"hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.096"}}}}}}}}"#;
+        let index = crate::prices::p02::ingest_offer_file(
+            inventory_fleet_core::Partition::Aws,
+            inventory_core::inventory::Region::parse("us-east-1").expect("region"),
+            bytes,
+        )
+        .expect("current test price list");
+        let at = crate::prices::p02::PriceInstant::parse("2026-03-01T00:00:00Z").expect("instant");
+        let rate = RdsRates::from_price_index(
+            &index,
+            &resource,
+            "SKU-RDS",
+            &dimensions,
+            "SKU-RDS.term.hourly",
+            at,
+        )
+        .expect("bound test rate");
+        assert_eq!(rate.rate_per_unit, Some(70_080_000));
+        rate
+    }
+
+    fn project_savings(
+        check: CheckId,
+        kind: &str,
+        subject: &str,
+        quantity: i128,
+        rate: Option<i128>,
+        cost_consent: bool,
+    ) -> Result<String, String> {
+        let resource_key = rds_resource(kind, subject).map_err(|error| error.to_string())?;
+        let resource_finding = rds_finding(
+            check.as_str().as_bytes(),
+            subject,
+            b"cur://rds",
+            AmountBasis::Gross {
+                usd_micros: 10_000_000,
+            },
+            23,
+            17,
+        )
+        .map_err(|error| error.to_string())?;
+        let keys = [resource_key.clone()];
+        let findings = [&resource_finding];
+        let view = view_for(&findings, &keys).map_err(|error| error.to_string())?;
+        let mut input = match check {
+            CheckId::ZeroConnectionInstance => zero_connection_input(subject, quantity),
+            CheckId::LowCpuMemoryHeadroom => low_cpu_input(subject, quantity),
+        };
+        input.binding = rds_binding(check, kind, subject, "cur://rds", 23, 17);
+        let rates = priced_rates(subject, rate);
+        let assessment = assess_rds(&view, &request(vec![input], rates));
+        assert_eq!(
+            assessment.priced_total_monthly_savings(),
+            if rate.is_some() {
+                quantity * 70_080_000
+            } else {
+                0
+            }
+        );
+        let recommendations = recommendations(&view, &assessment);
+        if recommendations.len() != 1 {
+            return Err("expected exactly one current recommendation".to_string());
+        }
+        let recommendation = &recommendations[0];
+        if recommendation.check != check || recommendation.subject_id() != subject {
+            return Err("recommendation identity did not match evidence".to_string());
+        }
+        if recommendation.outcome
+            != (SavingsOutcome::Priced {
+                monthly_savings_micros: quantity * 70_080_000,
+            })
+        {
+            return Err("recommendation lacked the proven priced amount".to_string());
+        }
+        consume_assessment(&view, &assessment, cost_consent)
+    }
+
+    #[test]
+    fn priced_subject_projects_a_known_savings_row() {
+        let csv = project_savings(
+            CheckId::ZeroConnectionInstance,
+            "AWS::RDS::DBInstance",
+            "db-0abc1234",
+            10,
+            Some(1),
+            true,
+        )
+        .expect("priced subject projects");
+        assert_eq!(
+            csv,
+            format!("{SAVINGS_CSV_HEADER}123456789012,700.800000,USD,monthly,known\r\n")
+        );
+    }
+
+    #[test]
+    fn low_cpu_projects_its_own_known_savings_row() {
+        let csv = project_savings(
+            CheckId::LowCpuMemoryHeadroom,
+            "AWS::RDS::DBInstance",
+            "db-0abc1234",
+            24,
+            Some(1),
+            true,
+        )
+        .expect("priced cluster projects");
+        assert_eq!(
+            csv,
+            format!("{SAVINGS_CSV_HEADER}123456789012,1681.920000,USD,monthly,known\r\n")
+        );
+    }
+
+    #[test]
+    fn amount_is_withheld_and_coverage_unknown_without_cost_consent() {
+        let csv = project_savings(
+            CheckId::ZeroConnectionInstance,
+            "AWS::RDS::DBInstance",
+            "db-0abc1234",
+            10,
+            Some(1),
+            false,
+        )
+        .expect("projection without consent");
+        assert_eq!(
+            csv,
+            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+        );
+        assert!(!csv.contains(",0,"));
+    }
+
+    #[test]
+    fn rejected_subject_projects_nothing_and_recovery_projects_again() {
+        let accepted = project_savings(
+            CheckId::ZeroConnectionInstance,
+            "AWS::RDS::DBInstance",
+            "db-0abc1234",
+            10,
+            Some(1),
+            true,
+        )
+        .expect("accepted report projection");
+        assert_eq!(
+            accepted,
+            format!("{SAVINGS_CSV_HEADER}123456789012,700.800000,USD,monthly,known\r\n")
+        );
+        let rejected = project_savings(
+            CheckId::ZeroConnectionInstance,
+            "AWS::RDS::DBInstance",
+            "db-0abc1234",
+            10,
+            None,
+            true,
+        );
+        assert!(rejected.is_err());
+        let recovered = project_savings(
+            CheckId::ZeroConnectionInstance,
+            "AWS::RDS::DBInstance",
+            "db-0abc1234",
+            10,
+            Some(1),
+            true,
+        )
+        .expect("recovered projection");
+        assert_eq!(recovered, accepted);
+        assert!(!recovered.contains(",0,"));
+    }
+
+    #[test]
+    fn rejection_after_valid_evidence_through_csv_consumer_then_recovery() {
+        let subject = "db-0abc1234";
+        let key = rds_resource("AWS::RDS::DBInstance", subject).expect("resource key");
+        let finding = rds_finding(
+            CheckId::ZeroConnectionInstance.as_str().as_bytes(),
+            subject,
+            b"cur://rds",
+            AmountBasis::Gross {
+                usd_micros: 10_000_000,
+            },
+            23,
+            17,
+        )
+        .expect("finding");
+        let keys = [key.clone()];
+        let findings = [&finding];
+        let view = view_for(&findings, &keys).expect("view");
+        let input = zero_connection_input(subject, 10);
+        let priced = priced_rates(subject, Some(1));
+        let accepted = assess_rds(&view, &request(vec![input.clone()], priced.clone()));
+        let accepted_csv = consume_assessment(&view, &accepted, true).expect("priced consumer");
+        assert!(accepted_csv.contains(",700.800000,USD,monthly,known\r\n"));
+
+        let mut active_input = input.clone();
+        active_input.evidence.connections = 3;
+        let active = assess_rds(&view, &request(vec![active_input], RdsRates::unresolved()));
+        assert!(current_recommendations(&view, &active).is_empty());
+        let rejected_csv = consume_assessment(&view, &active, true).expect("rejected consumer");
+        assert_eq!(rejected_csv, SAVINGS_CSV_HEADER);
+
+        let recovered = assess_rds(&view, &request(vec![input], priced));
+        let recovered_csv = consume_assessment(&view, &recovered, true).expect("recovery consumer");
+        assert_eq!(recovered_csv, accepted_csv);
+    }
+
+    #[test]
+    fn low_cpu_rejection_after_valid_evidence_through_csv_then_recovery() {
+        let subject = "db-0abc1234";
+        let key = rds_resource("AWS::RDS::DBInstance", subject).expect("resource key");
+        let finding = rds_finding(
+            CheckId::LowCpuMemoryHeadroom.as_str().as_bytes(),
+            subject,
+            b"cur://rds",
+            AmountBasis::Gross { usd_micros: 24_000_000 },
+            23,
+            17,
+        )
+        .expect("finding");
+        let keys = [key.clone()];
+        let findings = [&finding];
+        let view = view_for(&findings, &keys).expect("view");
+        let input = low_cpu_input(subject, 24);
+        let priced = priced_rates(subject, Some(1));
+        let accepted = assess_rds(&view, &request(vec![input.clone()], priced.clone()));
+        let accepted_csv = consume_assessment(&view, &accepted, true).expect("priced consumer");
+        assert!(accepted_csv.contains(",1681.920000,USD,monthly,known\r\n"));
+
+        let mut unavailable = input.clone();
+        unavailable.evidence.memory_observed = false;
+        let rejected = assess_rds(&view, &request(vec![unavailable], priced.clone()));
+        assert_eq!(rejected.priced_total_monthly_savings(), 0);
+        let recommendations = current_recommendations(&view, &rejected);
+        assert_eq!(recommendations.len(), 1);
+        assert_eq!(recommendations[0].check, CheckId::LowCpuMemoryHeadroom);
+        assert_eq!(recommendations[0].outcome,
+            SavingsOutcome::NotPriced { reason: NotAssessedReason::MissingObservation });
+        assert_eq!(
+            consume_assessment(&view, &rejected, true).expect("rejected consumer"),
+            SAVINGS_CSV_HEADER
+        );
+
+        let recovered = assess_rds(&view, &request(vec![input], priced));
+        assert_eq!(
+            consume_assessment(&view, &recovered, true).expect("recovery consumer"),
+            accepted_csv
+        );
+    }
+    #[test]
+    fn unpriced_consumer_results_keep_id_evidence_and_explicit_reasons() {
+        let volume_key =
+            rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("volume resource key");
+        let volume_finding = rds_finding(
+            CheckId::ZeroConnectionInstance.as_str().as_bytes(),
+            "db-0abc1234",
+            b"cur://rds",
+            AmountBasis::Gross {
+                usd_micros: 10_000_000,
+            },
+            23,
+            17,
+        )
+        .expect("volume finding");
+        let volume_keys = [volume_key];
+        let volume_findings = [&volume_finding];
+        let volume_view = view_for(&volume_findings, &volume_keys).expect("volume view");
+        let volume_assessment = assess_rds(
+            &volume_view,
+            &request(
+                vec![RdsInput {
+                    binding: rds_binding(
+                        CheckId::ZeroConnectionInstance,
+                        "AWS::RDS::DBInstance",
+                        "db-0abc1234",
+                        "cur://rds",
+                        23,
+                        17,
+                    ),
+                    check: CheckId::ZeroConnectionInstance,
+                    evidence: zero_connection_ev(0, 10, 0),
+                }],
+                RdsRates::unresolved(),
+            ),
+        );
+        let volume_recommendations = current_recommendations(&volume_view, &volume_assessment);
+        assert_eq!(volume_recommendations.len(), 1);
+        let volume = &volume_recommendations[0];
+        assert_eq!(volume.subject_id(), "db-0abc1234");
+        assert_eq!(volume.check, CheckId::ZeroConnectionInstance);
+        assert_eq!(
+            volume.evidence_reference(),
+            EvidenceReference::from_bytes([23; 32])
+        );
+        assert_eq!(volume.evidence_period(), 17);
+        assert_eq!(
+            volume.outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::MissingRate,
+            }
+        );
+        assert_eq!(volume.priced_monthly_savings_micros(), None);
+        assert!(
+            savings_input(
+                &volume_view,
+                &volume_assessment,
+                volume,
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("unpriced volume is not an error")
+            .is_none()
+        );
+
+        let cluster_key =
+            rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("cluster resource key");
+        let cluster_finding = rds_finding(
+            CheckId::LowCpuMemoryHeadroom.as_str().as_bytes(),
+            "db-0abc1234",
+            b"cur://rds",
+            AmountBasis::Gross {
+                usd_micros: 24_000_000,
+            },
+            24,
+            18,
+        )
+        .expect("cluster finding");
+        let cluster_keys = [cluster_key];
+        let cluster_findings = [&cluster_finding];
+        let cluster_view = view_for(&cluster_findings, &cluster_keys).expect("cluster view");
+        let cluster_assessment = assess_rds(
+            &cluster_view,
+            &request(
+                vec![RdsInput {
+                    binding: rds_binding(
+                        CheckId::LowCpuMemoryHeadroom,
+                        "AWS::RDS::DBInstance",
+                        "db-0abc1234",
+                        "cur://rds",
+                        24,
+                        18,
+                    ),
+                    check: CheckId::LowCpuMemoryHeadroom,
+                    evidence: unobserved_low_cpu_ev(24, 0),
+                }],
+                RdsRates::resolved(1),
+            ),
+        );
+        let cluster_recommendations = current_recommendations(&cluster_view, &cluster_assessment);
+        assert_eq!(cluster_recommendations.len(), 1);
+        let cluster = &cluster_recommendations[0];
+        assert_eq!(cluster.subject_id(), "db-0abc1234");
+        assert_eq!(cluster.check, CheckId::LowCpuMemoryHeadroom);
+        assert_eq!(
+            cluster.evidence_reference(),
+            EvidenceReference::from_bytes([24; 32])
+        );
+        assert_eq!(cluster.evidence_period(), 18);
+        assert_eq!(
+            cluster.outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::MissingObservation,
+            }
+        );
+        assert!(
+            savings_input(
+                &cluster_view,
+                &cluster_assessment,
+                cluster,
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("unpriced cluster is not an error")
+            .is_none()
+        );
+
+        let active = assess_rds(
+            &volume_view,
+            &request(
+                vec![RdsInput {
+                    binding: rds_binding(
+                        CheckId::ZeroConnectionInstance,
+                        "AWS::RDS::DBInstance",
+                        "db-0abc1234",
+                        "cur://rds",
+                        23,
+                        17,
+                    ),
+                    check: CheckId::ZeroConnectionInstance,
+                    evidence: zero_connection_ev(3, 10, 45),
+                }],
+                RdsRates::resolved(1),
+            ),
+        );
+        assert!(current_recommendations(&volume_view, &active).is_empty());
+    }
+
+    include!("consumer_security.rs");
+}

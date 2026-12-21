@@ -1,0 +1,405 @@
+//! Public-boundary evidence for wother07's unpriced hygiene checks.
+//!
+//! Neither source input contains a validated, region/date/currency-bound price
+//! quote. Bare monthly cents therefore cannot become a savings finding.
+
+use std::error::Error;
+
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, EvidenceReference, ReasonCode,
+};
+use inventory_assessment::evidence::view::AssessmentView;
+use inventory_assessment::report::csv::savings::{
+    SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
+};
+use inventory_assessment::report::redaction::ShareSafeReport;
+use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
+use inventory_assessment::waste::wother07::{
+    CheckId, Classification, DependencyStatus, EvidenceProvenanceInput, Exclusion,
+    NotAssessedReason, OtherEvidence, RecommendationError, ResourceKind,
+    batch_recommendation_inputs, consume_batch, prepare_subject,
+};
+use inventory_assessment::waste::wother07::{assessment_view, recommendation_input};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+const ACCOUNT: &str = "123456789012";
+
+fn key(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse(ACCOUNT)?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse(kind)?,
+        id: ResourceId::parse(id)?,
+    })
+}
+
+fn safe_report<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+) -> Result<ShareSafeReport<'data>, Box<dyn Error>> {
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+    Ok(share_view(view, &policy)?)
+}
+
+fn provenance(source: &'static [u8]) -> EvidenceProvenanceInput<'static> {
+    EvidenceProvenanceInput {
+        source,
+        reference: EvidenceReference::from_bytes([7; 32]),
+        observed_at_ms: 1_735_689_600_000,
+        confidence_permille: 1000,
+    }
+}
+
+fn provenance_for_region(
+    provenance: EvidenceProvenanceInput<'static>,
+    reference_byte: u8,
+) -> EvidenceProvenanceInput<'static> {
+    EvidenceProvenanceInput {
+        reference: EvidenceReference::from_bytes([reference_byte; 32]),
+        ..provenance
+    }
+}
+
+struct PublicCase {
+    check: CheckId,
+    evidence: OtherEvidence,
+    key: ResourceKey,
+    provenance: EvidenceProvenanceInput<'static>,
+}
+
+fn cases() -> Result<[PublicCase; 2], Box<dyn Error>> {
+    Ok([
+        PublicCase {
+            check: CheckId::IdleMemoryDbCluster,
+            evidence: OtherEvidence {
+                subject_id: 7_001,
+                region_id: 1,
+                inventory_key: Some(key("AWS::MemoryDB::Cluster", "memorydb-idle")?),
+                kind: ResourceKind::MemoryDbCluster,
+                observed_signal: Some(0),
+                lookback_days: Some(14),
+                dependency_scope: Some(DependencyStatus::Complete),
+                monthly_cost_cents: Some(4_000),
+                exclusion: None,
+            },
+            key: key("AWS::MemoryDB::Cluster", "memorydb-idle")?,
+            provenance: provenance(b"memorydb://DescribeClusters"),
+        },
+        PublicCase {
+            check: CheckId::UnusedRoute53HealthCheck,
+            evidence: OtherEvidence {
+                subject_id: 9_002,
+                region_id: 1,
+                inventory_key: Some(key("AWS::Route53::HealthCheck", "healthcheck-unused")?),
+                kind: ResourceKind::Route53HealthCheck,
+                observed_signal: Some(0),
+                lookback_days: Some(7),
+                dependency_scope: Some(DependencyStatus::Complete),
+                monthly_cost_cents: Some(50),
+                exclusion: None,
+            },
+            key: key("AWS::Route53::HealthCheck", "healthcheck-unused")?,
+            provenance: provenance(b"route53://ListHealthChecks"),
+        },
+    ])
+}
+
+#[test]
+fn public_boundary_rejects_crossed_inventory_keys_and_preserves_region_identity()
+-> Result<(), Box<dyn Error>> {
+    let mut examples = cases()?;
+    for case in &examples {
+        let wrong_key = key(case.key.kind.as_str(), "different-resource-id")?;
+        assert_eq!(
+            prepare_subject(case.check, &case.evidence, &wrong_key, case.provenance),
+            Err(RecommendationError::InventoryBindingMismatch)
+        );
+        let wrong_check = match case.check {
+            CheckId::IdleMemoryDbCluster => CheckId::UnusedRoute53HealthCheck,
+            CheckId::UnusedRoute53HealthCheck => CheckId::IdleMemoryDbCluster,
+        };
+        assert_eq!(
+            prepare_subject(wrong_check, &case.evidence, &case.key, case.provenance),
+            Err(RecommendationError::KindMismatch)
+        );
+        let wrong_kind_key = key(wrong_check.inventory_kind(), "different-kind")?;
+        assert_eq!(
+            prepare_subject(case.check, &case.evidence, &wrong_kind_key, case.provenance),
+            Err(RecommendationError::InventoryKindMismatch {
+                actual: wrong_kind_key.kind.as_str(),
+            })
+        );
+        assert_eq!(
+            batch_recommendation_inputs(
+                case.check,
+                &[(case.evidence.clone(), wrong_key, case.provenance)],
+            ),
+            Err(RecommendationError::InventoryBindingMismatch)
+        );
+    }
+
+    let memorydb = &mut examples[0];
+    memorydb.evidence.region_id = 2;
+    memorydb.evidence.inventory_key = Some(ResourceKey {
+        region: Region::parse("eu-west-1")?,
+        ..memorydb.key.clone()
+    });
+    memorydb.key = memorydb
+        .evidence
+        .inventory_key
+        .clone()
+        .ok_or("missing bound key")?;
+    let memorydb_case = &examples[0];
+    let mut other_region = memorydb_case.evidence.clone();
+    other_region.region_id = 3;
+    other_region.inventory_key = Some(ResourceKey {
+        region: Region::parse("ap-south-1")?,
+        ..memorydb_case.key.clone()
+    });
+    let prepared = batch_recommendation_inputs(
+        memorydb_case.check,
+        &[
+            (
+                memorydb_case.evidence.clone(),
+                memorydb_case.key.clone(),
+                memorydb_case.provenance,
+            ),
+            (
+                other_region.clone(),
+                other_region
+                    .inventory_key
+                    .clone()
+                    .ok_or("missing bound key")?,
+                provenance_for_region(memorydb_case.provenance, 8),
+            ),
+        ],
+    )?;
+    assert_eq!(prepared.len(), 2);
+    assert_ne!(prepared[0].key.region, prepared[1].key.region);
+
+    let evidence = [
+        memorydb_case.evidence.clone(),
+        memorydb_case.evidence.clone(),
+        other_region,
+    ];
+    let results = consume_batch(memorydb_case.check, &evidence)?;
+    assert_eq!(results.len(), 2);
+    assert_eq!(results[0].subject_id, memorydb_case.evidence.subject_id);
+    assert_eq!(results[1].subject_id, memorydb_case.evidence.subject_id);
+    assert_ne!(results[0].region_id, results[1].region_id);
+    Ok(())
+}
+
+#[test]
+fn raw_cents_do_not_become_savings_for_either_public_policy() -> Result<(), Box<dyn Error>> {
+    for case in cases()? {
+        let prepared = batch_recommendation_inputs(
+            case.check,
+            &[(case.evidence, case.key.clone(), case.provenance)],
+        )?;
+        assert_eq!(prepared.len(), 1);
+        let subject = &prepared[0];
+        assert_eq!(
+            subject.classification,
+            Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
+        );
+        let envelope = subject.finding.envelope();
+        assert_eq!(envelope.amount_basis(), AmountBasis::Absent);
+        assert_eq!(envelope.coverage_class(), CoverageClass::NoCoverage);
+        assert_eq!(envelope.reason_code(), ReasonCode::FieldAbsent);
+        let view = assessment_view(&subject)?;
+        let recommendation = recommendation_input(&view, &subject, "USD")?;
+        assert_eq!(recommendation.amount(), None);
+        let view_finding = view.findings().next().ok_or("view has no finding")?;
+        assert_eq!(
+            view_finding.finding().rule_id(),
+            case.check.as_str().as_bytes()
+        );
+        assert_eq!(recommendation.finding_id(), view_finding.stable_id());
+        let safe = safe_report(&view)?;
+        let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
+        assert_eq!(
+            csv,
+            format!("{SAVINGS_CSV_HEADER}{ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn missing_observation_scope_or_signal_remains_unknown() -> Result<(), Box<dyn Error>> {
+    for case in cases()? {
+        let expected = [
+            (
+                OtherEvidence {
+                    lookback_days: None,
+                    ..case.evidence.clone()
+                },
+                NotAssessedReason::MissingObservation,
+            ),
+            (
+                OtherEvidence {
+                    dependency_scope: None,
+                    ..case.evidence.clone()
+                },
+                NotAssessedReason::MissingDependencyScope,
+            ),
+            (
+                OtherEvidence {
+                    observed_signal: None,
+                    ..case.evidence.clone()
+                },
+                NotAssessedReason::MissingSignal,
+            ),
+            (
+                OtherEvidence {
+                    lookback_days: Some(if case.check == CheckId::IdleMemoryDbCluster {
+                        13
+                    } else {
+                        6
+                    }),
+                    ..case.evidence.clone()
+                },
+                NotAssessedReason::ShortObservationWindow,
+            ),
+        ];
+        for (evidence, reason) in expected {
+            assert_eq!(
+                prepare_subject(case.check, &evidence, &case.key, case.provenance),
+                Err(RecommendationError::Unpriced(reason))
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn active_or_excluded_subjects_never_become_savings() -> Result<(), Box<dyn Error>> {
+    for case in cases()? {
+        let active = OtherEvidence {
+            observed_signal: Some(1),
+            ..case.evidence.clone()
+        };
+        assert_eq!(
+            prepare_subject(case.check, &active, &case.key, case.provenance),
+            Err(RecommendationError::NotIdle(1))
+        );
+        for exclusion in [Exclusion::Protection, Exclusion::Retention] {
+            let excluded = OtherEvidence {
+                exclusion: Some(exclusion),
+                ..case.evidence.clone()
+            };
+            assert_eq!(
+                prepare_subject(case.check, &excluded, &case.key, case.provenance),
+                Err(RecommendationError::Excluded(exclusion))
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn batch_keeps_unpriced_and_adverse_states_explicit() -> Result<(), Box<dyn Error>> {
+    for case in cases()? {
+        let prepared = batch_recommendation_inputs(
+            case.check,
+            &[
+                (case.evidence.clone(), case.key.clone(), case.provenance),
+                (case.evidence.clone(), case.key.clone(), case.provenance),
+            ],
+        )?;
+        assert_eq!(prepared.len(), 1);
+        assert_eq!(
+            prepared[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
+        );
+        let valid_subject = prepared.first().ok_or("valid batch omitted its subject")?;
+        let valid_view = assessment_view(valid_subject)?;
+        let valid_recommendation = recommendation_input(&valid_view, valid_subject, "USD")?;
+        let valid_safe = safe_report(&valid_view)?;
+        let valid_csv = encode_savings_csv(&valid_view, &valid_safe, &[valid_recommendation])?;
+        assert_eq!(
+            valid_csv,
+            format!("{SAVINGS_CSV_HEADER}{ACCOUNT},,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+        );
+        let accepted = consume_batch(case.check, &[case.evidence.clone()])?;
+        assert_eq!(accepted.len(), 1);
+        assert_eq!(
+            accepted[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
+        );
+
+        let adverse = OtherEvidence {
+            dependency_scope: None,
+            ..case.evidence.clone()
+        };
+        assert_eq!(
+            batch_recommendation_inputs(
+                case.check,
+                &[(adverse.clone(), case.key.clone(), case.provenance)],
+            ),
+            Err(RecommendationError::Unpriced(
+                NotAssessedReason::MissingDependencyScope
+            ))
+        );
+        assert_eq!(
+            prepare_subject(case.check, &adverse, &case.key, case.provenance),
+            Err(RecommendationError::Unpriced(
+                NotAssessedReason::MissingDependencyScope
+            ))
+        );
+        let rejected = OtherEvidence {
+            inventory_key: Some(case.key.clone()),
+            ..adverse.clone()
+        };
+        let rejected_batch = batch_recommendation_inputs(
+            case.check,
+            &[(rejected, case.key.clone(), case.provenance)],
+        );
+        assert!(matches!(
+            rejected_batch,
+            Err(RecommendationError::Unpriced(
+                NotAssessedReason::MissingDependencyScope
+            ))
+        ));
+        let adverse_results = consume_batch(case.check, &[adverse.clone()])?;
+        assert_eq!(adverse_results.len(), 1);
+        assert_eq!(
+            adverse_results[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        );
+        assert_eq!(adverse_results[0].monthly_savings_cents(), 0);
+        assert_eq!(adverse_results[0].cleanup_guidance(), None);
+        let conflicting_results =
+            consume_batch(case.check, &[case.evidence.clone(), adverse.clone()])?;
+        assert_eq!(conflicting_results.len(), 1);
+        assert_eq!(
+            conflicting_results[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+        assert_eq!(conflicting_results[0].monthly_savings_cents(), 0);
+        assert_eq!(conflicting_results[0].cleanup_guidance(), None);
+
+        let recovered = batch_recommendation_inputs(
+            case.check,
+            &[(case.evidence.clone(), case.key.clone(), case.provenance)],
+        )?;
+        assert_eq!(recovered.len(), 1);
+        assert_eq!(
+            recovered[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
+        );
+        let recovered_view = assessment_view(&recovered[0])?;
+        let recovered_recommendation = recommendation_input(&recovered_view, &recovered[0], "USD")?;
+        let recovered_safe = safe_report(&recovered_view)?;
+        let recovered_csv = encode_savings_csv(
+            &recovered_view,
+            &recovered_safe,
+            &[recovered_recommendation],
+        )?;
+        assert_eq!(recovered_csv, valid_csv);
+    }
+    Ok(())
+}

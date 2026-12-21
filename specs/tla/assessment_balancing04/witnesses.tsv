@@ -1,0 +1,21 @@
+AssessmentBalancing04.happy.safety.cfg	11	TLC exit 0: production price boundary rejects caller-minted rate authority for both stable IDs; matched resources remain unpriced with no publication
+AssessmentBalancing04.failure.safety.cfg	11	TLC exited with 0 violations
+AssessmentBalancing04.edge.safety.cfg	11	TLC exited with 0 violations
+AssessmentBalancing04.missing.safety.cfg	11	TLC exited with 0 violations
+AssessmentBalancing04.scope-provenance-kind.safety.cfg	NOT RUN	Expected invariants: dependency scope, provenance and kind adverse inputs produce no savings/item
+AssessmentBalancing04.scope-provenance-kind.expect-violation.cfg	NOT RUN	Expected NotReachedScopeProvenanceKind violation proves the adverse scenario is reachable
+AssessmentBalancing04.edge.safety.cfg	NOT RUN	Updated edge model includes enabled protection and retention exclusions; expected both block with no remediation
+AssessmentBalancing04.conflict.safety.cfg	11	TLC exited with 0 violations
+AssessmentBalancing04.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentBalancing04.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentBalancing04.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentBalancing04.missing.expect-violation.cfg	12	Invariant NotReachedMissing is violated.
+AssessmentBalancing04.conflict.expect-violation.cfg	12	Invariant NotReachedConflict is violated.
+AssessmentBalancing04.identity-nomatch-forward.safety.cfg	11	TLC exited with 0 violations
+AssessmentBalancing04.identity-nomatch-forward.expect-violation.cfg	12	Invariant NotReachedIdentityNoMatchForward is violated.
+AssessmentBalancing04.identity-nomatch-reverse.safety.cfg	11	TLC exited with 0 violations
+AssessmentBalancing04.identity-nomatch-reverse.expect-violation.cfg	12	Invariant NotReachedIdentityNoMatchReverse is violated.
+AssessmentBalancing04.identity-unknown-forward.safety.cfg	11	TLC exited with 0 violations
+AssessmentBalancing04.identity-unknown-forward.expect-violation.cfg	12	Invariant NotReachedIdentityUnknownForward is violated.
+AssessmentBalancing04.identity-unknown-reverse.safety.cfg	11	TLC exited with 0 violations
+AssessmentBalancing04.identity-unknown-reverse.expect-violation.cfg	12	Invariant NotReachedIdentityUnknownReverse is violated.

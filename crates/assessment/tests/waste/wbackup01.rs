@@ -1,0 +1,1570 @@
+//! Behavior tests for waste slice wbackup01: `backup.old_manual_db_snapshot`
+//! and `backup.unreferenced_ebs_snapshot`.
+//!
+//! Each check gets its independent positive (P), near-miss (N) and
+//! insufficient-evidence (I) vectors from the frozen contract, plus the exact
+//! threshold boundary, duplicate-evidence isolation, protection exclusion and
+//! the consuming-boundary stale-state check. The current-only savings
+//! projection is exercised end to end through the public report boundary:
+//! an explicit unpriced recommendation binds, a supplied amount without a
+//! proven price/quantity join is rejected, and a corrected unpriced request
+//! recovers the same unknown-coverage row.
+
+use std::error::Error;
+
+#[path = "wbackup01_source.rs"]
+mod source_mismatch;
+
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode,
+};
+use inventory_assessment::evidence::view::{
+    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
+    SectionStatus, ViewBuilder,
+};
+use inventory_assessment::report::csv::savings::{
+    BillingPeriod, KNOWN_SAVINGS_COVERAGE, SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE,
+    encode_savings_csv,
+};
+use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_assessment::waste::wbackup01::{
+    BACKUP_POLICIES, CheckId, Disposition, EBS_SCOPE_SOURCE, EconomicEffect, EvidenceSummary,
+    FindingClass, FindingReason, MissingField, NoEconomicClaimReason, NoFindingReason,
+    NotAssessedReason, OLD_SNAPSHOT_AGE_DAYS, Observed, PredicateObserved, ProjectionRejection,
+    ProtectionState, Remediation, ResourceKind, Wbackup01Evidence, classify, classify_old_manual,
+    classify_unreferenced_ebs, evaluate_pack, evaluate_wbackup01, recommendations_for_pack,
+    savings_recommendation, savings_recommendation_current_only,
+};
+use inventory_core::inventory::ResourceKey;
+
+const RDS_ARN: &str = "arn:aws:rds:us-east-1:111122223333:db-snapshot:T1";
+const EBS_ARN: &str = "arn:aws:ec2:us-east-1:111122223333:snapshot/snap-T2";
+const SNAPSHOT_OBSERVED_AT_MS: u64 = 1_735_689_600_000;
+const SNAPSHOT_OBSERVED_AT_EPOCH_DAY: i64 = (SNAPSHOT_OBSERVED_AT_MS / 86_400_000) as i64;
+
+fn align_observation_days(
+    created: Observed<i64>,
+    window_end: Observed<i64>,
+) -> (Observed<i64>, Observed<i64>) {
+    match (created, window_end) {
+        (Observed::Known(created), Observed::Known(window_end)) => {
+            let age_days = window_end as i128 - created as i128;
+            let aligned_created = SNAPSHOT_OBSERVED_AT_EPOCH_DAY as i128 - age_days;
+            if let Ok(aligned_created) = i64::try_from(aligned_created) {
+                (
+                    Observed::Known(aligned_created),
+                    Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY),
+                )
+            } else {
+                (Observed::Known(created), Observed::Known(window_end))
+            }
+        }
+        (created, window_end) => (created, window_end),
+    }
+}
+
+fn rds_evidence(
+    created: Observed<i64>,
+    window_end: Observed<i64>,
+    manual: Observed<bool>,
+    protection: Observed<ProtectionState>,
+) -> Wbackup01Evidence {
+    let (created_at_epoch_day, window_end_epoch_day) = align_observation_days(created, window_end);
+    Wbackup01Evidence {
+        kind: ResourceKind::RdsDbSnapshot,
+        snapshot_id: RDS_ARN.to_string(),
+        evidence_source: "rds:DescribeDBSnapshots",
+        evidence_reference: EvidenceReference::from_bytes([7; 32]),
+        evidence_period: 30,
+        observed_at_ms: SNAPSHOT_OBSERVED_AT_MS,
+        created_at_epoch_day,
+        window_end_epoch_day,
+        manual,
+        protection,
+        size_bytes: Observed::Missing,
+        scope_complete: Observed::Known(false),
+        ami_referenced: Observed::Known(false),
+        volume_referenced: Observed::Known(false),
+    }
+}
+
+fn ebs_evidence(
+    created: Observed<i64>,
+    window_end: Observed<i64>,
+    scope_complete: Observed<bool>,
+    ami_referenced: Observed<bool>,
+    volume_referenced: Observed<bool>,
+) -> Wbackup01Evidence {
+    let (created_at_epoch_day, window_end_epoch_day) = align_observation_days(created, window_end);
+    Wbackup01Evidence {
+        kind: ResourceKind::EbsSnapshot,
+        snapshot_id: EBS_ARN.to_string(),
+        evidence_source: EBS_SCOPE_SOURCE,
+        evidence_reference: EvidenceReference::from_bytes([8; 32]),
+        evidence_period: 30,
+        observed_at_ms: SNAPSHOT_OBSERVED_AT_MS,
+        created_at_epoch_day,
+        window_end_epoch_day,
+        manual: Observed::Missing,
+        protection: Observed::Missing,
+        size_bytes: Observed::Known(10_737_418_240),
+        scope_complete,
+        ami_referenced,
+        volume_referenced,
+    }
+}
+
+fn old_manual_p_evidence() -> Wbackup01Evidence {
+    rds_evidence(
+        Observed::Known(0),
+        Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    )
+}
+
+fn ebs_p_evidence() -> Wbackup01Evidence {
+    ebs_evidence(
+        Observed::Known(0),
+        Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
+        Observed::Known(true),
+        Observed::Known(false),
+        Observed::Known(false),
+    )
+}
+
+fn hygiene_only() -> EconomicEffect {
+    EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::HygieneOnly)
+}
+
+fn no_verified_opportunity() -> EconomicEffect {
+    EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoVerifiedOpportunity)
+}
+
+#[test]
+fn production_dispatch_emits_each_registered_backup_id() {
+    let old_manual = evaluate_wbackup01(&old_manual_p_evidence());
+    let unreferenced = evaluate_wbackup01(&ebs_p_evidence());
+
+    assert_eq!(old_manual.id.as_str(), "backup.old_manual_db_snapshot");
+    assert_eq!(unreferenced.id.as_str(), "backup.unreferenced_ebs_snapshot");
+    assert_eq!(BACKUP_POLICIES[0].id, old_manual.id);
+    assert_eq!(BACKUP_POLICIES[1].id, unreferenced.id);
+}
+
+#[test]
+fn old_manual_positive_isolated_finding_with_hygiene_effect() {
+    let result = evaluate_wbackup01(&old_manual_p_evidence());
+    assert_eq!(result.id, CheckId::OldManualDbSnapshot);
+    assert_eq!(
+        result.disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::OldManualDbSnapshot,
+        }
+    );
+    assert_eq!(
+        result.evidence,
+        EvidenceSummary {
+            snapshot_id: RDS_ARN.to_string(),
+            age_days: Some(OLD_SNAPSHOT_AGE_DAYS),
+            size_bytes: None,
+        }
+    );
+    assert_eq!(result.economic_effect, hygiene_only());
+    assert_eq!(
+        result.remediation,
+        Some(Remediation::OwnerReviewExpiryAndRetention)
+    );
+}
+
+#[test]
+fn ebs_positive_isolated_finding_with_hygiene_effect() {
+    let result = evaluate_wbackup01(&ebs_p_evidence());
+    assert_eq!(result.id, CheckId::UnreferencedEbsSnapshot);
+    assert_eq!(
+        result.disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::UnreferencedEbsSnapshot,
+        }
+    );
+    assert_eq!(
+        result.evidence,
+        EvidenceSummary {
+            snapshot_id: EBS_ARN.to_string(),
+            age_days: Some(OLD_SNAPSHOT_AGE_DAYS),
+            size_bytes: Some(10_737_418_240),
+        }
+    );
+    assert_eq!(result.economic_effect, hygiene_only());
+    assert_eq!(
+        result.remediation,
+        Some(Remediation::OwnerReviewReferenceClosure)
+    );
+}
+
+#[test]
+fn old_manual_near_miss_age_90_is_not_a_finding() {
+    let ev = rds_evidence(
+        Observed::Known(1),
+        Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(result.id, CheckId::OldManualDbSnapshot);
+    assert_eq!(
+        result.disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::AgeDays(OLD_SNAPSHOT_AGE_DAYS - 1),
+            threshold_or_counterexample: PredicateObserved::AgeThresholdDays(OLD_SNAPSHOT_AGE_DAYS),
+        })
+    );
+    assert_eq!(result.economic_effect, no_verified_opportunity());
+    assert_eq!(result.remediation, None);
+}
+
+#[test]
+fn old_manual_automated_snapshot_fails_manual_predicate() {
+    let ev = rds_evidence(
+        Observed::Known(0),
+        Observed::Known(120),
+        Observed::Known(false),
+        Observed::Known(ProtectionState::Unprotected),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::Automated,
+            threshold_or_counterexample: PredicateObserved::Manual,
+        })
+    );
+    assert_eq!(result.economic_effect, no_verified_opportunity());
+}
+
+#[test]
+fn old_manual_missing_creation_time_is_not_assessed() {
+    let ev = rds_evidence(
+        Observed::Missing,
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::SnapshotCreatedAt
+        ))
+    );
+    assert_eq!(result.economic_effect, no_verified_opportunity());
+    assert_eq!(result.remediation, None);
+    assert_eq!(result.evidence.age_days, None);
+}
+
+#[test]
+fn old_manual_partial_creation_time_is_not_assessed() {
+    let ev = rds_evidence(
+        Observed::Partial,
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::SnapshotCreatedAt
+        ))
+    );
+}
+
+#[test]
+fn old_manual_missing_window_is_not_assessed() {
+    let ev = rds_evidence(
+        Observed::Known(0),
+        Observed::Missing,
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::ObservationWindowEnd
+        ))
+    );
+}
+
+#[test]
+fn old_manual_missing_protection_state_is_not_assessed() {
+    let ev = rds_evidence(
+        Observed::Known(0),
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Missing,
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::ProtectionState
+        ))
+    );
+}
+
+#[test]
+fn old_manual_missing_manual_flag_is_not_assessed() {
+    let ev = rds_evidence(
+        Observed::Known(0),
+        Observed::Known(120),
+        Observed::Missing,
+        Observed::Known(ProtectionState::Unprotected),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(MissingField::ManualFlag))
+    );
+}
+
+#[test]
+fn old_manual_protected_snapshot_is_exclusion_without_guidance() {
+    for state in [
+        ProtectionState::LegalHold,
+        ProtectionState::VaultLock,
+        ProtectionState::RetainedPolicy,
+    ] {
+        let ev = rds_evidence(
+            Observed::Known(0),
+            Observed::Known(120),
+            Observed::Known(true),
+            Observed::Known(state),
+        );
+        let result = evaluate_wbackup01(&ev);
+        assert_eq!(
+            result.disposition,
+            Disposition::Finding {
+                class: FindingClass::Exclusion,
+                reason: FindingReason::ProtectedResource,
+            }
+        );
+        assert_eq!(result.remediation, None);
+        assert_eq!(result.economic_effect, no_verified_opportunity());
+    }
+}
+
+#[test]
+fn ebs_near_miss_ami_reference_is_not_a_finding() {
+    let ev = ebs_evidence(
+        Observed::Known(0),
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Known(true),
+        Observed::Known(false),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(result.id, CheckId::UnreferencedEbsSnapshot);
+    assert_eq!(
+        result.disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::AmIReferenced,
+            threshold_or_counterexample: PredicateObserved::Unreferenced,
+        })
+    );
+    assert_eq!(result.economic_effect, no_verified_opportunity());
+    assert_eq!(result.remediation, None);
+}
+
+#[test]
+fn ebs_near_miss_volume_reference_is_not_a_finding() {
+    let ev = ebs_evidence(
+        Observed::Known(0),
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Known(false),
+        Observed::Known(true),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NoFinding(NoFindingReason::PredicateFalse {
+            observed: PredicateObserved::VolumeReferenced,
+            threshold_or_counterexample: PredicateObserved::Unreferenced,
+        })
+    );
+}
+
+#[test]
+fn ebs_incomplete_scope_is_not_assessed_with_coverage_reason() {
+    let ev = ebs_evidence(
+        Observed::Known(0),
+        Observed::Known(120),
+        Observed::Known(false),
+        Observed::Known(false),
+        Observed::Known(false),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::IncompleteCoverage {
+            source: "ec2:DescribeSnapshots/DescribeVolumes/DescribeImages",
+            window_end_epoch_day: 120,
+        })
+    );
+    assert_eq!(result.economic_effect, no_verified_opportunity());
+}
+
+#[test]
+fn ebs_partial_scope_is_not_assessed() {
+    let ev = ebs_evidence(
+        Observed::Known(0),
+        Observed::Known(120),
+        Observed::Partial,
+        Observed::Known(false),
+        Observed::Known(false),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::DependencyScope
+        ))
+    );
+}
+
+#[test]
+fn ebs_missing_ami_inventory_is_not_assessed() {
+    let ev = ebs_evidence(
+        Observed::Known(0),
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Missing,
+        Observed::Known(false),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::AmIReferences
+        ))
+    );
+}
+
+#[test]
+fn ebs_missing_volume_references_is_not_assessed() {
+    let ev = ebs_evidence(
+        Observed::Known(0),
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Known(false),
+        Observed::Partial,
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::VolumeReferences
+        ))
+    );
+}
+
+#[test]
+fn ebs_missing_creation_time_is_not_assessed() {
+    let ev = ebs_evidence(
+        Observed::Missing,
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Known(false),
+        Observed::Known(false),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::SnapshotCreatedAt
+        ))
+    );
+}
+
+#[test]
+fn threshold_is_exact_on_both_sides() {
+    assert_eq!(
+        classify_old_manual(
+            Observed::Known(0),
+            Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
+            Observed::Known(true),
+            Observed::Known(ProtectionState::Unprotected),
+        ),
+        super_check_outcome_waste(OLD_SNAPSHOT_AGE_DAYS)
+    );
+    assert_eq!(
+        classify_old_manual(
+            Observed::Known(1),
+            Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
+            Observed::Known(true),
+            Observed::Known(ProtectionState::Unprotected),
+        ),
+        inventory_assessment::waste::wbackup01::CoreOutcome::BelowAgeThreshold {
+            observed_age_days: OLD_SNAPSHOT_AGE_DAYS - 1
+        }
+    );
+    assert_eq!(
+        classify_unreferenced_ebs(
+            Observed::Known(0),
+            Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
+            Observed::Known(true),
+            Observed::Known(false),
+            Observed::Known(false),
+        ),
+        super_check_outcome_waste(OLD_SNAPSHOT_AGE_DAYS)
+    );
+    assert_eq!(
+        classify_unreferenced_ebs(
+            Observed::Known(1),
+            Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
+            Observed::Known(true),
+            Observed::Known(false),
+            Observed::Known(false),
+        ),
+        inventory_assessment::waste::wbackup01::CoreOutcome::BelowAgeThreshold {
+            observed_age_days: OLD_SNAPSHOT_AGE_DAYS - 1
+        }
+    );
+}
+
+fn super_check_outcome_waste(age: i64) -> inventory_assessment::waste::wbackup01::CoreOutcome {
+    inventory_assessment::waste::wbackup01::CoreOutcome::Waste { age_days: age }
+}
+
+#[test]
+fn created_after_window_end_is_invalid_observation() {
+    let ev = rds_evidence(
+        Observed::Known(100),
+        Observed::Known(90),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    );
+    let result = evaluate_wbackup01(&ev);
+    assert_eq!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::InvalidObservation {
+            created_at_epoch_day: 100,
+            window_end_epoch_day: 90,
+        })
+    );
+    assert_eq!(result.evidence.age_days, None);
+}
+
+#[test]
+fn kind_isolation_one_id_per_subject() {
+    let rds = old_manual_p_evidence();
+    let ebs = ebs_p_evidence();
+    assert_eq!(evaluate_wbackup01(&rds).id, CheckId::OldManualDbSnapshot);
+    assert_eq!(
+        evaluate_wbackup01(&ebs).id,
+        CheckId::UnreferencedEbsSnapshot
+    );
+
+    let wrong = classify(CheckId::UnreferencedEbsSnapshot, &rds);
+    assert_eq!(wrong.id, CheckId::UnreferencedEbsSnapshot);
+    assert_eq!(
+        wrong.disposition,
+        Disposition::NoFinding(NoFindingReason::NotEligible)
+    );
+    let wrong2 = classify(CheckId::OldManualDbSnapshot, &ebs);
+    assert_eq!(
+        wrong2.disposition,
+        Disposition::NoFinding(NoFindingReason::NotEligible)
+    );
+}
+
+#[test]
+fn duplicate_evidence_is_one_item_per_subject_and_id() {
+    let p1 = old_manual_p_evidence();
+    let p2 = old_manual_p_evidence();
+    let pack = evaluate_pack(&[p1, p2]);
+    assert_eq!(pack.len(), 1);
+    assert_eq!(pack[0].id, CheckId::OldManualDbSnapshot);
+    assert_eq!(pack[0].evidence.snapshot_id, RDS_ARN);
+
+    let mut other = old_manual_p_evidence();
+    other.snapshot_id = "arn:aws:rds:us-east-1:111122223333:db-snapshot:T9".to_string();
+    let pack2 = evaluate_pack(&[old_manual_p_evidence(), other]);
+    assert_eq!(pack2.len(), 2);
+    let ebs_pack = evaluate_pack(&[ebs_p_evidence(), old_manual_p_evidence()]);
+    assert_eq!(ebs_pack.len(), 2);
+    assert_eq!(ebs_pack[0].id, CheckId::UnreferencedEbsSnapshot);
+    assert_eq!(ebs_pack[1].id, CheckId::OldManualDbSnapshot);
+}
+
+#[test]
+fn same_facts_with_different_provenance_conflict_in_both_orders() -> Result<(), Box<dyn Error>> {
+    let finding = ebs_snapshot_finding()?;
+    let view = ebs_snapshot_view(&finding)?;
+    let first = ebs_p_evidence();
+    let mut stale = first.clone();
+    stale.evidence_reference = EvidenceReference::from_bytes([9; 32]);
+
+    for evidence in [[first.clone(), stale.clone()], [stale, first]] {
+        let pack = evaluate_pack(&evidence);
+        assert_eq!(pack.len(), 1);
+        assert_eq!(pack[0].id, CheckId::UnreferencedEbsSnapshot);
+        assert_eq!(
+            pack[0].disposition,
+            Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence),
+        );
+        assert_eq!(pack[0].evidence.age_days, None);
+        assert_eq!(pack[0].evidence.size_bytes, None);
+        assert_eq!(pack[0].remediation, None);
+        assert_eq!(pack[0].economic_effect, no_verified_opportunity());
+        assert_eq!(
+            recommendations_for_pack(&view, &evidence, None, "USD", BillingPeriod::Monthly,),
+            Err(ProjectionRejection::NotAWasteFinding),
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn Error>> {
+    let mut evidence = old_manual_p_evidence();
+    evidence.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 30);
+    evidence.created_at_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 121);
+    let boundary = evaluate_wbackup01(&evidence);
+    assert!(matches!(
+        boundary.disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::OldManualDbSnapshot,
+        }
+    ));
+
+    evidence = old_manual_p_evidence();
+    evidence.window_end_epoch_day = Observed::Known(91);
+    let result = evaluate_wbackup01(&evidence);
+    assert_eq!(result.id, CheckId::OldManualDbSnapshot);
+    assert!(matches!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::ObservationIntervalMismatch { .. })
+    ));
+    assert_eq!(result.evidence.age_days, None);
+    assert_eq!(result.economic_effect, no_verified_opportunity());
+
+    evidence.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 31);
+    let result = evaluate_wbackup01(&evidence);
+    assert!(matches!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::ObservationIntervalMismatch { .. })
+    ));
+
+    let mut ebs = ebs_p_evidence();
+    ebs.window_end_epoch_day = Observed::Known(91);
+    let result = evaluate_wbackup01(&ebs);
+    assert_eq!(result.id, CheckId::UnreferencedEbsSnapshot);
+    assert!(matches!(
+        result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::ObservationIntervalMismatch { .. })
+    ));
+    assert_eq!(result.evidence.age_days, None);
+    assert_eq!(result.evidence.size_bytes, None);
+    assert_eq!(result.economic_effect, no_verified_opportunity());
+
+    let finding = ebs_snapshot_finding()?;
+    let view = ebs_snapshot_view(&finding)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    let current = ebs_p_evidence();
+    let expected =
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
+    let accepted = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&current),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(accepted.len(), 1);
+    assert_eq!(encode_savings_csv(&view, &safe, &accepted)?, expected);
+
+    let mut interval_rejected = current.clone();
+    interval_rejected.window_end_epoch_day = Observed::Known(91);
+    assert_eq!(
+        recommendations_for_pack(
+            &view,
+            std::slice::from_ref(&interval_rejected),
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(ProjectionRejection::NotAWasteFinding),
+    );
+
+    let recovered = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&current),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(encode_savings_csv(&view, &safe, &recovered)?, expected);
+
+    let pack = evaluate_pack(&[ebs_p_evidence(), ebs]);
+    assert_eq!(pack.len(), 1);
+    assert_eq!(
+        pack[0].disposition,
+        Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence),
+    );
+    assert_eq!(pack[0].evidence.age_days, None);
+    assert_eq!(pack[0].evidence.size_bytes, None);
+    assert_eq!(pack[0].economic_effect, no_verified_opportunity());
+    Ok(())
+}
+
+#[test]
+fn conflicting_duplicate_evidence_is_not_order_dependent_or_a_finding() {
+    let first = old_manual_p_evidence();
+    let mut conflicting = first.clone();
+    conflicting.created_at_epoch_day = Observed::Missing;
+
+    for evidence in [[first.clone(), conflicting.clone()], [conflicting, first]] {
+        let pack = evaluate_pack(&evidence);
+        assert_eq!(pack.len(), 1);
+        assert_eq!(pack[0].id, CheckId::OldManualDbSnapshot);
+        assert_eq!(
+            pack[0].disposition,
+            Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence),
+        );
+        assert_eq!(pack[0].evidence.age_days, None);
+        assert_eq!(pack[0].evidence.size_bytes, None);
+        assert_eq!(pack[0].remediation, None);
+        assert_eq!(pack[0].economic_effect, no_verified_opportunity());
+    }
+}
+
+#[test]
+fn conflicting_ebs_quantity_duplicates_are_unknown_in_either_order() {
+    let first = ebs_p_evidence();
+    let mut conflicting = first.clone();
+    conflicting.size_bytes = Observed::Missing;
+
+    for evidence in [[first.clone(), conflicting.clone()], [conflicting, first]] {
+        let pack = evaluate_pack(&evidence);
+        assert_eq!(pack.len(), 1);
+        assert_eq!(pack[0].id, CheckId::UnreferencedEbsSnapshot);
+        assert_eq!(
+            pack[0].disposition,
+            Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence),
+        );
+        assert_eq!(pack[0].evidence.age_days, None);
+        assert_eq!(pack[0].evidence.size_bytes, None);
+        assert_eq!(pack[0].remediation, None);
+        assert_eq!(pack[0].economic_effect, no_verified_opportunity());
+    }
+}
+
+#[test]
+fn valid_case_followed_by_rejected_case_has_no_stale_publication() {
+    let valid = old_manual_p_evidence();
+    let mut rejected = rds_evidence(
+        Observed::Missing,
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    );
+    rejected.snapshot_id = "arn:aws:rds:us-east-1:111122223333:db-snapshot:T2".to_string();
+    let pack = evaluate_pack(&[valid, rejected]);
+    assert_eq!(pack.len(), 2);
+    assert_eq!(
+        pack[0].disposition,
+        Disposition::Finding {
+            class: FindingClass::Waste,
+            reason: FindingReason::OldManualDbSnapshot,
+        }
+    );
+    assert_eq!(pack[0].economic_effect, hygiene_only());
+    assert_eq!(
+        pack[1].disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::SnapshotCreatedAt
+        ))
+    );
+    assert_eq!(pack[1].economic_effect, no_verified_opportunity());
+    assert_eq!(pack[1].remediation, None);
+    for result in &pack {
+        assert_eq!(
+            result.economic_effect,
+            EconomicEffect::NoEconomicClaim(match result.disposition {
+                Disposition::Finding {
+                    class: FindingClass::Waste,
+                    ..
+                } => NoEconomicClaimReason::HygieneOnly,
+                _ => NoEconomicClaimReason::NoVerifiedOpportunity,
+            })
+        );
+    }
+}
+
+#[test]
+fn check_id_literals_are_exact_registered_ids() {
+    assert_eq!(
+        CheckId::OldManualDbSnapshot.as_str(),
+        "backup.old_manual_db_snapshot"
+    );
+    assert_eq!(
+        CheckId::UnreferencedEbsSnapshot.as_str(),
+        "backup.unreferenced_ebs_snapshot"
+    );
+}
+
+// =====================================================================
+// Current-only savings projection through the public report boundary.
+// =====================================================================
+
+const SNAPSHOT_SOURCE: &[u8] = b"rds:DescribeDBSnapshots";
+
+fn ebs_snapshot_resource_key() -> Result<ResourceKey, Box<dyn Error>> {
+    ebs_snapshot_resource_key_as_kind("AWS::EC2::Snapshot")
+}
+
+fn ebs_snapshot_resource_key_as_kind(kind: &str) -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: inventory_core::inventory::AccountId::parse("111122223333")?,
+        region: inventory_core::inventory::Region::parse("us-east-1")?,
+        kind: inventory_core::inventory::Kind::parse(kind)?,
+        id: inventory_core::inventory::ResourceId::parse(EBS_ARN)?,
+    })
+}
+
+fn snapshot_resource_key() -> Result<ResourceKey, Box<dyn Error>> {
+    snapshot_resource_key_as_kind("AWS::RDS::DBSnapshot")
+}
+
+fn snapshot_resource_key_as_kind(kind: &str) -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: inventory_core::inventory::AccountId::parse("111122223333")?,
+        region: inventory_core::inventory::Region::parse("us-east-1")?,
+        kind: inventory_core::inventory::Kind::parse(kind)?,
+        id: inventory_core::inventory::ResourceId::parse(RDS_ARN)?,
+    })
+}
+
+fn ebs_snapshot_finding() -> Result<Finding, Box<dyn Error>> {
+    let mut scope = Vec::new();
+    scope.try_reserve_exact(4usize.saturating_add(12))?;
+    scope.extend_from_slice(b"aws/111122223333");
+    let envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        CoverageClass::NoCoverage,
+        ReasonCode::FieldAbsent,
+        SNAPSHOT_OBSERVED_AT_MS,
+        0,
+        AmountBasis::Absent,
+    )?;
+    Ok(Finding::new(
+        CheckId::UnreferencedEbsSnapshot.as_str().as_bytes(),
+        b"1",
+        EBS_ARN.as_bytes(),
+        EBS_SCOPE_SOURCE,
+        EvidenceReference::from_bytes([8; 32]),
+        30,
+        envelope,
+    )?)
+}
+
+fn snapshot_finding() -> Result<Finding, Box<dyn Error>> {
+    let mut scope = Vec::new();
+    scope.try_reserve_exact(4usize.saturating_add(12))?;
+    scope.extend_from_slice(b"aws/111122223333");
+    let envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        CoverageClass::NoCoverage,
+        ReasonCode::FieldAbsent,
+        SNAPSHOT_OBSERVED_AT_MS,
+        0,
+        AmountBasis::Absent,
+    )?;
+    Ok(Finding::new(
+        CheckId::OldManualDbSnapshot.as_str().as_bytes(),
+        b"1",
+        RDS_ARN.as_bytes(),
+        SNAPSHOT_SOURCE,
+        EvidenceReference::from_bytes([7; 32]),
+        30,
+        envelope,
+    )?)
+}
+
+fn snapshot_view<'a>(finding: &'a Finding) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    snapshot_view_for(finding, snapshot_resource_key()?, SNAPSHOT_SOURCE)
+}
+
+fn ebs_snapshot_view<'a>(finding: &'a Finding) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    snapshot_view_for(finding, ebs_snapshot_resource_key()?, EBS_SCOPE_SOURCE)
+}
+
+fn ebs_snapshot_view_as_kind<'a>(
+    finding: &'a Finding,
+    kind: &'static str,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    snapshot_view_for(
+        finding,
+        ebs_snapshot_resource_key_as_kind(kind)?,
+        b"ec2:DescribeSnapshots",
+    )
+}
+
+fn snapshot_view_as_kind<'a>(
+    finding: &'a Finding,
+    kind: &'static str,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    snapshot_view_for(
+        finding,
+        snapshot_resource_key_as_kind(kind)?,
+        SNAPSHOT_SOURCE,
+    )
+}
+
+fn snapshot_view_for<'a>(
+    finding: &'a Finding,
+    key: ResourceKey,
+    source: &'static [u8],
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        true,
+        source,
+    )];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "backup",
+        status: SectionStatus::Complete,
+        findings: &[finding],
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &[(key, source)],
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    })?;
+    Ok(builder.finish())
+}
+
+fn snapshot_safe_report<'a>(
+    view: &'a AssessmentView<'a>,
+    cost_consent: bool,
+) -> Result<ShareSafeReport<'a>, Box<dyn Error>> {
+    let accounts: [inventory_core::inventory::AccountId; 0] = [];
+    let resources: [inventory_core::inventory::ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts);
+    let policy = if cost_consent {
+        policy.with_cost_consent()
+    } else {
+        policy
+    };
+    Ok(share_view(view, &policy)?)
+}
+
+fn priced_terms() -> (Option<&'static str>, &'static str, BillingPeriod) {
+    (Some("12.50"), "USD", BillingPeriod::Monthly)
+}
+
+#[test]
+fn unpriced_waste_finding_projects_only_an_unknown_coverage_row() -> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let result = evaluate_wbackup01(&old_manual_p_evidence());
+    assert_eq!(
+        savings_recommendation_current_only(
+            &view,
+            &result,
+            priced_terms().0,
+            priced_terms().1,
+            priced_terms().2,
+        ),
+        Err(ProjectionRejection::PriceBindingNotProven),
+    );
+    let recommendation =
+        savings_recommendation_current_only(&view, &result, None, "USD", BillingPeriod::Monthly)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &[recommendation])?,
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+    );
+    Ok(())
+}
+
+#[test]
+fn current_only_projection_rejects_wrong_resource_kind_for_both_policies()
+-> Result<(), Box<dyn Error>> {
+    let rds_finding = snapshot_finding()?;
+    let rds_wrong_kind = snapshot_view_as_kind(&rds_finding, "AWS::EC2::Snapshot")?;
+    let rds_result = evaluate_wbackup01(&old_manual_p_evidence());
+    assert_eq!(
+        savings_recommendation_current_only(
+            &rds_wrong_kind,
+            &rds_result,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(ProjectionRejection::SubjectIdentityMismatch),
+    );
+
+    let ebs_finding = ebs_snapshot_finding()?;
+    let ebs_wrong_kind = ebs_snapshot_view_as_kind(&ebs_finding, "AWS::RDS::DBSnapshot")?;
+    let ebs_result = evaluate_wbackup01(&ebs_p_evidence());
+    assert_eq!(
+        savings_recommendation_current_only(
+            &ebs_wrong_kind,
+            &ebs_result,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(ProjectionRejection::SubjectIdentityMismatch),
+    );
+
+    Ok(())
+}
+
+fn ebs_waste_consumes_to_only_an_explicit_unpriced_row() -> Result<(), Box<dyn Error>> {
+    let finding = ebs_snapshot_finding()?;
+    let view = ebs_snapshot_view(&finding)?;
+    let result = evaluate_wbackup01(&ebs_p_evidence());
+    assert_eq!(result.id, CheckId::UnreferencedEbsSnapshot);
+    assert_eq!(result.evidence.size_bytes, Some(10_737_418_240));
+
+    let (amount, currency, period) = priced_terms();
+    assert_eq!(
+        savings_recommendation_current_only(&view, &result, amount, currency, period),
+        Err(ProjectionRejection::PriceBindingNotProven),
+    );
+    let unpriced =
+        savings_recommendation_current_only(&view, &result, None, "USD", BillingPeriod::Monthly)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &[unpriced])?,
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+    );
+    Ok(())
+}
+
+#[test]
+fn snapshot_size_without_a_bound_price_is_never_priced() -> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let result = evaluate_wbackup01(&old_manual_p_evidence());
+    assert_eq!(result.evidence.size_bytes, None);
+    assert_eq!(
+        savings_recommendation_current_only(
+            &view,
+            &result,
+            priced_terms().0,
+            priced_terms().1,
+            priced_terms().2,
+        ),
+        Err(ProjectionRejection::PriceBindingNotProven),
+    );
+
+    let mut known_size = old_manual_p_evidence();
+    known_size.size_bytes = Observed::Known(10_737_418_240);
+    let known_size_result = evaluate_wbackup01(&known_size);
+    assert_eq!(known_size_result.evidence.snapshot_id, RDS_ARN);
+    assert_eq!(known_size_result.evidence.size_bytes, Some(10_737_418_240));
+    assert_eq!(
+        savings_recommendation_current_only(
+            &view,
+            &known_size_result,
+            priced_terms().0,
+            priced_terms().1,
+            priced_terms().2,
+        ),
+        Err(ProjectionRejection::PriceBindingNotProven),
+    );
+    Ok(())
+}
+
+#[test]
+fn non_finding_result_is_rejected_without_a_priced_row() -> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let result = evaluate_wbackup01(&old_manual_p_evidence());
+    let below_threshold = evaluate_wbackup01(&rds_evidence(
+        Observed::Known(1),
+        Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    ));
+    let not_assessed = evaluate_wbackup01(&rds_evidence(
+        Observed::Missing,
+        Observed::Known(120),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    ));
+    let (amount, currency, period) = priced_terms();
+    assert_eq!(
+        savings_recommendation_current_only(&view, &below_threshold, amount, currency, period),
+        Err(ProjectionRejection::NotAWasteFinding),
+    );
+    assert_eq!(
+        savings_recommendation_current_only(&view, &not_assessed, amount, currency, period),
+        Err(ProjectionRejection::NotAWasteFinding),
+    );
+    let direct = view
+        .sections()
+        .iter()
+        .flat_map(|section| section.findings().iter().copied())
+        .next()
+        .ok_or("view has no finding")?;
+    assert_eq!(
+        savings_recommendation(direct, &below_threshold, amount, currency, period),
+        Err(ProjectionRejection::NotAWasteFinding),
+    );
+    Ok(())
+}
+
+#[test]
+fn mismatched_subject_or_rule_identity_is_rejected() -> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let result = evaluate_wbackup01(&old_manual_p_evidence());
+    let foreign = evaluate_wbackup01(&ebs_p_evidence());
+    let (amount, currency, period) = priced_terms();
+    assert_eq!(
+        savings_recommendation_current_only(&view, &foreign, amount, currency, period),
+        Err(ProjectionRejection::SubjectIdentityMismatch),
+    );
+    let mut stale_snapshot = old_manual_p_evidence();
+    stale_snapshot.snapshot_id =
+        "arn:aws:rds:us-east-1:111122223333:db-snapshot:T-OTHER".to_string();
+    let stale = evaluate_wbackup01(&stale_snapshot);
+    assert_eq!(
+        savings_recommendation_current_only(&view, &stale, amount, currency, period),
+        Err(ProjectionRejection::SubjectIdentityMismatch),
+    );
+    Ok(())
+}
+
+#[test]
+fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let key = snapshot_resource_key()?;
+    let coverage = [ResourceCoverageEvidence::new(
+        &key,
+        Eligibility::Eligible,
+        true,
+        SNAPSHOT_SOURCE,
+    )];
+    let mut builder = ViewBuilder::new();
+    builder.add_section(SectionInput {
+        id: "backup-current",
+        status: SectionStatus::Complete,
+        findings: &[&finding],
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &[(key, SNAPSHOT_SOURCE)],
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_000,
+    })?;
+    builder.replace_section(SectionInput {
+        id: "backup-current",
+        status: SectionStatus::Complete,
+        findings: &[],
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
+        },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &[(key, SNAPSHOT_SOURCE)],
+        scope_explanations: &[],
+        observed_at_ms: 1_735_689_600_001,
+    })?;
+    let historical_view = builder.finish();
+    assert_eq!(historical_view.sections().len(), 1);
+    assert!(historical_view.sections()[0].findings().is_empty());
+    let history = historical_view.historical_sections();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].findings().len(), 1);
+    let result = evaluate_wbackup01(&old_manual_p_evidence());
+    let (amount, currency, period) = priced_terms();
+    assert_eq!(
+        savings_recommendation_current_only(&historical_view, &result, amount, currency, period,),
+        Err(ProjectionRejection::HistoricalFinding),
+    );
+    Ok(())
+}
+
+#[test]
+fn unknown_amount_projects_unknown_coverage_never_a_zero() -> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let result = evaluate_wbackup01(&old_manual_p_evidence());
+    let recommendation =
+        savings_recommendation_current_only(&view, &result, None, "USD", BillingPeriod::Monthly)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
+    assert_eq!(
+        csv,
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+    );
+    assert!(!csv.contains(",0,"));
+    Ok(())
+}
+
+#[test]
+fn withheld_cost_consent_suppresses_unpriced_hygiene_recommendation() -> Result<(), Box<dyn Error>>
+{
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let result = evaluate_wbackup01(&old_manual_p_evidence());
+    let (amount, currency, period) = (None, "USD", BillingPeriod::Monthly);
+    let recommendation =
+        savings_recommendation_current_only(&view, &result, amount, currency, period)?;
+    let safe = snapshot_safe_report(&view, false)?;
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &[recommendation])?,
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+    );
+    Ok(())
+}
+
+#[test]
+fn invalid_amount_or_currency_terms_are_rejected() -> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let result = evaluate_wbackup01(&old_manual_p_evidence());
+    assert_eq!(
+        savings_recommendation_current_only(
+            &view,
+            &result,
+            Some("1.2.3"),
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(ProjectionRejection::InvalidTerms),
+    );
+    assert_eq!(
+        savings_recommendation_current_only(
+            &view,
+            &result,
+            Some("12.50"),
+            "usd",
+            BillingPeriod::Monthly,
+        ),
+        Err(ProjectionRejection::InvalidTerms),
+    );
+    Ok(())
+}
+
+#[test]
+fn unpriced_then_rejected_then_recovered_binding_projects_only_unknown_cost()
+-> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let result = evaluate_wbackup01(&old_manual_p_evidence());
+    let safe = snapshot_safe_report(&view, true)?;
+    let expected =
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
+
+    let valid =
+        savings_recommendation_current_only(&view, &result, None, "USD", BillingPeriod::Monthly)?;
+    assert_eq!(encode_savings_csv(&view, &safe, &[valid])?, expected);
+
+    let rejected = savings_recommendation_current_only(
+        &view,
+        &result,
+        priced_terms().0,
+        priced_terms().1,
+        priced_terms().2,
+    );
+    assert_eq!(rejected, Err(ProjectionRejection::PriceBindingNotProven));
+    assert_eq!(encode_savings_csv(&view, &safe, &[])?, SAVINGS_CSV_HEADER);
+
+    let recovered =
+        savings_recommendation_current_only(&view, &result, None, "USD", BillingPeriod::Monthly)?;
+    assert_eq!(encode_savings_csv(&view, &safe, &[recovered])?, expected);
+    Ok(())
+}
+
+#[test]
+fn ebs_valid_rejected_recovered_consumer_sequence_has_no_stale_publication()
+-> Result<(), Box<dyn Error>> {
+    let finding = ebs_snapshot_finding()?;
+    let view = ebs_snapshot_view(&finding)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    let expected =
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
+
+    let valid_result = evaluate_wbackup01(&ebs_p_evidence());
+    let valid = savings_recommendation_current_only(
+        &view,
+        &valid_result,
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(encode_savings_csv(&view, &safe, &[valid])?, expected);
+
+    let rejected_result = evaluate_wbackup01(&ebs_evidence(
+        Observed::Known(0),
+        Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
+        Observed::Missing,
+        Observed::Known(false),
+        Observed::Known(false),
+    ));
+    assert_eq!(rejected_result.id, CheckId::UnreferencedEbsSnapshot);
+    assert_eq!(
+        rejected_result.disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::DependencyScope
+        ))
+    );
+    assert_eq!(rejected_result.economic_effect, no_verified_opportunity());
+    assert_eq!(
+        savings_recommendation_current_only(
+            &view,
+            &rejected_result,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(ProjectionRejection::NotAWasteFinding)
+    );
+    assert_eq!(encode_savings_csv(&view, &safe, &[])?, SAVINGS_CSV_HEADER);
+
+    let recovered_result = evaluate_wbackup01(&ebs_p_evidence());
+    let recovered = savings_recommendation_current_only(
+        &view,
+        &recovered_result,
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(encode_savings_csv(&view, &safe, &[recovered])?, expected);
+    Ok(())
+}
+
+#[test]
+fn old_manual_pack_reaches_current_report_consumer() -> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    let recommendations = recommendations_for_pack(
+        &view,
+        &[old_manual_p_evidence()],
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(recommendations.len(), 1);
+    assert_eq!(recommendations[0].finding_id(), finding.stable_id());
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &recommendations)?,
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n"),
+    );
+    Ok(())
+}
+
+#[test]
+fn old_manual_pack_consumer_rejects_missing_then_recovers() -> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    let expected =
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
+
+    let valid = old_manual_p_evidence();
+    let accepted = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&valid),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(accepted.len(), 1);
+    assert_eq!(accepted[0].finding_id(), finding.stable_id());
+    assert_eq!(encode_savings_csv(&view, &safe, &accepted)?, expected);
+
+    let mut missing = valid.clone();
+    missing.created_at_epoch_day = Observed::Missing;
+    let rejected = evaluate_pack(std::slice::from_ref(&missing));
+    assert_eq!(rejected.len(), 1);
+    assert_eq!(rejected[0].id, CheckId::OldManualDbSnapshot);
+    assert_eq!(
+        rejected[0].disposition,
+        Disposition::NotAssessed(NotAssessedReason::MissingEvidence(
+            MissingField::SnapshotCreatedAt
+        ))
+    );
+    assert_eq!(rejected[0].evidence.age_days, None);
+    assert_eq!(rejected[0].economic_effect, no_verified_opportunity());
+    assert_eq!(rejected[0].remediation, None);
+    let no_recommendations = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&missing),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert!(no_recommendations.is_empty());
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &no_recommendations)?,
+        SAVINGS_CSV_HEADER
+    );
+
+    let recovered = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&valid),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(recovered[0].finding_id(), finding.stable_id());
+    assert_eq!(encode_savings_csv(&view, &safe, &recovered)?, expected);
+    Ok(())
+}
+
+#[test]
+fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days()
+-> Result<(), Box<dyn Error>> {
+    let finding = snapshot_finding()?;
+    let view = snapshot_view(&finding)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    let expected =
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
+
+    let at_threshold = old_manual_p_evidence();
+    let threshold_result = evaluate_pack(std::slice::from_ref(&at_threshold));
+    assert_eq!(threshold_result.len(), 1);
+    assert_eq!(threshold_result[0].id, CheckId::OldManualDbSnapshot);
+    assert_eq!(threshold_result[0].evidence.age_days, Some(OLD_SNAPSHOT_AGE_DAYS));
+    let threshold_recommendation = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&at_threshold),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(threshold_recommendation.len(), 1);
+    assert_eq!(threshold_recommendation[0].finding_id(), finding.stable_id());
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &threshold_recommendation)?,
+        expected
+    );
+
+    let below_threshold = rds_evidence(
+        Observed::Known(1),
+        Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
+        Observed::Known(true),
+        Observed::Known(ProtectionState::Unprotected),
+    );
+    let below_result = evaluate_pack(std::slice::from_ref(&below_threshold));
+    assert_eq!(below_result.len(), 1);
+    assert_eq!(below_result[0].id, CheckId::OldManualDbSnapshot);
+    assert_eq!(below_result[0].evidence.age_days, Some(OLD_SNAPSHOT_AGE_DAYS - 1));
+    assert_eq!(below_result[0].economic_effect, no_verified_opportunity());
+    let below_recommendation = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&below_threshold),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert!(below_recommendation.is_empty());
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &below_recommendation)?,
+        SAVINGS_CSV_HEADER
+    );
+    Ok(())
+}
+
+#[test]
+fn same_subject_stale_provenance_is_rejected_then_current_pack_recovers()
+-> Result<(), Box<dyn Error>> {
+    let finding = ebs_snapshot_finding()?;
+    let view = ebs_snapshot_view(&finding)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    let expected =
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
+
+    let valid = recommendations_for_pack(
+        &view,
+        &[ebs_p_evidence()],
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(valid.len(), 1);
+    assert_eq!(encode_savings_csv(&view, &safe, &valid)?, expected);
+
+    let mut stale = ebs_p_evidence();
+    stale.evidence_reference = EvidenceReference::from_bytes([9; 32]);
+    assert_eq!(
+        recommendations_for_pack(&view, &[stale], None, "USD", BillingPeriod::Monthly,),
+        Err(ProjectionRejection::EvidenceProvenanceMismatch),
+    );
+
+    let recovered = recommendations_for_pack(
+        &view,
+        &[ebs_p_evidence()],
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(encode_savings_csv(&view, &safe, &recovered)?, expected);
+    Ok(())
+}
+
+#[test]
+fn exact_duplicate_ebs_pack_projects_one_consumer_row() -> Result<(), Box<dyn Error>> {
+    let pack = evaluate_pack(&[ebs_p_evidence(), ebs_p_evidence(), ebs_p_evidence()]);
+    assert_eq!(pack.len(), 1);
+    assert_eq!(pack[0].id, CheckId::UnreferencedEbsSnapshot);
+    assert_eq!(pack[0].evidence.snapshot_id, EBS_ARN);
+
+    let finding = ebs_snapshot_finding()?;
+    let view = ebs_snapshot_view(&finding)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    let recommendations = pack
+        .iter()
+        .map(|result| {
+            savings_recommendation_current_only(&view, result, None, "USD", BillingPeriod::Monthly)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(recommendations.len(), 1);
+    assert_eq!(
+        encode_savings_csv(&view, &safe, &recommendations)?,
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+    Ok(())
+}
