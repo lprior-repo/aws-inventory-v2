@@ -6,7 +6,7 @@ use inventory_assessment::maps::graph::{
     CanonicalGraph, GraphError, SnapshotCoverage, SnapshotEvidence,
 };
 use inventory_assessment::maps::pdf::{
-    MAX_MAP_PDF_BYTES, PdfError, PdfLimits, PdfPublication, render_pdf,
+    MAX_MAP_PDF_BYTES, MAX_MAP_PDF_LINES, PdfError, PdfLimits, PdfPublication, render_pdf,
 };
 use inventory_assessment::snapshot::s05::{Endpoint, Reference, ReferenceOutcome};
 use inventory_core::catalog::runtime::RelationTargetMode;
@@ -92,7 +92,8 @@ fn page_stream(pdf: &[u8]) -> Result<&[u8], Box<dyn Error>> {
         .checked_add(marker_offset)
         .ok_or("page stream length range overflow")?;
     let declared = std::str::from_utf8(
-        pdf.get(start..length_end).ok_or("page stream length missing")?,
+        pdf.get(start..length_end)
+            .ok_or("page stream length missing")?,
     )?
     .parse::<usize>()?;
     let body_start = start
@@ -102,9 +103,12 @@ fn page_stream(pdf: &[u8]) -> Result<&[u8], Box<dyn Error>> {
     let body_end = body_start
         .checked_add(declared)
         .ok_or("page stream end overflow")?;
-    let body = pdf.get(body_start..body_end).ok_or("page stream truncated")?;
+    let body = pdf
+        .get(body_start..body_end)
+        .ok_or("page stream truncated")?;
     ensure(
-        pdf.get(body_end..).is_some_and(|tail| tail.starts_with(b"endstream")),
+        pdf.get(body_end..)
+            .is_some_and(|tail| tail.starts_with(b"endstream")),
         "declared stream length does not end at endstream",
     )?;
     Ok(body)
@@ -227,7 +231,8 @@ fn public_map_pdf_matches_svg_identity_and_rejects_after_success_without_stale_b
 }
 
 #[test]
-fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length() -> Result<(), Box<dyn Error>> {
+fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length()
+-> Result<(), Box<dyn Error>> {
     let nodes = [key(&"x".repeat(3000))?];
     let evidence = [finding(b"source-a", 0)?];
     let canonical = CanonicalGraph::from_snapshot(&SnapshotEvidence {
@@ -243,8 +248,14 @@ fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length() -> R
         .and_then(|(_, tail)| tail.split_once(']'))
         .ok_or("map PDF MediaBox missing")?;
     let mut dimensions = media.0.split_whitespace();
-    let width = dimensions.next().ok_or("MediaBox width missing")?.parse::<usize>()?;
-    let height = dimensions.next().ok_or("MediaBox height missing")?.parse::<usize>()?;
+    let width = dimensions
+        .next()
+        .ok_or("MediaBox width missing")?
+        .parse::<usize>()?;
+    let height = dimensions
+        .next()
+        .ok_or("MediaBox height missing")?
+        .parse::<usize>()?;
     let stream = std::str::from_utf8(page_stream(&bytes)?)?;
     ensure(
         stream.contains("0.322 0.400 0.478 rg\n/F2 9 Tf\n"),
@@ -260,8 +271,14 @@ fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length() -> R
                 && fields.next() == Some("1"),
             "text matrix must use the expected positioning transform",
         )?;
-        let x = fields.next().ok_or("text x-coordinate missing")?.parse::<usize>()?;
-        let y = fields.next().ok_or("text y-coordinate missing")?.parse::<usize>()?;
+        let x = fields
+            .next()
+            .ok_or("text x-coordinate missing")?
+            .parse::<usize>()?;
+        let y = fields
+            .next()
+            .ok_or("text y-coordinate missing")?
+            .parse::<usize>()?;
         ensure(
             x < width && y > 0 && y.checked_add(12).is_some_and(|top| top <= height),
             "text baseline falls outside page MediaBox",
@@ -290,7 +307,9 @@ fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length() -> R
     )?;
     for row in text_rows {
         let text_start = row.rfind('(').ok_or("PDF text string missing")?;
-        let visible_text = row[text_start + 1..]
+        let visible_text = row
+            .get(text_start + 1..)
+            .ok_or("PDF text string missing")?
             .split_once(") Tj")
             .map(|(text, _)| text)
             .ok_or("PDF text string terminator missing")?;
@@ -298,18 +317,34 @@ fn landscape_map_text_uses_visible_page_baselines_and_exact_stream_length() -> R
             visible_text.len() <= 72,
             "wrapped label chunk exceeds landscape text width",
         )?;
-        let matrix = row[..text_start]
+        let prefix = row
+            .get(..text_start)
+            .ok_or("PDF text string range invalid")?;
+        let matrix = prefix
             .rfind("1 0 0 1 ")
             .ok_or("text row has no explicit visible baseline")?;
-        let position = row[matrix..].split_whitespace().collect::<Vec<_>>();
-        let x = position.get(4).ok_or("text x-coordinate missing")?.parse::<usize>()?;
+        let position = row
+            .get(matrix..)
+            .ok_or("PDF text position range invalid")?
+            .split_whitespace()
+            .collect::<Vec<_>>();
+        let x = position
+            .get(4)
+            .ok_or("text x-coordinate missing")?
+            .parse::<usize>()?;
         ensure(
-            x.checked_add(visible_text.chars().count().checked_mul(10).ok_or("text width overflow")?)
-                .is_some_and(|right| right <= width),
+            x.checked_add(
+                visible_text
+                    .chars()
+                    .count()
+                    .checked_mul(10)
+                    .ok_or("text width overflow")?,
+            )
+            .is_some_and(|right| right <= width),
             "text glyph width exceeds landscape MediaBox",
         )?;
         ensure(
-            row[..text_start].contains(" Tm"),
+            prefix.contains(" Tm"),
             "text row has no explicit visible baseline",
         )?;
     }

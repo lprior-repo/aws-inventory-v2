@@ -269,6 +269,7 @@ fn write_content_object<L: PdfLine>(
     write_object(output, offsets, object_id, body.as_slice())
 }
 
+#[cfg(test)]
 pub(super) fn page_content<L: PdfLine>(lines: &[L]) -> Result<Vec<u8>, PdfError> {
     page_content_for_page(lines, (612, 792))
 }

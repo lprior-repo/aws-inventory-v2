@@ -237,9 +237,7 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             .try_reserve_exact("EMPTY INVENTORY MAP".len())
             .map_err(|_| PdfError::Allocation)?;
         empty.push_str("EMPTY INVENTORY MAP");
-        lines.push(
-            StyledPdfLine::regular(empty).positioned(map_text_position(0)?),
-        );
+        lines.push(StyledPdfLine::regular(empty).positioned(map_text_position(0)?));
     }
     let pages: [&[StyledPdfLine]; 1] = [lines.as_slice()];
     match encode_document_with_page_size(&pages, limits.max_bytes, (842, 595)) {
@@ -272,10 +270,11 @@ fn push_map_line(
                 limit: line_limit,
             });
         }
+        let chunk = remaining.get(..end).ok_or(PdfError::SceneLimitExceeded)?;
         let mut part = String::new();
         part.try_reserve_exact(end)
             .map_err(|_| PdfError::Allocation)?;
-        part.push_str(&remaining[..end]);
+        part.push_str(chunk);
         let position = map_text_position(lines.len())?;
         let styled = if evidence {
             StyledPdfLine::evidence(part)
@@ -293,16 +292,14 @@ fn push_map_line(
         } else {
             styled
         });
-        remaining = &remaining[end..];
+        remaining = remaining.get(end..).ok_or(PdfError::SceneLimitExceeded)?;
         first = false;
     }
     Ok(())
 }
 
 fn map_text_position(line_index: usize) -> Result<(usize, usize), PdfError> {
-    let y_offset = line_index
-        .checked_mul(12)
-        .ok_or(PdfError::SizeOverflow)?;
+    let y_offset = line_index.checked_mul(12).ok_or(PdfError::SizeOverflow)?;
     let y = 580usize
         .checked_sub(y_offset)
         .filter(|baseline| *baseline >= 16)
