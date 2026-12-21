@@ -424,6 +424,58 @@ fn capacity_meter_rejection_is_publicly_unpriced() -> Result<(), Box<dyn Error>>
 }
 
 #[test]
+fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), Box<dyn Error>> {
+    let subject = b"vol-0web05shared";
+    let shared_evidence = evidence(
+        Some(InstanceState::Stopped),
+        Some(ClaimState::Released),
+        30,
+        90,
+    );
+    let observations = [
+        Observation {
+            subject_key: subject,
+            check: STOPPED,
+            evidence: shared_evidence,
+        },
+        Observation {
+            subject_key: subject,
+            check: UNCLAIMED,
+            evidence: shared_evidence,
+        },
+    ];
+    for ordered in [observations, [observations[1], observations[0]]] {
+        let assessments = assess_observations(&ordered)?;
+        assert_eq!(assessments.len(), 2);
+        for assessment in &assessments {
+            assert_priced(assessment);
+        }
+
+        let findings = [
+            finding_for(&assessments[0], EXPECTED_MICROS as u64)?,
+            finding_for(&assessments[1], EXPECTED_MICROS as u64)?,
+        ];
+        let references = [&findings[0], &findings[1]];
+        let key = volume_key(subject)?;
+        let keys = [key];
+        let view = view_for_batch(&references, &keys)?;
+        let safe = safe_report(&view)?;
+        let csv = savings::project_observations_csv(
+            &ordered,
+            &view,
+            &safe,
+            "webs05-consumer",
+            RULE_VERSION,
+            PERIOD,
+            "USD",
+            BillingPeriod::Monthly,
+        )?;
+        assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
+    }
+    Ok(())
+}
+
+#[test]
 fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<(), Box<dyn Error>>
 {
     for case in cases() {

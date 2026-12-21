@@ -342,7 +342,10 @@ pub fn project_assessment_csv<'data>(
 /// current-finding and savings CSV boundary. Duplicate identical observations
 /// collapse; conflicting duplicates reject the entire batch. Each priced row
 /// must bind its own unique current finding, whose recorded USD micros match
-/// the calculated monthly rate product. No historical finding can supply it.
+/// the calculated monthly rate product. Multiple priced checks on one subject
+/// are assessed independently, but the stopped-instance check is the canonical
+/// charge credit when both checks price the same monthly EBS capacity. No
+/// historical finding can supply it.
 pub fn project_observations_csv<'data>(
     observations: &[Observation<'_>],
     view: &AssessmentView<'data>,
@@ -378,6 +381,15 @@ pub fn project_observations_csv<'data>(
         let Some(amount) = amount.as_deref() else {
             continue;
         };
+        let has_canonical_priced_sibling = assessment.check == CheckId::UnclaimedKubernetesDisk
+            && assessments.iter().any(|candidate| {
+                candidate.subject_key == assessment.subject_key
+                    && candidate.check == CheckId::StoppedInstanceRetention
+                    && priced_monthly_micros(candidate.outcome).is_some()
+            });
+        if has_canonical_priced_sibling {
+            continue;
+        }
         require_usd_currency(currency)?;
         require_monthly_period(billing_period)?;
         let finding = current_finding(
