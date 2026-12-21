@@ -1,6 +1,7 @@
 use inventory_assessment::waste::wec201::{
-    Classification, Ec2AssessmentConsumer, Ec2Evidence, Ec2ResourceIdentity, InstanceState,
-    NotAssessedReason, PricedComponent, Protection, SubjectEvidence, Thresholds, run_slice,
+    CheckId, Classification, Ec2AssessmentConsumer, Ec2Evidence, Ec2ResourceIdentity,
+    InstanceState, NotAssessedReason, PricedComponent, Protection, SubjectEvidence, Thresholds,
+    run_slice,
 };
 use std::error::Error;
 
@@ -725,6 +726,34 @@ fn public_thresholds_duplicates_and_protection_are_enforced() -> Result<(), Box<
             first(&items)?.classification,
             Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
         );
+    }
+
+    for peak_cpu in [9, 10, 11] {
+        let evidence = Ec2Evidence {
+            peak_cpu_percent: Some(peak_cpu),
+            ..running()
+        };
+        let items = run_slice(
+            &[subject(
+                identity("i-cpu-threshold"),
+                "run-cpu-threshold",
+                evidence,
+            )],
+            &THRESHOLDS,
+        );
+        if peak_cpu <= THRESHOLDS.peak_cpu_max_percent {
+            let item = first(&items)?;
+            assert_eq!(item.check, CheckId::LowPeakCpuMemoryHeadroom);
+            assert_eq!(item.evidence.peak_cpu_percent, Some(peak_cpu));
+            assert_eq!(
+                item.classification,
+                Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+            );
+            assert_eq!(item.priced_component, None);
+            assert_eq!(item.guidance, None);
+        } else {
+            assert!(items.is_empty());
+        }
     }
 
     let valid = subject(identity("i-duplicate"), "duplicate-evidence", running());
