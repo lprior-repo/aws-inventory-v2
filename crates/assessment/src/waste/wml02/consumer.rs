@@ -241,8 +241,8 @@ use crate::finance::bill::BillFile;
 use crate::prices::p01::Currency;
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::{
-    encode_savings_csv, BillingPeriod, SavingsRecommendationInput, MAX_SAVINGS_CSV_OUTPUT_BYTES,
-    MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
+    encode_savings_csv, BillingPeriod, SavingsRecommendationInput,
+    MAX_SAVINGS_CSV_OUTPUT_BYTES, MAX_SAVINGS_RECOMMENDATIONS, SAVINGS_CSV_HEADER,
 };
 #[cfg(not(inventory_verus))]
 use crate::report::redaction::ShareSafeReport;
@@ -250,8 +250,8 @@ use crate::report::redaction::ShareSafeReport;
 use sha2::{Digest, Sha256};
 
 /// One classifier input explicitly bound to the immutable finding observation.
-/// `source`, `period` and `evidence_reference` must equal the selected finding
-/// provenance; the resource digest and gross amount bind subject and quantity.
+/// Lookback fields are caller-provided and cannot establish savings coverage;
+/// only source-bound CUR monthly evidence supports an unpriced output row.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug)]
 pub struct MlSignal<'view> {
@@ -627,8 +627,10 @@ pub enum SavingsProjectionError {
     Projection(#[from] crate::report::csv::savings::SavingsProjectionError),
 }
 
-/// Executable quantity gate used by the report boundary and checked against
-/// the Verus specification; it never reclassifies or trusts a caller-supplied amount.
+
+/// Validate that classifier spend and immutable finding gross quantity match a
+/// source-bound complete-month CUR row. This establishes monthly quantity only;
+/// it does not authenticate caller-provided lookback usage.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == priced_quantity_spec(classification, evidence, finding_quantity, finding_period, monthly),
@@ -653,8 +655,8 @@ fn priced_quantity(
                 && monthly.usage_rate_usd_micros > 0
                 && monthly.monthly_spend_usd_micros > 0
                 && monthly.source_row_number > 0
-                && monthly.source_row_digest != [0; 32]
-                && monthly.source_checksum != [0; 32]
+                && monthly.source_row_digest != [0u8; 32]
+                && monthly.source_checksum != [0u8; 32]
                 && finding_period_matches(
                     finding_period,
                     monthly.period_year,
@@ -664,35 +666,6 @@ fn priced_quantity(
         }
         _ => None,
     }
-}
-
-#[cfg(not(inventory_verus))]
-fn amount_text(monthly_savings: i128) -> Result<String, SavingsProjectionError> {
-    if monthly_savings <= 0 {
-        return Err(SavingsProjectionError::AmountNotRepresentable);
-    }
-    let whole = monthly_savings / 1_000_000;
-    let fraction = u64::try_from(monthly_savings % 1_000_000)
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    let mut digits = 1usize;
-    let mut rest = whole / 10;
-    while rest > 0 {
-        digits = digits
-            .checked_add(1)
-            .ok_or(SavingsProjectionError::AmountNotRepresentable)?;
-        rest /= 10;
-    }
-    let capacity = digits
-        .checked_add(7)
-        .filter(|size| *size <= crate::report::csv::savings::MAX_SAVINGS_AMOUNT_BYTES)
-        .ok_or(SavingsProjectionError::AmountNotRepresentable)?;
-    let mut text = String::new();
-    text.try_reserve_exact(capacity)
-        .map_err(|_| SavingsProjectionError::Allocation)?;
-    use std::fmt::Write;
-    write!(text, "{whole}.{fraction:06}")
-        .map_err(|_| SavingsProjectionError::AmountNotRepresentable)?;
-    Ok(text)
 }
 
 #[cfg(not(inventory_verus))]
@@ -801,7 +774,6 @@ fn project_one(
     if *check != signal.check {
         return Err(SavingsProjectionError::AssessmentBindingMismatch);
     }
-    let classification = *classification;
     let Classification::Priced { .. } = classification else {
         return Err(SavingsProjectionError::NotPriced(classification));
     };
@@ -812,20 +784,23 @@ fn project_one(
         AmountBasis::Gross { usd_micros } => i128::from(usd_micros),
         _ => return Err(SavingsProjectionError::QuantityMismatch),
     };
-    let projected_monthly_quantity = priced_quantity(
+    if priced_quantity(
         classification,
         signal.evidence,
         finding_quantity,
         signal.finding.finding().period(),
         Some(monthly),
     )
-    .ok_or(SavingsProjectionError::QuantityMismatch)?;
-    let text = amount_text(projected_monthly_quantity)?;
-    // The monthly label is justified only by the independent full-month source
-    // evidence above; the lookback classification amount is never relabeled.
+    .is_none()
+    {
+        return Err(SavingsProjectionError::QuantityMismatch);
+    }
+    // Monthly billing is itself an evidence-backed non-savings row. The shared
+    // encoder renders it with unknown coverage and no amount until authoritative
+    // lookback usage exists; this is not a priced recommendation.
     let recommendation = SavingsRecommendationInput::new(
         signal.finding,
-        Some(text.as_str()),
+        None,
         "USD",
         BillingPeriod::Monthly,
     )
@@ -835,8 +810,9 @@ fn project_one(
 }
 
 /// Project exact current ML findings through the existing typed savings intake
-/// and CSV encoder. Any adverse, unknown, stale, forged or duplicate row fails
-/// the call; no earlier successful output is cached or reused.
+/// and CSV encoder. Missing/invalid monthly evidence and adverse classification
+/// fail the call; a priced finding without authoritative lookback coverage is
+/// retained as an explicitly unpriced `unknown` row. No prior result is reused.
 #[cfg(not(inventory_verus))]
 pub fn project_savings_batch(
     view: &AssessmentView<'_>,

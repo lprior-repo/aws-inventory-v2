@@ -358,8 +358,8 @@ fn external_consumer_only_receives_successfully_assessed_priced_items() {
         202601,
         23,
     )
-    .expect("initial valid projection");
-    assert!(valid.contains("12.340000"));
+    .expect("complete-month billing supports a nonbilling unknown-coverage row");
+    assert!(valid.ends_with(",,USD,monthly,unknown\r\n"), "{valid}");
 
     let adverse = project_observation(
         CheckId::InactiveNotebook,
@@ -384,8 +384,8 @@ fn external_consumer_only_receives_successfully_assessed_priced_items() {
         202601,
         25,
     )
-    .expect("new valid observation recovers projection");
-    assert!(recovered.contains("12.340000"));
+    .expect("classifier recovery remains visible without claiming savings");
+    assert_eq!(recovered, valid);
 
     for (period, evidence_byte) in [(202602, 26), (202603, 27)] {
         let repeat_adverse = project_observation(
@@ -499,8 +499,9 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers() {
         51,
     );
 
-    let published = project_savings_row(&view, &safe, valid, 100).expect("valid Bedrock row");
-    assert!(published.contains("50.000000"));
+    let published = project_savings_row(&view, &safe, valid, 100)
+        .expect("complete-month bill supports an unknown-coverage row");
+    assert!(published.ends_with(",,USD,monthly,unknown\r\n"), "{published}");
 
     let missing_usage = MlSignal {
         evidence: MlEvidence {
@@ -514,48 +515,47 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers() {
         Err(SavingsProjectionError::NotPriced(
             Classification::NotAssessed(NotAssessedReason::MissingUsageObservation)
         )),
-        "missing Bedrock usage must reject publication immediately after success",
+        "missing Bedrock usage must not publish after prior success",
     );
 
-    assert!(
-        project_savings_row(&view, &safe, valid, 100).is_ok(),
-        "a later valid Bedrock observation recovers through the consumer",
-    );
+    let recovered = project_savings_row(&view, &safe, valid, 100)
+        .expect("valid lookback classifier result recovers to the same unpriced row");
+    assert_eq!(recovered, published);
 }
 
 #[test]
-fn finding_bound_consumer_projects_notebook_and_bedrock() {
-    let notebook_csv = project_observation(
-        CheckId::InactiveNotebook,
-        "AWS::SageMaker::NotebookInstance",
-        "notebook-0abc1234",
-        12_340_000,
-        12_340_000,
-        Some(0),
-        202601,
-        23,
-    )
-    .expect("notebook finding projection");
-    assert_eq!(
-        notebook_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,12.340000,USD,monthly,known\r\n")
-    );
-
-    let bedrock_csv = project_observation(
-        CheckId::UnusedProvisionedBedrockThroughput,
-        "AWS::Bedrock::ProvisionedThroughput",
-        "bedrock-0abc1234",
-        50_000_000,
-        50_000_000,
-        Some(0),
-        202601,
-        24,
-    )
-    .expect("Bedrock finding projection");
-    assert_eq!(
-        bedrock_csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,50.000000,USD,monthly,known\r\n")
-    );
+fn finding_bound_consumer_reports_unknown_coverage_without_authoritative_lookback_evidence() {
+    for (check, kind, subject, spend, evidence_byte) in [
+        (
+            CheckId::InactiveNotebook,
+            "AWS::SageMaker::NotebookInstance",
+            "notebook-0abc1234",
+            12_340_000,
+            23,
+        ),
+        (
+            CheckId::UnusedProvisionedBedrockThroughput,
+            "AWS::Bedrock::ProvisionedThroughput",
+            "bedrock-0abc1234",
+            50_000_000,
+            24,
+        ),
+    ] {
+        let result = project_observation(
+            check,
+            kind,
+            subject,
+            spend,
+            spend,
+            Some(0),
+            202601,
+            evidence_byte,
+        );
+        assert!(
+            result.is_ok_and(|csv| csv.ends_with(",,USD,monthly,unknown\r\n")),
+            "unauthenticated lookback coverage leaves savings unpublished for {check:?}: {result:?}",
+        );
+    }
 }
 
 #[test]
@@ -578,8 +578,9 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities() {
         202601,
         23,
     );
-    let initial = project_savings_row(&view, &safe, valid, 100);
-    assert!(initial.is_ok());
+    let initial = project_savings_row(&view, &safe, valid, 100)
+        .expect("bound monthly billing is represented without a savings amount");
+    assert!(initial.ends_with(",,USD,monthly,unknown\r\n"), "{initial}");
     let stale_month = ml_finding(check, "notebook-0abc1234", 12_340_000, 23, 202602)
         .expect("stale-month finding");
     let stale_findings = [&stale_month];
@@ -628,7 +629,7 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities() {
         Err(SavingsProjectionError::EvidenceBindingMismatch)
     );
     let recovered = project_savings_row(&view, &safe, valid, 100);
-    assert!(recovered.is_ok());
+    assert_eq!(recovered, initial);
 
     let mut wrong_quantity = valid;
     wrong_quantity.evidence.committed_spend_usd_micros = Some(12_340_001);
@@ -657,9 +658,12 @@ fn finding_bound_consumer_rejects_forged_bindings_and_quantities() {
         )
         .expect("distinct full-month evidence"),
     );
-    let distinct = project_savings_row(&view, &safe, distinct_monthly, 100)
-        .expect("a true monthly amount may differ from lookback spend");
-    assert!(distinct.contains("12.340001"), "{distinct}");
+    assert_eq!(
+        project_savings_row(&view, &safe, distinct_monthly, 100)
+            .expect("monthly evidence is retained as unknown coverage"),
+        initial,
+        "complete CUR month data does not authenticate caller-supplied lookback usage",
+    );
 
     let bedrock_key = resource_key("AWS::Bedrock::ProvisionedThroughput", "bedrock-0abc1234")
         .expect("Bedrock key");

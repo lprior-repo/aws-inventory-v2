@@ -30,7 +30,9 @@ Base(check, kind, spend, usage, lookback, guard) ==
      threshold |-> Threshold,
      retention_guard |-> guard,
      subject |-> "ml-0abc1234", evidence |-> check, period |-> 202601,
-     source |-> "cur://ml", quantity |-> spend,
+     source |-> "cur://ml",
+     quantity |-> spend,
+     lookback_observation_authoritative |-> FALSE,
      monthly_deployed_resource_digest |-> 7,
      monthly_period_year |-> 2026, monthly_period_month |-> 1,
      monthly_range_start |-> [year |-> 2026, month |-> 1, day |-> 1,
@@ -206,20 +208,29 @@ Bound(input) ==
     /\ input.monthly_quantity > 0
     /\ input.monthly_source_row_number > 0
 \* Monthly evidence is independent input, never a lookback-to-month conversion.
-Publishable(input) ==
+MonthlyRowAvailable(input) ==
     /\ Classify(input) = "priced"
     /\ Bound(input)
+Publishable(input) ==
+    /\ MonthlyRowAvailable(input)
+    /\ input.lookback_observation_authoritative
 ConsumerSavings(input) ==
     IF Publishable(input) THEN input.monthly_quantity ELSE 0
+ConsumerOutput(input) ==
+    IF MonthlyRowAvailable(input)
+    THEN <<IF Publishable(input) THEN "known" ELSE "unknown",
+          IF Publishable(input) THEN input.monthly_quantity ELSE Missing>>
+    ELSE <<>>
+PublicationFor(input) == IF MonthlyRowAvailable(input) THEN <<ConsumerOutput(input)>> ELSE <<>>
 Result(input) == [classification |-> Classify(input), savings |-> Savings(input), input |-> input]
 NoResult == [classification |-> "not-eligible", savings |-> 0, input |-> WrongKind]
 ConsumerResult(input) ==
-    IF Publishable(input) THEN Result(input) ELSE NoResult
+    IF MonthlyRowAvailable(input) THEN Result(input) ELSE NoResult
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
-PublicationDomain == {<<>>} \cup {<<ConsumerSavings(i)>> : i \in AllInputs}
+PublicationDomain == {<<>>} \cup {PublicationFor(i) : i \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, publication, publication_history
+vars == <<phase, call, public_result, consumer_result, history, publication, publication_history>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -229,16 +240,17 @@ Init ==
     /\ consumer_result = NoResult
     /\ history = <<>>
     /\ publication = <<>>
+    /\ publication_history = <<>>
 
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
     /\ LET result == Result(Calls[call])
-       IN /\ public_result' = result
-          /\ consumer_result' = ConsumerResult(Calls[call])
-           /\ history' = Append(history, result)
-           /\ publication' = IF Publishable(result.input)
-                             THEN <<ConsumerSavings(result.input)>> ELSE <<>>
+        IN /\ public_result' = result
+           /\ consumer_result' = ConsumerResult(Calls[call])
+            /\ history' = Append(history, result)
+            /\ publication' = PublicationFor(result.input)
+            /\ publication_history' = Append(publication_history, PublicationFor(result.input))
     /\ IF call < CallLimit
        THEN /\ phase' = "ready" /\ call' = call + 1
        ELSE /\ phase' = "done" /\ call' = call
@@ -256,12 +268,14 @@ TypeOK ==
     /\ consumer_result \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ publication \in PublicationDomain
+    /\ publication_history \in Seq(PublicationDomain)
     /\ \A input \in AllInputs:
         /\ input.check \in Checks
         /\ input.kind \in Kinds
         /\ input.committed_spend_usd_micros \in SpendDomain
         /\ input.observed_usage_events \in UsageDomain
         /\ input.lookback_hours \in LookbackDomain
+        /\ input.lookback_observation_authoritative \in BOOLEAN
         /\ input.retention_guard \in BOOLEAN
         /\ input.deployed_resource_digest \in {Missing, 7, 8}
         /\ input.finding_deployed_resource_digest \in {Missing, 7, 8}
@@ -306,9 +320,13 @@ EvidenceTypes ==
     /\ Classify(MismatchedDigestNotebook) = "priced"
     /\ ~Bound(MismatchedDigestNotebook)
     /\ ConsumerSavings(MismatchedDigestNotebook) = 0
-    /\ Publishable(RecoveredNotebook)
-    /\ ConsumerSavings(RecoveredNotebook) = 12340001
+    /\ ~Publishable(RecoveredNotebook)
+    /\ MonthlyRowAvailable(RecoveredNotebook)
+    /\ ConsumerResult(RecoveredNotebook) = Result(RecoveredNotebook)
+    /\ ConsumerOutput(RecoveredNotebook) = <<"unknown", Missing>>
+    /\ ConsumerSavings(RecoveredNotebook) = 0
     /\ ~Publishable(NoMonthlyNotebook)
+    /\ ~MonthlyRowAvailable(NoMonthlyNotebook)
     /\ ConsumerSavings(NoMonthlyNotebook) = 0
     /\ ~Publishable(WrongMonthlySubjectNotebook)
     /\ ConsumerSavings(WrongMonthlySubjectNotebook) = 0
@@ -317,6 +335,8 @@ EvidenceTypes ==
     /\ ~Publishable(ZeroMonthlyRateNotebook)
     /\ ConsumerSavings(ZeroMonthlyRateNotebook) = 0
     /\ ConsumerSavings(ForgedRecovery) = 0
+    /\ ~MonthlyRowAvailable(ForgedRecovery)
+    /\ ConsumerResult(ForgedRecovery) = NoResult
 
 EligibilityIsolatesCheck ==
     /\ Classify(Bedrock) = "priced"
@@ -358,13 +378,21 @@ ConsumerBoundaryMatchesPublic ==
     /\ (Len(history) = 0 => consumer_result = NoResult)
     /\ (Len(history) > 0 => consumer_result = ConsumerResult(Calls[Len(history)]))
 
+PublicationHistoryMatchesCalls ==
+    /\ Len(publication_history) = Len(history)
+    /\ \A i \in 1..Len(history):
+        publication_history[i] = PublicationFor(Calls[i])
+    /\ (Len(history) = 0 => publication = <<>>)
+    /\ (Len(history) > 0 => publication = publication_history[Len(history)])
+
 NoUnverifiedPublication ==
-    /\ (public_result.classification # "priced" => publication = <<>>)
-    /\ (Publishable(public_result.input) =>
-        publication = <<ConsumerSavings(public_result.input)>>)
-    /\ (public_result.classification = "priced" /\ ~Publishable(public_result.input) =>
-        publication = <<>>)
-    /\ \A input \in AllInputs: ~Publishable(input) => ConsumerSavings(input) = 0
+    /\ publication = PublicationFor(public_result.input)
+    /\ \A input \in AllInputs:
+        /\ (~Publishable(input) => ConsumerSavings(input) = 0)
+        /\ (MonthlyRowAvailable(input) /\ ~Publishable(input) =>
+            ConsumerOutput(input) = <<"unknown", Missing>>)
+        /\ (Publishable(input) =>
+            ConsumerOutput(input) = <<"known", input.monthly_quantity>>)
 
 HappyWitness ==
     /\ Scenario = "happy"
@@ -376,8 +404,10 @@ HappyWitness ==
     /\ history[1].classification = "priced" /\ history[1].savings = 50000000
     /\ history[2].classification = "priced" /\ history[2].savings = 12340000
     /\ public_result = history[2]
-    /\ consumer_result = history[2]
-    /\ publication = <<12340000>>
+    /\ consumer_result = Result(Notebook)
+    /\ publication_history[1] = PublicationFor(Bedrock)
+    /\ publication_history[2] = PublicationFor(Notebook)
+    /\ publication = publication_history[2]
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -404,7 +434,10 @@ FailureWitness ==
     /\ history[8].classification = "priced"
     /\ history[9] = history[8]
     /\ public_result = history[9]
-    /\ publication = <<12340000>>
+    /\ consumer_result = Result(Notebook)
+    /\ publication_history[8] = PublicationFor(Notebook)
+    /\ publication_history[9] = PublicationFor(Notebook)
+    /\ publication = PublicationFor(Notebook)
 
 EdgeWitness ==
     /\ Scenario = "edge"
@@ -416,7 +449,9 @@ EdgeWitness ==
     /\ history[1].savings = 100
     /\ Delta(BedrockAtThreshold) = Threshold
     /\ public_result = history[1]
-    /\ publication = <<100>>
+    /\ consumer_result = Result(BedrockAtThreshold)
+    /\ publication_history[1] = PublicationFor(BedrockAtThreshold)
+    /\ publication = PublicationFor(BedrockAtThreshold)
 
 AdverseWitness ==
     /\ Scenario = "adverse"
@@ -425,9 +460,12 @@ AdverseWitness ==
     /\ Len(history) = 14
     /\ history[11] = Result(Bedrock)
     /\ history[11].classification = "priced"
-    /\ Publishable(Bedrock)
-    /\ publication = <<50000000>>
-    /\ history[12] = Result(BedrockNoUsageObs)
+    /\ ~Publishable(Bedrock)
+    /\ MonthlyRowAvailable(Bedrock)
+    /\ ConsumerOutput(Bedrock) = <<"unknown", Missing>>
+    /\ publication_history[11] = PublicationFor(Bedrock)
+    /\ publication_history[12] = <<>>
+    /\ publication_history[13] = <<>>
     /\ history[12].classification = "not-assessed"
     /\ history[12].savings = 0
     /\ ConsumerResult(BedrockNoUsageObs) = NoResult
@@ -438,11 +476,21 @@ AdverseWitness ==
     /\ history[14] = Result(Bedrock)
     /\ history[14].classification = "priced"
     /\ ConsumerResult(Bedrock) = Result(Bedrock)
+    /\ ConsumerOutput(Bedrock) = <<"unknown", Missing>>
     /\ public_result = history[14]
     /\ consumer_result = Result(Bedrock)
-    /\ publication = <<50000000>>
+    /\ publication_history[1] = PublicationFor(Notebook)
+    /\ publication_history[2] = <<>>
+    /\ publication_history[3] = PublicationFor(RecoveredNotebook)
+    /\ \A i \in 4..10: publication_history[i] = <<>>
+    /\ publication_history[11] = PublicationFor(Bedrock)
+    /\ publication_history[12] = <<>>
+    /\ publication_history[13] = <<>>
+    /\ publication_history[14] = PublicationFor(Bedrock)
+    /\ publication = PublicationFor(Bedrock)
     /\ history[1] = Result(Notebook)
     /\ history[1].classification = "priced"
+    /\ publication_history[1] = PublicationFor(Notebook)
     /\ history[2] = Result(MismatchedDigestNotebook)
     /\ history[2].classification = "priced"
     /\ history[2].savings = 12340000
@@ -451,9 +499,11 @@ AdverseWitness ==
     /\ ConsumerSavings(MismatchedDigestNotebook) = 0
     /\ history[3] = Result(RecoveredNotebook)
     /\ history[3].classification = "priced"
-    /\ Publishable(RecoveredNotebook)
+    /\ ~Publishable(RecoveredNotebook)
+    /\ MonthlyRowAvailable(RecoveredNotebook)
     /\ ConsumerResult(RecoveredNotebook) = Result(RecoveredNotebook)
-    /\ ConsumerSavings(RecoveredNotebook) = 12340001
+    /\ ConsumerOutput(RecoveredNotebook) = <<"unknown", Missing>>
+    /\ ConsumerSavings(RecoveredNotebook) = 0
     /\ history[4] = Result(AdverseNotebook)
     /\ history[4].classification = "not-assessed"
     /\ history[4].savings = 0
@@ -462,6 +512,9 @@ AdverseWitness ==
     /\ ~Bound(ForgedRecovery)
     /\ ConsumerResult(ForgedRecovery) = NoResult
     /\ ConsumerSavings(ForgedRecovery) = 0
+    /\ \A i \in 1..CallLimit:
+        publication_history[i] =
+            IF i \in {1, 3, 11, 14} THEN PublicationFor(Calls[i]) ELSE <<>>
     /\ Classify(BedrockNoUsageObs) = "not-assessed"
     /\ ConsumerResult(BedrockNoUsageObs) = NoResult
     /\ ConsumerSavings(BedrockNoUsageObs) = 0
@@ -479,25 +532,15 @@ AdverseWitness ==
     /\ history[10] = Result(NoMonthlyNotebook)
     /\ ~Publishable(NoMonthlyNotebook)
     /\ ConsumerResult(NoMonthlyNotebook) = NoResult
-    /\ history[11] = Result(Bedrock)
-    /\ history[11].classification = "priced"
-    /\ Publishable(Bedrock)
-    /\ publication = <<50000000>>
-    /\ history[12] = Result(BedrockNoUsageObs)
-    /\ history[12].classification = "not-assessed"
-    /\ history[12].savings = 0
-    /\ ConsumerResult(BedrockNoUsageObs) = NoResult
-    /\ history[13] = Result(BedrockNoMonthly)
-    /\ history[13].classification = "priced"
-    /\ ~Publishable(BedrockNoMonthly)
-    /\ ConsumerResult(BedrockNoMonthly) = NoResult
-    /\ publication = <<>>
-    /\ history[14] = Result(Bedrock)
-    /\ history[14].classification = "priced"
-    /\ ConsumerResult(Bedrock) = Result(Bedrock)
-    /\ public_result = history[14]
-    /\ consumer_result = Result(Bedrock)
-    /\ publication = <<50000000>>
+    /\ publication_history[1] = PublicationFor(Notebook)
+    /\ publication_history[2] = <<>>
+    /\ publication_history[3] = PublicationFor(RecoveredNotebook)
+    /\ \A i \in 4..10: publication_history[i] = <<>>
+    /\ publication_history[11] = PublicationFor(Bedrock)
+    /\ publication_history[12] = <<>>
+    /\ publication_history[13] = <<>>
+    /\ publication_history[14] = PublicationFor(Bedrock)
+    /\ publication = PublicationFor(Bedrock)
 
 BoundaryWitness ==
     /\ Scenario = "boundary"

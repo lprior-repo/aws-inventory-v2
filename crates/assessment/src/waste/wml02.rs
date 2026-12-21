@@ -7,7 +7,8 @@
 //! lookback (from the bill itself), so no billing claim is made from a hygiene
 //! flag and no rate is invented: pricing joins only on proven quantities.
 //! That lookback quantity is not independently monthly; CSV monthly projection
-//! requires separate monthly evidence and fails closed without it.
+//! requires separate monthly evidence; without authoritative lookback usage,
+//! the consumer may display only a nonbilling unknown-coverage row.
 //! Missing required evidence yields [`Classification::NotAssessed`], never a
 //! zero, a negative, or a savings claim. Observed activity is a counterexample:
 //! the active resource matches no waste check.
