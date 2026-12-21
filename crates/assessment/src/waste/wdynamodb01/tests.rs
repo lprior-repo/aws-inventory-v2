@@ -120,6 +120,12 @@ fn index_input_named(subject: &str, quantity: i128, index_name: &str) -> DynamoD
     }
 }
 
+fn at<T>(values: &[T], index: usize) -> &T {
+    values
+        .get(index)
+        .unwrap_or_else(|| panic!("missing test value at index {index}"))
+}
+
 fn request(inputs: Vec<DynamoDbInput>, rates: DynamoDbRates) -> DynamoDbRequest {
     DynamoDbRequest {
         inputs,
@@ -135,7 +141,8 @@ fn assess_against(
     let findings = authoritative
         .iter()
         .map(|input| {
-            consumer::dynamodb_finding_for_input(input).expect("valid authoritative finding")
+            consumer::dynamodb_finding_for_input(input)
+                .unwrap_or_else(|_| panic!("valid authoritative finding"))
         })
         .collect::<Vec<_>>();
     let keys = authoritative
@@ -143,7 +150,8 @@ fn assess_against(
         .map(|input| input.binding.resource.clone())
         .collect::<Vec<_>>();
     let finding_refs = findings.iter().collect::<Vec<_>>();
-    let view = consumer::view_for(&finding_refs, &keys).expect("valid authoritative view");
+    let view = consumer::view_for(&finding_refs, &keys)
+        .unwrap_or_else(|_| panic!("valid authoritative view"));
     assess_dynamodb(&view, request)
 }
 
@@ -159,7 +167,8 @@ fn dynamodb_binding(
     period: u64,
     evidence: &mut DynamoDbEvidence,
 ) -> DynamoDbBinding {
-    let resource = dynamodb_resource(kind, subject).expect("valid dynamodb resource");
+    let resource =
+        dynamodb_resource(kind, subject).unwrap_or_else(|_| panic!("valid dynamodb resource"));
     evidence.deployed_resource_digest = Some(*resource.digest().as_bytes());
     let evidence_reference = consumer::evidence_reference(
         evidence,
@@ -168,7 +177,7 @@ fn dynamodb_binding(
         source.as_bytes(),
         period,
     )
-    .expect("DynamoDB evidence binds to deployed resource");
+    .unwrap_or_else(|_| panic!("DynamoDB evidence binds to deployed resource"));
     let finding_subject = subject;
     let stable_id = consumer::dynamodb_finding_with_reference(
         check.as_str().as_bytes(),
@@ -178,7 +187,7 @@ fn dynamodb_binding(
         evidence_reference,
         period,
     )
-    .expect("valid dynamodb stable identity")
+    .unwrap_or_else(|_| panic!("valid dynamodb stable identity"))
     .stable_id();
     DynamoDbBinding {
         resource,
@@ -451,23 +460,29 @@ mod consumer {
             assess_dynamodb_with_quotes(&view, &dynamodb_request, &price_index, &selectors);
         let mut recommendations = recommendations(&view, &assessment);
         let current = current_recommendations(&view, &assessment);
-        assert_eq!(recommendations.len(), current.len());
+        if recommendations.len() != current.len() {
+            return Err("recommendation count differs from current recommendations".to_string());
+        }
         let Some(recommendation) = recommendations.pop() else {
             return Err("no recommendation produced".to_string());
         };
-        assert_eq!(recommendation.subject_id(), subject);
-        assert_eq!(recommendation.check_id(), check.as_str());
-        assert_eq!(recommendation.rule_id(), check.as_str().as_bytes());
-        assert_eq!(
-            recommendation.evidence_reference(),
-            input.binding.evidence_reference
-        );
-        assert_eq!(recommendation.evidence_period(), input.binding.period);
-        if rate.is_some() {
-            assert_eq!(
-                recommendation.priced_monthly_savings_micros(),
-                Some(quantity)
-            );
+        if recommendation.subject_id() != subject {
+            return Err("recommendation subject differs from input".to_string());
+        }
+        if recommendation.check_id() != check.as_str() {
+            return Err("recommendation check differs from input".to_string());
+        }
+        if recommendation.rule_id() != check.as_str().as_bytes() {
+            return Err("recommendation rule differs from input".to_string());
+        }
+        if recommendation.evidence_reference() != input.binding.evidence_reference {
+            return Err("recommendation evidence reference differs from input".to_string());
+        }
+        if recommendation.evidence_period() != input.binding.period {
+            return Err("recommendation evidence period differs from input".to_string());
+        }
+        if rate.is_some() && recommendation.priced_monthly_savings_micros() != Some(quantity) {
+            return Err("recommendation savings differ from the quoted amount".to_string());
         }
         let amount_text = priced_amount_text(&recommendation);
         let input = savings_input(
@@ -490,35 +505,39 @@ mod consumer {
         let mut table = table_input("tb-0abc1234", 100);
         let mut index = index_input("ix-0abc1234", 200);
         let table_finding = consumer::dynamodb_finding_for_input(&table)
-            .expect("table finding from deployed-bound evidence");
+            .unwrap_or_else(|_| panic!("table finding from deployed-bound evidence"));
         let index_finding = consumer::dynamodb_finding_for_input(&index)
-            .expect("index finding from deployed-bound evidence");
+            .unwrap_or_else(|_| panic!("index finding from deployed-bound evidence"));
         let keys = [
             table.binding.resource.clone(),
             index.binding.resource.clone(),
         ];
         let findings = [&table_finding, &index_finding];
-        let view = view_for(&findings, &keys).expect("two-resource current view");
-        table = DynamoDbInput::from_finding(
-            CheckId::IdleProvisionedTable,
-            table.evidence,
-            view.findings()
-                .find(|finding| finding.finding() == &table_finding)
-                .expect("current table finding"),
-        )
-        .expect("table input retains its exact observation");
-        index = DynamoDbInput::from_finding(
-            CheckId::UnusedSecondaryIndex,
-            index.evidence,
-            view.findings()
-                .find(|finding| finding.finding() == &index_finding)
-                .expect("current index finding"),
-        )
-        .expect("index input retains its exact observation");
+        let view =
+            view_for(&findings, &keys).unwrap_or_else(|_| panic!("two-resource current view"));
+        let mut current_findings = view.findings();
+        let table_finding_view = current_findings
+            .find(|finding| finding.finding() == &table_finding)
+            .unwrap_or_else(|| panic!("current table finding"));
+        let index_finding_view = current_findings
+            .find(|finding| finding.finding() == &index_finding)
+            .unwrap_or_else(|| panic!("current index finding"));
         let table_view_finding = view
             .findings()
             .find(|finding| finding.finding() == &table_finding)
-            .expect("table finding selected for quote");
+            .unwrap_or_else(|| panic!("table finding selected for quote"));
+        table = DynamoDbInput::from_finding(
+            CheckId::IdleProvisionedTable,
+            table.evidence,
+            table_finding_view,
+        )
+        .unwrap_or_else(|| panic!("table input retains its exact observation"));
+        index = DynamoDbInput::from_finding(
+            CheckId::UnusedSecondaryIndex,
+            index.evidence,
+            index_finding_view,
+        )
+        .unwrap_or_else(|| panic!("index input retains its exact observation"));
         let price_index = quoted_test_index(
             table_view_finding,
             "0.000001",
@@ -526,7 +545,7 @@ mod consumer {
             "USD",
             "2024-01-01",
         )
-        .expect("regional DynamoDB quote index");
+        .unwrap_or_else(|_| panic!("regional DynamoDB quote index"));
         let selectors = [
             capacity_selector(
                 CheckId::IdleProvisionedTable,
@@ -553,44 +572,54 @@ mod consumer {
         assert_eq!(assessment.publication().len(), 2);
         assert_eq!(assessment.priced_total_monthly_savings(), 300);
         let recommendations = current_recommendations(&view, &assessment);
+        let mut recommendation_iter = recommendations.iter();
+        let table_recommendation = recommendation_iter
+            .next()
+            .unwrap_or_else(|| panic!("table recommendation"));
+        let index_recommendation = recommendation_iter
+            .next()
+            .unwrap_or_else(|| panic!("index recommendation"));
+        assert!(recommendation_iter.next().is_none());
         assert_eq!(recommendations.len(), 2);
         assert_eq!(
-            recommendations[0].check_id(),
+            table_recommendation.check_id(),
             CheckId::IdleProvisionedTable.as_str()
         );
-        assert_eq!(recommendations[0].subject_id(), "tb-0abc1234");
+        assert_eq!(table_recommendation.subject_id(), "tb-0abc1234");
         assert_eq!(
-            recommendations[0].rule_id(),
+            table_recommendation.rule_id(),
             CheckId::IdleProvisionedTable.as_str().as_bytes()
         );
         assert_eq!(
-            recommendations[0].evidence_reference(),
+            table_recommendation.evidence_reference(),
             table.binding.evidence_reference
         );
         assert_eq!(
-            recommendations[0].priced_monthly_savings_micros(),
+            table_recommendation.priced_monthly_savings_micros(),
             Some(100)
         );
         assert_eq!(
-            recommendations[1].check_id(),
+            index_recommendation.check_id(),
             CheckId::UnusedSecondaryIndex.as_str()
         );
-        assert_eq!(recommendations[1].subject_id(), "ix-0abc1234");
+        assert_eq!(index_recommendation.subject_id(), "ix-0abc1234");
         assert_eq!(
-            recommendations[1].rule_id(),
+            index_recommendation.rule_id(),
             CheckId::UnusedSecondaryIndex.as_str().as_bytes()
         );
         assert_eq!(
-            recommendations[1].evidence_reference(),
+            index_recommendation.evidence_reference(),
             index.binding.evidence_reference
         );
         assert_eq!(
-            recommendations[1].priced_monthly_savings_micros(),
+            index_recommendation.priced_monthly_savings_micros(),
             Some(200)
         );
         let amounts = recommendations
             .iter()
-            .map(|recommendation| priced_amount_text(recommendation).expect("priced amount"))
+            .map(|recommendation| {
+                priced_amount_text(recommendation).unwrap_or_else(|_| panic!("priced amount"))
+            })
             .collect::<Vec<_>>();
         let savings_inputs = recommendations
             .iter()
@@ -604,12 +633,14 @@ mod consumer {
                     "USD",
                     BillingPeriod::Monthly,
                 )
-                .expect("valid recommendation projection")
-                .expect("priced report row")
+                .unwrap_or_else(|_| panic!("valid recommendation projection"))
+                .unwrap_or_else(|| panic!("priced report row"))
             })
             .collect::<Vec<_>>();
-        let safe = safe_report_with_consent(&view, true).expect("consented report view");
-        let csv = encode_savings_csv(&view, &safe, &savings_inputs).expect("batch report");
+        let safe = safe_report_with_consent(&view, true)
+            .unwrap_or_else(|_| panic!("consented report view"));
+        let csv = encode_savings_csv(&view, &safe, &savings_inputs)
+            .unwrap_or_else(|_| panic!("batch report"));
         assert_eq!(
             csv,
             format!(
@@ -621,25 +652,32 @@ mod consumer {
     #[test]
     fn quoted_consumer_rejection_after_priced_run_has_no_stale_publication() {
         let valid = table_input("tb-0abc1234", 100);
-        let valid_finding =
-            consumer::dynamodb_finding_for_input(&valid).expect("valid current table finding");
+        let valid_finding = consumer::dynamodb_finding_for_input(&valid)
+            .unwrap_or_else(|_| panic!("valid current table finding"));
         let valid_keys = [valid.binding.resource.clone()];
         let valid_findings = [&valid_finding];
-        let valid_view = view_for(&valid_findings, &valid_keys).expect("valid current view");
+        let valid_view =
+            view_for(&valid_findings, &valid_keys).unwrap_or_else(|_| panic!("valid current view"));
         let valid_input = DynamoDbInput::from_finding(
             CheckId::IdleProvisionedTable,
             valid.evidence,
-            valid_view.findings().next().expect("current valid finding"),
+            valid_view
+                .findings()
+                .next()
+                .unwrap_or_else(|| panic!("current valid finding")),
         )
-        .expect("valid deployed evidence is bound");
+        .unwrap_or_else(|| panic!("valid deployed evidence is bound"));
         let price_index = quoted_test_index(
-            valid_view.findings().next().expect("current valid finding"),
+            valid_view
+                .findings()
+                .next()
+                .unwrap_or_else(|| panic!("current valid finding")),
             "0.000001",
             "0.000001",
             "USD",
             "2024-01-01",
         )
-        .expect("regional quote index");
+        .unwrap_or_else(|_| panic!("regional quote index"));
         let selector = [capacity_selector(
             CheckId::IdleProvisionedTable,
             valid_input.binding.stable_id,
@@ -665,21 +703,21 @@ mod consumer {
             19,
             &mut adverse.evidence,
         );
-        let adverse_finding =
-            consumer::dynamodb_finding_for_input(&adverse).expect("adverse current table finding");
+        let adverse_finding = consumer::dynamodb_finding_for_input(&adverse)
+            .unwrap_or_else(|_| panic!("adverse current table finding"));
         let adverse_keys = [adverse.binding.resource.clone()];
         let adverse_findings = [&adverse_finding];
-        let adverse_view =
-            view_for(&adverse_findings, &adverse_keys).expect("adverse current view");
+        let adverse_view = view_for(&adverse_findings, &adverse_keys)
+            .unwrap_or_else(|_| panic!("adverse current view"));
         let adverse_input = DynamoDbInput::from_finding(
             CheckId::IdleProvisionedTable,
             adverse.evidence,
             adverse_view
                 .findings()
                 .next()
-                .expect("current adverse finding"),
+                .unwrap_or_else(|| panic!("current adverse finding")),
         )
-        .expect("observation absence is authentically bound");
+        .unwrap_or_else(|| panic!("observation absence is authentically bound"));
         let rejected = assess_dynamodb_with_quotes(
             &adverse_view,
             &request(vec![adverse_input], DynamoDbRates::unpriced()),
@@ -689,8 +727,12 @@ mod consumer {
         assert_eq!(rejected.items().len(), 1);
         assert_eq!(rejected.publication().len(), 0);
         assert_eq!(rejected.priced_total_monthly_savings(), 0);
+        let rejected_item = rejected
+            .items()
+            .first()
+            .unwrap_or_else(|| panic!("rejected assessment item"));
         assert_eq!(
-            rejected.items()[0].classification,
+            rejected_item.classification,
             Classification::NotAssessed(NotAssessedReason::MissingObservation),
         );
         assert!(current_recommendations(&adverse_view, &rejected).is_empty());
@@ -708,20 +750,24 @@ mod consumer {
             19,
             &mut input.evidence,
         );
-        let finding = consumer::dynamodb_finding_for_input(&input).expect("bound finding");
+        let finding = consumer::dynamodb_finding_for_input(&input)
+            .unwrap_or_else(|_| panic!("bound finding"));
         let keys = [input.binding.resource.clone()];
         let findings = [&finding];
-        let view = view_for(&findings, &keys).expect("bound view");
-        let current_finding = view.findings().next().expect("current finding");
+        let view = view_for(&findings, &keys).unwrap_or_else(|_| panic!("bound view"));
+        let current_finding = view
+            .findings()
+            .next()
+            .unwrap_or_else(|| panic!("current finding"));
         let rebound = DynamoDbInput::from_finding(
             CheckId::IdleProvisionedTable,
             input.evidence,
             current_finding,
         )
-        .expect("input remains bound");
+        .unwrap_or_else(|| panic!("input remains bound"));
         let price_index =
             quoted_test_index(current_finding, "0.000001", "0.000002", "USD", "2024-01-01")
-                .expect("regional quote index");
+                .unwrap_or_else(|_| panic!("regional quote index"));
         let selectors = [capacity_selector(
             CheckId::IdleProvisionedTable,
             rebound.binding.stable_id,
@@ -750,16 +796,20 @@ mod consumer {
             20,
             &mut input.evidence,
         );
-        let finding = consumer::dynamodb_finding_for_input(&input).expect("bound finding");
+        let finding = consumer::dynamodb_finding_for_input(&input)
+            .unwrap_or_else(|_| panic!("bound finding"));
         let keys = [input.binding.resource.clone()];
         let findings = [&finding];
-        let view = view_for(&findings, &keys).expect("bound view");
-        let current = view.findings().next().expect("current finding");
+        let view = view_for(&findings, &keys).unwrap_or_else(|_| panic!("bound view"));
+        let current = view
+            .findings()
+            .next()
+            .unwrap_or_else(|| panic!("current finding"));
         let rebound =
             DynamoDbInput::from_finding(CheckId::IdleProvisionedTable, input.evidence, current)
-                .expect("input remains bound");
+                .unwrap_or_else(|| panic!("input remains bound"));
         let price_index = quoted_test_index(current, "0.000001", "0.000002", "USD", "2024-01-01")
-            .expect("regional quote index");
+            .unwrap_or_else(|_| panic!("regional quote index"));
         let read_only = [capacity_selector(
             CheckId::IdleProvisionedTable,
             rebound.binding.stable_id,
@@ -773,8 +823,12 @@ mod consumer {
             &read_only,
         );
         assert!(assessment.publication().is_empty());
+        let assessment_item = assessment
+            .items()
+            .first()
+            .unwrap_or_else(|| panic!("assessment item"));
         assert_eq!(
-            assessment.items()[0].classification,
+            assessment_item.classification,
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
     }
@@ -782,16 +836,20 @@ mod consumer {
     #[test]
     fn quote_authority_rejects_wrong_unit_currency_and_future_date() {
         let input = table_input("tb-0abc1234", 100);
-        let resource_finding = dynamodb_finding_for_input(&input).expect("valid finding");
+        let resource_finding =
+            dynamodb_finding_for_input(&input).unwrap_or_else(|_| panic!("valid finding"));
         let keys = [input.binding.resource.clone()];
         let findings = [&resource_finding];
-        let view = view_for(&findings, &keys).expect("valid view");
-        let finding = view.findings().next().expect("current finding");
+        let view = view_for(&findings, &keys).unwrap_or_else(|_| panic!("valid view"));
+        let finding = view
+            .findings()
+            .next()
+            .unwrap_or_else(|| panic!("current finding"));
         assert!(quoted_test_index(finding, "0.000001", "0.000001", "EUR", "2024-01-01").is_err());
         assert!(quoted_test_index(finding, "0.000001", "0.000001", "USD", "2025-01-01").is_err());
         let recovered =
             quoted_test_rates(&input, finding, "0.000001", "0.000001", "USD", "2024-01-01")
-                .expect("exact quote resolves");
+                .unwrap_or_else(|_| panic!("exact quote resolves"));
         assert_eq!(recovered.read_rate_per_unit_hour, Some(1));
         assert_eq!(recovered.write_rate_per_unit_hour, None);
         assert!(recovered.authority.is_some());
@@ -829,7 +887,7 @@ mod consumer {
             Some(1),
             true,
         )
-        .expect("priced table projects");
+        .unwrap_or_else(|_| panic!("priced table projects"));
         assert_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,0.000100,USD,monthly,known\r\n")
@@ -846,7 +904,7 @@ mod consumer {
             Some(1),
             true,
         )
-        .expect("priced index projects");
+        .unwrap_or_else(|_| panic!("priced index projects"));
         assert_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,0.000200,USD,monthly,known\r\n")
@@ -863,7 +921,7 @@ mod consumer {
             Some(1),
             false,
         )
-        .expect("projection without consent");
+        .unwrap_or_else(|_| panic!("projection without consent"));
         assert_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
@@ -890,7 +948,7 @@ mod consumer {
             Some(1),
             true,
         )
-        .expect("recovered projection");
+        .unwrap_or_else(|_| panic!("recovered projection"));
         assert!(recovered.contains("0.000100"));
         assert!(!recovered.contains(",0,"));
     }
@@ -917,10 +975,11 @@ mod consumer {
             table_input.binding.evidence_reference,
             19,
         )
-        .expect("bound table finding");
+        .unwrap_or_else(|_| panic!("bound table finding"));
         let table_keys = [table_input.binding.resource.clone()];
         let table_findings = [&table_finding];
-        let table_view = view_for(&table_findings, &table_keys).expect("table view");
+        let table_view =
+            view_for(&table_findings, &table_keys).unwrap_or_else(|_| panic!("table view"));
         assert!(
             DynamoDbInput::from_finding(
                 CheckId::IdleProvisionedTable,
@@ -928,7 +987,10 @@ mod consumer {
                     observed_read_units: Some(1),
                     ..table_input.evidence
                 },
-                table_view.findings().next().expect("current finding"),
+                table_view
+                    .findings()
+                    .next()
+                    .unwrap_or_else(|| panic!("current finding")),
             )
             .is_none()
         );
@@ -938,7 +1000,9 @@ mod consumer {
         );
         let table_recommendations = current_recommendations(&table_view, &table_assessment);
         assert_eq!(table_recommendations.len(), 1);
-        let table = &table_recommendations[0];
+        let table = table_recommendations
+            .first()
+            .unwrap_or_else(|| panic!("table recommendation"));
         assert_eq!(table.subject_id(), "tb-0abc1234");
         assert_eq!(table.check, CheckId::IdleProvisionedTable);
         assert_eq!(
@@ -962,7 +1026,7 @@ mod consumer {
                 "USD",
                 BillingPeriod::Monthly,
             )
-            .expect("unpriced table is not an error")
+            .unwrap_or_else(|_| panic!("unpriced table is not an error"))
             .is_none()
         );
 
@@ -986,17 +1050,20 @@ mod consumer {
             index_input.binding.evidence_reference,
             20,
         )
-        .expect("index finding");
+        .unwrap_or_else(|_| panic!("index finding"));
         let index_keys = [index_input.binding.resource.clone()];
         let index_findings = [&index_finding];
-        let index_view = view_for(&index_findings, &index_keys).expect("index view");
+        let index_view =
+            view_for(&index_findings, &index_keys).unwrap_or_else(|_| panic!("index view"));
         let index_assessment = assess_dynamodb(
             &index_view,
             &request(vec![index_input], DynamoDbRates::resolved(1)),
         );
         let index_recommendations = current_recommendations(&index_view, &index_assessment);
         assert_eq!(index_recommendations.len(), 1);
-        let index = &index_recommendations[0];
+        let index = index_recommendations
+            .first()
+            .unwrap_or_else(|| panic!("index recommendation"));
         assert_eq!(index.subject_id(), "ix-0abc1234");
         assert_eq!(index.check, CheckId::UnusedSecondaryIndex);
         assert_eq!(
@@ -1019,7 +1086,7 @@ mod consumer {
                 "USD",
                 BillingPeriod::Monthly,
             )
-            .expect("unpriced index is not an error")
+            .unwrap_or_else(|_| panic!("unpriced index is not an error"))
             .is_none()
         );
 
@@ -1041,10 +1108,11 @@ mod consumer {
             active_input.binding.evidence_reference,
             19,
         )
-        .expect("bound active finding");
+        .unwrap_or_else(|_| panic!("bound active finding"));
         let active_keys = [active_input.binding.resource.clone()];
         let active_findings = [&active_finding];
-        let active_view = view_for(&active_findings, &active_keys).expect("active view");
+        let active_view =
+            view_for(&active_findings, &active_keys).unwrap_or_else(|_| panic!("active view"));
         let active = assess_dynamodb(
             &active_view,
             &request(vec![active_input], DynamoDbRates::resolved(1)),
@@ -1108,42 +1176,59 @@ fn distinct_indexes_on_one_table_keep_separate_bound_results() {
     let first = index_input_named(table_id, 100, "gsi-by-customer");
     let second = index_input_named(table_id, 250, "gsi-by-status");
     let findings = [
-        consumer::dynamodb_finding_for_input(&first).expect("first GSI finding"),
-        consumer::dynamodb_finding_for_input(&second).expect("second GSI finding"),
+        consumer::dynamodb_finding_for_input(&first)
+            .unwrap_or_else(|_| panic!("first GSI finding")),
+        consumer::dynamodb_finding_for_input(&second)
+            .unwrap_or_else(|_| panic!("second GSI finding")),
     ];
     let keys = [
         first.binding.resource.clone(),
         second.binding.resource.clone(),
     ];
     let finding_refs = findings.iter().collect::<Vec<_>>();
-    let view = view_for(&finding_refs, &keys).expect("two GSI findings on parent table");
+    let view = view_for(&finding_refs, &keys)
+        .unwrap_or_else(|_| panic!("two GSI findings on parent table"));
     let request = request(vec![first, second], DynamoDbRates::resolved(1));
     let assessment = assess_dynamodb(&view, &request);
     assert_eq!(assessment.items().len(), 2);
     assert_eq!(assessment.publication().len(), 2);
     assert_eq!(assessment.priced_total_monthly_savings(), 350);
+    let mut item_iter = assessment.items().iter();
+    let first_item = item_iter
+        .next()
+        .unwrap_or_else(|| panic!("first assessment item"));
+    let second_item = item_iter
+        .next()
+        .unwrap_or_else(|| panic!("second assessment item"));
+    assert!(item_iter.next().is_none());
+    assert_eq!(assessment.items().len(), 2);
+    assert_eq!(first_item.binding.resource, second_item.binding.resource);
     assert_eq!(
-        assessment.items()[0].binding.resource,
-        assessment.items()[1].binding.resource,
-    );
-    assert_eq!(
-        assessment.items()[0].binding.index_identity,
+        first_item.binding.index_identity,
         Some(index_identity(table_id, "gsi-by-customer")),
     );
     assert_eq!(
-        assessment.items()[1].binding.index_identity,
+        second_item.binding.index_identity,
         Some(index_identity(table_id, "gsi-by-status")),
     );
     assert_ne!(
-        assessment.items()[0].binding.evidence_reference,
-        assessment.items()[1].binding.evidence_reference,
+        first_item.binding.evidence_reference,
+        second_item.binding.evidence_reference,
     );
     let recommendations = current_recommendations(&view, &assessment);
+    let mut recommendation_iter = recommendations.iter();
+    let first_recommendation = recommendation_iter
+        .next()
+        .unwrap_or_else(|| panic!("first recommendation"));
+    let second_recommendation = recommendation_iter
+        .next()
+        .unwrap_or_else(|| panic!("second recommendation"));
+    assert!(recommendation_iter.next().is_none());
     assert_eq!(recommendations.len(), 2);
-    assert_eq!(recommendations[0].subject_id(), table_id);
-    assert_eq!(recommendations[1].subject_id(), table_id);
-    assert_eq!(recommendations[0].check, CheckId::UnusedSecondaryIndex);
-    assert_eq!(recommendations[1].check, CheckId::UnusedSecondaryIndex);
+    assert_eq!(first_recommendation.subject_id(), table_id);
+    assert_eq!(second_recommendation.subject_id(), table_id);
+    assert_eq!(first_recommendation.check, CheckId::UnusedSecondaryIndex);
+    assert_eq!(second_recommendation.check, CheckId::UnusedSecondaryIndex);
 }
 
 #[test]
@@ -1408,17 +1493,20 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
         };
         let assessment = assess_authoritative(&request);
         assert_eq!(assessment.items().len(), 1);
-        assert_eq!(assessment.items()[0].check, CheckId::UnusedSecondaryIndex);
         assert_eq!(
-            assessment.items()[0].binding.stable_id,
+            at(assessment.items(), 0).check,
+            CheckId::UnusedSecondaryIndex
+        );
+        assert_eq!(
+            at(assessment.items(), 0).binding.stable_id,
             input.binding.stable_id
         );
         assert_eq!(
-            assessment.items()[0].binding.evidence_reference,
+            at(assessment.items(), 0).binding.evidence_reference,
             input.binding.evidence_reference
         );
-        assert_eq!(assessment.items()[0].evidence, input.evidence);
-        assert_eq!(assessment.items()[0].classification, expected);
+        assert_eq!(at(assessment.items(), 0).evidence, input.evidence);
+        assert_eq!(at(assessment.items(), 0).classification, expected);
         if quantity == 100 {
             assert_eq!(assessment.publication().len(), 1);
             assert_eq!(assessment.priced_total_monthly_savings(), 100);
@@ -1429,13 +1517,13 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
     let accepted = assess_authoritative(&request(vec![valid.clone()], rates));
     assert_eq!(accepted.items().len(), 1);
     assert_eq!(accepted.publication().len(), 1);
-    assert_eq!(accepted.items()[0].check, CheckId::UnusedSecondaryIndex);
+    assert_eq!(at(accepted.items(), 0).check, CheckId::UnusedSecondaryIndex);
     assert_eq!(
-        accepted.items()[0].binding.evidence_reference,
+        at(accepted.items(), 0).binding.evidence_reference,
         valid.binding.evidence_reference
     );
     assert_eq!(
-        accepted.items()[0].classification,
+        at(accepted.items(), 0).classification,
         Classification::Priced {
             monthly_savings: 200
         }
@@ -1456,7 +1544,7 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
     assert!(rejected.publication().is_empty());
     assert_eq!(rejected.priced_total_monthly_savings(), 0);
     assert_eq!(
-        rejected.items()[0].classification,
+        at(rejected.items(), 0).classification,
         Classification::NotAssessed(NotAssessedReason::MissingTableObservation)
     );
 
@@ -1472,7 +1560,7 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
     );
     let active = assess_authoritative(&request(vec![active], rates));
     assert_eq!(
-        active.items()[0].classification,
+        at(active.items(), 0).classification,
         Classification::NotEligible
     );
     assert!(active.publication().is_empty());
@@ -1481,7 +1569,7 @@ fn unused_index_public_boundary_threshold_duplicate_rejection_and_recovery() {
     assert_eq!(recovered.items().len(), 1);
     assert_eq!(recovered.publication().len(), 1);
     assert_eq!(
-        recovered.items()[0].binding.evidence_reference,
+        at(recovered.items(), 0).binding.evidence_reference,
         valid.binding.evidence_reference
     );
     assert_eq!(recovered.priced_total_monthly_savings(), 200);
@@ -1503,21 +1591,40 @@ proptest! {
                 CheckId::IdleProvisionedTable => table_input("tb-0propbound", quantity),
                 CheckId::UnusedSecondaryIndex => index_input("tb-0propbound", quantity),
             };
-            let finding = consumer::dynamodb_finding_for_input(&original)
-                .expect("valid original finding");
+            let finding = match consumer::dynamodb_finding_for_input(&original) {
+                Ok(finding) => finding,
+                Err(error) => {
+                    return Err(proptest::test_runner::TestCaseError::fail(
+                        error.to_string(),
+                    ));
+                }
+            };
             let keys = [original.binding.resource.clone()];
             let findings = [&finding];
-            let view = consumer::view_for(&findings, &keys).expect("original finding view");
+            let view = match consumer::view_for(&findings, &keys) {
+                Ok(view) => view,
+                Err(error) => {
+                    return Err(proptest::test_runner::TestCaseError::fail(
+                        error.to_string(),
+                    ));
+                }
+            };
             let accepted = assess_dynamodb(
                 &view,
                 &request(vec![original.clone()], DynamoDbRates::unpriced()),
             );
             prop_assert_eq!(accepted.items().len(), 1);
-            prop_assert_eq!(accepted.items()[0].check, check);
-            prop_assert_eq!(accepted.items()[0].evidence, original.evidence);
             prop_assert_eq!(
-                accepted.items()[0].classification,
-                Classification::NotAssessed(NotAssessedReason::MissingRate)
+                accepted.items().first().map(|item| item.check),
+                Some(check)
+            );
+            prop_assert_eq!(
+                accepted.items().first().map(|item| item.evidence),
+                Some(original.evidence)
+            );
+            prop_assert_eq!(
+                accepted.items().first().map(|item| item.classification),
+                Some(Classification::NotAssessed(NotAssessedReason::MissingRate))
             );
             prop_assert!(accepted.publication().is_empty());
             prop_assert_eq!(accepted.priced_total_monthly_savings(), 0);
@@ -1566,7 +1673,9 @@ proptest! {
                             .evidence
                             .index_identity
                             .map_or([0xA5; 32], |mut identity| {
-                                identity[0] ^= 1;
+                                if let Some(first) = identity.first_mut() {
+                                    *first ^= 1;
+                                }
                                 identity
                             }),
                     );
@@ -1577,7 +1686,9 @@ proptest! {
                             .evidence
                             .deployed_resource_digest
                             .map_or([0xA5; 32], |mut digest| {
-                                digest[0] ^= 1;
+                                if let Some(first) = digest.first_mut() {
+                                    *first ^= 1;
+                                }
                                 digest
                             }),
                     );
@@ -1589,10 +1700,10 @@ proptest! {
             );
 
             prop_assert_eq!(assessment.items().len(), 1);
-            prop_assert_eq!(assessment.items()[0].check, check);
+            prop_assert_eq!(assessment.items().first().map(|item| item.check), Some(check));
             prop_assert_eq!(
-                assessment.items()[0].classification,
-                Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+                assessment.items().first().map(|item| item.classification),
+                Some(Classification::NotAssessed(NotAssessedReason::InvalidBinding))
             );
             prop_assert!(assessment.publication().is_empty());
             prop_assert_eq!(assessment.priced_total_monthly_savings(), 0);
@@ -1655,7 +1766,7 @@ fn adverse_after_valid_leaves_no_stale_publication() {
     assert_eq!(adverse.publication().len(), 0);
     assert_eq!(adverse.priced_total_monthly_savings(), 0);
     assert_eq!(
-        adverse.items()[0].classification,
+        at(adverse.items(), 0).classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     // Recovery: resolving the rate prices the same subject again.
@@ -1672,10 +1783,11 @@ fn adverse_after_valid_leaves_no_stale_publication() {
 fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
     let rates = DynamoDbRates::resolved(1);
     let valid = table_input("tb-0commit123", 100);
-    let finding = consumer::dynamodb_finding_for_input(&valid).expect("bound finding");
+    let finding =
+        consumer::dynamodb_finding_for_input(&valid).unwrap_or_else(|_| panic!("bound finding"));
     let keys = [valid.binding.resource.clone()];
     let findings = [&finding];
-    let view = consumer::view_for(&findings, &keys).expect("bound view");
+    let view = consumer::view_for(&findings, &keys).unwrap_or_else(|_| panic!("bound view"));
 
     assert!(
         DynamoDbInput::from_finding(
@@ -1684,7 +1796,9 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
                 deployed_resource_digest: None,
                 ..valid.evidence
             },
-            view.findings().next().expect("current finding"),
+            view.findings()
+                .next()
+                .unwrap_or_else(|| panic!("current finding")),
         )
         .is_none()
     );
@@ -1696,10 +1810,10 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
         valid.binding.evidence_reference,
         valid.binding.period + 1,
     )
-    .expect("finding with changed period");
+    .unwrap_or_else(|_| panic!("finding with changed period"));
     let wrong_period_findings = [&wrong_period_finding];
     let wrong_period_view = consumer::view_for(&wrong_period_findings, &keys)
-        .expect("changed-period view remains structurally valid");
+        .unwrap_or_else(|_| panic!("changed-period view remains structurally valid"));
     assert!(
         DynamoDbInput::from_finding(
             CheckId::IdleProvisionedTable,
@@ -1707,14 +1821,14 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
             wrong_period_view
                 .findings()
                 .next()
-                .expect("changed-period finding"),
+                .unwrap_or_else(|| panic!("changed-period finding")),
         )
         .is_none()
     );
     let mut foreign_evidence = valid.evidence;
     foreign_evidence.deployed_resource_digest = Some(*valid.binding.resource.digest().as_bytes());
-    let foreign_resource =
-        dynamodb_resource("AWS::DynamoDB::Table", "tb-0commit123").expect("foreign scope resource");
+    let foreign_resource = dynamodb_resource("AWS::DynamoDB::Table", "tb-0commit123")
+        .unwrap_or_else(|_| panic!("foreign scope resource"));
     let foreign_reference = consumer::evidence_reference(
         &foreign_evidence,
         &foreign_resource,
@@ -1722,7 +1836,7 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
         valid.binding.source.as_bytes(),
         valid.binding.period,
     )
-    .expect("bound foreign finding commitment");
+    .unwrap_or_else(|_| panic!("bound foreign finding commitment"));
     let foreign_finding = Finding::new(
         CheckId::IdleProvisionedTable.as_str().as_bytes(),
         b"1",
@@ -1732,20 +1846,20 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
         valid.binding.period,
         Envelope::new(
             EvidenceContext::known(Eligibility::Eligible, b"aws/999999999999")
-                .expect("foreign scope"),
+                .unwrap_or_else(|_| panic!("foreign scope")),
             CoverageClass::Fresh,
             ReasonCode::None,
             1_735_689_600_000,
             1000,
             AmountBasis::Gross { usd_micros: 1 },
         )
-        .expect("valid foreign envelope"),
+        .unwrap_or_else(|_| panic!("valid foreign envelope")),
     )
-    .expect("foreign scoped finding");
+    .unwrap_or_else(|_| panic!("foreign scoped finding"));
     let foreign_keys = [valid.binding.resource.clone()];
     let foreign_findings = [&foreign_finding];
     let foreign_view = consumer::view_for(&foreign_findings, &foreign_keys)
-        .expect("foreign view remains structurally valid");
+        .unwrap_or_else(|_| panic!("foreign view remains structurally valid"));
     assert!(
         DynamoDbInput::from_finding(
             CheckId::IdleProvisionedTable,
@@ -1753,7 +1867,7 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
             foreign_view
                 .findings()
                 .next()
-                .expect("foreign current finding"),
+                .unwrap_or_else(|| panic!("foreign current finding")),
         )
         .is_none()
     );
@@ -1763,7 +1877,9 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
         DynamoDbInput::from_finding(
             CheckId::IdleProvisionedTable,
             cross_resource.evidence,
-            view.findings().next().expect("current finding"),
+            view.findings()
+                .next()
+                .unwrap_or_else(|| panic!("current finding")),
         )
         .is_none()
     );
@@ -1778,7 +1894,7 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
     assert!(adverse.publication().is_empty());
     assert_eq!(adverse.priced_total_monthly_savings(), 0);
     assert_eq!(
-        adverse.items()[0].classification,
+        at(adverse.items(), 0).classification,
         Classification::NotAssessed(NotAssessedReason::InvalidBinding)
     );
     let mut active_metrics = valid.clone();
@@ -1787,7 +1903,7 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
     assert!(mismatched_signal.publication().is_empty());
     assert!(current_recommendations(&view, &mismatched_signal).is_empty());
     assert_eq!(
-        mismatched_signal.items()[0].classification,
+        at(mismatched_signal.items(), 0).classification,
         Classification::NotAssessed(NotAssessedReason::InvalidBinding)
     );
 
@@ -1801,15 +1917,17 @@ fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
         19,
         &mut active.evidence,
     );
-    let active_finding = consumer::dynamodb_finding_for_input(&active).expect("active finding");
+    let active_finding =
+        consumer::dynamodb_finding_for_input(&active).unwrap_or_else(|_| panic!("active finding"));
     let active_keys = [active.binding.resource.clone()];
     let active_findings = [&active_finding];
-    let active_view = consumer::view_for(&active_findings, &active_keys).expect("active view");
+    let active_view = consumer::view_for(&active_findings, &active_keys)
+        .unwrap_or_else(|_| panic!("active view"));
     let active_assessment = assess_dynamodb(&active_view, &request(vec![active], rates));
     assert!(active_assessment.publication().is_empty());
     assert!(current_recommendations(&active_view, &active_assessment).is_empty());
     assert_eq!(
-        active_assessment.items()[0].classification,
+        at(active_assessment.items(), 0).classification,
         Classification::NotEligible
     );
     let recovered = assess_dynamodb(&view, &request(vec![valid], rates));
@@ -1824,8 +1942,8 @@ fn invalid_binding_never_reaches_publication() {
     // A priced-looking input whose binding points at a subject that has no
     // current view finding is invalid-binding, not priced.
     let mut input = table_input("tb-0ghost000", 100);
-    input.binding.resource =
-        dynamodb_resource("AWS::DynamoDB::Table", "tb-0ghost000").expect("resource key");
+    input.binding.resource = dynamodb_resource("AWS::DynamoDB::Table", "tb-0ghost000")
+        .unwrap_or_else(|_| panic!("resource key"));
     let request = DynamoDbRequest {
         inputs: vec![input],
         rates,
@@ -1835,7 +1953,7 @@ fn invalid_binding_never_reaches_publication() {
     let assessment = assess_against(&request, &[other]);
     assert_eq!(assessment.publication().len(), 0);
     assert_eq!(
-        assessment.items()[0].classification,
+        at(assessment.items(), 0).classification,
         Classification::NotAssessed(NotAssessedReason::InvalidBinding)
     );
 }
