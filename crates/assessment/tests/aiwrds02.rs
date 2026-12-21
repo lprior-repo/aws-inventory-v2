@@ -1,0 +1,761 @@
+use std::error::Error;
+
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode, STABLE_ID_BYTES,
+};
+use inventory_assessment::evidence::view::{
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, scoped_resource_subject_key,
+};
+use inventory_assessment::prices::p01::Currency;
+use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::report::csv::savings::BillingPeriod;
+use inventory_assessment::waste::wrds02::{
+    BatchError, BoundaryBindingError, BoundaryOutcome, BoundaryRow, CheckId, NotAssessedReason,
+    Protection, RdsEvidence, RdsPricingRequest, ResourceKind, UnpricedReason, project_batch,
+    project_row_public,
+};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
+
+const SOURCE: &[u8] = b"wrds02-integration";
+const CEILING: i128 = 5;
+const RATE: i128 = 730_000;
+const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"RDS-SKU":{"sku":"RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.t3.micro"}},"OTHER-RDS-SKU":{"sku":"OTHER-RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.m5.large"}}},"terms":{"OnDemand":{"RDS-SKU":{"RDS-SKU.T1":{"sku":"RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"RDS-SKU.T1.Hourly":{"rateCode":"RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.001"}}}}},"OTHER-RDS-SKU":{"OTHER-RDS-SKU.T1":{"sku":"OTHER-RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"OTHER-RDS-SKU.T1.Hourly":{"rateCode":"OTHER-RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.01"}}}}}}}}"#;
+const DIMENSIONS: &[(&str, &str)] = &[
+    ("databaseEngine", "MySQL"),
+    ("instanceType", "db.t3.micro"),
+    ("regionCode", "us-east-1"),
+    ("servicecode", "AmazonRDS"),
+];
+
+fn reader_price_identity() -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"aws-inventory/wrds02/price-identity/v1\0");
+    for value in ["MySQL", "db.t3.micro", "us-east-1"] {
+        hasher.update(value.as_bytes());
+        hasher.update(b"\0");
+    }
+    *hasher.finalize().as_bytes()
+}
+
+fn resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse(kind)?,
+        id: ResourceId::parse(id)?,
+    })
+}
+
+fn finding(check: CheckId, subject: &str) -> Result<Finding, Box<dyn Error>> {
+    let deployed = resource(
+        match check {
+            CheckId::IdleReader => "AWS::RDS::DBInstance",
+            CheckId::UnusedProxy => "AWS::RDS::Proxy",
+        },
+        subject,
+    )?;
+    scoped_finding_for_resource(check, &deployed)
+}
+
+fn unscoped_finding(check: CheckId, subject: &str) -> Result<Finding, Box<dyn Error>> {
+    let context = EvidenceContext::unknown_scope(Eligibility::Eligible);
+    let envelope = Envelope::new(
+        context,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        1,
+        1000,
+        AmountBasis::Gross { usd_micros: 1 },
+    )?;
+    Ok(Finding::new(
+        check.finding_rule_id(),
+        b"1",
+        subject.as_bytes(),
+        SOURCE,
+        EvidenceReference::from_bytes([0; STABLE_ID_BYTES]),
+        1,
+        envelope,
+    )?)
+}
+
+fn current_view<'a>(
+    finding: &'a Finding,
+    resource: &'a ResourceKey,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let coverage = [ResourceCoverageEvidence::new(
+        resource,
+        Eligibility::Eligible,
+        true,
+        SOURCE,
+    )];
+    let bindings = [FindingResourceBinding::new_scoped(finding, resource)];
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "wrds02-integration",
+            status: SectionStatus::Complete,
+            findings: &[finding],
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &[(resource, SOURCE)],
+            scope_explanations: &[],
+            observed_at_ms: 1,
+        },
+        &bindings,
+    )?;
+    Ok(builder.finish())
+}
+
+fn current_unscoped_view<'a>(
+    finding: &'a Finding,
+    resource: &'a ResourceKey,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let coverage = [ResourceCoverageEvidence::new(
+        resource,
+        Eligibility::Eligible,
+        true,
+        SOURCE,
+    )];
+    let bindings = [FindingResourceBinding::new(finding, resource)];
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "wrds02-unscoped-integration",
+            status: SectionStatus::Complete,
+            findings: &[finding],
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &[(resource, SOURCE)],
+            scope_explanations: &[],
+            observed_at_ms: 1,
+        },
+        &bindings,
+    )?;
+    Ok(builder.finish())
+}
+
+fn scoped_finding_for_resource(
+    check: CheckId,
+    resource: &ResourceKey,
+) -> Result<Finding, Box<dyn Error>> {
+    let context = EvidenceContext::known(
+        Eligibility::Eligible,
+        format!("aws/{}", resource.account.as_str()).as_bytes(),
+    )?;
+    let envelope = Envelope::new(
+        context,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        1,
+        1000,
+        AmountBasis::Gross { usd_micros: 1 },
+    )?;
+    let subject = scoped_resource_subject_key(resource);
+    Ok(Finding::new(
+        check.finding_rule_id(),
+        b"1",
+        &subject,
+        SOURCE,
+        EvidenceReference::from_bytes([0; STABLE_ID_BYTES]),
+        1,
+        envelope,
+    )?)
+}
+
+fn price_index(region: &Region) -> Result<PriceIndex, Box<dyn Error>> {
+    Ok(ingest_offer_file(Partition::Aws, region.clone(), OFFER)?)
+}
+
+fn pricing<'a>(
+    index: &'a PriceIndex,
+    region: &'a Region,
+    resource_digest: [u8; 32],
+) -> Result<RdsPricingRequest<'a>, Box<dyn Error>> {
+    Ok(RdsPricingRequest {
+        price_index: index,
+        partition: Partition::Aws,
+        region,
+        currency: Currency::USD,
+        at: PriceInstant::parse("2026-02-01T00:00:00Z")?,
+        resource_digest,
+        sku: "RDS-SKU",
+        dimension_code: "RDS-SKU.T1.Hourly",
+        dimensions: DIMENSIONS,
+        term_type: "OnDemand",
+        term_attributes: &[],
+        applicable_to: &[],
+    })
+}
+
+fn reader_evidence(resource: &ResourceKey) -> RdsEvidence {
+    RdsEvidence {
+        kind: ResourceKind::ReaderInstance,
+        connections_in_window: Some(2),
+        is_reader: Some(true),
+        lookback_hours: Some(744),
+        protection: None,
+        deployed_resource_digest: Some(*resource.digest().as_bytes()),
+        price_identity_digest: Some(reader_price_identity()),
+        proxy_class_digest: None,
+    }
+}
+
+fn proxy_evidence(resource: &ResourceKey) -> RdsEvidence {
+    RdsEvidence {
+        kind: ResourceKind::Proxy,
+        connections_in_window: Some(0),
+        is_reader: None,
+        lookback_hours: Some(744),
+        protection: None,
+        deployed_resource_digest: Some(*resource.digest().as_bytes()),
+        price_identity_digest: None,
+        proxy_class_digest: None,
+    }
+}
+
+fn row<'a>(
+    check: CheckId,
+    evidence: RdsEvidence,
+    pricing: RdsPricingRequest<'a>,
+    savings_threshold: i128,
+) -> BoundaryRow<'a> {
+    BoundaryRow {
+        check,
+        evidence,
+        pricing,
+        idle_connection_ceiling: CEILING,
+        savings_threshold,
+    }
+}
+
+fn assert_binding(
+    bound: &inventory_assessment::waste::wrds02::BoundBoundaryOutcome<'_>,
+    finding: &Finding,
+    resource: &ResourceKey,
+) {
+    assert_eq!(bound.finding().finding().stable_id(), finding.stable_id());
+    assert_eq!(bound.finding().resource(), resource);
+}
+
+fn assert_recommendation(
+    bound: &inventory_assessment::waste::wrds02::BoundBoundaryOutcome<'_>,
+    finding: &Finding,
+    expected_amount: Option<&str>,
+) -> Result<(), Box<dyn Error>> {
+    let mut amount_buffer = String::new();
+    let recommendation = bound.savings_recommendation(&mut amount_buffer)?;
+    assert_eq!(recommendation.finding_id(), finding.stable_id());
+    assert_eq!(
+        recommendation.amount().map(|amount| amount.as_str()),
+        expected_amount
+    );
+    assert_eq!(recommendation.currency().as_str(), "USD");
+    assert_eq!(recommendation.billing_period(), BillingPeriod::Monthly);
+    Ok(())
+}
+
+#[test]
+fn idle_reader_public_consumer_covers_recovery_threshold_and_duplicate_boundaries()
+-> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
+    let index = price_index(&region)?;
+    let deployed = resource("AWS::RDS::DBInstance", "db-reader")?;
+    let finding = finding(CheckId::IdleReader, "db-reader")?;
+    let view = current_view(&finding, &deployed)?;
+    let evidence = reader_evidence(&deployed);
+    let digest = *deployed.digest().as_bytes();
+    let request = pricing(&index, &region, digest)?;
+    let valid = row(CheckId::IdleReader, evidence, request, RATE);
+    let priced = BoundaryOutcome::Priced {
+        check: CheckId::IdleReader,
+        deployed_resource_digest: digest,
+        monthly_savings: RATE,
+    };
+
+    let first = project_row_public(&view, &valid)?;
+    assert_binding(&first, &finding, &deployed);
+    assert_eq!(first.outcome(), priced);
+    assert_eq!(first.monthly_savings(), Some(RATE));
+    assert_recommendation(&first, &finding, Some("0.73"))?;
+
+    let repeated = project_row_public(&view, &valid)?;
+    assert_eq!(repeated.outcome(), first.outcome());
+    assert_eq!(repeated.monthly_savings(), Some(RATE));
+
+    let mut missing_interval = evidence;
+    missing_interval.lookback_hours = None;
+    let adverse = row(CheckId::IdleReader, missing_interval, request, RATE);
+    let adverse = project_row_public(&view, &adverse)?;
+    assert_eq!(
+        adverse.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        }
+    );
+    assert_eq!(adverse.monthly_savings(), None);
+    assert_recommendation(&adverse, &finding, None)?;
+
+    let missing_connections = RdsEvidence {
+        connections_in_window: None,
+        ..evidence
+    };
+    let missing_connections = row(CheckId::IdleReader, missing_connections, request, RATE);
+    let missing_connections = project_row_public(&view, &missing_connections)?;
+    assert_eq!(
+        missing_connections.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingConnections),
+        }
+    );
+    assert_eq!(missing_connections.monthly_savings(), None);
+    assert_recommendation(&missing_connections, &finding, None)?;
+
+    let writer_evidence = RdsEvidence {
+        is_reader: Some(false),
+        ..evidence
+    };
+    let writer = row(CheckId::IdleReader, writer_evidence, request, RATE);
+    let writer = project_row_public(&view, &writer)?;
+    assert_eq!(
+        writer.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingReaderRole),
+        }
+    );
+    assert_eq!(writer.monthly_savings(), None);
+    assert_recommendation(&writer, &finding, None)?;
+
+    let unknown_reader = RdsEvidence {
+        is_reader: None,
+        ..evidence
+    };
+    let unknown_reader = row(CheckId::IdleReader, unknown_reader, request, RATE);
+    let unknown_reader = project_row_public(&view, &unknown_reader)?;
+    assert_eq!(
+        unknown_reader.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingReaderRole),
+        }
+    );
+    assert_eq!(unknown_reader.monthly_savings(), None);
+    assert_recommendation(&unknown_reader, &finding, None)?;
+
+    let eur_request = RdsPricingRequest {
+        currency: Currency::EUR,
+        ..request
+    };
+    let eur_row = row(CheckId::IdleReader, evidence, eur_request, RATE);
+    let eur_result = project_row_public(&view, &eur_row)?;
+    assert_eq!(
+        eur_result.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        }
+    );
+    assert_eq!(eur_result.monthly_savings(), None);
+    assert_recommendation(&eur_result, &finding, None)?;
+
+    let global = Region::Global;
+    let wrong_scope_request = RdsPricingRequest {
+        region: &global,
+        ..request
+    };
+    let wrong_scope = row(CheckId::IdleReader, evidence, wrong_scope_request, RATE);
+    let wrong_scope = project_row_public(&view, &wrong_scope)?;
+    assert_eq!(
+        wrong_scope.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        }
+    );
+    assert_eq!(wrong_scope.monthly_savings(), None);
+
+    let active_evidence = RdsEvidence {
+        connections_in_window: Some(CEILING + 1),
+        ..evidence
+    };
+    let active = row(CheckId::IdleReader, active_evidence, request, RATE);
+    let active = project_row_public(&view, &active)?;
+    assert_eq!(
+        active.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+
+    let protected_evidence = RdsEvidence {
+        protection: Some(Protection::DeletionProtection),
+        ..evidence
+    };
+    let protected = row(CheckId::IdleReader, protected_evidence, request, RATE);
+    let protected = project_row_public(&view, &protected)?;
+    assert_binding(&protected, &finding, &deployed);
+    assert_eq!(
+        protected.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::RetentionProtected),
+        }
+    );
+    assert_eq!(protected.monthly_savings(), None);
+    assert_recommendation(&protected, &finding, None)?;
+
+    let recovered = project_row_public(&view, &valid)?;
+    assert_binding(&recovered, &finding, &deployed);
+    assert_eq!(recovered.outcome(), priced);
+    assert_eq!(recovered.monthly_savings(), Some(RATE));
+    assert_recommendation(&recovered, &finding, Some("0.73"))?;
+
+    for (threshold, expected) in [
+        (RATE - 1, priced),
+        (RATE, priced),
+        (
+            RATE + 1,
+            BoundaryOutcome::NotPriced {
+                check: CheckId::IdleReader,
+                reason: UnpricedReason::BelowThreshold,
+            },
+        ),
+    ] {
+        let boundary = row(CheckId::IdleReader, evidence, request, threshold);
+        let bound = project_row_public(&view, &boundary)?;
+        assert_eq!(bound.outcome(), expected);
+        assert_eq!(bound.monthly_savings(), expected.monthly_savings());
+    }
+
+    assert_eq!(
+        project_batch(&view, &[valid, valid]),
+        Err(BatchError::DuplicateBinding)
+    );
+    let batch = project_batch(&view, &[valid])?;
+    assert_eq!(batch.len(), 1);
+    let batch_bound = batch.first().ok_or("missing recovered batch result")?;
+    assert_eq!(batch_bound.outcome(), priced);
+
+    let wrong_check = row(CheckId::UnusedProxy, evidence, request, RATE);
+    assert_eq!(
+        project_row_public(&view, &wrong_check),
+        Err(BoundaryBindingError::FindingUnavailable)
+    );
+    Ok(())
+}
+
+#[test]
+fn same_local_id_in_distinct_account_scopes_keeps_full_resource_bindings()
+-> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
+    let index = price_index(&region)?;
+    let first_resource = resource("AWS::RDS::DBInstance", "db-reader")?;
+    let second_resource = ResourceKey {
+        account: AccountId::parse("987654321098")?,
+        ..first_resource.clone()
+    };
+    let first_finding = scoped_finding_for_resource(CheckId::IdleReader, &first_resource)?;
+    let second_finding = scoped_finding_for_resource(CheckId::IdleReader, &second_resource)?;
+    let findings = [&first_finding, &second_finding];
+    let coverage = [
+        ResourceCoverageEvidence::new(&first_resource, Eligibility::Eligible, true, SOURCE),
+        ResourceCoverageEvidence::new(&second_resource, Eligibility::Eligible, true, SOURCE),
+    ];
+    let bindings = [
+        FindingResourceBinding::new_scoped(&first_finding, &first_resource),
+        FindingResourceBinding::new_scoped(&second_finding, &second_resource),
+    ];
+    let source_links = [(&first_resource, SOURCE), (&second_resource, SOURCE)];
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "wrds02-scoped-integration",
+            status: SectionStatus::Complete,
+            findings: &findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 2,
+                observed: 2,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: 1,
+        },
+        &bindings,
+    )?;
+    let view = builder.finish();
+
+    let first_digest = *first_resource.digest().as_bytes();
+    let second_digest = *second_resource.digest().as_bytes();
+    let first_evidence = reader_evidence(&first_resource);
+    let second_evidence = reader_evidence(&second_resource);
+    let first_request = pricing(&index, &region, first_digest)?;
+    let second_request = pricing(&index, &region, second_digest)?;
+    let first_row = row(CheckId::IdleReader, first_evidence, first_request, RATE);
+    let second_row = row(CheckId::IdleReader, second_evidence, second_request, RATE);
+
+    let projected = project_batch(&view, &[first_row, second_row])?;
+    assert_eq!(projected.len(), 2);
+    let first_bound = projected.first().ok_or("missing first account result")?;
+    let second_bound = projected.get(1).ok_or("missing second account result")?;
+    assert_binding(first_bound, &first_finding, &first_resource);
+    assert_binding(second_bound, &second_finding, &second_resource);
+    assert_eq!(
+        first_bound.outcome(),
+        BoundaryOutcome::Priced {
+            check: CheckId::IdleReader,
+            deployed_resource_digest: first_digest,
+            monthly_savings: RATE,
+        }
+    );
+    assert_eq!(
+        second_bound.outcome(),
+        BoundaryOutcome::Priced {
+            check: CheckId::IdleReader,
+            deployed_resource_digest: second_digest,
+            monthly_savings: RATE,
+        }
+    );
+    assert_recommendation(first_bound, &first_finding, Some("0.73"))?;
+    assert_recommendation(second_bound, &second_finding, Some("0.73"))?;
+
+    assert_eq!(
+        project_batch(&view, &[first_row, first_row]),
+        Err(BatchError::DuplicateBinding)
+    );
+    let mut adverse_evidence = first_evidence;
+    adverse_evidence.lookback_hours = None;
+    let adverse_row = row(CheckId::IdleReader, adverse_evidence, first_request, RATE);
+    assert_eq!(
+        project_batch(&view, &[first_row, adverse_row]),
+        Err(BatchError::DuplicateBinding)
+    );
+    assert_eq!(
+        project_batch(&view, &[adverse_row, first_row]),
+        Err(BatchError::DuplicateBinding)
+    );
+    let adverse = project_row_public(&view, &adverse_row)?;
+    assert_eq!(
+        adverse.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        }
+    );
+    let recovered = project_row_public(&view, &first_row)?;
+    assert_eq!(recovered.outcome(), first_bound.outcome());
+    assert_eq!(recovered.finding().resource(), &first_resource);
+
+    let identical_finding = unscoped_finding(CheckId::IdleReader, "db-reader")?;
+    let identical_findings = [&identical_finding, &identical_finding];
+    let identical_bindings = [
+        FindingResourceBinding::new(&identical_finding, &first_resource),
+        FindingResourceBinding::new(&identical_finding, &second_resource),
+    ];
+    let mut ambiguous_builder = ViewBuilder::new();
+    assert_eq!(
+        ambiguous_builder.add_section_with_finding_resources(
+            SectionInput {
+                id: "wrds02-ambiguous-integration",
+                status: SectionStatus::Complete,
+                findings: &identical_findings,
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: 2,
+                    observed: 2,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &source_links,
+                scope_explanations: &[],
+                observed_at_ms: 1,
+            },
+            &identical_bindings,
+        ),
+        Err(inventory_assessment::evidence::view::ViewError::FindingWithoutEvidence)
+    );
+
+    let unscoped_finding = unscoped_finding(CheckId::IdleReader, "db-reader")?;
+    let unscoped_view = current_unscoped_view(&unscoped_finding, &first_resource)?;
+    let first_digest = *first_resource.digest().as_bytes();
+    let unscoped_row = row(
+        CheckId::IdleReader,
+        reader_evidence(&first_resource),
+        pricing(&index, &region, first_digest)?,
+        RATE,
+    );
+    assert_eq!(
+        project_row_public(&unscoped_view, &unscoped_row),
+        Err(BoundaryBindingError::FindingUnavailable)
+    );
+
+    let wrong_binding = [FindingResourceBinding::new_scoped(
+        &first_finding,
+        &second_resource,
+    )];
+    let mut wrong_binding_builder = ViewBuilder::new();
+    assert_eq!(
+        wrong_binding_builder.add_section_with_finding_resources(
+            SectionInput {
+                id: "wrds02-mismatched-scoped-binding",
+                status: SectionStatus::Complete,
+                findings: &[&first_finding],
+                eligible_resources: ResourceDenominator::Known {
+                    eligible: 1,
+                    observed: 1,
+                },
+                default_resources: ResourceDenominator::Known {
+                    eligible: 0,
+                    observed: 0,
+                },
+                resource_coverage: &coverage,
+                expected_scopes: ScopeDenominator::Known { expected: 0 },
+                scope_outcomes: &[],
+                source_links: &source_links,
+                scope_explanations: &[],
+                observed_at_ms: 1,
+            },
+            &wrong_binding,
+        ),
+        Err(inventory_assessment::evidence::view::ViewError::FindingWithoutEvidence)
+    );
+    Ok(())
+}
+
+#[test]
+fn unused_proxy_public_consumer_keeps_explicit_unpriced_recovery() -> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
+    let index = price_index(&region)?;
+    let deployed = resource("AWS::RDS::Proxy", "proxy-unused")?;
+    let finding = finding(CheckId::UnusedProxy, "proxy-unused")?;
+    let view = current_view(&finding, &deployed)?;
+    let evidence = proxy_evidence(&deployed);
+    let request = pricing(&index, &region, *deployed.digest().as_bytes())?;
+    let valid = row(CheckId::UnusedProxy, evidence, request, RATE);
+    let unpriced = BoundaryOutcome::NotPriced {
+        check: CheckId::UnusedProxy,
+        reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+    };
+
+    let first = project_row_public(&view, &valid)?;
+    assert_binding(&first, &finding, &deployed);
+    assert_eq!(first.outcome(), unpriced);
+    assert_eq!(first.monthly_savings(), None);
+    assert_recommendation(&first, &finding, None)?;
+
+    let repeated = project_row_public(&view, &valid)?;
+    assert_eq!(repeated.outcome(), unpriced);
+    assert_eq!(repeated.monthly_savings(), None);
+
+    let mut missing_interval = evidence;
+    missing_interval.lookback_hours = None;
+    let adverse = row(CheckId::UnusedProxy, missing_interval, request, RATE);
+    let adverse = project_row_public(&view, &adverse)?;
+    assert_eq!(
+        adverse.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        }
+    );
+    assert_eq!(adverse.monthly_savings(), None);
+    assert_recommendation(&adverse, &finding, None)?;
+
+    let missing_connections = RdsEvidence {
+        connections_in_window: None,
+        ..evidence
+    };
+    let missing_connections = row(CheckId::UnusedProxy, missing_connections, request, RATE);
+    let missing_connections = project_row_public(&view, &missing_connections)?;
+    assert_eq!(
+        missing_connections.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingConnections),
+        }
+    );
+    assert_eq!(missing_connections.monthly_savings(), None);
+    assert_recommendation(&missing_connections, &finding, None)?;
+
+    let active_evidence = RdsEvidence {
+        connections_in_window: Some(CEILING + 1),
+        ..evidence
+    };
+    let active = row(CheckId::UnusedProxy, active_evidence, request, RATE);
+    let active = project_row_public(&view, &active)?;
+    assert_eq!(
+        active.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+
+    let protected_evidence = RdsEvidence {
+        protection: Some(Protection::BackupRetention),
+        ..evidence
+    };
+    let protected = row(CheckId::UnusedProxy, protected_evidence, request, RATE);
+    let protected = project_row_public(&view, &protected)?;
+    assert_binding(&protected, &finding, &deployed);
+    assert_eq!(
+        protected.outcome(),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::RetentionProtected),
+        }
+    );
+    assert_eq!(protected.monthly_savings(), None);
+    assert_recommendation(&protected, &finding, None)?;
+
+    let recovered = project_row_public(&view, &valid)?;
+    assert_binding(&recovered, &finding, &deployed);
+    assert_eq!(recovered.outcome(), unpriced);
+    assert_eq!(recovered.monthly_savings(), None);
+    assert_recommendation(&recovered, &finding, None)?;
+    assert_eq!(
+        project_batch(&view, &[valid, valid]),
+        Err(BatchError::DuplicateBinding)
+    );
+
+    let wrong_check = row(CheckId::IdleReader, evidence, request, RATE);
+    assert_eq!(
+        project_row_public(&view, &wrong_check),
+        Err(BoundaryBindingError::FindingUnavailable)
+    );
+    Ok(())
+}
