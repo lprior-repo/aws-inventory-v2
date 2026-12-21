@@ -224,42 +224,6 @@ fn ecr_threshold_never_substitutes_for_price_quote() {
     );
 }
 #[test]
-fn ecr_scalar_price_changes_never_change_unpriced_result() {
-    let subject = ecr_repo(100 * GIB, true);
-    for rate in [None, Some(0), Some(3), Some(-3), Some(i128::MAX)] {
-        assert_eq!(
-            classify(
-                CheckId::UnreferencedEcrLayerBytes,
-                subject,
-                ClassRates {
-                    ecr_per_gib_month: rate
-                },
-                config(),
-            ),
-            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
-        );
-    }
-}
-
-#[test]
-fn ecr_scalar_price_changes_never_change_unpriced_result() {
-    let subject = ecr_repo(100 * GIB, true);
-    for rate in [None, Some(0), Some(3), Some(-3), Some(i128::MAX)] {
-        assert_eq!(
-            classify(
-                CheckId::UnreferencedEcrLayerBytes,
-                subject,
-                ClassRates {
-                    ecr_per_gib_month: rate
-                },
-                config(),
-            ),
-            Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
-        );
-    }
-}
-
-#[test]
 fn ecr_threshold_does_not_authorize_an_unquoted_price() {
     let c = classify(
         CheckId::UnreferencedEcrLayerBytes,

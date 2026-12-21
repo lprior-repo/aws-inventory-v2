@@ -652,6 +652,203 @@ fn inventory_ecr_missing_lookback_then_recovery_projects_unknown_then_priced()
 }
 
 #[test]
+fn inventory_both_checks_missing_scope_recover_through_savings_consumer()
+-> Result<(), Box<dyn Error>> {
+    let provider_key = provider_key()?;
+    let provider_subject = b"arn:aws:ecs:us-east-1:123456789012:capacity-provider/FARGATE";
+    let provider_adverse_record = record(vec![
+        (1, Value::Bool(false)),
+        (2, Value::Int(1)),
+        (3, Value::Int(0)),
+        (4, Value::Bool(false)),
+    ])?;
+    let provider_adverse_evidence = evidence_from_inventory(
+        CheckId::EmptyEcsCapacityProvider,
+        &provider_key,
+        &provider_adverse_record,
+        fields()?,
+    )?;
+    let provider_adverse = classify(
+        CheckId::EmptyEcsCapacityProvider,
+        provider_adverse_evidence,
+        rates(),
+        config(),
+    );
+    assert_eq!(
+        provider_adverse,
+        Classification::NotAssessed(NotAssessedReason::MissingScope)
+    );
+    let provider_adverse_finding = finding_with_context(
+        RULE_PROVIDER,
+        provider_subject,
+        AmountBasis::Absent,
+        EvidenceContext::unknown_scope(Eligibility::Eligible),
+    )?;
+    let provider_adverse_view = view_for(
+        &provider_adverse_finding,
+        &provider_key,
+        b"aws.containers.scan",
+        SectionStatus::Partial,
+    )?;
+    let provider_adverse_recommendation = recommendation(
+        &provider_adverse_view,
+        CheckId::EmptyEcsCapacityProvider,
+        &provider_adverse,
+        None,
+    )?;
+    let provider_adverse_safe = safe_report(&provider_adverse_view, true)?;
+    let provider_adverse_csv = encode_savings_csv(
+        &provider_adverse_view,
+        &provider_adverse_safe,
+        &[provider_adverse_recommendation],
+    )?;
+    assert_eq!(
+        provider_adverse_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+    assert!(!provider_adverse_csv.contains(",0,"));
+
+    let provider_recovered_record = provider_record(Some(0), false)?;
+    let provider_recovered_evidence = evidence_from_inventory(
+        CheckId::EmptyEcsCapacityProvider,
+        &provider_key,
+        &provider_recovered_record,
+        fields()?,
+    )?;
+    let provider_recovered = classify(
+        CheckId::EmptyEcsCapacityProvider,
+        provider_recovered_evidence,
+        rates(),
+        config(),
+    );
+    assert_eq!(
+        provider_recovered,
+        Classification::Unpriced(UnpricedReason::NoDirectCharge)
+    );
+    let provider_recovered_finding = finding(RULE_PROVIDER, provider_subject, AmountBasis::Absent)?;
+    let provider_recovered_view = view_for(
+        &provider_recovered_finding,
+        &provider_key,
+        b"aws.containers.scan",
+        SectionStatus::Complete,
+    )?;
+    let provider_recovered_recommendation = recommendation(
+        &provider_recovered_view,
+        CheckId::EmptyEcsCapacityProvider,
+        &provider_recovered,
+        None,
+    )?;
+    let provider_recovered_safe = safe_report(&provider_recovered_view, true)?;
+    let provider_recovered_csv = encode_savings_csv(
+        &provider_recovered_view,
+        &provider_recovered_safe,
+        &[provider_recovered_recommendation],
+    )?;
+    assert_eq!(
+        provider_recovered_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+    assert!(!provider_recovered_csv.contains(",0,"));
+
+    let ecr_key = ecr_key()?;
+    let ecr_adverse_record = record(vec![
+        (1, Value::Bool(false)),
+        (5, Value::Int(20 * 1_073_741_824_i64)),
+        (6, Value::Bool(true)),
+        (7, Value::Bool(false)),
+        (8, Value::Bool(false)),
+    ])?;
+    let ecr_adverse_evidence = evidence_from_inventory(
+        CheckId::UnreferencedEcrLayerBytes,
+        &ecr_key,
+        &ecr_adverse_record,
+        fields()?,
+    )?;
+    let ecr_adverse = classify(
+        CheckId::UnreferencedEcrLayerBytes,
+        ecr_adverse_evidence,
+        rates(),
+        config(),
+    );
+    assert_eq!(
+        ecr_adverse,
+        Classification::NotAssessed(NotAssessedReason::MissingScope)
+    );
+    let ecr_adverse_finding = finding_with_context(
+        RULE_ECR,
+        b"backend-images",
+        AmountBasis::Absent,
+        EvidenceContext::unknown_scope(Eligibility::Eligible),
+    )?;
+    let ecr_adverse_view = view_for(
+        &ecr_adverse_finding,
+        &ecr_key,
+        b"aws.containers.scan",
+        SectionStatus::Partial,
+    )?;
+    let ecr_adverse_recommendation = recommendation(
+        &ecr_adverse_view,
+        CheckId::UnreferencedEcrLayerBytes,
+        &ecr_adverse,
+        None,
+    )?;
+    let ecr_adverse_safe = safe_report(&ecr_adverse_view, true)?;
+    let ecr_adverse_csv = encode_savings_csv(
+        &ecr_adverse_view,
+        &ecr_adverse_safe,
+        &[ecr_adverse_recommendation],
+    )?;
+    assert_eq!(
+        ecr_adverse_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    );
+    assert!(!ecr_adverse_csv.contains(",0,"));
+
+    let ecr_recovered_record = ecr_record(20 * 1_073_741_824_i64, Some(true), false, false)?;
+    let ecr_recovered_evidence = evidence_from_inventory(
+        CheckId::UnreferencedEcrLayerBytes,
+        &ecr_key,
+        &ecr_recovered_record,
+        fields()?,
+    )?;
+    let ecr_recovered = classify(
+        CheckId::UnreferencedEcrLayerBytes,
+        ecr_recovered_evidence,
+        rates(),
+        config(),
+    );
+    assert_eq!(
+        ecr_recovered,
+        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+    );
+    let ecr_recovered_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
+    let ecr_recovered_view = view_for(
+        &ecr_recovered_finding,
+        &ecr_key,
+        b"aws.containers.scan",
+        SectionStatus::Complete,
+    )?;
+    let ecr_recovered_recommendation = recommendation(
+        &ecr_recovered_view,
+        CheckId::UnreferencedEcrLayerBytes,
+        &ecr_recovered,
+        None,
+    )?;
+    let ecr_recovered_safe = safe_report(&ecr_recovered_view, true)?;
+    let ecr_recovered_csv = encode_savings_csv(
+        &ecr_recovered_view,
+        &ecr_recovered_safe,
+        &[ecr_recovered_recommendation],
+    )?;
+    assert_eq!(
+        ecr_recovered_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n")
+    );
+    assert!(!ecr_recovered_csv.contains(",0,"));
+    Ok(())
+}
+
+#[test]
 fn inventory_ecr_retention_and_protection_block_cleanup_without_savings()
 -> Result<(), Box<dyn Error>> {
     for (retained, protected, reason) in [

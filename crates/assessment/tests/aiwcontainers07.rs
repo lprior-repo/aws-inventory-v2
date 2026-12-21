@@ -298,7 +298,7 @@ fn ecr_without_quote_projects_no_savings_and_rejects_external_priced_claim() -> 
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
     assert_eq!(
         csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\\r\\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n")
     );
     Ok(())
 }
