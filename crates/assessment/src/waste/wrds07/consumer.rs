@@ -178,6 +178,12 @@ pub fn assess_report<'view>(
             .ok_or(ReportAssessmentError::NotCurrentFinding)?;
         items.push(RdsReportItem { finding, result });
     }
+    items.sort_unstable_by(|left, right| {
+        left.finding
+            .resource()
+            .cmp(right.finding.resource())
+            .then_with(|| left.result.check.as_str().cmp(right.result.check.as_str()))
+    });
     Ok(RdsReportAssessment { items })
 }
 
@@ -753,5 +759,63 @@ pub(super) mod tests {
                 });
             }
         }
+    }
+
+    #[test]
+    fn report_binding_order_is_stable_for_single_active_reservation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let scope = ReservationScope {
+            account: 1,
+            region: 1,
+            engine: 1,
+            db_class: 1,
+            multi_az: false,
+        };
+        let live_a = key("db-prop-live-a")?;
+        let live_b = key("db-prop-live-b")?;
+        let stopped = key("db-prop-stopped")?;
+        let keys = [live_a.clone(), live_b.clone(), stopped.clone()];
+        let findings = [
+            make_finding(&live_a, CheckId::UnmatchedReservedDb, 71, 11)?,
+            make_finding(&live_b, CheckId::UnmatchedReservedDb, 73, 13)?,
+            make_finding(&stopped, CheckId::StoppedRetainedCapacity, 72, 12)?,
+        ];
+        let view = view_for(&keys, &findings)?;
+        let mut rows = Vec::new();
+        for finding in view.findings() {
+            let row_key = keys
+                .iter()
+                .find(|key| key.id.as_str().as_bytes() == finding.finding().subject_key())
+                .ok_or("RDS finding has no fixture resource")?;
+            let lifecycle = if finding.finding().rule_id()
+                == CheckId::UnmatchedReservedDb.as_str().as_bytes()
+            {
+                super::super::Lifecycle::Available
+            } else {
+                super::super::Lifecycle::Stopped
+            };
+            let mut row = deployed(row_key, lifecycle);
+            row.scope = Some(scope);
+            rows.push(BoundDeployedDb {
+                finding,
+                deployed: row,
+            });
+        }
+        let reservations = [ReservedDbScope {
+            scope,
+            reserved_units: Some(1),
+            active_matching_units: Some(0),
+            continuously_unmatched: Some(true),
+        }];
+        let window = Some(ObservationWindow {
+            lookback_hours: 24,
+            observed_hours: 24,
+        });
+        let forward = assess_report(&view, &rows, &reservations, window)?;
+        rows.reverse();
+        let reversed = assess_report(&view, &rows, &reservations, window)?;
+        assert_eq!(forward.items(), reversed.items());
+        assert_eq!(forward.items().len(), 3);
+        Ok(())
     }
 }

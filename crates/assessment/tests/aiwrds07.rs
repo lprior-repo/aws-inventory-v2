@@ -493,7 +493,7 @@ fn report_consumer_preserves_ids_and_recovers_after_adverse_calls() {
     test_value!(historical_builder.add_section(SectionInput {
         id: "rds-waste",
         status: SectionStatus::Partial,
-        findings: std::slice::from_ref(&historical_finding),
+        findings: &[&historical_finding],
         eligible_resources: ResourceDenominator::Known {
             eligible: 1,
             observed: 1
