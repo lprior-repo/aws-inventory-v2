@@ -1,3 +1,3 @@
 AssessmentWother02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-AssessmentWother02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated: the eleven-step trace binds quote failure, recovery, and a resolved wrong-region quote to one resource subject; it returns no savings on failure and withdraws the prior publication when the recovered observation is later rejected.
+AssessmentWother02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated: the eleven-step trace binds unresolved and unsupported-EUR quote failures and recovery to one resource subject; both failures return unknown savings, recovery prices only the typed USD quote, and a later invalid quote withdraws publication.
 AssessmentWother02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.

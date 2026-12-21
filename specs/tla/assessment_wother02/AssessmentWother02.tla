@@ -112,7 +112,10 @@ NoRatesInput == AtSubject([OsInput EXCEPT !.rates.node = MissingRate], "domain:n
 QuoteFailureInput == AtSubject([OsInput EXCEPT !.quoteResolved = FALSE,
                                 !.quoteMonthlyMicros = MissingRate,
                                 !.quoteFailure = QuoteFailure], "domain:quote-failure")
-WrongQuoteCurrencyInput == AtSubject([OsInput EXCEPT !.quoteCurrency = "EUR"], "domain:quote-failure")
+WrongQuoteCurrencyInput == AtSubject([OsInput EXCEPT !.quoteCurrency = "EUR",
+                                       !.quoteResolved = FALSE,
+                                       !.quoteMonthlyMicros = MissingRate,
+                                       !.quoteFailure = QuoteFailure], "domain:quote-failure")
 FutureQuoteInput == AtSubject([OsInput EXCEPT !.evaluatedAt = "2026-12-01", !.quoteResolved = FALSE,
                                 !.quoteMonthlyMicros = MissingRate,
                                 !.quoteFailure = QuoteFailure], "domain:future-quote")
@@ -444,6 +447,9 @@ NotAssessedHasNoSavings ==
     /\ (public_result.classification = "not-assessed" => public_result.savings = "unknown")
     /\ (Classify(QuoteFailureInput) = "not-assessed")
     /\ (Classify(WrongQuoteCurrencyInput) = "not-assessed")
+    /\ ~QuoteResolved(WrongQuoteCurrencyInput)
+    /\ WrongQuoteCurrencyInput.quoteCurrency = "EUR"
+    /\ PricedSavings(WrongQuoteCurrencyInput) = "unknown"
     /\ (Classify(QuoteRecoveryInput) = "priced")
     /\ PricedSavings(QuoteRecoveryInput) = 233_600_000
     /\ PricedSavings(QuoteFailureInput) = "unknown"
@@ -593,6 +599,10 @@ FailureWitness ==
     /\ history[11].guidance = "not-recommended"
     /\ history[11].subject = history[10].subject
     /\ history[11].input.quoteResolved = FALSE
+    /\ history[11].input.quoteFailure = QuoteFailure
+    /\ history[11].input.quoteCurrency = "EUR"
+    /\ history[11].input.quoteMonthlyMicros = MissingRate
+    /\ ~QuoteBridgeValid(history[11].input)
     /\ public_result = history[11]
     /\ consumer_result = history[11]
     /\ publication = <<>>

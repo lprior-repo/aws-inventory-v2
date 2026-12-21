@@ -271,6 +271,47 @@ pub struct ScopedRate {
     pub amount_micros: i128,
 }
 
+/// Typed usage unit carried by a resolved AWS item-price query.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuoteUsageUnit {
+    Hours,
+    MonthlyThroughput,
+}
+
+/// Convert a successful AWS USD quote amount (in the pricing catalog's scaled
+/// currency units) into the policy's exact-micros monthly rate. Invalid scope,
+/// negative amounts, and fractional micros are rejected rather than rounded.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == quote_rate_view(dependency, subject, unit, usage_unit, scaled_quantity, currency, scaled_usd_amount)))]
+pub fn scoped_rate_from_quote_amount(
+    dependency: DependencyScope,
+    subject: u64,
+    unit: RateUnit,
+    usage_unit: QuoteUsageUnit,
+    scaled_quantity: i128,
+    currency: Currency,
+    scaled_usd_amount: i128,
+) -> Option<ScopedRate> {
+    if dependency.account_id == 0
+        || dependency.region == Region::Unspecified
+        || subject == 0
+        || currency != Currency::Usd
+        || scaled_usd_amount < 0
+        || scaled_usd_amount % 10_000 != 0
+        || !quote_usage_matches(unit, usage_unit, scaled_quantity)
+    {
+        return None;
+    }
+    Some(ScopedRate {
+        dependency: Some(dependency),
+        subject: Some(subject),
+        currency: Currency::Usd,
+        unit,
+        amount_micros: scaled_usd_amount / 10_000,
+    })
+}
+
 /// Threshold in the same exact-micros money unit as `ScopedRate`.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -371,6 +412,42 @@ pub open spec fn scope_failure_view(check: CheckId, scope: EvidenceScope) -> Opt
         Some(NotAssessedReason::SourceMismatch)
     } else {
         None
+    }
+}
+
+pub open spec fn quote_usage_matches(
+    rate_unit: RateUnit,
+    usage_unit: QuoteUsageUnit,
+    scaled_quantity: i128,
+) -> bool {
+    match (rate_unit, usage_unit) {
+        (RateUnit::NodeMonth, QuoteUsageUnit::Hours) => scaled_quantity == 7_300_000_000_000,
+        (RateUnit::MbpsMonth, QuoteUsageUnit::MonthlyThroughput) => scaled_quantity == 10_000_000_000,
+        _ => false,
+    }
+}
+
+pub open spec fn quote_rate_view(
+    dependency: DependencyScope,
+    subject: u64,
+    unit: RateUnit,
+    usage_unit: QuoteUsageUnit,
+    scaled_quantity: i128,
+    currency: Currency,
+    scaled_usd_amount: i128,
+) -> Option<ScopedRate> {
+    if !valid_dependency(dependency) || subject == 0 || currency != Currency::Usd
+        || !quote_usage_matches(unit, usage_unit, scaled_quantity)
+        || scaled_usd_amount < 0 || scaled_usd_amount % 10_000 != 0 {
+        None
+    } else {
+        Some(ScopedRate {
+            dependency: Some(dependency),
+            subject: Some(subject),
+            currency: Currency::Usd,
+            unit,
+            amount_micros: scaled_usd_amount / 10_000,
+        })
     }
 }
 
@@ -476,7 +553,10 @@ fn deployed_quantity(check: CheckId, ev: ResourceEvidence) -> Option<i128> {
         Err(reason) => measurement_failure(check, ev) == Some(reason),
     },
 ))]
-pub(crate) fn measurement_proven(check: CheckId, ev: ResourceEvidence) -> Result<(), NotAssessedReason> {
+pub(crate) fn measurement_proven(
+    check: CheckId,
+    ev: ResourceEvidence,
+) -> Result<(), NotAssessedReason> {
     if ev.measurement.exclusions_applied {
         return Err(NotAssessedReason::ExcludedInterval);
     }
@@ -494,7 +574,8 @@ pub(crate) fn measurement_proven(check: CheckId, ev: ResourceEvidence) -> Result
     if unused < 0 {
         return Err(NotAssessedReason::InvalidQuantity);
     }
-    let deployed = deployed_quantity(check, ev).ok_or(NotAssessedReason::MissingDeployedQuantity)?;
+    let deployed =
+        deployed_quantity(check, ev).ok_or(NotAssessedReason::MissingDeployedQuantity)?;
     if unused > deployed {
         return Err(NotAssessedReason::InvalidQuantity);
     }
@@ -533,7 +614,9 @@ fn evidence_failure(check: CheckId, ev: ResourceEvidence) -> Option<Classificati
         return Some(Classification::NotEligible);
     }
     if ev.control == ControlScope::Unknown {
-        return Some(Classification::NotAssessed(NotAssessedReason::UnknownControlScope));
+        return Some(Classification::NotAssessed(
+            NotAssessedReason::UnknownControlScope,
+        ));
     }
     match measurement_proven(check, ev) {
         Ok(()) => None,
@@ -549,7 +632,8 @@ pub fn scope_failure(check: CheckId, scope: EvidenceScope) -> Option<NotAssessed
         Some(dependency) => dependency.account_id > 0 && dependency.region != Region::Unspecified,
         None => false,
     };
-    if !dependency_valid || scope.subject.unwrap_or(0) == 0
+    if !dependency_valid
+        || scope.subject.unwrap_or(0) == 0
         || scope.deployment_source == AwsSource::Unspecified
     {
         return Some(NotAssessedReason::MissingDeploymentSource);
@@ -736,13 +820,19 @@ mod fixture {
 
     impl KindRates {
         pub(crate) const fn fully_proven() -> Self {
-            Self { per_node_month: Some(58_400_000), per_mbps_month: Some(3_000_000) }
+            Self {
+                per_node_month: Some(58_400_000),
+                per_mbps_month: Some(3_000_000),
+            }
         }
     }
 
     fn scope(check: CheckId) -> EvidenceScope {
         EvidenceScope {
-            dependency: Some(DependencyScope { account_id: 123456789012, region: Region::UsEast1 }),
+            dependency: Some(DependencyScope {
+                account_id: 123456789012,
+                region: Region::UsEast1,
+            }),
             subject: Some(42),
             deployment_source: match check {
                 CheckId::IdleOpenSearchDomain => AwsSource::OpenSearchDescribeDomains,
@@ -762,7 +852,10 @@ mod fixture {
             CheckId::UnusedEfsThroughput => rates.per_mbps_month,
         };
         amount_micros.map(|amount_micros| ScopedRate {
-            dependency: Some(DependencyScope { account_id: 123456789012, region: Region::UsEast1 }),
+            dependency: Some(DependencyScope {
+                account_id: 123456789012,
+                region: Region::UsEast1,
+            }),
             subject: Some(42),
             currency: Currency::Usd,
             unit: match check {
@@ -774,7 +867,10 @@ mod fixture {
     }
 
     fn threshold(amount_micros: i128) -> MoneyThreshold {
-        MoneyThreshold { amount_micros, currency: Currency::Usd }
+        MoneyThreshold {
+            amount_micros,
+            currency: Currency::Usd,
+        }
     }
 
     pub(crate) fn classify(
@@ -783,7 +879,13 @@ mod fixture {
         rates: KindRates,
         threshold_amount: i128,
     ) -> Classification {
-        classify_scoped_optional(check, ev, scope(check), rate(check, rates), threshold(threshold_amount))
+        classify_scoped_optional(
+            check,
+            ev,
+            scope(check),
+            rate(check, rates),
+            threshold(threshold_amount),
+        )
     }
 
     pub(crate) fn assess(
@@ -792,14 +894,20 @@ mod fixture {
         rates: KindRates,
         threshold_amount: i128,
     ) -> Assessment {
-        assess_scoped_optional(check, ev, scope(check), rate(check, rates), threshold(threshold_amount))
+        assess_scoped_optional(
+            check,
+            ev,
+            scope(check),
+            rate(check, rates),
+            threshold(threshold_amount),
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::fixture::{KindRates, assess, classify};
     use super::*;
-    use super::fixture::{assess, classify, KindRates};
 
     const THRESHOLD: i128 = 100_000_000;
 
@@ -844,10 +952,17 @@ mod tests {
     #[test]
     fn idle_opensearch_priced_on_measured_idle_nodes() {
         // 4 idle nodes @58,400,000 micros = 233,600,000 >= threshold; deployed 5 bounds the measurement.
-        let a = assess(CheckId::IdleOpenSearchDomain, opensearch(Some(4), Some(5)), rates(), THRESHOLD);
+        let a = assess(
+            CheckId::IdleOpenSearchDomain,
+            opensearch(Some(4), Some(5)),
+            rates(),
+            THRESHOLD,
+        );
         assert_eq!(
             a.classification,
-            Classification::Priced { monthly_savings: 233_600_000 }
+            Classification::Priced {
+                monthly_savings: 233_600_000
+            }
         );
         assert_eq!(a.guidance, Guidance::Cleanup);
     }
@@ -856,13 +971,25 @@ mod tests {
     fn unused_efs_throughput_priced_on_measured_unused_mbps() {
         // 40 unused MB/s @3,000,000 micros = 120,000,000; deployed 64 bounds the measurement.
         // The total provisioned 64 would price 192,000,000 — price only measured unused throughput.
-        let a = assess(CheckId::UnusedEfsThroughput, efs(Some(40), Some(64)), rates(), THRESHOLD);
+        let a = assess(
+            CheckId::UnusedEfsThroughput,
+            efs(Some(40), Some(64)),
+            rates(),
+            THRESHOLD,
+        );
         assert_eq!(
             a.classification,
-            Classification::Priced { monthly_savings: 120_000_000 }
+            Classification::Priced {
+                monthly_savings: 120_000_000
+            }
         );
         assert_eq!(a.guidance, Guidance::Cleanup);
-        assert_ne!(a.classification, Classification::Priced { monthly_savings: 192_000_000 });
+        assert_ne!(
+            a.classification,
+            Classification::Priced {
+                monthly_savings: 192_000_000
+            }
+        );
     }
 
     // ---- eligibility isolation: only its own ID matches ----
@@ -870,7 +997,12 @@ mod tests {
     #[test]
     fn opensearch_domain_is_not_eligible_for_efs_check() {
         assert_eq!(
-            classify(CheckId::UnusedEfsThroughput, opensearch(Some(4), Some(5)), rates(), THRESHOLD),
+            classify(
+                CheckId::UnusedEfsThroughput,
+                opensearch(Some(4), Some(5)),
+                rates(),
+                THRESHOLD
+            ),
             Classification::NotEligible
         );
     }
@@ -878,7 +1010,12 @@ mod tests {
     #[test]
     fn efs_filesystem_is_not_eligible_for_opensearch_check() {
         assert_eq!(
-            classify(CheckId::IdleOpenSearchDomain, efs(Some(40), Some(64)), rates(), THRESHOLD),
+            classify(
+                CheckId::IdleOpenSearchDomain,
+                efs(Some(40), Some(64)),
+                rates(),
+                THRESHOLD
+            ),
             Classification::NotEligible
         );
     }
@@ -888,7 +1025,12 @@ mod tests {
         let ev = opensearch(Some(4), Some(5));
         let a = classify(CheckId::IdleOpenSearchDomain, ev, rates(), THRESHOLD);
         let b = classify(CheckId::UnusedEfsThroughput, ev, rates(), THRESHOLD);
-        assert_eq!(a, Classification::Priced { monthly_savings: 233_600_000 });
+        assert_eq!(
+            a,
+            Classification::Priced {
+                monthly_savings: 233_600_000
+            }
+        );
         assert_eq!(b, Classification::NotEligible);
     }
 
@@ -897,22 +1039,47 @@ mod tests {
     #[test]
     fn threshold_exact_equality_flags() {
         // 2 idle nodes @58,400,000 micros = 116,800,000 == threshold => Priced.
-        let c = classify(CheckId::IdleOpenSearchDomain, opensearch(Some(2), Some(5)), rates(), 116_800_000);
-        assert_eq!(c, Classification::Priced { monthly_savings: 116_800_000 });
+        let c = classify(
+            CheckId::IdleOpenSearchDomain,
+            opensearch(Some(2), Some(5)),
+            rates(),
+            116_800_000,
+        );
+        assert_eq!(
+            c,
+            Classification::Priced {
+                monthly_savings: 116_800_000
+            }
+        );
     }
 
     #[test]
     fn threshold_one_below_does_not_flag() {
         // 39 unused MB/s @3,000,000 micros = 117,000,000 < threshold 120,000,000.
-        let c = classify(CheckId::UnusedEfsThroughput, efs(Some(39), Some(64)), rates(), 120_000_000);
+        let c = classify(
+            CheckId::UnusedEfsThroughput,
+            efs(Some(39), Some(64)),
+            rates(),
+            120_000_000,
+        );
         assert_eq!(c, Classification::BelowThreshold { cost: 117_000_000 });
     }
 
     #[test]
     fn threshold_one_above_flags() {
         // 40 unused MB/s @3,000,000 micros = 120,000,000 >= 119,999,999 => Priced.
-        let c = classify(CheckId::UnusedEfsThroughput, efs(Some(40), Some(64)), rates(), 119_999_999);
-        assert_eq!(c, Classification::Priced { monthly_savings: 120_000_000 });
+        let c = classify(
+            CheckId::UnusedEfsThroughput,
+            efs(Some(40), Some(64)),
+            rates(),
+            119_999_999,
+        );
+        assert_eq!(
+            c,
+            Classification::Priced {
+                monthly_savings: 120_000_000
+            }
+        );
     }
 
     // ---- not-assessed gating (adverse cases): unknown, never zero ----
@@ -920,8 +1087,16 @@ mod tests {
     #[test]
     fn missing_unused_measurement_is_not_assessed_not_zero() {
         // Deployed nodes observed but no unused measurement: unknown, no savings.
-        let c = classify(CheckId::IdleOpenSearchDomain, opensearch(None, Some(5)), rates(), THRESHOLD);
-        assert_eq!(c, Classification::NotAssessed(NotAssessedReason::MissingMeasurement));
+        let c = classify(
+            CheckId::IdleOpenSearchDomain,
+            opensearch(None, Some(5)),
+            rates(),
+            THRESHOLD,
+        );
+        assert_eq!(
+            c,
+            Classification::NotAssessed(NotAssessedReason::MissingMeasurement)
+        );
     }
 
     #[test]
@@ -974,14 +1149,30 @@ mod tests {
 
     #[test]
     fn missing_rate_is_not_assessed() {
-        let r = KindRates { per_node_month: None, per_mbps_month: Some(3_000_000) };
+        let r = KindRates {
+            per_node_month: None,
+            per_mbps_month: Some(3_000_000),
+        };
         assert_eq!(
-            classify(CheckId::IdleOpenSearchDomain, opensearch(Some(4), Some(5)), r, THRESHOLD),
+            classify(
+                CheckId::IdleOpenSearchDomain,
+                opensearch(Some(4), Some(5)),
+                r,
+                THRESHOLD
+            ),
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
-        let r = KindRates { per_node_month: Some(58_400_000), per_mbps_month: None };
+        let r = KindRates {
+            per_node_month: Some(58_400_000),
+            per_mbps_month: None,
+        };
         assert_eq!(
-            classify(CheckId::UnusedEfsThroughput, efs(Some(40), Some(64)), r, THRESHOLD),
+            classify(
+                CheckId::UnusedEfsThroughput,
+                efs(Some(40), Some(64)),
+                r,
+                THRESHOLD
+            ),
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
     }
@@ -1000,7 +1191,12 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::UnknownControlScope)
         );
         assert_eq!(a.guidance, Guidance::NotRecommended);
-        assert_ne!(a.classification, Classification::Priced { monthly_savings: 233_600_000 });
+        assert_ne!(
+            a.classification,
+            Classification::Priced {
+                monthly_savings: 233_600_000
+            }
+        );
     }
 
     #[test]
@@ -1012,7 +1208,9 @@ mod tests {
         let a = assess(CheckId::IdleOpenSearchDomain, ev, rates(), THRESHOLD);
         assert_eq!(
             a.classification,
-            Classification::Priced { monthly_savings: 233_600_000 }
+            Classification::Priced {
+                monthly_savings: 233_600_000
+            }
         );
         assert_eq!(a.guidance, Guidance::BlockedByProtection);
         let ev = ResourceEvidence {
@@ -1022,7 +1220,9 @@ mod tests {
         let a = assess(CheckId::UnusedEfsThroughput, ev, rates(), THRESHOLD);
         assert_eq!(
             a.classification,
-            Classification::Priced { monthly_savings: 120_000_000 }
+            Classification::Priced {
+                monthly_savings: 120_000_000
+            }
         );
         assert_eq!(a.guidance, Guidance::BlockedByProtection);
     }
@@ -1031,32 +1231,80 @@ mod tests {
 
     #[test]
     fn negative_measurement_is_not_assessed() {
-        let c = classify(CheckId::IdleOpenSearchDomain, opensearch(Some(-1), Some(5)), rates(), THRESHOLD);
-        assert_eq!(c, Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
-        let c = classify(CheckId::UnusedEfsThroughput, efs(Some(-5), Some(64)), rates(), THRESHOLD);
-        assert_eq!(c, Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+        let c = classify(
+            CheckId::IdleOpenSearchDomain,
+            opensearch(Some(-1), Some(5)),
+            rates(),
+            THRESHOLD,
+        );
+        assert_eq!(
+            c,
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
+        let c = classify(
+            CheckId::UnusedEfsThroughput,
+            efs(Some(-5), Some(64)),
+            rates(),
+            THRESHOLD,
+        );
+        assert_eq!(
+            c,
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
     }
 
     #[test]
     fn unused_exceeding_deployed_is_invalid_quantity() {
         // 6 idle nodes cannot exceed 5 deployed nodes.
-        let c = classify(CheckId::IdleOpenSearchDomain, opensearch(Some(6), Some(5)), rates(), THRESHOLD);
-        assert_eq!(c, Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+        let c = classify(
+            CheckId::IdleOpenSearchDomain,
+            opensearch(Some(6), Some(5)),
+            rates(),
+            THRESHOLD,
+        );
+        assert_eq!(
+            c,
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
         // 80 unused MB/s cannot exceed 64 provisioned MB/s.
-        let c = classify(CheckId::UnusedEfsThroughput, efs(Some(80), Some(64)), rates(), THRESHOLD);
-        assert_eq!(c, Classification::NotAssessed(NotAssessedReason::InvalidQuantity));
+        let c = classify(
+            CheckId::UnusedEfsThroughput,
+            efs(Some(80), Some(64)),
+            rates(),
+            THRESHOLD,
+        );
+        assert_eq!(
+            c,
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        );
     }
 
     #[test]
     fn negative_rate_is_invalid_price_not_savings() {
-        let r = KindRates { per_node_month: Some(-58_400_001), per_mbps_month: Some(3_000_000) };
+        let r = KindRates {
+            per_node_month: Some(-58_400_001),
+            per_mbps_month: Some(3_000_000),
+        };
         assert_eq!(
-            classify(CheckId::IdleOpenSearchDomain, opensearch(Some(4), Some(5)), r, THRESHOLD),
+            classify(
+                CheckId::IdleOpenSearchDomain,
+                opensearch(Some(4), Some(5)),
+                r,
+                THRESHOLD
+            ),
             Classification::NotAssessed(NotAssessedReason::InvalidPrice)
         );
-        let r = KindRates { per_node_month: Some(58_400_000), per_mbps_month: Some(-3_000_001) };
+        let r = KindRates {
+            per_node_month: Some(58_400_000),
+            per_mbps_month: Some(-3_000_001),
+        };
         assert_eq!(
-            classify(CheckId::UnusedEfsThroughput, efs(Some(40), Some(64)), r, THRESHOLD),
+            classify(
+                CheckId::UnusedEfsThroughput,
+                efs(Some(40), Some(64)),
+                r,
+                THRESHOLD
+            ),
             Classification::NotAssessed(NotAssessedReason::InvalidPrice)
         );
     }
@@ -1074,15 +1322,26 @@ mod tests {
         let c = classify(
             CheckId::IdleOpenSearchDomain,
             ev,
-            KindRates { per_node_month: Some(i128::MAX), per_mbps_month: Some(3_000_000) },
+            KindRates {
+                per_node_month: Some(i128::MAX),
+                per_mbps_month: Some(3_000_000),
+            },
             THRESHOLD,
         );
-        assert_eq!(c, Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow));
+        assert_eq!(
+            c,
+            Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+        );
     }
 
     #[test]
     fn non_positive_threshold_never_prices_zero() {
-        let c = classify(CheckId::IdleOpenSearchDomain, opensearch(Some(0), Some(5)), rates(), 0);
+        let c = classify(
+            CheckId::IdleOpenSearchDomain,
+            opensearch(Some(0), Some(5)),
+            rates(),
+            0,
+        );
         assert_eq!(c, Classification::BelowThreshold { cost: 0 });
     }
 
@@ -1090,7 +1349,12 @@ mod tests {
     fn absent_deployed_quantity_is_not_assessed() {
         // The deployed bound is required dependency evidence, not an optional
         // hygiene flag; unknown cannot be replaced with zero or infinity.
-        let c = classify(CheckId::IdleOpenSearchDomain, opensearch(Some(4), None), rates(), THRESHOLD);
+        let c = classify(
+            CheckId::IdleOpenSearchDomain,
+            opensearch(Some(4), None),
+            rates(),
+            THRESHOLD,
+        );
         assert_eq!(
             c,
             Classification::NotAssessed(NotAssessedReason::MissingDeployedQuantity)
@@ -1099,8 +1363,14 @@ mod tests {
 
     #[test]
     fn check_id_strings_are_stable() {
-        assert_eq!(CheckId::IdleOpenSearchDomain.as_str(), "wother02.idle_opensearch_domain");
-        assert_eq!(CheckId::UnusedEfsThroughput.as_str(), "wother02.unused_efs_throughput");
+        assert_eq!(
+            CheckId::IdleOpenSearchDomain.as_str(),
+            "wother02.idle_opensearch_domain"
+        );
+        assert_eq!(
+            CheckId::UnusedEfsThroughput.as_str(),
+            "wother02.unused_efs_throughput"
+        );
     }
 
     // ---- the consuming boundary: valid then rejected then recovered ----
@@ -1108,8 +1378,18 @@ mod tests {
     #[test]
     fn valid_then_rejected_then_recovered_sequence() {
         // Valid: priced at 233,600,000 micros on the measured unused quantity.
-        let first = assess(CheckId::IdleOpenSearchDomain, opensearch(Some(4), Some(5)), rates(), THRESHOLD);
-        assert_eq!(first.classification, Classification::Priced { monthly_savings: 233_600_000 });
+        let first = assess(
+            CheckId::IdleOpenSearchDomain,
+            opensearch(Some(4), Some(5)),
+            rates(),
+            THRESHOLD,
+        );
+        assert_eq!(
+            first.classification,
+            Classification::Priced {
+                monthly_savings: 233_600_000
+            }
+        );
         // Rejected immediately after: the observation interval is removed =>
         // unknown, no savings, no stale publication of the earlier 233,600,000.
         let second = assess(
@@ -1130,11 +1410,26 @@ mod tests {
             Classification::NotAssessed(NotAssessedReason::MissingLookback)
         );
         // Active counterexample: an EFS resource cannot satisfy the OpenSearch ID.
-        let third = assess(CheckId::IdleOpenSearchDomain, efs(Some(40), Some(64)), rates(), THRESHOLD);
+        let third = assess(
+            CheckId::IdleOpenSearchDomain,
+            efs(Some(40), Some(64)),
+            rates(),
+            THRESHOLD,
+        );
         assert_eq!(third.classification, Classification::NotEligible);
         // Recovered: the observation returns and the same ID prices again at 233,600,000.
-        let fourth = assess(CheckId::IdleOpenSearchDomain, opensearch(Some(4), Some(5)), rates(), THRESHOLD);
-        assert_eq!(fourth.classification, Classification::Priced { monthly_savings: 233_600_000 });
+        let fourth = assess(
+            CheckId::IdleOpenSearchDomain,
+            opensearch(Some(4), Some(5)),
+            rates(),
+            THRESHOLD,
+        );
+        assert_eq!(
+            fourth.classification,
+            Classification::Priced {
+                monthly_savings: 233_600_000
+            }
+        );
         assert_eq!(fourth.classification, first.classification);
         assert_eq!(second.guidance, Guidance::NotRecommended);
         assert_eq!(third.guidance, Guidance::NotRecommended);
@@ -1143,7 +1438,10 @@ mod tests {
     #[test]
     fn measurement_gate_precedes_rate_resolution() {
         let ev = opensearch(None, Some(5));
-        let rates = KindRates { per_node_month: None, per_mbps_month: None };
+        let rates = KindRates {
+            per_node_month: None,
+            per_mbps_month: None,
+        };
         assert_eq!(
             classify(CheckId::IdleOpenSearchDomain, ev, rates, THRESHOLD),
             Classification::NotAssessed(NotAssessedReason::MissingMeasurement)
@@ -1155,10 +1453,16 @@ mod tests {
         let c = classify(
             CheckId::UnusedEfsThroughput,
             efs(Some(40), Some(64)),
-            KindRates { per_node_month: Some(58_400_000), per_mbps_month: None },
+            KindRates {
+                per_node_month: Some(58_400_000),
+                per_mbps_month: None,
+            },
             THRESHOLD,
         );
-        assert_eq!(c, Classification::NotAssessed(NotAssessedReason::MissingRate));
+        assert_eq!(
+            c,
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        );
         assert_ne!(c, Classification::BelowThreshold { cost: 0 });
     }
 }
