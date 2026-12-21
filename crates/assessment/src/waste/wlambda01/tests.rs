@@ -47,17 +47,48 @@ fn lambda_offer_index_with_group(
     unit: &str,
     group: Option<&str>,
 ) -> crate::prices::p02::PriceIndex {
+    lambda_offer_index_with_memory_and_group(region, amount, unit, group, MEMORY_MIB)
+}
+
+fn lambda_offer_index_with_memory_and_group(
+    region: &Region,
+    amount: &str,
+    unit: &str,
+    group: Option<&str>,
+    memory_mib: i128,
+) -> crate::prices::p02::PriceIndex {
     let group_attribute = group.map_or_else(String::new, |value| format!(",\"group\":\"{value}\""));
-    let source = r#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"LAMBDA-TEST":{"sku":"LAMBDA-TEST","productFamily":"AWSLambda","attributes":{"regionCode":"REGION","memorytype":"128 MB","group":"GROUP"}}},"terms":{"OnDemand":{"LAMBDA-TEST":{"LAMBDA-ONDEMAND":{"sku":"LAMBDA-TEST","offerTermCode":"LAMBDA-ONDEMAND","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"LAMBDA-ONDEMAND.gb-second":{"rateCode":"LAMBDA-ONDEMAND.gb-second","description":"Lambda GB-second","unit":"UNIT","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"AMOUNT"}}}}}}}}}"#
+    let source = r#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"LAMBDA-TEST":{"sku":"LAMBDA-TEST","productFamily":"AWSLambda","attributes":{"regionCode":"REGION","memorytype":"MEMORY MB","group":"GROUP"}}},"terms":{"OnDemand":{"LAMBDA-TEST":{"LAMBDA-ONDEMAND":{"sku":"LAMBDA-TEST","offerTermCode":"LAMBDA-ONDEMAND","effectiveDate":"2026-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"LAMBDA-ONDEMAND.gb-second":{"rateCode":"LAMBDA-ONDEMAND.gb-second","description":"Lambda GB-second","unit":"UNIT","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"AMOUNT"}}}}}}}}}"#
         .replace("REGION", region.as_str())
         .replace("UNIT", unit)
         .replace("AMOUNT", amount)
+        .replace("MEMORY", &memory_mib.to_string())
         .replace("GROUP", group.unwrap_or("GROUP"))
         .replace(",\"group\":\"GROUP\"", &group_attribute);
     crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), source.as_bytes())
         .expect("well-formed Lambda offer file")
 }
 
+#[test]
+fn published_rate_rejects_quote_for_different_memory_size() {
+    let region = Region::parse("us-east-1").expect("valid region");
+    let index = lambda_offer_index_with_memory_and_group(
+        &region,
+        "0.0025",
+        "GB-Second",
+        Some("AWS-Lambda-Provisioned-Concurrency-GB-Second"),
+        256,
+    );
+    let quote = resolve_published_rate(
+        &index,
+        Partition::Aws,
+        &region,
+        PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid price instant"),
+        Some(MEMORY_MIB),
+    );
+    assert_eq!(quote.usd_micros_per_concurrency_hour, None);
+    assert_eq!(quote.source_digest, None);
+}
 #[test]
 fn published_rate_rejects_generic_lambda_gb_second_offer() {
     let region = Region::parse("us-east-1").expect("valid region");

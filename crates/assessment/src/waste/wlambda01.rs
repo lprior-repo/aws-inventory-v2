@@ -65,11 +65,21 @@ pub fn resolve_published_rate(
     {
         return unpriced();
     }
+    let Some(memory_mib) = memory_mib else {
+        return unpriced();
+    };
     let mut selected = None;
     for offer in index.products() {
         if offer.product_family() != Some("AWSLambda")
             || !offer.dimensions().iter().any(|(key, value)| {
                 key == "group" && value == "AWS-Lambda-Provisioned-Concurrency-GB-Second"
+            })
+            || !offer.dimensions().iter().any(|(key, value)| {
+                key == "memorytype"
+                    && value
+                        .strip_suffix(" MB")
+                        .and_then(|memory| memory.parse::<i128>().ok())
+                        == Some(memory_mib)
             })
         {
             continue;
@@ -105,9 +115,6 @@ pub fn resolve_published_rate(
         }
     }
     let Some(rate_scaled_usd) = selected else {
-        return unpriced();
-    };
-    let Some(memory_mib) = memory_mib else {
         return unpriced();
     };
     // Convert USD/GB-second to USD micros per concurrency-hour. The published
