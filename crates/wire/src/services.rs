@@ -99,8 +99,10 @@ impl Gate {
             RuntimeProtocol::AwsJson10
             | RuntimeProtocol::AwsJson11
             | RuntimeProtocol::RestJson1 => WireProtocol::Json,
-            RuntimeProtocol::AwsQuery | RuntimeProtocol::Ec2Query => WireProtocol::QueryXml,
-            RuntimeProtocol::RestXml => WireProtocol::Xml,
+            RuntimeProtocol::AwsQuery => WireProtocol::QueryXml,
+            // EC2 puts members directly under <XxxResponse>, with no *Result
+            // wrapper, which is the root-member layout the Xml scan reads.
+            RuntimeProtocol::Ec2Query | RuntimeProtocol::RestXml => WireProtocol::Xml,
             RuntimeProtocol::RpcV2Cbor => return Ok(None),
         };
         let shape = service.shape(operation.output)?;
@@ -424,6 +426,21 @@ mod tests {
             member("Tags", Some("tags"), None)?,
         );
         assert_eq!(&*presence(&rest)?.names, ["tags".to_owned()]);
+        Ok(())
+    }
+
+    #[test]
+    fn ec2_presence_scans_members_directly_under_the_response() -> TestResult {
+        // EC2 responses have no *Result wrapper: <DescribeTagsResponse><tagSet/>.
+        let ec2 = service(
+            RuntimeProtocol::Ec2Query,
+            member("Tags", None, Some("tagSet"))?,
+        );
+        let found = presence(&ec2)?;
+        assert_eq!(found.protocol, WireProtocol::Xml);
+        assert_eq!(&*found.names, ["tagSet".to_owned()]);
+        let query = service(RuntimeProtocol::AwsQuery, member("Tags", None, None)?);
+        assert_eq!(presence(&query)?.protocol, WireProtocol::QueryXml);
         Ok(())
     }
 }
