@@ -18,6 +18,9 @@ use crate::evidence::fact::{AmountBasis, EvidenceReference};
 #[cfg(not(inventory_verus))]
 use crate::report::csv::savings::BillingPeriod;
 
+#[path = "wbackup01/flux_core.rs"]
+mod flux_core;
+
 // =====================================================================
 // Verus specifications for the shared pure decision below. The same exec
 // functions are compiled by Cargo and called by specs/verus/proofWbackup01.rs.
@@ -775,7 +778,7 @@ pub enum Observed<T> {
 /// Strict versioned policy constant: a manual DB snapshot is old at exactly
 /// this age in UTC days or above.
 #[cfg(not(inventory_verus))]
-pub const OLD_SNAPSHOT_AGE_DAYS: i64 = 91;
+pub use self::flux_core::OLD_SNAPSHOT_AGE_DAYS;
 
 /// Proven same-account dependency scope for one EBS snapshot. The scope is
 /// complete only when every reference source returned full account/region
@@ -1132,8 +1135,8 @@ pub fn classify_old_manual(
 ) -> CoreOutcome {
     match (created, window_end) {
         (Observed::Known(c), Observed::Known(w)) => {
-            let age = i128::from(w) - i128::from(c);
-            if age < 0 || age > i128::from(i64::MAX) {
+            let age = flux_core::age_days(c, w);
+            if !flux_core::age_is_admissible(age) {
                 CoreOutcome::InvalidObservation {
                     created_at_epoch_day: c,
                     window_end_epoch_day: w,
@@ -1149,7 +1152,7 @@ pub fn classify_old_manual(
                     Observed::Missing | Observed::Partial => CoreOutcome::MissingManualFlag,
                     Observed::Known(false) => CoreOutcome::NotManual,
                     Observed::Known(true) => {
-                        if age_days < OLD_SNAPSHOT_AGE_DAYS {
+                        if !flux_core::old_manual_age_meets_threshold(age_days) {
                             CoreOutcome::BelowAgeThreshold {
                                 observed_age_days: age_days,
                             }
@@ -1187,8 +1190,8 @@ pub fn classify_unreferenced_ebs(
 ) -> CoreOutcome {
     match (created, window_end) {
         (Observed::Known(c), Observed::Known(w)) => {
-            let age = i128::from(w) - i128::from(c);
-            if age < 0 || age > i128::from(i64::MAX) {
+            let age = flux_core::age_days(c, w);
+            if !flux_core::age_is_admissible(age) {
                 CoreOutcome::InvalidObservation {
                     created_at_epoch_day: c,
                     window_end_epoch_day: w,
@@ -1200,7 +1203,7 @@ pub fn classify_unreferenced_ebs(
                         window_end_epoch_day: w,
                     };
                 };
-                if age_days < OLD_SNAPSHOT_AGE_DAYS {
+                if !flux_core::unreferenced_ebs_age_meets_threshold(age_days) {
                     CoreOutcome::BelowAgeThreshold {
                         observed_age_days: age_days,
                     }
@@ -1564,12 +1567,16 @@ fn observation_interval_matches(
 ) -> bool {
     match window_end_epoch_day {
         Observed::Known(window_end_epoch_day) => {
-            let Ok(observed_at_epoch_day) = i64::try_from(observed_at_ms / 86_400_000) else {
+            let Ok(observed_at_epoch_day) =
+                i64::try_from(flux_core::observed_at_epoch_day(observed_at_ms))
+            else {
                 return false;
             };
-            let days_since_window_end =
-                i128::from(observed_at_epoch_day) - i128::from(window_end_epoch_day);
-            days_since_window_end >= 0 && days_since_window_end <= i128::from(evidence_period)
+            flux_core::interval_days_valid(
+                window_end_epoch_day,
+                observed_at_epoch_day,
+                evidence_period,
+            )
         }
         Observed::Missing | Observed::Partial => false,
     }
@@ -1587,7 +1594,7 @@ fn observation_interval_mismatch(ev: &Wbackup01Evidence) -> Option<(i64, i64)> {
         ev.evidence_period,
     ))
     .then_some((
-        i64::try_from(ev.observed_at_ms / 86_400_000).ok()?,
+        i64::try_from(flux_core::observed_at_epoch_day(ev.observed_at_ms)).ok()?,
         window_end_epoch_day,
     ))
 }
