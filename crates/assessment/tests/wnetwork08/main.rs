@@ -800,68 +800,76 @@ fn batch_duplicate_and_conflict_order_property() -> FixtureResult<()> {
         ..ProptestConfig::default()
     });
     let strategy = (0_i128..=3_000_000, 0_u8..=1);
-    runner
-        .run(&strategy, |(bytes, differs)| {
-            let first = fixture.bound(observation(88, Some(bytes)));
-            let mut second_evidence = observation(88, Some(bytes + i128::from(differs)));
-            if differs == 1 {
-                second_evidence.interval = Some(ObservationInterval {
-                    start_unix_ms: 1_748_735_880_000,
-                    end_unix_ms: 1_748_735_940_000,
-                });
-            }
-            let second = fixture.bound(second_evidence);
-            let forward = assess_report(&[first, second], &fixture.index, &BTreeMap::new());
-            let reverse = assess_report(&[second, first], &fixture.index, &BTreeMap::new());
-            let actual = forward
-                .assessment_for(88)
-                .ok_or_else(|| TestCaseError::fail("public batch report omitted subject"))?;
-            let reversed = reverse
-                .assessment_for(88)
-                .ok_or_else(|| TestCaseError::fail("reversed report omitted subject"))?;
-            if differs == 1 {
-                prop_assert_eq!(
-                    actual,
-                    Assessment::NotAssessed {
-                        subject: 88,
-                        reason: NotAssessedReason::ConflictingEvidence,
-                    }
-                );
-            } else if bytes < POLICY.threshold_bytes {
-                prop_assert_eq!(
-                    actual,
-                    Assessment::BelowThreshold {
-                        subject: 88,
-                        observed_bytes: bytes,
-                    }
-                );
-            } else {
-                let expected = Assessment::Unpriced {
-                    finding: Finding {
-                        id: PolicyId::UnnecessaryCrossZoneNatBytes,
-                        subject: 88,
-                        interval: ObservationInterval {
-                            start_unix_ms: 1_748_735_940_000,
-                            end_unix_ms: 1_748_736_000_000,
-                        },
-                        source: EvidenceSource::AwsVpcFlowLogs,
-                        scope: DependencyScope::CrossZoneNat,
-                        unit: Unit::Bytes,
-                        bytes,
-                        remediation: Some(Remediation::ReviewCrossZoneRouting),
+    let mut check_case = |(bytes, differs)| {
+        let first = fixture.bound(observation(88, Some(bytes)));
+        let mut second_evidence = observation(88, Some(bytes + i128::from(differs)));
+        if differs == 1 {
+            second_evidence.interval = Some(ObservationInterval {
+                start_unix_ms: 1_748_735_880_000,
+                end_unix_ms: 1_748_735_940_000,
+            });
+        }
+        let second = fixture.bound(second_evidence);
+        let forward = assess_report(&[first, second], &fixture.index, &BTreeMap::new());
+        let reverse = assess_report(&[second, first], &fixture.index, &BTreeMap::new());
+        let actual = forward
+            .assessment_for(88)
+            .ok_or_else(|| TestCaseError::fail("public batch report omitted subject"))?;
+        let reversed = reverse
+            .assessment_for(88)
+            .ok_or_else(|| TestCaseError::fail("reversed report omitted subject"))?;
+        if differs == 1 {
+            prop_assert_eq!(
+                actual,
+                Assessment::NotAssessed {
+                    subject: 88,
+                    reason: NotAssessedReason::ConflictingEvidence,
+                }
+            );
+        } else if bytes < POLICY.threshold_bytes {
+            prop_assert_eq!(
+                actual,
+                Assessment::BelowThreshold {
+                    subject: 88,
+                    observed_bytes: bytes,
+                }
+            );
+        } else {
+            let expected = Assessment::Unpriced {
+                finding: Finding {
+                    id: PolicyId::UnnecessaryCrossZoneNatBytes,
+                    subject: 88,
+                    interval: ObservationInterval {
+                        start_unix_ms: 1_748_735_940_000,
+                        end_unix_ms: 1_748_736_000_000,
                     },
-                    reason: UnpricedReason::PriceUnavailable,
-                };
-                prop_assert_eq!(actual, expected);
-                prop_assert_eq!(
-                    actual.finding().map(|finding| finding.id),
-                    Some(PolicyId::UnnecessaryCrossZoneNatBytes)
-                );
-            }
-            prop_assert_eq!(reversed, actual);
-            prop_assert!(forward.published_amounts().is_empty());
-            Ok(())
-        })
+                    source: EvidenceSource::AwsVpcFlowLogs,
+                    scope: DependencyScope::CrossZoneNat,
+                    unit: Unit::Bytes,
+                    bytes,
+                    remediation: Some(Remediation::ReviewCrossZoneRouting),
+                },
+                reason: UnpricedReason::PriceUnavailable,
+            };
+            prop_assert_eq!(actual, expected);
+            prop_assert_eq!(
+                actual.finding().map(|finding| finding.id),
+                Some(PolicyId::UnnecessaryCrossZoneNatBytes)
+            );
+        }
+        prop_assert_eq!(reversed, actual);
+        prop_assert!(forward.published_amounts().is_empty());
+        Ok(())
+    };
+    for bytes in [
+        POLICY.threshold_bytes - 1,
+        POLICY.threshold_bytes,
+        POLICY.threshold_bytes + 1,
+    ] {
+        check_case((bytes, 0)).map_err(|error| std::io::Error::other(error.to_string()))?;
+    }
+    runner
+        .run(&strategy, check_case)
         .map_err(|error| std::io::Error::other(error.to_string()))?;
     Ok(())
 }
