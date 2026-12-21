@@ -361,37 +361,40 @@ pub struct CheckDefinition {
 
 /// The Other policy table. Order matches [`CheckId::ALL`].
 #[cfg(not(inventory_verus))]
-pub const CHECKS: [CheckDefinition; 2] = [
-    CheckDefinition {
-        id: CheckId::UnusedDmsInstance,
-        kind: ResourceKind::DmsReplicationInstance,
-        source: "AWS::DMS::ReplicationInstance",
-        unit: "instance-hours/month",
-        signal: "zero dependent replication tasks and no task activity inside the lookback",
-        threshold: threshold_value(CheckId::UnusedDmsInstance),
-        lookback_days: lookback_value(CheckId::UnusedDmsInstance),
-        exclusions: "dependent tasks present; activity inside the lookback; protection or retention set",
-        remediation: "delete the replication instance after confirming no task depends on it",
-    },
-    CheckDefinition {
-        id: CheckId::StaleCodepipeline,
-        kind: ResourceKind::CodepipelinePipeline,
-        source: "AWS::CodePipeline::Pipeline",
-        unit: "pipeline-months/month",
-        signal: "zero executions and no execution activity inside the lookback",
-        threshold: threshold_value(CheckId::StaleCodepipeline),
-        lookback_days: lookback_value(CheckId::StaleCodepipeline),
-        exclusions: "executions inside the lookback; activity inside the lookback; protection or retention set",
-        remediation: "delete the pipeline after confirming its source and deploy stages are unused",
-    },
-];
+pub const CHECKS: [CheckDefinition; 2] = [DMS_CHECK, PIPELINE_CHECK];
+
+#[cfg(not(inventory_verus))]
+const DMS_CHECK: CheckDefinition = CheckDefinition {
+    id: CheckId::UnusedDmsInstance,
+    kind: ResourceKind::DmsReplicationInstance,
+    source: "AWS::DMS::ReplicationInstance",
+    unit: "instance-hours/month",
+    signal: "zero dependent replication tasks and no task activity inside the lookback",
+    threshold: threshold_value(CheckId::UnusedDmsInstance),
+    lookback_days: lookback_value(CheckId::UnusedDmsInstance),
+    exclusions: "dependent tasks present; activity inside the lookback; protection or retention set",
+    remediation: "delete the replication instance after confirming no task depends on it",
+};
+
+#[cfg(not(inventory_verus))]
+const PIPELINE_CHECK: CheckDefinition = CheckDefinition {
+    id: CheckId::StaleCodepipeline,
+    kind: ResourceKind::CodepipelinePipeline,
+    source: "AWS::CodePipeline::Pipeline",
+    unit: "pipeline-months/month",
+    signal: "zero executions and no execution activity inside the lookback",
+    threshold: threshold_value(CheckId::StaleCodepipeline),
+    lookback_days: lookback_value(CheckId::StaleCodepipeline),
+    exclusions: "executions inside the lookback; activity inside the lookback; protection or retention set",
+    remediation: "delete the pipeline after confirming its source and deploy stages are unused",
+};
 
 /// The policy row for one check ID.
 #[cfg(not(inventory_verus))]
 pub const fn definition(check: CheckId) -> &'static CheckDefinition {
     match check {
-        CheckId::UnusedDmsInstance => &CHECKS[0],
-        CheckId::StaleCodepipeline => &CHECKS[1],
+        CheckId::UnusedDmsInstance => &DMS_CHECK,
+        CheckId::StaleCodepipeline => &PIPELINE_CHECK,
     }
 }
 
