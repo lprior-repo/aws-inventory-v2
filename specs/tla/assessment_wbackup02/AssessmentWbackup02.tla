@@ -11,7 +11,7 @@ CurInputID == "aws-inventory-v2-aiwebs01"
 ConsumerID == "aws-inventory-v2-aitsavings"
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "recovery", "scope-recovery"}
+Scenarios == {"happy", "failure", "edge", "recovery", "projection-recovery", "required-field-recovery"}
 
 ExpiredCheck == "wbackup02.expired_recovery_point"
 RedundantCheck == "wbackup02.redundant_cross_region_copy"
@@ -37,62 +37,84 @@ ExpiryThresholdDays == 31
 MinWindowDays == 1
 WindowDays == {1, 31}
 Protection == {<<FALSE, FALSE>>, <<TRUE, FALSE>>}  \* <<legal_hold, vault_lock>>
-ScopeStatuses == {"known-eligible", "known-ineligible", "unknown", "missing"}
-KnownEligibleScope == "known-eligible"
-MissingScope == "missing"
-UnknownScope == "unknown"
-KnownIneligibleScope == "known-ineligible"
+\* Projection identity is checked separately from classification and intake.
+\* These query-match fields model the exact rule, period, and full ResourceKey
+\* comparisons performed by BackupFindingIdentity::matches.
+ProjectionMatch == TRUE
+ProjectionMismatch == FALSE
 
 \* ---- evidence record ----------------------------------------------------
 
 NoValue == -1  \* absent optional-field sentinel
 MissingRate == NoValue
 
-ExpiredEvidence(days, bytes, rate, window, protection, lifecycle) ==
+ExpiredEvidence(days, bytes, rate, window, protection, lifecycle, period, duplicate) ==
     [check |-> ExpiredCheck,
      days |-> days, bytes |-> bytes, rate |-> rate,
      copyRate |-> rate,
      window |-> window, protection |-> protection,
      lifecycle |-> lifecycle, copyRegion |-> NoValue, drRole |-> FALSE,
-     inventoryComplete |-> FALSE, scope |-> KnownEligibleScope]
+     inventoryComplete |-> FALSE, period |-> period,
+     duplicate |-> duplicate,
+     projectionRuleMatches |-> ProjectionMatch,
+     projectionPeriodMatches |-> ProjectionMatch,
+     projectionResourceMatches |-> ProjectionMatch]
 
-RedundantEvidence(bytes, rate, copyRate, window, drRole, complete) ==
+RedundantEvidence(bytes, rate, copyRate, window, drRole, complete, period, duplicate) ==
     [check |-> RedundantCheck,
      days |-> 45, bytes |-> bytes, rate |-> rate,
      copyRate |-> copyRate,
      window |-> window, protection |-> <<FALSE, FALSE>>,
      lifecycle |-> TRUE, copyRegion |-> 2, drRole |-> drRole,
-     inventoryComplete |-> complete, scope |-> KnownEligibleScope]
+     inventoryComplete |-> complete, period |-> period,
+     duplicate |-> duplicate,
+     projectionRuleMatches |-> ProjectionMatch,
+     projectionPeriodMatches |-> ProjectionMatch,
+     projectionResourceMatches |-> ProjectionMatch]
 
-ExpiredHealthy == ExpiredEvidence(45, 100, 10, 31, <<FALSE, FALSE>>, TRUE)
-ExpiredMissingRate == ExpiredEvidence(45, 100, MissingRate, 31, <<FALSE, FALSE>>, TRUE)
-ExpiredMissingScope == [ExpiredHealthy EXCEPT !.scope = MissingScope]
-ExpiredUnknownScope == [ExpiredHealthy EXCEPT !.scope = UnknownScope]
-ExpiredIneligibleScope == [ExpiredHealthy EXCEPT !.scope = KnownIneligibleScope]
-ExpiredDayBoundary == ExpiredEvidence(31, 100, 10, 31, <<FALSE, FALSE>>, TRUE)
-ExpiredDayBelow == ExpiredEvidence(30, 100, 10, 31, <<FALSE, FALSE>>, TRUE)
-ExpiredCostBoundary == ExpiredEvidence(45, 10, 10, 31, <<FALSE, FALSE>>, TRUE)
-ExpiredZeroCost == ExpiredEvidence(45, 0, 10, 31, <<FALSE, FALSE>>, TRUE)
-ExpiredNoLifecycle == ExpiredEvidence(45, 100, 10, 31, <<FALSE, FALSE>>, FALSE)
-ExpiredLegalHold == ExpiredEvidence(45, 100, 10, 31, <<TRUE, FALSE>>, TRUE)
-ExpiredOverflow == ExpiredEvidence(45, OverflowModelBytes, 10, 31, <<FALSE, FALSE>>, TRUE)
-ExpiredBoundaryProduct == ExpiredEvidence(45, BoundaryBytes, 10, 31, <<FALSE, FALSE>>, TRUE)
-RedundantHealthy == RedundantEvidence(100, 10, 6, 31, FALSE, TRUE)
-RedundantMissingRate == RedundantEvidence(100, 10, MissingRate, 31, FALSE, TRUE)
-RedundantMissingScope == [RedundantHealthy EXCEPT !.scope = MissingScope]
-RedundantUnknownScope == [RedundantHealthy EXCEPT !.scope = UnknownScope]
-RedundantIneligibleScope == [RedundantHealthy EXCEPT !.scope = KnownIneligibleScope]
-RedundantDrRole == RedundantEvidence(100, 10, 6, 31, TRUE, TRUE)
-RedundantIncomplete == RedundantEvidence(100, 10, 6, 31, FALSE, FALSE)
-RedundantOverflow == RedundantEvidence(100, 10, OverflowModelBytes, 31, FALSE, TRUE)
+ExpiredHealthy == ExpiredEvidence(45, 100, 10, 31, <<FALSE, FALSE>>, TRUE, 1, FALSE)
+ExpiredDuplicate == [ExpiredHealthy EXCEPT !.duplicate = TRUE]
+ExpiredWrongPeriod == [ExpiredDuplicate EXCEPT
+    !.projectionPeriodMatches = ProjectionMismatch]
+ExpiredWrongRule == [ExpiredDuplicate EXCEPT
+    !.projectionRuleMatches = ProjectionMismatch]
+ExpiredWrongResource == [ExpiredDuplicate EXCEPT
+    !.projectionResourceMatches = ProjectionMismatch]
+ExpiredMissingRate == ExpiredEvidence(45, 100, MissingRate, 31, <<FALSE, FALSE>>, TRUE, 5, FALSE)
+ExpiredMissingWindow == ExpiredEvidence(45, 100, 10, NoValue, <<FALSE, FALSE>>, TRUE, 2, FALSE)
+ExpiredRecovery == [ExpiredHealthy EXCEPT !.period = 3]
+ExpiredDayBoundary == ExpiredEvidence(31, 100, 10, 31, <<FALSE, FALSE>>, TRUE, 1, FALSE)
+ExpiredDayBelow == ExpiredEvidence(30, 100, 10, 31, <<FALSE, FALSE>>, TRUE, 1, FALSE)
+ExpiredCostBoundary == ExpiredEvidence(45, 10, 10, 31, <<FALSE, FALSE>>, TRUE, 1, FALSE)
+ExpiredZeroCost == ExpiredEvidence(45, 0, 10, 31, <<FALSE, FALSE>>, TRUE, 1, FALSE)
+ExpiredNoLifecycle == ExpiredEvidence(45, 100, 10, 31, <<FALSE, FALSE>>, FALSE, 1, FALSE)
+ExpiredLegalHold == ExpiredEvidence(45, 100, 10, 31, <<TRUE, FALSE>>, TRUE, 1, FALSE)
+ExpiredOverflow == ExpiredEvidence(45, OverflowModelBytes, 10, 31, <<FALSE, FALSE>>, TRUE, 2, FALSE)
+ExpiredBoundaryProduct == ExpiredEvidence(45, BoundaryBytes, 10, 31, <<FALSE, FALSE>>, TRUE, 1, FALSE)
+RedundantHealthy == RedundantEvidence(100, 10, 6, 31, FALSE, TRUE, 1, FALSE)
+RedundantDuplicate == [RedundantHealthy EXCEPT !.duplicate = TRUE]
+RedundantWrongPeriod == [RedundantDuplicate EXCEPT
+    !.projectionPeriodMatches = ProjectionMismatch]
+RedundantWrongRule == [RedundantDuplicate EXCEPT
+    !.projectionRuleMatches = ProjectionMismatch]
+RedundantWrongResource == [RedundantDuplicate EXCEPT
+    !.projectionResourceMatches = ProjectionMismatch]
+RedundantMissingRate == RedundantEvidence(100, 10, MissingRate, 31, FALSE, TRUE, 5, FALSE)
+RedundantMissingWindow == RedundantEvidence(100, 10, 6, NoValue, FALSE, TRUE, 2, FALSE)
+RedundantRecovery == [RedundantHealthy EXCEPT !.period = 3]
+RedundantDrRole == RedundantEvidence(100, 10, 6, 31, TRUE, TRUE, 1, FALSE)
+RedundantIncomplete == RedundantEvidence(100, 10, 6, 31, FALSE, FALSE, 1, FALSE)
+RedundantOverflow == RedundantEvidence(100, 10, OverflowModelBytes, 31, FALSE, TRUE, 2, FALSE)
 
-AllEvidence == {ExpiredHealthy, ExpiredDayBoundary, ExpiredDayBelow,
-                ExpiredCostBoundary, ExpiredZeroCost, ExpiredNoLifecycle,
-                ExpiredLegalHold, ExpiredOverflow, ExpiredBoundaryProduct,
-                ExpiredMissingRate, ExpiredMissingScope, ExpiredUnknownScope, ExpiredIneligibleScope,
-                RedundantHealthy, RedundantDrRole, RedundantIncomplete,
-                RedundantOverflow, RedundantMissingRate, RedundantMissingScope,
-                RedundantUnknownScope, RedundantIneligibleScope}
+AllEvidence == {ExpiredHealthy, ExpiredDuplicate, ExpiredWrongPeriod,
+                ExpiredWrongRule, ExpiredWrongResource, ExpiredDayBoundary,
+                ExpiredDayBelow, ExpiredCostBoundary, ExpiredZeroCost,
+                ExpiredNoLifecycle, ExpiredLegalHold, ExpiredOverflow,
+                ExpiredBoundaryProduct, ExpiredMissingRate, ExpiredMissingWindow,
+                RedundantHealthy, RedundantDuplicate, RedundantWrongPeriod,
+                RedundantWrongRule, RedundantWrongResource, RedundantDrRole,
+                RedundantIncomplete, RedundantOverflow, RedundantMissingRate,
+                RedundantMissingWindow}
 
 \* ---- pure classification (mirrors wbackup02::classify) -------------------
 
@@ -115,6 +137,7 @@ SourceClassify(ev) ==
         IF ev.protection[1] THEN "excluded-legal-hold"
         ELSE IF ev.protection[2] THEN "excluded-vault-lock"
         ELSE IF ev.lifecycle # TRUE THEN "not-assessed-missing-lifecycle"
+        ELSE IF ev.window = NoValue THEN "not-assessed-missing-window"
         ELSE IF ev.window < MinWindowDays THEN "not-assessed-window"
         ELSE IF ev.days < ExpiryThresholdDays THEN "below-threshold"
         ELSE IF ev.rate = MissingRate THEN "not-assessed-missing-rate"
@@ -127,6 +150,7 @@ SourceClassify(ev) ==
         IF ev.copyRegion = NoValue THEN "not-eligible"
         ELSE IF ev.drRole = TRUE THEN "excluded-dr-role"
         ELSE IF ev.inventoryComplete # TRUE THEN "not-assessed-inventory"
+        ELSE IF ev.window = NoValue THEN "not-assessed-missing-window"
         ELSE IF ev.window < MinWindowDays THEN "not-assessed-window"
         ELSE IF ev.copyRate = MissingRate THEN "not-assessed-missing-rate"
         ELSE IF IsOverflow(ev.bytes, ev.copyRate)
@@ -136,12 +160,7 @@ SourceClassify(ev) ==
         ELSE "below-threshold"
 
 \* Intake may emit a priced claim only for a known, eligible resource scope.
-Classify(ev) ==
-    IF SourceClassify(ev) = "priced" /\ ev.scope # KnownEligibleScope
-    THEN IF ev.scope = KnownIneligibleScope
-         THEN "not-eligible-scope"
-         ELSE "not-assessed-unknown-scope"
-    ELSE SourceClassify(ev)
+Classify(ev) == SourceClassify(ev)
 
 AmountBasis(ev) == IF Classify(ev) = "priced" THEN "gross" ELSE "absent"
 
@@ -149,7 +168,7 @@ FactReasonCode(ev) ==
     IF Classify(ev) = "priced" THEN "none"
     ELSE "field-absent"
 
-LedgerOutcome(ev) == "published"
+LedgerOutcome(ev) == IF ev.duplicate THEN "duplicate" ELSE "published"
 
 Savings(ev) == IF Classify(ev) = "priced"
                THEN Checked(ev.bytes,
@@ -160,7 +179,17 @@ Result(ev) == [classification |-> Classify(ev),
                intakeOutcome |-> LedgerOutcome(ev),
                factReasonCode |-> FactReasonCode(ev),
                amountBasis |-> AmountBasis(ev),
-               savings |-> Savings(ev), evidence |-> ev]
+               savings |-> Savings(ev),
+               projectionResult |-> ProjectionResult(ev), evidence |-> ev]
+
+ProjectionResult(ev) ==
+    IF ev.projectionRuleMatches
+       /\ ev.projectionPeriodMatches
+       /\ ev.projectionResourceMatches
+    THEN IF Classify(ev) = "priced"
+         THEN "recommendation"
+         ELSE "no-priced-amount"
+    ELSE "identity-not-bound"
 
 \* ---- workflow -----------------------------------------------------------
 
@@ -168,17 +197,20 @@ Calls ==
     CASE Scenario = "happy" -> <<ExpiredHealthy, RedundantHealthy>>
       [] Scenario = "failure" -> <<ExpiredHealthy, ExpiredOverflow>>
       [] Scenario = "edge" -> <<ExpiredDayBoundary>>
-      [] Scenario = "recovery" -> <<ExpiredHealthy, ExpiredMissingRate, ExpiredHealthy,
-                                      RedundantHealthy, RedundantMissingRate, RedundantHealthy>>
-      [] Scenario = "scope-recovery" -> <<ExpiredHealthy, ExpiredMissingScope, ExpiredUnknownScope,
-                                           ExpiredIneligibleScope, ExpiredHealthy,
-                                           RedundantHealthy, RedundantMissingScope, RedundantUnknownScope,
-                                           RedundantIneligibleScope, RedundantHealthy>>
+      [] Scenario = "recovery" -> <<ExpiredHealthy, ExpiredMissingRate, ExpiredRecovery,
+                                      RedundantHealthy, RedundantMissingRate, RedundantRecovery>>
+      [] Scenario = "required-field-recovery" -> <<ExpiredHealthy, ExpiredMissingWindow, ExpiredRecovery,
+          RedundantHealthy, RedundantMissingWindow, RedundantRecovery>>
+      [] Scenario = "projection-recovery" -> <<ExpiredHealthy, ExpiredDuplicate,
+          ExpiredWrongPeriod, ExpiredWrongRule, ExpiredWrongResource, ExpiredMissingRate,
+          ExpiredRecovery, RedundantHealthy, RedundantDuplicate, RedundantWrongPeriod,
+          RedundantWrongRule, RedundantWrongResource, RedundantMissingRate,
+          RedundantRecovery>>
 CallLimit == Len(Calls)
 
 NoResult == [classification |-> "none", intakeOutcome |-> "none",
              factReasonCode |-> "none", amountBasis |-> "absent",
-             savings |-> NoValue,
+             savings |-> NoValue, projectionResult |-> "none",
              evidence |-> ExpiredHealthy]
 ResultDomain == {NoResult} \cup {Result(ev) : ev \in AllEvidence}
 
@@ -197,7 +229,8 @@ Init ==
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
+    /\ LET ev == Calls[call]
+           result == Result(ev)
        IN /\ current_result' = result
           /\ history' = Append(history, result)
           /\ publication' = IF result.classification = "priced"
@@ -210,6 +243,25 @@ Evaluate ==
             /\ call' = call
 
 Terminal == phase = "done" /\ UNCHANGED vars
+
+ProjectionIdentityContract ==
+    /\ current_result.projectionResult = "recommendation"
+       => current_result.classification = "priced"
+          /\ current_result.evidence.projectionRuleMatches
+          /\ current_result.evidence.projectionPeriodMatches
+          /\ current_result.evidence.projectionResourceMatches
+          /\ publication = <<current_result.savings>>
+    /\ current_result.projectionResult = "identity-not-bound"
+       => current_result.classification = "priced"
+          /\ publication = <<current_result.savings>>
+          /\ (~current_result.evidence.projectionRuleMatches
+             \/ ~current_result.evidence.projectionPeriodMatches
+             \/ ~current_result.evidence.projectionResourceMatches)
+    /\ current_result.projectionResult = "no-priced-amount"
+       => current_result.classification # "priced"
+          /\ current_result.evidence.projectionRuleMatches
+          /\ current_result.evidence.projectionPeriodMatches
+          /\ current_result.evidence.projectionResourceMatches
 Next == Evaluate \/ Terminal
 Spec == Init /\ [][Next]_vars
 
@@ -229,9 +281,12 @@ EvidenceWellFormed ==
         /\ ev.bytes >= 0
         /\ (ev.rate = MissingRate \/ ev.rate >= 0)
         /\ (ev.copyRate = MissingRate \/ ev.copyRate >= 0)
-        /\ ev.window >= 1
+        /\ (ev.window = NoValue \/ ev.window >= 1)
         /\ ev.protection \in Protection
-        /\ ev.scope \in ScopeStatuses
+        /\ ev.duplicate \in {TRUE, FALSE}
+        /\ ev.projectionRuleMatches \in {TRUE, FALSE}
+        /\ ev.projectionPeriodMatches \in {TRUE, FALSE}
+        /\ ev.projectionResourceMatches \in {TRUE, FALSE}
 
 \* Only the published savings values ever leave the system, and only for
 \* priced results of the matching check.
@@ -241,22 +296,9 @@ OnlyPricedPublication ==
             /\ current_result.amountBasis = "absent"
             /\ current_result.savings = NoValue)
     /\ (current_result.classification = "priced" =>
-            current_result.evidence.scope = KnownEligibleScope
-            /\ publication = <<current_result.savings>>
+            publication = <<current_result.savings>>
             /\ current_result.savings >= ThresholdBytesRate)
 
-KnownIneligibleScopeNeverPublishes ==
-    \A result \in {Result(ExpiredIneligibleScope), Result(RedundantIneligibleScope)} :
-        result.classification # "priced"
-        /\ result.amountBasis = "absent"
-        /\ result.savings = NoValue
-
-MissingOrUnknownScopeNeverPublishes ==
-    \A result \in {Result(ExpiredMissingScope), Result(ExpiredUnknownScope),
-                    Result(RedundantMissingScope), Result(RedundantUnknownScope)} :
-        result.classification # "priced"
-        /\ result.amountBasis = "absent"
-        /\ result.savings = NoValue
 
 \* Overflow never produces any savings claim, on either check.
 OverflowNeverPrices ==
@@ -271,6 +313,16 @@ MissingPriceIsAbsent ==
         /\ AmountBasis(ev) = "absent"
         /\ Savings(ev) = NoValue
 
+MissingObservationWindowIsAbsent ==
+    /\ \A ev \in {ExpiredMissingWindow, RedundantMissingWindow} :
+          /\ Classify(ev) = "not-assessed-missing-window"
+          /\ AmountBasis(ev) = "absent"
+          /\ Savings(ev) = NoValue
+    /\ Result(ExpiredMissingWindow).projectionResult = "no-priced-amount"
+    /\ Result(RedundantMissingWindow).projectionResult = "no-priced-amount"
+    /\ Result(ExpiredRecovery).classification = "priced"
+    /\ Result(RedundantRecovery).classification = "priced"
+
 \* Keep typed policy classification beside the shared generic fact reason;
 \* unpriced outcomes use FieldAbsent without inventing a shared reason.
 ConsumerClassificationAndFactReasonStayDistinct ==
@@ -284,23 +336,6 @@ ConsumerClassificationAndFactReasonStayDistinct ==
     /\ Result(ExpiredLegalHold).factReasonCode = "field-absent"
 
 
-MissingScopeCannotPrice ==
-    \A ev \in {ExpiredMissingScope, ExpiredUnknownScope,
-               RedundantMissingScope, RedundantUnknownScope} :
-        /\ SourceClassify(ev) = "priced"
-        /\ Classify(ev) = "not-assessed-unknown-scope"
-        /\ AmountBasis(ev) = "absent"
-        /\ Savings(ev) = NoValue
-
-KnownIneligibleScopeCannotPrice ==
-    /\ SourceClassify(ExpiredIneligibleScope) = "priced"
-    /\ Classify(ExpiredIneligibleScope) = "not-eligible-scope"
-    /\ AmountBasis(ExpiredIneligibleScope) = "absent"
-    /\ Savings(ExpiredIneligibleScope) = NoValue
-    /\ SourceClassify(RedundantIneligibleScope) = "priced"
-    /\ Classify(RedundantIneligibleScope) = "not-eligible-scope"
-    /\ AmountBasis(RedundantIneligibleScope) = "absent"
-    /\ Savings(RedundantIneligibleScope) = NoValue
 
 \* Real threshold boundary: exactly-at flags, one below does not — through
 \* the full classify, not a helper.
@@ -403,80 +438,88 @@ NotReachedEdge ==
       /\ current_result = history[1]
       /\ publication = <<1000>>)
 
-NotReachedRecovery ==
-    ~(Scenario = "recovery" /\ phase = "done"
+NotReachedRecoveryWindow ==
+    ~(Scenario = "required-field-recovery" /\ phase = "done"
       /\ Len(history) = 6
       /\ history[1].classification = "priced"
       /\ history[1].savings = 1000
-      /\ history[2].classification = "not-assessed-missing-rate"
+      /\ history[1].intakeOutcome = "published"
+      /\ history[1].projectionResult = "recommendation"
+      /\ history[2].classification = "not-assessed-missing-window"
+      /\ history[2].intakeOutcome = "published"
+      /\ history[2].projectionResult = "no-priced-amount"
       /\ history[2].amountBasis = "absent"
       /\ history[2].savings = NoValue
       /\ history[3].classification = "priced"
+      /\ history[3].intakeOutcome = "published"
+      /\ history[3].projectionResult = "recommendation"
       /\ history[3].savings = 1000
       /\ history[4].classification = "priced"
+      /\ history[4].intakeOutcome = "published"
+      /\ history[4].projectionResult = "recommendation"
       /\ history[4].savings = 600
-      /\ history[5].classification = "not-assessed-missing-rate"
+      /\ history[5].classification = "not-assessed-missing-window"
+      /\ history[5].intakeOutcome = "published"
+      /\ history[5].projectionResult = "no-priced-amount"
       /\ history[5].amountBasis = "absent"
       /\ history[5].savings = NoValue
       /\ history[6].classification = "priced"
+      /\ history[6].intakeOutcome = "published"
+      /\ history[6].projectionResult = "recommendation"
       /\ history[6].savings = 600
       /\ current_result = history[6]
       /\ publication = <<600>>)
 
-NotReachedScopeRecovery ==
-    ~(Scenario = "scope-recovery" /\ phase = "done"
-      /\ Len(history) = 10
+
+NotReachedProjectionRecovery ==
+    ~(Scenario = "projection-recovery" /\ phase = "done"
+      /\ Len(history) = 14
       /\ history[1].classification = "priced"
-      /\ history[1].amountBasis = "gross"
+      /\ history[1].intakeOutcome = "published"
       /\ history[1].savings = 1000
-      /\ history[1].evidence.check = ExpiredCheck
-      /\ history[1].evidence.scope = KnownEligibleScope
-      /\ history[2].classification = "not-assessed-unknown-scope"
-      /\ history[2].amountBasis = "absent"
-      /\ history[2].savings = NoValue
-      /\ history[2].evidence.check = ExpiredCheck
-      /\ history[2].evidence.scope = MissingScope
-      /\ history[3].classification = "not-assessed-unknown-scope"
-      /\ history[3].amountBasis = "absent"
-      /\ history[3].savings = NoValue
-      /\ history[3].evidence.check = ExpiredCheck
-      /\ history[3].evidence.scope = UnknownScope
-      /\ history[4].classification = "not-eligible-scope"
-      /\ history[4].amountBasis = "absent"
-      /\ history[4].savings = NoValue
-      /\ history[4].evidence.check = ExpiredCheck
-      /\ history[4].evidence.scope = KnownIneligibleScope
+      /\ history[1].projectionResult = "recommendation"
+      /\ history[2].classification = "priced"
+      /\ history[2].intakeOutcome = "duplicate"
+      /\ history[2].savings = 1000
+      /\ history[2].projectionResult = "recommendation"
+      /\ history[3].classification = "priced"
+      /\ history[3].intakeOutcome = "duplicate"
+      /\ history[3].projectionResult = "identity-not-bound"
+      /\ history[4].classification = "priced"
+      /\ history[4].intakeOutcome = "duplicate"
+      /\ history[4].projectionResult = "identity-not-bound"
       /\ history[5].classification = "priced"
-      /\ history[5].amountBasis = "gross"
-      /\ history[5].savings = 1000
-      /\ history[5].evidence.check = ExpiredCheck
-      /\ history[5].evidence.scope = KnownEligibleScope
-      /\ history[6].classification = "priced"
-      /\ history[6].amountBasis = "gross"
-      /\ history[6].savings = 600
-      /\ history[6].evidence.check = RedundantCheck
-      /\ history[6].evidence.scope = KnownEligibleScope
-      /\ history[7].classification = "not-assessed-unknown-scope"
-      /\ history[7].amountBasis = "absent"
-      /\ history[7].savings = NoValue
-      /\ history[7].evidence.check = RedundantCheck
-      /\ history[7].evidence.scope = MissingScope
-      /\ history[8].classification = "not-assessed-unknown-scope"
-      /\ history[8].amountBasis = "absent"
-      /\ history[8].savings = NoValue
-      /\ history[8].evidence.check = RedundantCheck
-      /\ history[8].evidence.scope = UnknownScope
-      /\ history[9].classification = "not-eligible-scope"
-      /\ history[9].amountBasis = "absent"
-      /\ history[9].savings = NoValue
-      /\ history[9].evidence.check = RedundantCheck
-      /\ history[9].evidence.scope = KnownIneligibleScope
+      /\ history[5].intakeOutcome = "duplicate"
+      /\ history[5].projectionResult = "identity-not-bound"
+      /\ history[6].classification = "not-assessed-missing-rate"
+      /\ history[6].amountBasis = "absent"
+      /\ history[6].projectionResult = "no-priced-amount"
+      /\ history[7].classification = "priced"
+      /\ history[7].savings = 1000
+      /\ history[7].projectionResult = "recommendation"
+      /\ history[8].classification = "priced"
+      /\ history[8].intakeOutcome = "published"
+      /\ history[8].savings = 600
+      /\ history[8].projectionResult = "recommendation"
+      /\ history[9].classification = "priced"
+      /\ history[9].intakeOutcome = "duplicate"
+      /\ history[9].projectionResult = "recommendation"
       /\ history[10].classification = "priced"
-      /\ history[10].amountBasis = "gross"
-      /\ history[10].savings = 600
-      /\ history[10].evidence.check = RedundantCheck
-      /\ history[10].evidence.scope = KnownEligibleScope
-      /\ current_result = history[10]
+      /\ history[10].intakeOutcome = "duplicate"
+      /\ history[10].projectionResult = "identity-not-bound"
+      /\ history[11].classification = "priced"
+      /\ history[11].intakeOutcome = "duplicate"
+      /\ history[11].projectionResult = "identity-not-bound"
+      /\ history[12].classification = "priced"
+      /\ history[12].intakeOutcome = "duplicate"
+      /\ history[12].projectionResult = "identity-not-bound"
+      /\ history[13].classification = "not-assessed-missing-rate"
+      /\ history[13].amountBasis = "absent"
+      /\ history[13].projectionResult = "no-priced-amount"
+      /\ history[14].classification = "priced"
+      /\ history[14].savings = 600
+      /\ history[14].projectionResult = "recommendation"
+      /\ current_result = history[14]
       /\ publication = <<600>>)
 
 =============================================================================
