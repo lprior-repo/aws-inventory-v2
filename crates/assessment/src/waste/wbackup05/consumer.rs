@@ -189,7 +189,7 @@ fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: Findin
 }
 
 #[cfg(test)]
-mod tests {
+mod offer_tests {
     use super::offer_matches_storage_class;
     use crate::waste::wbackup05::BackupStorageClass;
 
