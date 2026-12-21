@@ -957,8 +957,6 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         )?];
         let collision_query = InheritedOwnershipQuery {
             account_class: AccountClass::Dedicated,
-            edges: &edges,
-            direct_owner_queries: &[],
             directory_facts: &collision_facts,
             shared_opt_in: None,
             ..good
@@ -968,7 +966,8 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             OwnershipCoverageBinding::from_group(&service, service_group, true, publication.get())?;
         let collision_contacts = [contact];
         let collision_policy = RedactionPolicy::new(&[], resources, &collision_contacts);
-        let permissive_coverage = compose_main!(&permitted_policy, &[collision_binding])?
+        let permissive_collision = compose_main!(&permitted_policy, &[collision_binding])?;
+        let permissive_coverage = permissive_collision
             .ownership_coverage()
             .ok_or("missing permissive collision coverage")?;
         assert!(permissive_coverage.contains("service\t\"payments\""));
@@ -990,9 +989,8 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             assert!(coverage.contains("service\t\"[redacted]\""));
             assert!(coverage.contains("team\t\"[redacted]\""));
         }
-        let recovered_coverage = compose_main!(&permitted_policy, &[collision_binding])?
-            .ownership_coverage()
-            .ok_or("missing coverage")?;
+        let recovered = compose_main!(&permitted_policy, &[collision_binding])?;
+        let recovered_coverage = recovered.ownership_coverage().ok_or("missing coverage")?;
         assert!(recovered_coverage.contains("service\t\"payments\""));
         assert!(recovered_coverage.contains(&format!("team\t{owner:?}")));
     }
