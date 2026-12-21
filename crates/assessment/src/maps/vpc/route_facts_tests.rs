@@ -455,3 +455,92 @@ fn duplicate_routes_fail_closed_and_collisions_are_distinguished()
     assert_eq!(route_a.duplicate_reason(distinct), None);
     Ok(())
 }
+
+fn instance_route_fields() -> Result<RouteTableFields, Box<dyn std::error::Error>> {
+    let mut fields = test_fields()?;
+    let mut targets = fields.target.iter_mut();
+    let (Some(interface), Some(instance)) = (targets.nth(2), targets.nth(4)) else {
+        return Err("route target slots missing".into());
+    };
+    *interface = Some((id(12)?, "network-interface"));
+    *instance = Some((id(17)?, "instance"));
+    Ok(fields)
+}
+
+fn route_target_of(
+    fields: RouteTableFields,
+    entries: impl IntoIterator<Item = (u32, Value)>,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let record = Record::encode(&item(entries)?)?;
+    Ok(format!(
+        "{:?}",
+        RouteItemEvidence::extract(fields, record.root()).target
+    ))
+}
+
+#[test]
+fn instance_route_with_its_network_interface_resolves_to_the_instance()
+-> Result<(), Box<dyn std::error::Error>> {
+    let fields = instance_route_fields()?;
+    let nat_instance = Record::encode(&item([
+        (1, text("0.0.0.0/0")),
+        (17, text("i-1")),
+        (12, text("eni-1")),
+    ])?)?;
+    let evidence = RouteItemEvidence::extract(fields, nat_instance.root());
+    if evidence.target
+        != (RouteTargetEvidence::Value {
+            kind: "instance",
+            id: "i-1",
+        })
+    {
+        return Err(format!("instance route target was {:?}", evidence.target).into());
+    }
+    let route = evidence
+        .into_route()
+        .map_err(|reason| format!("{reason:?}"))?;
+    if route.target_id != "i-1" {
+        return Err(format!("instance route resolved to {}", route.target_id).into());
+    }
+    let cases = [
+        (
+            route_target_of(fields, [(1, text("0.0.0.0/0")), (12, text("eni-1"))])?,
+            format!(
+                "{:?}",
+                RouteTargetEvidence::Value {
+                    kind: "network-interface",
+                    id: "eni-1",
+                }
+            ),
+        ),
+        (
+            route_target_of(
+                fields,
+                [
+                    (1, text("0.0.0.0/0")),
+                    (10, text("igw-1")),
+                    (17, text("i-1")),
+                ],
+            )?,
+            format!("{:?}", RouteTargetEvidence::Ambiguous),
+        ),
+        (
+            route_target_of(
+                fields,
+                [
+                    (1, text("0.0.0.0/0")),
+                    (12, text("eni-1")),
+                    (17, text("i-1")),
+                    (10, text("igw-1")),
+                ],
+            )?,
+            format!("{:?}", RouteTargetEvidence::Ambiguous),
+        ),
+    ];
+    for (actual, expected) in cases {
+        if actual != expected {
+            return Err(format!("route target {actual} != {expected}").into());
+        }
+    }
+    Ok(())
+}

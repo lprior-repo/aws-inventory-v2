@@ -516,19 +516,29 @@ fn unique_route_text<'a>(map: MapRef<'a>, fields: &[Option<FieldId>]) -> RouteTe
     }
 }
 
+/// DescribeRouteTables reports both `InstanceId` and the instance's
+/// `NetworkInterfaceId` for a route through an instance (e.g. a NAT
+/// instance); that pair names one target, the instance.
+fn instance_with_its_interface(first: &str, second: &str) -> bool {
+    matches!(
+        (first, second),
+        ("instance", "network-interface") | ("network-interface", "instance")
+    )
+}
+
 fn unique_route_target<'a>(
     map: MapRef<'a>,
     fields: &[Option<(FieldId, &'static str)>],
 ) -> RouteTargetEvidence<'a> {
-    let mut found = None;
-    let mut count = 0usize;
+    let mut found: Option<(&'static str, &'a str)> = None;
+    let mut paired: Option<(&'static str, &'a str)> = None;
     let mut invalid = false;
     for (field, kind) in fields.iter().flatten() {
         match route_text(map, Some(*field)) {
             RouteTextEvidence::Missing => {}
             RouteTextEvidence::Malformed => return RouteTargetEvidence::Malformed,
             RouteTextEvidence::Invalid => {
-                if count > 0 || invalid {
+                if found.is_some() || invalid {
                     return RouteTargetEvidence::Ambiguous;
                 }
                 invalid = true;
@@ -538,19 +548,26 @@ fn unique_route_target<'a>(
                 if invalid {
                     return RouteTargetEvidence::Ambiguous;
                 }
-                count = count.saturating_add(1);
-                found = Some((*kind, id));
+                match found {
+                    None => found = Some((*kind, id)),
+                    Some((first, _))
+                        if paired.is_none() && instance_with_its_interface(first, kind) =>
+                    {
+                        paired = Some((*kind, id));
+                    }
+                    Some(_) => return RouteTargetEvidence::Ambiguous,
+                }
             }
         }
-        if count > 1 {
-            return RouteTargetEvidence::Ambiguous;
-        }
     }
-    match (count, invalid, found) {
-        (0, false, _) => RouteTargetEvidence::Missing,
-        (0, true, _) | (1, true, _) => RouteTargetEvidence::Invalid,
-        (1, false, Some((kind, id))) => RouteTargetEvidence::Value { kind, id },
-        _ => RouteTargetEvidence::Invalid,
+    match (found, paired, invalid) {
+        (None, _, false) => RouteTargetEvidence::Missing,
+        (_, _, true) => RouteTargetEvidence::Invalid,
+        (Some((kind, id)), None, false) => RouteTargetEvidence::Value { kind, id },
+        (Some(first), Some(second), false) => {
+            let (kind, id) = if first.0 == "instance" { first } else { second };
+            RouteTargetEvidence::Value { kind, id }
+        }
     }
 }
 
