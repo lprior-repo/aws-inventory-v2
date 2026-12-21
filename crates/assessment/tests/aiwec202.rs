@@ -17,8 +17,88 @@ use inventory_assessment::waste::wec202::{
 };
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
 
 const HEADER: &str = "subject_id,check_id,priced,amount_cents,unpriced_reason\n";
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xAEC2_2026),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_price_binding_rejects_foreign_resource_ids(
+        foreign_id in 300_i128..=999_i128,
+    ) {
+        let index = price_index(true).map_err(TestCaseError::fail)?;
+        let fixtures = deployed_fixtures();
+        let region = Region::parse("us-east-1")
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let foreign_id = foreign_id.to_string();
+
+        for (fixture, source_type, target_type, expected_savings) in [
+            (fixtures[0].clone(), "mem.large", "mem.small", 3_650),
+            (fixtures[1].clone(), "acc.large", "acc.small", 7_300),
+        ] {
+            let cost_evidence = InstanceEvidence {
+                monthly_cost_cents: None,
+                target_monthly_cost_cents: None,
+                ..fixture.evidence
+            };
+            let valid_assessment = classify_with_ec2_prices(
+                fixture.identity,
+                fixture.check,
+                cost_evidence,
+                &index,
+                ec2_query(source_type, &region),
+                ec2_query(target_type, &region),
+                remediation_target(fixture.check, target_type),
+                Wec202Config::default(),
+            );
+            prop_assert_eq!(valid_assessment.classification(),
+                Classification::Priced { monthly_savings: expected_savings });
+            let valid_finding = Finding::from_assessment(valid_assessment);
+            prop_assert_eq!(publish(&[valid_finding]).map_err(TestCaseError::fail)?,
+                format!(
+                    "{HEADER}{},{},true,{expected_savings},\n",
+                    fixture.subject_id,
+                    fixture.id
+                ));
+
+            let foreign_identity = ResourceIdentity::new(
+                "123456789012",
+                "us-east-1",
+                "aws::ec2::instance",
+                &foreign_id,
+            ).map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let bound = classify_with_ec2_prices(
+                foreign_identity,
+                fixture.check,
+                cost_evidence,
+                &index,
+                ec2_query(source_type, &region),
+                ec2_query(target_type, &region),
+                remediation_target(fixture.check, target_type),
+                Wec202Config::default(),
+            );
+            let classification = bound.classification();
+            let finding = Finding::from_assessment(bound);
+            let csv = publish(&[finding]).map_err(TestCaseError::fail)?;
+
+            prop_assert_eq!(foreign_identity.id(), foreign_id.as_str());
+            prop_assert_eq!(classification,
+                Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote));
+            prop_assert_eq!(csv,
+                format!(
+                    "{HEADER}{foreign_id},{},false,,invalid-price-quote\n",
+                    fixture.id
+                ));
+            prop_assert!(!csv.contains(",true,"));
+        }
+    }
+}
 
 #[derive(Clone)]
 struct DeployedEc2 {
