@@ -163,6 +163,43 @@ fn project_single_priced_csv<'a>(
 }
 
 #[test]
+fn public_constructor_returns_only_unobserved_bound_evidence() {
+    for check in [CheckId::HighRetrySpend, CheckId::RecursiveInvocationCost] {
+        let key = resource();
+        let finding = finding_for(check);
+        let view = view(&finding, &key);
+        let finding_view = view.sections()[0].findings()[0];
+        let evidence = super::LambdaEvidence::from_finding(check, finding_view)
+            .expect("bound no-observation evidence");
+        let wrong_check = match check {
+            CheckId::HighRetrySpend => CheckId::RecursiveInvocationCost,
+            CheckId::RecursiveInvocationCost => CheckId::HighRetrySpend,
+        };
+        assert!(matches!(
+            super::LambdaEvidence::from_finding(wrong_check, finding_view),
+            Err(super::LambdaEvidenceBindingError::WrongFindingRule)
+        ));
+        let assessment = assess_lambda_bound(
+            &view,
+            &[LambdaInput {
+                check,
+                resource: key,
+                evidence,
+                binding: LambdaBinding::from_finding(finding_view),
+            }],
+            LambdaPolicy::default_policy(),
+            LambdaRates::unresolved(),
+        );
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        assert!(matches!(
+            assessment.items()[0].classification,
+            super::Classification::NotEligible
+        ));
+    }
+}
+
+#[test]
 fn lambda_batch_to_csv_publishes_only_the_matching_priced_check_once() {
     for (check, evidence, amount) in [
         (CheckId::HighRetrySpend, evidence(), "10.000000"),

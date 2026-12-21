@@ -67,6 +67,54 @@ pub struct LambdaEvidence {
     pub(super) deployed_identity: Option<[u8; 32]>,
 }
 
+/// Why a public constructor could not bind evidence to a Lambda finding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum LambdaEvidenceBindingError {
+    #[error("finding resource is not an AWS Lambda function")]
+    WrongResourceKind,
+    #[error("finding rule does not match the requested Lambda check")]
+    WrongFindingRule,
+    #[error("finding subject does not match the resource ID")]
+    WrongSubject,
+    #[error("finding has no evidence source")]
+    MissingSource,
+}
+
+#[cfg(not(inventory_verus))]
+impl LambdaEvidence {
+    /// Build a conservative no-observation value only for a finding whose
+    /// check, Lambda resource and subject identity agree. Telemetry and cost
+    /// quantities remain absent; this constructor cannot assert them.
+    pub fn from_finding(
+        check: CheckId,
+        finding: crate::evidence::view::FindingView<'_>,
+    ) -> Result<Self, LambdaEvidenceBindingError> {
+        if finding.resource().kind.as_str() != "AWS::Lambda::Function" {
+            return Err(LambdaEvidenceBindingError::WrongResourceKind);
+        }
+        if finding.finding().rule_id() != check.as_str().as_bytes() {
+            return Err(LambdaEvidenceBindingError::WrongFindingRule);
+        }
+        if finding.finding().subject_key() != finding.resource().id.as_str().as_bytes() {
+            return Err(LambdaEvidenceBindingError::WrongSubject);
+        }
+        if finding.finding().evidence_source().is_empty() {
+            return Err(LambdaEvidenceBindingError::MissingSource);
+        }
+        Ok(Self {
+            function_class: FunctionClass::DeployedFunction,
+            retries_observed: false,
+            retry_count: 0,
+            recursion_observed: false,
+            recursive_cycles: 0,
+            retry_gb_seconds: None,
+            recursive_gb_seconds: None,
+            lookback_days: None,
+            deployed_identity: Some(*finding.resource().digest().as_bytes()),
+        })
+    }
+}
+
 #[cfg(inventory_verus)]
 verus! {
 

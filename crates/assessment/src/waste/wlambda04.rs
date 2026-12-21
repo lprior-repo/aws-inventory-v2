@@ -23,8 +23,9 @@
 mod decision;
 
 pub use decision::{
-    CheckId, Classification, FunctionClass, LambdaEvidence, LambdaPolicy, LambdaRates,
-    NotAssessedReason, POLICY_TABLE, PolicyDescriptor, classify, threshold_classification,
+    CheckId, Classification, FunctionClass, LambdaEvidence, LambdaEvidenceBindingError,
+    LambdaPolicy, LambdaRates, NotAssessedReason, POLICY_TABLE, PolicyDescriptor, classify,
+    threshold_classification,
 };
 
 #[cfg(not(inventory_verus))]
