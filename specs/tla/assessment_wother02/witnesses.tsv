@@ -1,0 +1,3 @@
+AssessmentWother02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWother02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated: the trace includes typed USD quote failure with no savings, then recovers to exact micros from a dated USD quote.
+AssessmentWother02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.

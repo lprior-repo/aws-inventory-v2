@@ -1,0 +1,913 @@
+//! Deterministic consumer boundary for the two Other waste policies.
+//!
+//! The caller supplies one resource observation at a time. Evaluation is pure
+//! and stateless: a rejected observation can never reuse an earlier success.
+//! All pricing and identity checks are performed by the production core.
+
+use super::{
+    assess_scoped_optional, guidance_for, AwsSource, CheckId, Classification, ControlScope,
+    Currency, DependencyScope, EvidenceScope, Guidance, MoneyThreshold, NotAssessedReason,
+    RateUnit, Region, ResourceEvidence, ScopedRate, SignalKind,
+};
+use crate::prices::{
+    p01::{Currency as PriceCurrency, DecimalScaled, PriceDate, Unit, UsageQuantity, MONEY_SCALE},
+    p02::{PriceIndex, PriceInstant},
+    quote::{price_item_quantity, ItemPricingError, ItemRateQuery},
+};
+
+/// Stable external identity for each policy slice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolicyId {
+    IdleOpenSearchDomain,
+    UnusedEfsThroughput,
+}
+
+impl PolicyId {
+    pub const fn check(self) -> CheckId {
+        match self {
+            Self::IdleOpenSearchDomain => CheckId::IdleOpenSearchDomain,
+            Self::UnusedEfsThroughput => CheckId::UnusedEfsThroughput,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        self.check().as_str()
+    }
+}
+
+/// Evidence and its optional resolved price for one resource in one AWS
+/// dependency scope. `dependency` and `subject` together identify the resource
+/// across AWS accounts; either may be absent to represent missing evidence.
+/// `signal` identifies the policy-specific utilization metric; a generic
+/// CloudWatch source cannot substitute for it. An absent rate is explicit
+/// unpriced evidence, never a zero price.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScopedEvidence {
+    pub dependency: Option<DependencyScope>,
+    pub subject: Option<u64>,
+    pub deployment_source: AwsSource,
+    pub signal_source: AwsSource,
+    pub signal: SignalKind,
+    pub evidence: ResourceEvidence,
+    pub rate: Option<ScopedRate>,
+}
+
+/// The observable result crossing the production consumer boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConsumerResult {
+    pub policy_id: &'static str,
+    pub account_id: Option<u64>,
+    pub region: Option<Region>,
+    pub subject: Option<u64>,
+    pub classification: Classification,
+    pub guidance: Guidance,
+}
+
+/// Provenance and scoped monthly rate bridged from a dated AWS price quote.
+/// `source_date` identifies the published index snapshot; `effective_date` is
+/// the selected rate's effective start date. The index digest pins the exact
+/// published source used for the quote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PolicyQuote {
+    pub rate: ScopedRate,
+    pub source_date: PriceDate,
+    pub evaluated_at: PriceInstant,
+    pub effective_date: PriceDate,
+    pub source_sha256: [u8; 32],
+}
+
+/// Why a typed item-price query could not produce the policy's monthly rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuoteFailure {
+    UnsupportedCurrency,
+    ScopeMismatch,
+    InvalidDate,
+    Pricing(ItemPricingError),
+    InexactMicros,
+}
+
+/// Result of evaluating after a real typed price-index query. On quote failure
+/// the supplied fixture/resolved rate is discarded and the observation is
+/// evaluated unpriced, so a stale rate can never mask a failed lookup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuoteEvaluation {
+    pub result: ConsumerResult,
+    pub quote: Option<PolicyQuote>,
+    pub quote_failure: Option<QuoteFailure>,
+}
+
+fn evidence_scope(observation: ScopedEvidence) -> EvidenceScope {
+    EvidenceScope {
+        dependency: observation.dependency,
+        subject: observation.subject,
+        deployment_source: observation.deployment_source,
+        signal_source: observation.signal_source,
+        signal: observation.signal,
+    }
+}
+
+/// Resolve a scoped monthly rate into the core's proven-quantity join.
+/// Missing or cross-scope evidence is explicit `NotAssessed`, never zero.
+pub fn resolve_price(
+    policy: PolicyId,
+    observation: ScopedEvidence,
+    threshold: MoneyThreshold,
+) -> Classification {
+    assess_scoped_optional(
+        policy.check(),
+        observation.evidence,
+        evidence_scope(observation),
+        observation.rate,
+        threshold,
+    )
+    .classification
+}
+
+/// Resolve a dated AWS item-price query into the policy's exact-micros monthly
+/// rate. OpenSearch is quoted as one data node for 730 hours; EFS is quoted as
+/// one MB/s-month. The query itself carries region, SKU/dimension candidates,
+/// USD, and the effective instant through the shared pricing API.
+pub fn resolve_policy_quote(
+    policy: PolicyId,
+    dependency: Option<DependencyScope>,
+    subject: Option<u64>,
+    index: &PriceIndex,
+    query: ItemRateQuery<'_>,
+) -> Result<PolicyQuote, QuoteFailure> {
+    let (unit, quantity_units, rate_unit, service_code) = match policy {
+        PolicyId::IdleOpenSearchDomain => (Unit::Hours, 730i128, RateUnit::NodeMonth, "AmazonES"),
+        PolicyId::UnusedEfsThroughput => (
+            Unit::MonthlyThroughput,
+            1i128,
+            RateUnit::MbpsMonth,
+            "AmazonEFS",
+        ),
+    };
+    let Some(dependency) = dependency.filter(|scope| {
+        scope.account_id > 0
+            && subject.is_some_and(|subject| subject > 0)
+            && query.partition == index.partition()
+            && query.region == index.region()
+            && query.service_code == service_code
+            && query.region.as_str()
+                == match scope.region {
+                    Region::UsEast1 => "us-east-1",
+                    Region::UsWest2 => "us-west-2",
+                    Region::Unspecified => "",
+                }
+    }) else {
+        return Err(QuoteFailure::ScopeMismatch);
+    };
+    if query.currency != PriceCurrency::USD {
+        return Err(QuoteFailure::UnsupportedCurrency);
+    }
+    if index.source_date() > query.at.date() {
+        return Err(QuoteFailure::InvalidDate);
+    }
+    let scaled_quantity = quantity_units
+        .checked_mul(10i128.pow(MONEY_SCALE))
+        .ok_or(QuoteFailure::InexactMicros)?;
+    let quantity = UsageQuantity::new(unit, DecimalScaled::from_scaled(scaled_quantity))
+        .map_err(|error| QuoteFailure::Pricing(ItemPricingError::Calculation(error)))?;
+    let priced = price_item_quantity(index, query, quantity)
+        .map_err(QuoteFailure::Pricing)?;
+    let money = priced.priced().amount();
+    if money.currency() != PriceCurrency::USD {
+        return Err(QuoteFailure::UnsupportedCurrency);
+    }
+    let scaled_amount = money.scaled_units();
+    let effective_date = priced.priced().rate_date();
+    if effective_date > query.at.date() {
+        return Err(QuoteFailure::InvalidDate);
+    }
+    if scaled_amount % 10_000 != 0 {
+        return Err(QuoteFailure::InexactMicros);
+    }
+    Ok(PolicyQuote {
+        rate: ScopedRate {
+            dependency: Some(dependency),
+            subject,
+            currency: Currency::Usd,
+            unit: rate_unit,
+            amount_micros: scaled_amount / 10_000,
+        },
+        source_date: index.source_date(),
+        evaluated_at: query.at,
+        effective_date,
+        source_sha256: *index.source_sha256(),
+    })
+}
+
+/// Resolve and evaluate atomically at the consumer boundary. A failed query
+/// always becomes not-assessed even when `observation` carried an older rate.
+pub fn evaluate_with_quote(
+    policy: PolicyId,
+    mut observation: ScopedEvidence,
+    threshold: MoneyThreshold,
+    index: &PriceIndex,
+    query: ItemRateQuery<'_>,
+) -> QuoteEvaluation {
+    let (quote, quote_failure) = match resolve_policy_quote(
+        policy,
+        observation.dependency,
+        observation.subject,
+        index,
+        query,
+    ) {
+        Ok(quote) => {
+            observation.rate = Some(quote.rate);
+            (Some(quote), None)
+        }
+        Err(error) => {
+            observation.rate = None;
+            (None, Some(error))
+        }
+    };
+    QuoteEvaluation {
+        result: evaluate(policy, observation, threshold),
+        quote,
+        quote_failure,
+    }
+}
+
+/// Evaluate one observation through the same pure core used by the policy.
+/// No result, flag, or savings is retained between calls.
+pub fn evaluate(
+    policy: PolicyId,
+    observation: ScopedEvidence,
+    threshold: MoneyThreshold,
+) -> ConsumerResult {
+    let classification = resolve_price(policy, observation, threshold);
+    ConsumerResult {
+        policy_id: policy.as_str(),
+        account_id: observation.dependency.map(|scope| scope.account_id),
+        region: observation.dependency.map(|scope| scope.region),
+        subject: observation.subject,
+        classification,
+        guidance: guidance_for(observation.evidence.control, classification),
+    }
+}
+
+/// Evaluate a finite batch with one result per policy, account/region scope,
+/// and subject. Exact duplicate evidence is collapsed; conflicting observations
+/// for the same identity fail closed instead of selecting a successful one.
+pub fn evaluate_batch(
+    policy: PolicyId,
+    observations: &[ScopedEvidence],
+    threshold: MoneyThreshold,
+) -> Vec<ConsumerResult> {
+    let mut seen: Vec<ScopedEvidence> = Vec::new();
+    let mut results: Vec<ConsumerResult> = Vec::new();
+    for &observation in observations {
+        if let Some(index) = seen.iter().position(|prior| {
+            prior.dependency == observation.dependency && prior.subject == observation.subject
+        }) {
+            if seen[index] != observation {
+                results[index].classification =
+                    Classification::NotAssessed(NotAssessedReason::ConflictingEvidence);
+                results[index].guidance = Guidance::NotRecommended;
+                seen[index] = observation;
+            }
+            continue;
+        }
+        seen.push(observation);
+        results.push(evaluate(policy, observation, threshold));
+    }
+    results
+}
+
+/// Convenience constructor for callers that have already resolved an exact
+/// micros rate. It does not bypass any core validation.
+pub const fn usd_threshold(amount_micros: i128) -> MoneyThreshold {
+    MoneyThreshold { amount_micros, currency: Currency::Usd }
+}
+
+/// Convenience constructor for a resolved rate; validation remains in core.
+pub const fn scoped_rate(
+    dependency: DependencyScope,
+    subject: u64,
+    unit: RateUnit,
+    amount_micros: i128,
+) -> ScopedRate {
+    ScopedRate {
+        dependency: Some(dependency),
+        subject: Some(subject),
+        currency: Currency::Usd,
+        unit,
+        amount_micros,
+    }
+}
+
+/// The dependency scope used by deterministic fixtures and embedding callers.
+pub const fn dependency(account_id: u64, region: Region) -> DependencyScope {
+    DependencyScope { account_id, region }
+}
+
+/// Keep these imports part of the public consumer contract: callers use the
+/// same control and source types as the core rather than parallel string enums.
+pub const OPENSEARCH_SOURCE: AwsSource = AwsSource::OpenSearchDescribeDomains;
+pub const EFS_SOURCE: AwsSource = AwsSource::EfsDescribeFileSystems;
+pub const SIGNAL_SOURCE: AwsSource = AwsSource::CloudWatchGetMetricData;
+pub const UNPROTECTED: ControlScope = ControlScope::None;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prices::{
+        p02::{ingest_offer_file, PriceInstant},
+        quote::RateCandidate,
+    };
+    use crate::waste::wother02::{DeployedQuantity, Measurement, ResourceKind};
+    use inventory_core::inventory::Region as PriceRegion;
+    use inventory_fleet_core::Partition;
+    use serde_json::json;
+
+    const ACCOUNT: u64 = 123456789012;
+    const SUBJECT: u64 = 42;
+    const SCOPE: DependencyScope = DependencyScope { account_id: ACCOUNT, region: Region::UsEast1 };
+
+    fn measurement(unused: Option<i128>, days: i128) -> Measurement {
+        Measurement { unused_quantity: unused, lookback_days: Some(days), exclusions_applied: false }
+    }
+
+    fn opensearch() -> ScopedEvidence {
+        let rate = scoped_rate(SCOPE, SUBJECT, RateUnit::NodeMonth, 58_400_000);
+        ScopedEvidence {
+            dependency: Some(SCOPE),
+            subject: Some(SUBJECT),
+            deployment_source: OPENSEARCH_SOURCE,
+            signal_source: SIGNAL_SOURCE,
+            signal: SignalKind::OpenSearchSearchTraffic,
+            evidence: ResourceEvidence {
+                kind: ResourceKind::OpenSearchDomain,
+                deployed: DeployedQuantity { nodes: Some(5), provisioned_throughput_mbps: None },
+                measurement: measurement(Some(4), 45),
+                control: ControlScope::None,
+            },
+            rate: Some(rate),
+        }
+    }
+
+    fn efs() -> ScopedEvidence {
+        let rate = scoped_rate(SCOPE, SUBJECT, RateUnit::MbpsMonth, 3_000_000);
+        ScopedEvidence {
+            dependency: Some(SCOPE),
+            subject: Some(SUBJECT),
+            deployment_source: EFS_SOURCE,
+            signal_source: SIGNAL_SOURCE,
+            signal: SignalKind::EfsThroughputUtilization,
+            evidence: ResourceEvidence {
+                kind: ResourceKind::EfsFileSystem,
+                deployed: DeployedQuantity { nodes: None, provisioned_throughput_mbps: Some(64) },
+                measurement: measurement(Some(40), 45),
+                control: ControlScope::None,
+            },
+            rate: Some(rate),
+        }
+    }
+
+    fn deployed_cases() -> [(PolicyId, ScopedEvidence, i128); 2] {
+        [
+            (PolicyId::IdleOpenSearchDomain, opensearch(), 233_600_000),
+            (PolicyId::UnusedEfsThroughput, efs(), 120_000_000),
+        ]
+    }
+
+    fn price_index() -> PriceIndex {
+        let term = |sku: &str, dimension: &str, unit: &str, amount: &str| {
+            let rate_code = format!("{sku}-rate");
+            json!({
+                "sku": sku,
+                "offerTermCode": "ondemand",
+                "effectiveDate": "2026-12-01",
+                "termAttributes": {"operation": ""},
+                "priceDimensions": {
+                    (dimension): {
+                        "rateCode": rate_code,
+                        "description": "fixture rate",
+                        "unit": unit,
+                        "beginRange": "0",
+                        "endRange": "Inf",
+                        "appliesTo": [],
+                        "pricePerUnit": {"USD": amount}
+                    }
+                }
+            })
+        };
+        let bytes = serde_json::to_vec(&json!({
+            "formatVersion": "v1.0",
+            "publicationDate": "2026-12-02T00:00:00Z",
+            "products": {
+                "OS-SKU": {"sku": "OS-SKU", "attributes": {
+                    "regionCode": "us-east-1", "servicecode": "AmazonES"
+                }},
+                "EFS-SKU": {"sku": "EFS-SKU", "attributes": {
+                    "regionCode": "us-east-1", "servicecode": "AmazonEFS"
+                }}
+            },
+            "terms": {"OnDemand": {
+                "OS-SKU": {"OS-term": term("OS-SKU", "OS-hourly", "Hrs", "0.08")},
+                "EFS-SKU": {"EFS-term": term("EFS-SKU", "EFS-throughput", "MBps-Mo", "3.00")}
+            }}
+        })).expect("fixture JSON serializes");
+        ingest_offer_file(Partition::Aws, PriceRegion::parse("us-east-1").expect("region"), &bytes)
+            .expect("fixture price index ingests")
+    }
+
+    fn quote_evaluation(
+        policy: PolicyId,
+        observation: ScopedEvidence,
+        threshold: MoneyThreshold,
+        index: &PriceIndex,
+        sku: &str,
+        dimension: &str,
+        currency: PriceCurrency,
+    ) -> QuoteEvaluation {
+        let service_code = match policy {
+            PolicyId::IdleOpenSearchDomain => "AmazonES",
+            PolicyId::UnusedEfsThroughput => "AmazonEFS",
+        };
+        let region = PriceRegion::parse("us-east-1").expect("region");
+        let dimensions = [("regionCode", region.as_str()), ("servicecode", service_code)];
+        let candidates = [RateCandidate { sku, dimension_code: dimension }];
+        let term_attributes = [("operation", "")];
+        let query = ItemRateQuery {
+            partition: Partition::Aws,
+            region: &region,
+            service_code,
+            dimensions: &dimensions,
+            candidates: &candidates,
+            term_attributes: &term_attributes,
+            applicable_to: &[],
+            term_type: "OnDemand",
+            currency,
+            at: PriceInstant::parse("2026-12-20").expect("date"),
+            tier: 0,
+        };
+        evaluate_with_quote(policy, observation, threshold, index, query)
+    }
+
+    #[test]
+    fn dated_typed_quotes_bridge_to_scoped_monthly_rates_and_recover_after_miss() {
+        let index = price_index();
+        let threshold = usd_threshold(100_000_000);
+        for (policy, observation, expected_cost) in deployed_cases() {
+            let (sku, dimension, expected_rate, expected_effective) = match policy {
+                PolicyId::IdleOpenSearchDomain => ("OS-SKU", "OS-hourly", 58_400_000, PriceDate::parse("2026-12-01").expect("date")),
+                PolicyId::UnusedEfsThroughput => ("EFS-SKU", "EFS-throughput", 3_000_000, PriceDate::parse("2026-12-01").expect("date")),
+            };
+            let missed = quote_evaluation(
+                policy, observation, threshold, &index, "missing-sku", dimension, PriceCurrency::USD,
+            );
+            assert_eq!(missed.quote, None);
+            assert!(missed.quote_failure.is_some());
+            assert_eq!(missed.result.classification, Classification::NotAssessed(NotAssessedReason::MissingRate));
+            assert_eq!(missed.result.guidance, Guidance::NotRecommended);
+
+            let recovered = quote_evaluation(
+                policy, observation, threshold, &index, sku, dimension, PriceCurrency::USD,
+            );
+            let quote = recovered.quote.expect("dated quote resolves");
+            assert_eq!(quote.rate.amount_micros, expected_rate);
+            assert_eq!(quote.rate.currency, Currency::Usd);
+            assert_eq!(quote.source_date, PriceDate::parse("2026-12-02").expect("source date"));
+            assert_eq!(quote.evaluated_at, PriceInstant::parse("2026-12-20").expect("date"));
+            assert_eq!(quote.effective_date, expected_effective);
+            assert_ne!(quote.source_sha256, [0; 32]);
+            assert_eq!(recovered.quote_failure, None);
+            assert_eq!(recovered.result.classification, Classification::Priced { monthly_savings: expected_cost });
+            assert_eq!(recovered.result.guidance, Guidance::Cleanup);
+        }
+    }
+
+    #[test]
+    fn typed_quote_rejects_scope_and_date_mismatches() {
+        let index = price_index();
+        let region = PriceRegion::parse("us-east-1").expect("region");
+        let dimensions = [("regionCode", region.as_str()), ("servicecode", "AmazonES")];
+        let candidates = [RateCandidate { sku: "OS-SKU", dimension_code: "OS-hourly" }];
+        let term_attributes = [("operation", "")];
+        let query = ItemRateQuery {
+            partition: Partition::Aws,
+            region: &region,
+            service_code: "AmazonES",
+            dimensions: &dimensions,
+            candidates: &candidates,
+            term_attributes: &term_attributes,
+            applicable_to: &[],
+            term_type: "OnDemand",
+            currency: PriceCurrency::USD,
+            at: PriceInstant::parse("2026-12-20").expect("date"),
+            tier: 0,
+        };
+
+        let cross_region = DependencyScope {
+            account_id: ACCOUNT,
+            region: Region::UsWest2,
+        };
+        assert_eq!(
+            resolve_policy_quote(
+                PolicyId::IdleOpenSearchDomain,
+                Some(cross_region),
+                Some(SUBJECT),
+                &index,
+                query,
+            ),
+            Err(QuoteFailure::ScopeMismatch),
+        );
+
+        let wrong_service = ItemRateQuery {
+            service_code: "AmazonEFS",
+            ..query
+        };
+        assert_eq!(
+            resolve_policy_quote(
+                PolicyId::IdleOpenSearchDomain,
+                Some(SCOPE),
+                Some(SUBJECT),
+                &index,
+                wrong_service,
+            ),
+            Err(QuoteFailure::ScopeMismatch),
+        );
+
+        let future_source = ItemRateQuery {
+            at: PriceInstant::parse("2026-12-01").expect("date"),
+            ..query
+        };
+        assert_eq!(
+            resolve_policy_quote(
+                PolicyId::IdleOpenSearchDomain,
+                Some(SCOPE),
+                Some(SUBJECT),
+                &index,
+                future_source,
+            ),
+            Err(QuoteFailure::InvalidDate),
+        );
+    }
+    #[test]
+    fn typed_quote_rejects_non_usd_and_non_exact_micros() {
+        let index = price_index();
+        let region = PriceRegion::parse("us-east-1").expect("region");
+        let dimensions = [("regionCode", region.as_str()), ("servicecode", "AmazonES")];
+        let candidates = [RateCandidate { sku: "OS-SKU", dimension_code: "OS-hourly" }];
+        let term_attributes = [("operation", "")];
+        let query = ItemRateQuery {
+            partition: Partition::Aws,
+            region: &region,
+            service_code: "AmazonES",
+            dimensions: &dimensions,
+            candidates: &candidates,
+            term_attributes: &term_attributes,
+            applicable_to: &[],
+            term_type: "OnDemand",
+            currency: PriceCurrency::USD,
+            at: PriceInstant::parse("2026-12-20").expect("date"),
+            tier: 0,
+        };
+
+        let cross_region = DependencyScope {
+            account_id: ACCOUNT,
+            region: Region::UsWest2,
+        };
+        assert_eq!(
+            resolve_policy_quote(
+                PolicyId::IdleOpenSearchDomain,
+                Some(cross_region),
+                Some(SUBJECT),
+                &index,
+                query,
+            ),
+            Err(QuoteFailure::ScopeMismatch),
+        );
+
+        let wrong_service = ItemRateQuery {
+            service_code: "AmazonEFS",
+            ..query
+        };
+        assert_eq!(
+            resolve_policy_quote(
+                PolicyId::IdleOpenSearchDomain,
+                Some(SCOPE),
+                Some(SUBJECT),
+                &index,
+                wrong_service,
+            ),
+            Err(QuoteFailure::ScopeMismatch),
+        );
+
+        let future_source = ItemRateQuery {
+            at: PriceInstant::parse("2026-12-01").expect("date"),
+            ..query
+        };
+        assert_eq!(
+            resolve_policy_quote(
+                PolicyId::IdleOpenSearchDomain,
+                Some(SCOPE),
+                Some(SUBJECT),
+                &index,
+                future_source,
+            ),
+            Err(QuoteFailure::InvalidDate),
+        );
+    }
+    #[test]
+    fn typed_quote_rejects_non_usd_and_non_exact_micros() {
+        let index = price_index();
+        let eur = quote_evaluation(
+            PolicyId::UnusedEfsThroughput,
+            efs(),
+            usd_threshold(0),
+            &index,
+            "EFS-SKU",
+            "EFS-throughput",
+            PriceCurrency::EUR,
+        );
+        assert_eq!(eur.quote, None);
+        assert_eq!(eur.quote_failure, Some(QuoteFailure::UnsupportedCurrency));
+        assert_eq!(eur.result.classification, Classification::NotAssessed(NotAssessedReason::MissingRate));
+
+        let inexact_bytes = serde_json::to_vec(&json!({
+            "formatVersion": "v1.0", "publicationDate": "2026-12-02T00:00:00Z",
+            "products": {"EFS-SKU": {"sku": "EFS-SKU", "attributes": {
+                "regionCode": "us-east-1", "servicecode": "AmazonEFS"
+            }}},
+            "terms": {"OnDemand": {"EFS-SKU": {"EFS-term": {
+                "sku": "EFS-SKU", "offerTermCode": "ondemand", "effectiveDate": "2026-12-01",
+                "termAttributes": {"operation": ""}, "priceDimensions": {"EFS-throughput": {
+                    "rateCode": "EFS-throughput", "description": "inexact", "unit": "MBps-Mo",
+                    "beginRange": "0", "endRange": "Inf", "appliesTo": [],
+                    "pricePerUnit": {"USD": "0.0000000001"}
+                }}
+            }}}}
+        })).expect("fixture JSON serializes");
+        let inexact_index = ingest_offer_file(Partition::Aws, PriceRegion::parse("us-east-1").expect("region"), &inexact_bytes)
+            .expect("inexact decimal remains valid at price scale");
+        let inexact = quote_evaluation(
+            PolicyId::UnusedEfsThroughput, efs(), usd_threshold(0), &inexact_index,
+            "EFS-SKU", "EFS-throughput", PriceCurrency::USD,
+        );
+        assert_eq!(inexact.quote, None);
+        assert_eq!(inexact.quote_failure, Some(QuoteFailure::InexactMicros));
+        assert_eq!(
+            inexact.result.classification,
+            Classification::NotAssessed(NotAssessedReason::MissingRate),
+        );
+    }
+
+    #[test]
+    fn each_id_isolates_its_deployed_example() {
+        for (policy, observation, expected_cost) in deployed_cases() {
+            let result = evaluate(policy, observation, usd_threshold(100_000_000));
+            assert_eq!(result.policy_id, policy.as_str());
+            assert_eq!(result.account_id, Some(ACCOUNT));
+            assert_eq!(result.region, Some(Region::UsEast1));
+            assert_eq!(result.subject, Some(SUBJECT));
+            assert_eq!(
+                result.classification,
+                Classification::Priced { monthly_savings: expected_cost }
+            );
+            assert_eq!(result.guidance, Guidance::Cleanup);
+
+            let mut unpriced = observation;
+            unpriced.rate = None;
+            let unpriced_result = evaluate(policy, unpriced, usd_threshold(0));
+            assert_eq!(unpriced_result.policy_id, policy.as_str());
+            assert_eq!(
+                unpriced_result.classification,
+                Classification::NotAssessed(NotAssessedReason::MissingRate)
+            );
+            assert_eq!(unpriced_result.guidance, Guidance::NotRecommended);
+
+            let other_policy = match policy {
+                PolicyId::IdleOpenSearchDomain => PolicyId::UnusedEfsThroughput,
+                PolicyId::UnusedEfsThroughput => PolicyId::IdleOpenSearchDomain,
+            };
+            let wrong_id = evaluate(other_policy, observation, usd_threshold(0));
+            assert_eq!(wrong_id.policy_id, other_policy.as_str());
+            assert_eq!(wrong_id.classification, Classification::NotEligible);
+            assert_eq!(wrong_id.guidance, Guidance::NotRecommended);
+        }
+    }
+
+    #[test]
+    fn rejected_case_after_valid_case_has_no_stale_success() {
+        for (policy, observation, expected_cost) in deployed_cases() {
+            let threshold = usd_threshold(100_000_000);
+            let valid = evaluate(policy, observation, threshold);
+            assert_eq!(
+                valid.classification,
+                Classification::Priced { monthly_savings: expected_cost }
+            );
+
+            let mut missing_field = observation;
+            missing_field.evidence.measurement.unused_quantity = None;
+            let mut missing_interval = observation;
+            missing_interval.evidence.measurement.lookback_days = None;
+            let mut missing_scope = observation;
+            missing_scope.dependency = None;
+            let rejections = [
+                (missing_field, NotAssessedReason::MissingMeasurement),
+                (missing_interval, NotAssessedReason::MissingLookback),
+                (missing_scope, NotAssessedReason::MissingDeploymentSource),
+            ];
+
+            for (rejected_observation, reason) in rejections {
+                let rejected = evaluate(policy, rejected_observation, threshold);
+                assert_eq!(rejected.policy_id, policy.as_str());
+                assert_eq!(rejected.classification, Classification::NotAssessed(reason));
+                assert_eq!(rejected.guidance, Guidance::NotRecommended);
+                assert_eq!(evaluate(policy, observation, threshold), valid);
+            }
+        }
+    }
+
+    #[test]
+    fn active_counterexample_does_not_match() {
+        for (policy, observation, expected_cost) in deployed_cases() {
+            let threshold = usd_threshold(100_000_000);
+            let valid = evaluate(policy, observation, threshold);
+            let mut active = observation;
+            active.evidence.measurement.unused_quantity = Some(0);
+            let result = evaluate(policy, active, threshold);
+            assert_eq!(result.policy_id, policy.as_str());
+            assert_eq!(result.classification, Classification::BelowThreshold { cost: 0 });
+            assert_eq!(result.guidance, Guidance::NotRecommended);
+            assert_eq!(evaluate(policy, observation, threshold), valid);
+
+            let wrong_kind = match policy {
+                PolicyId::IdleOpenSearchDomain => efs(),
+                PolicyId::UnusedEfsThroughput => opensearch(),
+            };
+            let rejected = evaluate(policy, wrong_kind, threshold);
+            assert_eq!(rejected.classification, Classification::NotEligible);
+            assert_eq!(rejected.guidance, Guidance::NotRecommended);
+            let recovered = evaluate(policy, observation, threshold);
+            assert_eq!(recovered, valid);
+            assert_eq!(
+                recovered.classification,
+                Classification::Priced { monthly_savings: expected_cost }
+            );
+        }
+    }
+
+    #[test]
+    fn exact_threshold_and_duplicate_evidence_are_deterministic() {
+        for (policy, observation, cost) in deployed_cases() {
+            let (lower_threshold, higher_threshold) = match policy {
+                PolicyId::IdleOpenSearchDomain => (239_999_999, 240_000_001),
+                PolicyId::UnusedEfsThroughput => (119_999_999, 120_000_001),
+            };
+            let at = evaluate(policy, observation, usd_threshold(cost));
+            let repeated = evaluate(policy, observation, usd_threshold(cost));
+            assert_eq!(at, repeated);
+            assert_eq!(at.classification, Classification::Priced { monthly_savings: cost });
+
+            let just_below = evaluate(policy, observation, usd_threshold(higher_threshold));
+            assert_eq!(just_below.classification, Classification::BelowThreshold { cost });
+            assert_eq!(just_below.guidance, Guidance::NotRecommended);
+            let just_above = evaluate(policy, observation, usd_threshold(lower_threshold));
+            assert_eq!(
+                just_above.classification,
+                Classification::Priced { monthly_savings: cost }
+            );
+
+            let duplicates = evaluate_batch(
+                policy,
+                &[observation, observation],
+                usd_threshold(cost),
+            );
+            assert_eq!(duplicates.as_slice(), &[at]);
+        }
+    }
+
+    #[test]
+    fn protection_and_retention_block_cleanup_guidance() {
+        for (policy, observation, expected_cost) in deployed_cases() {
+            for control in [ControlScope::Protected, ControlScope::Retention] {
+                let mut controlled = observation;
+                controlled.evidence.control = control;
+                let result = evaluate(policy, controlled, usd_threshold(100_000_000));
+                assert_eq!(
+                    result.classification,
+                    Classification::Priced { monthly_savings: expected_cost }
+                );
+                assert_eq!(result.guidance, Guidance::BlockedByProtection);
+            }
+        }
+    }
+
+    #[test]
+    fn cross_account_rate_is_explicitly_not_assessed() {
+        let mut observation = opensearch();
+        observation.rate = Some(scoped_rate(dependency(210987654321, Region::UsEast1), SUBJECT, RateUnit::NodeMonth, 58_400_000));
+        assert_eq!(resolve_price(PolicyId::IdleOpenSearchDomain, observation, usd_threshold(0)), Classification::NotAssessed(NotAssessedReason::DependencyScopeMismatch));
+    }
+
+    #[test]
+    fn missing_dependency_scope_is_not_zero() {
+        let mut observation = opensearch();
+        observation.dependency = None;
+        let result = evaluate(PolicyId::IdleOpenSearchDomain, observation, usd_threshold(100_000_000));
+        assert_eq!(result.classification, Classification::NotAssessed(NotAssessedReason::MissingDeploymentSource));
+        assert_eq!(result.account_id, None);
+        assert_eq!(result.region, None);
+        assert_eq!(result.guidance, Guidance::NotRecommended);
+    }
+
+    #[test]
+    fn missing_subject_and_cross_subject_rate_fail_closed() {
+        let mut missing_subject = opensearch();
+        missing_subject.subject = None;
+        assert_eq!(evaluate(PolicyId::IdleOpenSearchDomain, missing_subject, usd_threshold(100_000_000)).classification, Classification::NotAssessed(NotAssessedReason::MissingDeploymentSource));
+
+        let mut cross_subject = opensearch();
+        cross_subject.rate = Some(scoped_rate(SCOPE, SUBJECT + 1, RateUnit::NodeMonth, 60_000_000));
+        assert_eq!(evaluate(PolicyId::IdleOpenSearchDomain, cross_subject, usd_threshold(100_000_000)).classification, Classification::NotAssessed(NotAssessedReason::DependencyScopeMismatch));
+    }
+
+    #[test]
+    fn wrong_unit_currency_and_negative_threshold_are_not_priced() {
+        let mut wrong_unit = opensearch();
+        wrong_unit.rate = Some(scoped_rate(SCOPE, SUBJECT, RateUnit::MbpsMonth, 58_400_000));
+        assert_eq!(evaluate(PolicyId::IdleOpenSearchDomain, wrong_unit, usd_threshold(100_000_000)).classification, Classification::NotAssessed(NotAssessedReason::UnitMismatch));
+
+        let wrong_currency = evaluate(PolicyId::IdleOpenSearchDomain, opensearch(), MoneyThreshold { amount_micros: 100_000_000, currency: Currency::Other });
+        assert_eq!(wrong_currency.classification, Classification::NotAssessed(NotAssessedReason::CurrencyMismatch));
+
+        let negative = evaluate(PolicyId::IdleOpenSearchDomain, opensearch(), usd_threshold(-1));
+        assert_eq!(negative.classification, Classification::NotAssessed(NotAssessedReason::InvalidThreshold));
+        assert_eq!(negative.guidance, Guidance::NotRecommended);
+    }
+
+    #[test]
+    fn missing_price_identity_is_not_assessed() {
+        let mut observation = opensearch();
+        observation.rate = Some(ScopedRate { dependency: None, ..scoped_rate(SCOPE, SUBJECT, RateUnit::NodeMonth, 58_400_000) });
+        assert_eq!(evaluate(PolicyId::IdleOpenSearchDomain, observation, usd_threshold(100_000_000)).classification, Classification::NotAssessed(NotAssessedReason::MissingPriceScope));
+    }
+
+    #[test]
+    fn missing_aws_signal_source_is_not_assessed() {
+        let mut observation = efs();
+        observation.signal_source = AwsSource::Unspecified;
+        assert_eq!(evaluate(PolicyId::UnusedEfsThroughput, observation, usd_threshold(100_000_000)).classification, Classification::NotAssessed(NotAssessedReason::MissingSignalSource));
+    }
+
+    #[test]
+    fn wrong_or_missing_metric_signal_is_not_assessed() {
+        let mut wrong = opensearch();
+        wrong.signal = SignalKind::EfsThroughputUtilization;
+        assert_eq!(evaluate(PolicyId::IdleOpenSearchDomain, wrong, usd_threshold(100_000_000)).classification, Classification::NotAssessed(NotAssessedReason::SourceMismatch));
+
+        let mut missing = opensearch();
+        missing.signal = SignalKind::Unspecified;
+        assert_eq!(evaluate(PolicyId::IdleOpenSearchDomain, missing, usd_threshold(100_000_000)).classification, Classification::NotAssessed(NotAssessedReason::MissingSignalSource));
+    }
+
+    #[test]
+    fn missing_rate_is_explicitly_unpriced() {
+        for (policy, mut observation, _) in deployed_cases() {
+            observation.rate = None;
+            let result = evaluate(policy, observation, usd_threshold(0));
+            assert_eq!(
+                result.classification,
+                Classification::NotAssessed(NotAssessedReason::MissingRate)
+            );
+            assert_eq!(result.guidance, Guidance::NotRecommended);
+        }
+    }
+
+    #[test]
+    fn duplicate_evidence_emits_one_item_per_subject_and_id() {
+        for (policy, observation, expected_cost) in deployed_cases() {
+            let threshold = usd_threshold(100_000_000);
+            let results = evaluate_batch(policy, &[observation, observation], threshold);
+            let expected = evaluate(policy, observation, threshold);
+            assert_eq!(results.as_slice(), &[expected]);
+            assert_eq!(expected.policy_id, policy.as_str());
+            assert_eq!(expected.subject, Some(SUBJECT));
+            assert_eq!(
+                expected.classification,
+                Classification::Priced { monthly_savings: expected_cost }
+            );
+
+            let mut conflicting = observation;
+            conflicting.evidence.measurement.unused_quantity = Some(3);
+            let results = evaluate_batch(policy, &[observation, conflicting], threshold);
+            assert_eq!(results.len(), 1);
+            assert_eq!(results.first().map(|result| result.policy_id), Some(policy.as_str()));
+            assert_eq!(
+                results.first().map(|result| result.classification),
+                Some(Classification::NotAssessed(NotAssessedReason::ConflictingEvidence))
+            );
+            assert_eq!(
+                results.first().map(|result| result.guidance),
+                Some(Guidance::NotRecommended)
+            );
+            let recovered = evaluate_batch(policy, &[observation], threshold);
+            assert_eq!(recovered.as_slice(), &[expected]);
+        }
+    }
+}
