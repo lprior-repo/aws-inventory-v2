@@ -105,6 +105,7 @@ pub mod maps {
     pub mod ownership;
     pub mod path;
     pub mod path_report;
+    pub mod pdf;
     pub mod png;
     pub mod scene;
     pub mod serverless;
