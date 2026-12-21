@@ -25,70 +25,66 @@ use proptest::prelude::*;
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const SCOPE: &[u8] = b"aws/123456789012";
 const STREAM_OFFER: &str = r#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","productFamily":"Metrics","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
-macro_rules! result_assertions {
-    ($d:tt) => {
-        macro_rules! assert_eq {
-            ($d left:expr, $d right:expr) => {
-                if &($d left) != &($d right) {
-                    return Err(std::io::Error::other(concat!(
-                        "assertion failed: ", stringify!($d left), " == ", stringify!($d right)
-                    )).into());
-                }
-            };
-            ($d left:expr, $d right:expr,) => {
-                if &($d left) != &($d right) {
-                    return Err(std::io::Error::other(concat!(
-                        "assertion failed: ", stringify!($d left), " == ", stringify!($d right)
-                    )).into());
-                }
-            };
-            ($d left:expr, $d right:expr, $d($d arg:tt)+) => {
-                if &($d left) != &($d right) {
-                    return Err(std::io::Error::other(format!($d($d arg)+)).into());
-                }
-            };
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr) => {
+        if &($left) != &($right) {
+            return Err(std::io::Error::other(concat!(
+                "assertion failed: ", stringify!($left), " == ", stringify!($right)
+            )).into());
         }
-        macro_rules! assert_ne {
-            ($d left:expr, $d right:expr) => {
-                if &($d left) == &($d right) {
-                    return Err(std::io::Error::other(concat!(
-                        "assertion failed: ", stringify!($d left), " != ", stringify!($d right)
-                    )).into());
-                }
-            };
-            ($d left:expr, $d right:expr,) => {
-                if &($d left) == &($d right) {
-                    return Err(std::io::Error::other(concat!(
-                        "assertion failed: ", stringify!($d left), " != ", stringify!($d right)
-                    )).into());
-                }
-            };
-            ($d left:expr, $d right:expr, $d($d arg:tt)+) => {
-                if &($d left) == &($d right) {
-                    return Err(std::io::Error::other(format!($d($d arg)+)).into());
-                }
-            };
+    };
+    ($left:expr, $right:expr,) => {
+        if &($left) != &($right) {
+            return Err(std::io::Error::other(concat!(
+                "assertion failed: ", stringify!($left), " == ", stringify!($right)
+            )).into());
         }
-        macro_rules! assert {
-            ($d condition:expr) => {
-                if !$d condition {
-                    return Err(std::io::Error::other(concat!(
-                        "assertion failed: ", stringify!($d condition)
-                    )).into());
-                }
-            };
-            ($d condition:expr,) => {
-                if !$d condition {
-                    return Err(std::io::Error::other(concat!(
-                        "assertion failed: ", stringify!($d condition)
-                    )).into());
-                }
-            };
-            ($d condition:expr, $d($d arg:tt)+) => {
-                if !$d condition {
-                    return Err(std::io::Error::other(format!($d($d arg)+)).into());
-                }
-            };
+    };
+    ($left:expr, $right:expr, $($arg:tt)+) => {
+        if &($left) != &($right) {
+            return Err(std::io::Error::other(format!($($arg)+)).into());
+        }
+    };
+}
+macro_rules! ensure_ne {
+    ($left:expr, $right:expr) => {
+        if &($left) == &($right) {
+            return Err(std::io::Error::other(concat!(
+                "assertion failed: ", stringify!($left), " != ", stringify!($right)
+            )).into());
+        }
+    };
+    ($left:expr, $right:expr,) => {
+        if &($left) == &($right) {
+            return Err(std::io::Error::other(concat!(
+                "assertion failed: ", stringify!($left), " != ", stringify!($right)
+            )).into());
+        }
+    };
+    ($left:expr, $right:expr, $($arg:tt)+) => {
+        if &($left) == &($right) {
+            return Err(std::io::Error::other(format!($($arg)+)).into());
+        }
+    };
+}
+macro_rules! ensure {
+    ($condition:expr) => {
+        if !$condition {
+            return Err(std::io::Error::other(concat!(
+                "assertion failed: ", stringify!($condition)
+            )).into());
+        }
+    };
+    ($condition:expr,) => {
+        if !$condition {
+            return Err(std::io::Error::other(concat!(
+                "assertion failed: ", stringify!($condition)
+            )).into());
+        }
+    };
+    ($condition:expr, $($arg:tt)+) => {
+        if !$condition {
+            return Err(std::io::Error::other(format!($($arg)+)).into());
         }
     };
 }
@@ -104,7 +100,6 @@ fn dashboard_key() -> Result<ResourceKey, Box<dyn Error>> {
 
 #[test]
 fn duplicate_evidence_distinguishes_full_resource_subjects() -> Result<(), Box<dyn Error>> {
-    result_assertions!($);
     let first_key = stream_key()?;
     let first = assess(input(
         CheckId::UnusedMetricStream,
@@ -122,9 +117,9 @@ fn duplicate_evidence_distinguishes_full_resource_subjects() -> Result<(), Box<d
     );
     second_input.evidence_reference = EvidenceReference::from_bytes([18; 32]);
     let second = assess(second_input)?;
-    assert_ne!(first.finding().stable_id(), second.finding().stable_id());
-    assert_ne!(first.resource(), second.resource());
-    assert_eq!(
+    ensure_ne!(first.finding().stable_id(), second.finding().stable_id());
+    ensure_ne!(first.resource(), second.resource());
+    ensure_eq!(
         publish(&[&first, &second])?,
         expected_rows(Some("3000"), "known", 2)
     );
@@ -133,7 +128,6 @@ fn duplicate_evidence_distinguishes_full_resource_subjects() -> Result<(), Box<d
 
 #[test]
 fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<dyn Error>> {
-    result_assertions!($);
     let key = stream_key()?;
     let mut missing_quantity = input(
         CheckId::UnusedMetricStream,
@@ -143,31 +137,31 @@ fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<
     );
     missing_quantity.evidence.monthly_metric_records = None;
     let missing_quantity = assess(missing_quantity)?;
-    assert_eq!(missing_quantity.resource(), &key);
+    ensure_eq!(missing_quantity.resource(), &key);
     let view = view_for(&[&missing_quantity])?;
     let section = view
         .section("wcloudwatch04")
         .ok_or_else(|| std::io::Error::other("CloudWatch section is missing"))?;
-    assert_eq!(section.status(), SectionStatus::Partial);
-    assert_eq!(
+    ensure_eq!(section.status(), SectionStatus::Partial);
+    ensure_eq!(
         section.eligible_resources(),
         ResourceDenominator::Known {
             eligible: 1,
             observed: 1
         }
     );
-    assert_eq!(
+    ensure_eq!(
         publish(&[&missing_quantity])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
-    assert_eq!(
+    ensure_eq!(
         publish(&[&missing_quantity, &missing_quantity])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
     let candidate = missing_quantity.candidate(&view)?;
     let recommendations = savings_recommendations(&[candidate])?;
-    assert_eq!(recommendations.len(), 1);
-    assert_eq!(
+    ensure_eq!(recommendations.len(), 1);
+    ensure_eq!(
         encode_savings_csv(&view, &safe_report(&view)?, &recommendations)?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
@@ -179,11 +173,11 @@ fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<
         "USD",
         BillingPeriod::Monthly,
     )?;
-    assert_eq!(
+    ensure_eq!(
         encode_savings_csv(&view, &safe_report(&view)?, &[recommendation])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
-    assert!(
+    ensure!(
         savings_recommendation(
             candidate.check,
             candidate.finding,
@@ -205,30 +199,30 @@ fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<
     );
     missing_scope.dependency_scope = Some(b"aws/210987654321");
     let missing_scope = assess(missing_scope)?;
-    assert_eq!(
+    ensure_eq!(
         missing_scope.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
-    assert_eq!(missing_scope.amount(), None);
+    ensure_eq!(missing_scope.amount(), None);
     let view = view_for(&[&missing_scope])?;
     let section = view
         .section("wcloudwatch04")
         .ok_or_else(|| std::io::Error::other("CloudWatch section is missing"))?;
-    assert_eq!(section.eligible_resources(), ResourceDenominator::Unknown);
-    assert_eq!(section.default_resources(), ResourceDenominator::Unknown);
-    assert_eq!(section.status(), SectionStatus::Partial);
-    assert_eq!(
+    ensure_eq!(section.eligible_resources(), ResourceDenominator::Unknown);
+    ensure_eq!(section.default_resources(), ResourceDenominator::Unknown);
+    ensure_eq!(section.status(), SectionStatus::Partial);
+    ensure_eq!(
         publish(&[&missing_scope])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
     let candidate = missing_scope.candidate(&view)?;
     let recommendations = savings_recommendations(&[candidate])?;
-    assert_eq!(recommendations.len(), 1);
-    assert_eq!(
+    ensure_eq!(recommendations.len(), 1);
+    ensure_eq!(
         encode_savings_csv(&view, &safe_report(&view)?, &recommendations)?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
-    assert!(
+    ensure!(
         savings_recommendation(
             candidate.check,
             candidate.finding,
@@ -251,7 +245,7 @@ fn recommendation_rejects_rebound_or_unproven_priced_claims() -> Result<(), Box<
     ))?;
     let view = view_for(&[&wrong_kind])?;
     let candidate = wrong_kind.candidate(&view)?;
-    assert!(
+    ensure!(
         savings_recommendation(
             candidate.check,
             candidate.finding,
@@ -543,7 +537,6 @@ fn cloudwatch_rule_table_pins_sources_policy_units_and_remediation() {
 
 #[test]
 fn dormant_dashboard_flags_hygiene_only_and_stream_flags_priced() -> Result<(), Box<dyn Error>> {
-    result_assertions!($);
     let dashboard_key = dashboard_key()?;
     let stream_key = stream_key()?;
     let cases = [
@@ -570,33 +563,32 @@ fn dormant_dashboard_flags_hygiene_only_and_stream_flags_priced() -> Result<(), 
     ];
     for (check, key, evidence, source, expected, amount, csv) in cases {
         let assessment = assess(input(check, key, evidence, source))?;
-        assert_eq!(assessment.classification(), expected);
-        assert_eq!(assessment.amount(), amount);
-        assert_eq!(assessment.finding().rule_id(), check.as_str().as_bytes());
-        assert_eq!(assessment.finding().evidence_source(), source);
+        ensure_eq!(assessment.classification(), expected);
+        ensure_eq!(assessment.amount(), amount);
+        ensure_eq!(assessment.finding().rule_id(), check.as_str().as_bytes());
+        ensure_eq!(assessment.finding().evidence_source(), source);
         if check == CheckId::DormantDashboard {
-            assert_eq!(
+            ensure_eq!(
                 assessment.finding().envelope().amount_basis(),
                 AmountBasis::Absent
             );
         }
-        assert_eq!(publish(&[&assessment])?, csv);
+        ensure_eq!(publish(&[&assessment])?, csv);
 
         let other = match check {
             CheckId::DormantDashboard => CheckId::UnusedMetricStream,
             CheckId::UnusedMetricStream => CheckId::DormantDashboard,
         };
         let isolated = assess(input(other, key, evidence, source))?;
-        assert_eq!(isolated.classification(), Classification::NotEligible);
-        assert_eq!(isolated.amount(), None);
-        assert_eq!(publish(&[&isolated])?, SAVINGS_CSV_HEADER);
+        ensure_eq!(isolated.classification(), Classification::NotEligible);
+        ensure_eq!(isolated.amount(), None);
+        ensure_eq!(publish(&[&isolated])?, SAVINGS_CSV_HEADER);
     }
     Ok(())
 }
 
 #[test]
 fn dashboard_lookback_boundary_is_checked_through_public_consumer() -> Result<(), Box<dyn Error>> {
-    result_assertions!($);
     let key = dashboard_key()?;
     let mut at_boundary = input(
         CheckId::DormantDashboard,
@@ -606,17 +598,17 @@ fn dashboard_lookback_boundary_is_checked_through_public_consumer() -> Result<()
     );
     at_boundary.evidence.last_update_days_ago = Some(90);
     let active = assess(at_boundary)?;
-    assert_eq!(active.classification(), Classification::NotEligible);
-    assert_eq!(active.amount(), None);
-    assert_eq!(
+    ensure_eq!(active.classification(), Classification::NotEligible);
+    ensure_eq!(active.amount(), None);
+    ensure_eq!(
         active.finding().rule_id(),
         CheckId::DormantDashboard.as_str().as_bytes()
     );
-    assert_eq!(
+    ensure_eq!(
         active.finding().evidence_source(),
         b"cw://dashboard-boundary-active"
     );
-    assert_eq!(publish(&[&active])?, SAVINGS_CSV_HEADER);
+    ensure_eq!(publish(&[&active])?, SAVINGS_CSV_HEADER);
 
     let mut beyond_boundary = input(
         CheckId::DormantDashboard,
@@ -626,21 +618,21 @@ fn dashboard_lookback_boundary_is_checked_through_public_consumer() -> Result<()
     );
     beyond_boundary.evidence.last_update_days_ago = Some(91);
     let dormant = assess(beyond_boundary)?;
-    assert_eq!(dormant.classification(), Classification::UnpricedHygiene);
-    assert_eq!(dormant.amount(), None);
-    assert_eq!(
+    ensure_eq!(dormant.classification(), Classification::UnpricedHygiene);
+    ensure_eq!(dormant.amount(), None);
+    ensure_eq!(
         dormant.finding().rule_id(),
         CheckId::DormantDashboard.as_str().as_bytes()
     );
-    assert_eq!(
+    ensure_eq!(
         dormant.finding().evidence_source(),
         b"cw://dashboard-boundary-dormant"
     );
-    assert_eq!(
+    ensure_eq!(
         dormant.finding().envelope().amount_basis(),
         AmountBasis::Absent
     );
-    assert_eq!(
+    ensure_eq!(
         publish(&[&dormant])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
@@ -650,7 +642,6 @@ fn dashboard_lookback_boundary_is_checked_through_public_consumer() -> Result<()
 #[test]
 fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
 -> Result<(), Box<dyn Error>> {
-    result_assertions!($);
     let key = stream_key()?;
     let valid_index =
         ingest_offer_file(Partition::Aws, key.region.clone(), STREAM_OFFER.as_bytes())?;
@@ -672,7 +663,7 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
         b"cw://resolved-price-control",
     );
     arbitrary.rates = valid_rate;
-    assert_eq!(
+    ensure_eq!(
         assess(arbitrary)?.classification(),
         Classification::Priced {
             monthly_savings: 3_000_000_000
@@ -680,7 +671,7 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
     );
     let observation_at_noon = OBSERVED_AT_MS + 12 * 60 * 60 * 1000;
     let future_publication = STREAM_OFFER.replace("2025-01-01T00:00:00Z", "2025-01-01T23:59:00Z");
-    assert_eq!(
+    ensure_eq!(
         stream_rate_with_offer(&key, observation_at_noon, &future_publication),
         StreamRates::unresolved()
     );
@@ -689,7 +680,7 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
         key.region.clone(),
         future_publication.as_bytes(),
     )?;
-    assert_eq!(
+    ensure_eq!(
         StreamRates::resolve(
             &future_publication_index,
             &key,
@@ -705,12 +696,12 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
     );
     let same_instant_publication =
         STREAM_OFFER.replace("2025-01-01T00:00:00Z", "2025-01-01T12:00:00Z");
-    assert_ne!(
+    ensure_ne!(
         stream_rate_with_offer(&key, observation_at_noon, &same_instant_publication),
         StreamRates::unresolved()
     );
     let wrong_currency = STREAM_OFFER.replace("\"USD\":\"0.003\"", "\"EUR\":\"0.003\"");
-    assert_eq!(
+    ensure_eq!(
         stream_rate_with_offer(&key, OBSERVED_AT_MS, &wrong_currency),
         StreamRates::unresolved()
     );
@@ -736,28 +727,28 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
     );
     wrong_currency_input.rates = stream_rate_with_offer(&key, OBSERVED_AT_MS, &wrong_currency);
     let wrong_currency_assessment = assess(wrong_currency_input)?;
-    assert_eq!(
+    ensure_eq!(
         wrong_currency_assessment.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    assert_eq!(wrong_currency_assessment.amount(), None);
-    assert_eq!(wrong_currency_assessment.resource(), &key);
-    assert_eq!(
+    ensure_eq!(wrong_currency_assessment.amount(), None);
+    ensure_eq!(wrong_currency_assessment.resource(), &key);
+    ensure_eq!(
         publish(&[&wrong_currency_assessment])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
     let wrong_unit = STREAM_OFFER.replace("MetricUpdate", "Requests");
-    assert_eq!(
+    ensure_eq!(
         stream_rate_with_offer(&key, OBSERVED_AT_MS, &wrong_unit),
         StreamRates::unresolved()
     );
     let stale = STREAM_OFFER.replace("2025-01-01T00:00:00Z", "2024-12-31T00:00:00Z");
-    assert_eq!(
+    ensure_eq!(
         stream_rate_with_offer(&key, OBSERVED_AT_MS, &stale),
         StreamRates::unresolved()
     );
     let future_effective = STREAM_OFFER.replace("2024-01-01T00:00:00Z", "2025-01-02T00:00:00Z");
-    assert_eq!(
+    ensure_eq!(
         stream_rate_with_offer(&key, OBSERVED_AT_MS, &future_effective),
         StreamRates::unresolved()
     );
@@ -772,7 +763,7 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
         ],
         OBSERVED_AT_MS,
     );
-    assert_eq!(wrong_caller_rate, StreamRates::unresolved());
+    ensure_eq!(wrong_caller_rate, StreamRates::unresolved());
     let mut unbound_sku_input = input(
         CheckId::UnusedMetricStream,
         &key,
@@ -781,13 +772,13 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
     );
     unbound_sku_input.rates = wrong_caller_rate;
     let unbound_sku_assessment = assess(unbound_sku_input)?;
-    assert_eq!(
+    ensure_eq!(
         unbound_sku_assessment.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    assert_eq!(unbound_sku_assessment.amount(), None);
-    assert_eq!(unbound_sku_assessment.resource(), &key);
-    assert_eq!(
+    ensure_eq!(unbound_sku_assessment.amount(), None);
+    ensure_eq!(unbound_sku_assessment.resource(), &key);
+    ensure_eq!(
         publish(&[&unbound_sku_assessment])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
@@ -801,19 +792,19 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
     alternate_price_input.rates =
         stream_rate_with_offer(&key, OBSERVED_AT_MS, &alternate_price_offer);
     let alternate_price_assessment = assess(alternate_price_input)?;
-    assert_eq!(
+    ensure_eq!(
         alternate_price_assessment.classification(),
         Classification::Priced {
             monthly_savings: 7_000_000_000,
         }
     );
-    assert_eq!(alternate_price_assessment.amount(), Some("7000"));
-    assert_eq!(alternate_price_assessment.resource(), &key);
-    assert_eq!(
+    ensure_eq!(alternate_price_assessment.amount(), Some("7000"));
+    ensure_eq!(alternate_price_assessment.resource(), &key);
+    ensure_eq!(
         alternate_price_assessment.finding().evidence_source(),
         b"cw://alternate-indexed-rate"
     );
-    assert_eq!(
+    ensure_eq!(
         alternate_price_assessment
             .finding()
             .envelope()
@@ -822,7 +813,7 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
             usd_micros: 7_000_000_000,
         }
     );
-    assert_eq!(
+    ensure_eq!(
         publish(&[&alternate_price_assessment])?,
         expected_row(Some("7000"), "known")
     );
@@ -843,7 +834,7 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
         ],
         OBSERVED_AT_MS,
     );
-    assert_ne!(arbitrary_bound_rate, StreamRates::unresolved());
+    ensure_ne!(arbitrary_bound_rate, StreamRates::unresolved());
     let mut arbitrary_sku_input = input(
         CheckId::UnusedMetricStream,
         &key,
@@ -852,18 +843,18 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
     );
     arbitrary_sku_input.rates = arbitrary_bound_rate;
     let arbitrary_sku_assessment = assess(arbitrary_sku_input)?;
-    assert_eq!(
+    ensure_eq!(
         arbitrary_sku_assessment.classification(),
         Classification::Priced {
             monthly_savings: 3_000_000_000
         }
     );
-    assert_eq!(arbitrary_sku_assessment.amount(), Some("3000"));
-    assert_eq!(
+    ensure_eq!(arbitrary_sku_assessment.amount(), Some("3000"));
+    ensure_eq!(
         publish(&[&arbitrary_sku_assessment])?,
         expected_row(Some("3000"), "known")
     );
-    assert_eq!(
+    ensure_eq!(
         stream_rates(&key, OBSERVED_AT_MS + 86_400_000),
         StreamRates::unresolved()
     );
@@ -875,13 +866,13 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
     );
     same_day_stale.observed_at_ms += 60_000;
     let same_day_stale_assessment = assess(same_day_stale)?;
-    assert_eq!(
+    ensure_eq!(
         same_day_stale_assessment.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    assert_eq!(same_day_stale_assessment.amount(), None);
+    ensure_eq!(same_day_stale_assessment.amount(), None);
     let not_yet_effective = STREAM_OFFER.replace("2024-01-01T00:00:00Z", "2025-01-02T00:00:00Z");
-    assert_eq!(
+    ensure_eq!(
         stream_rate_with_offer(&key, OBSERVED_AT_MS, &not_yet_effective),
         StreamRates::unresolved()
     );
@@ -893,14 +884,14 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
     );
     stale_input.observed_at_ms += 86_400_000;
     let stale_assessment = assess(stale_input)?;
-    assert_eq!(
+    ensure_eq!(
         stale_assessment.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    assert_eq!(stale_assessment.amount(), None);
+    ensure_eq!(stale_assessment.amount(), None);
     let offer = STREAM_OFFER.replace("us-east-1", key.region.as_str());
     let index = ingest_offer_file(Partition::Aws, key.region.clone(), offer.as_bytes())?;
-    assert_eq!(
+    ensure_eq!(
         StreamRates::resolve(
             &index,
             &key,
@@ -925,13 +916,13 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
     mismatched.rates = stream_rates(&key, OBSERVED_AT_MS);
     mismatched.resource = &other_key;
     let rebound = assess(mismatched)?;
-    assert_eq!(
+    ensure_eq!(
         rebound.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
-    assert_eq!(rebound.amount(), None);
-    assert_eq!(rebound.resource(), &other_key);
-    assert_eq!(
+    ensure_eq!(rebound.amount(), None);
+    ensure_eq!(rebound.resource(), &other_key);
+    ensure_eq!(
         publish(&[&rebound])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
@@ -940,12 +931,11 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
 
 #[test]
 fn stream_offer_effective_transition_uses_observation_instant() -> Result<(), Box<dyn Error>> {
-    result_assertions!($);
     let key = stream_key()?;
     let transition = STREAM_OFFER.replace("2024-01-01T00:00:00Z", "2025-01-01T12:00:00Z");
     let before = OBSERVED_AT_MS;
     let after = before + 12 * 60 * 60 * 1000;
-    assert_eq!(
+    ensure_eq!(
         stream_rate_with_offer(&key, before, &transition),
         StreamRates::unresolved()
     );
@@ -959,7 +949,7 @@ fn stream_offer_effective_transition_uses_observation_instant() -> Result<(), Bo
     after_input.observed_at_ms = after;
     after_input.rates = resolved;
     let after_assessment = assess(after_input)?;
-    assert_eq!(
+    ensure_eq!(
         after_assessment.classification(),
         Classification::Priced {
             monthly_savings: 3_000_000_000,
@@ -973,7 +963,7 @@ fn stream_offer_effective_transition_uses_observation_instant() -> Result<(), Bo
     );
     stale_input.observed_at_ms = before;
     stale_input.rates = resolved;
-    assert_eq!(
+    ensure_eq!(
         assess(stale_input)?.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
@@ -985,7 +975,7 @@ fn stream_offer_effective_transition_uses_observation_instant() -> Result<(), Bo
     );
     same_day_stale.observed_at_ms = before + 1_000;
     same_day_stale.rates = stream_rate_with_offer(&key, before, STREAM_OFFER);
-    assert_eq!(
+    ensure_eq!(
         assess(same_day_stale)?.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
@@ -993,7 +983,6 @@ fn stream_offer_effective_transition_uses_observation_instant() -> Result<(), Bo
 }
 #[test]
 fn stream_savings_projects_through_the_real_csv_consumer() -> Result<(), Box<dyn Error>> {
-    result_assertions!($);
     let key = stream_key()?;
     let assessment = assess(input(
         CheckId::UnusedMetricStream,
@@ -1001,14 +990,14 @@ fn stream_savings_projects_through_the_real_csv_consumer() -> Result<(), Box<dyn
         stream_evidence(),
         b"cw://stream-success",
     ))?;
-    assert_eq!(assessment.amount(), Some("3000"));
-    assert_eq!(
+    ensure_eq!(assessment.amount(), Some("3000"));
+    ensure_eq!(
         assessment.finding().envelope().amount_basis(),
         AmountBasis::Gross {
             usd_micros: 3_000_000_000,
         }
     );
-    assert_eq!(
+    ensure_eq!(
         publish(&[&assessment, &assessment])?,
         expected_row(Some("3000"), "known")
     );
@@ -1022,7 +1011,7 @@ fn stream_savings_projects_through_the_real_csv_consumer() -> Result<(), Box<dyn
         (Some("3000"), "USD", BillingPeriod::Annual),
         (None, "USD", BillingPeriod::Monthly),
     ] {
-        assert!(
+        ensure!(
             savings_recommendation(
                 CheckId::UnusedMetricStream,
                 candidate.finding,
@@ -1042,7 +1031,6 @@ fn assert_rejected_after_valid(
     expected: Classification,
     expected_csv: &str,
 ) -> Result<(), Box<dyn Error>> {
-    result_assertions!($);
     let key = stream_key()?;
     let valid = assess(input(
         CheckId::UnusedMetricStream,
@@ -1050,18 +1038,18 @@ fn assert_rejected_after_valid(
         stream_evidence(),
         b"cw://stream-success",
     ))?;
-    assert_eq!(publish(&[&valid])?, expected_row(Some("3000"), "known"));
+    ensure_eq!(publish(&[&valid])?, expected_row(Some("3000"), "known"));
     let rejected = assess(adverse)?;
-    assert_eq!(rejected.classification(), expected);
-    assert_eq!(rejected.amount(), None);
-    assert_eq!(rejected.resource(), &key);
-    assert_eq!(publish(&[&rejected])?, expected_csv);
+    ensure_eq!(rejected.classification(), expected);
+    ensure_eq!(rejected.amount(), None);
+    ensure_eq!(rejected.resource(), &key);
+    ensure_eq!(publish(&[&rejected])?, expected_csv);
     if matches!(expected, Classification::NotAssessed(_)) {
         let view = view_for(&[&rejected])?;
         let candidate = rejected.candidate(&view)?;
         let recommendations = savings_recommendations(&[candidate])?;
-        assert_eq!(recommendations.len(), 1);
-        assert_eq!(
+        ensure_eq!(recommendations.len(), 1);
+        ensure_eq!(
             encode_savings_csv(&view, &safe_report(&view)?, &recommendations)?,
             expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
         );
@@ -1071,7 +1059,6 @@ fn assert_rejected_after_valid(
 
 #[test]
 fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn Error>> {
-    result_assertions!($);
     let key = stream_key()?;
     let unknown = expected_row(None, UNKNOWN_SAVINGS_COVERAGE);
 
@@ -1155,7 +1142,7 @@ fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn
         stream_evidence(),
         b"cw://stream-recovered",
     ))?;
-    assert_eq!(publish(&[&recovered])?, expected_row(Some("3000"), "known"));
+    ensure_eq!(publish(&[&recovered])?, expected_row(Some("3000"), "known"));
 
     let dashboard_key = dashboard_key()?;
     let dashboard_valid = assess(input(
@@ -1164,12 +1151,12 @@ fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn
         dashboard_evidence(),
         b"cw://dashboard-valid",
     ))?;
-    assert_eq!(
+    ensure_eq!(
         dashboard_valid.classification(),
         Classification::UnpricedHygiene
     );
-    assert_eq!(publish(&[&dashboard_valid])?, unknown);
-    assert_eq!(publish(&[&dashboard_valid, &dashboard_valid])?, unknown);
+    ensure_eq!(publish(&[&dashboard_valid])?, unknown);
+    ensure_eq!(publish(&[&dashboard_valid, &dashboard_valid])?, unknown);
     let mut dashboard_missing = input(
         CheckId::DormantDashboard,
         &dashboard_key,
@@ -1178,17 +1165,17 @@ fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn
     );
     dashboard_missing.evidence.last_update_days_ago = None;
     let dashboard_rejected = assess(dashboard_missing)?;
-    assert_eq!(
+    ensure_eq!(
         dashboard_rejected.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
-    assert_eq!(dashboard_rejected.amount(), None);
-    assert_eq!(dashboard_rejected.resource(), &dashboard_key);
-    assert_eq!(
+    ensure_eq!(dashboard_rejected.amount(), None);
+    ensure_eq!(dashboard_rejected.resource(), &dashboard_key);
+    ensure_eq!(
         dashboard_rejected.finding().evidence_source(),
         b"cw://dashboard-missing"
     );
-    assert_eq!(publish(&[&dashboard_rejected])?, unknown);
+    ensure_eq!(publish(&[&dashboard_rejected])?, unknown);
     let mut dashboard_active = input(
         CheckId::DormantDashboard,
         &dashboard_key,
@@ -1197,28 +1184,27 @@ fn rejected_case_then_recovery_through_the_real_consumer() -> Result<(), Box<dyn
     );
     dashboard_active.evidence.last_update_days_ago = Some(90);
     let dashboard_active = assess(dashboard_active)?;
-    assert_eq!(
+    ensure_eq!(
         dashboard_active.classification(),
         Classification::NotEligible
     );
-    assert_eq!(publish(&[&dashboard_active])?, SAVINGS_CSV_HEADER);
+    ensure_eq!(publish(&[&dashboard_active])?, SAVINGS_CSV_HEADER);
     let dashboard_recovered = assess(input(
         CheckId::DormantDashboard,
         &dashboard_key,
         dashboard_evidence(),
         b"cw://dashboard-recovered",
     ))?;
-    assert_eq!(
+    ensure_eq!(
         dashboard_recovered.classification(),
         Classification::UnpricedHygiene
     );
-    assert_eq!(publish(&[&dashboard_recovered])?, unknown);
+    ensure_eq!(publish(&[&dashboard_recovered])?, unknown);
     Ok(())
 }
 
 #[test]
 fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Error>> {
-    result_assertions!($);
     let key = stream_key()?;
     const REPO_GROUNDED_RATE_USD_MICROS_PER_THOUSAND: i128 = 3_000_000;
     let threshold = 34 * REPO_GROUNDED_RATE_USD_MICROS_PER_THOUSAND;
@@ -1233,14 +1219,14 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
     );
     equality_input.rates = stream_rate_with_offer(&key, OBSERVED_AT_MS, &equality_offer);
     let equality_assessment = assess(equality_input)?;
-    assert_eq!(
+    ensure_eq!(
         equality_assessment.classification(),
         Classification::Priced {
             monthly_savings: 100_000_000,
         }
     );
-    assert_eq!(equality_assessment.amount(), Some("100"));
-    assert_eq!(
+    ensure_eq!(equality_assessment.amount(), Some("100"));
+    ensure_eq!(
         publish(&[&equality_assessment])?,
         expected_row(Some("100"), "known")
     );
@@ -1293,19 +1279,19 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
             ..CloudWatchPolicy::default_policy()
         };
         let assessment = assess(input)?;
-        assert_eq!(assessment.classification(), expected);
-        assert_eq!(
+        ensure_eq!(assessment.classification(), expected);
+        ensure_eq!(
             assessment.finding().envelope().amount_basis(),
             expected_basis
         );
-        assert_eq!(assessment.amount(), amount);
-        assert_eq!(publish(&[&assessment])?, csv);
+        ensure_eq!(assessment.amount(), amount);
+        ensure_eq!(publish(&[&assessment])?, csv);
         if amount.is_some() {
-            assert_eq!(publish(&[&assessment, &assessment])?, csv);
+            ensure_eq!(publish(&[&assessment, &assessment])?, csv);
         } else {
             let view = view_for(&[&assessment])?;
             let candidate = assessment.candidate(&view)?;
-            assert!(
+            ensure!(
                 savings_recommendation(
                     candidate.check,
                     candidate.finding,
@@ -1344,9 +1330,9 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
             active_evidence.last_delivery_days_ago = Some(active_at);
         }
         let active = assess(input(check, &key, active_evidence, source))?;
-        assert_eq!(active.classification(), Classification::NotEligible);
-        assert_eq!(active.amount(), None);
-        assert_eq!(publish(&[&active])?, SAVINGS_CSV_HEADER);
+        ensure_eq!(active.classification(), Classification::NotEligible);
+        ensure_eq!(active.amount(), None);
+        ensure_eq!(publish(&[&active])?, SAVINGS_CSV_HEADER);
         let mut flagged_evidence = evidence;
         if check == CheckId::DormantDashboard {
             flagged_evidence.last_update_days_ago = Some(inactive_at);
@@ -1356,31 +1342,31 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
         let flagged = assess(input(check, &key, flagged_evidence, source))?;
         match check {
             CheckId::DormantDashboard => {
-                assert_eq!(flagged.classification(), Classification::UnpricedHygiene);
-                assert_eq!(
+                ensure_eq!(flagged.classification(), Classification::UnpricedHygiene);
+                ensure_eq!(
                     flagged.finding().envelope().amount_basis(),
                     AmountBasis::Absent
                 );
-                assert_eq!(
+                ensure_eq!(
                     publish(&[&flagged])?,
                     expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
                 );
             }
             CheckId::UnusedMetricStream => {
-                assert_eq!(
+                ensure_eq!(
                     flagged.classification(),
                     Classification::Priced {
                         monthly_savings: 3_000_000_000,
                     }
                 );
-                assert_eq!(
+                ensure_eq!(
                     flagged.finding().envelope().amount_basis(),
                     AmountBasis::Gross {
                         usd_micros: 3_000_000_000,
                     }
                 );
-                assert_eq!(flagged.amount(), Some("3000"));
-                assert_eq!(publish(&[&flagged])?, expected_row(Some("3000"), "known"));
+                ensure_eq!(flagged.amount(), Some("3000"));
+                ensure_eq!(publish(&[&flagged])?, expected_row(Some("3000"), "known"));
             }
         }
     }
@@ -1393,9 +1379,9 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
         protected_evidence,
         b"cw://stream-protected",
     ))?;
-    assert_eq!(protected.classification(), Classification::NotEligible);
-    assert_eq!(protected.amount(), None);
-    assert_eq!(publish(&[&protected])?, SAVINGS_CSV_HEADER);
+    ensure_eq!(protected.classification(), Classification::NotEligible);
+    ensure_eq!(protected.amount(), None);
+    ensure_eq!(publish(&[&protected])?, SAVINGS_CSV_HEADER);
 
     let dashboard_key = dashboard_key()?;
     let mut retained_evidence = dashboard_evidence();
@@ -1406,9 +1392,9 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
         retained_evidence,
         b"cw://dashboard-retained",
     ))?;
-    assert_eq!(retained.classification(), Classification::NotEligible);
-    assert_eq!(retained.amount(), None);
-    assert_eq!(publish(&[&retained])?, SAVINGS_CSV_HEADER);
+    ensure_eq!(retained.classification(), Classification::NotEligible);
+    ensure_eq!(retained.amount(), None);
+    ensure_eq!(publish(&[&retained])?, SAVINGS_CSV_HEADER);
 
     let mut missing_dashboard_protection = dashboard_evidence();
     missing_dashboard_protection.cleanup_protected_or_retained = None;
@@ -1418,12 +1404,12 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
         missing_dashboard_protection,
         b"cw://dashboard-missing-protection",
     ))?;
-    assert_eq!(
+    ensure_eq!(
         missing_dashboard_protection.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingProtectionStatus)
     );
-    assert_eq!(missing_dashboard_protection.amount(), None);
-    assert_eq!(
+    ensure_eq!(missing_dashboard_protection.amount(), None);
+    ensure_eq!(
         publish(&[&missing_dashboard_protection])?,
         expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
@@ -1438,30 +1424,29 @@ fn threshold_exact_either_side_and_duplicate_evidence() -> Result<(), Box<dyn Er
     at_input.rates = stream_rate_with_offer(&key, OBSERVED_AT_MS, STREAM_OFFER);
     let at = assess(at_input)?;
     let expected_at = expected_row(Some("102"), "known");
-    assert_eq!(publish(&[&at])?, expected_at);
-    assert_eq!(publish(&[&at, &at])?, expected_at);
+    ensure_eq!(publish(&[&at])?, expected_at);
+    ensure_eq!(publish(&[&at, &at])?, expected_at);
     let mut conflicting_input = at_input;
     conflicting_input.evidence_reference = EvidenceReference::from_bytes([18; 32]);
     let conflicting = assess(conflicting_input)?;
-    assert_eq!(at.classification(), conflicting.classification());
-    assert_eq!(at.amount(), conflicting.amount());
-    assert_eq!(publish(&[&conflicting])?, expected_at);
-    assert!(publish(&[&at, &conflicting]).is_err());
-    assert!(publish(&[&conflicting, &at]).is_err());
-    assert_eq!(publish(&[&at])?, expected_at);
+    ensure_eq!(at.classification(), conflicting.classification());
+    ensure_eq!(at.amount(), conflicting.amount());
+    ensure_eq!(publish(&[&conflicting])?, expected_at);
+    ensure!(publish(&[&at, &conflicting]).is_err());
+    ensure!(publish(&[&conflicting, &at]).is_err());
+    ensure_eq!(publish(&[&at])?, expected_at);
 
     let mut above_input = at_input;
     above_input.evidence.monthly_metric_records = Some(101_000);
     let above = assess(above_input)?;
-    assert!(publish(&[&at, &above]).is_err());
-    assert!(publish(&[&above, &at]).is_err());
-    assert_eq!(publish(&[&at])?, expected_at);
+    ensure!(publish(&[&at, &above]).is_err());
+    ensure!(publish(&[&above, &at]).is_err());
+    ensure_eq!(publish(&[&at])?, expected_at);
     Ok(())
 }
 
 #[test]
 fn boundary_rejects_mismatched_resource_evidence() -> Result<(), Box<dyn Error>> {
-    result_assertions!($);
     let key = dashboard_key()?;
     let result = assess_cloudwatch_resource(input(
         CheckId::DormantDashboard,
@@ -1469,7 +1454,7 @@ fn boundary_rejects_mismatched_resource_evidence() -> Result<(), Box<dyn Error>>
         stream_evidence(),
         b"cw://wrong-kind",
     ));
-    assert!(result.is_err());
+    ensure!(result.is_err());
     Ok(())
 }
 
