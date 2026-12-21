@@ -30,23 +30,22 @@ const THRESHOLD: i128 = 100;
 const LOOKBACK: i128 = 30;
 const PERIOD: u64 = 1;
 
-fn key() -> ResourceKey {
-    ResourceKey {
-        account: AccountId::parse("123456789012").expect("fixed account id"),
-        region: Region::parse("us-east-1").expect("fixed region"),
-        kind: Kind::parse("AWS::Backup::RecoveryPoint")
-            .expect("deployed Backup recovery-point kind"),
-        id: ResourceId::parse("22").expect("fixed recovery-point id"),
-    }
+fn key() -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::Backup::RecoveryPoint")?,
+        id: ResourceId::parse("22")?,
+    })
 }
 
-fn backup_recovery_point_key() -> ResourceKey {
-    ResourceKey {
-        account: AccountId::parse("123456789012").expect("fixed account id"),
-        region: Region::parse("us-east-1").expect("fixed region"),
-        kind: Kind::parse("AWS::Backup::RecoveryPoint").expect("fixed Backup kind"),
-        id: ResourceId::parse("vault-7").expect("fixed recovery point id"),
-    }
+fn backup_recovery_point_key() -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::Backup::RecoveryPoint")?,
+        id: ResourceId::parse("vault-7")?,
+    })
 }
 
 /// Report finding carrying the recovery point as subject; backup pricing is
@@ -183,7 +182,7 @@ fn monthly_recommendation<'a>(
 #[test]
 fn public_batch_recovers_after_rejected_evidence_without_inventing_price_or_savings()
 -> Result<(), Box<dyn Error>> {
-    let key = key();
+    let key = key()?;
     let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
@@ -207,25 +206,24 @@ fn public_batch_recovers_after_rejected_evidence_without_inventing_price_or_savi
     // A complete current observation is accepted, but with no authoritative rate it remains unpriced.
     let accepted = assess_current_batch(&view, &safe, &accepted_rows)?;
     assert_eq!(accepted.assessments.len(), 1);
+    let accepted_findings = &accepted
+        .assessments
+        .first()
+        .ok_or("accepted batch has no assessment")?
+        .findings;
+    let accepted_orphan = accepted_findings
+        .get(1)
+        .ok_or("accepted assessment has no orphan finding")?;
+    let accepted_vault = accepted_findings
+        .first()
+        .ok_or("accepted assessment has no vault finding")?;
+    assert_eq!(accepted_orphan.recovery_point_id.as_deref(), Some("22"));
     assert_eq!(
-        accepted.assessments[0].findings[1]
-            .recovery_point_id
-            .as_deref(),
-        Some("22")
-    );
-    assert_eq!(
-        accepted.assessments[0].findings[1].outcome,
+        accepted_orphan.outcome,
         Classification::NotAssessed(EvidenceUnavailable::MissingPrice)
     );
-    assert_eq!(
-        accepted.assessments[0].findings[0].outcome,
-        Classification::NotMatched
-    );
-    assert!(
-        accepted.assessments[0].findings[1]
-            .unpriced_reason
-            .is_some()
-    );
+    assert_eq!(accepted_vault.outcome, Classification::NotMatched);
+    assert!(accepted_orphan.unpriced_reason.is_some());
     assert_eq!(accepted.savings_csv, SAVINGS_CSV_HEADER);
 
     let rejected_evidence = BackupEvidence {
@@ -342,7 +340,7 @@ fn public_batch_recovers_after_rejected_evidence_without_inventing_price_or_savi
 
 #[test]
 fn public_batch_keeps_vault_lock_excluded_cleanup_unpriced() -> Result<(), Box<dyn Error>> {
-    let key = backup_recovery_point_key();
+    let key = backup_recovery_point_key()?;
     let finding = report_finding(
         b"backup://rp/vault-7",
         b"backup.vault_lock_excluded_cleanup",
@@ -400,7 +398,7 @@ fn public_batch_keeps_vault_lock_excluded_cleanup_unpriced() -> Result<(), Box<d
 
 #[test]
 fn public_batch_keeps_unlocked_vault_unmatched() -> Result<(), Box<dyn Error>> {
-    let key = backup_recovery_point_key();
+    let key = backup_recovery_point_key()?;
     let finding = report_finding(
         b"backup://rp/vault-7",
         b"backup.vault_lock_excluded_cleanup",
@@ -446,7 +444,7 @@ fn public_batch_keeps_unlocked_vault_unmatched() -> Result<(), Box<dyn Error>> {
 #[test]
 fn priced_finding_and_duplicate_observation_project_one_row_per_assessment()
 -> Result<(), Box<dyn Error>> {
-    let key = key();
+    let key = key()?;
     let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
@@ -480,7 +478,7 @@ fn priced_finding_and_duplicate_observation_project_one_row_per_assessment()
 
 #[test]
 fn unknown_and_excluded_findings_project_no_row() -> Result<(), Box<dyn Error>> {
-    let key = key();
+    let key = key()?;
     let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
@@ -672,7 +670,7 @@ fn vault_hygiene_boundary_preserves_its_explicit_unpriced_reason() -> Result<(),
     assert!(vault.unpriced_reason.is_some());
     assert_eq!(orphan.outcome, Classification::NotMatched);
 
-    let key = key();
+    let key = key()?;
     let finding = report_finding(b"backup://rp/22", b"backup.vault_lock_excluded_cleanup")?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
@@ -697,7 +695,7 @@ fn vault_hygiene_boundary_preserves_its_explicit_unpriced_reason() -> Result<(),
 #[test]
 fn public_batch_vault_lock_rejection_after_success_recovers_and_rejects_duplicates()
 -> Result<(), Box<dyn Error>> {
-    let key = key();
+    let key = key()?;
     let finding = report_finding(b"backup://rp/22", b"backup.vault_lock_excluded_cleanup")?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
@@ -820,11 +818,16 @@ proptest! {
             Classification::NotAssessed(EvidenceUnavailable::MissingPrice)
         };
         let finding = report_finding(b"backup://rp/22", check.as_str().as_bytes())
-            .expect("fixed finding fixture");
-        let resource_key = key();
-        let view = view_for(&finding, &resource_key).expect("fixed report view");
-        let finding_view = view.findings().next().expect("fixture finding");
-        let safe = safe_report(&view, true).expect("fixed safe report");
+            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let resource_key = key()
+            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let view = view_for(&finding, &resource_key)
+            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
+        let finding_view = view.findings().next().ok_or_else(|| {
+            proptest::test_runner::TestCaseError::fail("fixture finding missing")
+        })?;
+        let safe = safe_report(&view, true)
+            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
         let mut evidence = priced_orphan();
         evidence.kind = Some(kind);
         evidence.vault_lock_status = match lock {
@@ -843,10 +846,16 @@ proptest! {
         });
         evidence.rate = None;
         let rows = [(check, finding_view, evidence, None, THRESHOLD, lookback_days)];
-        let result = assess_current_batch(&view, &safe, &rows).expect("valid identity binding");
+        let result = assess_current_batch(&view, &safe, &rows)
+            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
         prop_assert_eq!(result.assessments.len(), 1);
         let selected = if check == CheckId::VaultLockExcludedCleanup { 0 } else { 1 };
-        let finding = &result.assessments[0].findings[selected];
+        let assessment = result.assessments.first().ok_or_else(|| {
+            proptest::test_runner::TestCaseError::fail("batch has no assessment")
+        })?;
+        let finding = assessment.findings.get(selected).ok_or_else(|| {
+            proptest::test_runner::TestCaseError::fail("selected policy finding missing")
+        })?;
         prop_assert_eq!(finding.check_id, check.as_str());
         let expected_id = if matches!(
             expected,
@@ -860,7 +869,9 @@ proptest! {
         prop_assert_eq!(finding.outcome, expected);
         prop_assert!(finding.unpriced_reason.is_some());
         prop_assert_eq!(result.savings_csv, SAVINGS_CSV_HEADER);
-        let other = &result.assessments[0].findings[1 - selected];
+        let other = assessment.findings.get(1 - selected).ok_or_else(|| {
+            proptest::test_runner::TestCaseError::fail("other policy finding missing")
+        })?;
         prop_assert_ne!(other.check_id, check.as_str());
         let other_expected = if interval_covers {
             Classification::NotMatched
@@ -873,7 +884,7 @@ proptest! {
 
 #[test]
 fn valid_then_rejected_then_recovered_keeps_one_row_per_subject() -> Result<(), Box<dyn Error>> {
-    let key = key();
+    let key = key()?;
 
     // Valid: a priced orphan projects exactly one real savings row.
     let valid_finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
@@ -946,7 +957,7 @@ fn valid_then_rejected_then_recovered_keeps_one_row_per_subject() -> Result<(), 
 
 #[test]
 fn rejects_backup_evidence_attached_to_a_different_report_resource() -> Result<(), Box<dyn Error>> {
-    let key = key();
+    let key = key()?;
     let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
@@ -1045,7 +1056,7 @@ fn priced_recommendation_rejects_mismatched_report_resource() -> Result<(), Box<
 
 #[test]
 fn exact_threshold_projects_only_qualifying_amounts() -> Result<(), Box<dyn Error>> {
-    let key = key();
+    let key = key()?;
     let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
@@ -1082,7 +1093,7 @@ fn exact_threshold_projects_only_qualifying_amounts() -> Result<(), Box<dyn Erro
                 );
             }
             (None, None) => assert!(amount_out.is_empty()),
-            _ => panic!("unexpected threshold projection"),
+            _ => return Err("unexpected threshold projection".into()),
         }
     }
     Ok(())
@@ -1090,7 +1101,7 @@ fn exact_threshold_projects_only_qualifying_amounts() -> Result<(), Box<dyn Erro
 
 #[test]
 fn mismatched_evidence_links_are_rejected_without_partial_amounts() -> Result<(), Box<dyn Error>> {
-    let key = key();
+    let key = key()?;
     let cases: [(&[u8], &[u8], &[u8]); 3] = [
         (
             b"backup://rp/other",
@@ -1134,7 +1145,7 @@ fn mismatched_evidence_links_are_rejected_without_partial_amounts() -> Result<()
 
 #[test]
 fn invalid_currency_leaves_no_partial_amount() -> Result<(), Box<dyn Error>> {
-    let key = key();
+    let key = key()?;
     let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
@@ -1156,7 +1167,7 @@ fn invalid_currency_leaves_no_partial_amount() -> Result<(), Box<dyn Error>> {
 
 #[test]
 fn scoped_pricing_is_required_before_boundary_publication() -> Result<(), Box<dyn Error>> {
-    let key = key();
+    let key = key()?;
     let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
     let view = view_for(&finding, &key)?;
     let finding_view = view.findings().next().ok_or("view has no finding")?;
