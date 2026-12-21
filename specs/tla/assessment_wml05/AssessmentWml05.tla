@@ -1,0 +1,354 @@
+---- MODULE AssessmentWml05 ----
+EXTENDS Naturals, FiniteSets, Sequences
+
+\* Positive rows are abstract catalog-bound quote witnesses: their amounts are
+\* admitted only after exact catalog identity, scope, unit, currency, date and
+\* term selection. This model does not synthesize a production ML quote; the
+\* executable policy currently supplies Unsupported when that evidence is absent.
+CONSTANTS Check, Scenario
+Checks == {"component", "vector"}
+Scenarios == {"happy", "adverse", "boundary"}
+CheckIds == {"wml05.unused_inference_component",
+             "wml05.overprovisioned_vector_capacity"}
+Cases == {"ComponentGood", "VectorGood", "ComponentMissingField", "VectorMissingField",
+          "ComponentShortInterval", "VectorShortInterval", "ComponentZeroInterval", "VectorZeroInterval",
+          "ComponentMissingScope", "VectorMissingScope", "ComponentActive", "VectorActive",
+          "ComponentProtected", "VectorProtected", "ComponentUnsupported", "VectorUnsupported",
+          "DuplicateComponent", "ComponentBelow", "ComponentAbove", "ComponentMultiSubject",
+          "DuplicateVector", "VectorBelow", "VectorAbove"}
+Phases == {"ready", "evaluate", "batch", "consume", "complete", "done"}
+Statuses == {"priced", "below", "unknown", "ineligible"}
+QuoteStates == {"catalog-bound", "unsupported"}
+Reasons == {"none", "BelowThreshold", "MissingObservation", "InvalidLookback",
+           "InvalidBinding", "MissingRate", "ActiveCounterexample", "ProtectedRetention",
+           "DuplicateEvidence", "WrongKind"}
+
+ComponentId == "wml05.unused_inference_component"
+VectorId == "wml05.overprovisioned_vector_capacity"
+CheckIdFor(check) == IF check = "component" THEN ComponentId ELSE VectorId
+ComponentThreshold == 10
+VectorThreshold == 24
+MinimumLookbackDays == 14
+MinimumIdleDays == 30
+OverprovisionCeilingPct == 20
+ComponentKind == "InferenceComponent"
+VectorKind == "VectorIndex"
+
+VARIABLES phase, round, request, coreItems, items, crossItems, recommendations,
+          publication, pricedTotal, multiSubjectTotal, lastSuccess, accepted, successIds, history,
+          everSuccess, repeatObserved
+vars == <<phase, round, request, coreItems, items, crossItems, recommendations,
+          publication, pricedTotal, multiSubjectTotal, lastSuccess, accepted, successIds, history,
+          everSuccess, repeatObserved>>
+
+EvidenceRow(check, kind, subject, evidence, amount, status, reason, scope, cleanup) ==
+    [check |-> check, kind |-> kind, subject |-> subject, evidence |-> evidence,
+     amount |-> amount, status |-> status, reason |-> reason,
+     scope |-> scope, cleanup |-> cleanup,
+     quote |-> IF status \in {"priced", "below"} THEN "catalog-bound" ELSE "unsupported"]
+
+ThresholdFor(check) == IF check = ComponentId THEN ComponentThreshold ELSE VectorThreshold
+KindFor(check) == IF check = ComponentId THEN ComponentKind ELSE VectorKind
+
+RowForCase(c) ==
+    CASE c = "ComponentGood" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;idle/45d;10-instance-hours", 10, "priced", "none", "current", TRUE)
+      [] c = "VectorGood" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;idle/45d;24-capacity-unit-months", 24, "priced", "none", "current", TRUE)
+      [] c = "ComponentMissingField" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "invocation-observation-missing", 0, "unknown", "MissingObservation", "current", FALSE)
+      [] c = "VectorMissingField" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization-observation-missing", 0, "unknown", "MissingObservation", "current", FALSE)
+      [] c = "ComponentShortInterval" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/13d", 0, "unknown", "InvalidLookback", "current", FALSE)
+      [] c = "VectorShortInterval" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/13d", 0, "unknown", "InvalidLookback", "current", FALSE)
+      [] c = "ComponentZeroInterval" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/0d", 0, "unknown", "InvalidLookback", "current", FALSE)
+      [] c = "VectorZeroInterval" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/0d", 0, "unknown", "InvalidLookback", "current", FALSE)
+      [] c = "ComponentMultiSubject" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;10-instance-hours", 10, "priced", "none", "current", TRUE)
+      [] c = "ComponentMissingScope" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;binding-scope-missing", 10, "priced", "none", "missing", TRUE)
+      [] c = "VectorMissingScope" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;binding-scope-missing", 24, "priced", "none", "missing", TRUE)
+      [] c = "ComponentActive" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "invocations-positive", 0, "ineligible", "ActiveCounterexample", "current", FALSE)
+      [] c = "VectorActive" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization-at-or-above-20pct", 0, "ineligible", "ActiveCounterexample", "current", FALSE)
+      [] c = "ComponentProtected" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;retention-blocks-cleanup", 0,
+             "ineligible", "ProtectedRetention", "current", FALSE)
+      [] c = "ComponentUnsupported" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;catalog-quote-unsupported", 0,
+             "unknown", "MissingRate", "current", FALSE)
+      [] c = "VectorUnsupported" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;catalog-quote-unsupported", 0,
+             "unknown", "MissingRate", "current", FALSE)
+      [] c = "DuplicateComponent" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;10-instance-hours;duplicate", 10,
+             "priced", "DuplicateEvidence", "current", FALSE)
+      [] c = "ComponentBelow" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;9-instance-hours", 9, "below", "BelowThreshold", "current", FALSE)
+      [] c = "ComponentAbove" -> EvidenceRow(ComponentId, ComponentKind, "ic-1",
+             "zero-invocations/14d;11-instance-hours", 11, "priced", "none", "current", TRUE)
+      [] c = "VectorProtected" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;retention-blocks-cleanup", 0,
+             "ineligible", "ProtectedRetention", "current", FALSE)
+      [] c = "DuplicateVector" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;24-capacity-unit-months;duplicate", 24,
+             "priced", "DuplicateEvidence", "current", FALSE)
+      [] c = "VectorBelow" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;23-capacity-unit-months", 23, "below", "BelowThreshold", "current", FALSE)
+      [] c = "VectorAbove" -> EvidenceRow(VectorId, VectorKind, "vi-1",
+             "utilization/5pct/14d;25-capacity-unit-months", 25, "priced", "none", "current", TRUE)
+
+RawCoreRows(c) ==
+    IF c = "DuplicateComponent" \/ c = "DuplicateVector"
+    THEN <<RowForCase(c), RowForCase(c)>>
+    ELSE IF c = "ComponentMultiSubject"
+    THEN <<EvidenceRow(ComponentId, ComponentKind, "ic-1",
+                "zero-invocations/14d;10-instance-hours", 10, "priced", "none", "current", TRUE),
+          EvidenceRow(ComponentId, ComponentKind, "ic-2",
+                "zero-invocations/14d;10-instance-hours", 10, "priced", "none", "current", TRUE)>>
+    ELSE <<RowForCase(c)>>
+
+RowsFor(c) == {RawCoreRows(c)[i] : i \in 1..Len(RawCoreRows(c))}
+Admit(row, c) ==
+    IF (c = "ComponentMissingScope" \/ c = "VectorMissingScope")
+       /\ row.status \in {"priced", "below"}
+    THEN [row EXCEPT !.status = "unknown", !.amount = 0, !.reason = "InvalidBinding",
+                    !.quote = "unsupported"]
+    ELSE row
+AdmittedRows(c, raw) == {Admit(raw[i], c) : i \in 1..Len(raw)}
+
+\* Genuine numeric sum of every priced row's amount. Each inner set carries
+\* the full row identity, so equal-valued distinct subjects contribute twice.
+SavingsTotal(rs) ==
+    Cardinality(UNION { {<<r, n>> : n \in 1..r.amount} : r \in rs})
+
+OtherCheck == IF Check = "component" THEN VectorId ELSE ComponentId
+OtherKind == KindFor(OtherCheck)
+CrossRows(c) ==
+    {EvidenceRow(OtherCheck, OtherKind, "cross-kind", "wrong-resource-kind",
+                 0, "ineligible", "WrongKind", "current", FALSE)}
+
+RoundLimit == IF Scenario = "happy" THEN 3 ELSE IF Scenario = "adverse" THEN 9 ELSE 5
+CaseAt(n) ==
+    IF Scenario = "happy" THEN
+        IF Check = "component" THEN "ComponentGood" ELSE "VectorGood"
+    ELSE IF Scenario = "adverse" THEN
+        CASE n = 0 -> IF Check = "component" THEN "ComponentGood" ELSE "VectorGood"
+          [] n = 1 -> IF Check = "component" THEN "ComponentMissingField" ELSE "VectorMissingField"
+          [] n = 2 -> IF Check = "component" THEN "ComponentShortInterval" ELSE "VectorShortInterval"
+          [] n = 3 -> IF Check = "component" THEN "ComponentZeroInterval" ELSE "VectorZeroInterval"
+          [] n = 4 -> IF Check = "component" THEN "ComponentMissingScope" ELSE "VectorMissingScope"
+          [] n = 5 -> IF Check = "component" THEN "ComponentActive" ELSE "VectorActive"
+          [] n = 6 -> IF Check = "component" THEN "ComponentProtected" ELSE "VectorProtected"
+          [] n = 7 -> IF Check = "component" THEN "ComponentUnsupported" ELSE "VectorUnsupported"
+          [] OTHER -> IF Check = "component" THEN "ComponentUnsupported" ELSE "VectorUnsupported"
+     ELSE
+         CASE n = 0 -> IF Check = "component" THEN "DuplicateComponent" ELSE "DuplicateVector"
+          [] n = 1 -> IF Check = "component" THEN "ComponentBelow" ELSE "VectorBelow"
+          [] n = 2 -> IF Check = "component" THEN "ComponentAbove" ELSE "VectorAbove"
+          [] n = 3 -> IF Check = "component" THEN "ComponentMultiSubject" ELSE "VectorAbove"
+          [] OTHER -> IF Check = "component" THEN "ComponentProtected" ELSE "VectorProtected"
+
+Init ==
+    /\ Check \in Checks
+    /\ Scenario \in Scenarios
+    /\ phase = "ready"
+    /\ round = 0
+    /\ request = "ComponentGood"
+    /\ coreItems = <<>>
+    /\ items = {}
+    /\ crossItems = {}
+    /\ recommendations = {}
+    /\ publication = {}
+    /\ pricedTotal = 0
+    /\ multiSubjectTotal = 0
+    /\ lastSuccess = {}
+    /\ accepted = {}
+    /\ successIds = {}
+    /\ history = {}
+    /\ everSuccess = FALSE
+    /\ repeatObserved = FALSE
+
+Submit ==
+    /\ phase = "ready"
+    /\ round < RoundLimit
+    /\ request' = CaseAt(round)
+    /\ coreItems' = <<>>
+    /\ items' = {}
+    /\ crossItems' = {}
+    /\ recommendations' = {}
+    /\ publication' = {}
+    /\ pricedTotal' = 0
+    /\ phase' = "evaluate"
+    /\ UNCHANGED <<round, multiSubjectTotal, lastSuccess, accepted, successIds, history,
+                    everSuccess, repeatObserved>>
+
+Evaluate ==
+    /\ phase = "evaluate"
+    /\ coreItems' = RawCoreRows(request)
+    /\ phase' = "batch"
+    /\ UNCHANGED <<round, request, items, crossItems, recommendations,
+                    publication, pricedTotal, multiSubjectTotal, lastSuccess, accepted, successIds,
+                    history, everSuccess, repeatObserved>>
+
+Batch ==
+    /\ phase = "batch"
+    /\ items' = AdmittedRows(request, coreItems)
+    /\ crossItems' = CrossRows(request)
+    /\ phase' = "consume"
+    /\ UNCHANGED <<round, request, coreItems, recommendations, publication, pricedTotal,
+                    multiSubjectTotal, lastSuccess, accepted, successIds, history, everSuccess,
+                    repeatObserved>>
+
+Consume ==
+    /\ phase = "consume"
+    /\ recommendations' = {r \in items : r.scope = "current" /\ r.status # "ineligible"}
+    /\ publication' = {r \in recommendations' : r.status = "priced"}
+    /\ pricedTotal' = SavingsTotal(publication')
+    /\ phase' = "complete"
+    /\ UNCHANGED <<round, request, coreItems, items, crossItems, lastSuccess,
+                    multiSubjectTotal, accepted, successIds, history, everSuccess, repeatObserved>>
+
+Complete ==
+    /\ phase = "complete"
+    /\ history' = history \cup items \cup crossItems
+    /\ repeatObserved' = IF (\E r \in publication : r \in accepted) THEN TRUE ELSE repeatObserved
+    /\ accepted' = accepted \cup publication
+    /\ successIds' = successIds \cup {r.check : r \in publication}
+    /\ everSuccess' = IF publication = {} THEN everSuccess ELSE TRUE
+    /\ lastSuccess' = IF publication = {} THEN lastSuccess ELSE publication
+    /\ multiSubjectTotal' = IF request = "ComponentMultiSubject" THEN pricedTotal ELSE multiSubjectTotal
+    /\ round' = round + 1
+    /\ phase' = IF round + 1 = RoundLimit THEN "done" ELSE "ready"
+    /\ UNCHANGED <<request, coreItems, items, crossItems, recommendations, publication, pricedTotal>>
+
+Next == Submit \/ Evaluate \/ Batch \/ Consume \/ Complete \/ (phase = "done" /\ UNCHANGED vars)
+Spec == Init /\ [][Next]_vars
+
+AllRows ==
+    UNION {RowsFor(c) \cup AdmittedRows(c, RawCoreRows(c)) \cup CrossRows(c) : c \in Cases}
+TypeOK ==
+    /\ Check \in Checks
+    /\ Scenario \in Scenarios
+    /\ phase \in Phases
+    /\ round \in 0..RoundLimit
+    /\ request \in Cases
+    /\ \A i \in 1..Len(coreItems) : coreItems[i] \in AllRows
+    /\ \A i \in 1..Len(coreItems) : coreItems[i].quote \in QuoteStates
+    /\ Len(coreItems) <= 2
+    /\ items \subseteq AllRows
+    /\ \A r \in items : r.quote \in QuoteStates
+    /\ crossItems \subseteq AllRows
+    /\ recommendations \subseteq AllRows
+    /\ \A r \in recommendations : r.quote \in QuoteStates
+    /\ publication \subseteq AllRows
+    /\ pricedTotal \in 0..50
+    /\ multiSubjectTotal \in 0..50
+    /\ (phase \in {"complete", "done"} => pricedTotal = SavingsTotal(publication))
+    /\ lastSuccess \subseteq AllRows
+    /\ accepted \subseteq AllRows
+    /\ successIds \subseteq CheckIds
+    /\ history \subseteq AllRows
+    /\ everSuccess \in BOOLEAN
+    /\ repeatObserved \in BOOLEAN
+
+BatchMatchesCore ==
+    (phase \in {"consume", "complete", "done"}) => items = AdmittedRows(request, coreItems)
+
+PublishedSound ==
+    /\ publication \subseteq recommendations
+    /\ (phase \in {"ready", "evaluate", "complete", "done"} =>
+         publication = {r \in items : r.scope = "current" /\ r.status = "priced"})
+    /\ (phase \in {"evaluate", "batch", "consume"} => pricedTotal = 0)
+    /\ (phase \in {"ready", "complete", "done"} => pricedTotal = SavingsTotal(publication))
+    /\ \A r \in publication : r.amount > 0 /\ r.amount >= ThresholdFor(r.check)
+
+IdentifierAndKindIsolation ==
+    /\ \A r \in items : (r.check = ComponentId => r.kind = ComponentKind)
+    /\ \A r \in items : (r.check = VectorId => r.kind = VectorKind)
+    /\ \A r \in crossItems : r.check = OtherCheck /\ r.status = "ineligible"
+    /\ crossItems \cap recommendations = {}
+    /\ crossItems \cap publication = {}
+
+UnknownNeverPrices ==
+    /\ \A r \in items : (r.status = "unknown" => r.amount = 0 /\ r.quote = "unsupported")
+    /\ \A r \in recommendations : (r.status = "unknown" => r.amount = 0 /\ r.quote = "unsupported")
+    /\ \A r \in publication : r.status = "priced" /\ r.quote = "catalog-bound"
+
+OneItemPerIdentity ==
+    /\ \A r1, r2 \in items :
+         (r1.check = r2.check /\ r1.subject = r2.subject) => r1 = r2
+    /\ (request = "ComponentMultiSubject" /\ phase \in {"consume", "complete", "done"}
+        => Cardinality(items) = 2
+           /\ Cardinality({r.subject : r \in items}) = 2)
+    /\ (request = "DuplicateComponent" /\ phase \in {"consume", "complete", "done"}
+        => Cardinality(items) = 1)
+    /\ (request = "DuplicateVector" /\ phase \in {"consume", "complete", "done"}
+        => Cardinality(items) = 1)
+
+NoStaleRejectedResult ==
+    (phase \in {"consume", "complete", "done"}
+     /\ request \in {"ComponentMissingField", "VectorMissingField",
+                      "ComponentShortInterval", "VectorShortInterval",
+                      "ComponentZeroInterval", "VectorZeroInterval",
+                      "ComponentMissingScope", "VectorMissingScope",
+                      "ComponentActive", "VectorActive", "ComponentProtected", "VectorProtected",
+                      "ComponentUnsupported", "VectorUnsupported"})
+      => publication = {}
+
+ProtectionBlocksCleanup ==
+    \A r \in items : (r.reason = "ProtectedRetention" => ~r.cleanup)
+
+RepeatedSuccessIsFresh ==
+    repeatObserved => everSuccess /\ accepted # {} /\ lastSuccess # {}
+
+MultiRowSumWitness ==
+    request = "ComponentMultiSubject" /\ phase \in {"complete", "done"}
+      => /\ pricedTotal = 20
+         /\ Cardinality(publication) = 2
+         /\ Cardinality({r.subject : r \in publication}) = 2
+
+ReachHappy ==
+    Scenario = "happy" /\ phase = "done" /\ repeatObserved
+    /\ Check \in Checks /\ successIds = {CheckIdFor(Check)}
+    /\ publication # {} /\ lastSuccess # {}
+ReachAdverse ==
+    Scenario = "adverse" /\ phase = "done" /\ everSuccess
+    /\ {"MissingObservation", "InvalidLookback", "InvalidBinding", "MissingRate",
+        "ActiveCounterexample", "ProtectedRetention"} \subseteq {r.reason : r \in history}
+    /\ publication = {} /\ lastSuccess # {}
+
+ReachBoundary ==
+    Scenario = "boundary" /\ phase = "done"
+    /\ IF Check = "component"
+       THEN /\ \E r \in history : r.check = ComponentId /\ r.amount = 10
+                                            /\ r.status = "priced" /\ r.reason = "DuplicateEvidence"
+                                            /\ ~r.cleanup
+            /\ \E r \in history : r.check = ComponentId /\ r.amount = 9 /\ r.status = "below"
+            /\ \E r \in history : r.check = ComponentId /\ r.amount = 11 /\ r.status = "priced"
+            /\ \E r \in history : r.check = ComponentId /\ r.reason = "ProtectedRetention"
+                                            /\ r.status = "ineligible" /\ ~r.cleanup
+            /\ Cardinality(RowsFor("DuplicateComponent")) = 1
+            /\ \E r1, r2 \in history :
+                 /\ r1.check = ComponentId /\ r1.subject = "ic-1" /\ r1.amount = 10 /\ r1.status = "priced"
+                 /\ r2.check = ComponentId /\ r2.subject = "ic-2" /\ r2.amount = 10 /\ r2.status = "priced"
+            /\ multiSubjectTotal = 20
+       ELSE /\ \E r \in history : r.check = VectorId /\ r.amount = 24
+                                            /\ r.status = "priced" /\ r.reason = "DuplicateEvidence"
+                                            /\ ~r.cleanup
+            /\ \E r \in history : r.check = VectorId /\ r.amount = 23 /\ r.status = "below"
+            /\ \E r \in history : r.check = VectorId /\ r.amount = 25 /\ r.status = "priced"
+            /\ \E r \in history : r.check = VectorId /\ r.reason = "ProtectedRetention"
+                                            /\ r.status = "ineligible" /\ ~r.cleanup
+            /\ Cardinality(RowsFor("DuplicateVector")) = 1
+
+NotReachedHappy == ~ReachHappy
+NotReachedAdverse == ~ReachAdverse
+NotReachedBoundary == ~ReachBoundary
+====
