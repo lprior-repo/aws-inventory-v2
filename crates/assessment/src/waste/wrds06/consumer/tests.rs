@@ -117,44 +117,47 @@ fn same_subject_projects_both_ids_and_conflict_then_recovers()
         premium_check,
         true,
         |view, safe, premium_finding, index, queries| {
-        let previous_check = CheckId::PreviousGenerationDelta;
-        let previous_finding = view
-            .findings()
-            .find(|finding| finding.finding().rule_id() == previous_check.finding_rule_id())
-            .ok_or("peer finding missing")?;
-        assert_eq!(premium_finding.resource(), previous_finding.resource());
+            let previous_check = CheckId::PreviousGenerationDelta;
+            let previous_finding = view
+                .findings()
+                .find(|finding| finding.finding().rule_id() == previous_check.finding_rule_id())
+                .ok_or("peer finding missing")?;
+            assert_eq!(premium_finding.resource(), previous_finding.resource());
 
-        let premium_row = (
-            premium_check,
-            premium_finding,
-            evidence(premium_check, premium_finding),
-            price_queries(premium_check, queries),
-            100,
-        );
-        let previous_row = (
-            previous_check,
-            previous_finding,
-            evidence(previous_check, previous_finding),
-            price_queries(previous_check, queries),
-            100,
-        );
-        let expected = format!(
-            "{SAVINGS_CSV_HEADER}123456789012,0.043200,USD,monthly,known\r\n123456789012,0.129600,USD,monthly,known\r\n"
-        );
-        let rows = [premium_row, previous_row];
-        let valid = project_savings_batch(view, safe, &rows, index)?;
-        assert_eq!(valid, expected);
-
-        for (check, finding, bound, price, threshold) in [premium_row, previous_row] {
-            let conflicting = (check, finding, bound, price, threshold + 1);
-            let rejected = project_savings_batch(
-                view,
-                safe,
-                &[premium_row, previous_row, conflicting],
-                index,
+            let premium_row = (
+                premium_check,
+                premium_finding,
+                evidence(premium_check, premium_finding),
+                price_queries(premium_check, queries),
+                100,
             );
-            assert!(matches!(rejected, Err(SavingsProjectionError::DuplicateBinding)));
-        }
+            let previous_row = (
+                previous_check,
+                previous_finding,
+                evidence(previous_check, previous_finding),
+                price_queries(previous_check, queries),
+                100,
+            );
+            let expected = format!(
+                "{SAVINGS_CSV_HEADER}123456789012,0.043200,USD,monthly,known\r\n123456789012,0.129600,USD,monthly,known\r\n"
+            );
+            let rows = [premium_row, previous_row];
+            let valid = project_savings_batch(view, safe, &rows, index)?;
+            assert_eq!(valid, expected);
+
+            for (check, finding, bound, price, threshold) in [premium_row, previous_row] {
+                let conflicting = (check, finding, bound, price, threshold + 1);
+                let rejected = project_savings_batch(
+                    view,
+                    safe,
+                    &[premium_row, previous_row, conflicting],
+                    index,
+                );
+                assert!(matches!(
+                    rejected,
+                    Err(SavingsProjectionError::DuplicateBinding)
+                ));
+            }
 
             let recovered = project_savings_batch(view, safe, &rows, index)?;
             assert_eq!(recovered, expected);
@@ -225,7 +228,10 @@ fn missing_running_hours_is_unpriced_at_public_consumer_then_recovers()
             let price = price_queries(check, queries);
             let valid_row: SavingsProjectionRow<'_, '_> = (check, finding, bound, price, 100);
             let expected = expected_csv(amount);
-            assert_eq!(project_savings_batch(view, safe, &[valid_row], index)?, expected);
+            assert_eq!(
+                project_savings_batch(view, safe, &[valid_row], index)?,
+                expected
+            );
 
             let mut missing_hours = bound.evidence();
             missing_hours.observed_running_hours = None;
@@ -353,6 +359,61 @@ fn mixed_quote_dates_are_rejected_then_valid_recovery() -> Result<(), Box<dyn st
 
             let recovered = project_savings_batch(view, safe, &[valid_row], index)?;
             assert_eq!(recovered, valid);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn public_projection_matches_bounded_independent_rds_pricing_oracle()
+-> Result<(), Box<dyn std::error::Error>> {
+    use proptest::prelude::*;
+    use proptest::test_runner::{Config, RngSeed, TestRunner};
+
+    for check in [
+        CheckId::ExtendedSupportPremium,
+        CheckId::PreviousGenerationDelta,
+    ] {
+        fixture(check, |view, safe, finding, index, queries| {
+            let price = price_queries(check, queries);
+            let mut runner = TestRunner::new(Config {
+                cases: 48,
+                rng_seed: RngSeed::Fixed(6_060),
+                ..Config::default()
+            });
+            runner
+                .run(&(1i128..=720, 1i128..=200_000), |(running, threshold)| {
+                    let mut observed = evidence(check, finding);
+                    observed.evidence.observed_running_hours = Some(running);
+                    let delta_per_hour = match check {
+                        CheckId::ExtendedSupportPremium => 60,
+                        CheckId::PreviousGenerationDelta => 300 - 120,
+                    };
+                    let expected_delta = running * delta_per_hour;
+                    let result = project_savings_row(
+                        check, view, safe, finding, observed, index, price, threshold,
+                    );
+                    if expected_delta >= threshold {
+                        let amount = format!(
+                            "{}.{:06}",
+                            expected_delta / 1_000_000,
+                            expected_delta % 1_000_000
+                        );
+                        prop_assert_eq!(result, Ok(expected_csv(&amount)));
+                    } else {
+                        prop_assert!(matches!(
+                            result,
+                            Err(SavingsProjectionError::NotPriced(
+                                Classification::BelowThreshold { delta }
+                            )) if delta == expected_delta
+                        ));
+                    }
+                    Ok(())
+                })
+                .map_err(|error| {
+                    std::io::Error::other(format!("RDS projection property failed: {error:?}"))
+                })?;
             Ok(())
         })?;
     }
