@@ -55,11 +55,13 @@ OtherKind == Evidence("other", TRUE, 30, TRUE, "connections", "count", Metric("u
 MqWrongMetric == Evidence("broker", TRUE, 30, TRUE, "connections", "count", "AWS/AmazonMQ:ConcurrentConnections:Average", 0)
 
 Input(check, resource, ev) ==
-    [check |-> check, resource |-> resource, ev |-> ev]
+    [check |-> check, resource |-> resource, ev |-> ev,
+     meter_source |-> Metric(check), meter_unit |-> Rule(check).unit]
 
 MqPricedInput == Input("unused-mq-broker", MqResource, MqIdleEvidence)
 MqWrongMetricInput == Input("unused-mq-broker", MqResource, MqWrongMetric)
 DocDbPricedInput == Input("idle-docdb-cluster", DocDbResource, DocDbIdleEvidence)
+BadMeterInput == [MqPricedInput EXCEPT !.meter_source = "AWS/AmazonMQ:ConcurrentConnections:Average"]
 MissingScopeInput == Input("unused-mq-broker", MqResource, MqMissingScope)
 DocDbMissingScopeInput == Input("idle-docdb-cluster", DocDbResource, DocDbMissingScope)
 DocDbAbovePrecisionInput == Input("idle-docdb-cluster", DocDbResource, DocDbAbovePrecision)
@@ -76,6 +78,7 @@ DocDbBoundaryInput == Input("idle-docdb-cluster", DocDbResource, DocDbIdleEviden
 DocDbAboveInput == Input("idle-docdb-cluster", DocDbResource, DocDbActive)
 
 AllInputs == {MqPricedInput, DocDbPricedInput, MissingScopeInput, MissingIntervalInput,
+              BadMeterInput,
               MissingSignalInput, WrongSignalInput, WrongUnitInput, InvalidValueInput,
               ActiveCounterexampleInput, DocDbActiveInput, DocDbOnMqInput,
               OtherKindInput, DocDbBoundaryInput, DocDbAboveInput, MqWrongMetricInput,
@@ -109,15 +112,21 @@ Classify(input) ==
                                      THEN "not-eligible"
                                      ELSE "finding-unpriced"
 
-Savings(input) == IF Classify(input) = "finding-unpriced" THEN "unknown" ELSE "none"
+IntakeClassify(input) ==
+    IF input.meter_source # Metric(input.check)
+        \/ input.meter_unit # Rule(input.check).unit
+    THEN "rejected-invalid-meter"
+    ELSE Classify(input)
+
+Savings(input) == IF IntakeClassify(input) = "finding-unpriced" THEN "unknown" ELSE "none"
 
 Result(input) ==
-    [classification |-> Classify(input),
+    [classification |-> IntakeClassify(input),
      amount |-> "none",
      savings |-> Savings(input),
      coverage |-> "unknown",
-     finding_coverage |-> IF Classify(input) = "finding-unpriced" THEN "no-coverage" ELSE "other",
-     finding_reason |-> IF Classify(input) = "finding-unpriced" THEN "field-absent" ELSE "other",
+     finding_coverage |-> IF IntakeClassify(input) = "finding-unpriced" THEN "no-coverage" ELSE "other",
+     finding_reason |-> IF IntakeClassify(input) = "finding-unpriced" THEN "field-absent" ELSE "other",
      input |-> input]
 
 NoResult == Result(OtherKindInput)
@@ -125,7 +134,7 @@ NoResult == Result(OtherKindInput)
 Calls ==
     CASE Scenario = "happy" -> <<MqPricedInput, DocDbPricedInput>>
       [] Scenario = "failure" -> <<DocDbPricedInput, DocDbMissingScopeInput, DocDbPricedInput>>
-      [] Scenario = "edge" -> <<MqPricedInput, MqWrongMetricInput, MqPricedInput>>
+      [] Scenario = "edge" -> <<MqPricedInput, MqWrongMetricInput, BadMeterInput, MqPricedInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
@@ -179,6 +188,9 @@ TypeOK ==
 EvidenceTypes ==
     /\ \A input \in AllInputs :
          /\ input.check \in Checks
+         /\ input.meter_source \in {Metric("unused-mq-broker"), Metric("idle-docdb-cluster"),
+                                    "AWS/AmazonMQ:ConcurrentConnections:Average"}
+         /\ input.meter_unit \in Units
          /\ input.resource.kind \in ResourceKinds
          /\ input.ev.kind \in ResourceKinds
          /\ input.ev.signal \in Signals
@@ -189,6 +201,14 @@ EvidenceTypes ==
          /\ input.ev.max_value \in {NoneSentinel} \cup MaxDomain
     /\ Rule("unused-mq-broker").idle_threshold = MqIdleThreshold
     /\ Rule("idle-docdb-cluster").idle_threshold = DocDbIdleThresholdMilli
+
+IntakeRejectsBadMeterBeforeClassification ==
+    /\ BadMeterInput.meter_source # Metric(BadMeterInput.check)
+    /\ Classify(BadMeterInput) = "finding-unpriced"
+    /\ IntakeClassify(BadMeterInput) = "rejected-invalid-meter"
+    /\ Savings(BadMeterInput) = "none"
+    /\ Result(BadMeterInput).finding_coverage = "other"
+    /\ Result(BadMeterInput).finding_reason = "other"
 
 EligibilityIsolatesCheck ==
     \A input \in AllInputs :
@@ -260,7 +280,8 @@ NoUnverifiedPublication ==
           /\ public_result.finding_reason = "field-absent")
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
-Safety == TypeOK /\ EvidenceTypes /\ EligibilityIsolatesCheck /\ ThresholdEitherSide
+Safety == TypeOK /\ EvidenceTypes /\ IntakeRejectsBadMeterBeforeClassification
+    /\ EligibilityIsolatesCheck /\ ThresholdEitherSide
     /\ NotAssessedNeverASavingsClaim /\ HistoryMatchesCalls
     /\ ConsumerBoundaryMatchesPublic /\ NoUnverifiedPublication
 
@@ -304,20 +325,23 @@ EdgeWitness ==
     /\ Scenario = "edge"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 3
+    /\ Len(history) = 4
     /\ history[1].classification = "finding-unpriced"
     /\ history[2].classification = "not-assessed-wrong-signal"
     /\ history[2].savings = "none"
-    /\ history[2].coverage = "unknown"
-    /\ history[3].classification = "finding-unpriced"
+    /\ history[3].classification = "rejected-invalid-meter"
+    /\ history[3].input.meter_source # Metric(history[3].input.check)
+    /\ history[3].savings = "none"
+    /\ history[3].coverage = "unknown"
+    /\ history[4].classification = "finding-unpriced"
     /\ history[1].amount = "none"
-    /\ history[3].amount = "none"
+    /\ history[4].amount = "none"
     /\ history[1].finding_coverage = "no-coverage"
     /\ history[1].finding_reason = "field-absent"
-    /\ history[3].finding_coverage = "no-coverage"
-    /\ history[3].finding_reason = "field-absent"
+    /\ history[4].finding_coverage = "no-coverage"
+    /\ history[4].finding_reason = "field-absent"
     /\ publication = <<"unknown">>
-    /\ consumer_result = history[3]
+    /\ consumer_result = history[4]
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

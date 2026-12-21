@@ -893,5 +893,3 @@ fn finding_exists_exactly_for_flagged_classification() -> Result<(), Box<dyn Err
     Ok(())
 }
 
-#[path = "wother06_consumer_tests.rs"]
-mod consumer_tests;

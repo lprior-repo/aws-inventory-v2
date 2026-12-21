@@ -315,17 +315,21 @@ impl CheckId {
     }
 }
 
+#[cfg(not(inventory_verus))]
 #[path = "wother06_observation.rs"]
 pub mod observation;
+#[cfg(not(inventory_verus))]
 #[path = "wother06_projection.rs"]
 pub mod projection;
 
+#[cfg(not(inventory_verus))]
 #[derive(Debug, PartialEq, Eq)]
 pub enum FactBuildError {
     Envelope,
     Field,
 }
 
+#[cfg(not(inventory_verus))]
 impl std::fmt::Display for FactBuildError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let name = match self {
@@ -336,8 +340,10 @@ impl std::fmt::Display for FactBuildError {
     }
 }
 
+#[cfg(not(inventory_verus))]
 impl std::error::Error for FactBuildError {}
 
+#[cfg(not(inventory_verus))]
 impl From<crate::evidence::fact::FactError> for FactBuildError {
     fn from(error: crate::evidence::fact::FactError) -> Self {
         match error {
