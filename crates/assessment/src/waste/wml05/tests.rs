@@ -966,6 +966,8 @@ mod consumer {
     use inventory_core::inventory::{
         AccountId, OperationId, ResourceId, ScopeKey, ScopeOutcome, ServiceId,
     };
+    use proptest::prelude::*;
+    use proptest::test_runner::RngSeed;
 
     fn wml_finding(
         rule_id: &[u8],
@@ -1335,8 +1337,17 @@ mod consumer {
         assert!(!recovered.contains(",0,"));
     }
 
-    #[test]
-    fn dependency_scope_loss_blocks_publication_until_recovery_for_both_checks() {
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 8,
+            rng_seed: RngSeed::Fixed(0xA105_05),
+            ..ProptestConfig::default()
+        })]
+
+        #[test]
+        fn dependency_scope_loss_blocks_publication_until_recovery_for_both_checks(
+            quantity in 24i128..=100,
+        ) {
         let cases = [
             (
                 CheckId::UnusedInferenceComponent,
@@ -1344,7 +1355,7 @@ mod consumer {
                 "ic-scope-recovery",
                 "cw://sagemaker",
                 31,
-                component_ev(true, 0, 10, 14, 45),
+                component_ev(true, 0, quantity, 14, 45),
             ),
             (
                 CheckId::OverprovisionedVectorCapacity,
@@ -1352,7 +1363,7 @@ mod consumer {
                 "vi-scope-recovery",
                 "cw://vectors",
                 32,
-                vector_ev(true, 5, 24, 14, 45),
+                vector_ev(true, 5, quantity, 14, 45),
             ),
         ];
         for (check, kind, subject, source, evidence_byte, evidence) in cases {
@@ -1396,6 +1407,13 @@ mod consumer {
             let initial_recommendations =
                 current_recommendations(&initial_view, &initial_assessment);
             assert_eq!(initial_assessment.publication().len(), 1);
+            assert_eq!(
+                initial_assessment.publication()[0].classification,
+                Classification::Priced {
+                    monthly_savings: quantity,
+                }
+            );
+            assert_eq!(initial_assessment.priced_total_monthly_savings(), quantity);
             assert_eq!(initial_recommendations.len(), 1);
             let initial_recommendation = &initial_recommendations[0];
             let initial_amount = priced_amount_text(initial_recommendation);
@@ -1458,6 +1476,13 @@ mod consumer {
             let recovered_view = recovered_builder.finish();
             let recovered_assessment = assess_wml(&recovered_view, &priced_request);
             assert_eq!(recovered_assessment.publication().len(), 1);
+            assert_eq!(
+                recovered_assessment.publication()[0].classification,
+                Classification::Priced {
+                    monthly_savings: quantity,
+                }
+            );
+            assert_eq!(recovered_assessment.priced_total_monthly_savings(), quantity);
             let recommendations = current_recommendations(&recovered_view, &recovered_assessment);
             assert_eq!(recommendations.len(), 1);
             let recommendation = &recommendations[0];
@@ -1473,6 +1498,7 @@ mod consumer {
             .expect("recovered recommendation remains consumable");
             assert!(projected.is_some());
         }
+    }
     }
 
     #[test]
