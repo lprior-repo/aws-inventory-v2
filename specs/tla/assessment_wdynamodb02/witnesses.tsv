@@ -1,3 +1,5 @@
+# Each witness config isolates one reachable terminal scenario; safety configs use the same scenario but omit only its NotReached guard.
+# Negative lookback remains separate from zero-lookback because it is invalid-quantity, not missing-lookback-hours.
 AssessmentWdynamodb02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentWdynamodb02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWdynamodb02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
