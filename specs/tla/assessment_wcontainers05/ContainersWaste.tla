@@ -8,7 +8,7 @@ Init ==
     /\ phase = "empty"
     /\ taskEvidence = "valid"
     /\ serviceEvidence = "valid"
-    /\ priceEvidence = "valid"
+    /\ priceEvidence \in {"valid", "missing"}
     /\ taskSignal = "eligible"
     /\ serviceSignal = "eligible"
     /\ result = "none"
@@ -100,7 +100,7 @@ ObserveValidService ==
     /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 RejectMissingField ==
-    /\ phase = "valid"
+    /\ phase \in {"valid", "task-unpriced"}
     /\ taskEvidence = "valid"
     /\ taskEvidence' = "missing-scope"
     /\ result' = "unknown"
@@ -109,7 +109,7 @@ RejectMissingField ==
     /\ UNCHANGED <<serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 RejectServiceEvidence ==
-    /\ phase = "valid-service"
+    /\ phase \in {"valid-service", "service-unpriced"}
     /\ serviceEvidence = "valid"
     /\ serviceEvidence' = "missing-window"
     /\ serviceSignal' = "unknown"
@@ -122,9 +122,9 @@ RecoverCurrentEvidence ==
     /\ phase = "rejected"
     /\ taskEvidence = "missing-scope"
     /\ taskEvidence' = "valid"
-    /\ result' = "priced"
-    /\ published' = {"wcontainers05.orphaned_fargate_task"}
-    /\ phase' = "recovered"
+    /\ result' = IF priceEvidence = "valid" THEN "priced" ELSE "unknown"
+    /\ published' = IF priceEvidence = "valid" THEN {"wcontainers05.orphaned_fargate_task"} ELSE {}
+    /\ phase' = IF priceEvidence = "valid" THEN "recovered" ELSE "recovered-unpriced"
     /\ UNCHANGED <<serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 RecoverServiceEvidence ==
@@ -132,9 +132,9 @@ RecoverServiceEvidence ==
     /\ serviceEvidence = "missing-window"
     /\ serviceEvidence' = "valid"
     /\ serviceSignal' = "eligible"
-    /\ result' = "priced"
-    /\ published' = {"wcontainers05.underutilized_ecs_cpu"}
-    /\ phase' = "recovered-service"
+    /\ result' = IF priceEvidence = "valid" THEN "priced" ELSE "unknown"
+    /\ published' = IF priceEvidence = "valid" THEN {"wcontainers05.underutilized_ecs_cpu"} ELSE {}
+    /\ phase' = IF priceEvidence = "valid" THEN "recovered-service" ELSE "recovered-service-unpriced"
     /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal>>
 
 ActiveCounterexample ==
@@ -200,36 +200,33 @@ RejectUnpricedServiceEvidence ==
     /\ phase' = "rejected-service"
     /\ UNCHANGED <<taskEvidence, priceEvidence, taskSignal>>
 
-RecoverTaskWithMisboundId ==
-    /\ phase = "rejected"
-    /\ taskEvidence = "missing-scope"
-    /\ priceEvidence = "missing"
-    /\ taskEvidence' = "valid"
-    /\ priceEvidence' = "valid"
+MisboundTaskIdPublication ==
+    /\ phase = "recovered"
+    /\ priceEvidence = "valid"
+    /\ published = {"wcontainers05.orphaned_fargate_task"}
     /\ result' = "priced"
     /\ published' = {"wcontainers05.underutilized_ecs_cpu"}
     /\ phase' = "orphan-id-misbound-witness"
-    /\ UNCHANGED <<serviceEvidence, taskSignal, serviceSignal>>
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
 
-RecoverServiceWithMisboundId ==
-    /\ phase = "rejected-service"
-    /\ serviceEvidence = "missing-window"
-    /\ priceEvidence = "missing"
-    /\ serviceEvidence' = "valid"
-    /\ serviceSignal' = "eligible"
-    /\ priceEvidence' = "valid"
+MisboundServiceIdPublication ==
+    /\ phase = "recovered-service"
+    /\ priceEvidence = "valid"
+    /\ published = {"wcontainers05.underutilized_ecs_cpu"}
     /\ result' = "priced"
     /\ published' = {"wcontainers05.orphaned_fargate_task"}
     /\ phase' = "service-id-misbound-witness"
-    /\ UNCHANGED <<taskEvidence, taskSignal>>
+    /\ UNCHANGED <<taskEvidence, serviceEvidence, priceEvidence, taskSignal, serviceSignal>>
 
 OrphanIdWitnessSpec ==
-    /\ UnpricedInit
-    /\ [][ObserveUnpricedTask \/ RejectUnpricedTaskEvidence \/ RecoverTaskWithMisboundId]_vars
+    /\ Init
+    /\ priceEvidence = "valid"
+    /\ [][ObserveValid \/ RejectMissingField \/ RecoverCurrentEvidence \/ MisboundTaskIdPublication]_vars
 
 ServiceIdWitnessSpec ==
-    /\ UnpricedInit
-    /\ [][ObserveUnpricedService \/ RejectUnpricedServiceEvidence \/ RecoverServiceWithMisboundId]_vars
+    /\ Init
+    /\ priceEvidence = "valid"
+    /\ [][ObserveValidService \/ RejectServiceEvidence \/ RecoverServiceEvidence \/ MisboundServiceIdPublication]_vars
 
 Next == RejectAttachedTask
     \/ RejectActiveService
@@ -246,9 +243,13 @@ Next == RejectAttachedTask
     \/ ActiveCounterexample
     \/ ZeroReducibleCpu
     \/ ZeroTargetCpu
+    \/ ObserveUnpricedTask
+    \/ ObserveUnpricedService
+    \/ RejectUnpricedTaskEvidence
+    \/ RejectUnpricedServiceEvidence
 
 TypeOK ==
-    /\ phase \in {"empty", "valid", "valid-service", "rejected", "rejected-service", "recovered", "recovered-service", "counterexample", "zero-reducible", "zero-target", "latest-price-valid", "hour-alias-valid", "price-rejected", "price-recovered", "attached-task", "active-service", "task-unpriced", "service-unpriced", "orphan-id-misbound-witness", "service-id-misbound-witness"}
+    /\ phase \in {"empty", "valid", "valid-service", "rejected", "rejected-service", "recovered", "recovered-service", "recovered-unpriced", "recovered-service-unpriced", "counterexample", "zero-reducible", "zero-target", "latest-price-valid", "hour-alias-valid", "price-rejected", "price-recovered", "attached-task", "active-service", "task-unpriced", "service-unpriced", "orphan-id-misbound-witness", "service-id-misbound-witness"}
     /\ taskSignal \in {"eligible", "attached"}
     /\ serviceSignal \in {"eligible", "active-deployment", "unknown"}
     /\ result \in {"none", "priced", "unknown", "no-match"}
@@ -271,6 +272,7 @@ RecoveredServiceClassifierEligible == phase = "recovered-service" => serviceSign
 ActiveCounterexampleExcluded == phase = "counterexample" => serviceSignal = "active-deployment" /\ result = "no-match" /\ published = {}
 ZeroReducibleCpuExcluded == phase = "zero-reducible" => result = "no-match" /\ published = {}
 ZeroTargetCpuExcluded == phase = "zero-target" => result = "no-match" /\ published = {}
+UnpricedRecoveryRemainsUnknown == phase \in {"recovered-unpriced", "recovered-service-unpriced"} => priceEvidence = "missing" /\ result = "unknown" /\ published = {}
 OrphanPolicyIdPreserved == phase = "orphan-id-misbound-witness" => published = {"wcontainers05.orphaned_fargate_task"}
 ServicePolicyIdPreserved == phase = "service-id-misbound-witness" => published = {"wcontainers05.underutilized_ecs_cpu"}
 
