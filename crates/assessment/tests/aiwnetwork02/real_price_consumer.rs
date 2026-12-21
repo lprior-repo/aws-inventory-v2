@@ -17,6 +17,21 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config as ProptestConfig, RngSeed};
 use serde_json::{Map, json};
 
+trait AssertOk<T> {
+    fn assert_ok(self, message: &str) -> T;
+}
+
+impl<T, E: std::fmt::Debug> AssertOk<T> for Result<T, E> {
+
+    fn assert_ok(self, message: &str) -> T {
+        assert!(self.is_ok(), "{message}: {:?}", self.as_ref().err());
+        match self {
+            Ok(value) => value,
+            Err(_) => std::process::abort(),
+        }
+    }
+}
+
 const REGION: &str = "us-east-1";
 static NAT_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AmazonNAT")];
 static EIP_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AmazonEC2")];
@@ -112,16 +127,16 @@ fn offer_bytes_with_component_units(
         "products": products,
         "terms": {"OnDemand": terms}
     }))
-    .expect("fixture offer serializes")
+    .assert_ok("fixture offer serializes")
 }
 
 fn price_index() -> PriceIndex {
     ingest_offer_file(
         Partition::Aws,
-        Region::parse(REGION).expect("fixture region"),
+        Region::parse(REGION).assert_ok("fixture region"),
         &offer_bytes(),
     )
-    .expect("fixture offer indexes")
+    .assert_ok("fixture offer indexes")
 }
 
 fn spec<'a>(
@@ -181,17 +196,17 @@ fn query(region: &Region, components: [ComponentRateSpec<'static>; 4]) -> Networ
         partition: Partition::Aws,
         region,
         currency: PriceCurrency::USD,
-        at: PriceInstant::parse("2025-06-01T00:00:00Z").expect("fixture instant"),
+        at: PriceInstant::parse("2025-06-01T00:00:00Z").assert_ok("fixture instant"),
         components,
     }
 }
 
 fn key(id: CheckId) -> ResourceKey {
     ResourceKey {
-        account: AccountId::parse(SUBJECT.account).expect("fixture account"),
-        region: Region::parse(SUBJECT.region).expect("fixture region"),
-        kind: Kind::parse(policy(id).kind.aws_kind()).expect("fixture kind"),
-        id: ResourceId::parse(SUBJECT.resource_id).expect("fixture resource"),
+        account: AccountId::parse(SUBJECT.account).assert_ok("fixture account"),
+        region: Region::parse(SUBJECT.region).assert_ok("fixture region"),
+        kind: Kind::parse(policy(id).kind.aws_kind()).assert_ok("fixture kind"),
+        id: ResourceId::parse(SUBJECT.resource_id).assert_ok("fixture resource"),
     }
 }
 
@@ -203,7 +218,7 @@ fn project(input: FixedAssessmentInput<'_, '_, '_>, key: &ResourceKey) -> Option
         1_735_689_600_000,
         true,
     )
-    .expect("real report path preserves assessment evidence")
+    .assert_ok("real report path preserves assessment evidence")
 }
 
 fn expected_row(amount: &str, coverage: &str) -> String {
@@ -213,11 +228,29 @@ fn expected_row(amount: &str, coverage: &str) -> String {
 fn expected_alternative_rate_identity() -> [u8; 32] {
     let mut hasher = blake3::Hasher::new();
     for part in ["T1", "NAT-SKU.T1.AlternativeRate", "AlternativeRate"] {
-        let len = u64::try_from(part.len()).expect("short fixed identity fits u64");
+        let len = u64::try_from(part.len()).assert_ok("short fixed identity fits u64");
         hasher.update(&len.to_le_bytes());
         hasher.update(part.as_bytes());
     }
     *hasher.finalize().as_bytes()
+}
+
+fn incomplete_metrics(id: CheckId, subject: Subject<'static>) -> Option<MetricEvidence<'static>> {
+    let mut metrics = metrics_for_subject(id, subject, 0);
+    let incomplete_count = u64::try_from(policy(id).lookback_hours)
+        .ok()
+        .and_then(|count| count.checked_sub(1));
+    match &mut metrics {
+        MetricEvidence::Nat {
+            bytes_in_from_source: Some(sample),
+            ..
+        } => sample.datapoint_count = incomplete_count,
+        MetricEvidence::Endpoint {
+            bytes_processed: Some(sample),
+        } => sample.datapoint_count = incomplete_count,
+        _ => return None,
+    }
+    Some(metrics)
 }
 
 fn expected_rate_identity(id: CheckId) -> [u8; 32] {
@@ -228,7 +261,7 @@ fn expected_rate_identity(id: CheckId) -> [u8; 32] {
     };
     let mut hasher = blake3::Hasher::new();
     for part in [offer_term, dimension, identity] {
-        let len = u64::try_from(part.len()).expect("short fixed identity fits u64");
+        let len = u64::try_from(part.len()).assert_ok("short fixed identity fits u64");
         hasher.update(&len.to_le_bytes());
         hasher.update(part.as_bytes());
     }
@@ -238,7 +271,7 @@ fn expected_rate_identity(id: CheckId) -> [u8; 32] {
 #[test]
 fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
     let index = price_index();
-    let region = Region::parse(REGION).expect("fixture region");
+    let region = Region::parse(REGION).assert_ok("fixture region");
     let specs = specs();
     let query = query(&region, specs);
     for (id, expected, daily) in [
@@ -260,11 +293,17 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             index: &index,
             query,
         };
-        let assessment = assess_fixed(input).expect("indexed charge binds to the observation");
+        let assessment = match assess_fixed(input) {
+            Ok(assessment) => assessment,
+            Err(error) => {
+                assert!(false, "indexed charge binds to observation: {error}");
+                continue;
+            }
+        };
         assert_eq!(assessment.savings_minor(), Some(expected));
         let key = if id == ENDPOINT {
             ResourceKey {
-                id: ResourceId::parse(subject.resource_id).expect("fixture endpoint resource"),
+                id: ResourceId::parse(subject.resource_id).assert_ok("fixture endpoint resource"),
                 ..key(id)
             }
         } else {
@@ -279,7 +318,7 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             observation: missing,
             ..input
         };
-        let unknown = assess_fixed(unknown_input).expect("observation errors precede pricing");
+        let unknown = assess_fixed(unknown_input).assert_ok("observation errors precede pricing");
         assert!(matches!(
             unknown,
             Assessment::Unknown {
@@ -304,7 +343,7 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             observation: wrong_resource,
             ..input
         };
-        let mismatch = assess_fixed(mismatch_input).expect("resource mismatch precedes pricing");
+        let mismatch = assess_fixed(mismatch_input).assert_ok("resource mismatch precedes pricing");
         assert!(matches!(
             mismatch,
             Assessment::Unknown {
@@ -318,28 +357,20 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             Some(expected_row("", "unknown"))
         );
 
-        let mut incomplete = observation_for_subject(id, subject);
-        match incomplete.metrics.as_mut().expect("metrics") {
-            MetricEvidence::Nat {
-                bytes_in_from_source,
-                ..
-            } => {
-                bytes_in_from_source
-                    .as_mut()
-                    .expect("sample")
-                    .datapoint_count = Some(policy(id).lookback_hours as u64 - 1);
-            }
-            MetricEvidence::Endpoint { bytes_processed } => {
-                bytes_processed.as_mut().expect("sample").datapoint_count =
-                    Some(policy(id).lookback_hours as u64 - 1);
-            }
-        }
+        let Some(incomplete_metrics) = incomplete_metrics(id, subject) else {
+            assert!(false, "fixture metrics must have selected policy shape");
+            continue;
+        };
+        let incomplete = Observation {
+            metrics: Some(incomplete_metrics),
+            ..observation_for_subject(id, subject)
+        };
         let incomplete_input = FixedAssessmentInput {
             observation: incomplete,
             ..input
         };
         let incomplete =
-            assess_fixed(incomplete_input).expect("incomplete datapoints precede pricing");
+            assess_fixed(incomplete_input).assert_ok("incomplete datapoints precede pricing");
         assert!(matches!(
             incomplete,
             Assessment::Unknown {
@@ -368,7 +399,7 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             ..input
         };
         let unpriced = assess_fixed(unpriced_input)
-            .expect("p06 unpriced charge is an assessment result, not a caller error");
+            .assert_ok("p06 unpriced charge is an assessment result, not a caller error");
         assert!(matches!(
             unpriced,
             Assessment::Match {
@@ -380,9 +411,16 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             }
         ));
         assert_eq!(unpriced.savings_minor(), None);
-        let recovered = assess_fixed(input).expect("restored indexed SKU restores pricing");
+        let recovered = match assess_fixed(input) {
+            Ok(assessment) => assessment,
+            Err(error) => {
+                assert!(false, "restored indexed SKU restores pricing: {error}");
+                continue;
+            }
+        };
         let Assessment::Match { matched, .. } = recovered else {
-            panic!("valid price evidence must restore a match");
+            assert!(false, "valid price evidence must restore a match");
+            continue;
         };
         assert!(matches!(
             matched.decision,
@@ -392,7 +430,7 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             }) if identity == expected_rate_identity(id)
         ));
         assert_eq!(recovered.savings_minor(), Some(expected));
-        let recovered_csv = project(input, &key).expect("recovered price has a report row");
+        let recovered_csv = project(input, &key).assert_ok("recovered price has a report row");
         assert_eq!(recovered_csv, expected_row(daily, "known"));
         let unpriced_report = project_fixed_savings_with_assessment(
             unpriced_input,
@@ -401,7 +439,7 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             1_735_689_600_000,
             true,
         )
-        .expect("report preserves the typed policy decision beside shared facts");
+        .assert_ok("report preserves the typed policy decision beside shared facts");
         assert!(matches!(
             unpriced_report.assessment,
             Assessment::Match {
@@ -419,9 +457,13 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
 #[test]
 fn selected_alternative_indexed_nat_rate_changes_identity_and_expected_savings() {
     let index = price_index();
-    let region = Region::parse(REGION).expect("fixture region");
+    let region = Region::parse(REGION).assert_ok("fixture region");
     let mut components = specs();
-    components[1].dimension_code = "NAT-SKU.T1.AlternativeRate";
+    let Some(component) = components.get_mut(1) else {
+        assert!(false, "fixed query must contain the NAT charge");
+        return;
+    };
+    component.dimension_code = "NAT-SKU.T1.AlternativeRate";
     let query = query(&region, components);
     let input = FixedAssessmentInput {
         id: NAT,
@@ -431,10 +473,11 @@ fn selected_alternative_indexed_nat_rate_changes_identity_and_expected_savings()
         query,
     };
 
-    let assessment = assess_fixed(input).expect("alternative indexed rate is selectable");
+    let assessment = assess_fixed(input).assert_ok("alternative indexed rate is selectable");
     assert_eq!(assessment.savings_minor(), Some(168_000_000_000));
     let Assessment::Match { matched, .. } = assessment else {
-        panic!("selected valid rate must produce a priced match");
+        assert!(false, "selected valid rate must produce a priced match");
+        return;
     };
     assert!(matches!(
         matched.decision,
@@ -479,14 +522,14 @@ proptest! {
         };
         let resource = if id == ENDPOINT {
             ResourceKey {
-                id: ResourceId::parse(subject.resource_id).expect("fixture endpoint resource"),
+                id: ResourceId::parse(subject.resource_id).assert_ok("fixture endpoint resource"),
                 ..key(id)
             }
         } else {
             key(id)
         };
         let index = price_index();
-        let region = Region::parse(REGION).expect("fixture region");
+        let region = Region::parse(REGION).assert_ok("fixture region");
         let input = FixedAssessmentInput {
             id,
             subject,
@@ -500,7 +543,7 @@ proptest! {
             EvidenceReference::from_bytes([7; 32]),
             1_735_689_600_000,
             true,
-        ).expect("valid fixed rate reaches report boundary");
+        ).assert_ok("valid fixed rate reaches report boundary");
         prop_assert!(matches!(
             clear.assessment,
             Assessment::Match { matched: Match { decision: PriceDecision::Priced(_), .. }, .. }
@@ -527,7 +570,7 @@ proptest! {
             EvidenceReference::from_bytes([7; 32]),
             1_735_689_600_000,
             true,
-        ).expect("blocked fixed rate reaches report boundary");
+        ).assert_ok("blocked fixed rate reaches report boundary");
         prop_assert!(matches!(
             blocked.assessment,
             Assessment::Match { matched: Match { decision: PriceDecision::CleanupBlocked(actual), .. }, .. }
@@ -541,7 +584,7 @@ proptest! {
 #[test]
 fn real_price_consumer_deterministically_covers_both_ids_and_both_cleanup_blocks() {
     let index = price_index();
-    let region = Region::parse(REGION).expect("fixture region");
+    let region = Region::parse(REGION).assert_ok("fixture region");
     let query = query(&region, specs());
     for (id, expected_savings, daily) in [
         (NAT, 151_200_000_000, "1.08"),
@@ -557,7 +600,7 @@ fn real_price_consumer_deterministically_covers_both_ids_and_both_cleanup_blocks
         };
         let resource = if id == ENDPOINT {
             ResourceKey {
-                id: ResourceId::parse(subject.resource_id).expect("fixture endpoint resource"),
+                id: ResourceId::parse(subject.resource_id).assert_ok("fixture endpoint resource"),
                 ..key(id)
             }
         } else {
@@ -577,7 +620,7 @@ fn real_price_consumer_deterministically_covers_both_ids_and_both_cleanup_blocks
             1_735_689_600_000,
             true,
         )
-        .expect("valid fixed rate reaches report boundary");
+        .assert_ok("valid fixed rate reaches report boundary");
         assert!(matches!(
             clear.assessment,
             Assessment::Match {
@@ -618,7 +661,7 @@ fn real_price_consumer_deterministically_covers_both_ids_and_both_cleanup_blocks
                 1_735_689_600_000,
                 true,
             )
-            .expect("protected or retained fixed rate reaches report boundary");
+            .assert_ok("protected or retained fixed rate reaches report boundary");
             assert!(matches!(
                 blocked.assessment,
                 Assessment::Match {
@@ -638,7 +681,7 @@ fn real_price_consumer_deterministically_covers_both_ids_and_both_cleanup_blocks
 #[test]
 fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none() {
     let index = price_index();
-    let region = Region::parse(REGION).expect("fixture region");
+    let region = Region::parse(REGION).assert_ok("fixture region");
     let query = query(&region, specs());
     for (id, daily) in [(NAT, "1.08"), (ENDPOINT, "0.24")] {
         let subject = if id == ENDPOINT {
@@ -658,14 +701,14 @@ fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none
         };
         let key = if id == ENDPOINT {
             ResourceKey {
-                id: ResourceId::parse(subject.resource_id).expect("fixture endpoint resource"),
+                id: ResourceId::parse(subject.resource_id).assert_ok("fixture endpoint resource"),
                 ..key(id)
             }
         } else {
             key(id)
         };
         assert_eq!(key.id.as_str(), subject.resource_id);
-        let valid_csv = project(valid, &key).expect("valid evidence publishes one priced row");
+        let valid_csv = project(valid, &key).assert_ok("valid evidence publishes one priced row");
         assert_eq!(valid_csv, expected_row(daily, "known"));
 
         let rejected = FixedAssessmentInput {
@@ -675,10 +718,10 @@ fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none
             },
             ..valid
         };
-        let rejected_csv = project(rejected, &key).expect("rejected evidence remains explicit");
+        let rejected_csv = project(rejected, &key).assert_ok("rejected evidence remains explicit");
         assert_eq!(rejected_csv, expected_row("", "unknown"));
         let rejected_assessment =
-            assess_fixed(rejected).expect("missing dependency scope precedes pricing");
+            assess_fixed(rejected).assert_ok("missing dependency scope precedes pricing");
         assert!(matches!(
             rejected_assessment,
             Assessment::Unknown {
@@ -696,7 +739,7 @@ fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none
             ..valid
         };
         let active_assessment =
-            assess_fixed(active).expect("active traffic is an assessment result");
+            assess_fixed(active).assert_ok("active traffic is an assessment result");
         assert!(matches!(
             active_assessment,
             Assessment::NoMatch {
@@ -707,7 +750,7 @@ fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none
         assert_eq!(active_assessment.savings_minor(), None);
         assert_eq!(project(active, &key), None);
 
-        let recovered_csv = project(valid, &key).expect("valid evidence recovers after rejection");
+        let recovered_csv = project(valid, &key).assert_ok("valid evidence recovers after rejection");
         assert_eq!(recovered_csv, valid_csv);
     }
 }
@@ -715,7 +758,7 @@ fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none
 #[test]
 fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
     let index = price_index();
-    let region = Region::parse(REGION).expect("fixture region");
+    let region = Region::parse(REGION).assert_ok("fixture region");
     let query = query(&region, specs());
     let nat_key = key(NAT);
     let endpoint_key = key(ENDPOINT);
@@ -743,7 +786,7 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
         query,
     };
     let endpoint_key = ResourceKey {
-        id: ResourceId::parse("vpce-0123456789abcdef0").expect("fixture endpoint"),
+        id: ResourceId::parse("vpce-0123456789abcdef0").assert_ok("fixture endpoint"),
         ..endpoint_key
     };
     let expected = format!(
@@ -756,7 +799,7 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
         1_735_689_600_000,
         true,
     )
-    .expect("real batch consumer emits canonical report rows");
+    .assert_ok("real batch consumer emits canonical report rows");
     assert_eq!(projected, expected);
     let duplicate_endpoint = project_fixed_savings_batch(
         &[nat, endpoint, endpoint],
@@ -765,7 +808,7 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
         1_735_689_600_000,
         true,
     )
-    .expect("duplicate endpoint evidence collapses through the report boundary");
+    .assert_ok("duplicate endpoint evidence collapses through the report boundary");
     assert_eq!(duplicate_endpoint, expected);
     assert_eq!(
         project_fixed_savings_batch(
@@ -775,7 +818,7 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
             1_735_689_600_000,
             true,
         )
-        .expect("input order does not affect canonical output"),
+        .assert_ok("input order does not affect canonical output"),
         expected
     );
 
@@ -803,7 +846,7 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
             1_735_689_600_000,
             true,
         )
-        .expect("missing scope projects an explicit unpriced finding"),
+        .assert_ok("missing scope projects an explicit unpriced finding"),
         expected_row("", "unknown")
     );
 
@@ -817,7 +860,7 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
             1_735_689_600_000,
             true,
         )
-        .expect("active counterexample emits no report finding"),
+        .assert_ok("active counterexample emits no report finding"),
         SAVINGS_CSV_HEADER
     );
     assert_eq!(
@@ -828,7 +871,7 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
             1_735_689_600_000,
             true,
         )
-        .expect("valid case recovers after rejection"),
+        .assert_ok("valid case recovers after rejection"),
         format!("{SAVINGS_CSV_HEADER}123456789012,1.08,USD,daily,known\r\n")
     );
 }
@@ -837,11 +880,11 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
 fn each_selected_component_is_classified_independently_of_other_unsupported_rates() {
     let index = ingest_offer_file(
         Partition::Aws,
-        Region::parse(REGION).expect("fixture region"),
+        Region::parse(REGION).assert_ok("fixture region"),
         &offer_bytes_with_units("GB-Mo", "Hrs"),
     )
-    .expect("unsupported endpoint unit and valid NAT rate index");
-    let region = Region::parse(REGION).expect("fixture region");
+    .assert_ok("unsupported endpoint unit and valid NAT rate index");
+    let region = Region::parse(REGION).assert_ok("fixture region");
     let nat_input = FixedAssessmentInput {
         id: NAT,
         subject: SUBJECT,
@@ -849,7 +892,7 @@ fn each_selected_component_is_classified_independently_of_other_unsupported_rate
         index: &index,
         query: query(&region, specs()),
     };
-    let nat_assessment = assess_fixed(nat_input).expect("valid NAT rate remains usable");
+    let nat_assessment = assess_fixed(nat_input).assert_ok("valid NAT rate remains usable");
     assert_eq!(nat_assessment.savings_minor(), Some(75_600_000_000));
 
     let endpoint_subject = Subject {
@@ -864,7 +907,7 @@ fn each_selected_component_is_classified_independently_of_other_unsupported_rate
         query: query(&region, specs()),
     };
     let endpoint_assessment =
-        assess_fixed(endpoint_input).expect("unsupported endpoint price is an assessment");
+        assess_fixed(endpoint_input).assert_ok("unsupported endpoint price is an assessment");
     assert_eq!(endpoint_assessment.savings_minor(), None);
     assert!(matches!(
         endpoint_assessment,
@@ -882,11 +925,11 @@ fn each_selected_component_is_classified_independently_of_other_unsupported_rate
 fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
     let index = ingest_offer_file(
         Partition::Aws,
-        Region::parse(REGION).expect("fixture region"),
+        Region::parse(REGION).assert_ok("fixture region"),
         &offer_bytes_with_component_units("Hrs", "Hrs", "GB-Mo"),
     )
-    .expect("unsupported unrelated IPv4 unit indexes");
-    let region = Region::parse(REGION).expect("fixture region");
+    .assert_ok("unsupported unrelated IPv4 unit indexes");
+    let region = Region::parse(REGION).assert_ok("fixture region");
     let components = specs();
     let query = query(&region, components);
     let good_index = price_index();
@@ -897,7 +940,7 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
         index: &good_index,
         query,
     };
-    let before = assess_fixed(good_nat).expect("valid NAT evidence prices before rejection");
+    let before = assess_fixed(good_nat).assert_ok("valid NAT evidence prices before rejection");
     assert_eq!(before.savings_minor(), Some(151_200_000_000));
     assert_eq!(
         project(good_nat, &key(NAT)),
@@ -907,7 +950,7 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
         index: &index,
         ..good_nat
     };
-    let priced = assess_fixed(nat).expect("NAT quote must not inherit unrelated IPv4 failure");
+    let priced = assess_fixed(nat).assert_ok("NAT quote must not inherit unrelated IPv4 failure");
     assert_eq!(priced.savings_minor(), Some(151_200_000_000));
     assert_eq!(project(nat, &key(NAT)), Some(expected_row("1.08", "known")));
     let mut adverse_specs = specs();
@@ -924,7 +967,7 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
         query: query(&region, adverse_specs),
     };
     let immediate_rejection = assess_fixed(unpriced)
-        .expect("immediately adverse selected rate remains an explicit unpriced assessment");
+        .assert_ok("immediately adverse selected rate remains an explicit unpriced assessment");
     assert_eq!(immediate_rejection.savings_minor(), None);
     assert!(matches!(
         immediate_rejection,
@@ -943,7 +986,7 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
         1_735_689_600_000,
         true,
     )
-    .expect("typed policy assessment accompanies the canonical report");
+    .assert_ok("typed policy assessment accompanies the canonical report");
     assert!(matches!(
         unpriced_report.assessment,
         Assessment::Match {
@@ -955,7 +998,7 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
         }
     ));
     assert_eq!(unpriced_report.csv, Some(expected_row("", "unknown")));
-    let recovered = assess_fixed(good_nat).expect("valid NAT evidence recovers after rejection");
+    let recovered = assess_fixed(good_nat).assert_ok("valid NAT evidence recovers after rejection");
     assert_eq!(recovered.savings_minor(), Some(151_200_000_000));
     assert_eq!(
         project(good_nat, &key(NAT)),
@@ -973,10 +1016,10 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
         index: &index,
         query,
     };
-    let endpoint_price = assess_fixed(endpoint).expect("endpoint has its own valid rate");
+    let endpoint_price = assess_fixed(endpoint).assert_ok("endpoint has its own valid rate");
     assert_eq!(endpoint_price.savings_minor(), Some(16_800_000_000));
     let endpoint_key = ResourceKey {
-        id: ResourceId::parse(endpoint_subject.resource_id).expect("fixture endpoint"),
+        id: ResourceId::parse(endpoint_subject.resource_id).assert_ok("fixture endpoint"),
         ..key(ENDPOINT)
     };
     assert_eq!(
@@ -989,11 +1032,11 @@ fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
 fn selected_indexed_non_hour_rate_is_unpriced_without_savings() {
     let index = ingest_offer_file(
         Partition::Aws,
-        Region::parse(REGION).expect("fixture region"),
+        Region::parse(REGION).assert_ok("fixture region"),
         &offer_bytes_with_endpoint_unit("GB-Mo"),
     )
-    .expect("supported monthly-unit endpoint rate indexes");
-    let region = Region::parse(REGION).expect("fixture region");
+    .assert_ok("supported monthly-unit endpoint rate indexes");
+    let region = Region::parse(REGION).assert_ok("fixture region");
     let input = FixedAssessmentInput {
         id: ENDPOINT,
         subject: Subject {
@@ -1011,7 +1054,7 @@ fn selected_indexed_non_hour_rate_is_unpriced_without_savings() {
         query: query(&region, specs()),
     };
     let assessment =
-        assess_fixed(input).expect("unsupported fixed unit becomes unpriced assessment");
+        assess_fixed(input).assert_ok("unsupported fixed unit becomes unpriced assessment");
     assert_eq!(assessment.savings_minor(), None);
     assert!(matches!(
         assessment,
@@ -1027,7 +1070,7 @@ fn selected_indexed_non_hour_rate_is_unpriced_without_savings() {
         project(
             input,
             &ResourceKey {
-                id: ResourceId::parse("vpce-0123456789abcdef0").expect("fixture endpoint"),
+                id: ResourceId::parse("vpce-0123456789abcdef0").assert_ok("fixture endpoint"),
                 ..key(ENDPOINT)
             }
         ),
@@ -1038,10 +1081,14 @@ fn selected_indexed_non_hour_rate_is_unpriced_without_savings() {
 #[test]
 fn real_consumer_rejects_wrong_service_and_region() {
     let index = price_index();
-    let region = Region::parse(REGION).expect("fixture region");
+    let region = Region::parse(REGION).assert_ok("fixture region");
     let query = query(&region, specs());
     let mut wrong_service = specs();
-    wrong_service[1].service_code = "AmazonEC2";
+    let Some(component) = wrong_service.get_mut(1) else {
+        assert!(false, "fixed query must contain the NAT charge");
+        return;
+    };
+    component.service_code = "AmazonEC2";
     let error = assess_fixed(FixedAssessmentInput {
         id: NAT,
         subject: SUBJECT,

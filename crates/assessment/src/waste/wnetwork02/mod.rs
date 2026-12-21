@@ -582,33 +582,53 @@ pub(crate) fn continuous_coverage(
     {
         return false;
     }
-    if i128::from(interval.end_hour) - i128::from(interval.start_hour)
-        != i128::from(policy.lookback_hours)
+    if i128::from(interval.end_hour).checked_sub(i128::from(interval.start_hour))
+        != Some(i128::from(policy.lookback_hours))
     {
         return false;
     }
-    let periods_per_hour = 3600 / period_seconds;
-    let Some(expected_count) = (policy.lookback_hours as u64).checked_mul(periods_per_hour) else {
+    let Ok(lookback_hours) = u64::try_from(policy.lookback_hours) else {
+        return false;
+    };
+    let Some(expected_count) = lookback_hours.checked_mul(periods_per_hour) else {
+        return false;
+    };
+    let Ok(timestamp_count) = u128::try_from(observed_timestamps.len()) else {
         return false;
     };
     if expected_count == 0
-        || expected_count as u128 > usize::MAX as u128
         || datapoint_count != expected_count
-        || observed_timestamps.len() as u128 != expected_count as u128
+        || timestamp_count != u128::from(expected_count)
     {
         return false;
     }
-    let expected_len = expected_count as usize;
+    let Ok(expected_len) = usize::try_from(expected_count) else {
+        return false;
+    };
     if expected_len == 0 || observed_timestamps.len() != expected_len {
         return false;
     }
-    let start = i128::from(interval.start_hour) * 3600;
-    let end = i128::from(interval.end_hour) * 3600;
-    if i128::from(observed_timestamps[0]) != start
-        || i128::from(observed_timestamps[expected_len - 1]) != end - i128::from(period_seconds)
-    {
+    let Some(&first_timestamp) = observed_timestamps.first() else {
+        return false;
+    };
+    let Some(&last_timestamp) = observed_timestamps.last() else {
+        return false;
+    };
+    let Some(start) = i128::from(interval.start_hour).checked_mul(3600) else {
+        return false;
+    };
+    let Some(expected_last) = i128::from(interval.end_hour)
+        .checked_mul(3600)
+        .and_then(|end| end.checked_sub(i128::from(period_seconds)))
+    else {
+        return false;
+    };
+    if i128::from(first_timestamp) != start || i128::from(last_timestamp) != expected_last {
         return false;
     }
+    let Some(pair_count) = observed_timestamps.len().checked_sub(1) else {
+        return false;
+    };
     let mut index = 0usize;
     #[cfg_attr(inventory_verus, verus_spec(
         invariant
@@ -618,13 +638,20 @@ pub(crate) fn continuous_coverage(
                     == period_seconds as i128,
         decreases observed_timestamps.len() - index,
     ))]
-    while index + 1 < observed_timestamps.len() {
-        if i128::from(observed_timestamps[index + 1]) - i128::from(observed_timestamps[index])
-            != i128::from(period_seconds)
-        {
+    while index < pair_count {
+        let Some(next_index) = index.checked_add(1) else {
+            return false;
+        };
+        let (Some(left), Some(right)) = (
+            observed_timestamps.get(index),
+            observed_timestamps.get(next_index),
+        ) else {
+            return false;
+        };
+        if i128::from(*right).checked_sub(i128::from(*left)) != Some(i128::from(period_seconds)) {
             return false;
         }
-        index += 1;
+        index = next_index;
     }
     true
 }
@@ -1103,6 +1130,8 @@ fn price_from_indexed_rate(
 pub enum FixedAssessmentError {
     #[error("fixed networking pricing failed: {0}")]
     Pricing(#[from] NetworkingPriceError),
+    #[error("fixed networking quantity overflowed its scaled representation")]
+    AmountOverflow,
     #[error("fixed networking price is not usable: {0:?}")]
     Unpriced(UnpricedReason),
     #[error("subject region does not match the price query region")]
@@ -1155,33 +1184,28 @@ pub fn assess_fixed<'a>(
         CheckId::NatSustainedZeroTraffic => "AmazonNAT",
         CheckId::EndpointSustainedZeroTraffic => "AmazonVPC",
     };
-    if !input
+    let Some(spec) = input
         .query
         .components
         .iter()
-        .any(|spec| spec.component == component)
-        || input
-            .query
-            .components
-            .iter()
-            .any(|spec| spec.component == component && spec.service_code != expected_service)
-    {
+        .find(|spec| spec.component == component)
+    else {
+        return Err(FixedAssessmentError::ServiceMismatch);
+    };
+    if spec.service_code != expected_service {
         return Err(FixedAssessmentError::ServiceMismatch);
     }
-    let hours = DecimalScaled::from_scaled(
-        i128::from(policy(input.id).lookback_hours) * money_scale_i128(),
-    );
+    let Some(hour_amount) = i128::from(policy(input.id).lookback_hours)
+        .checked_mul(money_scale_i128())
+    else {
+        return Err(FixedAssessmentError::AmountOverflow);
+    };
+    let hours = DecimalScaled::from_scaled(hour_amount);
     let resource = NetworkingResource {
         component,
         hours,
         shared_address: None,
     };
-    let spec = input
-        .query
-        .components
-        .iter()
-        .find(|spec| spec.component == component)
-        .expect("component spec was validated");
     let candidate = [RateCandidate {
         sku: spec.sku,
         dimension_code: spec.dimension_code,

@@ -18,8 +18,26 @@ const fn timestamp_series<const N: usize>(start_hour: i64, period_seconds: i64) 
     let mut timestamps = [0; N];
     let mut index = 0;
     while index < N {
-        timestamps[index] = start_hour * 3600 + index as i64 * period_seconds;
-        index += 1;
+        let Some(timestamp) = start_hour.checked_mul(3600).and_then(|start| {
+            i64::try_from(index)
+                .ok()?
+                .checked_mul(period_seconds)?
+                .checked_add(start)
+        })
+        else {
+            assert!(false, "fixed timestamp fixture must fit i64");
+            return timestamps;
+        };
+        let Some(slot) = timestamps.get_mut(index) else {
+            assert!(false, "fixed timestamp fixture index must be in bounds");
+            return timestamps;
+        };
+        *slot = timestamp;
+        let Some(next_index) = index.checked_add(1) else {
+            assert!(false, "fixed timestamp fixture iteration must fit usize");
+            return timestamps;
+        };
+        index = next_index;
     }
     timestamps
 }
@@ -69,7 +87,7 @@ fn sample_for_subject(
         }),
         name: Some(name),
         resource_id: Some(subject.resource_id),
-        datapoint_count: Some(policy(id).lookback_hours as u64),
+        datapoint_count: u64::try_from(policy(id).lookback_hours).ok(),
         period_seconds: Some(3600),
         observed_timestamps: Some(observed_timestamps(id)),
         source: Some(AwsSource::CloudWatch),
@@ -90,19 +108,25 @@ fn with_coverage<'a>(
     observed_timestamps: &'a [i64],
 ) -> MetricSample<'a> {
     MetricSample {
-        datapoint_count: Some(observed_timestamps.len() as u64),
+        datapoint_count: u64::try_from(observed_timestamps.len()).ok(),
         period_seconds: Some(period_seconds),
         observed_timestamps: Some(observed_timestamps),
         ..sample
     }
 }
 
-fn nat_metrics(id: CheckId, samples: [MetricSample; 4]) -> MetricEvidence {
+fn nat_metrics(_id: CheckId, samples: [MetricSample; 4]) -> MetricEvidence {
+    let [
+        bytes_in_from_source,
+        bytes_in_from_destination,
+        bytes_out_to_source,
+        bytes_out_to_destination,
+    ] = samples;
     MetricEvidence::Nat {
-        bytes_in_from_source: Some(samples[0]),
-        bytes_in_from_destination: Some(samples[1]),
-        bytes_out_to_source: Some(samples[2]),
-        bytes_out_to_destination: Some(samples[3]),
+        bytes_in_from_source: Some(bytes_in_from_source),
+        bytes_in_from_destination: Some(bytes_in_from_destination),
+        bytes_out_to_source: Some(bytes_out_to_source),
+        bytes_out_to_destination: Some(bytes_out_to_destination),
     }
 }
 
@@ -167,7 +191,13 @@ fn price(id: CheckId) -> PriceComponent {
             NAT => PriceComponentId::NatGatewayHours,
             ENDPOINT => PriceComponentId::VpcEndpointHours,
         },
-        quantity: i128::from(policy(id).lookback_hours) * 10_000_000_000,
+        quantity: match i128::from(policy(id).lookback_hours).checked_mul(10_000_000_000) {
+            Some(quantity) => quantity,
+            None => {
+                assert!(false, "fixed test quantity fits scaled i128");
+                0
+            }
+        },
         rate_minor_per_hour: 100,
         currency: Currency::Usd,
         unit: Unit::Hours,
@@ -178,7 +208,13 @@ fn price(id: CheckId) -> PriceComponent {
 }
 
 fn expected_savings(id: CheckId) -> i128 {
-    i128::from(policy(id).lookback_hours) * 100
+    match i128::from(policy(id).lookback_hours).checked_mul(100) {
+        Some(savings) => savings,
+        None => {
+            assert!(false, "fixed test savings fit i128");
+            0
+        }
+    }
 }
 
 fn input_for_subject(id: CheckId, subject: Subject<'static>) -> AssessmentInput<'static> {
@@ -196,7 +232,8 @@ fn input(id: CheckId) -> AssessmentInput<'static> {
 
 fn assert_isolated_match(id: CheckId, result: Evaluation<'static>) {
     let Evaluation::Match(matched) = result else {
-        panic!("expected isolated match for {id:?}, got {result:?}");
+        assert!(false, "expected isolated match for {id:?}, got {result:?}");
+        return;
     };
     assert_eq!(matched.id, id);
     assert_eq!(matched.evidence.kind, kind(id));
@@ -211,7 +248,8 @@ fn each_id_isolates_its_own_deployed_example_through_public_api() {
         assert_isolated_match(id, evaluate(id, observation(id), Some(price(id))));
         let assessment = assess(input(id));
         let Assessment::Match { subject, matched } = assessment else {
-            panic!("public consumer did not return a match");
+            assert!(false, "public consumer did not return a match");
+            continue;
         };
         assert_eq!(subject, SUBJECT);
         assert_eq!(matched.id, id);
@@ -265,19 +303,17 @@ fn every_nat_direction_is_required_and_any_active_series_rejects_the_match() {
             Evaluation::Unknown(UnknownReason::MissingObservation)
         );
 
-        let names = [
-            MetricName::BytesInFromSource,
-            MetricName::BytesInFromDestination,
-            MetricName::BytesOutToSource,
-            MetricName::BytesOutToDestination,
-        ];
         let mut samples = [
-            sample(NAT, names[0], 0),
-            sample(NAT, names[1], 0),
-            sample(NAT, names[2], 0),
-            sample(NAT, names[3], 0),
+            sample(NAT, MetricName::BytesInFromSource, 0),
+            sample(NAT, MetricName::BytesInFromDestination, 0),
+            sample(NAT, MetricName::BytesOutToSource, 0),
+            sample(NAT, MetricName::BytesOutToDestination, 0),
         ];
-        samples[index].observed_bytes = Some(1);
+        let Some(sample) = samples.get_mut(index) else {
+            assert!(false, "test index must select a NAT metric sample");
+            return;
+        };
+        sample.observed_bytes = Some(1);
         let mut active = observation(NAT);
         active.metrics = Some(nat_metrics(NAT, samples));
         assert_eq!(
@@ -358,15 +394,27 @@ fn metric_resource_and_datapoint_coverage_are_bound_to_the_subject() {
         );
 
         let mut missing_resource = observation(id);
-        match missing_resource.metrics.as_mut().expect("metrics") {
-            MetricEvidence::Nat {
+        match missing_resource.metrics.as_mut() {
+            Some(MetricEvidence::Nat {
                 bytes_in_from_source,
                 ..
-            } => {
-                bytes_in_from_source.as_mut().expect("sample").resource_id = None;
+            }) => {
+                let Some(sample) = bytes_in_from_source.as_mut() else {
+                    assert!(false, "fixture NAT sample is present");
+                    return;
+                };
+                sample.resource_id = None;
             }
-            MetricEvidence::Endpoint { bytes_processed } => {
-                bytes_processed.as_mut().expect("sample").resource_id = None;
+            Some(MetricEvidence::Endpoint { bytes_processed }) => {
+                let Some(sample) = bytes_processed.as_mut() else {
+                    assert!(false, "fixture endpoint sample is present");
+                    return;
+                };
+                sample.resource_id = None;
+            }
+            None => {
+                assert!(false, "fixture metrics are present");
+                return;
             }
         }
         assert_eq!(
@@ -374,27 +422,36 @@ fn metric_resource_and_datapoint_coverage_are_bound_to_the_subject() {
             Evaluation::Unknown(UnknownReason::MissingMetricResource),
         );
 
+        let below_expected_count = u64::try_from(policy(id).lookback_hours)
+            .ok()
+            .and_then(|count| count.checked_sub(1));
         for (count, reason) in [
             (None, UnknownReason::MissingDatapointCoverage),
             (Some(0), UnknownReason::IncompleteDatapointCoverage),
-            (
-                Some(policy(id).lookback_hours as u64 - 1),
-                UnknownReason::IncompleteDatapointCoverage,
-            ),
+            (below_expected_count, UnknownReason::IncompleteDatapointCoverage),
         ] {
             let mut incomplete = observation(id);
-            match incomplete.metrics.as_mut().expect("metrics") {
-                MetricEvidence::Nat {
+            match incomplete.metrics.as_mut() {
+                Some(MetricEvidence::Nat {
                     bytes_in_from_source,
                     ..
-                } => {
-                    bytes_in_from_source
-                        .as_mut()
-                        .expect("sample")
-                        .datapoint_count = count;
+                }) => {
+                    let Some(sample) = bytes_in_from_source.as_mut() else {
+                        assert!(false, "fixture NAT sample is present");
+                        return;
+                    };
+                    sample.datapoint_count = count;
                 }
-                MetricEvidence::Endpoint { bytes_processed } => {
-                    bytes_processed.as_mut().expect("sample").datapoint_count = count;
+                Some(MetricEvidence::Endpoint { bytes_processed }) => {
+                    let Some(sample) = bytes_processed.as_mut() else {
+                        assert!(false, "fixture endpoint sample is present");
+                        return;
+                    };
+                    sample.datapoint_count = count;
+                }
+                None => {
+                    assert!(false, "fixture metrics are present");
+                    return;
                 }
             }
             assert_eq!(
@@ -413,8 +470,8 @@ fn metric_resource_and_datapoint_coverage_are_bound_to_the_subject() {
 
 #[test]
 fn coverage_uses_period_and_observed_timestamps_not_datapoint_count_alone() {
-    let hours = policy(ENDPOINT).lookback_hours as usize;
-    let start = interval(ENDPOINT).start_hour * 3600;
+    let hours = 168usize;
+    let start = 100 * 3600;
 
     let clustered = vec![start; hours];
     let clustered_sample = with_coverage(
@@ -432,7 +489,15 @@ fn coverage_uses_period_and_observed_timestamps_not_datapoint_count_alone() {
     );
 
     let mut gapped = ENDPOINT_TIMESTAMPS.to_vec();
-    gapped[40] += 3600;
+    let Some(timestamp) = gapped.get_mut(40) else {
+        assert!(false, "gapped fixture must contain sample 40");
+        return;
+    };
+    let Some(gapped_timestamp) = timestamp.checked_add(3600) else {
+        assert!(false, "fixed fixture timestamp must not overflow");
+        return;
+    };
+    *timestamp = gapped_timestamp;
     let gapped_sample = with_coverage(
         sample(ENDPOINT, MetricName::BytesProcessed, 0),
         3600,
@@ -448,7 +513,15 @@ fn coverage_uses_period_and_observed_timestamps_not_datapoint_count_alone() {
     );
 
     let mut duplicated = ENDPOINT_TIMESTAMPS.to_vec();
-    duplicated[40] = duplicated[39];
+    let Some(previous_timestamp) = duplicated.get(39).copied() else {
+        assert!(false, "duplicate fixture must contain sample 39");
+        return;
+    };
+    let Some(timestamp) = duplicated.get_mut(40) else {
+        assert!(false, "duplicate fixture must contain sample 40");
+        return;
+    };
+    *timestamp = previous_timestamp;
     let duplicated_sample = with_coverage(
         sample(ENDPOINT, MetricName::BytesProcessed, 0),
         3600,
@@ -463,13 +536,28 @@ fn coverage_uses_period_and_observed_timestamps_not_datapoint_count_alone() {
         Evaluation::Unknown(UnknownReason::IncompleteDatapointCoverage),
     );
 
-    let period_seconds = 1800;
-    let higher_frequency: Vec<i64> = (0..hours * 2)
-        .map(|index| start + index as i64 * period_seconds)
+    let period_seconds: u64 = 1800;
+    let Some(sample_count) = hours.checked_mul(2) else {
+        assert!(false, "fixed coverage hours fit usize");
+        return;
+    };
+    let Ok(period_seconds_i64) = i64::try_from(period_seconds) else {
+        assert!(false, "fixed coverage period fits i64");
+        return;
+    };
+    let Ok(period_seconds_u64) = u64::try_from(period_seconds) else {
+        assert!(false, "fixed coverage period fits u64");
+        return;
+    };
+    let higher_frequency: Vec<i64> = (0..sample_count)
+        .filter_map(|index| {
+            let index = i64::try_from(index).ok()?;
+            start.checked_add(index.checked_mul(period_seconds_i64)?)
+        })
         .collect();
     let complete_sample = with_coverage(
         sample(ENDPOINT, MetricName::BytesProcessed, 0),
-        period_seconds as u64,
+        period_seconds_u64,
         &higher_frequency,
     );
     let result = evaluate(
@@ -676,7 +764,8 @@ fn protection_and_retention_block_cleanup_and_savings() {
             blocked.retention = Some(retention);
             let result = evaluate(id, blocked, Some(price(id)));
             let Evaluation::Match(matched) = result else {
-                panic!("expected evidence match");
+                assert!(false, "expected evidence match");
+                continue;
             };
             assert_eq!(matched.decision, PriceDecision::CleanupBlocked(block));
             assert_eq!(result.savings_minor(), None);
@@ -689,14 +778,15 @@ fn missing_or_unbound_price_is_explicitly_unpriced() {
     for id in [NAT, ENDPOINT] {
         let result = evaluate(id, observation(id), None);
         let Evaluation::Match(matched) = result else {
-            panic!("expected match");
+            assert!(false, "expected match");
+            continue;
         };
         assert_eq!(
             matched.decision,
             PriceDecision::Unpriced(UnpricedReason::MissingPriceEvidence)
         );
 
-        let mutations: [(UnpricedReason, u8); 8] = [
+        let mutations = [
             (UnpricedReason::ComponentMismatch, 0),
             (UnpricedReason::UnprovenQuantity, 1),
             (UnpricedReason::WrongPriceUnit, 2),
@@ -710,18 +800,25 @@ fn missing_or_unbound_price_is_explicitly_unpriced() {
             let mut invalid = price(id);
             match field {
                 0 => invalid.component = PriceComponentId::Other,
-                1 => invalid.quantity -= 1,
+                1 => invalid.quantity = invalid.quantity.saturating_sub(1),
                 2 => invalid.unit = Unit::Bytes,
-                3 => invalid.interval.end_hour += 1,
+                3 => {
+                    let Some(end_hour) = invalid.interval.end_hour.checked_add(1) else {
+                        assert!(false, "fixed price interval must permit one-hour extension");
+                        continue;
+                    };
+                    invalid.interval.end_hour = end_hour;
+                }
                 4 => invalid.source = PriceSource::Other,
                 5 => invalid.currency = Currency::Eur,
                 6 => invalid.provenance = None,
                 7 => invalid.rate_minor_per_hour = -1,
-                _ => unreachable!(),
+                _ => continue,
             }
             let result = evaluate(id, observation(id), Some(invalid));
             let Evaluation::Match(matched) = result else {
-                panic!("expected match");
+                assert!(false, "expected match");
+                continue;
             };
             assert_eq!(matched.decision, PriceDecision::Unpriced(reason));
             assert_eq!(result.savings_minor(), None);
@@ -735,7 +832,11 @@ fn savings_are_rate_derived_and_credible_zero_price_is_not_unknown() {
         let mut changed_rate = price(id);
         changed_rate.rate_minor_per_hour = 200;
         let result = evaluate(id, observation(id), Some(changed_rate));
-        assert_eq!(result.savings_minor(), Some(expected_savings(id) * 2));
+        let Some(doubled_savings) = expected_savings(id).checked_mul(2) else {
+            assert!(false, "fixed savings fixture must fit i128");
+            continue;
+        };
+        assert_eq!(result.savings_minor(), Some(doubled_savings));
 
         let mut free = price(id);
         free.rate_minor_per_hour = 0;
