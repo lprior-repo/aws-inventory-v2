@@ -22,9 +22,9 @@ use inventory_assessment::report::csv::savings::{
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::webs04::{
-    CheckId, Disposition, EbsPricingContext, EbsRateSource, Guidance, NoEconomicReason,
-    NoFindingReason, NotAssessedReason, ProtectionState, UtilizationObservation, VolumeEvidence,
-    VolumeId, VolumeState, VolumeType, Webs04ProjectionError, Webs04ReportError,
+    CheckId, Disposition, EbsPricingContext, EbsRateSource, EbsVolumeInput, Guidance,
+    NoEconomicReason, NoFindingReason, NotAssessedReason, ProtectionState, UtilizationObservation,
+    VolumeEvidence, VolumeId, VolumeState, VolumeType, Webs04ProjectionError, Webs04ReportError,
     Webs04SavingsRecommendation, classify_with_price_index, encode_webs04_savings_csv,
     evaluate_webs04, evaluate_webs04_report_csv,
 };
