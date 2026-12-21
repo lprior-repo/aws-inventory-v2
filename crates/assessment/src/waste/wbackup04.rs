@@ -79,8 +79,12 @@ pub enum Protection {
     Unknown,
     /// The retention window has not expired: cleanup is blocked.
     RetentionActive,
-    /// An active legal hold blocks cleanup.
+    /// A legal hold is active, but retention expiry has not been proven.
     LegalHold,
+    /// Retention eligibility is independently proven while a legal hold is active.
+    CleanupEligibleLegalHold,
+    /// A legal hold is active while retention still blocks cleanup.
+    LegalHoldWithActiveRetention,
     /// An active Vault Lock blocks cleanup.
     VaultLock,
     /// Retention expired with no hold or lock: cleanup is realizable.
@@ -100,6 +104,7 @@ pub enum NotAssessedReason {
     InvalidTierBytes,
     InvalidRate,
     ArithmeticOverflow,
+    MissingCleanupEligibility,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -215,7 +220,10 @@ verus! {
                             Protection::RetentionActive => Classification::Excluded(
                                 ExclusionReason::RetentionActive,
                             ),
-                            Protection::LegalHold => {
+                            Protection::LegalHold | Protection::CleanupEligibleLegalHold => {
+                                Classification::Excluded(ExclusionReason::LegalHold)
+                            }
+                            Protection::LegalHoldWithActiveRetention => {
                                 Classification::Excluded(ExclusionReason::LegalHold)
                             }
                             Protection::VaultLock => {
@@ -248,12 +256,16 @@ verus! {
                 Protection::Unknown => {
                     Classification::NotAssessed(NotAssessedReason::UnknownProtection)
                 }
-                Protection::RetentionActive => {
-                    Classification::Excluded(ExclusionReason::RetentionActive)
+                Protection::CleanupEligibleLegalHold => {
+                    Classification::Excluded(ExclusionReason::LegalHold)
                 }
-                Protection::LegalHold => Classification::Excluded(ExclusionReason::LegalHold),
-                Protection::VaultLock => Classification::Excluded(ExclusionReason::VaultLock),
-                Protection::Released => Classification::NotEligible,
+                Protection::LegalHold => {
+                    Classification::NotAssessed(NotAssessedReason::MissingCleanupEligibility)
+                }
+                Protection::LegalHoldWithActiveRetention
+                | Protection::RetentionActive
+                | Protection::VaultLock
+                | Protection::Released => Classification::NotEligible,
             }
         }
     }
@@ -379,7 +391,11 @@ fn classify_warm_tier(
                 Protection::RetentionActive => {
                     Classification::Excluded(ExclusionReason::RetentionActive)
                 }
-                Protection::LegalHold => Classification::Excluded(ExclusionReason::LegalHold),
+                Protection::LegalHold
+                | Protection::CleanupEligibleLegalHold
+                | Protection::LegalHoldWithActiveRetention => {
+                    Classification::Excluded(ExclusionReason::LegalHold)
+                }
                 Protection::VaultLock => Classification::Excluded(ExclusionReason::VaultLock),
                 Protection::Released => match warm_rate {
                     None => Classification::NotAssessed(NotAssessedReason::MissingRate),
@@ -404,13 +420,17 @@ fn classify_legal_hold(ev: WarmTierEvidence, protection: Protection) -> Classifi
             Classification::NotAssessed(NotAssessedReason::UnknownProtection)
         }
         (WarmTierEvidence::ColdConfigured, Protection::RetentionActive) => {
-            Classification::Excluded(ExclusionReason::RetentionActive)
+            Classification::NotEligible
         }
-        (WarmTierEvidence::ColdConfigured, Protection::LegalHold) => {
+        (WarmTierEvidence::ColdConfigured, Protection::CleanupEligibleLegalHold) => {
             Classification::Excluded(ExclusionReason::LegalHold)
         }
-        (WarmTierEvidence::ColdConfigured, Protection::VaultLock) => {
-            Classification::Excluded(ExclusionReason::VaultLock)
+        (WarmTierEvidence::ColdConfigured, Protection::LegalHold) => {
+            Classification::NotAssessed(NotAssessedReason::MissingCleanupEligibility)
+        }
+        (WarmTierEvidence::ColdConfigured, Protection::LegalHoldWithActiveRetention)
+        | (WarmTierEvidence::ColdConfigured, Protection::VaultLock) => {
+            Classification::NotEligible
         }
         _ => Classification::NotEligible,
     }

@@ -127,19 +127,19 @@ fn valid_then_rejected_then_recovered_through_savings_boundary() -> TestResult {
     let warm_key = resource_key("warm-recovery-point")?;
     let hold_key = resource_key("held-recovery-point")?;
     let valid = [warm(&warm_key), legal_hold(&hold_key)];
-    for observation in valid {
-        let (classification, amount, basis) = match observation.check {
-            CheckId::UnneededWarmTier => (
-                Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable),
-                None,
-                AmountBasis::Absent,
-            ),
-            CheckId::LegalHoldExcludedCleanup => (
-                Classification::Excluded(ExclusionReason::LegalHold),
-                None,
-                AmountBasis::Absent,
-            ),
-        };
+        for observation in valid {
+            let (classification, amount, basis) = match observation.check {
+                CheckId::UnneededWarmTier => (
+                    Classification::NotAssessed(NotAssessedReason::PriceOfferUnavailable),
+                    None,
+                    AmountBasis::Absent,
+                ),
+                CheckId::LegalHoldExcludedCleanup => (
+                    Classification::Excluded(ExclusionReason::LegalHold),
+                    None,
+                    AmountBasis::Absent,
+                ),
+            };
         let publication = publish(std::slice::from_ref(&observation))?;
         assert_only(&publication, &observation, classification, amount, basis)?;
 
@@ -328,6 +328,34 @@ fn unavailable_backup_pricing_never_publishes_a_scalar_savings_claim() -> TestRe
             AmountBasis::Absent,
         )?;
     }
+    Ok(())
+}
+
+#[test]
+fn legal_hold_without_cleanup_eligibility_is_not_a_cleanup_exclusion() -> TestResult {
+    let key = resource_key("held-with-active-retention")?;
+    let mut observation = legal_hold(&key);
+    observation.protection = Protection::LegalHoldWithActiveRetention;
+    let publication = publish(std::slice::from_ref(&observation))?;
+    assert_only(
+        &publication,
+        &observation,
+        Classification::NotEligible,
+        None,
+        AmountBasis::Absent,
+    )?;
+    assert_eq!(publication.items[0].remediation, None);
+
+    observation.protection = Protection::LegalHold;
+    let publication = publish(std::slice::from_ref(&observation))?;
+    assert_only(
+        &publication,
+        &observation,
+        Classification::NotAssessed(NotAssessedReason::MissingCleanupEligibility),
+        None,
+        AmountBasis::Absent,
+    )?;
+    assert_eq!(publication.items[0].remediation, None);
     Ok(())
 }
 
