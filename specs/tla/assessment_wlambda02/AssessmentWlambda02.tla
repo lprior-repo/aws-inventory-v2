@@ -129,11 +129,14 @@ Result(input) ==
      input |-> input]
 
 ConsumerResult(input) ==
-    IF IdentityMatches(input)
-    THEN [classification |-> AssessmentClass(input), savings |-> Savings(input),
-          subject |-> input.subject, check |-> input.check, input |-> input, bound |-> TRUE]
-    ELSE [classification |-> "not-assessed", savings |-> 0,
+    IF ~IdentityMatches(input)
+    THEN [classification |-> "not-assessed", savings |-> 0,
           subject |-> input.subject, check |-> input.check, input |-> input, bound |-> FALSE]
+    ELSE IF AssessmentClass(input) = "not-eligible"
+         THEN [classification |-> "not-eligible", savings |-> 0,
+               subject |-> input.subject, check |-> input.check, input |-> input, bound |-> FALSE]
+         ELSE [classification |-> AssessmentClass(input), savings |-> Savings(input),
+               subject |-> input.subject, check |-> input.check, input |-> input, bound |-> TRUE]
 
 NoResult ==
     [classification |-> "not-eligible", savings |-> 0,
@@ -291,6 +294,13 @@ ConsumerRejectsIdentityMismatch ==
             /\ ConsumerResult(input).classification = "not-assessed"
             /\ ConsumerResult(input).savings = 0
 
+ConsumerRejectsIneligible ==
+    \A input \in AllInputs :
+        AssessmentClass(input) = "not-eligible" =>
+            /\ ~ConsumerResult(input).bound
+            /\ ConsumerResult(input).classification = "not-eligible"
+            /\ ConsumerResult(input).savings = 0
+
 NoUnverifiedPublication ==
     /\ (public_result.classification # "priced" => publication = <<>>)
     /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
@@ -363,6 +373,9 @@ EdgeWitness ==
     /\ Len(history) = 4
     /\ history[1] = Result(InvokedFn)
     /\ history[1].classification = "not-eligible"
+    /\ consumer_history[1] = ConsumerResult(InvokedFn)
+    /\ consumer_history[1].classification = "not-eligible"
+    /\ ~consumer_history[1].bound
     /\ history[2] = Result(UnusedFn)
     /\ history[2].classification = "flagged"
     /\ history[3] = Result(JustBelowVersion)
