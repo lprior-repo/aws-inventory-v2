@@ -28,25 +28,25 @@
 //! protection yields [`CleanupGuidance::Unknown`], which never authorizes
 //! guidance. The public [`assess_all`] intake preserves exact subject, evidence
 //! and current-period identity, deduplicates only identical records, and
-//! rejects conflicts without partial publication.
+//! rejects conflicts without partial publication. [`assess_report`] projects
+//! those outcomes to resource-keyed consumer findings, retaining price
+//! provenance only for authorized savings and representing confirmed hygiene
+//! gaps with an explicit non-billing treatment.
 #![cfg_attr(inventory_verus, feature(proc_macro_hygiene))]
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
 #[cfg(not(inventory_verus))]
+use crate::evidence::fact::EvidenceReference;
+#[cfg(not(inventory_verus))]
 use crate::prices::{
     p01::{Currency, DecimalScaled, Unit, UsageQuantity},
     p02::{PriceIndex, PriceInstant},
-    quote::{price_item_quantity, ItemPricingError, ItemRateQuery, RateCandidate, UnpricedReason},
+    quote::{ItemPricingError, ItemRateQuery, RateCandidate, UnpricedReason, price_item_quantity},
 };
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::ResourceKey;
-#[cfg(not(inventory_verus))]
-use crate::evidence::fact::{
-    AmountBasis, CoverageClass, DedupOutcome, Eligibility, EvidenceContext, EvidenceReference,
-    FactError, FindingLog, ObservationInput, ReasonCode,
-};
 use inventory_fleet_core::Partition;
 
 // The pure rule is one native implementation in both configurations. Verus
@@ -634,6 +634,7 @@ pub struct PolicyOutput<'a> {
     pub evidence_reference: EvidenceReference,
     pub observed_at_ms: u64,
     pub period: &'a str,
+    pub period_key: u64,
     pub classification: Classification,
     pub cleanup_guidance: CleanupGuidance,
     pub observation: MultipartEvidence,
@@ -642,12 +643,88 @@ pub struct PolicyOutput<'a> {
     pub price: Option<ResolvedS3Price<'a>>,
 }
 
+/// Why a finding has no billing claim; confirmed hygiene is distinct from
+/// missing evidence and a priced result.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoBillingReason {
+    PolicyGapHygiene,
+    Unassessed(NotAssessedReason),
+}
+
+/// Billing treatment is the single authoritative report outcome; monthly
+/// savings always carry their resolved quote, while every other state carries
+/// an explicit no-billing reason.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BillingTreatment<'a> {
+    MonthlySavings {
+        amount: i128,
+        price: ResolvedS3Price<'a>,
+    },
+    NoBilling(NoBillingReason),
+}
+
+/// Public report finding retaining same-scope resource and source evidence.
+/// `MonthlySavings` is the sole billing-bearing variant; a confirmed policy
+/// gap carries `PolicyGapHygiene` and cannot be serialized as zero savings.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReportFinding<'a> {
+    pub check_id: CheckId,
+    pub resource: &'a ResourceKey,
+    pub partition: Partition,
+    pub evidence: &'a str,
+    pub evidence_reference: EvidenceReference,
+    pub observed_at_ms: u64,
+    pub period: &'a str,
+    pub period_key: u64,
+    pub billing: BillingTreatment<'a>,
+    pub cleanup_guidance: CleanupGuidance,
+    pub observation: MultipartEvidence,
+}
+
+#[cfg(not(inventory_verus))]
+fn report_finding<'a>(output: PolicyOutput<'a>) -> Result<ReportFinding<'a>, IntakeError> {
+    let billing = match output.classification {
+        Classification::Priced { monthly_savings } => {
+            let price = output.price.ok_or(IntakeError::MissingPriceForSavings)?;
+            BillingTreatment::MonthlySavings {
+                amount: monthly_savings,
+                price,
+            }
+        }
+        Classification::PolicyGap if output.price.is_none() => {
+            BillingTreatment::NoBilling(NoBillingReason::PolicyGapHygiene)
+        }
+        Classification::NotAssessed(reason) if output.price.is_none() => {
+            BillingTreatment::NoBilling(NoBillingReason::Unassessed(reason))
+        }
+        _ => return Err(IntakeError::UnexpectedPrice),
+    };
+    Ok(ReportFinding {
+        check_id: output.check_id,
+        resource: output.resource,
+        partition: output.partition,
+        evidence: output.evidence,
+        evidence_reference: output.evidence_reference,
+        observed_at_ms: output.observed_at_ms,
+        period: output.period,
+        period_key: output.period_key,
+        billing,
+        cleanup_guidance: output.cleanup_guidance,
+        observation: output.observation,
+    })
+}
+
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IntakeError {
     MissingIdentity,
     StalePeriod,
     ConflictingRecords,
+    MissingPriceForSavings,
+    UnexpectedPrice,
     Allocation,
 }
 
@@ -658,6 +735,7 @@ fn policy_output<'a>(
     classification: Classification,
     cleanup_guidance: CleanupGuidance,
     price: Option<ResolvedS3Price<'a>>,
+    period_key: u64,
 ) -> PolicyOutput<'a> {
     PolicyOutput {
         check_id: spec.check_id,
@@ -668,6 +746,7 @@ fn policy_output<'a>(
         evidence_reference: input.evidence_reference,
         observed_at_ms: input.observed_at_ms,
         period: input.period,
+        period_key,
         classification,
         cleanup_guidance,
         observation: input.observation,
@@ -689,23 +768,45 @@ pub fn price_absence_reason(price_context_present: bool) -> NotAssessedReason {
     }
 }
 
-fn validate_input(input: &PolicyInput<'_>, current_period: &str) -> Result<(), IntakeError> {
+fn period_key(period: &str) -> Option<u64> {
+    let bytes = period.as_bytes();
+    if bytes.len() != 7
+        || bytes[4] != b'-'
+        || bytes
+            .iter()
+            .enumerate()
+            .any(|(index, byte)| !matches!(index, 4) && !byte.is_ascii_digit())
+    {
+        return None;
+    }
+    let year = bytes[..4].iter().try_fold(0u64, |value, digit| {
+        value.checked_mul(10)?.checked_add(u64::from(digit - b'0'))
+    })?;
+    let month = u64::from(bytes[5] - b'0') * 10 + u64::from(bytes[6] - b'0');
+    (year > 0 && (1..=12).contains(&month)).then(|| year * 100 + month)
+}
+
+fn validate_input(input: &PolicyInput<'_>, current_period: &str) -> Result<u64, IntakeError> {
     if input.subject.is_empty()
         || input.evidence.is_empty()
         || input.resource.kind.as_str() != "AWS::S3::Bucket"
+        || input.resource.account.as_str().is_empty()
+        || input.resource.region.as_str().is_empty()
         || input.resource.id.as_str() != input.subject
-        || !input.partition.accepts_region(input.resource.region.as_str())
+        || !input
+            .partition
+            .accepts_region(input.resource.region.as_str())
         || input.evidence_reference.as_bytes() == &[0; 32]
         || input.observed_at_ms == 0
-        || input.period.is_empty()
-        || current_period.is_empty()
     {
         return Err(IntakeError::MissingIdentity);
     }
-    if input.period != current_period {
+    let period_key = period_key(input.period).ok_or(IntakeError::MissingIdentity)?;
+    let current_period_key = period_key(current_period).ok_or(IntakeError::MissingIdentity)?;
+    if period_key != current_period_key {
         return Err(IntakeError::StalePeriod);
     }
-    Ok(())
+    Ok(period_key)
 }
 
 /// Assess both IDs for one exact current-period observation. This retains the
@@ -717,12 +818,11 @@ pub fn assess<'a>(
     lookback_days: i128,
     threshold: i128,
 ) -> Result<[PolicyOutput<'a>; 2], IntakeError> {
-    validate_input(&input, current_period)?;
+    let period_key = validate_input(&input, current_period)?;
     let [abandoned, policy_gap] = &POLICY_TABLE;
     let guidance = cleanup_guidance(input.observation.protection);
     let resolution = input.price.map(|context| {
-        if context.index.partition() != input.partition
-            || context.region != &input.resource.region
+        if context.index.partition() != input.partition || context.region != &input.resource.region
         {
             Err(NotAssessedReason::InvalidPriceContext)
         } else {
@@ -758,7 +858,14 @@ pub fn assess<'a>(
         None
     };
     Ok([
-        policy_output(input, abandoned, abandoned_result, guidance, price),
+        policy_output(
+            input,
+            abandoned,
+            abandoned_result,
+            guidance,
+            price,
+            period_key,
+        ),
         policy_output(
             input,
             policy_gap,
@@ -771,6 +878,7 @@ pub fn assess<'a>(
             ),
             guidance,
             None,
+            period_key,
         ),
     ])
 }
@@ -1156,10 +1264,10 @@ fn push_output<'a>(
     output: PolicyOutput<'a>,
 ) -> Result<(), IntakeError> {
     if let Some(existing) = outputs.iter().find(|existing| {
-        existing.resource_scope == output.resource_scope
-            && existing.subject == output.subject
+        existing.resource == output.resource
+            && existing.partition == output.partition
             && existing.check_id == output.check_id
-            && existing.period == output.period
+            && existing.period_key == output.period_key
     }) {
         if existing == &output {
             return Ok(());
@@ -1197,6 +1305,34 @@ pub fn assess_all<'a>(
     }
     outputs.retain(|output| publishable(output.classification));
     Ok(outputs)
+}
+
+/// Build consumer report findings through the complete public assessment path.
+/// Confirmed policy gaps retain evidence with an explicit hygiene-only billing
+/// treatment; ineligible records are never reported.
+#[cfg(not(inventory_verus))]
+pub fn assess_report<'a>(
+    inputs: &[PolicyInput<'a>],
+    current_period: &str,
+    lookback_days: i128,
+    threshold: i128,
+) -> Result<Vec<ReportFinding<'a>>, IntakeError> {
+    let capacity = inputs
+        .len()
+        .checked_mul(POLICY_TABLE.len())
+        .ok_or(IntakeError::Allocation)?;
+    let mut findings = Vec::new();
+    findings
+        .try_reserve_exact(capacity)
+        .map_err(|_| IntakeError::Allocation)?;
+    for input in inputs {
+        for output in assess(*input, current_period, lookback_days, threshold)? {
+            if publishable(output.classification) {
+                push_report_finding(&mut findings, report_finding(output)?)?;
+            }
+        }
+    }
+    Ok(findings)
 }
 
 #[cfg(test)]
@@ -1246,6 +1382,17 @@ mod tests {
         }
     }
 
+    fn bucket() -> &'static ResourceKey {
+        static RESOURCE: std::sync::LazyLock<ResourceKey> =
+            std::sync::LazyLock::new(|| ResourceKey {
+                account: inventory_core::inventory::AccountId::parse("123456789012").unwrap(),
+                region: inventory_core::inventory::Region::parse("us-east-1").unwrap(),
+                kind: inventory_core::inventory::Kind::parse("AWS::S3::Bucket").unwrap(),
+                id: inventory_core::inventory::ResourceId::parse("bucket-a").unwrap(),
+            });
+        &RESOURCE
+    }
+
     #[test]
     fn priced_fixture_resolves_published_index_and_preserves_provenance() {
         let region = inventory_core::inventory::Region::parse("us-east-1").unwrap();
@@ -1256,9 +1403,12 @@ mod tests {
         )
         .unwrap();
         let input = PolicyInput {
-            subject: "bucket-a",
-            resource_scope: "aws:123456789012:us-east-1:bucket-a",
+            resource: bucket(),
+            partition: Partition::Aws,
+            subject: "bucket-1",
             evidence: "evidence-a",
+            evidence_reference: EvidenceReference::from_bytes([1; 32]),
+            observed_at_ms: 1_797_724_800_000,
             period: "2026-12",
             observation: abandoned_ev(),
             price: Some(test_price_context(&index, &region)),
@@ -1299,9 +1449,12 @@ mod tests {
             crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), &wrong_unit)
                 .unwrap();
         let input = PolicyInput {
-            subject: "bucket-a",
-            resource_scope: "aws:123456789012:us-east-1:bucket-a",
+            resource: bucket(),
+            partition: Partition::Aws,
+            subject: "bucket-1",
             evidence: "evidence-a",
+            evidence_reference: EvidenceReference::from_bytes([1; 32]),
+            observed_at_ms: 1_797_724_800_000,
             period: "2026-12",
             observation: abandoned_ev(),
             price: Some(test_price_context(&wrong_index, &region)),
@@ -1319,9 +1472,12 @@ mod tests {
         let mut context = test_price_context(&expired_index, &region);
         context.at = PriceInstant::parse("2027-01-01T00:00:00Z").unwrap();
         let input = PolicyInput {
-            subject: "bucket-a",
-            resource_scope: "aws:123456789012:us-east-1:bucket-a",
+            resource: bucket(),
+            partition: Partition::Aws,
+            subject: "bucket-1",
             evidence: "evidence-a",
+            evidence_reference: EvidenceReference::from_bytes([1; 32]),
+            observed_at_ms: 1_797_724_800_000,
             period: "2026-12",
             observation: abandoned_ev(),
             price: Some(context),
@@ -1342,9 +1498,12 @@ mod tests {
             crate::prices::p02::ingest_offer_file(Partition::Aws, region.clone(), january_offer)
                 .unwrap();
         let input = PolicyInput {
-            subject: "bucket-a",
-            resource_scope: "aws:123456789012:us-east-1:bucket-a",
+            resource: bucket(),
+            partition: Partition::Aws,
+            subject: "bucket-1",
             evidence: "evidence-a",
+            evidence_reference: EvidenceReference::from_bytes([1; 32]),
+            observed_at_ms: 1_797_724_800_000,
             period: "2026-12",
             observation: abandoned_ev(),
             price: Some(S3PriceContext {

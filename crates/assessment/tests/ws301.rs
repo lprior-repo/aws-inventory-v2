@@ -3,12 +3,15 @@
 //! that adverse field removal yields unknown (never zero), and that a rejected
 //! case immediately after a valid one leaves no stale successful result.
 
+use inventory_assessment::evidence::fact::EvidenceReference;
 use inventory_assessment::prices::p01::{Currency, PriceDate};
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::waste::ws301::{
-    CheckId, Classification, CleanupGuidance, IntakeError, MultipartEvidence, NotAssessedReason,
-    POLICY_TABLE, PolicyInput, PolicyOutput, S3PriceContext, assess_all, cleanup_guidance,
+    BillingTreatment, CheckId, Classification, CleanupGuidance, IntakeError, MultipartEvidence,
+    NoBillingReason, NotAssessedReason, POLICY_TABLE, PolicyInput, PolicyOutput, ReportFinding,
+    S3PriceContext, assess_all, assess_report, cleanup_guidance,
 };
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
 use std::sync::LazyLock;
 
@@ -75,10 +78,24 @@ fn test_price_context() -> S3PriceContext<'static> {
     }
 }
 
+fn bucket() -> &'static ResourceKey {
+    static RESOURCE: LazyLock<ResourceKey> = LazyLock::new(|| ResourceKey {
+        account: AccountId::parse("123456789012").expect("valid fixture account"),
+        region: Region::parse("us-east-1").expect("valid fixture region"),
+        kind: Kind::parse("AWS::S3::Bucket").expect("valid fixture kind"),
+        id: ResourceId::parse("bucket-1").expect("valid fixture id"),
+    });
+    &RESOURCE
+}
+
 fn input(evidence: &'static str, observation: MultipartEvidence) -> PolicyInput<'static> {
     PolicyInput {
+        resource: bucket(),
+        partition: Partition::Aws,
         subject: "bucket-1",
         evidence,
+        evidence_reference: EvidenceReference::from_bytes([1; 32]),
+        observed_at_ms: 1_797_724_800_000,
         period: CURRENT_PERIOD,
         observation,
         price: Some(test_price_context()),
@@ -96,6 +113,144 @@ fn assess_one(
         THRESHOLD,
     )
     .expect("current fixture must be accepted")
+}
+
+fn report_one(
+    evidence: &'static str,
+    observation: MultipartEvidence,
+) -> Vec<ReportFinding<'static>> {
+    assess_report(
+        &[input(evidence, observation)],
+        CURRENT_PERIOD,
+        LOOKBACK_DAYS,
+        THRESHOLD,
+    )
+    .expect("current fixture must be accepted")
+}
+
+#[test]
+fn public_report_projects_both_findings_without_hygiene_billing() {
+    let mut both = abandoned_bucket();
+    both.has_abort_rule = Some(false);
+    let outputs = report_one("evidence-both", both);
+    assert_eq!(outputs.len(), 2);
+    let priced = outputs
+        .iter()
+        .find(|finding| finding.check_id == CheckId::AbandonedMultipartBytes)
+        .expect("abandoned multipart finding");
+    assert_eq!(priced.resource, bucket());
+    assert_eq!(priced.partition, Partition::Aws);
+    assert_eq!(priced.evidence, "evidence-both");
+    assert_eq!(
+        priced.evidence_reference,
+        EvidenceReference::from_bytes([1; 32])
+    );
+    assert_eq!(priced.observed_at_ms, 1_797_724_800_000);
+    assert_eq!(priced.period, CURRENT_PERIOD);
+    assert_eq!(priced.period_key, 202_612);
+    let BillingTreatment::MonthlySavings { price, .. } = priced.billing else {
+        panic!("priced finding carries a quote");
+    };
+    assert_eq!(price.monthly_rate_scaled, 230_000_000);
+    assert_eq!(
+        price.source_sha256,
+        test_price_context().index.source_sha256()
+    );
+    assert!(matches!(
+        priced.billing,
+        BillingTreatment::MonthlySavings {
+            amount: 1_150_000_000,
+            price,
+        } if price.region == &priced.resource.region
+    ));
+
+    let gap = outputs
+        .iter()
+        .find(|finding| finding.check_id == CheckId::IncompleteMultipartPolicyGap)
+        .expect("policy-gap hygiene finding");
+    assert_eq!(gap.resource, bucket());
+    assert_eq!(gap.partition, Partition::Aws);
+    assert_eq!(gap.evidence, "evidence-both");
+    assert_eq!(
+        gap.evidence_reference,
+        EvidenceReference::from_bytes([1; 32])
+    );
+    assert_eq!(gap.observed_at_ms, 1_797_724_800_000);
+    assert_eq!(gap.period, CURRENT_PERIOD);
+    assert_eq!(gap.period_key, 202_612);
+    assert_eq!(gap.observation.has_abort_rule, Some(false));
+    assert_eq!(
+        gap.billing,
+        BillingTreatment::NoBilling(NoBillingReason::PolicyGapHygiene)
+    );
+}
+
+#[test]
+fn public_report_publishes_standalone_policy_gap_without_billing() {
+    let findings = report_one("evidence-policy-gap", policy_gap_bucket());
+    assert_eq!(findings.len(), 1);
+    let finding = findings.first().expect("length checked above");
+    assert_eq!(finding.check_id, CheckId::IncompleteMultipartPolicyGap);
+    assert_eq!(finding.resource, bucket());
+    assert_eq!(finding.evidence, "evidence-policy-gap");
+    assert_eq!(finding.observation.has_abort_rule, Some(false));
+    assert_eq!(
+        finding.billing,
+        BillingTreatment::NoBilling(NoBillingReason::PolicyGapHygiene)
+    );
+}
+
+#[test]
+fn public_report_missing_adverse_evidence_after_success_stays_unassessed_and_recovers() {
+    let active = report_one("evidence-ready", abandoned_bucket());
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].check_id, CheckId::AbandonedMultipartBytes);
+    assert!(matches!(
+        active[0].billing,
+        BillingTreatment::MonthlySavings {
+            amount: 1_150_000_000,
+            ..
+        }
+    ));
+
+    let mut incomplete = abandoned_bucket();
+    incomplete.has_abort_rule = None;
+    incomplete.oldest_part_age_days = None;
+    let adverse = report_one("evidence-adverse", incomplete);
+    assert_eq!(adverse.len(), 2);
+    assert!(adverse.iter().all(|finding| {
+        finding.resource == bucket()
+            && finding.partition == Partition::Aws
+            && finding.evidence == "evidence-adverse"
+            && finding.evidence_reference == EvidenceReference::from_bytes([1; 32])
+            && matches!(finding.billing, BillingTreatment::NoBilling(_))
+    }));
+    assert_eq!(
+        adverse
+            .iter()
+            .find(|finding| finding.check_id == CheckId::AbandonedMultipartBytes)
+            .map(|finding| finding.billing),
+        Some(BillingTreatment::NoBilling(NoBillingReason::Unassessed(
+            NotAssessedReason::MissingAgeEvidence
+        )))
+    );
+    assert_eq!(
+        adverse
+            .iter()
+            .find(|finding| finding.check_id == CheckId::IncompleteMultipartPolicyGap)
+            .map(|finding| finding.billing),
+        Some(BillingTreatment::NoBilling(NoBillingReason::Unassessed(
+            NotAssessedReason::MissingPolicyEvidence
+        )))
+    );
+    assert!(
+        adverse
+            .iter()
+            .all(|finding| { matches!(finding.billing, BillingTreatment::NoBilling(_)) })
+    );
+
+    let recovered = report_one("evidence-ready", abandoned_bucket());
+    assert_eq!(recovered, active);
 }
 
 fn classification(outputs: &[PolicyOutput<'_>], check_id: CheckId) -> Option<Classification> {
@@ -297,22 +452,48 @@ fn price_instant_must_match_current_period_label() {
 #[test]
 fn successful_rejected_then_repeated_successful_public_intake_has_no_stale_result() {
     let accepted = input("evidence-replay", abandoned_bucket());
-    let first = assess_all(&[accepted], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD)
+    let first = assess_report(&[accepted], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD)
         .expect("valid call is accepted");
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].check_id, CheckId::AbandonedMultipartBytes);
-    assert!(first[0].price.is_some());
+    assert_eq!(first[0].evidence, "evidence-replay");
+    assert!(matches!(
+        first[0].billing,
+        BillingTreatment::MonthlySavings {
+            amount: 1_150_000_000,
+            ..
+        }
+    ));
+
+    let missing_age = MultipartEvidence {
+        oldest_part_age_days: None,
+        ..abandoned_bucket()
+    };
+    let adverse = assess_report(
+        &[input("evidence-missing-age", missing_age)],
+        CURRENT_PERIOD,
+        LOOKBACK_DAYS,
+        THRESHOLD,
+    )
+    .expect("missing age remains a typed finding");
+    assert_eq!(adverse.len(), 1);
+    assert_eq!(
+        adverse[0].billing,
+        BillingTreatment::NoBilling(NoBillingReason::Unassessed(
+            NotAssessedReason::MissingAgeEvidence
+        ))
+    );
 
     let rejected = PolicyInput {
         period: "2026-11",
         ..accepted
     };
     assert_eq!(
-        assess_all(&[rejected], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
+        assess_report(&[rejected], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
         Err(IntakeError::StalePeriod)
     );
 
-    let repeated = assess_all(&[accepted], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD)
+    let repeated = assess_report(&[accepted], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD)
         .expect("a rejected prior call cannot contaminate a later call");
     assert_eq!(repeated, first);
 }
@@ -518,6 +699,70 @@ fn public_intake_deduplicates_only_exact_duplicates() {
 }
 
 #[test]
+fn public_report_deduplicates_exact_resource_check_period_only() {
+    let mut both = abandoned_bucket();
+    both.has_abort_rule = Some(false);
+    let record = input("evidence-identity", both);
+    let findings = assess_report(&[record, record], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD)
+        .expect("identical report inputs collapse");
+    assert_eq!(findings.len(), 2);
+
+    let other_resource = ResourceKey {
+        id: ResourceId::parse("bucket-2").expect("valid fixture id"),
+        ..*bucket()
+    };
+    let partition_bucket = ResourceKey {
+        region: Region::parse("cn-north-1").expect("valid fixture region"),
+        ..*bucket()
+    };
+    let other_partition = PolicyInput {
+        resource: &partition_bucket,
+        partition: Partition::AwsCn,
+        price: None,
+        ..record
+    };
+    let other_resource = PolicyInput {
+        resource: &other_resource,
+        subject: "bucket-2",
+        partition: Partition::Aws,
+        ..record
+    };
+    let distinct = assess_report(
+        &[record, other_resource],
+        CURRENT_PERIOD,
+        LOOKBACK_DAYS,
+        THRESHOLD,
+    )
+    .expect("different resources are distinct identities");
+    assert_eq!(distinct.len(), 4);
+    assert!(distinct.iter().any(|finding| {
+        finding.resource.id.as_str() == "bucket-1" && finding.partition == Partition::Aws
+    }));
+    assert!(distinct.iter().any(|finding| {
+        finding.resource.id.as_str() == "bucket-2" && finding.partition == Partition::Aws
+    }));
+
+    let partition_scoped = assess_report(
+        &[record, other_partition],
+        CURRENT_PERIOD,
+        LOOKBACK_DAYS,
+        THRESHOLD,
+    )
+    .expect("partition-specific resource scope is accepted");
+    assert_eq!(partition_scoped.len(), 4);
+    assert!(partition_scoped.iter().any(|finding| {
+        finding.partition == Partition::Aws
+            && finding.resource.id.as_str() == "bucket-1"
+            && finding.resource.region.as_str() == "us-east-1"
+    }));
+    assert!(partition_scoped.iter().any(|finding| {
+        finding.partition == Partition::AwsCn
+            && finding.resource.id.as_str() == "bucket-1"
+            && finding.resource.region.as_str() == "cn-north-1"
+    }));
+}
+
+#[test]
 fn public_intake_rejects_conflicts_without_first_wins_or_partial_publication() {
     let record = input("evidence-1", abandoned_bucket());
     let mut changed = abandoned_bucket();
@@ -579,6 +824,25 @@ fn public_intake_rejects_stale_or_incomplete_identity() {
         },
         PolicyInput {
             subject: "",
+            ..input("evidence-1", abandoned_bucket())
+        },
+        PolicyInput {
+            resource: &ResourceKey {
+                id: ResourceId::parse("other-bucket").expect("valid fixture id"),
+                ..*bucket()
+            },
+            ..input("evidence-1", abandoned_bucket())
+        },
+        PolicyInput {
+            observed_at_ms: 0,
+            ..input("evidence-1", abandoned_bucket())
+        },
+        PolicyInput {
+            evidence_reference: EvidenceReference::from_bytes([0; 32]),
+            ..input("evidence-1", abandoned_bucket())
+        },
+        PolicyInput {
+            period: "2026-13",
             ..input("evidence-1", abandoned_bucket())
         },
     ];
