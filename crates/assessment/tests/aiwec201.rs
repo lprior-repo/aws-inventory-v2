@@ -1102,12 +1102,14 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
     let recovered = *first(consumer.consume(&[valid], &THRESHOLDS))?;
     assert_eq!(recovered, accepted);
 
+    // 200 - 101 = 99, below the configured 100 threshold; pricing remains unbound.
     let below_threshold = subject(
         identity("i-running-exact-witness"),
         "run-exact-witness-below-threshold",
         Ec2Evidence {
             peak_cpu_percent: Some(9),
             peak_memory_percent: Some(59),
+            target_instance_monthly: Some(101),
             ..evidence
         },
     );
@@ -1115,6 +1117,7 @@ fn public_consumer_repeats_exact_low_cpu_witness_then_rejects_active_and_recover
     assert_eq!(below.check_id, "wec201.low_peak_cpu_memory_headroom");
     assert_eq!(below.evidence.peak_cpu_percent, Some(9));
     assert_eq!(below.evidence.peak_memory_percent, Some(59));
+    assert_eq!(below.evidence.target_instance_monthly, Some(101));
     assert_eq!(
         below.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
