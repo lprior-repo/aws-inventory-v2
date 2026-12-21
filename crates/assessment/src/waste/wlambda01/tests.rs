@@ -7,7 +7,9 @@ use crate::evidence::view::{
     AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
-use crate::report::csv::savings::{BillingPeriod, SavingsInputError, encode_savings_csv};
+use crate::report::csv::savings::{
+    BillingPeriod, SavingsAmount, SavingsInputError, encode_savings_csv,
+};
 use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
