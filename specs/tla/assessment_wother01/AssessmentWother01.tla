@@ -11,7 +11,7 @@ RedshiftCheck == "wother01.idle_redshift_cluster"
 UnpricedReason == "no-proven-billable-quantity"
 Lookback == 30
 DayMs == 86400000
-WindowStart == 1000000000
+WindowStart == DayMs
 
 Cases == {
     "cache-idle", "cache-active", "cache-partial", "cache-duplicate",
