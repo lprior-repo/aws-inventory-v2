@@ -1237,8 +1237,9 @@ proptest! {
         p95 in 1i128..=10_000,
         excess_iops in 1i128..=10_000,
         provisioned_gib in 1i128..=500,
-    ) {
-        let region = Region::parse("us-east-1").expect("fixed region");
+    ) -> Result<(), TestCaseError> {
+        let region = Region::parse("us-east-1")
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let index = indexed_prices();
         let iops_target = (p95 * 5 + 3) / 4;
         let io2 = VolumeEvidence {
@@ -1270,21 +1271,26 @@ proptest! {
             report_fixture(
                 CheckId::UnderusedIo2Iops,
                 io2.volume_id,
-                AmountBasis::Gross { usd_micros: u64::try_from(io2_savings_micros).expect("bounded amount") },
-            ).expect("valid io2 report fixture"),
+                AmountBasis::Gross { usd_micros: io2_savings_micros as u64 },
+            )
+            .map_err(|error| TestCaseError::fail(error.to_string()))?,
             report_fixture(
                 CheckId::UnmountedProvisionedCapacity,
                 gp3.volume_id,
-                AmountBasis::Gross { usd_micros: u64::try_from(gp3_savings_micros).expect("bounded amount") },
-            ).expect("valid gp3 report fixture"),
+                AmountBasis::Gross { usd_micros: gp3_savings_micros as u64 },
+            )
+            .map_err(|error| TestCaseError::fail(error.to_string()))?,
         ];
         let keys = [
-            resource_key_for(io2.volume_id.0).expect("valid io2 identity"),
-            resource_key_for(gp3.volume_id.0).expect("valid gp3 identity"),
+            resource_key_for(io2.volume_id.0)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?,
+            resource_key_for(gp3.volume_id.0)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?,
         ];
         let view = batch_view(&findings, &keys, SectionStatus::Complete, SOURCE)
-            .expect("valid report view");
-        let safe = safe_report(&view, true).expect("share-safe report");
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let safe = safe_report(&view, true)
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let report = evaluate_webs04_report_csv(
             &[
                 ebs_volume(io2, "us-east-1"),
@@ -1295,7 +1301,8 @@ proptest! {
             PERIOD,
             &view,
             &safe,
-        ).expect("both fixed-index quotes resolve");
+        )
+        .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let expected = format!(
             "{SAVINGS_CSV_HEADER}123456789012,{}.{:06},USD,monthly,known\r\n123456789012,{}.{:06},USD,monthly,known\r\n",
             io2_savings_micros / 1_000_000,
@@ -1304,6 +1311,7 @@ proptest! {
             gp3_savings_micros % 1_000_000,
         );
         prop_assert_eq!(report, expected);
+        Ok(())
     }
 }
 

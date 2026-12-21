@@ -5,6 +5,7 @@ use crate::prices::p01::PriceDate;
 use crate::prices::p02::ingest_offer_file;
 use inventory_core::inventory::Region;
 use inventory_fleet_core::Partition;
+use std::error::Error;
 
 const EBS_OFFER: &[u8] = br#"{
   "formatVersion":"v1.0",
@@ -19,12 +20,12 @@ const EBS_OFFER: &[u8] = br#"{
   }}
 }"#;
 
-fn pricing_context(region: &Region) -> EbsPricingContext<'_> {
-    EbsPricingContext {
+fn pricing_context(region: &Region) -> Result<EbsPricingContext<'_>, Box<dyn Error>> {
+    Ok(EbsPricingContext {
         partition: Partition::Aws,
         account: "123456789012",
         region,
-        at: PriceInstant::midnight(PriceDate::parse("2026-02-15").unwrap()),
+        at: PriceInstant::midnight(PriceDate::parse("2026-02-15")?),
         iops: EbsRateSource {
             sku: "IOPS-SKU",
             dimension_code: "IOPS-RATE",
@@ -33,28 +34,32 @@ fn pricing_context(region: &Region) -> EbsPricingContext<'_> {
             sku: "STORAGE-SKU",
             dimension_code: "STORAGE-RATE",
         },
-    }
+    })
 }
 
-fn indexed_ebs_prices(region: Region) -> PriceIndex {
-    ingest_offer_file(Partition::Aws, region, EBS_OFFER).unwrap()
+fn indexed_ebs_prices(region: Region) -> Result<PriceIndex, Box<dyn Error>> {
+    ingest_offer_file(Partition::Aws, region, EBS_OFFER)
 }
 
-fn scoped_input(volume: VolumeEvidence) -> EbsVolumeInput {
-    scoped_input_in(volume, "123456789012", "us-east-1")
+fn scoped_input(volume: VolumeEvidence) -> Result<EbsVolumeInput, Box<dyn Error>> {
+    scoped_input_in(volume, "123456789012", "us-east-1")?
 }
 
-fn scoped_input_in(volume: VolumeEvidence, account: &str, region: &str) -> EbsVolumeInput {
-    EbsVolumeInput {
+fn scoped_input_in(
+    volume: VolumeEvidence,
+    account: &str,
+    region: &str,
+) -> Result<EbsVolumeInput, Box<dyn Error>> {
+    Ok(EbsVolumeInput {
         partition: Partition::Aws,
         resource: inventory_core::inventory::ResourceKey {
-            account: inventory_core::inventory::AccountId::parse(account).unwrap(),
-            region: Region::parse(region).unwrap(),
-            kind: inventory_core::inventory::Kind::parse("AWS::EC2::Volume").unwrap(),
-            id: inventory_core::inventory::ResourceId::parse(volume.volume_id.0).unwrap(),
+            account: inventory_core::inventory::AccountId::parse(account)?,
+            region: Region::parse(region)?,
+            kind: inventory_core::inventory::Kind::parse("AWS::EC2::Volume")?,
+            id: inventory_core::inventory::ResourceId::parse(volume.volume_id.0)?,
         },
         evidence: volume,
-    }
+    })
 }
 
 fn obs(p95: i128) -> UtilizationObservation {
@@ -128,32 +133,34 @@ fn stable_check_ids_and_table_are_distinct_and_complete() {
 // ---- underused io2 IOPS: happy path ----
 
 #[test]
-fn price_index_rejects_wrong_billing_unit() {
-    let region = Region::parse("us-east-1").unwrap();
+fn price_index_rejects_wrong_billing_unit() -> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
     let bad_unit_offer = br#"{"formatVersion":"v1.0","publicationDate":"2026-02-01T00:00:00Z","products":{"IOPS-SKU":{"sku":"IOPS-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AmazonEC2","usagetype":"EBS:VolumeP-IOPS.io2","volumeApiName":"io2"}}},"terms":{"OnDemand":{"IOPS-SKU":{"IOPS-TERM":{"offerTermCode":"IOPS-TERM","sku":"IOPS-SKU","effectiveDate":"2026-01-01T00:00:00Z","priceDimensions":{"IOPS-RATE":{"rateCode":"IOPS-RATE","description":"wrong iops rate unit","unit":"GB-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.000001"}}}}}}}}"#;
-    let index = ingest_offer_file(Partition::Aws, region.clone(), bad_unit_offer).unwrap();
+    let index = ingest_offer_file(Partition::Aws, region.clone(), bad_unit_offer)?;
     let volume = io2_vol(100, Some(6000), Some(1000));
     assert_eq!(
         classify_with_price_index(
             CheckId::UnderusedIo2Iops,
-            &scoped_input(volume),
+            &scoped_input(volume)?,
             &index,
-            pricing_context(&region)
+            pricing_context(&region)?
         ),
         Disposition::NotAssessed(NotAssessedReason::InvalidPriceUnitOrCurrency)
     );
+    Ok(())
 }
 
 #[test]
-fn price_index_scopes_currency_units_effective_date_and_publication() {
-    let region = Region::parse("us-east-1").unwrap();
-    let index = indexed_ebs_prices(region.clone());
-    let context = pricing_context(&region);
+fn price_index_scopes_currency_units_effective_date_and_publication() -> Result<(), Box<dyn Error>>
+{
+    let region = Region::parse("us-east-1")?;
+    let index = indexed_ebs_prices(region.clone())?;
+    let context = pricing_context(&region)?;
     let io2 = io2_vol(100, Some(6000), Some(1000));
     assert_eq!(
         classify_with_price_index(
             CheckId::UnderusedIo2Iops,
-            &scoped_input(io2),
+            &scoped_input(io2)?,
             &index,
             context
         ),
@@ -167,7 +174,7 @@ fn price_index_scopes_currency_units_effective_date_and_publication() {
     assert_eq!(
         classify_with_price_index(
             CheckId::UnmountedProvisionedCapacity,
-            &scoped_input(unmounted),
+            &scoped_input(unmounted)?,
             &index,
             context
         ),
@@ -177,24 +184,24 @@ fn price_index_scopes_currency_units_effective_date_and_publication() {
             guidance: Guidance::Available
         }
     );
-    let wrong_region = Region::parse("us-west-2").unwrap();
+    let wrong_region = Region::parse("us-west-2")?;
     assert_eq!(
         classify_with_price_index(
             CheckId::UnderusedIo2Iops,
-            &scoped_input_in(io2, "123456789012", "us-west-2"),
+            &scoped_input_in(io2, "123456789012", "us-west-2")?,
             &index,
-            pricing_context(&wrong_region)
+            pricing_context(&wrong_region)?
         ),
         Disposition::NotAssessed(NotAssessedReason::MissingPricingScope)
     );
     let early_context = EbsPricingContext {
-        at: PriceInstant::midnight(PriceDate::parse("2025-12-31").unwrap()),
+        at: PriceInstant::midnight(PriceDate::parse("2025-12-31")?),
         ..context
     };
     assert_eq!(
         classify_with_price_index(
             CheckId::UnderusedIo2Iops,
-            &scoped_input(io2),
+            &scoped_input(io2)?,
             &index,
             early_context
         ),
@@ -210,7 +217,7 @@ fn price_index_scopes_currency_units_effective_date_and_publication() {
     assert_eq!(
         classify_with_price_index(
             CheckId::UnderusedIo2Iops,
-            &scoped_input(io2),
+            &scoped_input(io2)?,
             &index,
             missing_price
         ),
@@ -223,23 +230,24 @@ fn price_index_scopes_currency_units_effective_date_and_publication() {
     assert_eq!(
         classify_with_price_index(
             CheckId::UnderusedIo2Iops,
-            &scoped_input(missing_fields),
+            &scoped_input(missing_fields)?,
             &index,
             context
         ),
         Disposition::NotAssessed(NotAssessedReason::MissingRequiredField)
     );
+    Ok(())
 }
 
 #[test]
-fn production_batch_prices_iops_and_available_capacity() {
-    let region = Region::parse("us-east-1").unwrap();
-    let index = indexed_ebs_prices(region.clone());
-    let context = pricing_context(&region);
+fn production_batch_prices_iops_and_available_capacity() -> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
+    let index = indexed_ebs_prices(region.clone())?;
+    let context = pricing_context(&region)?;
     let io2 = io2_vol(100, Some(6000), Some(1000));
     let available = gp3_vol(100);
     let findings = evaluate_webs04(
-        &[scoped_input(io2), scoped_input(available)],
+        &[scoped_input(io2)?, scoped_input(available)?],
         &index,
         context,
     );
@@ -262,21 +270,23 @@ fn production_batch_prices_iops_and_available_capacity() {
             guidance: Guidance::Available,
         }
     );
+    Ok(())
 }
 
 #[test]
-fn production_batch_rejects_volumes_outside_pricing_account_and_region() {
-    let context_region = Region::parse("us-east-1").unwrap();
-    let index = indexed_ebs_prices(context_region.clone());
+fn production_batch_rejects_volumes_outside_pricing_account_and_region()
+-> Result<(), Box<dyn Error>> {
+    let context_region = Region::parse("us-east-1")?;
+    let index = indexed_ebs_prices(context_region.clone())?;
     let volume = gp3_vol(100);
     let findings = evaluate_webs04(
         &[
-            scoped_input(volume),
-            scoped_input_in(volume, "123456789012", "us-west-2"),
-            scoped_input_in(volume, "210987654321", "us-east-1"),
+            scoped_input(volume)?,
+            scoped_input_in(volume, "123456789012", "us-west-2")?,
+            scoped_input_in(volume, "210987654321", "us-east-1")?,
         ],
         &index,
-        pricing_context(&context_region),
+        pricing_context(&context_region)?,
     );
     assert_eq!(findings.len(), 3);
     assert_eq!(findings[0].resource.region.as_str(), "us-east-1");
@@ -297,13 +307,14 @@ fn production_batch_rejects_volumes_outside_pricing_account_and_region() {
     }
     assert_eq!(findings[1].resource.region.as_str(), "us-west-2");
     assert_eq!(findings[2].resource.account.as_str(), "210987654321");
+    Ok(())
 }
 
 #[test]
-fn production_batch_rejects_missing_unmounted_quote_and_recovers() {
-    let region = Region::parse("us-east-1").unwrap();
-    let index = indexed_ebs_prices(region.clone());
-    let context = pricing_context(&region);
+fn production_batch_rejects_missing_unmounted_quote_and_recovers() -> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
+    let index = indexed_ebs_prices(region.clone())?;
+    let context = pricing_context(&region)?;
     let volume = gp3_vol(100);
     let missing = EbsPricingContext {
         capacity: EbsRateSource {
@@ -312,7 +323,7 @@ fn production_batch_rejects_missing_unmounted_quote_and_recovers() {
         },
         ..context
     };
-    let rejected = evaluate_webs04(&[scoped_input(volume)], &index, missing);
+    let rejected = evaluate_webs04(&[scoped_input(volume)?], &index, missing);
     assert_eq!(rejected.len(), 1);
     assert_eq!(
         rejected[0].disposition,
@@ -320,7 +331,7 @@ fn production_batch_rejects_missing_unmounted_quote_and_recovers() {
     );
     assert!(monthly_savings_usd_text(&rejected[0].disposition).is_none());
 
-    let recovered = evaluate_webs04(&[scoped_input(volume)], &index, context);
+    let recovered = evaluate_webs04(&[scoped_input(volume)?], &index, context);
     assert_eq!(recovered.len(), 1);
     assert_eq!(
         recovered[0].disposition,
@@ -330,13 +341,15 @@ fn production_batch_rejects_missing_unmounted_quote_and_recovers() {
             guidance: Guidance::Available,
         }
     );
+    Ok(())
 }
 
 #[test]
-fn production_batch_rejects_conflicting_duplicate_volume_observations() {
-    let region = Region::parse("us-east-1").unwrap();
-    let index = indexed_ebs_prices(region.clone());
-    let context = pricing_context(&region);
+fn production_batch_rejects_conflicting_duplicate_volume_observations() -> Result<(), Box<dyn Error>>
+{
+    let region = Region::parse("us-east-1")?;
+    let index = indexed_ebs_prices(region.clone())?;
+    let context = pricing_context(&region)?;
     let first = io2_vol(100, Some(6000), Some(1000));
     let conflicting = VolumeEvidence {
         provisioned_iops: Some(7500),
@@ -345,7 +358,7 @@ fn production_batch_rejects_conflicting_duplicate_volume_observations() {
     };
     let recovered = io2_vol(100, Some(6000), Some(1000));
     let rejected = evaluate_webs04(
-        &[scoped_input(first), scoped_input(conflicting)],
+        &[scoped_input(first)?, scoped_input(conflicting)?],
         &index,
         context,
     );
@@ -354,7 +367,7 @@ fn production_batch_rejects_conflicting_duplicate_volume_observations() {
         rejected[0].disposition,
         Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)
     );
-    let recovered = evaluate_webs04(&[scoped_input(recovered)], &index, context);
+    let recovered = evaluate_webs04(&[scoped_input(recovered)?], &index, context);
     assert_eq!(recovered.len(), 1);
     assert!(matches!(
         recovered[0].disposition,
@@ -363,15 +376,16 @@ fn production_batch_rejects_conflicting_duplicate_volume_observations() {
             ..
         }
     ));
+    Ok(())
 }
 
 #[test]
-fn production_batch_keeps_identical_duplicate_observations_single() {
-    let region = Region::parse("us-east-1").unwrap();
-    let index = indexed_ebs_prices(region.clone());
-    let context = pricing_context(&region);
+fn production_batch_keeps_identical_duplicate_observations_single() -> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
+    let index = indexed_ebs_prices(region.clone())?;
+    let context = pricing_context(&region)?;
     let vol = io2_vol(100, Some(6000), Some(1000));
-    let findings = evaluate_webs04(&[scoped_input(vol), scoped_input(vol)], &index, context);
+    let findings = evaluate_webs04(&[scoped_input(vol)?, scoped_input(vol)?], &index, context);
     assert_eq!(findings.len(), 1);
     assert!(matches!(
         findings[0].disposition,
@@ -380,13 +394,15 @@ fn production_batch_keeps_identical_duplicate_observations_single() {
             ..
         }
     ));
+    Ok(())
 }
 
 #[test]
-fn price_index_batch_preserves_separate_positive_checks_and_active_no_match() {
-    let region = Region::parse("us-east-1").unwrap();
-    let index = indexed_ebs_prices(region.clone());
-    let context = pricing_context(&region);
+fn price_index_batch_preserves_separate_positive_checks_and_active_no_match()
+-> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
+    let index = indexed_ebs_prices(region.clone())?;
+    let context = pricing_context(&region)?;
     let io2 = io2_vol(100, Some(6000), Some(1000));
     let mut active = io2;
     active.volume_id = VolumeId("vol-active-webs04");
@@ -395,9 +411,9 @@ fn price_index_batch_preserves_separate_positive_checks_and_active_no_match() {
     let unmounted = gp3_vol(100);
     let findings = evaluate_webs04(
         &[
-            scoped_input(io2),
-            scoped_input(unmounted),
-            scoped_input(active),
+            scoped_input(io2)?,
+            scoped_input(unmounted)?,
+            scoped_input(active)?,
         ],
         &index,
         context,
@@ -423,16 +439,18 @@ fn price_index_batch_preserves_separate_positive_checks_and_active_no_match() {
     );
     assert_eq!(findings[2].volume_id, active.volume_id);
     assert_eq!(findings[3].disposition, Disposition::NotEligible);
+    Ok(())
 }
 
 #[test]
-fn underused_io2_priced_when_removable_meets_headroom() {
+fn underused_io2_priced_when_removable_meets_headroom() -> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
     // target = max(ceil(1.25 * 1000), 0) = 1250; 6000 - 1250 = 4750.
     let c = classify_with_price_index(
         CheckId::UnderusedIo2Iops,
-        &scoped_input(io2_vol(100, Some(6000), Some(1000))),
-        &indexed_ebs_prices(Region::parse("us-east-1").unwrap()),
-        pricing_context(&Region::parse("us-east-1").unwrap()),
+        &scoped_input(io2_vol(100, Some(6000), Some(1000)))?,
+        &indexed_ebs_prices(region.clone())?,
+        pricing_context(&region)?,
     );
     assert_eq!(
         c,
@@ -442,24 +460,26 @@ fn underused_io2_priced_when_removable_meets_headroom() {
             guidance: Guidance::Available,
         }
     );
+    Ok(())
 }
 
 #[test]
-fn underused_io2_iops_positive_quantity_missing_price_is_not_assessed() {
+fn underused_io2_iops_positive_quantity_missing_price_is_not_assessed() -> Result<(), Box<dyn Error>>
+{
     let volume = io2_vol(100, Some(6000), Some(1000));
-    let region = Region::parse("us-east-1").unwrap();
+    let region = Region::parse("us-east-1")?;
     let missing_sku = EbsPricingContext {
         iops: EbsRateSource {
             sku: "MISSING-SKU",
             dimension_code: "IOPS-RATE",
         },
-        ..pricing_context(&region)
+        ..pricing_context(&region)?
     };
     assert_eq!(
         classify_with_price_index(
             CheckId::UnderusedIo2Iops,
-            &scoped_input(volume),
-            &indexed_ebs_prices(region.clone()),
+            &scoped_input(volume)?,
+            &indexed_ebs_prices(region.clone())?,
             missing_sku,
         ),
         Disposition::NotAssessed(NotAssessedReason::MissingPriceEvidence)
@@ -474,23 +494,25 @@ fn underused_io2_iops_positive_quantity_missing_price_is_not_assessed() {
     assert_eq!(
         classify_with_price_index(
             CheckId::UnderusedIo2Iops,
-            &scoped_input(missing_interval),
-            &indexed_ebs_prices(region.clone()),
-            pricing_context(&region),
+            &scoped_input(missing_interval)?,
+            &indexed_ebs_prices(region.clone())?,
+            pricing_context(&region)?,
         ),
         Disposition::NotAssessed(NotAssessedReason::ObservationIncomplete)
     );
+    Ok(())
 }
 
 #[test]
-fn underused_io2_scales_with_rate_and_usage() {
+fn underused_io2_scales_with_rate_and_usage() -> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
     // target = ceil(1.25 * 2000) = 2500; 8000 - 2500 = 5500 × 2 = 11000.
     let vol = io2_vol(200, Some(8000), Some(2000));
     let c = classify_with_price_index(
         CheckId::UnderusedIo2Iops,
-        &scoped_input(vol),
-        &indexed_ebs_prices(Region::parse("us-east-1").unwrap()),
-        pricing_context(&Region::parse("us-east-1").unwrap()),
+        &scoped_input(vol)?,
+        &indexed_ebs_prices(region.clone())?,
+        pricing_context(&region)?,
     );
     assert_eq!(
         c,
@@ -500,6 +522,7 @@ fn underused_io2_scales_with_rate_and_usage() {
             guidance: Guidance::Available,
         }
     );
+    Ok(())
 }
 
 #[test]
@@ -599,14 +622,14 @@ fn in_use_volume_is_not_eligible_for_unmounted_check() {
 // ---- unmounted provisioned capacity: happy path ----
 
 #[test]
-fn unmounted_priced_storage_only() {
+fn unmounted_priced_storage_only() -> Result<(), Box<dyn Error>> {
     // 100 GiB × 8 = 800.
-    let region = Region::parse("us-east-1").unwrap();
+    let region = Region::parse("us-east-1")?;
     let c = classify_with_price_index(
         CheckId::UnmountedProvisionedCapacity,
-        &scoped_input(gp3_vol(100)),
-        &indexed_ebs_prices(region.clone()),
-        pricing_context(&region),
+        &scoped_input(gp3_vol(100))?,
+        &indexed_ebs_prices(region.clone())?,
+        pricing_context(&region)?,
     );
     assert_eq!(
         c,
@@ -616,21 +639,22 @@ fn unmounted_priced_storage_only() {
             guidance: Guidance::Available,
         }
     );
+    Ok(())
 }
 
 #[test]
-fn unmounted_boundary_exact_flags() {
+fn unmounted_boundary_exact_flags() -> Result<(), Box<dyn Error>> {
     // 100 GiB × 1 = 100 exactly at the observed 7-day horizon and priced.
     let vol = VolumeEvidence {
         unattached_days: Some(7),
         ..gp3_vol(100)
     };
-    let region = Region::parse("us-east-1").unwrap();
+    let region = Region::parse("us-east-1")?;
     let c = classify_with_price_index(
         CheckId::UnmountedProvisionedCapacity,
-        &scoped_input(vol),
-        &indexed_ebs_prices(region.clone()),
-        pricing_context(&region),
+        &scoped_input(vol)?,
+        &indexed_ebs_prices(region.clone())?,
+        pricing_context(&region)?,
     );
     assert_eq!(
         c,
@@ -640,6 +664,7 @@ fn unmounted_boundary_exact_flags() {
             guidance: Guidance::Available,
         }
     );
+    Ok(())
 }
 
 #[test]
@@ -723,13 +748,13 @@ fn underused_missing_provisioned_iops_is_not_assessed() {
 }
 
 #[test]
-fn unmounted_below_threshold_does_not_require_price() {
+fn unmounted_below_threshold_does_not_require_price() -> Result<(), Box<dyn Error>> {
     let volume = VolumeEvidence {
         unattached_days: Some(6),
         ..gp3_vol(100)
     };
-    let region = Region::parse("us-east-1").unwrap();
-    let mut context = pricing_context(&region);
+    let region = Region::parse("us-east-1")?;
+    let mut context = pricing_context(&region)?;
     context.capacity = EbsRateSource {
         sku: "MISSING-SKU",
         dimension_code: "MISSING-RATE",
@@ -737,33 +762,35 @@ fn unmounted_below_threshold_does_not_require_price() {
     assert_eq!(
         classify_with_price_index(
             CheckId::UnmountedProvisionedCapacity,
-            &scoped_input(volume),
-            &indexed_ebs_prices(region.clone()),
+            &scoped_input(volume)?,
+            &indexed_ebs_prices(region.clone())?,
             context,
         ),
         Disposition::NoFinding(NoFindingReason::NoRemovableCapacity)
     );
+    Ok(())
 }
 
 #[test]
-fn underused_missing_iops_rate_is_no_economic_claim() {
+fn underused_missing_iops_rate_is_no_economic_claim() -> Result<(), Box<dyn Error>> {
     let vol = io2_vol(100, Some(6000), Some(1000));
-    let region = Region::parse("us-east-1").unwrap();
+    let region = Region::parse("us-east-1")?;
     assert_eq!(
         classify_with_price_index(
             CheckId::UnderusedIo2Iops,
-            &scoped_input(vol),
-            &indexed_ebs_prices(region.clone()),
+            &scoped_input(vol)?,
+            &indexed_ebs_prices(region.clone())?,
             EbsPricingContext {
                 iops: EbsRateSource {
                     sku: "ABSENT-SKU",
                     dimension_code: "ABSENT-RATE"
                 },
-                ..pricing_context(&region)
+                ..pricing_context(&region)?
             },
         ),
         Disposition::NotAssessed(NotAssessedReason::MissingPriceEvidence)
     );
+    Ok(())
 }
 
 #[test]
@@ -780,24 +807,25 @@ fn unmounted_missing_unattached_interval_is_not_assessed() {
 }
 
 #[test]
-fn unmounted_missing_storage_rate_is_no_economic_claim() {
+fn unmounted_missing_storage_rate_is_no_economic_claim() -> Result<(), Box<dyn Error>> {
     let vol = gp3_vol(100);
-    let region = Region::parse("us-east-1").unwrap();
+    let region = Region::parse("us-east-1")?;
     assert_eq!(
         classify_with_price_index(
             CheckId::UnmountedProvisionedCapacity,
-            &scoped_input(vol),
-            &indexed_ebs_prices(region.clone()),
+            &scoped_input(vol)?,
+            &indexed_ebs_prices(region.clone())?,
             EbsPricingContext {
                 capacity: EbsRateSource {
                     sku: "ABSENT-SKU",
                     dimension_code: "ABSENT-RATE"
                 },
-                ..pricing_context(&region)
+                ..pricing_context(&region)?
             },
         ),
         Disposition::NotAssessed(NotAssessedReason::MissingPriceEvidence)
     );
+    Ok(())
 }
 
 #[test]
@@ -858,19 +886,20 @@ fn negative_quantities_are_not_assessed() {
 }
 
 #[test]
-fn underused_io2_positive_quantity_zero_price_is_no_economic_claim() {
-    let region = Region::parse("us-east-1").unwrap();
+fn underused_io2_positive_quantity_zero_price_is_no_economic_claim() -> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
     let zero_offer = br#"{"formatVersion":"v1.0","publicationDate":"2026-02-01T00:00:00Z","products":{"IOPS-SKU":{"sku":"IOPS-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AmazonEC2","usagetype":"EBS:VolumeP-IOPS.io2","volumeApiName":"io2"}}},"terms":{"OnDemand":{"IOPS-SKU":{"IOPS-TERM":{"offerTermCode":"IOPS-TERM","sku":"IOPS-SKU","effectiveDate":"2026-01-01T00:00:00Z","priceDimensions":{"IOPS-RATE":{"rateCode":"IOPS-RATE","description":"io2 IOPS-month","unit":"IOPS-Mo","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0"}}}}}}}}"#;
-    let index = ingest_offer_file(Partition::Aws, region.clone(), zero_offer).unwrap();
+    let index = ingest_offer_file(Partition::Aws, region.clone(), zero_offer)?;
     assert_eq!(
         classify_with_price_index(
             CheckId::UnderusedIo2Iops,
-            &scoped_input(io2_vol(100, Some(6000), Some(1000))),
+            &scoped_input(io2_vol(100, Some(6000), Some(1000)))?,
             &index,
-            pricing_context(&region),
+            pricing_context(&region)?,
         ),
         Disposition::NoEconomicClaim(NoEconomicReason::ZeroMonthlySavings)
     );
+    Ok(())
 }
 
 fn negative_rates_are_not_assessed() {
@@ -974,17 +1003,18 @@ fn unmounted_protected_volume_is_priced_but_guidance_blocked() {
 // ---- item surface: one item per subject and ID ----
 
 #[test]
-fn duplicate_available_gp3_evidence_is_rejected_by_the_batch_evaluator() {
+fn duplicate_available_gp3_evidence_is_rejected_by_the_batch_evaluator()
+-> Result<(), Box<dyn Error>> {
     let first = gp3_vol(100);
     let conflicting = VolumeEvidence {
         provisioned_gib: Some(200),
         ..first
     };
-    let region = Region::parse("us-east-1").unwrap();
+    let region = Region::parse("us-east-1")?;
     let items = evaluate_webs04(
-        &[scoped_input(first), scoped_input(conflicting)],
-        &indexed_ebs_prices(region.clone()),
-        pricing_context(&region),
+        &[scoped_input(first)?, scoped_input(conflicting)?],
+        &indexed_ebs_prices(region.clone())?,
+        pricing_context(&region)?,
     );
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].volume_id, first.volume_id);
@@ -993,37 +1023,39 @@ fn duplicate_available_gp3_evidence_is_rejected_by_the_batch_evaluator() {
         items[0].disposition,
         Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)
     );
+    Ok(())
 }
 
 #[test]
-fn duplicate_conflicting_evidence_never_keeps_first_savings() {
+fn duplicate_conflicting_evidence_never_keeps_first_savings() -> Result<(), Box<dyn Error>> {
     let first = io2_vol(100, Some(6000), Some(1000));
     let conflicting = VolumeEvidence {
         provisioned_iops: Some(7500),
         observed_iops_p95: Some(obs(6000)),
         ..first
     };
-    let region = Region::parse("us-east-1").unwrap();
+    let region = Region::parse("us-east-1")?;
     let items = evaluate_webs04(
-        &[scoped_input(first), scoped_input(conflicting)],
-        &indexed_ebs_prices(region.clone()),
-        pricing_context(&region),
+        &[scoped_input(first)?, scoped_input(conflicting)?],
+        &indexed_ebs_prices(region.clone())?,
+        pricing_context(&region)?,
     );
     assert_eq!(items.len(), 1);
     assert_eq!(
         items[0].disposition,
         Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)
     );
+    Ok(())
 }
 
 #[test]
-fn duplicate_evidence_yields_one_item_per_subject_and_id() {
+fn duplicate_evidence_yields_one_item_per_subject_and_id() -> Result<(), Box<dyn Error>> {
     let vol = io2_vol(100, Some(6000), Some(1000));
-    let region = Region::parse("us-east-1").unwrap();
+    let region = Region::parse("us-east-1")?;
     let items = evaluate_webs04(
-        &[scoped_input(vol), scoped_input(vol)],
-        &indexed_ebs_prices(region.clone()),
-        pricing_context(&region),
+        &[scoped_input(vol)?, scoped_input(vol)?],
+        &indexed_ebs_prices(region.clone())?,
+        pricing_context(&region)?,
     );
     let count = items
         .iter()
@@ -1031,19 +1063,20 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
         .count();
     assert_eq!(count, 1);
     assert_eq!(items.len(), 1);
+    Ok(())
 }
 
 #[test]
-fn each_check_is_independent_and_single() {
+fn each_check_is_independent_and_single() -> Result<(), Box<dyn Error>> {
     // An in-use io2 volume prices under the IOPS ID only; an available gp3
     // volume prices under the unmounted ID only.
     let io2 = io2_vol(100, Some(6000), Some(1000));
     let gp3 = gp3_vol(100);
-    let region = Region::parse("us-east-1").unwrap();
+    let region = Region::parse("us-east-1")?;
     let items = evaluate_webs04(
-        &[scoped_input(io2), scoped_input(gp3)],
-        &indexed_ebs_prices(region.clone()),
-        pricing_context(&region),
+        &[scoped_input(io2)?, scoped_input(gp3)?],
+        &indexed_ebs_prices(region.clone())?,
+        pricing_context(&region)?,
     );
     let mut priced = Vec::new();
     for f in &items {
@@ -1062,6 +1095,7 @@ fn each_check_is_independent_and_single() {
             (CheckId::UnmountedProvisionedCapacity, 800),
         ]
     );
+    Ok(())
 }
 
 #[test]
