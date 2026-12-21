@@ -21,6 +21,8 @@ use inventory_core::inventory::{
     AccountId, Kind as InventoryKind, Region, ResourceId, ResourceKey,
 };
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 use std::vec;
 use std::vec::Vec;
 
@@ -1935,6 +1937,77 @@ fn assert_real_report_valid_then_adverse(id: CheckId) {
 fn real_findings_and_savings_csv_publish_valid_then_block_each_adverse_id() {
     for id in CheckId::ALL {
         assert_real_report_valid_then_adverse(id);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 24, rng_seed: RngSeed::Fixed(481601), ..ProptestConfig::default() })]
+
+    #[test]
+    fn deployed_consumer_publishes_only_complete_empty_policy_evidence(
+        scenario in 0_u8..6,
+    ) {
+        static ACTIVE_GROUPS: [TargetGroupEvidence<'static>; 1] = [TargetGroupEvidence {
+            arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/net-prod/123",
+            load_balancer_arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123",
+            registered_targets: Some(1),
+        }];
+        static ACTIVE_LISTENERS: [ListenerEvidence<'static>; 1] = [ListenerEvidence {
+            arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/net-prod/123/0000000000000001",
+            load_balancer_arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123",
+        }];
+
+        let fixture = PricingFixture::new();
+        for id in CheckId::ALL {
+            let finding = report_finding(id, &fixture.resource);
+            let view = report_view(&finding, &fixture.resource);
+            let log = finding_log(&finding);
+            let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+            let safe_report = share_view(&view, &policy).unwrap();
+            let mut deployed = report_deployed_evidence();
+            match (id, scenario) {
+                (CheckId::LoadBalancerNoTargets, 0) => deployed.target_groups = None,
+                (CheckId::LoadBalancerEmptyListeners, 0) => {
+                    deployed.load_balancer_observed = false;
+                }
+                (CheckId::LoadBalancerNoTargets, 1) => deployed.target_health_complete = false,
+                (CheckId::LoadBalancerEmptyListeners, 1) => {
+                    deployed.listeners = None;
+                    deployed.listeners_complete = false;
+                }
+                (CheckId::LoadBalancerNoTargets, 2) => deployed.target_health_interval = None,
+                (CheckId::LoadBalancerEmptyListeners, 2) => deployed.listeners_interval = None,
+                (CheckId::LoadBalancerNoTargets, 3) => deployed.target_health_provenance = None,
+                (CheckId::LoadBalancerEmptyListeners, 3) => {
+                    deployed.listeners_provenance = None;
+                }
+                (CheckId::LoadBalancerNoTargets, 4) => {
+                    deployed.target_groups = Some(&ACTIVE_GROUPS);
+                }
+                (CheckId::LoadBalancerEmptyListeners, 4) => {
+                    deployed.listeners = Some(&ACTIVE_LISTENERS);
+                }
+                (_, 5) => {}
+                _ => unreachable!(),
+            }
+            let result = encode_deployed_scoped_savings(
+                DeployedPolicyInput {
+                    id,
+                    finding: &finding,
+                    resource: &fixture.resource,
+                    evidence: &deployed,
+                },
+                &view,
+                &log,
+                &fixture.index,
+                fixture.evidence(),
+                &safe_report,
+                BillingPeriod::Hourly,
+            )
+            .unwrap();
+
+            prop_assert_eq!(result.is_some(), scenario == 5);
+        }
     }
 }
 
