@@ -106,8 +106,6 @@ pub struct RdsSavingsCandidate<'a> {
     pub query: RdsRateQuery<'a>,
 }
 
-const USD_SCALE_TO_MICROS: i128 = 10_000;
-const HOURS_PER_MONTH: i128 = 744;
 const MAX_AMOUNT_TEXT_BYTES: usize = MAX_SAVINGS_AMOUNT_BYTES;
 
 fn amount_text(monthly_savings: i128) -> Result<String, SavingsProjectionError> {
@@ -278,18 +276,10 @@ fn resolve_unit_price(
     {
         return Err(SavingsProjectionError::Unpriced);
     }
-    let monthly_scaled = match check {
-        CheckId::OversizedServerlessMinimum => rate
-            .amount()
-            .scaled_units()
-            .checked_mul(HOURS_PER_MONTH)
-            .ok_or(SavingsProjectionError::Unpriced)?,
-        CheckId::ProvisionedIopsHeadroom => rate.amount().scaled_units(),
-    };
-    if monthly_scaled <= 0 || monthly_scaled % USD_SCALE_TO_MICROS != 0 {
-        return Err(SavingsProjectionError::Unpriced);
-    }
-    let unit_price = monthly_scaled / USD_SCALE_TO_MICROS;
+    let serverless = matches!(check, CheckId::OversizedServerlessMinimum);
+    let unit_price =
+        super::decision::monthly_micros_unit_price(rate.amount().scaled_units(), serverless)
+            .ok_or(SavingsProjectionError::Unpriced)?;
     let binding = RateBinding {
         check,
         resource_digest: *finding.resource().digest().as_bytes(),

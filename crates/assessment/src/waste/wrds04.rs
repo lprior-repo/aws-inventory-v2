@@ -1,6 +1,6 @@
 //! wrds04 — RDS oversized serverless minimum and provisioned IOPS headroom.
-//! The pure decision core lives in `wrds04/decision.rs` and is used unchanged
-//! by the unit tests and the Verus root proof.
+//! Decision APIs and shared pure arithmetic kernels live in `wrds04/decision.rs`
+//! and `wrds04/flux_core.rs`; production consumers and the Flux proof use those kernels.
 //!
 //! Both checks identify reducible provisioned capacity only when configured
 //! capacity exceeds threshold-adjusted observed utilization. A priced component

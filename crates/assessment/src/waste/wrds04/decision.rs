@@ -1,6 +1,12 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[path = "flux_core.rs"]
+pub(super) mod flux_core;
+
+pub(super) use flux_core::monthly_micros_unit_price;
+pub use flux_core::{CheckId, WorkloadKind};
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicySlot {
@@ -18,18 +24,12 @@ impl PolicySlot {
 
     pub const fn threshold(self) -> i128 {
         match self {
-            Self::ServerlessMinimum => 2,
-            Self::ProvisionedIops => 2,
+            Self::ServerlessMinimum => {
+                flux_core::policy_threshold(CheckId::OversizedServerlessMinimum)
+            }
+            Self::ProvisionedIops => flux_core::policy_threshold(CheckId::ProvisionedIopsHeadroom),
         }
     }
-}
-
-/// Stable check IDs — one per policy slice. Never renumbered.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CheckId {
-    OversizedServerlessMinimum,
-    ProvisionedIopsHeadroom,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -113,25 +113,6 @@ pub(super) const PROVISIONED_IOPS_POLICY_RULE: PolicyRule = PolicyRule {
     exclusion: "protection or retention duty observed for the instance",
     remediation: "reduce provisioned IOPS toward twice observed peak utilization",
 };
-
-/// Eligible deployed kind per check. The serverless minimum applies to Aurora
-/// Serverless clusters; provisioned IOPS headroom applies to instances on
-/// provisioned storage.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WorkloadKind {
-    ServerlessCluster,
-    ProvisionedInstance,
-}
-
-impl WorkloadKind {
-    pub const fn indexed(self) -> &'static str {
-        match self {
-            Self::ServerlessCluster => "AWS::RDS::DBCluster",
-            Self::ProvisionedInstance => "AWS::RDS::DBInstance",
-        }
-    }
-}
 
 /// Per-workload evidence. Absence means unknown, never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -277,7 +258,7 @@ pub open spec fn utilization_within_interval_spec(_observed: i128, lookback_hour
 
 /// Reducible units are configured capacity beyond the threshold-adjusted
 /// observed requirement; high utilization is never priced as savings.
-pub open spec fn excess_units_spec(observed: i128, configured: i128, threshold: i128) -> Option<i128> {
+pub(super) open spec fn excess_units_spec(observed: i128, configured: i128, threshold: i128) -> Option<i128> {
     configured.checked_sub(observed.checked_mul(threshold)?)
 }
 
@@ -317,12 +298,12 @@ pub open spec fn either_side_spec(observed: i128, configured: i128, threshold: i
 }
 
 #[verifier::opaque]
-pub open spec fn checked_excess_spec(observed: i128, configured: i128, threshold: i128) -> Option<i128> {
+pub(super) open spec fn checked_excess_spec(observed: i128, configured: i128, threshold: i128) -> Option<i128> {
     excess_units_spec(observed, configured, threshold)
 }
 
 #[verifier::opaque]
-pub open spec fn checked_savings_spec(units: i128, rate: i128) -> Option<i128> {
+pub(super) open spec fn checked_savings_spec(units: i128, rate: i128) -> Option<i128> {
     units.checked_mul(rate)
 }
 
@@ -431,28 +412,20 @@ fn utilization_within_interval(_observed: i128, lookback_hours: i128) -> bool {
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == excess_units_spec(observed, configured, threshold),
 ))]
-fn checked_excess(observed: i128, configured: i128, threshold: i128) -> Option<i128> {
+pub fn checked_excess(observed: i128, configured: i128, threshold: i128) -> Option<i128> {
     #[cfg(inventory_verus)]
     proof! { reveal(checked_excess_spec); }
-    let required = observed.checked_mul(threshold)?;
-    configured.checked_sub(required)
+    flux_core::checked_excess(observed, configured, threshold)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == checked_savings_spec(units, rate),
 ))]
-fn checked_savings(units: i128, rate: i128) -> Option<i128> {
+pub fn checked_savings(units: i128, rate: i128) -> Option<i128> {
     #[cfg(inventory_verus)]
     proof! { reveal(checked_savings_spec); }
-    units.checked_mul(rate)
-}
-
-fn eligible(kind: WorkloadKind, check: CheckId) -> bool {
-    match check {
-        CheckId::OversizedServerlessMinimum => kind == WorkloadKind::ServerlessCluster,
-        CheckId::ProvisionedIopsHeadroom => kind == WorkloadKind::ProvisionedInstance,
-    }
+    flux_core::checked_savings(units, rate)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -471,7 +444,7 @@ pub fn classify(
     if quantities_are_invalid(e) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if !eligible(e.workload_kind, check) {
+    if !flux_core::eligible(e.workload_kind, check) {
         return Classification::NotEligible;
     }
     if e.protected_duty {
@@ -492,7 +465,7 @@ pub fn classify(
     if configured == 0 || !utilization_within_interval(observed, lookback) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    let Some(units) = checked_excess(observed, configured, threshold) else {
+    let Some(units) = flux_core::checked_excess(observed, configured, threshold) else {
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
     if units <= 0 {
