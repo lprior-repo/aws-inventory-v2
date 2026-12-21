@@ -244,7 +244,7 @@ fn with_report<T>(
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
     let safe = share_view(&view, &policy)?;
     let view_findings: Vec<FindingView<'_>> = view.findings().collect();
-    let region = key.region;
+    let region = key.region.clone();
     let rates = published_rates(&region)?;
     run(&view, &safe, &view_findings, rates)
 }
