@@ -201,11 +201,12 @@ StalePublicationWitness ==
     /\ history[2].classification = "not-assessed" /\ ~history[2].quoteAuthority
     /\ published
 StalePublicationReached == <>StalePublicationWitness
+\* published tracks the abstract authority gate only, not a savings amount or currency.
 AuthorityRecoveryWitness ==
     Scenario = "authority-recovery" /\ phase = "done" /\ Len(history) = 2
     /\ history[1].classification = "unpriced" /\ ~history[1].quoteAuthority
     /\ history[2].classification = "quote-authorized" /\ history[2].quoteAuthority
     /\ history[1].excess = 4 /\ history[2].excess = 4
-    /\ ~published
+    /\ published
 AuthorityRecoveryReached == <>AuthorityRecoveryWitness
 ====
