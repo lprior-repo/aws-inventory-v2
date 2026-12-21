@@ -545,7 +545,6 @@ fn quantity_mismatch_never_prices_partial() {
     );
 }
 
-
 #[test]
 fn missing_instance_state_is_unknown_for_stopped_check() {
     let ev = Evidence {
@@ -638,7 +637,6 @@ fn incomplete_dependency_scope_is_unknown() {
     );
 }
 
-
 #[test]
 fn protection_blocks_cleanup_guidance() {
     let ev = Evidence {
@@ -708,7 +706,6 @@ fn adjacent_and_invalid_observations_fail_closed() {
     );
 }
 
-
 #[test]
 fn negative_quantity_is_invalid_not_priced() {
     let ev = Evidence {
@@ -757,7 +754,6 @@ fn overflow_is_not_assessed_not_panicked() {
         Outcome::NotAssessed(Unknown::ArithmeticOverflow)
     );
 }
-
 
 #[test]
 fn wrong_kind_never_matches_either_check() {
@@ -835,7 +831,6 @@ fn rejected_case_after_success_leaves_no_stale_savings() {
     let third = classify(STOPPED, active);
     assert_eq!(third, Outcome::NoMatch(Exclusion::ActiveCounterexample));
 }
-
 
 #[test]
 fn check_id_strings_are_stable() {

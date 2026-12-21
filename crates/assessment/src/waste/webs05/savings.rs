@@ -1,4 +1,3 @@
-
 use crate::evidence::fact::AmountBasis;
 use crate::evidence::view::{AssessmentView, FindingView, SectionView};
 use crate::report::csv::savings::{

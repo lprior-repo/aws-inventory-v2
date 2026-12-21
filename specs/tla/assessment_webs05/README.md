@@ -2,7 +2,8 @@
 
 `AssessmentWebs05.tla` gives a bounded transition model of the pure
 `waste::webs05` classifier (`crates/assessment/src/waste/webs05.rs`,
-`classify`, table-driven per stable ID) plus the public result/consumer
+`classify`, table-driven per stable ID), including the typed unknown result for a
+monthly rate resolved in a different region plus the public result/consumer
 boundary: each call evaluates one (check, evidence) input, appends the exact
 outcome to `history`, mirrors it into `public_result`/`consumer_result`, and
 publishes savings only for a priced match whose amount exactly matches the
@@ -19,7 +20,7 @@ classifier transition below.
 
 The spec mirrors the Rust gate order exactly: protection, retention, kind,
 per-check signal, observation interval, dependency scope, threshold, then the
-pricing join. `PriceOutcome` follows the cargo `price` fn: zero or negative
+known rate's region match and pricing join. `PriceOutcome` follows the cargo `price` fn: zero or negative
 quantity/rate are invalid, priced quantity must equal the proven provisioned
 size, and an incomplete price scope or mismatched priced quantity is an
 explicitly unpriced match with savings 0 — never a fabricated amount. The
@@ -30,7 +31,7 @@ ensures it is not published.
 
 ## Scenarios and configurations
 
-Six bounded scenario constants, each with a `.safety.cfg` checking safety
+Seven bounded scenario constants, each with a `.safety.cfg` checking safety
 predicates, including a scenario completion condition, and a `.expect-violation.cfg`
 checking that its positive witness is reachable through the expected exit-12
 counterexample. The
@@ -49,6 +50,7 @@ near misses (30/29 and 14/13 days).
 | `unclaimed-recovery` | priced unclaimed disk, retained exclusion, then fresh unclaimed match | `UnclaimedRecoveryWitness`; `NotReachedUnclaimedRecovery` |
 | `active-recovery` | priced stopped instance, running counterexample, then fresh stopped match | `ActiveRecoveryWitness`; `NotReachedActiveRecovery` |
 | `edge` | exact stopped and unclaimed thresholds, followed by their one-day-below cases | `EdgeStoppedThresholdTransition` + `EdgeUnclaimedThresholdTransition`; `NotReachedEdge`
+| `region-recovery` | correctly priced, region-mismatched rate, then fresh same-region pricing | `PriceRegionBinding`; `NotReachedRegionRecovery`
 
 ## Invariants
 
@@ -62,6 +64,9 @@ near misses (30/29 and 14/13 days).
 - `ThresholdEitherSide` — a match requires `observed >= Threshold`; the exact
   boundary matches and one day below is a near-miss.
 - `NotAssessedHasNoSavings` — unknown and unpriced results publish nothing.
+- `PriceRegionBinding` — a known monthly rate whose region differs from the
+  resource region yields `price-region-mismatch` and cannot be priced or
+  published; priced output requires exact region equality.
 - `PricedSavingsEqualsProduct` — savings is exactly `quantity * rate`.
 - `ProvenanceMismatchRejected` — a priced result publishes only when its
   micros equal the current finding's recorded positive gross basis; a mismatched

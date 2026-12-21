@@ -1,4 +1,3 @@
-
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::Region;
 #[cfg(inventory_verus)]
@@ -22,7 +21,6 @@ pub fn checked_monthly_micros(quantity: i128, rate: i128) -> Option<i128> {
 
 #[path = "webs05/flux_core.rs"]
 pub(crate) mod flux_core;
-
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,6 +257,7 @@ pub enum Unknown {
     InvalidQuantity,
     InvalidRate,
     ArithmeticOverflow,
+    PriceRegionMismatch,
 }
 
 #[cfg(not(inventory_verus))]
