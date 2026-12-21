@@ -72,8 +72,8 @@ fn unused_reservation_has_no_price_component() {
     });
 }
 
-/// The same production core rejects invalid scope and only returns to unit evidence
-/// after complete scope returns; no quote or priced outcome is invented.
+/// The same production core rejects invalid scope; complete inventory scope recovers
+/// only to unit evidence because this classifier has no price authority input.
 fn reservation_scope_recovery_remains_unpriced() {
     let rejected = decision::classify(reservation_input(false));
     assert(rejected == Outcome::NotAssessed(Reason::IncompleteDependencyScope));
@@ -96,8 +96,8 @@ fn asg_excess_is_unit_evidence_only() {
     });
 }
 
-/// ASG scope rejection and recovery are tied to the production classifier; the
-/// recovered result carries unit evidence only and has no priced outcome variant.
+/// ASG scope rejection and recovery are tied to the production classifier; recovered
+/// inventory evidence is unit-only and this core has no priced outcome variant.
 fn asg_scope_recovery_remains_unpriced() {
     let rejected = decision::classify(asg_input(6, 2, false));
     assert(rejected == Outcome::NotAssessed(Reason::IncompleteDependencyScope));
@@ -108,6 +108,20 @@ fn asg_scope_recovery_remains_unpriced() {
         lookback_days: 30,
         excess_units: 4,
     });
+}
+
+/// No quote input exists on the production core, so independent classifications
+/// remain unit outcomes and cannot establish savings authority.
+fn independent_reservation_classifications_remain_unit_only() {
+    let first = decision::classify(reservation_input(true));
+    let second = decision::classify(reservation_input(true));
+    assert(first == Outcome::ReservationExcess {
+        reserved_units: 4,
+        peak_used_units: 0,
+        lookback_days: 30,
+        excess_units: 4,
+    });
+    assert(second == first);
 }
 
 /// Both production decisions return unit evidence rather than a priced outcome.
@@ -125,6 +139,15 @@ fn both_qualifying_decisions_are_unpriced_unit_only() {
 fn active_reservation_counterexample_never_matches() {
     let input = Input {
         peak_used_units: Some(1),
+        ..reservation_input(true)
+    };
+    assert(decision::classify(input) == Outcome::NoMatch);
+}
+
+fn nonzero_reservation_use_never_matches_at_zero_threshold() {
+    let input = Input {
+        peak_used_units: Some(1),
+        threshold_units: 0,
         ..reservation_input(true)
     };
     assert(decision::classify(input) == Outcome::NoMatch);

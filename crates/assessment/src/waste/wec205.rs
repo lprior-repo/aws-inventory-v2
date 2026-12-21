@@ -3,7 +3,8 @@
 //! Decisions are pure and fail closed. Callers provide inventory and historical
 //! observations; this leaf does not collect those sources. An excess quantity is
 //! potential waste evidence, not a savings estimate. No authoritative quote is
-//! input, so qualifying signals stay unpriced.
+//! input, so qualifying signals stay unpriced. The shared price index is not
+//! supplied here, and scope recovery restores unit evidence only, never pricing.
 
 mod decision;
 
@@ -149,7 +150,7 @@ pub enum SignalEvidence {
 pub enum Outcome {
     /// An active reservation use or ASG demand disproves the waste signal.
     NoMatch,
-    /// Excess is evidenced but the policy API has no authoritative quote input.
+    /// Excess is evidenced, but without a quote this is unit evidence only.
     Unpriced {
         evidence: SignalEvidence,
         excess_units: i128,
@@ -350,6 +351,7 @@ fn classify_unpriced(
 
 /// Convenience adapter used by report callers. It deliberately computes only
 /// the requested stable ID, avoiding cross-ID publication and retained state.
+/// No price index or quote query is available through this API.
 pub fn consume(id: PolicyId, evidence: Evidence) -> Assessment {
     assess(id, evidence)
 }
@@ -368,10 +370,10 @@ pub fn assess_all(evidence: Evidence) -> [Assessment; 2] {
 /// unit evidence is carried; no amount is emitted without authoritative pricing.
 pub fn consume_report(rows: &[Evidence]) -> AssessmentReport {
     let assessments = consume_subjects(rows);
-    let rows = assessments
-        .into_iter()
-        .map(project_report_evidence)
-        .collect();
+        let rows = assessments
+            .into_iter()
+            .map(project_report_evidence)
+            .collect();
     AssessmentReport { rows }
 }
 

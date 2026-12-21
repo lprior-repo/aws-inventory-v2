@@ -192,6 +192,9 @@ pub(crate) fn classify(input: Input) -> Outcome {
             if reserved <= 0 || used < 0 || used > reserved {
                 return Outcome::NotAssessed(Reason::InvalidQuantity);
             }
+            if used != 0 {
+                return Outcome::NoMatch;
+            }
             let excess = reservation_excess_units(reserved, used);
             if !threshold_met(excess, input.threshold_units) {
                 return Outcome::NoMatch;

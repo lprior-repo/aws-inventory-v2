@@ -97,7 +97,22 @@ fn public_consumer_reports_only_matching_id_and_evidenced_excess() {
 }
 
 #[test]
-fn public_consumer_rejects_negative_reservation_and_asg_quantities() {
+fn public_consumer_keeps_nonzero_reservation_usage_as_no_match() {
+    let active = Evidence {
+        reservation: Some(ReservationSignal {
+            reserved_units: Some(4),
+            peak_used_units: Some(1),
+        }),
+        ..reservation()
+    };
+    assert_eq!(
+        consume(PolicyId::UnusedCapacityReservation, active).outcome,
+        Outcome::NoMatch,
+    );
+}
+
+#[test]
+fn public_consumer_rejects_negative_quantities() {
     let negative_used = Evidence {
         reservation: Some(ReservationSignal {
             reserved_units: Some(1),
@@ -124,7 +139,40 @@ fn public_consumer_rejects_negative_reservation_and_asg_quantities() {
 }
 
 #[test]
-fn both_policy_scope_failures_recover_only_to_unpriced_without_quote_authority() {
+fn duplicate_same_subject_report_rows_deduplicate_unit_evidence() {
+    let report = consume_report(&[reservation(), reservation()]);
+    assert_eq!(report.rows().len(), 2);
+    for row in report.rows() {
+        assert_eq!(row.state, ReportState::Unpriced);
+        assert_eq!(row.excess_units, Some(4));
+        assert_eq!(row.unpriced_reason, Some(UnpricedReason::NoAuthoritativeQuote));
+        assert!(row.signal.is_some());
+    }
+    assert_eq!(
+        report.rows().iter().filter(|row| row.excess_units.is_some()).count(),
+        1
+    );
+}
+
+#[test]
+fn independent_unpriced_assessments_do_not_create_savings_authority() {
+    let first = consume(PolicyId::UnusedCapacityReservation, reservation());
+    let second = consume(PolicyId::UnusedCapacityReservation, reservation());
+    let expected = Outcome::Unpriced {
+        evidence: SignalEvidence::UnusedReservation {
+            reserved_units: 4,
+            peak_used_units: 0,
+            lookback_days: 30,
+        },
+        excess_units: 4,
+        reason: UnpricedReason::NoAuthoritativeQuote,
+    };
+    assert_eq!(first.outcome, expected);
+    assert_eq!(second.outcome, expected);
+}
+
+#[test]
+fn evidence_scope_recovery_restores_only_unit_findings_without_quote_authority() {
     for (id, invalid, valid, expected_evidence) in [
         (
             PolicyId::UnusedCapacityReservation,
@@ -175,7 +223,7 @@ fn both_policy_scope_failures_recover_only_to_unpriced_without_quote_authority()
 }
 
 #[test]
-fn rejected_call_after_unpriced_result_does_not_reuse_savings() {
+fn rejected_call_after_unpriced_result_does_not_reuse_excess_as_savings() {
     let cases = [
         (
             0,

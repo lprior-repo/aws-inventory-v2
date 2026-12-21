@@ -1,11 +1,9 @@
 ---- MODULE AssessmentWec205 ----
 EXTENDS Integers, Sequences
 
-CONSTANTS Scenario, PublicationMode
-Scenarios == {"reservation", "asg", "failure", "edge", "scope-recovery", "active", "stale-publication", "authority-recovery"}
-PublicationModes == {"clear", "retain-authority-fault"}
+CONSTANT Scenario
+Scenarios == {"reservation", "asg", "failure", "edge", "scope-recovery", "active", "same-evidence-repeat"}
 ASSUME Scenario \in Scenarios
-ASSUME PublicationMode \in PublicationModes
 
 ReservationID == "wec205.unused_capacity_reservation"
 AsgID == "wec205.overprovisioned_asg_floor"
@@ -40,11 +38,7 @@ IncompleteScopeInput == [id |-> ReservationID, kind |-> "reservation", reserved 
 IncompleteAsgScopeInput == [id |-> AsgID, kind |-> "asg", reserved |-> Missing,
                             used |-> Missing, minSize |-> 6, peak |-> 2,
                             days |-> 30, scope |-> FALSE]
-\* Abstract caller evidence gate only: the model supplies no quote, rate, currency, or amount.
-AuthorizedReservationInput == [id |-> ReservationID, kind |-> "reservation", reserved |-> 4,
-                               used |-> 0, minSize |-> Missing, peak |-> Missing,
-                               days |-> 30, scope |-> TRUE, quoteAuthority |-> TRUE]
-HasQuoteAuthority(i) == i = AuthorizedReservationInput
+\* The public API supplies no quote, rate, currency, or savings authority.
 
 ExpectedKind(id) == IF id = ReservationID THEN "reservation" ELSE "asg"
 Excess(i) == IF i.id = ReservationID THEN i.reserved ELSE i.minSize - i.peak
@@ -66,11 +60,9 @@ Classify(i) ==
     ELSE "unpriced"
 
 Result(i) == [id |-> i.id,
-              classification |-> IF Classify(i) = "unpriced" /\ HasQuoteAuthority(i)
-                                 THEN "quote-authorized" ELSE Classify(i),
-              excess |-> IF Classify(i) = "unpriced" THEN Excess(i) ELSE 0,
-              quoteAuthority |-> HasQuoteAuthority(i)]
-NoResult == [id |-> "", classification |-> "none", excess |-> 0, quoteAuthority |-> FALSE]
+              classification |-> Classify(i),
+              excess |-> IF Classify(i) = "unpriced" THEN Excess(i) ELSE 0]
+NoResult == [id |-> "", classification |-> "none", excess |-> 0]
 Calls ==
     CASE Scenario = "reservation" -> <<ReservationInput>>
       [] Scenario = "asg" -> <<AsgInput>>
@@ -79,26 +71,23 @@ Calls ==
       [] Scenario = "scope-recovery" -> <<IncompleteScopeInput, ReservationInput,
                                              IncompleteAsgScopeInput, AsgInput>>
       [] Scenario = "active" -> <<ActiveReservationInput, ActiveAsgInput>>
-      [] Scenario = "stale-publication" -> <<AuthorizedReservationInput, MissingInput>>
-      [] Scenario = "authority-recovery" -> <<ReservationInput, AuthorizedReservationInput>>
+      [] Scenario = "same-evidence-repeat" -> <<ReservationInput, ReservationInput>>
 CallLimit == Len(Calls)
 InputDomain == {ReservationInput, AsgInput, MissingInput, IncompleteScopeInput,
                 IncompleteAsgScopeInput, ReservationEdgeInput, AsgEdgeInput,
-                ActiveReservationInput, ActiveAsgInput, AuthorizedReservationInput}
+                ActiveReservationInput, ActiveAsgInput}
 ResultDomain == {NoResult} \/ {Result(i) : i \in InputDomain}
 
-VARIABLES phase, call, publicResult, consumedResult, history, published
-vars == <<phase, call, publicResult, consumedResult, history, published>>
+VARIABLES phase, call, publicResult, consumedResult, history
+vars == <<phase, call, publicResult, consumedResult, history>>
 
 Init ==
     /\ Scenario \in Scenarios
-    /\ PublicationMode \in PublicationModes
     /\ phase = "ready"
     /\ call = 1
     /\ publicResult = NoResult
     /\ consumedResult = NoResult
     /\ history = <<>>
-    /\ published = FALSE
 
 Evaluate ==
     /\ phase = "ready"
@@ -107,9 +96,6 @@ Evaluate ==
        IN /\ publicResult' = r
           /\ consumedResult' = r
           /\ history' = Append(history, r)
-          /\ published' =
-                IF PublicationMode = "clear" THEN r.quoteAuthority
-                ELSE IF r.quoteAuthority THEN TRUE ELSE published
     /\ IF call < CallLimit
        THEN /\ phase' = "ready" /\ call' = call + 1
        ELSE /\ phase' = "done" /\ call' = call
@@ -125,7 +111,6 @@ TypeOK ==
     /\ consumedResult \in ResultDomain
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ published \in BOOLEAN
 
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
@@ -135,24 +120,29 @@ HistoryMatchesCalls ==
     /\ (Len(history) > 0 => publicResult = history[Len(history)])
     /\ consumedResult = publicResult
 
-UnpricedResultNotPublished ==
-    publicResult.classification = "unpriced" => ~published
+\* The policy model has no price-index/query input; all output is unit-evidence-only.
+NoMonetaryFields ==
+    \A r \in ResultDomain :
+        /\ "price" \notin DOMAIN r
+        /\ "savings" \notin DOMAIN r
+        /\ "currency" \notin DOMAIN r
+        /\ "unitRate" \notin DOMAIN r
 
-RejectedResultClearsPublication ==
-    publicResult.classification = "not-assessed" /\ ~publicResult.quoteAuthority => ~published
+NoPricedClassification ==
+    \A r \in ResultDomain : r.classification # "priced"
 
-PublicationRequiresAuthority ==
-    published => publicResult.quoteAuthority
+RejectedResultHasNoExcess ==
+    publicResult.classification = "not-assessed" => publicResult.excess = 0
 
 ReservationWitness ==
     Scenario = "reservation" /\ phase = "done" /\ Len(history) = 1
     /\ history[1].id = ReservationID /\ history[1].classification = "unpriced"
-    /\ history[1].excess = 4 /\ ~history[1].quoteAuthority /\ ~published
+    /\ history[1].excess = 4
 
 AsgWitness ==
     Scenario = "asg" /\ phase = "done" /\ Len(history) = 1
     /\ history[1].id = AsgID /\ history[1].classification = "unpriced"
-    /\ history[1].excess = 4 /\ ~history[1].quoteAuthority /\ ~published
+    /\ history[1].excess = 4
 
 EdgeWitness ==
     Scenario = "edge" /\ phase = "done" /\ Len(history) = 2
@@ -160,14 +150,12 @@ EdgeWitness ==
     /\ history[2].classification = "unpriced" /\ history[2].excess = 1
     /\ history[1].id = ReservationID /\ history[2].id = AsgID
     /\ publicResult = history[2] /\ consumedResult = history[2]
-    /\ ~published
 
 FailureWitness ==
     Scenario = "failure" /\ phase = "done" /\ Len(history) = 2
     /\ history[1].classification = "unpriced"
     /\ history[2].id = ReservationID
     /\ history[2].classification = "not-assessed"
-    /\ ~published
 
 ActiveCounterexampleWitness ==
     Scenario = "active" /\ phase = "done" /\ Len(history) = 2
@@ -175,7 +163,7 @@ ActiveCounterexampleWitness ==
     /\ history[1].excess = 0
     /\ history[2].id = AsgID /\ history[2].classification = "no-match"
     /\ history[2].excess = 0
-    /\ publicResult = history[2] /\ consumedResult = history[2] /\ ~published
+    /\ publicResult = history[2] /\ consumedResult = history[2]
 
 ScopeRecoveryWitness ==
     Scenario = "scope-recovery" /\ phase = "done" /\ Len(history) = 4
@@ -185,28 +173,32 @@ ScopeRecoveryWitness ==
     /\ history[3].id = AsgID /\ history[3].classification = "not-assessed"
     /\ history[4].id = AsgID /\ history[4].classification = "unpriced"
     /\ history[4].excess = 4
-    /\ publicResult = history[4] /\ consumedResult = history[4] /\ ~published
+    /\ publicResult = history[4] /\ consumedResult = history[4]
 
 ReservationReached == <>ReservationWitness
 EdgeReached == <>EdgeWitness
+RepeatedEvidenceRemainsUnpricedWitness ==
+    Scenario = "same-evidence-repeat" /\ phase = "done" /\ Len(history) = 2
+    /\ history[1].classification = "unpriced"
+    /\ history[2].classification = "unpriced"
+    /\ history[1].excess = 4 /\ history[2].excess = 4
+RepeatedEvidenceRemainsUnpricedReached == <>RepeatedEvidenceRemainsUnpricedWitness
+
+ScopeRecoveryRemainsUnitOnlyWitness ==
+    Scenario = "scope-recovery" /\ phase = "done" /\ Len(history) = 4
+    /\ history[1].classification = "not-assessed"
+    /\ history[2].classification = "unpriced"
+    /\ history[3].classification = "not-assessed"
+    /\ history[4].classification = "unpriced"
+    /\ history[4].excess = 4
+    /\ "price" \notin DOMAIN history[4]
+    /\ "savings" \notin DOMAIN history[4]
+ScopeRecoveryRemainsUnitOnlyReached == <>ScopeRecoveryRemainsUnitOnlyWitness
 AsgReached == <>AsgWitness
 FailureReached == <>FailureWitness
 ScopeRecoveryReached == <>ScopeRecoveryWitness
 ActiveCounterexampleReached == <>ActiveCounterexampleWitness
 NotReachedFailure == ~FailureWitness
 NotReachedScopeRecovery == ~ScopeRecoveryWitness
-StalePublicationWitness ==
-    Scenario = "stale-publication" /\ phase = "done" /\ Len(history) = 2
-    /\ history[1].classification = "quote-authorized" /\ history[1].quoteAuthority
-    /\ history[2].classification = "not-assessed" /\ ~history[2].quoteAuthority
-    /\ published
-StalePublicationReached == <>StalePublicationWitness
-\* published tracks the abstract authority gate only, not a savings amount or currency.
-AuthorityRecoveryWitness ==
-    Scenario = "authority-recovery" /\ phase = "done" /\ Len(history) = 2
-    /\ history[1].classification = "unpriced" /\ ~history[1].quoteAuthority
-    /\ history[2].classification = "quote-authorized" /\ history[2].quoteAuthority
-    /\ history[1].excess = 4 /\ history[2].excess = 4
-    /\ published
-AuthorityRecoveryReached == <>AuthorityRecoveryWitness
+
 ====
