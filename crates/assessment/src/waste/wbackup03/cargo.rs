@@ -601,19 +601,33 @@ mod native {
     }
 
     fn evidence_summary_for(
-        _check: CheckId,
+        check: CheckId,
         ev: &Wbackup03Evidence,
-        _outcome: &CoreOutcome,
+        eligible: bool,
     ) -> EvidenceSummary {
-        let (newest_snapshot_present, newest_age_days) = snapshot_summary(ev);
+        let (newest_snapshot_present, newest_age_days, occurrence_count) = if !eligible {
+            (false, None, None)
+        } else {
+            match check {
+                CheckId::StaleAmiBackingChain => {
+                    let (present, age) = snapshot_summary(ev);
+                    (present, age, None)
+                }
+                CheckId::DuplicatePolicySchedules => (
+                    false,
+                    None,
+                    match ev.occurrence_count {
+                        Observed::Known(n) if n >= 1 => Some(n),
+                        _ => None,
+                    },
+                ),
+            }
+        };
         EvidenceSummary {
             subject_id: ev.subject_id.clone(),
             newest_snapshot_present,
             newest_age_days,
-            occurrence_count: match ev.occurrence_count {
-                Observed::Known(n) if n >= 1 => Some(n),
-                _ => None,
-            },
+            occurrence_count,
         }
     }
 
@@ -639,7 +653,7 @@ mod native {
             return CheckResult {
                 id: check,
                 disposition: Disposition::NoFinding(NoFindingReason::NotEligible),
-                evidence: evidence_summary_for(check, ev, &CoreOutcome::MissingChainWindowEnd),
+                evidence: evidence_summary_for(check, ev, false),
                 economic_effect: EconomicEffect::NoEconomicClaim(
                     NoEconomicClaimReason::NoVerifiedOpportunity,
                 ),
@@ -668,7 +682,7 @@ mod native {
         CheckResult {
             id: check,
             disposition: disposition_for(check, outcome),
-            evidence: evidence_summary_for(check, ev, &outcome),
+            evidence: evidence_summary_for(check, ev, eligible),
             economic_effect: effect_for(check, &outcome),
             remediation: remediation_for(check, &outcome),
         }

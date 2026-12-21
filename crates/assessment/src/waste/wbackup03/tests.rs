@@ -134,6 +134,56 @@ fn evaluate_pack_keeps_same_subject_separate_across_check_ids() {
 }
 
 #[test]
+fn wrong_kind_evidence_has_no_check_specific_signals() {
+    let mut plan_as_ami = plan(DUPLICATE_SCHEDULE_COUNT);
+    plan_as_ami.newest_snapshot_epoch_day = Observed::Known(WINDOW_END - 600);
+    let ami_result = classify(CheckId::StaleAmiBackingChain, &plan_as_ami);
+    assert_eq!(
+        ami_result.disposition,
+        Disposition::NoFinding(NoFindingReason::NotEligible)
+    );
+    assert!(!ami_result.evidence.newest_snapshot_present);
+    assert_eq!(ami_result.evidence.newest_age_days, None);
+    assert_eq!(ami_result.evidence.occurrence_count, None);
+
+    let mut ami_as_plan = ami(WINDOW_END - STALE_AMI_AGE_DAYS);
+    ami_as_plan.occurrence_count = Observed::Known(DUPLICATE_SCHEDULE_COUNT);
+    let plan_result = classify(CheckId::DuplicatePolicySchedules, &ami_as_plan);
+    assert_eq!(
+        plan_result.disposition,
+        Disposition::NoFinding(NoFindingReason::NotEligible)
+    );
+    assert!(!plan_result.evidence.newest_snapshot_present);
+    assert_eq!(plan_result.evidence.newest_age_days, None);
+    assert_eq!(plan_result.evidence.occurrence_count, None);
+}
+
+#[test]
+fn result_evidence_contains_only_signals_for_its_check() {
+    let mut ami_evidence = ami(WINDOW_END - STALE_AMI_AGE_DAYS);
+    ami_evidence.occurrence_count = Observed::Known(DUPLICATE_SCHEDULE_COUNT);
+    let mut plan_evidence = plan(DUPLICATE_SCHEDULE_COUNT);
+    plan_evidence.chain_nonempty = Observed::Known(false);
+    plan_evidence.newest_snapshot_epoch_day = Observed::Known(WINDOW_END - 600);
+
+    let ami_result = evaluate_wbackup03(&ami_evidence);
+    assert_eq!(
+        ami_result.evidence.newest_age_days,
+        Some(STALE_AMI_AGE_DAYS)
+    );
+    assert!(ami_result.evidence.newest_snapshot_present);
+    assert_eq!(ami_result.evidence.occurrence_count, None);
+
+    let plan_result = evaluate_wbackup03(&plan_evidence);
+    assert_eq!(plan_result.evidence.newest_age_days, None);
+    assert!(!plan_result.evidence.newest_snapshot_present);
+    assert_eq!(
+        plan_result.evidence.occurrence_count,
+        Some(DUPLICATE_SCHEDULE_COUNT)
+    );
+}
+
+#[test]
 fn policy_table_binds_distinct_backup_signals_and_non_billing_outcomes() {
     assert_eq!(POLICY_SPECS.len(), 2);
     let ami_policy = policy_for(CheckId::StaleAmiBackingChain).expect("AMI policy exists");
