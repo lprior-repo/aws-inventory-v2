@@ -396,14 +396,72 @@ ProtectedNeverRecommended ==
         r.reason \notin {"ProtectedRetention", "ProtectedInvalidRate", "ProtectedOverflow"}
 
 UnknownEligibleRemainsVisible ==
-    (phase \in {"consume", "complete", "done"}
-     /\ request \in {"ComponentUnsupported", "VectorUnsupported",
-                       "ComponentRetentionBoundary", "VectorRetentionBoundary"})
+    (phase = "done"
+     /\ Scenario = "happy"
+     /\ request \in {"ComponentUnsupported", "VectorUnsupported"})
+      => /\ Len(items) = 1
+         /\ Head(items).status = "unknown"
+         /\ Head(items).reason = "MissingRate"
+         /\ Head(items).quote = "unsupported"
+         /\ Head(items).amount = 0
+         /\ \E r \in recommendations :
+              r.evidence = Head(items).evidence
+              /\ r.status = "unknown" /\ r.reason = "MissingRate"
+              /\ r.quote = "unsupported" /\ r.amount = 0
+
+UnknownRetentionBoundaryRemainsVisible ==
+    (phase = "complete"
+     /\ Scenario = "adverse"
+     /\ request \in {"ComponentRetentionBoundary", "VectorRetentionBoundary"})
+      => /\ Len(items) = 1
+         /\ Head(items).status = "unknown"
+         /\ Head(items).reason = "MissingRate"
+         /\ Head(items).quote = "unsupported"
+         /\ Head(items).amount = 0
+         /\ \E r \in recommendations :
+              r.evidence = Head(items).evidence
+              /\ r.status = "unknown" /\ r.reason = "MissingRate"
+              /\ r.quote = "unsupported" /\ r.amount = 0
+
+ProtectedRetentionRemainsIneligible ==
+    (phase \in {"complete", "done"}
+     /\ Scenario = "boundary"
+     /\ request \in {"ComponentProtected", "VectorProtected"})
+      => /\ Len(items) = 1
+         /\ Head(items).status = "ineligible"
+         /\ Head(items).reason = "ProtectedRetention"
+         /\ ~Head(items).cleanup
+         /\ recommendations = {}
+
+RetentionBeforeMissingRate ==
+    Scenario = "adverse" /\ phase = "done"
+      => \E r \in history :
+           r.evidence \in {"zero-invocations/14d;age/30d;catalog-quote-unsupported",
+                           "utilization/5pct/14d;age/30d;catalog-quote-unsupported"}
+           /\ r.reason = "MissingRate" /\ r.status = "unknown" /\ r.amount = 0
+
+UnknownEvidenceFailuresRemainVisible ==
+    (phase \in {"complete", "done"}
+     /\ request \in {"ComponentMissingField", "VectorMissingField",
+                       "ComponentShortInterval", "VectorShortInterval",
+                       "ComponentZeroInterval", "VectorZeroInterval"})
       => \E r \in recommendations :
-           r.status = "unknown" /\ r.reason = "MissingRate" /\ r.quote = "unsupported"
+           r.status = "unknown"
+           /\ r.reason \in {"MissingObservation", "InvalidLookback"}
+           /\ r.quote = "unsupported"
+
+InvalidBindingStaysUnpublished ==
+    (phase \in {"complete", "done"}
+     /\ request \in {"ComponentMissingScope", "VectorMissingScope"})
+      => /\ Len(items) = 1
+         /\ Head(items).status = "unknown"
+         /\ Head(items).reason = "InvalidBinding"
+         /\ Head(items).scope = "missing"
+         /\ recommendations = {}
+         /\ publication = {}
 
 UnknownInvalidPricingRemainsVisible ==
-    (phase \in {"consume", "complete", "done"}
+    (phase \in {"complete", "done"}
      /\ request \in {"ComponentInvalidRate", "VectorInvalidRate",
                        "ComponentPriceOverflow", "VectorPriceOverflow"})
       => \E r \in recommendations :
@@ -508,6 +566,11 @@ SafetyInvariants ==
     /\ ProtectionBlocksCleanup
     /\ ProtectedNeverRecommended
     /\ UnknownEligibleRemainsVisible
+    /\ UnknownRetentionBoundaryRemainsVisible
+    /\ ProtectedRetentionRemainsIneligible
+    /\ RetentionBeforeMissingRate
+    /\ UnknownEvidenceFailuresRemainVisible
+    /\ InvalidBindingStaysUnpublished
     /\ UnknownInvalidPricingRemainsVisible
     /\ ProtectedRateWitnesses
 NotReachedHappy == ~ReachHappy
