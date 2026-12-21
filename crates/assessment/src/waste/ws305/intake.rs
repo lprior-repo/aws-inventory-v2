@@ -281,6 +281,9 @@ impl<'a> From<RateQuery<'a>> for BucketPriceQuote<'a> {
 /// that the source artifact did not prove the quantity; it is never zero.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TransitionMeasurement {
+    /// Request and retrieval totals measured over this many days. Monthly
+    /// normalization uses a documented 30-day billing-month convention.
+    pub observation_days: Option<u32>,
     pub request_count: Option<u64>,
     pub retrieval_gib: Option<i128>,
 }
@@ -554,7 +557,9 @@ fn measurement_matches_source(
 ) -> bool {
     match source {
         BucketEvidenceSource::LifecycleAndInventory => {
-            !measurement.retrieval_gib.is_some_and(|gib| gib < 0)
+            measurement.observation_days.is_some_and(|days| days > 0)
+                && measurement.request_count.is_some()
+                && measurement.retrieval_gib.is_some_and(|gib| gib >= 0)
         }
         BucketEvidenceSource::ReplicationMetricsAndDependencies => {
             measurement == TransitionMeasurement::default()
@@ -742,8 +747,17 @@ fn transition_monthly_cents(
     let storage_savings = storage_charge(storage_difference, small_object_gib)?;
     let request_charge = request_charge(request_rate.scaled_units, request_count)?;
     let retrieval_charge = storage_charge(retrieval_rate.scaled_units, retrieval_gib)?;
-    request_charge
+    let observation_days = i128::from(
+        measurement
+            .observation_days
+            .filter(|days| *days > 0)
+            .ok_or(BucketIntakeError::IncompletePriceComponents)?,
+    );
+    let monthly_usage_charge = request_charge
         .checked_add(retrieval_charge)?
+        .checked_mul(30)?
+        .checked_div(observation_days)?;
+    monthly_usage_charge
         .checked_sub(storage_savings)?
         .round()
 }
@@ -1036,6 +1050,13 @@ fn hash_measurement(hasher: &mut Sha256, measurement: TransitionMeasurement) {
         None => hasher.update([0]),
     }
     hash_optional_amount(hasher, measurement.retrieval_gib);
+    match measurement.observation_days {
+        Some(days) => {
+            hasher.update([1]);
+            hasher.update(days.to_le_bytes());
+        }
+        None => hasher.update([0]),
+    }
 }
 
 fn hash_optional_amount(hasher: &mut Sha256, value: Option<i128>) {

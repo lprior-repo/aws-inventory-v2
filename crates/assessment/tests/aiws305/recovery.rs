@@ -78,41 +78,68 @@ fn invalid_interval_tombstones_previous_price() -> Result<(), Box<dyn Error>> {
 #[test]
 fn repeated_boundary_evidence_is_deduplicated() -> Result<(), Box<dyn Error>> {
     let resource = resource_key("123456789012", "us-east-1", "AWS::S3::Bucket", "recovery")?;
+    let cases = [
+        (
+            CheckId::SmallObjectTransitionOverhead,
+            transition(Some(100), Some(45)),
+            "ws305.recovery.transition",
+            Classification::Priced { monthly_cents: 995 },
+            "9950000",
+        ),
+        (
+            CheckId::UnusedReplicationDestination,
+            replication(Some(50), Some(60)),
+            "ws305.recovery.replication",
+            Classification::Priced { monthly_cents: 123 },
+            "1230000",
+        ),
+    ];
     let mut log = FindingLog::new();
-    let evidence = transition(Some(100), Some(45));
-    let mut first_builder = ViewBuilder::new();
-    let (first, first_amount) = publish_and_project(
-        &mut log,
-        &mut first_builder,
-        CheckId::SmallObjectTransitionOverhead,
-        evidence,
-        &resource,
-        "ws305.recovery",
-        1,
-    )?;
-    assert_eq!(first, Classification::Priced { monthly_cents: 995 });
-    assert_eq!(first_amount, "9950000");
-    drop(first_builder);
-
-    let mut replay_builder = ViewBuilder::new();
-    let (replay, replay_amount) = publish_and_project(
-        &mut log,
-        &mut replay_builder,
-        CheckId::SmallObjectTransitionOverhead,
-        evidence,
-        &resource,
-        "ws305.recovery",
-        1,
-    )?;
-    assert_eq!(replay, Classification::Priced { monthly_cents: 995 });
-    assert_eq!(replay_amount, "9950000");
-    assert_eq!(
-        replay_builder
-            .section("ws305.recovery")
-            .ok_or("section missing")?
-            .findings()
-            .len(),
-        1
+    let mut builder = ViewBuilder::new();
+    for (check, evidence, section_id, expected, expected_amount) in cases {
+        let (first, first_amount) = publish_and_project(
+            &mut log,
+            &mut builder,
+            check,
+            evidence,
+            &resource,
+            section_id,
+            1,
+        )?;
+        assert_eq!(first, expected);
+        assert_eq!(first_amount, expected_amount);
+    }
+    for (check, evidence, section_id, expected, expected_amount) in cases {
+        let (replay, replay_amount) = publish_and_project(
+            &mut log,
+            &mut builder,
+            check,
+            evidence,
+            &resource,
+            section_id,
+            1,
+        )?;
+        assert_eq!(replay, expected);
+        assert_eq!(replay_amount, expected_amount);
+        assert_eq!(
+            builder
+                .section(section_id)
+                .ok_or("section missing")?
+                .findings()
+                .len(),
+            1
+        );
+    }
+    assert_eq!(log.entries().len(), 2);
+    assert!(
+        log.entries()
+            .iter()
+            .any(|entry| entry.rule_id() == TRANSITION_RULE_ID)
+    );
+    assert!(
+        log.entries()
+            .iter()
+            .any(|entry| entry.rule_id() == REPLICATION_RULE_ID)
     );
     Ok(())
 }

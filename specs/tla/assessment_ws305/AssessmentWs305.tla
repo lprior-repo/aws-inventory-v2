@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "recovery"}
 ASSUME Scenario \in Scenarios
 
 Ids == {"transition", "replication"}
@@ -24,13 +24,14 @@ Inputs == {TransitionGood, ReplicationGood, TransitionMissing, ReplicationMissin
 Calls == CASE Scenario = "happy" -> <<TransitionGood, ReplicationGood>>
           [] Scenario = "failure" -> <<TransitionGood, ReplicationMissingScope>>
           [] Scenario = "edge" -> <<TransitionBoundary, TransitionBelow>>
+          [] Scenario = "recovery" -> <<TransitionGood, TransitionMissing, TransitionGood>>
 CallLimit == Len(Calls)
 NoCurrent == [id |-> "", outcome |-> "unknown", amount |-> 0, complete |-> FALSE,
               evidence |-> "none", remediation |-> "none"]
 Published(input) == IF input.complete /\ input.outcome = "priced" THEN input.amount ELSE 0
 
-VARIABLES phase, call, current, consumer, history, publication, duplicates
-vars == <<phase, call, current, consumer, history, publication, duplicates>>
+VARIABLES phase, call, current, consumer, history, publication, publicationHistory, duplicates
+vars == <<phase, call, current, consumer, history, publication, publicationHistory, duplicates>>
 
 Init ==
     /\ phase = "ready"
@@ -39,6 +40,7 @@ Init ==
     /\ consumer = NoCurrent
     /\ history = <<>>
     /\ publication = 0
+    /\ publicationHistory = <<>>
     /\ duplicates = 0
 
 Evaluate ==
@@ -49,6 +51,7 @@ Evaluate ==
           /\ current' = nextInput
           /\ consumer' = nextInput
           /\ publication' = Published(nextInput)
+          /\ publicationHistory' = Append(publicationHistory, Published(nextInput))
           /\ duplicates' = duplicates
     /\ IF call < CallLimit
        THEN /\ call' = call + 1
@@ -77,6 +80,8 @@ TypeOK ==
     /\ consumer \in {NoCurrent} \cup Inputs
     /\ history \in Seq(Inputs)
     /\ Len(history) <= CallLimit
+    /\ publicationHistory \in Seq(Amounts)
+    /\ Len(publicationHistory) = Len(history)
     /\ publication \in Amounts
     /\ duplicates \in 0..1
 
@@ -113,6 +118,10 @@ CurrentMatchesHistory ==
     /\ (Len(history) > 0 => current = history[Len(history)])
     /\ (Len(history) > 0 => consumer = history[Len(history)])
 
+NoStaleAfterAdverse ==
+    /\ Len(publicationHistory) = Len(history)
+    /\ \A i \in 1..Len(history): history[i].outcome = "unknown" => publicationHistory[i] = 0
+
 DuplicateIdempotent ==
     /\ duplicates \in 0..1
     /\ (duplicates = 1 => consumer = current)
@@ -135,4 +144,10 @@ NotReachedEdge ==
     ~(/\ Scenario = "edge" /\ phase = "done" /\ Len(history) = 2
       /\ history[1] = TransitionBoundary /\ history[2] = TransitionBelow
       /\ current = TransitionBelow /\ consumer = TransitionBelow /\ publication = 0)
+NotReachedRecovery ==
+    ~(/\ Scenario = "recovery" /\ phase = "done" /\ Len(history) = 3
+      /\ history[1] = TransitionGood /\ history[2] = TransitionMissing
+      /\ history[3] = TransitionGood
+      /\ current = TransitionGood /\ consumer = TransitionGood /\ publication = 300
+      /\ publicationHistory[2] = 0 /\ publicationHistory[3] = 300)
 ====

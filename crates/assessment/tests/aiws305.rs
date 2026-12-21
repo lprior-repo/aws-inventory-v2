@@ -1,5 +1,6 @@
 //! End-to-end ws305 from deterministic S3 evidence through the production
 //! intake adapter and current savings recommendation boundary.
+mod public_report;
 mod recovery;
 
 use std::error::Error;
@@ -135,10 +136,23 @@ fn fixture_transition_quote<'a>(region: &'a Region, at: PriceInstant) -> Transit
 fn measurement_for(check: CheckId) -> TransitionMeasurement {
     match check {
         CheckId::SmallObjectTransitionOverhead => TransitionMeasurement {
+            observation_days: Some(30),
             request_count: Some(1_000_000),
             retrieval_gib: Some(100),
         },
         CheckId::UnusedReplicationDestination => TransitionMeasurement::default(),
+    }
+}
+
+fn measured_transition(
+    days: u32,
+    request_count: u64,
+    retrieval_gib: i128,
+) -> TransitionMeasurement {
+    TransitionMeasurement {
+        observation_days: Some(days),
+        request_count: Some(request_count),
+        retrieval_gib: Some(retrieval_gib),
     }
 }
 
@@ -347,7 +361,7 @@ fn publish_and_project<'a>(
         match try_fixture_provenance(check, evidence, resource, period, observed_at_ms) {
             Ok(pair) => pair,
             Err(error) => {
-                let _ = classify_and_record_bucket(
+                let failure = classify_and_record_bucket(
                     log,
                     builder,
                     check,
@@ -359,7 +373,10 @@ fn publish_and_project<'a>(
                     observed_at_ms,
                     section_id,
                 );
-                return Err(error.into());
+                return match failure {
+                    Err(invalidation_error) => Err(invalidation_error.into()),
+                    Ok(_) => Err(error.into()),
+                };
             }
         };
     let evidence_provenance = Some(record.provenance(&rate_provenance)?);
@@ -570,10 +587,7 @@ fn price_provenance_rejects_a_different_captured_record_or_measurement() {
         1,
         observed_at_ms,
         evidence,
-        TransitionMeasurement {
-            request_count: Some(2_000_000),
-            retrieval_gib: Some(100),
-        },
+        measured_transition(30, 2_000_000, 100),
         1,
         1,
         source_id.as_bytes(),
@@ -848,10 +862,7 @@ fn normalized_offline_request_rate_prices_one_and_one_thousand_requests()
             1,
             observed_at_ms,
             transition(Some(0), Some(45)),
-            TransitionMeasurement {
-                request_count: Some(request_count),
-                retrieval_gib: Some(0),
-            },
+            measured_transition(30, request_count, 0),
             1,
             1,
             b"offline-request-scale",
@@ -862,10 +873,8 @@ fn normalized_offline_request_rate_prices_one_and_one_thousand_requests()
         )
     };
 
-    // Offline AWS Price List dimension: unit=Requests, pricePerUnit USD=0.0000100000.
-    // 1 request: 1 × $0.00001 = $0.00001 = 0.001¢, rounded to 0¢.
+    // Thirty-day observation: monthly normalization preserves the measured total.
     assert_eq!(resolve_count(1)?, 0);
-    // 1,000 requests: 1,000 × $0.00001 = $0.01 = 1¢; no batch divisor.
     assert_eq!(resolve_count(1_000)?, 1);
     Ok(())
 }
@@ -1061,54 +1070,673 @@ fn missing_fields_and_dependency_scope_are_unknown_without_guidance() {
 }
 
 #[test]
-fn exact_threshold_either_side_and_protection_boundaries() {
-    let boundary_rates = RateTable {
-        transition_overhead_per_gib_month: Some(2),
-        destination_per_gib_month: Some(5),
+fn transition_totals_are_normalized_to_monthly_rate_before_thresholding()
+-> Result<(), Box<dyn Error>> {
+    let resource = resource_key(
+        "123456789012",
+        "us-east-1",
+        "AWS::S3::Bucket",
+        "interval-normalization",
+    )?;
+    let evidence = transition(Some(100), Some(45));
+    let observed_at_ms = 1_772_323_200_000;
+    let resolve_for_days = |days, requests, retrieval| -> Result<i128, Box<dyn Error>> {
+        let record = BucketEvidenceRecord::new(
+            BucketEvidenceSource::LifecycleAndInventory,
+            &resource,
+            1,
+            observed_at_ms,
+            evidence,
+            measured_transition(days, requests, retrieval),
+            1,
+            1,
+            format!("interval-fixture-{days}").as_bytes(),
+        )?;
+        Ok(resolve_fixture_quote(
+            &price_index(),
+            CheckId::SmallObjectTransitionOverhead,
+            &record,
+            &resource,
+            observed_at_ms,
+        )?
+        .monthly_cents())
     };
+    assert_eq!(resolve_for_days(30, 1_000_000, 100)?, 995);
+    assert_eq!(resolve_for_days(365, 12_166_667, 1_217)?, 995);
+    assert_eq!(resolve_for_days(365, 1_000_000, 100)?, -22);
+    assert_eq!(resolve_for_days(15, 1_000_000, 100)?, 1_995);
+    let annual_record = BucketEvidenceRecord::new(
+        BucketEvidenceSource::LifecycleAndInventory,
+        &resource,
+        2,
+        observed_at_ms,
+        evidence,
+        measured_transition(365, 12_166_667, 1_217),
+        1,
+        1,
+        b"annual-transition-evidence",
+    )?;
+    let annual_quote = resolve_fixture_quote(
+        &price_index(),
+        CheckId::SmallObjectTransitionOverhead,
+        &annual_record,
+        &resource,
+        observed_at_ms,
+    )?;
+    let annual_evidence = annual_record.provenance(&annual_quote)?;
+    let mut annual_log = FindingLog::new();
+    let mut annual_builder = ViewBuilder::new();
+    let annual_outcome = classify_and_record_bucket(
+        &mut annual_log,
+        &mut annual_builder,
+        CheckId::SmallObjectTransitionOverhead,
+        evidence,
+        Some(annual_evidence),
+        Some(annual_quote),
+        &resource,
+        2,
+        observed_at_ms,
+        "ws305.interval-normalization",
+    )?;
     assert_eq!(
-        classify(
-            CheckId::SmallObjectTransitionOverhead,
-            transition(Some(50), Some(45)),
-            boundary_rates
-        ),
-        Classification::Priced { monthly_cents: 100 }
+        annual_outcome.classification,
+        Classification::Priced { monthly_cents: 995 }
     );
-    assert_eq!(
-        classify(
-            CheckId::SmallObjectTransitionOverhead,
-            transition(Some(49), Some(45)),
-            boundary_rates
-        ),
-        Classification::BelowThreshold { delta_cents: 98 }
-    );
-    assert_eq!(
-        classify(
-            CheckId::UnusedReplicationDestination,
-            replication(Some(20), Some(30)),
-            boundary_rates
-        ),
-        Classification::Priced { monthly_cents: 100 }
-    );
-    assert_eq!(
-        classify(
-            CheckId::UnusedReplicationDestination,
-            replication(Some(19), Some(30)),
-            boundary_rates
-        ),
-        Classification::BelowThreshold { delta_cents: 95 }
-    );
+    let mut published_amount = String::new();
+    current_savings_recommendation(
+        &annual_builder,
+        &BucketFindingIdentity {
+            rule_id: TRANSITION_RULE_ID,
+            rule_version: RULE_VERSION,
+            resource: &resource,
+            period: 2,
+        },
+        "ws305.interval-normalization",
+        &mut published_amount,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(published_amount, "9950000");
 
-    let mut protected = replication(Some(50), Some(60));
-    protected.cleanup_protected = true;
-    assert_eq!(
-        classify(CheckId::UnusedReplicationDestination, protected, rates()),
-        Classification::NotEligible
+    let missing_interval = BucketEvidenceRecord::new(
+        BucketEvidenceSource::LifecycleAndInventory,
+        &resource,
+        2,
+        observed_at_ms,
+        evidence,
+        TransitionMeasurement {
+            observation_days: None,
+            request_count: Some(12_166_667),
+            retrieval_gib: Some(1_217),
+        },
+        1,
+        1,
+        b"annual-missing-interval",
     );
-    let mut retained = replication(Some(50), Some(60));
-    retained.retention_active = true;
+    assert!(missing_interval.is_err());
+    assert!(matches!(
+        classify_and_record_bucket(
+            &mut annual_log,
+            &mut annual_builder,
+            CheckId::SmallObjectTransitionOverhead,
+            evidence,
+            None,
+            None,
+            &resource,
+            2,
+            observed_at_ms,
+            "ws305.interval-normalization",
+        ),
+        Err(BucketIntakeError::InvalidProvenance)
+    ));
+    let unavailable = annual_builder
+        .section("ws305.interval-normalization")
+        .ok_or("missing-interval unavailable section missing")?;
     assert_eq!(
-        classify(CheckId::UnusedReplicationDestination, retained, rates()),
-        Classification::NotEligible
+        unavailable.status(),
+        inventory_assessment::evidence::status::SectionStatus::Unavailable
     );
+    assert!(unavailable.findings().is_empty());
+    let mut stale_amount = String::new();
+    assert!(
+        current_savings_recommendation(
+            &annual_builder,
+            &BucketFindingIdentity {
+                rule_id: TRANSITION_RULE_ID,
+                rule_version: RULE_VERSION,
+                resource: &resource,
+                period: 2,
+            },
+            "ws305.interval-normalization",
+            &mut stale_amount,
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .is_err()
+    );
+    assert!(stale_amount.is_empty());
+
+    let recovered = classify_and_record_bucket(
+        &mut annual_log,
+        &mut annual_builder,
+        CheckId::SmallObjectTransitionOverhead,
+        evidence,
+        Some(annual_evidence),
+        Some(annual_quote),
+        &resource,
+        2,
+        observed_at_ms,
+        "ws305.interval-normalization",
+    )?;
+    assert_eq!(
+        recovered.classification,
+        Classification::Priced { monthly_cents: 995 }
+    );
+    let mut recovered_amount = String::new();
+    current_savings_recommendation(
+        &annual_builder,
+        &BucketFindingIdentity {
+            rule_id: TRANSITION_RULE_ID,
+            rule_version: RULE_VERSION,
+            resource: &resource,
+            period: 2,
+        },
+        "ws305.interval-normalization",
+        &mut recovered_amount,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(recovered_amount, "9950000");
+
+    let annual_unfavorable_record = BucketEvidenceRecord::new(
+        BucketEvidenceSource::LifecycleAndInventory,
+        &resource,
+        3,
+        observed_at_ms,
+        evidence,
+        measured_transition(365, 1_000_000, 100),
+        1,
+        1,
+        b"annual-unfavorable-transition-evidence",
+    )?;
+    let annual_unfavorable_quote = resolve_fixture_quote(
+        &price_index(),
+        CheckId::SmallObjectTransitionOverhead,
+        &annual_unfavorable_record,
+        &resource,
+        observed_at_ms,
+    )?;
+    assert_eq!(annual_unfavorable_quote.monthly_cents(), -22);
+    let annual_unfavorable_evidence =
+        annual_unfavorable_record.provenance(&annual_unfavorable_quote)?;
+    let mut unfavorable_log = FindingLog::new();
+    let mut unfavorable_builder = ViewBuilder::new();
+    assert!(matches!(
+        classify_and_record_bucket(
+            &mut unfavorable_log,
+            &mut unfavorable_builder,
+            CheckId::SmallObjectTransitionOverhead,
+            evidence,
+            Some(annual_unfavorable_evidence),
+            Some(annual_unfavorable_quote),
+            &resource,
+            3,
+            observed_at_ms,
+            "ws305.annual-unfavorable",
+        ),
+        Err(BucketIntakeError::UnpricedObservation)
+    ));
+    let unavailable = unfavorable_builder
+        .section("ws305.annual-unfavorable")
+        .ok_or("unfavorable annual result section missing")?;
+    assert_eq!(
+        unavailable.status(),
+        inventory_assessment::evidence::status::SectionStatus::Unavailable
+    );
+    assert!(unavailable.findings().is_empty());
+    assert!(unfavorable_log.entries().is_empty());
+
+    assert!(
+        BucketEvidenceRecord::new(
+            BucketEvidenceSource::LifecycleAndInventory,
+            &resource,
+            1,
+            observed_at_ms,
+            evidence,
+            TransitionMeasurement {
+                observation_days: None,
+                request_count: Some(1_000_000),
+                retrieval_gib: Some(100),
+            },
+            1,
+            1,
+            b"missing-observation-interval",
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn missing_replication_scope_is_unknown_before_valid_result() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key(
+        "123456789012",
+        "us-east-1",
+        "AWS::S3::Bucket",
+        "missing-scope-first",
+    )?;
+    let mut missing_scope = replication(Some(50), Some(60));
+    missing_scope.replication_scope = None;
+    let mut log = FindingLog::new();
+    let mut builder = ViewBuilder::new();
+    assert!(matches!(
+        publish_and_project(
+            &mut log,
+            &mut builder,
+            CheckId::UnusedReplicationDestination,
+            missing_scope,
+            &resource,
+            "ws305.missing-scope-first",
+            1,
+        ),
+        Err(error) if matches!(
+            error.downcast_ref::<BucketIntakeError>(),
+            Some(BucketIntakeError::InvalidProvenance)
+        )
+    ));
+    let unavailable = builder
+        .section("ws305.missing-scope-first")
+        .ok_or("unknown result section missing")?;
+    assert_eq!(
+        unavailable.status(),
+        inventory_assessment::evidence::status::SectionStatus::Unavailable
+    );
+    assert!(unavailable.findings().is_empty());
+    assert!(log.entries().is_empty());
+    let mut amount = String::new();
+    assert!(
+        current_savings_recommendation(
+            &builder,
+            &BucketFindingIdentity {
+                rule_id: REPLICATION_RULE_ID,
+                rule_version: RULE_VERSION,
+                resource: &resource,
+                period: 1,
+            },
+            "ws305.missing-scope-first",
+            &mut amount,
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .is_err()
+    );
+    assert!(amount.is_empty());
+    Ok(())
+}
+
+#[test]
+fn missing_replication_scope_after_valid_result_is_rejected_by_consumer()
+-> Result<(), Box<dyn Error>> {
+    let resource = resource_key(
+        "123456789012",
+        "us-east-1",
+        "AWS::S3::Bucket",
+        "missing-scope",
+    )?;
+    let mut log = FindingLog::new();
+    let mut builder = ViewBuilder::new();
+    let (priced, amount) = publish_and_project(
+        &mut log,
+        &mut builder,
+        CheckId::UnusedReplicationDestination,
+        replication(Some(50), Some(60)),
+        &resource,
+        "ws305.missing-scope",
+        1,
+    )?;
+    assert_eq!(priced, Classification::Priced { monthly_cents: 123 });
+    assert_eq!(amount, "1230000");
+
+    let mut missing_scope = replication(Some(50), Some(60));
+    missing_scope.replication_scope = None;
+    let (valid_record, valid_quote) = try_fixture_provenance(
+        CheckId::UnusedReplicationDestination,
+        replication(Some(50), Some(60)),
+        &resource,
+        2,
+        1_772_323_200_000,
+    )?;
+    let invalidation = classify_and_record_bucket(
+        &mut log,
+        &mut builder,
+        CheckId::UnusedReplicationDestination,
+        missing_scope,
+        Some(valid_record.provenance(&valid_quote)?),
+        Some(valid_quote),
+        &resource,
+        2,
+        1_772_323_200_000,
+        "ws305.missing-scope",
+    );
+    assert!(matches!(
+        invalidation,
+        Err(error) if matches!(
+            error.downcast_ref::<BucketIntakeError>(),
+            Some(BucketIntakeError::InvalidProvenance)
+        )
+    ));
+    let unavailable = builder
+        .section("ws305.missing-scope")
+        .ok_or("invalidated section missing")?;
+    assert_eq!(
+        unavailable.status(),
+        inventory_assessment::evidence::status::SectionStatus::Unavailable
+    );
+    assert!(unavailable.findings().is_empty());
+    assert_eq!(log.entries().len(), 1);
+    let mut stale_amount = String::new();
+    assert!(
+        current_savings_recommendation(
+            &builder,
+            &BucketFindingIdentity {
+                rule_id: REPLICATION_RULE_ID,
+                rule_version: RULE_VERSION,
+                resource: &resource,
+                period: 1,
+            },
+            "ws305.missing-scope",
+            &mut stale_amount,
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .is_err()
+    );
+    assert!(stale_amount.is_empty());
+
+    let (recovered, recovered_amount) = publish_and_project(
+        &mut log,
+        &mut builder,
+        CheckId::UnusedReplicationDestination,
+        replication(Some(50), Some(60)),
+        &resource,
+        "ws305.missing-scope",
+        3,
+    )?;
+    assert_eq!(recovered, Classification::Priced { monthly_cents: 123 });
+    assert_eq!(recovered_amount, "1230000");
+    let recovered_section = builder
+        .section("ws305.missing-scope")
+        .ok_or("recovered section missing")?;
+    assert_eq!(
+        recovered_section.status(),
+        inventory_assessment::evidence::status::SectionStatus::Complete
+    );
+    assert_eq!(recovered_section.findings().len(), 1);
+    assert_eq!(log.entries().len(), 2);
+    Ok(())
+}
+
+#[test]
+fn exact_threshold_and_adjacent_cases_reach_consumer() -> Result<(), Box<dyn Error>> {
+    let resource = resource_key(
+        "123456789012",
+        "us-east-1",
+        "AWS::S3::Bucket",
+        "consumer-threshold",
+    )?;
+    let index = price_index();
+    let at_ms = 1_772_323_200_000;
+    let region = Region::parse("us-east-1")?;
+    let at = PriceInstant::from_unix_millis(at_ms).ok_or("fixture instant invalid")?;
+
+    // Actual fixture pricing yields exactly $1/month for 995 GiB after the
+    // measured 30-day request/retrieval overhead; 996 GiB falls to $0.99.
+    let transition_exact = transition(Some(995), Some(45));
+    let transition_record = BucketEvidenceRecord::new(
+        BucketEvidenceSource::LifecycleAndInventory,
+        &resource,
+        1,
+        at_ms,
+        transition_exact,
+        measured_transition(30, 1_000_000, 100),
+        1,
+        1,
+        b"threshold-transition-exact",
+    )?;
+    let transition_quote = RateProvenance::resolve(
+        &index,
+        CheckId::SmallObjectTransitionOverhead,
+        &transition_record,
+        BucketPriceQuote::Transition(fixture_transition_quote(&region, at)),
+    )?;
+    assert_eq!(transition_quote.monthly_cents(), 100);
+    let transition_provenance = transition_record.provenance(&transition_quote)?;
+    let mut transition_log = FindingLog::new();
+    let mut transition_builder = ViewBuilder::new();
+    for _ in 0..2 {
+        let published = classify_and_record_bucket(
+            &mut transition_log,
+            &mut transition_builder,
+            CheckId::SmallObjectTransitionOverhead,
+            transition_exact,
+            Some(transition_provenance),
+            Some(transition_quote.clone()),
+            &resource,
+            1,
+            at_ms,
+            "ws305.threshold.transition",
+        )?;
+        assert_eq!(
+            published.classification,
+            Classification::Priced { monthly_cents: 100 }
+        );
+    }
+    assert_eq!(transition_log.entries().len(), 1);
+    let mut transition_amount = String::new();
+    current_savings_recommendation(
+        &transition_builder,
+        &BucketFindingIdentity {
+            rule_id: TRANSITION_RULE_ID,
+            rule_version: RULE_VERSION,
+            resource: &resource,
+            period: 1,
+        },
+        "ws305.threshold.transition",
+        &mut transition_amount,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(transition_amount, "1000000");
+
+    let transition_below = transition(Some(996), Some(45));
+    let below_transition_record = BucketEvidenceRecord::new(
+        BucketEvidenceSource::LifecycleAndInventory,
+        &resource,
+        2,
+        at_ms,
+        transition_below,
+        measured_transition(30, 1_000_000, 100),
+        1,
+        1,
+        b"threshold-transition-below",
+    )?;
+    let below_transition_quote = RateProvenance::resolve(
+        &index,
+        CheckId::SmallObjectTransitionOverhead,
+        &below_transition_record,
+        BucketPriceQuote::Transition(fixture_transition_quote(&region, at)),
+    )?;
+    assert_eq!(below_transition_quote.monthly_cents(), 99);
+    assert!(matches!(
+        classify_and_record_bucket(
+            &mut transition_log,
+            &mut transition_builder,
+            CheckId::SmallObjectTransitionOverhead,
+            transition_below,
+            Some(below_transition_record.provenance(&below_transition_quote)?),
+            Some(below_transition_quote),
+            &resource,
+            2,
+            at_ms,
+            "ws305.threshold.transition",
+        ),
+        Err(BucketIntakeError::UnpricedObservation)
+    ));
+    assert!(
+        transition_builder
+            .section("ws305.threshold.transition")
+            .expect("transition section remains available")
+            .findings()
+            .is_empty()
+    );
+    let mut stale_transition_amount = String::new();
+    assert!(
+        current_savings_recommendation(
+            &transition_builder,
+            &BucketFindingIdentity {
+                rule_id: TRANSITION_RULE_ID,
+                rule_version: RULE_VERSION,
+                resource: &resource,
+                period: 1,
+            },
+            "ws305.threshold.transition",
+            &mut stale_transition_amount,
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .is_err()
+    );
+    assert!(stale_transition_amount.is_empty());
+
+    // The deployed storage SKU is 2.46 cents/GiB: 41 GiB is $1.01 and
+    // 40 GiB is $0.98, bracketing the policy threshold at the real consumer.
+    let replication_exact = replication(Some(41), Some(30));
+    let replication_record = BucketEvidenceRecord::new(
+        BucketEvidenceSource::ReplicationMetricsAndDependencies,
+        &resource,
+        3,
+        at_ms,
+        replication_exact,
+        TransitionMeasurement::default(),
+        1,
+        1,
+        b"threshold-replication-above",
+    )?;
+    let replication_quote = RateProvenance::resolve(
+        &index,
+        CheckId::UnusedReplicationDestination,
+        &replication_record,
+        query(
+            &region,
+            STANDARD_DIMENSIONS,
+            "S3-STANDARD",
+            "S3-STANDARD.T1.GBMonth",
+            at,
+        ),
+    )?;
+    assert_eq!(replication_quote.monthly_cents(), 101);
+    let replication_provenance = replication_record.provenance(&replication_quote)?;
+    let mut replication_log = FindingLog::new();
+    let mut replication_builder = ViewBuilder::new();
+    for _ in 0..2 {
+        let published = classify_and_record_bucket(
+            &mut replication_log,
+            &mut replication_builder,
+            CheckId::UnusedReplicationDestination,
+            replication_exact,
+            Some(replication_provenance),
+            Some(replication_quote.clone()),
+            &resource,
+            3,
+            at_ms,
+            "ws305.threshold.replication",
+        )?;
+        assert_eq!(
+            published.classification,
+            Classification::Priced { monthly_cents: 101 }
+        );
+    }
+    assert_eq!(replication_log.entries().len(), 1);
+    let mut replication_amount = String::new();
+    current_savings_recommendation(
+        &replication_builder,
+        &BucketFindingIdentity {
+            rule_id: REPLICATION_RULE_ID,
+            rule_version: RULE_VERSION,
+            resource: &resource,
+            period: 3,
+        },
+        "ws305.threshold.replication",
+        &mut replication_amount,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(replication_amount, "1010000");
+
+    let replication_below = replication(Some(40), Some(30));
+    let below_replication_record = BucketEvidenceRecord::new(
+        BucketEvidenceSource::ReplicationMetricsAndDependencies,
+        &resource,
+        4,
+        at_ms,
+        replication_below,
+        TransitionMeasurement::default(),
+        1,
+        1,
+        b"threshold-replication-below",
+    )?;
+    let below_replication_quote = RateProvenance::resolve(
+        &index,
+        CheckId::UnusedReplicationDestination,
+        &below_replication_record,
+        query(
+            &region,
+            STANDARD_DIMENSIONS,
+            "S3-STANDARD",
+            "S3-STANDARD.T1.GBMonth",
+            at,
+        ),
+    )?;
+    assert_eq!(below_replication_quote.monthly_cents(), 98);
+    assert!(matches!(
+        classify_and_record_bucket(
+            &mut replication_log,
+            &mut replication_builder,
+            CheckId::UnusedReplicationDestination,
+            replication_below,
+            Some(below_replication_record.provenance(&below_replication_quote)?),
+            Some(below_replication_quote),
+            &resource,
+            4,
+            at_ms,
+            "ws305.threshold.replication",
+        ),
+        Err(BucketIntakeError::UnpricedObservation)
+    ));
+    assert!(
+        replication_builder
+            .section("ws305.threshold.replication")
+            .expect("replication section remains available")
+            .findings()
+            .is_empty()
+    );
+    let mut stale_replication_amount = String::new();
+    assert!(
+        current_savings_recommendation(
+            &replication_builder,
+            &BucketFindingIdentity {
+                rule_id: REPLICATION_RULE_ID,
+                rule_version: RULE_VERSION,
+                resource: &resource,
+                period: 3,
+            },
+            "ws305.threshold.replication",
+            &mut stale_replication_amount,
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .is_err()
+    );
+    assert!(stale_replication_amount.is_empty());
+    Ok(())
 }
