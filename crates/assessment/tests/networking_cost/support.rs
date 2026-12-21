@@ -41,14 +41,20 @@ pub fn ensure_eq<T: std::fmt::Debug + PartialEq>(
 /// Context that every fallible fixture helper threads through so a fixture
 /// failure surfaces as a meaningful error return instead of a panic.
 pub struct Fixtures {
+    partition: Partition,
     region: Region,
     instant: PriceInstant,
 }
 
 impl Fixtures {
     pub fn new() -> FixtureResult<Fixtures> {
+        Self::for_scope(Partition::Aws, REGION)
+    }
+
+    pub fn for_scope(partition: Partition, region: &str) -> FixtureResult<Fixtures> {
         Ok(Fixtures {
-            region: Region::parse(REGION)?,
+            partition,
+            region: Region::parse(region)?,
             instant: PriceInstant::parse(AT)?,
         })
     }
@@ -72,14 +78,14 @@ impl Fixtures {
 
     pub fn index(&self) -> FixtureResult<PriceIndex> {
         Ok(ingest_offer_file(
-            Partition::Aws,
+            self.partition,
             self.region(),
-            &offer_bytes()?,
+            &offer_bytes(self.region.as_str())?,
         )?)
     }
 }
 
-fn offer_bytes() -> FixtureResult<Vec<u8>> {
+fn offer_bytes(region: &str) -> FixtureResult<Vec<u8>> {
     let mut products = Map::new();
     for (sku, service) in [
         ("NAT-SKU", "AmazonNAT"),
@@ -90,7 +96,7 @@ fn offer_bytes() -> FixtureResult<Vec<u8>> {
         products.insert(
             sku.to_owned(),
             json!({"sku": sku, "attributes": {
-                "regionCode": REGION,
+                "regionCode": region,
                 "servicecode": service
             }}),
         );

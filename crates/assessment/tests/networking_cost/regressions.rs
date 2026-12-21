@@ -140,3 +140,77 @@ fn caller_still_requires_primary_after_owned_secondary() -> FixtureResult<()> {
     )?;
     Ok(())
 }
+
+#[test]
+fn caller_prices_govcloud_index_in_its_own_partition() -> FixtureResult<()> {
+    const GOV_REGION: &str = "us-gov-west-1";
+    let fixtures = Fixtures::for_scope(Partition::AwsUsGov, GOV_REGION)?;
+    let index = fixtures.index()?;
+    let resource = ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse(GOV_REGION)?,
+        kind: Kind::parse("AWS::EC2::NatGateway")?,
+        id: ResourceId::parse("net-gov")?,
+    };
+    let resources = [NetworkingResource {
+        component: NetworkingComponent::NatGateway,
+        hours: hours("1")?,
+        shared_address: None,
+    }];
+    let eip_dims = [("regionCode", GOV_REGION), ("servicecode", "AmazonEC2")];
+    let nat_dims = [("regionCode", GOV_REGION), ("servicecode", "AmazonNAT")];
+    let ep_dims = [("regionCode", GOV_REGION), ("servicecode", "AmazonVPC")];
+    let lb_dims = [("regionCode", GOV_REGION), ("servicecode", "AWSAppELB")];
+    let specs = [
+        spec(
+            NetworkingComponent::PublicIpv4,
+            "EIP-SKU",
+            "AmazonEC2",
+            &eip_dims,
+            "EIP-SKU.T1.SharedRate",
+        ),
+        spec(
+            NetworkingComponent::NatGateway,
+            "NAT-SKU",
+            "AmazonNAT",
+            &nat_dims,
+            "NAT-SKU.T1.SharedRate",
+        ),
+        spec(
+            NetworkingComponent::VpcEndpoint,
+            "EP-SKU",
+            "AmazonVPC",
+            &ep_dims,
+            "EP-SKU.T1.SharedRate",
+        ),
+        spec(
+            NetworkingComponent::LoadBalancer,
+            "LB-SKU",
+            "AWSAppELB",
+            &lb_dims,
+            "LB-SKU.T1.SharedRate",
+        ),
+    ];
+    let price = resolve_networking_price(
+        &index,
+        evidence(
+            &resource,
+            &resources,
+            &specs,
+            None,
+            None,
+            fixtures.instant(),
+        ),
+    );
+    let price = match price {
+        Ok(price) => price,
+        Err(error) => return Err(format!("GovCloud pricing failed: {error:?}").into()),
+    };
+    ensure(price.is_fixed_complete(), "GovCloud fixed subtotal must be complete")?;
+    ensure_eq(
+        price.fixed_total(),
+        Money::new(450_000_000, Currency::USD),
+        "one GovCloud NAT hour must total 0.045 USD",
+    )?;
+    Ok(())
+}
