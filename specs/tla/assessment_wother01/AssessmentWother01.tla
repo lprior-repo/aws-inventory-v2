@@ -202,9 +202,15 @@ Result(case) ==
         subject |-> IF classification = "idle" THEN input.cluster_id ELSE SubjectOf(case),
         input |-> input,
         classification |-> classification,
-        evidence |-> IF classification = "idle" THEN evidence ELSE "none",
+        evidence |-> IF classification = "idle" THEN evidence
+                    ELSE IF classification \in {"no-finding", "not-assessed", "not-eligible"}
+                         THEN [coverage |-> "partial", reason |-> "partial-coverage"]
+                         ELSE "none",
         savings |-> IF classification = "idle" THEN "unknown" ELSE "none",
-        unpriced_reason |-> IF classification = "idle" THEN UnpricedReason ELSE "none",
+        unpriced_reason |-> IF classification = "idle" THEN UnpricedReason
+                            ELSE IF classification \in {"no-finding", "not-assessed", "not-eligible"}
+                                 THEN "partial-coverage"
+                                 ELSE "none",
         case |-> case]
 
 NoResult == Result("cache-partial")
@@ -258,14 +264,9 @@ Evaluate ==
                    publication,
                    LAMBDA item : item.check # result.check \/ item.subject # result.subject)
              IN publication' =
-                  IF result.classification = "idle"
+                  IF result.classification \in {"idle", "no-finding", "not-assessed", "not-eligible"}
                   THEN Append(current, Published(result))
-                  ELSE IF result.classification = "no-finding"
-                          /\ \E i \in 1..Len(publication) :
-                               publication[i].check = result.check
-                               /\ publication[i].subject = result.subject
-                       THEN Append(current, Published(result))
-                       ELSE current
+                  ELSE current
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -296,9 +297,10 @@ PublicationDomain ==
       unpriced_reason |-> reason]
       : c \in {CacheCheck, RedshiftCheck}, s \in {"cache-1", "redshift-1"},
         e \in {"none", [covered_nodes |-> 2, days |-> Lookback],
-               [cpu_days |-> Lookback, connection_days |-> Lookback]},
+               [cpu_days |-> Lookback, connection_days |-> Lookback],
+               [coverage |-> "partial", reason |-> "partial-coverage"]},
         state \in {"idle", "unknown"}, savings \in {"none", "unknown"},
-        reason \in {"none", UnpricedReason}}
+        reason \in {"none", UnpricedReason, "partial-coverage"}}
 
 TypeOK ==
     /\ Scenario \in Scenarios
@@ -360,28 +362,27 @@ NoUnverifiedPublication ==
          \E j \in 1..Len(history) :
              /\ history[j].check = publication[i].check
              /\ history[j].subject = publication[i].subject
-             /\ history[j].classification \in {"idle", "no-finding"}
+             /\ history[j].classification \in {"idle", "no-finding", "not-assessed", "not-eligible"}
              /\ publication[i] = Published(history[j])
              /\ \A k \in (j + 1)..Len(history) :
                   ~(history[k].check = publication[i].check
                     /\ history[k].subject = publication[i].subject)
-             /\ (history[j].classification = "idle"
-                 \/ \E p \in 1..(j - 1) :
-                        history[p].classification = "idle"
-                        /\ history[p].check = history[j].check
-                        /\ history[p].subject = history[j].subject)
+             /\ (publication[i].state = "idle" => history[j].classification = "idle")
+             /\ (publication[i].state = "unknown" =>
+                   history[j].classification \in {"no-finding", "not-assessed", "not-eligible"})
     /\ \A i \in 1..Len(history) :
-         history[i].classification \in {"idle", "no-finding"}
+         history[i].classification \in {"idle", "no-finding", "not-assessed", "not-eligible"}
          /\ \A j \in (i + 1)..Len(history) :
               ~(history[j].check = history[i].check
                 /\ history[j].subject = history[i].subject)
-         /\ (history[i].classification = "idle"
-             \/ \E p \in 1..(i - 1) :
-                    history[p].classification = "idle"
-                    /\ history[p].check = history[i].check
-                    /\ history[p].subject = history[i].subject)
          => \E k \in 1..Len(publication) :
-                publication[k] = Published(history[i])
+                publication[k].check = history[i].check
+                /\ publication[k].subject = history[i].subject
+                /\ publication[k].state =
+                     IF history[i].classification = "idle" THEN "idle" ELSE "unknown"
+                /\ publication[k].evidence = history[i].evidence
+                /\ publication[k].savings = history[i].savings
+                /\ publication[k].unpriced_reason = history[i].unpriced_reason
     /\ \A i, j \in 1..Len(publication) :
          i # j => publication[i].check # publication[j].check
                    \/ publication[i].subject # publication[j].subject
@@ -402,22 +403,23 @@ IntegratedOutputInvariant ==
         THEN /\ history[i].savings = "unknown"
              /\ history[i].unpriced_reason = UnpricedReason
              /\ history[i].evidence # "none"
+        ELSE IF history[i].classification \in {"no-finding", "not-assessed", "not-eligible"}
+        THEN /\ history[i].savings = "none"
+             /\ history[i].unpriced_reason = "partial-coverage"
+             /\ history[i].evidence.coverage = "partial"
+             /\ history[i].evidence.reason = "partial-coverage"
         ELSE /\ history[i].savings = "none"
              /\ history[i].unpriced_reason = "none"
              /\ history[i].evidence = "none"
     /\ \A i \in 1..Len(publication) :
         IF publication[i].state = "unknown"
         THEN /\ publication[i].savings = "none"
-             /\ publication[i].unpriced_reason = "none"
-             /\ publication[i].evidence = "none"
+             /\ publication[i].unpriced_reason = "partial-coverage"
+             /\ publication[i].evidence.coverage = "partial"
+             /\ publication[i].evidence.reason = "partial-coverage"
         ELSE /\ publication[i].savings = "unknown"
              /\ publication[i].unpriced_reason = UnpricedReason
              /\ publication[i].evidence # "none"
-    /\ \A i \in 1..Len(history) :
-        history[i].classification = "no-finding"
-        => \A j \in 1..Len(publication) :
-             publication[j].check # history[i].check
-             \/ publication[j].subject # history[i].subject
     /\ NoUnverifiedPublication
 
 InputShape ==
@@ -508,13 +510,15 @@ CombinedWitness ==
     /\ publication[1].check = CacheCheck
     /\ publication[1].state = "unknown"
     /\ publication[1].savings = "none"
-    /\ publication[1].evidence = "none"
-    /\ publication[1].unpriced_reason = "none"
+    /\ publication[1].evidence.coverage = "partial"
+    /\ publication[1].evidence.reason = "partial-coverage"
+    /\ publication[1].unpriced_reason = "partial-coverage"
     /\ publication[2].check = RedshiftCheck
     /\ publication[2].state = "unknown"
     /\ publication[2].savings = "none"
-    /\ publication[2].evidence = "none"
-    /\ publication[2].unpriced_reason = "none"
+    /\ publication[2].evidence.coverage = "partial"
+    /\ publication[2].evidence.reason = "partial-coverage"
+    /\ publication[2].unpriced_reason = "partial-coverage"
 
 ActiveWitness ==
     /\ Scenario = "active"
@@ -526,7 +530,15 @@ ActiveWitness ==
     /\ history[2].classification = "no-finding"
     /\ history[3] = Result("redshift-connection-active")
     /\ history[3].classification = "no-finding"
-    /\ publication = <<>>
+    /\ publication = <<Published(history[1]), Published(history[3])>>
+    /\ publication[1].state = "unknown"
+    /\ publication[1].evidence.coverage = "partial"
+    /\ publication[1].evidence.reason = "partial-coverage"
+    /\ publication[1].unpriced_reason = "partial-coverage"
+    /\ publication[2].state = "unknown"
+    /\ publication[2].evidence.coverage = "partial"
+    /\ publication[2].evidence.reason = "partial-coverage"
+    /\ publication[2].unpriced_reason = "partial-coverage"
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness

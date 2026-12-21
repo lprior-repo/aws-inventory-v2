@@ -1,5 +1,5 @@
 AssessmentWother01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
 AssessmentWother01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated; cache-wrong-unit is not-assessed with zero savings and no publication before cache-recovered restores only the cache ID as unpriced idle.
 AssessmentWother01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-AssessmentWother01.active.expect-violation.cfg	12	Invariant NotReachedActive is violated.
+AssessmentWother01.active.expect-violation.cfg	12	Invariant NotReachedActive is violated; active outcomes retain unknown eligibility, partial coverage, partial-coverage reason, absent savings amount, and their evidence.
 AssessmentWother01.combined.expect-violation.cfg	12	Invariant NotReachedCombined is violated.

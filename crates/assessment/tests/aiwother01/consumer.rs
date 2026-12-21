@@ -14,6 +14,7 @@ use inventory_assessment::waste::wother01::{
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use serde_json::Value;
+use proptest::prelude::*;
 
 type ConsumerResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -689,6 +690,101 @@ fn deployed_batch_consumer_emits_two_isolated_unpriced_policy_findings() -> Cons
         ),
     );
     Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 12,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1B0_0101),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn idle_batch_periodless_duplicate_is_unknown_under_permutation(
+        adverse_offset in 1_u64..=7,
+        reverse in any::<bool>(),
+    ) {
+        let valid_cache = cache(vec![
+            node(CACHE_NODE_A, &zeros_count()),
+            node(CACHE_NODE_B, &zeros_count()),
+        ]);
+        let mut periodless_cache = valid_cache.clone();
+        periodless_cache.window_start_ms = -1;
+        let valid_redshift = redshift();
+        let mut periodless_redshift = valid_redshift.clone();
+        periodless_redshift.window_start_ms = -1;
+        let cache_inputs = [valid_cache, periodless_cache];
+        let redshift_inputs = [valid_redshift, periodless_redshift];
+        let cache_evidence = [
+            IdleEvidenceBinding {
+                source: SOURCE,
+                reference: [81; 32],
+                observed_at_ms: OBSERVED,
+            },
+            IdleEvidenceBinding {
+                source: SOURCE,
+                reference: [82; 32],
+                observed_at_ms: OBSERVED + adverse_offset,
+            },
+        ];
+        let redshift_evidence = [
+            IdleEvidenceBinding {
+                source: SOURCE,
+                reference: [83; 32],
+                observed_at_ms: OBSERVED,
+            },
+            IdleEvidenceBinding {
+                source: SOURCE,
+                reference: [84; 32],
+                observed_at_ms: OBSERVED + adverse_offset,
+            },
+        ];
+        let order = if reverse { [1, 0] } else { [0, 1] };
+        let ordered_caches = order.map(|index| cache_inputs[index].clone());
+        let ordered_cache_evidence = order.map(|index| cache_evidence[index]);
+        let ordered_redshifts = order.map(|index| redshift_inputs[index].clone());
+        let ordered_redshift_evidence = order.map(|index| redshift_evidence[index]);
+
+        let report = wother01::assess_idle_batch(
+            &ordered_caches,
+            &ordered_cache_evidence,
+            &ordered_redshifts,
+            &ordered_redshift_evidence,
+        ).expect("valid same-subject batches classify");
+
+        prop_assert!(report.unpriced_findings.is_empty());
+        prop_assert_eq!(report.savings_csv, SAVINGS_CSV_HEADER);
+        let public: Value = serde_json::from_str(&report.assessment_json)
+            .expect("assessment output is valid JSON");
+        let findings = public["sections"][0]["findings"]
+            .as_array()
+            .expect("public policy findings exist");
+        prop_assert_eq!(findings.len(), 2);
+        for (check, resource_id, reference) in [
+            (CheckId::IdleElastiCacheCluster, CACHE_ID, 82_u8),
+            (CheckId::IdleRedshiftCluster, REDSHIFT_ID, 84_u8),
+        ] {
+            let expected_rule = Value::Array(
+                check.as_str().as_bytes().iter().copied().map(Value::from).collect()
+            );
+            let expected_subject = Value::Array(
+                resource_id.as_bytes().iter().copied().map(Value::from).collect()
+            );
+            let matches: Vec<_> = findings.iter()
+                .filter(|finding| finding["rule_id"] == expected_rule)
+                .collect();
+            prop_assert_eq!(matches.len(), 1);
+            prop_assert_eq!(matches[0]["resource"]["id"], resource_id);
+            prop_assert_eq!(matches[0]["subject_key"], expected_subject);
+            prop_assert_eq!(matches[0]["envelope"]["coverage"], "partial");
+            prop_assert_eq!(matches[0]["envelope"]["amount_basis"]["state"], "absent");
+            prop_assert_eq!(matches[0]["envelope"]["context"]["eligibility"], "unknown");
+            prop_assert_eq!(matches[0]["provenance"][0]["observation"]["observed_at_ms"], OBSERVED + adverse_offset);
+            prop_assert_eq!(matches[0]["provenance"][0]["evidence_reference"], Value::Array(
+                [reference; 32].iter().copied().map(Value::from).collect()
+            ));
+        }
+    }
 }
 
 #[test]
