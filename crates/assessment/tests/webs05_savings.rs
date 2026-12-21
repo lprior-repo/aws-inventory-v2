@@ -5,7 +5,7 @@ use inventory_assessment::evidence::fact::{
     ReasonCode,
 };
 use inventory_assessment::evidence::view::{
-    AssessmentView, FindingView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
+    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
     SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::prices::p01::Currency;
@@ -76,14 +76,21 @@ fn monthly_rate(currency: Currency) -> Result<MonthlyRateEvidence, Box<dyn Error
             at,
             tier: 0,
         },
-    )?;
+    )
+    .map_err(|error| std::io::Error::other(format!("rate resolution failed: {error:?}")))?;
     Ok(MonthlyRateEvidence::from_resolved(
         resolved,
         &region,
         at,
         "WEB-S05",
         VolumeApiName::Gp3,
-    )?)
+    )
+    .ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "resolved rate could not be converted to monthly evidence",
+        )
+    })?)
 }
 
 fn volume_evidence(
@@ -182,7 +189,7 @@ fn safe_report<'view, 'data>(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-    share_view(view, &policy)
+    Ok(share_view(view, &policy)?)
 }
 
 fn volume_key() -> Result<ResourceKey, Box<dyn Error>> {
@@ -257,7 +264,7 @@ fn valid_match_projects_exact_proven_savings() -> Result<(), Box<dyn Error>> {
     );
     assert_eq!(priced_amount(outcome)?, EXPECTED_AMOUNT_TEXT);
     let key = volume_key()?;
-    let finding = finding_for(b"cur://webs05-success", test_micros!())?;
+    let finding = finding_for(b"cur://webs05-success", MONTHLY_MICROS_U64)?;
     let view = view_for(
         &finding,
         &key,
@@ -283,7 +290,7 @@ fn released_claim_prices_only_the_unclaimed_id() -> Result<(), Box<dyn Error>> {
         }
     ));
     let key = volume_key()?;
-    let finding = finding_for_check(UNCLAIMED, b"cur://webs05-unclaimed", test_micros!())?;
+    let finding = finding_for_check(UNCLAIMED, b"cur://webs05-unclaimed", MONTHLY_MICROS_U64)?;
     let view = view_for(
         &finding,
         &key,
@@ -393,7 +400,7 @@ fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<d
     let key = volume_key()?;
     let valid = valid_stopped_evidence(30)?;
     let first = classify(STOPPED, valid);
-    let finding = finding_for(b"cur://webs05-recovery", test_micros!())?;
+    let finding = finding_for(b"cur://webs05-recovery", MONTHLY_MICROS_U64)?;
     let view = view_for(
         &finding,
         &key,
@@ -434,7 +441,7 @@ fn valid_adverse_recovery_never_republishes_a_stale_amount() -> Result<(), Box<d
 
     let recovered = valid_stopped_evidence(30)?;
     let recovery_outcome = classify(STOPPED, recovered);
-    let recovery_finding = finding_for(b"cur://webs05-recovery-restored", test_micros!())?;
+    let recovery_finding = finding_for(b"cur://webs05-recovery-restored", MONTHLY_MICROS_U64)?;
     let recovery_view = view_for(
         &recovery_finding,
         &key,
@@ -546,7 +553,7 @@ fn overflow_fail_closed_never_enters_the_projection() -> Result<(), Box<dyn Erro
 fn projection_binds_the_real_view_finding_provenance() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
     let outcome = classify(STOPPED, valid_stopped_evidence(30)?);
-    let finding = finding_for(b"cur://webs05-binding", test_micros!())?;
+    let finding = finding_for(b"cur://webs05-binding", MONTHLY_MICROS_U64)?;
     let view = view_for(
         &finding,
         &key,
@@ -579,7 +586,7 @@ fn projection_binds_the_real_view_finding_provenance() -> Result<(), Box<dyn Err
 #[test]
 fn invalid_currency_fails_closed() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
-    let finding = finding_for(b"cur://webs05-invalid", test_micros!())?;
+    let finding = finding_for(b"cur://webs05-invalid", MONTHLY_MICROS_U64)?;
     let view = view_for(
         &finding,
         &key,
@@ -619,7 +626,7 @@ fn invalid_currency_fails_closed() -> Result<(), Box<dyn Error>> {
 #[test]
 fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
-    let finding = finding_for(b"cur://webs05-misprice-current", test_micros!())?;
+    let finding = finding_for(b"cur://webs05-misprice-current", MONTHLY_MICROS_U64)?;
     let view = view_for(
         &finding,
         &key,
@@ -680,7 +687,7 @@ fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
 #[test]
 fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
-    let finding = finding_for(b"cur://webs05-misprice", test_micros!())?;
+    let finding = finding_for(b"cur://webs05-misprice", MONTHLY_MICROS_U64)?;
     let view = view_for(
         &finding,
         &key,
@@ -757,7 +764,7 @@ fn overt_mispricing_is_rejected() -> Result<(), Box<dyn Error>> {
 #[test]
 fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
-    let finding = finding_for(b"cur://webs05-sibling", test_micros!())?;
+    let finding = finding_for(b"cur://webs05-sibling", MONTHLY_MICROS_U64)?;
     let view = view_for(
         &finding,
         &key,
@@ -873,7 +880,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
 #[test]
 fn current_recommendation_binds_and_prices_only_the_exact_identity() -> Result<(), Box<dyn Error>> {
     let key = volume_key()?;
-    let finding = finding_for(b"cur://webs05-current", test_micros!())?;
+    let finding = finding_for(b"cur://webs05-current", MONTHLY_MICROS_U64)?;
     let view = view_for(
         &finding,
         &key,

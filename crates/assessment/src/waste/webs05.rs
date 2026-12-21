@@ -98,7 +98,7 @@ impl MonthlyRateEvidence {
         let region_bytes = region.as_str().as_bytes();
         let region_len = u8::try_from(region_bytes.len()).ok()?;
         let mut bound_region = [0_u8; 64];
-        bound_region[..region_bytes.len()].copy_from_slice(region_bytes);
+        bound_region.get_mut(..region_bytes.len())?.copy_from_slice(region_bytes);
         let indexed = resolved.rate();
         let offer = resolved.offer();
         let rate = indexed.as_rate()?;
@@ -137,7 +137,8 @@ impl MonthlyRateEvidence {
 
     fn matches_region(self, region: &inventory_core::inventory::Region) -> bool {
         let bytes = region.as_str().as_bytes();
-        usize::from(self.region_len) == bytes.len() && self.region_bytes[..bytes.len()] == *bytes
+        usize::from(self.region_len) == bytes.len()
+            && self.region_bytes.get(..bytes.len()) == Some(bytes)
     }
 
     fn is_gib_month(self) -> bool {
@@ -311,7 +312,11 @@ fn signal_gate(check: CheckId, ev: &Evidence) -> Option<Outcome> {
         Some(ClaimState::Bound) => 0,
         Some(ClaimState::Released | ClaimState::Unbound) => 1,
     };
-    match flux_core::signal_decision(check as i32, instance, claim) {
+    let check = match check {
+        CheckId::StoppedInstanceRetention => 0,
+        CheckId::UnclaimedKubernetesDisk => 1,
+    };
+    match flux_core::signal_decision(check, instance, claim) {
         0 => None,
         1 => Some(Outcome::NotAssessed(Unknown::MissingInstanceState)),
         2 => Some(Outcome::NotAssessed(Unknown::MissingClaimState)),
@@ -459,10 +464,10 @@ pub(crate) fn classify_for_resource(check: CheckId, ev: Evidence, region: &Regio
         Some(observed) => observed,
         None => return Outcome::NotAssessed(Unknown::MissingObservations),
     };
-    if let Some(rate) = ev.monthly_rate {
-        if !rate.matches_region(region) {
-            return Outcome::NotAssessed(Unknown::PriceRegionMismatch);
-        }
+    if let Some(rate) = ev.monthly_rate
+        && !rate.matches_region(region)
+    {
+        return Outcome::NotAssessed(Unknown::PriceRegionMismatch);
     }
     match price(check, &ev, observed) {
         Ok(outcome) => outcome,

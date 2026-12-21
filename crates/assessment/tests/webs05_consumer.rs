@@ -39,19 +39,6 @@ const EXPECTED_MICROS_U64: u64 = 320_000;
 const EXPECTED_AMOUNT: &str = "0.320000";
 const EXPECTED_ROW: &str = "123456789012,0.320000,USD,monthly,known\r\n";
 const SOURCE: &[u8] = b"cur://webs05-consumer";
-macro_rules! try_case {
-    ($result:expr) => {
-        $result?
-    };
-}
-macro_rules! try_evidence {
-    ($result:expr) => {
-        match $result {
-            Ok(value) => value,
-            Err(error) => panic!("test fixture construction failed: {error}"),
-        }
-    };
-}
 
 #[derive(Clone)]
 struct Case {
@@ -328,12 +315,12 @@ fn safe_report<'view, 'data>(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-    share_view(view, &policy).map_err(Into::into)
+    Ok(share_view(view, &policy)?)
 }
 
 fn view_for_batch<'a>(
     findings: &[&'a Finding],
-    keys: &[ResourceKey],
+    keys: &'a [ResourceKey],
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
     let sources: Vec<_> = findings
         .iter()
@@ -458,13 +445,13 @@ fn assert_header_only(csv: &str) {
 
 #[test]
 fn unbound_claim_is_priced_through_public_assessment_and_csv() -> Result<(), Box<dyn Error>> {
-    let mut case = cases()?
+    let case = cases()?
         .into_iter()
         .nth(1)
         .ok_or("unclaimed case missing")?;
-    case.valid.claim_state = Some(ClaimState::Unbound);
-
-    let assessment = one(&case, case.valid)?;
+    let mut unbound_evidence = case.valid;
+    unbound_evidence.claim_state = Some(ClaimState::Unbound);
+    let assessment = one(&case, unbound_evidence)?;
     assert!(matches!(
         assessment.outcome,
         Outcome::Match {
@@ -484,7 +471,7 @@ fn unbound_claim_is_priced_through_public_assessment_and_csv() -> Result<(), Box
 
 #[test]
 fn rate_from_another_region_cannot_be_priced_or_published() -> Result<(), Box<dyn Error>> {
-    let case = cases()?.into_iter().next().ok_or("stopped case missing")?;
+    let [case, _] = cases()?;
 
     let assessment = one_in_region(&case, case.valid, "us-west-2")?;
     assert_eq!(
@@ -497,7 +484,7 @@ fn rate_from_another_region_cannot_be_priced_or_published() -> Result<(), Box<dy
 
 #[test]
 fn non_ebs_resource_kind_cannot_publish_after_a_valid_assessment() -> Result<(), Box<dyn Error>> {
-    let case = cases()?.into_iter().next().ok_or("stopped case missing")?;
+    let [case, _] = cases()?;
     let accepted = one(&case, case.valid)?;
     assert_eq!(
         publish(&accepted)?,
@@ -520,10 +507,7 @@ fn non_ebs_resource_kind_cannot_publish_after_a_valid_assessment() -> Result<(),
 #[test]
 fn unclaimed_gp2_volume_with_gp3_rate_is_unpriced_at_public_boundary() -> Result<(), Box<dyn Error>>
 {
-    let case = cases()?
-        .into_iter()
-        .nth(1)
-        .ok_or("unclaimed case missing")?;
+    let [_, case] = cases()?;
     let accepted = one(&case, case.valid)?;
     assert_eq!(
         publish(&accepted)?,
@@ -552,7 +536,7 @@ fn capacity_meter_rejection_is_publicly_unpriced() -> Result<(), Box<dyn Error>>
     assert!(rate_for_usage_type(Currency::USD, Some("EBS:VolumeUsage.gp2")).is_none());
     assert!(rate_for_usage_type(Currency::USD, Some("EBS:VolumeUsage.gp3-extra")).is_none());
 
-    let case = cases().into_iter().next().ok_or("case missing")?;
+    let [case, _] = cases()?;
     let mut missing = case.valid;
     missing.volume_api_name = None;
     let assessed = one(&case, missing)?;
@@ -582,12 +566,12 @@ fn capacity_meter_rejection_is_publicly_unpriced() -> Result<(), Box<dyn Error>>
 #[test]
 fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), Box<dyn Error>> {
     let subject = b"vol-0web05shared";
-    let shared_evidence = try_case!(evidence(
+    let shared_evidence = evidence(
         Some(InstanceState::Stopped),
         Some(ClaimState::Released),
         30,
         90,
-    ));
+    )?;
     let resource = volume_key(subject)?;
     let observations = [
         Observation {
@@ -622,7 +606,7 @@ fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), 
             finding_for_resource(second, micros, b"inventory://shared")?,
         ];
         let [first_finding, second_finding] = findings;
-        let references = [first_finding, second_finding];
+        let references = [&first_finding, &second_finding];
         let keys = [first.resource.clone(), second.resource.clone()];
         let view = view_for_batch(&references, &keys)?;
         let safe = safe_report(&view)?;
@@ -647,7 +631,7 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
     let subject = b"vol-0web05regional";
     let first_resource = volume_key_in_region(subject, "us-east-1")?;
     let second_resource = volume_key_in_region(subject, "us-west-2")?;
-    let mut first_evidence = try_case!(evidence(Some(InstanceState::Stopped), None, 30, 90,));
+    let mut first_evidence = evidence(Some(InstanceState::Stopped), None, 30, 90)?;
     first_evidence.provisioned_gib = Some(40);
     first_evidence.priced_gib = Some(40);
     let first = Observation {
@@ -834,13 +818,13 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
 fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dyn Error>> {
     let first_subject = b"vol-0web05first";
     let second_subject = b"vol-0web05second";
-    let first_evidence = try_case!(evidence(
+    let first_evidence = evidence(
         Some(InstanceState::Stopped),
         Some(ClaimState::Released),
         30,
         90,
-    ));
-    let second_evidence = try_case!(evidence(Some(InstanceState::Stopped), None, 30, 90));
+    )?;
+    let second_evidence = evidence(Some(InstanceState::Stopped), None, 30, 90)?;
     let observations = [
         Observation {
             subject_key: first_subject,
@@ -876,7 +860,7 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
         finding_for(third, micros)?,
     ];
     let [first_finding, second_finding, third_finding] = findings;
-    let finding_refs = [first_finding, second_finding, third_finding];
+    let finding_refs = [&first_finding, &second_finding, &third_finding];
     let keys = [
         first.resource.clone(),
         second.resource.clone(),
@@ -905,12 +889,12 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
 fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
 -> Result<(), Box<dyn Error>> {
     let subject = b"vol-0web05mispriced";
-    let mut stopped = try_case!(evidence(
+    let mut stopped = evidence(
         Some(InstanceState::Stopped),
         Some(ClaimState::Released),
         40,
         90,
-    ));
+    )?;
     stopped.provisioned_gib = Some(40);
     stopped.priced_gib = Some(40);
     let unclaimed = stopped;
@@ -979,12 +963,12 @@ fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
 fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
 -> Result<(), Box<dyn Error>> {
     let subject = b"vol-0web05mismatch";
-    let mut stopped_evidence = try_case!(evidence(
+    let mut stopped_evidence = evidence(
         Some(InstanceState::Stopped),
         Some(ClaimState::Released),
         40,
         90,
-    ));
+    )?;
     stopped_evidence.provisioned_gib = Some(40);
     stopped_evidence.priced_gib = Some(40);
     let mut unclaimed_evidence = stopped_evidence;
@@ -1029,7 +1013,7 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
             )?,
         ];
         let [first_finding, second_finding] = findings;
-        let finding_refs = [first_finding, second_finding];
+        let finding_refs = [&first_finding, &second_finding];
         let keys = [first.resource.clone(), second.resource.clone()];
         let view = view_for_batch(&finding_refs, &keys)?;
         let safe = safe_report(&view)?;
@@ -1081,7 +1065,12 @@ proptest! {
         reverse_order in any::<bool>(),
     ) {
         let subject = b"vol-0web05property";
-        let mut shared_evidence = try_case!(evidence(
+        macro_rules! try_property_case {
+            ($result:expr) => {
+                $result.map_err(|error| TestCaseError::fail(error.to_string()))?
+            };
+        }
+        let mut shared_evidence = try_property_case!(evidence(
             Some(InstanceState::Stopped),
             Some(ClaimState::Released),
             observed_days,
@@ -1091,13 +1080,13 @@ proptest! {
         shared_evidence.priced_gib = Some(provisioned_gib);
         let stopped = Observation {
             subject_key: subject,
-            resource: try_case!(volume_key(subject)),
+            resource: try_property_case!(volume_key(subject)),
             check: STOPPED,
             evidence: shared_evidence,
         };
         let unclaimed = Observation {
             subject_key: subject,
-            resource: try_case!(volume_key(subject)),
+            resource: try_property_case!(volume_key(subject)),
             check: UNCLAIMED,
             evidence: shared_evidence,
         };
@@ -1106,12 +1095,7 @@ proptest! {
         } else {
             [stopped, unclaimed]
         };
-        macro_rules! try_case {
-            ($result:expr) => {
-                $result.map_err(|error| TestCaseError::fail(error.to_string()))?
-            };
-        }
-        let assessments = try_case!(assess_observations(&observations));
+        let assessments = try_property_case!(assess_observations(&observations));
         prop_assert_eq!(assessments.len(), 2);
         let first = assessments
             .get(0)
@@ -1156,13 +1140,13 @@ proptest! {
 
         let expected_micros_u64 = u64::try_from(expected_micros)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let first_finding = try_case!(finding_for(first, expected_micros_u64));
-        let second_finding = try_case!(finding_for(second, expected_micros_u64));
+        let first_finding = try_property_case!(finding_for(first, expected_micros_u64));
+        let second_finding = try_property_case!(finding_for(second, expected_micros_u64));
         let finding_refs = [&first_finding, &second_finding];
         let keys = [first.resource.clone(), second.resource.clone()];
-        let view = try_case!(view_for_batch(&finding_refs, &keys));
-        let safe = try_case!(safe_report(&view));
-        let csv = try_case!(savings::project_observations_csv(
+        let view = try_property_case!(view_for_batch(&finding_refs, &keys));
+        let safe = try_property_case!(safe_report(&view));
+        let csv = try_property_case!(savings::project_observations_csv(
             &observations,
             &view,
             &safe,
@@ -1185,7 +1169,7 @@ proptest! {
 
         let mut standalone_outputs = Vec::new();
         for assessment in &assessments {
-            standalone_outputs.push(try_case!(savings::project_assessment_csv(
+            standalone_outputs.push(try_property_case!(savings::project_assessment_csv(
                 assessment,
                 &view,
                 &safe,
@@ -1223,12 +1207,12 @@ proptest! {
                 .find(|assessment| assessment.check == UNCLAIMED)
                 .ok_or_else(|| TestCaseError::fail("unclaimed assessment missing"))?;
             let unclaimed_finding =
-                try_case!(finding_for(unclaimed, expected_micros_u64));
+                try_property_case!(finding_for(unclaimed, expected_micros_u64));
             let unclaimed_key = unclaimed.resource.clone();
             let unclaimed_view =
-                try_case!(view_for(unclaimed, &unclaimed_finding, &unclaimed_key));
-            let unclaimed_safe = try_case!(safe_report(&unclaimed_view));
-            let independent_csv = try_case!(savings::project_assessment_csv(
+                try_property_case!(view_for(unclaimed, &unclaimed_finding, &unclaimed_key));
+            let unclaimed_safe = try_property_case!(safe_report(&unclaimed_view));
+            let independent_csv = try_property_case!(savings::project_assessment_csv(
                 unclaimed,
                 &unclaimed_view,
                 &unclaimed_safe,
@@ -1248,7 +1232,7 @@ proptest! {
 
 fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<(), Box<dyn Error>>
 {
-    for case in try_case!(cases()) {
+    for case in cases()? {
         let other = sibling(case.check);
         let assessments = assess_observations(&[
             observation(&case, case.check, case.valid)?,
@@ -1271,7 +1255,7 @@ fn valid_examples_are_isolated_and_duplicate_evidence_is_idempotent() -> Result<
 
 #[test]
 fn exact_threshold_either_side_and_duplicates_are_stable() -> Result<(), Box<dyn Error>> {
-    for case in try_case!(cases()) {
+    for case in cases()? {
         for (days, matches) in [
             (case.threshold - 1, false),
             (case.threshold, true),
@@ -1306,12 +1290,11 @@ fn exact_threshold_either_side_and_duplicates_are_stable() -> Result<(), Box<dyn
 
 #[test]
 fn adverse_then_recovery_never_republishes_a_stale_amount() -> Result<(), Box<dyn Error>> {
-    for case in try_case!(cases()) {
-        let mut missing_signal = case.valid;
-        match case.check {
-            STOPPED => missing_signal.instance_state = None,
-            UNCLAIMED => missing_signal.claim_state = None,
-        }
+    for case in cases()? {
+        let missing_signal = match case.check {
+            STOPPED => Evidence { instance_state: None, ..case.valid },
+            UNCLAIMED => Evidence { claim_state: None, ..case.valid },
+        };
         let missing_signal_unknown = match case.check {
             STOPPED => Unknown::MissingInstanceState,
             UNCLAIMED => Unknown::MissingClaimState,
@@ -1326,7 +1309,6 @@ fn adverse_then_recovery_never_republishes_a_stale_amount() -> Result<(), Box<dy
         let eur_rate = monthly_rate(eur_currency)?;
         let mut mislabeled_rate = case.valid;
         mislabeled_rate.monthly_rate = Some(eur_rate);
-        let mut unsupported_window = case.valid;
         let mut missing_scope = case.valid;
         missing_scope.dependency_scope_complete = None;
         let mut incomplete_scope = case.valid;
@@ -1372,7 +1354,7 @@ fn adverse_then_recovery_never_republishes_a_stale_amount() -> Result<(), Box<dy
 
 #[test]
 fn active_counterexample_is_rejected_after_a_valid_case() -> Result<(), Box<dyn Error>> {
-    for case in try_case!(cases()) {
+    for case in cases()? {
         let accepted = one(&case, case.valid)?;
         assert_eq!(
             publish(&accepted)?,
@@ -1397,7 +1379,7 @@ fn active_counterexample_is_rejected_after_a_valid_case() -> Result<(), Box<dyn 
 
 #[test]
 fn protection_and_retention_block_guidance_for_both_ids() -> Result<(), Box<dyn Error>> {
-    for case in try_case!(cases()) {
+    for case in cases()? {
         for (protected, retained, exclusion) in [
             (true, false, Exclusion::Protected),
             (false, true, Exclusion::Retained),
@@ -1427,7 +1409,7 @@ fn protection_and_retention_block_guidance_for_both_ids() -> Result<(), Box<dyn 
 #[test]
 fn unpriced_matches_keep_an_explicit_reason_without_a_billing_claim() -> Result<(), Box<dyn Error>>
 {
-    for case in try_case!(cases()) {
+    for case in cases()? {
         let mut evidence = case.valid;
         evidence.monthly_rate = None;
         let assessment = one(&case, evidence)?;
@@ -1448,7 +1430,7 @@ fn unpriced_matches_keep_an_explicit_reason_without_a_billing_claim() -> Result<
 #[test]
 fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly()
 -> Result<(), Box<dyn Error>> {
-    for case in try_case!(cases()) {
+    for case in cases()? {
         let assessment = one(&case, case.valid)?;
         let key = assessment.resource.clone();
         let first = finding_with_reference(&assessment, EXPECTED_MICROS_U64, [5; 32])?;
@@ -1495,7 +1477,7 @@ fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly()
 
 #[test]
 fn conflicting_duplicates_reject_the_whole_batch() -> Result<(), Box<dyn Error>> {
-    for case in try_case!(cases()) {
+    for case in cases()? {
         let mut conflicting = case.valid;
         conflicting.provisioned_gib = Some(PROVISIONED_GIB + 1);
         assert_eq!(
@@ -1516,9 +1498,7 @@ fn conflicting_duplicates_reject_the_whole_batch() -> Result<(), Box<dyn Error>>
 
 #[test]
 fn batch_observations_reach_csv_for_both_ids_once_per_subject() -> Result<(), Box<dyn Error>> {
-    let mut cases = cases().into_iter();
-    let stopped = cases.next().ok_or("stopped case missing")?;
-    let unclaimed = cases.next().ok_or("unclaimed case missing")?;
+    let [stopped, unclaimed] = cases()?;
     let observations = [
         observation(&stopped, stopped.check, stopped.valid)?,
         observation(&stopped, stopped.check, stopped.valid)?,
@@ -1551,7 +1531,7 @@ fn batch_observations_reach_csv_for_both_ids_once_per_subject() -> Result<(), Bo
 
 #[test]
 fn monthly_rate_rejects_annual_projection_then_recovers() -> Result<(), Box<dyn Error>> {
-    let case = cases().into_iter().next().ok_or("case missing")?;
+    let [case, _] = cases()?;
     let assessment = one(&case, case.valid)?;
     let key = volume_key(assessment.subject_key)?;
     let finding = finding_for(&assessment, EXPECTED_MICROS_U64)?;
@@ -1591,8 +1571,8 @@ fn monthly_rate_rejects_annual_projection_then_recovers() -> Result<(), Box<dyn 
 
 #[test]
 fn batch_adverse_observation_clears_csv_then_fresh_batch_recovers() -> Result<(), Box<dyn Error>> {
-    let case = cases().into_iter().next().ok_or("case missing")?;
-    let key = volume_key(case.subject)?;
+    let [case, _] = cases()?;
+    let key = case.resource.clone();
     let assessment = one(&case, case.valid)?;
     let finding = finding_for(&assessment, EXPECTED_MICROS_U64)?;
     let view = view_for(&assessment, &finding, &key)?;
@@ -1627,7 +1607,7 @@ fn batch_adverse_observation_clears_csv_then_fresh_batch_recovers() -> Result<()
 
 #[test]
 fn non_usd_rate_evidence_and_labels_reject_then_recover() -> Result<(), Box<dyn Error>> {
-    for case in try_case!(cases()) {
+    for case in cases()? {
         let assessment = one(&case, case.valid)?;
         let key = volume_key(assessment.subject_key)?;
         let finding = finding_for(&assessment, EXPECTED_MICROS_U64)?;
@@ -1653,7 +1633,10 @@ fn non_usd_rate_evidence_and_labels_reject_then_recover() -> Result<(), Box<dyn 
             (None, Unpriced::MissingRate),
         ] {
             let mut unsupported = case.valid;
-            unsupported.monthly_rate = currency.map(monthly_rate);
+            unsupported.monthly_rate = match currency {
+                Some(currency) => Some(monthly_rate(currency)?),
+                None => None,
+            };
             let unpriced = one(&case, unsupported)?;
             assert_eq!(
                 unpriced.outcome,
