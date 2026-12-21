@@ -262,6 +262,68 @@ fn project_observation(
 #[test]
 fn external_consumer_only_receives_successfully_assessed_priced_items() {
     let first = assess_batch(&[(CheckId::InactiveNotebook, notebook(Some(0)))], 100);
+    let bedrock_check = CheckId::UnusedProvisionedBedrockThroughput;
+    let bedrock_evidence = MlEvidence {
+        kind: MlKind::BedrockProvisionedThroughput,
+        deployed_resource_digest: Some([7; 32]),
+        committed_spend_usd_micros: Some(50_000_000),
+        observed_usage_events: Some(0),
+        lookback_hours: Some(744),
+        retention_guard: false,
+    };
+    let bedrock_success = assess_batch(&[(bedrock_check, bedrock_evidence)], 100);
+    assert_eq!(
+        bedrock_success.items(),
+        &[(
+            bedrock_check,
+            Classification::Priced {
+                monthly_savings: 50_000_000,
+            },
+        )]
+    );
+    assert_eq!(
+        bedrock_success.publication(),
+        &[(bedrock_check, 50_000_000)]
+    );
+
+    for (check, evidence, expected) in [
+        (
+            CheckId::UnusedProvisionedBedrockThroughput,
+            MlEvidence {
+                observed_usage_events: Some(1),
+                ..bedrock_evidence
+            },
+            Classification::NotEligible,
+        ),
+        (
+            CheckId::InactiveNotebook,
+            MlEvidence {
+                observed_usage_events: Some(1),
+                ..notebook(Some(1))
+            },
+            Classification::NotEligible,
+        ),
+        (
+            CheckId::UnusedProvisionedBedrockThroughput,
+            MlEvidence {
+                lookback_hours: Some(0),
+                ..bedrock_evidence
+            },
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+        ),
+        (
+            CheckId::InactiveNotebook,
+            MlEvidence {
+                lookback_hours: Some(0),
+                ..notebook(Some(0))
+            },
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+        ),
+    ] {
+        let rejected = assess_batch(&[(check, evidence)], 100);
+        assert_eq!(rejected.items(), &[(check, expected)]);
+        assert!(rejected.publication().is_empty());
+    }
     assert_eq!(
         first.items(),
         &[(
@@ -355,6 +417,64 @@ fn external_consumer_only_receives_successfully_assessed_priced_items() {
     )
     .expect_err("negative quantity cannot become savings");
     assert!(negative.contains("InvalidQuantity"), "{negative}");
+}
+
+#[test]
+fn finding_bound_consumer_rejects_active_usage_for_both_checks() {
+    for (check, kind, subject, spend, evidence_byte) in [
+        (
+            CheckId::UnusedProvisionedBedrockThroughput,
+            "AWS::Bedrock::ProvisionedThroughput",
+            "bedrock-active-0abc1234",
+            50_000_000,
+            41,
+        ),
+        (
+            CheckId::InactiveNotebook,
+            "AWS::SageMaker::NotebookInstance",
+            "notebook-active-0abc1234",
+            12_340_000,
+            42,
+        ),
+    ] {
+        let key = resource_key(kind, subject).expect("resource key");
+        let finding = ml_finding(check, subject, spend as u64, evidence_byte, 202601)
+            .expect("active finding");
+        let findings = [&finding];
+        let keys = [key];
+        let view = ml_view(&findings, &keys).expect("active view");
+        let safe = safe_ml_report(&view).expect("safe report");
+        let signal = ml_signal(
+            check,
+            view.findings().next().expect("finding view"),
+            &keys[0],
+            spend,
+            Some(1),
+            202601,
+            evidence_byte,
+        );
+        assert_eq!(
+            project_savings_row(&view, &safe, signal, 100),
+            Err(SavingsProjectionError::NotPriced(
+                Classification::NotEligible
+            )),
+            "active usage must not match {check:?}",
+        );
+        let zero_window = MlSignal {
+            evidence: MlEvidence {
+                lookback_hours: Some(0),
+                ..signal.evidence
+            },
+            ..signal
+        };
+        assert_eq!(
+            project_savings_row(&view, &safe, zero_window, 100),
+            Err(SavingsProjectionError::NotPriced(
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            )),
+            "a zero-hour window cannot prove inactivity for {check:?}",
+        );
+    }
 }
 
 #[test]

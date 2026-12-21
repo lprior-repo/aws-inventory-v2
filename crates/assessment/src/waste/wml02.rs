@@ -356,10 +356,7 @@ impl MlAssessment {
 }
 
 #[cfg(not(inventory_verus))]
-pub fn assess_batch(
-    rows: &[(CheckId, MlEvidence)],
-    threshold: i128,
-) -> MlAssessment {
+pub fn assess_batch(rows: &[(CheckId, MlEvidence)], threshold: i128) -> MlAssessment {
     // A digest is a deployed-resource identity, not a check-scoped identity.
     // Detect every conflicting use before classifying so neither input order
     // nor a second check ID can publish one resource twice.
@@ -405,7 +402,10 @@ pub fn assess_batch(
             _ => None,
         })
         .collect();
-    MlAssessment { items: out, publication }
+    MlAssessment {
+        items: out,
+        publication,
+    }
 }
 
 #[cfg(test)]
@@ -498,7 +498,11 @@ mod tests {
             ..bedrock(50_000_000, Some(0))
         };
         assert_eq!(
-            classify(CheckId::UnusedProvisionedBedrockThroughput, other, THRESHOLD),
+            classify(
+                CheckId::UnusedProvisionedBedrockThroughput,
+                other,
+                THRESHOLD
+            ),
             Classification::NotEligible
         );
         assert_eq!(
@@ -512,11 +516,7 @@ mod tests {
     #[test]
     fn threshold_exact_equality_flags() {
         assert_eq!(
-            classify(
-                CheckId::InactiveNotebook,
-                notebook(100, Some(0)),
-                THRESHOLD
-            ),
+            classify(CheckId::InactiveNotebook, notebook(100, Some(0)), THRESHOLD),
             Classification::Priced {
                 monthly_savings: 100
             }
@@ -534,11 +534,7 @@ mod tests {
     #[test]
     fn threshold_one_above_flags() {
         assert_eq!(
-            classify(
-                CheckId::InactiveNotebook,
-                notebook(101, Some(0)),
-                THRESHOLD
-            ),
+            classify(CheckId::InactiveNotebook, notebook(101, Some(0)), THRESHOLD),
             Classification::Priced {
                 monthly_savings: 101
             }
@@ -642,6 +638,37 @@ mod tests {
     }
 
     #[test]
+    fn zero_lookback_is_invalid_through_the_external_assessment_boundary() {
+        for (check, evidence) in [
+            (
+                CheckId::UnusedProvisionedBedrockThroughput,
+                MlEvidence {
+                    lookback_hours: Some(0),
+                    ..bedrock(50_000_000, Some(0))
+                },
+            ),
+            (
+                CheckId::InactiveNotebook,
+                MlEvidence {
+                    lookback_hours: Some(0),
+                    ..notebook(12_340_000, Some(0))
+                },
+            ),
+        ] {
+            let assessment = assess_batch(&[(check, evidence)], THRESHOLD);
+            assert_eq!(
+                assessment.items(),
+                &[(
+                    check,
+                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                )],
+                "a zero-hour window must not establish inactivity for {check:?}",
+            );
+            assert!(assessment.publication().is_empty());
+        }
+    }
+
+    #[test]
     fn zero_lookback_is_invalid_not_a_vacuous_zero_usage_window() {
         let zero_lookback = MlEvidence {
             lookback_hours: Some(0),
@@ -727,23 +754,47 @@ mod tests {
 
     #[test]
     fn duplicate_evidence_yields_one_item_per_subject_and_id() {
-        let evidence = notebook(50_000_000, Some(0));
+        let notebook_evidence = notebook(12_340_000, Some(0));
+        let bedrock_evidence = bedrock(50_000_000, Some(0));
         let rows = [
-            (CheckId::InactiveNotebook, evidence),
-            (CheckId::InactiveNotebook, evidence),
+            (CheckId::InactiveNotebook, notebook_evidence),
+            (CheckId::InactiveNotebook, notebook_evidence),
+            (
+                CheckId::UnusedProvisionedBedrockThroughput,
+                bedrock_evidence,
+            ),
+            (
+                CheckId::UnusedProvisionedBedrockThroughput,
+                bedrock_evidence,
+            ),
         ];
         let out = assess_batch(&rows, THRESHOLD);
-        assert_eq!(out.items().len(), 1);
+        assert_eq!(out.items().len(), 2);
         assert_eq!(
             out.items()[0],
             (
                 CheckId::InactiveNotebook,
                 Classification::Priced {
+                    monthly_savings: 12_340_000
+                }
+            )
+        );
+        assert_eq!(
+            out.items()[1],
+            (
+                CheckId::UnusedProvisionedBedrockThroughput,
+                Classification::Priced {
                     monthly_savings: 50_000_000
                 }
             )
         );
-        assert_eq!(out.publication(), &[(CheckId::InactiveNotebook, 50_000_000)]);
+        assert_eq!(
+            out.publication(),
+            &[
+                (CheckId::InactiveNotebook, 12_340_000),
+                (CheckId::UnusedProvisionedBedrockThroughput, 50_000_000),
+            ]
+        );
     }
 
     #[test]
@@ -753,10 +804,7 @@ mod tests {
                 CheckId::UnusedProvisionedBedrockThroughput,
                 bedrock(50_000_000, Some(0)),
             ),
-            (
-                CheckId::InactiveNotebook,
-                notebook(12_340_000, Some(0)),
-            ),
+            (CheckId::InactiveNotebook, notebook(12_340_000, Some(0))),
         ];
         let out = assess_batch(&rows, THRESHOLD);
         assert_eq!(out.items().len(), 2);
@@ -857,7 +905,10 @@ mod tests {
             &[(CheckId::InactiveNotebook, notebook(12_340_000, Some(0)))],
             THRESHOLD,
         );
-        assert_eq!(success.publication(), &[(CheckId::InactiveNotebook, 12_340_000)]);
+        assert_eq!(
+            success.publication(),
+            &[(CheckId::InactiveNotebook, 12_340_000)]
+        );
         let adverse = assess_batch(
             &[(CheckId::InactiveNotebook, notebook(12_340_000, None))],
             THRESHOLD,

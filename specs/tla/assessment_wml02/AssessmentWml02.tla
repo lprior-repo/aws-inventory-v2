@@ -15,7 +15,7 @@ SpendDomain == {Missing, 0, 99, 100, 101, 12340000, 50000000}
 UsageDomain == {Missing, 0, 1, 42}
 LookbackDomain == {Missing, 0, 744}
 Threshold == 100
-PeriodDomain == {7, 8, 9, 10}
+PeriodDomain == {202601, 202602, 202603, 202604}
 QuantityDomain == SpendDomain \cup {1, 12340001}
 RateDomain == SpendDomain \cup {7}
 SourceRowDomain == {Missing, 0, 1}
@@ -29,7 +29,7 @@ Base(check, kind, spend, usage, lookback, guard) ==
      lookback_hours |-> lookback,
      threshold |-> Threshold,
      retention_guard |-> guard,
-     subject |-> "ml-0abc1234", evidence |-> check, period |-> 7,
+     subject |-> "ml-0abc1234", evidence |-> check, period |-> 202601,
      source |-> "cur://ml", quantity |-> spend,
      monthly_deployed_resource_digest |-> 7,
      monthly_period_year |-> 2026, monthly_period_month |-> 1,
@@ -41,7 +41,7 @@ Base(check, kind, spend, usage, lookback, guard) ==
      monthly_quantity |-> spend,
      monthly_source_checksum |-> 7, monthly_source_row_number |-> 1,
      finding_rule |-> check, finding_subject |-> "ml-0abc1234",
-     finding_source |-> "cur://ml", finding_period |-> 7,
+     finding_source |-> "cur://ml", finding_period |-> 202601,
      finding_evidence |-> check, finding_quantity |-> spend]
 
 Bedrock == Base("bedrock-provisioned-throughput", "bedrock-throughput",
@@ -68,24 +68,44 @@ ActiveNotebook == Base("inactive-notebook", "notebook",
 WrongKind == Base("bedrock-provisioned-throughput", "other",
                   50000000, 0, 744, FALSE)
 CrossKind == [Notebook EXCEPT !.check = "bedrock-provisioned-throughput"]
-AdverseNotebook == [NoUsageObs EXCEPT !.period = 8, !.finding_period = 8,
-                    !.evidence = "notebook-adverse", !.finding_evidence = "notebook-adverse"]
+AdverseNotebook == [NoUsageObs EXCEPT !.period = 202602, !.finding_period = 202602,
+                    !.evidence = "notebook-adverse", !.finding_evidence = "notebook-adverse",
+                    !.monthly_period_month = 2,
+                    !.monthly_range_start = [year |-> 2026, month |-> 2, day |-> 1,
+                                             hour |-> 0, minute |-> 0, second |-> 0],
+                    !.monthly_range_end = [year |-> 2026, month |-> 3, day |-> 1,
+                                           hour |-> 0, minute |-> 0, second |-> 0]]
 MismatchedDigestNotebook == [Notebook EXCEPT !.deployed_resource_digest = 8,
-                             !.period = 8, !.finding_period = 8,
+                             !.period = 202602, !.finding_period = 202602,
                              !.evidence = "notebook-digest-mismatch",
-                             !.finding_evidence = "notebook-digest-mismatch"]
+                             !.finding_evidence = "notebook-digest-mismatch",
+                             !.monthly_period_month = 2,
+                             !.monthly_range_start = [year |-> 2026, month |-> 2, day |-> 1,
+                                                      hour |-> 0, minute |-> 0, second |-> 0],
+                             !.monthly_range_end = [year |-> 2026, month |-> 3, day |-> 1,
+                                                    hour |-> 0, minute |-> 0, second |-> 0]]
 NoMonthlyNotebook == [Notebook EXCEPT !.monthly_quantity = Missing,
                       !.monthly_source_row_number = Missing]
 WrongMonthlySubjectNotebook == [Notebook EXCEPT !.monthly_deployed_resource_digest = 8]
 BadMonthlyRangeNotebook == [Notebook EXCEPT !.monthly_range_end =
     [year |-> 2026, month |-> 1, day |-> 1, hour |-> 0, minute |-> 0, second |-> 0]]
 ZeroMonthlyRateNotebook == [Notebook EXCEPT !.monthly_usage_rate_usd_micros = 0]
-RecoveredNotebook == [Notebook EXCEPT !.period = 9, !.finding_period = 9,
+RecoveredNotebook == [Notebook EXCEPT !.period = 202603, !.finding_period = 202603,
                       !.evidence = "notebook-recovered", !.finding_evidence = "notebook-recovered",
+                      !.monthly_period_month = 3,
+                      !.monthly_range_start = [year |-> 2026, month |-> 3, day |-> 1,
+                                               hour |-> 0, minute |-> 0, second |-> 0],
+                      !.monthly_range_end = [year |-> 2026, month |-> 4, day |-> 1,
+                                             hour |-> 0, minute |-> 0, second |-> 0],
                       !.monthly_quantity = 12340001, !.monthly_usage_rate_usd_micros = 7]
 ForgedRecovery == [RecoveredNotebook EXCEPT !.quantity = 1]
-RepeatAdverse == [AdverseNotebook EXCEPT !.period = 10, !.finding_period = 10,
-                  !.evidence = "notebook-repeat", !.finding_evidence = "notebook-repeat"]
+RepeatAdverse == [AdverseNotebook EXCEPT !.period = 202604, !.finding_period = 202604,
+                  !.evidence = "notebook-repeat", !.finding_evidence = "notebook-repeat",
+                  !.monthly_period_month = 4,
+                  !.monthly_range_start = [year |-> 2026, month |-> 4, day |-> 1,
+                                           hour |-> 0, minute |-> 0, second |-> 0],
+                  !.monthly_range_end = [year |-> 2026, month |-> 5, day |-> 1,
+                                         hour |-> 0, minute |-> 0, second |-> 0]]
 BedrockBelowThreshold == Base("bedrock-provisioned-throughput", "bedrock-throughput",
                               99, 0, 744, FALSE)
 
@@ -158,7 +178,7 @@ MonthlyRangeValid(input) ==
 
 BoundaryType(boundary) ==
     /\ boundary.year = 2026
-    /\ boundary.month \in {1, 2}
+    /\ boundary.month \in 1..12
     /\ boundary.day = 1
     /\ boundary.hour = 0
     /\ boundary.minute = 0
@@ -169,6 +189,7 @@ Bound(input) ==
     /\ input.subject = input.finding_subject
     /\ input.source = input.finding_source
     /\ input.period = input.finding_period
+    /\ input.period = input.monthly_period_year * 100 + input.monthly_period_month
     /\ input.evidence = input.finding_evidence
     /\ input.quantity = input.finding_quantity
     /\ input.quantity = input.committed_spend_usd_micros
@@ -188,9 +209,7 @@ ConsumerSavings(input) ==
 Result(input) == [classification |-> Classify(input), savings |-> Savings(input), input |-> input]
 NoResult == [classification |-> "not-eligible", savings |-> 0, input |-> WrongKind]
 ConsumerResult(input) ==
-    IF Classify(input) = "priced"
-    THEN (IF Publishable(input) THEN Result(input) ELSE NoResult)
-    ELSE (IF Bound(input) THEN Result(input) ELSE NoResult)
+    IF Publishable(input) THEN Result(input) ELSE NoResult
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 PublicationDomain == {<<>>} \cup {<<ConsumerSavings(i)>> : i \in AllInputs}
 
@@ -243,7 +262,7 @@ TypeOK ==
         /\ input.finding_deployed_resource_digest \in {Missing, 7, 8}
         /\ input.monthly_deployed_resource_digest \in {Missing, 7, 8}
         /\ input.monthly_period_year = 2026
-        /\ input.monthly_period_month = 1
+        /\ input.monthly_period_month \in 1..12
         /\ BoundaryType(input.monthly_range_start)
         /\ BoundaryType(input.monthly_range_end)
         /\ input.monthly_usage_rate_usd_micros \in RateDomain
@@ -435,7 +454,7 @@ AdverseWitness ==
     /\ ~Publishable(NoMonthlyNotebook)
     /\ ConsumerResult(NoMonthlyNotebook) = NoResult
     /\ public_result = history[10]
-    /\ consumer_result = history[10]
+    /\ consumer_result = NoResult
     /\ publication = <<>>
 
 BoundaryWitness ==
@@ -450,7 +469,7 @@ BoundaryWitness ==
     /\ history[2].classification = "below-threshold"
     /\ history[2].savings = 0
     /\ public_result = history[2]
-    /\ consumer_result = history[2]
+    /\ consumer_result = NoResult
     /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness

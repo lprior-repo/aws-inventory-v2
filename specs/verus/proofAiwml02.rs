@@ -487,7 +487,7 @@ proof fn witness_consumer_adverse_rejection_and_recovery() {
         12_340_000,
         consumer::MonthlyBoundary::from_parts_spec(2026, 2, 1, 0, 0, 0),
         1,
-        [0;32],
+        [0u8;32],
     );
     assert(consumer::priced_quantity(valid, evidence, 12_340_000, 202602, Some(monthly)) == None);
     assert(consumer::priced_quantity(valid, evidence, 12_340_000, 202601, Some(zero_source_digest))

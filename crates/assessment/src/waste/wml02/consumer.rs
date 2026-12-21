@@ -216,8 +216,8 @@ verus! {
                             && parts.5 > 0
                             && parts.6 > 0
                             && parts.8 > 0
-                            && parts.7 != [0; 32]
-                            && parts.9 != [0; 32]
+                            && parts.7 != [0u8; 32]
+                            && parts.9 != [0u8; 32]
                             && finding_period == (parts.1 as u64) * 100 + (parts.2 as u64)
                         {
                             Some(parts.6)
