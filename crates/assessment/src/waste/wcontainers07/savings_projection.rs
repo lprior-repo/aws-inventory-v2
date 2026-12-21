@@ -30,8 +30,18 @@ pub struct SavingsAssessment<'a> {
 /// canonical report input, so amountless reasons are not erased at projection.
 #[derive(Clone, Copy, Debug)]
 pub struct ProjectedSavingsAssessment<'a> {
-    pub classification: Classification,
-    pub recommendation: SavingsRecommendationInput<'a>,
+    classification: Classification,
+    recommendation: SavingsRecommendationInput<'a>,
+}
+
+impl<'a> ProjectedSavingsAssessment<'a> {
+    pub fn classification(&self) -> Classification {
+        self.classification
+    }
+
+    pub fn recommendation(&self) -> SavingsRecommendationInput<'a> {
+        self.recommendation
+    }
 }
 
 /// Bind observed inventory to its policy result and the existing savings

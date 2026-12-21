@@ -198,7 +198,7 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
                 SavingsAssessment {
                     check: CheckId::UnreferencedEcrLayerBytes,
                     finding: ecr_batch_finding,
-                    classification: ecr_recovered,
+                    classification: ecr_classification,
                     amount: None,
                 },
             ],
@@ -208,17 +208,17 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
     assert_eq!(policy_reasons.len(), 2);
     assert_eq!(
-        policy_reasons[0].classification,
+        policy_reasons[0].classification(),
         Classification::Unpriced(UnpricedReason::NoDirectCharge)
     );
     assert_eq!(
-        policy_reasons[1].classification,
+        policy_reasons[1].classification(),
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     assert!(
         policy_reasons
             .iter()
-            .all(|assessment| assessment.recommendation.amount().is_none())
+            .all(|assessment| assessment.recommendation().amount().is_none())
     );
     let projected =
         inventory_assessment::waste::wcontainers07::savings_projection::project_unique_assessments(
@@ -241,13 +241,13 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
         )
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
     assert_eq!(projected.len(), 2);
-    assert_eq!(projected[0].classification, provider_recovered);
+    assert_eq!(projected[0].classification(), provider_recovered);
     assert_eq!(
-        projected[1].classification,
+        projected[1].classification(),
         Classification::NotAssessed(NotAssessedReason::MissingLookback)
     );
-    assert!(projected[0].recommendation.amount().is_none());
-    assert!(projected[1].recommendation.amount().is_none());
+    assert!(projected[0].recommendation().amount().is_none());
+    assert!(projected[1].recommendation().amount().is_none());
     assert!(!ecr_csv.contains(",0,"));
 
     let ecr_recovered_record = ecr_record(bytes, Some(true), false, false)?;
@@ -298,13 +298,13 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
         )
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
     assert_eq!(reasons.len(), 2);
-    assert_eq!(reasons[0].classification, provider_recovered);
+    assert_eq!(reasons[0].classification(), provider_recovered);
     assert_eq!(
-        reasons[1].classification,
+        reasons[1].classification(),
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
-    assert!(reasons[0].recommendation.amount().is_none());
-    assert!(reasons[1].recommendation.amount().is_none());
+    assert!(reasons[0].recommendation().amount().is_none());
+    assert!(reasons[1].recommendation().amount().is_none());
     Ok(())
 }
 
@@ -785,7 +785,7 @@ fn inventory_provider_duplicates_publish_once_and_conflict_rejected() -> Result<
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
     assert_eq!(preserved.len(), 1);
     assert_eq!(
-        preserved[0].classification,
+        preserved[0].classification(),
         Classification::Unpriced(UnpricedReason::NoDirectCharge)
     );
     let safe = safe_report(&view, true)?;

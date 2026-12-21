@@ -225,7 +225,7 @@ fn recommendation<'a>(
         .map_err(|error| std::io::Error::other(format!("savings projection: {error:?}")))?
         .into_iter()
         .next()
-        .map(|assessment| assessment.recommendation)
+        .map(|assessment| assessment.recommendation())
         .ok_or_else(|| "batch projection dropped its unique assessment".into())
 }
 
@@ -590,7 +590,7 @@ fn duplicate_subject_assessment_is_published_once_and_conflict_rejected()
     let unique = project_unique_assessments(&[first, first], "USD", BillingPeriod::Monthly)
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
     assert_eq!(unique.len(), 1);
-    assert_eq!(unique[0].classification, first.classification);
+    assert_eq!(unique[0].classification(), first.classification);
     let safe = safe_report(&view, true)?;
     let csv_inputs = csv_recommendations(&unique)
         .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
@@ -602,7 +602,9 @@ fn duplicate_subject_assessment_is_published_once_and_conflict_rejected()
     );
 
     let conflicting = SavingsAssessment {
-        amount: None,
+        classification: Classification::NotAssessed(
+            inventory_assessment::waste::wcontainers07::NotAssessedReason::MissingStorageRate,
+        ),
         ..first
     };
     assert!(matches!(
@@ -660,11 +662,11 @@ fn unknown_scope_duplicates_are_idempotent_and_withhold_savings() -> Result<(), 
         unique
             .first()
             .ok_or("missing recommendation")?
-            .recommendation
+            .recommendation()
             .amount()
             .is_none()
     );
-    assert_eq!(unique[0].classification, classification);
+    assert_eq!(unique[0].classification(), classification);
     let safe = safe_report(&view, true)?;
     let csv_inputs = csv_recommendations(&unique)
         .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
