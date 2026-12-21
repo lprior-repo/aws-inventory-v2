@@ -342,6 +342,25 @@ fn redundant_policy_disabled_is_not_eligible() {
 }
 
 #[test]
+fn redundant_missing_observation_window_is_not_assessed() {
+    let mut ev = redundant_evidence();
+    ev.observed_window_days = None;
+    assert_eq!(
+        classify(CheckId::RedundantCrossRegionCopy, ev, policy()),
+        Classification::NotAssessed(NotAssessedReason::MissingObservationWindow)
+    );
+}
+
+#[test]
+fn redundant_short_observation_window_is_not_assessed() {
+    let mut ev = redundant_evidence();
+    ev.observed_window_days = Some(0);
+    assert_eq!(
+        classify(CheckId::RedundantCrossRegionCopy, ev, policy()),
+        Classification::NotAssessed(NotAssessedReason::ObservationWindowTooShort)
+    );
+}
+#[test]
 fn redundant_missing_copy_rate_is_not_assessed() {
     let mut ev = redundant_evidence();
     ev.copy_storage_rate_per_byte_month = None;

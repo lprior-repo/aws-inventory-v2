@@ -1,5 +1,5 @@
-AssessmentWbackup02.edge.expect-violation.cfg	21	Invariant NotReachedEdge is violated.
-AssessmentWbackup02.failure.expect-violation.cfg	21	Invariant NotReachedFailure is violated.
-AssessmentWbackup02.happy.expect-violation.cfg	21	Invariant NotReachedHappy is violated.
-AssessmentWbackup02.recovery.expect-violation.cfg	21	Invariant NotReachedRecovery is violated.
-AssessmentWbackup02.scope-recovery.expect-violation.cfg	21	Invariant NotReachedScopeRecovery is violated.
+AssessmentWbackup02.edge.expect-violation.cfg	12	Error: Invariant NotReachedEdge is violated.
+AssessmentWbackup02.failure.expect-violation.cfg	12	Error: Invariant NotReachedFailure is violated.
+AssessmentWbackup02.happy.expect-violation.cfg	12	Error: Invariant NotReachedHappy is violated.
+AssessmentWbackup02.recovery.expect-violation.cfg	12	Error: Invariant NotReachedRecovery is violated.
+AssessmentWbackup02.scope-recovery.expect-violation.cfg	12	Error: Invariant NotReachedScopeRecovery is violated.
