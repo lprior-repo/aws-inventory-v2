@@ -66,14 +66,4 @@ pub fn coverage_is_admissible(coverage: i128) -> bool { (0..=1000).contains(&cov
 #[cfg_attr(flux, flux::sig(fn(coverage: i128, threshold: i128) -> bool{v: v == (0 <= coverage && coverage < threshold)}))]
 pub fn is_below_threshold(coverage: i128, threshold: i128) -> bool { coverage >= 0 && coverage < threshold }
 
-#[cfg_attr(flux, flux::sig(fn(id: CheckId[@check], plan: PlanKind[@plan], scope: CoverageScope[@scope], coverage: Option<i128>, lookback: Option<i128>, required_lookback: i128, threshold: i128) -> CoverageDecision[if check != plan || scope != 0 || coverage is None || lookback is None || coverage->Some_0 < 0 || coverage->Some_0 > 1000 || lookback->Some_0 < required_lookback { 3 } else if coverage->Some_0 < threshold { 0 } else { 1 }]))]
-pub fn classify_plan_coverage(id: CheckId, plan: PlanKind, scope: CoverageScope, coverage: Option<i128>, lookback: Option<i128>, required_lookback: i128, threshold: i128) -> CoverageDecision {
-    if !plan_kind_matches(id, plan) { return CoverageDecision::NotEligible; }
-    if matches!(scope, CoverageScope::SubjectScoped) { return CoverageDecision::NotEligible; }
-    if matches!(scope, CoverageScope::Unknown) { return CoverageDecision::NotAssessed(CoverageFailure::MissingCoverageObservation); }
-    let Some(observed) = coverage else { return CoverageDecision::NotAssessed(CoverageFailure::MissingCoverageObservation); };
-    let Some(interval) = lookback else { return CoverageDecision::NotAssessed(CoverageFailure::MissingLookback); };
-    if !coverage_is_admissible(observed) || interval < 0 { return CoverageDecision::NotAssessed(CoverageFailure::InvalidQuantity); }
-    if interval < required_lookback { return CoverageDecision::NotAssessed(CoverageFailure::IncompleteLookback); }
-    if is_below_threshold(observed, threshold) { CoverageDecision::Flagged } else { CoverageDecision::BelowThreshold }
-}
+

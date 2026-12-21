@@ -83,14 +83,6 @@ verus! {
     }
 }
 
-#[cfg_attr(flux, flux::sig(fn(coverage: i128, threshold: i128) -> bool{v: v == (0 <= coverage && coverage < threshold)}))]
-pub fn is_below_threshold(coverage: i128, threshold: i128) -> bool {
-    coverage >= 0 && coverage < threshold
-}
-
-#[cfg_attr(flux, flux::refined_by(kind: int))]
-
-
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn classify_coverage_spec(

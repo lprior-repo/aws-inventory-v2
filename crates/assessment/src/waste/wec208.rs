@@ -228,7 +228,7 @@ pub fn assess<'a>(id: CheckId, evidence: &'a Evidence<'a>) -> Assessment<'a> {
             ));
         }
     }
-    let billed_period = billed.map(|usage| usage.period).or(evidence.coverage_period);
+    let billed_period = billed.map(|usage| usage.period);
     let scaled_hours = match decision::validated_billed_hours(
         evidence.coverage_period,
         billed_period,

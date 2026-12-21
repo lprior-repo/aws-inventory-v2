@@ -516,7 +516,7 @@ fn missing_billing_dependencies_are_not_assessed_for_each_id() {
         missing_usage.on_demand_usage = None;
         assert_eq!(
             assess(id, &missing_usage).outcome,
-            Outcome::NotAssessed(NotAssessedReason::MissingBilledUsage)
+            Outcome::NotAssessed(NotAssessedReason::MissingPeriodBinding)
         );
 
         let mut overflow = evidence(&resource, hours, None, plan_kind);
@@ -526,6 +526,17 @@ fn missing_billing_dependencies_are_not_assessed_for_each_id() {
             Outcome::NotAssessed(NotAssessedReason::ArithmeticOverflow)
         );
     }
+
+    assert_eq!(
+        decision::validated_billed_hours(
+            Some(202612),
+            Some(202612),
+            None,
+            true,
+            720,
+        ),
+        Err(NotAssessedReason::MissingBilledUsage)
+    );
 }
 
 #[test]

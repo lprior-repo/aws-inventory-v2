@@ -52,7 +52,7 @@ Compute == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 2, 2,
 Ec2 == Input("ec2-instance-plan-unscoped", "ec2-instance", "unscoped", 900, 720, 2, 2, TRUE, "202612", "202612", TRUE, Subject)
 MissingScope == Input("compute-plan-unscoped", "compute", "unknown", 900, 720, 2, 2, TRUE, "202612", "202612", TRUE, Subject)
 ShortInterval == Input("compute-plan-unscoped", "compute", "unscoped", 900, 719, 2, 2, TRUE, "202612", "202612", TRUE, Subject)
-MissingUsage == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 0, 0, FALSE, "202612", "202612", TRUE, Subject)
+MissingUsage == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 0, 0, FALSE, "202612", "missing", TRUE, Subject)
 PeriodMismatch == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 2, 2, TRUE, "202612", "202611", TRUE, Subject)
 MissingCoveragePeriod == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 2, 2, TRUE, "missing", "202612", TRUE, Subject)
 ForeignUsage == Input("compute-plan-unscoped", "compute", "unscoped", 900, 720, 2, 2, TRUE, "202612", "202612", TRUE, "i-0def4567")
@@ -84,9 +84,8 @@ Classification(input) ==
     ELSE IF input.interval < Lookback THEN "not-assessed"
     ELSE IF input.coverage >= Threshold THEN "below-threshold"
     ELSE IF input.coveragePeriod = "missing" THEN "not-assessed"
-    ELSE IF input.usagePeriod = "missing" THEN "not-assessed"
+    ELSE IF input.usagePeriod = "missing" \/ ~input.hasUsage THEN "not-assessed"
     ELSE IF input.coveragePeriod # input.usagePeriod THEN "not-assessed"
-    ELSE IF ~input.hasUsage THEN "not-assessed"
     ELSE IF input.usageResource # Subject THEN "not-assessed"
     ELSE "flagged"
 CostState(input) ==
@@ -105,9 +104,8 @@ NotAssessedReason(input) ==
     ELSE IF input.scope = "unknown" THEN "missing-coverage-observation"
     ELSE IF input.interval < Lookback THEN "incomplete-lookback"
      ELSE IF input.coveragePeriod = "missing" THEN "missing-period-binding"
-    ELSE IF input.usagePeriod = "missing" THEN "missing-period-binding"
+    ELSE IF input.usagePeriod = "missing" \/ ~input.hasUsage THEN "missing-period-binding"
     ELSE IF input.coveragePeriod # input.usagePeriod THEN "missing-period-binding"
-    ELSE IF ~input.hasUsage THEN "missing-billed-usage"
      ELSE IF input.usageResource # Subject THEN "missing-resource-binding"
      ELSE "none"
 CoverageClass(input) ==
@@ -273,7 +271,7 @@ AdverseEvidenceUnknown ==
     /\ Classification(MissingUsage) = "not-assessed"
     /\ CoverageClass(MissingUsage) = "no-coverage" /\ ReasonCode(MissingUsage) = "field-absent"
     /\ CostState(MissingUsage) = "none" /\ NextAction(MissingUsage) = "collect-missing"
-    /\ NotAssessedReason(MissingUsage) = "missing-billed-usage"
+    /\ NotAssessedReason(MissingUsage) = "missing-period-binding"
     /\ AmountBasis(MissingUsage) = "absent" /\ ObservedMicros(MissingUsage) = 0
     /\ Classification(PeriodMismatch) = "not-assessed"
     /\ CoverageClass(PeriodMismatch) = "no-coverage" /\ ReasonCode(PeriodMismatch) = "field-absent"
@@ -364,7 +362,7 @@ FreshAdverseResultHasNoStaleSuccess ==
         /\ Len(events) >= 3 =>
              /\ events[3] = Result(At(MissingUsage, 3, 4))
              /\ events[3].outcome = "not-assessed" /\ events[3].cost = "none"
-             /\ events[3].notAssessedReason = "missing-billed-usage"
+             /\ events[3].notAssessedReason = "missing-period-binding"
              /\ events[3].observedCents = 0 /\ events[3].amountBasis = "absent"
              /\ events[3].nextAction = "collect-missing"
         /\ Len(events) >= 4 =>
@@ -400,7 +398,7 @@ FreshAdverseResultHasNoStaleSuccess ==
              /\ events[1].outcome = "flagged" /\ events[1].cost = "priced"
              /\ events[1].input.publicationPeriod = events[1].input.coveragePeriod
              /\ events[2] = InvalidationResult(AtPublicationPeriod(At(Compute, 2, 3), "202611"))
-             /\ events[3].notAssessedReason = "missing-billed-usage"
+             /\ events[3].notAssessedReason = "missing-period-binding"
              /\ events[4].notAssessedReason = "missing-period-binding"
              /\ events[5].notAssessedReason = "missing-resource-binding"
              /\ events[6].notAssessedReason = "missing-period-binding"
@@ -435,7 +433,7 @@ AdverseWitness ==
     /\ events[1].input.publicationPeriod = events[1].input.coveragePeriod
     /\ events[2] = InvalidationResult(AtPublicationPeriod(At(Compute, 2, 3), "202611"))
     /\ events[3].outcome = "not-assessed" /\ events[3].cost = "none"
-    /\ events[3].notAssessedReason = "missing-billed-usage"
+    /\ events[3].notAssessedReason = "missing-period-binding"
     /\ events[4].outcome = "not-assessed" /\ events[4].cost = "none"
     /\ events[4].notAssessedReason = "missing-period-binding"
     /\ events[5].notAssessedReason = "missing-resource-binding"
