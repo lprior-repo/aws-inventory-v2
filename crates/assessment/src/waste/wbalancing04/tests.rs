@@ -1388,7 +1388,7 @@ proptest! {
             prop_assert_eq!(assessment.item.as_ref().and_then(WasteItem::amount), None);
 
             let pack = assess_pack(std::slice::from_ref(&observation), caller_rate())
-                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                .map_err(|error| TestCaseError::fail(format!("{error:?}")))?;
             prop_assert_eq!(pack.assessments.len(), 1);
             let packed = pack.assessments.first().ok_or_else(|| {
                 TestCaseError::fail("single-observation pack omitted its assessment")
@@ -1398,7 +1398,7 @@ proptest! {
             prop_assert_eq!(packed.item.is_some(), requests <= threshold);
             let totals = pack
                 .priced_totals()
-                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                .map_err(|error| TestCaseError::fail(format!("{error:?}")))?;
             prop_assert!(totals.is_empty());
         }
     }
