@@ -25,6 +25,32 @@ verus! {
         } else { checked_product_spec(hours, spread as i128) }
     }
 
+    pub open spec fn extended_support_decision_spec(
+        extended: bool, base_present: bool, premium_present: bool,
+        hours: i128, premium_rate: i128, threshold: i128,
+    ) -> (u8, i128) {
+        if !extended { (2, 0) }
+        else if !base_present { (15, 0) }
+        else if !premium_present { (16, 0) }
+        else { match checked_product_spec(hours, premium_rate) {
+            None => (19, 0),
+            Some(delta) => threshold_classification_spec(delta, threshold),
+        } }
+    }
+
+    pub open spec fn previous_generation_decision_spec(
+        generation: u8, previous_present: bool, current_present: bool,
+        hours: i128, previous_rate: i128, current_rate: i128, threshold: i128,
+    ) -> (u8, i128) {
+        if generation != 1 { (2, 0) }
+        else if !previous_present { (17, 0) }
+        else if !current_present { (18, 0) }
+        else { match checked_spread_product_spec(hours, previous_rate, current_rate) {
+            None => (19, 0),
+            Some(delta) => threshold_classification_spec(delta, threshold),
+        } }
+    }
+
     pub open spec fn classify_spec(
         check: u8, lookback: Option<i128>, running: Option<i128>, extended: bool,
         generation: u8, base: Option<i128>, premium: Option<i128>,
@@ -74,14 +100,25 @@ verus! {
     }
 }
 
+#[cfg_attr(flux, flux::sig(fn(delta: i128, threshold: i128) -> (
+    u8[if delta > 0 && delta >= threshold { 0 } else { 1 }], i128[delta]
+)))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(delta, threshold),
 ))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> (u8, i128) {
-    if delta > 0 && delta >= threshold { (0, delta) } else { (1, delta) }
+    if delta > 0 && delta >= threshold {
+        (0, delta)
+    } else {
+        (1, delta)
+    }
 }
 
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(hours: i128, rate: i128) -> Option<i128[hours * rate]>[
+    i128::MIN <= hours * rate && hours * rate <= i128::MAX
+]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == checked_product_spec(hours, rate),
@@ -90,6 +127,111 @@ pub fn checked_product(hours: i128, rate: i128) -> Option<i128> {
     hours.checked_mul(rate)
 }
 
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(
+    extended: bool, base_present: bool, premium_present: bool,
+    hours: i128, premium_rate: i128, threshold: i128
+) -> (
+    u8[if !extended { 2 } else if !base_present { 15 } else if !premium_present { 16 }
+        else if i128::MIN <= hours * premium_rate && hours * premium_rate <= i128::MAX
+            && hours * premium_rate > 0 && hours * premium_rate >= threshold { 0 }
+        else if i128::MIN <= hours * premium_rate && hours * premium_rate <= i128::MAX { 1 }
+        else { 19 }],
+    i128[if extended && base_present && premium_present
+        && i128::MIN <= hours * premium_rate && hours * premium_rate <= i128::MAX
+        { hours * premium_rate } else { 0 }]
+)))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == extended_support_decision_spec(
+        extended, base_present, premium_present, hours, premium_rate, threshold,
+    ),
+))]
+pub fn extended_support_decision(
+    extended: bool,
+    base_present: bool,
+    premium_present: bool,
+    hours: i128,
+    premium_rate: i128,
+    threshold: i128,
+) -> (u8, i128) {
+    if !extended {
+        return (2, 0);
+    }
+    if !base_present {
+        return (15, 0);
+    }
+    if !premium_present {
+        return (16, 0);
+    }
+    let Some(delta) = checked_product(hours, premium_rate) else {
+        return (19, 0);
+    };
+    threshold_classification(delta, threshold)
+}
+
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(
+    generation: u8, previous_present: bool, current_present: bool,
+    hours: i128, previous_rate: i128, current_rate: i128, threshold: i128
+) -> (
+    u8[if generation != 1 { 2 } else if !previous_present { 17 } else if !current_present { 18 }
+        else if i128::MIN <= previous_rate - current_rate
+            && previous_rate - current_rate <= i128::MAX
+            && i128::MIN <= hours * (previous_rate - current_rate)
+            && hours * (previous_rate - current_rate) <= i128::MAX
+            && hours * (previous_rate - current_rate) > 0
+            && hours * (previous_rate - current_rate) >= threshold { 0 }
+        else if i128::MIN <= previous_rate - current_rate
+            && previous_rate - current_rate <= i128::MAX
+            && i128::MIN <= hours * (previous_rate - current_rate)
+            && hours * (previous_rate - current_rate) <= i128::MAX { 1 }
+        else { 19 }],
+    i128[if generation == 1 && previous_present && current_present
+        && i128::MIN <= previous_rate - current_rate
+        && previous_rate - current_rate <= i128::MAX
+        && i128::MIN <= hours * (previous_rate - current_rate)
+        && hours * (previous_rate - current_rate) <= i128::MAX
+        { hours * (previous_rate - current_rate) } else { 0 }]
+)))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == previous_generation_decision_spec(
+        generation, previous_present, current_present, hours, previous_rate, current_rate, threshold,
+    ),
+))]
+pub fn previous_generation_decision(
+    generation: u8,
+    previous_present: bool,
+    current_present: bool,
+    hours: i128,
+    previous_rate: i128,
+    current_rate: i128,
+    threshold: i128,
+) -> (u8, i128) {
+    if generation != 1 {
+        return (2, 0);
+    }
+    if !previous_present {
+        return (17, 0);
+    }
+    if !current_present {
+        return (18, 0);
+    }
+    let Some(delta) = checked_spread_product(hours, previous_rate, current_rate) else {
+        return (19, 0);
+    };
+    threshold_classification(delta, threshold)
+}
+
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(
+    hours: i128, previous: i128, current: i128
+) -> Option<i128[hours * (previous - current)]>[
+    i128::MIN <= previous - current && previous - current <= i128::MAX
+        && i128::MIN <= hours * (previous - current)
+        && hours * (previous - current) <= i128::MAX
+]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == checked_spread_product_spec(hours, previous, current),
@@ -107,44 +249,64 @@ pub fn checked_spread_product(hours: i128, previous: i128, current: i128) -> Opt
         base, premium, previous, current, threshold),
 ))]
 pub fn classify(
-    check: u8, lookback: Option<i128>, running: Option<i128>, extended: bool,
-    generation: u8, base: Option<i128>, premium: Option<i128>,
-    previous: Option<i128>, current: Option<i128>, threshold: i128,
+    check: u8,
+    lookback: Option<i128>,
+    running: Option<i128>,
+    extended: bool,
+    generation: u8,
+    base: Option<i128>,
+    premium: Option<i128>,
+    previous: Option<i128>,
+    current: Option<i128>,
+    threshold: i128,
 ) -> (u8, i128) {
-    if matches!(running, Some(value) if value < 0)
-        || matches!(lookback, Some(value) if value < 0) {
+    if matches!(running, Some(value) if value < 0) || matches!(lookback, Some(value) if value < 0) {
         return (10, 0);
     }
-    let Some(window) = lookback else { return (13, 0) };
-    if window == 0 { return (14, 0); }
-    if matches!(running, Some(hours) if hours > window) { return (14, 0); }
+    let Some(window) = lookback else {
+        return (13, 0);
+    };
+    if window == 0 {
+        return (14, 0);
+    }
+    if matches!(running, Some(hours) if hours > window) {
+        return (14, 0);
+    }
     if matches!(base, Some(value) if value < 0)
         || matches!(premium, Some(value) if value < 0)
         || matches!(previous, Some(value) if value < 0)
-        || matches!(current, Some(value) if value < 0) {
+        || matches!(current, Some(value) if value < 0)
+    {
         return (11, 0);
     }
     let Some(hours) = running else { return (12, 0) };
-    let delta = if check == 0 {
-        if !extended { return (2, 0); }
-        if base.is_none() { return (15, 0); }
-        let Some(rate) = premium else { return (16, 0) };
-        match checked_product(hours, rate) { Some(value) => value, None => return (19, 0) }
-    } else {
-        if generation != 1 { return (2, 0); }
-        let Some(old_rate) = previous else { return (17, 0) };
-        let Some(new_rate) = current else { return (18, 0) };
-        match checked_spread_product(hours, old_rate, new_rate) {
-            Some(value) => value,
-            None => return (19, 0),
+    if check == 0 {
+        return match premium {
+            Some(rate) => {
+                extended_support_decision(extended, base.is_some(), true, hours, rate, threshold)
+            }
+            None => extended_support_decision(extended, base.is_some(), false, hours, 0, threshold),
+        };
+    }
+    match (previous, current) {
+        (Some(old_rate), Some(new_rate)) => previous_generation_decision(
+            generation, true, true, hours, old_rate, new_rate, threshold,
+        ),
+        (None, Some(new_rate)) => {
+            previous_generation_decision(generation, false, true, hours, 0, new_rate, threshold)
         }
-    };
-    if delta > 0 && delta >= threshold { (0, delta) } else { (1, delta) }
+        (Some(old_rate), None) => {
+            previous_generation_decision(generation, true, false, hours, old_rate, 0, threshold)
+        }
+        (None, None) => {
+            previous_generation_decision(generation, false, false, hours, 0, 0, threshold)
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{classify, checked_spread_product};
+    use super::{checked_spread_product, classify};
 
     #[test]
     fn subtract_overflow_is_rejected_then_recovery_prices() {
@@ -154,14 +316,39 @@ mod tests {
 
     #[test]
     fn missing_lookback_precedes_resolved_rates() {
-        assert_eq!(classify(1, None, Some(10), false, 1, Some(2), Some(3), Some(4), Some(1), 1), (13, 0));
+        assert_eq!(
+            classify(
+                1,
+                None,
+                Some(10),
+                false,
+                1,
+                Some(2),
+                Some(3),
+                Some(4),
+                Some(1),
+                1
+            ),
+            (13, 0)
+        );
     }
 
     #[test]
     fn zero_lookback_precedes_missing_rates_and_recovery_prices() {
         let absent = classify(1, Some(0), Some(0), false, 1, None, None, None, None, 1);
         assert_eq!(absent, (14, 0));
-        let recovered = classify(1, Some(720), Some(720), false, 1, None, None, Some(300), Some(120), 100);
+        let recovered = classify(
+            1,
+            Some(720),
+            Some(720),
+            false,
+            1,
+            None,
+            None,
+            Some(300),
+            Some(120),
+            100,
+        );
         assert_eq!(recovered, (0, 129_600));
     }
 }

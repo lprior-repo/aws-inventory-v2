@@ -40,6 +40,8 @@ use vstd::prelude::*;
 
 #[path = "wrds06/core.rs"]
 mod core;
+#[path = "wrds06/flux_core.rs"]
+mod flux_core;
 
 // =====================================================================
 // Verus-native definitions. Types and the pure core live inside `verus!` so
