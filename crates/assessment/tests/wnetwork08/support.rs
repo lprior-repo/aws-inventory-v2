@@ -6,6 +6,7 @@ const DECIMAL_SCALE: i128 = 10_000_000_000;
 pub struct NatInput {
     resources: [NetworkingResource<'static>; 1],
     components: [ComponentRateSpec<'static>; 4],
+    bytes: BytesRateSpec<'static>,
 }
 
 impl NatInput {
@@ -17,6 +18,15 @@ impl NatInput {
                 shared_address: None,
             }],
             components: all_specs(),
+            bytes: BytesRateSpec {
+                sku: "NAT-SKU",
+                service_code: "AmazonNAT",
+                dimensions: &NAT_DIMS,
+                dimension_code: "NAT-SKU.T1.Bytes",
+                term_type: "OnDemand",
+                term_attributes: &[],
+                applicable_to: &[],
+            },
         })
     }
 
@@ -38,7 +48,7 @@ impl NatInput {
             resource,
             &self.resources,
             &self.components,
-            None,
+            Some(self.bytes),
             scaled,
             fixtures.instant(),
         ))

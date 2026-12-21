@@ -271,7 +271,7 @@ fn shared_price_fixtures_preserve_variable_and_owned_address_evidence() -> Fixtu
 #[test]
 fn real_p06_consumer_preserves_evidenced_unpriced_result() -> FixtureResult<()> {
     let fixture = RealFixture::new()?;
-    let input = fixture.input(Some(ABOVE_THRESHOLD))?;
+    let input = fixture.input(None)?;
     let resolved_price = resolve_networking_price(&fixture.index, input)?;
     let fixed_total: Money = resolved_price.fixed_total();
     ensure_eq(
