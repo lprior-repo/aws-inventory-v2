@@ -38,6 +38,9 @@
 //! outcomes carry a savings amount.
 
 #[cfg(not(inventory_verus))]
+#[path = "wcloudwatch01/flux_core.rs"]
+mod flux_core;
+#[cfg(not(inventory_verus))]
 use crate::prices::p01::{Currency, Unit, UsageQuantity};
 #[cfg(not(inventory_verus))]
 use crate::prices::p02::PriceIndex;
@@ -622,7 +625,7 @@ pub(crate) fn checked_monthly_cost(
     {
         return Err(NotAssessedReason::InvalidRate);
     }
-    match ev.storage_gib.checked_mul(rate) {
+    match flux_core::checked_monthly_cost(ev.storage_gib, rate) {
         Some(cost) => Ok(cost),
         None => Err(NotAssessedReason::ArithmeticOverflow),
     }
@@ -693,13 +696,7 @@ pub const fn spec_for(check: CheckId) -> CheckSpec {
 /// A positive threshold that cannot be scaled is unreachable by any i128 cost.
 #[cfg(not(inventory_verus))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    let meets_threshold = if threshold <= 0 {
-        cost > 0
-    } else {
-        threshold
-            .checked_mul(CLOUDWATCH_MONEY_SCALE)
-            .is_some_and(|scaled_threshold| cost >= scaled_threshold)
-    };
+    let meets_threshold = flux_core::meets_threshold(cost, threshold, CLOUDWATCH_MONEY_SCALE);
     if cost > 0 && meets_threshold {
         Classification::Priced {
             monthly_savings: cost,
@@ -732,7 +729,7 @@ fn classify_infinite_retention(
     policy: CloudWatchPolicy,
     rates: LogRates,
 ) -> Classification {
-    if ev.retention_in_days.is_some() {
+    if !flux_core::indefinite_retention(ev.retention_in_days) {
         return Classification::NotEligible;
     }
     if ev.storage_gib < 0 {
@@ -765,7 +762,7 @@ fn classify_stale_billed(
     if policy.stale_after_days <= 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
-    if days_ago <= policy.stale_after_days {
+    if !flux_core::stale_observation(days_ago, policy.stale_after_days) {
         return Classification::NotEligible;
     }
     priced_path(
