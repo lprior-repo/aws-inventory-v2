@@ -91,7 +91,7 @@ pub fn classify_batch(
 ) -> Vec<LambdaResult> {
     let mut results: Vec<LambdaResult> = Vec::new();
     for input in inputs {
-        let input_classification = classify(input.check, input.evidence, policy, rates);
+        let input_classification = super::classify(input.check, input.evidence, policy, rates);
         let mut result = LambdaResult {
             binding: input.binding.clone(),
             check: input.check,

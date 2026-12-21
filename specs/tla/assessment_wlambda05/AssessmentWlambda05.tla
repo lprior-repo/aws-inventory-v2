@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "recovery", "alias-edge"}
+Scenarios == {"happy", "failure", "edge", "recovery", "alias-edge", "duplicate"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwlambda05"
@@ -47,6 +47,8 @@ StaleBindingInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), FullRat
 ArmInput == Input("arch-price-delta", ArmFn(200, 10000, 10000), FullRates, TRUE)
 RecoveredArchInput == Input("arch-price-delta", X86Fn(200, 10000, 10000), FullRates, TRUE)
 AliasInput == Input("expired-test-alias", AliasFn("expired-test", 60), FullRates, TRUE)
+ArchDuplicateInput == ArchInput
+AliasDuplicateInput == AliasInput
 YoungAliasInput == Input("expired-test-alias", AliasFn("expired-test", 29), FullRates, TRUE)
 AliasNearThresholdInput == Input("expired-test-alias", AliasFn("expired-test", 44), FullRates, TRUE)
 AliasAtThresholdInput == Input("expired-test-alias", AliasFn("expired-test", 45), FullRates, TRUE)
@@ -71,8 +73,9 @@ RatesPresent(input) ==
     /\ input.rates.armRate # MissingRate
 
 Delta(input) ==
-    input.fn.duration * input.fn.share * (input.rates.x86Rate - input.rates.armRate)
-        \div 10000
+    LET numerator ==
+        input.fn.duration * input.fn.share * (input.rates.x86Rate - input.rates.armRate)
+    IN numerator \div 10000
 
 Classify(input) ==
     IF ~Eligible(input)
@@ -129,6 +132,8 @@ Calls ==
       [] Scenario = "recovery" -> <<ArchInput, StaleBindingInput, RecoveredArchInput>>
       [] Scenario = "alias-edge" ->
           <<AliasNearThresholdInput, AliasAtThresholdInput, ActiveAliasInput>>
+      [] Scenario = "duplicate" ->
+          <<ArchInput, ArchDuplicateInput, AliasInput, AliasDuplicateInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult}
     \cup {Result(i) : i \in AllInputs}
@@ -320,6 +325,23 @@ FailureWitness ==
     /\ consumer_result = history[2]
     /\ publication = <<>>
 
+DuplicateWitness ==
+    /\ Scenario = "duplicate"
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 4
+    /\ ArchDuplicateInput = ArchInput
+    /\ AliasDuplicateInput = AliasInput
+    /\ history[1] = Result(ArchInput)
+    /\ history[2] = Result(ArchDuplicateInput)
+    /\ history[3] = Result(AliasInput)
+    /\ history[4] = Result(AliasDuplicateInput)
+    /\ history[1].classification = "priced"
+    /\ history[2].classification = "priced"
+    /\ history[3].classification = "below-threshold"
+    /\ history[4].classification = "below-threshold"
+    /\ Len(publication) = 0
+
 AliasEdgeWitness ==
     /\ Scenario = "alias-edge"
     /\ phase = "done"
@@ -382,6 +404,7 @@ RecoveryWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedAliasEdge == ~AliasEdgeWitness
+NotReachedDuplicate == ~DuplicateWitness
 NotReachedEdge == ~EdgeWitness
 NotReachedRecovery == ~RecoveryWitness
 ====

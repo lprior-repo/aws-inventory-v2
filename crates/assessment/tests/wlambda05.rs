@@ -85,8 +85,7 @@ fn view_for_findings<'a>(
     findings: &[&'a Finding],
     resource: &'a ResourceKey,
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    let first = findings.first().ok_or("at least one finding is required")?;
-    let source = first.evidence_source();
+    let _first = findings.first().ok_or("at least one finding is required")?;
     let status = if findings
         .iter()
         .any(|finding| matches!(finding.selected_context().scope(), ResourceScope::Unknown))
@@ -95,12 +94,21 @@ fn view_for_findings<'a>(
     } else {
         SectionStatus::Complete
     };
-    let coverage = [ResourceCoverageEvidence::new(
-        resource,
-        Eligibility::Eligible,
-        true,
-        source,
-    )];
+    let coverage = findings
+        .iter()
+        .map(|finding| {
+            ResourceCoverageEvidence::new(
+                resource,
+                Eligibility::Eligible,
+                true,
+                finding.evidence_source(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let source_links = findings
+        .iter()
+        .map(|finding| (resource, finding.evidence_source()))
+        .collect::<Vec<_>>();
     let mut builder = ViewBuilder::new();
     builder.add_section(SectionInput {
         id: "lambda",
@@ -117,7 +125,7 @@ fn view_for_findings<'a>(
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
-        source_links: &[(resource, source)],
+        source_links: &source_links,
         scope_explanations: &[],
         observed_at_ms: OBSERVED_AT,
     })?;
@@ -414,35 +422,47 @@ fn duplicate_classify_batch_collapses_per_subject_and_id() -> Result<(), Box<dyn
     let duplicates = inputs.clone();
     inputs.extend(duplicates);
 
-    let arch_view = view_for(&arch_finding, &resource)?;
-    let arch_results = classify_batch(
-        &arch_view,
-        &[inputs[0].clone(), inputs[0].clone()],
-        arch_request.policy,
-        arch_request.rates,
-    );
-    assert_eq!(arch_results.len(), 1);
-    assert_eq!(arch_results[0].check, CheckId::ArchPriceDelta);
-
-    let alias_view = view_for(&alias_finding, &resource)?;
-    let alias_results = classify_batch(
-        &alias_view,
-        &[inputs[1].clone(), inputs[1].clone()],
-        alias_request.policy,
-        alias_request.rates,
-    );
-    assert_eq!(alias_results.len(), 1);
-    assert_eq!(alias_results[0].check, CheckId::ExpiredTestAlias);
-
+    let view = view_for_findings(&[&arch_finding, &alias_finding], &resource)?;
     let assessment = assess_lambda(
-        &arch_view,
+        &view,
         &LambdaRequest {
-            inputs: vec![inputs[0].clone(), inputs[0].clone()],
+            inputs,
             rates: arch_request.rates,
             policy: arch_request.policy,
         },
     );
-    assert_eq!(assessment.items().len(), 1);
+    assert_eq!(assessment.items().len(), 2);
+    assert_eq!(
+        assessment.items()[0].classification,
+        inventory_assessment::waste::wlambda05::Classification::Priced {
+            monthly_savings: 200,
+        }
+    );
+    assert_eq!(assessment.items()[1].check, CheckId::ExpiredTestAlias);
+    assert_eq!(assessment.items()[1].binding.resource, resource);
+    assert_eq!(
+        assessment.items()[1].classification,
+        inventory_assessment::waste::wlambda05::Classification::BelowThreshold { monthly_cost: 0 }
+    );
+
+    let projected = current_recommendations(&view, &assessment);
+    assert_eq!(projected.len(), 2);
+    assert_eq!(projected[0].check_id().as_bytes(), RULE);
+    assert_eq!(
+        projected[0].outcome,
+        SavingsOutcome::Priced {
+            monthly_savings_micros: 200,
+        }
+    );
+    assert_eq!(projected[1].check_id().as_bytes(), ALIAS_RULE);
+    assert_eq!(
+        projected[1].evidence_reference(),
+        alias_finding.selected_provenance().evidence_reference()
+    );
+    assert_eq!(projected[1].evidence_period(), alias_finding.period());
+    assert_eq!(projected[1].subject_id(), "lambda-function-123");
+    assert_eq!(projected[1].outcome, SavingsOutcome::BelowThreshold);
+    assert_eq!(priced_amount_text(&projected[1]), None);
     Ok(())
 }
 

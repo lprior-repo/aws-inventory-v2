@@ -127,6 +127,22 @@ pub open spec fn policy_valid(policy: LambdaPolicy) -> bool {
     policy.arch_threshold >= 0 && policy.alias_threshold >= 0 && policy.retention_days >= 0
 }
 
+pub open spec fn checked_i128(value: int) -> Option<i128> {
+    if value < i128::MIN as int || value > i128::MAX as int {
+        None
+    } else {
+        Some(value as i128)
+    }
+}
+
+pub open spec fn checked_i128_product_spec(left: i128, right: i128) -> Option<i128> {
+    checked_i128(left as int * right as int)
+}
+
+pub open spec fn checked_i128_difference_spec(left: i128, right: i128) -> Option<i128> {
+    checked_i128(left as int - right as int)
+}
+
 pub open spec fn arch_delta_spec(ev: FunctionEvidence, x86: int, arm: int) -> int {
     ev.duration_gb_seconds.unwrap_or(0) * ev.arch_share_scaled.unwrap_or(0)
         * (x86 - arm) / 10_000
@@ -177,17 +193,22 @@ pub open spec fn classify_arch_spec(
         match (rates.x86_rate_per_gb_second, rates.arm_rate_per_gb_second) {
             (None, _) => Classification::NotAssessed(NotAssessedReason::MissingRate),
             (Some(_), None) => Classification::NotAssessed(NotAssessedReason::MissingRate),
-            (Some(x86), Some(arm)) => {
-                let delta = ev.duration_gb_seconds.unwrap_or(0)
-                    * ev.arch_share_scaled.unwrap_or(0)
-                    * (x86 - arm);
-                let scaled = delta / 10_000;
-                if delta < i128::MIN as int || delta > i128::MAX as int {
-                    Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
-                } else {
-                    threshold_classification_spec(scaled as i128, policy.arch_threshold)
-                }
-            }
+            (Some(x86), Some(arm)) => match checked_i128_product_spec(
+                ev.duration_gb_seconds.unwrap_or(0),
+                ev.arch_share_scaled.unwrap_or(0),
+            ) {
+                None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                Some(partial) => match checked_i128_difference_spec(x86, arm) {
+                    None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                    Some(spread) => match checked_i128_product_spec(partial, spread) {
+                        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+                        Some(delta) => threshold_classification_spec(
+                            (delta / 10_000) as i128,
+                            policy.arch_threshold,
+                        ),
+                    },
+                },
+            },
         }
     }
 }
@@ -389,7 +410,9 @@ pub enum Classification {
 fn quantities_valid(ev: FunctionEvidence) -> bool {
     ev.duration_gb_seconds.is_none_or(|v| v >= 0)
         && ev.requests.is_none_or(|v| v >= 0)
-        && ev.arch_share_scaled.is_none_or(|v| (0..=10_000).contains(&v))
+        && ev
+            .arch_share_scaled
+            .is_none_or(|v| (0..=10_000).contains(&v))
         && ev.alias_age_days.is_none_or(|v| v >= 0)
 }
 
@@ -526,7 +549,11 @@ mod tests {
         }
     }
 
-    fn x86_fn(duration: Option<i128>, requests: Option<i128>, share: Option<i128>) -> FunctionEvidence {
+    fn x86_fn(
+        duration: Option<i128>,
+        requests: Option<i128>,
+        share: Option<i128>,
+    ) -> FunctionEvidence {
         FunctionEvidence {
             architecture: Architecture::X86_64,
             duration_gb_seconds: duration,
@@ -1001,7 +1028,10 @@ mod tests {
 
     #[test]
     fn check_id_strings_are_stable() {
-        assert_eq!(CheckId::ArchPriceDelta.as_str(), "wlambda05.arch_price_delta");
+        assert_eq!(
+            CheckId::ArchPriceDelta.as_str(),
+            "wlambda05.arch_price_delta"
+        );
         assert_eq!(
             CheckId::ExpiredTestAlias.as_str(),
             "wlambda05.expired_test_alias"
