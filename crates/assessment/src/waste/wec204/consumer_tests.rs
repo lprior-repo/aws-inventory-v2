@@ -504,6 +504,56 @@ fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result()
         host(),
         UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
     );
+    let duplicate_batch = consume_batch(&report, &safe_report, &[valid, valid])?;
+    assert_eq!(duplicate_batch.publications().len(), 1);
+    assert_unpriced_bound(
+        &duplicate_batch,
+        check,
+        subject,
+        period,
+        reference,
+        host(),
+        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+    );
+    let missing_observation = Wec204Evidence {
+        observation: ObservationEvidence {
+            lookback_days: None,
+            dependency_scope: Some(DependencyScope::AccountRegion),
+        },
+        ..host()
+    };
+    let missing = ClassifiedResource::new(
+        subject,
+        period,
+        check,
+        missing_observation,
+        reference,
+        cfg(),
+    );
+    assert_eq!(
+        missing.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation),
+    );
+    let missing_batch = consume_batch(&report, &safe_report, &[missing])?;
+    assert_unpriced_bound(
+        &missing_batch,
+        check,
+        subject,
+        period,
+        reference,
+        missing_observation,
+        UnpricedReason::NotAssessed(NotAssessedReason::MissingObservation),
+    );
+    let recovered_from_missing = consume_batch(&report, &safe_report, &[valid])?;
+    assert_unpriced_bound(
+        &recovered_from_missing,
+        check,
+        subject,
+        period,
+        reference,
+        host(),
+        UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
+    );
     let active_evidence = Wec204Evidence {
         hours_used_over_lookback: Some(1),
         ..host()
