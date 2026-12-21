@@ -111,13 +111,20 @@ pub enum NotAssessedReason {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(code: int, amount: int))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
+    #[cfg_attr(flux, flux::variant((i128[@amount]) -> Classification[0, amount]))]
     Priced { monthly_savings: i128 },
+    #[cfg_attr(flux, flux::variant((i128[@amount]) -> Classification[1, amount]))]
     BelowThreshold { monthly_savings: i128 },
+    #[cfg_attr(flux, flux::variant(Classification[2, 0]))]
     NoWaste,
+    #[cfg_attr(flux, flux::variant(Classification[3, 0]))]
     Protected,
+    #[cfg_attr(flux, flux::variant((NotAssessedReason) -> Classification[4, 0]))]
     NotAssessed(NotAssessedReason),
+    #[cfg_attr(flux, flux::variant(Classification[5, 0]))]
     NotEligible,
 }
 
@@ -136,12 +143,43 @@ pub const LOOKBACK_HOURS_MAX: i128 = 744;
 /// authority. Keep this decision in the production policy core so both the
 /// intake boundary and its Verus witness share the same fact.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(_check: CheckId) -> bool[false]))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     !result,
 ))]
 pub const fn has_supported_monthly_offer(_check: CheckId) -> bool {
     false
 }
+
+/// Whether a numeric observation interval is within the policy's admitted
+/// lookback. Missing and out-of-range windows are both unavailable evidence.
+#[cfg_attr(flux, flux::sig(fn(hours: Option<i128[@value]>[@present]) -> bool[present && value >= LOOKBACK_HOURS_MIN && value <= LOOKBACK_HOURS_MAX]))]
+pub fn lookback_hours_valid(hours: Option<i128>) -> bool {
+    match hours {
+        Some(value) => value >= LOOKBACK_HOURS_MIN && value <= LOOKBACK_HOURS_MAX,
+        None => false,
+    }
+}
+
+/// Whether measured EKS node-group utilization crosses the idle signal.
+/// Classification separately rejects missing values and invalid percentages.
+#[cfg_attr(flux, flux::sig(fn(utilization_pct: i128) -> bool[utilization_pct >= 0 && utilization_pct <= IDLE_UTILIZATION_PCT_MAX]))]
+pub fn idle_utilization_is_idle(utilization_pct: i128) -> bool {
+    utilization_pct >= 0 && utilization_pct <= IDLE_UTILIZATION_PCT_MAX
+}
+
+/// Whether positive requested ECS CPU is below observed average utilization.
+/// Classification separately rejects missing and negative measurements.
+#[cfg_attr(flux, flux::sig(fn(requested_cpu_units: i128, observed_avg_cpu_utilization_bp: i128) -> bool[requested_cpu_units > 0 && observed_avg_cpu_utilization_bp >= 0 && observed_avg_cpu_utilization_bp < CPU_UTILIZATION_BP_FULL]))]
+pub fn requested_cpu_is_underutilized(
+    requested_cpu_units: i128,
+    observed_avg_cpu_utilization_bp: i128,
+) -> bool {
+    requested_cpu_units > 0
+        && observed_avg_cpu_utilization_bp >= 0
+        && observed_avg_cpu_utilization_bp < CPU_UTILIZATION_BP_FULL
+}
+
 
 #[cfg(inventory_verus)]
 verus! {
@@ -362,6 +400,7 @@ verus! {
             && !fits_i128(nodes as int * rate as int),
     },
 ))]
+#[cfg_attr(flux, flux::sig(fn(nodes: i128{nodes >= 0}, rate: i128{rate >= 0}) -> Result<i128{v: v as int == nodes as int * rate as int}, NotAssessedReason>[nodes as int * rate as int <= 170141183460469231731687303715884105727]))]
 pub fn idle_node_group_savings(nodes: i128, rate: i128) -> Result<i128, NotAssessedReason> {
     nodes
         .checked_mul(rate)
@@ -370,6 +409,7 @@ pub fn idle_node_group_savings(nodes: i128, rate: i128) -> Result<i128, NotAsses
 
 /// For active evidence, returns floor(requested units * remaining basis points
 /// * USD micros per CPU-unit-month / 10,000). Both products are checked.
+#[cfg_attr(flux, flux::sig(fn(requested_cpu_units: i128{requested_cpu_units >= 0}, observed_avg_cpu_utilization_bp: i128{observed_avg_cpu_utilization_bp >= 0}, rate_per_cpu_unit_month: i128{rate_per_cpu_unit_month >= 0}) -> Result<i128{v: v as int == (if requested_cpu_units == 0 || observed_avg_cpu_utilization_bp >= 10000 { 0 } else { requested_cpu_units as int * (10000 - observed_avg_cpu_utilization_bp as int) * rate_per_cpu_unit_month as int / 10000 })}, NotAssessedReason>[if requested_cpu_units == 0 || observed_avg_cpu_utilization_bp >= 10000 { true } else { requested_cpu_units as int * (10000 - observed_avg_cpu_utilization_bp as int) <= 170141183460469231731687303715884105727 && requested_cpu_units as int * (10000 - observed_avg_cpu_utilization_bp as int) * rate_per_cpu_unit_month as int <= 170141183460469231731687303715884105727 }]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result =>
     requires
@@ -415,6 +455,7 @@ pub fn low_requested_cpu_savings(
     Ok(cost_numerator / CPU_UTILIZATION_BP_FULL)
 }
 
+#[cfg_attr(flux, flux::sig(fn(savings: i128, threshold: i128) -> Classification[if savings > 0 && savings >= threshold { 0 } else { 1 }, savings]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match result {
@@ -463,6 +504,7 @@ fn threshold_with_protection(
     }
 }
 
+#[cfg_attr(flux, flux::sig(fn(check: CheckId, ev: ContainersEvidence, threshold: i128) -> Classification))]
 /// Classify one subject against one check.  The postconditions are attached to
 /// this executable function; there is no spec-side copy of its decision tree.
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -550,7 +592,7 @@ pub fn classify(check: CheckId, ev: ContainersEvidence, threshold: i128) -> Clas
     let Some(hours) = ev.lookback_hours else {
         return Classification::NotAssessed(NotAssessedReason::MissingLookback);
     };
-    if hours < LOOKBACK_HOURS_MIN || hours > LOOKBACK_HOURS_MAX {
+    if !lookback_hours_valid(Some(hours)) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
     let Some(price_provenance) = ev.price_provenance else {
@@ -619,7 +661,7 @@ fn classify_idle(ev: ContainersEvidence, threshold: i128) -> Classification {
     if rate < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidRate);
     }
-    if utilization > IDLE_UTILIZATION_PCT_MAX {
+    if !idle_utilization_is_idle(utilization) {
         return Classification::NoWaste;
     }
     match idle_node_group_savings(nodes, rate) {
@@ -677,7 +719,7 @@ fn classify_low_cpu(ev: ContainersEvidence, threshold: i128) -> Classification {
     if rate < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidRate);
     }
-    if requested == 0 || observed >= CPU_UTILIZATION_BP_FULL {
+    if !requested_cpu_is_underutilized(requested, observed) {
         return Classification::NoWaste;
     }
     match low_requested_cpu_savings(requested, observed, rate) {
