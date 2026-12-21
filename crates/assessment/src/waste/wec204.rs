@@ -318,8 +318,15 @@ pub fn classify(check: CheckId, ev: Wec204Evidence, cfg: Wec204Config) -> Classi
 
     match check {
         CheckId::ExpiringReservedCapacity => {
-            let decision =
-                flux_core::reserved_capacity_signal_gate(ev.end_days_away, cfg.expiry_horizon_days);
+            let (end_days_away_present, end_days_away) = match ev.end_days_away {
+                Some(days) => (true, days),
+                None => (false, 0),
+            };
+            let decision = flux_core::reserved_capacity_signal_gate(
+                end_days_away_present,
+                end_days_away,
+                cfg.expiry_horizon_days,
+            );
             match decision {
                 flux_core::SIGNAL_MISSING => {
                     Classification::NotAssessed(NotAssessedReason::MissingSignal)
@@ -335,10 +342,25 @@ pub fn classify(check: CheckId, ev: Wec204Evidence, cfg: Wec204Config) -> Classi
             }
         }
         CheckId::IdleDedicatedHost => {
+            let (hours_used_present, hours_used) = match ev.hours_used_over_lookback {
+                Some(hours) => (true, hours),
+                None => (false, 0),
+            };
+            let (utilization_present, utilization) = match ev.utilization_percent {
+                Some(utilization) => (true, utilization),
+                None => (false, 0),
+            };
+            let (window_present, window) = match ev.utilization_lookback_days {
+                Some(window) => (true, window),
+                None => (false, 0),
+            };
             let decision = flux_core::idle_dedicated_host_signal_gate(
-                ev.hours_used_over_lookback,
-                ev.utilization_percent,
-                ev.utilization_lookback_days,
+                hours_used_present,
+                hours_used,
+                utilization_present,
+                utilization,
+                window_present,
+                window,
                 lookback_days,
                 cfg.idle_utilization_threshold_percent,
             );
