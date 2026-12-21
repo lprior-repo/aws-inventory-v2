@@ -4,7 +4,9 @@ EXTENDS Integers, Sequences, FiniteSets
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge", "recovery", "unknown",
               "unverified-rate", "wrong-currency", "wrong-unit", "stale-rate",
-              "wrong-region", "wrong-sku", "wrong-price-dimension"}
+              "same-day-stale-rate", "future-publication-instant", "wrong-publication",
+              "wrong-effective-interval", "wrong-region", "wrong-sku",
+              "wrong-price-dimension", "wrong-dimension-unit", "future-publication"}
 ASSUME Scenario \in Scenarios
 AssessmentID == "aws-inventory-v2-aiwcloudwatch04"
 \* Refinement map: each Calls[call] is one production classify(check, evidence,
@@ -71,6 +73,10 @@ FuturePublicationInstantInput == [check |-> "wcloudwatch04.unused_metric_stream"
 WrongPublicationInput == [check |-> "wcloudwatch04.unused_metric_stream",
                           ev |-> [Stream(8, 1000000, 3, "clear") EXCEPT !.offerPublication = "future-publication"],
                           lookback |-> 7, threshold |-> 100]
+FuturePublicationInput == [check |-> "wcloudwatch04.unused_metric_stream",
+                           ev |-> [Stream(8, 1000000, 3, "clear") EXCEPT
+                               !.offerPublication = "next-day-publication"],
+                           lookback |-> 7, threshold |-> 100]
 WrongEffectiveIntervalInput == [check |-> "wcloudwatch04.unused_metric_stream",
                                 ev |-> [Stream(8, 1000000, 3, "clear") EXCEPT !.offerEffective = "previous-effective-interval"],
                                 lookback |-> 7, threshold |-> 100]
@@ -94,6 +100,10 @@ WrongSkuInput == [check |-> "wcloudwatch04.unused_metric_stream",
 WrongPriceDimensionInput == [check |-> "wcloudwatch04.unused_metric_stream",
                              ev |-> [Stream(8, 1000000, 3, "clear") EXCEPT !.rateDimension = "Requests"],
                              lookback |-> 7, threshold |-> 100]
+WrongDimensionUnitInput == [check |-> "wcloudwatch04.unused_metric_stream",
+                            ev |-> [Stream(8, 1000000, 3, "clear") EXCEPT
+                                !.rateUnit = "MetricStream"],
+                            lookback |-> 7, threshold |-> 100]
 NoObservationInput == [check |-> "wcloudwatch04.unused_metric_stream",
                        ev |-> Stream(Missing, 1000000, 3, "clear"), lookback |-> 7, threshold |-> 100]
 NoProtectionInput == [check |-> "wcloudwatch04.unused_metric_stream",
@@ -111,8 +121,9 @@ WrongKindInput == [check |-> "wcloudwatch04.dormant_dashboard",
 AllInputs == {DashInput, DashBoundaryInput, StreamInput, StreamBoundaryInput,
               StreamEqualInput, StreamBelowInput, NoRateInput, UnverifiedRateInput,
               WrongCurrencyInput, WrongUnitInput, StaleRateInput, SameDayStaleRateInput,
-              WrongRegionInput, WrongSkuInput, WrongPriceDimensionInput,
-              WrongPublicationInput, FuturePublicationInstantInput, WrongEffectiveIntervalInput,
+              FuturePublicationInstantInput, WrongPublicationInput,
+              WrongEffectiveIntervalInput, WrongRegionInput, WrongSkuInput,
+              WrongPriceDimensionInput, WrongDimensionUnitInput, FuturePublicationInput,
               NoObservationInput, NoProtectionInput, MissingRecordsInput, ProtectedDashInput,
               ProtectedStreamInput, ActiveStreamInput, WrongKindInput}
 
@@ -173,7 +184,13 @@ Calls ==
       [] Scenario = "stale-rate" -> <<StaleRateInput>>
       [] Scenario = "wrong-region" -> <<WrongRegionInput>>
       [] Scenario = "wrong-sku" -> <<WrongSkuInput>>
+      [] Scenario = "same-day-stale-rate" -> <<SameDayStaleRateInput>>
+      [] Scenario = "future-publication-instant" -> <<FuturePublicationInstantInput>>
+      [] Scenario = "wrong-publication" -> <<WrongPublicationInput>>
+      [] Scenario = "wrong-effective-interval" -> <<WrongEffectiveIntervalInput>>
       [] Scenario = "wrong-price-dimension" -> <<WrongPriceDimensionInput>>
+      [] Scenario = "wrong-dimension-unit" -> <<WrongDimensionUnitInput>>
+      [] Scenario = "future-publication" -> <<FuturePublicationInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(input) : input \in AllInputs}
 
@@ -251,12 +268,15 @@ NotAssessedHasNoSavings ==
     /\ Classify(StaleRateInput) = "not-assessed"
     /\ Classify(SameDayStaleRateInput) = "not-assessed"
     /\ Classify(FuturePublicationInstantInput) = "not-assessed"
-    /\ Savings(FuturePublicationInstantInput) = 0
+    /\ Classify(WrongPublicationInput) = "not-assessed"
+    /\ Classify(WrongEffectiveIntervalInput) = "not-assessed"
+    /\ Classify(FuturePublicationInput) = "not-assessed"
+    /\ Classify(WrongDimensionUnitInput) = "not-assessed"
+    /\ Savings(FuturePublicationInput) = 0
     /\ Classify(WrongRegionInput) = "not-assessed"
     /\ Classify(WrongSkuInput) = "not-assessed"
     /\ Classify(WrongPriceDimensionInput) = "not-assessed"
-    /\ Classify(WrongPublicationInput) = "not-assessed"
-    /\ Classify(WrongEffectiveIntervalInput) = "not-assessed"
+    /\ Classify(WrongDimensionUnitInput) = "not-assessed"
     /\ Classify(NoObservationInput) = "not-assessed"
     /\ Classify(NoProtectionInput) = "not-assessed"
     /\ Classify(MissingRecordsInput) = "not-assessed"
@@ -272,6 +292,8 @@ NotAssessedHasNoSavings ==
     /\ Savings(WrongRegionInput) = 0
     /\ Savings(WrongSkuInput) = 0
     /\ Savings(WrongPriceDimensionInput) = 0
+    /\ Savings(WrongDimensionUnitInput) = 0
+    /\ Savings(FuturePublicationInput) = 0
     /\ Savings(WrongPublicationInput) = 0
     /\ Savings(WrongEffectiveIntervalInput) = 0
     /\ Savings(NoObservationInput) = 0
@@ -411,6 +433,12 @@ StaleRateWitness == SingleUnpricedWitness("stale-rate", StaleRateInput)
 WrongRegionWitness == SingleUnpricedWitness("wrong-region", WrongRegionInput)
 WrongSkuWitness == SingleUnpricedWitness("wrong-sku", WrongSkuInput)
 WrongPriceDimensionWitness == SingleUnpricedWitness("wrong-price-dimension", WrongPriceDimensionInput)
+WrongDimensionUnitWitness == SingleUnpricedWitness("wrong-dimension-unit", WrongDimensionUnitInput)
+SameDayStaleRateWitness == SingleUnpricedWitness("same-day-stale-rate", SameDayStaleRateInput)
+FuturePublicationInstantWitness == SingleUnpricedWitness("future-publication-instant", FuturePublicationInstantInput)
+WrongPublicationWitness == SingleUnpricedWitness("wrong-publication", WrongPublicationInput)
+WrongEffectiveIntervalWitness == SingleUnpricedWitness("wrong-effective-interval", WrongEffectiveIntervalInput)
+FuturePublicationWitness == SingleUnpricedWitness("future-publication", FuturePublicationInput)
 
 NotReachedUnverifiedRate == ~UnverifiedRateWitness
 NotReachedWrongCurrency == ~WrongCurrencyWitness
@@ -419,4 +447,10 @@ NotReachedStaleRate == ~StaleRateWitness
 NotReachedWrongRegion == ~WrongRegionWitness
 NotReachedWrongSku == ~WrongSkuWitness
 NotReachedWrongPriceDimension == ~WrongPriceDimensionWitness
+NotReachedWrongDimensionUnit == ~WrongDimensionUnitWitness
+NotReachedSameDayStaleRate == ~SameDayStaleRateWitness
+NotReachedFuturePublicationInstant == ~FuturePublicationInstantWitness
+NotReachedWrongPublication == ~WrongPublicationWitness
+NotReachedWrongEffectiveInterval == ~WrongEffectiveIntervalWitness
+NotReachedFuturePublication == ~FuturePublicationWitness
 ====

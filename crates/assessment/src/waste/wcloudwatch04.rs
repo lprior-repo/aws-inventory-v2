@@ -37,6 +37,8 @@ use std::fmt::Write as _;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+mod flux_core;
+
 // Verus proof functions exercise only the executable production classifier
 // below. Offer resolution, resource/time binding, and public assessment are
 // excluded from this verifier build and require independent Rust consumer tests.
@@ -565,12 +567,15 @@ impl StreamRates {
             return Self::unresolved();
         }
         let scaled = rate.amount().scaled_units();
-        if scaled < 0 || scaled % 10 != 0 {
+        if !flux_core::offer_amount_is_admissible(scaled) {
             return Self::unresolved();
         }
         let Some(per_1000_records_month) = scaled.checked_div(10) else {
             return Self::unresolved();
         };
+        if per_1000_records_month != flux_core::monthly_rate_from_offer_amount(scaled) {
+            return Self::unresolved();
+        }
         let Some(offer_binding) = offer_binding(index, sku, dimension_code, dimensions, at) else {
             return Self::unresolved();
         };
@@ -1134,13 +1139,13 @@ fn classify_dormant_dashboard(
         None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
         Some(days) => days,
     };
-    if days < 0 {
+    if !flux_core::admissible_observation_days(days) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if policy.dashboard_lookback_days <= 0 {
+    if !flux_core::admissible_lookback(policy.dashboard_lookback_days) {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
-    if days <= policy.dashboard_lookback_days {
+    if !flux_core::dashboard_is_dormant(days, policy.dashboard_lookback_days) {
         return Classification::NotEligible;
     }
     Classification::UnpricedHygiene
@@ -1156,13 +1161,15 @@ fn classify_unused_stream(
         None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
         Some(days) => days,
     };
-    if days < 0 {
+    if !flux_core::admissible_observation_days(days) {
         return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
     }
-    if policy.stream_lookback_days <= 0 || policy.stream_flag_threshold <= 0 {
+    if !flux_core::admissible_lookback(policy.stream_lookback_days)
+        || !flux_core::policy_threshold_is_admissible(policy.stream_flag_threshold)
+    {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
-    if days <= policy.stream_lookback_days {
+    if !flux_core::stream_is_dormant(days, policy.stream_lookback_days) {
         return Classification::NotEligible;
     }
     let records = match ev.monthly_metric_records {
@@ -1221,10 +1228,7 @@ pub(super) fn stream_monthly_cost(
         Some(rate) if rate < 0 => return Err(NotAssessedReason::InvalidRate),
         Some(rate) => rate,
     };
-    let thousands = records
-        .checked_div(1000)
-        .and_then(|whole| whole.checked_add(i128::from(records % 1000 > 0)))
-        .ok_or(NotAssessedReason::ArithmeticOverflow)?;
+    let thousands = flux_core::monthly_record_units(records);
     thousands
         .checked_mul(rate)
         .ok_or(NotAssessedReason::ArithmeticOverflow)
@@ -1242,7 +1246,7 @@ pub(super) fn stream_monthly_cost(
         result == (Classification::BelowThreshold { monthly_cost: cost }),
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
+    if flux_core::stream_threshold_met(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }
