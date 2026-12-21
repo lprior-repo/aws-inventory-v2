@@ -37,6 +37,13 @@ pub fn witness_production_classifications() {
     ) == (Classification::Priced { monthly_savings: 3_000_000_000 }));
 }
 
+pub fn witness_publication_time_rejects_future_offer() {
+    assert(!wcloudwatch04::publication_time_available(true, 86_399, 43_200));
+    assert(wcloudwatch04::publication_time_available(true, 43_200, 43_200));
+    assert(wcloudwatch04::publication_time_available(true, 43_199, 43_200));
+    assert(!wcloudwatch04::publication_time_available(false, 0, 86_399));
+}
+
 pub fn witness_production_unresolved_rate_is_not_priced() {
     let stream = CloudWatchResourceEvidence {
         resource_kind: ResourceKind::MetricStream,

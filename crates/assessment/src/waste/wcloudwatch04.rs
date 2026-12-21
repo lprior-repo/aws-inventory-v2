@@ -516,9 +516,17 @@ impl StreamRates {
         let Ok(currency) = Currency::parse("USD") else {
             return Self::unresolved();
         };
+        let Ok(publication_at) = PriceInstant::parse(index.publication_timestamp()) else {
+            return Self::unresolved();
+        };
         if index.partition() != Partition::Aws
             || index.source_date() != date
             || index.region() != &resource.region
+            || !publication_time_available(
+                publication_at.date() == date,
+                publication_at.second_of_day(),
+                at.second_of_day(),
+            )
         {
             return Self::unresolved();
         }
@@ -584,6 +592,39 @@ impl StreamRates {
             && self.offer_binding.is_some()
             && self.rate_instant == Some(at)
     }
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+pub(super) fn publication_time_available(
+    same_utc_date: bool,
+    publication_second_of_day: u32,
+    observation_second_of_day: u32,
+) -> bool {
+    same_utc_date && publication_second_of_day <= observation_second_of_day
+}
+
+#[cfg(inventory_verus)]
+verus! {
+    pub proof fn publication_time_available_is_strictly_future_rejecting(
+        same_utc_date: bool,
+        publication_second_of_day: u32,
+        observation_second_of_day: u32,
+    )
+        requires same_utc_date,
+            publication_second_of_day > observation_second_of_day,
+        ensures !publication_time_available(
+            same_utc_date,
+            publication_second_of_day,
+            observation_second_of_day,
+        ),
+    {
+        assert(publication_time_available(
+            same_utc_date,
+            publication_second_of_day,
+            observation_second_of_day,
+        ) == false);
+    }
+}
 }
 
 #[cfg(not(inventory_verus))]

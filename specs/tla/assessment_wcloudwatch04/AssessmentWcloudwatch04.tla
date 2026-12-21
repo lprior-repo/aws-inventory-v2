@@ -8,7 +8,8 @@ AssessmentID == "aws-inventory-v2-aiwcloudwatch04"
 \* Refinement map: each Calls[call] is one production classify(check, evidence,
 \* policy, rate) and savings_recommendations projection. publication abstracts
 \* the report::csv::savings::encode_savings_csv output. Identity and provenance
-\* binding are checked in the Rust consumer integration tests, not this model.
+\* Resource, SKU, and complete offer binding are checked in Rust consumer tests;
+\* this model keeps the publication-before-observation gate explicit.
 
 CheckIDs == {"wcloudwatch04.dormant_dashboard",
              "wcloudwatch04.unused_metric_stream"}
@@ -34,6 +35,7 @@ Stream(days, records, rate, protection) ==
      rateDate |-> IF rate = Missing THEN "unknown" ELSE ObservedDate,
      rateInstant |-> IF rate = Missing THEN "unknown" ELSE ObservedInstant,
      offerPublication |-> IF rate = Missing THEN "unknown" ELSE "observed-publication",
+     publicationAvailable |-> rate # Missing,
      offerEffective |-> IF rate = Missing THEN "unknown" ELSE "observation-instant",
      protection |-> protection]
 
@@ -59,6 +61,11 @@ StaleRateInput == [check |-> "wcloudwatch04.unused_metric_stream",
 SameDayStaleRateInput == [check |-> "wcloudwatch04.unused_metric_stream",
                           ev |-> [Stream(8, 1000000, 3, "clear") EXCEPT !.rateInstant = "previous-instant"],
                           lookback |-> 7, threshold |-> 100]
+FuturePublicationInstantInput == [check |-> "wcloudwatch04.unused_metric_stream",
+                                  ev |-> [Stream(8, 1000000, 3, "clear") EXCEPT
+                                      !.offerPublication = "future-publication-instant",
+                                      !.publicationAvailable = FALSE],
+                                  lookback |-> 7, threshold |-> 100]
 WrongPublicationInput == [check |-> "wcloudwatch04.unused_metric_stream",
                           ev |-> [Stream(8, 1000000, 3, "clear") EXCEPT !.offerPublication = "future-publication"],
                           lookback |-> 7, threshold |-> 100]
@@ -103,7 +110,7 @@ AllInputs == {DashInput, DashBoundaryInput, StreamInput, StreamBoundaryInput,
               StreamEqualInput, StreamBelowInput, NoRateInput, UnverifiedRateInput,
               WrongCurrencyInput, WrongUnitInput, StaleRateInput, SameDayStaleRateInput,
               WrongRegionInput, WrongSkuInput, WrongPriceDimensionInput,
-              WrongPublicationInput, WrongEffectiveIntervalInput,
+              WrongPublicationInput, FuturePublicationInstantInput, WrongEffectiveIntervalInput,
               NoObservationInput, NoProtectionInput, MissingRecordsInput, ProtectedDashInput,
               ProtectedStreamInput, ActiveStreamInput, WrongKindInput}
 
@@ -141,6 +148,7 @@ Classify(input) ==
     ELSE IF input.ev.rateUnit # "MetricUpdate" THEN "not-assessed"
     ELSE IF input.ev.rateDate # ObservedDate THEN "not-assessed"
     ELSE IF input.ev.rateInstant # ObservedInstant THEN "not-assessed"
+    ELSE IF ~input.ev.publicationAvailable THEN "not-assessed"
     ELSE IF input.ev.offerPublication # "observed-publication" THEN "not-assessed"
     ELSE IF input.ev.offerEffective # "observation-instant" THEN "not-assessed"
     ELSE IF input.ev.rate < 0 THEN "not-assessed"
@@ -205,6 +213,7 @@ EvidenceTypes ==
          /\ input.ev.records = Missing \/ input.ev.records >= 0
          /\ input.ev.rate = Missing \/ input.ev.rate >= 0
          /\ (input.ev.kind = "dashboard" \/ input.ev.offerVerified \in BOOLEAN)
+         /\ (input.ev.kind = "dashboard" \/ input.ev.publicationAvailable \in BOOLEAN)
          /\ input.lookback \in {7, 90}
          /\ input.threshold = 100
     /\ RateDomain = {Missing, 1, 3}
@@ -232,6 +241,8 @@ NotAssessedHasNoSavings ==
     /\ Classify(WrongUnitInput) = "not-assessed"
     /\ Classify(StaleRateInput) = "not-assessed"
     /\ Classify(SameDayStaleRateInput) = "not-assessed"
+    /\ Classify(FuturePublicationInstantInput) = "not-assessed"
+    /\ Savings(FuturePublicationInstantInput) = 0
     /\ Classify(WrongRegionInput) = "not-assessed"
     /\ Classify(WrongSkuInput) = "not-assessed"
     /\ Classify(WrongPriceDimensionInput) = "not-assessed"
@@ -248,6 +259,7 @@ NotAssessedHasNoSavings ==
     /\ Savings(WrongUnitInput) = 0
     /\ Savings(StaleRateInput) = 0
     /\ Savings(SameDayStaleRateInput) = 0
+    /\ Savings(FuturePublicationInstantInput) = 0
     /\ Savings(WrongRegionInput) = 0
     /\ Savings(WrongSkuInput) = 0
     /\ Savings(WrongPriceDimensionInput) = 0
@@ -351,9 +363,23 @@ RecoveryWitness ==
     /\ consumerResult = history[3]
     /\ publication = <<3000>>
 
+RecoveryActiveNoSavingsWitness ==
+    /\ Scenario = "recovery"
+    /\ phase = "ready"
+    /\ call = 3
+    /\ Len(history) = 2
+    /\ history[2] = Result(ActiveStreamInput)
+    /\ history[2].classification = "not-eligible"
+    /\ history[2].savings = 0
+    /\ publicResult = history[2]
+    /\ consumerResult = history[2]
+    /\ publication = <<>>
+
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
 NotReachedRecovery == ~RecoveryWitness
+NotReachedRecoveryActiveNoSavings == ~RecoveryActiveNoSavingsWitness
+
 NotReachedMissingRecords == ~MissingRecordsWitness
 ====

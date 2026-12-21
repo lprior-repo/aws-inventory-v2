@@ -103,6 +103,36 @@ fn stream_rate_resolver_binds_offer_instant_and_product_properties() {
     );
     assert!(resolved.is_bound_to(&resource, 1_735_689_600_000));
     assert!(!resolved.is_bound_to(&resource, 1_735_689_601_000));
+    let observation_at_noon = 1_735_732_800_000;
+    for (publication, expected_resolved) in [
+        ("2025-01-01T11:59:59Z", true),
+        ("2025-01-01T12:00:00Z", true),
+        ("2025-01-01T12:00:01Z", false),
+    ] {
+        let offer_with_publication = offer.replace("2025-01-01T00:00:00Z", publication);
+        let publication_index = ingest_offer_file(
+            Partition::Aws,
+            resource.region.clone(),
+            offer_with_publication.as_bytes(),
+        )
+        .unwrap();
+        let rates = StreamRates::resolve(
+            &publication_index,
+            &resource,
+            "CW-STREAM-SKU",
+            "CW-STREAM-SKU.T1.Update",
+            &dimensions,
+            observation_at_noon,
+        );
+        assert_eq!(
+            rates.is_bound_to(&resource, observation_at_noon),
+            expected_resolved,
+            "publication={publication}"
+        );
+        if !expected_resolved {
+            assert_eq!(rates, StreamRates::unresolved());
+        }
+    }
 
     for (sku, dimension, product_dimensions, time) in [
         (

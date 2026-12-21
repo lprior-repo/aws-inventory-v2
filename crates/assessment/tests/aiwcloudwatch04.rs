@@ -473,10 +473,62 @@ fn stream_offer_resolver_rejects_currency_unit_date_and_scope_mismatches()
             monthly_savings: 3_000_000_000
         }
     );
+    let observation_at_noon = OBSERVED_AT_MS + 12 * 60 * 60 * 1000;
+    let future_publication = STREAM_OFFER.replace(
+        "2025-01-01T00:00:00Z",
+        "2025-01-01T23:59:00Z",
+    );
+    assert_eq!(
+        stream_rate_with_offer(&key, observation_at_noon, &future_publication),
+        StreamRates::unresolved()
+    );
+    let future_publication_index =
+        ingest_offer_file(Partition::Aws, key.region.clone(), future_publication.as_bytes())?;
+    assert_eq!(
+        StreamRates::resolve(
+            &future_publication_index,
+            &key,
+            "CW-STREAM-SKU",
+            "CW-STREAM-SKU.T1.Update",
+            &[
+                ("regionCode", key.region.as_str()),
+                ("servicecode", "AmazonCloudWatch"),
+            ],
+            observation_at_noon,
+        ),
+        StreamRates::unresolved()
+    );
+    let same_instant_publication = STREAM_OFFER.replace(
+        "2025-01-01T00:00:00Z",
+        "2025-01-01T12:00:00Z",
+    );
+    assert_ne!(
+        stream_rate_with_offer(&key, observation_at_noon, &same_instant_publication),
+        StreamRates::unresolved()
+    );
     let wrong_currency = STREAM_OFFER.replace("\"USD\":\"0.003\"", "\"EUR\":\"0.003\"");
     assert_eq!(
         stream_rate_with_offer(&key, OBSERVED_AT_MS, &wrong_currency),
         StreamRates::unresolved()
+    );
+    let mut future_publication_input = input(
+        CheckId::UnusedMetricStream,
+        &key,
+        stream_evidence(),
+        b"cw://future-publication-stream-rate",
+    );
+    future_publication_input.observed_at_ms = observation_at_noon;
+    future_publication_input.rates =
+        stream_rate_with_offer(&key, observation_at_noon, &future_publication);
+    let future_publication_assessment = assess(future_publication_input)?;
+    assert_eq!(
+        future_publication_assessment.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(future_publication_assessment.amount(), None);
+    assert_eq!(
+        publish(&[&future_publication_assessment])?,
+        expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
     );
     let mut wrong_currency_input = input(
         CheckId::UnusedMetricStream,
