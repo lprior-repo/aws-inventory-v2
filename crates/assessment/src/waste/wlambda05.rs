@@ -14,6 +14,9 @@
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
+#[cfg(not(inventory_verus))]
+#[path = "wlambda05/flux_core.rs"]
+mod flux_core;
 
 // =====================================================================
 // Verus-native definitions. Types and the pure core live inside `verus!` so
@@ -413,7 +416,7 @@ fn quantities_valid(ev: FunctionEvidence) -> bool {
         && ev.requests.is_none_or(|v| v >= 0)
         && ev
             .arch_share_scaled
-            .is_none_or(|v| (0..=10_000).contains(&v))
+            .is_none_or(flux_core::architecture_share_valid)
         && ev.alias_age_days.is_none_or(|v| v >= 0)
 }
 
@@ -521,18 +524,10 @@ fn classify_arch(ev: FunctionEvidence, policy: LambdaPolicy, rates: LambdaRates)
     else {
         return Classification::NotAssessed(NotAssessedReason::MissingRate);
     };
-    // GB-seconds × share/10_000 × micro-USD/GB-second = micro-USD. Checked
-    // arithmetic keeps the unscaled product from wrapping.
-    let Some(partial) = duration.checked_mul(share) else {
+    // GB-seconds × basis-point share × micro-USD/GB-second = micro-USD.
+    let Some(delta) = flux_core::architecture_delta_micros(duration, share, x86, arm) else {
         return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
     };
-    let Some(spread) = x86.checked_sub(arm) else {
-        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-    };
-    let Some(raw) = partial.checked_mul(spread) else {
-        return Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow);
-    };
-    let delta = raw / 10_000;
     threshold_classification(delta, policy.arch_threshold)
 }
 
@@ -550,7 +545,7 @@ fn classify_alias(ev: FunctionEvidence, policy: LambdaPolicy) -> Classification 
     if !policy_valid(policy) {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
-    if age < policy.alias_threshold || age < policy.retention_days {
+    if !flux_core::alias_retention_satisfied(age, policy.alias_threshold, policy.retention_days) {
         // Both the alias-age threshold and retention window must have elapsed.
         return Classification::NotEligible;
     }
