@@ -1031,35 +1031,82 @@ fn every_adverse_case_revokes_prior_success_without_savings() -> Result<(), Box<
 }
 
 #[test]
-fn threshold_sides_and_interval_boundaries_are_exact() {
-    let check = CheckId::ZeroRequests;
-    let valid = observation(BalancerKind::Application, Signal::Requests);
-    let mut above = valid;
-    above.value = Some(1);
-    assert_eq!(
-        classify(check, valid, pure_price(check)).priced_micros(),
-        Some(4_200_000)
-    );
-    assert_eq!(
-        classify(check, above, pure_price(check)),
-        Classification::NotMatched
-    );
+fn threshold_sides_and_interval_boundaries_are_exact() -> Result<(), Box<dyn Error>> {
+    let fixtures = Fixtures::new()?;
+    let key = fixtures.resource(KIND)?;
+    let index = fixtures.index()?;
+    let price = resolved_price(&fixtures, &key, &index, false)?;
+    for (check, kind, signal) in [
+        (
+            CheckId::ZeroRequests,
+            BalancerKind::Application,
+            Signal::Requests,
+        ),
+        (
+            CheckId::ZeroConnections,
+            BalancerKind::Network,
+            Signal::Connections,
+        ),
+    ] {
+        let exact = observation(kind, signal);
+        let mut above = shifted(exact, 1);
+        above.value = Some(1);
+        assert_eq!(
+            classify(check, exact, pure_price(check)).priced_micros(),
+            Some(4_200_000)
+        );
+        assert_eq!(
+            classify(check, above, pure_price(check)),
+            Classification::NotMatched
+        );
 
+        let mut log = BalancingLog::new();
+        record(&mut log, input(check, exact, 41, &key), &price)?;
+        let old = log.entries()[0];
+        let old_view = view_for(&old, &key)?;
+        let beyond_threshold = record(&mut log, input(check, above, 42, &key), &price)?;
+        assert_eq!(beyond_threshold.outcome, Some(RecordOutcome::Removed));
+        assert_eq!(beyond_threshold.classification, Classification::NotMatched);
+        assert!(log.is_empty());
+        assert!(matches!(
+            recommendation(
+                &log,
+                old_view.findings().next().ok_or("missing old finding")?,
+                &price,
+                Some("4.2")
+            ),
+            Err(BalanceError::StaleFinding)
+        ));
+        let empty = ViewBuilder::new().finish();
+        let safe = safe_report(&empty)?;
+        assert_eq!(encode_savings_csv(&empty, &safe, &[])?, SAVINGS_CSV_HEADER);
+    }
+
+    let valid = observation(BalancerKind::Application, Signal::Requests);
     let mut short = valid;
     short.interval = Some(Interval {
         start_ms: START,
         end_ms: END - 1,
     });
     assert_eq!(
-        classify(check, short, pure_price(check)),
+        classify(
+            CheckId::ZeroRequests,
+            short,
+            pure_price(CheckId::ZeroRequests)
+        ),
         Classification::Unknown(UnknownReason::InvalidInterval)
     );
     let mut wrong_observation_time = valid;
     wrong_observation_time.observed_at_ms = END + 1;
     assert_eq!(
-        classify(check, wrong_observation_time, pure_price(check)),
+        classify(
+            CheckId::ZeroRequests,
+            wrong_observation_time,
+            pure_price(CheckId::ZeroRequests)
+        ),
         Classification::Unknown(UnknownReason::InvalidInterval)
     );
+    Ok(())
 }
 
 #[test]
@@ -1183,43 +1230,62 @@ fn duplicates_conflicts_and_reordering_never_double_count() -> Result<(), Box<dy
 
 #[test]
 fn protection_and_retention_block_cleanup_and_revoke_success() -> Result<(), Box<dyn Error>> {
-    let check = CheckId::ZeroRequests;
-    let valid = observation(BalancerKind::Application, Signal::Requests);
-    let mut protected = valid;
-    protected.protection = Protection::Protected;
-    let mut retained = valid;
-    retained.retention = Retention::Required;
-    assert_eq!(
-        classify(check, protected, pure_price(check)),
-        Classification::Excluded(Exclusion::Protection)
-    );
-    assert_eq!(
-        classify(check, retained, pure_price(check)),
-        Classification::Excluded(Exclusion::Retention)
-    );
-
     let fixtures = Fixtures::new()?;
     let key = fixtures.resource(KIND)?;
     let index = fixtures.index()?;
     let price = resolved_price(&fixtures, &key, &index, false)?;
-    let mut initial = BalancingLog::new();
-    let excluded = record(&mut initial, input(check, protected, 16, &key), &price)?;
-    assert_eq!(excluded.outcome, None);
-    assert!(initial.is_empty());
-
-    let mut log = BalancingLog::new();
-    record(&mut log, input(check, valid, 17, &key), &price)?;
-    let adverse = record(
-        &mut log,
-        input(check, shifted(protected, 1), 18, &key),
-        &price,
-    )?;
-    assert_eq!(
-        adverse.classification,
-        Classification::Excluded(Exclusion::Protection)
-    );
-    assert_eq!(adverse.outcome, Some(RecordOutcome::Removed));
-    assert!(log.is_empty());
+    for (check, kind, signal) in [
+        (
+            CheckId::ZeroRequests,
+            BalancerKind::Application,
+            Signal::Requests,
+        ),
+        (
+            CheckId::ZeroConnections,
+            BalancerKind::Network,
+            Signal::Connections,
+        ),
+    ] {
+        let valid = observation(kind, signal);
+        let mut protected = valid;
+        protected.protection = Protection::Protected;
+        let mut retained = valid;
+        retained.retention = Retention::Required;
+        assert_eq!(
+            classify(check, protected, pure_price(check)),
+            Classification::Excluded(Exclusion::Protection)
+        );
+        assert_eq!(
+            classify(check, retained, pure_price(check)),
+            Classification::Excluded(Exclusion::Retention)
+        );
+        for (adverse_observation, reason, reference) in [
+            (protected, Exclusion::Protection, 18),
+            (retained, Exclusion::Retention, 19),
+        ] {
+            let mut log = BalancingLog::new();
+            record(&mut log, input(check, valid, 17, &key), &price)?;
+            let old = log.entries()[0];
+            let old_view = view_for(&old, &key)?;
+            let stale = old_view.findings().next().ok_or("missing old finding")?;
+            let adverse = record(
+                &mut log,
+                input(check, shifted(adverse_observation, 1), reference, &key),
+                &price,
+            )?;
+            assert_eq!(adverse.classification, Classification::Excluded(reason));
+            assert_eq!(adverse.outcome, Some(RecordOutcome::Removed));
+            assert!(log.is_empty());
+            assert!(matches!(
+                recommendation(&log, stale, &price, Some("4.2")),
+                Err(BalanceError::StaleFinding)
+            ));
+            let empty = ViewBuilder::new().finish();
+            let safe = safe_report(&empty)?;
+            assert_eq!(encode_savings_csv(&empty, &safe, &[])?, SAVINGS_CSV_HEADER);
+            assert!(consumer_csv(&log, &old_view, &price, Some("4.2")).is_err());
+        }
+    }
     Ok(())
 }
 
