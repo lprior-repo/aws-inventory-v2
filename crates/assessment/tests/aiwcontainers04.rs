@@ -51,6 +51,57 @@ const CLUSTER_DIM: &str = "WCONT4CLUSTER.OD.rate";
 const TERM_ATTRIBUTES: [(&str, &str); 0] = [];
 const APPLICABLE_TO: [&str; 0] = [];
 
+fn assert_condition(condition: bool, message: String) -> Result<(), Box<dyn Error>> {
+    if condition {
+        Ok(())
+    } else {
+        Err(message.into())
+    }
+}
+
+fn assert_equal<T: PartialEq + std::fmt::Debug>(left: &T, right: &T) -> Result<(), Box<dyn Error>> {
+    if left == right {
+        Ok(())
+    } else {
+        Err(format!("assertion failed: left={left:?}, right={right:?}").into())
+    }
+}
+
+fn assert_not_equal<T: PartialEq + std::fmt::Debug>(
+    left: &T,
+    right: &T,
+) -> Result<(), Box<dyn Error>> {
+    if left != right {
+        Ok(())
+    } else {
+        Err(format!("assertion failed: both values are {left:?}").into())
+    }
+}
+
+macro_rules! ensure {
+    ($condition:expr, $message:expr $(,)?) => {
+        assert_condition($condition, format!("{}", $message))?
+    };
+    ($condition:expr $(,)?) => {
+        assert_condition(
+            $condition,
+            format!("assertion failed: {}", stringify!($condition)),
+        )?
+    };
+}
+
+macro_rules! ensure_eq {
+    ($left:expr, $right:expr $(,)?) => {
+        assert_equal(&$left, &$right)?
+    };
+}
+
+macro_rules! ensure_ne {
+    ($left:expr, $right:expr $(,)?) => {
+        assert_not_equal(&$left, &$right)?
+    };
+}
+
 fn fixture_price_index() -> Result<(PriceIndex, Vec<u8>), Box<dyn Error>> {
     fixture_price_index_missing(false)
 }
@@ -74,16 +125,25 @@ fn fixture_price_index_override(
         .and_then(|term| term.get_mut("priceDimensions"))
         .and_then(|dimensions| dimensions.get_mut(dimension))
         .ok_or("fixture offer dimension missing")?;
+    let offer_object = offer
+        .as_object_mut()
+        .ok_or("fixture offer dimension is not an object")?;
     if let Some(unit) = unit {
-        offer["unit"] = serde_json::Value::String(unit.to_owned());
+        offer_object.insert(
+            "unit".to_owned(),
+            serde_json::Value::String(unit.to_owned()),
+        );
     }
     if let Some(currency) = currency {
-        let amount = offer
-            .get_mut("pricePerUnit")
+        let amount = offer_object
+            .get("pricePerUnit")
             .and_then(|prices| prices.get("USD"))
             .cloned()
             .ok_or("fixture USD amount missing")?;
-        offer["pricePerUnit"] = serde_json::json!({(currency): amount});
+        offer_object.insert(
+            "pricePerUnit".to_owned(),
+            serde_json::json!({(currency): amount}),
+        );
     }
     let bytes = serde_json::to_vec(&document)?;
     let index = ingest_offer_file(Partition::Aws, Region::parse(REGION)?, &bytes)?;
@@ -668,28 +728,31 @@ fn assert_valid_rejected_recovery(
         ..valid
     };
     let valid_report = assess_checked(&[valid])?;
-    assert_eq!(valid_report.items.len(), 1);
-    let valid_item = &valid_report.items[0];
-    assert_eq!(valid_item.check, check);
-    assert_eq!(valid_item.subject_id, subject_id);
-    assert_eq!(
+    ensure_eq!(valid_report.items.len(), 1);
+    let valid_item = valid_report
+        .items
+        .first()
+        .ok_or("valid report item missing")?;
+    ensure_eq!(valid_item.check, check);
+    ensure_eq!(valid_item.subject_id, subject_id);
+    ensure_eq!(
         valid_item.classification,
         Classification::Priced {
             monthly_savings: 200
         }
     );
-    assert_eq!(valid_report.total_savings, 200);
-    assert_eq!(
+    ensure_eq!(valid_report.total_savings, 200);
+    ensure_eq!(
         current_csv(valid_item, &index)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,200.00,USD,monthly,known\r\n")
     );
     let (finding, report_amount) = current_finding(valid_item, &index)?;
-    assert_eq!(report_amount.as_deref(), Some("200.00"));
+    ensure_eq!(report_amount.as_deref(), Some("200.00"));
     let (priced_amount, _, report_micros) = actual_usd_amount(valid_item, &index, at)?;
-    assert_eq!(priced_amount.currency(), Currency::USD);
-    assert_eq!(priced_amount.scaled_units(), 2_000_000_000_000);
-    assert_eq!(report_micros, 200_000_000);
-    assert_eq!(
+    ensure_eq!(priced_amount.currency(), Currency::USD);
+    ensure_eq!(priced_amount.scaled_units(), 2_000_000_000_000);
+    ensure_eq!(report_micros, 200_000_000);
+    ensure_eq!(
         resource_key(valid_item)?.account,
         AccountId::parse("123456789012")?
     );
@@ -699,42 +762,48 @@ fn assert_valid_rejected_recovery(
     } else {
         assess_checked(&[rejected])?
     };
-    assert_eq!(rejected_report.items.len(), 1);
-    let rejected_item = &rejected_report.items[0];
-    assert_eq!(rejected_item.check, check);
-    assert_eq!(rejected_item.subject_id, subject_id);
-    assert_eq!(
+    ensure_eq!(rejected_report.items.len(), 1);
+    let rejected_item = rejected_report
+        .items
+        .first()
+        .ok_or("rejected report item missing")?;
+    ensure_eq!(rejected_item.check, check);
+    ensure_eq!(rejected_item.subject_id, subject_id);
+    ensure_eq!(
         rejected_item.classification,
         Classification::NotAssessed(rejected_reason)
     );
-    assert_eq!(rejected_report.total_savings, 0);
+    ensure_eq!(rejected_report.total_savings, 0);
     let rejected_index = missing_index.as_ref().unwrap_or(&index);
     let (rejected_finding, rejected_amount) = current_finding(rejected_item, rejected_index)?;
-    assert!(rejected_amount.is_none());
+    ensure!(rejected_amount.is_none());
     let rejected_view = current_view(&rejected_finding, &resource_key(rejected_item)?)?;
     let rejected_recommendation = recommendation_for(&rejected_view, rejected_item, None)?;
-    assert_eq!(
+    ensure_eq!(
         rejected_recommendation.evidence_reference(),
         EvidenceReference::from_bytes(*rejected_index.source_sha256())
     );
-    assert_eq!(
+    ensure_eq!(
         current_csv(rejected_item, rejected_index)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
     let recovery_report = assess_checked(&[valid])?;
-    assert_eq!(recovery_report.items.len(), 1);
-    let recovery_item = &recovery_report.items[0];
-    assert_eq!(recovery_item.check, check);
-    assert_eq!(recovery_item.subject_id, subject_id);
-    assert_eq!(
+    ensure_eq!(recovery_report.items.len(), 1);
+    let recovery_item = recovery_report
+        .items
+        .first()
+        .ok_or("recovery report item missing")?;
+    ensure_eq!(recovery_item.check, check);
+    ensure_eq!(recovery_item.subject_id, subject_id);
+    ensure_eq!(
         recovery_item.classification,
         Classification::Priced {
             monthly_savings: 200
         }
     );
-    assert_eq!(recovery_report.total_savings, 200);
-    assert_eq!(
+    ensure_eq!(recovery_report.total_savings, 200);
+    ensure_eq!(
         current_csv(recovery_item, &index)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,200.00,USD,monthly,known\r\n")
     );
@@ -769,15 +838,18 @@ fn idle_profile_hygiene_never_requires_or_uses_a_billing_rate() -> Result<(), Bo
     let (index, _) = fixture_price_index_missing(true)?;
     let profile = profile_observation(*b"123456789012");
     let report = assess_index_checked(&[profile], &index)?;
-    assert_eq!(report.items.len(), 1);
-    assert_eq!(report.items[0].classification, Classification::HygieneOnly);
-    assert_eq!(report.total_savings, 0);
-    assert_eq!(
-        current_csv(&report.items[0], &index)?,
+    ensure_eq!(report.items.len(), 1);
+    let item = report
+        .items
+        .first()
+        .ok_or("profile assessment item missing")?;
+    ensure_eq!(item.classification, Classification::HygieneOnly);
+    ensure_eq!(report.total_savings, 0);
+    ensure_eq!(
+        current_csv(item, &index)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
-    let item = &report.items[0];
     let finding = current_finding(item, &index)?.0;
     let key = resource_key(item)?;
     let view = current_view(&finding, &key)?;
@@ -793,9 +865,15 @@ fn idle_profile_hygiene_never_requires_or_uses_a_billing_rate() -> Result<(), Bo
         QueryFixture::new()?.extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
     )?;
     let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
-    assert_eq!(inputs.len(), 1);
-    assert_eq!(inputs[0].amount(), None);
-    assert_eq!(
+    ensure_eq!(inputs.len(), 1);
+    ensure_eq!(
+        inputs
+            .first()
+            .ok_or("hygiene savings input missing")?
+            .amount(),
+        None
+    );
+    ensure_eq!(
         encode_savings_csv(&inputs)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
@@ -810,8 +888,12 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
     let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
     let queries = QueryFixture::new()?;
     let valid_seed = assess_checked(&[profile_observation_at_idle_days(account, 31)])?;
-    let (seed_finding, _) = current_finding(&valid_seed.items[0], &index)?;
-    let seed_key = resource_key(&valid_seed.items[0])?;
+    let seed_item = valid_seed
+        .items
+        .first()
+        .ok_or("seed profile item missing")?;
+    let (seed_finding, _) = current_finding(seed_item, &index)?;
+    let seed_key = resource_key(seed_item)?;
     let seed_view = current_view(&seed_finding, &seed_key)?;
     let seed_safe = safe_report(&seed_view, true)?;
 
@@ -824,8 +906,8 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
         let observations = [observation, observation];
         let report = assess_checked(&observations)?;
         if expected == Classification::NotEligible {
-            assert!(report.items.is_empty());
-            assert_eq!(report.total_savings, 0);
+            ensure!(report.items.is_empty());
+            ensure_eq!(report.total_savings, 0);
             let bound = BoundObservation {
                 observation,
                 finding: seed_safe
@@ -839,23 +921,23 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
                 &index,
                 queries.extended_support_query(at),
             )?;
-            assert!(projection.assessment.items.is_empty());
+            ensure!(projection.assessment.items.is_empty());
             let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
-            assert!(inputs.is_empty());
-            assert_eq!(encode_savings_csv(&inputs)?, SAVINGS_CSV_HEADER);
+            ensure!(inputs.is_empty());
+            ensure_eq!(encode_savings_csv(&inputs)?, SAVINGS_CSV_HEADER);
             continue;
         }
 
-        assert_eq!(report.items.len(), 1);
-        let item = &report.items[0];
-        assert_eq!(item.check, CheckId::IdleFargateProfile);
-        assert_eq!(item.subject_id, 2);
-        assert_eq!(item.account_id, account);
-        assert_eq!(item.evidence, observation.evidence);
-        assert_eq!(item.classification, Classification::HygieneOnly);
-        assert_eq!(report.total_savings, 0);
+        ensure_eq!(report.items.len(), 1);
+        let item = report.items.first().ok_or("idle profile item missing")?;
+        ensure_eq!(item.check, CheckId::IdleFargateProfile);
+        ensure_eq!(item.subject_id, 2);
+        ensure_eq!(item.account_id, account);
+        ensure_eq!(item.evidence, observation.evidence);
+        ensure_eq!(item.classification, Classification::HygieneOnly);
+        ensure_eq!(report.total_savings, 0);
         let (finding, amount) = current_finding(item, &index)?;
-        assert!(amount.is_none());
+        ensure!(amount.is_none());
         let key = resource_key(item)?;
         let view = current_view(&finding, &key)?;
         let safe = safe_report(&view, true)?;
@@ -869,20 +951,36 @@ fn idle_profile_lookback_boundary_and_duplicate_evidence_through_report_boundary
             &index,
             queries.extended_support_query(at),
         )?;
-        assert_eq!(projection.assessment.items.len(), 1);
-        assert_eq!(
-            projection.assessment.items[0].evidence,
+        ensure_eq!(projection.assessment.items.len(), 1);
+        ensure_eq!(
+            projection
+                .assessment
+                .items
+                .first()
+                .ok_or("projected item missing")?
+                .evidence,
             observation.evidence
         );
-        assert_eq!(
-            projection.assessment.items[0].classification,
+        ensure_eq!(
+            projection
+                .assessment
+                .items
+                .first()
+                .ok_or("projected item missing")?
+                .classification,
             Classification::HygieneOnly
         );
-        assert_eq!(projection.assessment.total_savings, 0);
+        ensure_eq!(projection.assessment.total_savings, 0);
         let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
-        assert_eq!(inputs.len(), 1);
-        assert_eq!(inputs[0].amount(), None);
-        assert_eq!(
+        ensure_eq!(inputs.len(), 1);
+        ensure_eq!(
+            inputs
+                .first()
+                .ok_or("hygiene savings input missing")?
+                .amount(),
+            None
+        );
+        ensure_eq!(
             encode_savings_csv(&inputs)?,
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
         );
@@ -897,35 +995,38 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
     let valid = profile_observation(*b"123456789012");
     let incomplete = profile_without_scope(*b"123456789012");
     let valid_report = assess_checked(&[valid])?;
-    let hygiene = &valid_report.items[0];
-    assert_eq!(hygiene.classification, Classification::HygieneOnly);
-    assert_eq!(valid_report.total_savings, 0);
+    let hygiene = valid_report.items.first().ok_or("hygiene item missing")?;
+    ensure_eq!(hygiene.classification, Classification::HygieneOnly);
+    ensure_eq!(valid_report.total_savings, 0);
     let (hygiene_finding, amount) = current_finding(hygiene, &index)?;
-    assert!(amount.is_none());
-    assert_eq!(hygiene_finding.amount_basis(), AmountBasis::Absent);
-    assert_eq!(
+    ensure!(amount.is_none());
+    ensure_eq!(hygiene_finding.amount_basis(), AmountBasis::Absent);
+    ensure_eq!(
         current_csv(hygiene, &index)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
     let rejected_report = assess_checked(&[incomplete])?;
-    let rejected = &rejected_report.items[0];
-    assert_eq!(
+    let rejected = rejected_report
+        .items
+        .first()
+        .ok_or("rejected item missing")?;
+    ensure_eq!(
         rejected.classification,
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
-    assert_eq!(rejected_report.total_savings, 0);
-    assert!(rejected.remediation.starts_with("unknown:"));
+    ensure_eq!(rejected_report.total_savings, 0);
+    ensure!(rejected.remediation.starts_with("unknown:"));
     let (finding, amount) = current_finding(rejected, &index)?;
-    assert!(amount.is_none());
+    ensure!(amount.is_none());
     let rejected_key = resource_key(rejected)?;
     let view = current_view(&finding, &rejected_key)?;
     let recommendation = recommendation_for(&view, rejected, None)?;
-    assert_eq!(
+    ensure_eq!(
         recommendation.evidence_reference(),
         EvidenceReference::from_bytes(*index.source_sha256())
     );
-    assert_eq!(
+    ensure_eq!(
         current_csv(rejected, &index)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
@@ -949,7 +1050,7 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
         &index,
         QueryFixture::new()?.extended_support_query(PriceInstant::parse("2026-03-15T00:00:00Z")?),
     )?;
-    assert!(matches!(
+    ensure!(matches!(
         assess_to_report(
             &rejected_safe,
             &[BoundObservation {
@@ -967,7 +1068,7 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
     ));
     let hygiene_view = current_view(&hygiene_finding, &resource_key(hygiene)?)?;
     let hygiene_safe = safe_report(&hygiene_view, true)?;
-    assert!(matches!(
+    ensure!(matches!(
         assess_to_report(
             &hygiene_safe,
             &[BoundObservation {
@@ -984,18 +1085,27 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
         Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
     ));
     let rejected_inputs = rejected_projection.savings_inputs(BillingPeriod::Monthly)?;
-    assert_eq!(rejected_inputs.len(), 1);
-    assert_eq!(rejected_inputs[0].amount(), None);
-    assert_eq!(
+    ensure_eq!(rejected_inputs.len(), 1);
+    ensure_eq!(
+        rejected_inputs
+            .first()
+            .ok_or("rejected savings input missing")?
+            .amount(),
+        None
+    );
+    ensure_eq!(
         encode_savings_csv(&rejected_inputs)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
 
     let recovered_report = assess_checked(&[valid])?;
-    let recovered = &recovered_report.items[0];
-    assert_eq!(recovered.classification, Classification::HygieneOnly);
-    assert_eq!(recovered_report.total_savings, 0);
-    assert_eq!(
+    let recovered = recovered_report
+        .items
+        .first()
+        .ok_or("recovered item missing")?;
+    ensure_eq!(recovered.classification, Classification::HygieneOnly);
+    ensure_eq!(recovered_report.total_savings, 0);
+    ensure_eq!(
         current_csv(recovered, &index)?,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
@@ -1012,14 +1122,15 @@ fn invalid_indexed_units_and_currency_never_produce_savings() -> Result<(), Box<
         let observation = cluster_observation(Some(100), *b"123456789012");
         let report =
             assess_with_price_index(&[observation], &index, fixture.extended_support_query(at))?;
-        assert_eq!(report.items.len(), 1);
-        assert_eq!(
-            report.items[0].classification,
+        ensure_eq!(report.items.len(), 1);
+        let item = report.items.first().ok_or("missing-rate item missing")?;
+        ensure_eq!(
+            item.classification,
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
-        assert_eq!(report.total_savings, 0);
-        assert_eq!(
-            current_csv(&report.items[0], &index)?,
+        ensure_eq!(report.total_savings, 0);
+        ensure_eq!(
+            current_csv(item, &index)?,
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
         );
     }
@@ -1051,7 +1162,7 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
     let at = PriceInstant::parse("2026-03-15T00:00:00Z")?;
     let mut wrong_currency_assessment = queries.extended_support_query(at);
     wrong_currency_assessment.currency = Currency::EUR;
-    assert!(matches!(
+    ensure!(matches!(
         assess_with_price_index(
             &[cluster_observation(Some(100), *b"123456789012")],
             &index,
@@ -1061,10 +1172,10 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
     ));
     let mut wrong_currency_bridge = queries.extended_support_query(at);
     wrong_currency_bridge.currency = Currency::EUR;
-    assert!(assess_to_report(&safe, &[bound], &index, wrong_currency_bridge).is_err());
+    ensure!(assess_to_report(&safe, &[bound], &index, wrong_currency_bridge).is_err());
 
     let stale_query = queries.extended_support_query(PriceInstant::parse("2026-02-28T23:59:59Z")?);
-    assert!(matches!(
+    ensure!(matches!(
         assess_to_report(&safe, &[bound], &index, stale_query),
         Err(inventory_assessment::waste::wcontainers04::ReportProjectionError::FindingBinding)
     ));
@@ -1099,7 +1210,7 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
             .next()
             .ok_or("wrong-period finding missing")?,
     };
-    assert!(matches!(
+    ensure!(matches!(
         assess_to_report(
             &wrong_period_safe,
             &[wrong_period_bound],
@@ -1117,7 +1228,7 @@ fn report_bridge_rejects_wrong_currency_queries_and_foreign_finding_evidence()
         .findings()
         .next()
         .ok_or("foreign finding missing")?;
-    assert!(
+    ensure!(
         assess_to_report(
             &foreign_safe,
             &[BoundObservation {
@@ -1146,8 +1257,8 @@ fn active_fargate_profile_never_publishes_hygiene_savings() -> Result<(), Box<dy
         ..profile_observation(*b"123456789012")
     };
     let report = assess_checked(&[active])?;
-    assert!(report.items.is_empty());
-    assert_eq!(report.total_savings, 0);
+    ensure!(report.items.is_empty());
+    ensure_eq!(report.total_savings, 0);
 
     let key = ResourceKey {
         account: AccountId::parse("123456789012")?,
@@ -1157,7 +1268,11 @@ fn active_fargate_profile_never_publishes_hygiene_savings() -> Result<(), Box<dy
     };
     let valid_profile = profile_observation(*b"123456789012");
     let valid_item = assess_checked(&[valid_profile])?;
-    let (finding, _) = current_finding(&valid_item.items[0], &index)?;
+    let valid_report_item = valid_item
+        .items
+        .first()
+        .ok_or("valid assessment item missing")?;
+    let (finding, _) = current_finding(valid_report_item, &index)?;
     let view = current_view(&finding, &key)?;
     let safe = safe_report(&view, true)?;
     let bound = BoundObservation {
@@ -1170,11 +1285,11 @@ fn active_fargate_profile_never_publishes_hygiene_savings() -> Result<(), Box<dy
         &index,
         QueryFixture::new()?.extended_support_query(at),
     )?;
-    assert!(projection.assessment.items.is_empty());
-    assert_eq!(projection.assessment.total_savings, 0);
+    ensure!(projection.assessment.items.is_empty());
+    ensure_eq!(projection.assessment.total_savings, 0);
     let inputs = projection.savings_inputs(BillingPeriod::Monthly)?;
-    assert!(inputs.is_empty());
-    assert_eq!(encode_savings_csv(&inputs)?, SAVINGS_CSV_HEADER);
+    ensure!(inputs.is_empty());
+    ensure_eq!(encode_savings_csv(&inputs)?, SAVINGS_CSV_HEADER);
     Ok(())
 }
 
@@ -1271,27 +1386,26 @@ fn report_boundary_preserves_same_numeric_id_across_accounts() -> Result<(), Box
     };
     let observations = [first_account, first_account, second_account];
     let report = assess_checked(&observations)?;
-    assert_eq!(report.items.len(), 2);
-    assert_eq!(report.items[0].evidence, first_account.evidence);
-    assert_eq!(report.items[1].evidence, second_account.evidence);
-    assert_eq!(report.total_savings, 400);
-    assert_ne!(
-        resource_key(&report.items[0])?,
-        resource_key(&report.items[1])?
-    );
-    assert_eq!(report.items[0].subject_id, report.items[1].subject_id);
-    assert_eq!(report.items[0].account_id, *b"123456789012");
-    assert_eq!(report.items[1].account_id, *b"999999999999");
-    let (first_finding, _) = current_finding(&report.items[0], &index)?;
-    let (second_finding, _) = current_finding(&report.items[1], &index)?;
-    assert_ne!(first_finding.stable_id(), second_finding.stable_id());
+    ensure_eq!(report.items.len(), 2);
+    let first_item = report.items.first().ok_or("first account item missing")?;
+    let second_item = report.items.get(1).ok_or("second account item missing")?;
+    ensure_eq!(first_item.evidence, first_account.evidence);
+    ensure_eq!(second_item.evidence, second_account.evidence);
+    ensure_eq!(report.total_savings, 400);
+    ensure_ne!(resource_key(first_item)?, resource_key(second_item)?);
+    ensure_eq!(first_item.subject_id, second_item.subject_id);
+    ensure_eq!(first_item.account_id, *b"123456789012");
+    ensure_eq!(second_item.account_id, *b"999999999999");
+    let (first_finding, _) = current_finding(first_item, &index)?;
+    let (second_finding, _) = current_finding(second_item, &index)?;
+    ensure_ne!(first_finding.stable_id(), second_finding.stable_id());
     for item in &report.items {
         let account = std::str::from_utf8(&item.account_id)?;
         let (finding, _) = current_finding(item, &index)?;
-        assert_eq!(finding.rule_version(), format!("1-{account}").as_bytes());
+        ensure_eq!(finding.rule_version(), format!("1-{account}").as_bytes());
         let key = resource_key(item)?;
-        assert_eq!(key.account.as_str(), account);
-        assert_eq!(
+        ensure_eq!(key.account.as_str(), account);
+        ensure_eq!(
             current_csv(item, &index)?,
             format!("{SAVINGS_CSV_HEADER}{account},200.00,USD,monthly,known\r\n")
         );
@@ -1306,18 +1420,21 @@ fn historical_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
         rates: indexed_rates(&index, PriceInstant::parse("2026-03-15T00:00:00Z")?)?,
         ..cluster_observation(Some(100), *b"123456789012")
     }])?;
-    let item = &report.items[0];
+    let item = report
+        .items
+        .first()
+        .ok_or("historical assessment item missing")?;
     let key = resource_key(item)?;
     let (finding, amount) = current_finding(item, &index)?;
     let view = historical_view(&finding, &key)?;
     let safe = safe_report(&view, true)?;
     let recommendation = recommendation_for(&view, item, amount.as_deref())?;
-    assert_eq!(
+    ensure_eq!(
         recommendation.evidence_reference(),
         EvidenceReference::from_bytes(*index.source_sha256())
     );
-    assert_eq!(recommendation.amount(), None);
-    assert_eq!(
+    ensure_eq!(recommendation.amount(), None);
+    ensure_eq!(
         view.historical_sections()
             .iter()
             .flat_map(|section| section.findings().iter().copied())
@@ -1331,7 +1448,7 @@ fn historical_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
     // The row still carries exact provenance but its coverage is the historical
     // (unknown) class: the superseded finding is outside the current period.
-    assert_eq!(
+    ensure_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
     );
@@ -1345,7 +1462,10 @@ fn invalid_currency_is_rejected_for_index_priced_finding() -> Result<(), Box<dyn
         rates: indexed_rates(&index, PriceInstant::parse("2026-03-15T00:00:00Z")?)?,
         ..cluster_observation(Some(100), *b"123456789012")
     }])?;
-    let item = &report.items[0];
+    let item = report
+        .items
+        .first()
+        .ok_or("priced assessment item missing")?;
     let key = resource_key(item)?;
     let (finding, amount) = current_finding(item, &index)?;
     let view = current_view(&finding, &key)?;
@@ -1356,6 +1476,6 @@ fn invalid_currency_is_rejected_for_index_priced_finding() -> Result<(), Box<dyn
         "US",
         BillingPeriod::Monthly,
     );
-    assert!(result.is_err(), "an invalid currency code must be rejected");
+    ensure!(result.is_err(), "an invalid currency code must be rejected");
     Ok(())
 }
