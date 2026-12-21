@@ -37,17 +37,18 @@ proptest! {
 }
 
 #[test]
-fn priced_billing_projects_a_known_savings_row() {
+fn priced_billing_projects_a_known_savings_row() -> Result<(), String> {
     let csv = consumer::project(billing_input("tbl-0abc1234", 50), Some(1), true)
-        .expect("priced billing subject projects");
+        .map_err(|error| format!("priced billing subject should project: {error}"))?;
     assert_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,0.000050,USD,monthly,known\r\n")
     );
+    Ok(())
 }
 
 #[test]
-fn monthly_only_projection_rejects_annual_labeling() {
+fn monthly_only_projection_rejects_annual_labeling() -> Result<(), String> {
     let result = consumer::project_with_billing_period(
         billing_input("tbl-0abc1234", 50),
         Some(1),
@@ -55,20 +56,23 @@ fn monthly_only_projection_rejects_annual_labeling() {
         "USD",
         BillingPeriod::Annual,
     );
-    assert!(
-        result
-            .expect_err("monthly savings must not be labeled annually")
-            .contains("DynamoDB savings are monthly")
-    );
+    let error = match result {
+        Err(error) => error,
+        Ok(_) => return Err("monthly savings were labeled annually".to_string()),
+    };
+    assert!(error.contains("DynamoDB savings are monthly"));
+    Ok(())
 }
 
 #[test]
-fn deployed_same_table_dual_ids_project_independently() {
+fn deployed_same_table_dual_ids_project_independently() -> Result<(), String> {
     let subject = "tbl-0abc1234";
     let premium = premium_input(subject, 2);
     let billing = billing_input(subject, 50);
-    let premium_finding = consumer::dynamo_finding_for_input(&premium).expect("premium finding");
-    let billing_finding = consumer::dynamo_finding_for_input(&billing).expect("billing finding");
+    let premium_finding = consumer::dynamo_finding_for_input(&premium)
+        .map_err(|error| format!("premium finding construction failed: {error}"))?;
+    let billing_finding = consumer::dynamo_finding_for_input(&billing)
+        .map_err(|error| format!("billing finding construction failed: {error}"))?;
     // A neighboring DynamoDB policy's same-table finding is present in the
     // same report view, but must never be reclassified as a wdynamodb03 result.
     let neighboring_finding = consumer::dynamo_finding_version(
@@ -80,7 +84,7 @@ fn deployed_same_table_dual_ids_project_independently() {
         25,
         19,
     )
-    .expect("neighboring-policy fixture finding");
+    .map_err(|error| format!("neighboring-policy finding construction failed: {error}"))?;
     assert_eq!(
         neighboring_finding.rule_id(),
         b"wdynamodb01.idle_provisioned_table"
@@ -88,18 +92,19 @@ fn deployed_same_table_dual_ids_project_independently() {
     let findings = [&premium_finding, &billing_finding, &neighboring_finding];
     let key = premium.binding.resource.clone();
     assert_eq!(key, billing.binding.resource);
-    let view = consumer::shared_resource_view_for(&findings, &key).expect("shared table view");
+    let view = consumer::shared_resource_view_for(&findings, &key)
+        .map_err(|error| format!("shared table view construction failed: {error}"))?;
     let safe = share_view(
         &view,
         &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
     )
-    .expect("cost-consented report");
+    .map_err(|error| format!("cost-consented report construction failed: {error}"))?;
     let assessment = assess_dynamodb(
         &view,
         &request(vec![premium, billing], DynamoDbRates::resolved(1)),
     );
     let rows = project_savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly)
-        .expect("both same-table recommendations project");
+        .map_err(|error| format!("same-table recommendation projection failed: {error}"))?;
     assert_eq!(assessment.items().len(), 2);
     assert_eq!(assessment.publication().len(), 2);
     assert_eq!(assessment.priced_total_monthly_savings(), 2930);
@@ -118,17 +123,19 @@ fn deployed_same_table_dual_ids_project_independently() {
         let recommendation = recommendations
             .iter()
             .find(|recommendation| recommendation.check == check)
-            .expect("both check IDs have current recommendations");
+            .ok_or_else(|| "missing current recommendation for check ID".to_string())?;
         assert_eq!(recommendation.subject_id(), subject);
         assert_eq!(recommendation.evidence_reference(), reference);
     }
     assert!(rows.contains("123456789012,0.002880,USD,monthly,known\r\n"));
     assert!(rows.contains("123456789012,0.000050,USD,monthly,known\r\n"));
     assert_eq!(rows.lines().count(), 3);
+    Ok(())
 }
 
 #[test]
-fn missing_dependency_scope_rejects_after_success_and_recovers_at_consumer_boundary() {
+fn missing_dependency_scope_rejects_after_success_and_recovers_at_consumer_boundary()
+-> Result<(), String> {
     for (check, valid, amount) in [
         (
             CheckId::AutoscalingMinimumPremium,
@@ -145,7 +152,7 @@ fn missing_dependency_scope_rejects_after_success_and_recovers_at_consumer_bound
             format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
         assert_eq!(
             consumer::project(valid.clone(), Some(1), true)
-                .expect("valid scoped evidence publishes through the consumer"),
+                .map_err(|error| format!("valid scoped evidence should publish: {error}"))?,
             expected_csv
         );
 
@@ -163,22 +170,23 @@ fn missing_dependency_scope_rejects_after_success_and_recovers_at_consumer_bound
         );
         assert!(assessment.publication().is_empty());
         assert_eq!(assessment.priced_total_monthly_savings(), 0);
-        assert!(
-            consumer::project(scope_lost, Some(1), true)
-                .expect_err("scope loss cannot publish stale savings")
-                .contains("MissingDependencyScope")
-        );
+        let scope_error = match consumer::project(scope_lost, Some(1), true) {
+            Err(error) => error,
+            Ok(_) => return Err("scope loss published stale savings".to_string()),
+        };
+        assert!(scope_error.contains("MissingDependencyScope"));
 
         assert_eq!(
             consumer::project(valid, Some(1), true)
-                .expect("same-subject evidence recovers after scope is restored"),
+                .map_err(|error| format!("same-subject evidence did not recover: {error}"))?,
             expected_csv
         );
     }
+    Ok(())
 }
 
 #[test]
-fn valid_adverse_recovery_is_id_scoped_and_never_stale() {
+fn valid_adverse_recovery_is_id_scoped_and_never_stale() -> Result<(), String> {
     let premium_valid = premium_input("tbl-0abc1234", 2);
     let mut premium_adverse = premium_valid.clone();
     premium_adverse.evidence.interval_observed = false;
@@ -215,7 +223,7 @@ fn valid_adverse_recovery_is_id_scoped_and_never_stale() {
         let expected_csv =
             format!("{SAVINGS_CSV_HEADER}123456789012,{amount},USD,monthly,known\r\n");
         let valid_csv = consumer::project(valid.clone(), Some(1), true)
-            .expect("valid deployed example projects");
+            .map_err(|error| format!("valid deployed example should project: {error}"))?;
         assert_eq!(valid_csv, expected_csv);
 
         // The rejected case immediately follows the valid case for the same
@@ -230,13 +238,15 @@ fn valid_adverse_recovery_is_id_scoped_and_never_stale() {
         );
         assert!(adverse_assessment.publication().is_empty());
         assert_eq!(adverse_assessment.priced_total_monthly_savings(), 0);
-        let adverse_error = consumer::project(adverse, Some(1), true)
-            .expect_err("unpriced adverse evidence cannot produce a CSV row");
+        let adverse_error = match consumer::project(adverse, Some(1), true) {
+            Err(error) => error,
+            Ok(_) => return Err("unpriced adverse evidence produced a CSV row".to_string()),
+        };
         assert!(adverse_error.contains("NotPriced"));
         assert!(adverse_error.contains(&format!("{reason:?}")));
 
         let recovered_csv = consumer::project(valid, Some(1), true)
-            .expect("valid evidence recovers after rejection");
+            .map_err(|error| format!("valid evidence failed to recover: {error}"))?;
         assert_eq!(recovered_csv, expected_csv);
 
         // An active counterexample has no matching recommendation at all.
@@ -248,20 +258,23 @@ fn valid_adverse_recovery_is_id_scoped_and_never_stale() {
         );
         assert!(active_assessment.publication().is_empty());
         assert_eq!(active_assessment.priced_total_monthly_savings(), 0);
-        let active_error = consumer::project(active, Some(1), true)
-            .expect_err("active counterexample cannot produce a CSV row");
+        let active_error = match consumer::project(active, Some(1), true) {
+            Err(error) => error,
+            Ok(_) => return Err("active counterexample produced a CSV row".to_string()),
+        };
         assert!(active_error.contains("got 0"));
     }
+    Ok(())
 }
 
 #[test]
-fn non_dynamodb_kind_is_unknown_and_never_published() {
+fn non_dynamodb_kind_is_unknown_and_never_published() -> Result<(), String> {
     for mut input in [
         premium_input("tbl-0abc1234", 2),
         billing_input("tbl-0abc1234", 50),
     ] {
-        input.binding.resource.kind =
-            Kind::parse("AWS::EC2::Instance").expect("valid counterexample kind");
+        input.binding.resource.kind = Kind::parse("AWS::EC2::Instance")
+            .map_err(|error| format!("counterexample kind is invalid: {error}"))?;
         let assessment =
             assess_authoritative(&request(vec![input.clone()], DynamoDbRates::resolved(1)));
         assert_eq!(
@@ -270,8 +283,11 @@ fn non_dynamodb_kind_is_unknown_and_never_published() {
         );
         assert!(assessment.publication().is_empty());
         assert_eq!(assessment.priced_total_monthly_savings(), 0);
-        let error = consumer::project(input, Some(1), true)
-            .expect_err("wrong kind cannot produce a recommendation");
+        let error = match consumer::project(input, Some(1), true) {
+            Err(error) => error,
+            Ok(_) => return Err("wrong resource kind produced a recommendation".to_string()),
+        };
         assert!(error.contains("got 0"));
     }
+    Ok(())
 }
