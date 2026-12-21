@@ -86,14 +86,13 @@ fn main() {
 }
 #[cfg(flux)]
 #[cfg_attr(flux, flux::sig(fn(
-    julian_day: i64,
-    second_of_day: i64
-) -> Option<i64>[
-    result matches Some(value) ==> value == julian_day * 86_400 + second_of_day
-        && result matches Some(_) <==> (-9_223_372_036_854_775_808 <= julian_day * 86_400
-            && julian_day * 86_400 <= 9_223_372_036_854_775_807
-            && -9_223_372_036_854_775_808 <= julian_day * 86_400 + second_of_day
-            && julian_day * 86_400 + second_of_day <= 9_223_372_036_854_775_807)
+    julian_day: i64[@d],
+    second_of_day: i64[@s]
+) -> Option<i64[d * 86_400 + s]>[
+    -9_223_372_036_854_775_808 <= d * 86_400
+        && d * 86_400 <= 9_223_372_036_854_775_807
+        && -9_223_372_036_854_775_808 <= d * 86_400 + s
+        && d * 86_400 + s <= 9_223_372_036_854_775_807
 ]))]
 fn instant_contract(julian_day: i64, second_of_day: i64) -> Option<i64> {
     flux_production_decision::instant_key(julian_day, second_of_day)

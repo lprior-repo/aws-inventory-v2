@@ -53,9 +53,11 @@ pub(super) fn rate_evidence_dates<SourceDate, EffectiveStart>(
 
 #[cfg_attr(flux, flux::sig(fn(state: EnrollmentState[@s]) -> EnrollmentGate[s]))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    (result == EnrollmentGate::Eligible) == (state == EnrollmentState::Enrolled),
-))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == match state {
+    EnrollmentState::Enrolled => EnrollmentGate::Eligible,
+    EnrollmentState::NotEnrolled => EnrollmentGate::NotEligible,
+    EnrollmentState::Unknown => EnrollmentGate::ConditionalOnly,
+},))]
 pub(super) fn enrollment_gate(state: EnrollmentState) -> EnrollmentGate {
     match state {
         EnrollmentState::Enrolled => EnrollmentGate::Eligible,
@@ -103,12 +105,11 @@ pub(crate) fn interval_covers(start: i64, end: i64, outer_start: i64, outer_end:
 }
 
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
-#[cfg_attr(flux, flux::sig(fn(julian_day: i64, second_of_day: i64) -> Option<i64>[
-    result matches Some(value) ==> value == julian_day * 86_400 + second_of_day
-        && result matches Some(_) <==> (-9_223_372_036_854_775_808 <= julian_day * 86_400
-            && julian_day * 86_400 <= 9_223_372_036_854_775_807
-            && -9_223_372_036_854_775_808 <= julian_day * 86_400 + second_of_day
-            && julian_day * 86_400 + second_of_day <= 9_223_372_036_854_775_807)
+#[cfg_attr(flux, flux::sig(fn(julian_day: i64[@d], second_of_day: i64[@s]) -> Option<i64[d * 86_400 + s]>[
+    -9_223_372_036_854_775_808 <= d * 86_400
+        && d * 86_400 <= 9_223_372_036_854_775_807
+        && -9_223_372_036_854_775_808 <= d * 86_400 + s
+        && d * 86_400 + s <= 9_223_372_036_854_775_807
 ]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
