@@ -325,7 +325,7 @@ fn inventory_ecr_record_projects_only_its_unpriced_id() -> Result<(), Box<dyn Er
     let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
     assert_eq!(
         csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\\r\\n")
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n")
     );
     assert_eq!(
         classify(
