@@ -226,7 +226,7 @@ RedshiftIdleWitness ==
     /\ Result("redshift-idle").savings = "unknown"
 
 Calls ==
-    CASE Scenario = "happy" -> <<"cache-idle", "redshift-idle">>
+    IN CASE Scenario = "happy" -> <<"cache-idle", "redshift-idle">>
       [] Scenario = "failure" -> <<"cache-idle", "cache-wrong-unit", "cache-recovered">>
       [] Scenario = "edge" -> <<"redshift-scope-mismatch">>
       [] Scenario = "active" -> <<"cache-active", "redshift-cpu-active", "redshift-connection-active">>
@@ -256,9 +256,15 @@ Evaluate ==
           /\ LET current == SelectSeq(
                    publication,
                    LAMBDA item : item.check # result.check \/ item.subject # result.subject)
-             IN publication' = IF result.classification = "idle"
-                               THEN Append(current, Published(result))
-                               ELSE current
+             IN publication' =
+                  IF result.classification = "idle"
+                  THEN Append(current, Published(result))
+                  ELSE IF result.classification = "no-finding"
+                          /\ \E i \in 1..Len(publication) :
+                               publication[i].check = result.check
+                               /\ publication[i].subject = result.subject
+                       THEN Append(current, Published(result))
+                       ELSE current
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -275,6 +281,7 @@ Spec == Init /\ [][Next]_vars
 Published(result) ==
     [check |-> result.check,
      subject |-> result.subject,
+     state |-> IF result.classification = "idle" THEN "idle" ELSE "unknown",
      evidence |-> result.evidence,
      savings |-> result.savings,
      unpriced_reason |-> result.unpriced_reason]
@@ -282,12 +289,15 @@ Published(result) ==
 PublicationDomain ==
     {[check |-> c,
       subject |-> s,
+      state |-> state,
       evidence |-> e,
-      savings |-> "unknown",
-      unpriced_reason |-> UnpricedReason]
+      savings |-> savings,
+      unpriced_reason |-> reason]
       : c \in {CacheCheck, RedshiftCheck}, s \in {"cache-1", "redshift-1"},
-        e \in {[covered_nodes |-> 2, days |-> Lookback],
-               [cpu_days |-> Lookback, connection_days |-> Lookback]}}
+        e \in {"none", [covered_nodes |-> 2, days |-> Lookback],
+               [cpu_days |-> Lookback, connection_days |-> Lookback]},
+        state \in {"idle", "unknown"}, savings \in {"none", "unknown"},
+        reason \in {"none", UnpricedReason}}
 
 TypeOK ==
     /\ Scenario \in Scenarios
@@ -349,16 +359,26 @@ NoUnverifiedPublication ==
          \E j \in 1..Len(history) :
              /\ history[j].check = publication[i].check
              /\ history[j].subject = publication[i].subject
-             /\ history[j].classification = "idle"
+             /\ history[j].classification \in {"idle", "no-finding"}
              /\ publication[i] = Published(history[j])
              /\ \A k \in (j + 1)..Len(history) :
                   ~(history[k].check = publication[i].check
                     /\ history[k].subject = publication[i].subject)
+             /\ (history[j].classification = "idle"
+                 \/ \E p \in 1..(j - 1) :
+                        history[p].classification = "idle"
+                        /\ history[p].check = history[j].check
+                        /\ history[p].subject = history[j].subject)
     /\ \A i \in 1..Len(history) :
-         history[i].classification = "idle"
+         history[i].classification \in {"idle", "no-finding"}
          /\ \A j \in (i + 1)..Len(history) :
               ~(history[j].check = history[i].check
                 /\ history[j].subject = history[i].subject)
+         /\ (history[i].classification = "idle"
+             \/ \E p \in 1..(i - 1) :
+                    history[p].classification = "idle"
+                    /\ history[p].check = history[i].check
+                    /\ history[p].subject = history[i].subject)
          => \E k \in 1..Len(publication) :
                 publication[k] = Published(history[i])
     /\ \A i, j \in 1..Len(publication) :
@@ -384,6 +404,19 @@ IntegratedOutputInvariant ==
         ELSE /\ history[i].savings = "none"
              /\ history[i].unpriced_reason = "none"
              /\ history[i].evidence = "none"
+    /\ \A i \in 1..Len(publication) :
+        IF publication[i].state = "unknown"
+        THEN /\ publication[i].savings = "none"
+             /\ publication[i].unpriced_reason = "none"
+             /\ publication[i].evidence = "none"
+        ELSE /\ publication[i].savings = "unknown"
+             /\ publication[i].unpriced_reason = UnpricedReason
+             /\ publication[i].evidence # "none"
+    /\ \A i \in 1..Len(history) :
+        history[i].classification = "no-finding"
+        => \A j \in 1..Len(publication) :
+             publication[j].check # history[i].check
+             \/ publication[j].subject # history[i].subject
     /\ NoUnverifiedPublication
 
 InputShape ==
@@ -466,7 +499,12 @@ CombinedWitness ==
     /\ history[2].classification = "idle"
     /\ history[3] = Result("cache-active")
     /\ history[3].classification = "no-finding"
-    /\ publication = <<Published(history[2])>>
+    /\ publication = <<Published(history[2]), Published(history[3])>>
+    /\ publication[1].state = "idle"
+    /\ publication[2].state = "unknown"
+    /\ publication[2].savings = "none"
+    /\ publication[2].evidence = "none"
+    /\ publication[2].unpriced_reason = "none"
 
 ActiveWitness ==
     /\ Scenario = "active"

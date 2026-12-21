@@ -475,9 +475,82 @@ fn deployed_batch_consumer_emits_two_isolated_unpriced_policy_findings() -> Cons
     let report = wother01::assess_idle_batch(
         &[cache_input.clone(), cache_input],
         &[cache_evidence[0], cache_evidence[0]],
+        &[redshift_input.clone(), redshift_input],
+        &[redshift_evidence[0], redshift_evidence[0]],
+    )?;
+    let isolated_cache = wother01::assess_idle_batch(
+        &[cache_input],
+        &cache_evidence,
+        &[],
+        &[],
+    )?;
+    let isolated_redshift = wother01::assess_idle_batch(
+        &[],
+        &[],
         &[redshift_input],
         &redshift_evidence,
     )?;
+    assert_eq!(isolated_cache.unpriced_findings.len(), 1);
+    assert_eq!(
+        isolated_cache.unpriced_findings[0].check,
+        CheckId::IdleElastiCacheCluster,
+    );
+    assert_eq!(isolated_cache.unpriced_findings[0].resource_id, CACHE_ID);
+    assert_eq!(
+        isolated_cache.unpriced_findings[0].evidence,
+        Evidence::CacheCluster {
+            covered_nodes: 2,
+            days: 30,
+        }
+    );
+    assert_eq!(
+        isolated_cache.unpriced_findings[0].reason,
+        UnpricedReason::NoProvenBillableQuantity,
+    );
+    assert_eq!(isolated_redshift.unpriced_findings.len(), 1);
+    assert_eq!(
+        isolated_redshift.unpriced_findings[0].check,
+        CheckId::IdleRedshiftCluster,
+    );
+    assert_eq!(isolated_redshift.unpriced_findings[0].resource_id, REDSHIFT_ID);
+    assert_eq!(
+        isolated_redshift.unpriced_findings[0].evidence,
+        Evidence::RedshiftCluster {
+            cpu_days: 30,
+            connection_days: 30,
+        }
+    );
+    assert_eq!(
+        isolated_redshift.unpriced_findings[0].reason,
+        UnpricedReason::NoProvenBillableQuantity,
+    );
+    for (isolated, excluded_check, included_check, resource_id) in [
+        (
+            &isolated_cache,
+            CheckId::IdleRedshiftCluster,
+            CheckId::IdleElastiCacheCluster,
+            CACHE_ID,
+        ),
+        (
+            &isolated_redshift,
+            CheckId::IdleElastiCacheCluster,
+            CheckId::IdleRedshiftCluster,
+            REDSHIFT_ID,
+        ),
+    ] {
+        let public: Value = serde_json::from_str(&isolated.assessment_json)?;
+        let findings = public["sections"][0]["findings"]
+            .as_array()
+            .ok_or("isolated finding list missing")?;
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0]["resource"]["id"], resource_id);
+        assert_eq!(findings[0]["rule_id"], Value::Array(
+            included_check.as_str().as_bytes().iter().copied().map(Value::from).collect()
+        ));
+        assert_ne!(findings[0]["rule_id"], Value::Array(
+            excluded_check.as_str().as_bytes().iter().copied().map(Value::from).collect()
+        ));
+    }
     assert_eq!(
         report.unpriced_findings,
         vec![
