@@ -1,4 +1,4 @@
-use crate::report::csv::savings::SAVINGS_CSV_HEADER;
+use crate::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER};
 
 #[test]
 fn priced_billing_projects_a_known_savings_row() {
@@ -11,13 +11,41 @@ fn priced_billing_projects_a_known_savings_row() {
 }
 
 #[test]
+fn monthly_only_projection_rejects_annual_labeling() {
+    let result = consumer::project_with_billing_period(
+        billing_input("tbl-0abc1234", 50),
+        Some(1),
+        true,
+        "USD",
+        BillingPeriod::Annual,
+    );
+    assert!(
+        result
+            .expect_err("monthly savings must not be labeled annually")
+            .contains("DynamoDB savings are monthly")
+    );
+}
+
+#[test]
 fn deployed_same_table_dual_ids_project_independently() {
     let subject = "tbl-0abc1234";
     let premium = premium_input(subject, 2);
     let billing = billing_input(subject, 50);
     let premium_finding = consumer::dynamo_finding_for_input(&premium).expect("premium finding");
     let billing_finding = consumer::dynamo_finding_for_input(&billing).expect("billing finding");
-    let findings = [&premium_finding, &billing_finding];
+    // A neighboring DynamoDB policy's same-table finding is present in the
+    // same report view, but must never be reclassified as a wdynamodb03 result.
+    let neighboring_finding = consumer::dynamo_finding_version(
+        b"wdynamodb01",
+        b"1",
+        subject,
+        b"cur://dynamodb",
+        crate::evidence::fact::AmountBasis::Gross { usd_micros: 1 },
+        25,
+        19,
+    )
+    .expect("neighboring-policy fixture finding");
+    let findings = [&premium_finding, &billing_finding, &neighboring_finding];
     let key = premium.binding.resource.clone();
     assert_eq!(key, billing.binding.resource);
     let view = consumer::shared_resource_view_for(&findings, &key).expect("shared table view");

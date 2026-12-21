@@ -1192,6 +1192,16 @@ mod consumer {
         cost_consent: bool,
         currency: &str,
     ) -> Result<String, String> {
+        project_with_billing_period(input, rate, cost_consent, currency, BillingPeriod::Monthly)
+    }
+
+    pub(super) fn project_with_billing_period(
+        input: DynamoDbInput,
+        rate: Option<i128>,
+        cost_consent: bool,
+        currency: &str,
+        billing_period: BillingPeriod,
+    ) -> Result<String, String> {
         let expected_check = input.check;
         let expected_subject = input.binding.resource.id.as_str().to_string();
         let expected_evidence = input.binding.evidence_reference;
@@ -1219,7 +1229,7 @@ mod consumer {
                 },
             ),
             currency,
-            BillingPeriod::Monthly,
+            billing_period,
         )
         .map_err(|error| error.to_string())?;
         let recommendations = current_recommendations(&view, &assessment);

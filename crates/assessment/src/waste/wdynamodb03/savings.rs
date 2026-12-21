@@ -209,6 +209,8 @@ pub enum SavingsOutcome {
 pub enum DynamoDbSavingsProjectionError {
     #[error("classification cannot be projected as savings: {0:?}")]
     NotPriced(SavingsOutcome),
+    #[error("DynamoDB savings are monthly; other billing periods are unsupported")]
+    UnsupportedBillingPeriod,
     #[error(transparent)]
     Input(#[from] SavingsInputError),
     #[error(transparent)]
@@ -498,6 +500,9 @@ pub fn project_savings_csv<'data>(
 ) -> Result<String, DynamoDbSavingsProjectionError> {
     if currency != "USD" {
         return Err(SavingsInputError::InvalidCurrency.into());
+    }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(DynamoDbSavingsProjectionError::UnsupportedBillingPeriod);
     }
     let recommendations = current_recommendations(view, assessment);
     if recommendations.len() > MAX_SAVINGS_RECOMMENDATIONS {
