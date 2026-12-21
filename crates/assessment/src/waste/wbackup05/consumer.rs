@@ -247,7 +247,7 @@ pub fn assess_current_batch<'data>(
     if rows.len() > MAX_SAVINGS_RECOMMENDATIONS {
         return Err(BackupConsumerError::BoundExceeded);
     }
-    let mut seen: Vec<(CheckId, Vec<u8>)> = Vec::new();
+    let mut seen: Vec<(CheckId, &inventory_core::inventory::ResourceKey)> = Vec::new();
     let mut assessments = Vec::new();
     let mut savings_csv = String::new();
     seen.try_reserve_exact(rows.len())
@@ -264,20 +264,23 @@ pub fn assess_current_batch<'data>(
         if !current_finding(view, *finding) || !finding_matches(*check, *evidence, *finding) {
             return Err(BackupConsumerError::FindingBinding);
         }
-        let subject = finding.finding().subject_key();
-        if seen.iter().any(|(seen_check, seen_subject)| {
-            *seen_check == *check && seen_subject.as_slice() == subject
-        }) {
+        let resource = finding.resource();
+        if seen
+            .iter()
+            .any(|(seen_check, seen_resource)| *seen_check == *check && *seen_resource == resource)
+        {
             return Err(BackupConsumerError::DuplicateBinding);
         }
         seen.try_reserve(1)
             .map_err(|_| BackupConsumerError::BoundExceeded)?;
-        seen.push((*check, subject.to_vec()));
+        seen.push((*check, resource));
 
         let mut current_evidence = *evidence;
         current_evidence.rate = price
             .and_then(|(index, lookup)| resolve_monthly_rate(index, lookup, *finding, *evidence));
         let assessment = assess(current_evidence, *threshold, *lookback_days);
+        let mut assessment = assessment;
+        assessment.resource = Some(resource.clone());
         let outcome = assessment
             .findings
             .iter()

@@ -11,8 +11,8 @@ use inventory_assessment::evidence::fact::{
     ReasonCode,
 };
 use inventory_assessment::evidence::view::{
-    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
-    SectionStatus, ViewBuilder,
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
 };
 use inventory_assessment::report::csv::savings::{
     BillingPeriod, SAVINGS_CSV_HEADER, UNKNOWN_SAVINGS_COVERAGE, encode_savings_csv,
@@ -48,6 +48,15 @@ fn backup_recovery_point_key() -> Result<ResourceKey, Box<dyn Error>> {
     })
 }
 
+fn scoped_backup_key(account: &str, region: &str) -> Result<ResourceKey, Box<dyn Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse(account)?,
+        region: Region::parse(region)?,
+        kind: Kind::parse("AWS::Backup::RecoveryPoint")?,
+        id: ResourceId::parse("22")?,
+    })
+}
+
 /// Report finding carrying the recovery point as subject; backup pricing is
 /// independent of the report's absent cost basis.
 fn report_finding(subject: &[u8], rule: &[u8]) -> Result<Finding, Box<dyn Error>> {
@@ -59,8 +68,17 @@ fn report_finding_from(
     rule: &[u8],
     evidence_source: &[u8],
 ) -> Result<Finding, Box<dyn Error>> {
+    report_finding_for_account(subject, rule, evidence_source, b"aws/123456789012")
+}
+
+fn report_finding_for_account(
+    subject: &[u8],
+    rule: &[u8],
+    evidence_source: &[u8],
+    account_scope: &[u8],
+) -> Result<Finding, Box<dyn Error>> {
     let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        EvidenceContext::known(Eligibility::Eligible, account_scope)?,
         CoverageClass::Fresh,
         ReasonCode::None,
         1_735_689_600_000,
@@ -76,6 +94,59 @@ fn report_finding_from(
         PERIOD,
         envelope,
     )?)
+}
+
+fn view_for_scoped_findings<'a>(
+    findings: &'a [Finding],
+    keys: &'a [ResourceKey],
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    let coverage: Vec<_> = findings
+        .iter()
+        .zip(keys)
+        .map(|(finding, key)| {
+            ResourceCoverageEvidence::new(
+                key,
+                Eligibility::Eligible,
+                true,
+                finding.evidence_source(),
+            )
+        })
+        .collect();
+    let finding_refs: Vec<_> = findings.iter().collect();
+    let source_links: Vec<_> = findings
+        .iter()
+        .zip(keys)
+        .map(|(finding, key)| (key, finding.evidence_source()))
+        .collect();
+    let bindings: Vec<_> = findings
+        .iter()
+        .zip(keys)
+        .map(|(finding, key)| FindingResourceBinding::new(finding, key))
+        .collect();
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "wbackup05",
+            status: SectionStatus::Complete,
+            findings: &finding_refs,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: u32::try_from(keys.len())?,
+                observed: u32::try_from(keys.len())?,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
+        },
+        &bindings,
+    )?;
+    Ok(builder.finish())
 }
 
 fn view_for<'a>(
@@ -335,6 +406,284 @@ fn public_batch_recovers_after_rejected_evidence_without_inventing_price_or_savi
         assess_current_batch(&view, &safe, &duplicate_rows),
         Err(BackupConsumerError::DuplicateBinding)
     ));
+    Ok(())
+}
+
+#[test]
+fn public_batch_distinguishes_same_local_backup_id_by_full_resource_key()
+-> Result<(), Box<dyn Error>> {
+    let keys = [
+        scoped_backup_key("111111111111", "us-east-1")?,
+        scoped_backup_key("222222222222", "us-west-2")?,
+    ];
+    let findings = [
+        report_finding_for_account(
+            b"backup://rp/22",
+            b"backup.orphaned_cluster_snapshot",
+            b"backup://recovery-points",
+            b"aws/111111111111",
+        )?,
+        report_finding_for_account(
+            b"backup://rp/22",
+            b"backup.orphaned_cluster_snapshot",
+            b"backup://recovery-points",
+            b"aws/222222222222",
+        )?,
+    ];
+    let view = view_for_scoped_findings(&findings, &keys)?;
+    let safe = safe_report(&view, true)?;
+    let finding_for = |key: &ResourceKey| {
+        view.findings()
+            .find(|finding| finding.resource() == key)
+            .ok_or("scoped report finding missing")
+    };
+    let first = finding_for(&keys[0])?;
+    let second = finding_for(&keys[1])?;
+    let evidence = priced_orphan();
+    let first_row = (
+        CheckId::OrphanedClusterSnapshot,
+        first,
+        evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    );
+    let second_row = (
+        CheckId::OrphanedClusterSnapshot,
+        second,
+        evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    );
+
+    for rows in [[first_row, second_row], [second_row, first_row]] {
+        let result = assess_current_batch(&view, &safe, &rows)?;
+        assert_eq!(result.assessments.len(), 2);
+        assert_eq!(
+            result.assessments[0].resource.as_ref(),
+            Some(rows[0].1.resource())
+        );
+        assert_eq!(
+            result.assessments[1].resource.as_ref(),
+            Some(rows[1].1.resource())
+        );
+        for assessment in &result.assessments {
+            let orphan = &assessment.findings[1];
+            assert_eq!(orphan.recovery_point_id.as_deref(), Some("22"));
+            assert_eq!(
+                orphan.outcome,
+                Classification::NotAssessed(EvidenceUnavailable::MissingPrice)
+            );
+            assert!(orphan.unpriced_reason.is_some());
+        }
+        assert_eq!(result.savings_csv, SAVINGS_CSV_HEADER);
+    }
+
+    let first_replay = assess_current_batch(&view, &safe, &[first_row])?;
+    let repeated_replay = assess_current_batch(&view, &safe, &[first_row])?;
+    assert_eq!(first_replay.assessments, repeated_replay.assessments);
+    assert_eq!(first_replay.savings_csv, repeated_replay.savings_csv);
+    assert!(matches!(
+        assess_current_batch(&view, &safe, &[first_row, first_row]),
+        Err(BackupConsumerError::DuplicateBinding)
+    ));
+    let active = BackupEvidence {
+        cluster_ownership_status: ClusterOwnershipStatus::Active,
+        ..evidence
+    };
+    let conflicting_row = (
+        CheckId::OrphanedClusterSnapshot,
+        first,
+        active,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    );
+    for rows in [[first_row, conflicting_row], [conflicting_row, first_row]] {
+        assert!(matches!(
+            assess_current_batch(&view, &safe, &rows),
+            Err(BackupConsumerError::DuplicateBinding)
+        ));
+    }
+
+    let adverse = BackupEvidence {
+        observation_interval: None,
+        ..evidence
+    };
+    let adverse_row = (
+        CheckId::OrphanedClusterSnapshot,
+        first,
+        adverse,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    );
+    let rejected = assess_current_batch(&view, &safe, &[adverse_row])?;
+    assert_eq!(
+        rejected.assessments[0].findings[1].outcome,
+        Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
+    );
+    assert_eq!(rejected.assessments[0].findings[1].recovery_point_id, None);
+    assert!(
+        rejected.assessments[0].findings[1]
+            .unpriced_reason
+            .is_some()
+    );
+    assert_eq!(rejected.savings_csv, SAVINGS_CSV_HEADER);
+
+    let recovered = assess_current_batch(&view, &safe, &[first_row])?;
+    assert_eq!(
+        recovered.assessments[0].findings[1].outcome,
+        Classification::NotAssessed(EvidenceUnavailable::MissingPrice)
+    );
+    assert_eq!(
+        recovered.assessments[0].findings[1]
+            .recovery_point_id
+            .as_deref(),
+        Some("22")
+    );
+    assert_eq!(recovered.savings_csv, SAVINGS_CSV_HEADER);
+
+    let vault_findings = [
+        report_finding_for_account(
+            b"backup://rp/22",
+            b"backup.vault_lock_excluded_cleanup",
+            b"backup://recovery-points",
+            b"aws/111111111111",
+        )?,
+        report_finding_for_account(
+            b"backup://rp/22",
+            b"backup.vault_lock_excluded_cleanup",
+            b"backup://recovery-points",
+            b"aws/222222222222",
+        )?,
+    ];
+    let vault_view = view_for_scoped_findings(&vault_findings, &keys)?;
+    let vault_safe = safe_report(&vault_view, true)?;
+    let vault_finding_for = |key: &ResourceKey| {
+        vault_view
+            .findings()
+            .find(|finding| finding.resource() == key)
+            .ok_or("scoped vault finding missing")
+    };
+    let vault_first = vault_finding_for(&keys[0])?;
+    let vault_second = vault_finding_for(&keys[1])?;
+    let vault_evidence = BackupEvidence {
+        kind: Some(BackupKind::RecoveryPoint),
+        vault_lock_status: VaultLockStatus::Enabled,
+        ..evidence
+    };
+    let vault_first_row = (
+        CheckId::VaultLockExcludedCleanup,
+        vault_first,
+        vault_evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    );
+    let vault_second_row = (
+        CheckId::VaultLockExcludedCleanup,
+        vault_second,
+        vault_evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    );
+    for rows in [
+        [vault_first_row, vault_second_row],
+        [vault_second_row, vault_first_row],
+    ] {
+        let result = assess_current_batch(&vault_view, &vault_safe, &rows)?;
+        assert_eq!(result.assessments.len(), 2);
+        assert_eq!(
+            result.assessments[0].resource.as_ref(),
+            Some(rows[0].1.resource())
+        );
+        assert_eq!(
+            result.assessments[1].resource.as_ref(),
+            Some(rows[1].1.resource())
+        );
+        for assessment in &result.assessments {
+            let vault = &assessment.findings[0];
+            assert_eq!(vault.recovery_point_id.as_deref(), Some("22"));
+            assert_eq!(vault.outcome, Classification::Excluded);
+            assert!(vault.unpriced_reason.is_some());
+        }
+        assert_eq!(result.savings_csv, SAVINGS_CSV_HEADER);
+    }
+    let vault_replay = assess_current_batch(&vault_view, &vault_safe, &[vault_first_row])?;
+    let repeated_vault_replay = assess_current_batch(&vault_view, &vault_safe, &[vault_first_row])?;
+    assert_eq!(vault_replay.assessments, repeated_vault_replay.assessments);
+    assert_eq!(vault_replay.savings_csv, repeated_vault_replay.savings_csv);
+    assert!(matches!(
+        assess_current_batch(
+            &vault_view,
+            &vault_safe,
+            &[vault_first_row, vault_first_row]
+        ),
+        Err(BackupConsumerError::DuplicateBinding)
+    ));
+    let unlocked = BackupEvidence {
+        vault_lock_status: VaultLockStatus::Disabled,
+        ..vault_evidence
+    };
+    let conflicting_vault_row = (
+        CheckId::VaultLockExcludedCleanup,
+        vault_first,
+        unlocked,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    );
+    for rows in [
+        [vault_first_row, conflicting_vault_row],
+        [conflicting_vault_row, vault_first_row],
+    ] {
+        assert!(matches!(
+            assess_current_batch(&vault_view, &vault_safe, &rows),
+            Err(BackupConsumerError::DuplicateBinding)
+        ));
+    }
+    let adverse_vault = BackupEvidence {
+        observation_interval: None,
+        ..vault_evidence
+    };
+    let adverse_vault_row = (
+        CheckId::VaultLockExcludedCleanup,
+        vault_first,
+        adverse_vault,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    );
+    let rejected_vault = assess_current_batch(&vault_view, &vault_safe, &[adverse_vault_row])?;
+    assert_eq!(
+        rejected_vault.assessments[0].findings[0].outcome,
+        Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
+    );
+    assert_eq!(
+        rejected_vault.assessments[0].findings[0].recovery_point_id,
+        None
+    );
+    assert!(
+        rejected_vault.assessments[0].findings[0]
+            .unpriced_reason
+            .is_some()
+    );
+    assert_eq!(rejected_vault.savings_csv, SAVINGS_CSV_HEADER);
+    let recovered_vault = assess_current_batch(&vault_view, &vault_safe, &[vault_first_row])?;
+    assert_eq!(
+        recovered_vault.assessments[0].findings[0].outcome,
+        Classification::Excluded
+    );
+    assert_eq!(
+        recovered_vault.assessments[0].findings[0]
+            .recovery_point_id
+            .as_deref(),
+        Some("22")
+    );
+    assert_eq!(recovered_vault.savings_csv, SAVINGS_CSV_HEADER);
     Ok(())
 }
 

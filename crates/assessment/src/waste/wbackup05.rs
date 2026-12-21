@@ -722,6 +722,9 @@ pub struct Finding {
 #[cfg(all(not(inventory_verus), not(flux)))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assessment {
+    /// Full inventory identity when emitted by the public report consumer.
+    /// Pure assessments do not have a report binding and leave this absent.
+    pub resource: Option<inventory_core::inventory::ResourceKey>,
     pub findings: [Finding; 2],
 }
 
@@ -793,6 +796,7 @@ fn assess_one(
 #[cfg(all(not(inventory_verus), not(flux)))]
 pub fn assess(evidence: BackupEvidence<'_>, threshold: i128, lookback_days: i128) -> Assessment {
     Assessment {
+        resource: None,
         findings: [
             assess_one(
                 CheckId::VaultLockExcludedCleanup,
