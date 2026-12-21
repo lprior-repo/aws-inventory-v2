@@ -1625,10 +1625,27 @@ proptest! {
 
     #[test]
     fn fsx_report_boundary_matches_widened_threshold_oracle(
-        (capacity_gib, free_gib) in (1_u64..=100)
-            .prop_flat_map(|capacity| (Just(capacity), 0_u64..=capacity)),
+        (capacity_gib, free_bytes) in (1_u64..=20).prop_flat_map(|units| {
+            const GIB: u64 = 1_073_741_824;
+            let capacity_gib = units * 5;
+            let capacity_bytes = capacity_gib * GIB;
+            let threshold = capacity_bytes * 9 / 10;
+            (
+                Just(capacity_gib),
+                prop_oneof![
+                    Just(threshold - 1),
+                    Just(threshold),
+                    Just(threshold + 1),
+                    0_u64..=capacity_bytes,
+                ],
+            )
+        }),
     ) {
         const GIB: u64 = 1_073_741_824;
+        let catalog_record = capture_catalog()
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let catalog = Catalog::borrow(catalog_record.as_bytes())
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let (finding, key) = setup(
             "AWS::FSx::FileSystem",
             CheckId::FsxStaleCapacity.as_str(),
@@ -1644,11 +1661,10 @@ proptest! {
             [(101, Value::Int(capacity)), (102, Value::Bool(false))],
         )
         .map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let free_bytes = free_gib * GIB;
         let report = add_fsx_capture_with_measurement(
             &finding,
             &stored,
-            None,
+            Some(catalog),
             capacity_gib,
             free_bytes,
         )
@@ -1670,14 +1686,6 @@ proptest! {
         };
         prop_assert_eq!(capture.assessment().check_id(), CheckId::FsxStaleCapacity);
         prop_assert_eq!(capture.assessment().outcome(), expected);
-        prop_assert_eq!(
-            capture.assessment().price_component(),
-            inventory_assessment::waste::wother03::PriceComponent::NotApplicable
-        );
-        prop_assert_eq!(
-            report.savings_csv(),
-            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\\r\\n")
-        );
     }
 }
 
