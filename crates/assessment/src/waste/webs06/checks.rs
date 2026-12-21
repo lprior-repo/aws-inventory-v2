@@ -947,6 +947,14 @@ pub fn evaluate_webs06(
     let mut items: Vec<Finding> = Vec::with_capacity(volumes.len() * 2);
     let mut seen: Vec<(i128, CheckId)> = Vec::with_capacity(volumes.len() * 2);
     for vol in volumes {
+        // A volume ID identifies one physical resource. Conflicting snapshots
+        // cannot be resolved by order, so reject that resource altogether.
+        if volumes
+            .iter()
+            .any(|candidate| candidate.volume_id == vol.volume_id && candidate != vol)
+        {
+            continue;
+        }
         for check in [CheckId::LegacyMagneticRateGap, CheckId::OversizedFilesystem] {
             let key = (vol.volume_id.0, check);
             if seen.contains(&key) {

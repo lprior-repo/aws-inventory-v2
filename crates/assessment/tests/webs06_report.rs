@@ -492,8 +492,10 @@ fn computed_webs06_priced_delta_projects_through_the_public_savings_csv()
 #[test]
 fn public_batch_deduplicates_each_check_for_the_same_subject() -> Result<(), Box<dyn Error>> {
     let rates = rates_from_index("USD")?;
-    let standard = standard_volume();
+    let mut standard = standard_volume();
+    standard.volume_id = VolumeId(11);
     let gp3 = VolumeEvidence {
+        volume_id: VolumeId(12),
         volume_type: VolumeType::Gp3,
         provisioned_gib: 1000,
         guest_filesystem: Some(FilesystemObservation {
@@ -502,7 +504,7 @@ fn public_batch_deduplicates_each_check_for_the_same_subject() -> Result<(), Box
         }),
         ..standard
     };
-    let emitted = evaluate_webs06(&[standard, gp3, standard, gp3], rates, 100);
+    let emitted = evaluate_webs06(&[standard, standard, gp3, gp3], rates, 100);
 
     assert_eq!(emitted.len(), 2);
     assert_eq!(emitted[0].volume_id, standard.volume_id);
@@ -516,6 +518,24 @@ fn public_batch_deduplicates_each_check_for_the_same_subject() -> Result<(), Box
     Ok(())
 }
 
+#[test]
+fn public_batch_rejects_conflicting_snapshots_regardless_of_order() -> Result<(), Box<dyn Error>> {
+    let rates = rates_from_index("USD")?;
+    let standard = standard_volume();
+    let gp3 = VolumeEvidence {
+        volume_type: VolumeType::Gp3,
+        provisioned_gib: 1000,
+        guest_filesystem: Some(FilesystemObservation {
+            used_gib: 100,
+            window_complete: true,
+        }),
+        ..standard
+    };
+
+    assert!(evaluate_webs06(&[standard, gp3], rates, 100).is_empty());
+    assert!(evaluate_webs06(&[gp3, standard], rates, 100).is_empty());
+    Ok(())
+}
 #[test]
 fn dollar_decimal_scale_is_exact_across_the_micros_boundary() -> Result<(), Box<dyn Error>> {
     // 999999 -> 0.999999; 1000000 -> 1.000000; 1000001 -> 1.000001, each
