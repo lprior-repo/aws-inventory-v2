@@ -579,18 +579,26 @@ fn oversized_filesystem_savings_use_the_computed_removal_not_a_placeholder()
 }
 
 #[test]
-fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_then_recovers() -> Result<(), Box<dyn Error>> {
+fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_then_recovers()
+-> Result<(), Box<dyn Error>> {
     let volume = VolumeEvidence {
         volume_id: VolumeId(SUBJECT_VOLUME_ID),
         volume_type: VolumeType::Gp3,
         provisioned_gib: 1000,
-        guest_filesystem: Some(FilesystemObservation { used_gib: 100, window_complete: true }),
+        guest_filesystem: Some(FilesystemObservation {
+            used_gib: 100,
+            window_complete: true,
+        }),
         lookback_hours: 24,
         protection: Protection::Unprotected,
     };
     let index = storage_index("USD", "GB-Mo", AWS_REGION)?;
     let region = Region::parse(AWS_REGION)?;
-    let rates = EbsRates::from_price_index(&index, &region, PriceInstant::midnight(PriceDate::new(2026, 1, 15)?));
+    let rates = EbsRates::from_price_index(
+        &index,
+        &region,
+        PriceInstant::midnight(PriceDate::new(2026, 1, 15)?),
+    );
     let finding_data = finding_for(CheckId::OversizedFilesystem, volume, rates, 100);
     assert_eq!(finding_data.priced_monthly, Some(7080));
     let key = resource_key()?;
@@ -617,9 +625,15 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
     assert_eq!(valid.amount().map(SavingsAmount::as_str), Some("0.007080"));
 
     for invalid_volume in [
-        VolumeEvidence { guest_filesystem: None, ..volume },
         VolumeEvidence {
-            guest_filesystem: Some(FilesystemObservation { used_gib: 100, window_complete: false }),
+            guest_filesystem: None,
+            ..volume
+        },
+        VolumeEvidence {
+            guest_filesystem: Some(FilesystemObservation {
+                used_gib: 100,
+                window_complete: false,
+            }),
             ..volume
         },
     ] {
@@ -660,7 +674,10 @@ fn oversized_public_projection_rejects_missing_or_incomplete_guest_observation_t
         pricing_authority_with_index(CheckId::OversizedFilesystem, volume, index)?,
         &mut amount,
     )?;
-    assert_eq!(recovered.amount().map(SavingsAmount::as_str), Some("0.007080"));
+    assert_eq!(
+        recovered.amount().map(SavingsAmount::as_str),
+        Some("0.007080")
+    );
     Ok(())
 }
 
@@ -1062,6 +1079,44 @@ fn check_scope_mismatch_and_price_amount_are_rejected_then_recovered() -> Result
         &mut amount,
     );
     assert_eq!(wrong_scope, Err(IntakeError::UnbackedSavings));
+
+    let wrong_region_key = ResourceKey {
+        region: Region::parse("us-west-2")?,
+        ..key.clone()
+    };
+    let wrong_region_view = view_for(
+        &finding,
+        &wrong_region_key,
+        &source,
+        SectionStatus::Complete,
+    )?;
+    let wrong_region = current_savings_recommendation(
+        &wrong_region_view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+        &mut amount,
+    );
+    assert_eq!(wrong_region, Err(IntakeError::UnbackedSavings));
+
+    let wrong_kind_key = ResourceKey {
+        kind: Kind::parse("AWS::RDS::DBInstance")?,
+        ..key.clone()
+    };
+    let wrong_kind_view = view_for(&finding, &wrong_kind_key, &source, SectionStatus::Complete)?;
+    let wrong_kind = current_savings_recommendation(
+        &wrong_kind_view,
+        &identity(),
+        SECTION_ID,
+        "USD",
+        BillingPeriod::Monthly,
+        pricing_authority(CheckId::LegacyMagneticRateGap, standard_volume())?,
+        &mut amount,
+    );
+    assert_eq!(wrong_kind, Err(IntakeError::UnbackedSavings));
+
     let recovered = current_savings_recommendation(
         &view,
         &identity(),

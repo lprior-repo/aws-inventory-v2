@@ -263,9 +263,12 @@ pub fn current_savings_recommendation<'view, 'identity>(
     }
     let finding_check =
         CheckId::from_rule_id(finding.finding().rule_id()).ok_or(IntakeError::UnbackedSavings)?;
+    let resource = finding.resource();
     if authority.check != finding_check
         || authority.subject_key != identity.subject_key
         || volume_id_for_subject(identity.subject_key) != Some(authority.volume.volume_id)
+        || resource.kind.as_str() != "AWS::EC2::Volume"
+        || resource.region != authority.region
     {
         return Err(IntakeError::UnbackedSavings);
     }
