@@ -284,7 +284,7 @@ fn resource_and_subject_kinds_must_match_before_pricing() -> FixtureResult<()> {
     )?;
 
     let mismatched_batch = assess(
-        &[observation],
+        &[non_nat_observation],
         &fixture.index,
         &BTreeMap::from([(
             non_nat_resource.clone(),
@@ -297,7 +297,7 @@ fn resource_and_subject_kinds_must_match_before_pricing() -> FixtureResult<()> {
         "batch respects resource kind",
     )?;
     let mismatched_report = assess_report(
-        &[observation],
+        &[non_nat_observation],
         &fixture.index,
         &BTreeMap::from([(
             non_nat_resource.clone(),
@@ -311,7 +311,7 @@ fn resource_and_subject_kinds_must_match_before_pricing() -> FixtureResult<()> {
     )?;
 
     let report = assess_report(
-        &[observation],
+        &[non_nat_observation],
         &fixture.index,
         &BTreeMap::from([(
             non_nat_resource.clone(),
