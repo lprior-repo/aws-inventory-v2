@@ -125,7 +125,14 @@ fn independent_reservation_classifications_remain_unit_only() {
 }
 
 /// Both production decisions return unit evidence rather than a priced outcome.
+/// Restoring inventory scope still cannot create pricing authority: the exact
+/// production result variants carry units only, with no currency or savings.
 fn both_qualifying_decisions_are_unpriced_unit_only() {
+    let reservation_rejected = decision::classify(reservation_input(false));
+    let asg_rejected = decision::classify(asg_input(6, 2, false));
+    assert(reservation_rejected == Outcome::NotAssessed(Reason::IncompleteDependencyScope));
+    assert(asg_rejected == Outcome::NotAssessed(Reason::IncompleteDependencyScope));
+
     let reservation = decision::classify(reservation_input(true));
     let asg = decision::classify(asg_input(6, 2, true));
     assert(reservation == Outcome::ReservationExcess {

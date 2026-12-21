@@ -190,9 +190,9 @@ ScopeRecoveryRemainsUnitOnlyWitness ==
     /\ history[2].classification = "unpriced"
     /\ history[3].classification = "not-assessed"
     /\ history[4].classification = "unpriced"
-    /\ history[4].excess = 4
-    /\ "price" \notin DOMAIN history[4]
-    /\ "savings" \notin DOMAIN history[4]
+    /\ history[2].excess = 4 /\ history[4].excess = 4
+    /\ "price" \notin DOMAIN history[2] /\ "savings" \notin DOMAIN history[2]
+    /\ "price" \notin DOMAIN history[4] /\ "savings" \notin DOMAIN history[4]
 ScopeRecoveryRemainsUnitOnlyReached == <>ScopeRecoveryRemainsUnitOnlyWitness
 AsgReached == <>AsgWitness
 FailureReached == <>FailureWitness

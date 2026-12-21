@@ -237,6 +237,42 @@ fn evidence_scope_recovery_restores_only_unit_findings_without_quote_authority()
                 reason: UnpricedReason::NoAuthoritativeQuote,
             }
         );
+
+        let rejected_report = consume_report(&[invalid]);
+        assert_eq!(
+            rejected_report
+                .rows()
+                .iter()
+                .find(|row| row.policy_id == id),
+            Some(&ReportEvidence {
+                subject_id: invalid.subject_id,
+                policy_id: id,
+                state: ReportState::NotAssessed,
+                signal: None,
+                excess_units: None,
+                unpriced_reason: None,
+                not_assessed_reason: Some(NotAssessedReason::IncompleteDependencyScope),
+                exclusion: None,
+            })
+        );
+
+        let recovered_report = consume_report(&[valid]);
+        assert_eq!(
+            recovered_report
+                .rows()
+                .iter()
+                .find(|row| row.policy_id == id),
+            Some(&ReportEvidence {
+                subject_id: valid.subject_id,
+                policy_id: id,
+                state: ReportState::Unpriced,
+                signal: Some(expected_evidence),
+                excess_units: Some(4),
+                unpriced_reason: Some(UnpricedReason::NoAuthoritativeQuote),
+                not_assessed_reason: None,
+                exclusion: None,
+            })
+        );
     }
 }
 
