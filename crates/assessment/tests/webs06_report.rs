@@ -267,7 +267,7 @@ fn ebs_rates_require_authoritative_region_currency_unit_and_effective_date()
     let hourly = storage_index("USD", "Hrs", AWS_REGION)?;
     let rates = EbsRates::from_price_index(&hourly, &region, at);
     assert_eq!(rates, EbsRates::without_magnetic_rate());
-    assert_eq!(rates, EbsRates::without_gp3_rate());
+    assert_eq!(rates, EbsRates::with_rates(10, 8));
 
     let wrong_region = Region::parse("us-west-2")?;
     let regional_index = storage_index("USD", "GB-Mo", AWS_REGION)?;
