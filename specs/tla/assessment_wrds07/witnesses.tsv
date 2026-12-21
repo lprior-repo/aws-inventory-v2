@@ -1,6 +1,6 @@
 # Happy reaches repeated accepted findings while keeping savings amounts unknown.
 AssessmentWrds07.happy.expect-violation.cfg	12	Invariant NotReachedWitness is violated.
-# Adverse inputs fail closed without publication, then a valid stopped finding recovers.
+# Adverse inputs stay unpriced; ineligible outputs are empty and final stopped recovery publishes.
 AssessmentWrds07.adverse.expect-violation.cfg	12	Invariant NotReachedWitness is violated.
 # Boundary trace covers threshold transitions, duplicate de-duplication, and conflict rejection.
 AssessmentWrds07.boundary.expect-violation.cfg	12	Invariant NotReachedWitness is violated.
