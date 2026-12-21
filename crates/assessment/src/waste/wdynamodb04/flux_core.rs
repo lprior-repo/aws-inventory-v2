@@ -68,7 +68,7 @@ pub struct Policy {
     stream_retention_ms: i128,
 }
 
-pub open spec fn policy_standard_spec() -> Policy {
+pub closed spec fn policy_standard_spec() -> Policy {
     Policy {
         stale_latency_ms: 900_000,
         lookback_ms: 3_600_000,
@@ -76,15 +76,15 @@ pub open spec fn policy_standard_spec() -> Policy {
     }
 }
 
-pub open spec fn policy_stale_latency_ms_spec(policy: Policy) -> i128 {
+pub closed spec fn policy_stale_latency_ms_spec(policy: Policy) -> i128 {
     policy.stale_latency_ms
 }
 
-pub open spec fn policy_lookback_ms_spec(policy: Policy) -> i128 {
+pub closed spec fn policy_lookback_ms_spec(policy: Policy) -> i128 {
     policy.lookback_ms
 }
 
-pub open spec fn policy_stream_retention_ms_spec(policy: Policy) -> i128 {
+pub closed spec fn policy_stream_retention_ms_spec(policy: Policy) -> i128 {
     policy.stream_retention_ms
 }
 
@@ -122,6 +122,32 @@ impl Policy {
     {
         self.stream_retention_ms
     }
+}
+
+pub proof fn standard_policy_thresholds()
+    ensures
+        policy_stale_latency_ms_spec(policy_standard_spec()) == 900_000,
+        policy_lookback_ms_spec(policy_standard_spec()) == 3_600_000,
+        policy_stream_retention_ms_spec(policy_standard_spec()) == 86_400_000,
+{
+    let policy = Policy::standard();
+    assert(policy == policy_standard_spec());
+    assert(policy.stale_latency_ms() == 900_000);
+    assert(policy.lookback_ms() == 3_600_000);
+    assert(policy.stream_retention_ms() == 86_400_000);
+    assert(policy.stale_latency_ms() == policy_stale_latency_ms_spec(policy));
+    assert(policy.lookback_ms() == policy_lookback_ms_spec(policy));
+    assert(policy.stream_retention_ms() == policy_stream_retention_ms_spec(policy));
+    assert(
+        policy_stale_latency_ms_spec(policy) == policy_stale_latency_ms_spec(policy_standard_spec()),
+    );
+    assert(
+        policy_lookback_ms_spec(policy) == policy_lookback_ms_spec(policy_standard_spec()),
+    );
+    assert(
+        policy_stream_retention_ms_spec(policy)
+            == policy_stream_retention_ms_spec(policy_standard_spec()),
+    );
 }
 
 }

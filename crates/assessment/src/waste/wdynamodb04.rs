@@ -13,8 +13,8 @@ pub use flux_core::{
 #[cfg(inventory_verus)]
 pub use flux_core::{
     classify_spec, classify_stale_global_replica_input_spec,
-    classify_unconsumed_stream_retention_input_spec, policy_lookback_ms_spec,
-    policy_stale_latency_ms_spec, policy_standard_spec, policy_stream_retention_ms_spec,
+    classify_unconsumed_stream_retention_input_spec, policy_standard_spec,
+    standard_policy_thresholds,
 };
 
 #[cfg(not(inventory_verus))]
@@ -828,9 +828,8 @@ mod tests {
             let findings = [finding];
             let keys = [resource];
             let view = deployed_view(&findings, &keys)?;
-            let recommendations =
-                recommendations_for_view(&view, &observation, Policy::standard())
-                    .map_err(|error| TestCaseError::fail(format!("recommendations: {error:?}")))?;
+            let recommendations = recommendations_for_view(&view, &observation, Policy::standard())
+                .map_err(|error| TestCaseError::fail(format!("recommendations: {error:?}")))?;
             let expected_count = usize::from(expected);
             prop_assert_eq!(recommendations.len(), expected_count);
             if expected {
@@ -885,14 +884,16 @@ mod tests {
                 prop_assert_eq!(item.get("pricing"), Some(&serde_json::Value::Null));
                 prop_assert_eq!(
                     item.get("evidence_reference"),
-                    Some(&serde_json::json!(dynamodb_evidence_reference(
-                        case.check,
-                        &deployed_resource(case)?,
-                        evidence,
-                        case.period,
-                        FIXTURE_OBSERVED_AT_MS,
-                    )
-                    .as_bytes()))
+                    Some(&serde_json::json!(
+                        dynamodb_evidence_reference(
+                            case.check,
+                            &deployed_resource(case)?,
+                            evidence,
+                            case.period,
+                            FIXTURE_OBSERVED_AT_MS,
+                        )
+                        .as_bytes()
+                    ))
                 );
                 prop_assert_eq!(
                     item.get("unpriced_reason"),
@@ -1171,8 +1172,11 @@ mod tests {
                         .must("stale view rejects changed above-threshold evidence")?
                         .is_empty()
                 );
-                let above_finding =
-                    deployed_finding_with_evidence_and_basis(case, case.above, AmountBasis::Absent)?;
+                let above_finding = deployed_finding_with_evidence_and_basis(
+                    case,
+                    case.above,
+                    AmountBasis::Absent,
+                )?;
                 let above_findings = [above_finding];
                 let above_keys = [deployed_resource(case)?];
                 let above_view = deployed_view(&above_findings, &above_keys)?;
@@ -1548,11 +1552,17 @@ mod tests {
                     current_recommendations(&view, &[(case.check, current, case.below)], policy)
                         .is_empty()
                 );
-                let stale_above =
-                    current_recommendations(&view, &[(case.check, current, case.above)], policy);
-                assert!(stale_above.is_empty());
-                let above_finding =
-                    deployed_finding_with_evidence_and_basis(&case, case.above, AmountBasis::Absent)?;
+                let stale_above = [deployed_observation(&case, case.above)?];
+                assert!(
+                    recommendations_for_view(&view, &stale_above, policy)
+                        .must("stale view rejects changed above-threshold evidence")?
+                        .is_empty()
+                );
+                let above_finding = deployed_finding_with_evidence_and_basis(
+                    &case,
+                    case.above,
+                    AmountBasis::Absent,
+                )?;
                 let above_findings = [above_finding];
                 let above_keys = [deployed_resource(&case)?];
                 let above_view = deployed_view(&above_findings, &above_keys)?;
