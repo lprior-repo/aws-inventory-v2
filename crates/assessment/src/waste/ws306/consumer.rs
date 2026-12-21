@@ -34,7 +34,10 @@ pub fn assess_object(
 ) -> Result<ObjectAssessment, FactError> {
     let classification = classify(observation.check, observation.evidence, rates, threshold);
     let finding = record_classification(log, observation, classification)?;
-    Ok(ObjectAssessment { classification, finding })
+    Ok(ObjectAssessment {
+        classification,
+        finding,
+    })
 }
 
 fn record_classification(
@@ -42,7 +45,13 @@ fn record_classification(
     observation: &S3ObjectObservation<'_>,
     classification: Classification,
 ) -> Result<Option<DedupOutcome>, FactError> {
-    if !matches!(classification, Classification::NotAssessed(_) | Classification::HygieneFlag) {
+    let resolves_expiry = observation.check == CheckId::TemporaryExportExpiry
+        && matches!(classification, Classification::BelowThreshold { .. });
+    if !matches!(
+        classification,
+        Classification::NotAssessed(_) | Classification::HygieneFlag
+    ) && !resolves_expiry
+    {
         return Ok(None);
     }
     let mut scope = Vec::new();
@@ -53,15 +62,24 @@ fn record_classification(
     scope.extend_from_slice(observation.resource.id.as_str().as_bytes());
     let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
     let (coverage_class, reason_code, amount_basis) = match classification {
-        Classification::NotAssessed(_) => {
-            (CoverageClass::NoCoverage, ReasonCode::FieldAbsent, AmountBasis::Absent)
+        Classification::NotAssessed(_) => (
+            CoverageClass::NoCoverage,
+            ReasonCode::FieldAbsent,
+            AmountBasis::Absent,
+        ),
+        Classification::HygieneFlag => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::KnownZero,
+        ),
+        Classification::BelowThreshold { .. } => (
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            AmountBasis::KnownZero,
+        ),
+        Classification::Priced { .. } | Classification::NotEligible => {
+            unreachable!("non-finding classifications returned above")
         }
-        Classification::HygieneFlag => {
-            (CoverageClass::Fresh, ReasonCode::None, AmountBasis::KnownZero)
-        }
-        Classification::Priced { .. }
-        | Classification::BelowThreshold { .. }
-        | Classification::NotEligible => unreachable!("non-finding classifications returned above"),
     };
     log.record_observation(ObservationInput {
         rule_id: observation.check.rule_id(),

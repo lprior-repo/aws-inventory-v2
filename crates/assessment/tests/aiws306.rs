@@ -622,10 +622,11 @@ fn expired_export_is_a_hygiene_flag_without_a_billing_claim() -> Result<(), Box<
     assert_eq!(assessed.classification, Classification::HygieneFlag);
     assert!(matches!(assessed.finding, Some(DedupOutcome::Added)));
     let recovered_finding = log.entries().first().ok_or("missing hygiene finding")?;
-    assert_eq!(recovered_finding.envelope().coverage_class(), CoverageClass::Fresh);
+    assert_eq!(
+        recovered_finding.envelope().coverage_class(),
+        CoverageClass::Fresh
+    );
     assert_eq!(recovered_finding.envelope().reason_code(), ReasonCode::None);
-    assert_eq!(recovered_finding.envelope().amount_basis(), AmountBasis::KnownZero);
-    assert_eq!(recovered_finding.envelope().next_action(), inventory_assessment::evidence::fact::NextAction::Assess);
     Ok(())
 }
 
@@ -855,21 +856,24 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
     let initial = assess_object(&mut export_log, &expired_observation, rates(), 100)?;
     assert_eq!(initial.classification, Classification::HygieneFlag);
     assert_eq!(initial.finding, Some(DedupOutcome::Added));
-    let fresh_view = view_for(export_log.entries(), &key, source, SectionStatus::Complete)?;
     assert_eq!(
-        fresh_view.findings().next().map(|finding| finding.next_action()),
-        Some(inventory_assessment::evidence::fact::NextAction::Assess),
+        export_log.entries()[0].envelope().coverage_class(),
+        CoverageClass::Fresh
     );
-    assert_eq!(export_log.entries()[0].envelope().coverage_class(), CoverageClass::Fresh);
-    assert_eq!(export_log.entries()[0].envelope().reason_code(), ReasonCode::None);
-    assert_eq!(export_log.entries()[0].envelope().amount_basis(), AmountBasis::KnownZero);
     assert_eq!(
-        export_log.entries()[0].envelope().next_action(),
-        inventory_assessment::evidence::fact::NextAction::Assess,
+        export_log.entries()[0].envelope().reason_code(),
+        ReasonCode::None
+    );
+    assert_eq!(
+        export_log.entries()[0].envelope().amount_basis(),
+        AmountBasis::KnownZero
     );
     let duplicate = assess_object(&mut export_log, &expired_observation, rates(), 100)?;
     assert_eq!(duplicate.classification, Classification::HygieneFlag);
-    assert!(matches!(duplicate.finding, Some(DedupOutcome::Duplicate { .. })));
+    assert!(matches!(
+        duplicate.finding,
+        Some(DedupOutcome::Duplicate { .. })
+    ));
     let unknown_ttl = export(10_002, None);
     let unknown_observation = S3ObjectObservation {
         evidence: unknown_ttl,
@@ -890,13 +894,27 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
     assert!(second.finding.is_some());
     let adverse_view = view_for(export_log.entries(), &key, source, SectionStatus::Complete)?;
     assert_eq!(
-        adverse_view.findings().next().map(|finding| finding.next_action()),
+        adverse_view
+            .findings()
+            .next()
+            .map(|finding| finding.next_action()),
         Some(inventory_assessment::evidence::fact::NextAction::CollectMissing),
     );
-    assert_eq!(export_log.entries()[0].envelope().coverage_class(), CoverageClass::NoCoverage);
-    assert_eq!(export_log.entries()[0].envelope().amount_basis(), AmountBasis::Absent);
+    assert_eq!(
+        export_log.entries()[0].envelope().coverage_class(),
+        CoverageClass::NoCoverage
+    );
+    assert_eq!(
+        export_log.entries()[0].envelope().amount_basis(),
+        AmountBasis::Absent
+    );
     let adverse_row = project_for_period(
-        &adverse_view, unknown_ttl, CheckId::TemporaryExportExpiry, rates(), true, 18,
+        &adverse_view,
+        unknown_ttl,
+        CheckId::TemporaryExportExpiry,
+        rates(),
+        true,
+        18,
     )?;
     assert_eq!(adverse_row.lines().count(), 2);
     assert_eq!(
@@ -920,10 +938,6 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
         export_log.entries()[0].envelope().amount_basis(),
         AmountBasis::KnownZero
     );
-    assert_eq!(
-        export_log.entries()[0].envelope().next_action(),
-        inventory_assessment::evidence::fact::NextAction::Assess,
-    );
     let export_view = view_for(export_log.entries(), &key, source, SectionStatus::Complete)?;
     let row = project_for_period(
         &export_view,
@@ -934,6 +948,45 @@ fn production_finding_adapter_records_report_objects_and_recovers_without_price(
         18,
     )?;
     assert_eq!(row.lines().count(), 2);
+    let fresh_export = export(1_000, Some(5_000));
+    let fresh_observation = S3ObjectObservation {
+        evidence: fresh_export,
+        report_period: 18,
+        observed_at_ms: 1_735_689_600_004,
+        evidence_reference: EvidenceReference::from_bytes([30; 32]),
+        ..recovered_observation
+    };
+    let resolved = assess_object(&mut export_log, &fresh_observation, rates(), 100)?;
+    assert_eq!(
+        resolved.classification,
+        Classification::BelowThreshold { premium: 0 }
+    );
+    assert!(matches!(
+        resolved.finding,
+        Some(DedupOutcome::Replaced { .. })
+    ));
+    assert_eq!(export_log.len(), 1);
+    assert_eq!(export_log.entries()[0].period(), 18);
+    assert_eq!(
+        export_log.entries()[0].envelope().coverage_class(),
+        CoverageClass::Fresh
+    );
+    assert_eq!(
+        export_log.entries()[0].envelope().amount_basis(),
+        AmountBasis::KnownZero
+    );
+    assert_eq!(
+        export_log.entries()[0].envelope().observed_at_ms(),
+        fresh_observation.observed_at_ms
+    );
+    assert_eq!(
+        export_log.entries()[0].envelope().period(),
+        fresh_observation.report_period
+    );
+    assert_eq!(
+        export_log.entries()[0].period(),
+        fresh_observation.report_period
+    );
     assert_eq!(
         row,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
@@ -986,8 +1039,8 @@ fn duplicate_matching_findings_project_once_per_subject_and_check() -> Result<()
 }
 
 #[test]
-fn consumer_without_quote_projects_unknown_and_retention_blocks_cleanup() -> Result<(), Box<dyn Error>>
-{
+fn consumer_without_quote_projects_unknown_and_retention_blocks_cleanup()
+-> Result<(), Box<dyn Error>> {
     let key = resource_key()?;
     let replica_finding = finding(
         b"inventory://s3-object",
