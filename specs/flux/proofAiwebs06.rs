@@ -1,0 +1,170 @@
+extern crate flux_core;
+
+#[path = "../../crates/assessment/src/waste/webs06/flux_core.rs"]
+mod webs06_core;
+
+const THRESHOLD: i128 = 100i128;
+const _: () = ();
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[2]>))]
+fn legacy_exact_rate_gap() -> Option<i128> {
+    webs06_core::checked_rate_gap(10i128, 8i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[1]>))]
+fn legacy_adjacent_rate_gap() -> Option<i128> {
+    webs06_core::checked_rate_gap(10i128, 9i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn legacy_exact_threshold_is_priced() -> bool {
+    webs06_core::threshold_reached(THRESHOLD, THRESHOLD)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+fn legacy_one_below_threshold_is_not_priced() -> bool {
+    webs06_core::threshold_reached(THRESHOLD - 1i128, THRESHOLD)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[false]))]
+fn legacy_zero_non_saving_is_not_priced() -> bool {
+    webs06_core::threshold_reached(0i128, THRESHOLD)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn legacy_matching_volume_is_admissible() -> bool {
+    webs06_core::check_volume_admissible(true, true, false)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn legacy_wrong_volume_is_rejected() -> bool {
+    !webs06_core::check_volume_admissible(true, false, true)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn legacy_complete_inputs_are_admissible() -> bool {
+    webs06_core::observation_interval_admissible(24i128)
+        && webs06_core::source_rate_present(true)
+        && webs06_core::target_rate_present(true)
+        && webs06_core::quantity_admissible(100i128)
+        && webs06_core::rate_admissible(10i128)
+        && webs06_core::rate_admissible(8i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn legacy_zero_interval_is_rejected() -> bool {
+    !webs06_core::observation_interval_admissible(0i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn legacy_missing_source_rate_is_rejected() -> bool {
+    !webs06_core::source_rate_present(false)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn legacy_missing_target_rate_is_rejected() -> bool {
+    !webs06_core::target_rate_present(false)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn legacy_negative_quantity_is_rejected() -> bool {
+    !webs06_core::quantity_admissible(-1i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[115]>))]
+fn oversized_headroom_rounds_up_exactly() -> Option<i128> {
+    webs06_core::checked_oversized_target(100i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[117]>))]
+fn oversized_adjacent_usage_rounds_up() -> Option<i128> {
+    webs06_core::checked_oversized_target(101i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[2]>))]
+fn oversized_one_gib_usage_has_two_gib_headroom() -> Option<i128> {
+    webs06_core::checked_oversized_target(1i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[0]>))]
+fn oversized_zero_usage_has_zero_target() -> Option<i128> {
+    webs06_core::checked_oversized_target(0i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn oversized_matching_volume_is_admissible() -> bool {
+    webs06_core::check_volume_admissible(false, false, true)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn oversized_wrong_volume_is_rejected() -> bool {
+    !webs06_core::check_volume_admissible(false, true, false)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn oversized_complete_guest_evidence_is_admissible() -> bool {
+    webs06_core::observation_interval_admissible(24i128)
+        && webs06_core::guest_observation_admissible(true, true)
+        && webs06_core::quantity_admissible(100i128)
+        && webs06_core::quantity_admissible(90i128)
+        && webs06_core::rate_admissible(10i128)
+        && webs06_core::target_rate_present(true)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn oversized_missing_guest_evidence_is_rejected() -> bool {
+    !webs06_core::guest_observation_admissible(false, true)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn oversized_incomplete_guest_window_is_rejected() -> bool {
+    !webs06_core::guest_observation_admissible(true, false)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn oversized_incomplete_guest_never_enters_priced_path() -> bool {
+    !webs06_core::guest_observation_admissible(true, false)
+        && webs06_core::guest_observation_admissible(true, true)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn legacy_missing_rate_never_enters_priced_path() -> bool {
+    !webs06_core::source_rate_present(false)
+        && webs06_core::source_rate_present(true)
+        && webs06_core::target_rate_present(true)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn oversized_negative_rate_is_rejected() -> bool {
+    !webs06_core::rate_admissible(-1i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn oversized_negative_provisioned_is_rejected() -> bool {
+    !webs06_core::quantity_admissible(-1i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn oversized_negative_used_is_rejected() -> bool {
+    !webs06_core::quantity_admissible(-1i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[885]>))]
+fn oversized_removable_capacity_is_exact() -> Option<i128> {
+    match webs06_core::checked_oversized_target(100i128) {
+        Some(target) => Some(webs06_core::oversized_removable(1000i128, target)),
+        None => None,
+    }
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> Option<i128[7080]>))]
+fn oversized_monthly_savings_is_exact() -> Option<i128> {
+    let target = webs06_core::checked_oversized_target(100i128)?;
+    let removable = webs06_core::oversized_removable(1000i128, target);
+    webs06_core::checked_monthly_delta(removable, 8i128)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> i128[0]))]
+fn oversized_adjacent_nonremovable_capacity_is_zero() -> i128 {
+    webs06_core::oversized_removable(99i128, 100i128)
+}
