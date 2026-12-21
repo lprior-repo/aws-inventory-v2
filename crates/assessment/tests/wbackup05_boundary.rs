@@ -25,6 +25,7 @@ use inventory_assessment::waste::wbackup05::{
     VaultLockStatus, assess, assess_current_batch, priced_recommendation,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use proptest::prelude::*;
 const THRESHOLD: i128 = 100;
 const LOOKBACK: i128 = 30;
 const PERIOD: u64 = 1;
@@ -772,6 +773,96 @@ fn public_batch_vault_lock_rejection_after_success_recovers_and_rejects_duplicat
         Err(BackupConsumerError::DuplicateBinding)
     ));
     Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 24,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xBACC_0501),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_batch_policy_outcomes_follow_independent_evidence_oracle(
+        selector in 0u8..2,
+        lock in 0u8..3,
+        started_day in -2i64..3,
+        observed_day in -2i64..40,
+        lookback_days in 1i128..35,
+        active_owner in any::<bool>(),
+    ) {
+        let check = if selector == 0 {
+            CheckId::VaultLockExcludedCleanup
+        } else {
+            CheckId::OrphanedClusterSnapshot
+        };
+        let kind = if check == CheckId::VaultLockExcludedCleanup {
+            BackupKind::RecoveryPoint
+        } else {
+            BackupKind::ClusterSnapshot
+        };
+        let interval_covers = started_day >= 0
+            && observed_day >= started_day
+            && i128::from(observed_day - started_day) >= lookback_days;
+        let expected = if !interval_covers || lock == 2 {
+            Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
+        } else if check == CheckId::VaultLockExcludedCleanup {
+            if lock == 1 {
+                Classification::Excluded
+            } else {
+                Classification::NotMatched
+            }
+        } else if active_owner {
+            Classification::NotMatched
+        } else if lock == 1 {
+            Classification::Excluded
+        } else {
+            Classification::NotAssessed(EvidenceUnavailable::MissingPrice)
+        };
+        let finding = report_finding(b"backup://rp/22", check.as_str().as_bytes())
+            .expect("fixed finding fixture");
+        let view = view_for(&finding, &key()).expect("fixed report view");
+        let finding_view = view.findings().next().expect("fixture finding");
+        let safe = safe_report(&view, true).expect("fixed safe report");
+        let mut evidence = priced_orphan();
+        evidence.kind = Some(kind);
+        evidence.vault_lock_status = match lock {
+            0 => VaultLockStatus::Disabled,
+            1 => VaultLockStatus::Enabled,
+            _ => VaultLockStatus::Unknown,
+        };
+        evidence.cluster_ownership_status = if active_owner {
+            ClusterOwnershipStatus::Active
+        } else {
+            ClusterOwnershipStatus::Absent
+        };
+        evidence.observation_interval = Some(ObservationInterval {
+            started_at_ms: started_day * 86_400_000,
+            observed_at_ms: observed_day * 86_400_000,
+        });
+        evidence.rate = None;
+        let rows = [(check, finding_view, evidence, None, THRESHOLD, lookback_days)];
+        let result = assess_current_batch(&view, &safe, &rows).expect("valid identity binding");
+        prop_assert_eq!(result.assessments.len(), 1);
+        let selected = if check == CheckId::VaultLockExcludedCleanup { 0 } else { 1 };
+        let finding = &result.assessments[0].findings[selected];
+        prop_assert_eq!(finding.check_id, check.as_str());
+        let expected_id = if matches!(
+            expected,
+            Classification::NotAssessed(EvidenceUnavailable::MissingEvidence)
+        ) {
+            None
+        } else {
+            Some("22")
+        };
+        prop_assert_eq!(finding.recovery_point_id.as_deref(), expected_id);
+        prop_assert_eq!(finding.outcome, expected);
+        prop_assert!(finding.unpriced_reason.is_some());
+        prop_assert_eq!(result.savings_csv, SAVINGS_CSV_HEADER);
+        let other = &result.assessments[0].findings[1 - selected];
+        prop_assert_ne!(other.check_id, check.as_str());
+        prop_assert_eq!(other.outcome, Classification::NotMatched);
+    }
 }
 
 #[test]
