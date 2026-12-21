@@ -433,7 +433,7 @@ pub fn classify(
             }
             #[cfg(inventory_verus)]
             verus_exec_expr! { proof { assert(subject.scope_observed == Some(true)); } };
-            if !flux_core::ecr_config_valid(config.ecr_min_monthly_savings, config.lookback_ms) {
+            if !config_valid(config) {
                 return Classification::NotAssessed(NotAssessedReason::InvalidConfig);
             }
             #[cfg(inventory_verus)]
@@ -460,6 +460,17 @@ pub fn classify(
             if subject.protected.is_none() {
                 return Classification::NotAssessed(NotAssessedReason::MissingProtectionStatus);
             }
+            if !flux_core::ecr_quantity_fields_present(
+                subject.unreferenced_bytes.is_some(),
+                subject.unreferenced_age_ms.is_some(),
+            ) {
+                if subject.unreferenced_bytes.is_none() {
+                    return Classification::NotAssessed(
+                        NotAssessedReason::MissingUnreferencedBytes,
+                    );
+                }
+                return Classification::NotAssessed(NotAssessedReason::MissingLookback);
+            }
             let Some(bytes) = subject.unreferenced_bytes else {
                 return Classification::NotAssessed(NotAssessedReason::MissingUnreferencedBytes);
             };
@@ -471,13 +482,8 @@ pub fn classify(
             }
             if !flux_core::ecr_quantity_eligible(
                 subject.scope_observed == Some(true),
-                config.ecr_min_monthly_savings,
-                subject.retention_governed.is_some(),
                 subject.retention_governed == Some(false),
-                subject.protected.is_some(),
                 subject.protected == Some(false),
-                subject.unreferenced_bytes.is_some(),
-                subject.unreferenced_age_ms.is_some(),
                 bytes,
                 age_ms,
                 config.lookback_ms,

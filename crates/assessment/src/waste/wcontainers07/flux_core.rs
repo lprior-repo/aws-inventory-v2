@@ -57,38 +57,27 @@ pub fn ecr_protection_blocks_cleanup(protection_present: bool, protected: bool) 
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (bytes_present && age_present),))]
+#[cfg_attr(flux, flux::sig(fn(bytes_present: bool, age_present: bool) -> bool[bytes_present && age_present]))]
+pub fn ecr_quantity_fields_present(bytes_present: bool, age_present: bool) -> bool {
+    bytes_present && age_present
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == (scope_observed && minimum_monthly_savings > 0
-        && retention_present && retention_clear
-        && protection_present && protection_clear
-        && bytes_present && age_present
-        && bytes > 0 && age_ms >= lookback_ms && lookback_ms > 0),
+    result == (scope_observed && retention_clear && protection_clear
+        && bytes > 0 && age_ms >= lookback_ms),
 ))]
-#[cfg_attr(flux, flux::sig(fn(scope_observed: bool, minimum_monthly_savings: i128, retention_present: bool, retention_clear: bool, protection_present: bool, protection_clear: bool, bytes_present: bool, age_present: bool, bytes: i128, age_ms: i128, lookback_ms: i128) -> bool[scope_observed && minimum_monthly_savings > 0 && lookback_ms > 0 && retention_present && retention_clear && protection_present && protection_clear && bytes_present && age_present && bytes > 0 && age_ms >= lookback_ms]))]
+#[cfg_attr(flux, flux::sig(fn(scope_observed: bool, retention_clear: bool, protection_clear: bool, bytes: i128, age_ms: i128, lookback_ms: i128) -> bool[scope_observed && retention_clear && protection_clear && bytes > 0 && age_ms >= lookback_ms]))]
 pub fn ecr_quantity_eligible(
     scope_observed: bool,
-    minimum_monthly_savings: i128,
-    retention_present: bool,
     retention_clear: bool,
-    protection_present: bool,
     protection_clear: bool,
-    bytes_present: bool,
-    age_present: bool,
     bytes: i128,
     age_ms: i128,
     lookback_ms: i128,
 ) -> bool {
-    scope_observed
-        && minimum_monthly_savings > 0
-        && lookback_ms > 0
-        && retention_present
-        && retention_clear
-        && protection_present
-        && protection_clear
-        && bytes_present
-        && age_present
-        && bytes > 0
-        && age_ms >= lookback_ms
+    scope_observed && retention_clear && protection_clear && bytes > 0 && age_ms >= lookback_ms
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]

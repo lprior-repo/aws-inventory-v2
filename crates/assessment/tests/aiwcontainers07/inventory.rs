@@ -19,19 +19,6 @@ macro_rules! check_eq {
     };
 }
 
-macro_rules! check_ne {
-    ($left:expr, $right:expr $(,)?) => {
-        if $left == $right {
-            return Err(format!(
-                "assertion failed: {} != {}",
-                stringify!($left),
-                stringify!($right)
-            )
-            .into());
-        }
-    };
-}
-
 use super::*;
 use inventory_assessment::waste::wcontainers07::inventory::{
     InventoryEvidenceError, InventoryFields, evidence_from_inventory,
@@ -46,7 +33,7 @@ use std::collections::BTreeMap;
 
 const LOOKBACK_MS: i128 = 2_592_000_000;
 
-fn provider_finding(subject_key: &[u8]) -> Result<Finding, Box<dyn Error>> {
+pub(super) fn provider_finding(subject_key: &[u8]) -> Result<Finding, Box<dyn Error>> {
     finding_with_context(
         RULE_PROVIDER,
         subject_key,

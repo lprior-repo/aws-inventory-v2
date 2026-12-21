@@ -807,8 +807,9 @@ fn run_active_provider_counterexample_is_rejected_before_projection() -> Result<
     check!(!carries_savings_claim(&classification));
 
     let key = provider_key()?;
-    let finding =
-        provider_finding(b"arn:aws:ecs:us-east-1:123456789012:capacity-provider/FARGATE")?;
+    let finding = inventory::provider_finding(
+        b"arn:aws:ecs:us-east-1:123456789012:capacity-provider/FARGATE",
+    )?;
     let view = view_for(
         &finding,
         &key,
@@ -849,8 +850,9 @@ fn run_unpriced_capacity_provider_requires_inventory_evidence() -> Result<(), Bo
     check!(!carries_savings_claim(&classification));
 
     let key = provider_key()?;
-    let finding =
-        provider_finding(b"arn:aws:ecs:us-east-1:123456789012:capacity-provider/FARGATE")?;
+    let finding = inventory::provider_finding(
+        b"arn:aws:ecs:us-east-1:123456789012:capacity-provider/FARGATE",
+    )?;
     let view = view_for(
         &finding,
         &key,
