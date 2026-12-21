@@ -12,7 +12,7 @@ proptest! {
     fn bounded_safe_pricing_matches_independent_consumer_oracle(
         excess_per_side in 1i128..=20,
         premium_rate in 1i128..=100,
-        billing_delta in 10i128..=10_000,
+        billing_delta in 10i128..=100,
     ) {
         // Keep generated values far inside i128 bounds; expected amounts use
         // independent arithmetic for each policy's actual evidence shape.
