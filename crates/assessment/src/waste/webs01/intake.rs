@@ -465,6 +465,8 @@ pub enum Webs01ProjectionError {
     NoPricedAmount,
     #[error("EBS savings are represented in USD micros; only USD can be projected")]
     UnsupportedCurrency,
+    #[error("EBS classifier amounts are monthly; only monthly savings can be projected")]
+    UnsupportedBillingPeriod,
     #[error("savings amount text allocation failed")]
     Allocation,
 }
@@ -509,9 +511,9 @@ impl Webs01FindingIdentity<'_> {
 
 /// Savings recommendation built ONLY from the current published section, for
 /// exactly one bound [`Webs01FindingIdentity`]. Its recorded gross amount is
-/// USD micros, so only USD can be projected. The section is located by id
-/// and then filtered to the finding whose rule id/version, subject key,
-/// period and known-eligible scope all match the identity; any other entry in
+/// monthly USD micros, so only USD/monthly can be projected. The section is
+/// located by id and then filtered to the finding whose rule id/version,
+/// subject key, period and known-eligible scope all match the identity; any other entry
 /// that section is never selected, and no arbitrary first finding is ever
 /// published. Returns [`Webs01ProjectionError::SectionNotCurrent`] when the
 /// section has never been published or is no longer current, and
@@ -528,6 +530,9 @@ pub fn current_savings_recommendation<'a>(
 ) -> Result<SavingsRecommendationInput<'a>, Webs01ProjectionError> {
     if currency != "USD" {
         return Err(Webs01ProjectionError::UnsupportedCurrency);
+    }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(Webs01ProjectionError::UnsupportedBillingPeriod);
     }
     let section = builder
         .section(section_id)

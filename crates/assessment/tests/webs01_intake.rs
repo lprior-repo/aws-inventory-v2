@@ -897,7 +897,11 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
             Err(Webs01ProjectionError::NoPricedAmount)
         );
         assert_eq!(
-            builder.section(section_id(check)).expect("active section").findings().len(),
+            builder
+                .section(section_id(check))
+                .expect("active section")
+                .findings()
+                .len(),
             2,
             "the replaced section carries one active result per ID, not the old priced result"
         );
@@ -984,6 +988,52 @@ fn non_usd_currency_is_rejected_and_usd_projection_remains_available() {
     assert_eq!(recovered.amount().expect("priced").as_str(), "800000000");
     assert_eq!(recovered.currency().as_str(), "USD");
     assert_eq!(recovered.evidence_period(), 1);
+}
+
+#[test]
+fn monthly_classifier_amount_cannot_be_labeled_with_another_billing_period() {
+    let key = key();
+    let mut log = FindingLog::new();
+    let mut builder = ViewBuilder::new();
+    assert_eq!(
+        record_volume_observation(
+            &mut log,
+            &mut builder,
+            observation(&key, CheckId::UnattachedVolume, 1, 1_000),
+        ),
+        Ok(Webs01IntakeOutcome::Published)
+    );
+    let identity = Webs01FindingIdentity {
+        rule_id: UNATTACHED_RULE_ID,
+        rule_version: RULE_VERSION,
+        resource: &key,
+        period: 1,
+    };
+    for period in [
+        BillingPeriod::Hourly,
+        BillingPeriod::Daily,
+        BillingPeriod::Weekly,
+        BillingPeriod::Quarterly,
+        BillingPeriod::Annual,
+    ] {
+        assert_eq!(
+            current_savings_recommendation(
+                &builder,
+                &identity,
+                UNATTACHED_SECTION,
+                "USD",
+                period,
+            ),
+            Err(Webs01ProjectionError::UnsupportedBillingPeriod),
+            "monthly amount must not be mislabeled {period:?}"
+        );
+    }
+    assert_eq!(
+        recommendation(&builder, CheckId::UnattachedVolume, &key, 1)
+            .expect("monthly projection remains valid")
+            .billing_period(),
+        BillingPeriod::Monthly
+    );
 }
 
 // ---- classification stays coherent with the adapter ----
