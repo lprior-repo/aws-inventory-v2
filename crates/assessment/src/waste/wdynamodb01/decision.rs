@@ -374,10 +374,7 @@ pub open spec fn priced_gate_spec(
 ) -> Classification {
     if !policy_valid(policy) {
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if match (ev.read_capacity_unit_hours, ev.write_capacity_unit_hours) {
-        (None, None) => true,
-        _ => false,
-    } {
+    } else if matches!((ev.read_capacity_unit_hours, ev.write_capacity_unit_hours), (None, None)) {
         Classification::NotAssessed(NotAssessedReason::MissingQuantity)
     } else if (match (ev.read_capacity_unit_hours, read_rate(rates)) {
         (Some(_), None) => true,
@@ -568,18 +565,18 @@ fn priced_gate(
     }
     let result = if !policy_valid_native(policy) {
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-    } else if match (ev.read_capacity_unit_hours, ev.write_capacity_unit_hours) {
-        (None, None) => true,
-        _ => false,
-    } {
+    } else if matches!(
+        (ev.read_capacity_unit_hours, ev.write_capacity_unit_hours),
+        (None, None)
+    ) {
         Classification::NotAssessed(NotAssessedReason::MissingQuantity)
-    } else if (match (ev.read_capacity_unit_hours, rates.read_rate_per_unit_hour) {
-        (Some(_), None) => true,
-        _ => false,
-    }) || (match (ev.write_capacity_unit_hours, rates.write_rate_per_unit_hour) {
-        (Some(_), None) => true,
-        _ => false,
-    }) {
+    } else if matches!(
+        (ev.read_capacity_unit_hours, rates.read_rate_per_unit_hour),
+        (Some(_), None)
+    ) || matches!(
+        (ev.write_capacity_unit_hours, rates.write_rate_per_unit_hour),
+        (Some(_), None)
+    ) {
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     } else if matches!(rates.read_rate_per_unit_hour, Some(rate) if rate < 0)
         || matches!(rates.write_rate_per_unit_hour, Some(rate) if rate < 0)
@@ -631,6 +628,7 @@ fn policy_valid_native(policy: DynamoDbPolicy) -> bool {
         && policy.savings_threshold >= 0
 }
 
+#[cfg(flux)]
 #[cfg_attr(flux, flux::sig(fn(provisioned_table: bool, observations_available: bool, lookback_complete: bool, reads_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, observed_reads: i128, idle_read_threshold: i128) -> bool[provisioned_table && observations_available && lookback_complete && reads_available && lookback_hours >= minimum_lookback_hours && observed_reads <= idle_read_threshold]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (provisioned_table && observations_available && lookback_complete && reads_available && lookback_hours >= minimum_lookback_hours && observed_reads <= idle_read_threshold),))]
@@ -652,6 +650,7 @@ pub(crate) const fn idle_table_candidate_admitted(
         && observed_reads <= idle_read_threshold
 }
 
+#[cfg(flux)]
 #[cfg_attr(flux, flux::sig(fn(provisioned_index: bool, observations_available: bool, lookback_complete: bool, reads_available: bool, table_reads_available: bool, lookback_hours: i128, minimum_lookback_hours: i128, index_reads: i128, table_reads: i128, idle_read_threshold: i128) -> bool[provisioned_index && observations_available && lookback_complete && reads_available && table_reads_available && lookback_hours >= minimum_lookback_hours && index_reads <= idle_read_threshold && table_reads != 0]))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == (provisioned_index && observations_available && lookback_complete && reads_available && table_reads_available && lookback_hours >= minimum_lookback_hours && index_reads <= idle_read_threshold && table_reads != 0),))]
@@ -691,15 +690,9 @@ fn classify_idle_table(
             let policy_is_valid = policy_valid_native(policy);
             let result = if !ev.observations_available {
                 Classification::NotAssessed(NotAssessedReason::MissingObservation)
-            } else if match ev.lookback_hours {
-                Some(_) => false,
-                None => true,
-            } {
+            } else if ev.lookback_hours.is_none() {
                 Classification::NotAssessed(NotAssessedReason::MissingLookback)
-            } else if match ev.observed_read_units {
-                Some(_) => false,
-                None => true,
-            } {
+            } else if ev.observed_read_units.is_none() {
                 Classification::NotAssessed(NotAssessedReason::MissingObservation)
             } else if !policy_is_valid {
                 Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
@@ -750,15 +743,9 @@ fn classify_unused_index(
             let policy_is_valid = policy_valid_native(policy);
             let result = if !ev.observations_available {
                 Classification::NotAssessed(NotAssessedReason::MissingObservation)
-            } else if match ev.lookback_hours {
-                Some(_) => false,
-                None => true,
-            } {
+            } else if ev.lookback_hours.is_none() {
                 Classification::NotAssessed(NotAssessedReason::MissingLookback)
-            } else if match ev.observed_read_units {
-                Some(_) => false,
-                None => true,
-            } {
+            } else if ev.observed_read_units.is_none() {
                 Classification::NotAssessed(NotAssessedReason::MissingObservation)
             } else if ev.table_read_units.is_none() {
                 Classification::NotAssessed(NotAssessedReason::MissingTableObservation)
@@ -843,10 +830,8 @@ pub fn classify(
     policy: DynamoDbPolicy,
     rates: DynamoDbRates,
 ) -> Classification {
-    let deployed_identity = match ev.deployed_resource_digest {
-        Some(_) => true,
-        None => false,
-    };
+    #[cfg(inventory_verus)]
+    let deployed_identity = ev.deployed_resource_digest.is_some();
     let quantities_are_valid = quantities_valid_native(ev);
     let result = match ev.deployed_resource_digest {
         None => Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity),

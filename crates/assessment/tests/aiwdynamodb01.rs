@@ -14,11 +14,10 @@ use inventory_assessment::report::csv::savings::{
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wdynamodb01::{
-    BillingMode, CheckId, Classification, DynamoDbCapacityQuoteSelector, DynamoDbEvidence,
-    DynamoDbInput, DynamoDbPolicy, DynamoDbQuoteSelector, DynamoDbRates, DynamoDbRequest,
-    DynamoDbResult, NotAssessedReason, ResourceKind, SavingsOutcome, assess_dynamodb_with_quotes,
-    current_recommendations, evidence_reference, priced_amount_text, recommendations,
-    savings_input,
+    BillingMode, CheckId, Classification, DynamoDbEvidence, DynamoDbInput, DynamoDbPolicy,
+    DynamoDbQuoteSelector, DynamoDbRates, DynamoDbRequest, DynamoDbResult, NotAssessedReason,
+    ResourceKind, SavingsOutcome, assess_dynamodb_with_quotes, current_recommendations,
+    evidence_reference, priced_amount_text, recommendations, savings_input,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;

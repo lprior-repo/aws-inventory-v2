@@ -14,7 +14,6 @@ impl DynamoDbRates {
         finding: FindingView<'_>,
     ) -> Result<Self, crate::prices::quote::ItemPricingError> {
         use super::decision::{QuoteCurrency, QuoteUnit, RateAuthority, RateComponentAuthority};
-        use crate::prices::p02::PriceInstant;
         use crate::prices::quote::{ItemPricingError, ItemRateError};
 
         let region = &finding.resource().region;
@@ -60,12 +59,9 @@ impl DynamoDbRates {
                 ItemPricingError::Calculation(crate::prices::p01::PriceError::InvalidDate)
             })?,
             u8::from(observed.month()),
-            u8::try_from(observed.day()).map_err(|_| {
-                ItemPricingError::Calculation(crate::prices::p01::PriceError::InvalidDate)
-            })?,
+            observed.day(),
         )
         .map_err(ItemPricingError::Calculation)?;
-        let at = PriceInstant::midnight(date);
 
         fn resolve_component(
             index: &crate::prices::p02::PriceIndex,

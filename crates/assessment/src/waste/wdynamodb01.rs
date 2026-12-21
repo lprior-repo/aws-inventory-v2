@@ -10,10 +10,10 @@ mod consumer;
 
 #[cfg(not(inventory_verus))]
 pub use consumer::{
-    DynamoDbAssessment, DynamoDbBinding, DynamoDbInput, DynamoDbQuoteSelector, DynamoDbRequest,
-    DynamoDbResult, SavingsOutcome, SavingsRecommendation, assess_dynamodb,
-    assess_dynamodb_with_quotes, classify_batch, current_recommendations, evidence_reference,
-    priced_amount_text, recommendations, savings_input,
+    DynamoDbAssessment, DynamoDbBinding, DynamoDbCapacityQuoteSelector, DynamoDbInput,
+    DynamoDbQuoteSelector, DynamoDbRequest, DynamoDbResult, SavingsOutcome, SavingsRecommendation,
+    assess_dynamodb, assess_dynamodb_with_quotes, classify_batch, current_recommendations,
+    evidence_reference, priced_amount_text, recommendations, savings_input,
 };
 
 #[cfg(test)]
