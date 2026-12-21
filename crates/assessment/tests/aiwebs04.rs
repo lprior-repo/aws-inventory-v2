@@ -17,7 +17,9 @@ use inventory_assessment::evidence::view::{
 };
 use inventory_assessment::prices::p01::PriceDate;
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
-use inventory_assessment::report::csv::savings::{SAVINGS_CSV_HEADER, encode_savings_csv};
+use inventory_assessment::report::csv::savings::{
+    SAVINGS_CSV_HEADER, SavingsRecommendationInput, encode_savings_csv,
+};
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::webs04::{
     CheckId, Disposition, EbsPricingContext, EbsRateSource, Guidance, NoEconomicReason,
@@ -43,6 +45,7 @@ fn indexed_prices() -> PriceIndex {
 fn ebs_context(region: &Region) -> EbsPricingContext<'_> {
     EbsPricingContext {
         partition: Partition::Aws,
+        account: "123456789012",
         region,
         at: PriceInstant::midnight(PriceDate::parse("2026-02-15").unwrap()),
         iops: EbsRateSource {
@@ -84,19 +87,38 @@ fn resource_key() -> Result<ResourceKey, Box<dyn Error>> {
 }
 
 fn resource_key_for(subject: &str) -> Result<ResourceKey, Box<dyn Error>> {
+    resource_key_for_region(subject, "us-east-1")
+}
+
+fn resource_key_for_region(subject: &str, region: &str) -> Result<ResourceKey, Box<dyn Error>> {
+    resource_key_for_scope(subject, "123456789012", region)
+}
+
+fn resource_key_for_scope(
+    subject: &str,
+    account: &str,
+    region: &str,
+) -> Result<ResourceKey, Box<dyn Error>> {
     Ok(ResourceKey {
-        account: AccountId::parse("123456789012")?,
-        region: Region::parse("us-east-1")?,
+        account: AccountId::parse(account)?,
+        region: Region::parse(region)?,
         kind: Kind::parse("AWS::EC2::Volume")?,
         id: ResourceId::parse(subject)?,
     })
 }
 
 fn envelope(amount_basis: AmountBasis) -> Result<Envelope, Box<dyn Error>> {
+    envelope_for_account(amount_basis, "123456789012")
+}
+
+fn envelope_for_account(
+    amount_basis: AmountBasis,
+    account: &str,
+) -> Result<Envelope, Box<dyn Error>> {
     let mut scope = Vec::new();
-    scope.try_reserve_exact(4usize.saturating_add(12))?;
+    scope.try_reserve_exact(4usize.saturating_add(account.len()))?;
     scope.extend_from_slice(b"aws/");
-    scope.extend_from_slice(b"123456789012");
+    scope.extend_from_slice(account.as_bytes());
     Ok(Envelope::new(
         EvidenceContext::known(Eligibility::Eligible, &scope)?,
         if amount_basis == AmountBasis::Absent {
@@ -238,14 +260,15 @@ fn report_fixture(
     volume_id: VolumeId,
     amount: AmountBasis,
 ) -> Result<Finding, Box<dyn Error>> {
-    report_fixture_with_source(check, volume_id, amount, SOURCE)
+    report_fixture_with_scope(check, volume_id, amount, SOURCE, "123456789012")
 }
 
-fn report_fixture_with_source(
+fn report_fixture_with_scope(
     check: CheckId,
     volume_id: VolumeId,
     amount: AmountBasis,
     evidence_source: &[u8],
+    account: &str,
 ) -> Result<Finding, Box<dyn Error>> {
     Finding::new(
         check.finding_rule_id(),
@@ -254,9 +277,18 @@ fn report_fixture_with_source(
         evidence_source,
         EvidenceReference::from_bytes([18; 32]),
         PERIOD,
-        envelope(amount)?,
+        envelope_for_account(amount, account)?,
     )
     .map_err(Into::into)
+}
+
+fn report_fixture_with_source(
+    check: CheckId,
+    volume_id: VolumeId,
+    amount: AmountBasis,
+    evidence_source: &[u8],
+) -> Result<Finding, Box<dyn Error>> {
+    report_fixture_with_scope(check, volume_id, amount, evidence_source, "123456789012")
 }
 
 fn report_finding_without_amount(
@@ -307,6 +339,51 @@ fn indexed_report_boundary_rejects_missing_unmounted_quote_then_recovers()
         rejected[0].disposition,
         Disposition::NotAssessed(NotAssessedReason::MissingPriceEvidence)
     );
+    let west_key = resource_key_for_region(volume.volume_id.0, "us-west-2")?;
+    let west_finding = report_fixture(
+        rejected[0].check,
+        rejected[0].volume_id,
+        AmountBasis::Gross { usd_micros: 800 },
+    )?;
+    let west_view = view_for(&west_finding, &west_key, SectionStatus::Complete)?;
+    let west_safe = safe_report(&west_view, true)?;
+    assert!(matches!(
+        evaluate_webs04_report_csv(
+            &[volume],
+            &index,
+            ebs_context(&region),
+            PERIOD,
+            &west_view,
+            &west_safe,
+        ),
+        Err(Webs04ReportError::MissingReportFinding)
+    ));
+    let foreign_account_key =
+        resource_key_for_scope(volume.volume_id.0, "210987654321", region.as_str())?;
+    let foreign_account_finding = report_fixture_with_scope(
+        rejected[0].check,
+        rejected[0].volume_id,
+        AmountBasis::Gross { usd_micros: 800 },
+        SOURCE,
+        "210987654321",
+    )?;
+    let foreign_account_view = view_for(
+        &foreign_account_finding,
+        &foreign_account_key,
+        SectionStatus::Complete,
+    )?;
+    let foreign_account_safe = safe_report(&foreign_account_view, true)?;
+    assert!(matches!(
+        evaluate_webs04_report_csv(
+            &[volume],
+            &index,
+            ebs_context(&region),
+            PERIOD,
+            &foreign_account_view,
+            &foreign_account_safe,
+        ),
+        Err(Webs04ReportError::MissingReportFinding)
+    ));
     let stale_priced = report_fixture(
         rejected[0].check,
         rejected[0].volume_id,
@@ -409,7 +486,13 @@ fn indexed_batch_flows_through_report_boundary() -> Result<(), Box<dyn Error>> {
     let stale_view = view_for(&stale_report_finding, &keys[0], SectionStatus::Complete)?;
     let stale_safe = safe_report(&stale_view, true)?;
     assert!(matches!(
-        encode_webs04_savings_csv(&findings[..1], PERIOD, &stale_view, &stale_safe),
+        encode_webs04_savings_csv(
+            &findings[..1],
+            ebs_context(&region),
+            PERIOD,
+            &stale_view,
+            &stale_safe
+        ),
         Err(Webs04ReportError::Projection(
             Webs04ProjectionError::AmountMismatch
         ))
@@ -417,7 +500,7 @@ fn indexed_batch_flows_through_report_boundary() -> Result<(), Box<dyn Error>> {
     let view = batch_view(&evidence_findings, &keys, SectionStatus::Complete, SOURCE)?;
     let safe = safe_report(&view, true)?;
     assert_eq!(
-        encode_webs04_savings_csv(&findings, PERIOD, &view, &safe)?,
+        encode_webs04_savings_csv(&findings, ebs_context(&region), PERIOD, &view, &safe)?,
         format!(
             "{SAVINGS_CSV_HEADER}123456789012,0.004750,USD,monthly,known\r\n123456789012,0.000800,USD,monthly,known\r\n"
         )
@@ -445,7 +528,13 @@ fn indexed_batch_flows_through_report_boundary() -> Result<(), Box<dyn Error>> {
     )?;
     let bad_source_safe = safe_report(&bad_source_view, true)?;
     assert!(matches!(
-        encode_webs04_savings_csv(&findings, PERIOD, &bad_source_view, &bad_source_safe),
+        encode_webs04_savings_csv(
+            &findings,
+            ebs_context(&region),
+            PERIOD,
+            &bad_source_view,
+            &bad_source_safe
+        ),
         Err(Webs04ReportError::MissingReportFinding)
     ));
     assert!(matches!(
@@ -509,7 +598,13 @@ fn conflicting_duplicates_reach_report_without_savings() -> Result<(), Box<dyn E
     let stale_view = view_for(&stale_report_finding, &key, SectionStatus::Complete)?;
     let safe_stale = safe_report(&stale_view, true)?;
     assert!(matches!(
-        encode_webs04_savings_csv(&findings, PERIOD, &stale_view, &safe_stale),
+        encode_webs04_savings_csv(
+            &findings,
+            ebs_context(&region),
+            PERIOD,
+            &stale_view,
+            &safe_stale
+        ),
         Err(Webs04ReportError::Projection(
             Webs04ProjectionError::AmountMismatch
         ))
@@ -552,7 +647,7 @@ fn priced_disposition_projects_its_savings_into_the_csv() -> Result<(), Box<dyn 
     )?;
     let view = view_for(&finding, &key, SectionStatus::Complete)?;
     let safe = safe_report(&view, true)?;
-    let csv = encode_webs04_savings_csv(&findings, PERIOD, &view, &safe)?;
+    let csv = encode_webs04_savings_csv(&findings, ebs_context(&region), PERIOD, &view, &safe)?;
     assert_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,0.004750,USD,monthly,known\r\n")
@@ -583,7 +678,13 @@ fn adverse_input_after_priced_input_does_not_publish_stale_savings() -> Result<(
     let valid_view = view_for(&valid_finding, &key, SectionStatus::Complete)?;
     let valid_safe = safe_report(&valid_view, true)?;
     assert_eq!(
-        encode_webs04_savings_csv(&valid_results, PERIOD, &valid_view, &valid_safe)?,
+        encode_webs04_savings_csv(
+            &valid_results,
+            ebs_context(&region),
+            PERIOD,
+            &valid_view,
+            &valid_safe
+        )?,
         format!("{SAVINGS_CSV_HEADER}123456789012,0.004750,USD,monthly,known\r\n")
     );
 
@@ -603,8 +704,13 @@ fn adverse_input_after_priced_input_does_not_publish_stale_savings() -> Result<(
         report_finding_without_amount(CheckId::UnderusedIo2Iops, VolumeId(SUBJECT_STR))?;
     let adverse_view = view_for(&adverse_finding, &key, SectionStatus::Partial)?;
     let adverse_safe = safe_report(&adverse_view, true)?;
-    let adverse_csv =
-        encode_webs04_savings_csv(&adverse_results, PERIOD, &adverse_view, &adverse_safe)?;
+    let adverse_csv = encode_webs04_savings_csv(
+        &adverse_results,
+        ebs_context(&region),
+        PERIOD,
+        &adverse_view,
+        &adverse_safe,
+    )?;
     assert_eq!(
         adverse_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
@@ -627,8 +733,13 @@ fn adverse_input_after_priced_input_does_not_publish_stale_savings() -> Result<(
     )?;
     let capacity_view = view_for(&capacity_finding, &key, SectionStatus::Partial)?;
     let capacity_safe = safe_report(&capacity_view, true)?;
-    let capacity_csv =
-        encode_webs04_savings_csv(&capacity_results, PERIOD, &capacity_view, &capacity_safe)?;
+    let capacity_csv = encode_webs04_savings_csv(
+        &capacity_results,
+        ebs_context(&region),
+        PERIOD,
+        &capacity_view,
+        &capacity_safe,
+    )?;
     assert_eq!(
         capacity_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,unknown\r\n")
@@ -773,7 +884,7 @@ fn priced_disposition_without_cost_consent_reveals_no_amount() -> Result<(), Box
     )?;
     let view = view_for(&finding, &key, SectionStatus::Complete)?;
     let safe = safe_report(&view, false)?;
-    let csv = encode_webs04_savings_csv(&findings, PERIOD, &view, &safe)?;
+    let csv = encode_webs04_savings_csv(&findings, ebs_context(&region), PERIOD, &view, &safe)?;
     assert_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,known\r\n")
@@ -860,7 +971,7 @@ fn unmounted_priced_disposition_projects_microdollars_to_csv() -> Result<(), Box
     )?;
     let view = view_for(&finding, &key, SectionStatus::Complete)?;
     let safe = safe_report(&view, true)?;
-    let csv = encode_webs04_savings_csv(&findings, PERIOD, &view, &safe)?;
+    let csv = encode_webs04_savings_csv(&findings, ebs_context(&region), PERIOD, &view, &safe)?;
     assert_eq!(
         csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,0.000800,USD,monthly,known\r\n")

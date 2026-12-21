@@ -22,6 +22,7 @@ const EBS_OFFER: &[u8] = br#"{
 fn pricing_context(region: &Region) -> EbsPricingContext<'_> {
     EbsPricingContext {
         partition: Partition::Aws,
+        account: "123456789012",
         region,
         at: PriceInstant::midnight(PriceDate::parse("2026-02-15").unwrap()),
         iops: EbsRateSource {

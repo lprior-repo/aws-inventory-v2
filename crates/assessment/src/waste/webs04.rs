@@ -448,13 +448,15 @@ pub struct EbsRateSource<'a> {
     pub dimension_code: &'a str,
 }
 
-/// Inputs selecting the AWS Price List component for one EBS check. Dimensions
-/// are derived from the observed EBS volume type, region, and service; callers
+/// Inputs selecting the AWS Price List component for one EBS check and the
+/// account/region scope to which its result may be attached. Dimensions are
+/// derived from the observed EBS volume type, region, and service; callers
 /// cannot supply an unqualified scalar rate.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EbsPricingContext<'a> {
     pub partition: Partition,
+    pub account: &'a str,
     pub region: &'a Region,
     pub at: PriceInstant,
     pub iops: EbsRateSource<'a>,
@@ -539,7 +541,8 @@ fn resolve_ebs_monthly_unit_price(
     source: EbsRateSource<'_>,
     unit: Unit,
 ) -> Result<EbsMonthlyQuote, NotAssessedReason> {
-    if index.partition() != context.partition
+    if !inventory_core::inventory::AccountId::is_valid(context.account)
+        || index.partition() != context.partition
         || index.region() != context.region
         || index.source_date() > context.at.date()
     {
@@ -875,10 +878,12 @@ pub enum Webs04ReportError {
 
 /// Bind evaluator results to current findings in the live report and publish
 /// only recommendations whose evidence amount agrees with the report. The
-/// share-safe CSV encoder remains the final identity and consent boundary.
+/// supplied pricing context scopes account and region, and the share-safe CSV
+/// encoder remains the final identity and consent boundary.
 #[cfg(not(inventory_verus))]
 pub fn encode_webs04_savings_csv(
     results: &[Finding],
+    context: EbsPricingContext<'_>,
     period: u64,
     view: &crate::evidence::view::AssessmentView<'_>,
     safe_report: &crate::report::redaction::ShareSafeReport<'_>,
@@ -909,6 +914,8 @@ pub fn encode_webs04_savings_csv(
                     && finding.finding().period() == period
                     && finding.resource().id.as_str() == result.volume_id.0
                     && finding.resource().kind.as_str() == "AWS::EC2::Volume"
+                    && finding.resource().account.as_str() == context.account
+                    && finding.resource().region.as_str() == context.region.as_str()
                     && finding.finding().evidence_source() == EBS_VOLUME_EVIDENCE_SOURCE
                     && source_links.iter().any(|link| {
                         link.resource() == finding.resource()
@@ -943,7 +950,8 @@ pub fn encode_webs04_savings_csv(
 }
 
 /// Evaluate observed EBS volumes with the dated AWS price index and project
-/// both webs04 checks into the current share-safe report.
+/// both checks into the report only when a finding matches pricing account and
+/// region as well as the volume identity.
 #[cfg(not(inventory_verus))]
 pub fn evaluate_webs04_report_csv(
     volumes: &[VolumeEvidence],
@@ -954,7 +962,7 @@ pub fn evaluate_webs04_report_csv(
     safe_report: &crate::report::redaction::ShareSafeReport<'_>,
 ) -> Result<String, Webs04ReportError> {
     let results = evaluate_webs04(volumes, index, context);
-    encode_webs04_savings_csv(&results, period, view, safe_report)
+    encode_webs04_savings_csv(&results, context, period, view, safe_report)
 }
 
 #[cfg(test)]
