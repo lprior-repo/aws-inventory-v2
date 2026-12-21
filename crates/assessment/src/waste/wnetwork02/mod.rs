@@ -590,6 +590,7 @@ pub(crate) fn continuous_coverage(
     let Ok(lookback_hours) = u64::try_from(policy.lookback_hours) else {
         return false;
     };
+    let periods_per_hour = 3600 / period_seconds;
     let Some(expected_count) = lookback_hours.checked_mul(periods_per_hour) else {
         return false;
     };
@@ -1195,8 +1196,8 @@ pub fn assess_fixed<'a>(
     if spec.service_code != expected_service {
         return Err(FixedAssessmentError::ServiceMismatch);
     }
-    let Some(hour_amount) = i128::from(policy(input.id).lookback_hours)
-        .checked_mul(money_scale_i128())
+    let Some(hour_amount) =
+        i128::from(policy(input.id).lookback_hours).checked_mul(money_scale_i128())
     else {
         return Err(FixedAssessmentError::AmountOverflow);
     };
