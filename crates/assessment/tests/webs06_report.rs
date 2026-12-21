@@ -533,9 +533,10 @@ proptest! {
         gp3_gib in 1i128..101,
         used_gib in 0i128..101,
         threshold in 1i128..1001,
-    ) {
+    ) -> Result<(), proptest::test_runner::TestCaseError> {
         prop_assume!(used_gib <= gp3_gib);
-        let rates = EbsRates::fully_proven();
+        let rates = rates_from_index("USD")
+            .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
         let standard = VolumeEvidence {
             volume_id: VolumeId(101),
             volume_type: VolumeType::Standard,
@@ -579,6 +580,7 @@ proptest! {
             (removable_gib > 0 && oversized_delta >= threshold).then_some(oversized_delta),
         );
         prop_assert_eq!(results[1].unpriced_reason, None);
+        Ok(())
     }
 }
 
