@@ -11,6 +11,7 @@ pub(crate) fn rates() -> Rates {
         noncurrent_per_gib_month: Some(10),
         standard_per_gib_month: Some(23),
         cold_per_gib_month: Some(13),
+        authoritative_s3_scope: true,
     }
 }
 
@@ -21,5 +22,6 @@ pub(crate) fn negative_rate(rates: Rates) -> Rates {
         noncurrent_per_gib_month: rates.noncurrent_per_gib_month.map(|r| -r),
         standard_per_gib_month: rates.standard_per_gib_month.map(|r| -r),
         cold_per_gib_month: rates.cold_per_gib_month.map(|r| -r),
+        authoritative_s3_scope: rates.authoritative_s3_scope,
     }
 }

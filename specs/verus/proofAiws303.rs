@@ -16,6 +16,7 @@ pub open spec fn versioned_bucket(count: i128, bytes: i128) -> BucketEvidence {
         noncurrent_version_bytes_gib: Some(bytes),
         standard_object_bytes_gib: None,
         days_since_last_access: None,
+        lookback_coverage_days: None,
         has_noncurrent_expiration_rule: Some(false),
         has_cold_transition_rule: None,
         retention_protection: Some(false),
@@ -29,6 +30,7 @@ pub open spec fn cold_bucket(days: i128, bytes: i128) -> BucketEvidence {
         noncurrent_version_bytes_gib: None,
         standard_object_bytes_gib: Some(bytes),
         days_since_last_access: Some(days),
+        lookback_coverage_days: Some(90),
         has_noncurrent_expiration_rule: None,
         has_cold_transition_rule: Some(false),
         retention_protection: Some(false),
@@ -37,16 +39,12 @@ pub open spec fn cold_bucket(days: i128, bytes: i128) -> BucketEvidence {
 
 /// Fixture rates are USD micros per GiB-month, not whole-USD rates.
 pub open spec fn resolved_rates() -> Rates {
-    Rates {
-        noncurrent_per_gib_month: Some(10),
-        standard_per_gib_month: Some(23),
-        cold_per_gib_month: Some(13),
-    }
+    Rates::proof_fixture()
 }
 
-/// Deployed versioned bucket: 20_000 noncurrent versions (>= 10_000)
-/// over 500 GiB @ 10 USD micros/(GiB·month) => Priced(5000 USD
-/// micros/month = 0.005000 USD/month), the version-accumulation ID only.
+/// Arithmetic fixture: 20_000 noncurrent versions (>= 10_000) over 500 GiB
+/// @ 10 USD micros/(GiB·month) yields 5000 micros/month, the version ID only.
+/// The private proof-only rates fixture does not represent deployed price data.
 proof fn witness_version_accumulation_priced() {
     let evidence = versioned_bucket(20_000, 500);
     let rates = resolved_rates();
@@ -58,9 +56,9 @@ proof fn witness_version_accumulation_priced() {
         == Classification::NotAssessed(NotAssessedReason::MissingSignal));
 }
 
-/// Deployed cold-standard bucket: 90 days untouched, 400 GiB with rates
-/// 23 -> 13 USD micros/(GiB·month) => Priced(4000 USD micros/month =
-/// 0.004000 USD/month), the cold-standard-objects ID only.
+/// Arithmetic fixture: 90 days untouched, 400 GiB with rates 23 -> 13 USD
+/// micros/(GiB·month) yields 4000 micros/month, the cold ID only. The private
+/// proof-only rates fixture does not represent deployed price data.
 proof fn witness_cold_standard_priced() {
     let evidence = cold_bucket(90, 400);
     let rates = resolved_rates();
@@ -103,10 +101,22 @@ proof fn witness_checked_overflow_matches_deployed() {
 }
 
 /// Removing a required observation (versioning state, lifecycle fact,
-/// signal, quantity, rate) makes the affected ID NotAssessed — unknown is
-/// never a zero, a negative, or a priced claim.
+/// signal, lookback scope, quantity, or rate) makes the affected ID
+/// NotAssessed — unknown is never a zero, a negative, or a priced claim.
 proof fn witness_missing_evidence_not_assessed() {
     let rates = resolved_rates();
+    let untrusted_rates = Rates {
+        authoritative_s3_scope: false,
+        ..resolved_rates()
+    };
+    assert(classify_version_accumulation(
+        versioned_bucket(20_000, 500),
+        untrusted_rates,
+        10_000,
+        1,
+    ) == Classification::NotAssessed(NotAssessedReason::MissingRate));
+    assert(classify_cold_standard_objects(cold_bucket(90, 400), untrusted_rates, 90, 1)
+        == Classification::NotAssessed(NotAssessedReason::MissingRate));
     let unknown_versioning = BucketEvidence {
         versioning: Versioning::Unknown,
         ..versioned_bucket(20_000, 500)
@@ -131,6 +141,10 @@ proof fn witness_missing_evidence_not_assessed() {
         == Classification::NotAssessed(NotAssessedReason::MissingRate));
     let no_days = BucketEvidence { days_since_last_access: None, ..cold_bucket(90, 400) };
     assert(classify_cold_standard_objects(no_days, rates, 90, 1) == Classification::NotAssessed(
+        NotAssessedReason::MissingSignal,
+    ));
+    let short_lookback = BucketEvidence { lookback_coverage_days: Some(30), ..cold_bucket(90, 400) };
+    assert(classify_cold_standard_objects(short_lookback, rates, 90, 1) == Classification::NotAssessed(
         NotAssessedReason::MissingSignal,
     ));
     let cold_scope_unknown = BucketEvidence {

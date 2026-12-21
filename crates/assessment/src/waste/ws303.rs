@@ -3,11 +3,11 @@
 //! ws303 — S3 hygiene checks: `unbounded version accumulation` and
 //! `cold standard objects`.
 //!
-//! Pure, deterministic, table-driven; no I/O. Pricing is joined only on proven
-//! quantities (stored GiB and resolved per-GiB-month rates supplied as
-//! evidence). Rates are USD micros per GiB-month; savings and savings
-//! thresholds are USD micros per month (1 USD = 1_000_000 USD micros). GiB
-//! multiplied by a rate therefore yields monthly USD micros directly.
+//! Pure, deterministic, table-driven; no I/O. No production S3 price resolver
+//! currently binds rates to region, currency, and effective interval. The
+//! public API therefore exposes unresolved rates only and cannot emit savings.
+//! Internal arithmetic fixtures and the Verus proof fixture are not AWS pricing
+//! evidence. Unknown or partial evidence is not proof of completion.
 //! A hygiene flag alone never produces a billing claim: flagged
 //! evidence with unproven quantities or rates is `NotAssessed`, never a zero,
 //! a negative, or an invented savings figure. Unknown or partial evidence is
@@ -71,6 +71,9 @@ pub struct BucketEvidence {
     /// Whole days since the most recent STANDARD-class access; `None` when
     /// the lookback signal was not observed.
     pub days_since_last_access: Option<i128>,
+    /// Days covered by the inventory observation supporting the access signal.
+    /// `None` or less than the policy window means the signal is unverified.
+    pub lookback_coverage_days: Option<i128>,
     /// A lifecycle rule expiring noncurrent versions exists? `None` unknown.
     pub has_noncurrent_expiration_rule: Option<bool>,
     /// A lifecycle rule transitioning STANDARD objects to a colder class
@@ -81,9 +84,10 @@ pub struct BucketEvidence {
     pub retention_protection: Option<bool>,
 }
 
-/// Resolved monthly rates in USD micros per GiB-month for this slice.
-/// `None` means the rate was not resolved for the bucket's region/term.
-/// For example, 10 means 0.000010 USD per GiB-month, not 10 USD.
+/// Monthly rates in USD micros per GiB-month. These fields are private so
+/// callers cannot assert authority for caller-supplied numbers. The production
+/// API currently exposes only `unresolved()` until an authoritative scoped
+/// S3 price resolver is available.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rates {
@@ -93,6 +97,33 @@ pub struct Rates {
     pub standard_per_gib_month: Option<i128>,
     /// USD micros per GiB-month after transitioning to the cold class.
     pub cold_per_gib_month: Option<i128>,
+    /// Production authority cannot be caller asserted; reserved false.
+    authoritative_s3_scope: bool,
+}
+
+impl Rates {
+    /// Explicitly unavailable S3 pricing until scoped authoritative evidence is
+    /// provided by a production resolver.
+    pub const fn unresolved() -> Self {
+        Self {
+            noncurrent_per_gib_month: None,
+            standard_per_gib_month: None,
+            cold_per_gib_month: None,
+            authoritative_s3_scope: false,
+        }
+    }
+
+    /// Synthetic values for arithmetic proof obligations only; never used in
+    /// production classification or as AWS price evidence.
+    #[cfg(inventory_verus)]
+    pub const fn proof_fixture() -> Self {
+        Self {
+            noncurrent_per_gib_month: Some(10),
+            standard_per_gib_month: Some(23),
+            cold_per_gib_month: Some(13),
+            authoritative_s3_scope: true,
+        }
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -154,6 +185,7 @@ verus! {
             && !option_negative_spec(evidence.noncurrent_version_bytes_gib)
             && !option_negative_spec(evidence.standard_object_bytes_gib)
             && !option_negative_spec(evidence.days_since_last_access)
+            && !option_negative_spec(evidence.lookback_coverage_days)
     }
 
     /// Mirrors the cargo quantity half of `classify`.
@@ -170,7 +202,7 @@ verus! {
 
     /// Mirrors the cargo rate validation half of `classify`.
     pub open spec fn classification_rates_valid(rates: Rates) -> bool {
-        rates_valid(rates)
+        rates.authoritative_s3_scope && rates_valid(rates)
     }
 
     pub open spec fn fits_i128(value: int) -> bool {
@@ -268,13 +300,17 @@ verus! {
             Classification::NotEligible
         } else if !quantities_valid(evidence) {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        } else if !classification_rates_valid(rates) {
-            Classification::NotAssessed(NotAssessedReason::InvalidRate)
         } else {
             match evidence.noncurrent_version_count {
                 None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
                 Some(count) if count < count_threshold => {
                     Classification::BelowThreshold { signal: count }
+                }
+                Some(_) if !rates.authoritative_s3_scope => {
+                    Classification::NotAssessed(NotAssessedReason::MissingRate)
+                }
+                Some(_) if !classification_rates_valid(rates) => {
+                    Classification::NotAssessed(NotAssessedReason::InvalidRate)
                 }
                 Some(_) => {
                     match price_version_accumulation_spec(evidence, rates, savings_threshold) {
@@ -297,11 +333,12 @@ verus! {
             Classification::NotAssessed(NotAssessedReason::RetentionProtected)
         } else if !quantities_valid(evidence) {
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-        } else if !classification_rates_valid(rates) {
-            Classification::NotAssessed(NotAssessedReason::InvalidRate)
         } else {
             match evidence.days_since_last_access {
                 None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
+                Some(_) if evidence.lookback_coverage_days.is_none_or(|coverage| coverage < days_threshold) => {
+                    Classification::NotAssessed(NotAssessedReason::MissingSignal)
+                }
                 Some(days) if days < days_threshold => Classification::BelowThreshold { signal: days },
                 Some(_) => {
                     if evidence.has_cold_transition_rule == None {
@@ -315,6 +352,12 @@ verus! {
                             rates.cold_per_gib_month,
                         ) {
                             (None, _, _) => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
+                            (Some(_), _, _) if !rates.authoritative_s3_scope => {
+                                Classification::NotAssessed(NotAssessedReason::MissingRate)
+                            }
+                            (Some(_), _, _) if !classification_rates_valid(rates) => {
+                                Classification::NotAssessed(NotAssessedReason::InvalidRate)
+                            }
                             (Some(_), None, _) | (Some(_), _, None) => {
                                 Classification::NotAssessed(NotAssessedReason::MissingRate)
                             }
@@ -390,7 +433,8 @@ fn validate_quantities(evidence: BucketEvidence) -> Result<(), NotAssessedReason
     let negative = option_negative(evidence.noncurrent_version_count)
         || option_negative(evidence.noncurrent_version_bytes_gib)
         || option_negative(evidence.standard_object_bytes_gib)
-        || option_negative(evidence.days_since_last_access);
+        || option_negative(evidence.days_since_last_access)
+        || option_negative(evidence.lookback_coverage_days);
     if negative {
         Err(NotAssessedReason::InvalidQuantity)
     } else {
@@ -398,13 +442,22 @@ fn validate_quantities(evidence: BucketEvidence) -> Result<(), NotAssessedReason
     }
 }
 
-/// A negative resolved USD-micros-per-GiB-month rate would invent or erase
-/// savings.
+/// Caller-supplied rates cannot authorize S3 savings claims; no production
+/// resolver binds a price to region, currency, and effective interval.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == if rates_valid(rates) { Ok(()) } else { Err(NotAssessedReason::InvalidRate) },
+    result == if !rates.authoritative_s3_scope {
+        Err(NotAssessedReason::MissingRate)
+    } else if rates_valid(rates) {
+        Ok(())
+    } else {
+        Err(NotAssessedReason::InvalidRate)
+    },
 ))]
 fn validate_rates(rates: Rates) -> Result<(), NotAssessedReason> {
+    if !rates.authoritative_s3_scope {
+        return Err(NotAssessedReason::MissingRate);
+    }
     let negative = option_negative(rates.noncurrent_per_gib_month)
         || option_negative(rates.standard_per_gib_month)
         || option_negative(rates.cold_per_gib_month);
@@ -545,19 +598,18 @@ pub fn classify_version_accumulation(
         Err(reason) => return Classification::NotAssessed(reason),
         Ok(()) => {}
     }
-    match validate_rates(rates) {
-        Err(reason) => return Classification::NotAssessed(reason),
-        Ok(()) => {}
-    }
     match version_signal_flagged(evidence, count_threshold) {
         Err(reason) => Classification::NotAssessed(reason),
         Ok(None) => match evidence.noncurrent_version_count {
             Some(count) => Classification::BelowThreshold { signal: count },
             None => Classification::NotAssessed(NotAssessedReason::MissingSignal),
         },
-        Ok(Some(_)) => match price_version_accumulation(evidence, rates, savings_threshold) {
-            Ok(classification) => classification,
+        Ok(Some(_)) => match validate_rates(rates) {
             Err(reason) => Classification::NotAssessed(reason),
+            Ok(()) => match price_version_accumulation(evidence, rates, savings_threshold) {
+                Ok(classification) => classification,
+                Err(reason) => Classification::NotAssessed(reason),
+            },
         },
     }
 }
@@ -583,14 +635,16 @@ pub fn classify_cold_standard_objects(
         Err(reason) => return Classification::NotAssessed(reason),
         Ok(()) => {}
     }
-    match validate_rates(rates) {
-        Err(reason) => return Classification::NotAssessed(reason),
-        Ok(()) => {}
-    }
     let days = match evidence.days_since_last_access {
         Some(days) => days,
         None => return Classification::NotAssessed(NotAssessedReason::MissingSignal),
     };
+    if evidence
+        .lookback_coverage_days
+        .is_none_or(|coverage| coverage < days_threshold)
+    {
+        return Classification::NotAssessed(NotAssessedReason::MissingSignal);
+    }
     if days < days_threshold {
         return Classification::BelowThreshold { signal: days };
     }
@@ -603,6 +657,10 @@ pub fn classify_cold_standard_objects(
         Some(bytes) => bytes,
         None => return Classification::NotAssessed(NotAssessedReason::MissingQuantity),
     };
+    match validate_rates(rates) {
+        Err(reason) => return Classification::NotAssessed(reason),
+        Ok(()) => {}
+    }
     let standard_rate = match rates.standard_per_gib_month {
         Some(rate) => rate,
         None => return Classification::NotAssessed(NotAssessedReason::MissingRate),

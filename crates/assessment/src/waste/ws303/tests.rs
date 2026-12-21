@@ -14,6 +14,7 @@ fn versioned_bucket(count: i128, bytes: i128) -> BucketEvidence {
         noncurrent_version_bytes_gib: Some(bytes),
         standard_object_bytes_gib: None,
         days_since_last_access: None,
+        lookback_coverage_days: None,
         has_noncurrent_expiration_rule: Some(false),
         has_cold_transition_rule: None,
         retention_protection: Some(false),
@@ -27,6 +28,7 @@ fn cold_bucket(days: i128, bytes: i128) -> BucketEvidence {
         noncurrent_version_bytes_gib: None,
         standard_object_bytes_gib: Some(bytes),
         days_since_last_access: Some(days),
+        lookback_coverage_days: Some(LOOKBACK_DAYS),
         has_noncurrent_expiration_rule: None,
         has_cold_transition_rule: Some(false),
         retention_protection: Some(false),
@@ -155,6 +157,25 @@ fn cold_days_below_threshold_is_below_not_priced() {
         Classification::BelowThreshold {
             signal: COLD_DAYS_THRESHOLD - 1
         }
+    );
+}
+
+#[test]
+fn incomplete_lookback_coverage_is_not_assessed() {
+    let incomplete = BucketEvidence {
+        lookback_coverage_days: Some(30),
+        ..cold_bucket(COLD_DAYS_THRESHOLD, 400)
+    };
+    assert_eq!(
+        classify(
+            CheckId::S3ColdStandardObjects,
+            incomplete,
+            rates(),
+            VERSION_COUNT_THRESHOLD,
+            COLD_DAYS_THRESHOLD,
+            SAVINGS_THRESHOLD,
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingSignal)
     );
 }
 
@@ -326,6 +347,44 @@ fn removing_required_evidence_is_not_assessed_not_zero() {
             Classification::NotAssessed(NotAssessedReason::MissingRate)
         );
     }
+}
+
+#[test]
+fn cold_policy_requires_observed_full_lookback_before_reporting_signal() {
+    let untrusted_rates = Rates {
+        authoritative_s3_scope: false,
+        ..rates()
+    };
+    let incomplete = BucketEvidence {
+        lookback_coverage_days: Some(30),
+        ..cold_bucket(90, 400)
+    };
+    assert_eq!(
+        classify(
+            CheckId::S3ColdStandardObjects,
+            incomplete,
+            untrusted_rates,
+            VERSION_COUNT_THRESHOLD,
+            COLD_DAYS_THRESHOLD,
+            SAVINGS_THRESHOLD,
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingSignal)
+    );
+    let missing = BucketEvidence {
+        lookback_coverage_days: None,
+        ..cold_bucket(90, 400)
+    };
+    assert_eq!(
+        classify(
+            CheckId::S3ColdStandardObjects,
+            missing,
+            untrusted_rates,
+            VERSION_COUNT_THRESHOLD,
+            COLD_DAYS_THRESHOLD,
+            SAVINGS_THRESHOLD,
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingSignal)
+    );
 }
 
 #[test]
