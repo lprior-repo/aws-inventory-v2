@@ -31,6 +31,7 @@ Classifications ==
 Results == [
     id: IDs,
     subject: Subjects,
+    period: 0..2,
     evidence: Evidences,
     classification: Classifications
 ]
@@ -51,16 +52,16 @@ Classify(id, e) ==
     ELSE IF Signal(id, e) = "active" THEN NotEligible("active")
     ELSE NotAssessed("missing_rate")
 
-Result(id, e) ==
-    [id |-> id, subject |-> "bucket", evidence |-> e,
+Result(id, e, period) ==
+    [id |-> id, subject |-> "bucket", period |-> period, evidence |-> e,
      classification |-> Classify(id, e)]
 
 DefaultEvidence(id) ==
     [kind |-> "s3", scope |-> id, deliveries |-> "zero", reads |-> "zero",
      retained |-> 30, window |-> 14, protected |-> FALSE]
 
-VARIABLES phase, check, evidence, classification, previous, published, recovered_after_conflict
-vars == <<phase, check, evidence, classification, previous, published, recovered_after_conflict>>
+VARIABLES phase, check, period, evidence, classification, previous, published, recovered_after_conflict
+vars == <<phase, check, period, evidence, classification, previous, published, recovered_after_conflict>>
 
 Init ==
     /\ phase = "ready"
@@ -77,6 +78,7 @@ Assess ==
     /\ phase \in {"ready", "published"}
     /\ check' = IF phase = "published" \/ recovered_after_conflict THEN check
                  ELSE CHOOSE id \in IDs : TRUE
+    /\ period' \in 0..2
     /\ evidence' \in Evidences
     /\ classification' = Classify(check', evidence')
     /\ previous' = published
@@ -86,14 +88,15 @@ Assess ==
 
 Publish ==
     /\ phase = "assessed"
-    /\ LET current == Result(check, evidence)
+    /\ LET current == Result(check, evidence, period)
        IN IF \E old \in previous :
-                 old.id = current.id /\ old.subject = current.subject /\ old # current
+                 old.id = current.id /\ old.subject = current.subject
+                     /\ old.period = current.period /\ old # current
           THEN /\ phase' = "conflict"
                /\ published' = {}
           ELSE /\ phase' = "published"
                /\ published' = {current}
-    /\ UNCHANGED <<check, evidence, classification, previous, recovered_after_conflict>>
+    /\ UNCHANGED <<check, period, evidence, classification, previous, recovered_after_conflict>>
 
 Reset ==
     /\ phase = "conflict"
@@ -101,7 +104,7 @@ Reset ==
     /\ previous' = {}
     /\ published' = {}
     /\ recovered_after_conflict' = (phase = "conflict")
-    /\ UNCHANGED <<check, evidence, classification>>
+    /\ UNCHANGED <<check, period, evidence, classification>>
 
 \* Conflict is observable with no partial publication; reset permits a clean
 \* recovery attempt without carrying the rejected or prior result forward.
@@ -115,6 +118,7 @@ Spec == Init /\ [][Next]_vars
 TypeOK ==
     /\ phase \in {"ready", "assessed", "published", "conflict"}
     /\ check \in IDs
+    /\ period \in 0..2
     /\ evidence \in Evidences
     /\ classification \in Classifications \cup {"none"}
     /\ previous \subseteq Results
@@ -132,13 +136,13 @@ NoPartialOrStalePublication ==
 InventoryWitness ==
     /\ phase = "published"
     /\ previous = {}
-    /\ published = {Result("inventory", DefaultEvidence("inventory"))}
+    /\ published = {Result("inventory", DefaultEvidence("inventory"), 1)}
     /\ classification = NotAssessed("missing_rate")
 
 AnalyticsWitness ==
     /\ phase = "published"
     /\ previous = {}
-    /\ published = {Result("analytics", DefaultEvidence("analytics"))}
+    /\ published = {Result("analytics", DefaultEvidence("analytics"), 1)}
     /\ classification = NotAssessed("missing_rate")
 
 MissingScope == [kind |-> "s3", scope |-> "missing", deliveries |-> "zero",
@@ -152,7 +156,7 @@ ActiveSignal(id) ==
          retained |-> 30, window |-> 14, protected |-> FALSE]
 AdverseAfterSuccessWitness ==
     /\ phase = "conflict"
-    /\ previous = {Result("inventory", DefaultEvidence("inventory"))}
+    /\ previous = {Result("inventory", DefaultEvidence("inventory"), 1)}
     /\ published = {}
     /\ check = "inventory"
     /\ evidence = MissingScope
@@ -160,7 +164,7 @@ AdverseAfterSuccessWitness ==
 
 AnalyticsAdverseAfterSuccessWitness ==
     /\ phase = "conflict"
-    /\ previous = {Result("analytics", DefaultEvidence("analytics"))}
+    /\ previous = {Result("analytics", DefaultEvidence("analytics"), 1)}
     /\ published = {}
     /\ check = "analytics"
     /\ evidence = MissingScope
@@ -168,7 +172,7 @@ AnalyticsAdverseAfterSuccessWitness ==
 
 InventoryActiveAfterSuccessWitness ==
     /\ phase = "conflict"
-    /\ previous = {Result("inventory", DefaultEvidence("inventory"))}
+    /\ previous = {Result("inventory", DefaultEvidence("inventory"), 1)}
     /\ published = {}
     /\ check = "inventory"
     /\ evidence = ActiveSignal("inventory")
@@ -176,7 +180,7 @@ InventoryActiveAfterSuccessWitness ==
 
 AnalyticsActiveAfterSuccessWitness ==
     /\ phase = "conflict"
-    /\ previous = {Result("analytics", DefaultEvidence("analytics"))}
+    /\ previous = {Result("analytics", DefaultEvidence("analytics"), 1)}
     /\ published = {}
     /\ check = "analytics"
     /\ evidence = ActiveSignal("analytics")
@@ -198,21 +202,21 @@ InventoryRecoveryWitness ==
     /\ phase = "published"
     /\ check = "inventory"
     /\ previous = {}
-    /\ published = {Result("inventory", DefaultEvidence("inventory"))}
+    /\ published = {Result("inventory", DefaultEvidence("inventory"), 1)}
     /\ classification = NotAssessed("missing_rate")
 
 AnalyticsRecoveryWitness ==
     /\ phase = "published"
     /\ check = "analytics"
     /\ previous = {}
-    /\ published = {Result("analytics", DefaultEvidence("analytics"))}
+    /\ published = {Result("analytics", DefaultEvidence("analytics"), 1)}
     /\ classification = NotAssessed("missing_rate")
 
 InventoryAdverseRecoveryWitness ==
     /\ recovered_after_conflict
     /\ phase = "published"
     /\ previous = {}
-    /\ published = {Result("inventory", DefaultEvidence("inventory"))}
+    /\ published = {Result("inventory", DefaultEvidence("inventory"), 1)}
     /\ check = "inventory"
     /\ evidence = DefaultEvidence("inventory")
     /\ classification = NotAssessed("missing_rate")
@@ -221,13 +225,9 @@ AnalyticsAdverseRecoveryWitness ==
     /\ recovered_after_conflict
     /\ phase = "published"
     /\ previous = {}
-    /\ published = {Result("analytics", DefaultEvidence("analytics"))}
+    /\ published = {Result("analytics", DefaultEvidence("analytics"), 1)}
     /\ check = "analytics"
     /\ evidence = DefaultEvidence("analytics")
     /\ classification = NotAssessed("missing_rate")
 
-NotReachedInventoryRecovery == ~InventoryRecoveryWitness
-NotReachedAnalyticsRecovery == ~AnalyticsRecoveryWitness
-NotReachedInventoryAdverseRecovery == ~InventoryAdverseRecoveryWitness
-NotReachedAnalyticsAdverseRecovery == ~AnalyticsAdverseRecoveryWitness
 ====

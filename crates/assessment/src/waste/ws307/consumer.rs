@@ -10,6 +10,12 @@ use super::{
     consume,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReportAssessment {
+    pub period: u64,
+    pub outcome: Consumed,
+}
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ReportAssessmentError {
     #[error("report assessment allocation failed")]
@@ -17,11 +23,13 @@ pub enum ReportAssessmentError {
 }
 
 /// Assess matching findings from the live report and consume exactly one
-/// outcome per (deployed resource, check ID). No S3 evidence collector or
-/// authoritative storage-price resolver is registered in this assessment
+/// outcome per (deployed resource, check ID, period). No S3 evidence collector
+/// or authoritative storage-price resolver is registered in this assessment
 /// tree, so matching findings remain explicit unknowns.
-pub fn assess_report(view: &AssessmentView<'_>) -> Result<Vec<Consumed>, ReportAssessmentError> {
-    let mut results = Vec::<CollectedResult>::new();
+pub fn assess_report(
+    view: &AssessmentView<'_>,
+) -> Result<Vec<ReportAssessment>, ReportAssessmentError> {
+    let mut results = Vec::<(u64, CollectedResult)>::new();
     for finding in view.findings() {
         for check in [CheckId::InventoryDestination, CheckId::AnalyticsExport] {
             if finding.finding().rule_id() != check.as_str().as_bytes() {
@@ -49,35 +57,43 @@ pub fn assess_report(view: &AssessmentView<'_>) -> Result<Vec<Consumed>, ReportA
             results
                 .try_reserve(1)
                 .map_err(|_| ReportAssessmentError::Allocation)?;
-            results.push(assess(check, input));
+            results.push((finding.finding().period(), assess(check, input)));
         }
     }
 
     results.sort_unstable_by(|left, right| {
-        left.subject_key()
-            .cmp(&right.subject_key())
-            .then_with(|| left.check().as_str().cmp(right.check().as_str()))
+        left.1
+            .subject_key()
+            .cmp(&right.1.subject_key())
+            .then_with(|| left.1.check().as_str().cmp(right.1.check().as_str()))
+            .then_with(|| left.0.cmp(&right.0))
     });
 
     let mut consumed = Vec::new();
     consumed
         .try_reserve_exact(results.len())
         .map_err(|_| ReportAssessmentError::Allocation)?;
+    let mut period_results = Vec::new();
+    period_results
+        .try_reserve_exact(results.len())
+        .map_err(|_| ReportAssessmentError::Allocation)?;
     let mut start = 0;
     while start < results.len() {
-        let result = results[start];
+        let (period, result) = results[start];
         let mut end = start + 1;
         while end < results.len()
-            && results[end].subject_key() == result.subject_key()
-            && results[end].check() == result.check()
+            && results[end].1.subject_key() == result.subject_key()
+            && results[end].1.check() == result.check()
+            && results[end].0 == period
         {
             end += 1;
         }
-        consumed.push(consume(
-            &results[start..end],
-            result.subject_key(),
-            result.check(),
-        ));
+        period_results.clear();
+        period_results.extend(results[start..end].iter().map(|(_, result)| *result));
+        consumed.push(ReportAssessment {
+            period,
+            outcome: consume(&period_results, result.subject_key(), result.check()),
+        });
         start = end;
     }
     Ok(consumed)
