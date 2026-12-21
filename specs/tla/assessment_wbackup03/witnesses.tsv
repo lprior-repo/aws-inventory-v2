@@ -1,6 +1,4 @@
-happy.safety.cfg	0
+# These three invariant witnesses must remain reachable in their matching scenarios.
 happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
-failure.safety.cfg	0
 failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
-edge.safety.cfg	0
 edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.

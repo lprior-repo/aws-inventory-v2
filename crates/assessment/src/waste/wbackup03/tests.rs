@@ -75,10 +75,7 @@ fn evaluate_pack_keeps_ami_and_backup_plan_checks_separate() {
             reason: FindingReason::StaleAmiBackingChain,
         }
     );
-    assert_eq!(
-        third.evidence.newest_age_days,
-        Some(STALE_AMI_AGE_DAYS)
-    );
+    assert_eq!(third.evidence.newest_age_days, Some(STALE_AMI_AGE_DAYS));
     assert_eq!(
         third.economic_effect,
         EconomicEffect::NoEconomicClaim(
@@ -899,10 +896,15 @@ fn conflicting_pack_evidence_fails_closed_in_either_order() {
         assert_eq!(forward.len(), 1);
         assert_eq!(reverse.len(), 1);
         assert_eq!(recovered_after_conflict.len(), 1);
-        let (Some(forward_result), Some(reverse_result), Some(recovered_result)) =
-            (forward.first(), reverse.first(), recovered_after_conflict.first())
-        else {
-            assert!(false, "one-result length assertions above establish each result exists");
+        let (Some(forward_result), Some(reverse_result), Some(recovered_result)) = (
+            forward.first(),
+            reverse.first(),
+            recovered_after_conflict.first(),
+        ) else {
+            assert!(
+                false,
+                "one-result length assertions above establish each result exists"
+            );
             return;
         };
         assert_eq!(forward_result.id, id);
