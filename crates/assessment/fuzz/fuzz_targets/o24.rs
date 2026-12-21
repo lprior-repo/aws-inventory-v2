@@ -1,6 +1,7 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
+use inventory_assessment::evidence::view::ViewBuilder;
 use inventory_assessment::ops::calendar::MilestoneKind;
 use inventory_assessment::ops::o24::{
     AssessmentInputError, EnrollmentState, ExtendedSupportAssessment, ExtendedSupportRequest,
@@ -8,10 +9,11 @@ use inventory_assessment::ops::o24::{
     SupportUsageSegment, SupportUsageWindow, assess_extended_support,
 };
 use inventory_assessment::ops::rds_exposure::{RdsDeployment, assess_rds_cost_report};
-use inventory_assessment::ops::rds_lifecycle::{EngineId, EngineVersion, RdsCalendarRow, RdsMilestone, parse_rds_milestone};
+use inventory_assessment::ops::rds_lifecycle::{
+    EngineId, EngineVersion, RdsCalendarRow, RdsMilestone, parse_rds_milestone,
+};
 use inventory_assessment::prices::p01::{Currency, DecimalScaled, Unit, UsageQuantity};
 use inventory_assessment::prices::p02::PriceInstant;
-use inventory_assessment::evidence::view::ViewBuilder;
 use inventory_assessment::report::json::encode_with_rds_support;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey, ScopeOutcome};
 use inventory_fleet_core::Partition;
@@ -40,7 +42,9 @@ const YEAR_THREE_DIMENSIONS: [(&str, &str); 8] = [
 ];
 
 fuzz_target!(|data: &[u8]| {
-    if data.len() > 512 { return; }
+    if data.len() > 512 {
+        return;
+    }
     assert_milestone_contract(data);
     assert_enrollment_contract(data);
     assert_tier_contract(data);
@@ -48,7 +52,9 @@ fuzz_target!(|data: &[u8]| {
 });
 
 fn assert_milestone_contract(data: &[u8]) {
-    let Ok(text) = core::str::from_utf8(data) else { return; };
+    let Ok(text) = core::str::from_utf8(data) else {
+        return;
+    };
     let row = RdsCalendarRow {
         engine: "mysql",
         version: "5.7.44-RDS.20240208.R2",
@@ -65,9 +71,15 @@ fn assert_milestone_contract(data: &[u8]) {
 }
 
 fn assert_enrollment_contract(data: &[u8]) {
-    let Some((resource, engine, version)) = deployment() else { return; };
-    let Ok(deployment) = RdsDeployment::new(&resource, &engine, &version) else { return; };
-    let Ok(source) = core::str::from_utf8(data) else { return; };
+    let Some((resource, engine, version)) = deployment() else {
+        return;
+    };
+    let Ok(deployment) = RdsDeployment::new(&resource, &engine, &version) else {
+        return;
+    };
+    let Ok(source) = core::str::from_utf8(data) else {
+        return;
+    };
     match SupportEnrollment::new(&deployment, EnrollmentState::Unknown, source) {
         Ok(enrollment) => {
             assert_eq!(enrollment.state(), EnrollmentState::Unknown);
@@ -81,18 +93,28 @@ fn assert_enrollment_contract(data: &[u8]) {
 }
 
 fn assert_tier_contract(data: &[u8]) {
-    if data.len() > 256 { return; }
+    if data.len() > 256 {
+        return;
+    }
     assert_pricing_contract(data);
-    let Ok(text) = core::str::from_utf8(data) else { return; };
-    let Ok(region) = Region::parse(REGION) else { return; };
+    let Ok(text) = core::str::from_utf8(data) else {
+        return;
+    };
+    let Ok(region) = Region::parse(REGION) else {
+        return;
+    };
     let item = SupportRateItem {
         partition: Partition::Aws,
         region: &region,
         dimensions: &DIMENSIONS,
         currency: Currency::USD,
     };
-    let Ok(start) = PriceInstant::parse("2024-03-01T00:00:00Z") else { return; };
-    let Ok(end) = PriceInstant::parse("2026-03-01T00:00:00Z") else { return; };
+    let Ok(start) = PriceInstant::parse("2024-03-01T00:00:00Z") else {
+        return;
+    };
+    let Ok(end) = PriceInstant::parse("2026-03-01T00:00:00Z") else {
+        return;
+    };
     let result = SupportTierWindow::new(
         ExtendedSupportTier::YearsOneAndTwo,
         start,
@@ -109,15 +131,23 @@ fn assert_tier_contract(data: &[u8]) {
             assert_eq!(window.source_id(), "fuzz:tier");
             assert_eq!(window.item().currency, Currency::USD);
         }
-        Err(AssessmentInputError::UnsupportedUsageType | AssessmentInputError::UsageTierMismatch) => {}
+        Err(
+            AssessmentInputError::UnsupportedUsageType | AssessmentInputError::UsageTierMismatch,
+        ) => {}
         Err(_) => {}
     }
 }
 
 fn assert_pricing_contract(data: &[u8]) {
-    let Some((resource, engine, version)) = deployment() else { return; };
-    let Ok(deployment) = RdsDeployment::new(&resource, &engine, &version) else { return; };
-    let Ok(region) = Region::parse(REGION) else { return; };
+    let Some((resource, engine, version)) = deployment() else {
+        return;
+    };
+    let Ok(deployment) = RdsDeployment::new(&resource, &engine, &version) else {
+        return;
+    };
+    let Ok(region) = Region::parse(REGION) else {
+        return;
+    };
     let Ok(index_bytes) = serde_json::to_vec(&serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-12-17T23:09:13Z",
@@ -137,20 +167,38 @@ fn assert_pricing_contract(data: &[u8]) {
                 "pricePerUnit":{"USD":"0.2000000000"}
             }}
         }}}}
-    })) else { return; };
-    let Ok(index) = inventory_assessment::prices::p02::ingest_offer_file(Partition::Aws, region, &index_bytes) else { return; };
+    })) else {
+        return;
+    };
+    let Ok(index) =
+        inventory_assessment::prices::p02::ingest_offer_file(Partition::Aws, region, &index_bytes)
+    else {
+        return;
+    };
     let item = SupportRateItem {
         partition: Partition::Aws,
         region: &resource.region,
         dimensions: &YEAR_THREE_DIMENSIONS,
         currency: Currency::USD,
     };
-    let Ok(tier_start) = PriceInstant::parse("2026-03-01T00:00:00Z") else { return; };
-    let Ok(tier_end) = PriceInstant::parse("2029-07-01T00:00:00Z") else { return; };
-    let Ok(usage_start) = PriceInstant::parse("2027-01-01T00:00:00Z") else { return; };
-    let Ok(usage_end) = PriceInstant::parse("2027-01-01T01:00:00Z") else { return; };
-    let Ok(first_tier_start) = PriceInstant::parse("2024-03-01T00:00:00Z") else { return; };
-    let Ok(first_tier_end) = PriceInstant::parse("2026-03-01T00:00:00Z") else { return; };
+    let Ok(tier_start) = PriceInstant::parse("2026-03-01T00:00:00Z") else {
+        return;
+    };
+    let Ok(tier_end) = PriceInstant::parse("2029-07-01T00:00:00Z") else {
+        return;
+    };
+    let Ok(usage_start) = PriceInstant::parse("2027-01-01T00:00:00Z") else {
+        return;
+    };
+    let Ok(usage_end) = PriceInstant::parse("2027-01-01T01:00:00Z") else {
+        return;
+    };
+    let Ok(first_tier_start) = PriceInstant::parse("2024-03-01T00:00:00Z") else {
+        return;
+    };
+    let Ok(first_tier_end) = PriceInstant::parse("2026-03-01T00:00:00Z") else {
+        return;
+    };
     let first_item = SupportRateItem {
         partition: Partition::Aws,
         region: &resource.region,
@@ -158,35 +206,83 @@ fn assert_pricing_contract(data: &[u8]) {
         currency: Currency::USD,
     };
     let Ok(first_tier) = SupportTierWindow::new(
-        ExtendedSupportTier::YearsOneAndTwo, first_tier_start, first_tier_end,
-        "ExtendedSupport:Yr1-Yr2:MySQL5.7", "fuzz:first-tier", first_item,
-    ) else { return; };
+        ExtendedSupportTier::YearsOneAndTwo,
+        first_tier_start,
+        first_tier_end,
+        "ExtendedSupport:Yr1-Yr2:MySQL5.7",
+        "fuzz:first-tier",
+        first_item,
+    ) else {
+        return;
+    };
     let Ok(tier) = SupportTierWindow::new(
-        ExtendedSupportTier::YearThree, tier_start, tier_end,
-        "ExtendedSupport:Yr3:MySQL5.7", "fuzz:pricing-tier", item,
-    ) else { return; };
+        ExtendedSupportTier::YearThree,
+        tier_start,
+        tier_end,
+        "ExtendedSupport:Yr3:MySQL5.7",
+        "fuzz:pricing-tier",
+        item,
+    ) else {
+        return;
+    };
     let tier_windows = [first_tier, tier];
-    let Some(tier_window) = tier_windows.get(1) else { return; };
-    let Ok(usage_window) = SupportUsageWindow::new(usage_start, usage_end) else { return; };
-    let Ok(quantity_text) = core::str::from_utf8(data) else { return; };
-    let Ok(quantity_scaled) = DecimalScaled::parse(quantity_text) else { return; };
-    let Ok(quantity) = UsageQuantity::new(Unit::VcpuHours, quantity_scaled) else { return; };
+    let Some(tier_window) = tier_windows.get(1) else {
+        return;
+    };
+    let Ok(usage_window) = SupportUsageWindow::new(usage_start, usage_end) else {
+        return;
+    };
+    let Ok(quantity_text) = core::str::from_utf8(data) else {
+        return;
+    };
+    let Ok(quantity_scaled) = DecimalScaled::parse(quantity_text) else {
+        return;
+    };
+    let Ok(quantity) = UsageQuantity::new(Unit::VcpuHours, quantity_scaled) else {
+        return;
+    };
     let Ok(segment) = SupportUsageSegment::new(
-        &deployment, usage_start, usage_end, quantity, tier_window, "fuzz:usage",
-    ) else { return; };
+        &deployment,
+        usage_start,
+        usage_end,
+        quantity,
+        tier_window,
+        "fuzz:usage",
+    ) else {
+        return;
+    };
     let Ok(standard) = parse_rds_milestone(&RdsCalendarRow {
-        engine: "mysql", version: "5.7", kind: MilestoneKind::StandardSupportEnd,
-        date: "2024-02-29", source_id: "fuzz:standard",
-    }) else { return; };
+        engine: "mysql",
+        version: "5.7",
+        kind: MilestoneKind::StandardSupportEnd,
+        date: "2024-02-29",
+        source_id: "fuzz:standard",
+    }) else {
+        return;
+    };
     let Ok(extended) = parse_rds_milestone(&RdsCalendarRow {
-        engine: "mysql", version: "5.7", kind: MilestoneKind::ExtendedSupportEnd,
-        date: "2029-06-30", source_id: "fuzz:extended",
-    }) else { return; };
+        engine: "mysql",
+        version: "5.7",
+        kind: MilestoneKind::ExtendedSupportEnd,
+        date: "2029-06-30",
+        source_id: "fuzz:extended",
+    }) else {
+        return;
+    };
     let Ok(minor_upgrade) = parse_rds_milestone(&RdsCalendarRow {
-        engine: "mysql", version: "5.7.44-RDS.20240208.R2", kind: MilestoneKind::Deprecation,
-        date: "2027-12-31", source_id: "fuzz:minor-upgrade",
-    }) else { return; };
-    let Ok(enrollment) = SupportEnrollment::new(&deployment, EnrollmentState::Enrolled, "fuzz:enrollment") else { return; };
+        engine: "mysql",
+        version: "5.7.44-RDS.20240208.R2",
+        kind: MilestoneKind::Deprecation,
+        date: "2027-12-31",
+        source_id: "fuzz:minor-upgrade",
+    }) else {
+        return;
+    };
+    let Ok(enrollment) =
+        SupportEnrollment::new(&deployment, EnrollmentState::Enrolled, "fuzz:enrollment")
+    else {
+        return;
+    };
     let request = ExtendedSupportRequest {
         deployment: &deployment,
         lifecycle: &[standard, extended, minor_upgrade],
@@ -198,36 +294,84 @@ fn assert_pricing_contract(data: &[u8]) {
     };
     if let Ok(ExtendedSupportAssessment::Charged(cost)) = assess_extended_support(request) {
         assert_eq!(cost.charges().len(), 1);
-        assert_eq!(cost.charges().first().map(|charge| charge.vcpu_hours), Some(quantity));
-        assert_eq!(cost.charges().first().map(|charge| charge.sku), Some("R7MU59ZFHN93NJAJ"));
-        assert_eq!(cost.charges().first().map(|charge| charge.lifecycle_source_ids),
-            Some(["fuzz:standard", "fuzz:extended"]));
+        assert_eq!(
+            cost.charges().first().map(|charge| charge.vcpu_hours),
+            Some(quantity)
+        );
+        assert_eq!(
+            cost.charges().first().map(|charge| charge.sku),
+            Some("R7MU59ZFHN93NJAJ")
+        );
+        assert_eq!(
+            cost.charges()
+                .first()
+                .map(|charge| charge.lifecycle_source_ids),
+            Some(["fuzz:standard", "fuzz:extended"])
+        );
     }
 }
 
 fn assert_report_codec(data: &[u8]) {
-    if data.len() > 64 { return; }
-    let Some((resource, engine, version)) = deployment() else { return; };
-    let Ok(deployment) = RdsDeployment::new(&resource, &engine, &version) else { return; };
-    let Ok(region) = Region::parse(REGION) else { return; };
-    let Ok(index_bytes) = codec_offer_bytes() else { return; };
-    let Ok(index) = inventory_assessment::prices::p02::ingest_offer_file(Partition::Aws, region, &index_bytes) else { return; };
-    let Some(tier_windows) = codec_tier_windows(&resource) else { return; };
-    let Some(year_three) = tier_windows.get(1) else { return; };
-    let Ok(start) = PriceInstant::parse("2027-01-01T00:00:00Z") else { return; };
-    let Ok(end) = PriceInstant::parse("2027-01-01T01:00:00Z") else { return; };
-    let Ok(quantity_text) = core::str::from_utf8(data) else { return; };
-    let Ok(quantity_scaled) = DecimalScaled::parse(quantity_text) else { return; };
-    let Ok(quantity) = UsageQuantity::new(Unit::VcpuHours, quantity_scaled) else { return; };
-    if quantity.amount().scaled_units() == 0 { return; }
-    let Ok(segment) = SupportUsageSegment::new(
-        &deployment, start, end, quantity, year_three, "fuzz:usage",
-    ) else { return; };
-    let Some(lifecycle) = codec_milestones(&version) else { return; };
-    let Ok(enrollment) = SupportEnrollment::new(
-        &deployment, EnrollmentState::Enrolled, "fuzz:enrollment",
-    ) else { return; };
-    let Ok(window) = SupportUsageWindow::new(start, end) else { return; };
+    if data.len() > 64 {
+        return;
+    }
+    let Some((resource, engine, version)) = deployment() else {
+        return;
+    };
+    let Ok(deployment) = RdsDeployment::new(&resource, &engine, &version) else {
+        return;
+    };
+    let Ok(region) = Region::parse(REGION) else {
+        return;
+    };
+    let Ok(index_bytes) = codec_offer_bytes() else {
+        return;
+    };
+    let Ok(index) =
+        inventory_assessment::prices::p02::ingest_offer_file(Partition::Aws, region, &index_bytes)
+    else {
+        return;
+    };
+    let Some(tier_windows) = codec_tier_windows(&resource) else {
+        return;
+    };
+    let Some(year_three) = tier_windows.get(1) else {
+        return;
+    };
+    let Ok(start) = PriceInstant::parse("2027-01-01T00:00:00Z") else {
+        return;
+    };
+    let Ok(end) = PriceInstant::parse("2027-01-01T01:00:00Z") else {
+        return;
+    };
+    let Ok(quantity_text) = core::str::from_utf8(data) else {
+        return;
+    };
+    let Ok(quantity_scaled) = DecimalScaled::parse(quantity_text) else {
+        return;
+    };
+    let Ok(quantity) = UsageQuantity::new(Unit::VcpuHours, quantity_scaled) else {
+        return;
+    };
+    if quantity.amount().scaled_units() == 0 {
+        return;
+    }
+    let Ok(segment) =
+        SupportUsageSegment::new(&deployment, start, end, quantity, year_three, "fuzz:usage")
+    else {
+        return;
+    };
+    let Some(lifecycle) = codec_milestones(&version) else {
+        return;
+    };
+    let Ok(enrollment) =
+        SupportEnrollment::new(&deployment, EnrollmentState::Enrolled, "fuzz:enrollment")
+    else {
+        return;
+    };
+    let Ok(window) = SupportUsageWindow::new(start, end) else {
+        return;
+    };
     let request = ExtendedSupportRequest {
         deployment: &deployment,
         lifecycle: &lifecycle,
@@ -238,22 +382,61 @@ fn assert_report_codec(data: &[u8]) {
         index: &index,
     };
     let as_of = time::Date::from_calendar_date(2027, time::Month::January, 1);
-    let Ok(as_of) = as_of else { return; };
-    let Ok(report) = assess_rds_cost_report(&deployment, request, as_of, 1095, ScopeOutcome::Complete) else { return; };
-    let Ok(encoded) = encode_with_rds_support(&ViewBuilder::new().finish(), &report) else { return; };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&encoded) else { return; };
-    assert!(matches!(report.extended_support(), ExtendedSupportAssessment::Charged(_)));
+    let Ok(as_of) = as_of else {
+        return;
+    };
+    let Ok(report) =
+        assess_rds_cost_report(&deployment, request, as_of, 1095, ScopeOutcome::Complete)
+    else {
+        return;
+    };
+    let Ok(encoded) = encode_with_rds_support(&ViewBuilder::new().finish(), &report) else {
+        return;
+    };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&encoded) else {
+        return;
+    };
+    assert!(matches!(
+        report.extended_support(),
+        ExtendedSupportAssessment::Charged(_)
+    ));
     assert_eq!(value["rds_extended_support"]["status"], "charged");
-    assert_eq!(value["rds_extended_support"]["lifecycle_status"], "complete");
-    assert_eq!(value["rds_extended_support"]["exposures"].as_array().map(Vec::len), Some(1));
-    assert_eq!(value["rds_extended_support"]["exposures"][0]["date"], "2027-12-30");
-    assert_eq!(value["rds_extended_support"]["milestones"].as_array().map(Vec::len), Some(2));
-    assert_eq!(value["rds_extended_support"]["milestones"][0]["source"], "fuzz:minor-support-end");
-    assert_eq!(value["rds_extended_support"]["milestones"][1]["source"], "fuzz:minor-upgrade");
+    assert_eq!(
+        value["rds_extended_support"]["lifecycle_status"],
+        "complete"
+    );
+    assert_eq!(
+        value["rds_extended_support"]["exposures"]
+            .as_array()
+            .map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(
+        value["rds_extended_support"]["exposures"][0]["date"],
+        "2027-12-30"
+    );
+    assert_eq!(
+        value["rds_extended_support"]["milestones"]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
+    assert_eq!(
+        value["rds_extended_support"]["milestones"][0]["source"],
+        "fuzz:minor-support-end"
+    );
+    assert_eq!(
+        value["rds_extended_support"]["milestones"][1]["source"],
+        "fuzz:minor-upgrade"
+    );
 
     let Ok(unknown_enrollment) = SupportEnrollment::new(
-        &deployment, EnrollmentState::Unknown, "fuzz:unknown-enrollment",
-    ) else { return; };
+        &deployment,
+        EnrollmentState::Unknown,
+        "fuzz:unknown-enrollment",
+    ) else {
+        return;
+    };
     let unknown_request = ExtendedSupportRequest {
         deployment: &deployment,
         lifecycle: &lifecycle,
@@ -264,19 +447,47 @@ fn assert_report_codec(data: &[u8]) {
         index: &index,
     };
     let Ok(unknown_report) = assess_rds_cost_report(
-        &deployment, unknown_request, as_of, 1095, ScopeOutcome::Complete,
-    ) else { return; };
-    let Ok(unknown_encoded) = encode_with_rds_support(&ViewBuilder::new().finish(), &unknown_report) else { return; };
-    let Ok(unknown_value) = serde_json::from_str::<serde_json::Value>(&unknown_encoded) else { return; };
-    assert!(matches!(unknown_report.extended_support(), ExtendedSupportAssessment::Conditional {
-        reason: inventory_assessment::ops::o24::ConditionalReason::EnrollmentUnknown,
-        source_id: "fuzz:unknown-enrollment",
-    }));
-    assert_eq!(unknown_value["rds_extended_support"]["status"], "conditional");
-    assert_eq!(unknown_value["rds_extended_support"]["reason"], "enrollment_unknown");
-    assert_eq!(unknown_value["rds_extended_support"]["enrollment_source"], "fuzz:unknown-enrollment");
+        &deployment,
+        unknown_request,
+        as_of,
+        1095,
+        ScopeOutcome::Complete,
+    ) else {
+        return;
+    };
+    let Ok(unknown_encoded) =
+        encode_with_rds_support(&ViewBuilder::new().finish(), &unknown_report)
+    else {
+        return;
+    };
+    let Ok(unknown_value) = serde_json::from_str::<serde_json::Value>(&unknown_encoded) else {
+        return;
+    };
+    assert!(matches!(
+        unknown_report.extended_support(),
+        ExtendedSupportAssessment::Conditional {
+            reason: inventory_assessment::ops::o24::ConditionalReason::EnrollmentUnknown,
+            source_id: "fuzz:unknown-enrollment",
+        }
+    ));
+    assert_eq!(
+        unknown_value["rds_extended_support"]["status"],
+        "conditional"
+    );
+    assert_eq!(
+        unknown_value["rds_extended_support"]["reason"],
+        "enrollment_unknown"
+    );
+    assert_eq!(
+        unknown_value["rds_extended_support"]["enrollment_source"],
+        "fuzz:unknown-enrollment"
+    );
     assert!(unknown_value["rds_extended_support"].get("total").is_none());
-    assert!(unknown_value["rds_extended_support"].get("charges").is_none());
+    assert!(
+        unknown_value["rds_extended_support"]
+            .get("charges")
+            .is_none()
+    );
 }
 
 fn codec_offer_bytes() -> Result<Vec<u8>, serde_json::Error> {
@@ -320,36 +531,76 @@ fn codec_tier_windows<'a>(resource: &'a ResourceKey) -> Option<[SupportTierWindo
     let third_start = PriceInstant::parse("2026-03-01T00:00:00Z").ok()?;
     let support_end = PriceInstant::parse("2029-07-01T00:00:00Z").ok()?;
     Some([
-        SupportTierWindow::new(ExtendedSupportTier::YearsOneAndTwo, first_start, third_start,
-            "ExtendedSupport:Yr1-Yr2:MySQL5.7", "fuzz:first-tier", first_item).ok()?,
-        SupportTierWindow::new(ExtendedSupportTier::YearThree, third_start, support_end,
-            "ExtendedSupport:Yr3:MySQL5.7", "fuzz:year-three", third_item).ok()?,
+        SupportTierWindow::new(
+            ExtendedSupportTier::YearsOneAndTwo,
+            first_start,
+            third_start,
+            "ExtendedSupport:Yr1-Yr2:MySQL5.7",
+            "fuzz:first-tier",
+            first_item,
+        )
+        .ok()?,
+        SupportTierWindow::new(
+            ExtendedSupportTier::YearThree,
+            third_start,
+            support_end,
+            "ExtendedSupport:Yr3:MySQL5.7",
+            "fuzz:year-three",
+            third_item,
+        )
+        .ok()?,
     ])
 }
 
 fn codec_milestones(version: &EngineVersion) -> Option<[RdsMilestone; 5]> {
     let version = version.as_str();
     let major_standard = parse_rds_milestone(&RdsCalendarRow {
-        engine: "mysql", version: "5.7", kind: MilestoneKind::StandardSupportEnd,
-        date: "2024-02-29", source_id: "fuzz:major-standard",
-    }).ok()?;
+        engine: "mysql",
+        version: "5.7",
+        kind: MilestoneKind::StandardSupportEnd,
+        date: "2024-02-29",
+        source_id: "fuzz:major-standard",
+    })
+    .ok()?;
     let major_extended = parse_rds_milestone(&RdsCalendarRow {
-        engine: "mysql", version: "5.7", kind: MilestoneKind::ExtendedSupportEnd,
-        date: "2029-06-30", source_id: "fuzz:major-extended",
-    }).ok()?;
+        engine: "mysql",
+        version: "5.7",
+        kind: MilestoneKind::ExtendedSupportEnd,
+        date: "2029-06-30",
+        source_id: "fuzz:major-extended",
+    })
+    .ok()?;
     let minor_standard = parse_rds_milestone(&RdsCalendarRow {
-        engine: "mysql", version, kind: MilestoneKind::StandardSupportEnd,
-        date: "2026-02-28", source_id: "fuzz:minor-standard",
-    }).ok()?;
+        engine: "mysql",
+        version,
+        kind: MilestoneKind::StandardSupportEnd,
+        date: "2026-02-28",
+        source_id: "fuzz:minor-standard",
+    })
+    .ok()?;
     let minor_extended = parse_rds_milestone(&RdsCalendarRow {
-        engine: "mysql", version, kind: MilestoneKind::ExtendedSupportEnd,
-        date: "2027-12-30", source_id: "fuzz:minor-support-end",
-    }).ok()?;
+        engine: "mysql",
+        version,
+        kind: MilestoneKind::ExtendedSupportEnd,
+        date: "2027-12-30",
+        source_id: "fuzz:minor-support-end",
+    })
+    .ok()?;
     let minor_upgrade = parse_rds_milestone(&RdsCalendarRow {
-        engine: "mysql", version, kind: MilestoneKind::Deprecation,
-        date: "2027-12-31", source_id: "fuzz:minor-upgrade",
-    }).ok()?;
-    Some([major_standard, major_extended, minor_standard, minor_extended, minor_upgrade])
+        engine: "mysql",
+        version,
+        kind: MilestoneKind::Deprecation,
+        date: "2027-12-31",
+        source_id: "fuzz:minor-upgrade",
+    })
+    .ok()?;
+    Some([
+        major_standard,
+        major_extended,
+        minor_standard,
+        minor_extended,
+        minor_upgrade,
+    ])
 }
 
 fn deployment() -> Option<(ResourceKey, EngineId, EngineVersion)> {

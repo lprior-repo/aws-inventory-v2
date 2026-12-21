@@ -1,21 +1,59 @@
 use inventory_assessment::ops::calendar::MilestoneKind;
 use inventory_assessment::ops::o24::{
     AssessmentInputError, ConditionalReason, EnrollmentState, ExtendedSupportAssessment,
-    MAX_SUPPORT_EVIDENCE_ID_BYTES,
-    ExtendedSupportTier, ExtendedSupportRequest, SupportEnrollment, SupportRateItem,
-    SupportTierWindow, SupportUsageSegment, SupportUsageWindow, assess_extended_support,
+    ExtendedSupportRequest, ExtendedSupportTier, MAX_SUPPORT_EVIDENCE_ID_BYTES, SupportEnrollment,
+    SupportRateItem, SupportTierWindow, SupportUsageSegment, SupportUsageWindow,
+    assess_extended_support,
 };
 use inventory_assessment::ops::rds_exposure::{RdsDeployment, RdsDeploymentError};
 use inventory_assessment::ops::rds_lifecycle::{
     EngineId, EngineVersion, RdsCalendarRow, RdsMilestone, parse_rds_milestone,
 };
-use inventory_assessment::prices::p01::{Currency, DecimalScaled, Money, PriceDate, Unit, UsageQuantity};
+use inventory_assessment::prices::p01::{
+    Currency, DecimalScaled, Money, PriceDate, Unit, UsageQuantity,
+};
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
-use inventory_assessment::prices::quote::{ItemPricingError, ItemRateError, ItemRateQuery, RateCandidate, price_item_quantity, resolve_item_rate_for_quantity};
+use inventory_assessment::prices::quote::{
+    ItemPricingError, ItemRateError, ItemRateQuery, RateCandidate, price_item_quantity,
+    resolve_item_rate_for_quantity,
+};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
 use proptest::prelude::*;
 use serde_json::json;
+
+macro_rules! check {
+    ($condition:expr $(,)?) => {
+        if !$condition {
+            return Err(format!("assertion failed: {}", stringify!($condition)).into());
+        }
+    };
+}
+
+macro_rules! check_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(format!(
+                "assertion failed: `(left == right)`\n left: `{:?}`\nright: `{:?}`",
+                left, right
+            )
+            .into());
+        }
+    }};
+}
+
+macro_rules! check_ne {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left == right {
+            return Err(format!("assertion failed: `(left != right)`\n both: `{:?}`", left).into());
+        }
+    }};
+}
+
 #[path = "aio24/version_lookup.rs"]
 mod version_lookup;
 
@@ -32,51 +70,63 @@ const FIRST_TIER_END: &str = "2026-03-01T00:00:00Z";
 const SUPPORT_EXCLUSIVE_END: &str = "2029-07-01T00:00:00Z";
 
 const FIRST_DIMENSIONS: [(&str, &str); 8] = [
-    ("regionCode", REGION), ("servicecode", "AmazonRDS"),
-    ("engineCode", "2"), ("databaseEngine", "MySQL"),
-    ("engineMajorVersion", "5.7"), ("extendedSupportPricingYear", "Year 1, Year 2"),
-    ("usageType", FIRST_USAGE), ("operation", "CreateDBInstance:0002"),
+    ("regionCode", REGION),
+    ("servicecode", "AmazonRDS"),
+    ("engineCode", "2"),
+    ("databaseEngine", "MySQL"),
+    ("engineMajorVersion", "5.7"),
+    ("extendedSupportPricingYear", "Year 1, Year 2"),
+    ("usageType", FIRST_USAGE),
+    ("operation", "CreateDBInstance:0002"),
 ];
 
 const THIRD_DIMENSIONS: [(&str, &str); 8] = [
-    ("regionCode", REGION), ("servicecode", "AmazonRDS"),
-    ("engineCode", "2"), ("databaseEngine", "MySQL"),
-    ("engineMajorVersion", "5.7"), ("extendedSupportPricingYear", "Year 3"),
-    ("usageType", THIRD_USAGE), ("operation", "CreateDBInstance:0002"),
+    ("regionCode", REGION),
+    ("servicecode", "AmazonRDS"),
+    ("engineCode", "2"),
+    ("databaseEngine", "MySQL"),
+    ("engineMajorVersion", "5.7"),
+    ("extendedSupportPricingYear", "Year 3"),
+    ("usageType", THIRD_USAGE),
+    ("operation", "CreateDBInstance:0002"),
 ];
 
 fn source_with_effective_dates(
     first_effective: &str,
     third_effective: &str,
 ) -> Result<Vec<u8>, serde_json::Error> {
-    let product = |sku: &str, usage: &str, year: &str| json!({
-        "sku": sku,
-        "attributes": {
-            "regionCode": REGION,
-            "servicecode": "AmazonRDS",
-            "engineCode": "2",
-            "databaseEngine": "MySQL",
-            "engineMajorVersion": "5.7",
-            "extendedSupportPricingYear": year,
-            "usageType": usage,
-            "operation": "CreateDBInstance:0002"
-        }
-    });
-    let term = |sku: &str, rate: &str, effective: &str, amount: &str| json!({
-        "sku": sku,
-        "offerTermCode": "JRTCKXETXF",
-        "effectiveDate": effective,
-        "termAttributes": {},
-        "priceDimensions": {(rate): {
-            "rateCode": rate,
-            "description": "AWS RDS Extended Support vCPU-hour for MySQL 5.7",
-            "unit": "vCPU-hour",
-            "beginRange": "0",
-            "endRange": "Inf",
-            "appliesTo": [],
-            "pricePerUnit": {"USD": amount}
-        }}
-    });
+    let product = |sku: &str, usage: &str, year: &str| {
+        json!({
+            "sku": sku,
+            "attributes": {
+                "regionCode": REGION,
+                "servicecode": "AmazonRDS",
+                "engineCode": "2",
+                "databaseEngine": "MySQL",
+                "engineMajorVersion": "5.7",
+                "extendedSupportPricingYear": year,
+                "usageType": usage,
+                "operation": "CreateDBInstance:0002"
+            }
+        })
+    };
+    let term = |sku: &str, rate: &str, effective: &str, amount: &str| {
+        json!({
+            "sku": sku,
+            "offerTermCode": "JRTCKXETXF",
+            "effectiveDate": effective,
+            "termAttributes": {},
+            "priceDimensions": {(rate): {
+                "rateCode": rate,
+                "description": "AWS RDS Extended Support vCPU-hour for MySQL 5.7",
+                "unit": "vCPU-hour",
+                "beginRange": "0",
+                "endRange": "Inf",
+                "appliesTo": [],
+                "pricePerUnit": {"USD": amount}
+            }}
+        })
+    };
     serde_json::to_vec(&json!({
         "formatVersion": "v1.0",
         "publicationDate": "2026-12-17T23:09:13Z",
@@ -100,7 +150,11 @@ fn price_index_with_effective_dates(
     third_effective: &str,
 ) -> Result<PriceIndex, Box<dyn std::error::Error>> {
     let offer = source_with_effective_dates(first_effective, third_effective)?;
-    Ok(ingest_offer_file(Partition::Aws, Region::parse(REGION)?, &offer)?)
+    Ok(ingest_offer_file(
+        Partition::Aws,
+        Region::parse(REGION)?,
+        &offer,
+    )?)
 }
 
 fn deployment() -> Result<(ResourceKey, EngineId, EngineVersion), Box<dyn std::error::Error>> {
@@ -129,7 +183,10 @@ fn instant(value: &str) -> Result<PriceInstant, Box<dyn std::error::Error>> {
 }
 
 fn vcpu_hours(value: &str) -> Result<UsageQuantity, Box<dyn std::error::Error>> {
-    Ok(UsageQuantity::new(Unit::VcpuHours, DecimalScaled::parse(value)?)?)
+    Ok(UsageQuantity::new(
+        Unit::VcpuHours,
+        DecimalScaled::parse(value)?,
+    )?)
 }
 
 fn item<'a>(
@@ -158,12 +215,18 @@ fn lifecycle_for_version(
 ) -> Result<[RdsMilestone; 2], Box<dyn std::error::Error>> {
     Ok([
         parse_rds_milestone(&RdsCalendarRow {
-            engine: "mysql", version, kind: MilestoneKind::StandardSupportEnd,
-            date: standard_end, source_id: standard_source,
+            engine: "mysql",
+            version,
+            kind: MilestoneKind::StandardSupportEnd,
+            date: standard_end,
+            source_id: standard_source,
         })?,
         parse_rds_milestone(&RdsCalendarRow {
-            engine: "mysql", version, kind: MilestoneKind::ExtendedSupportEnd,
-            date: extended_end, source_id: extended_source,
+            engine: "mysql",
+            version,
+            kind: MilestoneKind::ExtendedSupportEnd,
+            date: extended_end,
+            source_id: extended_source,
         })?,
     ])
 }
@@ -193,8 +256,12 @@ fn usage_segments<'a>(
     deployment: &'a RdsDeployment<'a>,
     windows: &'a [SupportTierWindow<'a>; 2],
 ) -> Result<[SupportUsageSegment<'a>; 3], Box<dyn std::error::Error>> {
-    let _first = windows.first().ok_or(AssessmentInputError::IncompleteCoverage)?;
-    let third = windows.get(1).ok_or(AssessmentInputError::IncompleteCoverage)?;
+    let _first = windows
+        .first()
+        .ok_or(AssessmentInputError::IncompleteCoverage)?;
+    let third = windows
+        .get(1)
+        .ok_or(AssessmentInputError::IncompleteCoverage)?;
     Ok([
         SupportUsageSegment::new(
             deployment,
@@ -238,12 +305,13 @@ fn with_fixture<T>(
         "calendar:mysql57-standard",
         "calendar:mysql57-extended",
     )?;
-    let enrollment = SupportEnrollment::new(&deployment, EnrollmentState::Enrolled, "support:db-prod")?;
+    let enrollment =
+        SupportEnrollment::new(&deployment, EnrollmentState::Enrolled, "support:db-prod")?;
     let windows = tier_windows(&region)?;
     let segments = usage_segments(&deployment, &windows)?;
     let usage_window = SupportUsageWindow::new(
-            instant("2027-01-01T00:00:00Z")?,
-            instant("2027-01-01T06:00:00Z")?,
+        instant("2027-01-01T00:00:00Z")?,
+        instant("2027-01-01T06:00:00Z")?,
     )?;
     run(Fixture {
         index: &index,
@@ -283,45 +351,58 @@ fn request<'input, 'data: 'input>(
 }
 
 #[test]
-fn caller_prices_actual_extended_support_skus_with_provenance() -> Result<(), Box<dyn std::error::Error>> {
+fn caller_prices_actual_extended_support_skus_with_provenance()
+-> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
-        let result = assess_extended_support(request(&fixture, fixture.enrollment, fixture.segments))?;
-        let ExtendedSupportAssessment::Charged(cost) = result else { return Err("expected a charge".into()); };
-        let [first, second, third] = cost.charges() else { return Err("expected three charges".into()); };
-        assert_eq!(cost.total(), Money::new(22_000_000_000, Currency::USD));
-        assert_eq!(first.total, Money::new(8_000_000_000, Currency::USD));
-        assert_eq!(second.total, Money::new(12_000_000_000, Currency::USD));
-        assert_eq!(third.total, Money::new(2_000_000_000, Currency::USD));
-        assert_eq!(first.sku, THIRD_SKU);
-        assert_eq!(second.sku, THIRD_SKU);
-        assert_eq!(third.sku, THIRD_SKU);
-        assert_eq!(first.rate_code, THIRD_RATE);
-        assert_eq!(second.rate_code, THIRD_RATE);
-        assert_eq!(first.rate_source_sha256, second.rate_source_sha256);
-        assert_eq!(third.rate_source_sha256, first.rate_source_sha256);
-        assert_eq!(first.rate_effective_start, instant("2026-03-01T00:00:00Z")?);
-        assert_eq!(second.rate_effective_start, instant("2026-03-01T00:00:00Z")?);
-        assert_eq!(first.rate_effective_end, None);
-        assert_eq!(third.rate_effective_end, None);
-        assert_eq!(first.usage_type, THIRD_USAGE);
-        assert_eq!(third.usage_type, THIRD_USAGE);
-        assert_eq!(first.rate_source_date, PriceDate::parse("2026-12-17")?);
-        assert_eq!(second.rate_source_date, PriceDate::parse("2026-12-17")?);
-        assert_eq!(third.rate_source_date, PriceDate::parse("2026-12-17")?);
-        assert_eq!(third.rate_effective_start, instant("2026-03-01T00:00:00Z")?);
-        assert_eq!(first.vcpu_hours, vcpu_hours("4")?);
-        assert_eq!(second.vcpu_hours, vcpu_hours("6")?);
-        assert_eq!(third.vcpu_hours, vcpu_hours("1")?);
-        assert_eq!(first.enrollment_source_id, "support:db-prod");
-        assert_eq!(first.lifecycle_source_ids, ["calendar:mysql57-standard", "calendar:mysql57-extended"]);
-        assert_eq!(third.tier_source_id, "pricing-tier:3");
-        assert_eq!(third.usage_source_id, "usage:window:2");
+        let result =
+            assess_extended_support(request(&fixture, fixture.enrollment, fixture.segments))?;
+        let ExtendedSupportAssessment::Charged(cost) = result else {
+            return Err("expected a charge".into());
+        };
+        let [first, second, third] = cost.charges() else {
+            return Err("expected three charges".into());
+        };
+        check_eq!(cost.total(), Money::new(22_000_000_000, Currency::USD));
+        check_eq!(first.total, Money::new(8_000_000_000, Currency::USD));
+        check_eq!(second.total, Money::new(12_000_000_000, Currency::USD));
+        check_eq!(third.total, Money::new(2_000_000_000, Currency::USD));
+        check_eq!(first.sku, THIRD_SKU);
+        check_eq!(second.sku, THIRD_SKU);
+        check_eq!(third.sku, THIRD_SKU);
+        check_eq!(first.rate_code, THIRD_RATE);
+        check_eq!(second.rate_code, THIRD_RATE);
+        check_eq!(first.rate_source_sha256, second.rate_source_sha256);
+        check_eq!(third.rate_source_sha256, first.rate_source_sha256);
+        check_eq!(first.rate_effective_start, instant("2026-03-01T00:00:00Z")?);
+        check_eq!(
+            second.rate_effective_start,
+            instant("2026-03-01T00:00:00Z")?
+        );
+        check_eq!(first.rate_effective_end, None);
+        check_eq!(third.rate_effective_end, None);
+        check_eq!(first.usage_type, THIRD_USAGE);
+        check_eq!(third.usage_type, THIRD_USAGE);
+        check_eq!(first.rate_source_date, PriceDate::parse("2026-12-17")?);
+        check_eq!(second.rate_source_date, PriceDate::parse("2026-12-17")?);
+        check_eq!(third.rate_source_date, PriceDate::parse("2026-12-17")?);
+        check_eq!(third.rate_effective_start, instant("2026-03-01T00:00:00Z")?);
+        check_eq!(first.vcpu_hours, vcpu_hours("4")?);
+        check_eq!(second.vcpu_hours, vcpu_hours("6")?);
+        check_eq!(third.vcpu_hours, vcpu_hours("1")?);
+        check_eq!(first.enrollment_source_id, "support:db-prod");
+        check_eq!(
+            first.lifecycle_source_ids,
+            ["calendar:mysql57-standard", "calendar:mysql57-extended"]
+        );
+        check_eq!(third.tier_source_id, "pricing-tier:3");
+        check_eq!(third.usage_source_id, "usage:window:2");
         Ok(())
     })
 }
 
 #[test]
-fn tier_transition_prices_each_adjacent_rate_at_the_exact_cutoff() -> Result<(), Box<dyn std::error::Error>> {
+fn tier_transition_prices_each_adjacent_rate_at_the_exact_cutoff()
+-> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
         let first = fixture.windows.first().ok_or("missing first tier")?;
         let third = fixture.windows.get(1).ok_or("missing third tier")?;
@@ -329,8 +410,22 @@ fn tier_transition_prices_each_adjacent_rate_at_the_exact_cutoff() -> Result<(),
         let start = instant("2026-02-28T23:00:00Z")?;
         let end = instant("2026-03-01T01:00:00Z")?;
         let segments = [
-            SupportUsageSegment::new(fixture.deployment, start, boundary, vcpu_hours("1")?, first, "usage:first-before-cutoff")?,
-            SupportUsageSegment::new(fixture.deployment, boundary, end, vcpu_hours("1")?, third, "usage:third-after-cutoff")?,
+            SupportUsageSegment::new(
+                fixture.deployment,
+                start,
+                boundary,
+                vcpu_hours("1")?,
+                first,
+                "usage:first-before-cutoff",
+            )?,
+            SupportUsageSegment::new(
+                fixture.deployment,
+                boundary,
+                end,
+                vcpu_hours("1")?,
+                third,
+                "usage:third-after-cutoff",
+            )?,
         ];
         let request = ExtendedSupportRequest {
             deployment: fixture.deployment,
@@ -347,13 +442,25 @@ fn tier_transition_prices_each_adjacent_rate_at_the_exact_cutoff() -> Result<(),
         let [first_charge, third_charge] = cost.charges() else {
             return Err("expected one charge from each tier".into());
         };
-        assert_eq!(cost.total(), Money::new(3_000_000_000, Currency::USD));
-        assert_eq!((first_charge.sku, first_charge.rate_code, first_charge.total),
-            (FIRST_SKU, FIRST_RATE, Money::new(1_000_000_000, Currency::USD)));
-        assert_eq!((third_charge.sku, third_charge.rate_code, third_charge.total),
-            (THIRD_SKU, THIRD_RATE, Money::new(2_000_000_000, Currency::USD)));
-        assert_eq!(first_charge.end, boundary);
-        assert_eq!(third_charge.start, boundary);
+        check_eq!(cost.total(), Money::new(3_000_000_000, Currency::USD));
+        check_eq!(
+            (first_charge.sku, first_charge.rate_code, first_charge.total),
+            (
+                FIRST_SKU,
+                FIRST_RATE,
+                Money::new(1_000_000_000, Currency::USD)
+            )
+        );
+        check_eq!(
+            (third_charge.sku, third_charge.rate_code, third_charge.total),
+            (
+                THIRD_SKU,
+                THIRD_RATE,
+                Money::new(2_000_000_000, Currency::USD)
+            )
+        );
+        check_eq!(first_charge.end, boundary);
+        check_eq!(third_charge.start, boundary);
         Ok(())
     })
 }
@@ -361,10 +468,18 @@ fn tier_transition_prices_each_adjacent_rate_at_the_exact_cutoff() -> Result<(),
 #[test]
 fn vcpu_hour_rate_does_not_match_ordinary_hours() -> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
-        let candidates = [RateCandidate { sku: FIRST_SKU, dimension_code: FIRST_RATE }];
+        let candidates = [RateCandidate {
+            sku: FIRST_SKU,
+            dimension_code: FIRST_RATE,
+        }];
         let query = ItemRateQuery {
             partition: Partition::Aws,
-            region: fixture.windows.first().ok_or("missing first tier")?.item().region,
+            region: fixture
+                .windows
+                .first()
+                .ok_or("missing first tier")?
+                .item()
+                .region,
             service_code: "AmazonRDS",
             dimensions: &FIRST_DIMENSIONS,
             candidates: &candidates,
@@ -375,18 +490,26 @@ fn vcpu_hour_rate_does_not_match_ordinary_hours() -> Result<(), Box<dyn std::err
             at: instant("2024-03-01T00:00:00Z")?,
             tier: 0,
         };
-        assert!(resolve_item_rate_for_quantity(fixture.index, query, Unit::VcpuHours).is_ok());
+        check!(resolve_item_rate_for_quantity(fixture.index, query, Unit::VcpuHours).is_ok());
         let priced = price_item_quantity(fixture.index, query, vcpu_hours("1")?)?;
-        assert_eq!(priced.priced().amount(), Money::new(1_000_000_000, Currency::USD));
+        check_eq!(
+            priced.priced().amount(),
+            Money::new(1_000_000_000, Currency::USD)
+        );
         let doubled = price_item_quantity(fixture.index, query, vcpu_hours("2")?)?;
-        assert_eq!(doubled.priced().amount(), Money::new(2_000_000_000, Currency::USD));
-        assert!(matches!(
-            price_item_quantity(fixture.index, query, UsageQuantity::new(
-                Unit::Hours, DecimalScaled::parse("1")?
-            )?),
+        check_eq!(
+            doubled.priced().amount(),
+            Money::new(2_000_000_000, Currency::USD)
+        );
+        check!(matches!(
+            price_item_quantity(
+                fixture.index,
+                query,
+                UsageQuantity::new(Unit::Hours, DecimalScaled::parse("1")?)?
+            ),
             Err(ItemPricingError::Selection(ItemRateError::UnitMismatch)),
         ));
-        assert_eq!(
+        check_eq!(
             resolve_item_rate_for_quantity(fixture.index, query, Unit::Hours).err(),
             Some(ItemRateError::UnitMismatch),
         );
@@ -397,7 +520,9 @@ fn vcpu_hour_rate_does_not_match_ordinary_hours() -> Result<(), Box<dyn std::err
 #[test]
 fn exact_boundary_and_usage_coverage_gaps_never_price() -> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
-        let Some(third_window) = fixture.windows.get(1) else { return Err("missing third-year tier".into()); };
+        let Some(third_window) = fixture.windows.get(1) else {
+            return Err("missing third-year tier".into());
+        };
         let before = [SupportUsageSegment::new(
             fixture.deployment,
             instant("2027-01-01T00:00:00Z")?,
@@ -406,23 +531,25 @@ fn exact_boundary_and_usage_coverage_gaps_never_price() -> Result<(), Box<dyn st
             third_window,
             "usage:before",
         )?];
-        assert_eq!(
+        check_eq!(
             assess_extended_support(request(&fixture, fixture.enrollment, &before))?,
             ExtendedSupportAssessment::Conditional {
                 reason: ConditionalReason::UsageUndercovered,
                 source_id: "support:db-prod",
             },
         );
-        let Some(first_segment) = fixture.segments.first() else { return Err("missing fixture segment".into()); };
+        let Some(first_segment) = fixture.segments.first() else {
+            return Err("missing fixture segment".into());
+        };
         let missing_second = [*first_segment];
-        assert_eq!(
+        check_eq!(
             assess_extended_support(request(&fixture, fixture.enrollment, &missing_second))?,
             ExtendedSupportAssessment::Conditional {
                 reason: ConditionalReason::UsageUndercovered,
                 source_id: "support:db-prod",
             },
         );
-        assert_eq!(
+        check_eq!(
             SupportUsageSegment::new(
                 fixture.deployment,
                 instant("2027-01-01T00:00:00Z")?,
@@ -430,7 +557,8 @@ fn exact_boundary_and_usage_coverage_gaps_never_price() -> Result<(), Box<dyn st
                 UsageQuantity::new(Unit::Requests, DecimalScaled::parse("1")?)?,
                 fixture.windows.first().ok_or("missing fixture tier")?,
                 "usage:bad-unit",
-            ).err(),
+            )
+            .err(),
             Some(AssessmentInputError::UnitMismatch),
         );
         Ok(())
@@ -440,11 +568,17 @@ fn exact_boundary_and_usage_coverage_gaps_never_price() -> Result<(), Box<dyn st
 #[test]
 fn reversed_usage_segments_are_not_priced() -> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
-        let Some(first) = fixture.segments.first() else { return Err("missing first segment".into()); };
-        let Some(second) = fixture.segments.get(1) else { return Err("missing second segment".into()); };
-        let Some(third) = fixture.segments.get(2) else { return Err("missing third segment".into()); };
+        let Some(first) = fixture.segments.first() else {
+            return Err("missing first segment".into());
+        };
+        let Some(second) = fixture.segments.get(1) else {
+            return Err("missing second segment".into());
+        };
+        let Some(third) = fixture.segments.get(2) else {
+            return Err("missing third segment".into());
+        };
         let reversed = [*third, *second, *first];
-        assert_eq!(
+        check_eq!(
             assess_extended_support(request(&fixture, fixture.enrollment, &reversed))?,
             ExtendedSupportAssessment::Conditional {
                 reason: ConditionalReason::UsageUndercovered,
@@ -460,11 +594,18 @@ fn missing_price_at_usage_start_is_conditional() -> Result<(), Box<dyn std::erro
     with_fixture(|fixture| {
         let third_window = fixture.windows.get(1).ok_or("missing third-year tier")?;
         let index = price_index_with_effective_dates("2027-01-01", "2027-01-01")?;
-        let rate = index.sku(THIRD_SKU, &THIRD_DIMENSIONS)
+        let rate = index
+            .sku(THIRD_SKU, &THIRD_DIMENSIONS)
             .and_then(|offer| offer.rates().first())
             .ok_or("candidate SKU rate missing from price index")?;
-        assert_eq!(rate.effective_interval().starts_on(), PriceDate::parse("2027-01-01")?);
-        assert_eq!(rate.as_rate().map(|rate| rate.unit()), Some(Unit::VcpuHours));
+        check_eq!(
+            rate.effective_interval().starts_on(),
+            PriceDate::parse("2027-01-01")?
+        );
+        check_eq!(
+            rate.as_rate().map(|rate| rate.unit()),
+            Some(Unit::VcpuHours)
+        );
         let start = instant("2026-12-31T23:00:00Z")?;
         let end = instant("2027-01-01T00:00:00Z")?;
         let segments = [SupportUsageSegment::new(
@@ -484,7 +625,7 @@ fn missing_price_at_usage_start_is_conditional() -> Result<(), Box<dyn std::erro
             segments: &segments,
             index: &index,
         };
-        assert_eq!(
+        check_eq!(
             assess_extended_support(request)?,
             ExtendedSupportAssessment::Conditional {
                 reason: ConditionalReason::TierUnproven,
@@ -496,11 +637,15 @@ fn missing_price_at_usage_start_is_conditional() -> Result<(), Box<dyn std::erro
 }
 
 #[test]
-fn mismatched_calendar_and_sku_tier_are_conditional_not_costs() -> Result<(), Box<dyn std::error::Error>> {
+fn mismatched_calendar_and_sku_tier_are_conditional_not_costs()
+-> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
         let wrong_engine = [parse_rds_milestone(&RdsCalendarRow {
-            engine:             "postgres", version: "16", kind: MilestoneKind::StandardSupportEnd,
-            date: "2024-02-29", source_id: "calendar:foreign",
+            engine: "postgres",
+            version: "16",
+            kind: MilestoneKind::StandardSupportEnd,
+            date: "2024-02-29",
+            source_id: "calendar:foreign",
         })?];
         let request = ExtendedSupportRequest {
             deployment: fixture.deployment,
@@ -511,19 +656,23 @@ fn mismatched_calendar_and_sku_tier_are_conditional_not_costs() -> Result<(), Bo
             segments: fixture.segments,
             index: fixture.index,
         };
-        assert_eq!(assess_extended_support(request)?, ExtendedSupportAssessment::Conditional {
-            reason: ConditionalReason::LifecycleUnavailable,
-            source_id: "support:db-prod",
-        });
-        assert_eq!(
+        check_eq!(
+            assess_extended_support(request)?,
+            ExtendedSupportAssessment::Conditional {
+                reason: ConditionalReason::LifecycleUnavailable,
+                source_id: "support:db-prod",
+            }
+        );
+        check_eq!(
             SupportTierWindow::new(
-            ExtendedSupportTier::YearsOneAndTwo,
-            instant("2024-03-01T00:00:00Z")?,
-            instant("2026-03-01T00:00:00Z")?,
+                ExtendedSupportTier::YearsOneAndTwo,
+                instant("2024-03-01T00:00:00Z")?,
+                instant("2026-03-01T00:00:00Z")?,
                 THIRD_USAGE,
                 "pricing-tier:bad",
                 item(THIRD_USAGE, &Region::parse(REGION)?)?,
-            ).err(),
+            )
+            .err(),
             Some(AssessmentInputError::UsageTierMismatch),
         );
         Ok(())
@@ -532,9 +681,10 @@ fn mismatched_calendar_and_sku_tier_are_conditional_not_costs() -> Result<(), Bo
 
 proptest! {
     #[test]
-    fn adjacent_covered_intervals_compose(outer_start in -100_i64..100, outer_length in 2_i64..200, split_offset in 1_i64..200) {
+fn adjacent_covered_intervals_compose(outer_start in -100_i64..100, outer_length in 2_i64..200, split_offset in 1_i64..200) {
         let Some(outer_end) = outer_start.checked_add(outer_length) else { return Ok(()); };
-        let offset = split_offset.min(outer_length - 1);
+        let Some(max_offset) = outer_length.checked_sub(1) else { return Ok(()); };
+        let offset = split_offset.min(max_offset);
         let Some(split) = outer_start.checked_add(offset) else { return Ok(()); };
         prop_assert!(inventory_assessment::ops::o24::interval_covers(outer_start, split, outer_start, outer_end));
         prop_assert!(inventory_assessment::ops::o24::interval_covers(split, outer_end, outer_start, outer_end));
@@ -550,16 +700,20 @@ proptest! {
 }
 
 #[test]
-fn offer_region_must_match_the_selected_offer_dimensions() -> Result<(), Box<dyn std::error::Error>> {
+fn offer_region_must_match_the_selected_offer_dimensions() -> Result<(), Box<dyn std::error::Error>>
+{
     with_fixture(|fixture| {
         let wrong_region = Region::parse("us-west-2")?;
         let base_item = item(FIRST_USAGE, &wrong_region)?;
-        let mismatched_item = SupportRateItem { region: &wrong_region, ..base_item };
+        let mismatched_item = SupportRateItem {
+            region: &wrong_region,
+            ..base_item
+        };
         let windows = [
             SupportTierWindow::new(
-            ExtendedSupportTier::YearsOneAndTwo,
-            instant("2024-03-01T00:00:00Z")?,
-            instant("2026-03-01T00:00:00Z")?,
+                ExtendedSupportTier::YearsOneAndTwo,
+                instant("2024-03-01T00:00:00Z")?,
+                instant("2026-03-01T00:00:00Z")?,
                 FIRST_USAGE,
                 "pricing-tier:1-2",
                 mismatched_item,
@@ -586,28 +740,35 @@ fn offer_region_must_match_the_selected_offer_dimensions() -> Result<(), Box<dyn
             segments: &segments,
             index: fixture.index,
         };
-        assert_eq!(assess_extended_support(request)?, ExtendedSupportAssessment::Conditional {
-            reason: ConditionalReason::TierUnproven,
-            source_id: "support:db-prod",
-        });
+        check_eq!(
+            assess_extended_support(request)?,
+            ExtendedSupportAssessment::Conditional {
+                reason: ConditionalReason::TierUnproven,
+                source_id: "support:db-prod",
+            }
+        );
         Ok(())
     })
 }
 
 #[test]
-fn support_segment_bound_accepts_maximum_and_rejects_overflow() -> Result<(), Box<dyn std::error::Error>> {
+fn support_segment_bound_accepts_maximum_and_rejects_overflow()
+-> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
         let segment = *fixture.segments.first().ok_or("missing fixture segment")?;
         let exact = [segment; inventory_assessment::ops::o24::MAX_SUPPORT_SEGMENTS];
-        assert_eq!(
+        check_eq!(
             assess_extended_support(request(&fixture, fixture.enrollment, &exact))?,
             ExtendedSupportAssessment::Conditional {
                 reason: ConditionalReason::UsageUndercovered,
                 source_id: "support:db-prod",
             },
         );
-        let over = [segment; inventory_assessment::ops::o24::MAX_SUPPORT_SEGMENTS + 1];
-        assert_eq!(
+        let over_count = inventory_assessment::ops::o24::MAX_SUPPORT_SEGMENTS
+            .checked_add(1)
+            .ok_or("support segment boundary exceeds usize")?;
+        let over = vec![segment; over_count];
+        check_eq!(
             assess_extended_support(request(&fixture, fixture.enrollment, &over)),
             Err(AssessmentInputError::TooManyItems),
         );
@@ -616,25 +777,29 @@ fn support_segment_bound_accepts_maximum_and_rejects_overflow() -> Result<(), Bo
 }
 
 #[test]
-fn unenrolled_and_unknown_enrollment_are_distinct_outcomes() -> Result<(), Box<dyn std::error::Error>> {
+fn unenrolled_and_unknown_enrollment_are_distinct_outcomes()
+-> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
         let not_enrolled = SupportEnrollment::new(
             fixture.deployment,
             EnrollmentState::NotEnrolled,
             "support:not-enrolled",
         )?;
-        assert_eq!(
+        check_eq!(
             assess_extended_support(request(&fixture, not_enrolled, fixture.segments))?,
-            ExtendedSupportAssessment::NotEligible { source_id: "support:not-enrolled" },
+            ExtendedSupportAssessment::NotEligible {
+                source_id: "support:not-enrolled"
+            },
         );
-        let accepted = assess_extended_support(request(&fixture, fixture.enrollment, fixture.segments))?;
-        assert!(matches!(accepted, ExtendedSupportAssessment::Charged(_)));
+        let accepted =
+            assess_extended_support(request(&fixture, fixture.enrollment, fixture.segments))?;
+        check!(matches!(accepted, ExtendedSupportAssessment::Charged(_)));
         let unknown = SupportEnrollment::new(
             fixture.deployment,
             EnrollmentState::Unknown,
             "support:unknown",
         )?;
-        assert_eq!(
+        check_eq!(
             assess_extended_support(request(&fixture, unknown, fixture.segments))?,
             ExtendedSupportAssessment::Conditional {
                 reason: ConditionalReason::EnrollmentUnknown,
@@ -649,10 +814,11 @@ fn unenrolled_and_unknown_enrollment_are_distinct_outcomes() -> Result<(), Box<d
 fn evidence_provenance_accepts_the_exact_byte_limit() -> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
         let exact = "e".repeat(MAX_SUPPORT_EVIDENCE_ID_BYTES);
-        let accepted = SupportEnrollment::new(fixture.deployment, EnrollmentState::Unknown, &exact)?;
-        assert_eq!(accepted.source_id().len(), MAX_SUPPORT_EVIDENCE_ID_BYTES);
+        let accepted =
+            SupportEnrollment::new(fixture.deployment, EnrollmentState::Unknown, &exact)?;
+        check_eq!(accepted.source_id().len(), MAX_SUPPORT_EVIDENCE_ID_BYTES);
         let oversized = "e".repeat(MAX_SUPPORT_EVIDENCE_ID_BYTES + 1);
-        assert_eq!(
+        check_eq!(
             SupportEnrollment::new(fixture.deployment, EnrollmentState::Unknown, &oversized),
             Err(AssessmentInputError::ProvenanceTooLong),
         );
@@ -663,7 +829,9 @@ fn evidence_provenance_accepts_the_exact_byte_limit() -> Result<(), Box<dyn std:
 #[test]
 fn no_cost_before_inclusive_extended_support_boundary() -> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
-        let Some(first_window) = fixture.windows.first() else { return Err("missing first tier".into()); };
+        let Some(first_window) = fixture.windows.first() else {
+            return Err("missing first tier".into());
+        };
         let start = instant("2024-02-29T23:30:00Z")?;
         let end = instant("2024-03-01T00:30:00Z")?;
         let before = [SupportUsageSegment::new(
@@ -683,10 +851,13 @@ fn no_cost_before_inclusive_extended_support_boundary() -> Result<(), Box<dyn st
             segments: &before,
             index: fixture.index,
         };
-        assert_eq!(assess_extended_support(request)?, ExtendedSupportAssessment::Conditional {
-            reason: ConditionalReason::UsageUndercovered,
-            source_id: "support:db-prod",
-        });
+        check_eq!(
+            assess_extended_support(request)?,
+            ExtendedSupportAssessment::Conditional {
+                reason: ConditionalReason::UsageUndercovered,
+                source_id: "support:db-prod",
+            }
+        );
         Ok(())
     })
 }
@@ -718,8 +889,11 @@ fn inclusive_extended_end_date_usage_is_priced() -> Result<(), Box<dyn std::erro
         let ExtendedSupportAssessment::Charged(cost) = assessment else {
             return Err(format!("inclusive support-end outcome rejected after complete support, tier, and rate coverage: {assessment:?}").into());
         };
-        assert_eq!(cost.total(), Money::new(2_000_000_000, Currency::USD));
-        assert_eq!(cost.charges().first().map(|charge| charge.tier_source_id), Some("pricing-tier:3"));
+        check_eq!(cost.total(), Money::new(2_000_000_000, Currency::USD));
+        check_eq!(
+            cost.charges().first().map(|charge| charge.tier_source_id),
+            Some("pricing-tier:3")
+        );
         Ok(())
     })
 }
@@ -748,7 +922,7 @@ fn noncalendar_tier_boundary_is_not_priced() -> Result<(), Box<dyn std::error::E
             )?,
         ];
         let segments = usage_segments(fixture.deployment, &windows)?;
-        assert_eq!(
+        check_eq!(
             assess_extended_support(ExtendedSupportRequest {
                 deployment: fixture.deployment,
                 lifecycle: fixture.lifecycle,
@@ -770,12 +944,18 @@ fn noncalendar_tier_boundary_is_not_priced() -> Result<(), Box<dyn std::error::E
 #[test]
 fn no_cost_at_and_after_exclusive_support_end_boundary() -> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
-        let Some(third_window) = fixture.windows.get(1) else { return Err("missing final support tier".into()); };
+        let Some(third_window) = fixture.windows.get(1) else {
+            return Err("missing final support tier".into());
+        };
         let end = instant("2029-07-01T00:00:00Z")?;
         let after = instant("2029-07-01T00:30:00Z")?;
         for (start, finish, source_id) in [
             (end, after, "usage:at-support-end"),
-            (after, instant("2029-07-01T01:00:00Z")?, "usage:after-support-end"),
+            (
+                after,
+                instant("2029-07-01T01:00:00Z")?,
+                "usage:after-support-end",
+            ),
         ] {
             let segments = [SupportUsageSegment::new(
                 fixture.deployment,
@@ -794,17 +974,21 @@ fn no_cost_at_and_after_exclusive_support_end_boundary() -> Result<(), Box<dyn s
                 segments: &segments,
                 index: fixture.index,
             };
-            assert_eq!(assess_extended_support(request)?, ExtendedSupportAssessment::Conditional {
-                reason: ConditionalReason::UsageUndercovered,
-                source_id: "support:db-prod",
-            });
+            check_eq!(
+                assess_extended_support(request)?,
+                ExtendedSupportAssessment::Conditional {
+                    reason: ConditionalReason::UsageUndercovered,
+                    source_id: "support:db-prod",
+                }
+            );
         }
         Ok(())
     })
 }
 
 #[test]
-fn region_dimensions_reject_wrong_offer_even_when_region_is_index_region() -> Result<(), Box<dyn std::error::Error>> {
+fn region_dimensions_reject_wrong_offer_even_when_region_is_index_region()
+-> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
         let wrong_dimensions = [
             ("regionCode", REGION),
@@ -824,9 +1008,9 @@ fn region_dimensions_reject_wrong_offer_even_when_region_is_index_region() -> Re
         };
         let windows = [
             SupportTierWindow::new(
-            ExtendedSupportTier::YearsOneAndTwo,
-            instant("2024-03-01T00:00:00Z")?,
-            instant("2026-03-01T00:00:00Z")?,
+                ExtendedSupportTier::YearsOneAndTwo,
+                instant("2024-03-01T00:00:00Z")?,
+                instant("2026-03-01T00:00:00Z")?,
                 FIRST_USAGE,
                 "pricing-tier:1-2",
                 wrong_item,
@@ -834,7 +1018,7 @@ fn region_dimensions_reject_wrong_offer_even_when_region_is_index_region() -> Re
             *fixture.windows.get(1).ok_or("missing third-year tier")?,
         ];
         let segments = usage_segments(fixture.deployment, &windows)?;
-        assert_eq!(
+        check_eq!(
             assess_extended_support(ExtendedSupportRequest {
                 deployment: fixture.deployment,
                 lifecycle: fixture.lifecycle,
@@ -856,19 +1040,20 @@ fn region_dimensions_reject_wrong_offer_even_when_region_is_index_region() -> Re
 #[test]
 fn enrollment_and_usage_type_parsing_are_bounded() -> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
-        assert_eq!(
+        check_eq!(
             SupportEnrollment::new(fixture.deployment, EnrollmentState::Unknown, ""),
             Err(AssessmentInputError::MissingProvenance),
         );
-        assert_eq!(
+        check_eq!(
             SupportTierWindow::new(
-            ExtendedSupportTier::YearsOneAndTwo,
-            instant("2024-03-01T00:00:00Z")?,
-            instant("2026-03-01T00:00:00Z")?,
+                ExtendedSupportTier::YearsOneAndTwo,
+                instant("2024-03-01T00:00:00Z")?,
+                instant("2026-03-01T00:00:00Z")?,
                 "USE1-OrdinaryUsage:Yr1-Yr2:PostgreSQL17",
                 "pricing-tier:ordinary",
                 item(FIRST_USAGE, &Region::parse(REGION)?)?,
-            ).err(),
+            )
+            .err(),
             Some(AssessmentInputError::UnsupportedUsageType),
         );
         Ok(())

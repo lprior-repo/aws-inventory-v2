@@ -772,10 +772,16 @@ fn tiers_cover_usage(
         let Some((window_start, window_end)) = interval_keys(window.start, window.end) else {
             return false;
         };
-        if window_end <= next { continue; }
-        if window_start > next || window_end <= next { return false; }
+        if window_end <= next {
+            continue;
+        }
+        if window_start > next || window_end <= next {
+            return false;
+        }
         next = window_end;
-        if next >= end { return true; }
+        if next >= end {
+            return true;
+        }
     }
     false
 }

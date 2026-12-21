@@ -6,6 +6,38 @@ use inventory_assessment::ops::rds_exposure::{
 };
 use inventory_assessment::report::json::encode_with_rds_support;
 
+macro_rules! check {
+    ($condition:expr $(,)?) => {
+        if !$condition {
+            return Err(format!("assertion failed: {}", stringify!($condition)).into());
+        }
+    };
+}
+
+macro_rules! check_eq {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left != right {
+            return Err(format!(
+                "assertion failed: `(left == right)`\n left: `{:?}`\nright: `{:?}`",
+                left, right
+            )
+            .into());
+        }
+    }};
+}
+
+macro_rules! check_ne {
+    ($left:expr, $right:expr $(,)?) => {{
+        let left = &$left;
+        let right = &$right;
+        if left == right {
+            return Err(format!("assertion failed: `(left != right)`\n both: `{:?}`", left).into());
+        }
+    }};
+}
+
 fn json_path<'a>(value: &'a serde_json::Value, path: &[&str]) -> Option<&'a serde_json::Value> {
     path.iter().try_fold(value, |current, key| match current {
         serde_json::Value::Array(items) => {
@@ -24,7 +56,7 @@ fn json_array_at<'a>(
 }
 
 fn assert_json_string(value: &serde_json::Value, path: &[&str], expected: &str) {
-    assert_eq!(
+    std::assert_eq!(
         json_path(value, path).and_then(serde_json::Value::as_str),
         Some(expected)
     );
@@ -143,17 +175,17 @@ fn minor_upgrade_date_does_not_cut_off_major_extended_support_fees()
                 "expected major-version extended-support charge through fee horizon".into(),
             );
         };
-        assert_eq!(cost.total(), Money::new(2_000_000_000, Currency::USD));
+        check_eq!(cost.total(), Money::new(2_000_000_000, Currency::USD));
         let charge = cost
             .charges()
             .first()
             .ok_or("missing minor-deployment charge")?;
-        assert_eq!(
+        check_eq!(
             charge.lifecycle_source_ids,
             ["calendar:mysql57-standard", "calendar:mysql57-extended"]
         );
-        assert_eq!((charge.sku, charge.end), (THIRD_SKU, end));
-        assert_eq!(end, instant("2029-07-01T00:00:00Z")?);
+        check_eq!((charge.sku, charge.end), (THIRD_SKU, end));
+        check_eq!(end, instant("2029-07-01T00:00:00Z")?);
         Ok(())
     })
 }
@@ -195,7 +227,7 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge()
             usage_window,
             as_of,
         )?;
-        assert_eq!(accepted.lifecycle().status, RdsExposureStatus::Complete);
+        check_eq!(accepted.lifecycle().status, RdsExposureStatus::Complete);
         let wrong_version = EngineVersion::parse("mysql", "8.0.0")?;
         let wrong_deployment = deployment_ref(
             fixture.deployment.resource(),
@@ -212,7 +244,7 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge()
             segments: &usage_segments,
             index: fixture.index,
         };
-        assert!(matches!(
+        check!(matches!(
             assess_rds_cost_report(
                 &deployed,
                 wrong_request,
@@ -234,7 +266,7 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge()
             &["rds_extended_support", "lifecycle_status"],
             "complete",
         );
-        assert_eq!(
+        check_eq!(
             json_path(&accepted_json, &["rds_extended_support", "exposures"])
                 .and_then(serde_json::Value::as_array)
                 .map(Vec::len),
@@ -255,7 +287,7 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge()
             &["rds_extended_support", "exposures", "0", "milestone"],
             "extended_support_end",
         );
-        assert_eq!(
+        check_eq!(
             json_path(&accepted_json, &["rds_extended_support", "milestones"])
                 .and_then(serde_json::Value::as_array)
                 .map(Vec::len),
@@ -331,7 +363,7 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge()
             ],
             "2026-03-01T00:00:00Z",
         );
-        assert_ne!(
+        check_ne!(
             json_path(
                 &accepted_json,
                 &["rds_extended_support", "charges", "0", "rate_source_date"]
@@ -370,7 +402,7 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge()
             ],
             "calendar:mysql57-extended",
         );
-        assert_eq!(
+        check_eq!(
             json_path(
                 &accepted_json,
                 &["rds_extended_support", "charges", "0", "rate_source_sha256"]
@@ -379,21 +411,21 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge()
             .map(str::len),
             Some(64)
         );
-        assert!(
+        check!(
             json_path(
                 &accepted_json,
                 &["rds_extended_support", "charges", "0", "sku"]
             )
             .is_some()
         );
-        assert!(
+        check!(
             json_path(
                 &accepted_json,
                 &["rds_extended_support", "charges", "0", "usage"]
             )
             .is_some()
         );
-        assert!(json_path(&accepted_json, &["rds_extended_support", "resource_id"]).is_none());
+        check!(json_path(&accepted_json, &["rds_extended_support", "resource_id"]).is_none());
         let unknown =
             SupportEnrollment::new(&deployed, EnrollmentState::Unknown, "support:unknown")?;
         let adverse = public_report(
@@ -422,8 +454,8 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge()
             &["rds_extended_support", "enrollment_source"],
             "support:unknown",
         );
-        assert!(json_path(&adverse_json, &["rds_extended_support", "total"]).is_none());
-        assert!(json_path(&adverse_json, &["rds_extended_support", "charges"]).is_none());
+        check!(json_path(&adverse_json, &["rds_extended_support", "total"]).is_none());
+        check!(json_path(&adverse_json, &["rds_extended_support", "charges"]).is_none());
         let recovered = public_report(
             &fixture,
             &deployed,
@@ -445,23 +477,23 @@ fn public_cost_report_publishes_charge_then_conditional_then_recovered_charge()
             &["rds_extended_support", "total", "amount"],
             "0.2000000000",
         );
-        assert_eq!(
+        check_eq!(
             json_path(&accepted_json, &["rds_extended_support", "charges"])
                 .and_then(serde_json::Value::as_array)
                 .map(Vec::len),
             Some(1)
         );
-        assert_eq!(
+        check_eq!(
             json_path(&recovered_json, &["rds_extended_support", "charges"])
                 .and_then(serde_json::Value::as_array)
                 .map(Vec::len),
             Some(1)
         );
-        assert_eq!(
+        check_eq!(
             json_array_at(&recovered_json, &["rds_extended_support", "charges"], 0),
             json_array_at(&accepted_json, &["rds_extended_support", "charges"], 0),
         );
-        assert_eq!(accepted.lifecycle(), recovered.lifecycle());
+        check_eq!(accepted.lifecycle(), recovered.lifecycle());
         Ok(())
     })
 }
@@ -503,8 +535,8 @@ fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles()
             usage_window,
             as_of,
         )?;
-        assert_eq!(exact.lifecycle().status, RdsExposureStatus::Complete);
-        assert!(matches!(
+        check_eq!(exact.lifecycle().status, RdsExposureStatus::Complete);
+        check!(matches!(
             exact.extended_support(),
             ExtendedSupportAssessment::Charged(_)
         ));
@@ -537,8 +569,8 @@ fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles()
             usage_window,
             as_of,
         )?;
-        assert_eq!(major_only.lifecycle().status, RdsExposureStatus::Unknown);
-        assert_eq!(
+        check_eq!(major_only.lifecycle().status, RdsExposureStatus::Unknown);
+        check_eq!(
             major_only
                 .lifecycle()
                 .unknowns
@@ -546,7 +578,7 @@ fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles()
                 .map(|unknown| unknown.reason),
             Some(RdsExposureUnknownReason::NoMatchingLifecycle)
         );
-        assert_eq!(
+        check_eq!(
             major_only.extended_support(),
             &ExtendedSupportAssessment::Conditional {
                 reason: ConditionalReason::LifecycleUnavailable,
@@ -575,10 +607,10 @@ fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles()
             &["rds_extended_support", "unknown_lifecycles", "0", "reason"],
             "no_matching_lifecycle",
         );
-        assert!(json_path(&major_only_json, &["rds_extended_support", "charges"]).is_none());
-        assert!(json_path(&major_only_json, &["rds_extended_support", "total"]).is_none());
+        check!(json_path(&major_only_json, &["rds_extended_support", "charges"]).is_none());
+        check!(json_path(&major_only_json, &["rds_extended_support", "total"]).is_none());
 
-        let mut ambiguous_lifecycle: Vec<RdsMilestone> = exact_lifecycle.iter().cloned().collect();
+        let mut ambiguous_lifecycle: Vec<RdsMilestone> = exact_lifecycle.to_vec();
         ambiguous_lifecycle.push(parse_rds_milestone(&RdsCalendarRow {
             engine: "mysql",
             version: "5.7.44-RDS.20240208.R2",
@@ -595,8 +627,8 @@ fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles()
             usage_window,
             as_of,
         )?;
-        assert_eq!(ambiguous.lifecycle().status, RdsExposureStatus::Unknown);
-        assert_eq!(
+        check_eq!(ambiguous.lifecycle().status, RdsExposureStatus::Unknown);
+        check_eq!(
             ambiguous
                 .lifecycle()
                 .unknowns
@@ -604,7 +636,7 @@ fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles()
                 .map(|unknown| unknown.reason),
             Some(RdsExposureUnknownReason::AmbiguousMilestone)
         );
-        assert_eq!(
+        check_eq!(
             ambiguous.extended_support(),
             &ExtendedSupportAssessment::Conditional {
                 reason: ConditionalReason::LifecycleUnavailable,
@@ -633,8 +665,8 @@ fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles()
             &["rds_extended_support", "unknown_lifecycles", "0", "reason"],
             "ambiguous_milestone",
         );
-        assert!(json_path(&ambiguous_json, &["rds_extended_support", "charges"]).is_none());
-        assert!(json_path(&ambiguous_json, &["rds_extended_support", "total"]).is_none());
+        check!(json_path(&ambiguous_json, &["rds_extended_support", "charges"]).is_none());
+        check!(json_path(&ambiguous_json, &["rds_extended_support", "total"]).is_none());
 
         let recovered = public_report(
             &fixture,
@@ -645,8 +677,8 @@ fn public_cost_report_rejects_major_only_and_ambiguous_exact_lifecycles()
             usage_window,
             as_of,
         )?;
-        assert_eq!(recovered.lifecycle().status, RdsExposureStatus::Complete);
-        assert!(matches!(
+        check_eq!(recovered.lifecycle().status, RdsExposureStatus::Complete);
+        check!(matches!(
             recovered.extended_support(),
             ExtendedSupportAssessment::Charged(_)
         ));

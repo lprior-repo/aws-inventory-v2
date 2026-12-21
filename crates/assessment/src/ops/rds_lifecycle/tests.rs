@@ -94,7 +94,10 @@ fn rds_lifecycle_kinds_preserve_dates_after_success_and_reject_invalid_followup(
         assert_eq!(lifecycle.standard_support_end(), None);
         assert_eq!(lifecycle.extended_support_end(), None);
 
-        let invalid_row = RdsCalendarRow { date: "2031-02-29", ..valid_row };
+        let invalid_row = RdsCalendarRow {
+            date: "2031-02-29",
+            ..valid_row
+        };
         assert_eq!(
             parse_rds_milestone(&invalid_row),
             Err(LifecycleInputError::InvalidDate),
