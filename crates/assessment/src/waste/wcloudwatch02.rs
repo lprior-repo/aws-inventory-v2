@@ -61,6 +61,14 @@ impl CheckId {
     }
 }
 
+#[cfg(not(inventory_verus))]
+fn finding_rule_id(check: CheckId) -> &'static [u8] {
+    match check {
+        CheckId::OldDebugRetention => b"aws.cloudwatch.old_debug_retention",
+        CheckId::DuplicateIngestion => b"aws.cloudwatch.duplicate_ingestion",
+    }
+}
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EnvironmentTag {
@@ -945,17 +953,19 @@ impl<'a> SavingsCandidate<'a> {
         let outcome = classify_with_prices(check, evidence, index, query);
         let quote_matches_resource_region = query.region.as_str() == finding.resource().region.as_str();
         let quote_not_newer_than_finding = quote_is_not_newer_than_finding(query, finding);
-        let finding_matches_check = finding.finding().rule_id() == check.as_str().as_bytes()
+        let finding_matches_check = finding.finding().rule_id() == finding_rule_id(check)
             && finding.resource().kind.as_str() == "AWS::Logs::LogGroup";
-        let quote_matches_finding = match outcome.classification() {
-            Classification::Priced { .. }
-                if !quote_matches_resource_region
-                    || !quote_not_newer_than_finding
-                    || !finding_matches_check =>
-            {
-                Classification::NotAssessed(NotAssessedReason::PriceUnavailable)
+        let quote_matches_finding = if !finding_matches_check {
+            Classification::NotEligible
+        } else if !quote_matches_resource_region || !quote_not_newer_than_finding {
+            match outcome.classification() {
+                Classification::Priced { .. } => {
+                    Classification::NotAssessed(NotAssessedReason::PriceUnavailable)
+                }
+                classification => classification,
             }
-            classification => classification,
+        } else {
+            outcome.classification()
         };
         let classification = match (quote_matches_finding, cleanup_safety) {
             (Classification::Priced { .. }, CleanupSafety::Unknown) => {
@@ -982,6 +992,17 @@ impl<'a> SavingsCandidate<'a> {
 }
 
 #[cfg(not(inventory_verus))]
+pub struct CloudWatchSavingsInput<'a> {
+    pub check: CheckId,
+    pub evidence: CloudWatchEvidence,
+    pub finding_stable_id: [u8; crate::evidence::fact::STABLE_ID_BYTES],
+    pub subject_key: &'a [u8],
+    pub evidence_source: &'a [u8],
+    pub query: ItemRateQuery<'a>,
+    pub cleanup_safety: CleanupSafety,
+}
+
+#[cfg(not(inventory_verus))]
 #[derive(Debug, thiserror::Error)]
 pub enum CloudWatchSavingsError {
     #[error("candidate count {actual} exceeds maximum {max}")]
@@ -994,10 +1015,64 @@ pub enum CloudWatchSavingsError {
     CurrencyMismatch,
     #[error("unable to allocate bounded savings candidates")]
     Allocation,
+    #[error("CloudWatch evidence does not bind to exactly one current finding")]
+    UnboundFinding,
     #[error("invalid savings recommendation: {0}")]
     Input(#[from] SavingsInputError),
     #[error("savings projection failed: {0}")]
     Projection(#[from] SavingsProjectionError),
+}
+
+/// Build and publish CloudWatch savings from deployed findings, evidence and a
+/// query-bound price source. Each input is matched to a current finding by
+/// rule ID, subject, and evidence source; missing or ambiguous bindings fail
+/// closed to no partial report.
+#[cfg(not(inventory_verus))]
+pub fn publish_savings_batch<'view, 'data>(
+    view: &'view AssessmentView<'data>,
+    safe_report: &ShareSafeReport,
+    inputs: &[CloudWatchSavingsInput<'data>],
+    index: &PriceIndex,
+    currency: &'data str,
+    period: BillingPeriod,
+) -> Result<String, CloudWatchSavingsError>
+where
+    'view: 'data,
+{
+    if inputs.len() > MAX_SAVINGS_RECOMMENDATIONS {
+        return Err(CloudWatchSavingsError::TooManyCandidates {
+            actual: inputs.len(),
+            max: MAX_SAVINGS_RECOMMENDATIONS,
+        });
+    }
+    let mut candidates = Vec::new();
+    candidates
+        .try_reserve_exact(inputs.len())
+        .map_err(|_| CloudWatchSavingsError::Allocation)?;
+    for input in inputs {
+        let mut matches = view.findings().filter(|finding| {
+            finding.finding().stable_id() == input.finding_stable_id
+                && finding.finding().rule_id() == finding_rule_id(input.check)
+                && finding.finding().subject_key() == input.subject_key
+                && finding.finding().evidence_source() == input.evidence_source
+                && finding.resource().kind.as_str() == "AWS::Logs::LogGroup"
+        });
+        let Some(finding) = matches.next() else {
+            return Err(CloudWatchSavingsError::UnboundFinding);
+        };
+        if matches.next().is_some() {
+            return Err(CloudWatchSavingsError::UnboundFinding);
+        }
+        candidates.push(SavingsCandidate::new(
+            finding,
+            input.check,
+            input.evidence.clone(),
+            index,
+            input.query,
+            input.cleanup_safety,
+        ));
+    }
+    encode_savings_candidates(view, safe_report, &candidates, currency, period)
 }
 
 /// Encode recommendations for current findings only, using the established
