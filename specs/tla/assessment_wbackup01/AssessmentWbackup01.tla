@@ -178,6 +178,12 @@ Classify(input) ==
                                                  THEN "no-finding-referenced"
                                                  ELSE "waste"
 
+PublishedAge(input) ==
+    IF Classify(input) \in {"source-mismatch", "observation-interval-mismatch",
+                            "invalid-observation"}
+    THEN CreatedMissing
+    ELSE Age(input)
+
 Effect(input) == IF Classify(input) = "waste" THEN "hygiene-only" ELSE "no-verified-opportunity"
 Savings(input) == 0
 Cost(input) == [status |-> "unpriced", reason |-> "no-verified-price-binding"]
@@ -200,7 +206,7 @@ ResultWithEvidence(input, evidence) ==
      savings |-> Savings(input),
      cost |-> Cost(input),
      remedy |-> Remedy(input),
-     age |-> Age(input),
+     age |-> PublishedAge(input),
      input |-> input,
      evidence |-> evidence]
 
@@ -544,6 +550,11 @@ InvalidIntervalSafety ==
     /\ Savings(OldManualStaleInterval) = 0
     /\ Remedy(OldManualStaleInterval) = "none"
 
+RejectedObservationIntervalsHideAge ==
+    \A input \in AllInputs :
+        Classify(input) = "observation-interval-mismatch" =>
+            Result(input).age = CreatedMissing
+
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
@@ -557,6 +568,7 @@ FailureWitness ==
     /\ ~IntervalValid(history[2].input)
     /\ history[2] = StaleIntervalResult
     /\ history[2].classification = "observation-interval-mismatch"
+    /\ history[2].age = CreatedMissing
     /\ consumer_history[2] = history[2]
     /\ publication_history[2] = <<>>
     /\ phase = "done"
