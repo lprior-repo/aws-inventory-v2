@@ -1,0 +1,703 @@
+#[path = "networking_cost/support.rs"]
+mod support;
+
+use inventory_assessment::waste::wnetwork01::{
+    Association, CheckId, CurrencyCode, Decision, DependencyScope, DeployedNetwork, Evidence,
+    Interval, NetworkConsumerError, NetworkKind, PriceEvidence, PriceObservation, Protection,
+    Provenance, Source, Unit, UnknownReason, UnpricedReason, assess_batch, assess_deployed,
+    classify, interval_within_lookback, policy_for,
+};
+use support::*;
+
+const SUBJECT: u64 = 41;
+const INTERVAL: Interval = Interval {
+    start_ms: 1_748_649_600_000,
+    end_ms: 1_748_736_000_000,
+};
+
+fn hygiene(check: CheckId) -> Evidence {
+    let (kind, association, routes, source) = match check {
+        CheckId::UnassociatedElasticIp => (
+            NetworkKind::ElasticIp,
+            Some(Association::Unassociated),
+            None,
+            Source::Ec2Addresses,
+        ),
+        CheckId::NatWithoutRouteReferences => (
+            NetworkKind::NatGateway,
+            None,
+            Some(0),
+            Source::Ec2NatGateways,
+        ),
+    };
+    Evidence {
+        subject: Some(SUBJECT),
+        kind: Some(kind),
+        association,
+        route_references: routes,
+        interval: Some(INTERVAL),
+        observed_at_ms: Some(INTERVAL.end_ms),
+        dependency_scope: Some(DependencyScope::Complete),
+        source: Some(source),
+        provenance: Some(Provenance::Observed),
+        unit: Some(Unit::Hours),
+        quantity: Some(HOUR_SCALE),
+        protection: Some(Protection::Unprotected),
+        active_counterexample: Some(false),
+    }
+}
+
+fn priced(check: CheckId, amount: i128) -> PriceEvidence {
+    PriceEvidence::Priced(PriceObservation {
+        check,
+        subject: Some(SUBJECT),
+        interval: Some(INTERVAL),
+        quantity: Some(HOUR_SCALE),
+        unit: Some(Unit::Hours),
+        source: Some(Source::AwsPriceIndex),
+        provenance: Some(Provenance::Observed),
+        currency: CurrencyCode::Usd,
+        amount,
+    })
+}
+
+fn deployed<'a>(
+    check: CheckId,
+    subject: u64,
+    evidence: Evidence,
+    resource: &'a ResourceKey,
+    resources: &'a [NetworkingResource<'a>],
+    specs: &'a [ComponentRateSpec<'a>; 4],
+    at: PriceInstant,
+) -> DeployedNetwork<'a> {
+    DeployedNetwork {
+        check,
+        subject_id: subject,
+        evidence,
+        networking: support::evidence(resource, resources, specs, None, None, at),
+        price_source: Some(Source::AwsPriceIndex),
+        price_provenance: Some(Provenance::Observed),
+    }
+}
+
+fn subject_of(decision: &Decision) -> Option<u64> {
+    match decision {
+        Decision::Protected { evidence }
+        | Decision::NotAssessed { evidence, .. }
+        | Decision::BelowThreshold { evidence, .. }
+        | Decision::Priced { evidence, .. } => Some(evidence.subject),
+        Decision::NoMatch | Decision::Unknown { .. } => None,
+    }
+}
+
+#[test]
+fn real_caller_isolates_each_deployed_network_id() -> FixtureResult<()> {
+    let fixtures = Fixtures::new()?;
+    let index = fixtures.index()?;
+    let specs = all_specs();
+
+    let eip_resource = fixtures.resource("AWS::EC2::EIP")?;
+    let eip_resources = [NetworkingResource {
+        component: NetworkingComponent::PublicIpv4,
+        hours: hours("1")?,
+        shared_address: None,
+    }];
+    let eip = assess_deployed(
+        &index,
+        deployed(
+            CheckId::UnassociatedElasticIp,
+            SUBJECT,
+            hygiene(CheckId::UnassociatedElasticIp),
+            &eip_resource,
+            &eip_resources,
+            &specs,
+            fixtures.instant(),
+        ),
+    )?;
+    ensure_eq(eip.savings(), Some(50_000_000), "EIP savings")?;
+    let Decision::Priced {
+        evidence: eip_evidence,
+        component: eip_component,
+    } = eip
+    else {
+        return Err("unassociated EIP must be priced through the real caller".into());
+    };
+    ensure_eq(eip_evidence.check, CheckId::UnassociatedElasticIp, "EIP ID")?;
+    ensure_eq(eip_component.amount, 50_000_000, "EIP amount")?;
+    ensure_eq(eip_component.quantity, HOUR_SCALE, "EIP quantity")?;
+    ensure_eq(eip_component.interval, INTERVAL, "EIP interval")?;
+    ensure_eq(
+        eip_component.source,
+        Source::Ec2Addresses,
+        "EIP usage source",
+    )?;
+    ensure_eq(
+        eip_component.price_source,
+        Source::AwsPriceIndex,
+        "EIP price source",
+    )?;
+    ensure_eq(
+        eip_component.price_provenance,
+        Provenance::Observed,
+        "EIP price provenance",
+    )?;
+
+    let nat_resource = fixtures.resource("AWS::EC2::NatGateway")?;
+    let nat_resources = [NetworkingResource {
+        component: NetworkingComponent::NatGateway,
+        hours: hours("1")?,
+        shared_address: None,
+    }];
+    let nat_input = deployed(
+        CheckId::NatWithoutRouteReferences,
+        SUBJECT,
+        hygiene(CheckId::NatWithoutRouteReferences),
+        &nat_resource,
+        &nat_resources,
+        &specs,
+        fixtures.instant(),
+    );
+    let nat = assess_deployed(&index, nat_input)?;
+    ensure_eq(nat.savings(), Some(450_000_000), "NAT savings")?;
+    let Decision::Priced {
+        evidence: nat_evidence,
+        component: nat_component,
+    } = nat
+    else {
+        return Err("route-free NAT must be priced through the real caller".into());
+    };
+    ensure_eq(
+        nat_evidence.check,
+        CheckId::NatWithoutRouteReferences,
+        "NAT ID",
+    )?;
+    ensure_eq(nat_component.amount, 450_000_000, "NAT amount")?;
+    ensure_eq(nat_component.quantity, HOUR_SCALE, "NAT quantity")?;
+    ensure_eq(nat_component.interval, INTERVAL, "NAT interval")?;
+    ensure_eq(
+        nat_component.source,
+        Source::Ec2NatGateways,
+        "NAT usage source",
+    )?;
+    ensure_eq(
+        nat_component.price_source,
+        Source::AwsPriceIndex,
+        "NAT price source",
+    )?;
+
+    let missing_nat_routes = DeployedNetwork {
+        evidence: Evidence {
+            route_references: None,
+            ..nat_input.evidence
+        },
+        ..nat_input
+    };
+    let missing_nat_decision = assess_deployed(&index, missing_nat_routes)?;
+    ensure_eq(
+        missing_nat_decision.savings(),
+        None,
+        "missing NAT route evidence has no savings",
+    )?;
+    ensure_eq(
+        missing_nat_decision,
+        Decision::Unknown {
+            check: CheckId::NatWithoutRouteReferences,
+            reason: UnknownReason::MissingSignal,
+        },
+        "missing NAT route evidence is not zero routes",
+    )?;
+    ensure_eq(
+        assess_deployed(&index, nat_input)?.savings(),
+        Some(450_000_000),
+        "valid NAT recovers after missing route evidence",
+    )?;
+
+    ensure_eq(
+        classify(
+            CheckId::NatWithoutRouteReferences,
+            hygiene(CheckId::UnassociatedElasticIp),
+            priced(CheckId::NatWithoutRouteReferences, 450_000_000),
+        ),
+        Decision::NoMatch,
+        "EIP evidence cannot satisfy the NAT ID",
+    )?;
+    ensure_eq(
+        classify(
+            CheckId::UnassociatedElasticIp,
+            hygiene(CheckId::NatWithoutRouteReferences),
+            priced(CheckId::UnassociatedElasticIp, 50_000_000),
+        ),
+        Decision::NoMatch,
+        "NAT evidence cannot satisfy the EIP ID",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn real_caller_preserves_an_explicit_unpriced_reason() -> FixtureResult<()> {
+    let fixtures = Fixtures::new()?;
+    let index = fixtures.index()?;
+    let resource = fixtures.resource("AWS::EC2::EIP")?;
+    let resources = [NetworkingResource {
+        component: NetworkingComponent::PublicIpv4,
+        hours: hours("1")?,
+        shared_address: None,
+    }];
+    let mut specs = all_specs();
+    specs[0].sku = "MISSING-EIP-SKU";
+    specs[0].dimension_code = "MISSING-EIP-RATE";
+    let decision = assess_deployed(
+        &index,
+        deployed(
+            CheckId::UnassociatedElasticIp,
+            SUBJECT,
+            hygiene(CheckId::UnassociatedElasticIp),
+            &resource,
+            &resources,
+            &specs,
+            fixtures.instant(),
+        ),
+    )?;
+    ensure_eq(decision.savings(), None, "unpriced savings")?;
+    ensure(!decision.cleanup_guidance_allowed(), "unpriced guidance")?;
+    let Decision::NotAssessed { evidence, reason } = decision else {
+        return Err("an unresolved real rate must be explicitly unpriced".into());
+    };
+    ensure_eq(
+        evidence.check,
+        CheckId::UnassociatedElasticIp,
+        "unpriced ID",
+    )?;
+    ensure_eq(reason, UnpricedReason::SkuAbsent, "unpriced reason")?;
+    Ok(())
+}
+
+#[test]
+fn missing_evidence_and_active_counterexamples_fail_closed() -> FixtureResult<()> {
+    let check = CheckId::UnassociatedElasticIp;
+    let valid = hygiene(check);
+    let price = priced(check, policy_for(check).threshold);
+    let missing_signal = Evidence {
+        association: None,
+        ..valid
+    };
+    ensure_eq(
+        classify(check, missing_signal, price),
+        Decision::Unknown {
+            check,
+            reason: UnknownReason::MissingSignal,
+        },
+        "missing required signal",
+    )?;
+    let missing_interval = Evidence {
+        interval: None,
+        ..valid
+    };
+    ensure_eq(
+        classify(check, missing_interval, price),
+        Decision::Unknown {
+            check,
+            reason: UnknownReason::MissingInterval,
+        },
+        "missing interval",
+    )?;
+    let missing_scope = Evidence {
+        dependency_scope: None,
+        ..valid
+    };
+    ensure_eq(
+        classify(check, missing_scope, price),
+        Decision::Unknown {
+            check,
+            reason: UnknownReason::MissingDependencyScope,
+        },
+        "missing dependency scope",
+    )?;
+    let partial_scope = Evidence {
+        dependency_scope: Some(DependencyScope::Partial),
+        ..valid
+    };
+    ensure_eq(
+        classify(check, partial_scope, price).savings(),
+        None,
+        "partial scope has no savings",
+    )?;
+    let missing_active = Evidence {
+        active_counterexample: None,
+        ..valid
+    };
+    ensure_eq(
+        classify(check, missing_active, price),
+        Decision::Unknown {
+            check,
+            reason: UnknownReason::MissingActiveCounterexample,
+        },
+        "missing counterexample observation",
+    )?;
+    let Decision::NotAssessed { reason, .. } = classify(check, valid, PriceEvidence::Missing)
+    else {
+        return Err("missing price evidence must be not-assessed".into());
+    };
+    ensure_eq(
+        reason,
+        UnpricedReason::EvidenceUnavailable,
+        "missing price reason",
+    )?;
+    ensure_eq(
+        classify(check, valid, PriceEvidence::Missing).savings(),
+        None,
+        "missing price has no savings",
+    )?;
+    let active = Evidence {
+        active_counterexample: Some(true),
+        ..valid
+    };
+    ensure_eq(
+        classify(check, active, price),
+        Decision::NoMatch,
+        "active counterexample",
+    )?;
+    let associated = Evidence {
+        association: Some(Association::Associated),
+        ..valid
+    };
+    ensure_eq(
+        classify(check, associated, price),
+        Decision::NoMatch,
+        "associated EIP",
+    )?;
+    let nat_check = CheckId::NatWithoutRouteReferences;
+    let nat_routes = Evidence {
+        route_references: Some(1),
+        ..hygiene(nat_check)
+    };
+    ensure_eq(
+        classify(
+            nat_check,
+            nat_routes,
+            priced(nat_check, policy_for(nat_check).threshold),
+        ),
+        Decision::NoMatch,
+        "referenced NAT",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn threshold_duplicates_conflicts_and_reordering_are_deterministic() -> FixtureResult<()> {
+    for check in [
+        CheckId::UnassociatedElasticIp,
+        CheckId::NatWithoutRouteReferences,
+    ] {
+        let threshold = policy_for(check).threshold;
+        let evidence = hygiene(check);
+        ensure_eq(
+            classify(check, evidence, priced(check, threshold - 1)).savings(),
+            Some(0),
+            "below threshold is an evidenced zero",
+        )?;
+        ensure_eq(
+            classify(check, evidence, priced(check, threshold)).savings(),
+            Some(threshold),
+            "exact threshold matches",
+        )?;
+        ensure_eq(
+            classify(check, evidence, priced(check, threshold + 1)).savings(),
+            Some(threshold + 1),
+            "above threshold matches",
+        )?;
+    }
+
+    let fixtures = Fixtures::new()?;
+    let index = fixtures.index()?;
+    let resource = fixtures.resource("AWS::EC2::EIP")?;
+    let resources = [NetworkingResource {
+        component: NetworkingComponent::PublicIpv4,
+        hours: hours("1")?,
+        shared_address: None,
+    }];
+    let specs = all_specs();
+    let input = deployed(
+        CheckId::UnassociatedElasticIp,
+        SUBJECT,
+        hygiene(CheckId::UnassociatedElasticIp),
+        &resource,
+        &resources,
+        &specs,
+        fixtures.instant(),
+    );
+    let duplicate = assess_batch(&index, &[input, input])?;
+    ensure_eq(duplicate.len(), 1, "exact duplicate deduplication")?;
+
+    let conflicting_evidence = Evidence {
+        quantity: Some(2 * HOUR_SCALE),
+        ..hygiene(CheckId::UnassociatedElasticIp)
+    };
+    let conflicting = deployed(
+        CheckId::UnassociatedElasticIp,
+        SUBJECT,
+        conflicting_evidence,
+        &resource,
+        &resources,
+        &specs,
+        fixtures.instant(),
+    );
+    ensure(
+        matches!(
+            assess_batch(&index, &[input, conflicting]),
+            Err(NetworkConsumerError::ConflictingEvidence { .. })
+        ),
+        "conflicting duplicate evidence fails the whole batch",
+    )?;
+
+    let later = deployed(
+        CheckId::UnassociatedElasticIp,
+        SUBJECT + 1,
+        Evidence {
+            subject: Some(SUBJECT + 1),
+            ..hygiene(CheckId::UnassociatedElasticIp)
+        },
+        &resource,
+        &resources,
+        &specs,
+        fixtures.instant(),
+    );
+    let forward = assess_batch(&index, &[input, later])?;
+    let reverse = assess_batch(&index, &[later, input])?;
+    ensure_eq(&forward, &reverse, "batch reordering")?;
+    ensure_eq(forward.len(), 2, "distinct subjects remain distinct")?;
+    ensure_eq(
+        subject_of(&forward[0]),
+        Some(SUBJECT),
+        "sorted first subject",
+    )?;
+    ensure_eq(
+        subject_of(&forward[1]),
+        Some(SUBJECT + 1),
+        "sorted second subject",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn batch_keeps_the_two_ids_independent_without_double_counting() -> FixtureResult<()> {
+    let fixtures = Fixtures::new()?;
+    let index = fixtures.index()?;
+    let specs = all_specs();
+    let eip_resource = fixtures.resource("AWS::EC2::EIP")?;
+    let eip_resources = [NetworkingResource {
+        component: NetworkingComponent::PublicIpv4,
+        hours: hours("1")?,
+        shared_address: None,
+    }];
+    let eip = deployed(
+        CheckId::UnassociatedElasticIp,
+        SUBJECT,
+        hygiene(CheckId::UnassociatedElasticIp),
+        &eip_resource,
+        &eip_resources,
+        &specs,
+        fixtures.instant(),
+    );
+    let nat_resource = fixtures.resource("AWS::EC2::NatGateway")?;
+    let nat_resources = [NetworkingResource {
+        component: NetworkingComponent::NatGateway,
+        hours: hours("1")?,
+        shared_address: None,
+    }];
+    let nat = deployed(
+        CheckId::NatWithoutRouteReferences,
+        SUBJECT,
+        hygiene(CheckId::NatWithoutRouteReferences),
+        &nat_resource,
+        &nat_resources,
+        &specs,
+        fixtures.instant(),
+    );
+    let decisions = assess_batch(&index, &[eip, nat, eip, nat])?;
+    ensure_eq(decisions.len(), 2, "one item per subject and ID")?;
+    ensure_eq(
+        decisions[0].check(),
+        Some(CheckId::UnassociatedElasticIp),
+        "EIP remains a separate ID",
+    )?;
+    ensure_eq(
+        decisions[1].check(),
+        Some(CheckId::NatWithoutRouteReferences),
+        "NAT remains a separate ID",
+    )?;
+    Ok(())
+}
+
+#[test]
+fn valid_then_removed_then_recovered_never_leaves_a_stale_result() -> FixtureResult<()> {
+    let fixtures = Fixtures::new()?;
+    let index = fixtures.index()?;
+    let resource = fixtures.resource("AWS::EC2::EIP")?;
+    let resources = [NetworkingResource {
+        component: NetworkingComponent::PublicIpv4,
+        hours: hours("1")?,
+        shared_address: None,
+    }];
+    let specs = all_specs();
+    let valid = deployed(
+        CheckId::UnassociatedElasticIp,
+        SUBJECT,
+        hygiene(CheckId::UnassociatedElasticIp),
+        &resource,
+        &resources,
+        &specs,
+        fixtures.instant(),
+    );
+    ensure(
+        matches!(assess_deployed(&index, valid)?, Decision::Priced { .. }),
+        "initial valid case",
+    )?;
+    let forged = DeployedNetwork {
+        networking: NetworkingEvidence {
+            at: PriceInstant::parse("2025-06-02T00:00:00Z")?,
+            ..valid.networking
+        },
+        ..valid
+    };
+    let forged_decision = assess_deployed(&index, forged)?;
+    ensure_eq(forged_decision.savings(), None, "forged instant savings")?;
+    ensure_eq(
+        forged_decision,
+        Decision::Unknown {
+            check: CheckId::UnassociatedElasticIp,
+            reason: UnknownReason::PriceInstantMismatch,
+        },
+        "forged price instant after valid success",
+    )?;
+    let mismatched_interval = DeployedNetwork {
+        evidence: Evidence {
+            interval: Some(Interval {
+                start_ms: 0,
+                end_ms: 86_400_000,
+            }),
+            observed_at_ms: Some(86_400_000),
+            ..valid.evidence
+        },
+        ..valid
+    };
+    ensure_eq(
+        assess_deployed(&index, mismatched_interval)?,
+        Decision::Unknown {
+            check: CheckId::UnassociatedElasticIp,
+            reason: UnknownReason::PriceInstantMismatch,
+        },
+        "1970 evidence interval with a 2025 price instant",
+    )?;
+    ensure(
+        matches!(assess_deployed(&index, valid)?, Decision::Priced { .. }),
+        "valid recovery after forged instant",
+    )?;
+    let removed = DeployedNetwork {
+        evidence: Evidence {
+            interval: None,
+            ..valid.evidence
+        },
+        ..valid
+    };
+    let rejected = assess_deployed(&index, removed)?;
+    ensure_eq(rejected.savings(), None, "removed evidence savings")?;
+    ensure_eq(
+        rejected,
+        Decision::Unknown {
+            check: CheckId::UnassociatedElasticIp,
+            reason: UnknownReason::MissingInterval,
+        },
+        "evidence removed immediately after success",
+    )?;
+    let active = DeployedNetwork {
+        evidence: Evidence {
+            active_counterexample: Some(true),
+            ..valid.evidence
+        },
+        ..valid
+    };
+    let active_decision = assess_deployed(&index, active)?;
+    ensure_eq(active_decision.savings(), None, "active case savings")?;
+    ensure_eq(
+        active_decision,
+        Decision::NoMatch,
+        "active case after success",
+    )?;
+    let missing_scope = DeployedNetwork {
+        evidence: Evidence {
+            dependency_scope: None,
+            ..valid.evidence
+        },
+        ..valid
+    };
+    ensure_eq(
+        assess_deployed(&index, missing_scope)?,
+        Decision::Unknown {
+            check: CheckId::UnassociatedElasticIp,
+            reason: UnknownReason::MissingDependencyScope,
+        },
+        "dependency scope removed after success",
+    )?;
+    ensure(
+        matches!(assess_deployed(&index, valid)?, Decision::Priced { .. }),
+        "recovery case",
+    )?;
+
+    for protection in [Protection::Protected, Protection::RetentionBlocked] {
+        let protected = DeployedNetwork {
+            evidence: Evidence {
+                protection: Some(protection),
+                ..valid.evidence
+            },
+            ..valid
+        };
+        let decision = assess_deployed(&index, protected)?;
+        ensure(
+            matches!(decision, Decision::Protected { .. }),
+            "protection blocks match guidance",
+        )?;
+        ensure_eq(decision.savings(), None, "protected savings")?;
+        ensure(
+            !decision.cleanup_guidance_allowed(),
+            "protected cleanup guidance",
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn lookback_interval_overflow_fails_closed() {
+    assert!(!interval_within_lookback(
+        i64::MIN,
+        i64::MAX,
+        i64::MAX,
+        86_400_000,
+    ));
+}
+
+#[test]
+fn price_binding_mismatch_is_unknown_not_a_negative_or_zero() -> FixtureResult<()> {
+    let check = CheckId::UnassociatedElasticIp;
+    let evidence = hygiene(check);
+    let wrong_subject = PriceEvidence::Priced(PriceObservation {
+        subject: Some(SUBJECT + 1),
+        ..match priced(check, policy_for(check).threshold) {
+            PriceEvidence::Priced(observation) => observation,
+            PriceEvidence::Unpriced(_) | PriceEvidence::Missing => {
+                return Err("fixture must be priced".into());
+            }
+        }
+    });
+    let decision = classify(check, evidence, wrong_subject);
+    ensure_eq(decision.savings(), None, "mismatched price savings")?;
+    ensure_eq(
+        decision,
+        Decision::Unknown {
+            check,
+            reason: UnknownReason::PriceEvidenceMismatch,
+        },
+        "price subject binding",
+    )?;
+    Ok(())
+}
