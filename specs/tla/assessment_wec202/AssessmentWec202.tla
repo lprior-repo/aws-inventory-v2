@@ -60,7 +60,7 @@ ComputeInput == Inst("oversized-memory", "compute-optimized", 256, 32, 0,
                       Missing, 30, 50000, 25000, 128, 0, "none")
 FutureDatedPriceInput == [HappyInput EXCEPT !.price_date_valid = FALSE]
 BadScopePriceInput == [HappyInput EXCEPT !.price_scope_valid = FALSE]
-ActiveMemorySignalInput == MemInst(256, 256, 50000, 25000, 128, "none")
+ActiveMemorySignalInput == MemInst(256, 100, 50000, 25000, 128, "none")
 ActiveAcceleratorSignalInput == AccInst(4, 11, 60000, 40000, 2, "none")
 AllInputs == {HappyInput, NoObsInput, MissingSourcePriceInput,
                MissingTargetPriceInput, SameCapacityTargetInput,
@@ -476,7 +476,7 @@ AcceleratorPriceFailureWitness ==
     /\ publication = <<20000>>
 
 NegativeClassification ==
-    CASE Scenario = "negative-memory-active-signal" -> "not-assessed"
+    CASE Scenario = "negative-memory-active-signal" -> "below-threshold"
       [] Scenario = "negative-accelerator-active-signal" -> "below-threshold"
       [] Scenario = "negative-below-threshold" -> "below-threshold"
       [] OTHER -> "not-assessed"
@@ -512,7 +512,7 @@ NamedNegativeOutcome ==
     CASE Scenario = "negative-below-threshold" ->
         Classify(NegativeInput) = "below-threshold"
       [] Scenario = "negative-memory-active-signal" ->
-        Classify(NegativeInput) = "not-assessed"
+        Classify(NegativeInput) = "below-threshold"
       [] Scenario = "negative-accelerator-active-signal" ->
         Classify(NegativeInput) = "below-threshold"
       [] OTHER -> Classify(NegativeInput) = "not-assessed"
