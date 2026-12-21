@@ -29,6 +29,9 @@
 use vstd::prelude::*;
 
 #[cfg(not(inventory_verus))]
+mod flux_core;
+
+#[cfg(not(inventory_verus))]
 mod native;
 #[cfg(not(inventory_verus))]
 pub use native::*;

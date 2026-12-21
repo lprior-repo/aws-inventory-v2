@@ -203,7 +203,14 @@ pub fn classify_with_policy(
                     return Classification::NotAssessed(NotAssessedReason::MissingNoncurrentGib);
                 }
             };
-            if age < policy.lookback_days || gib < policy.minimum_billable_quantity {
+            if !super::flux_core::stale_evidence_eligible(
+                ev.oldest_noncurrent_age_days.is_some(),
+                age,
+                ev.noncurrent_gib.is_some(),
+                gib,
+                policy.lookback_days,
+                policy.minimum_billable_quantity,
+            ) {
                 return Classification::NotEligible;
             }
             Classification::NotAssessed(NotAssessedReason::MissingStaleRate)
@@ -226,7 +233,13 @@ pub fn classify_with_policy(
                 Some(value) => value,
                 None => return Classification::NotAssessed(NotAssessedReason::MissingMarkerCount),
             };
-            if count < policy.minimum_billable_quantity {
+            if !super::flux_core::marker_evidence_eligible(
+                ev.expired_delete_marker_lifecycle_enabled.is_some(),
+                ev.expired_delete_marker_lifecycle_enabled == Some(true),
+                ev.expired_delete_marker_count.is_some(),
+                count,
+                policy.minimum_billable_quantity,
+            ) {
                 return Classification::NotEligible;
             }
             Classification::NotAssessed(NotAssessedReason::MissingMarkerRate)
