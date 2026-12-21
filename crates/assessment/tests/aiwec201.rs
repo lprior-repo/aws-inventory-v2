@@ -3,6 +3,8 @@ use inventory_assessment::waste::wec201::{
     InstanceState, NotAssessedReason, PricedComponent, Protection, SubjectEvidence, Thresholds,
     run_slice,
 };
+use proptest::prelude::*;
+use proptest::test_runner::{Config as ProptestConfig, RngSeed};
 use std::error::Error;
 
 const THRESHOLDS: Thresholds = Thresholds {
@@ -67,6 +69,86 @@ fn running() -> Ec2Evidence {
 
 fn first<'a, T>(items: &'a [T]) -> Result<&'a T, Box<dyn Error>> {
     Ok(items.first().ok_or("expected one public assessment item")?)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: RngSeed::Fixed(0xEC20_201),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn consumer_keeps_bounded_unpriced_results_bound_to_each_policy_id(
+        stopped_gib in 1i128..=1000,
+        stopped_rate in 0i128..=100,
+        stopped_eip in 0i128..=100,
+        peak_cpu in 0i128..=10,
+        peak_memory in 0i128..=60,
+        observation_window in 1i128..=1000,
+        current_cost in 0i128..=10_000,
+        target_cost in 0i128..=10_000,
+    ) {
+        let stopped_evidence = Ec2Evidence {
+            attached_ebs_gib: Some(stopped_gib),
+            attached_ebs_rate_per_gib_month: Some(stopped_rate),
+            attached_eip_monthly: Some(stopped_eip),
+            ..stopped()
+        };
+        let running_evidence = Ec2Evidence {
+            peak_cpu_percent: Some(peak_cpu),
+            peak_memory_percent: Some(peak_memory),
+            observation_window_hours: Some(observation_window),
+            current_instance_monthly: Some(current_cost),
+            target_instance_monthly: Some(target_cost),
+            target_instance_type: Some("m6i.large"),
+            ..running()
+        };
+        let stopped_subject = subject(identity("i-stopped"), "stop-property", stopped_evidence);
+        let running_subject = subject(identity("i-running"), "run-property", running_evidence);
+        let mut consumer = Ec2AssessmentConsumer::new();
+
+        for snapshot in [
+            [stopped_subject, running_subject],
+            [running_subject, stopped_subject],
+        ] {
+            let items = consumer.consume(&snapshot, &THRESHOLDS);
+            prop_assert_eq!(items.len(), 2);
+            prop_assert_eq!(consumer.current(), items);
+
+            let stopped_result = items.iter()
+                .find(|item| item.identity.resource_id == "i-stopped")
+                .expect("bounded stopped observation remains eligible");
+            prop_assert_eq!(stopped_result.check_id, "wec201.stopped_with_attached_charges");
+            prop_assert_eq!(stopped_result.identity, identity("i-stopped"));
+            prop_assert_eq!(stopped_result.evidence_id, "stop-property");
+            prop_assert_eq!(stopped_result.billing_period, "2026-12");
+            prop_assert_eq!(stopped_result.evidence, stopped_evidence);
+            prop_assert_eq!(stopped_result.classification,
+                Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+            prop_assert_eq!(stopped_result.reason,
+                Some(NotAssessedReason::UnboundPriceEvidence));
+            prop_assert_eq!(stopped_result.priced_component, None);
+            prop_assert_eq!(stopped_result.savings, None);
+            prop_assert_eq!(stopped_result.guidance, None);
+
+            let running_result = items.iter()
+                .find(|item| item.identity.resource_id == "i-running")
+                .expect("bounded running observation remains eligible");
+            prop_assert_eq!(running_result.check_id, "wec201.low_peak_cpu_memory_headroom");
+            prop_assert_eq!(running_result.identity, identity("i-running"));
+            prop_assert_eq!(running_result.evidence_id, "run-property");
+            prop_assert_eq!(running_result.billing_period, "2026-12");
+            prop_assert_eq!(running_result.evidence, running_evidence);
+            prop_assert_eq!(running_result.classification,
+                Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence));
+            prop_assert_eq!(running_result.reason,
+                Some(NotAssessedReason::UnboundPriceEvidence));
+            prop_assert_eq!(running_result.priced_component, None);
+            prop_assert_eq!(running_result.savings, None);
+            prop_assert_eq!(running_result.guidance, None);
+        }
+    }
 }
 
 #[test]
