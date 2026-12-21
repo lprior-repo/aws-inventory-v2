@@ -1887,6 +1887,7 @@ proptest! {
     #[test]
     fn priced_policy_ids_preserve_independent_monthly_amount_at_consumer(
         concurrency in 1_i128..=8,
+        peak in 1_i128..=8,
     ) {
         for check in [
             CheckId::IdleProvisionedConcurrency,
@@ -1896,7 +1897,7 @@ proptest! {
             let input = match check {
                 CheckId::IdleProvisionedConcurrency => idle_input(subject, concurrency, 744, 0),
                 CheckId::ExcessProvisionedConcurrency => {
-                    excess_input(subject, concurrency, 744, Some(0))
+                    excess_input(subject, peak + 1, 744, Some(peak))
                 }
             };
             let finding = lambda_finding_with_reference(
@@ -1918,8 +1919,13 @@ proptest! {
                 .expect("selected policy publishes its priced recommendation");
 
             // RATE is $1.125 per concurrency-hour; at 730 hours, each saved
-            // concurrency is 82,125 cents. This oracle does not call the renderer.
-            let expected_cents = concurrency * 82_125;
+            // concurrency is 82,125 cents. Excess savings cover only capacity
+            // above observed peak; idle savings cover all configured capacity.
+            let saved_concurrency = match check {
+                CheckId::IdleProvisionedConcurrency => concurrency,
+                CheckId::ExcessProvisionedConcurrency => 1,
+            };
+            let expected_cents = saved_concurrency * 82_125;
             let expected_amount = format!("{}.{:02}", expected_cents / 100, expected_cents % 100);
             let amount = priced_amount_text(recommendation).expect("positive priced recommendation");
             prop_assert_eq!(&amount, &expected_amount);
@@ -1950,6 +1956,46 @@ proptest! {
             );
         }
     }
+}
+
+#[test]
+fn excess_consumer_prices_only_capacity_above_positive_peak() {
+    let input = excess_input("fn-excess-positive-peak", 2, 744, Some(1));
+    let finding = lambda_finding_with_reference(
+        CheckId::ExcessProvisionedConcurrency.finding_rule_id(),
+        b"1",
+        "fn-excess-positive-peak",
+        input.binding.evidence_reference,
+        input.binding.period,
+    )
+    .expect("finding matches excess evidence");
+    let keys = [input.binding.resource.clone()];
+    let findings = [&finding];
+    let view = view_for(&findings, &keys).expect("valid excess view");
+    let assessment = assess_lambda(&view, &request(vec![input], resolved()));
+    let recommendation = current_recommendations(&view, &assessment)
+        .into_iter()
+        .find(|item| item.check == CheckId::ExcessProvisionedConcurrency)
+        .expect("excess recommendation");
+    let amount = priced_amount_text(&recommendation).expect("positive priced recommendation");
+    assert_eq!(amount, "821.25");
+
+    let projected = savings_input(
+        &view,
+        &assessment,
+        &recommendation,
+        Some(&amount),
+        "USD",
+        BillingPeriod::Monthly,
+    )
+    .expect("authentic excess amount");
+    assert_eq!(
+        projected
+            .expect("priced excess reaches consumer")
+            .amount()
+            .map(SavingsAmount::as_str),
+        Some("821.25")
+    );
 }
 
 #[test]
