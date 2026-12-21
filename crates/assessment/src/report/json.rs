@@ -24,8 +24,10 @@ use crate::evidence::view::{
     SourceLink, finding_context_matches_resource_account,
 };
 use crate::report::finance::FinanceAttributionReport;
+use crate::ops::rds_exposure::RdsCostReport;
 
 mod decision;
+mod rds_support;
 #[cfg(any(test, inventory_verus))]
 mod proofs;
 
@@ -121,6 +123,8 @@ pub enum JsonError {
     UnsupportedSchemaVersion { version: u64 },
     #[error("assessment JSON field {0} is missing or invalid")]
     InvalidField(&'static str),
+    #[error("assessment JSON allocation failed")]
+    Allocation,
     #[error("assessment JSON encoding or decoding failed: {0}")]
     Serde(String),
 }
@@ -278,9 +282,33 @@ impl AssessmentJson {
 }
 
 pub fn encode(view: &AssessmentView<'_>) -> Result<String, JsonError> {
+    encode_with_extension(view, None)
+}
+
+pub fn encode_with_rds_support(
+    view: &AssessmentView<'_>,
+    report: &RdsCostReport<'_>,
+) -> Result<String, JsonError> {
+    encode_with_extension(view, Some(("rds_extended_support", rds_support::cost_json(report)?)))
+}
+
+fn encode_with_extension(
+    view: &AssessmentView<'_>,
+    extension: Option<(&str, Value)>,
+) -> Result<String, JsonError> {
     let finance_report = view.finance_attribution();
     let finance_attribution = finance_report.map(crate::report::finance_json::encode);
-    preflight_json_size(view, finance_report)?;
+    let mut extensions = Map::new();
+    if view.has_rejected_sections() {
+        extensions.insert("has_rejected_sections".to_owned(), Value::Bool(true));
+    }
+    if let Some((key, value)) = extension {
+        if extensions.contains_key(key) {
+            return Err(JsonError::InvalidField("extensions"));
+        }
+        extensions.insert(key.to_owned(), value);
+    }
+    preflight_json_size(view, finance_report, &extensions)?;
     let sections = view.sections().iter().map(section_json).collect();
     let historical_sections = view
         .historical_sections()
@@ -288,10 +316,6 @@ pub fn encode(view: &AssessmentView<'_>) -> Result<String, JsonError> {
         .map(section_json)
         .collect();
     let coverage_state = coverage_state(view.sections().len());
-    let mut extensions = Map::new();
-    if view.has_rejected_sections() {
-        extensions.insert("has_rejected_sections".to_owned(), Value::Bool(true));
-    }
     AssessmentJson {
         coverage_state,
         is_green: view.is_green(),
@@ -468,23 +492,33 @@ fn checked_schema_version(version: u64) -> Result<(), JsonError> {
 fn preflight_json_size(
     view: &AssessmentView<'_>,
     finance_report: Option<&FinanceAttributionReport<'_>>,
+    extensions: &Map<String, Value>,
 ) -> Result<(), JsonError> {
-    let mut extensions = Map::new();
-    if view.has_rejected_sections() {
-        extensions.insert("has_rejected_sections".to_owned(), Value::Bool(true));
-    }
     let base_size = AssessmentJson {
         coverage_state: coverage_state(view.sections().len()),
         is_green: view.is_green(),
         sections: Vec::new(),
         historical_sections: Vec::new(),
         finance_attribution: None,
-        extensions,
+        extensions: Map::new(),
         raw_extensions: HashMap::new(),
         raw_numbers: RawJsonNumbers::new(),
     }
     .into_json_string()?
     .len();
+    let mut extensions_json = String::new();
+    write_canonical_json_object(
+        extensions,
+        &RawJsonNumbers::new(),
+        &mut JsonPath::new(),
+        &mut extensions_json,
+        None,
+    )?;
+    let base_size = base_size
+        .checked_add(extensions_json.len())
+        .and_then(|size| size.checked_sub(2))
+        .and_then(|size| size.checked_add(usize::from(!extensions.is_empty())))
+        .ok_or(JsonError::InvalidField("json_bytes"))?;
     let base_content_size = base_size
         .checked_sub(4)
         .ok_or(JsonError::InvalidField("json_bytes"))?;

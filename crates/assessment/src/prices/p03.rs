@@ -381,6 +381,7 @@ fn indexed_unit(unit: &str) -> Option<Unit> {
         "MBps-Mo" => Some(Unit::MonthlyThroughput),
         "Throughput" => Some(Unit::Throughput),
         "Bytes" => Some(Unit::Bytes),
+        "vCPU-hour" => Some(Unit::VcpuHours),
         _ => None,
     }
 }
