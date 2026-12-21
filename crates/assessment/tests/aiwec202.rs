@@ -1192,6 +1192,7 @@ fn public_duplicate_evidence_publishes_one_row_per_subject_and_id() -> Result<()
             Classification::NotEligible,
         );
         let output = publish(&[finding, finding, finding])?;
+        ensure_eq!(output.lines().count(), 2);
         ensure_eq!(
             output,
             format!(
@@ -1199,7 +1200,6 @@ fn public_duplicate_evidence_publishes_one_row_per_subject_and_id() -> Result<()
                 fixture.subject_id, fixture.id
             )
         );
-        ensure_eq!(output.lines().count(), 2);
     }
     Ok(())
 }

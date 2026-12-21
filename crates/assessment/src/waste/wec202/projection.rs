@@ -429,8 +429,8 @@ mod tests {
         );
         assert_eq!(
             encode_savings_csv_for_findings(&[pure_projection_finding(1), accelerator]),
-            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n\\
-                 1,wec202.oversized_memory,false,,not-eligible\n\\
+            Ok("subject_id,check_id,priced,amount_cents,unpriced_reason\n\
+                 1,wec202.oversized_memory,false,,not-eligible\n\
                  1,wec202.underused_accelerator,false,,not-eligible\n"
                 .to_owned())
         );
