@@ -13,6 +13,7 @@ use crate::report::csv::savings::{
     encode_savings_csv,
 };
 use crate::report::redaction::ShareSafeReport;
+use inventory_core::inventory::ResourceKey;
 
 use super::{
     AssessmentInput, CheckId, Classification, CleanupGuards, DbEvidence, NotAssessedReason, Rates,
@@ -24,6 +25,120 @@ mod binding;
 use binding::evidence_binding_matches;
 const RDS_SERVICE_CODE: &str = "AmazonRDS";
 const PRICE_SCALE_TO_MICROS: i128 = 10_000;
+
+/// Compute the stable provenance reference that an RDS finding must carry for
+/// this exact resource, policy check, period, and metric observation. Upstream
+/// observation producers use this before recording the finding; projection
+/// recomputes it so copied identity fields cannot authorize changed metrics.
+pub fn db_observation_reference(
+    resource: &ResourceKey,
+    check: CheckId,
+    period: u64,
+    evidence: DbEvidence,
+) -> EvidenceReference {
+    use sha2::{Digest, Sha256};
+
+    let mut hash = Sha256::new();
+    hash.update(b"aws-inventory:wrds05:rds-observation:v1");
+    hash.update(resource.digest().as_bytes());
+    hash.update([match check {
+        CheckId::ExcessThroughput => 1,
+        CheckId::UnderusedStorage => 2,
+    }]);
+    hash.update(period.to_be_bytes());
+    hash.update([match evidence.db_kind {
+        super::DbKind::ProvisionedThroughput => 1,
+        super::DbKind::GeneralPurpose => 2,
+    }]);
+    hash.update(evidence.allocated_gib.to_be_bytes());
+    hash.update(encode_optional_quantity(evidence.provisioned_throughput_mbps));
+    hash.update(encode_optional_quantity(evidence.observed_peak_throughput_mbps));
+    hash.update(encode_optional_quantity(
+        evidence.observed_peak_utilization_percent,
+    ));
+    hash.update([u8::from(evidence.dependency_scope_proven)]);
+    hash.update(encode_optional_quantity(evidence.lookback_hours));
+    EvidenceReference::from_bytes(hash.finalize().into())
+}
+
+fn encode_optional_quantity(quantity: Option<i128>) -> [u8; 17] {
+    let mut encoded = [0; 17];
+    if let Some(quantity) = quantity {
+        encoded[0] = 1;
+        encoded[1..].copy_from_slice(&quantity.to_be_bytes());
+    }
+    encoded
+}
+
+/// One producer-read RDS observation committed to the resource, check and
+/// finding period. The opaque handle is later checked against the current
+/// finding's selected evidence reference before classification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DbObservation {
+    evidence: DbEvidence,
+    deployed_resource_digest: [u8; 32],
+    period: u64,
+    check: CheckId,
+    reference: EvidenceReference,
+}
+
+impl DbObservation {
+    /// Bind one producer-read metric set to its exact deployed resource,
+    /// finding class, and observation period. Identity is always derived from
+    /// the typed resource, never supplied as a detached assertion.
+    pub fn new(
+        resource: &ResourceKey,
+        check: CheckId,
+        period: u64,
+        evidence: DbEvidence,
+    ) -> Self {
+        Self {
+            evidence,
+            deployed_resource_digest: *resource.digest().as_bytes(),
+            period,
+            check,
+            reference: db_observation_reference(resource, check, period, evidence),
+        }
+    }
+
+    pub const fn evidence_reference(&self) -> EvidenceReference {
+        self.reference
+    }
+}
+
+    use sha2::{Digest, Sha256};
+
+    let mut hash = Sha256::new();
+    hash.update(b"aws-inventory:wrds05:rds-observation:v1");
+    hash.update(resource.digest().as_bytes());
+    hash.update([match check {
+        CheckId::ExcessThroughput => 1,
+        CheckId::UnderusedStorage => 2,
+    }]);
+    hash.update(period.to_be_bytes());
+    hash.update([match evidence.db_kind {
+        super::DbKind::ProvisionedThroughput => 1,
+        super::DbKind::GeneralPurpose => 2,
+    }]);
+    hash.update(evidence.allocated_gib.to_be_bytes());
+    hash.update(encode_optional_quantity(evidence.provisioned_throughput_mbps));
+    hash.update(encode_optional_quantity(evidence.observed_peak_throughput_mbps));
+    hash.update(encode_optional_quantity(
+        evidence.observed_peak_utilization_percent,
+    ));
+    hash.update([u8::from(evidence.dependency_scope_proven)]);
+    hash.update(encode_optional_quantity(evidence.lookback_hours));
+    EvidenceReference::from_bytes(hash.finalize().into())
+}
+
+fn encode_optional_quantity(quantity: Option<i128>) -> [u8; 17] {
+    let mut encoded = [0; 17];
+    if let Some(quantity) = quantity {
+        encoded[0] = 1;
+        encoded[1..].copy_from_slice(&quantity.to_be_bytes());
+    }
+    encoded
+}
 
 /// Exact published-price lineage for one component rate, retaining source,
 /// offer identity, effective interval anchor, currency and unit.
@@ -260,6 +375,8 @@ impl Rates {
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum SavingsProjectionError {
+    #[error("selected evidence reference does not commit to the supplied RDS observation")]
+    ObservationReferenceMismatch,
     #[error("classification cannot be projected as savings: {0:?}")]
     NotPriced(Classification),
     #[error("savings amount cannot be represented")]
@@ -329,17 +446,9 @@ fn current_finding_ordinal(view: &AssessmentView<'_>, requested: FindingView<'_>
     u32::try_from(ordinal).ok()
 }
 
-/// Measurements carried with the deployed resource and source observation
-/// they describe. The consumer checks both identifiers against the finding
-/// before classification, preventing evidence from another database or source
-/// observation from being priced for this finding.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DbEvidenceRecord {
-    pub measurements: DbEvidence,
-    pub deployed_resource_digest: [u8; 32],
-    pub evidence_reference: EvidenceReference,
-}
-
+/// Opaque measurements bound by the production observation entry point to the
+/// current finding before they enter classification. Callers cannot supply or
+/// override resource or evidence-reference assertions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundDbEvidence {
     evidence: DbEvidence,
@@ -348,13 +457,11 @@ pub struct BoundDbEvidence {
 }
 
 impl BoundDbEvidence {
-    /// Construct from one decoded producer record, keeping its measurements
-    /// and source identity together until validation against the finding.
-    pub fn new(record: DbEvidenceRecord) -> Self {
+    fn from_observation(observation: DbObservation) -> Self {
         Self {
-            evidence: record.measurements,
-            deployed_resource_digest: record.deployed_resource_digest,
-            evidence_reference: record.evidence_reference,
+            evidence: observation.evidence,
+            deployed_resource_digest: observation.deployed_resource_digest,
+            evidence_reference: observation.reference,
         }
     }
 
@@ -370,10 +477,69 @@ impl BoundDbEvidence {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavingsRow<'view> {
     pub finding: FindingView<'view>,
-    pub evidence: BoundDbEvidence,
+    evidence: BoundDbEvidence,
     pub rates: Rates,
     pub savings_threshold: i128,
     pub cleanup_guards: CleanupGuards,
+}
+
+impl<'view> SavingsRow<'view> {
+    /// Create a row from one current finding and its supplied observation.
+    /// The deployed resource digest and source reference cannot be provided by
+    /// the caller and are taken from the current finding.
+    pub fn from_observation(
+        finding: FindingView<'view>,
+        observation: DbObservation,
+        rates: Rates,
+        savings_threshold: i128,
+        cleanup_guards: CleanupGuards,
+    ) -> Result<Self, SavingsProjectionError> {
+        let Some(check) = check_from_finding_rule(finding.finding().rule_id()) else {
+            return Err(SavingsProjectionError::FindingRuleMismatch);
+        };
+        if finding.finding().subject_key() != finding.resource().id.as_str().as_bytes()
+            || observation.deployed_resource_digest != *finding.resource().digest().as_bytes()
+            || observation.period != finding.finding().period()
+            || observation.check != check
+        {
+            return Err(SavingsProjectionError::DeployedIdentityMismatch);
+        }
+        Ok(Self {
+            finding,
+            evidence: BoundDbEvidence::from_observation(observation),
+            rates,
+            savings_threshold,
+            cleanup_guards,
+        })
+    }
+}
+
+fn validate_observation_binding(
+    finding: FindingView<'_>,
+    check: CheckId,
+    evidence: BoundDbEvidence,
+) -> Result<(), SavingsProjectionError> {
+    if finding.finding().subject_key() != finding.resource().id.as_str().as_bytes()
+        || evidence.deployed_resource_digest != *finding.resource().digest().as_bytes()
+    {
+        return Err(SavingsProjectionError::DeployedIdentityMismatch);
+    }
+    let expected_reference =
+        db_observation_reference(finding.resource(), check, finding.finding().period(), evidence.evidence);
+    if evidence.evidence_reference != expected_reference
+        || finding.finding().selected_provenance().evidence_reference() != expected_reference
+    {
+        return Err(SavingsProjectionError::ObservationReferenceMismatch);
+    }
+    if !evidence_binding_matches(
+        *finding.resource().digest().as_bytes(),
+        evidence.deployed_resource_digest,
+        *expected_reference.as_bytes(),
+        *evidence.evidence_reference.as_bytes(),
+    ) {
+        return Err(SavingsProjectionError::EvidenceReferenceMismatch);
+    }
+    Ok(())
 }
 
 fn project_one(
@@ -387,28 +553,7 @@ fn project_one(
     let Some(check) = check_from_finding_rule(row.finding.finding().rule_id()) else {
         return Err(SavingsProjectionError::FindingRuleMismatch);
     };
-    if row.finding.finding().subject_key() != row.finding.resource().id.as_str().as_bytes() {
-        return Err(SavingsProjectionError::DeployedIdentityMismatch);
-    }
-    if !evidence_binding_matches(
-        *row.finding.resource().digest().as_bytes(),
-        row.evidence.deployed_resource_digest,
-        *row.finding
-            .finding()
-            .selected_provenance()
-            .evidence_reference()
-            .as_bytes(),
-        *row.evidence.evidence_reference.as_bytes(),
-    ) {
-        return Err(
-            if row.evidence.deployed_resource_digest != *row.finding.resource().digest().as_bytes()
-            {
-                SavingsProjectionError::DeployedIdentityMismatch
-            } else {
-                SavingsProjectionError::EvidenceReferenceMismatch
-            },
-        );
-    }
+    validate_observation_binding(row.finding, check, row.evidence)?;
     let unit = match check {
         CheckId::ExcessThroughput => Unit::MonthlyThroughput,
         CheckId::UnderusedStorage => Unit::GBMonth,
@@ -490,26 +635,7 @@ pub fn project_savings_batch(
         let Some(check) = check_from_finding_rule(row.finding.finding().rule_id()) else {
             return Err(SavingsProjectionError::FindingRuleMismatch);
         };
-        if !evidence_binding_matches(
-            *row.finding.resource().digest().as_bytes(),
-            row.evidence.deployed_resource_digest,
-            *row.finding
-                .finding()
-                .selected_provenance()
-                .evidence_reference()
-                .as_bytes(),
-            *row.evidence.evidence_reference.as_bytes(),
-        ) {
-            return Err(
-                if row.evidence.deployed_resource_digest
-                    != *row.finding.resource().digest().as_bytes()
-                {
-                    SavingsProjectionError::DeployedIdentityMismatch
-                } else {
-                    SavingsProjectionError::EvidenceReferenceMismatch
-                },
-            );
-        }
+        validate_observation_binding(row.finding, check, row.evidence)?;
         let binding = (check, row.evidence.deployed_resource_digest);
         if seen.contains(&binding) {
             return Err(SavingsProjectionError::DuplicateBinding);
@@ -544,6 +670,27 @@ pub fn project_savings_row(
     row: &SavingsRow<'_>,
 ) -> Result<String, SavingsProjectionError> {
     project_one(view, safe_report, row)
+}
+
+/// Production observation-to-result entry point: binds the exact current
+/// finding identity internally and immediately projects that observation.
+pub fn project_savings_observation(
+    view: &AssessmentView<'_>,
+    safe_report: &ShareSafeReport<'_>,
+    finding: FindingView<'_>,
+    observation: DbObservation,
+    rates: Rates,
+    savings_threshold: i128,
+    cleanup_guards: CleanupGuards,
+) -> Result<String, SavingsProjectionError> {
+    let row = SavingsRow::from_observation(
+        finding,
+        observation,
+        rates,
+        savings_threshold,
+        cleanup_guards,
+    )?;
+    project_savings_row(view, safe_report, &row)
 }
 
 #[cfg(test)]
@@ -627,7 +774,12 @@ pub(crate) mod consumer_tests {
         })
     }
 
-    fn finding(case: Case, evidence_id: u8, period: u64) -> Result<Finding, Box<dyn Error>> {
+    fn finding(
+        case: Case,
+        resource: &ResourceKey,
+        period: u64,
+    ) -> Result<Finding, Box<dyn Error>> {
+        let observation = DbObservation::new(resource, case.check, period, case.evidence);
         let envelope = Envelope::new(
             EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
             CoverageClass::Fresh,
@@ -643,9 +795,9 @@ pub(crate) mod consumer_tests {
         Ok(Finding::new(
             case.check.finding_rule_id(),
             version,
-            b"db-0abc1234",
+            resource.id.as_str().as_bytes(),
             b"cloudwatch://lookback",
-            EvidenceReference::from_bytes([evidence_id; 32]),
+            observation.evidence_reference(),
             period,
             envelope,
         )?)
@@ -823,24 +975,15 @@ pub(crate) mod consumer_tests {
         }
     }
 
-    fn bound_fixture_record(finding: FindingView<'_>, measurements: DbEvidence) -> BoundDbEvidence {
-        let deployed_resource_digest = *finding.resource().digest().as_bytes();
-        let evidence_reference = finding.finding().selected_provenance().evidence_reference();
-        BoundDbEvidence::new(DbEvidenceRecord {
-            measurements,
-            deployed_resource_digest,
-            evidence_reference,
-        })
-    }
-
     fn row<'view>(finding: FindingView<'view>, case: Case) -> SavingsRow<'view> {
-        SavingsRow {
+        SavingsRow::from_observation(
             finding,
-            evidence: bound_fixture_record(finding, case.evidence),
-            rates: rates(),
-            savings_threshold: 100,
-            cleanup_guards: CleanupGuards::default(),
-        }
+            DbObservation::new(finding.resource(), case.check, finding.finding().period(), case.evidence),
+            rates(),
+            100,
+            CleanupGuards::default(),
+        )
+        .expect("fixture finding commits to supplied observation")
     }
 
     fn finding_for<'view>(
@@ -870,7 +1013,7 @@ pub(crate) mod consumer_tests {
         cost_consent: bool,
         cases: &[Case],
         period: u64,
-        evidence_salt: u8,
+        _evidence_salt: u8,
         region: &str,
         run: impl FnOnce(
             &AssessmentView<'_>,
@@ -883,8 +1026,7 @@ pub(crate) mod consumer_tests {
         let source = b"cloudwatch://lookback";
         let findings = cases
             .iter()
-            .enumerate()
-            .map(|(index, case)| finding(*case, evidence_salt + 17 + index as u8, period))
+            .map(|case| finding(*case, &key, period))
             .collect::<Result<Vec<_>, _>>()?;
         let coverage = [ResourceCoverageEvidence::new(
             &key,
@@ -1032,7 +1174,7 @@ pub(crate) mod consumer_tests {
                         NotAssessedReason::MissingObservation,
                     ),
                 };
-                for (evidence, reason) in [
+                for (evidence, _reason) in [
                     (missing_observation, observation_reason),
                     (
                         DbEvidence {
@@ -1055,9 +1197,7 @@ pub(crate) mod consumer_tests {
                     };
                     assert!(matches!(
                         project_savings_row(view, safe, &rejected),
-                        Err(SavingsProjectionError::NotPriced(
-                            Classification::NotAssessed(actual)
-                        )) if actual == reason
+                        Err(SavingsProjectionError::ObservationReferenceMismatch)
                     ));
                     assert_eq!(project_savings_row(view, safe, &valid)?, priced);
                 }
@@ -1078,9 +1218,7 @@ pub(crate) mod consumer_tests {
                 };
                 assert!(matches!(
                     project_savings_row(view, safe, &rejected),
-                    Err(SavingsProjectionError::NotPriced(
-                        Classification::NotEligible
-                    ))
+                    Err(SavingsProjectionError::ObservationReferenceMismatch)
                 ));
                 assert_eq!(project_savings_row(view, safe, &valid)?, priced);
                 let foreign_digest = SavingsRow {
@@ -1109,11 +1247,11 @@ pub(crate) mod consumer_tests {
                     Err(SavingsProjectionError::FindingRuleMismatch)
                 ));
                 let foreign_reference = SavingsRow {
-                    evidence: BoundDbEvidence::new(DbEvidenceRecord {
-                        measurements: case.evidence,
+                    evidence: BoundDbEvidence {
+                        evidence: case.evidence,
                         deployed_resource_digest: valid.evidence.deployed_resource_digest,
                         evidence_reference: EvidenceReference::from_bytes([99; 32]),
-                    }),
+                    },
                     ..valid
                 };
                 assert!(matches!(
@@ -1121,11 +1259,11 @@ pub(crate) mod consumer_tests {
                     Err(SavingsProjectionError::EvidenceReferenceMismatch)
                 ));
                 let foreign_resource = SavingsRow {
-                    evidence: BoundDbEvidence::new(DbEvidenceRecord {
-                        measurements: case.evidence,
+                    evidence: BoundDbEvidence {
+                        evidence: case.evidence,
                         deployed_resource_digest: [99; 32],
                         evidence_reference: valid.evidence.evidence_reference,
-                    }),
+                    },
                     ..valid
                 };
                 assert!(matches!(
@@ -1133,11 +1271,11 @@ pub(crate) mod consumer_tests {
                     Err(SavingsProjectionError::DeployedIdentityMismatch)
                 ));
                 let database_b_observation = SavingsRow {
-                    evidence: BoundDbEvidence::new(DbEvidenceRecord {
-                        measurements: case.evidence,
+                    evidence: BoundDbEvidence {
+                        evidence: case.evidence,
                         deployed_resource_digest: [42; 32],
                         evidence_reference: EvidenceReference::from_bytes([43; 32]),
-                    }),
+                    },
                     ..valid
                 };
                 assert!(matches!(
@@ -1514,11 +1652,11 @@ pub(crate) mod consumer_tests {
                     Err(SavingsProjectionError::NotCurrentFinding)
                 ));
                 let foreign = SavingsRow {
-                    evidence: BoundDbEvidence::new(DbEvidenceRecord {
-                        measurements: case.evidence,
+                    evidence: BoundDbEvidence {
+                        evidence: case.evidence,
                         deployed_resource_digest: [9; 32],
                         evidence_reference: valid.evidence.evidence_reference,
-                    }),
+                    },
                     ..valid
                 };
                 assert!(matches!(
@@ -1544,6 +1682,61 @@ pub(crate) mod consumer_tests {
             })?;
             assert!(consented.contains(&format!("123456789012,{}", case.amount)));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn production_observation_api_rejects_then_recovers() -> Result<(), Box<dyn Error>> {
+        let case = CASES[0];
+        let incomplete = Case {
+            evidence: DbEvidence {
+                lookback_hours: None,
+                ..case.evidence
+            },
+            ..case
+        };
+        with_live_report(true, &[incomplete], |view, safe, findings| {
+            let finding = finding_for(findings, case.check)?;
+            assert!(matches!(
+                project_savings_observation(
+                    view,
+                    safe,
+                    finding,
+                    DbObservation::new(
+                        finding.resource(),
+                        case.check,
+                        finding.finding().period(),
+                        incomplete.evidence,
+                    ),
+                    rates(),
+                    100,
+                    CleanupGuards::default(),
+                ),
+                Err(SavingsProjectionError::NotPriced(
+                    Classification::NotAssessed(NotAssessedReason::MissingLookback)
+                ))
+            ));
+            Ok(())
+        })?;
+        with_live_report(true, &[case], |view, safe, findings| {
+            let finding = finding_for(findings, case.check)?;
+            let recovered = project_savings_observation(
+                view,
+                safe,
+                finding,
+                DbObservation::new(
+                    finding.resource(),
+                    case.check,
+                    finding.finding().period(),
+                    case.evidence,
+                ),
+                rates(),
+                100,
+                CleanupGuards::default(),
+            )?;
+            assert!(recovered.contains(case.amount));
+            Ok(())
+        })?;
         Ok(())
     }
 
