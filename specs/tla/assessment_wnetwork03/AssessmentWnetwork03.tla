@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge"}
+Scenarios == {"happy", "failure", "edge", "negative-tunnel-recovery"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwnetwork03"
@@ -35,13 +35,14 @@ VpnSeries(total) ==
         [day |-> i - 1, tunnels_up |-> 0,
          traffic_bytes |-> IF i = 1 THEN total ELSE 0, present |-> TRUE]]
 ActiveSeries == [VpnSeries(0) EXCEPT ![14].tunnels_up = 1]
+NegativeTunnelSeries == [VpnSeries(0) EXCEPT ![7].tunnels_up = -1]
 MissingSeries == [VpnSeries(0) EXCEPT ![7].present = FALSE]
 ReorderedSeries == [VpnSeries(0) EXCEPT ![7].day = 8]
 NegativeSeries == [VpnSeries(0) EXCEPT ![1].traffic_bytes = -1]
 SeriesDomain == {
     NoSeries, VpnSeries(VpnThreshold - 1), VpnSeries(VpnThreshold),
     VpnSeries(VpnThreshold + 1), VpnSeries(0), ActiveSeries,
-    MissingSeries, ReorderedSeries, NegativeSeries
+    MissingSeries, ReorderedSeries, NegativeSeries, NegativeTunnelSeries
 }
 
 RECURSIVE SeriesTotal(_)
@@ -53,6 +54,8 @@ CompleteSeries(series) ==
     /\ \A i \in 1..14 : series[i].present /\ series[i].day = i - 1
 SeriesValuesValid(series) ==
     \A i \in 1..14 : series[i].traffic_bytes >= 0
+SeriesTunnelCountsValid(series) ==
+    \A i \in 1..14 : series[i].tunnels_up >= 0
 SeriesAnyUp(series) ==
     \E i \in 1..14 : series[i].tunnels_up > 0
 
@@ -102,6 +105,8 @@ VpnActive == [VpnInput EXCEPT !.series = ActiveSeries]
 VpnIncomplete == [VpnInput EXCEPT !.series = MissingSeries]
 VpnReordered == [VpnInput EXCEPT !.series = ReorderedSeries]
 VpnNegative == [VpnInput EXCEPT !.series = NegativeSeries]
+VpnNegativeTunnelCount == [VpnInput EXCEPT !.series = NegativeTunnelSeries]
+VpnNegativeTunnelRecovery == <<VpnInput, VpnNegativeTunnelCount, VpnInput>>
 VpnNoRate == [VpnInput EXCEPT !.rate = Missing]
 VpnWrongRateProvenance == [VpnInput EXCEPT !.rate_provenance = "AWS-CloudWatch"]
 TgwWrongCurrency == [TgwInput EXCEPT !.currency = Eur]
@@ -111,7 +116,7 @@ AllInputs == {
     TgwInput, TgwNoInterval, TgwNoScope, TgwActive, TgwNoRate, TgwProtected,
     TgwRetention, TgwZero, TgwWrongScope, TgwWrongQuantitySubject, TgwWrongQuantityPeriod, TgwWrongQuantityPolicy,
     VpnInput, VpnNoInterval, VpnLongInterval,
-    VpnAbove, VpnBelow, VpnActive, VpnIncomplete, VpnReordered, VpnNegative,
+    VpnAbove, VpnBelow, VpnActive, VpnIncomplete, VpnReordered, VpnNegative, VpnNegativeTunnelCount,
     VpnNoRate, VpnWrongRateProvenance, TgwWrongCurrency, TgwInexactRate
 }
 
@@ -148,10 +153,11 @@ Decision(input) ==
     ELSE IF input.id = TgwID
          THEN IF input.attachments > 0 THEN "no-match" ELSE "match"
          ELSE IF ~SeriesValuesValid(input.series) THEN "unknown"
-              ELSE IF SeriesAnyUp(input.series) THEN "no-match"
-              ELSE IF SeriesTotal(input.series) > Threshold(input.id)
-                   THEN "no-match"
-                   ELSE "match"
+              ELSE IF ~SeriesTunnelCountsValid(input.series) THEN "unknown"
+                   ELSE IF SeriesAnyUp(input.series) THEN "no-match"
+                   ELSE IF SeriesTotal(input.series) > Threshold(input.id)
+                        THEN "no-match"
+                        ELSE "match"
 
 NoEvidence ==
     [source |-> NoValue, unit |-> NoValue, start_ms |-> Missing,
@@ -229,8 +235,9 @@ NoResult ==
 Calls ==
     CASE Scenario = "happy" -> <<TgwInput, TgwInput, VpnInput>>
       [] Scenario = "failure" -> <<TgwInput, TgwNoInterval, TgwNoScope, TgwActive, TgwInput, VpnInput, VpnNoInterval, VpnActive, VpnInput>>
-      [] Scenario = "edge" -> <<VpnAbove, VpnInput, TgwNoRate, TgwProtected, TgwZero,
+       [] Scenario = "edge" -> <<VpnAbove, VpnInput, TgwNoRate, TgwProtected, TgwZero,
                                   TgwWrongCurrency, TgwInexactRate, TgwInput>>
+       [] Scenario = "negative-tunnel-recovery" -> VpnNegativeTunnelRecovery
 
 VpnExact == VpnInput
 CallLimit == Len(Calls)
@@ -361,6 +368,9 @@ IsolationAndAdverseControls ==
     /\ Result(VpnIncomplete).savings.status = "not-assessed"
     /\ Result(VpnReordered).decision = "unknown"
     /\ Result(VpnNegative).decision = "unknown"
+    /\ Result(VpnNegativeTunnelCount).decision = "unknown"
+    /\ Result(VpnNegativeTunnelCount).savings.status = "not-assessed"
+    /\ Result(VpnNegativeTunnelCount).evidence = NoEvidence
     /\ Result(VpnActive).decision = "no-match"
     /\ Result(VpnAbove).decision = "no-match"
 
@@ -389,6 +399,20 @@ ThresholdProtectionAndPriceControls ==
     /\ Result(TgwZero).savings = [status |-> "priced", amount |-> 0, currency |-> Usd]
     /\ Result(TgwInput).savings = [status |-> "priced", amount |-> 50, currency |-> Usd]
     /\ Result(VpnInput).savings = [status |-> "priced", amount |-> 25, currency |-> Usd]
+
+NegativeTunnelRecoveryWitness ==
+    /\ Scenario = "negative-tunnel-recovery"
+    /\ phase = "done"
+    /\ Len(history) = 3
+    /\ history[1].decision = "match"
+    /\ history[1].savings.status = "priced"
+    /\ history[2].decision = "unknown"
+    /\ history[2].evidence = NoEvidence
+    /\ history[2].savings.status = "not-assessed"
+    /\ history[3].decision = "match"
+    /\ history[3].savings.status = "priced"
+    /\ consumer_result = history[3]
+    /\ publication = <<25>>
 
 HappyWitness ==
     /\ Scenario = "happy"
@@ -448,4 +472,5 @@ EdgeWitness ==
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
 NotReachedEdge == ~EdgeWitness
+NotReachedNegativeTunnelRecovery == ~NegativeTunnelRecoveryWitness
 ====

@@ -191,7 +191,7 @@ pub struct ProvenQuantity {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VpnSample {
     pub day_offset: u32,
-    pub tunnels_up: u32,
+    pub tunnels_up: i64,
     pub traffic_bytes: i128,
 }
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -296,6 +296,7 @@ verus! {
         } else {
             series_values_valid_partial_spec(series, end - 1)
                 && 0 <= series.samples[end - 1].traffic_bytes <= i64::MAX as int
+                && series.samples[end - 1].tunnels_up >= 0
         }
     }
     pub open spec fn series_values_valid_spec(series: VpnSeries) -> bool {
@@ -450,7 +451,10 @@ fn series_values_valid(series: &VpnSeries) -> bool {
     ))]
     while index < VPN_SERIES_DAYS {
         let sample = series.samples[index];
-        if sample.traffic_bytes < 0 || sample.traffic_bytes > i128::from(i64::MAX) {
+        if sample.traffic_bytes < 0
+            || sample.traffic_bytes > i128::from(i64::MAX)
+            || sample.tunnels_up < 0
+        {
             valid = false;
         }
         #[cfg(inventory_verus)]

@@ -286,6 +286,18 @@ fn vpn_rejects_invalid_or_later_active_samples() {
         Decision::Unknown(UnknownReason::InvalidSignal)
     );
 
+    let mut negative_tunnels = exact;
+    let mut malformed = series(0);
+    malformed.samples[7].tunnels_up = -1;
+    negative_tunnels.series = Some(malformed);
+    let publication = assess(Request::new(negative_tunnels, Some(rate())));
+    assert_eq!(
+        publication.decision,
+        Decision::Unknown(UnknownReason::InvalidSignal)
+    );
+    assert!(publication.evidence.is_none());
+    assert_eq!(publication.savings, Savings::NotAssessed);
+
     let mut active = exact;
     let mut later = series(0);
     later.samples[13].tunnels_up = 1;
@@ -521,7 +533,9 @@ fn assert_priced(publication: Publication, policy: PolicyId) {
     assert_eq!(evidence.unit, Some(rule_for(policy).signal_unit));
     match policy {
         PolicyId::EmptyTransitGateway => assert_eq!(evidence.attachments, Some(0)),
-        PolicyId::VpnSustainedIdle => assert!(evidence.series.is_some()),
+        PolicyId::VpnSustainedIdle => {
+            assert_eq!(evidence.series, Some(series(0)));
+        }
     }
     assert!(matches!(
         publication.savings,
@@ -559,6 +573,24 @@ fn report_projects_native_eur_price_without_relabeling_as_usd() {
     let csv = consumer.savings_csv(true).unwrap();
     assert_eq!(amounts(&csv), ["50"]);
     assert_eq!(currencies(&csv), ["EUR"]);
+    let eur_finding = consumer.findings().next().unwrap();
+    let eur_reference = eur_finding.provenance()[0].evidence_reference();
+    let usd_request = report_request(policy, resource_for(policy, "tgw-eur-report"));
+    let mut usd_consumer = ReportConsumer::new();
+    let usd_publication = apply_one(&mut usd_consumer, usd_request);
+    let usd_finding = usd_consumer.findings().next().unwrap();
+    assert!(matches!(
+        usd_publication.savings,
+        Savings::Priced(amount) if amount.minor() == 500_000_000_000 && amount.currency() == *b"USD"
+    ));
+    assert!(matches!(
+        publication.savings,
+        Savings::Priced(amount) if amount.minor() == 500_000_000_000 && amount.currency() == *b"EUR"
+    ));
+    assert_ne!(
+        usd_finding.provenance()[0].evidence_reference(),
+        eur_reference
+    );
 }
 
 #[test]
@@ -570,13 +602,37 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
         let resource = resource_for(policy, id);
         let mut consumer = ReportConsumer::new();
         let valid = report_request(policy, resource.clone());
+        let submitted_series = valid.request.observation.series;
         let publication = apply_one(&mut consumer, valid.clone());
+        if policy == PolicyId::VpnSustainedIdle {
+            assert_eq!(publication.evidence.as_ref().unwrap().series, submitted_series);
+        }
         assert_priced(publication, policy);
         let ids = consumer.finding_ids().unwrap();
         assert_eq!(ids.len(), 1);
         assert_eq!(ids[0].0, policy);
         assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
         assert_eq!(periods(&consumer.savings_csv(true).unwrap()), ["hourly"]);
+
+        if policy == PolicyId::VpnSustainedIdle {
+            let (mut observation, rate) = report_evidence(policy, &resource);
+            observation.series.as_mut().unwrap().samples[7].tunnels_up = -1;
+            let adverse = ReportRequest::new(
+                Request::new(observation, Some(rate)),
+                resource.clone(),
+            )
+            .unwrap();
+            let rejected = apply_one(&mut consumer, adverse);
+            assert_eq!(
+                rejected.decision,
+                Decision::Unknown(UnknownReason::InvalidSignal)
+            );
+            assert!(rejected.evidence.is_none());
+            assert_eq!(rejected.savings, Savings::NotAssessed);
+            assert_blank_savings(&consumer, policy);
+            assert_priced(apply_one(&mut consumer, valid.clone()), policy);
+            assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
+        }
 
         let (mut observation, rate) = report_evidence(policy, &resource);
         observation.protection = Some(Protection::Protected);

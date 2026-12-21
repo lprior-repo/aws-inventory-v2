@@ -430,6 +430,7 @@ fn evidence_reference(request: &Request) -> EvidenceReference {
     }
     if let Some(rate) = request.rate {
         hash.update(&rate.amount_scaled().to_be_bytes());
+        hash.update(&rate.currency());
         hash.update(&rate.rate_year().to_be_bytes());
         hash.update(&[rate.rate_month(), rate.rate_day()]);
         hash.update(&[unit_code(Some(rate.unit()))]);
