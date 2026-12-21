@@ -832,10 +832,20 @@ proptest! {
 
     #[test]
     fn public_assess_uses_only_the_selected_policy_signal(
-        check_index in 0u8..2,
+        analytics_export in any::<bool>(),
         own_signal in prop::option::of(0i128..=9),
     ) {
-        let check = CHECKS[check_index as usize];
+        let check = if analytics_export {
+            CheckId::AnalyticsExport
+        } else {
+            CheckId::InventoryDestination
+        };
+        let other_check = if analytics_export {
+            CheckId::InventoryDestination
+        } else {
+            CheckId::AnalyticsExport
+        };
+        let subject = [73; 16];
         let expected = match own_signal {
             None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
             Some(0) => Classification::NotAssessed(NotAssessedReason::MissingRate),
@@ -854,8 +864,15 @@ proptest! {
                     ev.export_reads = own_signal;
                 }
             }
-            let input = input_for([73; 16], check, ev);
-            assert_eq!(assess(check, input).classification(), expected);
+            let input = input_for(subject, check, ev);
+            let result = assess(check, input);
+            assert_eq!(result.subject_key(), subject);
+            assert_eq!(result.check(), check);
+            assert_eq!(result.id(), check.as_str());
+            assert_eq!(result.evidence(), input.evidence);
+            assert_eq!(result.classification(), expected);
+            assert_eq!(published(consume(&[result], subject, check)), result);
+            assert_eq!(consume(&[result], subject, other_check), Consumed::Absent);
         }
     }
 }
