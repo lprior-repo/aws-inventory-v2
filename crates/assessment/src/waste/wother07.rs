@@ -196,6 +196,7 @@ shared_decisions! {
                 }
             }
         };
+        #[cfg(inventory_verus)]
         proof! {
             assert(result == classify_spec(check, ev, policy)) by {
                 reveal(classify_spec);
