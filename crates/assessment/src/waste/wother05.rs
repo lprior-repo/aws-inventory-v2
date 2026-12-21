@@ -975,40 +975,6 @@ pub fn encode_other_savings_csv<'data>(
     encode_savings_csv(view, safe_report, &[recommendation]).map_err(OtherProjectionError::from)
 }
 
-#[cfg(not(inventory_verus))]
-pub fn evaluate_quoted<'a>(
-    inputs: &[QuotedAssessmentInput<'a>],
-    index: &PriceIndex,
-) -> Result<OtherReport<'a>, OtherQuoteEvaluationError> {
-    if inputs.len() > MAX_ITEMS {
-        return Err(OtherError::TooManyItems { max: MAX_ITEMS }.into());
-    }
-    let mut resolved = Vec::new();
-    resolved
-        .try_reserve_exact(inputs.len())
-        .map_err(|_| OtherError::Allocation)?;
-    for input in inputs.iter().copied() {
-        let rate = match resolve_unit_rate(input.check, index, input.query) {
-            Ok(rate) => rate,
-            Err(_) => UnitRate::unresolved(input.check),
-        };
-        resolved.push(AssessmentInput {
-            subject: input.subject,
-            check: input.check,
-            evidence: input.evidence,
-            rate,
-        });
-    }
-    evaluate(&resolved).map_err(OtherQuoteEvaluationError::from)
-}
-
-#[cfg(not(inventory_verus))]
-#[derive(Debug, thiserror::Error)]
-pub enum OtherQuoteEvaluationError {
-    #[error("other assessment failed: {0}")]
-    Assessment(#[from] OtherError),
-}
-
 /// Evaluate the Other boundary: validate identities, classify each input, and
 /// collapse exact duplicate evidence to one item per (subject, check ID).
 /// Conflicting duplicates are rejected rather than silently merged.

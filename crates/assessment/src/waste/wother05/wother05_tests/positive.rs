@@ -543,14 +543,15 @@ fn p046_dms_idle_just_under_double_lookback() -> TestResult {
 }
 
 #[test]
-fn p047_pipeline_idle_just_under_double_lookback() -> TestResult {
+fn p047_stale_pipeline_without_supported_rate_is_unassessed() -> TestResult {
     let lookback = definition(CheckId::StaleCodepipeline).lookback_days;
-    assert!(
+    assert_eq!(
         one(pipeline_input(
             "cp-pos-47",
             pipeline_evidence(0, lookback * 2 - 1)
         ))?
-        .is_priced()
+        .classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     Ok(())
 }
@@ -587,6 +588,7 @@ fn p051_pipeline_item_preserves_rate() -> TestResult {
         .ok_or("missing")?;
     assert_eq!(item.rate().check, CheckId::StaleCodepipeline);
     assert_eq!(item.rate().per_unit(), None);
+    assert_eq!(item.evidence(), &pipeline_evidence(0, 120));
     assert_eq!(
         item.classification(),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
