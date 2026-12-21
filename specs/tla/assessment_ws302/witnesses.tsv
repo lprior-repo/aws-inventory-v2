@@ -1,3 +1,6 @@
-AssessmentWs302.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated by the 1,000-marker minimum and 999-marker ineligible result.
-AssessmentWs302.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated by missing lifecycle evidence followed by enabled lifecycle recovery with marker count, check ID and unpriced reason.
-AssessmentWs302.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated by stale S3 evidence and its unpriced reason.
+# Edge scenario reaches accepted minimum, rejected below-minimum, suspended versioning and disabled lifecycle.
+AssessmentWs302.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+# Failure scenario reaches missing lifecycle evidence followed by complete enabled-lifecycle evidence.
+AssessmentWs302.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+# Happy scenario reaches stale noncurrent evidence and its unpriced result.
+AssessmentWs302.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
