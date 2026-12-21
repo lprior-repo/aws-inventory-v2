@@ -361,7 +361,10 @@ pub fn classify(check: CheckId, vol: VolumeEvidence, rate: Option<ExcessRate>) -
     let Some(_observed) = vol.max_observed else {
         return Classification::NotAssessed(NotAssessedReason::MissingObservation);
     };
-    if vol.lookback_days.is_none_or(|days| days < rule.lookback_days) {
+    if vol
+        .lookback_days
+        .is_none_or(|days| days < rule.lookback_days)
+    {
         return Classification::NotAssessed(NotAssessedReason::InsufficientLookback);
     }
     if !qualifies(vol, rule.threshold) {
@@ -380,7 +383,10 @@ pub fn classify(check: CheckId, vol: VolumeEvidence, rate: Option<ExcessRate>) -
                 };
             }
             match r.micros_per_unit_month.checked_mul(excess) {
-                Some(monthly_micros) => Classification::Priced { excess, monthly_micros },
+                Some(monthly_micros) => Classification::Priced {
+                    excess,
+                    monthly_micros,
+                },
                 None => Classification::Unpriced {
                     excess,
                     reason: Unpriced::ArithmeticOverflow,
@@ -584,7 +590,11 @@ verus! {
             },
         }),
 ))]
-pub fn assess(check: CheckId, evidence: DeploymentEvidence, price: Option<ExcessPrice>) -> Assessment {
+pub fn assess(
+    check: CheckId,
+    evidence: DeploymentEvidence,
+    price: Option<ExcessPrice>,
+) -> Assessment {
     let rule = rule_for(check);
     let vol = evidence.volume;
     if evidence.kind.is_none()
@@ -950,8 +960,8 @@ mod tests {
         );
         assert_eq!(CheckId::ExcessIops.as_str(), "webs03.excess_gp3_iops");
         assert_eq!(RULES.len(), 2);
-        assert_eq!(RULES[0].id(), "webs03.excess_gp3_throughput");
-        assert_eq!(RULES[1].id(), "webs03.excess_gp3_iops");
+        assert!(matches!(RULES.first(), Some(rule) if rule.id() == "webs03.excess_gp3_throughput"));
+        assert!(matches!(RULES.get(1), Some(rule) if rule.id() == "webs03.excess_gp3_iops"));
         assert_eq!(Rule::THROUGHPUT.threshold, 125);
         assert_eq!(Rule::IOPS.threshold, 3000);
         assert_eq!(Rule::THROUGHPUT.lookback_days, 30);
@@ -1023,15 +1033,33 @@ mod tests {
         let throughput = assess(
             CheckId::ExcessThroughput,
             deployed_evidence(gp3_vol(500, Some(120)), CheckId::ExcessThroughput),
-            Some(ExcessPrice { priced_quantity: 375, monthly_micros: 2625 }),
+            Some(ExcessPrice {
+                priced_quantity: 375,
+                monthly_micros: 2625,
+            }),
         );
         let iops = assess(
             CheckId::ExcessIops,
             deployed_evidence(gp3_vol(5000, Some(2900)), CheckId::ExcessIops),
-            Some(ExcessPrice { priced_quantity: 2000, monthly_micros: 8000 }),
+            Some(ExcessPrice {
+                priced_quantity: 2000,
+                monthly_micros: 8000,
+            }),
         );
-        assert_eq!(throughput, Assessment::Priced { excess: 375, monthly_micros: 2625 });
-        assert_eq!(iops, Assessment::Priced { excess: 2000, monthly_micros: 8000 });
+        assert_eq!(
+            throughput,
+            Assessment::Priced {
+                excess: 375,
+                monthly_micros: 2625
+            }
+        );
+        assert_eq!(
+            iops,
+            Assessment::Priced {
+                excess: 2000,
+                monthly_micros: 8000
+            }
+        );
         assert_eq!(published_micros(throughput), Some(2625));
         assert_eq!(published_micros(iops), Some(8000));
     }
@@ -1040,30 +1068,54 @@ mod tests {
     fn deployed_required_fields_scope_and_exclusions_never_publish_savings() {
         let check = CheckId::ExcessThroughput;
         let base = deployed_evidence(gp3_vol(500, Some(120)), check);
-        let price = Some(ExcessPrice { priced_quantity: 375, monthly_micros: 2625 });
+        let price = Some(ExcessPrice {
+            priced_quantity: 375,
+            monthly_micros: 2625,
+        });
         let missing_kind = DeploymentEvidence { kind: None, ..base };
-        let wrong_kind = DeploymentEvidence { kind: Some(VolumeKind::Other), ..base };
-        let missing_config = DeploymentEvidence { config_source: None, ..base };
+        let wrong_kind = DeploymentEvidence {
+            kind: Some(VolumeKind::Other),
+            ..base
+        };
+        let missing_config = DeploymentEvidence {
+            config_source: None,
+            ..base
+        };
         let wrong_config = DeploymentEvidence {
             config_source: Some(AwsSource::Other),
             ..base
         };
-        let missing_metric = DeploymentEvidence { metric_source: None, ..base };
+        let missing_metric = DeploymentEvidence {
+            metric_source: None,
+            ..base
+        };
         let wrong_metric = DeploymentEvidence {
             metric_source: Some(AwsSource::Other),
             ..base
         };
         let missing_unit = DeploymentEvidence { unit: None, ..base };
-        let wrong_unit = DeploymentEvidence { unit: Some(EvidenceUnit::Other), ..base };
+        let wrong_unit = DeploymentEvidence {
+            unit: Some(EvidenceUnit::Other),
+            ..base
+        };
         let missing_interval = DeploymentEvidence {
-            volume: VolumeEvidence { lookback_days: None, ..base.volume },
+            volume: VolumeEvidence {
+                lookback_days: None,
+                ..base.volume
+            },
             ..base
         };
         let short_interval = DeploymentEvidence {
-            volume: VolumeEvidence { lookback_days: Some(29), ..base.volume },
+            volume: VolumeEvidence {
+                lookback_days: Some(29),
+                ..base.volume
+            },
             ..base
         };
-        let unknown_scope = DeploymentEvidence { scope: DependencyScope::Unknown, ..base };
+        let unknown_scope = DeploymentEvidence {
+            scope: DependencyScope::Unknown,
+            ..base
+        };
         let unknown_protection = DeploymentEvidence {
             protection: ProtectionStatus::Unknown,
             ..base
@@ -1110,69 +1162,114 @@ mod tests {
     }
 
     #[test]
-    fn deployed_thresholds_are_exact_for_both_ids() {
+    fn deployed_thresholds_are_exact_for_both_ids() -> Result<(), Box<dyn std::error::Error>> {
         for (check, threshold, observed_below) in [
             (CheckId::ExcessThroughput, 125, 120),
             (CheckId::ExcessIops, 3000, 2900),
         ] {
-            let at_provisioned = deployed_evidence(
-                gp3_vol(threshold, Some(observed_below)),
-                check,
+            let at_provisioned = deployed_evidence(gp3_vol(threshold, Some(observed_below)), check);
+            assert_eq!(
+                assess(check, at_provisioned, None),
+                Assessment::BelowThreshold
             );
-            assert_eq!(assess(check, at_provisioned, None), Assessment::BelowThreshold);
 
-            let above_provisioned = deployed_evidence(
-                gp3_vol(threshold + 1, Some(observed_below)),
-                check,
-            );
+            let above_threshold = threshold
+                .checked_add(1)
+                .ok_or_else(|| std::io::Error::other("test threshold overflow"))?;
+            let above_provisioned =
+                deployed_evidence(gp3_vol(above_threshold, Some(observed_below)), check);
             let one = assess(
                 check,
                 above_provisioned,
-                Some(ExcessPrice { priced_quantity: 1, monthly_micros: 9 }),
+                Some(ExcessPrice {
+                    priced_quantity: 1,
+                    monthly_micros: 9,
+                }),
             );
-            assert_eq!(one, Assessment::Priced { excess: 1, monthly_micros: 9 });
+            assert_eq!(
+                one,
+                Assessment::Priced {
+                    excess: 1,
+                    monthly_micros: 9
+                }
+            );
             assert_eq!(published_micros(one), Some(9));
 
-            let at_observed = deployed_evidence(
-                gp3_vol(threshold + 10, Some(threshold)),
-                check,
-            );
+            let ten_above_threshold = threshold
+                .checked_add(10)
+                .ok_or_else(|| std::io::Error::other("test threshold overflow"))?;
+            let at_observed =
+                deployed_evidence(gp3_vol(ten_above_threshold, Some(threshold)), check);
             let ten = assess(
                 check,
                 at_observed,
-                Some(ExcessPrice { priced_quantity: 10, monthly_micros: 90 }),
+                Some(ExcessPrice {
+                    priced_quantity: 10,
+                    monthly_micros: 90,
+                }),
             );
-            assert_eq!(ten, Assessment::Priced { excess: 10, monthly_micros: 90 });
+            assert_eq!(
+                ten,
+                Assessment::Priced {
+                    excess: 10,
+                    monthly_micros: 90
+                }
+            );
 
+            let above_observed_threshold = threshold
+                .checked_add(1)
+                .ok_or_else(|| std::io::Error::other("test threshold overflow"))?;
             let above_observed = deployed_evidence(
-                gp3_vol(threshold + 10, Some(threshold + 1)),
+                gp3_vol(ten_above_threshold, Some(above_observed_threshold)),
                 check,
             );
             let active = assess(
                 check,
                 above_observed,
-                Some(ExcessPrice { priced_quantity: 10, monthly_micros: 90 }),
+                Some(ExcessPrice {
+                    priced_quantity: 10,
+                    monthly_micros: 90,
+                }),
             );
             assert_eq!(active, Assessment::BelowThreshold);
             assert_eq!(published_micros(active), None);
         }
+        Ok(())
     }
 
     #[test]
     fn deployed_active_counterexample_and_price_mismatch_are_not_priced() {
         let active = deployed_evidence(gp3_vol(500, Some(126)), CheckId::ExcessThroughput);
-        assert_eq!(assess(CheckId::ExcessThroughput, active, None), Assessment::BelowThreshold);
+        assert_eq!(
+            assess(CheckId::ExcessThroughput, active, None),
+            Assessment::BelowThreshold
+        );
         let valid = deployed_evidence(gp3_vol(500, Some(120)), CheckId::ExcessThroughput);
-        let mismatch = assess(CheckId::ExcessThroughput, valid,
-            Some(ExcessPrice { priced_quantity: 374, monthly_micros: 2625 }));
-        assert_eq!(mismatch, Assessment::Unpriced { excess: 375, reason: Unpriced::QuantityMismatch });
+        let mismatch = assess(
+            CheckId::ExcessThroughput,
+            valid,
+            Some(ExcessPrice {
+                priced_quantity: 374,
+                monthly_micros: 2625,
+            }),
+        );
+        assert_eq!(
+            mismatch,
+            Assessment::Unpriced {
+                excess: 375,
+                reason: Unpriced::QuantityMismatch
+            }
+        );
         assert_eq!(published_micros(mismatch), None);
     }
 
     #[test]
     fn negative_manual_price_never_publishes() {
         assert_eq!(
-            published_micros(Assessment::Priced { excess: 1, monthly_micros: -1 }),
+            published_micros(Assessment::Priced {
+                excess: 1,
+                monthly_micros: -1
+            }),
             None,
         );
     }
@@ -1181,7 +1278,10 @@ mod tests {
     fn duplicate_evidence_is_idempotent() {
         let vol = gp3_vol(5000, Some(2900));
         let deployed = deployed_evidence(vol, CheckId::ExcessIops);
-        assert_eq!(assess(CheckId::ExcessIops, deployed, None), assess(CheckId::ExcessIops, deployed, None));
+        assert_eq!(
+            assess(CheckId::ExcessIops, deployed, None),
+            assess(CheckId::ExcessIops, deployed, None)
+        );
         let a = classify(CheckId::ExcessIops, vol, None);
         let b = classify(CheckId::ExcessIops, vol, None);
         assert_eq!(a, b);

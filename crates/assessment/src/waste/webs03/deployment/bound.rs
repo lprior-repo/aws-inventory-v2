@@ -67,6 +67,8 @@ pub enum BoundStorageError {
     PriceIntervalMismatch,
     #[error("storage assessment output does not preserve the supplied price source")]
     PriceSourceMismatch,
+    #[error("storage assessment scope length does not fit the canonical encoding")]
+    ScopeLengthOutOfRange,
 }
 
 /// All identity, observation, and pricing evidence required by the production
@@ -85,14 +87,17 @@ pub struct BoundStorageInput<'a> {
     pub query: StorageQuery<'a>,
 }
 
-fn hash_part(hash: &mut blake3::Hasher, value: &[u8]) {
-    hash.update(&(value.len() as u64).to_le_bytes());
+fn hash_part(hash: &mut blake3::Hasher, value: &[u8]) -> Result<(), BoundStorageError> {
+    let length =
+        u64::try_from(value.len()).map_err(|_| BoundStorageError::ScopeLengthOutOfRange)?;
+    hash.update(&length.to_le_bytes());
     hash.update(value);
+    Ok(())
 }
 
 /// Bind the complete scope, including parent/branch/context, rather than
 /// collapsing distinct scopes to their account/region/service prefix.
-fn canonical_scope_id(scope: &ScopeKey) -> [u8; 32] {
+fn canonical_scope_id(scope: &ScopeKey) -> Result<[u8; 32], BoundStorageError> {
     let mut hash = blake3::Hasher::new();
     hash.update(b"aws-inventory/webs03/scope/v1\0");
     for part in [
@@ -101,7 +106,7 @@ fn canonical_scope_id(scope: &ScopeKey) -> [u8; 32] {
         scope.service().as_str(),
         scope.operation().as_str(),
     ] {
-        hash_part(&mut hash, part.as_bytes());
+        hash_part(&mut hash, part.as_bytes())?;
     }
     match scope.parent() {
         Some(parent) => {
@@ -115,7 +120,7 @@ fn canonical_scope_id(scope: &ScopeKey) -> [u8; 32] {
     match scope.branch() {
         Some(branch) => {
             hash.update(&[1]);
-            hash_part(&mut hash, branch.as_bytes());
+            hash_part(&mut hash, branch.as_bytes())?;
         }
         None => {
             hash.update(&[0]);
@@ -130,7 +135,7 @@ fn canonical_scope_id(scope: &ScopeKey) -> [u8; 32] {
             hash.update(&[0]);
         }
     }
-    *hash.finalize().as_bytes()
+    Ok(*hash.finalize().as_bytes())
 }
 
 fn dimensions_match(dimensions: &[(&str, &str)], region: &str, usage_type: &str) -> bool {
@@ -285,7 +290,7 @@ pub fn evaluate_bound_storage<'a>(
             Err(error) => return Err(BoundStorageError::Pricing(error)),
         },
     };
-    let scope_id = canonical_scope_id(input.scope);
+    let scope_id = canonical_scope_id(input.scope)?;
     let deployment = DeploymentInput {
         check: input.check,
         subject_key: input.resource.id.as_str().as_bytes(),
@@ -327,7 +332,7 @@ pub(crate) fn bound_storage_action_plan(
     if output.check != input.check || output.subject_key != subject {
         return Err(BoundStorageError::OutputMismatch);
     }
-    let expected_scope = canonical_scope_id(input.scope);
+    let expected_scope = canonical_scope_id(input.scope)?;
     let Some(binding) = output.price_binding else {
         return Err(BoundStorageError::OutputMismatch);
     };
@@ -378,7 +383,7 @@ pub(crate) fn bound_storage_action_plan(
     }
     match (input.evidence.scope, finding.envelope().context().scope()) {
         (DependencyScope::Known, ResourceScope::Known(actual))
-            if actual.as_bytes() == &expected_scope[..] => {}
+            if actual.as_bytes() == expected_scope.as_slice() => {}
         (DependencyScope::Unknown, ResourceScope::Unknown) => {}
         _ => return Err(BoundStorageError::OutputMismatch),
     }
@@ -405,7 +410,7 @@ pub const MAX_WEBS03_BATCH: usize = 4096;
 /// Aggregate schedule cap across a batch of independently published subjects.
 pub const MAX_WEBS03_SCHEDULES: usize = 65_536;
 /// Maximum aggregate CSV bytes returned from one batch call.
-pub const MAX_WEBS03_BATCH_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_WEBS03_BATCH_OUTPUT_BYTES: usize = 8_388_608;
 
 /// Cost-free typed result for callers; priced amounts are available only in
 /// the redaction- and consent-controlled savings CSV.
@@ -553,7 +558,10 @@ pub fn publish_bound_storage_batch<'a>(
             if schedule.finding_id() == finding.stable_id() && schedule.resource() == input.resource
             {
                 matching_schedules.push(*schedule);
-                matched_schedules[index] = true;
+                let matched = matched_schedules
+                    .get_mut(index)
+                    .ok_or(BoundStorageError::OutputMismatch)?;
+                *matched = true;
             }
         }
         let action_plan = ActionPlanReport::from_view(&view, &matching_schedules)?;
@@ -572,8 +580,11 @@ pub fn publish_bound_storage_batch<'a>(
     }
     for (index, matched) in matched_schedules.iter().enumerate() {
         if !matched {
+            let schedule = schedules
+                .get(index)
+                .ok_or(BoundStorageError::OutputMismatch)?;
             return Err(ActionPlanError::UnknownFinding {
-                finding_id: schedules[index].finding_id(),
+                finding_id: schedule.finding_id(),
             }
             .into());
         }

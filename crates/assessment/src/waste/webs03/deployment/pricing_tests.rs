@@ -30,7 +30,7 @@ fn term(sku: &str, dimension: &str, unit: &str, rate: &str) -> String {
     )
 }
 
-fn index() -> PriceIndex {
+fn index() -> Result<PriceIndex, Box<dyn std::error::Error>> {
     let document = format!(
         r#"{{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{{{},{},{}}},"terms":{{"OnDemand":{{{},{},{}}}}}}}"#,
         product("CAPACITY", "EBS:VolumeUsage.gp3"),
@@ -40,20 +40,18 @@ fn index() -> PriceIndex {
         term("IOPS", "iops", "IOPS-Mo", "0.005"),
         term("THROUGHPUT", "throughput", "MBps-Mo", "0.02"),
     );
-    ingest_offer_file(
+    Ok(ingest_offer_file(
         Partition::Aws,
-        Region::parse("us-east-1").unwrap(),
+        Region::parse("us-east-1")?,
         document.as_bytes(),
-    )
-    .unwrap()
+    )?)
 }
 
-fn quantity(unit: Unit, value: i128) -> UsageQuantity {
+fn quantity(unit: Unit, value: i128) -> Result<UsageQuantity, Box<dyn std::error::Error>> {
     UsageQuantity::new(
         unit,
-        DecimalScaled::from_scaled(value.checked_mul(SCALE).unwrap()),
-    )
-    .unwrap()
+        DecimalScaled::from_scaled(value.checked_mul(SCALE).ok_or("price quantity overflow")?),
+    )?
 }
 
 const CAPACITY_DIMENSIONS: [(&str, &str); 4] = [
@@ -80,8 +78,8 @@ fn query<'a>(
     inclusions: &'a StorageInclusionEvidence<'a>,
     provisioned_throughput: i128,
     provisioned_iops: i128,
-) -> StorageQuery<'a> {
-    StorageQuery {
+) -> Result<StorageQuery<'a>, Box<dyn std::error::Error>> {
+    Ok(StorageQuery {
         partition: Partition::Aws,
         region: index.region(),
         service_code: "AmazonEC2",
@@ -100,26 +98,24 @@ fn query<'a>(
         throughput_dimensions: &THROUGHPUT_DIMENSIONS,
         inclusions: Some(inclusions),
         currency: Currency::USD,
-        at: PriceInstant::parse("2026-03-01T00:00:00Z").unwrap(),
-        capacity: Some(quantity(Unit::GBMonth, 100)),
-        provisioned_iops: Some(quantity(Unit::MonthlyIOPS, provisioned_iops)),
-        provisioned_throughput: Some(quantity(Unit::MonthlyThroughput, provisioned_throughput)),
-    }
+        at: PriceInstant::parse("2026-03-01T00:00:00Z")?,
+        capacity: Some(quantity(Unit::GBMonth, 100)?),
+        provisioned_iops: Some(quantity(Unit::MonthlyIOPS, provisioned_iops)?),
+        provisioned_throughput: Some(quantity(Unit::MonthlyThroughput, provisioned_throughput)?),
+    })
 }
 
 fn storage(
     index: &PriceIndex,
     provisioned_throughput: i128,
     provisioned_iops: i128,
-) -> StoragePrice<'_> {
+) -> Result<StoragePrice<'_>, Box<dyn std::error::Error>> {
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    price_storage(
+        StorageInclusionEvidence::from_price_list_attributes(index, "CAPACITY", "AmazonEC2")?;
+    Ok(price_storage(
         index,
-        query(index, &inclusions, provisioned_throughput, provisioned_iops),
-    )
-    .unwrap()
+        query(index, &inclusions, provisioned_throughput, provisioned_iops)?,
+    )?)
 }
 
 fn evidence(check: CheckId, provisioned: i128, observed: i128) -> DeploymentEvidence {
@@ -181,53 +177,63 @@ fn bound_case<'a>(
     scope: &'a ScopeKey,
     index: &'a PriceIndex,
     inclusions: &'a StorageInclusionEvidence<'a>,
-) -> BoundStorageInput<'a> {
+) -> Result<BoundStorageInput<'a>, Box<dyn std::error::Error>> {
     let (throughput, iops) = match check {
         CheckId::ExcessThroughput => (provisioned, 3000),
         CheckId::ExcessIops => (125, provisioned),
     };
-    bound_input(
+    Ok(bound_input(
         check,
         evidence,
         resource,
         scope,
-        query(index, inclusions, throughput, iops),
-    )
+        query(index, inclusions, throughput, iops)?,
+    ))
 }
 
-fn resource() -> ResourceKey {
-    ResourceKey {
-        account: AccountId::parse("123456789012").unwrap(),
-        region: Region::parse("us-east-1").unwrap(),
-        kind: Kind::parse("AWS::EC2::Volume").unwrap(),
-        id: ResourceId::parse("vol-0123456789abcdef0").unwrap(),
-    }
+fn item<T>(items: &[T], index: usize) -> Result<&T, Box<dyn std::error::Error>> {
+    items
+        .get(index)
+        .ok_or_else(|| "pricing fixture item is missing".into())
 }
 
-fn scope() -> ScopeKey {
-    ScopeKey::new(
-        AccountId::parse("123456789012").unwrap(),
-        Region::parse("us-east-1").unwrap(),
-        ServiceId::parse("ec2").unwrap(),
-        OperationId::parse("DescribeVolumes").unwrap(),
+fn resource() -> Result<ResourceKey, Box<dyn std::error::Error>> {
+    Ok(ResourceKey {
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::EC2::Volume")?,
+        id: ResourceId::parse("vol-0123456789abcdef0")?,
+    })
+}
+
+fn scope() -> Result<ScopeKey, Box<dyn std::error::Error>> {
+    Ok(ScopeKey::new(
+        AccountId::parse("123456789012")?,
+        Region::parse("us-east-1")?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVolumes")?,
         None,
-    )
-    .unwrap()
+    )?)
 }
 
 #[test]
-fn real_aws_offer_components_reach_only_their_own_report_id() {
-    let index = index();
-    let storage = storage(&index, 500, 5000);
-    let resource = resource();
-    let scope = scope();
+fn real_aws_offer_components_reach_only_their_own_report_id()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
+    let storage = storage(&index, 500, 5000)?;
+    let resource = resource()?;
+    let scope = scope()?;
     assert_eq!(
         storage.inclusions().included_throughput().scaled_units(),
-        125 * SCALE
+        125_i128
+            .checked_mul(SCALE)
+            .ok_or_else(|| std::io::Error::other("test scale product overflow"))?
     );
     assert_eq!(
         storage.inclusions().included_iops().scaled_units(),
-        3000 * SCALE
+        3000_i128
+            .checked_mul(SCALE)
+            .ok_or_else(|| std::io::Error::other("test scale product overflow"))?
     );
 
     for (check, provisioned, observed, excess, monthly_micros) in [
@@ -235,7 +241,7 @@ fn real_aws_offer_components_reach_only_their_own_report_id() {
         (CheckId::ExcessIops, 5000, 2900, 2000, 10_000_000),
     ] {
         assert_eq!(
-            storage_excess_price(check, &storage).unwrap(),
+            storage_excess_price(check, &storage)?,
             ExcessPrice {
                 priced_quantity: excess,
                 monthly_micros,
@@ -244,8 +250,7 @@ fn real_aws_offer_components_reach_only_their_own_report_id() {
         let output = evaluate_storage_deployed(
             input(check, evidence(check, provisioned, observed)),
             Some(&storage),
-        )
-        .unwrap();
+        )?;
         assert_eq!(
             output.assessment,
             Assessment::Priced {
@@ -253,77 +258,104 @@ fn real_aws_offer_components_reach_only_their_own_report_id() {
                 monthly_micros,
             }
         );
-        let finding = output.finding.as_ref().unwrap();
+        let finding = output
+            .finding
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("deployment finding is missing"))?;
         assert_eq!(finding.rule_id(), check.as_str().as_bytes());
-        assert_eq!(
+        assert!(matches!(
             finding.envelope().amount_basis(),
-            AmountBasis::Gross {
-                usd_micros: monthly_micros as u64,
-            }
-        );
-        let view = output.publish(&resource, &scope).unwrap().unwrap();
+            AmountBasis::Gross { usd_micros } if i128::from(usd_micros) == monthly_micros
+        ));
+        let view = output
+            .publish(&resource, &scope)?
+            .ok_or_else(|| std::io::Error::other("priced assessment view is missing"))?;
         let published: Vec<_> = view.findings().collect();
         assert_eq!(published.len(), 1);
-        assert_eq!(published[0].stable_id(), finding.stable_id());
-        assert_eq!(
-            published[0].amount_basis(),
-            AmountBasis::Gross {
-                usd_micros: monthly_micros as u64,
-            }
-        );
+        assert_eq!(item(&published, 0)?.stable_id(), finding.stable_id());
+        assert!(matches!(
+            item(&published, 0)?.amount_basis(),
+            AmountBasis::Gross { usd_micros } if i128::from(usd_micros) == monthly_micros
+        ));
 
         // Repeat the accepted result through the actual action-plan consumer.
         // The scheduled action retains the finding identity and resource; the
         // priced amount remains on the source AssessmentView, not a synthetic
         // action-plan amount.
         let schedules = [ActionScheduleInput::new(
-            published[0].stable_id(),
+            item(&published, 0)?.stable_id(),
             &resource,
             Some(ActionUrgency::Medium),
             Some(7),
         )];
-        let plan = ActionPlan::from_view(&view, &schedules).unwrap();
-        let [first, second, third] = plan.windows();
+        let plan = ActionPlan::from_view(&view, &schedules)?;
+        let first = plan
+            .windows()
+            .first()
+            .ok_or("first action window is missing")?;
+        let second = plan
+            .windows()
+            .get(1)
+            .ok_or("second action window is missing")?;
+        let third = plan
+            .windows()
+            .get(2)
+            .ok_or("third action window is missing")?;
         assert_eq!(first.actions().len(), 1);
         assert!(second.actions().is_empty());
         assert!(third.actions().is_empty());
         assert!(plan.unprioritized().is_empty());
-        assert_eq!(first.actions()[0].finding_id(), published[0].stable_id());
-        assert_eq!(first.actions()[0].resource(), &resource);
-        assert_eq!(first.actions()[0].next_action(), NextAction::Assess);
+        assert_eq!(
+            item(first.actions(), 0)?.finding_id(),
+            item(&published, 0)?.stable_id()
+        );
+        assert_eq!(item(first.actions(), 0)?.resource(), &resource);
+        assert_eq!(item(first.actions(), 0)?.next_action(), NextAction::Assess);
     }
+    Ok(())
 }
 
 #[test]
-fn real_price_adverse_after_acceptance_has_no_stale_action_or_amount() {
-    let index = index();
-    let storage = storage(&index, 500, 5000);
-    let resource = resource();
-    let scope = scope();
+fn real_price_adverse_after_acceptance_has_no_stale_action_or_amount()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
+    let storage = storage(&index, 500, 5000)?;
+    let resource = resource()?;
+    let scope = scope()?;
     let check = CheckId::ExcessThroughput;
     let accepted =
-        evaluate_storage_deployed(input(check, evidence(check, 500, 120)), Some(&storage)).unwrap();
-    let accepted_view = accepted.publish(&resource, &scope).unwrap().unwrap();
-    let accepted_finding = accepted_view.findings().next().unwrap();
+        evaluate_storage_deployed(input(check, evidence(check, 500, 120)), Some(&storage))?;
+    let accepted_view = accepted
+        .publish(&resource, &scope)?
+        .ok_or_else(|| std::io::Error::other("accepted deployment view is missing"))?;
+    let accepted_finding = accepted_view
+        .findings()
+        .next()
+        .ok_or_else(|| std::io::Error::other("accepted deployment finding is missing"))?;
     let accepted_schedule = [ActionScheduleInput::new(
         accepted_finding.stable_id(),
         &resource,
         Some(ActionUrgency::Medium),
         Some(7),
     )];
-    let accepted_plan = ActionPlan::from_view(&accepted_view, &accepted_schedule).unwrap();
-    assert_eq!(accepted_plan.windows()[0].actions().len(), 1);
+    let accepted_plan = ActionPlan::from_view(&accepted_view, &accepted_schedule)?;
+    assert_eq!(item(accepted_plan.windows(), 0)?.actions().len(), 1);
 
     let mut missing = evidence(check, 500, 120);
     missing.volume.max_observed = None;
-    let rejected = evaluate_storage_deployed(input(check, missing), Some(&storage)).unwrap();
+    let rejected = evaluate_storage_deployed(input(check, missing), Some(&storage))?;
     assert!(matches!(rejected.assessment, Assessment::NotAssessed(_)));
     assert_eq!(rejected.published_micros(), None);
-    let rejected_view = rejected.publish(&resource, &scope).unwrap().unwrap();
-    let rejected_finding = rejected_view.findings().next().unwrap();
+    let rejected_view = rejected
+        .publish(&resource, &scope)?
+        .ok_or_else(|| std::io::Error::other("rejected deployment view is missing"))?;
+    let rejected_finding = rejected_view
+        .findings()
+        .next()
+        .ok_or_else(|| std::io::Error::other("rejected deployment finding is missing"))?;
     assert_eq!(rejected_finding.amount_basis(), AmountBasis::Absent);
     assert_eq!(rejected_finding.next_action(), NextAction::CollectMissing);
-    let rejected_plan = ActionPlan::from_view(&rejected_view, &[]).unwrap();
+    let rejected_plan = ActionPlan::from_view(&rejected_view, &[])?;
     assert!(
         rejected_plan
             .windows()
@@ -332,23 +364,24 @@ fn real_price_adverse_after_acceptance_has_no_stale_action_or_amount() {
     );
     assert_eq!(rejected_plan.unprioritized().len(), 1);
     assert_eq!(
-        rejected_plan.unprioritized()[0].next_action(),
+        item(rejected_plan.unprioritized(), 0)?.next_action(),
         NextAction::CollectMissing
     );
+    Ok(())
 }
 
 #[test]
-fn real_storage_quantity_mismatch_and_missing_price_never_publish_amounts() {
-    let index = index();
-    let mismatched = storage(&index, 600, 5000);
+fn real_storage_quantity_mismatch_and_missing_price_never_publish_amounts()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
+    let mismatched = storage(&index, 600, 5000)?;
     let output = evaluate_storage_deployed(
         input(
             CheckId::ExcessThroughput,
             evidence(CheckId::ExcessThroughput, 500, 120),
         ),
         Some(&mismatched),
-    )
-    .unwrap();
+    )?;
     assert_eq!(
         output.assessment,
         Assessment::Unpriced {
@@ -358,7 +391,12 @@ fn real_storage_quantity_mismatch_and_missing_price_never_publish_amounts() {
     );
     assert_eq!(output.published_micros(), None);
     assert_eq!(
-        output.finding.unwrap().envelope().amount_basis(),
+        output
+            .finding
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("unpriced finding is missing"))?
+            .envelope()
+            .amount_basis(),
         AmountBasis::Absent
     );
 
@@ -368,8 +406,7 @@ fn real_storage_quantity_mismatch_and_missing_price_never_publish_amounts() {
             evidence(CheckId::ExcessIops, 5000, 2900),
         ),
         None,
-    )
-    .unwrap();
+    )?;
     assert_eq!(
         missing.assessment,
         Assessment::Unpriced {
@@ -379,18 +416,25 @@ fn real_storage_quantity_mismatch_and_missing_price_never_publish_amounts() {
     );
     assert_eq!(missing.published_micros(), None);
     assert_eq!(
-        missing.finding.unwrap().envelope().amount_basis(),
+        missing
+            .finding
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("missing-price finding is missing"))?
+            .envelope()
+            .amount_basis(),
         AmountBasis::Absent
     );
+    Ok(())
 }
+
 #[test]
-fn bound_storage_recomputes_subject_scope_price_and_feeds_action_plan_report() {
-    let index = index();
+fn bound_storage_recomputes_subject_scope_price_and_feeds_action_plan_report()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    let resource = resource();
-    let scope = scope();
+        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
+    let resource = resource()?;
+    let scope = scope()?;
     for (check, provisioned, observed, query_throughput, query_iops, excess, monthly_micros) in [
         (
             CheckId::ExcessThroughput,
@@ -408,9 +452,9 @@ fn bound_storage_recomputes_subject_scope_price_and_feeds_action_plan_report() {
             evidence(check, provisioned, observed),
             &resource,
             &scope,
-            query(&index, &inclusions, query_throughput, query_iops),
+            query(&index, &inclusions, query_throughput, query_iops)?,
         );
-        let output = evaluate_bound_storage(input, Some(&index)).unwrap();
+        let output = evaluate_bound_storage(input, Some(&index))?;
         assert_eq!(
             output.assessment,
             Assessment::Priced {
@@ -418,7 +462,10 @@ fn bound_storage_recomputes_subject_scope_price_and_feeds_action_plan_report() {
                 monthly_micros
             }
         );
-        let finding = output.finding.as_ref().unwrap();
+        let finding = output
+            .finding
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("deployment finding is missing"))?;
         assert_eq!(finding.rule_id(), check.as_str().as_bytes());
         assert_eq!(finding.subject_key(), input.resource.id.as_str().as_bytes());
         assert_eq!(finding.evidence_source(), input.evidence_source);
@@ -430,12 +477,10 @@ fn bound_storage_recomputes_subject_scope_price_and_feeds_action_plan_report() {
             &input.evidence_reference
         );
         assert_eq!(finding.envelope().observed_at_ms(), input.observed_at_ms);
-        assert_eq!(
+        assert!(matches!(
             finding.envelope().amount_basis(),
-            AmountBasis::Gross {
-                usd_micros: monthly_micros as u64,
-            }
-        );
+            AmountBasis::Gross { usd_micros } if i128::from(usd_micros) == monthly_micros
+        ));
         let schedules = [ActionScheduleInput::new(
             finding.stable_id(),
             &resource,
@@ -447,26 +492,28 @@ fn bound_storage_recomputes_subject_scope_price_and_feeds_action_plan_report() {
             Err(BoundStorageError::PriceSourceMismatch)
         ));
         let mut later_input = input;
-        later_input.observed_at_ms += 1_000;
-        let later_output = evaluate_bound_storage(later_input, Some(&index)).unwrap();
+        later_input.observed_at_ms = later_input
+            .observed_at_ms
+            .checked_add(1_000)
+            .ok_or_else(|| std::io::Error::other("test timestamp overflow"))?;
+        let later_output = evaluate_bound_storage(later_input, Some(&index))?;
         assert!(matches!(
             bound_storage_action_plan(&input, &later_output, Some(&index), &[]),
             Err(BoundStorageError::OutputMismatch)
         ));
-        let report = publish_bound_storage(input, Some(&index), &schedules)
-            .unwrap()
-            .unwrap();
+        let report = publish_bound_storage(input, Some(&index), &schedules)?
+            .ok_or_else(|| std::io::Error::other("priced deployment report is missing"))?;
         let actions: Vec<_> = report
             .windows()
             .iter()
             .flat_map(|window| window.actions())
             .collect();
         assert_eq!(actions.len(), 1);
-        assert_eq!(actions[0].finding_id(), finding.stable_id());
-        assert_eq!(actions[0].next_action(), NextAction::Assess);
+        assert_eq!(item(&actions, 0)?.finding_id(), finding.stable_id());
+        assert_eq!(item(&actions, 0)?.next_action(), NextAction::Assess);
         assert!(report.unprioritized().is_empty());
 
-        let unpriced = evaluate_bound_storage(input, None).unwrap();
+        let unpriced = evaluate_bound_storage(input, None)?;
         assert_eq!(
             unpriced.assessment,
             Assessment::Unpriced {
@@ -476,10 +523,16 @@ fn bound_storage_recomputes_subject_scope_price_and_feeds_action_plan_report() {
         );
         assert_eq!(unpriced.published_micros(), None);
         assert_eq!(
-            unpriced.finding.as_ref().unwrap().envelope().amount_basis(),
+            unpriced
+                .finding
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("unpriced finding is missing"))?
+                .envelope()
+                .amount_basis(),
             AmountBasis::Absent
         );
-        let unpriced_report = publish_bound_storage(input, None, &[]).unwrap().unwrap();
+        let unpriced_report = publish_bound_storage(input, None, &[])?
+            .ok_or_else(|| std::io::Error::other("unpriced deployment report is missing"))?;
         assert!(
             unpriced_report
                 .windows()
@@ -488,33 +541,32 @@ fn bound_storage_recomputes_subject_scope_price_and_feeds_action_plan_report() {
         );
         assert_eq!(unpriced_report.unprioritized().len(), 1);
         assert_eq!(
-            unpriced_report.unprioritized()[0].next_action(),
+            item(unpriced_report.unprioritized(), 0)?.next_action(),
             NextAction::CollectMissing
         );
     }
+    Ok(())
 }
 
 #[test]
-fn bound_storage_rejects_a_quote_after_the_observation_without_requiring_hours() {
-    let index = index();
+fn bound_storage_rejects_a_quote_after_the_observation_without_requiring_hours()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    let resource = resource();
-    let scope = scope();
+        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
+    let resource = resource()?;
+    let scope = scope()?;
     let check = CheckId::ExcessThroughput;
     let input = bound_input(
         check,
         evidence(check, 500, 120),
         &resource,
         &scope,
-        query(&index, &inclusions, 500, 5000),
+        query(&index, &inclusions, 500, 5000)?,
     );
     // The query uses MonthlyThroughput/MonthlyIOPS, not hourly units.
     assert!(matches!(
-        evaluate_bound_storage(input, Some(&index))
-            .unwrap()
-            .assessment,
+        evaluate_bound_storage(input, Some(&index))?.assessment,
         Assessment::Priced { .. }
     ));
     let mut stale = input;
@@ -523,16 +575,17 @@ fn bound_storage_rejects_a_quote_after_the_observation_without_requiring_hours()
         evaluate_bound_storage(stale, Some(&index)),
         Err(BoundStorageError::PriceInstantMismatch)
     ));
+    Ok(())
 }
 
 #[test]
-fn bound_storage_adverse_after_acceptance_republishes_no_stale_success() {
-    let index = index();
+fn bound_storage_adverse_after_acceptance_republishes_no_stale_success()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    let resource = resource();
-    let scope = scope();
+        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
+    let resource = resource()?;
+    let scope = scope()?;
     for (check, provisioned, observed, active_observed, query_throughput, query_iops) in [
         (CheckId::ExcessThroughput, 500, 120, 126, 500, 5000),
         (CheckId::ExcessIops, 5000, 2900, 3001, 500, 5000),
@@ -543,12 +596,11 @@ fn bound_storage_adverse_after_acceptance_republishes_no_stale_success() {
             valid_evidence,
             &resource,
             &scope,
-            query(&index, &inclusions, query_throughput, query_iops),
+            query(&index, &inclusions, query_throughput, query_iops)?,
         );
-        let finding = evaluate_bound_storage(accepted_input, Some(&index))
-            .unwrap()
+        let finding = evaluate_bound_storage(accepted_input, Some(&index))?
             .finding()
-            .unwrap()
+            .ok_or_else(|| std::io::Error::other("accepted finding is missing"))?
             .stable_id();
         let schedules = [ActionScheduleInput::new(
             finding,
@@ -556,10 +608,9 @@ fn bound_storage_adverse_after_acceptance_republishes_no_stale_success() {
             Some(ActionUrgency::Medium),
             Some(7),
         )];
-        let accepted = publish_bound_storage(accepted_input, Some(&index), &schedules)
-            .unwrap()
-            .unwrap();
-        assert_eq!(accepted.windows()[0].actions().len(), 1);
+        let accepted = publish_bound_storage(accepted_input, Some(&index), &schedules)?
+            .ok_or_else(|| std::io::Error::other("accepted report is missing"))?;
+        assert_eq!(item(accepted.windows(), 0)?.actions().len(), 1);
 
         let adverse = [
             DeploymentEvidence {
@@ -591,23 +642,25 @@ fn bound_storage_adverse_after_acceptance_republishes_no_stale_success() {
                 rejected_evidence,
                 &resource,
                 &scope,
-                query(&index, &inclusions, query_throughput, query_iops),
+                query(&index, &inclusions, query_throughput, query_iops)?,
             );
-            let rejected_output = evaluate_bound_storage(rejected_input, Some(&index)).unwrap();
+            let rejected_output = evaluate_bound_storage(rejected_input, Some(&index))?;
             assert!(matches!(
                 rejected_output.assessment,
                 Assessment::NotAssessed(_)
             ));
             assert_eq!(rejected_output.published_micros(), None);
-            let rejected_finding = rejected_output.finding.as_ref().unwrap();
+            let rejected_finding = rejected_output
+                .finding
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("rejected finding is missing"))?;
             assert_eq!(rejected_finding.rule_id(), check.as_str().as_bytes());
             assert_eq!(
                 rejected_finding.envelope().amount_basis(),
                 AmountBasis::Absent
             );
-            let rejected = publish_bound_storage(rejected_input, Some(&index), &schedules)
-                .unwrap()
-                .unwrap();
+            let rejected = publish_bound_storage(rejected_input, Some(&index), &schedules)?
+                .ok_or_else(|| std::io::Error::other("rejected report is missing"))?;
             assert!(
                 rejected
                     .windows()
@@ -616,7 +669,7 @@ fn bound_storage_adverse_after_acceptance_republishes_no_stale_success() {
             );
             assert_eq!(rejected.unprioritized().len(), 1);
             assert_eq!(
-                rejected.unprioritized()[0].next_action(),
+                item(rejected.unprioritized(), 0)?.next_action(),
                 NextAction::CollectMissing
             );
         }
@@ -626,32 +679,28 @@ fn bound_storage_adverse_after_acceptance_republishes_no_stale_success() {
             evidence(check, provisioned, active_observed),
             &resource,
             &scope,
-            query(&index, &inclusions, query_throughput, query_iops),
+            query(&index, &inclusions, query_throughput, query_iops)?,
         );
-        let active_output = evaluate_bound_storage(active_input, Some(&index)).unwrap();
+        let active_output = evaluate_bound_storage(active_input, Some(&index))?;
         assert_eq!(active_output.assessment, Assessment::BelowThreshold);
         assert!(active_output.finding().is_none());
-        assert!(
-            publish_bound_storage(active_input, Some(&index), &schedules)
-                .unwrap()
-                .is_none()
-        );
+        assert!(publish_bound_storage(active_input, Some(&index), &schedules)?.is_none());
 
-        let recovered = publish_bound_storage(accepted_input, Some(&index), &schedules)
-            .unwrap()
-            .unwrap();
+        let recovered = publish_bound_storage(accepted_input, Some(&index), &schedules)?
+            .ok_or_else(|| std::io::Error::other("recovered report is missing"))?;
         assert_eq!(recovered, accepted);
     }
+    Ok(())
 }
 
 #[test]
-fn bound_storage_duplicates_thresholds_and_exclusions_are_id_scoped() {
-    let index = index();
+fn bound_storage_duplicates_thresholds_and_exclusions_are_id_scoped()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    let resource = resource();
-    let scope = scope();
+        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
+    let resource = resource()?;
+    let scope = scope()?;
     for (check, threshold, below, unit_micros) in [
         (CheckId::ExcessThroughput, 125, 124, 20_000),
         (CheckId::ExcessIops, 3000, 2999, 5_000),
@@ -664,26 +713,25 @@ fn bound_storage_duplicates_thresholds_and_exclusions_are_id_scoped() {
             &scope,
             &index,
             &inclusions,
-        );
-        let at_output = evaluate_bound_storage(at_threshold, Some(&index)).unwrap();
+        )?;
+        let at_output = evaluate_bound_storage(at_threshold, Some(&index))?;
         assert_eq!(at_output.assessment, Assessment::BelowThreshold);
-        assert!(
-            publish_bound_storage(at_threshold, Some(&index), &[])
-                .unwrap()
-                .is_none()
-        );
+        assert!(publish_bound_storage(at_threshold, Some(&index), &[])?.is_none());
 
-        let above_evidence = evidence(check, threshold + 1, threshold);
+        let above_threshold = threshold
+            .checked_add(1)
+            .ok_or_else(|| std::io::Error::other("test threshold overflow"))?;
+        let above_evidence = evidence(check, above_threshold, threshold);
         let above = bound_case(
             check,
             above_evidence,
-            threshold + 1,
+            above_threshold,
             &resource,
             &scope,
             &index,
             &inclusions,
-        );
-        let above_output = evaluate_bound_storage(above, Some(&index)).unwrap();
+        )?;
+        let above_output = evaluate_bound_storage(above, Some(&index))?;
         assert_eq!(
             above_output.assessment,
             Assessment::Priced {
@@ -691,7 +739,9 @@ fn bound_storage_duplicates_thresholds_and_exclusions_are_id_scoped() {
                 monthly_micros: unit_micros,
             }
         );
-        let finding = above_output.finding().unwrap();
+        let finding = above_output
+            .finding()
+            .ok_or_else(|| std::io::Error::other("above-threshold finding is missing"))?;
         assert_eq!(finding.rule_id(), check.as_str().as_bytes());
         let schedules = [ActionScheduleInput::new(
             finding.stable_id(),
@@ -699,12 +749,10 @@ fn bound_storage_duplicates_thresholds_and_exclusions_are_id_scoped() {
             Some(ActionUrgency::Medium),
             Some(7),
         )];
-        let first = publish_bound_storage(above, Some(&index), &schedules)
-            .unwrap()
-            .unwrap();
-        let duplicate = publish_bound_storage(above, Some(&index), &schedules)
-            .unwrap()
-            .unwrap();
+        let first = publish_bound_storage(above, Some(&index), &schedules)?
+            .ok_or_else(|| std::io::Error::other("first report is missing"))?;
+        let duplicate = publish_bound_storage(above, Some(&index), &schedules)?
+            .ok_or_else(|| std::io::Error::other("duplicate report is missing"))?;
         assert_eq!(duplicate, first);
         let actions: Vec<_> = first
             .windows()
@@ -712,23 +760,19 @@ fn bound_storage_duplicates_thresholds_and_exclusions_are_id_scoped() {
             .flat_map(|window| window.actions())
             .collect();
         assert_eq!(actions.len(), 1);
-        assert_eq!(actions[0].finding_id(), finding.stable_id());
+        assert_eq!(item(&actions, 0)?.finding_id(), finding.stable_id());
         assert!(first.unprioritized().is_empty());
 
         let active = bound_case(
             check,
-            evidence(check, threshold + 1, threshold + 1),
-            threshold + 1,
+            evidence(check, above_threshold, above_threshold),
+            above_threshold,
             &resource,
             &scope,
             &index,
             &inclusions,
-        );
-        assert!(
-            publish_bound_storage(active, Some(&index), &schedules)
-                .unwrap()
-                .is_none()
-        );
+        )?;
+        assert!(publish_bound_storage(active, Some(&index), &schedules)?.is_none());
 
         for excluded_evidence in [
             DeploymentEvidence {
@@ -743,32 +787,29 @@ fn bound_storage_duplicates_thresholds_and_exclusions_are_id_scoped() {
             let excluded = bound_case(
                 check,
                 excluded_evidence,
-                threshold + 1,
+                above_threshold,
                 &resource,
                 &scope,
                 &index,
                 &inclusions,
-            );
-            let output = evaluate_bound_storage(excluded, Some(&index)).unwrap();
+            )?;
+            let output = evaluate_bound_storage(excluded, Some(&index))?;
             assert!(matches!(output.assessment, Assessment::Excluded(_)));
             assert!(output.finding().is_none());
-            assert!(
-                publish_bound_storage(excluded, Some(&index), &schedules)
-                    .unwrap()
-                    .is_none()
-            );
+            assert!(publish_bound_storage(excluded, Some(&index), &schedules)?.is_none());
         }
     }
+    Ok(())
 }
 
 #[test]
-fn public_batch_publishes_distinct_ids_with_real_monthly_savings_and_deduplicates() {
-    let index = index();
+fn public_batch_publishes_distinct_ids_with_real_monthly_savings_and_deduplicates()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    let resource = resource();
-    let scope = scope();
+        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
+    let resource = resource()?;
+    let scope = scope()?;
     let throughput = bound_case(
         CheckId::ExcessThroughput,
         evidence(CheckId::ExcessThroughput, 500, 120),
@@ -777,7 +818,7 @@ fn public_batch_publishes_distinct_ids_with_real_monthly_savings_and_deduplicate
         &scope,
         &index,
         &inclusions,
-    );
+    )?;
     let iops = bound_case(
         CheckId::ExcessIops,
         evidence(CheckId::ExcessIops, 5000, 2900),
@@ -786,29 +827,28 @@ fn public_batch_publishes_distinct_ids_with_real_monthly_savings_and_deduplicate
         &scope,
         &index,
         &inclusions,
-    );
+    )?;
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
     let published =
-        publish_bound_storage_batch(&[throughput, iops, throughput], Some(&index), &[], &policy)
-            .unwrap();
+        publish_bound_storage_batch(&[throughput, iops, throughput], Some(&index), &[], &policy)?;
     assert_eq!(published.len(), 2);
-    assert_eq!(published[0].check(), CheckId::ExcessIops);
+    assert_eq!(item(&published, 0)?.check(), CheckId::ExcessIops);
     assert_eq!(
-        published[0].assessment(),
+        item(&published, 0)?.assessment(),
         BoundStorageAssessment::Priced { excess: 2000 }
     );
     assert!(
-        published[0]
+        item(&published, 0)?
             .savings_csv()
             .contains(",10.000000,USD,monthly,known\r\n")
     );
-    assert_eq!(published[1].check(), CheckId::ExcessThroughput);
+    assert_eq!(item(&published, 1)?.check(), CheckId::ExcessThroughput);
     assert_eq!(
-        published[1].assessment(),
+        item(&published, 1)?.assessment(),
         BoundStorageAssessment::Priced { excess: 375 }
     );
     assert!(
-        published[1]
+        item(&published, 1)?
             .savings_csv()
             .contains(",7.500000,USD,monthly,known\r\n")
     );
@@ -820,16 +860,17 @@ fn public_batch_publishes_distinct_ids_with_real_monthly_savings_and_deduplicate
             .all(|window| window.actions().is_empty())
             && entry.action_plan().unprioritized().len() == 1
     }));
+    Ok(())
 }
 
 #[test]
-fn public_batch_conflicting_duplicate_fails_and_newest_is_order_independent() {
-    let index = index();
+fn public_batch_conflicting_duplicate_fails_and_newest_is_order_independent()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    let resource = resource();
-    let scope = scope();
+        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
+    let resource = resource()?;
+    let scope = scope()?;
     let accepted = bound_case(
         CheckId::ExcessThroughput,
         evidence(CheckId::ExcessThroughput, 500, 120),
@@ -838,7 +879,7 @@ fn public_batch_conflicting_duplicate_fails_and_newest_is_order_independent() {
         &scope,
         &index,
         &inclusions,
-    );
+    )?;
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
     let mut adverse = accepted;
     adverse.evidence.volume.max_observed = None;
@@ -850,29 +891,37 @@ fn public_batch_conflicting_duplicate_fails_and_newest_is_order_independent() {
     ));
 
     let mut newer = accepted;
-    newer.observed_at_ms += 1_000;
+    newer.observed_at_ms = newer
+        .observed_at_ms
+        .checked_add(1_000)
+        .ok_or_else(|| std::io::Error::other("test timestamp overflow"))?;
     newer.evidence.volume.max_observed = None;
-    let forward =
-        publish_bound_storage_batch(&[accepted, newer], Some(&index), &[], &policy).unwrap();
-    let reverse =
-        publish_bound_storage_batch(&[newer, accepted], Some(&index), &[], &policy).unwrap();
+    let forward = publish_bound_storage_batch(&[accepted, newer], Some(&index), &[], &policy)?;
+    let reverse = publish_bound_storage_batch(&[newer, accepted], Some(&index), &[], &policy)?;
     assert_eq!(
-        forward[0].assessment(),
+        item(&forward, 0)?.assessment(),
         BoundStorageAssessment::NotAssessed(NotAssessedReason::MissingObservation)
     );
-    assert_eq!(forward[0].assessment(), reverse[0].assessment());
-    assert_eq!(forward[0].savings_csv(), reverse[0].savings_csv());
-    assert!(!forward[0].savings_csv().contains("7.500000"));
+    assert_eq!(
+        item(&forward, 0)?.assessment(),
+        item(&reverse, 0)?.assessment()
+    );
+    assert_eq!(
+        item(&forward, 0)?.savings_csv(),
+        item(&reverse, 0)?.savings_csv()
+    );
+    assert!(!item(&forward, 0)?.savings_csv().contains("7.500000"));
+    Ok(())
 }
 
 #[test]
-fn public_batch_redacts_monthly_amount_without_cost_consent() {
-    let index = index();
+fn public_batch_redacts_monthly_amount_without_cost_consent()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    let resource = resource();
-    let scope = scope();
+        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
+    let resource = resource()?;
+    let scope = scope()?;
     let input = bound_case(
         CheckId::ExcessThroughput,
         evidence(CheckId::ExcessThroughput, 500, 120),
@@ -881,30 +930,31 @@ fn public_batch_redacts_monthly_amount_without_cost_consent() {
         &scope,
         &index,
         &inclusions,
-    );
+    )?;
     let policy = RedactionPolicy::new(&[], &[], &[]);
-    let publication = publish_bound_storage_batch(&[input], Some(&index), &[], &policy).unwrap();
+    let publication = publish_bound_storage_batch(&[input], Some(&index), &[], &policy)?;
     assert_eq!(publication.len(), 1);
     assert_eq!(
-        publication[0].assessment(),
+        item(&publication, 0)?.assessment(),
         BoundStorageAssessment::Priced { excess: 375 }
     );
     assert!(
-        publication[0]
+        item(&publication, 0)?
             .savings_csv()
             .contains(",,USD,monthly,unknown\r\n")
     );
-    assert!(!publication[0].savings_csv().contains("7.500000"));
+    assert!(!item(&publication, 0)?.savings_csv().contains("7.500000"));
+    Ok(())
 }
 
 #[test]
-fn public_batch_keeps_unavailable_price_as_explicit_unpriced_reason() {
-    let index = index();
+fn public_batch_keeps_unavailable_price_as_explicit_unpriced_reason()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    let resource = resource();
-    let scope = scope();
+        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
+    let resource = resource()?;
+    let scope = scope()?;
     let input = bound_case(
         CheckId::ExcessThroughput,
         evidence(CheckId::ExcessThroughput, 500, 120),
@@ -913,32 +963,33 @@ fn public_batch_keeps_unavailable_price_as_explicit_unpriced_reason() {
         &scope,
         &index,
         &inclusions,
-    );
+    )?;
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
-    let publication = publish_bound_storage_batch(&[input], None, &[], &policy).unwrap();
+    let publication = publish_bound_storage_batch(&[input], None, &[], &policy)?;
     assert_eq!(publication.len(), 1);
     assert!(
-        publication[0]
+        item(&publication, 0)?
             .savings_csv()
             .contains(",,USD,monthly,unknown\r\n")
     );
     assert_eq!(
-        publication[0].assessment(),
+        item(&publication, 0)?.assessment(),
         BoundStorageAssessment::Unpriced {
             excess: 375,
             reason: Unpriced::NoProvenRate,
         }
     );
+    Ok(())
 }
 
 #[test]
-fn public_batch_price_loss_after_success_has_no_stale_savings_and_recovers() {
-    let index = index();
+fn public_batch_price_loss_after_success_has_no_stale_savings_and_recovers()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    let resource = resource();
-    let scope = scope();
+        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
+    let resource = resource()?;
+    let scope = scope()?;
     let accepted = bound_case(
         CheckId::ExcessIops,
         evidence(CheckId::ExcessIops, 5000, 2900),
@@ -947,50 +998,54 @@ fn public_batch_price_loss_after_success_has_no_stale_savings_and_recovers() {
         &scope,
         &index,
         &inclusions,
-    );
+    )?;
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
     let mut unavailable = accepted;
-    unavailable.observed_at_ms += 1_000;
+    unavailable.observed_at_ms = unavailable
+        .observed_at_ms
+        .checked_add(1_000)
+        .ok_or_else(|| std::io::Error::other("test timestamp overflow"))?;
     unavailable.query = StorageQuery {
         iops_sku: "MISSING",
         ..unavailable.query
     };
     let adverse =
-        publish_bound_storage_batch(&[accepted, unavailable], Some(&index), &[], &policy).unwrap();
+        publish_bound_storage_batch(&[accepted, unavailable], Some(&index), &[], &policy)?;
     assert_eq!(
-        adverse[0].assessment(),
+        item(&adverse, 0)?.assessment(),
         BoundStorageAssessment::Unpriced {
             excess: 2000,
             reason: Unpriced::NoProvenRate,
         }
     );
     assert!(
-        adverse[0]
+        item(&adverse, 0)?
             .savings_csv()
             .contains(",,USD,monthly,unknown\r\n")
     );
-    assert!(!adverse[0].savings_csv().contains("10.000000"));
+    assert!(!item(&adverse, 0)?.savings_csv().contains("10.000000"));
 
-    let recovered = publish_bound_storage_batch(&[accepted], Some(&index), &[], &policy).unwrap();
+    let recovered = publish_bound_storage_batch(&[accepted], Some(&index), &[], &policy)?;
     assert_eq!(
-        recovered[0].assessment(),
+        item(&recovered, 0)?.assessment(),
         BoundStorageAssessment::Priced { excess: 2000 }
     );
     assert!(
-        recovered[0]
+        item(&recovered, 0)?
             .savings_csv()
             .contains(",10.000000,USD,monthly,known\r\n")
     );
+    Ok(())
 }
 
 #[test]
-fn public_batch_adverse_after_success_has_no_stale_savings_and_recovers() {
-    let index = index();
+fn public_batch_adverse_after_success_has_no_stale_savings_and_recovers()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    let resource = resource();
-    let scope = scope();
+        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
+    let resource = resource()?;
+    let scope = scope()?;
     let accepted = bound_case(
         CheckId::ExcessThroughput,
         evidence(CheckId::ExcessThroughput, 500, 120),
@@ -999,92 +1054,107 @@ fn public_batch_adverse_after_success_has_no_stale_savings_and_recovers() {
         &scope,
         &index,
         &inclusions,
-    );
+    )?;
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
-    let success = publish_bound_storage_batch(&[accepted], Some(&index), &[], &policy).unwrap();
+    let success = publish_bound_storage_batch(&[accepted], Some(&index), &[], &policy)?;
     assert_eq!(success.len(), 1);
     assert!(
-        success[0]
+        item(&success, 0)?
             .savings_csv()
             .contains(",7.500000,USD,monthly,known\r\n")
     );
 
     let mut missing = accepted;
-    missing.observed_at_ms += 1_000;
+    missing.observed_at_ms = missing
+        .observed_at_ms
+        .checked_add(1_000)
+        .ok_or_else(|| std::io::Error::other("test timestamp overflow"))?;
     missing.evidence.volume.max_observed = None;
-    let adverse =
-        publish_bound_storage_batch(&[accepted, missing], Some(&index), &[], &policy).unwrap();
+    let adverse = publish_bound_storage_batch(&[accepted, missing], Some(&index), &[], &policy)?;
     assert_eq!(adverse.len(), 1);
     assert!(matches!(
-        adverse[0].assessment(),
+        item(&adverse, 0)?.assessment(),
         BoundStorageAssessment::NotAssessed(_)
     ));
     assert!(
-        adverse[0]
+        item(&adverse, 0)?
             .savings_csv()
             .contains(",,USD,monthly,unknown\r\n")
     );
-    assert!(!adverse[0].savings_csv().contains("7.500000"));
+    assert!(!item(&adverse, 0)?.savings_csv().contains("7.500000"));
 
     let mut missing_interval = accepted;
-    missing_interval.observed_at_ms += 1_000;
+    missing_interval.observed_at_ms = missing_interval
+        .observed_at_ms
+        .checked_add(1_000)
+        .ok_or_else(|| std::io::Error::other("test timestamp overflow"))?;
     missing_interval.evidence.volume.lookback_days = None;
     let interval =
-        publish_bound_storage_batch(&[accepted, missing_interval], Some(&index), &[], &policy)
-            .unwrap();
+        publish_bound_storage_batch(&[accepted, missing_interval], Some(&index), &[], &policy)?;
     assert!(matches!(
-        interval[0].assessment(),
+        item(&interval, 0)?.assessment(),
         BoundStorageAssessment::NotAssessed(_)
     ));
     assert!(
-        interval[0]
+        item(&interval, 0)?
             .savings_csv()
             .contains(",,USD,monthly,unknown\r\n")
     );
-    assert!(!interval[0].savings_csv().contains("7.500000"));
+    assert!(!item(&interval, 0)?.savings_csv().contains("7.500000"));
 
     let mut unknown_scope = accepted;
-    unknown_scope.observed_at_ms += 1_000;
+    unknown_scope.observed_at_ms = unknown_scope
+        .observed_at_ms
+        .checked_add(1_000)
+        .ok_or_else(|| std::io::Error::other("test timestamp overflow"))?;
     unknown_scope.evidence.scope = DependencyScope::Unknown;
-    let scope = publish_bound_storage_batch(&[accepted, unknown_scope], Some(&index), &[], &policy)
-        .unwrap();
+    let scope =
+        publish_bound_storage_batch(&[accepted, unknown_scope], Some(&index), &[], &policy)?;
     assert!(matches!(
-        scope[0].assessment(),
+        item(&scope, 0)?.assessment(),
         BoundStorageAssessment::NotAssessed(_)
     ));
-    assert!(scope[0].savings_csv().contains(",,USD,monthly,unknown\r\n"));
-    assert!(!scope[0].savings_csv().contains("7.500000"));
+    assert!(
+        item(&scope, 0)?
+            .savings_csv()
+            .contains(",,USD,monthly,unknown\r\n")
+    );
+    assert!(!item(&scope, 0)?.savings_csv().contains("7.500000"));
 
     let mut active = accepted;
-    active.observed_at_ms += 2_000;
+    active.observed_at_ms = active
+        .observed_at_ms
+        .checked_add(2_000)
+        .ok_or_else(|| std::io::Error::other("test timestamp overflow"))?;
     active.evidence.volume.max_observed = Some(126);
-    let no_match = publish_bound_storage_batch(&[active], Some(&index), &[], &policy).unwrap();
+    let no_match = publish_bound_storage_batch(&[active], Some(&index), &[], &policy)?;
     assert!(no_match.is_empty());
 
-    let recovered = publish_bound_storage_batch(&[accepted], Some(&index), &[], &policy).unwrap();
+    let recovered = publish_bound_storage_batch(&[accepted], Some(&index), &[], &policy)?;
     assert_eq!(recovered.len(), 1);
     assert!(
-        recovered[0]
+        item(&recovered, 0)?
             .savings_csv()
             .contains(",7.500000,USD,monthly,known\r\n")
     );
+    Ok(())
 }
 
 #[test]
-fn bound_storage_rejects_quantity_and_subject_scope_substitution() {
-    let index = index();
+fn bound_storage_rejects_quantity_and_subject_scope_substitution()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = index()?;
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    let resource = resource();
-    let scope = scope();
+        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
+    let resource = resource()?;
+    let scope = scope()?;
     let check = CheckId::ExcessThroughput;
     let mismatched_quantity = bound_input(
         check,
         evidence(check, 500, 120),
         &resource,
         &scope,
-        query(&index, &inclusions, 600, 5000),
+        query(&index, &inclusions, 600, 5000)?,
     );
     assert!(matches!(
         evaluate_bound_storage(mismatched_quantity, Some(&index)),
@@ -1092,29 +1162,27 @@ fn bound_storage_rejects_quantity_and_subject_scope_substitution() {
     ));
 
     let other_scope = ScopeKey::new(
-        AccountId::parse("123456789012").unwrap(),
-        Region::parse("us-east-1").unwrap(),
-        ServiceId::parse("ec2").unwrap(),
-        OperationId::parse("DescribeVolumes").unwrap(),
+        AccountId::parse("123456789012")?,
+        Region::parse("us-east-1")?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVolumes")?,
         None,
-    )
-    .unwrap()
-    .with_branch("other".to_string())
-    .unwrap();
+    )?
+    .with_branch("other".to_string())?;
     let mismatched_scope = bound_input(
         check,
         evidence(check, 500, 120),
         &resource,
         &other_scope,
-        query(&index, &inclusions, 500, 5000),
+        query(&index, &inclusions, 500, 5000)?,
     );
-    let output = evaluate_bound_storage(mismatched_scope, Some(&index)).unwrap();
+    let output = evaluate_bound_storage(mismatched_scope, Some(&index))?;
     let original = bound_input(
         check,
         evidence(check, 500, 120),
         &resource,
         &scope,
-        query(&index, &inclusions, 500, 5000),
+        query(&index, &inclusions, 500, 5000)?,
     );
     assert!(matches!(
         bound_storage_action_plan(&original, &output, Some(&index), &[]),
@@ -1125,11 +1193,11 @@ fn bound_storage_rejects_quantity_and_subject_scope_substitution() {
     // evidence, even when its numbers happen to equal the real component.
     let quantity_only = evaluate_storage_deployed(
         input(check, evidence(check, 500, 120)),
-        Some(&storage(&index, 500, 5000)),
-    )
-    .unwrap();
+        Some(&storage(&index, 500, 5000)?),
+    )?;
     assert!(matches!(
         bound_storage_action_plan(&original, &quantity_only, Some(&index), &[]),
         Err(BoundStorageError::OutputMismatch)
     ));
+    Ok(())
 }

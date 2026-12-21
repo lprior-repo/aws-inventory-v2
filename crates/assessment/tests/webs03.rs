@@ -49,8 +49,16 @@ fn price(priced_quantity: i128, monthly_micros: i128) -> Option<ExcessPrice> {
     })
 }
 
+fn item<T: Copy>(items: &[T], index: usize) -> Result<T, Box<dyn std::error::Error>> {
+    items
+        .get(index)
+        .copied()
+        .ok_or_else(|| "test fixture item is missing".into())
+}
+
 #[test]
-fn public_bound_batch_reaches_priced_savings_and_action_plan_consumers() {
+fn public_bound_batch_reaches_priced_savings_and_action_plan_consumers()
+-> Result<(), Box<dyn std::error::Error>> {
     const CAPACITY: [(&str, &str); 4] = [
         ("regionCode", "us-east-1"),
         ("servicecode", "AmazonEC2"),
@@ -90,27 +98,28 @@ fn public_bound_batch_reaches_priced_savings_and_action_plan_consumers() {
     );
     let index = ingest_offer_file(
         Partition::Aws,
-        Region::parse("us-east-1").unwrap(),
+        Region::parse("us-east-1")?,
         document.as_bytes(),
-    )
-    .unwrap();
+    )?;
     let inclusions =
-        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")
-            .unwrap();
-    fn quantity(unit: Unit, value: i128) -> UsageQuantity {
+        StorageInclusionEvidence::from_price_list_attributes(&index, "CAPACITY", "AmazonEC2")?;
+    fn quantity(unit: Unit, value: i128) -> Result<UsageQuantity, Box<dyn std::error::Error>> {
         UsageQuantity::new(
             unit,
-            DecimalScaled::from_scaled(value.checked_mul(PRICE_SCALE).unwrap()),
-        )
-        .unwrap()
+            DecimalScaled::from_scaled(
+                value
+                    .checked_mul(PRICE_SCALE)
+                    .ok_or("public price quantity overflow")?,
+            ),
+        )?
     }
     fn query<'a>(
         index: &'a PriceIndex,
         inclusions: &'a StorageInclusionEvidence<'a>,
         throughput: i128,
         iops: i128,
-    ) -> StorageQuery<'a> {
-        StorageQuery {
+    ) -> Result<StorageQuery<'a>, Box<dyn std::error::Error>> {
+        Ok(StorageQuery {
             partition: Partition::Aws,
             region: index.region(),
             service_code: "AmazonEC2",
@@ -129,32 +138,31 @@ fn public_bound_batch_reaches_priced_savings_and_action_plan_consumers() {
             throughput_dimensions: &THROUGHPUT,
             inclusions: Some(inclusions),
             currency: Currency::USD,
-            at: PriceInstant::parse("2026-03-01T00:00:00Z").unwrap(),
-            capacity: Some(quantity(Unit::GBMonth, 100)),
-            provisioned_iops: Some(quantity(Unit::MonthlyIOPS, iops)),
-            provisioned_throughput: Some(quantity(Unit::MonthlyThroughput, throughput)),
-        }
+            at: PriceInstant::parse("2026-03-01T00:00:00Z")?,
+            capacity: Some(quantity(Unit::GBMonth, 100)?),
+            provisioned_iops: Some(quantity(Unit::MonthlyIOPS, iops)?),
+            provisioned_throughput: Some(quantity(Unit::MonthlyThroughput, throughput)?),
+        })
     }
     let resource = ResourceKey {
-        account: AccountId::parse("123456789012").unwrap(),
-        region: Region::parse("us-east-1").unwrap(),
-        kind: Kind::parse("AWS::EC2::Volume").unwrap(),
-        id: ResourceId::parse("vol-0123456789abcdef0").unwrap(),
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::EC2::Volume")?,
+        id: ResourceId::parse("vol-0123456789abcdef0")?,
     };
     let second_resource = ResourceKey {
-        account: AccountId::parse("123456789012").unwrap(),
-        region: Region::parse("us-east-1").unwrap(),
-        kind: Kind::parse("AWS::EC2::Volume").unwrap(),
-        id: ResourceId::parse("vol-abcdef0123456789").unwrap(),
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::EC2::Volume")?,
+        id: ResourceId::parse("vol-abcdef0123456789")?,
     };
     let scope = ScopeKey::new(
-        AccountId::parse("123456789012").unwrap(),
-        Region::parse("us-east-1").unwrap(),
-        ServiceId::parse("ec2").unwrap(),
-        OperationId::parse("DescribeVolumes").unwrap(),
+        AccountId::parse("123456789012")?,
+        Region::parse("us-east-1")?,
+        ServiceId::parse("ec2")?,
+        OperationId::parse("DescribeVolumes")?,
         None,
-    )
-    .unwrap();
+    )?;
     let throughput_evidence = evidence(CheckId::ExcessThroughput, 500, Some(120), Some(30));
     let iops_evidence = evidence(CheckId::ExcessIops, 5000, Some(2900), Some(30));
     let inputs = [
@@ -167,7 +175,7 @@ fn public_bound_batch_reaches_priced_savings_and_action_plan_consumers() {
             period: 30,
             observed_at_ms: 1_772_323_200_000,
             evidence: throughput_evidence,
-            query: query(&index, &inclusions, 500, 3000),
+            query: query(&index, &inclusions, 500, 3000)?,
         },
         BoundStorageInput {
             check: CheckId::ExcessIops,
@@ -178,32 +186,49 @@ fn public_bound_batch_reaches_priced_savings_and_action_plan_consumers() {
             period: 30,
             observed_at_ms: 1_772_323_200_000,
             evidence: iops_evidence,
-            query: query(&index, &inclusions, 125, 5000),
+            query: query(&index, &inclusions, 125, 5000)?,
         },
     ];
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+    let throughput_input = *inputs.first().ok_or("throughput input is missing")?;
+    let iops_input = *inputs.get(1).ok_or("IOPS input is missing")?;
     let result = publish_bound_storage_batch(
-        &[inputs[0], inputs[1], inputs[0], inputs[1]],
+        &[throughput_input, iops_input, throughput_input, iops_input],
         Some(&index),
         &[],
         &policy,
-    )
-    .unwrap();
+    )?;
     assert_eq!(result.len(), 2);
 
     let second_throughput = BoundStorageInput {
         resource: &second_resource,
         evidence_reference: [9; 32],
-        ..inputs[0]
+        ..throughput_input
     };
-    let same_id_distinct_subjects =
-        publish_bound_storage_batch(&[inputs[0], second_throughput], Some(&index), &[], &policy)
-            .unwrap();
+    let same_id_distinct_subjects = publish_bound_storage_batch(
+        &[throughput_input, second_throughput],
+        Some(&index),
+        &[],
+        &policy,
+    )?;
     assert_eq!(same_id_distinct_subjects.len(), 2);
-    assert_ne!(
-        same_id_distinct_subjects[0].action_plan().unprioritized()[0].finding_id(),
-        same_id_distinct_subjects[1].action_plan().unprioritized()[0].finding_id(),
-    );
+    let first_subject = same_id_distinct_subjects
+        .first()
+        .ok_or("first subject publication is missing")?;
+    let second_subject = same_id_distinct_subjects
+        .get(1)
+        .ok_or("second subject publication is missing")?;
+    let first_action = first_subject
+        .action_plan()
+        .unprioritized()
+        .first()
+        .ok_or("first subject action is missing")?;
+    let second_action = second_subject
+        .action_plan()
+        .unprioritized()
+        .first()
+        .ok_or("second subject action is missing")?;
+    assert_ne!(first_action.finding_id(), second_action.finding_id());
     assert!(
         same_id_distinct_subjects
             .iter()
@@ -216,23 +241,23 @@ fn public_bound_batch_reaches_priced_savings_and_action_plan_consumers() {
                 .contains(",7.500000,USD,monthly,known\r\n")
     }));
 
-    assert_eq!(result[0].check(), CheckId::ExcessIops);
+    assert_eq!(item(&result, 0)?.check(), CheckId::ExcessIops);
     assert_eq!(
-        result[0].assessment(),
+        item(&result, 0)?.assessment(),
         BoundStorageAssessment::Priced { excess: 2000 }
     );
     assert!(
-        result[0]
+        item(&result, 0)?
             .savings_csv()
             .contains(",10.000000,USD,monthly,known\r\n")
     );
-    assert_eq!(result[1].check(), CheckId::ExcessThroughput);
+    assert_eq!(item(&result, 1)?.check(), CheckId::ExcessThroughput);
     assert_eq!(
-        result[1].assessment(),
+        item(&result, 1)?.assessment(),
         BoundStorageAssessment::Priced { excess: 375 }
     );
     assert!(
-        result[1]
+        item(&result, 1)?
             .savings_csv()
             .contains(",7.500000,USD,monthly,known\r\n")
     );
@@ -243,155 +268,185 @@ fn public_bound_batch_reaches_priced_savings_and_action_plan_consumers() {
             .iter()
             .all(|window| window.actions().is_empty())
             && entry.action_plan().unprioritized().len() == 1
-            && entry.action_plan().unprioritized()[0].next_action()
-                == inventory_assessment::evidence::fact::NextAction::Assess
+            && entry
+                .action_plan()
+                .unprioritized()
+                .first()
+                .is_some_and(|item| {
+                    item.next_action() == inventory_assessment::evidence::fact::NextAction::Assess
+                })
     }));
 
-    for (check, throughput) in [
-        (CheckId::ExcessThroughput, true),
-        (CheckId::ExcessIops, false),
+    let [throughput_input, iops_input] = inputs;
+    for (check, throughput, older) in [
+        (CheckId::ExcessThroughput, true, throughput_input),
+        (CheckId::ExcessIops, false, iops_input),
     ] {
-        let input_index = if throughput { 0 } else { 1 };
         let threshold = rule_for(check).threshold;
-        let older = inputs[input_index];
         let mut runner = proptest::test_runner::TestRunner::new(ProptestConfig {
             cases: 12,
             rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1B0_5E03),
             ..ProptestConfig::default()
         });
-        runner
-            .run(&(1_i128..=20), |excess| {
-                let mut latest = older;
-                latest.observed_at_ms += 1;
-                latest.evidence_reference = [excess as u8; 32];
-                latest.evidence = evidence(check, threshold + excess, Some(threshold), Some(30));
-                latest.query = query(
-                    &index,
-                    &inclusions,
-                    if throughput { 125 + excess } else { 125 },
-                    if throughput { 3000 } else { 3000 + excess },
-                );
-                let publications = publish_bound_storage_batch(
-                    &[latest, older, latest],
-                    Some(&index),
-                    &[],
-                    &policy,
-                )
-                .unwrap();
-                prop_assert_eq!(publications.len(), 1);
-                prop_assert_eq!(publications[0].check(), check);
-                prop_assert_eq!(
-                    publications[0].assessment(),
-                    BoundStorageAssessment::Priced { excess }
-                );
-                let micros_per_unit = if throughput { 20_000 } else { 5_000 };
-                let expected_micros = excess * micros_per_unit;
-                let expected_csv_amount = format!(
-                    ",{}.{:06},USD,monthly,known\r\n",
-                    expected_micros / 1_000_000,
-                    expected_micros % 1_000_000,
-                );
-                prop_assert!(publications[0].savings_csv().contains(&expected_csv_amount));
-                Ok(())
-            })
-            .unwrap();
+        let runner_result = runner.run(&(1_i128..=20), |excess| {
+            let mut latest = older;
+            latest.observed_at_ms = latest
+                .observed_at_ms
+                .checked_add(1)
+                .ok_or_else(|| TestCaseError::fail("observation timestamp overflow"))?;
+            let evidence_byte = u8::try_from(excess)
+                .map_err(|_| TestCaseError::fail("evidence reference byte overflow"))?;
+            latest.evidence_reference = [evidence_byte; 32];
+            let provisioned = threshold
+                .checked_add(excess)
+                .ok_or_else(|| TestCaseError::fail("provisioned quantity overflow"))?;
+            latest.evidence = evidence(check, provisioned, Some(threshold), Some(30));
+            let throughput_quantity = if throughput {
+                rule_for(CheckId::ExcessThroughput)
+                    .threshold
+                    .checked_add(excess)
+                    .ok_or_else(|| TestCaseError::fail("throughput quantity overflow"))?
+            } else {
+                rule_for(CheckId::ExcessThroughput).threshold
+            };
+            let iops_quantity = if throughput {
+                rule_for(CheckId::ExcessIops).threshold
+            } else {
+                rule_for(CheckId::ExcessIops)
+                    .threshold
+                    .checked_add(excess)
+                    .ok_or_else(|| TestCaseError::fail("IOPS quantity overflow"))?
+            };
+            latest.query = query(&index, &inclusions, throughput_quantity, iops_quantity)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let publications =
+                publish_bound_storage_batch(&[latest, older, latest], Some(&index), &[], &policy)
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            prop_assert_eq!(publications.len(), 1);
+            let publication = publications
+                .first()
+                .ok_or_else(|| TestCaseError::fail("expected one publication"))?;
+            prop_assert_eq!(publication.check(), check);
+            prop_assert_eq!(
+                publication.assessment(),
+                BoundStorageAssessment::Priced { excess }
+            );
+            let micros_per_unit = if throughput { 20_000_i128 } else { 5_000_i128 };
+            let expected_micros = excess
+                .checked_mul(micros_per_unit)
+                .ok_or_else(|| TestCaseError::fail("independent price overflow"))?;
+            let expected_csv_amount = format!(
+                ",{}.{:06},USD,monthly,known\r\n",
+                expected_micros / 1_000_000,
+                expected_micros % 1_000_000,
+            );
+            prop_assert!(publication.savings_csv().contains(&expected_csv_amount));
+            Ok(())
+        });
+        assert!(runner_result.is_ok(), "{runner_result:?}");
     }
 
-    let accepted_iops = inputs[1];
+    let accepted_iops = iops_input;
     let mut adverse_iops = accepted_iops;
-    adverse_iops.observed_at_ms += 1_000;
+    adverse_iops.observed_at_ms = adverse_iops
+        .observed_at_ms
+        .checked_add(1_000)
+        .ok_or("test timestamp overflow")?;
     adverse_iops.evidence.volume.max_observed = None;
     let adverse =
-        publish_bound_storage_batch(&[accepted_iops, adverse_iops], Some(&index), &[], &policy)
-            .unwrap();
+        publish_bound_storage_batch(&[accepted_iops, adverse_iops], Some(&index), &[], &policy)?;
     assert_eq!(adverse.len(), 1);
     assert_eq!(
-        adverse[0].assessment(),
+        item(&adverse, 0)?.assessment(),
         BoundStorageAssessment::NotAssessed(NotAssessedReason::MissingObservation)
     );
     assert!(
-        adverse[0]
+        item(&adverse, 0)?
             .savings_csv()
             .contains(",,USD,monthly,unknown\r\n")
     );
-    assert!(!adverse[0].savings_csv().contains("10.000000"));
+    assert!(!item(&adverse, 0)?.savings_csv().contains("10.000000"));
 
-    let recovered =
-        publish_bound_storage_batch(&[accepted_iops], Some(&index), &[], &policy).unwrap();
+    let recovered = publish_bound_storage_batch(&[accepted_iops], Some(&index), &[], &policy)?;
     assert_eq!(
-        recovered[0].assessment(),
+        item(&recovered, 0)?.assessment(),
         BoundStorageAssessment::Priced { excess: 2000 }
     );
     assert!(
-        recovered[0]
+        item(&recovered, 0)?
             .savings_csv()
             .contains(",10.000000,USD,monthly,known\r\n")
     );
 
-    let accepted_throughput = inputs[0];
+    let accepted_throughput = throughput_input;
     let mut adverse_throughput = accepted_throughput;
-    adverse_throughput.observed_at_ms += 1_000;
+    adverse_throughput.observed_at_ms = adverse_throughput
+        .observed_at_ms
+        .checked_add(1_000)
+        .ok_or("test timestamp overflow")?;
     adverse_throughput.evidence.volume.lookback_days = None;
     let adverse = publish_bound_storage_batch(
         &[accepted_throughput, adverse_throughput],
         Some(&index),
         &[],
         &policy,
-    )
-    .unwrap();
+    )?;
     assert_eq!(adverse.len(), 1);
     assert_eq!(
-        adverse[0].assessment(),
+        item(&adverse, 0)?.assessment(),
         BoundStorageAssessment::NotAssessed(NotAssessedReason::InsufficientLookback)
     );
     assert!(
-        adverse[0]
+        item(&adverse, 0)?
             .savings_csv()
             .contains(",,USD,monthly,unknown\r\n")
     );
-    assert!(!adverse[0].savings_csv().contains("7.500000"));
+    assert!(!item(&adverse, 0)?.savings_csv().contains("7.500000"));
 
     let recovered =
-        publish_bound_storage_batch(&[accepted_throughput], Some(&index), &[], &policy).unwrap();
+        publish_bound_storage_batch(&[accepted_throughput], Some(&index), &[], &policy)?;
     assert_eq!(
-        recovered[0].assessment(),
+        item(&recovered, 0)?.assessment(),
         BoundStorageAssessment::Priced { excess: 375 }
     );
     assert!(
-        recovered[0]
+        item(&recovered, 0)?
             .savings_csv()
             .contains(",7.500000,USD,monthly,known\r\n")
     );
 
     let mut unknown_scope = accepted_throughput;
-    unknown_scope.observed_at_ms += 2_000;
+    unknown_scope.observed_at_ms = unknown_scope
+        .observed_at_ms
+        .checked_add(2_000)
+        .ok_or("test timestamp overflow")?;
     unknown_scope.evidence.scope = DependencyScope::Unknown;
     let unknown = publish_bound_storage_batch(
         &[accepted_throughput, unknown_scope],
         Some(&index),
         &[],
         &policy,
-    )
-    .unwrap();
+    )?;
     assert_eq!(
-        unknown[0].assessment(),
+        item(&unknown, 0)?.assessment(),
         BoundStorageAssessment::NotAssessed(NotAssessedReason::UnknownDependencyScope)
     );
     assert!(
-        unknown[0]
+        item(&unknown, 0)?
             .savings_csv()
             .contains(",,USD,monthly,unknown\r\n")
     );
-    assert!(!unknown[0].savings_csv().contains("7.500000"));
+    assert!(!item(&unknown, 0)?.savings_csv().contains("7.500000"));
 
     let mut protected = accepted_throughput;
     protected.evidence.protection = ProtectionStatus::Protected;
-    let excluded = publish_bound_storage_batch(&[protected], Some(&index), &[], &policy).unwrap();
+    let excluded = publish_bound_storage_batch(&[protected], Some(&index), &[], &policy)?;
     assert!(excluded.is_empty());
+    Ok(())
 }
 
 #[test]
-fn throughput_isolates_its_own_id_evidence_and_price() {
+fn throughput_isolates_its_own_id_evidence_and_price() -> Result<(), Box<dyn std::error::Error>> {
     let check = CheckId::ExcessThroughput;
     let input = evidence(check, 500, Some(120), Some(30));
     let result = assess(check, input, price(375, 2625));
@@ -409,10 +464,11 @@ fn throughput_isolates_its_own_id_evidence_and_price() {
         assess(CheckId::ExcessIops, input, price(375, 2625)),
         Assessment::NotAssessed(NotAssessedReason::UnitMismatch),
     );
+    Ok(())
 }
 
 #[test]
-fn iops_isolates_its_own_id_evidence_and_price() {
+fn iops_isolates_its_own_id_evidence_and_price() -> Result<(), Box<dyn std::error::Error>> {
     let check = CheckId::ExcessIops;
     let input = evidence(check, 5000, Some(2900), Some(30));
     let result = assess(check, input, price(2000, 8000));
@@ -430,10 +486,11 @@ fn iops_isolates_its_own_id_evidence_and_price() {
         assess(CheckId::ExcessThroughput, input, price(2000, 8000)),
         Assessment::NotAssessed(NotAssessedReason::UnitMismatch),
     );
+    Ok(())
 }
 
 #[test]
-fn active_counterexamples_never_match_either_id() {
+fn active_counterexamples_never_match_either_id() -> Result<(), Box<dyn std::error::Error>> {
     for (check, provisioned, observed) in [
         (CheckId::ExcessThroughput, 500, 126),
         (CheckId::ExcessIops, 5000, 3001),
@@ -446,10 +503,11 @@ fn active_counterexamples_never_match_either_id() {
         assert_eq!(result, Assessment::BelowThreshold);
         assert_eq!(published_micros(result), None);
     }
+    Ok(())
 }
 
 #[test]
-fn adverse_after_accepted_leaves_no_stale_claim() {
+fn adverse_after_accepted_leaves_no_stale_claim() -> Result<(), Box<dyn std::error::Error>> {
     let check = CheckId::ExcessThroughput;
     let accepted = assess(
         check,
@@ -493,10 +551,11 @@ fn adverse_after_accepted_leaves_no_stale_claim() {
     );
     assert_eq!(active, Assessment::BelowThreshold);
     assert_eq!(published_micros(active), None);
+    Ok(())
 }
 
 #[test]
-fn rule_table_is_complete_and_stable() {
+fn rule_table_is_complete_and_stable() -> Result<(), Box<dyn std::error::Error>> {
     let throughput = rule_for(CheckId::ExcessThroughput);
     let iops = rule_for(CheckId::ExcessIops);
     assert_eq!(throughput.id(), "webs03.excess_gp3_throughput");
@@ -513,10 +572,11 @@ fn rule_table_is_complete_and_stable() {
     }
     assert_eq!(throughput.remediation, Remediation::ReduceThroughput);
     assert_eq!(iops.remediation, Remediation::ReduceIops);
+    Ok(())
 }
 
 #[test]
-fn unpriced_reason_is_explicit_not_zero() {
+fn unpriced_reason_is_explicit_not_zero() -> Result<(), Box<dyn std::error::Error>> {
     let check = CheckId::ExcessThroughput;
     let input = evidence(check, 500, Some(120), Some(30));
     let no_rate = assess(check, input, None);
@@ -537,10 +597,11 @@ fn unpriced_reason_is_explicit_not_zero() {
         },
     );
     assert_eq!(published_micros(mismatch), None);
+    Ok(())
 }
 
 #[test]
-fn exact_thresholds_and_exclusions_are_fail_closed() {
+fn exact_thresholds_and_exclusions_are_fail_closed() -> Result<(), Box<dyn std::error::Error>> {
     for (check, threshold, below) in [
         (CheckId::ExcessThroughput, 125, 120),
         (CheckId::ExcessIops, 3000, 2900),
@@ -553,10 +614,13 @@ fn exact_thresholds_and_exclusions_are_fail_closed() {
             ),
             Assessment::BelowThreshold,
         );
+        let above_threshold = threshold
+            .checked_add(1)
+            .ok_or_else(|| std::io::Error::other("test threshold overflow"))?;
         assert_eq!(
             assess(
                 check,
-                evidence(check, threshold + 1, Some(threshold), Some(30)),
+                evidence(check, above_threshold, Some(threshold), Some(30)),
                 price(1, 7)
             ),
             Assessment::Priced {
@@ -567,7 +631,7 @@ fn exact_thresholds_and_exclusions_are_fail_closed() {
         assert_eq!(
             assess(
                 check,
-                evidence(check, threshold + 1, Some(threshold + 1), Some(30)),
+                evidence(check, above_threshold, Some(above_threshold), Some(30)),
                 None
             ),
             Assessment::BelowThreshold,
@@ -575,11 +639,11 @@ fn exact_thresholds_and_exclusions_are_fail_closed() {
 
         let protected = DeploymentEvidence {
             protection: ProtectionStatus::Protected,
-            ..evidence(check, threshold + 1, Some(below), Some(30))
+            ..evidence(check, above_threshold, Some(below), Some(30))
         };
         let retained = DeploymentEvidence {
             retention: RetentionStatus::Retained,
-            ..evidence(check, threshold + 1, Some(below), Some(30))
+            ..evidence(check, above_threshold, Some(below), Some(30))
         };
         assert_eq!(
             assess(check, protected, price(1, 7)),
@@ -595,4 +659,5 @@ fn exact_thresholds_and_exclusions_are_fail_closed() {
         );
         assert_eq!(published_micros(assess(check, retained, price(1, 7))), None);
     }
+    Ok(())
 }

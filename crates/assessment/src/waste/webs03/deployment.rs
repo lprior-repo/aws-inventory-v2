@@ -13,8 +13,8 @@ use super::{
     NotAssessedReason, VolumeKind, assess, published_micros, rule_for,
 };
 use crate::evidence::fact::{
-    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, FactError,
-    Finding, ReasonCode, ResourceScope,
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
+    FactError, Finding, ReasonCode, ResourceScope,
 };
 use crate::evidence::status::SectionStatus;
 use crate::evidence::view::{
@@ -245,8 +245,8 @@ fn finding_for(
 ) -> Result<Option<Finding>, DeploymentError> {
     let (coverage, reason, basis, confidence) = match assessment {
         Assessment::Priced { monthly_micros, .. } => {
-            let usd_micros = u64::try_from(monthly_micros)
-                .map_err(|_| DeploymentError::AmountOutOfRange)?;
+            let usd_micros =
+                u64::try_from(monthly_micros).map_err(|_| DeploymentError::AmountOutOfRange)?;
             (
                 CoverageClass::Fresh,
                 ReasonCode::None,
@@ -387,9 +387,10 @@ pub(crate) fn evaluate_deployed_batch<'a>(
         .map_err(|_| DeploymentError::Allocation)?;
     for input in inputs {
         let output = evaluate_deployed(*input)?;
-        if let Some((prior, prior_output)) = versioned.iter_mut().find(|entry| {
-            entry.0.check == input.check && entry.0.subject_key == input.subject_key
-        }) {
+        if let Some((prior, prior_output)) = versioned
+            .iter_mut()
+            .find(|entry| entry.0.check == input.check && entry.0.subject_key == input.subject_key)
+        {
             if *prior == *input {
                 continue;
             }
@@ -409,9 +410,7 @@ pub(crate) fn evaluate_deployed_batch<'a>(
 
 #[cfg(test)]
 mod tests {
-    use inventory_core::inventory::{
-        AccountId, Kind, OperationId, Region, ResourceId, ServiceId,
-    };
+    use inventory_core::inventory::{AccountId, Kind, OperationId, Region, ResourceId, ServiceId};
 
     use super::*;
     use crate::evidence::fact::NextAction;
@@ -436,7 +435,11 @@ mod tests {
         }
     }
 
-    fn input<'a>(check: CheckId, evidence: DeploymentEvidence, price: Option<ExcessPrice>) -> DeploymentInput<'a> {
+    fn input<'a>(
+        check: CheckId,
+        evidence: DeploymentEvidence,
+        price: Option<ExcessPrice>,
+    ) -> DeploymentInput<'a> {
         DeploymentInput {
             check,
             subject_key: b"vol-0123456789abcdef0",
@@ -455,30 +458,36 @@ mod tests {
         input
     }
 
-    fn resource() -> ResourceKey {
-        ResourceKey {
-            account: AccountId::parse("123456789012").unwrap(),
-            region: Region::parse("us-east-1").unwrap(),
-            kind: Kind::parse("AWS::EC2::Volume").unwrap(),
-            id: ResourceId::parse("vol-0123456789abcdef0").unwrap(),
-        }
+    fn item<T>(items: &[T], index: usize) -> Result<&T, Box<dyn std::error::Error>> {
+        items
+            .get(index)
+            .ok_or_else(|| "deployment fixture item is missing".into())
     }
 
-    fn scope() -> ScopeKey {
-        ScopeKey::new(
-            AccountId::parse("123456789012").unwrap(),
-            Region::parse("us-east-1").unwrap(),
-            ServiceId::parse("ec2").unwrap(),
-            OperationId::parse("DescribeVolumes").unwrap(),
+    fn resource() -> Result<ResourceKey, Box<dyn std::error::Error>> {
+        Ok(ResourceKey {
+            account: AccountId::parse("123456789012")?,
+            region: Region::parse("us-east-1")?,
+            kind: Kind::parse("AWS::EC2::Volume")?,
+            id: ResourceId::parse("vol-0123456789abcdef0")?,
+        })
+    }
+
+    fn scope() -> Result<ScopeKey, Box<dyn std::error::Error>> {
+        Ok(ScopeKey::new(
+            AccountId::parse("123456789012")?,
+            Region::parse("us-east-1")?,
+            ServiceId::parse("ec2")?,
+            OperationId::parse("DescribeVolumes")?,
             None,
-        )
-        .unwrap()
+        )?)
     }
 
     #[test]
-    fn accepted_ids_keep_their_own_amount_through_the_report_view() {
-        let resource = resource();
-        let scope = scope();
+    fn accepted_ids_keep_their_own_amount_through_the_report_view()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let resource = resource()?;
+        let scope = scope()?;
         for (check, provisioned, observed, quantity, amount) in [
             (CheckId::ExcessThroughput, 500, 120, 375, 2625),
             (CheckId::ExcessIops, 5000, 2900, 2000, 8000),
@@ -490,38 +499,78 @@ mod tests {
                     priced_quantity: quantity,
                     monthly_micros: amount,
                 }),
-            ))
-            .unwrap();
+            ))?;
             assert_eq!(output.published_micros(), Some(amount));
-            let finding = output.finding.as_ref().unwrap();
+            let finding = output
+                .finding
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("deployed finding is missing"))?;
             assert_eq!(finding.rule_id(), check.as_str().as_bytes());
-            assert_eq!(finding.envelope().amount_basis(), AmountBasis::Gross { usd_micros: amount as u64 });
+            assert!(
+                matches!(finding.envelope().amount_basis(), AmountBasis::Gross { usd_micros } if i128::from(usd_micros) == amount)
+            );
             assert_eq!(finding.envelope().next_action(), NextAction::Assess);
-            let view = output.publish(&resource, &scope).unwrap().unwrap();
+            let view = output
+                .publish(&resource, &scope)?
+                .ok_or_else(|| std::io::Error::other("deployment view is missing"))?;
             let published: Vec<_> = view.findings().collect();
             assert_eq!(published.len(), 1);
-            assert_eq!(published[0].stable_id(), finding.stable_id());
-            assert_eq!(published[0].amount_basis(), AmountBasis::Gross { usd_micros: amount as u64 });
+            assert_eq!(item(&published, 0)?.stable_id(), finding.stable_id());
+            assert!(
+                matches!(item(&published, 0)?.amount_basis(), AmountBasis::Gross { usd_micros } if i128::from(usd_micros) == amount)
+            );
         }
+        Ok(())
     }
 
     #[test]
-    fn unpriced_and_unknown_are_absent_not_zero() {
-        let resource = resource();
-        let scope = scope();
+    fn unpriced_and_unknown_are_absent_not_zero() -> Result<(), Box<dyn std::error::Error>> {
+        let resource = resource()?;
+        let scope = scope()?;
         let check = CheckId::ExcessThroughput;
-        let unpriced = evaluate_deployed(input(check, evidence(check, 500, Some(120)), None)).unwrap();
+        let unpriced = evaluate_deployed(input(check, evidence(check, 500, Some(120)), None))?;
         assert!(matches!(unpriced.assessment, Assessment::Unpriced { .. }));
         assert_eq!(unpriced.published_micros(), None);
-        assert_eq!(unpriced.finding.as_ref().unwrap().envelope().amount_basis(), AmountBasis::Absent);
-        assert_eq!(unpriced.finding.as_ref().unwrap().envelope().coverage_class(), CoverageClass::NoCoverage);
-        assert_eq!(unpriced.finding.as_ref().unwrap().envelope().next_action(), NextAction::CollectMissing);
-        let unpriced_view = unpriced.publish(&resource, &scope).unwrap().unwrap();
-        let unpriced_section = unpriced_view.section(check.as_str()).unwrap();
+        assert_eq!(
+            unpriced
+                .finding
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("deployment finding is missing"))?
+                .envelope()
+                .amount_basis(),
+            AmountBasis::Absent
+        );
+        assert_eq!(
+            unpriced
+                .finding
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("deployment finding is missing"))?
+                .envelope()
+                .coverage_class(),
+            CoverageClass::NoCoverage
+        );
+        assert_eq!(
+            unpriced
+                .finding
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("deployment finding is missing"))?
+                .envelope()
+                .next_action(),
+            NextAction::CollectMissing
+        );
+        let unpriced_view = unpriced
+            .publish(&resource, &scope)?
+            .ok_or_else(|| std::io::Error::other("unpriced deployment view is missing"))?;
+        let unpriced_section = unpriced_view
+            .section(check.as_str())
+            .ok_or_else(|| std::io::Error::other("unpriced deployment section is missing"))?;
         assert_eq!(unpriced_section.status(), SectionStatus::Partial);
         assert_eq!(unpriced_section.observed_resources(), Some(1));
-        assert!(unpriced_section.resource_coverage()[0].observed());
-        assert_eq!(unpriced_section.findings()[0].amount_basis(), AmountBasis::Absent);
+        assert!(item(unpriced_section.resource_coverage(), 0)?.observed());
+        assert_eq!(
+            item(unpriced_section.findings(), 0)?.amount_basis(),
+            AmountBasis::Absent
+        );
 
         let missing = DeploymentEvidence {
             volume: VolumeEvidence {
@@ -533,75 +582,130 @@ mod tests {
         let unknown = evaluate_deployed(input(
             check,
             missing,
-            Some(ExcessPrice { priced_quantity: 375, monthly_micros: 2625 }),
-        ))
-        .unwrap();
-        assert_eq!(unknown.assessment, Assessment::NotAssessed(NotAssessedReason::MissingObservation));
+            Some(ExcessPrice {
+                priced_quantity: 375,
+                monthly_micros: 2625,
+            }),
+        ))?;
+        assert_eq!(
+            unknown.assessment,
+            Assessment::NotAssessed(NotAssessedReason::MissingObservation)
+        );
         assert_eq!(unknown.published_micros(), None);
-        assert_eq!(unknown.finding.as_ref().unwrap().envelope().amount_basis(), AmountBasis::Absent);
-        let unknown_view = unknown.publish(&resource, &scope).unwrap().unwrap();
-        let unknown_section = unknown_view.section(check.as_str()).unwrap();
+        assert_eq!(
+            unknown
+                .finding
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("deployment finding is missing"))?
+                .envelope()
+                .amount_basis(),
+            AmountBasis::Absent
+        );
+        let unknown_view = unknown
+            .publish(&resource, &scope)?
+            .ok_or_else(|| std::io::Error::other("unknown deployment view is missing"))?;
+        let unknown_section = unknown_view
+            .section(check.as_str())
+            .ok_or_else(|| std::io::Error::other("unknown deployment section is missing"))?;
         assert_eq!(unknown_section.status(), SectionStatus::Unknown);
         assert_eq!(unknown_section.observed_resources(), Some(0));
-        assert!(!unknown_section.resource_coverage()[0].observed());
-        assert_eq!(unknown_section.findings()[0].amount_basis(), AmountBasis::Absent);
+        assert!(!item(unknown_section.resource_coverage(), 0)?.observed());
+        assert_eq!(
+            item(unknown_section.findings(), 0)?.amount_basis(),
+            AmountBasis::Absent
+        );
+        Ok(())
     }
 
     #[test]
-    fn duplicate_and_adverse_observations_leave_one_current_result() {
-        let resource = resource();
-        let scope = scope();
+    fn duplicate_and_adverse_observations_leave_one_current_result()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let resource = resource()?;
+        let scope = scope()?;
         let check = CheckId::ExcessThroughput;
         let valid = input(
             check,
             evidence(check, 500, Some(120)),
-            Some(ExcessPrice { priced_quantity: 375, monthly_micros: 2625 }),
+            Some(ExcessPrice {
+                priced_quantity: 375,
+                monthly_micros: 2625,
+            }),
         );
-        let duplicate = evaluate_deployed_batch(&[valid, valid]).unwrap();
+        let duplicate = evaluate_deployed_batch(&[valid, valid])?;
         assert_eq!(duplicate.len(), 1);
-        assert_eq!(duplicate[0].published_micros(), Some(2625));
+        assert_eq!(item(&duplicate, 0)?.published_micros(), Some(2625));
 
         let other_check = CheckId::ExcessIops;
         let other_valid = input(
             other_check,
             evidence(other_check, 5000, Some(2900)),
-            Some(ExcessPrice { priced_quantity: 2000, monthly_micros: 8000 }),
+            Some(ExcessPrice {
+                priced_quantity: 2000,
+                monthly_micros: 8000,
+            }),
         );
-        let both = evaluate_deployed_batch(&[valid, valid, other_valid, other_valid]).unwrap();
+        let both = evaluate_deployed_batch(&[valid, valid, other_valid, other_valid])?;
         assert_eq!(both.len(), 2);
         for (expected_check, expected_micros) in [(check, 2625), (other_check, 8000)] {
-            let matching: Vec<_> = both.iter().filter(|output| output.check == expected_check).collect();
+            let matching: Vec<_> = both
+                .iter()
+                .filter(|output| output.check == expected_check)
+                .collect();
             assert_eq!(matching.len(), 1);
-            assert_eq!(matching[0].published_micros(), Some(expected_micros));
+            assert_eq!(
+                item(&matching, 0)?.published_micros(),
+                Some(expected_micros)
+            );
         }
         assert_ne!(
-            both[0].finding.as_ref().unwrap().stable_id(),
-            both[1].finding.as_ref().unwrap().stable_id(),
+            item(&both, 0)?
+                .finding
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("first deployment finding is missing"))?
+                .stable_id(),
+            item(&both, 1)?
+                .finding
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("second deployment finding is missing"))?
+                .stable_id(),
         );
 
         let mut missing_evidence = evidence(check, 500, Some(120));
         missing_evidence.volume.max_observed = None;
         let missing = later(input(check, missing_evidence, valid.price));
-        let replaced = evaluate_deployed_batch(&[valid, missing]).unwrap();
+        let replaced = evaluate_deployed_batch(&[valid, missing])?;
         assert_eq!(replaced.len(), 1);
-        assert_eq!(replaced[0].published_micros(), None);
-        assert_eq!(replaced[0].finding.unwrap().envelope().amount_basis(), AmountBasis::Absent);
+        assert_eq!(item(&replaced, 0)?.published_micros(), None);
+        assert_eq!(
+            item(&replaced, 0)?
+                .finding
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("replaced deployment finding is missing"))?
+                .envelope()
+                .amount_basis(),
+            AmountBasis::Absent
+        );
 
         let active = later(input(check, evidence(check, 500, Some(126)), valid.price));
-        let no_match = evaluate_deployed_batch(&[valid, active]).unwrap();
+        let no_match = evaluate_deployed_batch(&[valid, active])?;
         assert_eq!(no_match.len(), 1);
-        assert_eq!(no_match[0].assessment, Assessment::BelowThreshold);
-        assert!(no_match[0].finding.is_none());
-        assert!(no_match[0].publish(&resource, &scope).unwrap().is_none());
+        assert_eq!(item(&no_match, 0)?.assessment, Assessment::BelowThreshold);
+        assert!(item(&no_match, 0)?.finding.is_none());
+        assert!(item(&no_match, 0)?.publish(&resource, &scope)?.is_none());
+        Ok(())
     }
 
     #[test]
-    fn conflicting_and_out_of_order_observations_are_deterministic() {
+    fn conflicting_and_out_of_order_observations_are_deterministic()
+    -> Result<(), Box<dyn std::error::Error>> {
         let check = CheckId::ExcessThroughput;
         let valid = input(
             check,
             evidence(check, 500, Some(120)),
-            Some(ExcessPrice { priced_quantity: 375, monthly_micros: 2625 }),
+            Some(ExcessPrice {
+                priced_quantity: 375,
+                monthly_micros: 2625,
+            }),
         );
         let mut missing_evidence = evidence(check, 500, Some(120));
         missing_evidence.volume.max_observed = None;
@@ -616,7 +720,7 @@ mod tests {
 
         let newer_valid = later(valid);
         for inputs in [&[newer_valid, missing][..], &[missing, newer_valid][..]] {
-            let outputs = evaluate_deployed_batch(inputs).unwrap();
+            let outputs = evaluate_deployed_batch(inputs)?;
             assert_eq!(outputs.len(), 1);
             assert_eq!(
                 outputs.first().and_then(|output| output.published_micros()),
@@ -626,23 +730,31 @@ mod tests {
 
         let newer_missing = later(missing);
         for inputs in [&[valid, newer_missing][..], &[newer_missing, valid][..]] {
-            let outputs = evaluate_deployed_batch(inputs).unwrap();
+            let outputs = evaluate_deployed_batch(inputs)?;
             assert_eq!(outputs.len(), 1);
-            assert_eq!(outputs.first().and_then(|output| output.published_micros()), None);
+            assert_eq!(
+                outputs.first().and_then(|output| output.published_micros()),
+                None
+            );
             assert!(matches!(
                 outputs.first(),
                 Some(DeploymentOutput { finding: Some(finding), .. })
                     if finding.envelope().amount_basis() == AmountBasis::Absent
             ));
         }
+        Ok(())
     }
 
     #[test]
-    fn missing_fields_and_scope_publish_unknown_without_amount() {
-        let resource = resource();
-        let scope = scope();
+    fn missing_fields_and_scope_publish_unknown_without_amount()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let resource = resource()?;
+        let scope = scope()?;
         let check = CheckId::ExcessThroughput;
-        let price = Some(ExcessPrice { priced_quantity: 375, monthly_micros: 2625 });
+        let price = Some(ExcessPrice {
+            priced_quantity: 375,
+            monthly_micros: 2625,
+        });
         for incomplete in [
             DeploymentEvidence {
                 kind: None,
@@ -653,33 +765,55 @@ mod tests {
                 ..evidence(check, 500, Some(120))
             },
         ] {
-            let output = evaluate_deployed(input(check, incomplete, price)).unwrap();
+            let output = evaluate_deployed(input(check, incomplete, price))?;
             assert!(matches!(output.assessment, Assessment::NotAssessed(_)));
             assert_eq!(output.published_micros(), None);
-            let finding = output.finding.as_ref().unwrap();
+            let finding = output
+                .finding
+                .as_ref()
+                .ok_or_else(|| std::io::Error::other("deployed finding is missing"))?;
             assert_eq!(finding.envelope().amount_basis(), AmountBasis::Absent);
-            let view = output.publish(&resource, &scope).unwrap().unwrap();
-            let section = view.section(check.as_str()).unwrap();
+            let view = output
+                .publish(&resource, &scope)?
+                .ok_or_else(|| std::io::Error::other("deployment view is missing"))?;
+            let section = view
+                .section(check.as_str())
+                .ok_or_else(|| std::io::Error::other("incomplete deployment section is missing"))?;
             assert_eq!(section.status(), SectionStatus::Unknown);
-            assert_eq!(section.findings()[0].amount_basis(), AmountBasis::Absent);
+            assert_eq!(
+                item(section.findings(), 0)?.amount_basis(),
+                AmountBasis::Absent
+            );
         }
+        Ok(())
     }
 
     #[test]
-    fn protection_and_retention_publish_no_cleanup_finding() {
-        let resource = resource();
-        let scope = scope();
+    fn protection_and_retention_publish_no_cleanup_finding()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let resource = resource()?;
+        let scope = scope()?;
         let check = CheckId::ExcessIops;
-        let price = Some(ExcessPrice { priced_quantity: 2000, monthly_micros: 8000 });
+        let price = Some(ExcessPrice {
+            priced_quantity: 2000,
+            monthly_micros: 8000,
+        });
         for excluded in [
-            DeploymentEvidence { protection: ProtectionStatus::Protected, ..evidence(check, 5000, Some(2900)) },
-            DeploymentEvidence { retention: RetentionStatus::Retained, ..evidence(check, 5000, Some(2900)) },
+            DeploymentEvidence {
+                protection: ProtectionStatus::Protected,
+                ..evidence(check, 5000, Some(2900))
+            },
+            DeploymentEvidence {
+                retention: RetentionStatus::Retained,
+                ..evidence(check, 5000, Some(2900))
+            },
         ] {
-            let output = evaluate_deployed(input(check, excluded, price)).unwrap();
+            let output = evaluate_deployed(input(check, excluded, price))?;
             assert!(matches!(output.assessment, Assessment::Excluded(_)));
             assert!(output.finding.is_none());
-            assert!(output.publish(&resource, &scope).unwrap().is_none());
+            assert!(output.publish(&resource, &scope)?.is_none());
         }
+        Ok(())
     }
 }
 
