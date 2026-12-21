@@ -156,6 +156,23 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
         ecr_classification,
         Classification::NotAssessed(NotAssessedReason::MissingLookback)
     );
+    let ecr_recovered_record = ecr_record(bytes, Some(true), false, false)?;
+    let ecr_recovered_evidence = evidence_from_inventory(
+        CheckId::UnreferencedEcrLayerBytes,
+        &ecr_key,
+        &ecr_recovered_record,
+        fields()?,
+    )?;
+    let ecr_recovered = classify(
+        CheckId::UnreferencedEcrLayerBytes,
+        ecr_recovered_evidence,
+        rates(),
+        config(),
+    );
+    assert_eq!(
+        ecr_recovered,
+        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
+    );
     assert!(!carries_savings_claim(&ecr_classification));
     let ecr_finding = finding(RULE_ECR, b"backend-images", AmountBasis::Absent)?;
     let ecr_view = view_for(
@@ -188,31 +205,19 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
         .ok_or("view has no ECR finding")?;
     let policy_reasons =
         inventory_assessment::waste::wcontainers07::savings_projection::project_unique_assessments(
-            &[
-                SavingsAssessment {
-                    check: CheckId::EmptyEcsCapacityProvider,
-                    finding: provider_batch_finding,
-                    classification: provider_recovered,
-                    amount: None,
-                },
-                SavingsAssessment {
-                    check: CheckId::UnreferencedEcrLayerBytes,
-                    finding: ecr_batch_finding,
-                    classification: ecr_classification,
-                    amount: None,
-                },
-            ],
+            &[SavingsAssessment {
+                check: CheckId::UnreferencedEcrLayerBytes,
+                finding: ecr_batch_finding,
+                classification: ecr_recovered,
+                amount: None,
+            }],
             "USD",
             BillingPeriod::Monthly,
         )
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
-    assert_eq!(policy_reasons.len(), 2);
+    assert_eq!(policy_reasons.len(), 1);
     assert_eq!(
         policy_reasons[0].classification(),
-        Classification::Unpriced(UnpricedReason::NoDirectCharge)
-    );
-    assert_eq!(
-        policy_reasons[1].classification(),
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     assert!(
@@ -222,56 +227,37 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
     );
     let projected =
         inventory_assessment::waste::wcontainers07::savings_projection::project_unique_assessments(
-            &[
-                SavingsAssessment {
-                    check: CheckId::EmptyEcsCapacityProvider,
-                    finding: provider_batch_finding,
-                    classification: provider_recovered,
-                    amount: None,
-                },
-                SavingsAssessment {
-                    check: CheckId::UnreferencedEcrLayerBytes,
-                    finding: ecr_batch_finding,
-                    classification: ecr_classification,
-                    amount: None,
-                },
-            ],
+            &[SavingsAssessment {
+                check: CheckId::UnreferencedEcrLayerBytes,
+                finding: ecr_batch_finding,
+                classification: ecr_classification,
+                amount: None,
+            }],
             "USD",
             BillingPeriod::Monthly,
         )
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
-    assert_eq!(projected.len(), 2);
-    assert_eq!(projected[0].classification(), provider_recovered);
+    assert_eq!(projected.len(), 1);
     assert_eq!(
-        projected[1].classification(),
+        projected[0].classification(),
         Classification::NotAssessed(NotAssessedReason::MissingLookback)
     );
     assert!(projected[0].recommendation().amount().is_none());
-    assert!(projected[1].recommendation().amount().is_none());
+    assert!(matches!(
+        inventory_assessment::waste::wcontainers07::savings_projection::project_unique_assessments(
+            &[SavingsAssessment {
+                check: CheckId::EmptyEcsCapacityProvider,
+                finding: provider_batch_finding,
+                classification: provider_recovered,
+                amount: None,
+            }],
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(SavingsBatchProjectionError::InventoryEvidenceRequired)
+    ));
     assert!(!ecr_csv.contains(",0,"));
 
-    let ecr_recovered_record = ecr_record(bytes, Some(true), false, false)?;
-    let ecr_recovered_evidence = evidence_from_inventory(
-        CheckId::UnreferencedEcrLayerBytes,
-        &ecr_key,
-        &ecr_recovered_record,
-        fields()?,
-    )?;
-    let ecr_recovered = classify(
-        CheckId::UnreferencedEcrLayerBytes,
-        ecr_recovered_evidence,
-        rates(),
-        config(),
-    );
-    assert_eq!(
-        ecr_recovered,
-        Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
-    );
-    let provider_finding = provider_view.sections()[0]
-        .findings()
-        .first()
-        .copied()
-        .ok_or("view has no provider finding")?;
     let ecr_finding = ecr_view.sections()[0]
         .findings()
         .first()
@@ -279,32 +265,22 @@ fn inventory_explicit_null_is_unknown_without_savings_then_recovers() -> Result<
         .ok_or("view has no ECR finding")?;
     let reasons =
         inventory_assessment::waste::wcontainers07::savings_projection::project_unique_assessments(
-            &[
-                SavingsAssessment {
-                    check: CheckId::EmptyEcsCapacityProvider,
-                    finding: provider_finding,
-                    classification: provider_recovered,
-                    amount: None,
-                },
-                SavingsAssessment {
-                    check: CheckId::UnreferencedEcrLayerBytes,
-                    finding: ecr_finding,
-                    classification: ecr_recovered,
-                    amount: None,
-                },
-            ],
+            &[SavingsAssessment {
+                check: CheckId::UnreferencedEcrLayerBytes,
+                finding: ecr_finding,
+                classification: ecr_recovered,
+                amount: None,
+            }],
             "USD",
             BillingPeriod::Monthly,
         )
         .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
-    assert_eq!(reasons.len(), 2);
-    assert_eq!(reasons[0].classification(), provider_recovered);
+    assert_eq!(reasons.len(), 1);
     assert_eq!(
-        reasons[1].classification(),
+        reasons[0].classification(),
         Classification::NotAssessed(NotAssessedReason::MissingStorageRate)
     );
     assert!(reasons[0].recommendation().amount().is_none());
-    assert!(reasons[1].recommendation().amount().is_none());
     Ok(())
 }
 
@@ -776,41 +752,24 @@ fn inventory_provider_duplicates_publish_once_and_conflict_rejected() -> Result<
         classification,
         amount: None,
     };
-    let preserved =
+    assert!(matches!(
         inventory_assessment::waste::wcontainers07::savings_projection::project_unique_assessments(
             &[first, first],
             "USD",
-            BillingPeriod::Monthly,
-        )
-        .map_err(|error| std::io::Error::other(format!("batch projection: {error:?}")))?;
-    assert_eq!(preserved.len(), 1);
-    assert_eq!(
-        preserved[0].classification(),
-        Classification::Unpriced(UnpricedReason::NoDirectCharge)
-    );
-    let safe = safe_report(&view, true)?;
-    let csv_inputs =
-        inventory_assessment::waste::wcontainers07::savings_projection::csv_recommendations(
-            &preserved,
-        )
-        .map_err(|error| std::io::Error::other(format!("CSV inputs: {error:?}")))?;
-    let csv = encode_savings_csv(&view, &safe, &csv_inputs)?;
-    assert_eq!(csv.matches("\r\n").count(), 2);
-    assert_eq!(
-        csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
-    );
-    let conflicting = SavingsAssessment {
-        classification: Classification::NotAssessed(NotAssessedReason::MissingTaskCount),
-        ..first
-    };
+            BillingPeriod::Monthly
+        ),
+        Err(SavingsBatchProjectionError::InventoryEvidenceRequired)
+    ));
     assert!(matches!(
-        inventory_assessment::waste::wcontainers07::savings_projection::project_unique_assessments(
-            &[first, conflicting],
+        inventory_assessment::waste::wcontainers07::savings_projection::project_savings_recommendation(
+            CheckId::EmptyEcsCapacityProvider,
+            view_finding,
+            &classification,
+            None,
             "USD",
             BillingPeriod::Monthly
         ),
-        Err(SavingsBatchProjectionError::ConflictingEvidence)
+        Err(SavingsProjectionError::InventoryEvidenceRequired)
     ));
     Ok(())
 }
@@ -981,11 +940,22 @@ fn inventory_both_checks_missing_scope_recover_through_savings_consumer()
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let provider_recovered_recommendation = recommendation(
-        &provider_recovered_view,
+    let provider_recovered_finding_view = provider_recovered_view.sections()[0]
+        .findings()
+        .first()
+        .copied()
+        .ok_or("view has no provider finding")?;
+    let (_, provider_recovered_recommendation) = project_inventory_savings(
         CheckId::EmptyEcsCapacityProvider,
-        &provider_recovered,
+        &provider_key,
+        &provider_recovered_record,
+        fields()?,
+        rates(),
+        config(),
+        provider_recovered_finding_view,
         None,
+        "USD",
+        BillingPeriod::Monthly,
     )?;
     let provider_recovered_safe = safe_report(&provider_recovered_view, true)?;
     let provider_recovered_csv = encode_savings_csv(

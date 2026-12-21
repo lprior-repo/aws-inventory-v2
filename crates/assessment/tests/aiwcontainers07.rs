@@ -749,7 +749,7 @@ fn active_provider_counterexample_is_rejected_before_projection() -> Result<(), 
 }
 
 #[test]
-fn unpriced_capacity_provider_projects_without_amount() -> Result<(), Box<dyn Error>> {
+fn unpriced_capacity_provider_requires_inventory_evidence() -> Result<(), Box<dyn Error>> {
     let classification = classify(
         CheckId::EmptyEcsCapacityProvider,
         provider_evidence(),
@@ -776,19 +776,31 @@ fn unpriced_capacity_provider_projects_without_amount() -> Result<(), Box<dyn Er
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let recommendation = recommendation(
-        &view,
-        CheckId::EmptyEcsCapacityProvider,
-        &classification,
-        None,
-    )?;
-    let safe = safe_report(&view, true)?;
-    let csv = encode_savings_csv(&view, &safe, &[recommendation])?;
-    assert_eq!(
-        csv,
-        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+    assert!(
+        recommendation(
+            &view,
+            CheckId::EmptyEcsCapacityProvider,
+            &classification,
+            None,
+        )
+        .is_err()
     );
-    assert!(!csv.contains(",0,"));
+    let finding_view = view.sections()[0]
+        .findings()
+        .first()
+        .copied()
+        .ok_or("view has no finding")?;
+    assert!(matches!(
+        inventory_assessment::waste::wcontainers07::savings_projection::project_savings_recommendation(
+            CheckId::EmptyEcsCapacityProvider,
+            finding_view,
+            &classification,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(inventory_assessment::waste::wcontainers07::savings_projection::SavingsProjectionError::InventoryEvidenceRequired)
+    ));
     Ok(())
 }
 

@@ -67,7 +67,7 @@ pub fn project_inventory_savings<'a>(
     }
     let evidence = super::inventory::evidence_from_inventory(check, resource, record, fields)?;
     let classification = super::classify(check, evidence, rates, config);
-    let recommendation = project_savings_recommendation(
+    let recommendation = project_savings_recommendation_validated(
         check,
         finding,
         &classification,
@@ -109,6 +109,9 @@ pub fn project_unique_assessments<'a>(
         .try_reserve_exact(assessments.len())
         .map_err(|_| SavingsBatchProjectionError::Allocation)?;
     for (index, assessment) in assessments.iter().enumerate() {
+        if assessment.classification == Classification::Unpriced(UnpricedReason::NoDirectCharge) {
+            return Err(SavingsBatchProjectionError::InventoryEvidenceRequired);
+        }
         let duplicate = assessments
             .get(..index)
             .unwrap_or_default()
@@ -189,15 +192,37 @@ pub enum SavingsBatchProjectionError {
     Allocation,
     TooManyAssessments { actual: usize, max: usize },
     ConflictingEvidence,
+    InventoryEvidenceRequired,
     Projection(SavingsProjectionError),
 }
 
-/// Bind a computed classification to the original finding and stable evidence
-/// context for the existing savings CSV boundary. The caller supplies the
-/// amount string and the function checks it equals the classifier's result,
-/// avoiding an allocation whose borrow would outlive the returned input.
+/// Bind a caller-supplied classification to the original finding and stable
+/// evidence context for the savings CSV boundary. `NoDirectCharge` requires
+/// `project_inventory_savings`, which derives it from current inventory. The
+/// amount string is checked against the classifier result without allocating.
 /// ECR claims remain amountless until backed by a production quote.
 pub fn project_savings_recommendation<'a>(
+    check: CheckId,
+    finding: FindingView<'a>,
+    classification: &Classification,
+    amount: Option<&'a str>,
+    currency: &'a str,
+    billing_period: BillingPeriod,
+) -> Result<SavingsRecommendationInput<'a>, SavingsProjectionError> {
+    if *classification == Classification::Unpriced(UnpricedReason::NoDirectCharge) {
+        return Err(SavingsProjectionError::InventoryEvidenceRequired);
+    }
+    project_savings_recommendation_validated(
+        check,
+        finding,
+        classification,
+        amount,
+        currency,
+        billing_period,
+    )
+}
+
+fn project_savings_recommendation_validated<'a>(
     check: CheckId,
     finding: FindingView<'a>,
     classification: &Classification,
@@ -310,6 +335,7 @@ pub enum SavingsProjectionError {
     /// Priced amounts are USD monthly values and cannot be relabeled by callers.
     PricedUnitsDoNotMatch,
     InvalidPricedAmount,
+    InventoryEvidenceRequired,
     AmountDoesNotMatchClassification,
     InvalidInput(SavingsInputError),
 }
