@@ -463,7 +463,7 @@ fn classify_extended_support(
     let result = match ev.resource_kind {
         ResourceKind::EksCluster => match ev.standard_support_ended_days_ago {
             None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-            Some(days) if days <= 0 => Classification::NotEligible,
+            Some(days) if !standard_support_expired(days) => Classification::NotEligible,
             Some(_) => match protection_gate(ev) {
                 Some(reason) => Classification::NotAssessed(reason),
                 None => priced_gate(
@@ -495,30 +495,30 @@ pub(crate) fn classify_idle_fargate(
     let result = match ev.resource_kind {
         ResourceKind::FargateProfile => match ev.last_task_days_ago {
             None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-            Some(days) if days < 0 => {
-                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-            }
-            Some(days)
-                if !profile_idle_beyond_lookback(days, policy.idle_lookback_days)
-                    && policy.idle_lookback_days <= 0 =>
-            {
-                Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-            }
-            Some(days) if !profile_idle_beyond_lookback(days, policy.idle_lookback_days) => {
-                Classification::NotEligible
-            }
-            Some(_) => match ev.running_tasks {
-                None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-                Some(tasks) if tasks < 0 => {
+            Some(days) => {
+                let idle_beyond_lookback =
+                    profile_idle_beyond_lookback(days, policy.idle_lookback_days);
+                if days < 0 {
                     Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                } else if policy.idle_lookback_days <= 0 {
+                    Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+                } else if idle_beyond_lookback {
+                    match ev.running_tasks {
+                        None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                        Some(tasks) if tasks < 0 => {
+                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                        }
+                        Some(tasks) if tasks > 0 => Classification::NotEligible,
+                        Some(_) => profile_final_classification(
+                            ev.dependency_scope_complete,
+                            ev.deletion_protected,
+                            ev.retention_days,
+                        ),
+                    }
+                } else {
+                    Classification::NotEligible
                 }
-                Some(tasks) if tasks > 0 => Classification::NotEligible,
-                Some(_) => profile_final_classification(
-                    ev.dependency_scope_complete,
-                    ev.deletion_protected,
-                    ev.retention_days,
-                ),
-            },
+            }
         },
         _ => Classification::NotEligible,
     };

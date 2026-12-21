@@ -13,14 +13,11 @@ exec fn cluster_evidence(
     protected: bool,
     retention: i128,
 ) -> (result: ContainerEvidence)
-    ensures result.resource_kind == ResourceKind::EksCluster
-        && result.standard_support_ended_days_ago == ended_days_ago
-        && result.extended_support_hours == hours
-        && result.last_task_days_ago == None
-        && result.running_tasks == None
-        && result.dependency_scope_complete
-        && result.deletion_protected == protected
-        && result.retention_days == retention,
+    ensures
+        result.resource_kind == ResourceKind::EksCluster && result.standard_support_ended_days_ago
+            == ended_days_ago && result.extended_support_hours == hours && result.last_task_days_ago
+            == None && result.running_tasks == None && result.dependency_scope_complete
+            && result.deletion_protected == protected && result.retention_days == retention,
 {
     ContainerEvidence {
         resource_kind: ResourceKind::EksCluster,
@@ -43,14 +40,12 @@ exec fn profile_evidence(
     protected: bool,
     retention: i128,
 ) -> (result: ContainerEvidence)
-    ensures result.resource_kind == ResourceKind::FargateProfile
-        && result.standard_support_ended_days_ago == None
-        && result.extended_support_hours == None
-        && result.last_task_days_ago == last_task_days_ago
-        && result.running_tasks == running_tasks
-        && result.dependency_scope_complete == dependency_scope_complete
-        && result.deletion_protected == protected
-        && result.retention_days == retention,
+    ensures
+        result.resource_kind == ResourceKind::FargateProfile
+            && result.standard_support_ended_days_ago == None && result.extended_support_hours
+            == None && result.last_task_days_ago == last_task_days_ago && result.running_tasks
+            == running_tasks && result.dependency_scope_complete == dependency_scope_complete
+            && result.deletion_protected == protected && result.retention_days == retention,
 {
     ContainerEvidence {
         resource_kind: ResourceKind::FargateProfile,
@@ -75,10 +70,7 @@ exec fn witness_cluster_priced() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
         cluster_evidence(Some(45), Some(100), false, 0),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         ContainerRates { extended_support_premium_per_hour: Some(2) },
     );
     assert(result == Classification::Priced { monthly_savings: 200 });
@@ -93,10 +85,7 @@ exec fn witness_profile_hygiene_only() {
     let result = classify(
         CheckId::IdleFargateProfile,
         profile_evidence(Some(200), Some(0), true, false, 0),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         ContainerRates { extended_support_premium_per_hour: None },
     );
     assert(result == Classification::HygieneOnly);
@@ -112,10 +101,7 @@ exec fn witness_missing_rate_not_assessed() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
         cluster_evidence(Some(45), Some(100), false, 0),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         rates,
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingRate));
@@ -130,10 +116,7 @@ exec fn witness_missing_quantity_not_assessed() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
         cluster_evidence(Some(45), None, false, 0),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         ContainerRates { extended_support_premium_per_hour: Some(2) },
     );
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingQuantity));
@@ -146,10 +129,7 @@ exec fn witness_wrong_kind_not_eligible() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
         profile_evidence(Some(200), Some(0), true, false, 0),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         ContainerRates { extended_support_premium_per_hour: Some(2) },
     );
     assert(result == Classification::NotEligible);
@@ -163,10 +143,7 @@ exec fn witness_profile_scope_missing_then_recovered() {
     }
     let missing = profile_evidence(Some(200), Some(0), false, false, 0);
     let recovered = profile_evidence(Some(200), Some(0), true, false, 0);
-    let policy = ContainerPolicy {
-        extended_support_flag_threshold: 100,
-        idle_lookback_days: 30,
-    };
+    let policy = ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 };
     let rates = ContainerRates { extended_support_premium_per_hour: None };
     let missing_result = classify(CheckId::IdleFargateProfile, missing, policy, rates);
     let recovered_result = classify(CheckId::IdleFargateProfile, recovered, policy, rates);
@@ -183,10 +160,7 @@ exec fn witness_active_profile_not_eligible() {
     let result = classify(
         CheckId::IdleFargateProfile,
         profile_evidence(Some(200), Some(1), true, false, 0),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         ContainerRates { extended_support_premium_per_hour: None },
     );
     assert(result == Classification::NotEligible);
@@ -201,10 +175,7 @@ exec fn witness_profile_hygiene_needs_no_billing_inputs() {
     let result = classify(
         CheckId::IdleFargateProfile,
         profile_evidence(Some(200), Some(0), true, false, 0),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         ContainerRates { extended_support_premium_per_hour: None },
     );
     assert(result == Classification::HygieneOnly);
@@ -228,10 +199,7 @@ exec fn witness_low_cost_uses_below_threshold_outcome() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
         cluster_evidence(Some(45), Some(20), false, 0),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         ContainerRates { extended_support_premium_per_hour: Some(2) },
     );
     assert(result == Classification::BelowThreshold { monthly_cost: 40 });
@@ -258,19 +226,13 @@ exec fn witness_protection_blocks_pricing() {
     let cluster = classify(
         CheckId::ExtendedSupportPremium,
         cluster_evidence(Some(45), Some(100), true, 0),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         ContainerRates { extended_support_premium_per_hour: Some(2) },
     );
     let profile = classify(
         CheckId::IdleFargateProfile,
         profile_evidence(Some(200), Some(0), true, false, 7),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         ContainerRates { extended_support_premium_per_hour: Some(2) },
     );
     assert(cluster == Classification::NotAssessed(NotAssessedReason::CleanupBlocked));
@@ -284,10 +246,7 @@ exec fn witness_inside_standard_support_not_eligible() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
         cluster_evidence(Some(0), Some(100), false, 0),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         ContainerRates { extended_support_premium_per_hour: Some(2) },
     );
     assert(result == Classification::NotEligible);
@@ -302,20 +261,14 @@ exec fn witness_future_support_not_eligible_before_quantity_validation() {
     let result = classify(
         CheckId::ExtendedSupportPremium,
         cluster_evidence(Some(-3i128), Some(-1i128), false, 0),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         ContainerRates { extended_support_premium_per_hour: Some(2) },
     );
     assert(result == Classification::NotEligible);
     let expired_with_invalid_quantity = classify(
         CheckId::ExtendedSupportPremium,
         cluster_evidence(Some(45), Some(-1i128), false, 0),
-        ContainerPolicy {
-            extended_support_flag_threshold: 100,
-            idle_lookback_days: 30,
-        },
+        ContainerPolicy { extended_support_flag_threshold: 100, idle_lookback_days: 30 },
         ContainerRates { extended_support_premium_per_hour: Some(2) },
     );
     assert(expired_with_invalid_quantity == Classification::NotAssessed(
@@ -333,4 +286,4 @@ exec fn witness_non_positive_threshold_no_claim() {
 exec fn main() {
 }
 
-}
+} // verus!
