@@ -1896,10 +1896,13 @@ proptest! {
             CheckId::ExcessProvisionedConcurrency,
         ] {
             let subject = "fn-property-consumer";
+            let excess_provisioned = peak
+                .checked_add(1)
+                .ok_or_else(|| TestCaseError::fail("excess provisioned concurrency overflow"))?;
             let input = match check {
                 CheckId::IdleProvisionedConcurrency => idle_input(subject, concurrency, 744, 0),
                 CheckId::ExcessProvisionedConcurrency => {
-                    excess_input(subject, peak + 1, 744, Some(peak))
+                    excess_input(subject, excess_provisioned, 744, Some(peak))
                 }
             };
             let finding = lambda_finding_with_reference(
@@ -1909,16 +1912,17 @@ proptest! {
                 input.binding.evidence_reference,
                 input.binding.period,
             )
-            .expect("finding matches the selected policy evidence");
+            .map_err(|error| TestCaseError::fail(format!("finding construction failed: {error:?}")))?;
             let keys = [input.binding.resource.clone()];
             let findings = [&finding];
-            let view = view_for(&findings, &keys).expect("valid policy view");
+            let view = view_for(&findings, &keys)
+                .map_err(|error| TestCaseError::fail(format!("view construction failed: {error:?}")))?;
             let assessment = assess_lambda(&view, &request(vec![input], resolved()));
             let recommendations = current_recommendations(&view, &assessment);
             let recommendation = recommendations
                 .iter()
                 .find(|recommendation| recommendation.check == check)
-                .expect("selected policy publishes its priced recommendation");
+                .ok_or_else(|| TestCaseError::fail("selected policy has no priced recommendation"))?;
 
             // RATE is $1.125 per concurrency-hour; at 730 hours, each saved
             // concurrency is 82,125 cents. Excess savings cover only capacity
@@ -1927,9 +1931,12 @@ proptest! {
                 CheckId::IdleProvisionedConcurrency => concurrency,
                 CheckId::ExcessProvisionedConcurrency => 1,
             };
-            let expected_cents = saved_concurrency * 82_125;
+            let expected_cents = saved_concurrency
+                .checked_mul(82_125)
+                .ok_or_else(|| TestCaseError::fail("expected amount overflow"))?;
             let expected_amount = format!("{}.{:02}", expected_cents / 100, expected_cents % 100);
-            let amount = priced_amount_text(recommendation).expect("positive priced recommendation");
+            let amount = priced_amount_text(recommendation)
+                .ok_or_else(|| TestCaseError::fail("recommendation has no positive priced amount"))?;
             prop_assert_eq!(&amount, &expected_amount);
 
             let projected = savings_input(
@@ -1940,28 +1947,26 @@ proptest! {
                 "USD",
                 BillingPeriod::Monthly,
             )
-            .expect("assessment-backed recommendation is accepted")
-            .expect("priced recommendation remains visible to consumer");
+            .map_err(|error| TestCaseError::fail(format!("consumer rejected recommendation: {error:?}")))?
+            .ok_or_else(|| TestCaseError::fail("priced recommendation was omitted by consumer"))?;
             prop_assert_eq!(projected.amount().map(SavingsAmount::as_str), Some(expected_amount.as_str()));
             prop_assert_eq!(projected.currency().as_str(), "USD");
             prop_assert_eq!(projected.billing_period(), BillingPeriod::Monthly);
-            prop_assert_eq!(
-                savings_input(
-                    &view,
-                    &assessment,
-                    recommendation,
-                    Some("1.00"),
-                    "USD",
-                    BillingPeriod::Monthly,
-                ),
-                Err(SavingsInputError::InvalidAmount)
+            let forged_amount_result = savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                Some("1.00"),
+                "USD",
+                BillingPeriod::Monthly,
             );
+            prop_assert!(matches!(forged_amount_result, Err(SavingsInputError::InvalidAmount)));
         }
     }
 }
 
 #[test]
-fn excess_consumer_prices_only_capacity_above_positive_peak() {
+fn excess_consumer_prices_only_capacity_above_positive_peak() -> Result<(), String> {
     let input = excess_input("fn-excess-positive-peak", 2, 744, Some(1));
     let finding = lambda_finding_with_reference(
         CheckId::ExcessProvisionedConcurrency.finding_rule_id(),
@@ -1970,16 +1975,18 @@ fn excess_consumer_prices_only_capacity_above_positive_peak() {
         input.binding.evidence_reference,
         input.binding.period,
     )
-    .expect("finding matches excess evidence");
+    .map_err(|error| format!("finding construction failed: {error:?}"))?;
     let keys = [input.binding.resource.clone()];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("valid excess view");
+    let view = view_for(&findings, &keys)
+        .map_err(|error| format!("excess view construction failed: {error:?}"))?;
     let assessment = assess_lambda(&view, &request(vec![input], resolved()));
     let recommendation = current_recommendations(&view, &assessment)
         .into_iter()
         .find(|item| item.check == CheckId::ExcessProvisionedConcurrency)
-        .expect("excess recommendation");
-    let amount = priced_amount_text(&recommendation).expect("positive priced recommendation");
+        .ok_or_else(|| "excess recommendation missing".to_string())?;
+    let amount = priced_amount_text(&recommendation)
+        .ok_or_else(|| "positive priced recommendation missing".to_string())?;
     assert_eq!(amount, "821.25");
 
     let projected = savings_input(
@@ -1989,15 +1996,15 @@ fn excess_consumer_prices_only_capacity_above_positive_peak() {
         Some(&amount),
         "USD",
         BillingPeriod::Monthly,
-    )
-    .expect("authentic excess amount");
+    );
+    let projected = projected
+        .map_err(|error| format!("authentic excess amount rejected: {error:?}"))?
+        .ok_or_else(|| "priced excess omitted from consumer".to_string())?;
     assert_eq!(
-        projected
-            .expect("priced excess reaches consumer")
-            .amount()
-            .map(SavingsAmount::as_str),
+        projected.amount().map(SavingsAmount::as_str),
         Some("821.25")
     );
+    Ok(())
 }
 
 #[test]
