@@ -6,9 +6,7 @@ use inventory_assessment::evidence::fact::{
 use inventory_assessment::evidence::view::{
     ResourceDenominator, ScopeDenominator, SectionStatus, ViewBuilder,
 };
-use inventory_assessment::report::csv::savings::{
-    BillingPeriod, SavingsRecommendationInput, encode_savings_csv,
-};
+use inventory_assessment::report::csv::savings::{BillingPeriod, encode_savings_csv};
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::webs01::intake::*;
 use inventory_assessment::waste::webs01::{
@@ -101,12 +99,12 @@ fn observation<'a>(
     }
 }
 
-fn recommendation(
-    builder: &ViewBuilder<'_>,
+fn recommendation<'a>(
+    builder: &ViewBuilder<'a>,
     check: CheckId,
     key: &ResourceKey,
     period: u64,
-) -> Result<SavingsRecommendationInput<'_>, Webs01ProjectionError> {
+) -> Result<Webs01SavingsRecommendation<'a>, Webs01ProjectionError> {
     let rule_id = match check {
         CheckId::UnattachedVolume => UNATTACHED_RULE_ID,
         CheckId::DetachedStaleIops => STALE_IOPS_RULE_ID,
@@ -142,7 +140,7 @@ fn priced_unattached_observation_publishes_and_projects() {
     let rec = recommendation(&builder, CheckId::UnattachedVolume, &key, 1);
     assert!(rec.is_ok());
     let rec = rec.must("priced");
-    assert_eq!(rec.amount().must("priced").as_str(), "800000000");
+    assert_eq!(rec.amount().must("priced").as_str(), "800.00");
     assert_eq!(rec.currency().as_str(), "USD");
     assert_eq!(rec.billing_period(), BillingPeriod::Monthly);
     assert_eq!(rec.evidence_period(), 1);
@@ -196,7 +194,7 @@ fn non_volume_resource_is_unbound_and_preserves_current_volume_claim() {
             .amount()
             .must("priced")
             .as_str(),
-        "800000000"
+        "800.00"
     );
 
     assert_eq!(
@@ -217,7 +215,7 @@ fn non_volume_resource_is_unbound_and_preserves_current_volume_claim() {
             .amount()
             .must("existing volume remains priced")
             .as_str(),
-        "800000000"
+        "800.00"
     );
 
     assert_eq!(
@@ -243,7 +241,7 @@ fn non_volume_resource_is_unbound_and_preserves_current_volume_claim() {
             .amount()
             .must("priced")
             .as_str(),
-        "800000000"
+        "800.00"
     );
 }
 
@@ -269,7 +267,7 @@ fn non_volume_stale_iops_observation_preserves_unrelated_volume() {
             .amount()
             .must("priced")
             .as_str(),
-        "5000000000"
+        "5000.00"
     );
     let section = builder.section(STALE_IOPS_SECTION).must("current section");
     assert_eq!(section.findings().len(), 1);
@@ -305,7 +303,7 @@ fn non_volume_stale_iops_observation_preserves_unrelated_volume() {
             .amount()
             .must("priced")
             .as_str(),
-        "5000000000"
+        "5000.00"
     );
     assert_eq!(
         recommendation(&builder, check, &instance, 2),
@@ -350,11 +348,11 @@ fn unattached_and_stale_iops_observations_are_isolated() {
             .amount()
             .must("priced")
             .as_str(),
-        "800000000"
+        "800.00"
     );
     assert_eq!(
         stale.must("stale priced").amount().must("priced").as_str(),
-        "5000000000"
+        "5000.00"
     );
 }
 
@@ -389,7 +387,7 @@ fn replacement_preserves_other_subjects_and_retires_only_the_rejected_subject() 
             .amount()
             .must("priced")
             .as_str(),
-        "800000000"
+        "800.00"
     );
     assert_eq!(
         recommendation(&builder, CheckId::UnattachedVolume, &second, 2)
@@ -397,7 +395,7 @@ fn replacement_preserves_other_subjects_and_retires_only_the_rejected_subject() 
             .amount()
             .must("priced")
             .as_str(),
-        "800000000"
+        "800.00"
     );
 
     assert_eq!(
@@ -476,7 +474,7 @@ fn valid_period_two_replacement_and_older_duplicate_keep_current() {
     let current =
         recommendation(&builder, CheckId::UnattachedVolume, &key, 2).must("period two is current");
     assert_eq!(current.evidence_period(), 2);
-    assert_eq!(current.amount().must("priced").as_str(), "800000000");
+    assert_eq!(current.amount().must("priced").as_str(), "800.00");
 
     let current_id = builder
         .section(UNATTACHED_SECTION)
@@ -520,7 +518,7 @@ fn valid_period_two_replacement_and_older_duplicate_keep_current() {
     let current = recommendation(&builder, CheckId::UnattachedVolume, &key, 2)
         .must("period two remains current");
     assert_eq!(current.evidence_period(), 2);
-    assert_eq!(current.amount().must("priced").as_str(), "800000000");
+    assert_eq!(current.amount().must("priced").as_str(), "800.00");
 }
 
 // ---- missing required evidence ----
@@ -606,8 +604,8 @@ fn zero_savings_is_recorded_without_a_savings_claim() {
 #[test]
 fn duplicate_observation_reports_duplicate_and_stays_current_for_each_id() {
     for (check, expected_amount, expected_micros) in [
-        (CheckId::UnattachedVolume, "800000000", 800_000_000),
-        (CheckId::DetachedStaleIops, "5000000000", 5_000_000_000),
+        (CheckId::UnattachedVolume, "800.00", 800_000_000),
+        (CheckId::DetachedStaleIops, "5000.00", 5_000_000_000),
     ] {
         let key = key();
         let mut log = FindingLog::new();
@@ -688,8 +686,8 @@ fn competing_amount_is_rejected_by_the_ledger() {
 #[test]
 fn unsupported_source_rejects_clears_current_price_and_valid_source_recovers() {
     for (check, expected_amount) in [
-        (CheckId::UnattachedVolume, "800000000"),
-        (CheckId::DetachedStaleIops, "5000000000"),
+        (CheckId::UnattachedVolume, "800.00"),
+        (CheckId::DetachedStaleIops, "5000.00"),
     ] {
         let key = key();
         let mut log = FindingLog::new();
@@ -887,8 +885,8 @@ fn failed_replacement_leaves_no_stale_current_price_for_each_id() {
 #[test]
 fn valid_observation_recovers_after_rejected_replacement_for_each_id() {
     for (check, expected_amount) in [
-        (CheckId::UnattachedVolume, "800000000"),
-        (CheckId::DetachedStaleIops, "5000000000"),
+        (CheckId::UnattachedVolume, "800.00"),
+        (CheckId::DetachedStaleIops, "5000.00"),
     ] {
         let key = key();
         let mut log = FindingLog::new();
@@ -1014,7 +1012,7 @@ fn duplicate_after_denial_and_builder_drop_stays_unavailable_until_valid_period_
     let recovered =
         recommendation(&builder, CheckId::UnattachedVolume, &key, 3).must("period three recovers");
     assert_eq!(recovered.evidence_period(), 3);
-    assert_eq!(recovered.amount().must("priced").as_str(), "800000000");
+    assert_eq!(recovered.amount().must("priced").as_str(), "800.00");
 }
 
 #[test]
@@ -1228,8 +1226,8 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
                 .must("priced")
                 .as_str(),
             match check {
-                CheckId::UnattachedVolume => "800000000",
-                CheckId::DetachedStaleIops => "5000000000",
+                CheckId::UnattachedVolume => "800.00",
+                CheckId::DetachedStaleIops => "5000.00",
             }
         );
 
@@ -1291,8 +1289,8 @@ fn active_counterexample_publishes_no_waste_finding_for_each_id() {
                 .must("recovered valid interval is priced")
                 .as_str(),
             match check {
-                CheckId::UnattachedVolume => "800000000",
-                CheckId::DetachedStaleIops => "5000000000",
+                CheckId::UnattachedVolume => "800.00",
+                CheckId::DetachedStaleIops => "5000.00",
             }
         );
         assert_eq!(log.len(), 3, "recovery follows its adverse counterexample");
@@ -1353,7 +1351,7 @@ fn non_usd_currency_is_rejected_and_usd_projection_remains_available() {
         BillingPeriod::Monthly,
     )
     .must("the valid USD projection remains available after rejected currencies");
-    assert_eq!(recovered.amount().must("priced").as_str(), "800000000");
+    assert_eq!(recovered.amount().must("priced").as_str(), "800.00");
     assert_eq!(recovered.currency().as_str(), "USD");
     assert_eq!(recovered.evidence_period(), 1);
 }
@@ -1472,6 +1470,124 @@ fn stale_iops_gp2_is_not_eligible_through_intake() {
 }
 
 #[test]
+fn exact_and_fractional_usd_amounts_reach_the_public_savings_csv() {
+    let key = key();
+    let mut log = FindingLog::new();
+    let mut builder = ViewBuilder::new();
+    assert_eq!(
+        record_volume_observation(
+            &mut log,
+            &mut builder,
+            observation(&key, CheckId::UnattachedVolume, 1, 1_000),
+        ),
+        Ok(Webs01IntakeOutcome::Published)
+    );
+    let rec = recommendation(&builder, CheckId::UnattachedVolume, &key, 1)
+        .must("current exact-dollar claim");
+    let view = builder.finish();
+    let safe = share_view(&view, &RedactionPolicy::new(&[], &[], &[]).with_cost_consent())
+        .must("priced assessment is share-safe with explicit cost consent");
+    let input = rec.input().must("borrow input from owned projection");
+    let csv = encode_savings_csv(&view, &safe, &[input]).must("encode exact-dollar savings");
+    assert_eq!(
+        csv,
+        "account,amount,currency,period,coverage\r\n123456789012,800.00,USD,monthly,known\r\n"
+    );
+
+    let fractional_key = key_for("vol-fractional");
+    let fractional_rates = ResolvedRates::from_usd_micros(Some(10_001), None);
+    let mut fractional_log = FindingLog::new();
+    let mut fractional_builder = ViewBuilder::new();
+    let fractional_observation = Webs01Observation {
+        rates: fractional_rates,
+        ..observation(&fractional_key, CheckId::UnattachedVolume, 1, 1_000)
+    };
+    assert_eq!(
+        record_volume_observation(
+            &mut fractional_log,
+            &mut fractional_builder,
+            fractional_observation,
+        ),
+        Ok(Webs01IntakeOutcome::Published)
+    );
+    let fractional = recommendation(
+        &fractional_builder,
+        CheckId::UnattachedVolume,
+        &fractional_key,
+        1,
+    )
+    .must("fractional-dollar claim");
+    assert_eq!(
+        fractional.amount().must("exact fractional USD").as_str(),
+        "1.000100"
+    );
+    let fractional_view = fractional_builder.finish();
+    let fractional_safe = share_view(
+        &fractional_view,
+        &RedactionPolicy::new(&[], &[], &[]).with_cost_consent(),
+    )
+    .must("fractional priced assessment is share-safe");
+    let fractional_input = fractional.input().must("fractional borrowed input");
+    let fractional_csv =
+        encode_savings_csv(&fractional_view, &fractional_safe, &[fractional_input])
+            .must("encode fractional-dollar savings");
+    assert_eq!(
+        fractional_csv,
+        "account,amount,currency,period,coverage\r\n123456789012,1.000100,USD,monthly,known\r\n"
+    );
+}
+
+#[test]
+fn stale_iops_boundary_prices_nonzero_excess_through_public_csv() {
+    let key = key();
+    let mut log = FindingLog::new();
+    let mut builder = ViewBuilder::new();
+    let threshold = inventory_assessment::waste::webs01::stale_threshold(CheckId::DetachedStaleIops);
+    let mut below_threshold = observation(&key, CheckId::DetachedStaleIops, 1, 1_000);
+    below_threshold.volume.unattached_days = Some(threshold - 1);
+    below_threshold.volume.provisioned_iops = Some(3_001);
+    below_threshold.rates = ResolvedRates::from_usd_micros(None, Some(1_000_000));
+    assert_eq!(
+        record_volume_observation(&mut log, &mut builder, below_threshold),
+        Ok(Webs01IntakeOutcome::Published)
+    );
+    assert_eq!(
+        recommendation(&builder, CheckId::DetachedStaleIops, &key, 1),
+        Err(Webs01ProjectionError::NoPricedAmount),
+        "positive excess IOPS below the stale window is not priced"
+    );
+
+    let mut evidence = observation(&key, CheckId::DetachedStaleIops, 2, 2_000);
+    evidence.volume.unattached_days = Some(threshold);
+    evidence.volume.provisioned_iops = Some(3_001);
+    evidence.rates = ResolvedRates::from_usd_micros(None, Some(1_000_000));
+    assert_eq!(
+        record_volume_observation(&mut log, &mut builder, evidence),
+        Ok(Webs01IntakeOutcome::Replaced)
+    );
+    let section = builder
+        .section(STALE_IOPS_SECTION)
+        .must("boundary current section");
+    assert_eq!(section.status(), SectionStatus::Complete);
+    assert_eq!(section.findings().len(), 1);
+    assert_eq!(
+        section.findings().first().must("nonzero excess finding").amount_basis(),
+        AmountBasis::Gross { usd_micros: 1_000_000 }
+    );
+    let rec = recommendation(&builder, CheckId::DetachedStaleIops, &key, 2)
+        .must("threshold amount is priced");
+    assert_eq!(rec.amount().must("boundary projected amount").as_str(), "1.00");
+    let view = builder.finish();
+    let safe = share_view(&view, &RedactionPolicy::new(&[], &[], &[]).with_cost_consent())
+        .must("boundary assessment is share-safe");
+    let input = rec.input().must("boundary borrowed input");
+    let csv = encode_savings_csv(&view, &safe, &[input]).must("encode boundary savings");
+    assert_eq!(
+        csv,
+        "account,amount,currency,period,coverage\r\n123456789012,1.00,USD,monthly,known\r\n"
+    );
+}
+
 fn authoritative_fractional_rate_reaches_current_consumer_as_ten_usd() {
     use inventory_assessment::prices::p01::{Currency, Money, PriceDate, Rate, Unit};
 
@@ -1479,7 +1595,7 @@ fn authoritative_fractional_rate_reaches_current_consumer_as_ten_usd() {
     let date = PriceDate::parse("2026-01-01").must("valid date");
     let rates = ResolvedRates::from_price_rates(
         Some(Rate::new(
-            Money::new(1_000_000_000, Currency::USD),
+            Money::new(1_000_010_000, Currency::USD),
             Unit::GBMonth,
             date,
         )),
@@ -1502,7 +1618,7 @@ fn authoritative_fractional_rate_reaches_current_consumer_as_ten_usd() {
             .amount()
             .must("priced")
             .as_str(),
-        "10000000"
+        "10.000100"
     );
 }
 

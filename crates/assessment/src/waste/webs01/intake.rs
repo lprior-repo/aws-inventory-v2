@@ -8,8 +8,10 @@
 //! source, then one section is built with [`ViewBuilder`] (add on first
 //! publish, replace afterwards). The projection reads only the CURRENT
 //! published section for a bound [`Webs01FindingIdentity`] — never a
-//! historical finding — and emits a [`SavingsRecommendationInput`] carrying
-//! the finding's own stable id, provenance and period.
+//! historical finding — and emits an owned [`Webs01SavingsRecommendation`] carrying the
+//! finding's own stable id, provenance, period and exact USD amount. Its
+//! [`Webs01SavingsRecommendation::input`] borrows the amount for report encoding while the
+//! owner remains alive.
 //!
 //! The adapter invokes the deterministic classifier on each supplied volume
 //! observation and rates. Priced monthly savings are checked into USD micros;
@@ -30,7 +32,9 @@ use crate::evidence::view::{
     FindingResourceBinding, FindingView, ResourceCoverageEvidence, ResourceDenominator,
     ScopeDenominator, SectionInput, SectionStatus, ViewBuilder, ViewError,
 };
-use crate::report::csv::savings::{BillingPeriod, SavingsRecommendationInput};
+use crate::report::csv::savings::{
+    BillingPeriod, CurrencyCode, SavingsAmount, SavingsRecommendationInput,
+};
 use crate::waste::webs01::{
     CheckId, Classification, DependencyScope, NotAssessedReason, ResolvedRates, VolumeEvidence,
     classify,
@@ -530,47 +534,6 @@ impl Webs01FindingIdentity<'_> {
     }
 }
 
-/// Savings recommendation built ONLY from the current published section, for
-/// exactly one bound [`Webs01FindingIdentity`]. Its recorded gross amount is
-/// monthly USD micros, so only USD/monthly can be projected. The section is
-/// located by id and then filtered to the finding whose rule id/version,
-/// subject key, period and known-eligible scope all match the identity; any other entry
-/// that section is never selected, and no arbitrary first finding is ever
-/// published. Returns [`Webs01ProjectionError::SectionNotCurrent`] when the
-/// section has never been published or is no longer current, and
-/// [`Webs01ProjectionError::IdentityNotBound`] when the section exists but
-/// carries no finding for exactly this identity. The generic CSV matcher also
-/// searches history, so this projection never falls back to a historical
-/// finding — callers must treat the error as "no current claim".
-pub fn current_savings_recommendation<'a>(
-    builder: &ViewBuilder<'a>,
-    identity: &Webs01FindingIdentity<'_>,
-    section_id: &str,
-    currency: &'a str,
-    billing_period: BillingPeriod,
-) -> Result<SavingsRecommendationInput<'a>, Webs01ProjectionError> {
-    if currency != "USD" {
-        return Err(Webs01ProjectionError::UnsupportedCurrency);
-    }
-    if billing_period != BillingPeriod::Monthly {
-        return Err(Webs01ProjectionError::UnsupportedBillingPeriod);
-    }
-    let section = builder
-        .section(section_id)
-        .filter(|section| section.status() == SectionStatus::Complete)
-        .ok_or(Webs01ProjectionError::SectionNotCurrent)?;
-    let finding: FindingView<'a> = *section
-        .findings()
-        .iter()
-        .find(|finding| identity.matches(finding.finding()))
-        .ok_or(Webs01ProjectionError::IdentityNotBound)?;
-    let amount =
-        priced_amount_micros(finding.finding()).ok_or(Webs01ProjectionError::NoPricedAmount)?;
-    let amount_text = decimal_string(amount)?;
-    SavingsRecommendationInput::new(finding, Some(&amount_text), currency, billing_period)
-        .map_err(|_| Webs01ProjectionError::NoPricedAmount)
-}
-
 /// Extract a priced monthly amount only from a fully assessed finding: fresh
 /// coverage, no review reason, eligible, known scope, gross basis.
 fn priced_amount_micros(finding: &Finding) -> Option<u64> {
@@ -590,44 +553,131 @@ fn priced_amount_micros(finding: &Finding) -> Option<u64> {
     }
 }
 
-/// Bounded decimal rendering of a non-negative USD micros figure: at most 20
-/// ASCII digits for `u64`, no sign, no exponent.
+/// Owned savings recommendation projected from one current and exactly bound
+/// finding. Call [`Self::input`] to borrow the report input while this owner
+/// remains alive. The formatted amount is kept here because the generic report
+/// input borrows its amount text.
+#[derive(Debug, PartialEq)]
+pub struct Webs01SavingsRecommendation<'finding> {
+    finding: FindingView<'finding>,
+    amount: String,
+    currency: CurrencyCode<'static>,
+    billing_period: BillingPeriod,
+}
+
+impl<'owner, 'finding> Webs01SavingsRecommendation<'finding> {
+    /// Borrow a report recommendation backed by this value's formatted amount.
+    pub fn input(
+        &'owner self,
+    ) -> Result<SavingsRecommendationInput<'owner>, Webs01ProjectionError>
+    where
+        'finding: 'owner,
+    {
+        SavingsRecommendationInput::new(
+            self.finding,
+            Some(&self.amount),
+            self.currency.as_str(),
+            self.billing_period,
+        )
+        .map_err(|_| Webs01ProjectionError::NoPricedAmount)
+    }
+
+    pub fn amount(&self) -> Option<SavingsAmount<'_>> {
+        SavingsAmount::new(&self.amount).ok()
+    }
+
+    pub fn currency(&self) -> CurrencyCode<'static> {
+        self.currency
+    }
+
+    pub fn billing_period(&self) -> BillingPeriod {
+        self.billing_period
+    }
+
+    pub fn evidence_period(&self) -> u64 {
+        self.finding.finding().period()
+    }
+
+    pub fn finding_id(&self) -> crate::evidence::fact::StableId {
+        self.finding.stable_id()
+    }
+}
+
+/// Savings recommendation built ONLY from the current published section for
+/// exactly one bound [`Webs01FindingIdentity`]. The section is filtered to the
+/// matching rule id/version, subject, period and known-eligible scope. Only
+/// USD/monthly can be projected. This never falls back to a historical finding.
+pub fn current_savings_recommendation<'a>(
+    builder: &ViewBuilder<'a>,
+    identity: &Webs01FindingIdentity<'_>,
+    section_id: &str,
+    currency: &str,
+    billing_period: BillingPeriod,
+) -> Result<Webs01SavingsRecommendation<'a>, Webs01ProjectionError> {
+    if currency != "USD" {
+        return Err(Webs01ProjectionError::UnsupportedCurrency);
+    }
+    if billing_period != BillingPeriod::Monthly {
+        return Err(Webs01ProjectionError::UnsupportedBillingPeriod);
+    }
+    let section = builder
+        .section(section_id)
+        .filter(|section| section.status() == SectionStatus::Complete)
+        .ok_or(Webs01ProjectionError::SectionNotCurrent)?;
+    let finding: FindingView<'a> = *section
+        .findings()
+        .iter()
+        .find(|finding| identity.matches(finding.finding()))
+        .ok_or(Webs01ProjectionError::IdentityNotBound)?;
+    let amount =
+        priced_amount_micros(finding.finding()).ok_or(Webs01ProjectionError::NoPricedAmount)?;
+    let amount = decimal_string(amount)?;
+    let currency = CurrencyCode::new("USD")
+        .map_err(|_| Webs01ProjectionError::UnsupportedCurrency)?;
+    Ok(Webs01SavingsRecommendation {
+        finding,
+        amount,
+        currency,
+        billing_period,
+    })
+}
+
+/// Bounded decimal rendering of non-negative USD micros as USD, without
+/// floating-point arithmetic. Whole-dollar values retain two fractional zeroes;
+/// other values preserve all six micro-dollar digits.
+#[cfg(test)]
+mod amount_tests {
+    use super::decimal_string;
+
+    #[test]
+    fn usd_micros_render_as_exact_decimal_usd_without_float_rounding() {
+        assert_eq!(decimal_string(0).unwrap(), "0.00");
+        assert_eq!(decimal_string(1).unwrap(), "0.000001");
+        assert_eq!(decimal_string(100_001).unwrap(), "0.100001");
+        assert_eq!(decimal_string(1_000_000).unwrap(), "1.00");
+        assert_eq!(
+            decimal_string(u64::MAX).unwrap(),
+            "18446744073709.551615"
+        );
+    }
+}
+
 fn decimal_string(value: u64) -> Result<String, Webs01ProjectionError> {
-    const MAX_DIGITS: usize = 20;
+    use std::fmt::Write as _;
+
+    const MICRODOLLARS_PER_DOLLAR: u64 = 1_000_000;
+    const MAX_USD_TEXT_BYTES: usize = 21;
+    let whole = value / MICRODOLLARS_PER_DOLLAR;
+    let fraction = value % MICRODOLLARS_PER_DOLLAR;
     let mut text = String::new();
-    text.try_reserve_exact(MAX_DIGITS)
+    text.try_reserve_exact(MAX_USD_TEXT_BYTES)
         .map_err(|_| Webs01ProjectionError::Allocation)?;
-    if value == 0 {
-        text.push('0');
-        return Ok(text);
-    }
-    let mut reversed = [0u8; MAX_DIGITS];
-    let mut len = 0usize;
-    let mut remaining = value;
-    while remaining > 0 {
-        let digit = match u8::try_from(remaining % 10) {
-            Ok(digit) => digit,
-            Err(_) => return Err(Webs01ProjectionError::Allocation),
-        };
-        if let Some(slot) = reversed.get_mut(len) {
-            *slot = match b'0'.checked_add(digit) {
-                Some(byte) => byte,
-                None => return Err(Webs01ProjectionError::Allocation),
-            };
-        }
-        len = match len.checked_add(1) {
-            Some(len) => len,
-            None => return Err(Webs01ProjectionError::Allocation),
-        };
-        remaining /= 10;
-    }
-    for index in (0..len).rev() {
-        if let Some(byte) = reversed.get(index)
-            && let Some(character) = char::from_u32(u32::from(*byte))
-        {
-            text.push(character);
-        }
-    }
+    let formatted = if fraction == 0 {
+        write!(&mut text, "{whole}.00")
+    } else {
+        write!(&mut text, "{whole}.{fraction:06}")
+    };
+    formatted.map_err(|_| Webs01ProjectionError::Allocation)?;
     Ok(text)
 }
 

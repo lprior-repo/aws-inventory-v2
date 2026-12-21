@@ -180,13 +180,29 @@ fn stale_iops_one_day_below_window_is_below_threshold() {
 fn stale_iops_gp3_at_free_baseline_has_no_excess() {
     let c = classify(
         CheckId::DetachedStaleIops,
-        available(VolumeType::Gp3, 100, Some(3000), 20),
+        available(VolumeType::Gp3, 100, Some(3000), 14),
         full_rates(),
     );
     assert_eq!(
         c,
         Classification::BelowThreshold {
-            unattached_days: 20
+            unattached_days: 14
+        }
+    );
+}
+
+#[test]
+fn stale_iops_one_unit_excess_prices_at_exact_stale_boundary() {
+    let c = classify(
+        CheckId::DetachedStaleIops,
+        available(VolumeType::Gp3, 100, Some(3001), STALE_IOPS_THRESHOLD),
+        full_rates(),
+    );
+    assert_eq!(
+        c,
+        Classification::Priced {
+            monthly_savings: 1_000_000,
+            remediation: Some(Remediation::ReduceIopsToBaseline),
         }
     );
 }
