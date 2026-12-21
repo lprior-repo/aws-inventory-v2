@@ -58,7 +58,7 @@ fn policy() -> Result<OwnershipPolicy, Box<dyn Error>> {
         .enumerate()
         .map(|(priority, strategy)| ConfiguredStrategy {
             strategy: (*strategy).to_owned(),
-            priority: u8::try_from(priority).expect("bounded fixture rank"),
+            priority: u8::try_from(priority)?,
         })
         .collect::<Vec<_>>();
     Ok(OwnershipPolicy::parse(&entries, "owner")?)
@@ -67,6 +67,41 @@ fn policy() -> Result<OwnershipPolicy, Box<dyn Error>> {
 #[test]
 fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
 -> Result<(), Box<dyn Error>> {
+    macro_rules! assert_eq {
+        ($left:expr, $right:expr, $($message:tt)+) => {{
+            let left = &$left;
+            let right = &$right;
+            if left != right {
+                return Err(format!(
+                    "assertion failed: left == right\n  left: {left:?}\n right: {right:?}\n{}",
+                    format!($($message)+)
+                )
+                .into());
+            }
+        }};
+        ($left:expr, $right:expr $(,)?) => {{
+            let left = &$left;
+            let right = &$right;
+            if left != right {
+                return Err(format!(
+                    "assertion failed: left == right\n  left: {left:?}\n right: {right:?}"
+                )
+                .into());
+            }
+        }};
+    }
+    macro_rules! assert {
+        ($condition:expr $(,)?) => {{
+            if !$condition {
+                return Err("assertion failed".into());
+            }
+        }};
+        ($condition:expr, $($message:tt)+) => {{
+            if !$condition {
+                return Err(format!($($message)+).into());
+            }
+        }};
+    }
     let service = resource("aws::ecs::service", "payments-svc")?;
     let owner_resource = resource("aws::team::owner", "payments-owner")?;
     let nodes = [service.clone(), owner_resource.clone()];
@@ -178,7 +213,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     };
     let mut publication = InheritedOwnershipPublication::default();
     publication.replace(&graph, &good)?;
-    let accepted = publication.get().expect("accepted view").clone();
+    let accepted = publication.get().ok_or("accepted view missing")?.clone();
     assert_eq!(accepted.status(), InheritedOwnershipStatus::Assigned);
     let service_id = ServiceId::parse("payments")?;
     let app_id = ApplicationId::parse("app:payments")?;
@@ -216,6 +251,8 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         .groups()
         .first()
         .ok_or("missing service group")?;
+    let inventory_source_links: [(&ResourceKey, &[u8]); 1] =
+        [(&service, &b"inventory://service"[..])];
     let inventory_coverage = [ResourceCoverageEvidence::new(
         &service,
         Eligibility::Eligible,
@@ -238,7 +275,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         resource_coverage: &inventory_coverage,
         expected_scopes: ScopeDenominator::Unknown,
         scope_outcomes: &[],
-        source_links: &[],
+        source_links: &inventory_source_links,
         scope_explanations: &[],
         observed_at_ms: 1,
     })?;
@@ -280,7 +317,13 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         ["team-blue"]
     );
     assert_eq!(
-        accepted_report.coverage().services[0].service.as_str(),
+        accepted_report
+            .coverage()
+            .services
+            .first()
+            .ok_or("accepted service coverage missing")?
+            .service
+            .as_str(),
         "payments"
     );
     assert_eq!(
@@ -316,7 +359,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     publication.replace(&graph, &adverse)?;
     let failed = publication
         .get()
-        .expect("failed read has an explicit outcome");
+        .ok_or("failed read has an explicit outcome")?;
     assert_eq!(failed.status(), InheritedOwnershipStatus::Unknown);
     assert!(failed.owner().is_none());
     let adverse_binding =
@@ -380,7 +423,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     publication.replace(&graph, &conflicting_query)?;
     let conflict = publication
         .get()
-        .expect("conflict outcome is explicit")
+        .ok_or("conflict outcome is explicit")?
         .clone();
     assert_eq!(conflict.status(), InheritedOwnershipStatus::Conflicting);
     assert!(conflict.owner().is_none());
@@ -405,7 +448,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     publication.replace(&graph, &unavailable_query)?;
     let unknown = publication
         .get()
-        .expect("failed read remains explicitly unknown")
+        .ok_or("failed read remains explicitly unknown")?
         .clone();
     assert_eq!(unknown.status(), InheritedOwnershipStatus::Unknown);
     let mixed_report = OwnershipReport::from_assets(&[
@@ -451,14 +494,18 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         (1, 1, 1)
     );
     assert_eq!(mixed.services.len(), 1);
-    assert_eq!(mixed.services[0].service.as_str(), "payments");
-    assert_eq!(mixed.services[0].counts.denominator, 3);
+    let mixed_service = mixed
+        .services
+        .first()
+        .ok_or("mixed service coverage missing")?;
+    assert_eq!(mixed_service.service.as_str(), "payments");
+    assert_eq!(mixed_service.counts.denominator, 3);
     assert_eq!(
         (
-            mixed.services[0].counts.inferred,
-            mixed.services[0].counts.conflicting,
-            mixed.services[0].counts.unavailable,
-            mixed.services[0].counts.not_assigned
+            mixed_service.counts.inferred,
+            mixed_service.counts.conflicting,
+            mixed_service.counts.unavailable,
+            mixed_service.counts.not_assigned
         ),
         (1, 1, 1, 0),
     );
@@ -472,11 +519,28 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         mixed.total.denominator
     );
     assert_eq!(mixed.teams.len(), 1);
-    assert_eq!(mixed.teams[0].team.as_str(), "team-blue");
+    assert_eq!(
+        mixed
+            .teams
+            .first()
+            .ok_or("mixed team coverage missing")?
+            .team
+            .as_str(),
+        "team-blue"
+    );
     let mixed_rendered = mixed_report.render();
     assert!(mixed_rendered.contains("total\t\"all\"\tdenominator=3\tknown=0/3(0.00%)\tinferred=1/3(33.33%)\tconflicting=1/3(33.33%)\tunmapped=0/3(0.00%)\tunavailable=1/3(33.33%)\tnot_assigned=0/3(0.00%)"));
     assert!(mixed_rendered.contains("service\t\"payments\"\tdenominator=3\tknown=0/3(0.00%)\tinferred=1/3(33.33%)\tconflicting=1/3(33.33%)\tunmapped=0/3(0.00%)\tunavailable=1/3(33.33%)\tnot_assigned=0/3(0.00%)"));
-    assert_eq!(mixed_report.coverage().services[0].counts.denominator, 3);
+    assert_eq!(
+        mixed_report
+            .coverage()
+            .services
+            .first()
+            .ok_or("mixed report service missing")?
+            .counts
+            .denominator,
+        3
+    );
     assert!(
         mixed_rendered.contains(
             "team\t\"team-blue\"\tdenominator=1\tknown=0/1(0.00%)\tinferred=1/1(100.00%)"
@@ -505,7 +569,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     publication.replace(&graph, &not_assigned_query)?;
     let not_assigned = publication
         .get()
-        .expect("shared account remains not assigned without opt-in")
+        .ok_or("shared account remains not assigned without opt-in")?
         .clone();
     assert_eq!(not_assigned.status(), InheritedOwnershipStatus::NotAssigned);
     assert!(not_assigned.owner().is_none());
@@ -538,9 +602,13 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     let with_unassigned = with_unassigned_report.coverage();
     assert_eq!(with_unassigned.total.denominator, 4);
     assert_eq!(with_unassigned.services.len(), 1);
-    assert_eq!(with_unassigned.services[0].service.as_str(), "payments");
-    assert_eq!(with_unassigned.services[0].counts.not_assigned, 1);
-    assert_eq!(with_unassigned.services[0].counts.denominator, 4);
+    let unassigned_service = with_unassigned
+        .services
+        .first()
+        .ok_or("not-assigned service coverage missing")?;
+    assert_eq!(unassigned_service.service.as_str(), "payments");
+    assert_eq!(unassigned_service.counts.not_assigned, 1);
+    assert_eq!(unassigned_service.counts.denominator, 4);
     assert!(with_unassigned_report.render().contains("service\t\"payments\"\tdenominator=4\tknown=0/4(0.00%)\tinferred=1/4(25.00%)\tconflicting=1/4(25.00%)\tunmapped=0/4(0.00%)\tunavailable=1/4(25.00%)\tnot_assigned=1/4(25.00%)"));
     assert_eq!(with_unassigned.total.not_assigned, 1);
     assert_eq!(
@@ -593,7 +661,9 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             let counts = expected_by_service
                 .get_mut(service_index)
                 .ok_or("bounded service oracle missing")?;
-            counts[0] += 1;
+            *counts
+                .get_mut(0)
+                .ok_or("bounded service denominator missing")? += 1;
             let class_index = match state_index {
                 0 => 2,
                 1 => 3,
@@ -602,25 +672,38 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
                 4 => 6,
                 _ => return Err("bounded ownership class missing".into()),
             };
-            counts[class_index] += 1;
+            *counts
+                .get_mut(class_index)
+                .ok_or("bounded service class missing")? += 1;
             if state_index == 0 {
-                expected_by_team[0] += 1;
-                expected_by_team[class_index] += 1;
+                *expected_by_team
+                    .get_mut(0)
+                    .ok_or("bounded team denominator missing")? += 1;
+                *expected_by_team
+                    .get_mut(class_index)
+                    .ok_or("bounded team class missing")? += 1;
             }
         }
     }
     let generated_report = OwnershipReport::from_assets(&generated_assets);
     let generated = generated_report.coverage();
     let total = &generated.total;
-    let expected_total = (0..7)
-        .map(|column| {
-            expected_by_service
-                .iter()
-                .map(|row| row[column])
-                .sum::<usize>()
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(total.denominator, expected_total[0]);
+    let mut expected_total = [0usize; 7];
+    for row in &expected_by_service {
+        for (total, value) in expected_total.iter_mut().zip(row) {
+            *total += value;
+        }
+    }
+    let [
+        expected_denominator,
+        expected_known,
+        expected_inferred,
+        expected_conflicting,
+        expected_unmapped,
+        expected_unavailable,
+        expected_not_assigned,
+    ] = &expected_total;
+    assert_eq!(total.denominator, *expected_denominator);
     assert_eq!(
         (
             total.known,
@@ -631,12 +714,12 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             total.not_assigned
         ),
         (
-            expected_total[1],
-            expected_total[2],
-            expected_total[3],
-            expected_total[4],
-            expected_total[5],
-            expected_total[6]
+            *expected_known,
+            *expected_inferred,
+            *expected_conflicting,
+            *expected_unmapped,
+            *expected_unavailable,
+            *expected_not_assigned
         )
     );
     assert_eq!(
@@ -648,13 +731,13 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             + total.not_assigned,
         total.denominator
     );
-    for (class, column) in [
-        (CoverageClass::Known, 1),
-        (CoverageClass::Inferred, 2),
-        (CoverageClass::Conflicting, 3),
-        (CoverageClass::Unmapped, 4),
-        (CoverageClass::Unavailable, 5),
-        (CoverageClass::NotAssigned, 6),
+    for (class, numerator) in [
+        (CoverageClass::Known, *expected_known),
+        (CoverageClass::Inferred, *expected_inferred),
+        (CoverageClass::Conflicting, *expected_conflicting),
+        (CoverageClass::Unmapped, *expected_unmapped),
+        (CoverageClass::Unavailable, *expected_unavailable),
+        (CoverageClass::NotAssigned, *expected_not_assigned),
     ] {
         let rate = total.rate(class);
         if total.denominator == 0 {
@@ -663,29 +746,41 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             let rate = rate.ok_or("generated total rate missing")?;
             assert_eq!(
                 (rate.numerator, rate.denominator),
-                (expected_total[column], expected_total[0])
+                (numerator, *expected_denominator)
             );
         }
     }
     assert_eq!(
         generated.services.len(),
-        expected_by_service.iter().filter(|row| row[0] > 0).count()
+        expected_by_service
+            .iter()
+            .filter(|row| row.first().is_some_and(|denominator| *denominator > 0))
+            .count()
     );
     assert_eq!(
-        generated.total.unavailable, expected_total[5],
+        generated.total.unavailable, *expected_unavailable,
         "failed tag evidence and absent view stay unavailable"
     );
+    let [
+        expected_team_denominator,
+        expected_team_known,
+        expected_team_inferred,
+        expected_team_conflicting,
+        expected_team_unmapped,
+        expected_team_unavailable,
+        expected_team_not_assigned,
+    ] = &expected_by_team;
     assert_eq!(
         generated.teams.len(),
-        if expected_by_team[0] > 0 { 1 } else { 0 }
+        if *expected_team_denominator > 0 { 1 } else { 0 }
     );
-    if expected_by_team[0] > 0 {
+    if *expected_team_denominator > 0 {
         let team = generated
             .teams
             .first()
             .ok_or("generated team aggregate missing")?;
         assert_eq!(team.team.as_str(), "team-blue");
-        assert_eq!(team.counts.denominator, expected_by_team[0]);
+        assert_eq!(team.counts.denominator, *expected_team_denominator);
         assert_eq!(
             (
                 team.counts.known,
@@ -696,21 +791,21 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
                 team.counts.not_assigned
             ),
             (
-                expected_by_team[1],
-                expected_by_team[2],
-                expected_by_team[3],
-                expected_by_team[4],
-                expected_by_team[5],
-                expected_by_team[6]
+                *expected_team_known,
+                *expected_team_inferred,
+                *expected_team_conflicting,
+                *expected_team_unmapped,
+                *expected_team_unavailable,
+                *expected_team_not_assigned
             )
         );
-        for (class, column) in [
-            (CoverageClass::Known, 1),
-            (CoverageClass::Inferred, 2),
-            (CoverageClass::Conflicting, 3),
-            (CoverageClass::Unmapped, 4),
-            (CoverageClass::Unavailable, 5),
-            (CoverageClass::NotAssigned, 6),
+        for (class, numerator) in [
+            (CoverageClass::Known, *expected_team_known),
+            (CoverageClass::Inferred, *expected_team_inferred),
+            (CoverageClass::Conflicting, *expected_team_conflicting),
+            (CoverageClass::Unmapped, *expected_team_unmapped),
+            (CoverageClass::Unavailable, *expected_team_unavailable),
+            (CoverageClass::NotAssigned, *expected_team_not_assigned),
         ] {
             let rate = team
                 .counts
@@ -718,7 +813,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
                 .ok_or("generated team rate missing")?;
             assert_eq!(
                 (rate.numerator, rate.denominator),
-                (expected_by_team[column], expected_by_team[0])
+                (numerator, *expected_team_denominator)
             );
         }
     }
@@ -726,16 +821,25 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         let expected = expected_by_service
             .get(index)
             .ok_or("bounded service oracle missing")?;
+        let [
+            expected_service_denominator,
+            expected_service_known,
+            expected_service_inferred,
+            expected_service_conflicting,
+            expected_service_unmapped,
+            expected_service_unavailable,
+            expected_service_not_assigned,
+        ] = expected;
         let actual = generated
             .services
             .iter()
             .find(|row| &row.service == service);
-        if expected[0] == 0 {
+        if *expected_service_denominator == 0 {
             assert!(actual.is_none());
             continue;
         }
         let actual = actual.ok_or("generated service aggregate missing")?;
-        assert_eq!(actual.counts.denominator, expected[0]);
+        assert_eq!(actual.counts.denominator, *expected_service_denominator);
         assert_eq!(
             (
                 actual.counts.known,
@@ -746,21 +850,21 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
                 actual.counts.not_assigned
             ),
             (
-                expected[1],
-                expected[2],
-                expected[3],
-                expected[4],
-                expected[5],
-                expected[6]
+                *expected_service_known,
+                *expected_service_inferred,
+                *expected_service_conflicting,
+                *expected_service_unmapped,
+                *expected_service_unavailable,
+                *expected_service_not_assigned
             )
         );
-        for (class, column) in [
-            (CoverageClass::Known, 1),
-            (CoverageClass::Inferred, 2),
-            (CoverageClass::Conflicting, 3),
-            (CoverageClass::Unmapped, 4),
-            (CoverageClass::Unavailable, 5),
-            (CoverageClass::NotAssigned, 6),
+        for (class, numerator) in [
+            (CoverageClass::Known, *expected_service_known),
+            (CoverageClass::Inferred, *expected_service_inferred),
+            (CoverageClass::Conflicting, *expected_service_conflicting),
+            (CoverageClass::Unmapped, *expected_service_unmapped),
+            (CoverageClass::Unavailable, *expected_service_unavailable),
+            (CoverageClass::NotAssigned, *expected_service_not_assigned),
         ] {
             let rate = actual
                 .counts
@@ -768,7 +872,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
                 .ok_or("generated nonempty rate missing")?;
             assert_eq!(
                 (rate.numerator, rate.denominator),
-                (expected[column], expected[0])
+                (numerator, *expected_service_denominator)
             );
         }
     }
