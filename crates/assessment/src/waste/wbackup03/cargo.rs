@@ -55,8 +55,7 @@ pub enum ProtectionState {
 }
 
 /// Strict versioned policy constants.
-pub const STALE_AMI_AGE_DAYS: i64 = 90;
-pub const DUPLICATE_SCHEDULE_COUNT: i64 = 2;
+pub use flux_core::{DUPLICATE_SCHEDULE_COUNT, STALE_AMI_AGE_DAYS};
 pub const DUPLICATE_SCHEDULE_LOOKBACK_DAYS: i64 = 30;
 
 /// Versioned policy metadata used by the native dispatcher and reports.
@@ -202,6 +201,9 @@ pub use specs::*;
 #[cfg(not(inventory_verus))]
 mod native_types;
 
+#[path = "flux_core.rs"]
+mod flux_core;
+
 #[cfg(not(inventory_verus))]
 pub use native_types::*;
 
@@ -330,7 +332,9 @@ fn classify_newest_snapshot(
         None => return CoreOutcome::ArithmeticOverflow,
     };
     match protection {
-        Observed::Known(ProtectionState::Unprotected) if age >= STALE_AMI_AGE_DAYS => {
+        Observed::Known(ProtectionState::Unprotected)
+            if flux_core::stale_ami_age_is_eligible(age) =>
+        {
             CoreOutcome::Waste { age_days: age }
         }
         Observed::Known(ProtectionState::Unprotected) => CoreOutcome::BelowAgeThreshold {
@@ -404,11 +408,13 @@ pub fn classify_duplicate_schedules(
                 Observed::Known(false) => CoreOutcome::DistinctScheduleValue,
                 Observed::Known(true) => match occurrence_count {
                     Observed::Missing | Observed::Partial => CoreOutcome::MissingDuplicateCount,
-                    Observed::Known(n) if n < 1 => CoreOutcome::InvalidObservation {
-                        newest_epoch_day: n,
-                        lookback_epoch_day: 1,
-                    },
-                    Observed::Known(n) if n < DUPLICATE_SCHEDULE_COUNT => {
+                    Observed::Known(n) if !flux_core::duplicate_schedule_count_is_valid(n) => {
+                        CoreOutcome::InvalidObservation {
+                            newest_epoch_day: n,
+                            lookback_epoch_day: 1,
+                        }
+                    }
+                    Observed::Known(n) if !flux_core::duplicate_schedule_count_is_eligible(n) => {
                         CoreOutcome::UniqueSchedule {
                             occurrence_count: n,
                         }
