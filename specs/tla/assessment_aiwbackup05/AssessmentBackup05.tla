@@ -16,6 +16,7 @@ VaultID == "backup.vault_lock_excluded_cleanup"
 OrphanID == "backup.orphaned_cluster_snapshot"
 Checks == {VaultID, OrphanID}
 Kinds == {"recovery-point", "cluster-snapshot"}
+StorageClasses == {"warm", "cold"}
 
 \* Missing values are distinct sentinels, never zero, a negative saving, or a
 \* successful result. TLC only enumerates representable model integers, so the
@@ -43,6 +44,7 @@ RateFractionalDigits == 2
 CurrencyDomain == {NoText, "USD", "EUR"}
 RateScopeDomain == {NoText, "scope-1", "other-scope"}
 RateSourceDomain == {NoText, "price-feed-1"}
+StorageClassDomain == {Missing, "warm", "cold"}
 RateTimeDomain == {Missing, 0, 30 * Day, 45 * Day}
 LockDomain == {"disabled", "enabled", "not-configured", "missing"}
 ProtectionDomain == {"none", "enforced", "missing"}
@@ -52,7 +54,7 @@ ClusterOwnershipDomain == {"absent", "active", "missing"}
 AmountDomain == {0, 1, 9, 10, 25, 90, 100, 125, 225, 250, 500, 5000, 12500, OverflowBound}
 
 Evidence(id, scope, kind, start, end, status, gib, locked, protection, retention) ==
-    [id |-> id, scope |-> scope, kind |-> kind,
+    [id |-> id, scope |-> scope, kind |-> kind, storageClass |-> "warm",
      start |-> start, end |-> end, status |-> status, gib |-> gib,
      locked |-> locked, absence |-> "trusted", ownership |-> "absent",
      protection |-> protection, retention |-> retention]
@@ -61,6 +63,7 @@ CommonPresent(ev) ==
     /\ ev.id # NoText /\ ev.id # ""
     /\ ev.scope # NoText /\ ev.scope # ""
     /\ ev.kind \in Kinds
+    /\ ev.storageClass \in StorageClasses
     /\ ev.start # Missing /\ ev.end # Missing
     /\ ev.status # "missing"
     /\ ev.protection \in {"none", "enforced"}
@@ -79,10 +82,10 @@ EligibleKind(check, ev) ==
 
 RateFor(ev, amount) ==
     [amount |-> amount, unit |-> "GB-Mo", digits |-> RateFractionalDigits,
-     currency |-> "USD", scope |-> ev.scope,
+     currency |-> "USD", scope |-> ev.scope, storageClass |-> ev.storageClass,
      start |-> ev.start, end |-> ev.end, source |-> "price-feed-1"]
 NoRate == [amount |-> Missing, digits |-> Missing,
-    currency |-> NoText, scope |-> NoText,
+    currency |-> NoText, scope |-> NoText, storageClass |-> Missing,
     start |-> Missing, end |-> Missing, source |-> NoText]
 RateAmount(rate) == rate.amount
 RatePresent(rate) == RateAmount(rate) # Missing
@@ -91,6 +94,7 @@ RateBoundTo(ev, rate) ==
     /\ rate.currency = "USD"
     /\ rate.digits = 2
     /\ rate.scope = ev.scope
+    /\ rate.storageClass = ev.storageClass
     /\ rate.source # NoText
     /\ rate.start # Missing
     /\ rate.end # Missing
@@ -131,6 +135,8 @@ Classify(check, ev, rate) ==
                                   ELSE IF ev.locked # "disabled"
                                           \/ ev.protection # "none" \/ ev.retention # "none"
                                        THEN "excluded"
+                                  ELSE IF ev.storageClass = Missing
+                                  THEN "not-assessed-missing"
                                   ELSE IF ev.gib = Missing
                                   THEN "not-assessed-missing"
                                   ELSE IF ~RatePresent(rate)
@@ -221,8 +227,9 @@ NegativeQuantity == Evidence("cluster-1", "scope-1", "cluster-snapshot",
     0, 45 * Day, "complete", -10, "disabled", "none", "none")
 OverflowQuantity == Evidence("cluster-1", "scope-1", "cluster-snapshot",
     0, 45 * Day, "complete", OverflowBound, "disabled", "none", "none")
+MissingStorageClass == [OrphanCluster EXCEPT !.storageClass = Missing]
 
-Fixtures == {LockedVault, UnlockedVault, OrphanCluster, MissingAbsenceProof,
+Fixtures == {LockedVault, UnlockedVault, OrphanCluster, MissingStorageClass, MissingAbsenceProof,
     MissingOwnership, ActiveCluster, ActiveMissingLock, ActiveLockedCluster,
     ActiveProtectedCluster, ActiveRetainedCluster, MissingOrphanLock, EnabledOrphanLock, MissingScope,
     MissingInterval, ShortLookback, ExactInterval, ShortExactInterval,
@@ -297,6 +304,7 @@ EvidenceTypes ==
     /\ \A e \in Fixtures :
          /\ e.id \in TextDomain /\ e.scope \in TextDomain
          /\ e.kind \in KindDomain
+         /\ e.storageClass \in StorageClassDomain
          /\ e.start \in TimeDomain /\ e.end \in TimeDomain
          /\ e.status \in StatusDomain /\ e.gib \in GibDomain
          /\ e.locked \in LockDomain
@@ -335,6 +343,8 @@ NotAssessedHasNoSavings ==
     /\ Classify(OrphanID, MissingInterval, RateFor(MissingInterval, RateOrphan)) = "not-assessed-missing"
     /\ Classify(OrphanID, ShortLookback, RateFor(ShortLookback, RateOrphan)) = "not-assessed-missing"
     /\ Classify(OrphanID, OrphanCluster, NoRate) = "not-assessed-price"
+    /\ Classify(OrphanID, MissingStorageClass, RateFor(MissingStorageClass, RateOrphan)) = "not-assessed-missing"
+    /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.storageClass = "cold"]) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, NegativeQuantity, RateFor(NegativeQuantity, RateOrphan)) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.amount = -25]) = "not-assessed-invalid-price"
     /\ Classify(OrphanID, OrphanCluster, [RateFor(OrphanCluster, RateOrphan) EXCEPT !.digits = 0]) = "not-assessed-invalid-price"

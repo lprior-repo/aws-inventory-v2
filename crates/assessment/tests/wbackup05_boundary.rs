@@ -767,6 +767,79 @@ fn valid_then_rejected_then_recovered_keeps_one_row_per_subject() -> Result<(), 
 }
 
 #[test]
+fn rejects_backup_evidence_attached_to_a_different_report_resource() -> Result<(), Box<dyn Error>> {
+    let key = key();
+    let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;
+    let view = view_for(&finding, &key)?;
+    let finding_view = view.findings().next().ok_or("view has no finding")?;
+    let safe = safe_report(&view, true)?;
+    let evidence = BackupEvidence {
+        rate: None,
+        ..priced_orphan()
+    };
+
+    let mut wrong_id_key = key.clone();
+    wrong_id_key.id = ResourceId::parse("other-recovery-point")?;
+    let wrong_id_view = view_for(&finding, &wrong_id_key)?;
+    let wrong_id_finding = wrong_id_view
+        .findings()
+        .next()
+        .ok_or("wrong-ID view has no finding")?;
+    let wrong_id_safe = safe_report(&wrong_id_view, true)?;
+    let wrong_id_rows = [(
+        CheckId::OrphanedClusterSnapshot,
+        wrong_id_finding,
+        evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    )];
+    assert!(matches!(
+        assess_current_batch(&wrong_id_view, &wrong_id_safe, &wrong_id_rows),
+        Err(BackupConsumerError::FindingBinding)
+    ));
+
+    let mismatched_evidence = BackupEvidence {
+        recovery_point_id: Some("different-recovery-point"),
+        ..evidence
+    };
+    let mismatched_evidence_rows = [(
+        CheckId::OrphanedClusterSnapshot,
+        finding_view,
+        mismatched_evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    )];
+    assert!(matches!(
+        assess_current_batch(&view, &safe, &mismatched_evidence_rows),
+        Err(BackupConsumerError::FindingBinding)
+    ));
+
+    let mut wrong_kind_key = key;
+    wrong_kind_key.kind = Kind::parse("AWS::EC2::Instance")?;
+    let wrong_kind_view = view_for(&finding, &wrong_kind_key)?;
+    let wrong_kind_finding = wrong_kind_view
+        .findings()
+        .next()
+        .ok_or("wrong-kind view has no finding")?;
+    let wrong_kind_safe = safe_report(&wrong_kind_view, true)?;
+    let wrong_kind_rows = [(
+        CheckId::OrphanedClusterSnapshot,
+        wrong_kind_finding,
+        evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    )];
+    assert!(matches!(
+        assess_current_batch(&wrong_kind_view, &wrong_kind_safe, &wrong_kind_rows),
+        Err(BackupConsumerError::FindingBinding)
+    ));
+    Ok(())
+}
+
+#[test]
 fn exact_threshold_projects_only_qualifying_amounts() -> Result<(), Box<dyn Error>> {
     let key = key();
     let finding = report_finding(b"backup://rp/22", b"backup.orphaned_cluster_snapshot")?;

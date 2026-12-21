@@ -178,7 +178,14 @@ fn finding_matches(check: CheckId, evidence: BackupEvidence<'_>, finding: Findin
         .finding()
         .subject_key()
         .strip_prefix(b"backup://rp/");
-    subject_id.is_some_and(|id| !id.is_empty())
+    subject_id.is_some_and(|id| {
+        !id.is_empty()
+            && finding.resource().id.as_str().as_bytes() == id
+            && finding.resource().kind.as_str() == "AWS::Backup::RecoveryPoint"
+            && evidence
+                .recovery_point_id
+                .is_none_or(|evidence_id| evidence_id.is_empty() || id == evidence_id.as_bytes())
+    }) && evidence.kind == Some(check.eligible_kind())
         && !finding.finding().evidence_source().is_empty()
         && finding.finding().rule_id() == check.as_str().as_bytes()
         && evidence

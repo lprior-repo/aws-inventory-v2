@@ -19,6 +19,7 @@ fn evidence(kind: BackupKind) -> BackupEvidence<'static> {
         ),
         observation_status: ObservationStatus::Complete,
         stored_gib: Some(500),
+        storage_class: Some(BackupStorageClass::Warm),
         rate: Some(
             ScopedMonthlyRate {
                 minor_units_per_gib_month: 25,
