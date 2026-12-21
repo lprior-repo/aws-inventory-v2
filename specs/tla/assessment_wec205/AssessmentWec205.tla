@@ -200,5 +200,6 @@ ScopeRecoveryReached == <>ScopeRecoveryWitness
 ActiveCounterexampleReached == <>ActiveCounterexampleWitness
 NotReachedFailure == ~FailureWitness
 NotReachedScopeRecovery == ~ScopeRecoveryWitness
+NotReachedRepeatedEvidence == ~RepeatedEvidenceRemainsUnpricedWitness
 
 ====

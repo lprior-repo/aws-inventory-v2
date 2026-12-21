@@ -1,9 +1,9 @@
 //! Consumer-boundary regressions for the public EC2-05 assessment API.
 
 use inventory_assessment::waste::wec205::{
-    AsgSignal, Assessment, Evidence, Exclusion, NotAssessedReason, Observation, Outcome, PolicyId,
-    ReportEvidence, ReportState, ReservationSignal, SignalEvidence, SubjectId, SubjectKind,
-    UnpricedReason, assess_all, consume, consume_report, consume_subjects,
+    assess_all, consume, consume_report, consume_subjects, AsgSignal, Assessment, Evidence,
+    Exclusion, NotAssessedReason, Observation, Outcome, PolicyId, ReportEvidence, ReportState,
+    ReservationSignal, SignalEvidence, SubjectId, SubjectKind, UnpricedReason,
 };
 
 fn reservation() -> Evidence {
@@ -141,16 +141,34 @@ fn public_consumer_rejects_negative_quantities() {
 #[test]
 fn duplicate_same_subject_report_rows_deduplicate_unit_evidence() {
     let report = consume_report(&[reservation(), reservation()]);
-    assert_eq!(report.rows().len(), 2);
-    for row in report.rows() {
-        assert_eq!(row.state, ReportState::Unpriced);
-        assert_eq!(row.excess_units, Some(4));
-        assert_eq!(row.unpriced_reason, Some(UnpricedReason::NoAuthoritativeQuote));
-        assert!(row.signal.is_some());
-    }
     assert_eq!(
-        report.rows().iter().filter(|row| row.excess_units.is_some()).count(),
-        1
+        report.rows(),
+        &[
+            ReportEvidence {
+                subject_id: SubjectId(101),
+                policy_id: PolicyId::UnusedCapacityReservation,
+                state: ReportState::Unpriced,
+                signal: Some(SignalEvidence::UnusedReservation {
+                    reserved_units: 4,
+                    peak_used_units: 0,
+                    lookback_days: 30,
+                }),
+                excess_units: Some(4),
+                unpriced_reason: Some(UnpricedReason::NoAuthoritativeQuote),
+                not_assessed_reason: None,
+                exclusion: None,
+            },
+            ReportEvidence {
+                subject_id: SubjectId(101),
+                policy_id: PolicyId::OverprovisionedAsgFloor,
+                state: ReportState::NotEligible,
+                signal: None,
+                excess_units: None,
+                unpriced_reason: None,
+                not_assessed_reason: None,
+                exclusion: None,
+            },
+        ]
     );
 }
 
