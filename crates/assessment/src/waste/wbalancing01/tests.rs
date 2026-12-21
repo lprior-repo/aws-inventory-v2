@@ -229,13 +229,13 @@ fn observation<S>(id: CheckId, subject: S) -> Observation<S> {
     }
 }
 
-
 fn deployed_observation(
     id: CheckId,
     finding: &Finding,
     resource: &ResourceKey,
 ) -> Observation<ObservationKey> {
-    let load_balancer_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
+    let load_balancer_arn =
+        "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
     let groups = [TargetGroupEvidence {
         arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/net-prod/123",
         load_balancer_arn,
@@ -368,7 +368,8 @@ fn table_driven_policies_have_distinct_stable_contracts() {
 #[test]
 fn oversized_deployed_record_scopes_are_unknown_for_both_policies() {
     let fixture = PricingFixture::new();
-    let load_balancer_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
+    let load_balancer_arn =
+        "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
     let group_arns: Vec<String> = (0..=MAX_DEPLOYED_RECORDS)
         .map(|index| {
             format!(
@@ -428,13 +429,9 @@ fn oversized_deployed_record_scopes_are_unknown_for_both_policies() {
                 ..deployed
             },
         };
-        let observation = observation_from_deployed_evidence(
-            id,
-            &finding,
-            &fixture.resource,
-            &policy_deployed,
-        )
-        .unwrap();
+        let observation =
+            observation_from_deployed_evidence(id, &finding, &fixture.resource, &policy_deployed)
+                .unwrap();
         assert_eq!(observation.scope, EvidenceScope::Partial);
         assert_eq!(observation.signal, None);
         let batch = assess_deployed_batch(
@@ -462,7 +459,8 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window() {
     let fixture = PricingFixture::new();
     for id in CheckId::ALL {
         let finding = report_finding(id, &fixture.resource);
-        let load_balancer_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
+        let load_balancer_arn =
+            "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
         let groups = [TargetGroupEvidence {
             arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/net-prod/123",
             load_balancer_arn,
@@ -535,10 +533,10 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window() {
             CheckId::LoadBalancerNoTargets => adverse.target_health_complete = false,
             CheckId::LoadBalancerEmptyListeners => adverse.listeners_complete = false,
         }
-        let unknown = observation_from_deployed_evidence(id, &finding, &fixture.resource, &adverse)
-            .unwrap();
-        let observed = observation_from_deployed_evidence(id, &finding, &fixture.resource, &deployed)
-            .unwrap();
+        let unknown =
+            observation_from_deployed_evidence(id, &finding, &fixture.resource, &adverse).unwrap();
+        let observed =
+            observation_from_deployed_evidence(id, &finding, &fixture.resource, &deployed).unwrap();
         let view = report_view(&finding, &fixture.resource);
         let log = finding_log(&finding);
         let scoped = fixture.price(&observed, &finding, &view, &log);
@@ -552,13 +550,9 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window() {
                 ..deployed
             },
         };
-        let absent_observation = observation_from_deployed_evidence(
-            id,
-            &finding,
-            &fixture.resource,
-            &absent_primary,
-        )
-        .unwrap();
+        let absent_observation =
+            observation_from_deployed_evidence(id, &finding, &fixture.resource, &absent_primary)
+                .unwrap();
         assert_eq!(absent_observation.source, None);
         assert_eq!(absent_observation.scope, EvidenceScope::Unknown);
         let absent_primary_batch = assess_deployed_batch(
@@ -573,7 +567,10 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window() {
         .unwrap();
         assert_eq!(absent_primary_batch.items.len(), 1);
         assert_eq!(absent_primary_batch.items[0].id(), id);
-        assert_eq!(absent_primary_batch.items[0].subject(), finding.observation_key());
+        assert_eq!(
+            absent_primary_batch.items[0].subject(),
+            finding.observation_key()
+        );
         assert!(matches!(
             &absent_primary_batch.items[0],
             Item::Unknown {
@@ -592,19 +589,28 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window() {
             &[price],
         )
         .unwrap();
-        let oversized_inputs = vec![DeployedPolicyInput {
-            id,
-            finding: &finding,
-            resource: &fixture.resource,
-            evidence: &deployed,
-        }; MAX_OBSERVATIONS + 1];
+        let oversized_inputs = vec![
+            DeployedPolicyInput {
+                id,
+                finding: &finding,
+                resource: &fixture.resource,
+                evidence: &deployed,
+            };
+            MAX_OBSERVATIONS + 1
+        ];
         assert!(matches!(
             assess_deployed_batch(&oversized_inputs, &[price]),
             Err(DeployedAssessmentError::TooManyObservations)
         ));
         assert_eq!(production_batch.items.len(), 1);
-        assert_eq!(production_batch.items[0].subject(), finding.observation_key());
-        assert_eq!(production_batch.items[0].amount_minor(), Some(6 * core::MONEY_SCALE));
+        assert_eq!(
+            production_batch.items[0].subject(),
+            finding.observation_key()
+        );
+        assert_eq!(
+            production_batch.items[0].amount_minor(),
+            Some(6 * core::MONEY_SCALE)
+        );
         assert!(matches!(
             &production_batch.items[0],
             Item::Assessed(Assessment {
@@ -642,13 +648,9 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window() {
                 ..deployed
             },
         };
-        let incomplete = observation_from_deployed_evidence(
-            id,
-            &finding,
-            &fixture.resource,
-            &interval_missing,
-        )
-        .unwrap();
+        let incomplete =
+            observation_from_deployed_evidence(id, &finding, &fixture.resource, &interval_missing)
+                .unwrap();
         assert_eq!(incomplete.interval, None);
         let mismatched_window = match id {
             CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
@@ -666,13 +668,9 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window() {
                 ..deployed
             },
         };
-        let mismatch = observation_from_deployed_evidence(
-            id,
-            &finding,
-            &fixture.resource,
-            &mismatched_window,
-        )
-        .unwrap();
+        let mismatch =
+            observation_from_deployed_evidence(id, &finding, &fixture.resource, &mismatched_window)
+                .unwrap();
         assert_eq!(mismatch.interval, None);
         let mismatched_provenance = match id {
             CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
@@ -721,7 +719,10 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window() {
         .unwrap();
         assert!(matches!(
             &mismatch_batch.items[0],
-            Item::Unknown { reason: NotAssessedReason::MissingInterval, .. }
+            Item::Unknown {
+                reason: NotAssessedReason::MissingInterval,
+                ..
+            }
         ));
         let active_group = [TargetGroupEvidence {
             arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/net-prod/active",
@@ -746,13 +747,9 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window() {
             listeners: Some(&active_listeners),
             ..deployed
         };
-        let active = observation_from_deployed_evidence(
-            id,
-            &finding,
-            &fixture.resource,
-            &active_deployed,
-        )
-        .unwrap();
+        let active =
+            observation_from_deployed_evidence(id, &finding, &fixture.resource, &active_deployed)
+                .unwrap();
         let mixed_groups = [active_group[0], foreign_group];
         let mixed_listeners = [active_listeners[0], foreign_listener];
         let mixed_deployed = DeployedBalancerEvidence {
@@ -760,13 +757,9 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window() {
             listeners: Some(&mixed_listeners),
             ..deployed
         };
-        let mixed = observation_from_deployed_evidence(
-            id,
-            &finding,
-            &fixture.resource,
-            &mixed_deployed,
-        )
-        .unwrap();
+        let mixed =
+            observation_from_deployed_evidence(id, &finding, &fixture.resource, &mixed_deployed)
+                .unwrap();
         assert_eq!(mixed.signal.unwrap().count, 1);
         assert_eq!(classify(mixed, None), Classification::NoMatch);
         let duplicate_groups = [groups[0], groups[0]];
@@ -814,13 +807,9 @@ fn deployed_evidence_requires_dependency_scope_and_paired_observation_window() {
                 ..deployed
             },
         };
-        let invalid = observation_from_deployed_evidence(
-            id,
-            &finding,
-            &fixture.resource,
-            &invalid_deployed,
-        )
-        .unwrap();
+        let invalid =
+            observation_from_deployed_evidence(id, &finding, &fixture.resource, &invalid_deployed)
+                .unwrap();
         assert_eq!(invalid.scope, EvidenceScope::Partial);
         assert!(invalid.signal.is_none());
         assert_eq!(classify(active, None), Classification::NoMatch);
@@ -1609,8 +1598,8 @@ fn assert_real_report_valid_then_adverse(id: CheckId) {
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
     let safe_report = share_view(&view, &policy).unwrap();
     let deployed = report_deployed_evidence();
-    let observed = observation_from_deployed_evidence(id, &finding, &fixture.resource, &deployed)
-        .unwrap();
+    let observed =
+        observation_from_deployed_evidence(id, &finding, &fixture.resource, &deployed).unwrap();
     let scoped = fixture.price(&observed, &finding, &view, &log);
     let deployed_input = [DeployedPolicyInput {
         id,
@@ -1788,18 +1777,17 @@ fn assert_real_report_valid_then_adverse(id: CheckId) {
         )
         .unwrap();
         let protected_classification = classify(protected_observation, Some(scoped.price()));
-        assert!(matches!(
-            protected_classification,
-            Classification::Match(_)
-        ));
+        assert!(matches!(protected_classification, Classification::Match(_)));
         let protected_input = [DeployedPolicyInput {
             evidence: &protected_deployed,
             ..deployed_input[0]
         }];
-        let protected_batch =
-            assess_deployed_batch(&protected_input, &[scoped.price()]).unwrap();
+        let protected_batch = assess_deployed_batch(&protected_input, &[scoped.price()]).unwrap();
         assert_eq!(protected_batch.items.len(), 1);
-        assert_eq!(protected_batch.items[0].amount_minor(), Some(6 * core::MONEY_SCALE));
+        assert_eq!(
+            protected_batch.items[0].amount_minor(),
+            Some(6 * core::MONEY_SCALE)
+        );
         assert_eq!(
             encode_scoped_savings(
                 &view,
@@ -2006,7 +1994,12 @@ proptest! {
             )
             .unwrap();
 
-            prop_assert_eq!(result.is_some(), scenario == 5);
+            let expected = if scenario == 5 {
+                Some("account,amount,currency,period,coverage\r\n123456789012,2,USD,hourly,known\r\n")
+            } else {
+                None
+            };
+            prop_assert_eq!(result.as_deref(), expected);
         }
     }
 }
@@ -2027,7 +2020,8 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view() {
     let policy = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
     let safe_report = share_view(&view, &policy).unwrap();
 
-    let load_balancer_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
+    let load_balancer_arn =
+        "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/net-prod/123";
     let groups = [TargetGroupEvidence {
         arn: "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/net-prod/123",
         load_balancer_arn,
@@ -2088,10 +2082,13 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view() {
     .unwrap();
     assert_eq!(batch.items.len(), 2);
     assert!(batch.items.iter().all(|item| {
-        matches!(item, Item::Assessed(Assessment {
-            decision: Decision::RemediationRecommended,
-            ..
-        }))
+        matches!(
+            item,
+            Item::Assessed(Assessment {
+                decision: Decision::RemediationRecommended,
+                ..
+            })
+        )
     }));
     let csv = encode_batch_scoped_savings(
         &batch,
@@ -2106,8 +2103,14 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view() {
     assert_eq!(csv.lines().count(), 3);
     assert_eq!(csv.matches(",2,USD,hourly,known").count(), 2);
     for (id, expected_other) in [
-        (CheckId::LoadBalancerNoTargets, CheckId::LoadBalancerEmptyListeners),
-        (CheckId::LoadBalancerEmptyListeners, CheckId::LoadBalancerNoTargets),
+        (
+            CheckId::LoadBalancerNoTargets,
+            CheckId::LoadBalancerEmptyListeners,
+        ),
+        (
+            CheckId::LoadBalancerEmptyListeners,
+            CheckId::LoadBalancerNoTargets,
+        ),
     ] {
         let mut adverse = deployed;
         match id {
@@ -2120,13 +2123,21 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view() {
                     id: CheckId::LoadBalancerNoTargets,
                     finding: &targets,
                     resource: &fixture.resource,
-                    evidence: if id == CheckId::LoadBalancerNoTargets { &adverse } else { &deployed },
+                    evidence: if id == CheckId::LoadBalancerNoTargets {
+                        &adverse
+                    } else {
+                        &deployed
+                    },
                 },
                 DeployedPolicyInput {
                     id: CheckId::LoadBalancerEmptyListeners,
                     finding: &listeners,
                     resource: &fixture.resource,
-                    evidence: if id == CheckId::LoadBalancerEmptyListeners { &adverse } else { &deployed },
+                    evidence: if id == CheckId::LoadBalancerEmptyListeners {
+                        &adverse
+                    } else {
+                        &deployed
+                    },
                 },
             ],
             &[targets_price.price(), listeners_price.price()],
@@ -2135,17 +2146,23 @@ fn batch_consumer_projects_both_policy_ids_from_the_shared_current_view() {
         assert_eq!(rejected.items.len(), 2);
         assert!(rejected.items.iter().any(|item| {
             item.id() == id
-                && matches!(item, Item::Unknown {
-                    reason: NotAssessedReason::IncompleteScope,
-                    ..
-                })
+                && matches!(
+                    item,
+                    Item::Unknown {
+                        reason: NotAssessedReason::IncompleteScope,
+                        ..
+                    }
+                )
         }));
         assert!(rejected.items.iter().any(|item| {
             item.id() == expected_other
-                && matches!(item, Item::Assessed(Assessment {
-                    decision: Decision::RemediationRecommended,
-                    ..
-                }))
+                && matches!(
+                    item,
+                    Item::Assessed(Assessment {
+                        decision: Decision::RemediationRecommended,
+                        ..
+                    })
+                )
         }));
         let adverse_report = encode_batch_scoped_savings(
             &rejected,
