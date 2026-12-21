@@ -1,4 +1,6 @@
 use super::*;
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 
 // Keep exact age-threshold fixtures inside the valid snapshot window.
 const WINDOW_END: i64 = 19_404;
@@ -181,6 +183,92 @@ fn result_evidence_contains_only_signals_for_its_check() {
         plan_result.evidence.occurrence_count,
         Some(DUPLICATE_SCHEDULE_COUNT)
     );
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 24, rng_seed: RngSeed::Fixed(30103), ..ProptestConfig::default() })]
+
+    #[test]
+    fn pack_results_match_single_item_consumer_for_every_mixed_check_permutation(
+        rotation in 0usize..3,
+        reverse in any::<bool>(),
+    ) {
+        let mut second_ami = ami(WINDOW_END - STALE_AMI_AGE_DAYS - 1);
+        second_ami.subject_id.push_str("-2");
+        let inputs = [
+            ami(WINDOW_END - STALE_AMI_AGE_DAYS),
+            plan(DUPLICATE_SCHEDULE_COUNT),
+            second_ami,
+        ];
+        let indices = if reverse {
+            [(rotation + 2) % 3, (rotation + 1) % 3, rotation]
+        } else {
+            [rotation, (rotation + 1) % 3, (rotation + 2) % 3]
+        };
+        let permuted = indices.map(|index| inputs[index].clone());
+        let mut packed = evaluate_pack(&permuted);
+        packed.sort_by(|left, right| {
+            left.id.as_str().cmp(right.id.as_str())
+                .then_with(|| left.evidence.subject_id.cmp(&right.evidence.subject_id))
+        });
+
+        prop_assert_eq!(packed.len(), 3);
+        prop_assert_eq!(
+            packed.iter().map(|result| result.id.as_str()).collect::<Vec<_>>(),
+            vec![
+                "backup.duplicate_policy_schedules",
+                "backup.stale_ami_backing_chain",
+                "backup.stale_ami_backing_chain",
+            ]
+        );
+        let expected = [
+            (
+                "arn:aws:backup:us-east-1:111122223333:backup-plan:dup",
+                CheckId::DuplicatePolicySchedules,
+                FindingReason::DuplicatePolicySchedules,
+                None,
+                Some(DUPLICATE_SCHEDULE_COUNT),
+                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoBilledQuantityForScheduleCount),
+                Some(Remediation::OwnerReviewDuplicateSchedules),
+            ),
+            (
+                "arn:aws:ec2:us-east-1:111122223333:image/ami-stale",
+                CheckId::StaleAmiBackingChain,
+                FindingReason::StaleAmiBackingChain,
+                Some(STALE_AMI_AGE_DAYS),
+                None,
+                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoProvenBilledQuantityOrApplicableCatalogQuote),
+                Some(Remediation::OwnerReviewStaleAmiChain),
+            ),
+            (
+                "arn:aws:ec2:us-east-1:111122223333:image/ami-stale-2",
+                CheckId::StaleAmiBackingChain,
+                FindingReason::StaleAmiBackingChain,
+                Some(STALE_AMI_AGE_DAYS + 1),
+                None,
+                EconomicEffect::NoEconomicClaim(NoEconomicClaimReason::NoProvenBilledQuantityOrApplicableCatalogQuote),
+                Some(Remediation::OwnerReviewStaleAmiChain),
+            ),
+        ];
+        for (result, (subject, id, reason, age, count, effect, remediation)) in
+            packed.iter().zip(expected)
+        {
+            prop_assert_eq!(result.id, id);
+            prop_assert_eq!(result.id.as_str(), match id {
+                CheckId::StaleAmiBackingChain => "backup.stale_ami_backing_chain",
+                CheckId::DuplicatePolicySchedules => "backup.duplicate_policy_schedules",
+            });
+            prop_assert_eq!(result.evidence.subject_id.as_str(), subject);
+            prop_assert_eq!(
+                result.disposition,
+                Disposition::Finding { class: FindingClass::Waste, reason }
+            );
+            prop_assert_eq!(result.evidence.newest_age_days, age);
+            prop_assert_eq!(result.evidence.occurrence_count, count);
+            prop_assert_eq!(result.economic_effect, effect);
+            prop_assert_eq!(result.remediation, remediation);
+        }
+    }
 }
 
 #[test]
