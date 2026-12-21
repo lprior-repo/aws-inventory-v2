@@ -1,9 +1,9 @@
 //! wlambda03 tests: production classifier and consuming boundary.
 
 use super::{
-    CheckId, Classification, DependencyScope, LambdaAssessment, LambdaEvidence, LambdaInput,
-    LambdaKind, LambdaObservation, LambdaRates, LambdaResult, NotAssessedReason, assess_lambda,
-    classify, select_priced,
+    CheckId, Classification, DependencyScope, LambdaAssessment, LambdaBinding, LambdaEvidence,
+    LambdaInput, LambdaKind, LambdaObservation, LambdaRates, LambdaResult, NotAssessedReason,
+    assess_lambda, classify, recommendations, savings_input, select_priced,
 };
 use crate::prices::{
     p01::Currency,
@@ -887,6 +887,7 @@ fn scope(check: CheckId) -> DependencyScope {
 fn deployed_input(subject: &str, check: CheckId) -> LambdaInput {
     LambdaInput {
         subject: subject.to_owned(),
+        binding: None,
         check,
         kind: LambdaKind::Function,
         evidence: observation(),
@@ -1267,6 +1268,203 @@ fn excluded_adverse_rows_with_missing_rates_are_not_recommended_and_recover() {
             assert_eq!(recovered.recommendations().count(), 1);
             assert_eq!(recovered.publication().count(), 1);
         }
+    }
+}
+
+#[cfg(test)]
+mod consumer {
+    use super::*;
+    use crate::evidence::fact::{
+        AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
+        Finding, ReasonCode,
+    };
+    use crate::evidence::view::{
+        AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+        ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+    };
+    use crate::report::csv::savings::{BillingPeriod, SAVINGS_CSV_HEADER, encode_savings_csv};
+    use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+    use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+    fn resource(subject: &str) -> ResourceKey {
+        ResourceKey {
+            account: AccountId::parse("123456789012").expect("account"),
+            region: Region::parse(REGION).expect("region"),
+            kind: Kind::parse("AWS::Lambda::Function").expect("kind"),
+            id: ResourceId::parse(subject).expect("resource ID"),
+        }
+    }
+
+    fn finding(check: CheckId, subject: &str, evidence_byte: u8) -> Finding {
+        let envelope = Envelope::new(
+            EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
+                .expect("evidence context"),
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            AmountBasis::Gross {
+                usd_micros: 10_000_000,
+            },
+        )
+        .expect("evidence envelope");
+        Finding::new(
+            check.as_str().as_bytes(),
+            b"1",
+            subject.as_bytes(),
+            b"cur://lambda",
+            EvidenceReference::from_bytes([evidence_byte; 32]),
+            17,
+            envelope,
+        )
+        .expect("finding")
+    }
+
+    fn safe_report<'data>(view: &AssessmentView<'data>) -> ShareSafeReport<'data> {
+        let accounts: [AccountId; 0] = [];
+        let resources: [ResourceId; 0] = [];
+        let contacts: [&str; 0] = [];
+        let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+        share_view(view, &policy).expect("share-safe view")
+    }
+
+    #[test]
+    fn same_lambda_resource_projects_only_its_scoped_check_findings() {
+        let subject = "lambda-projector-01";
+        let resource_key = resource(subject);
+        let memory_finding = finding(CheckId::LowMeasuredMemory, subject, 31);
+        let storage_finding = finding(CheckId::OverallocatedEphemeralStorage, subject, 32);
+        let findings = [&memory_finding, &storage_finding];
+        let coverage = [ResourceCoverageEvidence::new(
+            &resource_key,
+            Eligibility::Eligible,
+            true,
+            b"cur://lambda",
+        )];
+        let source_links = [(&resource_key, b"cur://lambda" as &[u8])];
+        let finding_resources = [
+            FindingResourceBinding::new(&memory_finding, &resource_key),
+            FindingResourceBinding::new(&storage_finding, &resource_key),
+        ];
+        let mut builder = ViewBuilder::new();
+        builder
+            .add_section_with_finding_resources(
+                SectionInput {
+                    id: "lambda-waste",
+                    status: SectionStatus::Complete,
+                    findings: &findings,
+                    eligible_resources: ResourceDenominator::Known {
+                        eligible: 1,
+                        observed: 1,
+                    },
+                    default_resources: ResourceDenominator::Known {
+                        eligible: 0,
+                        observed: 0,
+                    },
+                    resource_coverage: &coverage,
+                    expected_scopes: ScopeDenominator::Known { expected: 0 },
+                    scope_outcomes: &[],
+                    source_links: &source_links,
+                    scope_explanations: &[],
+                    observed_at_ms: 1_735_689_600_000,
+                },
+                &finding_resources,
+            )
+            .expect("assessment section");
+        let view = builder.finish();
+
+        let mut memory = deployed_input(subject, CheckId::LowMeasuredMemory);
+        memory.binding = Some(LambdaBinding {
+            resource: resource_key.clone(),
+            source: "cur://lambda".to_owned(),
+            stable_id: memory_finding.stable_id(),
+            evidence_reference: EvidenceReference::from_bytes([31; 32]),
+            period: 17,
+        });
+        let mut storage = deployed_input(subject, CheckId::OverallocatedEphemeralStorage);
+        storage.binding = Some(LambdaBinding {
+            resource: resource_key.clone(),
+            source: "cur://lambda".to_owned(),
+            stable_id: storage_finding.stable_id(),
+            evidence_reference: EvidenceReference::from_bytes([32; 32]),
+            period: 17,
+        });
+        let unbound = assess_lambda([deployed_input(subject, CheckId::LowMeasuredMemory)]);
+        assert!(recommendations(&view, &unbound).is_empty());
+
+        let mut wrong_scope = deployed_input(subject, CheckId::LowMeasuredMemory);
+        wrong_scope.binding = Some(LambdaBinding {
+            resource: ResourceKey {
+                account: AccountId::parse("999999999999").expect("other account"),
+                ..resource_key.clone()
+            },
+            source: "cur://lambda".to_owned(),
+            stable_id: memory_finding.stable_id(),
+            evidence_reference: EvidenceReference::from_bytes([31; 32]),
+            period: 17,
+        });
+        assert!(recommendations(&view, &assess_lambda([wrong_scope])).is_empty());
+
+        let assessment = assess_lambda([memory, storage]);
+        let recommendations = recommendations(&view, &assessment);
+        assert_eq!(recommendations.len(), 2);
+        assert_eq!(recommendations[0].subject_id(), subject);
+        assert_eq!(
+            recommendations[0].check_id(),
+            "wlambda03.low_measured_memory"
+        );
+        assert_eq!(
+            recommendations[0].evidence_reference(),
+            EvidenceReference::from_bytes([31; 32])
+        );
+        assert_eq!(
+            recommendations[0].priced_monthly_savings_micros(),
+            Some(150)
+        );
+        assert_eq!(recommendations[1].subject_id(), subject);
+        assert_eq!(
+            recommendations[1].check_id(),
+            "wlambda03.overallocated_ephemeral_storage"
+        );
+        assert_eq!(
+            recommendations[1].evidence_reference(),
+            EvidenceReference::from_bytes([32; 32])
+        );
+        assert_eq!(
+            recommendations[1].priced_monthly_savings_micros(),
+            Some(150)
+        );
+
+        let savings = [
+            savings_input(
+                &view,
+                &assessment,
+                &recommendations[0],
+                Some("0.000150"),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("memory projection")
+            .expect("priced memory row"),
+            savings_input(
+                &view,
+                &assessment,
+                &recommendations[1],
+                Some("0.000150"),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("storage projection")
+            .expect("priced storage row"),
+        ];
+        let safe = safe_report(&view);
+        let csv = encode_savings_csv(&view, &safe, &savings).expect("savings CSV");
+        assert_eq!(
+            csv.matches("123456789012,0.000150,USD,monthly,known")
+                .count(),
+            2
+        );
+        assert!(csv.starts_with(SAVINGS_CSV_HEADER));
     }
 }
 

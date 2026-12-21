@@ -15,13 +15,19 @@
 //! independently.
 
 #[cfg(not(inventory_verus))]
+use crate::evidence::fact::{EvidenceReference, StableId};
+#[cfg(not(inventory_verus))]
+use crate::evidence::view::{AssessmentView, FindingView, SectionView};
+#[cfg(not(inventory_verus))]
 use crate::prices::{
     p01::Currency,
     p02::{PriceIndex, PriceInstant},
     rate::{RateQuery, resolve_rate},
 };
 #[cfg(not(inventory_verus))]
-use inventory_core::inventory::Region;
+use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
+#[cfg(not(inventory_verus))]
+use inventory_core::inventory::{Region, ResourceKey};
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -660,11 +666,41 @@ pub struct LambdaObservation {
     pub observation_seconds: Option<i128>,
 }
 
+/// Full resource and exact evidence identity bound to one assessment row.
+/// The complete resource key prevents identical subject strings in distinct
+/// account, region, or resource-kind scopes from being conflated.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LambdaBinding {
+    pub resource: ResourceKey,
+    pub source: String,
+    pub stable_id: StableId,
+    pub evidence_reference: EvidenceReference,
+    pub period: u64,
+}
+
+#[cfg(not(inventory_verus))]
+impl LambdaBinding {
+    fn matches_identity(&self, finding: &FindingView<'_>) -> bool {
+        &self.resource == finding.resource()
+            && self.resource.id.as_str().as_bytes() == finding.finding().subject_key()
+            && self.source.as_bytes() == finding.finding().evidence_source()
+            && self.stable_id == finding.stable_id()
+    }
+
+    fn matches_observation(&self, finding: &FindingView<'_>) -> bool {
+        self.evidence_reference == finding.finding().selected_provenance().evidence_reference()
+            && self.period == finding.finding().period()
+    }
+}
+
 /// One deployed Lambda subject/check row consumed by [`assess_lambda`].
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LambdaInput {
     pub subject: String,
+    /// Exact finding identity required before this outcome can reach a report.
+    pub binding: Option<LambdaBinding>,
     pub check: CheckId,
     pub kind: LambdaKind,
     pub evidence: LambdaObservation,
@@ -876,6 +912,7 @@ fn same_relevant_input(left: &LambdaInput, right: &LambdaInput) -> bool {
         && left.evidence.billed_gb_seconds == right.evidence.billed_gb_seconds
         && left.evidence.observation_seconds == right.evidence.observation_seconds
         && left.rates == right.rates
+        && left.binding == right.binding
         && left.dependency_scope == right.dependency_scope
         && left.kind == right.kind
         && left.deployed_age_seconds == right.deployed_age_seconds
@@ -947,6 +984,245 @@ where
         }
     }
     LambdaAssessment { items }
+}
+
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SavingsRecommendation<'view> {
+    check: CheckId,
+    finding: FindingView<'view>,
+    outcome: Classification,
+}
+
+#[cfg(not(inventory_verus))]
+impl SavingsRecommendation<'_> {
+    /// Resource identifier from the current bound finding.
+    pub fn subject_id(&self) -> &str {
+        self.finding.resource().id.as_str()
+    }
+
+    /// Stable check registration identifier carried by the finding.
+    pub fn check_id(&self) -> &'static str {
+        self.check.as_str()
+    }
+
+    /// Evidence reference from the finding's selected provenance.
+    pub fn evidence_reference(&self) -> EvidenceReference {
+        self.finding
+            .finding()
+            .selected_provenance()
+            .evidence_reference()
+    }
+
+    /// Period of the finding's exact observation.
+    pub fn evidence_period(&self) -> u64 {
+        self.finding.finding().period()
+    }
+
+    /// Stable rule identifier bound to this recommendation.
+    pub fn rule_id(&self) -> &[u8] {
+        self.finding.finding().rule_id()
+    }
+
+    /// Positive monthly savings, only for a priced result.
+    pub fn priced_monthly_savings_micros(&self) -> Option<i128> {
+        match self.outcome {
+            Classification::Priced { monthly_savings } if monthly_savings > 0 => {
+                Some(monthly_savings)
+            }
+            _ => None,
+        }
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn is_historical(view: &AssessmentView<'_>, finding: &FindingView<'_>) -> bool {
+    view.historical_sections()
+        .iter()
+        .flat_map(|section| section.findings().iter())
+        .any(|historical| historical.finding() == finding.finding())
+}
+
+#[cfg(not(inventory_verus))]
+fn result_identity_matches(result: &LambdaResult, finding: &FindingView<'_>) -> bool {
+    let Some(binding) = result.input().binding.as_ref() else {
+        return false;
+    };
+    binding.resource.id.as_str() == result.input().subject.as_str()
+        && finding.finding().rule_id() == result.input().check.as_str().as_bytes()
+        && binding.matches_identity(finding)
+}
+
+#[cfg(not(inventory_verus))]
+fn result_evidence_matches(result: &LambdaResult, finding: &FindingView<'_>) -> bool {
+    result_identity_matches(result, finding)
+        && result
+            .input()
+            .binding
+            .as_ref()
+            .is_some_and(|binding| binding.matches_observation(finding))
+}
+
+#[cfg(not(inventory_verus))]
+fn source_link_matches(
+    section: &SectionView<'_>,
+    finding: &FindingView<'_>,
+    source: &[u8],
+) -> bool {
+    section
+        .source_links()
+        .iter()
+        .any(|link| link.resource() == finding.resource() && link.evidence_source() == source)
+}
+
+#[cfg(not(inventory_verus))]
+fn finding_for_result<'view>(
+    view: &AssessmentView<'view>,
+    result: &LambdaResult,
+) -> Option<FindingView<'view>> {
+    let binding = result.input().binding.as_ref()?;
+    let mut matches = view.sections().iter().flat_map(|section| {
+        section.findings().iter().copied().filter(move |finding| {
+            result_identity_matches(result, finding)
+                && source_link_matches(section, finding, binding.source.as_bytes())
+                && !is_historical(view, finding)
+        })
+    });
+    let finding = matches.next()?;
+    if matches.next().is_some() || !result_evidence_matches(result, &finding) {
+        return None;
+    }
+    Some(finding)
+}
+
+/// Join outcomes to their exact current-view finding. Unbound results, stale
+/// findings, and ambiguous matches are omitted rather than guessed.
+#[cfg(not(inventory_verus))]
+pub fn recommendations<'view>(
+    view: &'view AssessmentView<'view>,
+    assessment: &LambdaAssessment,
+) -> Vec<SavingsRecommendation<'view>> {
+    assessment
+        .items()
+        .iter()
+        .filter(|result| {
+            matches!(
+                result.classification(),
+                Classification::Priced { .. } | Classification::NotAssessed(_)
+            )
+        })
+        .filter(|result| !cleanup_excluded(result.input(), result.input().check.policy()))
+        .filter_map(|result| {
+            Some(SavingsRecommendation {
+                check: result.input().check,
+                finding: finding_for_result(view, result)?,
+                outcome: result.classification(),
+            })
+        })
+        .collect()
+}
+
+#[cfg(not(inventory_verus))]
+pub fn priced_amount_text(recommendation: &SavingsRecommendation<'_>) -> Option<String> {
+    recommendation
+        .priced_monthly_savings_micros()
+        .map(format_priced_amount)
+}
+
+#[cfg(not(inventory_verus))]
+fn format_priced_amount(micros: i128) -> String {
+    let whole = micros / 1_000_000;
+    let fraction = micros % 1_000_000;
+    if fraction == 0 {
+        format!("{whole}.00")
+    } else {
+        format!("{whole}.{:06}", fraction)
+    }
+}
+
+#[cfg(not(inventory_verus))]
+fn outcome_amount_text(outcome: Classification) -> Result<Option<String>, SavingsInputError> {
+    match outcome {
+        Classification::Priced { monthly_savings } if monthly_savings <= 0 => {
+            Err(SavingsInputError::InvalidAmount)
+        }
+        Classification::Priced { monthly_savings } => {
+            Ok(Some(format_priced_amount(monthly_savings)))
+        }
+        Classification::NotAssessed(_) | Classification::BelowThreshold { .. } => Ok(None),
+        Classification::NotEligible => Ok(None),
+    }
+}
+
+/// Construct an existing report savings input only when the recommendation,
+/// current finding, assessment result, and positive priced amount all agree.
+#[cfg(not(inventory_verus))]
+pub fn savings_input<'view, 'data>(
+    view: &AssessmentView<'data>,
+    assessment: &LambdaAssessment,
+    recommendation: &SavingsRecommendation<'data>,
+    amount: Option<&'view str>,
+    currency: &'view str,
+    billing_period: BillingPeriod,
+) -> Result<Option<SavingsRecommendationInput<'view>>, SavingsInputError>
+where
+    'data: 'view,
+{
+    if matches!(recommendation.outcome, Classification::Priced { monthly_savings } if monthly_savings <= 0)
+    {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    let bound_section = view.sections().iter().find(|section| {
+        section
+            .findings()
+            .iter()
+            .any(|finding| finding == &recommendation.finding)
+    });
+    let Some(bound_section) = bound_section else {
+        return Ok(None);
+    };
+    if is_historical(view, &recommendation.finding)
+        || !source_link_matches(
+            bound_section,
+            &recommendation.finding,
+            recommendation.finding.finding().evidence_source(),
+        )
+    {
+        return Ok(None);
+    }
+    let mut matching_results = assessment.items().iter().filter(|result| {
+        result.input().check == recommendation.check
+            && result_evidence_matches(result, &recommendation.finding)
+            && result.input().binding.as_ref().is_some_and(|binding| {
+                source_link_matches(
+                    bound_section,
+                    &recommendation.finding,
+                    binding.source.as_bytes(),
+                )
+            })
+    });
+    let result = matching_results
+        .next()
+        .ok_or(SavingsInputError::InvalidAmount)?;
+    if matching_results.next().is_some() {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    let expected_finding =
+        finding_for_result(view, result).ok_or(SavingsInputError::InvalidAmount)?;
+    if recommendation.finding != expected_finding
+        || recommendation.outcome != result.classification()
+    {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    let expected_amount = outcome_amount_text(recommendation.outcome)?;
+    if amount != expected_amount.as_deref() {
+        return Err(SavingsInputError::InvalidAmount);
+    }
+    if expected_amount.is_none() || !matches!(recommendation.outcome, Classification::Priced { .. })
+    {
+        return Ok(None);
+    }
+    SavingsRecommendationInput::new(expected_finding, amount, currency, billing_period).map(Some)
 }
 
 #[cfg(test)]
