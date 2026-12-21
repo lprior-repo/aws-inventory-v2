@@ -1159,6 +1159,16 @@ proptest! {
         changed_source.observation = Some(observation_with(
             policy, subject, interval, outcome, provenance_byte.wrapping_add(1), false, false,
         ));
+        let mut changed_outcome = evidence(policy);
+        changed_outcome.observation = Some(observation_with(
+            policy,
+            subject,
+            interval,
+            if partial_scope { ScopeOutcome::Complete } else { ScopeOutcome::Partial },
+            provenance_byte,
+            false,
+            false,
+        ));
 
         let expected_decision = match (policy.id, partial_scope) {
             (CheckId::FirewallEndpoint, false) => {
@@ -1182,6 +1192,10 @@ proptest! {
         prop_assert_eq!(reordered_assessment.savings(), expected_savings);
         prop_assert_eq!(canonical_assessment.provenance(), reordered_assessment.provenance());
         prop_assert_ne!(canonical_assessment.provenance(), changed_assessment.provenance());
+        prop_assert_ne!(
+            canonical_assessment.provenance(),
+            assess(&changed_outcome).provenance(),
+        );
 
         let batch = if reverse_batch_order {
             evaluate(&[reordered, canonical])
