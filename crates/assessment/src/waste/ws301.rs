@@ -49,9 +49,9 @@ use crate::prices::{
 use inventory_core::inventory::ResourceKey;
 use inventory_fleet_core::Partition;
 
-// The pure rule is one native implementation in both configurations. Verus
-// attributes constrain that executable to the specification below; Cargo sees
-// the same code without any cfg-selected runtime fork.
+#[cfg(not(inventory_verus))]
+#[path = "ws301/flux_core.rs"]
+mod flux_core;
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -166,7 +166,9 @@ pub enum CleanupGuidance {
     Unknown,
 }
 
-#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg(not(inventory_verus))]
+pub use self::flux_core::BYTES_PER_GIB;
+#[cfg(inventory_verus)]
 pub const BYTES_PER_GIB: i128 = 1_073_741_824;
 
 /// Final contract checks for a quote selected from the regional AWS S3 offer.
@@ -482,7 +484,14 @@ fn validate_rates(rates: MultipartRates) -> Result<(), NotAssessedReason> {
     ensures result as int == size_gib_spec(bytes as int),
 ))]
 fn size_gib(bytes: i128) -> i128 {
-    bytes / BYTES_PER_GIB
+    #[cfg(inventory_verus)]
+    {
+        bytes / BYTES_PER_GIB
+    }
+    #[cfg(not(inventory_verus))]
+    {
+        flux_core::size_gib(bytes)
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -491,9 +500,16 @@ fn size_gib(bytes: i128) -> i128 {
     ensures result == abandoned_delta_spec(bytes, rate),
 ))]
 fn abandoned_delta(bytes: i128, rate: i128) -> Result<i128, NotAssessedReason> {
-    size_gib(bytes)
-        .checked_mul(rate)
-        .ok_or(NotAssessedReason::ArithmeticOverflow)
+    #[cfg(inventory_verus)]
+    {
+        size_gib(bytes)
+            .checked_mul(rate)
+            .ok_or(NotAssessedReason::ArithmeticOverflow)
+    }
+    #[cfg(not(inventory_verus))]
+    {
+        flux_core::monthly_delta(bytes, rate).ok_or(NotAssessedReason::ArithmeticOverflow)
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -501,7 +517,11 @@ fn abandoned_delta(bytes: i128, rate: i128) -> Result<i128, NotAssessedReason> {
     result == threshold_classification_spec(delta, threshold),
 ))]
 pub fn threshold_classification(delta: i128, threshold: i128) -> Classification {
-    if delta > 0 && delta >= threshold {
+    #[cfg(inventory_verus)]
+    let threshold_met = delta > 0 && delta >= threshold;
+    #[cfg(not(inventory_verus))]
+    let threshold_met = flux_core::threshold_met(delta, threshold);
+    if threshold_met {
         Classification::Priced {
             monthly_savings: delta,
         }
@@ -515,10 +535,26 @@ pub fn threshold_classification(delta: i128, threshold: i128) -> Classification 
     result == classify_policy_gap_spec(ev),
 ))]
 fn classify_policy_gap(ev: MultipartEvidence) -> Classification {
-    match ev.has_abort_rule {
-        None => Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence),
-        Some(true) => Classification::NotEligible,
-        Some(false) => Classification::PolicyGap,
+    #[cfg(inventory_verus)]
+    {
+        match ev.has_abort_rule {
+            None => Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence),
+            Some(true) => Classification::NotEligible,
+            Some(false) => Classification::PolicyGap,
+        }
+    }
+    #[cfg(not(inventory_verus))]
+    {
+        match flux_core::policy_gap_outcome(match ev.has_abort_rule {
+            None => 0,
+            Some(true) => 1,
+            Some(false) => 2,
+        }) {
+            1 => Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence),
+            0 => Classification::NotEligible,
+            2 => Classification::PolicyGap,
+            _ => Classification::NotAssessed(NotAssessedReason::MissingPolicyEvidence),
+        }
     }
 }
 
@@ -540,34 +576,91 @@ fn classify_abandoned_multipart_bytes(
     lookback_days: i128,
     threshold: i128,
 ) -> Classification {
-    match validate_quantities(ev) {
-        Ok(()) => {}
-        Err(reason) => return Classification::NotAssessed(reason),
+    #[cfg(inventory_verus)]
+    {
+        if let Err(reason) = validate_quantities(ev) {
+            return Classification::NotAssessed(reason);
+        }
+        if ev.incomplete_part_bytes == 0 {
+            return Classification::NotEligible;
+        }
+        match ev.standard_storage {
+            None => return Classification::NotAssessed(NotAssessedReason::MissingStorageClass),
+            Some(false) => return Classification::NotEligible,
+            Some(true) => {}
+        }
+        if let Err(reason) = validate_rates(rates) {
+            return Classification::NotAssessed(reason);
+        }
+        let age = match ev.oldest_part_age_days {
+            Some(age) => age,
+            None => return Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
+        };
+        if age < lookback_days {
+            return Classification::NotEligible;
+        }
+        let rate = match rates.standard_per_gib_month {
+            Some(rate) => rate,
+            None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
+        };
+        return match abandoned_delta(ev.incomplete_part_bytes, rate) {
+            Ok(delta) => threshold_classification(delta, threshold),
+            Err(reason) => Classification::NotAssessed(reason),
+        };
     }
-    if ev.incomplete_part_bytes == 0 {
-        return Classification::NotEligible;
-    }
-    match ev.standard_storage {
-        None => return Classification::NotAssessed(NotAssessedReason::MissingStorageClass),
-        Some(false) => return Classification::NotEligible,
-        Some(true) => {}
-    }
-    match validate_rates(rates) {
-        Ok(()) => {}
-        Err(reason) => return Classification::NotAssessed(reason),
-    }
-    let age = match ev.oldest_part_age_days {
-        Some(age) => age,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
+    #[cfg(not(inventory_verus))]
+    let bytes = ev.incomplete_part_bytes;
+    #[cfg(not(inventory_verus))]
+    let storage = match ev.standard_storage {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
     };
-    if age < lookback_days {
-        return Classification::NotEligible;
+    #[cfg(not(inventory_verus))]
+    let age = ev.oldest_part_age_days.unwrap_or(0);
+    #[cfg(not(inventory_verus))]
+    let rate = rates.standard_per_gib_month.unwrap_or(0);
+    #[cfg(not(inventory_verus))]
+    match flux_core::abandoned_gate(
+        bytes,
+        storage,
+        ev.oldest_part_age_days.is_some(),
+        age,
+        lookback_days,
+        rates.standard_per_gib_month.is_some(),
+        rate,
+    ) {
+        #[cfg(not(inventory_verus))]
+        1 => {
+            return Classification::NotAssessed(match validate_quantities(ev) {
+                Err(reason) => reason,
+                Ok(()) => NotAssessedReason::InvalidQuantity,
+            });
+        }
+        #[cfg(not(inventory_verus))]
+        2 | 4 | 7 => return Classification::NotEligible,
+        #[cfg(not(inventory_verus))]
+        3 => return Classification::NotAssessed(NotAssessedReason::MissingStorageClass),
+        #[cfg(not(inventory_verus))]
+        5 => {
+            return Classification::NotAssessed(match validate_rates(rates) {
+                Err(reason) => reason,
+                Ok(()) => NotAssessedReason::InvalidRate,
+            });
+        }
+        #[cfg(not(inventory_verus))]
+        6 => return Classification::NotAssessed(NotAssessedReason::MissingAgeEvidence),
+        #[cfg(not(inventory_verus))]
+        8 => return Classification::NotAssessed(NotAssessedReason::MissingRate),
+        #[cfg(not(inventory_verus))]
+        0 => {}
+        #[cfg(not(inventory_verus))]
+        _ => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
     }
-    let rate = match rates.standard_per_gib_month {
-        Some(rate) => rate,
-        None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
-    };
-    match abandoned_delta(ev.incomplete_part_bytes, rate) {
+    #[cfg(not(inventory_verus))]
+    let rate = rates.standard_per_gib_month.unwrap_or(0);
+    #[cfg(not(inventory_verus))]
+    match abandoned_delta(bytes, rate) {
         Ok(delta) => threshold_classification(delta, threshold),
         Err(reason) => Classification::NotAssessed(reason),
     }
@@ -770,7 +863,9 @@ pub fn price_absence_reason(price_context_present: bool) -> NotAssessedReason {
 
 fn period_key(period: &str) -> Option<u64> {
     let bytes: &[u8; 7] = period.as_bytes().try_into().ok()?;
-    let &[year_0, year_1, year_2, year_3, b'-', month_0, month_1] = bytes;
+    let [year_0, year_1, year_2, year_3, b'-', month_0, month_1] = *bytes else {
+        return None;
+    };
     if ![year_0, year_1, year_2, year_3, month_0, month_1]
         .iter()
         .all(u8::is_ascii_digit)
@@ -1033,7 +1128,9 @@ fn price_in_period(at: PriceInstant, period: &str) -> bool {
         Ok(bytes) => bytes,
         Err(_) => return false,
     };
-    let &[year_0, year_1, year_2, year_3, b'-', month_0, month_1] = bytes;
+    let [year_0, year_1, year_2, year_3, b'-', month_0, month_1] = bytes else {
+        return false;
+    };
     if ![year_0, year_1, year_2, year_3, month_0, month_1]
         .iter()
         .all(u8::is_ascii_digit)

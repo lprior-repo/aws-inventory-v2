@@ -61,7 +61,7 @@ fn test_some<T>(value: Option<T>) -> T {
 }
 
 fn fixture_ok<T, E: Debug>(result: Result<T, E>, context: &str) -> T {
-    assert!(result.is_ok(), "{context}: {result:?}");
+    assert!(result.is_ok(), "{context}: {:?}", result.as_ref().err());
     match result {
         Ok(value) => value,
         Err(_) => std::process::abort(),
