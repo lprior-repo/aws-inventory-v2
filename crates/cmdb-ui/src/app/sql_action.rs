@@ -161,10 +161,14 @@ fn format_result(result: &SqlResult) -> String {
         .map(|column| bounded_text(column, 128))
         .collect::<Vec<_>>()
         .join(" | ");
+    let noun = |count: usize, one: &'static str, many: &'static str| {
+        if count == 1 { one } else { many }
+    };
+    let (rows, columns) = (result.rows.len(), result.columns.len());
     let summary = format!(
-        "{} rows · {} columns · showing at most {DISPLAY_ROWS} rows and {DISPLAY_COLUMNS} columns",
-        result.rows.len(),
-        result.columns.len()
+        "{rows} {} · {columns} {} · showing at most {DISPLAY_ROWS} rows and {DISPLAY_COLUMNS} columns",
+        noun(rows, "row", "rows"),
+        noun(columns, "column", "columns"),
     );
     let mut output = result
         .rows
@@ -236,5 +240,24 @@ mod tests {
         assert_eq!(shown(-1, 500_000), "-0.500000");
         assert_eq!(shown(-2, 250_000), "-1.750000");
         assert_eq!(shown(i64::MIN, 1), "-9223372036854775807.999999");
+    }
+
+    #[test]
+    fn given_one_row_and_one_column_when_summarised_then_the_nouns_are_singular() {
+        let one = SqlResult {
+            columns: vec!["a".to_owned()],
+            rows: vec![vec![SqlValue::Int(1)]],
+        };
+        let text = format_result(&one);
+        assert!(text.starts_with("1 row · 1 column · "), "{text}");
+        let two = SqlResult {
+            columns: vec!["a".to_owned(), "b".to_owned()],
+            rows: vec![
+                vec![SqlValue::Int(1), SqlValue::Int(2)],
+                vec![SqlValue::Int(3), SqlValue::Int(4)],
+            ],
+        };
+        let text = format_result(&two);
+        assert!(text.starts_with("2 rows · 2 columns · "), "{text}");
     }
 }

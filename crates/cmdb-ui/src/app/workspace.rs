@@ -1300,14 +1300,7 @@ impl App {
             "There are no loaded resources to copy".to_owned()
         } else {
             cx.copy_to_clipboard(&tsv);
-            if count == rows.len() {
-                format!("Copied {count} loaded resources as TSV")
-            } else {
-                format!(
-                    "Copied the first {count} of {} loaded resources as TSV",
-                    rows.len()
-                )
-            }
+            tsv_copy_status(count, rows.len())
         };
         if let Some(mut panel) = self
             .ui
@@ -1464,6 +1457,17 @@ impl App {
         let chain = self.ui.label(cx, ids!(path_chain));
         chain.set_visible(cx, !self.topology_path.chain().is_empty());
         chain.set_text(cx, self.topology_path.chain());
+    }
+}
+
+/// The status line after a TSV copy of `count` of the `loaded` resources. Only a
+/// single resource takes the singular noun.
+fn tsv_copy_status(count: usize, loaded: usize) -> String {
+    if count == loaded {
+        let noun = if count == 1 { "resource" } else { "resources" };
+        format!("Copied {count} loaded {noun} as TSV")
+    } else {
+        format!("Copied the first {count} of {loaded} loaded resources as TSV")
     }
 }
 
