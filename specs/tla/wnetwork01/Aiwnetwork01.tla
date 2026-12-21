@@ -38,6 +38,7 @@ ValidNat == [check |-> "NAT", kind |-> "NatGateway", signal |-> "ZeroRoutes",
 MissingInterval == [ValidEip EXCEPT !.interval = "Missing"]
 MissingScope == [ValidNat EXCEPT !.scope = "Missing"]
 ActiveEip == [ValidEip EXCEPT !.active = "Active"]
+ActiveNat == [ValidNat EXCEPT !.active = "Active"]
 MissingActiveEip == [ValidEip EXCEPT !.active = "Missing"]
 MissingSignal == [ValidEip EXCEPT !.signal = "Missing"]
 MissingNatSignal == [ValidNat EXCEPT !.signal = "Missing"]
@@ -50,7 +51,7 @@ MissingPriceEip == [ValidEip EXCEPT !.price = "Missing"]
 ForgedInstantEip == [ValidEip EXCEPT !.price_instant = "Forged"]
 WrongKind == [ValidNat EXCEPT !.kind = "ElasticIp"]
 Inputs == {ValidEip, ValidNat, MissingInterval, MissingScope, MissingSignal, MissingNatSignal, MissingActiveEip,
-    ActiveEip, BelowEip, AboveEip, BelowNat, ProtectedEip, UnpricedNat, MissingPriceEip,
+    ActiveEip, ActiveNat, BelowEip, AboveEip, BelowNat, ProtectedEip, UnpricedNat, MissingPriceEip,
     ForgedInstantEip, WrongKind}
 
 Threshold(check) == IF check = "EIP" THEN 50000000 ELSE 450000000
@@ -93,14 +94,16 @@ Result(i) ==
     ELSE
         [status |-> "Priced", check |-> i.check, reason |-> "None", savings |-> i.amount]
 
-VARIABLES input, result, published, generation
-vars == <<input, result, published, generation>>
+VARIABLES input, result, published, generation, seenEipHappy, seenNatHappy
+vars == <<input, result, published, generation, seenEipHappy, seenNatHappy>>
 
 Init ==
     /\ input = ValidEip
     /\ result = Nil
     /\ published = FALSE
     /\ generation = 0
+    /\ seenEipHappy = FALSE
+    /\ seenNatHappy = FALSE
 
 Evaluate(i) ==
     /\ i \in Inputs
@@ -108,6 +111,10 @@ Evaluate(i) ==
     /\ input' = i
     /\ result' = Result(i)
     /\ published' = (Result(i).status = "Priced")
+    /\ seenEipHappy' = seenEipHappy \/ (i.check = "EIP" /\ Result(i).status = "Priced"
+        /\ Result(i).savings = 50000000)
+    /\ seenNatHappy' = seenNatHappy \/ (i.check = "NAT" /\ Result(i).status = "Priced"
+        /\ Result(i).savings = 450000000)
     /\ generation' = generation + 1
 
 RemoveRequiredField ==
@@ -118,14 +125,24 @@ RemoveRequiredField ==
     /\ input' = removed
     /\ result' = Result(removed)
     /\ published' = (Result(removed).status = "Priced")
+    /\ seenEipHappy' = seenEipHappy
+    /\ seenNatHappy' = seenNatHappy
     /\ generation' = generation + 1
+
+RecoveredInput == IF input.check = "NAT" THEN ValidNat ELSE ValidEip
 
 Recover ==
     /\ input.interval = "Missing"
     /\ generation < 4
-    /\ input' = ValidEip
-    /\ result' = Nil
-    /\ published' = FALSE
+    /\ input' = RecoveredInput
+    /\ result' = Result(RecoveredInput)
+    /\ published' = (result'.status = "Priced")
+    /\ seenEipHappy' = seenEipHappy \/ (RecoveredInput.check = "EIP"
+        /\ Result(RecoveredInput).status = "Priced"
+        /\ Result(RecoveredInput).savings = 50000000)
+    /\ seenNatHappy' = seenNatHappy \/ (RecoveredInput.check = "NAT"
+        /\ Result(RecoveredInput).status = "Priced"
+        /\ Result(RecoveredInput).savings = 450000000)
     /\ generation' = generation + 1
 
 Terminal == generation = 4 /\ UNCHANGED vars
@@ -139,6 +156,8 @@ TypeOK ==
     /\ result = Nil \/ result \in Decision
     /\ published \in BOOLEAN
     /\ generation \in 0..4
+    /\ seenEipHappy \in BOOLEAN
+    /\ seenNatHappy \in BOOLEAN
 
 Safety ==
     /\ result /= Nil => result.check = input.check
@@ -158,14 +177,12 @@ NoStaleSuccess ==
                 /\ input.price_instant = "Matching"
                 /\ result.savings >= Threshold(input.check)
 
-HappyWitness ==
-    result /= Nil /\ result.status = "Priced" /\ published
-    /\ ((input.check = "EIP" /\ result.check = "EIP" /\ result.savings = 50000000)
-        \/ (input.check = "NAT" /\ result.check = "NAT" /\ result.savings = 450000000))
+HappyWitness == seenEipHappy /\ seenNatHappy
 FailureWitness ==
     (result /= Nil /\ result.status = "Unknown" /\ result.reason = "MissingInterval"
         /\ result.savings = Nil /\ ~published)
-    \/ (result /= Nil /\ result.status = "NoMatch" /\ input.active = "Active" /\ ~published)
+    \/ (result /= Nil /\ result.status = "NoMatch" /\ input.active = "Active" /\ ~published
+        /\ (input.check = "EIP" \/ (input.check = "NAT" /\ input.signal = "ZeroRoutes")))
     \/ (result /= Nil /\ result.status = "Unknown" /\ result.reason = "MissingActive"
         /\ result.savings = Nil /\ ~published)
     \/ (result /= Nil /\ result.status = "Unknown" /\ result.reason = "PriceInstantMismatch"
@@ -177,6 +194,8 @@ EdgeWitness ==
 
 NotReachedHappy == ~HappyWitness
 NotReachedFailure == ~FailureWitness
+NotReachedNatActive == ~(result /= Nil /\ result.status = "NoMatch"
+    /\ input.check = "NAT" /\ input.signal = "ZeroRoutes" /\ input.active = "Active" /\ ~published)
 NotReachedEdge == ~EdgeWitness
 
 \* Rust refinement: Evaluate(i) is wnetwork01::classify/assess_deployed;

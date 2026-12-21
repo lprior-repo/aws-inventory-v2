@@ -53,13 +53,14 @@ impl NetworkSavingsReport {
 }
 
 /// A deployed inventory observation plus the attestations for its price join.
-/// `subject_id` is the caller's stable inventory subject token; it must equal
-/// the token in `evidence`, and the real resource key is checked by the
-/// networking cost boundary.
+/// `subject_id` is the caller's stable inventory subject token and must equal
+/// the token in `evidence`. `subject_resource` must be the exact key used by
+/// the pricing evidence, preventing same-kind cross-resource joins.
 #[derive(Clone, Copy, Debug)]
 pub struct DeployedNetwork<'a> {
     pub check: CheckId,
     pub subject_id: u64,
+    pub subject_resource: &'a ResourceKey,
     pub evidence: Evidence,
     pub networking: NetworkingEvidence<'a>,
     pub price_source: Option<Source>,
@@ -100,6 +101,18 @@ fn instant_epoch_millis(instant: PriceInstant) -> Option<i64> {
         .checked_add(second.checked_mul(1_000)?)
 }
 
+/// Stable subject token derived from the complete inventory resource identity.
+/// The full digest remains separately attested in `Evidence::resource_identity`;
+/// this compact token binds the public batch key to that exact resource.
+pub fn stable_resource_subject_id(resource: &ResourceKey) -> u64 {
+    resource
+        .digest()
+        .as_bytes()
+        .iter()
+        .take(8)
+        .fold(0u64, |value, byte| (value << 8) | u64::from(*byte))
+}
+
 fn component_for(check: CheckId) -> NetworkingComponent {
     match check {
         CheckId::UnassociatedElasticIp => NetworkingComponent::PublicIpv4,
@@ -136,7 +149,12 @@ pub fn assess_deployed(
             reason: UnknownReason::MissingSubject,
         });
     }
-    if input.evidence.subject != Some(input.subject_id) {
+    let resource_identity = input.networking.resource.digest();
+    if input.subject_id != stable_resource_subject_id(input.networking.resource)
+        || input.evidence.subject != Some(input.subject_id)
+        || input.subject_resource != input.networking.resource
+        || input.evidence.resource_identity != Some(*resource_identity.as_bytes())
+    {
         return Ok(Decision::Unknown {
             check: input.check,
             reason: UnknownReason::SubjectMismatch,

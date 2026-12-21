@@ -21,6 +21,7 @@ pub open spec fn witness_interval() -> Interval {
 pub open spec fn eip_evidence_spec() -> Evidence {
     Evidence {
         subject: Some(41),
+        resource_identity: None,
         kind: Some(NetworkKind::ElasticIp),
         association: Some(Association::Unassociated),
         route_references: None,
@@ -39,6 +40,7 @@ pub open spec fn eip_evidence_spec() -> Evidence {
 pub open spec fn nat_evidence_spec() -> Evidence {
     Evidence {
         subject: Some(41),
+        resource_identity: None,
         kind: Some(NetworkKind::NatGateway),
         association: None,
         route_references: Some(0),
@@ -83,6 +85,7 @@ fn witness_interval_exec() -> Interval {
 fn eip_evidence() -> Evidence {
     Evidence {
         subject: Some(41),
+        resource_identity: None,
         kind: Some(NetworkKind::ElasticIp),
         association: Some(Association::Unassociated),
         route_references: None,
@@ -103,6 +106,7 @@ fn eip_evidence() -> Evidence {
 fn nat_evidence() -> Evidence {
     Evidence {
         subject: Some(41),
+        resource_identity: None,
         kind: Some(NetworkKind::NatGateway),
         association: None,
         route_references: Some(0),
@@ -135,10 +139,10 @@ fn witness_price(check: CheckId, amount: i128) -> PriceEvidence {
 }
 
 /// Happy witness: each deployed kind produces only its own ID and the
-/// exact p06-shaped quantity/amount binding.  This is an executable native
-/// witness as well as a verified Verus function.
+/// exact p06-shaped quantity/amount binding. Both results are returned so
+/// the verifier establishes the accepted result for each isolated ID.
 #[cfg_attr(inventory_verus, verus_verify)]
-fn HappyWitness() {
+fn HappyWitness() -> (Decision, Decision) {
     let eip = classify(
         CheckId::UnassociatedElasticIp,
         eip_evidence(),
@@ -198,6 +202,7 @@ fn HappyWitness() {
         nat_evidence(),
         witness_price(CheckId::UnassociatedElasticIp, 50_000_000),
     ) == Decision::NoMatch);
+    (eip, nat_decision)
 }
 
 /// Failure witness: removing the interval or scope makes the affected ID
@@ -277,6 +282,16 @@ fn FailureWitness() {
         active,
         witness_price(CheckId::UnassociatedElasticIp, 50_000_000),
     ) == Decision::NoMatch);
+    let active_nat = Evidence {
+        active_counterexample: Some(true),
+        route_references: Some(0),
+        ..nat_evidence()
+    };
+    assert!(classify(
+        CheckId::NatWithoutRouteReferences,
+        active_nat,
+        witness_price(CheckId::NatWithoutRouteReferences, 450_000_000),
+    ) == Decision::NoMatch);
 }
 
 /// Edge witness: exact threshold, either side, explicit unpriced evidence,
@@ -318,7 +333,9 @@ fn EdgeWitness() {
 }
 
 fn main() {
-    HappyWitness();
+    let (eip, nat) = HappyWitness();
+    assert!(eip.savings() == Some(50_000_000));
+    assert!(nat.savings() == Some(450_000_000));
     FailureWitness();
     EdgeWitness();
 }

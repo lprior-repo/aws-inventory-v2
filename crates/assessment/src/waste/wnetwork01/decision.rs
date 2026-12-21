@@ -94,6 +94,7 @@ pub struct Interval {
 #[cfg_attr(inventory_verus, verus_verify)]
 pub struct Evidence {
     pub subject: Option<u64>,
+    pub resource_identity: Option<[u8; 32]>,
     pub kind: Option<NetworkKind>,
     pub association: Option<Association>,
     pub route_references: Option<u64>,
