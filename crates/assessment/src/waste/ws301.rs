@@ -1128,7 +1128,7 @@ fn price_in_period(at: PriceInstant, period: &str) -> bool {
         Ok(bytes) => bytes,
         Err(_) => return false,
     };
-    let [year_0, year_1, year_2, year_3, b'-', month_0, month_1] = bytes else {
+    let [year_0, year_1, year_2, year_3, b'-', month_0, month_1] = *bytes else {
         return false;
     };
     if ![year_0, year_1, year_2, year_3, month_0, month_1]

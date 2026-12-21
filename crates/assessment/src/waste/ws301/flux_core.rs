@@ -7,7 +7,11 @@ pub fn size_gib(bytes: i128) -> i128 {
     bytes / BYTES_PER_GIB
 }
 
-#[cfg_attr(flux, flux::sig(fn(bytes: i128{bytes >= 0}, rate: i128{rate >= 0}) -> Option<i128{v: v == (bytes / 1073741824) * rate && (bytes / 1073741824) * rate <= 170141183460469231731687303715884105727}>))]
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(bytes: i128{bytes >= 0}, rate: i128{rate >= 0}) -> Option<i128[(bytes / 1073741824) * rate]>[
+    i128::MIN <= (bytes / 1073741824) * rate
+        && (bytes / 1073741824) * rate <= i128::MAX
+]))]
 pub fn monthly_delta(bytes: i128, rate: i128) -> Option<i128> {
     size_gib(bytes).checked_mul(rate)
 }
