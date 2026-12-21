@@ -434,7 +434,8 @@ mod tests {
             },
         ];
         let out = evaluate_pack(&inputs, CloudWatchPolicy::default_policy());
-        let ids: Vec<(&str, &str)> = test_published(out)
+        let findings = test_published(out);
+        let ids: Vec<(&str, &str)> = findings
             .iter()
             .map(|f| (f.check_id, f.subject.resource_id.as_str()))
             .collect();

@@ -1327,7 +1327,7 @@ mod tests {
         let mut amount = String::new();
         let current = must(current_savings_recommendation(
             &builder,
-            &recovered,
+            &recovery,
             "cloudwatch",
             &mut amount,
             "USD",

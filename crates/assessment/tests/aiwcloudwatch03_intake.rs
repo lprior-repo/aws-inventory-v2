@@ -93,7 +93,7 @@ fn catalog_quote(check: CheckId) -> CloudWatchRateQuote {
         CheckId::OrphanedPaidAlarms => ("CW-ALARM-SKU", "Alarms", "10"),
     };
     let dimension = format!("{sku}.CW-OD.SharedRate");
-    let source = serde_json::to_vec(&serde_json::json!({
+    let source = test_ok(serde_json::to_vec(&serde_json::json!({
         "formatVersion": "v1.0",
         "publicationDate": "2025-01-01T00:00:00Z",
         "products": {
@@ -118,7 +118,7 @@ fn catalog_quote(check: CheckId) -> CloudWatchRateQuote {
                 }}
             }
         }}}
-    }));
+    })));
     let region = test_ok(inventory_core::inventory::Region::parse("us-east-1"));
     let index = test_ok(ingest_offer_file(Partition::Aws, region.clone(), &source));
     let candidates = [RateCandidate {

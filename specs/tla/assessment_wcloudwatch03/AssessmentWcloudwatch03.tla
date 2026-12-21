@@ -174,7 +174,7 @@ DimensionFor(input) == IF input.check = "unused-custom-metrics"
 
 RateAuthorized(input) ==
     input.ev.rate # MissingValue
-      /\\ input.ev.currency = "USD"
+      /\ input.ev.currency = "USD"
       /\ input.ev.unit = IF input.check = "unused-custom-metrics" THEN "Metrics" ELSE "Alarms"
       /\ input.ev.service = "AmazonCloudWatch"
       /\ input.ev.term = "OnDemand"
@@ -265,7 +265,9 @@ Init ==
     /\ phase = "ready"
     /\ call = 1
     /\ public_result = [classification |-> "none", savings |-> 0,
-                        check |-> "", input |-> MetricPricedInput]
+                        check |-> "", input |-> MetricPricedInput,
+                        subject |-> "metric-a", reason |-> "none",
+                        billing_period |-> "monthly"]
     /\ consumer_result = public_result
     /\ history = <<>>
     /\ publication = <<>>
@@ -398,9 +400,11 @@ ConsumerBoundaryMatchesPublic ==
 
 NoStaleSavings ==
     \A key \in ResourceKeys :
-        IF current_results[key] = "none" \/ current_results[key].classification # "priced"
+        IF current_results[key] = "none"
         THEN active_savings[key] = 0
-        ELSE active_savings[key] = current_results[key].savings
+        ELSE IF current_results[key].classification # "priced"
+             THEN active_savings[key] = 0
+             ELSE active_savings[key] = current_results[key].savings
 
 NoUnverifiedPublication ==
     /\ (public_result.classification = "not-assessed" => publication = <<>>)
