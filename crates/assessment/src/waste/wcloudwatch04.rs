@@ -574,10 +574,13 @@ impl StreamRates {
         let Some(offer_binding) = offer_binding(index, sku, dimension_code, dimensions, at) else {
             return Self::unresolved();
         };
+        let Some(resource_binding) = resource_binding(resource) else {
+            return Self::unresolved();
+        };
         Self {
             per_1000_records_month: Some(per_1000_records_month),
             trusted_resolution: true,
-            resource_binding: Some(resource_binding(resource)),
+            resource_binding: Some(resource_binding),
             rate_date: Some(date),
             offer_binding: Some(offer_binding),
             rate_instant: Some(at),
@@ -591,7 +594,7 @@ impl StreamRates {
         };
         self.trusted_resolution
             && self.per_1000_records_month.is_some()
-            && self.resource_binding == Some(resource_binding(resource))
+            && self.resource_binding == resource_binding(resource)
             && self.rate_date == Some(date)
             && self.offer_binding.is_some()
             && self.rate_instant == Some(at)
@@ -681,19 +684,19 @@ fn offer_binding(
         b"aws".as_slice(),
         b"AmazonCloudWatch".as_slice(),
     ] {
-        digest.update((value.len() as u64).to_be_bytes());
+        digest.update(u64::try_from(value.len()).ok()?.to_be_bytes());
         digest.update(value);
     }
     for (name, value) in dimensions {
-        digest.update((name.len() as u64).to_be_bytes());
+        digest.update(u64::try_from(name.len()).ok()?.to_be_bytes());
         digest.update(name.as_bytes());
-        digest.update((value.len() as u64).to_be_bytes());
+        digest.update(u64::try_from(value.len()).ok()?.to_be_bytes());
         digest.update(value.as_bytes());
     }
     Some(digest.finalize().into())
 }
 
-fn resource_binding(resource: &ResourceKey) -> [u8; 32] {
+fn resource_binding(resource: &ResourceKey) -> Option<[u8; 32]> {
     let mut digest = Sha256::new();
     for value in [
         resource.account.as_str().as_bytes(),
@@ -701,10 +704,10 @@ fn resource_binding(resource: &ResourceKey) -> [u8; 32] {
         resource.kind.as_str().as_bytes(),
         resource.id.as_str().as_bytes(),
     ] {
-        digest.update((value.len() as u64).to_be_bytes());
+        digest.update(u64::try_from(value.len()).ok()?.to_be_bytes());
         digest.update(value);
     }
-    digest.finalize().into()
+    Some(digest.finalize().into())
 }
 
 #[cfg(not(inventory_verus))]
@@ -738,30 +741,34 @@ fn observed_price_instant(observed_at_ms: u64) -> Option<(PriceDate, PriceInstan
     let month = date.month();
     let day = date.day();
     let mut timestamp = [b'0'; 20];
-    timestamp[4] = b'-';
-    timestamp[7] = b'-';
-    timestamp[10] = b'T';
-    timestamp[13] = b':';
-    timestamp[16] = b':';
-    timestamp[19] = b'Z';
-    timestamp[0] = b'0' + ((year / 1_000) % 10) as u8;
-    timestamp[1] = b'0' + ((year / 100) % 10) as u8;
-    timestamp[2] = b'0' + ((year / 10) % 10) as u8;
-    timestamp[3] = b'0' + (year % 10) as u8;
-    write_two_digits(&mut timestamp, 5, u64::from(month));
-    write_two_digits(&mut timestamp, 8, u64::from(day));
-    write_two_digits(&mut timestamp, 11, hour);
-    write_two_digits(&mut timestamp, 14, minute);
-    write_two_digits(&mut timestamp, 17, second);
+    *timestamp.get_mut(4)? = b'-';
+    *timestamp.get_mut(7)? = b'-';
+    *timestamp.get_mut(10)? = b'T';
+    *timestamp.get_mut(13)? = b':';
+    *timestamp.get_mut(16)? = b':';
+    *timestamp.get_mut(19)? = b'Z';
+    for (index, digit) in [year / 1_000, (year / 100) % 10, (year / 10) % 10, year % 10]
+        .into_iter()
+        .enumerate()
+    {
+        *timestamp.get_mut(index)? = b'0'.checked_add(u8::try_from(digit).ok()?)?;
+    }
+    write_two_digits(&mut timestamp, 5, u64::from(month))?;
+    write_two_digits(&mut timestamp, 8, u64::from(day))?;
+    write_two_digits(&mut timestamp, 11, hour)?;
+    write_two_digits(&mut timestamp, 14, minute)?;
+    write_two_digits(&mut timestamp, 17, second)?;
     let timestamp = std::str::from_utf8(&timestamp).ok()?;
     let at = PriceInstant::parse(timestamp).ok()?;
     Some((date, at))
 }
 
 #[cfg(not(inventory_verus))]
-fn write_two_digits(timestamp: &mut [u8; 20], start: usize, value: u64) {
-    timestamp[start] = b'0' + (value / 10) as u8;
-    timestamp[start + 1] = b'0' + (value % 10) as u8;
+fn write_two_digits(timestamp: &mut [u8; 20], start: usize, value: u64) -> Option<()> {
+    *timestamp.get_mut(start)? = b'0'.checked_add(u8::try_from(value / 10).ok()?)?;
+    *timestamp.get_mut(start.checked_add(1)?)? =
+        b'0'.checked_add(u8::try_from(value % 10).ok()?)?;
+    Some(())
 }
 
 /// Errors while binding a classified CloudWatch result to the existing

@@ -171,8 +171,11 @@ fn stream_evidence() -> CloudWatchResourceEvidence {
 fn stream_rate_with_offer(resource: &ResourceKey, observed_at_ms: u64, offer: &str) -> StreamRates {
     let region = resource.region.as_str();
     let offer = offer.replace("us-east-1", region);
-    let index = ingest_offer_file(Partition::Aws, resource.region.clone(), offer.as_bytes())
-        .expect("valid CloudWatch price offer fixture");
+    let index = ingest_offer_file(Partition::Aws, resource.region.clone(), offer.as_bytes());
+    assert!(index.is_ok(), "valid CloudWatch price offer fixture");
+    let Ok(index) = index else {
+        return StreamRates::unresolved();
+    };
     StreamRates::resolve(
         &index,
         resource,
@@ -1163,6 +1166,12 @@ fn boundary_rejects_mismatched_resource_evidence() -> Result<(), Box<dyn Error>>
     Ok(())
 }
 
+fn property_try<T, E: std::fmt::Display>(
+    result: Result<T, E>,
+) -> Result<T, proptest::test_runner::TestCaseError> {
+    result.map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
+}
+
 proptest! {
     #![proptest_config(ProptestConfig {
         cases: 32,
@@ -1175,8 +1184,8 @@ proptest! {
         dashboard_days in 0u16..=120,
         delivery_days in 0u16..=14,
         monthly_records in 1_000u32..=200_000,
-    ) {
-        let dashboard_key = dashboard_key().expect("valid dashboard fixture key");
+    ) -> Result<(), proptest::test_runner::TestCaseError> {
+        let dashboard_key = property_try(dashboard_key())?;
         let mut dashboard_observation = dashboard_evidence();
         dashboard_observation.last_update_days_ago = Some(i128::from(dashboard_days));
         let dashboard = assess(input(
@@ -1184,8 +1193,8 @@ proptest! {
             &dashboard_key,
             dashboard_observation,
             b"cw://property-dashboard",
-        ))
-        .expect("bounded dashboard fixture assesses");
+        ));
+        let dashboard = property_try(dashboard)?;
         prop_assert_eq!(dashboard.finding().rule_id(), b"wcloudwatch04.dormant_dashboard");
         prop_assert_eq!(dashboard.finding().evidence_source(), b"cw://property-dashboard");
         prop_assert_eq!(dashboard.amount(), None);
@@ -1206,9 +1215,9 @@ proptest! {
         } else {
             SAVINGS_CSV_HEADER.to_string()
         };
-        prop_assert_eq!(publish(&[&dashboard]).expect("dashboard consumer publishes"), expected_dashboard_csv);
+        prop_assert_eq!(property_try(publish(&[&dashboard]))?, expected_dashboard_csv);
 
-        let stream_key = stream_key().expect("valid stream fixture key");
+        let stream_key = property_try(stream_key())?;
         let mut stream_observation = stream_evidence();
         stream_observation.last_delivery_days_ago = Some(i128::from(delivery_days));
         stream_observation.monthly_metric_records = Some(i128::from(monthly_records));
@@ -1217,8 +1226,8 @@ proptest! {
             &stream_key,
             stream_observation,
             b"cw://property-stream",
-        ))
-        .expect("bounded stream fixture assesses");
+        ));
+        let stream = property_try(stream)?;
         prop_assert_eq!(stream.finding().rule_id(), b"wcloudwatch04.unused_metric_stream");
         prop_assert_eq!(stream.finding().evidence_source(), b"cw://property-stream");
 
@@ -1239,27 +1248,30 @@ proptest! {
             prop_assert_eq!(stream.amount(), Some(expected_amount.as_str()));
             prop_assert_eq!(
                 stream.finding().envelope().amount_basis(),
-                AmountBasis::Gross { usd_micros: u64::try_from(expected_micros).unwrap() },
+                AmountBasis::Gross {
+                    usd_micros: property_try(u64::try_from(expected_micros))?,
+                },
             );
             prop_assert_eq!(
-                publish(&[&stream]).expect("priced stream consumer publishes"),
+                property_try(publish(&[&stream]))?,
                 expected_row(Some(&expected_amount), "known"),
             );
         } else {
             prop_assert_eq!(stream.amount(), None);
-            let expected_basis = match expected_classification {
-                Classification::BelowThreshold { monthly_cost } => AmountBasis::Gross {
-                    usd_micros: u64::try_from(monthly_cost).unwrap(),
-                },
-                Classification::NotEligible => AmountBasis::KnownZero,
-                _ => unreachable!("bounded stream oracle yields no other non-priced class"),
+            let expected_basis = if delivery_days <= 7 {
+                AmountBasis::KnownZero
+            } else {
+                AmountBasis::Gross {
+                    usd_micros: property_try(u64::try_from(expected_micros))?,
+                }
             };
             prop_assert_eq!(stream.finding().envelope().amount_basis(), expected_basis);
             prop_assert_eq!(
-                publish(&[&stream]).expect("unpriced stream consumer publishes"),
+                property_try(publish(&[&stream]))?,
                 SAVINGS_CSV_HEADER,
             );
         }
+        Ok(())
     }
 }
 
@@ -1268,9 +1280,9 @@ proptest! {
     fn priced_claims_follow_proven_quantities(
         records in -10i128..1_000_000i128,
         days in -10i128..200i128
-    ) {
+    ) -> Result<(), proptest::test_runner::TestCaseError> {
         let policy = CloudWatchPolicy::default_policy();
-        let key = stream_key().expect("valid fixture resource key");
+        let key = property_try(stream_key())?;
         let rates = stream_rates(&key, OBSERVED_AT_MS);
         let mut evidence = stream_evidence();
         evidence.last_delivery_days_ago = Some(days);
@@ -1302,5 +1314,6 @@ proptest! {
             }
             Classification::UnpricedHygiene => prop_assert!(false),
         }
+        Ok(())
     }
 }

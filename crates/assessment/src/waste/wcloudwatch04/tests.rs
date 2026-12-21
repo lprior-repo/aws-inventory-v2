@@ -43,35 +43,37 @@ fn dormant_dashboard_flags_with_explicit_unpriced_reason() {
 
 #[cfg(not(inventory_verus))]
 #[test]
-fn caller_supplied_scalar_rate_is_unbound() {
+fn caller_supplied_scalar_rate_is_unbound() -> Result<(), Box<dyn std::error::Error>> {
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
     let resource = ResourceKey {
-        account: AccountId::parse("123456789012").unwrap(),
-        region: Region::parse("us-east-1").unwrap(),
-        kind: Kind::parse("AWS::CloudWatch::MetricStream").unwrap(),
-        id: ResourceId::parse("stream-prod").unwrap(),
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::CloudWatch::MetricStream")?,
+        id: ResourceId::parse("stream-prod")?,
     };
     let arbitrary = StreamRates::resolved_for_test(3_000_000);
     assert!(arbitrary.trusted_resolution);
     assert!(!arbitrary.is_bound_to(&resource, 1_735_689_600_000));
+    Ok(())
 }
 
 #[cfg(not(inventory_verus))]
 #[test]
-fn stream_rate_resolver_binds_offer_instant_and_product_properties() {
+fn stream_rate_resolver_binds_offer_instant_and_product_properties()
+-> Result<(), Box<dyn std::error::Error>> {
     use crate::prices::p02::ingest_offer_file;
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
     use inventory_fleet_core::Partition;
 
     let resource = ResourceKey {
-        account: AccountId::parse("123456789012").unwrap(),
-        region: Region::parse("us-east-1").unwrap(),
-        kind: Kind::parse("AWS::CloudWatch::MetricStream").unwrap(),
-        id: ResourceId::parse("stream-prod").unwrap(),
+        account: AccountId::parse("123456789012")?,
+        region: Region::parse("us-east-1")?,
+        kind: Kind::parse("AWS::CloudWatch::MetricStream")?,
+        id: ResourceId::parse("stream-prod")?,
     };
     let offer = br#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.003"}}}}}}}}"#;
-    let index = ingest_offer_file(Partition::Aws, resource.region.clone(), offer).unwrap();
+    let index = ingest_offer_file(Partition::Aws, resource.region.clone(), offer)?;
     let dimensions = [
         ("regionCode", "us-east-1"),
         ("servicecode", "AmazonCloudWatch"),
@@ -80,8 +82,7 @@ fn stream_rate_resolver_binds_offer_instant_and_product_properties() {
         Partition::Aws,
         resource.region.clone(),
         br#"{"formatVersion":"v1.0","publicationDate":"2025-01-01T00:00:00Z","products":{"CW-STREAM-SKU":{"sku":"CW-STREAM-SKU","attributes":{"regionCode":"us-east-1","servicecode":"AmazonCloudWatch"}}},"terms":{"OnDemand":{"CW-STREAM-SKU":{"CW-STREAM-SKU.T1":{"sku":"CW-STREAM-SKU","offerTermCode":"T1","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"CW-STREAM-SKU.T1.Update":{"rateCode":"CW-STREAM-SKU.T1.Update","description":"metric update","unit":"MetricUpdate","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"EUR":"0.003"}}}}}}}}"#,
-    )
-    .unwrap();
+    )?;
     assert_eq!(
         StreamRates::resolve(
             &stale_index,
@@ -114,8 +115,7 @@ fn stream_rate_resolver_binds_offer_instant_and_product_properties() {
             Partition::Aws,
             resource.region.clone(),
             offer_with_publication.as_bytes(),
-        )
-        .unwrap();
+        )?;
         let rates = StreamRates::resolve(
             &publication_index,
             &resource,
@@ -138,28 +138,29 @@ fn stream_rate_resolver_binds_offer_instant_and_product_properties() {
         (
             "caller-invented-sku",
             "CW-STREAM-SKU.T1.Update",
-            &dimensions[..],
+            dimensions.as_slice(),
             1_735_689_600_000,
         ),
         (
             "CW-STREAM-SKU",
             "caller-invented-dimension",
-            &dimensions[..],
+            dimensions.as_slice(),
             1_735_689_600_000,
         ),
         (
             "CW-STREAM-SKU",
             "CW-STREAM-SKU.T1.Update",
-            &[
+            [
                 ("regionCode", "eu-west-1"),
                 ("servicecode", "AmazonCloudWatch"),
-            ][..],
+            ]
+            .as_slice(),
             1_735_689_600_000,
         ),
         (
             "CW-STREAM-SKU",
             "CW-STREAM-SKU.T1.Update",
-            &dimensions[..],
+            dimensions.as_slice(),
             1_735_776_000_000,
         ),
     ] {
@@ -168,6 +169,7 @@ fn stream_rate_resolver_binds_offer_instant_and_product_properties() {
             StreamRates::unresolved()
         );
     }
+    Ok(())
 }
 
 #[test]
