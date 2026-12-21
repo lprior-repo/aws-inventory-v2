@@ -5,6 +5,7 @@ use super::{
     OtherError, OtherEvidence, OtherReport, Protection, ResourceKind, UnitRate, classify,
     definition, evaluate, priced, scope_reason, scope_value,
 };
+use proptest::{prelude::*, test_runner::RngSeed};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -77,6 +78,88 @@ pub(super) fn one(input: AssessmentInput<'_>) -> TestResult<Classification> {
 pub(super) fn assert_class(input: AssessmentInput<'_>, expected: Classification) -> TestResult {
     assert_eq!(one(input)?, expected);
     Ok(())
+}
+
+fn expected_dms_property_class(evidence: OtherEvidence) -> Classification {
+    let scope = match evidence.dependents {
+        Some(scope) => scope,
+        None => return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+    };
+    if scope != 0 {
+        return Classification::NotEligible;
+    }
+    let days = match evidence.last_activity_days_ago {
+        Some(days) => days,
+        None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
+    };
+    if days <= 30 {
+        return Classification::NotEligible;
+    }
+    let cost = evidence.billed_quantity * DMS_RATE;
+    if cost > 0 && cost >= THRESHOLD {
+        Classification::Priced {
+            monthly_savings: cost,
+        }
+    } else {
+        Classification::BelowThreshold { monthly_cost: cost }
+    }
+}
+
+fn expected_pipeline_property_class(evidence: OtherEvidence) -> Classification {
+    match evidence.executions_in_lookback {
+        None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
+        Some(0) => {}
+        Some(_) => return Classification::NotEligible,
+    }
+    let days = match evidence.last_activity_days_ago {
+        Some(days) => days,
+        None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
+    };
+    if days <= 90 {
+        Classification::NotEligible
+    } else {
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: RngSeed::Fixed(0x05_2026),
+        .. ProptestConfig::default()
+    })]
+
+    #[test]
+    fn prop_duplicate_inputs_preserve_check_evidence_and_oracle_classification(
+        dms_dependents in proptest::option::of(0i128..=2),
+        dms_days in proptest::option::of(0i128..=120),
+        dms_hours in 0i128..=1_000,
+        pipeline_executions in proptest::option::of(0i128..=2),
+        pipeline_days in proptest::option::of(0i128..=180),
+    ) {
+        let mut dms = dms_evidence(0, 0, dms_hours);
+        dms.dependents = dms_dependents;
+        dms.last_activity_days_ago = dms_days;
+        let mut pipeline = pipeline_evidence(0, 0);
+        pipeline.executions_in_lookback = pipeline_executions;
+        pipeline.last_activity_days_ago = pipeline_days;
+        let cases = [
+            (dms_input("property-dms", dms), expected_dms_property_class(dms)),
+            (pipeline_input("property-pipeline", pipeline), expected_pipeline_property_class(pipeline)),
+        ];
+        for (input, oracle) in cases {
+            let singleton = evaluate(&[input]).expect("bounded policy fixture is valid");
+            let duplicated = evaluate(&[input, input]).expect("identical duplicate collapses");
+            prop_assert_eq!(singleton.items().len(), 1);
+            prop_assert_eq!(duplicated.items().len(), 1);
+            prop_assert_eq!(singleton.items()[0].check(), input.check);
+            prop_assert_eq!(singleton.items()[0].evidence(), input.evidence);
+            prop_assert_eq!(singleton.items()[0].classification(), oracle);
+            prop_assert_eq!(duplicated.items()[0].check(), input.check);
+            prop_assert_eq!(duplicated.items()[0].evidence(), input.evidence);
+            prop_assert_eq!(duplicated.items()[0].classification(), oracle);
+        }
+    }
 }
 
 #[path = "wother05_tests/consumer.rs"]
