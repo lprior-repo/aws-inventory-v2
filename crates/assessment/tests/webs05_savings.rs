@@ -5,8 +5,8 @@ use inventory_assessment::evidence::fact::{
     ReasonCode,
 };
 use inventory_assessment::evidence::view::{
-    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
-    SectionInput, SectionStatus, ViewBuilder,
+    AssessmentView, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator, SectionInput,
+    SectionStatus, ViewBuilder,
 };
 use inventory_assessment::prices::p01::Currency;
 use inventory_assessment::prices::p02::{PriceInstant, ingest_offer_file};
@@ -40,6 +40,27 @@ const EXPECTED_CSV_ROW: &str = "123456789012,0.320000,USD,monthly,known\r\n";
 const SUBJECT_KEY: &[u8] = b"vol-0web05e2e";
 const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
 const PERIOD: u64 = 90;
+
+fn projection_context(
+    currency: &str,
+    billing_period: BillingPeriod,
+) -> savings::ProjectionContext<'_> {
+    savings::ProjectionContext {
+        section_id: "webs05-savings",
+        rule_version: RULE_VERSION,
+        period: PERIOD,
+        currency,
+        billing_period,
+    }
+}
+
+fn finding_identity(key: &ResourceKey, check: CheckId) -> savings::FindingIdentity<'_> {
+    savings::FindingIdentity {
+        subject_key: SUBJECT_KEY,
+        resource: key,
+        check,
+    }
+}
 
 fn classify(check: CheckId, evidence: Evidence) -> Outcome {
     let region = Region::parse("us-east-1").expect("valid fixture region");
@@ -78,19 +99,15 @@ fn monthly_rate(currency: Currency) -> Result<MonthlyRateEvidence, Box<dyn Error
         },
     )
     .map_err(|error| std::io::Error::other(format!("rate resolution failed: {error:?}")))?;
-    Ok(MonthlyRateEvidence::from_resolved(
-        resolved,
-        &region,
-        at,
-        "WEB-S05",
-        VolumeApiName::Gp3,
+    Ok(
+        MonthlyRateEvidence::from_resolved(resolved, &region, at, "WEB-S05", VolumeApiName::Gp3)
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "resolved rate could not be converted to monthly evidence",
+                )
+            })?,
     )
-    .ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "resolved rate could not be converted to monthly evidence",
-        )
-    })?)
 }
 
 fn volume_evidence(
@@ -651,31 +668,19 @@ fn current_recommendation_rejects_mispricing() -> Result<(), Box<dyn Error>> {
     assert_eq!(
         savings::current_recommendation(
             view.sections(),
-            "webs05-savings",
             inflated,
             EXPECTED_AMOUNT_TEXT,
-            RULE_VERSION,
-            SUBJECT_KEY,
-            &key,
-            PERIOD,
-            STOPPED,
-            "USD",
-            BillingPeriod::Monthly,
+            finding_identity(&key, STOPPED),
+            projection_context("USD", BillingPeriod::Monthly),
         ),
         Err(ProjectionError::AmountMismatch)
     );
     let bound = savings::current_recommendation(
         view.sections(),
-        "webs05-savings",
         outcome,
         EXPECTED_AMOUNT_TEXT,
-        RULE_VERSION,
-        SUBJECT_KEY,
-        &key,
-        PERIOD,
-        STOPPED,
-        "USD",
-        BillingPeriod::Monthly,
+        finding_identity(&key, STOPPED),
+        projection_context("USD", BillingPeriod::Monthly),
     )?
     .ok_or("priced outcome produced no recommendation")?;
     let safe = safe_report(&view)?;
@@ -811,7 +816,7 @@ fn identity_not_bound_when_finding_belongs_to_sibling_rule() -> Result<(), Box<d
     let other_region = ResourceKey {
         account: key.account.clone(),
         region: Region::parse("us-west-2")?,
-        kind: key.kind,
+        kind: key.kind.clone(),
         id: key.id.clone(),
     };
     assert_eq!(
@@ -890,16 +895,10 @@ fn current_recommendation_binds_and_prices_only_the_exact_identity() -> Result<(
     let outcome = classify(STOPPED, valid_stopped_evidence(30)?);
     let bound = savings::current_recommendation(
         view.sections(),
-        "webs05-savings",
         outcome,
         EXPECTED_AMOUNT_TEXT,
-        RULE_VERSION,
-        SUBJECT_KEY,
-        &key,
-        PERIOD,
-        STOPPED,
-        "USD",
-        BillingPeriod::Monthly,
+        finding_identity(&key, STOPPED),
+        projection_context("USD", BillingPeriod::Monthly),
     )?
     .ok_or("priced outcome produced no recommendation")?;
     let safe = safe_report(&view)?;
@@ -908,16 +907,10 @@ fn current_recommendation_binds_and_prices_only_the_exact_identity() -> Result<(
     assert_eq!(
         savings::current_recommendation(
             view.sections(),
-            "webs05-savings",
             Outcome::NoMatch(Exclusion::BelowThreshold),
             EXPECTED_AMOUNT_TEXT,
-            RULE_VERSION,
-            SUBJECT_KEY,
-            &key,
-            PERIOD,
-            STOPPED,
-            "USD",
-            BillingPeriod::Monthly,
+            finding_identity(&key, STOPPED),
+            projection_context("USD", BillingPeriod::Monthly),
         ),
         Ok(None)
     );

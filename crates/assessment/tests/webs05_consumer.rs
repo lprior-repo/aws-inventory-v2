@@ -40,6 +40,19 @@ const EXPECTED_AMOUNT: &str = "0.320000";
 const EXPECTED_ROW: &str = "123456789012,0.320000,USD,monthly,known\r\n";
 const SOURCE: &[u8] = b"cur://webs05-consumer";
 
+fn projection_context(
+    currency: &str,
+    billing_period: BillingPeriod,
+) -> savings::ProjectionContext<'_> {
+    savings::ProjectionContext {
+        section_id: "webs05-consumer",
+        rule_version: RULE_VERSION,
+        period: PERIOD,
+        currency,
+        billing_period,
+    }
+}
+
 #[derive(Clone)]
 struct Case {
     check: CheckId,
@@ -395,11 +408,7 @@ fn project_with_terms(
         assessment,
         view,
         &safe,
-        "webs05-consumer",
-        RULE_VERSION,
-        PERIOD,
-        currency,
-        billing_period,
+        projection_context(currency, billing_period),
     )?)
 }
 
@@ -417,11 +426,7 @@ fn publish(assessment: &Assessment<'_>) -> Result<String, Box<dyn Error>> {
         &[observation],
         &view,
         &safe,
-        "webs05-consumer",
-        RULE_VERSION,
-        PERIOD,
-        "USD",
-        BillingPeriod::Monthly,
+        projection_context("USD", BillingPeriod::Monthly),
     )?)
 }
 
@@ -614,11 +619,7 @@ fn same_volume_storage_savings_are_credited_once_in_both_orders() -> Result<(), 
             &ordered,
             &view,
             &safe,
-            "webs05-consumer",
-            RULE_VERSION,
-            PERIOD,
-            "USD",
-            BillingPeriod::Monthly,
+            projection_context("USD", BillingPeriod::Monthly),
         )?;
         assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
     }
@@ -681,11 +682,7 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
         &same_evidence_scopes,
         &same_evidence_view,
         &same_evidence_safe,
-        "webs05-consumer",
-        RULE_VERSION,
-        PERIOD,
-        "USD",
-        BillingPeriod::Monthly,
+        projection_context("USD", BillingPeriod::Monthly),
     )?;
     assert_eq!(same_evidence_csv.matches(SAVINGS_CSV_HEADER).count(), 1);
     assert_eq!(same_evidence_csv.matches(EXPECTED_ROW).count(), 2);
@@ -748,11 +745,7 @@ fn scoped_resource_identity_separates_shared_local_ids_across_regions() -> Resul
             observations,
             &view,
             &safe,
-            "webs05-consumer",
-            RULE_VERSION,
-            PERIOD,
-            "USD",
-            BillingPeriod::Monthly,
+            projection_context("USD", BillingPeriod::Monthly),
         )
     };
     let csv = project_batch(&replay)?;
@@ -872,11 +865,7 @@ fn same_capacity_on_distinct_volumes_is_credited_for_each() -> Result<(), Box<dy
         &observations,
         &view,
         &safe,
-        "webs05-consumer",
-        RULE_VERSION,
-        PERIOD,
-        "USD",
-        BillingPeriod::Monthly,
+        projection_context("USD", BillingPeriod::Monthly),
     )?;
     assert_eq!(
         csv,
@@ -934,11 +923,7 @@ fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
         &observations,
         &view,
         &safe,
-        "webs05-consumer",
-        RULE_VERSION,
-        PERIOD,
-        "USD",
-        BillingPeriod::Monthly,
+        projection_context("USD", BillingPeriod::Monthly),
     )?;
     assert_eq!(batch_csv, format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}"));
 
@@ -946,11 +931,7 @@ fn unclaimed_credit_is_suppressed_only_when_stopped_finding_matches_assessment()
         unclaimed_assessment,
         &view,
         &safe,
-        "webs05-consumer",
-        RULE_VERSION,
-        PERIOD,
-        "USD",
-        BillingPeriod::Monthly,
+        projection_context("USD", BillingPeriod::Monthly),
     )?;
     assert_eq!(
         standalone_csv,
@@ -1003,12 +984,20 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
         let findings = [
             finding_for_resource(
                 first,
-                u64::from(if first.check == STOPPED { 320 } else { 640 }) * 1_000,
+                (if first.check == STOPPED {
+                    320_u64
+                } else {
+                    640_u64
+                }) * 1_000,
                 b"inventory://mismatch",
             )?,
             finding_for_resource(
                 second,
-                u64::from(if second.check == STOPPED { 320 } else { 640 }) * 1_000,
+                (if second.check == STOPPED {
+                    320_u64
+                } else {
+                    640_u64
+                }) * 1_000,
                 b"inventory://mismatch",
             )?,
         ];
@@ -1022,11 +1011,7 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
             &ordered,
             &view,
             &safe,
-            "webs05-consumer",
-            RULE_VERSION,
-            PERIOD,
-            "USD",
-            BillingPeriod::Monthly,
+            projection_context("USD", BillingPeriod::Monthly),
         )?;
         assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
 
@@ -1035,11 +1020,7 @@ fn stopped_capacity_is_canonical_when_same_subject_observations_disagree()
                 assessment,
                 &view,
                 &safe,
-                "webs05-consumer",
-                RULE_VERSION,
-                PERIOD,
-                "USD",
-                BillingPeriod::Monthly,
+                projection_context("USD", BillingPeriod::Monthly),
             )?;
             if assessment.check == STOPPED {
                 assert_eq!(csv, format!("{SAVINGS_CSV_HEADER}{expected_row}"));
@@ -1150,11 +1131,7 @@ proptest! {
             &observations,
             &view,
             &safe,
-            "webs05-consumer",
-            RULE_VERSION,
-            PERIOD,
-            "USD",
-            BillingPeriod::Monthly,
+            projection_context("USD", BillingPeriod::Monthly),
         ));
         let expected_row_count = if observed_days >= 14 { 1 } else { 0 };
         prop_assert_eq!(csv.matches("123456789012,").count(), expected_row_count);
@@ -1165,7 +1142,7 @@ proptest! {
                 "{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n"
             )
         };
-        prop_assert_eq!(csv, expected_csv);
+        prop_assert_eq!(csv, expected_csv.as_str());
 
         let mut standalone_outputs = Vec::new();
         for assessment in &assessments {
@@ -1173,11 +1150,7 @@ proptest! {
                 assessment,
                 &view,
                 &safe,
-                "webs05-consumer",
-                RULE_VERSION,
-                PERIOD,
-                "USD",
-                BillingPeriod::Monthly,
+                projection_context("USD", BillingPeriod::Monthly),
             )));
         }
         let standalone_rows = standalone_outputs.iter()
@@ -1216,11 +1189,7 @@ proptest! {
                 unclaimed,
                 &unclaimed_view,
                 &unclaimed_safe,
-                "webs05-consumer",
-                RULE_VERSION,
-                PERIOD,
-                "USD",
-                BillingPeriod::Monthly,
+                projection_context("USD", BillingPeriod::Monthly),
             ));
             prop_assert_eq!(
                 independent_csv,
@@ -1292,8 +1261,14 @@ fn exact_threshold_either_side_and_duplicates_are_stable() -> Result<(), Box<dyn
 fn adverse_then_recovery_never_republishes_a_stale_amount() -> Result<(), Box<dyn Error>> {
     for case in cases()? {
         let missing_signal = match case.check {
-            STOPPED => Evidence { instance_state: None, ..case.valid },
-            UNCLAIMED => Evidence { claim_state: None, ..case.valid },
+            STOPPED => Evidence {
+                instance_state: None,
+                ..case.valid
+            },
+            UNCLAIMED => Evidence {
+                claim_state: None,
+                ..case.valid
+            },
         };
         let missing_signal_unknown = match case.check {
             STOPPED => Unknown::MissingInstanceState,
@@ -1455,11 +1430,7 @@ fn ambiguous_current_identities_reject_both_orders_and_recover_cleanly()
                     &assessment,
                     &view,
                     &safe,
-                    "webs05-consumer",
-                    RULE_VERSION,
-                    PERIOD,
-                    "USD",
-                    BillingPeriod::Monthly,
+                    projection_context("USD", BillingPeriod::Monthly),
                 ),
                 Err(savings::AssessmentProjectionError::Projection(
                     ProjectionError::IdentityNotBound
@@ -1518,11 +1489,7 @@ fn batch_observations_reach_csv_for_both_ids_once_per_subject() -> Result<(), Bo
         &observations,
         &view,
         &safe,
-        "webs05-consumer",
-        RULE_VERSION,
-        PERIOD,
-        "USD",
-        BillingPeriod::Monthly,
+        projection_context("USD", BillingPeriod::Monthly),
     )?;
     assert_eq!(csv.matches(EXPECTED_ROW).count(), 2);
     assert_eq!(csv.matches(SAVINGS_CSV_HEADER).count(), 1);
@@ -1543,11 +1510,7 @@ fn monthly_rate_rejects_annual_projection_then_recovers() -> Result<(), Box<dyn 
             &observations,
             &view,
             &safe,
-            "webs05-consumer",
-            RULE_VERSION,
-            PERIOD,
-            "USD",
-            BillingPeriod::Annual,
+            projection_context("USD", BillingPeriod::Annual),
         ),
         Err(savings::AssessmentProjectionError::Projection(
             ProjectionError::BillingPeriodMismatch
@@ -1558,11 +1521,7 @@ fn monthly_rate_rejects_annual_projection_then_recovers() -> Result<(), Box<dyn 
             &observations,
             &view,
             &safe,
-            "webs05-consumer",
-            RULE_VERSION,
-            PERIOD,
-            "USD",
-            BillingPeriod::Monthly,
+            projection_context("USD", BillingPeriod::Monthly),
         )?,
         format!("{SAVINGS_CSV_HEADER}{EXPECTED_ROW}")
     );
@@ -1586,11 +1545,7 @@ fn batch_adverse_observation_clears_csv_then_fresh_batch_recovers() -> Result<()
             observations,
             &view,
             &safe,
-            "webs05-consumer",
-            RULE_VERSION,
-            PERIOD,
-            "USD",
-            BillingPeriod::Monthly,
+            projection_context("USD", BillingPeriod::Monthly),
         )
     };
     assert_eq!(
@@ -1618,11 +1573,7 @@ fn non_usd_rate_evidence_and_labels_reject_then_recover() -> Result<(), Box<dyn 
                 &assessment,
                 &view,
                 &safe,
-                "webs05-consumer",
-                RULE_VERSION,
-                PERIOD,
-                "EUR",
-                BillingPeriod::Monthly,
+                projection_context("EUR", BillingPeriod::Monthly),
             ),
             Err(savings::AssessmentProjectionError::Projection(
                 ProjectionError::CurrencyMismatch
@@ -1651,11 +1602,7 @@ fn non_usd_rate_evidence_and_labels_reject_then_recover() -> Result<(), Box<dyn 
                     &unpriced,
                     &view,
                     &safe,
-                    "webs05-consumer",
-                    RULE_VERSION,
-                    PERIOD,
-                    "USD",
-                    BillingPeriod::Monthly,
+                    projection_context("USD", BillingPeriod::Monthly),
                 )?,
                 SAVINGS_CSV_HEADER
             );

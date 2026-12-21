@@ -240,6 +240,22 @@ pub fn current_finding<'a>(
     matched.ok_or(ProjectionError::IdentityNotBound)
 }
 
+#[derive(Clone, Copy)]
+pub struct ProjectionContext<'a> {
+    pub section_id: &'a str,
+    pub rule_version: &'a [u8],
+    pub period: u64,
+    pub currency: &'a str,
+    pub billing_period: BillingPeriod,
+}
+
+#[derive(Clone, Copy)]
+pub struct FindingIdentity<'a> {
+    pub subject_key: &'a [u8],
+    pub resource: &'a ResourceKey,
+    pub check: CheckId,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum AssessmentProjectionError {
     #[error(transparent)]
@@ -254,24 +270,20 @@ pub fn project_assessment_csv<'data>(
     assessment: &Assessment<'_>,
     view: &AssessmentView<'data>,
     safe_report: &ShareSafeReport<'data>,
-    section_id: &str,
-    rule_version: &[u8],
-    period: u64,
-    currency: &str,
-    billing_period: BillingPeriod,
+    context: ProjectionContext<'_>,
 ) -> Result<String, AssessmentProjectionError> {
     let Some(micros) = priced_monthly_micros(assessment.outcome) else {
         return Ok(encode_savings_csv(view, safe_report, &[])?);
     };
-    require_usd_currency(currency)?;
-    require_monthly_period(billing_period)?;
+    require_usd_currency(context.currency)?;
+    require_monthly_period(context.billing_period)?;
     let finding = current_finding(
         view.sections(),
-        section_id,
-        rule_version,
+        context.section_id,
+        context.rule_version,
         assessment.subject_key,
         &assessment.resource,
-        period,
+        context.period,
         assessment.check,
     )?;
     let amount = savings_amount_text(micros).ok_or(ProjectionError::AmountNotRepresentable)?;
@@ -279,8 +291,8 @@ pub fn project_assessment_csv<'data>(
         finding,
         assessment.outcome,
         &amount,
-        currency,
-        billing_period,
+        context.currency,
+        context.billing_period,
     )?;
     match recommendation {
         Some(recommendation) => Ok(encode_savings_csv(view, safe_report, &[recommendation])?),
@@ -292,11 +304,7 @@ pub fn project_observations_csv<'data>(
     observations: &[Observation<'_>],
     view: &AssessmentView<'data>,
     safe_report: &ShareSafeReport<'data>,
-    section_id: &str,
-    rule_version: &[u8],
-    period: u64,
-    currency: &str,
-    billing_period: BillingPeriod,
+    context: ProjectionContext<'_>,
 ) -> Result<String, AssessmentProjectionError> {
     let assessments = assess_observations(observations)?;
     let mut recommendations = Vec::new();
@@ -330,11 +338,11 @@ pub fn project_observations_csv<'data>(
                     && priced_monthly_micros(candidate.outcome).is_some_and(|micros| {
                         current_finding(
                             view.sections(),
-                            section_id,
-                            rule_version,
+                            context.section_id,
+                            context.rule_version,
                             candidate.subject_key,
                             &candidate.resource,
-                            period,
+                            context.period,
                             candidate.check,
                         )
                         .ok()
@@ -345,23 +353,23 @@ pub fn project_observations_csv<'data>(
         if has_canonical_priced_sibling {
             continue;
         }
-        require_usd_currency(currency)?;
-        require_monthly_period(billing_period)?;
+        require_usd_currency(context.currency)?;
+        require_monthly_period(context.billing_period)?;
         let finding = current_finding(
             view.sections(),
-            section_id,
-            rule_version,
+            context.section_id,
+            context.rule_version,
             assessment.subject_key,
             &assessment.resource,
-            period,
+            context.period,
             assessment.check,
         )?;
         if let Some(recommendation) = recommendation(
             finding,
             assessment.outcome,
             amount,
-            currency,
-            billing_period,
+            context.currency,
+            context.billing_period,
         )? {
             recommendations.push(recommendation);
         }
@@ -371,25 +379,25 @@ pub fn project_observations_csv<'data>(
 
 pub fn current_recommendation<'a>(
     sections: &[SectionView<'a>],
-    section_id: &str,
     outcome: Outcome,
     amount: &'a str,
-    rule_version: &'a [u8],
-    subject_key: &'a [u8],
-    resource: &ResourceKey,
-    period: u64,
-    check: CheckId,
-    currency: &'a str,
-    billing_period: BillingPeriod,
+    identity: FindingIdentity<'a>,
+    context: ProjectionContext<'a>,
 ) -> Result<Option<SavingsRecommendationInput<'a>>, ProjectionError> {
     let finding = current_finding(
         sections,
-        section_id,
-        rule_version,
-        subject_key,
-        resource,
-        period,
-        check,
+        context.section_id,
+        context.rule_version,
+        identity.subject_key,
+        identity.resource,
+        context.period,
+        identity.check,
     )?;
-    recommendation(finding, outcome, amount, currency, billing_period)
+    recommendation(
+        finding,
+        outcome,
+        amount,
+        context.currency,
+        context.billing_period,
+    )
 }
