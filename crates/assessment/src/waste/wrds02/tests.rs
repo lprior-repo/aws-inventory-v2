@@ -29,6 +29,7 @@ use crate::prices::{
 use crate::report::csv::savings::SavingsRecommendationInput;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
+use proptest::prelude::*;
 use std::sync::LazyLock;
 
 fn project_row_unbound_test(row: &BoundaryRow<'_>) -> BoundaryOutcome {
@@ -538,6 +539,135 @@ fn public_projection_binds_each_policy_result_to_current_report_findings() {
         .expect("unpriced proxy remains representable without amount");
     assert_eq!(proxy_recommendation.finding_id(), proxy_finding.stable_id());
     assert_eq!(proxy_recommendation.amount(), None);
+}
+
+fn public_boundary_oracle(
+    check: CheckId,
+    evidence: RdsEvidence,
+    reader_quote_available: bool,
+) -> BoundaryOutcome {
+    if !matches!(
+        (check, evidence.kind),
+        (CheckId::IdleReader, ResourceKind::ReaderInstance)
+            | (CheckId::UnusedProxy, ResourceKind::Proxy)
+    ) {
+        return BoundaryOutcome::NotPriced {
+            check,
+            reason: UnpricedReason::NotEligible,
+        };
+    }
+    if evidence.deployed_resource_digest.is_none() {
+        return BoundaryOutcome::NotPriced {
+            check,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingDeployedIdentity),
+        };
+    }
+    if matches!(evidence.connections_in_window, Some(value) if value < 0)
+        || matches!(evidence.lookback_hours, Some(value) if value <= 0)
+    {
+        return BoundaryOutcome::NotPriced {
+            check,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::InvalidQuantity),
+        };
+    }
+    let Some(connections) = evidence.connections_in_window else {
+        return BoundaryOutcome::NotPriced {
+            check,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingConnections),
+        };
+    };
+    if evidence.lookback_hours.is_none() {
+        return BoundaryOutcome::NotPriced {
+            check,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        };
+    }
+    if connections > CEILING {
+        return BoundaryOutcome::NotPriced {
+            check,
+            reason: UnpricedReason::BelowThreshold,
+        };
+    }
+    if evidence.protection.is_some() {
+        return BoundaryOutcome::NotPriced {
+            check,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::RetentionProtected),
+        };
+    }
+    match check {
+        CheckId::IdleReader if !reader_quote_available => BoundaryOutcome::NotPriced {
+            check,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        },
+        CheckId::IdleReader => BoundaryOutcome::Priced {
+            check,
+            deployed_resource_digest: evidence
+                .deployed_resource_digest
+                .expect("fixture has a deployed identity"),
+            monthly_savings: RATE,
+        },
+        CheckId::UnusedProxy => BoundaryOutcome::NotPriced {
+            check,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        },
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(20261220),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_boundary_matches_independent_evidence_oracle(
+        reader_connections in prop_oneof![Just(None), (-2_i16..=8).prop_map(|n| Some(i128::from(n)))],
+        reader_hours in prop_oneof![Just(None), (-1_i16..=744).prop_map(|n| Some(i128::from(n)))],
+        reader_protected in any::<bool>(),
+        proxy_connections in prop_oneof![Just(None), (-2_i16..=8).prop_map(|n| Some(i128::from(n)))],
+        proxy_hours in prop_oneof![Just(None), (-1_i16..=744).prop_map(|n| Some(i128::from(n)))],
+        proxy_protected in any::<bool>(),
+    ) {
+        let reader_finding = finding(CheckId::IdleReader.finding_rule_id(), "db-reader");
+        let proxy_finding = finding(CheckId::UnusedProxy.finding_rule_id(), "proxy-unused");
+        let reader_resource = resource("AWS::RDS::DBInstance", "db-reader");
+        let proxy_resource = resource("AWS::RDS::Proxy", "proxy-unused");
+        let findings = [&reader_finding, &proxy_finding];
+        let resources = [reader_resource.clone(), proxy_resource.clone()];
+        let view = report_view(&findings, &resources);
+
+        let mut reader_evidence = reader(reader_connections, reader_hours);
+        reader_evidence.protection = reader_protected.then_some(Protection::DeletionProtection);
+        reader_evidence.deployed_resource_digest = Some(*reader_resource.digest().as_bytes());
+        let mut reader_row = row(CheckId::IdleReader, reader_evidence, resolved());
+        reader_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
+        reader_row.pricing.sku = "ABSENT-SKU";
+        let reader_expected = public_boundary_oracle(
+            CheckId::IdleReader,
+            reader_evidence,
+            false,
+        );
+        let reader_actual = project_row_bound(&view, &reader_row)
+            .expect("reader resource binds to its finding");
+        prop_assert_eq!(reader_actual.check(), CheckId::IdleReader);
+        prop_assert_eq!(reader_actual.finding().finding().rule_id(), CheckId::IdleReader.finding_rule_id());
+        prop_assert_eq!(reader_actual.outcome(), reader_expected);
+        prop_assert_eq!(reader_actual.monthly_savings(), None);
+
+        let mut proxy_evidence = proxy(proxy_connections, proxy_hours);
+        proxy_evidence.protection = proxy_protected.then_some(Protection::BackupRetention);
+        proxy_evidence.deployed_resource_digest = Some(*proxy_resource.digest().as_bytes());
+        let mut proxy_row = row(CheckId::UnusedProxy, proxy_evidence, resolved());
+        proxy_row.pricing.resource_digest = *proxy_resource.digest().as_bytes();
+        let proxy_expected =
+            public_boundary_oracle(CheckId::UnusedProxy, proxy_evidence, false);
+        let proxy_actual = project_row_bound(&view, &proxy_row)
+            .expect("proxy resource binds to its finding");
+        prop_assert_eq!(proxy_actual.check(), CheckId::UnusedProxy);
+        prop_assert_eq!(proxy_actual.finding().finding().rule_id(), CheckId::UnusedProxy.finding_rule_id());
+        prop_assert_eq!(proxy_actual.outcome(), proxy_expected);
+    }
 }
 
 #[test]
