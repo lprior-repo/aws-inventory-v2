@@ -1,4 +1,3 @@
-# config	code	reason
 AssessmentAiu04.happy.expect-violation.cfg	12	Invariant NotReachedSuccess is violated.
 AssessmentAiu04.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 AssessmentAiu04.boundary.expect-violation.cfg	12	Invariant NotReachedBoundary is violated.

@@ -1,4 +1,3 @@
-# config	code	reason
 AssessmentAiu05.happy.expect-violation.cfg	12	Invariant NotReachedShared is violated.
 AssessmentAiu05.adverse.expect-violation.cfg	12	Invariant NotReachedAdverse is violated.
 AssessmentAiu05.conflict.expect-violation.cfg	12	Invariant NotReachedConflict is violated.
