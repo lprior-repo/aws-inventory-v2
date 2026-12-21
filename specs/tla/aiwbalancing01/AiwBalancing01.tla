@@ -6,7 +6,7 @@ CONSTANT Scenario
 NoTargets == "aiwbalancing01.load_balancer.no_targets"
 EmptyListeners == "aiwbalancing01.load_balancer.empty_listeners"
 IDs == {NoTargets, EmptyListeners}
-Scenarios == {"no_targets", "empty_listeners", "empty_listeners_unpriced", "dependency_recovery", "source_swap", "bad_source_pair"}
+Scenarios == {"no_targets", "empty_listeners", "empty_listeners_unpriced", "dependency_recovery", "source_swap", "bad_source_pair", "no_targets_missing_signal", "empty_listeners_missing_signal"}
 AdverseScenarios == {"no_targets", "empty_listeners"}
 NoPublication == [
     kind |-> "none", id |-> "", amount |-> "none",
@@ -42,6 +42,7 @@ BaseEvidence(id) == [
     provenancePresent |-> TRUE,
     intervalPresent |-> TRUE,
     scopeComplete |-> TRUE,
+    signalPresent |-> TRUE,
     signalUnit |-> ExpectedUnit(id),
     count |-> 0,
     protection |-> "none"
@@ -55,6 +56,7 @@ RequiredEvidence(e) ==
     /\ e.scopeComplete
 
 Eligible(e) ==
+    /\ e.signalPresent
     /\ e.signalUnit = ExpectedUnit(e.id)
 
 Priced(p) == p.present /\ p.bound
@@ -87,6 +89,9 @@ Classify(e, p) ==
     IF ~RequiredEvidence(e) THEN [
         kind |-> "unknown", id |-> e.id, amount |-> "none",
         decision |-> "not_assessed", unpricedReason |-> "evidence_unknown"
+    ] ELSE IF ~e.signalPresent THEN [
+        kind |-> "unknown", id |-> e.id, amount |-> "none",
+        decision |-> "not_assessed", unpricedReason |-> "missing_signal"
     ] ELSE IF ~Eligible(e) \/ ~PolicySourcePair(e) \/ e.count # 0 THEN [
         kind |-> "no_match", id |-> "", amount |-> "none",
         decision |-> "not_assessed", unpricedReason |-> "none"
@@ -106,7 +111,9 @@ ScopedPublication(e, p) ==
 
 Init ==
     /\ Scenario \in Scenarios
-    /\ evidence = BaseEvidence(IF Scenario = "no_targets" THEN NoTargets ELSE EmptyListeners)
+    /\ evidence = BaseEvidence(
+        IF Scenario \in {"no_targets", "no_targets_missing_signal"}
+        THEN NoTargets ELSE EmptyListeners)
     /\ price = [
         present |-> Scenario # "empty_listeners_unpriced",
         bound |-> TRUE,
@@ -188,6 +195,24 @@ RecoverInterval ==
     /\ step' = 3
     /\ UNCHANGED price
 
+RemoveSignal ==
+    /\ Scenario \in {"no_targets_missing_signal", "empty_listeners_missing_signal"}
+    /\ step = 1
+    /\ evidence' = [evidence EXCEPT !.signalPresent = FALSE]
+    /\ classification' = Classify(evidence', price)
+    /\ publication' = ScopedPublication(evidence', price)
+    /\ step' = 2
+    /\ UNCHANGED price
+
+RecoverSignal ==
+    /\ Scenario \in {"no_targets_missing_signal", "empty_listeners_missing_signal"}
+    /\ step = 2
+    /\ evidence' = [evidence EXCEPT !.signalPresent = TRUE]
+    /\ classification' = Classify(evidence', price)
+    /\ publication' = ScopedPublication(evidence', price)
+    /\ step' = 3
+    /\ UNCHANGED price
+
 CrossResource ==
     /\ step = 3
     /\ evidence' = [evidence EXCEPT !.resource = "lb-b"]
@@ -251,7 +276,7 @@ ActivateCounterexample ==
 
 Terminal ==
     /\ step = IF Scenario = "empty_listeners_unpriced" THEN 1
-        ELSE IF Scenario \in {"dependency_recovery", "source_swap"} THEN 3
+        ELSE IF Scenario \in {"dependency_recovery", "source_swap", "no_targets_missing_signal", "empty_listeners_missing_signal"} THEN 3
         ELSE IF Scenario = "bad_source_pair" THEN 2
         ELSE 10
     /\ UNCHANGED vars
@@ -262,6 +287,8 @@ Next ==
              PublishAt(0) \/ RemoveDependencySource \/ RestoreDependencySource
        [] Scenario = "source_swap" -> PublishAt(0) \/ SwapPolicySources \/ RestorePolicySources
        [] Scenario = "bad_source_pair" -> PublishAt(0) \/ BreakSourcePair
+       [] Scenario \in {"no_targets_missing_signal", "empty_listeners_missing_signal"} ->
+             PublishAt(0) \/ RemoveSignal \/ RecoverSignal
        [] Scenario \in AdverseScenarios ->
              PublishAt(0) \/ RemoveInterval \/ RecoverInterval \/ CrossResource
              \/ CrossPeriod \/ RecoverIdentity \/ ReplaceEvidence
@@ -278,6 +305,7 @@ TypeOK ==
     /\ evidence.dependencySource \in AllSources
     /\ evidence.sourcePresent \in BOOLEAN
     /\ evidence.dependencySourcePresent \in BOOLEAN
+    /\ evidence.signalPresent \in BOOLEAN
     /\ evidence.period \in Int
     /\ evidence.evidenceRef \in Int
     /\ evidence.provenanceRef \in Int
@@ -287,18 +315,37 @@ TypeOK ==
     /\ classification.id \in IDs \union {""}
     /\ classification.amount \in Int \union {"none"}
     /\ classification.decision \in {"not_assessed", "no_savings", "protected", "retention_blocked", "remediation_recommended"}
-    /\ classification.unpricedReason \in {"none", "evidence_unknown", "missing_price"}
+    /\ classification.unpricedReason \in {"none", "evidence_unknown", "missing_price", "missing_signal"}
     /\ publication.kind \in {"none", "match", "unknown", "no_match"}
     /\ publication.id \in IDs \union {""}
     /\ publication.amount \in Int \union {"none"}
     /\ publication.decision \in {"not_assessed", "no_savings", "protected", "retention_blocked", "remediation_recommended"}
-    /\ publication.unpricedReason \in {"none", "evidence_unknown", "missing_price"}
+    /\ publication.unpricedReason \in {"none", "evidence_unknown", "missing_price", "missing_signal"}
     /\ step \in 0..10
 
 PolicySourcePairSafety ==
     /\ (Scenario \in {"no_targets", "empty_listeners", "dependency_recovery"}
         /\ step \in {1, 2, 3} => PolicySourcePair(evidence))
     /\ (Scenario = "source_swap" /\ step \in {1, 3} => PolicySourcePair(evidence))
+
+MissingSignalSafety ==
+    /\ (Scenario \in {"no_targets_missing_signal", "empty_listeners_missing_signal"} /\ step = 1) =>
+        /\ classification.kind = "match"
+        /\ publication.kind = "match"
+    /\ (Scenario \in {"no_targets_missing_signal", "empty_listeners_missing_signal"} /\ step = 2) =>
+        /\ ~evidence.signalPresent
+        /\ classification.kind = "unknown"
+        /\ classification.amount = "none"
+        /\ classification.decision = "not_assessed"
+        /\ classification.unpricedReason = "missing_signal"
+        /\ publication.kind = "unknown"
+        /\ publication.amount = "none"
+        /\ publication.decision = "not_assessed"
+        /\ publication.unpricedReason = "missing_signal"
+    /\ (Scenario \in {"no_targets_missing_signal", "empty_listeners_missing_signal"} /\ step = 3) =>
+        /\ evidence.signalPresent
+        /\ classification.kind = "match"
+        /\ publication.kind = "match"
 
 DependencyRecoverySafety ==
     /\ ((Scenario = "dependency_recovery" /\ step = 1) =>
@@ -540,4 +587,8 @@ AdverseNoTargetsReached == Scenario = "no_targets" /\ AdverseReached
 NotReachedAdverseNoTargets == ~AdverseNoTargetsReached
 AdverseEmptyListenersReached == Scenario = "empty_listeners" /\ AdverseReached
 NotReachedAdverseEmptyListeners == ~AdverseEmptyListenersReached
+NoTargetsMissingSignalReached == Scenario = "no_targets_missing_signal" /\ step = 2
+NotReachedNoTargetsMissingSignal == ~NoTargetsMissingSignalReached
+EmptyListenersMissingSignalReached == Scenario = "empty_listeners_missing_signal" /\ step = 2
+NotReachedEmptyListenersMissingSignal == ~EmptyListenersMissingSignalReached
 ====

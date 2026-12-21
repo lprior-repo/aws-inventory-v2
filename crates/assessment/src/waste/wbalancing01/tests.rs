@@ -1616,6 +1616,88 @@ fn assert_real_report_valid_then_adverse(id: CheckId) {
         resource: &fixture.resource,
         evidence: &deployed,
     }];
+    let production_csv = encode_deployed_scoped_savings(
+        deployed_input[0],
+        &view,
+        &log,
+        &fixture.index,
+        fixture.evidence(),
+        &safe_report,
+        BillingPeriod::Hourly,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(production_csv.ends_with("123456789012,2,USD,hourly,known\r\n"));
+    let mut missing_signal = observed;
+    missing_signal.signal = None;
+    assert_eq!(
+        encode_observation_scoped_savings(
+            &missing_signal,
+            &finding,
+            &fixture.resource,
+            &view,
+            &log,
+            &fixture.index,
+            fixture.evidence(),
+            &safe_report,
+            BillingPeriod::Hourly,
+        )
+        .unwrap(),
+        None
+    );
+    let recovered_csv = encode_observation_scoped_savings(
+        &observed,
+        &finding,
+        &fixture.resource,
+        &view,
+        &log,
+        &fixture.index,
+        fixture.evidence(),
+        &safe_report,
+        BillingPeriod::Hourly,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(recovered_csv, production_csv);
+    let adverse_deployed = match id {
+        CheckId::LoadBalancerNoTargets => DeployedBalancerEvidence {
+            target_health_interval: None,
+            ..deployed
+        },
+        CheckId::LoadBalancerEmptyListeners => DeployedBalancerEvidence {
+            listeners_interval: None,
+            ..deployed
+        },
+    };
+    assert_eq!(
+        encode_deployed_scoped_savings(
+            DeployedPolicyInput {
+                evidence: &adverse_deployed,
+                ..deployed_input[0]
+            },
+            &view,
+            &log,
+            &fixture.index,
+            fixture.evidence(),
+            &safe_report,
+            BillingPeriod::Hourly,
+        )
+        .unwrap(),
+        None
+    );
+    assert_eq!(
+        encode_deployed_scoped_savings(
+            deployed_input[0],
+            &view,
+            &log,
+            &fixture.index,
+            fixture.evidence(),
+            &safe_report,
+            BillingPeriod::Hourly,
+        )
+        .unwrap(),
+        Some(production_csv.clone())
+    );
 
     let valid = classify(observed, Some(scoped.price()));
     let batch = assess_deployed_batch(&deployed_input, &[scoped.price()]).unwrap();

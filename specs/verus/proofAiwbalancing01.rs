@@ -158,6 +158,64 @@ fn witness_provenance_mismatch_is_explicitly_unpriced<S: Copy + PartialEq>(subje
         }
 }
 
+fn witness_no_targets_missing_signal_immediately_after_success_is_unknown<S: Copy + PartialEq>(subject: S) {
+    let observation = witness_observation(CheckId::LoadBalancerNoTargets, subject);
+    let price = witness_price(observation);
+    let successful = classify(observation, Some(price));
+    let expected = Classification::Match(
+        Assessment {
+            id: CheckId::LoadBalancerNoTargets,
+            subject,
+            evidence: observation,
+            pricing: Pricing::Priced(price),
+            decision: Decision::RemediationRecommended,
+        },
+    );
+    let mut missing = observation;
+    missing.signal = None;
+    let rejected = classify(missing, Some(price));
+    proof! {
+            reveal(classify_spec);
+            reveal(observation_fault_spec);
+            reveal(eligible_spec);
+            reveal(matched_spec);
+            reveal(price_fault_spec);
+            reveal(decision_spec);
+            reveal(policy_core_spec);
+            assert(successful == expected) by (nonlinear_arith);
+            assert(rejected == Classification::Unknown(NotAssessedReason::MissingSignal));
+        }
+}
+
+fn witness_empty_listeners_missing_signal_immediately_after_success_is_unknown<S: Copy + PartialEq>(subject: S) {
+    let observation = witness_observation(CheckId::LoadBalancerEmptyListeners, subject);
+    let price = witness_price(observation);
+    let successful = classify(observation, Some(price));
+    let expected = Classification::Match(
+        Assessment {
+            id: CheckId::LoadBalancerEmptyListeners,
+            subject,
+            evidence: observation,
+            pricing: Pricing::Priced(price),
+            decision: Decision::RemediationRecommended,
+        },
+    );
+    let mut missing = observation;
+    missing.signal = None;
+    let rejected = classify(missing, Some(price));
+    proof! {
+            reveal(classify_spec);
+            reveal(observation_fault_spec);
+            reveal(eligible_spec);
+            reveal(matched_spec);
+            reveal(price_fault_spec);
+            reveal(decision_spec);
+            reveal(policy_core_spec);
+            assert(successful == expected) by (nonlinear_arith);
+            assert(rejected == Classification::Unknown(NotAssessedReason::MissingSignal));
+        }
+}
+
 fn witness_removed_interval_immediately_after_success_is_unknown<S: Copy + PartialEq>(subject: S) {
     let observation = witness_observation(CheckId::LoadBalancerEmptyListeners, subject);
     let price = witness_price(observation);

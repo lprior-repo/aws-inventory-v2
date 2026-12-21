@@ -10,3 +10,5 @@ AiwBalancing01.dependency_recovery.expect-violation.cfg	12	Invariant NotReachedD
 AiwBalancing01.source_swap.expect-violation.cfg	12	Invariant NotReachedSourceSwap is violated.
 AiwBalancing01.source_swap.expect-violation.cfg	12	Invariant NotReachedSourceRecovery is violated.
 AiwBalancing01.bad_source_pair.expect-violation.cfg	12	Invariant NotReachedBrokenSourcePair is violated.
+AiwBalancing01.no_targets_missing_signal.expect-violation.cfg	12	Invariant NotReachedNoTargetsMissingSignal is violated.
+AiwBalancing01.empty_listeners_missing_signal.expect-violation.cfg	12	Invariant NotReachedEmptyListenersMissingSignal is violated.

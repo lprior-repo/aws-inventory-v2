@@ -3,13 +3,15 @@ use super::core::{
     Observation, Price, Pricing, assess_batch,
 };
 use super::identity::{IdentityError, current_finding, require_original};
+use super::pricing::{PricingAdapterError, ScopedPrice, proven_price};
 use super::producer::{
     DeployedBalancerEvidence, ProducerError, observation_from_deployed_evidence,
 };
-use super::pricing::ScopedPrice;
-use super::report::SavingsReportError;
+use super::report::{SavingsReportError, encode_scoped_savings};
 use crate::evidence::fact::{FindingLog, ObservationKey};
 use crate::evidence::view::AssessmentView;
+use crate::ops::networking_cost::NetworkingEvidence;
+use crate::prices::p02::PriceIndex;
 use crate::report::csv::savings::{
     BillingPeriod, SavingsInputError, SavingsProjectionError, SavingsRecommendationInput,
     encode_savings_csv,
@@ -58,6 +60,84 @@ pub enum DeployedAssessmentError {
     Producer(#[from] ProducerError),
     #[error(transparent)]
     Batch(#[from] BatchError),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
+pub enum DeployedSavingsError {
+    #[error(transparent)]
+    Producer(#[from] ProducerError),
+    #[error(transparent)]
+    Pricing(#[from] PricingAdapterError),
+    #[error(transparent)]
+    Report(#[from] SavingsReportError),
+}
+
+/// Produce a savings row from one deployed policy snapshot through pricing,
+/// current-view validation and report serialization. Incomplete policy evidence
+/// returns no row before any price is resolved.
+pub fn encode_deployed_scoped_savings<'data, 'index, 'spec>(
+    input: DeployedPolicyInput<'_, '_>,
+    view: &AssessmentView<'data>,
+    log: &FindingLog,
+    index: &'index PriceIndex,
+    price_evidence: NetworkingEvidence<'spec>,
+    safe_report: &ShareSafeReport<'data>,
+    billing_period: BillingPeriod,
+) -> Result<Option<String>, DeployedSavingsError> {
+    let observation = observation_from_deployed_evidence(
+        input.id,
+        input.finding,
+        input.resource,
+        input.evidence,
+    )?;
+    encode_observation_scoped_savings(
+        &observation,
+        input.finding,
+        input.resource,
+        view,
+        log,
+        index,
+        price_evidence,
+        safe_report,
+        billing_period,
+    )
+}
+
+/// Join an observed policy result to a scoped production price and the current
+/// report. This is the shared production consumer after evidence production.
+pub fn encode_observation_scoped_savings<'data, 'index, 'spec>(
+    observation: &Observation<ObservationKey>,
+    original: &crate::evidence::fact::Finding,
+    resource: &inventory_core::inventory::ResourceKey,
+    view: &AssessmentView<'data>,
+    log: &FindingLog,
+    index: &'index PriceIndex,
+    price_evidence: NetworkingEvidence<'spec>,
+    safe_report: &ShareSafeReport<'data>,
+    billing_period: BillingPeriod,
+) -> Result<Option<String>, DeployedSavingsError> {
+    let preliminary = super::core::classify(*observation, None);
+    let super::core::Classification::Match(_) = preliminary else {
+        return Ok(None);
+    };
+    let scoped = proven_price(
+        observation,
+        original,
+        resource,
+        view,
+        log,
+        index,
+        price_evidence,
+    )?;
+    let classification = super::core::classify(*observation, Some(scoped.price()));
+    Ok(encode_scoped_savings(
+        view,
+        log,
+        safe_report,
+        &classification,
+        &scoped,
+        billing_period,
+    )?)
 }
 
 /// Build the actual policy batch from complete deployed snapshots and join it
