@@ -1558,7 +1558,10 @@ fn observation_interval_mismatch(ev: &Wbackup01Evidence) -> Option<(i64, i64)> {
         ev.observed_at_ms,
         ev.evidence_period,
     ))
-    .then_some(((ev.observed_at_ms / 86_400_000) as i64, window_end_epoch_day))
+    .then_some((
+        (ev.observed_at_ms / 86_400_000) as i64,
+        window_end_epoch_day,
+    ))
 }
 
 /// Classify one subject against one check. Returns
@@ -1569,13 +1572,11 @@ pub fn classify(check: CheckId, ev: &Wbackup01Evidence) -> CheckResult {
     let publication = match observation_interval_mismatch(ev) {
         Some((observed_at_epoch_day, window_end_epoch_day)) => PublicationDecision {
             id: check,
-            disposition: Disposition::NotAssessed(
-                NotAssessedReason::ObservationIntervalMismatch {
-                    observed_at_epoch_day,
-                    window_end_epoch_day,
-                    evidence_period_days: ev.evidence_period,
-                },
-            ),
+            disposition: Disposition::NotAssessed(NotAssessedReason::ObservationIntervalMismatch {
+                observed_at_epoch_day,
+                window_end_epoch_day,
+                evidence_period_days: ev.evidence_period,
+            }),
             evidence: PublicationEvidence {
                 age_days: None,
                 size_bytes: None,
@@ -1859,7 +1860,9 @@ pub fn evaluate_pack(evidences: &[Wbackup01Evidence]) -> Vec<CheckResult> {
             let (_, previous) = seen.get(index)?;
             let already_conflicting = matches!(
                 results.get(index).map(|kept| kept.disposition),
-                Some(Disposition::NotAssessed(NotAssessedReason::ConflictingEvidence))
+                Some(Disposition::NotAssessed(
+                    NotAssessedReason::ConflictingEvidence
+                ))
             );
             Some(PreviousPublication {
                 index,

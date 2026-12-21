@@ -67,8 +67,7 @@ fn rds_evidence(
     manual: Observed<bool>,
     protection: Observed<ProtectionState>,
 ) -> Wbackup01Evidence {
-    let (created_at_epoch_day, window_end_epoch_day) =
-        align_observation_days(created, window_end);
+    let (created_at_epoch_day, window_end_epoch_day) = align_observation_days(created, window_end);
     Wbackup01Evidence {
         kind: ResourceKind::RdsDbSnapshot,
         snapshot_id: RDS_ARN.to_string(),
@@ -94,8 +93,7 @@ fn ebs_evidence(
     ami_referenced: Observed<bool>,
     volume_referenced: Observed<bool>,
 ) -> Wbackup01Evidence {
-    let (created_at_epoch_day, window_end_epoch_day) =
-        align_observation_days(created, window_end);
+    let (created_at_epoch_day, window_end_epoch_day) = align_observation_days(created, window_end);
     Wbackup01Evidence {
         kind: ResourceKind::EbsSnapshot,
         snapshot_id: EBS_ARN.to_string(),
@@ -621,13 +619,7 @@ fn same_facts_with_different_provenance_conflict_in_both_orders() -> Result<(), 
         assert_eq!(pack[0].remediation, None);
         assert_eq!(pack[0].economic_effect, no_verified_opportunity());
         assert_eq!(
-            recommendations_for_pack(
-                &view,
-                &evidence,
-                None,
-                "USD",
-                BillingPeriod::Monthly,
-            ),
+            recommendations_for_pack(&view, &evidence, None, "USD", BillingPeriod::Monthly,),
             Err(ProjectionRejection::NotAWasteFinding),
         );
     }
@@ -635,7 +627,7 @@ fn same_facts_with_different_provenance_conflict_in_both_orders() -> Result<(), 
 }
 
 #[test]
-fn observation_window_must_match_the_provenance_interval() {
+fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn Error>> {
     let mut evidence = old_manual_p_evidence();
     evidence.window_end_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 30);
     evidence.created_at_epoch_day = Observed::Known(SNAPSHOT_OBSERVED_AT_EPOCH_DAY - 121);
@@ -678,6 +670,45 @@ fn observation_window_must_match_the_provenance_interval() {
     assert_eq!(result.evidence.size_bytes, None);
     assert_eq!(result.economic_effect, no_verified_opportunity());
 
+    let finding = ebs_snapshot_finding()?;
+    let view = ebs_snapshot_view(&finding)?;
+    let safe = snapshot_safe_report(&view, true)?;
+    let current = ebs_p_evidence();
+    let expected =
+        format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
+    let accepted = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&current),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(accepted.len(), 1);
+    assert_eq!(encode_savings_csv(&view, &safe, &accepted)?, expected);
+
+    let mut interval_rejected = current.clone();
+    interval_rejected.window_end_epoch_day = Observed::Known(91);
+    assert_eq!(
+        recommendations_for_pack(
+            &view,
+            std::slice::from_ref(&interval_rejected),
+            None,
+            "USD",
+            BillingPeriod::Monthly,
+        ),
+        Err(ProjectionRejection::NotAWasteFinding),
+    );
+
+    let recovered = recommendations_for_pack(
+        &view,
+        std::slice::from_ref(&current),
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(encode_savings_csv(&view, &safe, &recovered)?, expected);
+
     let pack = evaluate_pack(&[ebs_p_evidence(), ebs]);
     assert_eq!(pack.len(), 1);
     assert_eq!(
@@ -687,6 +718,7 @@ fn observation_window_must_match_the_provenance_interval() {
     assert_eq!(pack[0].evidence.age_days, None);
     assert_eq!(pack[0].evidence.size_bytes, None);
     assert_eq!(pack[0].economic_effect, no_verified_opportunity());
+    Ok(())
 }
 
 #[test]
@@ -1301,7 +1333,8 @@ fn old_manual_pack_reaches_current_report_consumer() -> Result<(), Box<dyn Error
 }
 
 #[test]
-fn same_subject_stale_provenance_is_rejected_then_current_pack_recovers() -> Result<(), Box<dyn Error>> {
+fn same_subject_stale_provenance_is_rejected_then_current_pack_recovers()
+-> Result<(), Box<dyn Error>> {
     let finding = ebs_snapshot_finding()?;
     let view = ebs_snapshot_view(&finding)?;
     let safe = snapshot_safe_report(&view, true)?;
