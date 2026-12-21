@@ -710,6 +710,9 @@ mod projection_tests {
     use super::*;
 
     const NOW: u64 = 2_000_000_000;
+    use proptest::prelude::*;
+    use proptest::test_runner::{Config as ProptestConfig, RngSeed};
+
     const PRICE: VcpuHourPrice = VcpuHourPrice {
         sku: "ecs-fargate-cpu-offer-1",
         service_code: "AmazonECS",
@@ -724,6 +727,95 @@ mod projection_tests {
         component: PriceComponent::FargateVcpu,
         micro_usd_per_unit_hour: 1_000_000,
     };
+
+    proptest! {
+        #![proptest_config(ProptestConfig {
+            cases: 32,
+            rng_seed: RngSeed::Fixed(50_519_205),
+            ..ProptestConfig::default()
+        })]
+
+        #[test]
+        fn public_assessment_preserves_each_mixed_policy_id(kinds in prop::collection::vec(any::<bool>(), 1..=12)) {
+            let subjects: Vec<String> = (0..kinds.len())
+                .map(|index| format!("generated-subject-{index}"))
+                .collect();
+            let observations: Vec<Observation<'_>> = kinds
+                .iter()
+                .zip(&subjects)
+                .map(|(is_task, subject)| {
+                    if *is_task {
+                        Observation::FargateTask(FargateTask {
+                            subject,
+                            region: "us-east-1",
+                            observed_at: NOW,
+                            scope: Some(ScopeEvidence::Complete),
+                            running: Some(true),
+                            fargate: Some(true),
+                            service_attached: Some(false),
+                            started_at: Some(NOW - ORPHAN_LOOKBACK_SECONDS),
+                            allocated_vcpu_milli: Some(1000),
+                            allocated_memory_milli_mib: Some(1_024_000),
+                            protected: Some(false),
+                        })
+                    } else {
+                        Observation::EcsServiceCpu(EcsServiceCpu {
+                            subject,
+                            fargate: Some(true),
+                            region: "us-east-1",
+                            observed_at: NOW,
+                            scope: Some(ScopeEvidence::Complete),
+                            active_deployment: Some(false),
+                            protected: Some(false),
+                            guardrails_clear: Some(true),
+                            mean_cpu_percent: Some(19),
+                            metric_window_seconds: Some(CPU_LOOKBACK_SECONDS),
+                            allocated_vcpu_milli: Some(2000),
+                            target_vcpu_milli: Some(1000),
+                            minimum_safe_vcpu_milli: Some(1000),
+                        })
+                    }
+                })
+                .collect();
+            let prices = [PRICE, VcpuHourPrice {
+                sku: "ecs-fargate-memory-offer-1",
+                service_code: "AmazonECS",
+                product_family: "Compute Instance",
+                usage_type: "USE1-Fargate-GB-Hours:perGB",
+                dimension_code: "per GB-hour",
+                unit: "Hrs",
+                term: "OnDemand",
+                region: "us-east-1",
+                currency: "USD",
+                effective_at: NOW,
+                component: PriceComponent::FargateMemory,
+                micro_usd_per_unit_hour: 1_000_000,
+            }];
+
+            let assessments = assess_current(&observations, &prices, NOW)
+                .expect("bounded generated observations must be assessed");
+            let report = assess_report(&observations, &prices, NOW)
+                .expect("bounded generated observations must produce a report");
+            prop_assert_eq!(assessments.len(), kinds.len());
+            prop_assert_eq!(report.items.len(), kinds.len());
+            for (index, is_task) in kinds.iter().enumerate() {
+                let expected_id = if *is_task {
+                    "wcontainers05.orphaned_fargate_task"
+                } else {
+                    "wcontainers05.underutilized_ecs_cpu"
+                };
+                let expected_subject = format!("generated-subject-{index}");
+                let current = assessments.get(index).expect("one result per unique identity");
+                let reported = report.items.get(index).expect("report preserves all results");
+                prop_assert_eq!(current.policy_id, expected_id);
+                prop_assert_eq!(reported.policy_id, expected_id);
+                prop_assert_eq!(current.subject, expected_subject.as_str());
+                prop_assert_eq!(reported.subject, expected_subject.as_str());
+                prop_assert!(matches!(current.decision, Decision::Projected { .. }));
+                prop_assert!(matches!(reported.decision, Decision::Projected { .. }));
+            }
+        }
+    }
 
     #[test]
     fn zero_reducible_cpu_is_not_projected_even_with_valid_price() {
