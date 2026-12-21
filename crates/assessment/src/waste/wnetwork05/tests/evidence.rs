@@ -821,9 +821,21 @@ fn native_inventory_batch_builds_a_report_with_unpriced_ipam_and_endpoint_charge
     assert_eq!(duplicate_endpoint.items().len(), 1);
     assert_eq!(duplicate_endpoint.priced_total_micro_usd(), 2_000_000);
     assert_eq!(distinct_accounts.items().len(), 2);
-    assert_ne!(
-        distinct_accounts.items()[0].subject(),
-        distinct_accounts.items()[1].subject(),
+    let mut identities = distinct_accounts
+        .items()
+        .iter()
+        .map(|item| match item {
+            Assessment::Match { evidence, .. } => evidence.resource_identity,
+            _ => panic!("expected matched endpoints"),
+        })
+        .collect::<Vec<_>>();
+    identities.sort_unstable();
+    assert_eq!(
+        identities,
+        vec![
+            Some(("123456789012", "us-east-1", "vpce-1")),
+            Some(("210987654321", "us-east-1", "vpce-1")),
+        ]
     );
     assert_eq!(distinct_accounts.priced_items().count(), 2);
     assert_eq!(distinct_accounts.priced_total_micro_usd(), 4_000_000);

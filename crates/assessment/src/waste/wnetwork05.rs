@@ -816,6 +816,8 @@ fn native_endpoint_evidence<'a>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Evidence<'a> {
     pub subject: &'a str,
+    /// Native inventory identity: account, region, and resource ID.
+    pub resource_identity: Option<(&'a str, &'a str, &'a str)>,
     pub kind: NetworkKind,
     pub source: AwsSource,
     pub interval: Interval,
@@ -1208,6 +1210,7 @@ verus! {
         let spec = policy_spec_spec(id);
         let evidence = Evidence {
             subject,
+            resource_identity: observation.resource_identity,
             kind,
             source,
             interval,
@@ -1511,6 +1514,7 @@ pub fn assess<'a>(observation: NetworkObservation<'a>) -> Assessment<'a> {
 
     let evidence = Evidence {
         subject,
+        resource_identity: observation.resource_identity,
         kind,
         source,
         interval,

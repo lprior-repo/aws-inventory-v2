@@ -1309,7 +1309,7 @@ pub fn consume<'a>(observations: &[NetworkObservation<'a>]) -> Vec<Assessment<'a
             if !missing {
                 let prior = prior_key(observations, current, index);
                 if !prior {
-                    let conflict = has_conflict(observations, current);
+                    let conflict = has_conflict(observations, current, observations.len());
                     if conflict {
                         published.push(conflicting_assessment(observations, current));
                         published_subjects.push(identity_key(&current));
