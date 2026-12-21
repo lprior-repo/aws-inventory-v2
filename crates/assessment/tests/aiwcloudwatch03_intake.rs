@@ -47,6 +47,28 @@ use inventory_assessment::waste::wcloudwatch03::{
 use inventory_core::inventory::{ResourceId, ResourceKey};
 use inventory_fleet_core::Partition;
 
+fn test_ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
+    let is_ok = result.is_ok();
+    assert!(
+        is_ok,
+        "test fixture operation failed: {:?}",
+        result.as_ref().err()
+    );
+    match result {
+        Ok(value) => value,
+        Err(_) => std::process::abort(),
+    }
+}
+
+fn test_first<T>(values: &[T]) -> &T {
+    let first = values.first();
+    assert!(first.is_some(), "expected at least one value");
+    match first {
+        Some(value) => value,
+        None => std::process::abort(),
+    }
+}
+
 fn metric_key(id: &str) -> Result<inventory_core::inventory::ResourceKey, Box<dyn Error>> {
     Ok(cloudwatch_resource_key(
         "123456789012",
@@ -96,12 +118,9 @@ fn catalog_quote(check: CheckId) -> CloudWatchRateQuote {
                 }}
             }
         }}}
-    }))
-    .expect("CloudWatch price fixture serializes");
-    let region =
-        inventory_core::inventory::Region::parse("us-east-1").expect("fixture region is valid");
-    let index = ingest_offer_file(Partition::Aws, region.clone(), &source)
-        .expect("CloudWatch price fixture indexes");
+    }));
+    let region = test_ok(inventory_core::inventory::Region::parse("us-east-1"));
+    let index = test_ok(ingest_offer_file(Partition::Aws, region.clone(), &source));
     let candidates = [RateCandidate {
         sku,
         dimension_code: &dimension,
@@ -121,12 +140,11 @@ fn catalog_quote(check: CheckId) -> CloudWatchRateQuote {
         term_attributes: &term_attributes,
         applicable_to: &applicable_to,
         term_type: "OnDemand",
-        currency: Currency::parse("USD").expect("USD is supported"),
-        at: PriceInstant::parse("2025-01-01T00:00:00Z").expect("fixture date is valid"),
+        currency: test_ok(Currency::parse("USD")),
+        at: test_ok(PriceInstant::parse("2025-01-01T00:00:00Z")),
         tier: 0,
     };
-    CloudWatchRateQuote::resolve(check, &index, query)
-        .expect("CloudWatch monthly quote resolves from the fixture index")
+    test_ok(CloudWatchRateQuote::resolve(check, &index, query))
 }
 
 fn metric_evidence(count: i128) -> CloudWatchEvidence {
@@ -222,8 +240,10 @@ fn safe_report<'view, 'data>(
 fn priced_observation_flows_intake_to_csv_row() -> Result<(), Box<dyn Error>> {
     let key = alarm_key("alarm/orphaned")?;
     let policy = CloudWatchPolicy::default_policy();
-    let amount =
-        observation_amount(CheckId::OrphanedPaidAlarms, alarm_evidence(3), policy).expect("priced");
+    let amount = test_ok(
+        observation_amount(CheckId::OrphanedPaidAlarms, alarm_evidence(3), policy)
+            .ok_or("priced observation required"),
+    );
     assert_eq!(amount, 30_000_000, "3 alarms × $10, in USD micros");
 
     let mut log = FindingLog::new();
@@ -264,11 +284,14 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
     let metric_res = metric_key("metric/app/latency")?;
     let alarm_res = alarm_key("alarm/orphaned")?;
     let policy = CloudWatchPolicy::default_policy();
-    let metric_amount =
+    let metric_amount = test_ok(
         observation_amount(CheckId::UnusedCustomMetrics, metric_evidence(40), policy)
-            .expect("priced");
-    let alarm_amount =
-        observation_amount(CheckId::OrphanedPaidAlarms, alarm_evidence(3), policy).expect("priced");
+            .ok_or("priced observation required"),
+    );
+    let alarm_amount = test_ok(
+        observation_amount(CheckId::OrphanedPaidAlarms, alarm_evidence(3), policy)
+            .ok_or("priced observation required"),
+    );
     assert_eq!(metric_amount, 80_000_000, "40 metrics × $2, in USD micros");
     assert_eq!(alarm_amount, 30_000_000);
 
@@ -320,8 +343,7 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
                     "123456789012",
                     "us-east-1",
                     "metric/app/latency",
-                )
-                .expect("valid subject"),
+                ),
                 observed_at_ms: metric_obs.observed_at_ms,
                 evidence: metric_evidence(40),
             },
@@ -331,8 +353,7 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
                     "123456789012",
                     "us-east-1",
                     "alarm/orphaned",
-                )
-                .expect("valid subject"),
+                ),
                 observed_at_ms: alarm_obs.observed_at_ms,
                 evidence: alarm_evidence(3),
             },
@@ -344,8 +365,9 @@ fn both_checks_stay_isolated_across_intake_and_csv() -> Result<(), Box<dyn Error
         return Err("pack should publish".into());
     };
     assert_eq!(findings.len(), 2);
-    assert_eq!(findings[0].monthly_savings, 30);
-    assert_eq!(findings[1].monthly_savings, 80);
+    let mut savings = findings.iter().map(|finding| finding.monthly_savings);
+    assert_eq!(savings.next(), Some(30));
+    assert_eq!(savings.next(), Some(80));
 
     // CSV: the metric section projects only the metric finding at its price.
     let metric_rec = current_savings_recommendation(
@@ -420,11 +442,13 @@ fn missing_rate_revokes_stale_price_and_recovery_replaces() -> Result<(), Box<dy
     let unavailable_findings = cloudwatch_subject_findings(&log, &key);
     assert_eq!(unavailable_findings.len(), 1);
     assert_eq!(
-        unavailable_findings[0].envelope().coverage_class(),
+        test_first(&unavailable_findings)
+            .envelope()
+            .coverage_class(),
         CoverageClass::NoCoverage
     );
     assert_eq!(
-        unavailable_findings[0].envelope().amount_basis(),
+        test_first(&unavailable_findings).envelope().amount_basis(),
         AmountBasis::Absent
     );
     assert!(matches!(
@@ -944,9 +968,9 @@ fn alarm_one_below_threshold_is_known_zero_at_current_consumer() -> Result<(), B
     );
     let findings = cloudwatch_subject_findings(&log, &resource);
     assert_eq!(findings.len(), 1);
-    assert_eq!(findings[0].period(), 11);
+    assert_eq!(test_first(&findings).period(), 11);
     assert_eq!(
-        findings[0].envelope().amount_basis(),
+        test_first(&findings).envelope().amount_basis(),
         AmountBasis::KnownZero
     );
     let mut amount = String::new();
@@ -1037,7 +1061,7 @@ fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<()
     ));
     assert_eq!(cloudwatch_subject_findings(&log, &resource).len(), 1);
     assert_eq!(
-        cloudwatch_subject_findings(&log, &resource)[0]
+        test_first(&cloudwatch_subject_findings(&log, &resource))
             .envelope()
             .amount_basis(),
         AmountBasis::Absent
@@ -1106,7 +1130,7 @@ fn alarm_missing_observation_and_dependency_revoke_until_recovery() -> Result<()
     ));
     assert_eq!(cloudwatch_subject_findings(&log, &resource).len(), 1);
     assert_eq!(
-        cloudwatch_subject_findings(&log, &resource)[0]
+        test_first(&cloudwatch_subject_findings(&log, &resource))
             .envelope()
             .amount_basis(),
         AmountBasis::Absent
@@ -1170,8 +1194,7 @@ fn assert_unavailable_then_recovered<'a>(
             amount_buffer,
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("initial priced observation reaches the savings consumer");
+        )?;
         assert_eq!(
             current.amount().map(|value| value.as_str()),
             Some(match check {
@@ -1196,7 +1219,10 @@ fn assert_unavailable_then_recovered<'a>(
             )
         ))
     );
-    assert_eq!(builder.section(id).unwrap().findings().len(), 1);
+    assert_eq!(
+        builder.section(id).map(|section| section.findings().len()),
+        Some(1)
+    );
     assert!(matches!(
         current_savings_recommendation(
             builder, &absent, id, amount_buffer, "USD", BillingPeriod::Monthly,
@@ -1209,7 +1235,7 @@ fn assert_unavailable_then_recovered<'a>(
     ));
     assert_eq!(cloudwatch_subject_findings(log, key).len(), 1);
     assert_eq!(
-        cloudwatch_subject_findings(log, key)[0]
+        test_first(&cloudwatch_subject_findings(log, key))
             .envelope()
             .amount_basis(),
         AmountBasis::Absent
@@ -1220,15 +1246,14 @@ fn assert_unavailable_then_recovered<'a>(
         Ok(CloudWatchIntakeOutcome::Replaced)
     );
     {
-        let current = current_savings_recommendation(
+        let current = test_ok(current_savings_recommendation(
             builder,
             &recovered,
             id,
             amount_buffer,
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("recovery quote supports a current recommendation");
+        ));
         assert_eq!(
             current.amount().map(|value| value.as_str()),
             Some(match check {
@@ -1252,11 +1277,11 @@ fn assert_unavailable_then_recovered<'a>(
     let current_findings = cloudwatch_subject_findings(log, key);
     assert_eq!(current_findings.len(), 1);
     assert_eq!(
-        current_findings[0].envelope().amount_basis(),
+        test_first(&current_findings).envelope().amount_basis(),
         AmountBasis::Absent
     );
     assert_eq!(
-        current_findings[0].envelope().reason_code(),
+        test_first(&current_findings).envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
     assert!(matches!(
@@ -1285,8 +1310,7 @@ fn assert_unavailable_then_recovered<'a>(
             amount_buffer,
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("post-exclusion quote recovers the claim");
+        )?;
         assert_eq!(
             current.amount().map(|value| value.as_str()),
             Some(match check {
@@ -1425,14 +1449,19 @@ fn unpriced_observation_is_recorded_without_a_savings_amount() -> Result<(), Box
             inventory_assessment::waste::wcloudwatch03::NotAssessedReason::MissingRate
         ))
     );
-    assert_eq!(builder.section("unpriced").unwrap().findings().len(), 1);
+    assert_eq!(
+        builder
+            .section("unpriced")
+            .map(|section| section.findings().len()),
+        Some(1)
+    );
     assert_eq!(log.entries().len(), 1);
     assert_eq!(
-        log.entries()[0].envelope().amount_basis(),
+        test_first(log.entries()).envelope().amount_basis(),
         AmountBasis::Absent
     );
     assert_eq!(
-        log.entries()[0].envelope().reason_code(),
+        test_first(log.entries()).envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
     let view = builder.finish();
@@ -1552,10 +1581,12 @@ fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>
         east_observation.evidence_source,
     )];
     let wrong_region_links = [(&west, east_observation.evidence_source)];
-    let wrong_region_bindings = [FindingResourceBinding::new(
-        east_refs.first().copied().expect("east finding"),
-        &west,
-    )];
+    let east_finding = east_refs.first().copied();
+    assert!(east_finding.is_some(), "east finding is present");
+    let Some(east_finding) = east_finding else {
+        return Ok(());
+    };
+    let wrong_region_bindings = [FindingResourceBinding::new(east_finding, &west)];
     let wrong_region = SectionInput {
         id: "cloudwatch-wrong-region",
         status: SectionStatus::Complete,
@@ -1584,8 +1615,16 @@ fn same_alarm_id_in_two_regions_stays_independent() -> Result<(), Box<dyn Error>
     let view = builder.finish();
     assert_eq!(view.sections().len(), 2);
     let mut findings = view.findings();
-    let first = findings.next().expect("east finding");
-    let second = findings.next().expect("west finding");
+    let first = findings.next();
+    assert!(first.is_some(), "east finding is present");
+    let Some(first) = first else {
+        return Ok(());
+    };
+    let second = findings.next();
+    assert!(second.is_some(), "west finding is present");
+    let Some(second) = second else {
+        return Ok(());
+    };
     assert!(findings.next().is_none());
     assert_ne!(first.stable_id(), second.stable_id());
     assert!(
@@ -1621,11 +1660,11 @@ fn protected_alarm_is_no_match_and_publishes_no_cleanup_guidance() -> Result<(),
     );
     assert_eq!(log.entries().len(), 1);
     assert_eq!(
-        log.entries()[0].envelope().amount_basis(),
+        test_first(log.entries()).envelope().amount_basis(),
         AmountBasis::Absent
     );
     assert_eq!(
-        log.entries()[0].envelope().reason_code(),
+        test_first(log.entries()).envelope().reason_code(),
         ReasonCode::FieldAbsent
     );
     let view = builder.finish();
@@ -1701,13 +1740,23 @@ fn add_subject_finding<'a>(
 fn valid_legacy_id_shaped_like_another_canonical_key_stays_legacy() -> Result<(), Box<dyn Error>> {
     let other = alarm_key("alarm/canonical-other")?;
     let other_canonical = cloudwatch_subject_key(&other);
-    let separator = other_canonical
-        .iter()
-        .position(|byte| *byte == 0)
-        .expect("canonical namespace terminator");
+    let separator = other_canonical.iter().position(|byte| *byte == 0);
+    assert!(
+        separator.is_some(),
+        "canonical namespace terminator is present"
+    );
+    let Some(separator) = separator else {
+        return Ok(());
+    };
+    let suffix_start = separator
+        .checked_add(1)
+        .ok_or("namespace separator overflow")?;
+    let suffix = other_canonical
+        .get(suffix_start..)
+        .ok_or("canonical key suffix is missing")?;
     let legacy_id = format!(
         "aws-inventory/resource-key/v1:{}",
-        std::str::from_utf8(&other_canonical[separator + 1..])?
+        std::str::from_utf8(suffix)?
     );
     assert!(ResourceId::is_valid(&legacy_id));
 
@@ -1716,9 +1765,11 @@ fn valid_legacy_id_shaped_like_another_canonical_key_stays_legacy() -> Result<()
     let mut builder = ViewBuilder::new();
     add_subject_finding(&mut builder, &finding, &legacy, true)?;
     let view = builder.finish();
+    let view_finding = view.findings().next();
+    assert!(view_finding.is_some(), "legacy finding is present");
     assert_eq!(
-        view.findings().next().expect("legacy finding").resource(),
-        &legacy
+        view_finding.map(|finding| finding.resource()),
+        Some(&legacy)
     );
     Ok(())
 }
@@ -1735,12 +1786,11 @@ fn canonical_subject_namespace_is_disjoint_and_links_without_binding() -> Result
     let mut builder = ViewBuilder::new();
     add_subject_finding(&mut builder, &finding, &resource, false)?;
     let view = builder.finish();
+    let view_finding = view.findings().next();
+    assert!(view_finding.is_some(), "canonical finding is present");
     assert_eq!(
-        view.findings()
-            .next()
-            .expect("canonical finding")
-            .resource(),
-        &resource
+        view_finding.map(|finding| finding.resource()),
+        Some(&resource)
     );
     Ok(())
 }

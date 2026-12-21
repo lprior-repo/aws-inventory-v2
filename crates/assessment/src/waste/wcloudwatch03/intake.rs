@@ -59,7 +59,13 @@ pub fn cloudwatch_subject_key(resource: &ResourceKey) -> [u8; CLOUDWATCH_SUBJECT
 
 fn cloudwatch_scope(resource: &ResourceKey) -> [u8; 16] {
     let mut scope = *b"aws/000000000000";
-    scope[4..].copy_from_slice(resource.account.as_str().as_bytes());
+    for (destination, source) in scope
+        .iter_mut()
+        .skip(4)
+        .zip(resource.account.as_str().bytes())
+    {
+        *destination = source;
+    }
     scope
 }
 
@@ -681,14 +687,26 @@ mod tests {
         AlarmKind, CloudWatchEvidence, NamespaceClass, ResourceKind,
     };
 
+    fn must<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
+        let is_ok = result.is_ok();
+        assert!(
+            is_ok,
+            "valid test fixture failed: {:?}",
+            result.as_ref().err()
+        );
+        match result {
+            Ok(value) => value,
+            Err(_) => std::process::abort(),
+        }
+    }
+
     fn key() -> ResourceKey {
-        cloudwatch_resource_key(
+        must(cloudwatch_resource_key(
             "123456789012",
             "us-east-1",
             "AWS::CloudWatch::Alarm",
             "alarm-1",
-        )
-        .expect("valid resource key")
+        ))
     }
 
     fn alarm_evidence(count: i128) -> CloudWatchEvidence {
@@ -769,34 +787,30 @@ mod tests {
         assert!(first.starts_with(b"aws-inventory/resource-key/v1:"));
         assert_ne!(first.as_slice(), key.id.as_str().as_bytes());
 
-        let other_account = cloudwatch_resource_key(
+        let other_account = must(cloudwatch_resource_key(
             "210987654321",
             "us-east-1",
             "AWS::CloudWatch::Alarm",
             "alarm/shared",
-        )
-        .expect("valid account variant");
-        let other_region = cloudwatch_resource_key(
+        ));
+        let other_region = must(cloudwatch_resource_key(
             "123456789012",
             "us-west-2",
             "AWS::CloudWatch::Alarm",
             "alarm/shared",
-        )
-        .expect("valid region variant");
-        let other_kind = cloudwatch_resource_key(
+        ));
+        let other_kind = must(cloudwatch_resource_key(
             "123456789012",
             "us-east-1",
             "AWS::CloudWatch::Metric",
             "alarm/shared",
-        )
-        .expect("valid kind variant");
-        let other_id = cloudwatch_resource_key(
+        ));
+        let other_id = must(cloudwatch_resource_key(
             "123456789012",
             "us-east-1",
             "AWS::CloudWatch::Alarm",
             "alarm/other",
-        )
-        .expect("valid ID variant");
+        ));
         assert_ne!(first, cloudwatch_subject_key(&other_account));
         assert_ne!(first, cloudwatch_subject_key(&other_region));
         assert_ne!(first, cloudwatch_subject_key(&other_kind));
@@ -838,15 +852,14 @@ mod tests {
             turn(&mut log, &mut builder, &mut snapshot, good),
             Ok(CloudWatchIntakeOutcome::Published)
         );
-        let first = current_savings_recommendation(
+        let first = must(current_savings_recommendation(
             &builder,
             &good,
             "cloudwatch",
             &mut amount_buffer,
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("current after publish");
+        ));
         assert_eq!(first.evidence_period(), 1);
 
         // Missing rate supersedes the priced state so no later projection can
@@ -868,8 +881,12 @@ mod tests {
             ))
         );
         *snapshot = cloudwatch_subject_findings(&log, &key);
-        publish_cloudwatch_section(&snapshot, &mut builder, invalid, "cloudwatch")
-            .expect("unavailable state replaces prior publication");
+        must(publish_cloudwatch_section(
+            &snapshot,
+            &mut builder,
+            invalid,
+            "cloudwatch",
+        ));
         assert_eq!(log.entries().len(), 1);
         let missing_snapshot = cloudwatch_subject_findings(&log, &key);
         assert_eq!(missing_snapshot.len(), 1);
@@ -906,15 +923,14 @@ mod tests {
             turn(&mut log, &mut builder, &mut recovered_snapshot, recovered),
             Ok(CloudWatchIntakeOutcome::Replaced)
         );
-        let current = current_savings_recommendation(
+        let current = must(current_savings_recommendation(
             &builder,
             &recovered,
             "cloudwatch",
             &mut amount_buffer,
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("recovered section is current");
+        ));
         assert_eq!(current.evidence_period(), 2);
         assert_eq!(current.amount().map(|amount| amount.as_str()), Some("10"));
         // The superseded publication is retired, never left current.
@@ -1024,15 +1040,14 @@ mod tests {
             turn(&mut log, &mut builder, &mut snapshot, recovery),
             Ok(CloudWatchIntakeOutcome::Replaced)
         );
-        let current = current_savings_recommendation(
+        let current = must(current_savings_recommendation(
             &builder,
             &recovery,
             "cloudwatch",
             &mut amount_buffer,
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("unprotected recovery is priced from its quote");
+        ));
         assert_eq!(current.amount().map(|amount| amount.as_str()), Some("10"));
         assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 1);
         let view = builder.finish();
@@ -1056,28 +1071,33 @@ mod tests {
         );
         assert_eq!(log.entries().len(), 1);
         assert_eq!(
-            log.entries()[0].envelope().coverage_class(),
-            CoverageClass::NoCoverage
+            log.entries()
+                .first()
+                .map(|entry| entry.envelope().coverage_class()),
+            Some(CoverageClass::NoCoverage)
         );
         assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
-            AmountBasis::Absent
+            log.entries()
+                .first()
+                .map(|entry| entry.envelope().amount_basis()),
+            Some(AmountBasis::Absent)
         );
         assert_eq!(
-            log.entries()[0].envelope().reason_code(),
-            ReasonCode::FieldAbsent
+            log.entries()
+                .first()
+                .map(|entry| entry.envelope().reason_code()),
+            Some(ReasonCode::FieldAbsent)
         );
     }
 
     #[test]
     fn quote_region_mismatch_is_recorded_unpriced_and_recovers() {
-        let key = cloudwatch_resource_key(
+        let key = must(cloudwatch_resource_key(
             "123456789012",
             "eu-west-1",
             "AWS::CloudWatch::Alarm",
             "alarm-1",
-        )
-        .expect("valid region variant");
+        ));
         let mut log = FindingLog::new();
         let mismatched = observation(&key, 1, 3);
         assert_eq!(
@@ -1088,8 +1108,10 @@ mod tests {
         );
         assert_eq!(log.entries().len(), 1);
         assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
-            AmountBasis::Absent
+            log.entries()
+                .first()
+                .map(|entry| entry.envelope().amount_basis()),
+            Some(AmountBasis::Absent)
         );
 
         let recovered = CloudWatchObservation {
@@ -1144,7 +1166,13 @@ mod tests {
         let mut log = FindingLog::new();
         let mut invalid = observation(&key, 1, 3);
         let mut bad_evidence = invalid.evidence;
-        let mut quote = bad_evidence.rate_quote.expect("fixture quote");
+        let has_quote = bad_evidence.rate_quote.is_some();
+        assert!(has_quote, "fixture quote is present");
+        let quote_result = bad_evidence.rate_quote.ok_or("fixture quote is present");
+        assert!(quote_result.is_ok(), "fixture quote is present");
+        let Ok(mut quote) = quote_result else {
+            std::process::abort();
+        };
         quote.currency = *b"EUR";
         bad_evidence.rate_quote = Some(quote);
         invalid.evidence = bad_evidence;
@@ -1224,14 +1252,23 @@ mod tests {
         );
         assert_eq!(log.entries().len(), 1);
         assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
-            AmountBasis::Absent
+            log.entries()
+                .first()
+                .map(|entry| entry.envelope().amount_basis()),
+            Some(AmountBasis::Absent)
         );
         assert_eq!(
-            log.entries()[0].envelope().reason_code(),
-            ReasonCode::FieldAbsent
+            log.entries()
+                .first()
+                .map(|entry| entry.envelope().reason_code()),
+            Some(ReasonCode::FieldAbsent)
         );
-        assert_eq!(builder.section("cloudwatch").unwrap().findings().len(), 1);
+        assert_eq!(
+            builder
+                .section("cloudwatch")
+                .map(|section| section.findings().len()),
+            Some(1)
+        );
         assert_eq!(
             current_savings_recommendation(
                 &builder,
@@ -1276,13 +1313,10 @@ mod tests {
             Ok(CloudWatchIntakeOutcome::NoMatch)
         );
         assert_eq!(log.entries().len(), 2);
-        assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
-            AmountBasis::Absent
-        );
-        assert_eq!(
-            log.entries()[1].envelope().amount_basis(),
-            AmountBasis::Absent
+        assert!(
+            log.entries()
+                .iter()
+                .all(|entry| { entry.envelope().amount_basis() == AmountBasis::Absent })
         );
         assert_eq!(cloudwatch_subject_findings(&log, &key).len(), 1);
         let recovery = observation(&key, 3, 1);
@@ -1291,15 +1325,14 @@ mod tests {
             Ok(CloudWatchIntakeOutcome::Replaced)
         );
         let mut amount = String::new();
-        let current = current_savings_recommendation(
+        let current = must(current_savings_recommendation(
             &builder,
-            &recovery,
+            &recovered,
             "cloudwatch",
             &mut amount,
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("recovery uses the current quote");
+        ));
         assert_eq!(current.amount().map(|amount| amount.as_str()), Some("10"));
         let view = builder.finish();
         assert_eq!(view.sections().len(), 1);
@@ -1379,15 +1412,14 @@ mod tests {
             1,
             "conflict rejects before any mutation"
         );
-        let current = current_savings_recommendation(
+        let current = must(current_savings_recommendation(
             &builder,
             &priced,
             "cloudwatch",
             &mut amount_buffer,
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("published section stays current");
+        ));
         assert_eq!(current.amount().map(|amount| amount.as_str()), Some("30"));
         let view = builder.finish();
         assert_eq!(view.sections().len(), 1);
@@ -1428,15 +1460,14 @@ mod tests {
             1,
             "invalid replay cannot bypass validation"
         );
-        let current = current_savings_recommendation(
+        let current = must(current_savings_recommendation(
             &builder,
             &same,
             "cloudwatch",
             &mut amount_buffer,
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("section stays current");
+        ));
         assert_eq!(current.amount().map(|amount| amount.as_str()), Some("30"));
         let view = builder.finish();
         assert_eq!(view.sections().len(), 1);
@@ -1445,13 +1476,12 @@ mod tests {
 
     #[test]
     fn both_ids_project_from_one_subject_section() {
-        let account_key = cloudwatch_resource_key(
+        let account_key = must(cloudwatch_resource_key(
             "123456789012",
             "us-east-1",
             "AWS::CloudWatch::Alarm",
             "alarm-both",
-        )
-        .expect("valid resource key");
+        ));
         let mut log = FindingLog::new();
         let mut metric_snapshot = Vec::new();
         let mut alarm_snapshot = Vec::new();
@@ -1497,15 +1527,14 @@ mod tests {
             2,
             "one finding per rule ID and subject"
         );
-        let recommendations = current_savings_recommendations(
+        let recommendations = must(current_savings_recommendations(
             &builder,
             [metric_obs, alarm_obs],
             "cloudwatch",
             [&mut metric_text, &mut alarm_text],
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("both priced findings project");
+        ));
         assert_eq!(recommendations.len(), 2);
         let amounts: Vec<Option<&str>> = recommendations
             .iter()

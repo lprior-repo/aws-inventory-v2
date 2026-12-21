@@ -191,12 +191,17 @@ impl CloudWatchRateQuote {
                 ItemRateError::UnitMismatch => CloudWatchPriceFailure::UnsupportedRate,
                 ItemRateError::Unpriced(reason) => match reason {
                     UnpricedReason::SkuAbsent => CloudWatchPriceFailure::NoCandidate,
-                    UnpricedReason::UnknownDimension | UnpricedReason::UnmatchedDimensions => CloudWatchPriceFailure::UnknownDimension,
+                    UnpricedReason::UnknownDimension | UnpricedReason::UnmatchedDimensions => {
+                        CloudWatchPriceFailure::UnknownDimension
+                    }
                     UnpricedReason::TermAbsent => CloudWatchPriceFailure::TermAbsent,
                     UnpricedReason::CurrencyAbsent => CloudWatchPriceFailure::CurrencyAbsent,
-                    UnpricedReason::EffectiveDateAbsent => CloudWatchPriceFailure::EffectiveDateAbsent,
+                    UnpricedReason::EffectiveDateAbsent => {
+                        CloudWatchPriceFailure::EffectiveDateAbsent
+                    }
                     UnpricedReason::TierAbsent => CloudWatchPriceFailure::TierAbsent,
-                    UnpricedReason::AmbiguousSku | UnpricedReason::AmbiguousDimension
+                    UnpricedReason::AmbiguousSku
+                    | UnpricedReason::AmbiguousDimension
                     | UnpricedReason::AmbiguousRate => CloudWatchPriceFailure::Ambiguous,
                     UnpricedReason::NoMatchingRate => CloudWatchPriceFailure::UnsupportedRate,
                 },
@@ -245,31 +250,49 @@ impl CloudWatchRateQuote {
         let region_bytes = source.region().as_str().as_bytes();
         let region_len = u8::try_from(region_bytes.len()).ok()?;
         let mut region = [0; 32];
-        region.get_mut(..region_bytes.len())?.copy_from_slice(region_bytes);
+        region
+            .get_mut(..region_bytes.len())?
+            .copy_from_slice(region_bytes);
         let date = rate.effective_interval().starts_on();
         let catalog_date = source.source_date();
         let resolved_on = evaluated_on;
         if !rate.effective_interval().contains(evaluated_on)
-            || (catalog_date.year(), catalog_date.month(), catalog_date.day()) >
-                (evaluated_on.year(), evaluated_on.month(), evaluated_on.day())
+            || (
+                catalog_date.year(),
+                catalog_date.month(),
+                catalog_date.day(),
+            ) > (
+                evaluated_on.year(),
+                evaluated_on.month(),
+                evaluated_on.day(),
+            )
         {
             return None;
         }
         let mut sku = [0; 256];
         sku.get_mut(..sku_bytes.len())?.copy_from_slice(sku_bytes);
         let mut dimension_code = [0; 256];
-        dimension_code.get_mut(..dimension_bytes.len())?.copy_from_slice(dimension_bytes);
+        dimension_code
+            .get_mut(..dimension_bytes.len())?
+            .copy_from_slice(dimension_bytes);
         let mut service_code = [0; 32];
-        service_code.get_mut(..service_bytes.len())?.copy_from_slice(service_bytes);
+        service_code
+            .get_mut(..service_bytes.len())?
+            .copy_from_slice(service_bytes);
         let mut unit = [0; 32];
-        unit.get_mut(..unit_bytes.len())?.copy_from_slice(unit_bytes);
+        unit.get_mut(..unit_bytes.len())?
+            .copy_from_slice(unit_bytes);
         Some(Self {
             check,
             region,
             region_len,
             usd_micros_per_unit_month: micros,
             effective_date: (date.year(), date.month(), date.day()),
-            catalog_date: (catalog_date.year(), catalog_date.month(), catalog_date.day()),
+            catalog_date: (
+                catalog_date.year(),
+                catalog_date.month(),
+                catalog_date.day(),
+            ),
             resolved_on: (resolved_on.year(), resolved_on.month(), resolved_on.day()),
             source_sha256: *source.source_sha256(),
             sku,
@@ -305,11 +328,19 @@ impl CloudWatchRateQuote {
         let mut region_bytes = [0; 32];
         let bytes = region.as_bytes();
         let length = bytes.len().min(region_bytes.len());
-        region_bytes[..length].copy_from_slice(&bytes[..length]);
+        for (destination, source) in region_bytes.iter_mut().zip(bytes).take(length) {
+            *destination = *source;
+        }
+        let region_len_result = u8::try_from(length);
+        assert!(region_len_result.is_ok(), "fixed buffer length fits u8");
+        let region_len = match region_len_result {
+            Ok(value) => value,
+            Err(_) => std::process::abort(),
+        };
         Self {
             check,
             region: region_bytes,
-            region_len: length as u8,
+            region_len,
             usd_micros_per_unit_month: rate,
             effective_date: (2025, 1, 1),
             catalog_date: (2025, 1, 1),
@@ -319,33 +350,77 @@ impl CloudWatchRateQuote {
             sku_len: 1,
             dimension_code: [b'd'; 256],
             dimension_len: 1,
-            service_code: [b'A', b'm', b'a', b'z', b'o', b'n', b'C', b'l', b'o', b'u', b'd', b'W', b'a', b't', b'c', b'h',
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            service_code: [
+                b'A', b'm', b'a', b'z', b'o', b'n', b'C', b'l', b'o', b'u', b'd', b'W', b'a', b't',
+                b'c', b'h', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            ],
             service_len: 16,
             unit: if check == CheckId::UnusedCustomMetrics {
-                [b'M', b'e', b't', b'r', b'i', b'c', b's', 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                [
+                    b'M', b'e', b't', b'r', b'i', b'c', b's', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                ]
             } else {
-                [b'A', b'l', b'a', b'r', b'm', b's', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+                [
+                    b'A', b'l', b'a', b'r', b'm', b's', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                ]
             },
-            unit_len: if check == CheckId::UnusedCustomMetrics { 7 } else { 6 },
+            unit_len: if check == CheckId::UnusedCustomMetrics {
+                7
+            } else {
+                6
+            },
             currency: *b"USD",
         }
     }
 
-    pub const fn check(self) -> CheckId { self.check }
-    pub const fn usd_micros_per_unit_month(self) -> i128 { self.usd_micros_per_unit_month }
-    pub const fn effective_date(self) -> (u16, u8, u8) { self.effective_date }
-    pub const fn catalog_date(self) -> (u16, u8, u8) { self.catalog_date }
-    pub const fn resolved_on(self) -> (u16, u8, u8) { self.resolved_on }
+    pub const fn check(self) -> CheckId {
+        self.check
+    }
+    pub const fn usd_micros_per_unit_month(self) -> i128 {
+        self.usd_micros_per_unit_month
+    }
+    pub const fn effective_date(self) -> (u16, u8, u8) {
+        self.effective_date
+    }
+    pub const fn catalog_date(self) -> (u16, u8, u8) {
+        self.catalog_date
+    }
+    pub const fn resolved_on(self) -> (u16, u8, u8) {
+        self.resolved_on
+    }
     /// SHA-256 identity of the price source from which this quote was resolved.
-    pub const fn source_sha256(self) -> [u8; 32] { self.source_sha256 }
-    pub fn sku_bytes(&self) -> &[u8] { &self.sku[..usize::from(self.sku_len)] }
-    pub fn dimension_code_bytes(&self) -> &[u8] { &self.dimension_code[..usize::from(self.dimension_len)] }
-    pub fn service_code_bytes(&self) -> &[u8] { &self.service_code[..usize::from(self.service_len)] }
-    pub fn unit_bytes(&self) -> &[u8] { &self.unit[..usize::from(self.unit_len)] }
-    pub const fn currency_code(self) -> [u8; 3] { self.currency }
+    pub const fn source_sha256(self) -> [u8; 32] {
+        self.source_sha256
+    }
+    pub fn sku_bytes(&self) -> &[u8] {
+        match self.sku.get(..usize::from(self.sku_len)) {
+            Some(bytes) => bytes,
+            None => &[],
+        }
+    }
+    pub fn dimension_code_bytes(&self) -> &[u8] {
+        match self.dimension_code.get(..usize::from(self.dimension_len)) {
+            Some(bytes) => bytes,
+            None => &[],
+        }
+    }
+    pub fn service_code_bytes(&self) -> &[u8] {
+        match self.service_code.get(..usize::from(self.service_len)) {
+            Some(bytes) => bytes,
+            None => &[],
+        }
+    }
+    pub fn unit_bytes(&self) -> &[u8] {
+        match self.unit.get(..usize::from(self.unit_len)) {
+            Some(bytes) => bytes,
+            None => &[],
+        }
+    }
+    pub const fn currency_code(self) -> [u8; 3] {
+        self.currency
+    }
 
     #[cfg_attr(inventory_verus, verus_verify)]
     #[cfg_attr(inventory_verus, verus_spec(result => ensures result == quote_valid_for(check, self)))]
@@ -397,7 +472,11 @@ impl CloudWatchRateQuote {
         let bytes = region.as_bytes();
         usize::from(self.region_len) == bytes.len()
             && bytes.len() <= self.region.len()
-            && self.region[..bytes.len()] == *bytes
+            && self
+                .region
+                .iter()
+                .zip(bytes)
+                .all(|(stored, source)| stored == source)
     }
 }
 
@@ -406,15 +485,23 @@ pub(crate) fn observed_at_price_date(observed_at_ms: u64) -> Option<(u16, u8, u8
     let shifted = days.checked_add(719_468)?;
     let era = shifted / 146_097;
     let day_of_era = shifted - era * 146_097;
-    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524
-        - day_of_era / 146_096) / 365;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let year = year_of_era.checked_add(era.checked_mul(400)?)?;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_prime = (5 * day_of_year + 2) / 153;
     let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
-    let month = if month_prime < 10 { month_prime + 3 } else { month_prime - 9 };
+    let month = if month_prime < 10 {
+        month_prime + 3
+    } else {
+        month_prime - 9
+    };
     let year = year.checked_add(u64::from(month <= 2))?;
-    Some((u16::try_from(year).ok()?, u8::try_from(month).ok()?, u8::try_from(day).ok()?))
+    Some((
+        u16::try_from(year).ok()?,
+        u8::try_from(month).ok()?,
+        u8::try_from(day).ok()?,
+    ))
 }
 
 /// Proven per-resource evidence. Absent means unknown, never zero. Protection
@@ -921,7 +1008,9 @@ fn metric_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificati
             } else {
                 match ev.rate_quote {
                     None => match ev.rate_failure {
-                        Some(reason) => Classification::NotAssessed(NotAssessedReason::PriceUnavailable(reason)),
+                        Some(reason) => {
+                            Classification::NotAssessed(NotAssessedReason::PriceUnavailable(reason))
+                        }
                         None => Classification::NotAssessed(NotAssessedReason::MissingRate),
                     },
                     Some(quote) if !quote.valid_for(CheckId::UnusedCustomMetrics) => {
@@ -1004,7 +1093,9 @@ fn alarm_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificatio
             } else {
                 match (ev.orphaned_alarm_count, ev.rate_quote) {
                     (Some(_), None) => match ev.rate_failure {
-                        Some(reason) => Classification::NotAssessed(NotAssessedReason::PriceUnavailable(reason)),
+                        Some(reason) => {
+                            Classification::NotAssessed(NotAssessedReason::PriceUnavailable(reason))
+                        }
                         None => Classification::NotAssessed(NotAssessedReason::MissingRate),
                     },
                     (Some(_), Some(quote)) if !quote.valid_for(CheckId::OrphanedPaidAlarms) => {
@@ -1013,13 +1104,16 @@ fn alarm_cost(ev: CloudWatchEvidence, policy: CloudWatchPolicy) -> Classificatio
                     (Some(_), Some(quote)) if quote.usd_micros_per_unit_month < 0 => {
                         Classification::NotAssessed(NotAssessedReason::InvalidRate)
                     }
-                    (Some(count), Some(quote)) => match checked_mul_i128(
-                        count,
-                        quote.usd_micros_per_unit_month,
-                    ) {
-                        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                        Some(cost) => threshold_classification(cost, policy.alarms_flag_threshold),
-                    },
+                    (Some(count), Some(quote)) => {
+                        match checked_mul_i128(count, quote.usd_micros_per_unit_month) {
+                            None => {
+                                Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+                            }
+                            Some(cost) => {
+                                threshold_classification(cost, policy.alarms_flag_threshold)
+                            }
+                        }
+                    }
                     (None, _) => Classification::NotAssessed(NotAssessedReason::MissingQuantity),
                 }
             }

@@ -172,7 +172,20 @@ mod tests {
     use crate::waste::wcloudwatch03::{AlarmKind, NamespaceClass, ResourceKind};
 
     fn subject(id: &str) -> SubjectKey {
-        SubjectKey::new("111122223333", "us-east-1", id).expect("valid subject")
+        SubjectKey {
+            account: "111122223333".to_owned(),
+            region: "us-east-1".to_owned(),
+            resource_id: id.to_owned(),
+        }
+    }
+
+    fn test_published(outcome: PackOutcome) -> Vec<Finding> {
+        let is_published = matches!(outcome, PackOutcome::Published(_));
+        assert!(is_published, "unexpected pack rejection: {outcome:?}");
+        match outcome {
+            PackOutcome::Published(findings) => findings,
+            PackOutcome::Rejected(_) => std::process::abort(),
+        }
     }
 
     fn metric_evidence(count: i128) -> CloudWatchEvidence {
@@ -236,14 +249,16 @@ mod tests {
             },
         ];
         let out = evaluate_pack(&inputs, CloudWatchPolicy::default_policy());
-        let PackOutcome::Published(findings) = out else {
-            panic!("expected published findings");
-        };
-        assert_eq!(findings.len(), 2);
-        assert_eq!(findings[0].check_id, "wcloudwatch03.orphaned_paid_alarms");
-        assert_eq!(findings[0].monthly_savings, 30_000_000);
-        assert_eq!(findings[1].check_id, "wcloudwatch03.unused_custom_metrics");
-        assert_eq!(findings[1].monthly_savings, 80_000_000);
+        let expected = [
+            ("wcloudwatch03.orphaned_paid_alarms", 30_000_000),
+            ("wcloudwatch03.unused_custom_metrics", 80_000_000),
+        ];
+        let findings = test_published(out);
+        assert_eq!(findings.len(), expected.len());
+        for (finding, (check_id, savings)) in findings.iter().zip(expected) {
+            assert_eq!(finding.check_id, check_id);
+            assert_eq!(finding.monthly_savings, savings);
+        }
     }
 
     #[test]
@@ -281,11 +296,12 @@ mod tests {
         };
         let inputs = vec![entry.clone(), entry.clone(), entry];
         let out = evaluate_pack(&inputs, CloudWatchPolicy::default_policy());
-        let PackOutcome::Published(findings) = out else {
-            panic!("expected published findings");
-        };
+        let findings = test_published(out);
         assert_eq!(findings.len(), 1);
-        assert_eq!(findings[0].monthly_savings, 80_000_000);
+        assert_eq!(
+            findings.first().map(|finding| finding.monthly_savings),
+            Some(80_000_000)
+        );
     }
 
     #[test]
@@ -418,10 +434,7 @@ mod tests {
             },
         ];
         let out = evaluate_pack(&inputs, CloudWatchPolicy::default_policy());
-        let PackOutcome::Published(findings) = out else {
-            panic!("expected published findings");
-        };
-        let ids: Vec<(&str, &str)> = findings
+        let ids: Vec<(&str, &str)> = test_published(out)
             .iter()
             .map(|f| (f.check_id, f.subject.resource_id.as_str()))
             .collect();

@@ -20,7 +20,42 @@ use inventory_assessment::waste::wcloudwatch03::{
 use inventory_fleet_core::Partition;
 
 fn subject(id: &str) -> SubjectKey {
-    SubjectKey::new("111122223333", "us-east-1", id).expect("valid subject")
+    SubjectKey {
+        account: "111122223333".to_owned(),
+        region: "us-east-1".to_owned(),
+        resource_id: id.to_owned(),
+    }
+}
+
+fn test_ok<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
+    let is_ok = result.is_ok();
+    assert!(
+        is_ok,
+        "test fixture operation failed: {:?}",
+        result.as_ref().err()
+    );
+    match result {
+        Ok(value) => value,
+        Err(_) => std::process::abort(),
+    }
+}
+
+fn test_published(outcome: PackOutcome) -> Vec<Finding> {
+    let published = matches!(outcome, PackOutcome::Published(_));
+    assert!(published, "pack rejected: {outcome:?}");
+    match outcome {
+        PackOutcome::Published(findings) => findings,
+        PackOutcome::Rejected(_) => std::process::abort(),
+    }
+}
+
+fn test_first<T>(values: &[T]) -> &T {
+    let first = values.first();
+    assert!(first.is_some(), "expected at least one value");
+    match first {
+        Some(value) => value,
+        None => std::process::abort(),
+    }
 }
 
 fn catalog_quote(check: CheckId) -> CloudWatchRateQuote {
@@ -54,12 +89,9 @@ fn catalog_quote(check: CheckId) -> CloudWatchRateQuote {
                 }}
             }
         }}}
-    }))
-    .expect("CloudWatch price fixture serializes");
-    let region =
-        inventory_core::inventory::Region::parse("us-east-1").expect("fixture region is valid");
-    let index = ingest_offer_file(Partition::Aws, region.clone(), &source)
-        .expect("CloudWatch price fixture indexes");
+    }));
+    let region = test_ok(inventory_core::inventory::Region::parse("us-east-1"));
+    let index = test_ok(ingest_offer_file(Partition::Aws, region.clone(), &source));
     let candidates = [RateCandidate {
         sku,
         dimension_code: &dimension,
@@ -79,12 +111,11 @@ fn catalog_quote(check: CheckId) -> CloudWatchRateQuote {
         term_attributes: &term_attributes,
         applicable_to: &applicable_to,
         term_type: "OnDemand",
-        currency: Currency::parse("USD").expect("USD is supported"),
-        at: PriceInstant::parse("2025-01-01T00:00:00Z").expect("fixture date is valid"),
+        currency: test_ok(Currency::parse("USD")),
+        at: test_ok(PriceInstant::parse("2025-01-01T00:00:00Z")),
         tier: 0,
     };
-    CloudWatchRateQuote::resolve(check, &index, query)
-        .expect("CloudWatch monthly quote resolves from the fixture index")
+    test_ok(CloudWatchRateQuote::resolve(check, &index, query))
 }
 
 fn metric_evidence(count: i128) -> CloudWatchEvidence {
@@ -143,11 +174,9 @@ fn unused_custom_metric_id_isolated_through_consumer() {
         evidence: metric_evidence(40),
     }];
     let out = evaluate_pack(&inputs, policy());
-    let PackOutcome::Published(findings) = out else {
-        panic!("expected published findings");
-    };
+    let findings = test_published(out);
     assert_eq!(findings.len(), 1);
-    let f = &findings[0];
+    let f = test_first(&findings);
     assert!(finding(
         f.check_id,
         "wcloudwatch03.unused_custom_metrics",
@@ -170,11 +199,9 @@ fn orphaned_paid_alarm_id_isolated_through_consumer() {
         evidence: alarm_evidence(3),
     }];
     let out = evaluate_pack(&inputs, policy());
-    let PackOutcome::Published(findings) = out else {
-        panic!("expected published findings");
-    };
+    let findings = test_published(out);
     assert_eq!(findings.len(), 1);
-    let f = &findings[0];
+    let f = test_first(&findings);
     assert_eq!(f.check_id, "wcloudwatch03.orphaned_paid_alarms");
     assert_eq!(f.monthly_savings, 30);
     assert_eq!(
@@ -206,9 +233,7 @@ fn both_ids_in_one_pack_stay_isolated_and_sorted() {
         },
     ];
     let out = evaluate_pack(&inputs, policy());
-    let PackOutcome::Published(findings) = out else {
-        panic!("expected published findings");
-    };
+    let findings = test_published(out);
     let ids: Vec<(&str, &str, i128)> = findings
         .iter()
         .map(|f| {
@@ -239,14 +264,12 @@ fn dated_quote_must_match_pack_observation_date() {
         observed_at_ms: OBSERVED_AT_MS,
         evidence: metric_evidence(40),
     }];
-    let PackOutcome::Published(current) = evaluate_pack(&current_observation, policy()) else {
-        panic!("matching observation and catalog date should publish");
-    };
+    let current = test_published(evaluate_pack(&current_observation, policy()));
     assert_eq!(current.len(), 1);
-    assert_eq!(current[0].monthly_savings, 80);
+    assert_eq!(test_first(&current).monthly_savings, 80);
 
     let stale_quote_next_to_valid_item = [
-        current_observation[0].clone(),
+        test_first(&current_observation).clone(),
         PackInput {
             check: CheckId::UnusedCustomMetrics,
             subject: subject("metric/stale"),
@@ -280,11 +303,9 @@ fn removed_rate_field_fails_whole_pack_after_valid_case() {
         observed_at_ms: OBSERVED_AT_MS,
         evidence: metric_evidence(40),
     }];
-    let PackOutcome::Published(initial) = evaluate_pack(&good, policy()) else {
-        panic!("expected current quote to establish an initial published amount");
-    };
+    let initial = test_published(evaluate_pack(&good, policy()));
     assert_eq!(initial.len(), 1);
-    assert_eq!(initial[0].monthly_savings, 80);
+    assert_eq!(test_first(&initial).monthly_savings, 80);
 
     let mut no_rate = metric_evidence(40);
     no_rate.rate_quote = None;
@@ -318,11 +339,9 @@ fn removed_rate_field_fails_whole_pack_after_valid_case() {
         observed_at_ms: OBSERVED_AT_MS,
         evidence: metric_evidence(50),
     }];
-    let PackOutcome::Published(recovered) = evaluate_pack(&recovered, policy()) else {
-        panic!("a fresh quote must recover the same subject after the missing-rate result");
-    };
+    let recovered = test_published(evaluate_pack(&recovered, policy()));
     assert_eq!(recovered.len(), 1);
-    assert_eq!(recovered[0].monthly_savings, 100);
+    assert_eq!(test_first(&recovered).monthly_savings, 100);
 }
 
 #[test]
@@ -341,12 +360,11 @@ fn removed_observation_interval_is_affected_id_unknown() {
             evidence: alarm_evidence(3),
         },
     ];
-    let PackOutcome::Published(baseline) = evaluate_pack(&valid_baseline, policy()) else {
-        panic!("both observed check IDs should publish before regression inputs");
-    };
+    let baseline = test_published(evaluate_pack(&valid_baseline, policy()));
     assert_eq!(baseline.len(), 2);
-    assert_eq!(baseline[0].monthly_savings, 30);
-    assert_eq!(baseline[1].monthly_savings, 80);
+    let mut amounts = baseline.iter().map(|finding| finding.monthly_savings);
+    assert_eq!(amounts.next(), Some(30));
+    assert_eq!(amounts.next(), Some(80));
     let mut m = metric_evidence(40);
     m.datapoints = None;
     assert_eq!(
@@ -428,12 +446,11 @@ fn removed_dependency_scope_is_affected_id_unknown() {
             evidence: alarm_evidence(3),
         },
     ];
-    let PackOutcome::Published(baseline) = evaluate_pack(&valid_baseline, policy()) else {
-        panic!("both observed check IDs should publish before regression inputs");
-    };
+    let baseline = test_published(evaluate_pack(&valid_baseline, policy()));
     assert_eq!(baseline.len(), 2);
-    assert_eq!(baseline[0].monthly_savings, 30);
-    assert_eq!(baseline[1].monthly_savings, 80);
+    let mut amounts = baseline.iter().map(|finding| finding.monthly_savings);
+    assert_eq!(amounts.next(), Some(30));
+    assert_eq!(amounts.next(), Some(80));
     let mut m = metric_evidence(40);
     m.dependency_references = None;
     assert_eq!(
@@ -507,7 +524,10 @@ fn unpriced_reason_is_explicit_not_zero() {
         Classification::NotAssessed(reason) => {
             assert_eq!(reason, NotAssessedReason::MissingRate);
         }
-        other => panic!("expected explicit unpriced reason, got {other:?}"),
+        other => assert_eq!(
+            other,
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        ),
     }
 }
 
@@ -561,9 +581,7 @@ fn active_counterexample_after_valid_case_leaves_no_stale_result() {
         observed_at_ms: OBSERVED_AT_MS,
         evidence: alarm_evidence(3),
     }];
-    let PackOutcome::Published(first) = evaluate_pack(&good, policy()) else {
-        panic!("expected the valid case to publish");
-    };
+    let first = test_published(evaluate_pack(&good, policy()));
     assert_eq!(first.len(), 1);
 
     // The rejected case immediately after: a live alarm is not assessed as a
@@ -576,12 +594,10 @@ fn active_counterexample_after_valid_case_leaves_no_stale_result() {
         observed_at_ms: OBSERVED_AT_MS,
         evidence: live,
     }];
-    let PackOutcome::Published(second) = evaluate_pack(&bad, policy()) else {
-        panic!("expected an empty publication for the counterexample");
-    };
+    let second = test_published(evaluate_pack(&bad, policy()));
     assert!(second.is_empty());
     // The first result object is unchanged; no cross-call state exists.
-    assert_eq!(first[0].monthly_savings, 30);
+    assert_eq!(test_first(&first).monthly_savings, 30);
 }
 
 // ---- threshold either side through the boundary ----
@@ -605,13 +621,12 @@ fn threshold_exact_equality_flags_both_ids() {
             evidence: alarm_evidence(3),
         },
     ];
-    let PackOutcome::Published(findings) = evaluate_pack(&inputs, p) else {
-        panic!("expected published findings");
-    };
+    let findings = test_published(evaluate_pack(&inputs, p));
     assert_eq!(findings.len(), 2);
     assert!(findings.iter().all(|f: &Finding| f.monthly_savings >= 1));
-    assert_eq!(findings[0].monthly_savings, 30);
-    assert_eq!(findings[1].monthly_savings, 100);
+    let mut savings = findings.iter().map(|finding| finding.monthly_savings);
+    assert_eq!(savings.next(), Some(30));
+    assert_eq!(savings.next(), Some(100));
 }
 
 proptest::proptest! {
@@ -665,9 +680,14 @@ proptest::proptest! {
             ));
         }
 
-        let PackOutcome::Published(findings) = evaluate_pack(&inputs, policy) else {
-            proptest::prop_assert!(false, "bounded complete evidence must not reject");
-            return Ok(());
+        let outcome = evaluate_pack(&inputs, policy);
+        proptest::prop_assert!(
+            matches!(outcome, PackOutcome::Published(_)),
+            "bounded complete evidence rejected: {outcome:?}"
+        );
+        let findings = match outcome {
+            PackOutcome::Published(findings) => findings,
+            PackOutcome::Rejected(_) => return Ok(()),
         };
         let actual: Vec<_> = findings
             .iter()
@@ -734,11 +754,9 @@ fn duplicate_evidence_is_deduped_per_subject_and_id() {
         evidence: alarm_evidence(3),
     };
     let inputs = [entry.clone(), entry.clone(), entry];
-    let PackOutcome::Published(findings) = evaluate_pack(&inputs, policy()) else {
-        panic!("expected published findings");
-    };
+    let findings = test_published(evaluate_pack(&inputs, policy()));
     assert_eq!(findings.len(), 1);
-    assert_eq!(findings[0].monthly_savings, 30);
+    assert_eq!(test_first(&findings).monthly_savings, 30);
 
     let entry = PackInput {
         check: CheckId::UnusedCustomMetrics,
@@ -747,12 +765,11 @@ fn duplicate_evidence_is_deduped_per_subject_and_id() {
         evidence: metric_evidence(40),
     };
     let inputs = [entry.clone(), entry.clone(), entry];
-    let PackOutcome::Published(findings) = evaluate_pack(&inputs, policy()) else {
-        panic!("expected the duplicated metric observation to be published");
-    };
+    let findings = test_published(evaluate_pack(&inputs, policy()));
     assert_eq!(findings.len(), 1);
-    assert_eq!(findings[0].check_id, CheckId::UnusedCustomMetrics.as_str());
-    assert_eq!(findings[0].monthly_savings, 80);
+    let finding = test_first(&findings);
+    assert_eq!(finding.check_id, CheckId::UnusedCustomMetrics.as_str());
+    assert_eq!(finding.monthly_savings, 80);
 }
 
 // ---- protection/retention block cleanup guidance ----
@@ -835,9 +852,7 @@ fn exclusions_drop_work_while_irrelevant_alarm_retention_stays_priced() {
         observed_at_ms: OBSERVED_AT_MS,
         evidence: alarm_evidence(2),
     });
-    let PackOutcome::Published(findings) = evaluate_pack(&kept, policy()) else {
-        panic!("expected published findings");
-    };
+    let findings = test_published(evaluate_pack(&kept, policy()));
     let published: Vec<_> = findings
         .iter()
         .map(|finding| {

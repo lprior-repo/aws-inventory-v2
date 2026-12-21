@@ -8,9 +8,9 @@
 //! extraction stays self-contained.
 
 use super::{
-    AlarmKind, CheckId, Classification, CloudWatchEvidence, CloudWatchPolicy, CloudWatchRateQuote,
-    CloudWatchPriceFailure, ExclusionReason, NamespaceClass, NotAssessedReason, ResourceKind, classify,
-    threshold_classification,
+    AlarmKind, CheckId, Classification, CloudWatchEvidence, CloudWatchPolicy,
+    CloudWatchPriceFailure, CloudWatchRateQuote, ExclusionReason, NamespaceClass,
+    NotAssessedReason, ResourceKind, classify, threshold_classification,
 };
 
 fn quote(check: CheckId, rate: i128) -> CloudWatchRateQuote {
@@ -24,8 +24,8 @@ fn policy() -> CloudWatchPolicy {
 fn metric(count: i128, datapoints: Option<i128>, refs: Option<i128>) -> CloudWatchEvidence {
     CloudWatchEvidence {
         resource_kind: ResourceKind::CustomMetric,
-            namespace_class: NamespaceClass::CustomNamespace,
-            unused_metric_count: count,
+        namespace_class: NamespaceClass::CustomNamespace,
+        unused_metric_count: count,
         datapoints,
         dependency_references: refs,
         alarm_kind: None,
@@ -75,7 +75,7 @@ fn unused_metric_priced_when_inactive_and_unreferenced() {
     assert_eq!(
         c,
         Classification::Priced {
-                monthly_savings: 80_000_000
+            monthly_savings: 80_000_000
         }
     );
 }
@@ -96,7 +96,7 @@ fn orphaned_alarm_priced_when_no_metric_and_no_references() {
     assert_eq!(
         c,
         Classification::Priced {
-                monthly_savings: 30_000_000
+            monthly_savings: 30_000_000
         }
     );
 }
@@ -130,7 +130,12 @@ fn metric_threshold_one_below_does_not_flag() {
         metric(49, Some(0), Some(0)),
         p,
     );
-    assert_eq!(c, Classification::BelowThreshold { monthly_cost: 98_000_000 });
+    assert_eq!(
+        c,
+        Classification::BelowThreshold {
+            monthly_cost: 98_000_000
+        }
+    );
 }
 
 #[test]
@@ -150,7 +155,7 @@ fn alarm_threshold_one_above_flags() {
     assert_eq!(
         c,
         Classification::Priced {
-                monthly_savings: 30_000_000
+            monthly_savings: 30_000_000
         }
     );
 }
@@ -172,7 +177,7 @@ fn alarm_threshold_exactly_equal_flags() {
     assert_eq!(
         c,
         Classification::Priced {
-                monthly_savings: 30_000_000
+            monthly_savings: 30_000_000
         }
     );
 }
@@ -338,7 +343,7 @@ fn metric_one_below_retention_floor_is_priced() {
     assert_eq!(
         classify(CheckId::UnusedCustomMetrics, ev, policy()),
         Classification::Priced {
-                monthly_savings: 80_000_000
+            monthly_savings: 80_000_000
         }
     );
 }
@@ -356,7 +361,7 @@ fn alarm_ignores_retention_field() {
     assert_eq!(
         classify(CheckId::OrphanedPaidAlarms, ev, policy()),
         Classification::Priced {
-                monthly_savings: 30_000_000
+            monthly_savings: 30_000_000
         }
     );
 }
@@ -646,7 +651,9 @@ fn quote_identity_and_recovery_are_isolated_per_check() {
     m.rate_failure = Some(CloudWatchPriceFailure::CurrencyAbsent);
     assert_eq!(
         classify(CheckId::UnusedCustomMetrics, m, policy()),
-        Classification::Priced { monthly_savings: 80_000_000 },
+        Classification::Priced {
+            monthly_savings: 80_000_000
+        },
     );
 }
 
@@ -666,7 +673,9 @@ fn invalid_price_failure_beats_missing_rate_and_recovers_without_cross_check_ble
     evidence.rate_quote = Some(quote(CheckId::UnusedCustomMetrics, 2_000_000));
     assert_eq!(
         classify(CheckId::UnusedCustomMetrics, evidence, policy()),
-        Classification::Priced { monthly_savings: 80_000_000 },
+        Classification::Priced {
+            monthly_savings: 80_000_000
+        },
     );
 
     let alarm = alarm(
@@ -677,7 +686,9 @@ fn invalid_price_failure_beats_missing_rate_and_recovers_without_cross_check_ble
     );
     assert_eq!(
         classify(CheckId::OrphanedPaidAlarms, alarm, policy()),
-        Classification::Priced { monthly_savings: 30_000_000 },
+        Classification::Priced {
+            monthly_savings: 30_000_000
+        },
     );
 }
 
@@ -692,8 +703,10 @@ fn quote_authority_mismatch_fails_closed_and_recovers() {
     );
 
     let mut wrong_unit = quote(CheckId::UnusedCustomMetrics, 2_000_000);
-    wrong_unit.unit = [b'A', b'l', b'a', b'r', b'm', b's', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    wrong_unit.unit = [
+        b'A', b'l', b'a', b'r', b'm', b's', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+    ];
     wrong_unit.unit_len = 6;
     m.rate_quote = Some(wrong_unit);
     assert_eq!(
@@ -713,7 +726,9 @@ fn quote_authority_mismatch_fails_closed_and_recovers() {
     m.rate_quote = Some(quote(CheckId::UnusedCustomMetrics, 2_000_000));
     assert_eq!(
         classify(CheckId::UnusedCustomMetrics, m, policy()),
-        Classification::Priced { monthly_savings: 80_000_000 },
+        Classification::Priced {
+            monthly_savings: 80_000_000
+        },
     );
 }
 
@@ -721,8 +736,20 @@ fn quote_authority_mismatch_fails_closed_and_recovers() {
 fn quote_authority_fields_must_match_the_check_and_catalog_interval() {
     let cases: [fn(&mut CloudWatchRateQuote); 11] = [
         |quote| quote.currency = *b"EUR",
-        |quote| quote.service_code[0] = b'X',
-        |quote| quote.unit[0] = b'A',
+        |quote| {
+            let byte = quote.service_code.first_mut();
+            assert!(byte.is_some(), "service code fixture has a first byte");
+            if let Some(byte) = byte {
+                *byte = b'X';
+            }
+        },
+        |quote| {
+            let byte = quote.unit.first_mut();
+            assert!(byte.is_some(), "unit fixture has a first byte");
+            if let Some(byte) = byte {
+                *byte = b'A';
+            }
+        },
         |quote| quote.effective_date = (2026, 1, 1),
         |quote| quote.catalog_date = (2026, 1, 1),
         |quote| quote.sku_len = 0,
@@ -745,16 +772,23 @@ fn quote_authority_fields_must_match_the_check_and_catalog_interval() {
     let mut invalid_date = quote(CheckId::UnusedCustomMetrics, 2_000_000);
     invalid_date.resolved_on = (2025, 2, 29);
     assert_eq!(
-        classify(CheckId::UnusedCustomMetrics, CloudWatchEvidence {
-            rate_quote: Some(invalid_date), ..metric(40, Some(0), Some(0))
-        }, policy()),
+        classify(
+            CheckId::UnusedCustomMetrics,
+            CloudWatchEvidence {
+                rate_quote: Some(invalid_date),
+                ..metric(40, Some(0), Some(0))
+            },
+            policy()
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingRate),
     );
     let mut recovered = metric(40, Some(0), Some(0));
     recovered.rate_quote = Some(quote(CheckId::UnusedCustomMetrics, 2_000_000));
     assert_eq!(
         classify(CheckId::UnusedCustomMetrics, recovered, policy()),
-        Classification::Priced { monthly_savings: 80_000_000 },
+        Classification::Priced {
+            monthly_savings: 80_000_000
+        },
     );
 }
 
