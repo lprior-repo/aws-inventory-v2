@@ -608,41 +608,47 @@ pub struct LambdaPolicy {
 }
 
 #[cfg(not(inventory_verus))]
+const LOW_MEASURED_MEMORY_POLICY: LambdaPolicy = LambdaPolicy {
+    check: CheckId::LowMeasuredMemory,
+    eligible_kind: LambdaKind::Function,
+    aws_source: "AWS Lambda GetFunctionConfiguration + CloudWatch Lambda metrics",
+    allocated_unit: "MB",
+    measured_unit: "MB",
+    billing_unit: "GB-second",
+    savings_unit: "USD micros/month",
+    evidenced_signal: "measured peak memory MB is below allocated memory MB",
+    threshold_usd_micros: 100,
+    lookback_seconds: 2_592_000,
+    retention_seconds: 604_800,
+    required_dependency_scope: DependencyScope::MemoryGbSecond,
+    required_price_dimension_evidence: "price dimension description contains compute and not ephemeral storage",
+    exclusions: "non-Function kinds, protected functions, retention, and active counterexamples",
+    remediation: "right-size memory toward the evidenced peak; do not delete the function",
+};
+
+#[cfg(not(inventory_verus))]
+const OVERALLOCATED_EPHEMERAL_STORAGE_POLICY: LambdaPolicy = LambdaPolicy {
+    check: CheckId::OverallocatedEphemeralStorage,
+    eligible_kind: LambdaKind::Function,
+    aws_source: "AWS Lambda GetFunctionConfiguration + CloudWatch Lambda metrics",
+    allocated_unit: "MB",
+    measured_unit: "MB",
+    billing_unit: "GB-second",
+    savings_unit: "USD micros/month",
+    evidenced_signal: "measured peak ephemeral storage MB is below allocated ephemeral storage MB",
+    threshold_usd_micros: 100,
+    lookback_seconds: 2_592_000,
+    retention_seconds: 604_800,
+    required_dependency_scope: DependencyScope::EphemeralStorageGbSecond,
+    required_price_dimension_evidence: "price dimension description contains ephemeral and storage and not compute",
+    exclusions: "non-Function kinds, protected functions, retention, and active counterexamples",
+    remediation: "right-size ephemeral storage toward the evidenced peak; retain required /tmp data",
+};
+
+#[cfg(not(inventory_verus))]
 pub const LAMBDA_POLICIES: [LambdaPolicy; 2] = [
-    LambdaPolicy {
-        check: CheckId::LowMeasuredMemory,
-        eligible_kind: LambdaKind::Function,
-        aws_source: "AWS Lambda GetFunctionConfiguration + CloudWatch Lambda metrics",
-        allocated_unit: "MB",
-        measured_unit: "MB",
-        billing_unit: "GB-second",
-        savings_unit: "USD micros/month",
-        evidenced_signal: "measured peak memory MB is below allocated memory MB",
-        threshold_usd_micros: 100,
-        lookback_seconds: 2_592_000,
-        retention_seconds: 604_800,
-        required_dependency_scope: DependencyScope::MemoryGbSecond,
-        required_price_dimension_evidence: "price dimension description contains compute and not ephemeral storage",
-        exclusions: "non-Function kinds, protected functions, retention, and active counterexamples",
-        remediation: "right-size memory toward the evidenced peak; do not delete the function",
-    },
-    LambdaPolicy {
-        check: CheckId::OverallocatedEphemeralStorage,
-        eligible_kind: LambdaKind::Function,
-        aws_source: "AWS Lambda GetFunctionConfiguration + CloudWatch Lambda metrics",
-        allocated_unit: "MB",
-        measured_unit: "MB",
-        billing_unit: "GB-second",
-        savings_unit: "USD micros/month",
-        evidenced_signal: "measured peak ephemeral storage MB is below allocated ephemeral storage MB",
-        threshold_usd_micros: 100,
-        lookback_seconds: 2_592_000,
-        retention_seconds: 604_800,
-        required_dependency_scope: DependencyScope::EphemeralStorageGbSecond,
-        required_price_dimension_evidence: "price dimension description contains ephemeral and storage and not compute",
-        exclusions: "non-Function kinds, protected functions, retention, and active counterexamples",
-        remediation: "right-size ephemeral storage toward the evidenced peak; retain required /tmp data",
-    },
+    LOW_MEASURED_MEMORY_POLICY,
+    OVERALLOCATED_EPHEMERAL_STORAGE_POLICY,
 ];
 
 #[cfg(not(inventory_verus))]
@@ -650,8 +656,8 @@ impl CheckId {
     /// Return the single authoritative policy row for this check.
     pub const fn policy(&self) -> &'static LambdaPolicy {
         match self {
-            CheckId::LowMeasuredMemory => &LAMBDA_POLICIES[0],
-            CheckId::OverallocatedEphemeralStorage => &LAMBDA_POLICIES[1],
+            CheckId::LowMeasuredMemory => &LOW_MEASURED_MEMORY_POLICY,
+            CheckId::OverallocatedEphemeralStorage => &OVERALLOCATED_EPHEMERAL_STORAGE_POLICY,
         }
     }
 }

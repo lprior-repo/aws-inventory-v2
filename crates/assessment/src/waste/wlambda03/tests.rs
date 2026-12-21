@@ -26,13 +26,37 @@ const DIMENSIONS: [(&str, &str); 3] = [
     ("servicecode", "AWSLambda"),
 ];
 
+trait FixtureResult<T> {
+    fn fixture(self, context: &str) -> T;
+}
+
+impl<T, E: std::fmt::Debug> FixtureResult<T> for Result<T, E> {
+    fn fixture(self, context: &str) -> T {
+        assert!(self.is_ok(), "{context}: fixture returned an error");
+        match self {
+            Ok(value) => value,
+            Err(_) => std::process::abort(),
+        }
+    }
+}
+
+impl<T> FixtureResult<T> for Option<T> {
+    fn fixture(self, context: &str) -> T {
+        assert!(self.is_some(), "{context}: missing fixture value");
+        match self {
+            Some(value) => value,
+            None => std::process::abort(),
+        }
+    }
+}
+
 fn resolved_for(check: CheckId) -> LambdaRates {
     resolved_for_amount(check, "0.0000010000")
 }
 
 fn resolved_for_amount(check: CheckId, amount: &str) -> LambdaRates {
-    let region = Region::parse(REGION).expect("valid fixture region");
-    let at = PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid fixture instant");
+    let region = Region::parse(REGION).fixture("valid fixture region");
+    let at = PriceInstant::parse("2026-03-01T00:00:00Z").fixture("valid fixture instant");
     let query = RateQuery {
         region: &region,
         sku: SKU,
@@ -121,7 +145,7 @@ fn rate_offer_with_description_and_date(
             }
         }}}
     }))
-    .expect("the test offer serializes")
+    .fixture("the test offer serializes")
 }
 
 fn quote_index(amount: &str, unit: &str) -> PriceIndex {
@@ -139,10 +163,10 @@ fn quote_index_with_description(amount: &str, unit: &str, description: &str) -> 
     );
     ingest_offer_file(
         Partition::Aws,
-        Region::parse(REGION).expect("valid fixture region"),
+        Region::parse(REGION).fixture("valid fixture region"),
         &bytes,
     )
-    .expect("the test price offer is valid")
+    .fixture("the test price offer is valid")
 }
 
 fn evidence(billed_gb_seconds: i128, observation_seconds: i128) -> LambdaEvidence {
@@ -229,8 +253,8 @@ fn storage_rate_cannot_authorize_memory_or_be_chosen_by_check_id() {
 
 #[test]
 fn contradictory_dimension_description_cannot_authorize_either_lambda_check() {
-    let region = Region::parse(REGION).expect("valid fixture region");
-    let at = PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid fixture instant");
+    let region = Region::parse(REGION).fixture("valid fixture region");
+    let at = PriceInstant::parse("2026-03-01T00:00:00Z").fixture("valid fixture instant");
     let query = RateQuery {
         region: &region,
         sku: SKU,
@@ -261,8 +285,8 @@ fn contradictory_dimension_description_cannot_authorize_either_lambda_check() {
 
 #[test]
 fn ambiguous_lambda_dimension_is_unpriced_for_storage_and_publishes_no_savings() {
-    let region = Region::parse(REGION).expect("valid fixture region");
-    let at = PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid fixture instant");
+    let region = Region::parse(REGION).fixture("valid fixture region");
+    let at = PriceInstant::parse("2026-03-01T00:00:00Z").fixture("valid fixture instant");
     let query = RateQuery {
         region: &region,
         sku: SKU,
@@ -606,7 +630,7 @@ fn batch_consumer_deduplicates_each_subject_check_and_blocks_excluded_inputs() {
 #[test]
 fn lambda_rate_requires_authenticated_quote_bound_to_check() {
     let rates = resolved_for(CheckId::LowMeasuredMemory);
-    let quote = rates.quote().expect("a matching source quote resolves");
+    let quote = rates.quote().fixture("a matching source quote resolves");
     assert_eq!(quote.check(), CheckId::LowMeasuredMemory);
     assert_eq!(quote.sku(), SKU);
     assert_eq!(
@@ -621,7 +645,7 @@ fn lambda_rate_requires_authenticated_quote_bound_to_check() {
     assert_eq!(quote.region().as_str(), REGION);
     assert_eq!(
         quote.at(),
-        PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid instant")
+        PriceInstant::parse("2026-03-01T00:00:00Z").fixture("valid instant")
     );
     assert_eq!(quote.published_on().to_string(), "2026-03-01");
     assert_eq!(quote.partition(), Partition::Aws);
@@ -663,8 +687,8 @@ fn lambda_rate_requires_authenticated_quote_bound_to_check() {
 
 #[test]
 fn absent_wrong_unit_or_future_quote_never_prices_and_recovery_is_fresh() {
-    let region = Region::parse(REGION).expect("valid fixture region");
-    let at = PriceInstant::parse("2026-03-01T00:00:00Z").expect("valid fixture instant");
+    let region = Region::parse(REGION).fixture("valid fixture region");
+    let at = PriceInstant::parse("2026-03-01T00:00:00Z").fixture("valid fixture instant");
     let query = RateQuery {
         region: &region,
         sku: SKU,
@@ -689,7 +713,7 @@ fn absent_wrong_unit_or_future_quote_never_prices_and_recovery_is_fresh() {
         &quote_index("0.0000010000", "Lambda-GB-Second"),
         CheckId::LowMeasuredMemory,
         RateQuery {
-            at: PriceInstant::parse("2026-04-01T00:00:00Z").expect("valid instant"),
+            at: PriceInstant::parse("2026-04-01T00:00:00Z").fixture("valid instant"),
             ..query
         },
     );
@@ -705,7 +729,7 @@ fn absent_wrong_unit_or_future_quote_never_prices_and_recovery_is_fresh() {
                 "2026-02-28T00:00:00Z",
             ),
         )
-        .expect("stale fixture index is well-formed"),
+        .fixture("stale fixture index is well-formed"),
         CheckId::LowMeasuredMemory,
         query,
     );
@@ -726,7 +750,7 @@ fn absent_wrong_unit_or_future_quote_never_prices_and_recovery_is_fresh() {
         },
     );
     let wrong_region_index = quote_index("0.0000010000", "Lambda-GB-Second");
-    let wrong_region_region = Region::parse("us-west-2").expect("valid fixture region");
+    let wrong_region_region = Region::parse("us-west-2").fixture("valid fixture region");
     let wrong_region = LambdaRates::resolve(
         &wrong_region_index,
         CheckId::LowMeasuredMemory,
@@ -904,7 +928,7 @@ fn deployed_input(subject: &str, check: CheckId) -> LambdaInput {
 
 fn sole(assessment: &LambdaAssessment) -> &LambdaResult {
     assert_eq!(assessment.items().len(), 1);
-    assessment.items().first().expect("one assessment result")
+    assessment.items().first().fixture("one assessment result")
 }
 
 fn set_allocated_observation(input: &mut LambdaInput, value: Option<i128>) {
@@ -1063,7 +1087,10 @@ fn adverse_rows_immediately_after_valid_never_reuse_success() {
                     set_measured_observation(&mut rejected, allocated);
                     Classification::NotEligible
                 }
-                _ => unreachable!("bounded adverse cases"),
+                _ => {
+                    eprintln!("bounded adverse case index exceeded: {adverse_case}");
+                    std::process::abort()
+                }
             };
 
             let after_valid = assess_lambda([valid.clone(), rejected.clone()]);
@@ -1292,17 +1319,17 @@ mod consumer {
 
     fn resource(subject: &str) -> ResourceKey {
         ResourceKey {
-            account: AccountId::parse("123456789012").expect("account"),
-            region: Region::parse(REGION).expect("region"),
-            kind: Kind::parse("AWS::Lambda::Function").expect("kind"),
-            id: ResourceId::parse(subject).expect("resource ID"),
+            account: AccountId::parse("123456789012").fixture("account"),
+            region: Region::parse(REGION).fixture("region"),
+            kind: Kind::parse("AWS::Lambda::Function").fixture("kind"),
+            id: ResourceId::parse(subject).fixture("resource ID"),
         }
     }
 
     fn finding(check: CheckId, subject: &str, evidence_byte: u8) -> Finding {
         let envelope = Envelope::new(
             EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")
-                .expect("evidence context"),
+                .fixture("evidence context"),
             CoverageClass::Fresh,
             ReasonCode::None,
             1_735_689_600_000,
@@ -1311,7 +1338,7 @@ mod consumer {
                 usd_micros: 10_000_000,
             },
         )
-        .expect("evidence envelope");
+        .fixture("evidence envelope");
         Finding::new(
             check.as_str().as_bytes(),
             b"1",
@@ -1321,7 +1348,7 @@ mod consumer {
             17,
             envelope,
         )
-        .expect("finding")
+        .fixture("finding")
     }
 
     fn safe_report<'data>(view: &AssessmentView<'data>) -> ShareSafeReport<'data> {
@@ -1329,7 +1356,7 @@ mod consumer {
         let resources: [ResourceId; 0] = [];
         let contacts: [&str; 0] = [];
         let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-        share_view(view, &policy).expect("share-safe view")
+        share_view(view, &policy).fixture("share-safe view")
     }
 
     proptest! {
@@ -1362,7 +1389,8 @@ mod consumer {
                     true,
                     b"cur://lambda",
                 )];
-                let source_links = [(&resource_key, b"cur://lambda" as &[u8])];
+                let source: &[u8] = b"cur://lambda";
+                let source_links = [(&resource_key, source)];
                 let finding_resources = [FindingResourceBinding::new(&item_finding, &resource_key)];
                 let mut builder = ViewBuilder::new();
                 builder
@@ -1371,8 +1399,14 @@ mod consumer {
                             id: "lambda-property",
                             status: SectionStatus::Complete,
                             findings: &findings,
-                            eligible_resources: ResourceDenominator::Known { eligible: 1, observed: 1 },
-                            default_resources: ResourceDenominator::Known { eligible: 0, observed: 0 },
+                            eligible_resources: ResourceDenominator::Known {
+                                eligible: 1,
+                                observed: 1,
+                            },
+                            default_resources: ResourceDenominator::Known {
+                                eligible: 0,
+                                observed: 0,
+                            },
                             resource_coverage: &coverage,
                             expected_scopes: ScopeDenominator::Known { expected: 0 },
                             scope_outcomes: &[],
@@ -1382,7 +1416,7 @@ mod consumer {
                         },
                         &finding_resources,
                     )
-                    .expect("single Lambda finding section");
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
                 let view = builder.finish();
 
                 let mut input = deployed_input(subject, check);
@@ -1413,12 +1447,19 @@ mod consumer {
                 prop_assert!(expected >= THRESHOLD);
                 let projected = recommendations(&view, &assessment);
                 prop_assert_eq!(projected.len(), 1);
-                prop_assert_eq!(projected[0].check_id(), check.as_str());
-                prop_assert_eq!(projected[0].priced_monthly_savings_micros(), Some(expected));
+                let Some(recommendation) = projected.first() else {
+                    return Err(TestCaseError::fail("priced result was not projected"));
+                };
+                prop_assert_eq!(recommendation.check_id(), check.as_str());
+                prop_assert_eq!(recommendation.priced_monthly_savings_micros(), Some(expected));
 
                 let safe = safe_report(&view);
-                let csv = savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly)
-                    .expect("bound priced Lambda result encodes");
+                let csv_result = savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly);
+                prop_assert!(csv_result.is_ok(), "bound priced Lambda result failed to encode: {csv_result:?}");
+                let csv = match csv_result {
+                    Ok(csv) => csv,
+                    Err(error) => return Err(TestCaseError::fail(error.to_string())),
+                };
                 let expected_amount = format!("123456789012,0.{expected:06},USD,monthly,known");
                 prop_assert_eq!(csv.matches(&expected_amount).count(), 1);
             }
@@ -1438,7 +1479,7 @@ mod consumer {
             true,
             b"cur://lambda",
         )];
-        let source_links = [(&resource_key, b"cur://lambda" as &[u8])];
+        let source_links = [(&resource_key, b"cur://lambda".as_slice())];
         let finding_resources = [
             FindingResourceBinding::new(&memory_finding, &resource_key),
             FindingResourceBinding::new(&storage_finding, &resource_key),
@@ -1467,7 +1508,7 @@ mod consumer {
                 },
                 &finding_resources,
             )
-            .expect("assessment section");
+            .fixture("assessment section");
         let view = builder.finish();
 
         let mut memory = deployed_input(subject, CheckId::LowMeasuredMemory);
@@ -1492,7 +1533,7 @@ mod consumer {
         let mut wrong_scope = deployed_input(subject, CheckId::LowMeasuredMemory);
         wrong_scope.binding = Some(LambdaBinding {
             resource: ResourceKey {
-                account: AccountId::parse("999999999999").expect("other account"),
+                account: AccountId::parse("999999999999").fixture("other account"),
                 ..resource_key.clone()
             },
             source: "cur://lambda".to_owned(),
@@ -1505,36 +1546,42 @@ mod consumer {
         let assessment = assess_lambda([memory, storage]);
         let recommendations = recommendations(&view, &assessment);
         assert_eq!(recommendations.len(), 2);
-        assert_eq!(recommendations[0].subject_id(), subject);
+        let (Some(memory_recommendation), Some(storage_recommendation)) =
+            (recommendations.first(), recommendations.get(1))
+        else {
+            eprintln!("expected both scoped Lambda recommendations");
+            std::process::abort()
+        };
+        assert_eq!(memory_recommendation.subject_id(), subject);
         assert_eq!(
-            recommendations[0].check_id(),
+            memory_recommendation.check_id(),
             "wlambda03.low_measured_memory"
         );
         assert_eq!(
-            recommendations[0].evidence_reference(),
+            memory_recommendation.evidence_reference(),
             EvidenceReference::from_bytes([31; 32])
         );
         assert_eq!(
-            recommendations[0].priced_monthly_savings_micros(),
+            memory_recommendation.priced_monthly_savings_micros(),
             Some(150)
         );
-        assert_eq!(recommendations[1].subject_id(), subject);
+        assert_eq!(storage_recommendation.subject_id(), subject);
         assert_eq!(
-            recommendations[1].check_id(),
+            storage_recommendation.check_id(),
             "wlambda03.overallocated_ephemeral_storage"
         );
         assert_eq!(
-            recommendations[1].evidence_reference(),
+            storage_recommendation.evidence_reference(),
             EvidenceReference::from_bytes([32; 32])
         );
         assert_eq!(
-            recommendations[1].priced_monthly_savings_micros(),
+            storage_recommendation.priced_monthly_savings_micros(),
             Some(150)
         );
 
         let safe = safe_report(&view);
         let csv = savings_csv(&view, &safe, &assessment, "USD", BillingPeriod::Monthly)
-            .expect("production savings CSV");
+            .fixture("production savings CSV");
         assert_eq!(
             csv.matches("123456789012,0.000150,USD,monthly,known")
                 .count(),
