@@ -1,0 +1,7 @@
+# Each expect-violation config reaches its scenario terminal invariant through a transition.
+# Happy evidence: qualified checks remain unpriced in production; synthetic rates never publish savings.
+# Happy eligibility evidence: swapped launch-template and instance-storage evidence is rejected.
+# Failure evidence: valid -> rejected -> recovered; the rejected binding has no savings publication.
+AssessmentWec206.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+AssessmentWec206.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWec206.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
