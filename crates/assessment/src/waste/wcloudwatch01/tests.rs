@@ -24,9 +24,9 @@ macro_rules! prop_try {
         match $result {
             Ok(value) => value,
             Err(error) => {
-                return Err(proptest::test_runner::TestCaseError::fail(
-                    error.to_string(),
-                ))
+                return Err(proptest::test_runner::TestCaseError::fail(format!(
+                    "{error:?}"
+                )))
             }
         }
     };
@@ -1360,14 +1360,14 @@ fn savings_projection_prices_only_the_matching_period_and_keeps_reasons() {
     let forged = Assessment {
         evidence: LogGroupEvidence {
             observed_period: 6,
-            ..test_nth(&current, 0).evidence
+            ..*test_nth(&current, 0).evidence
         },
         evidence_period: 7,
         classification: Classification::Priced {
             monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::SetRetention),
         },
-        ..test_nth(&current, 0)
+        ..*test_nth(&current, 0)
     };
     let forged_projection = project_savings(&[forged], 7).require("bounded projection");
     assert_eq!(
@@ -1383,7 +1383,7 @@ fn savings_projection_prices_only_the_matching_period_and_keeps_reasons() {
             monthly_savings: 200 * CLOUDWATCH_MONEY_SCALE,
             remediation: Some(Remediation::DeleteStaleGroup),
         },
-        ..test_nth(&current, 0)
+        ..*test_nth(&current, 0)
     };
     let invalid_projection = project_savings(&[wrong_remediation], 7).require("bounded projection");
     assert_eq!(
@@ -1518,7 +1518,7 @@ fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
         region: &region,
         evidence: second_evidence,
     }];
-    let both = [test_nth(&rows, 0), test_nth(&second_group, 0)];
+    let both = [*test_nth(&rows, 0), *test_nth(&second_group, 0)];
     let separate = assess_and_project_log_groups(
         &both,
         policy(),

@@ -37,7 +37,6 @@
 //! reason (including [`SavingsOutcome::OutOfProjectionPeriod`]). Only priced
 //! outcomes carry a savings amount.
 
-#[cfg(not(inventory_verus))]
 #[path = "wcloudwatch01/flux_core.rs"]
 mod flux_core;
 #[cfg(not(inventory_verus))]
@@ -762,7 +761,7 @@ fn classify_stale_billed(
     if policy.stale_after_days <= 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
-    if !flux_core::stale_observation(days_ago, policy.stale_after_days) {
+    if !flux_core::stale_observation(Some(days_ago), policy.stale_after_days) {
         return Classification::NotEligible;
     }
     priced_path(

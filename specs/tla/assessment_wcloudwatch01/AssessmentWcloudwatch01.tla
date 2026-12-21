@@ -172,11 +172,50 @@ Projection(input, requestedPeriod) ==
                     THEN PricedSavings(input) ELSE 0]
 
 Result(input) ==
-     [subject |-> input.subject,
+     [kind |-> "ok",
+      error |-> "none",
+      subject |-> input.subject,
       classification |-> Classify(input),
       savings |-> Projection(input, input.projection_period).savings,
       input |-> input,
       assessment |-> Projection(input, input.projection_period)]
+
+\* Public quote/period failures happen before assessment.  Keep the raw
+classifier result above, but represent these calls as rejected outcomes.
+PublicRejected(input) ==
+    InputAuthorityRejected(input) \/ input.projection_period # input.ev.period
+
+PublicErrorCode(input) ==
+    IF input.projection_period # input.ev.period \/ input.rates.period # input.ev.period
+    THEN "EvidencePeriodMismatch"
+    ELSE IF ~RatesPresent(input)
+         THEN "QuoteUnavailable"
+         ELSE "InvalidQuoteAuthority"
+
+\* The assessment field on a rejection is only an identity-binding sentinel;
+\* it is not a classifier result and cannot produce savings or publication.
+RejectionSentinel(input) ==
+    [subject |-> input.subject,
+     check |-> input.check,
+     evidencePeriod |-> input.ev.period,
+     evidence |-> input.ev,
+     policy |-> input.policy,
+     classification |-> "rejected",
+     remediation |-> "none",
+     outcome |-> "rejected",
+     savings |-> 0]
+
+PublicError(input) ==
+    [kind |-> "error",
+     error |-> PublicErrorCode(input),
+     subject |-> input.subject,
+     classification |-> "rejected",
+     savings |-> 0,
+     input |-> input,
+     assessment |-> RejectionSentinel(input)]
+
+PublicResult(input) ==
+    IF PublicRejected(input) THEN PublicError(input) ELSE Result(input)
 
 ConsumerAssessment(input) ==
     LET classification == Classify(input)
@@ -194,16 +233,22 @@ ConsumerAssessment(input) ==
         outcome |-> outcome,
         savings |-> IF outcome = "priced" THEN MonthlyCost(input) ELSE 0]
 ConsumerResult(result) ==
-    LET assessment == ConsumerAssessment(result.input)
-    IN [subject |-> assessment.subject,
-        classification |-> assessment.classification,
-        savings |-> assessment.savings,
-        input |-> result.input,
-        assessment |-> assessment]
+    IF result.kind = "ok"
+    THEN LET assessment == ConsumerAssessment(result.input)
+         IN [kind |-> "ok",
+             error |-> "none",
+             subject |-> assessment.subject,
+             classification |-> assessment.classification,
+             savings |-> assessment.savings,
+             input |-> result.input,
+             assessment |-> assessment]
+    ELSE result
 
 NoResultInput == Input("", "", LogStream(0), NoRates)
 NoResult ==
-    [subject |-> "",
+    [kind |-> "ready",
+     error |-> "none",
+     subject |-> "",
      classification |-> "not-eligible",
      savings |-> 0,
      input |-> NoResultInput,
@@ -219,6 +264,7 @@ Calls ==
       [] Scenario = "infinite-recovery" -> <<InfPricedInput, InfNoRateInput, InfPricedInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+PublicResultDomain == {NoResult} \cup {PublicResult(i) : i \in AllInputs}
 
 VARIABLES phase, call, public_result, consumer_result, history, consumer_history, publication, publication_history
 vars == <<phase, call, public_result, consumer_result, history, consumer_history, publication, publication_history>>
@@ -237,7 +283,7 @@ Init ==
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
+    /\ LET result == PublicResult(Calls[call])
        IN /\ public_result' = result
           /\ history' = Append(history, result)
           /\ publication' = <<>>
@@ -250,7 +296,8 @@ Consume ==
     /\ call \in 1..CallLimit
     /\ consumer_result' = ConsumerResult(public_result)
     /\ consumer_history' = Append(consumer_history, consumer_result')
-    /\ publication' = IF consumer_result'.assessment.outcome = "priced"
+    /\ publication' = IF consumer_result'.kind = "ok" /\
+                          consumer_result'.assessment.outcome = "priced"
                           THEN <<consumer_result'.savings>> ELSE <<>>
     /\ publication_history' = Append(publication_history, publication')
     /\ IF call < CallLimit
@@ -273,10 +320,10 @@ TypeOK ==
     /\ call \in 1..CallLimit
     /\ Calls \in Seq(AllInputs)
     /\ Len(Calls) = CallLimit
-    /\ public_result \in ResultDomain
-    /\ consumer_result \in ResultDomain
-    /\ history \in Seq(ResultDomain)
-    /\ consumer_history \in Seq(ResultDomain)
+    /\ public_result \in PublicResultDomain
+    /\ consumer_result \in PublicResultDomain
+    /\ history \in Seq(PublicResultDomain)
+    /\ consumer_history \in Seq(PublicResultDomain)
     /\ Len(history) <= CallLimit
     /\ Len(consumer_history) <= CallLimit
     /\ publication \in {<<n>> : n \in 0..100_000_000_000_000} \cup {<<>>}
@@ -398,7 +445,7 @@ HistoryMatchesCalls ==
     /\ (phase = "done" => Len(history) = call)
     /\ Len(consumer_history) = IF phase = "done" THEN call ELSE call - 1
     /\ Len(publication_history) = Len(consumer_history)
-    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
+    /\ \A i \in 1..Len(history) : history[i] = PublicResult(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
 
@@ -423,61 +470,72 @@ SubjectBinding ==
          /\ Result(input).assessment.evidencePeriod = input.ev.period
          /\ Result(input).assessment.classification = Classify(input)
 
+Publishes(result) ==
+    result.kind = "ok" /\ result.assessment.outcome = "priced"
+
 ConsumerBoundaryMatchesPublic ==
     /\ (phase = "consume" /\ Len(consumer_history) > 0 => consumer_result = consumer_history[Len(consumer_history)])
     /\ (phase # "consume" /\ Len(consumer_history) = 0 => consumer_result = NoResult)
     /\ (phase # "consume" /\ Len(consumer_history) > 0 => consumer_result = consumer_history[Len(consumer_history)])
     /\ (phase = "consume" /\ Len(consumer_history) > 0 => consumer_result = consumer_history[Len(consumer_history)])
     /\ (phase # "consume" => consumer_result = ConsumerResult(public_result))
-    /\ (phase # "consume" => consumer_result.subject = public_result.subject)
-    /\ (phase # "consume" => consumer_result.assessment.check = public_result.assessment.check)
-    /\ (phase # "consume" => consumer_result.assessment.evidence = public_result.assessment.evidence)
-    /\ (phase # "consume" => consumer_result.assessment.evidencePeriod = public_result.assessment.evidencePeriod)
-    /\ (phase # "consume" => consumer_result.classification = public_result.classification)
-    /\ (phase # "consume" => consumer_result.savings = IF public_result.assessment.outcome = "priced"
-                                      THEN public_result.assessment.savings ELSE 0)
-    /\ (phase # "consume" => consumer_result.assessment.remediation =
-          ConsumerAssessment(public_result.input).remediation)
-    /\ (phase # "consume" => consumer_result.assessment.savings =
-          IF ConsumerAssessment(public_result.input).outcome = "priced"
-          THEN MonthlyCost(public_result.input) ELSE 0)
-    /\ (phase # "consume" => consumer_result.classification =
-          ConsumerAssessment(public_result.input).classification)
-    /\ (phase # "consume" => consumer_result.assessment.evidence = public_result.input.ev)
-    /\ (phase # "consume" => consumer_result.assessment.check = public_result.input.check)
-    /\ (phase # "consume" => consumer_result.assessment.policy = public_result.input.policy)
-    /\ (phase # "consume" => consumer_result.assessment.outcome =
-          IF public_result.input.projection_period # public_result.input.ev.period
-          THEN "out-of-projection-period"
-          ELSE IF ConsumerAssessment(public_result.input).classification = "priced"
-               THEN "priced" ELSE "unpriced")
+    /\ (phase # "consume" /\ public_result.kind = "ok" =>
+        (/\ consumer_result.subject = public_result.subject
+         /\ consumer_result.assessment.check = public_result.assessment.check
+         /\ consumer_result.assessment.evidence = public_result.assessment.evidence
+         /\ consumer_result.assessment.evidencePeriod = public_result.assessment.evidencePeriod
+         /\ consumer_result.classification = public_result.classification
+         /\ consumer_result.savings = IF public_result.assessment.outcome = "priced"
+                                         THEN public_result.assessment.savings ELSE 0
+         /\ consumer_result.assessment.remediation =
+               ConsumerAssessment(public_result.input).remediation
+         /\ consumer_result.assessment.savings =
+               IF ConsumerAssessment(public_result.input).outcome = "priced"
+               THEN MonthlyCost(public_result.input) ELSE 0
+         /\ consumer_result.classification =
+               ConsumerAssessment(public_result.input).classification
+         /\ consumer_result.assessment.evidence = public_result.input.ev
+         /\ consumer_result.assessment.check = public_result.input.check
+         /\ consumer_result.assessment.policy = public_result.input.policy
+         /\ consumer_result.assessment.outcome =
+               IF public_result.input.projection_period # public_result.input.ev.period
+               THEN "out-of-projection-period"
+               ELSE IF ConsumerAssessment(public_result.input).classification = "priced"
+                    THEN "priced" ELSE "unpriced"))
+    /\ (phase # "consume" /\ public_result.kind = "error" =>
+        (/\ consumer_result = public_result
+         /\ consumer_result.savings = 0
+         /\ consumer_result.assessment.outcome = "rejected"))
+    /\ (phase # "consume" /\ public_result.kind = "ready" =>
+         consumer_result = NoResult)
     /\ (phase = "consume" => publication = <<>>)
-    /\ (phase = "consume" => consumer_result.savings =
-          IF ConsumerAssessment(public_result.input).outcome = "priced"
-          THEN MonthlyCost(public_result.input) ELSE 0)
     /\ \A i \in 1..Len(consumer_history) :
          /\ consumer_history[i] = ConsumerResult(history[i])
-         /\ consumer_history[i].subject = history[i].subject
-         /\ consumer_history[i].assessment.subject = history[i].subject
-         /\ consumer_history[i].assessment.check = history[i].assessment.check
-         /\ consumer_history[i].assessment.evidence = history[i].assessment.evidence
-         /\ consumer_history[i].assessment.evidencePeriod = history[i].assessment.evidencePeriod
-         /\ consumer_history[i].assessment.remediation = history[i].assessment.remediation
-         /\ consumer_history[i].classification = history[i].classification
-         /\ consumer_history[i].assessment.classification = history[i].assessment.classification
-         /\ consumer_history[i].savings = IF history[i].assessment.outcome = "priced"
-                                             THEN history[i].assessment.savings ELSE 0
+         /\ IF history[i].kind = "ok"
+            THEN (/\ consumer_history[i].subject = history[i].subject
+                  /\ consumer_history[i].assessment.subject = history[i].subject
+                  /\ consumer_history[i].assessment.check = history[i].assessment.check
+                  /\ consumer_history[i].assessment.evidence = history[i].assessment.evidence
+                  /\ consumer_history[i].assessment.evidencePeriod = history[i].assessment.evidencePeriod
+                  /\ consumer_history[i].assessment.remediation = history[i].assessment.remediation
+                  /\ consumer_history[i].classification = history[i].classification
+                  /\ consumer_history[i].assessment.classification = history[i].assessment.classification
+                  /\ consumer_history[i].savings = IF history[i].assessment.outcome = "priced"
+                                                      THEN history[i].assessment.savings ELSE 0)
+            ELSE (/\ consumer_history[i] = history[i]
+                  /\ consumer_history[i].kind = "error"
+                  /\ consumer_history[i].savings = 0)
     /\ SubjectBinding
 
 NoUnverifiedPublication ==
     /\ (phase = "consume" => publication = <<>>)
     /\ \A i \in 1..Len(publication_history) :
-         publication_history[i] = IF consumer_history[i].assessment.outcome = "priced"
+         publication_history[i] = IF Publishes(consumer_history[i])
                                    THEN <<consumer_history[i].savings>> ELSE <<>>
-    /\ (phase # "consume" => publication = IF consumer_result.assessment.outcome = "priced"
+    /\ (phase # "consume" => publication = IF Publishes(consumer_result)
                                       THEN <<consumer_result.savings>> ELSE <<>>)
-    /\ (phase # "consume" /\ public_result.assessment.outcome # "priced" => publication = <<>>)
-    /\ (phase # "consume" /\ public_result.assessment.outcome = "priced"
+    /\ (phase # "consume" /\ ~Publishes(public_result) => publication = <<>>)
+    /\ (phase # "consume" /\ Publishes(public_result)
         => publication = <<public_result.assessment.savings>>)
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
@@ -521,9 +579,11 @@ RecoverySubjectBindingChecks ==
     /\ history[2].assessment.evidence = history[3].assessment.evidence
     /\ history[2].assessment.evidencePeriod = history[3].assessment.evidencePeriod
     /\ history[2].assessment.policy = history[3].assessment.policy
-    /\ history[2].classification = "not-assessed"
-    /\ history[2].assessment.classification = "not-assessed"
-    /\ history[2].assessment.outcome = "unpriced"
+    /\ history[2].kind = "error"
+    /\ history[2].error = "EvidencePeriodMismatch"
+    /\ history[2].classification = "rejected"
+    /\ history[2].assessment.classification = "rejected"
+    /\ history[2].assessment.outcome = "rejected"
     /\ history[2].assessment.savings = 0
     /\ history[3].classification = "priced"
     /\ history[3].assessment.classification = "priced"
@@ -543,17 +603,18 @@ RecoverySubjectBindingChecks ==
     /\ consumer_history[2].assessment.check = consumer_history[3].assessment.check
     /\ consumer_history[2].assessment.evidence = consumer_history[3].assessment.evidence
     /\ consumer_history[2].assessment.evidencePeriod = consumer_history[3].assessment.evidencePeriod
-    /\ consumer_history[2].classification = "not-assessed"
+    /\ consumer_history[2].kind = "error"
+    /\ consumer_history[2].error = "EvidencePeriodMismatch"
+    /\ consumer_history[2].classification = "rejected"
     /\ consumer_history[2].savings = 0
-    /\ consumer_history[2].assessment.outcome = "unpriced"
+    /\ consumer_history[2].assessment.outcome = "rejected"
     /\ consumer_history[2].assessment.savings = 0
-    /\ consumer_history[2].assessment.classification = "not-assessed"
+    /\ consumer_history[2].assessment.classification = "rejected"
     /\ consumer_history[3].classification = "priced"
     /\ consumer_history[3].assessment.classification = "priced"
     /\ consumer_history[3].savings = 2_000_000_000_000
     /\ consumer_history[3].assessment.outcome = "priced"
     /\ consumer_history[3].assessment.savings = 2_000_000_000_000
-    )
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -568,14 +629,16 @@ FailureWitness ==
     /\ history[1].assessment.evidence.gib = 100
     /\ history[1].assessment.outcome = "priced"
     /\ history[1].assessment.savings = 2_000_000_000_000
-    /\ history[2] = Result(StaleRateInput)
-    /\ history[2].classification = "not-assessed"
-    /\ history[2].assessment.classification = "not-assessed"
+    /\ history[2] = PublicError(StaleRateInput)
+    /\ history[2].kind = "error"
+    /\ history[2].error = "EvidencePeriodMismatch"
+    /\ history[2].classification = "rejected"
+    /\ history[2].assessment.classification = "rejected"
     /\ history[2].savings = 0
     /\ history[2].assessment.check = "wcloudwatch01.stale_billed_storage"
     /\ history[2].assessment.evidence.days_ago > StaleAfterDays
     /\ history[2].assessment.evidence.gib = 100
-    /\ history[2].assessment.outcome = "unpriced"
+    /\ history[2].assessment.outcome = "rejected"
     /\ history[2].assessment.savings = 0
     /\ history[2].subject = history[3].subject
     /\ history[2].assessment.subject = history[3].assessment.subject
@@ -645,19 +708,21 @@ AuthorityWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 13
-    /\ history[1].classification = "not-assessed"
-    /\ history[1].savings = 0
-    /\ history[2].classification = "not-assessed"
-    /\ history[2].savings = 0
-    /\ history[3].classification = "not-assessed"
-    /\ history[3].savings = 0
-    /\ history[4].classification = "priced"
-    /\ history[4].assessment.outcome = "out-of-projection-period"
-    /\ history[4].assessment.savings = 0
-    /\ \A i \in 5..11 : history[i].classification = "not-assessed" /\ history[i].savings = 0
-    /\ history[12].classification = "priced"
-    /\ history[12].assessment.outcome = "out-of-projection-period"
-    /\ history[12].assessment.savings = 0
+    /\ \A i \in 1..12 :
+         /\ history[i].kind = "error"
+         /\ history[i].classification = "rejected"
+         /\ history[i].savings = 0
+    /\ history[1] = PublicError(InfNoRateInput)
+    /\ history[1].error = "QuoteUnavailable"
+    /\ history[2] = PublicError(StaleRateInput)
+    /\ history[2].error = "EvidencePeriodMismatch"
+    /\ history[3] = PublicError(WrongRegionInput)
+    /\ history[3].error = "InvalidQuoteAuthority"
+    /\ history[4] = PublicError(WrongProjectionInput)
+    /\ history[4].error = "EvidencePeriodMismatch"
+    /\ history[12] = PublicError(WrongProjectionInput)
+    /\ history[12].error = "EvidencePeriodMismatch"
+    /\ history[13] = Result(StalePricedInput)
     /\ history[13].classification = "priced"
     /\ history[13].savings = 2_000_000_000_000
     /\ history[2].input.subject = history[13].input.subject
@@ -683,10 +748,13 @@ InfiniteRecoveryWitness ==
     /\ history[1].assessment.evidence.retention = IndefiniteRetention
     /\ history[1].classification = "priced"
     /\ history[1].assessment.savings = 2_000_000_000_000
+    /\ history[2] = PublicError(InfNoRateInput)
+    /\ history[2].kind = "error"
+    /\ history[2].error = "QuoteUnavailable"
     /\ history[2].subject = history[1].subject
     /\ history[2].assessment.check = history[1].assessment.check
     /\ history[2].assessment.evidence = history[1].assessment.evidence
-    /\ history[2].classification = "not-assessed"
+    /\ history[2].classification = "rejected"
     /\ history[2].assessment.savings = 0
     /\ history[3].subject = history[1].subject
     /\ history[3].assessment.check = history[1].assessment.check
@@ -697,10 +765,13 @@ InfiniteRecoveryWitness ==
     /\ consumer_history[1].assessment.check = history[1].assessment.check
     /\ consumer_history[1].assessment.evidence = history[1].assessment.evidence
     /\ consumer_history[1].savings = 2_000_000_000_000
+    /\ consumer_history[2] = PublicError(InfNoRateInput)
+    /\ consumer_history[2].kind = "error"
+    /\ consumer_history[2].error = "QuoteUnavailable"
     /\ consumer_history[2].subject = history[1].subject
     /\ consumer_history[2].assessment.check = history[1].assessment.check
     /\ consumer_history[2].assessment.evidence = history[1].assessment.evidence
-    /\ consumer_history[2].classification = "not-assessed"
+    /\ consumer_history[2].classification = "rejected"
     /\ consumer_history[2].assessment.savings = 0
     /\ consumer_history[2].savings = 0
     /\ consumer_history[3].subject = history[1].subject

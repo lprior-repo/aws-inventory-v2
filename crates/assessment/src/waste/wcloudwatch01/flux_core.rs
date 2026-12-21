@@ -33,6 +33,11 @@ pub(crate) fn indefinite_retention(retention_days: Option<i128>) -> bool {
     retention_days.is_none()
 }
 
+#[cfg_attr(flux, flux::sig(fn(days_ago: i128, stale_after_days: i128) -> bool[days_ago > stale_after_days]))]
+pub(crate) fn past_stale_threshold(days_ago: i128, stale_after_days: i128) -> bool {
+    days_ago > stale_after_days
+}
+
 #[cfg_attr(flux, flux::sig(fn(days_ago: Option<i128>, stale_after_days: i128) -> bool[match days_ago { Some(days) => days >= 0 && stale_after_days > 0 && days > stale_after_days, None => false }]))]
 pub(crate) fn stale_observation(days_ago: Option<i128>, stale_after_days: i128) -> bool {
     match days_ago {
@@ -42,4 +47,3 @@ pub(crate) fn stale_observation(days_ago: Option<i128>, stale_after_days: i128) 
         None => false,
     }
 }
-
