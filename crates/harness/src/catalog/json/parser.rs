@@ -204,6 +204,10 @@ impl Parser<'_> {
             .bytes
             .get(self.index..end)
             .ok_or_else(|| self.failure("truncated escape"))?;
+        // from_str_radix alone would accept a leading '+' sign.
+        if !raw.iter().all(u8::is_ascii_hexdigit) {
+            return Err(self.failure("invalid escape"));
+        }
         let text = std::str::from_utf8(raw).map_err(|_| self.failure("truncated escape"))?;
         let value = u32::from_str_radix(text, 16).map_err(|_| self.failure("invalid escape"))?;
         self.index = end;
@@ -227,5 +231,20 @@ impl Parser<'_> {
         serde_json::from_str::<serde_json::Value>(raw)
             .map_err(|_| self.failure("invalid number"))?;
         Ok(Json::Number(raw.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Json;
+
+    #[test]
+    fn unicode_escape_requires_four_hex_digits() {
+        assert!(Json::parse(r#""\u+041""#).is_err());
+        assert!(Json::parse(r#""\u-041""#).is_err());
+        assert!(matches!(
+            Json::parse(r#""\u0041""#),
+            Ok(Json::String(value)) if value == "A"
+        ));
     }
 }
