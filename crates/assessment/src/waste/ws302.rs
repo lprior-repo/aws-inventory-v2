@@ -145,6 +145,8 @@ pub enum PolicyFindingReportError {
     FindingNotInView,
     #[error("WS302 policy finding matches multiple assessment rows")]
     AmbiguousFinding,
+    #[error("WS302 policy result is not eligible for a report match")]
+    IneligibleFinding,
     #[error("WS302 finding has no canonical public report row")]
     FindingNotInReport,
     #[error("WS302 report projection allocation failed")]
@@ -173,6 +175,9 @@ pub fn project_policy_findings<'a>(
                 != policy_for(assessment.check).aws_source.as_bytes()
         {
             return Err(PolicyFindingReportError::InvalidPolicyBinding);
+        }
+        if assessment.outcome == AssessmentOutcome::Unpriced(UnpricedReason::NotEligible) {
+            return Err(PolicyFindingReportError::IneligibleFinding);
         }
 
         let mut matched_view = None;
@@ -205,6 +210,12 @@ pub fn project_policy_findings<'a>(
             }
         }
         let row = matched_row.ok_or(PolicyFindingReportError::FindingNotInReport)?;
+        if rows.iter().any(|projected: &PolicyFindingReportRow<'_>| {
+            projected.policy_finding.assessment == policy_finding.assessment
+                && projected.policy_finding.finding == policy_finding.finding
+        }) {
+            continue;
+        }
         if rows.iter().any(|projected: &PolicyFindingReportRow<'_>| {
             projected.row.report_local_id() == row.report_local_id()
         }) {

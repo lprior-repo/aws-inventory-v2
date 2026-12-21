@@ -6,7 +6,8 @@
 use std::error::Error;
 
 use inventory_assessment::evidence::fact::{
-    AmountBasis, Eligibility, EvidenceContext, EvidenceReference, Finding, FindingLog, StableId,
+    AmountBasis, DedupOutcome, Eligibility, EvidenceContext, EvidenceReference, Finding,
+    FindingLog, StableId,
 };
 use inventory_assessment::evidence::view::{
     FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
@@ -19,8 +20,8 @@ use inventory_assessment::report::csv::savings::{
 use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
 use inventory_assessment::waste::ws302::{
     Assessment, AssessmentOutcome, BucketEvidence, BucketProtection, CheckId, NotAssessedReason,
-    PolicyFinding, PolicyObservationInput, S3Rates, UnpricedReason, VersioningState, assess,
-    assess_observation, policy_for, project_policy_findings,
+    PolicyFinding, PolicyFindingReportError, PolicyObservationInput, S3Rates, UnpricedReason,
+    VersioningState, assess, assess_observation, policy_for, project_policy_findings,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
@@ -58,6 +59,27 @@ fn marker_evidence() -> BucketEvidence {
     }
 }
 
+fn stale_at_age(age: Option<i128>, protection: BucketProtection) -> BucketEvidence {
+    BucketEvidence {
+        protection,
+        oldest_noncurrent_age_days: age,
+        ..stale_evidence()
+    }
+}
+
+fn markers_at_count(
+    count: Option<i128>,
+    lifecycle: Option<bool>,
+    protection: BucketProtection,
+) -> BucketEvidence {
+    BucketEvidence {
+        protection,
+        expired_delete_marker_count: count,
+        expired_delete_marker_lifecycle_enabled: lifecycle,
+        ..marker_evidence()
+    }
+}
+
 fn assessment(check: CheckId, evidence: BucketEvidence) -> Assessment {
     assess(check, evidence, S3Rates::unresolved())
 }
@@ -84,6 +106,29 @@ fn publish_unpriced(
     let mut scope = b"aws/".to_vec();
     scope.extend_from_slice(resource.account.as_str().as_bytes());
     let context = EvidenceContext::known(Eligibility::Eligible, &scope)?;
+    publish_unpriced_with_context(check, evidence, resource, period, context)
+}
+
+fn publish_unpriced_with_context(
+    check: CheckId,
+    evidence: BucketEvidence,
+    resource: &ResourceKey,
+    period: u64,
+    context: EvidenceContext,
+) -> Result<
+    (
+        PolicyFinding,
+        String,
+        Vec<u8>,
+        EvidenceReference,
+        StableId,
+        StableId,
+        EvidenceReference,
+        u64,
+        AssessmentOutcome,
+    ),
+    Box<dyn Error>,
+> {
     let policy_result = assess_observation(PolicyObservationInput {
         check,
         evidence,
@@ -97,8 +142,14 @@ fn publish_unpriced(
         confidence_permille: 1000,
     })?;
     let published_assessment = policy_result.assessment();
+    assert_eq!(published_assessment.remediation, None);
     let mut log = FindingLog::new();
-    log.record(policy_result.finding())?;
+    assert_eq!(log.record(policy_result.finding())?, DedupOutcome::Added);
+    assert!(matches!(
+        log.record(policy_result.finding())?,
+        DedupOutcome::Duplicate { .. }
+    ));
+    assert_eq!(log.entries().len(), 1);
     let findings: Vec<&Finding> = log.entries().iter().collect();
     let bindings: Vec<FindingResourceBinding<'_>> = findings
         .iter()
@@ -183,8 +234,67 @@ fn publish_unpriced(
         &view,
         &RedactionPolicy::new(&accounts, &resources, &contacts),
     )?;
+    if published_assessment.outcome != AssessmentOutcome::Unpriced(UnpricedReason::NotEligible) {
+        let incomplete_evidence = match check {
+            CheckId::StaleNoncurrentVersions => BucketEvidence {
+                oldest_noncurrent_age_days: None,
+                ..evidence
+            },
+            CheckId::ExpiredDeleteMarkers => BucketEvidence {
+                expired_delete_marker_count: None,
+                ..evidence
+            },
+        };
+        let adverse_result = assess_observation(PolicyObservationInput {
+            check,
+            evidence: incomplete_evidence,
+            rates: S3Rates::unresolved(),
+            rule_version: RULE_VERSION,
+            subject_key: resource.id.as_str().as_bytes(),
+            evidence_reference: EvidenceReference::from_bytes([period.wrapping_add(2) as u8; 32]),
+            period: period.wrapping_add(2),
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            observed_at_ms: OBSERVED_AT_MS + 2,
+            confidence_permille: 1000,
+        })?;
+        assert!(matches!(
+            project_policy_findings(&view, &safe, &[adverse_result]),
+            Err(PolicyFindingReportError::FindingNotInView)
+        ));
+
+        let counterexample = match check {
+            CheckId::StaleNoncurrentVersions => BucketEvidence {
+                versioning: VersioningState::Suspended,
+                ..evidence
+            },
+            CheckId::ExpiredDeleteMarkers => BucketEvidence {
+                versioning: VersioningState::Unversioned,
+                ..evidence
+            },
+        };
+        let rejected = assess_observation(PolicyObservationInput {
+            check,
+            evidence: counterexample,
+            rates: S3Rates::unresolved(),
+            rule_version: RULE_VERSION,
+            subject_key: resource.id.as_str().as_bytes(),
+            evidence_reference: EvidenceReference::from_bytes([period.wrapping_add(1) as u8; 32]),
+            period: period.wrapping_add(1),
+            context: EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+            observed_at_ms: OBSERVED_AT_MS + 1,
+            confidence_permille: 1000,
+        })?;
+        assert!(matches!(
+            project_policy_findings(&view, &safe, &[rejected]),
+            Err(PolicyFindingReportError::IneligibleFinding)
+        ));
+    }
+    let duplicate_policy_findings = [policy_result, policy_result];
+    let duplicate_projection = project_policy_findings(&view, &safe, &duplicate_policy_findings)?;
+    assert_eq!(duplicate_projection.rows().len(), 1);
     let policy_findings = [policy_result];
     let policy_projection = project_policy_findings(&view, &safe, &policy_findings)?;
+    assert_eq!(policy_projection.rows().len(), 1);
     let projected_row = policy_projection
         .rows()
         .first()
@@ -367,6 +477,307 @@ fn expired_markers_deployed_example_is_unpriced_without_s3_catalog_rate()
 }
 
 #[test]
+fn duplicate_evidence_projects_once_per_subject_and_check() -> Result<(), Box<dyn Error>> {
+    let first_resource = resource_key()?;
+    let second_resource = ResourceKey {
+        id: ResourceId::parse("second-versioned-archive")?,
+        ..first_resource.clone()
+    };
+    let check = CheckId::StaleNoncurrentVersions;
+    let evidence = stale_evidence();
+    let context = EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?;
+    let first = assess_observation(PolicyObservationInput {
+        check,
+        evidence,
+        rates: S3Rates::unresolved(),
+        rule_version: RULE_VERSION,
+        subject_key: first_resource.id.as_str().as_bytes(),
+        evidence_reference: EvidenceReference::from_bytes([60; 32]),
+        period: 60,
+        context,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+    })?;
+    let second = assess_observation(PolicyObservationInput {
+        check,
+        evidence,
+        rates: S3Rates::unresolved(),
+        rule_version: RULE_VERSION,
+        subject_key: second_resource.id.as_str().as_bytes(),
+        evidence_reference: EvidenceReference::from_bytes([61; 32]),
+        period: 60,
+        context,
+        observed_at_ms: OBSERVED_AT_MS,
+        confidence_permille: 1000,
+    })?;
+
+    let mut log = FindingLog::new();
+    assert_eq!(log.record(first.finding())?, DedupOutcome::Added);
+    assert!(matches!(
+        log.record(first.finding())?,
+        DedupOutcome::Duplicate { .. }
+    ));
+    assert_eq!(log.record(second.finding())?, DedupOutcome::Added);
+    assert_eq!(log.entries().len(), 2);
+    let findings: Vec<&Finding> = log.entries().iter().collect();
+    let bindings: Vec<FindingResourceBinding<'_>> = findings
+        .iter()
+        .map(|finding| {
+            let resource = if finding.subject_key() == first_resource.id.as_str().as_bytes() {
+                &first_resource
+            } else {
+                &second_resource
+            };
+            FindingResourceBinding::new(*finding, resource)
+        })
+        .collect();
+    let source = policy_for(check).aws_source.as_bytes();
+    let links = [(&first_resource, source), (&second_resource, source)];
+    let coverage = [
+        ResourceCoverageEvidence::new(&first_resource, Eligibility::Eligible, false, source),
+        ResourceCoverageEvidence::new(&second_resource, Eligibility::Eligible, false, source),
+    ];
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: policy_for(check).id,
+            status: SectionStatus::Unavailable,
+            findings: &findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 2,
+                observed: 0,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Unknown,
+            scope_outcomes: &[],
+            source_links: &links,
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT_MS,
+        },
+        &bindings,
+    )?;
+    let view = builder.finish();
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let safe = share_view(
+        &view,
+        &RedactionPolicy::new(&accounts, &resources, &contacts),
+    )?;
+    let policy_findings = [first, first, second];
+    let projection = project_policy_findings(&view, &safe, &policy_findings)?;
+    assert_eq!(projection.rows().len(), 2);
+    assert!(
+        projection
+            .rows()
+            .iter()
+            .all(|row| row.policy_finding().assessment().id == policy_for(check).id)
+    );
+    assert!(
+        projection
+            .rows()
+            .iter()
+            .any(|row| row.policy_finding().finding().subject_key() == b"versioned-archive")
+    );
+    assert!(projection.rows().iter().any(|row| {
+        row.policy_finding().finding().subject_key() == b"second-versioned-archive"
+    }));
+    assert!(
+        projection
+            .rows()
+            .iter()
+            .all(|row| row.row().period() == Some(60))
+    );
+    Ok(())
+}
+
+#[test]
+fn positive_adverse_recovery_remains_check_and_evidence_bound() -> Result<(), Box<dyn Error>> {
+    assert!(EvidenceContext::known(Eligibility::Eligible, b"").is_err());
+    let resource = resource_key()?;
+    let cases = [
+        (
+            CheckId::StaleNoncurrentVersions,
+            stale_evidence(),
+            stale_at_age(None, BucketProtection::Unprotected),
+            NotAssessedReason::MissingNoncurrentAge,
+            "ws302.stale_noncurrent_versions",
+        ),
+        (
+            CheckId::ExpiredDeleteMarkers,
+            marker_evidence(),
+            markers_at_count(None, Some(true), BucketProtection::Unprotected),
+            NotAssessedReason::MissingMarkerCount,
+            "ws302.expired_delete_markers",
+        ),
+    ];
+
+    for (index, (check, accepted, adverse, adverse_reason, stable_id)) in
+        cases.into_iter().enumerate()
+    {
+        let accepted_period = 50 + index as u64 * 3;
+        let (success, ..) = publish_unpriced(check, accepted, &resource, accepted_period)?;
+        assert_eq!(success.assessment().id, stable_id);
+        assert_eq!(success.assessment().evidence, accepted);
+        assert_eq!(
+            success.assessment().outcome,
+            AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(match check {
+                CheckId::StaleNoncurrentVersions => NotAssessedReason::MissingStaleRate,
+                CheckId::ExpiredDeleteMarkers => NotAssessedReason::MissingMarkerRate,
+            }))
+        );
+
+        let (unknown, ..) = publish_unpriced(check, adverse, &resource, accepted_period + 1)?;
+        assert_eq!(unknown.assessment().id, stable_id);
+        assert_eq!(unknown.assessment().evidence, adverse);
+        assert_eq!(
+            unknown.assessment().outcome,
+            AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(adverse_reason))
+        );
+
+        let missing_scope = assess_observation(PolicyObservationInput {
+            check,
+            evidence: accepted,
+            rates: S3Rates::unresolved(),
+            rule_version: RULE_VERSION,
+            subject_key: resource.id.as_str().as_bytes(),
+            evidence_reference: EvidenceReference::from_bytes([34; 32]),
+            period: accepted_period + 2,
+            context: EvidenceContext::unknown_scope(Eligibility::Eligible),
+            observed_at_ms: OBSERVED_AT_MS + 2,
+            confidence_permille: 1000,
+        })?;
+        assert_eq!(missing_scope.assessment().evidence, accepted);
+        assert_eq!(
+            missing_scope.assessment().outcome,
+            AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(match check {
+                CheckId::StaleNoncurrentVersions => NotAssessedReason::MissingStaleRate,
+                CheckId::ExpiredDeleteMarkers => NotAssessedReason::MissingMarkerRate,
+            }))
+        );
+        assert_eq!(
+            missing_scope.finding().envelope().context().scope(),
+            inventory_assessment::evidence::fact::ResourceScope::Unknown
+        );
+        let (scope_result, ..) = publish_unpriced_with_context(
+            check,
+            accepted,
+            &resource,
+            accepted_period + 2,
+            EvidenceContext::unknown_scope(Eligibility::Eligible),
+        )?;
+        assert_eq!(scope_result.assessment().id, stable_id);
+        assert_eq!(scope_result.assessment().evidence, accepted);
+        assert_eq!(
+            scope_result.finding().envelope().context().scope(),
+            inventory_assessment::evidence::fact::ResourceScope::Unknown
+        );
+
+        let (recovered, ..) = publish_unpriced(check, accepted, &resource, accepted_period + 3)?;
+        assert_eq!(recovered.assessment().id, stable_id);
+        assert_eq!(recovered.assessment().evidence, accepted);
+        assert_eq!(
+            recovered.assessment().outcome,
+            AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(match check {
+                CheckId::StaleNoncurrentVersions => NotAssessedReason::MissingStaleRate,
+                CheckId::ExpiredDeleteMarkers => NotAssessedReason::MissingMarkerRate,
+            }))
+        );
+        assert_eq!(recovered.finding().period(), accepted_period + 3);
+        assert_eq!(
+            recovered
+                .finding()
+                .selected_provenance()
+                .evidence_reference(),
+            EvidenceReference::from_bytes([(accepted_period + 3) as u8; 32])
+        );
+        assert_eq!(recovered.finding().rule_id(), stable_id.as_bytes());
+    }
+    Ok(())
+}
+
+#[test]
+fn threshold_and_retention_controls_are_preserved_at_report_boundary() -> Result<(), Box<dyn Error>>
+{
+    let resource = resource_key()?;
+    for age in [89, 90, 91] {
+        let evidence = stale_at_age(Some(age), BucketProtection::Unprotected);
+        let report = publish_unpriced(
+            CheckId::StaleNoncurrentVersions,
+            evidence,
+            &resource,
+            60 + age as u64,
+        );
+        if age == 89 {
+            assert!(matches!(
+                report,
+                Err(error)
+                    if error.downcast_ref::<PolicyFindingReportError>()
+                        == Some(&PolicyFindingReportError::IneligibleFinding)
+            ));
+        } else {
+            let (result, ..) = report?;
+            assert_eq!(result.assessment().evidence, evidence);
+            assert_eq!(
+                result.assessment().outcome,
+                AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+                    NotAssessedReason::MissingStaleRate
+                ))
+            );
+        }
+    }
+
+    for count in [999, 1000, 1001] {
+        let evidence = markers_at_count(Some(count), Some(true), BucketProtection::Unprotected);
+        let report = publish_unpriced(
+            CheckId::ExpiredDeleteMarkers,
+            evidence,
+            &resource,
+            70 + count as u64,
+        );
+        if count == 999 {
+            assert!(matches!(
+                report,
+                Err(error)
+                    if error.downcast_ref::<PolicyFindingReportError>()
+                        == Some(&PolicyFindingReportError::IneligibleFinding)
+            ));
+        } else {
+            let (result, ..) = report?;
+            assert_eq!(result.assessment().evidence, evidence);
+            assert_eq!(
+                result.assessment().outcome,
+                AssessmentOutcome::Unpriced(UnpricedReason::NotAssessed(
+                    NotAssessedReason::MissingMarkerRate
+                ))
+            );
+        }
+    }
+
+    for protection in [
+        BucketProtection::ObjectLockEnabled,
+        BucketProtection::LegalHoldActive,
+    ] {
+        let stale = stale_at_age(Some(95), protection);
+        let (stale_result, ..) =
+            publish_unpriced(CheckId::StaleNoncurrentVersions, stale, &resource, 80)?;
+        assert_eq!(stale_result.assessment().evidence, stale);
+        assert_eq!(stale_result.assessment().remediation, None);
+
+        let markers = markers_at_count(Some(2500), Some(true), protection);
+        let (marker_result, ..) =
+            publish_unpriced(CheckId::ExpiredDeleteMarkers, markers, &resource, 81)?;
+        assert_eq!(marker_result.assessment().evidence, markers);
+        assert_eq!(marker_result.assessment().remediation, None);
+    }
+    Ok(())
+}
+
+#[test]
 fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() {
     let unknown_lifecycle = BucketEvidence {
         expired_delete_marker_lifecycle_enabled: None,
@@ -409,9 +820,42 @@ fn missing_marker_lifecycle_and_active_counterexample_remain_unpriced() {
         ..stale_evidence()
     };
     let result = assessment(CheckId::StaleNoncurrentVersions, disabled);
+    assert!(matches!(
+        publish_unpriced(
+            CheckId::StaleNoncurrentVersions,
+            disabled,
+            &resource_key().expect("resource key is valid"),
+            22,
+        ),
+        Err(error)
+            if error.downcast_ref::<PolicyFindingReportError>()
+                == Some(&PolicyFindingReportError::IneligibleFinding)
+    ));
     assert_eq!(
         result.outcome,
         AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
     );
     assert_eq!(result.remediation, None);
+
+    let unversioned = BucketEvidence {
+        versioning: VersioningState::Unversioned,
+        ..marker_evidence()
+    };
+    let marker_result = assessment(CheckId::ExpiredDeleteMarkers, unversioned);
+    assert!(matches!(
+        publish_unpriced(
+            CheckId::ExpiredDeleteMarkers,
+            unversioned,
+            &resource_key().expect("resource key is valid"),
+            23,
+        ),
+        Err(error)
+            if error.downcast_ref::<PolicyFindingReportError>()
+                == Some(&PolicyFindingReportError::IneligibleFinding)
+    ));
+    assert_eq!(
+        marker_result.outcome,
+        AssessmentOutcome::Unpriced(UnpricedReason::NotEligible)
+    );
+    assert_eq!(marker_result.remediation, None);
 }
