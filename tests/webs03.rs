@@ -140,6 +140,12 @@ fn public_bound_batch_reaches_priced_savings_and_action_plan_consumers() {
         kind: Kind::parse("AWS::EC2::Volume").unwrap(),
         id: ResourceId::parse("vol-0123456789abcdef0").unwrap(),
     };
+    let second_resource = ResourceKey {
+        account: AccountId::parse("123456789012").unwrap(),
+        region: Region::parse("us-east-1").unwrap(),
+        kind: Kind::parse("AWS::EC2::Volume").unwrap(),
+        id: ResourceId::parse("vol-abcdef0123456789").unwrap(),
+    };
     let scope = ScopeKey::new(
         AccountId::parse("123456789012").unwrap(),
         Region::parse("us-east-1").unwrap(),
@@ -183,6 +189,32 @@ fn public_bound_batch_reaches_priced_savings_and_action_plan_consumers() {
     )
     .unwrap();
     assert_eq!(result.len(), 2);
+
+    let second_throughput = BoundStorageInput {
+        resource: &second_resource,
+        evidence_reference: [9; 32],
+        ..inputs[0]
+    };
+    let same_id_distinct_subjects =
+        publish_bound_storage_batch(&[inputs[0], second_throughput], Some(&index), &[], &policy)
+            .unwrap();
+    assert_eq!(same_id_distinct_subjects.len(), 2);
+    assert_ne!(
+        same_id_distinct_subjects[0].action_plan().unprioritized()[0].finding_id(),
+        same_id_distinct_subjects[1].action_plan().unprioritized()[0].finding_id(),
+    );
+    assert!(
+        same_id_distinct_subjects
+            .iter()
+            .all(|publication| publication.check() == CheckId::ExcessThroughput)
+    );
+    assert!(same_id_distinct_subjects.iter().all(|publication| {
+        publication.assessment() == BoundStorageAssessment::Priced { excess: 375 }
+            && publication
+                .savings_csv()
+                .contains(",7.500000,USD,monthly,known\r\n")
+    }));
+
     assert_eq!(result[0].check(), CheckId::ExcessIops);
     assert_eq!(
         result[0].assessment(),
