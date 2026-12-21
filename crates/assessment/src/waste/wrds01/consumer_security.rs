@@ -204,7 +204,8 @@ fn bound_production_rate_publishes_only_for_its_bound_resource()
         &dimensions,
         "SKU-RDS.term.hourly",
         at,
-    )?;
+    )
+    .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
     let authority = rates
         .authority()
         .ok_or_else(|| std::io::Error::other("resolved rate missing authority"))?;
@@ -279,7 +280,9 @@ fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
         savings_input(
             &view,
             &assessment,
-            current,
+            current
+                .first()
+                .ok_or_else(|| std::io::Error::other("current recommendation missing"))?,
             authentic_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
@@ -347,7 +350,9 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
         savings_input(
             &view,
             &current_assessment,
-            current,
+            current
+                .first()
+                .ok_or_else(|| std::io::Error::other("current recommendation missing"))?,
             stale_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
@@ -369,7 +374,9 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
         savings_input(
             &view,
             &current_assessment,
-            current,
+            current
+                .first()
+                .ok_or_else(|| std::io::Error::other("current recommendation missing"))?,
             current_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,

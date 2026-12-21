@@ -25,7 +25,7 @@ fn rds_binding(
     RdsBinding {
         resource: rds_resource(kind, subject).expect("valid rds resource"),
         source: source.to_string(),
-        stable_id: consumer::rds_finding_version(
+        stable_id: consumer_tests::consumer::rds_finding_version(
             check.as_str().as_bytes(),
             b"1",
             subject,
@@ -362,14 +362,18 @@ fn production_rate_rejects_missing_or_wrong_pricing_scope_and_recovers() {
 fn assess_against(request: &RdsRequest, authoritative: &[RdsInput]) -> RdsAssessment {
     let findings = authoritative
         .iter()
-        .map(|input| consumer::rds_finding_for_input(input).expect("valid authoritative finding"))
+        .map(|input| {
+            consumer_tests::consumer::rds_finding_for_input(input)
+                .expect("valid authoritative finding")
+        })
         .collect::<Vec<_>>();
     let keys = authoritative
         .iter()
         .map(|input| input.binding.resource.clone())
         .collect::<Vec<_>>();
     let finding_refs = findings.iter().collect::<Vec<_>>();
-    let view = consumer::view_for(&finding_refs, &keys).expect("valid authoritative view");
+    let view = consumer_tests::consumer::view_for(&finding_refs, &keys)
+        .expect("valid authoritative view");
     assess_rds(&view, request)
 }
 
@@ -488,24 +492,24 @@ fn positive_volume_and_cluster_isolate_their_ids() {
     let rates = RdsRates::resolved(1);
     let vol = zero_connection_ev(0, 10, 45);
     assert_eq!(
-        classify(CheckId::ZeroConnectionInstance, vol, policy, rates),
+        classify(CheckId::ZeroConnectionInstance, vol, policy, rates.clone()),
         Classification::Priced {
             monthly_savings: 10
         }
     );
     assert_eq!(
-        classify(CheckId::LowCpuMemoryHeadroom, vol, policy, rates),
+        classify(CheckId::LowCpuMemoryHeadroom, vol, policy, rates.clone()),
         Classification::NotEligible
     );
     let cl = low_cpu_ev(5, 40, 24, 45);
     assert_eq!(
-        classify(CheckId::LowCpuMemoryHeadroom, cl, policy, rates),
+        classify(CheckId::LowCpuMemoryHeadroom, cl, policy, rates.clone()),
         Classification::Priced {
             monthly_savings: 24
         }
     );
     assert_eq!(
-        classify(CheckId::ZeroConnectionInstance, cl, policy, rates),
+        classify(CheckId::ZeroConnectionInstance, cl, policy, rates.clone()),
         Classification::NotEligible
     );
     assert_eq!(
@@ -535,7 +539,7 @@ fn threshold_exact_and_either_side() {
             CheckId::ZeroConnectionInstance,
             zero_connection_ev(0, 10, 45),
             policy,
-            rates
+            rates.clone()
         ),
         Classification::Priced {
             monthly_savings: 10
@@ -546,7 +550,7 @@ fn threshold_exact_and_either_side() {
             CheckId::ZeroConnectionInstance,
             zero_connection_ev(0, 9, 45),
             policy,
-            rates
+            rates.clone()
         ),
         Classification::BelowThreshold { monthly_cost: 9 }
     );
@@ -555,7 +559,7 @@ fn threshold_exact_and_either_side() {
             CheckId::ZeroConnectionInstance,
             zero_connection_ev(0, 11, 45),
             policy,
-            rates
+            rates.clone()
         ),
         Classification::Priced {
             monthly_savings: 11
@@ -566,7 +570,7 @@ fn threshold_exact_and_either_side() {
             CheckId::LowCpuMemoryHeadroom,
             low_cpu_ev(5, 40, 24, 45),
             policy,
-            rates
+            rates.clone()
         ),
         Classification::Priced {
             monthly_savings: 24
@@ -577,7 +581,7 @@ fn threshold_exact_and_either_side() {
             CheckId::LowCpuMemoryHeadroom,
             low_cpu_ev(5, 40, 23, 45),
             policy,
-            rates
+            rates.clone()
         ),
         Classification::BelowThreshold { monthly_cost: 23 }
     );
@@ -586,7 +590,7 @@ fn threshold_exact_and_either_side() {
             CheckId::LowCpuMemoryHeadroom,
             low_cpu_ev(5, 40, 25, 45),
             policy,
-            rates
+            rates.clone()
         ),
         Classification::Priced {
             monthly_savings: 25
@@ -676,7 +680,7 @@ fn missing_rate_is_not_assessed_with_no_savings() {
             CheckId::ZeroConnectionInstance,
             zero_connection_ev(0, 10, 45),
             RdsPolicy::default_policy(),
-            rates
+            rates.clone()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
@@ -685,7 +689,7 @@ fn missing_rate_is_not_assessed_with_no_savings() {
             CheckId::LowCpuMemoryHeadroom,
             low_cpu_ev(5, 40, 24, 45),
             RdsPolicy::default_policy(),
-            rates
+            rates.clone()
         ),
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
@@ -700,7 +704,7 @@ fn short_observation_window_is_unknown_not_a_negative_signal() {
         ..zero_connection_ev(0, 10, 45)
     };
     assert_eq!(
-        classify(CheckId::ZeroConnectionInstance, short, policy, rates),
+        classify(CheckId::ZeroConnectionInstance, short, policy, rates.clone()),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
     let short = RdsEvidence {
@@ -708,7 +712,7 @@ fn short_observation_window_is_unknown_not_a_negative_signal() {
         ..low_cpu_ev(5, 40, 24, 45)
     };
     assert_eq!(
-        classify(CheckId::LowCpuMemoryHeadroom, short, policy, rates),
+        classify(CheckId::LowCpuMemoryHeadroom, short, policy, rates.clone()),
         Classification::NotAssessed(NotAssessedReason::MissingObservation)
     );
 }
@@ -819,7 +823,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
             CheckId::ZeroConnectionInstance,
             zero_connection_ev(0, 10, 29),
             policy,
-            rates
+            rates.clone()
         ),
         Classification::NotEligible
     );
@@ -828,7 +832,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
             CheckId::ZeroConnectionInstance,
             zero_connection_ev(0, 10, 30),
             policy,
-            rates
+            rates.clone()
         ),
         Classification::Priced {
             monthly_savings: 10
@@ -839,7 +843,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
             CheckId::LowCpuMemoryHeadroom,
             low_cpu_ev(5, 40, 24, 29),
             policy,
-            rates
+            rates.clone()
         ),
         Classification::NotEligible
     );
@@ -848,7 +852,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
             CheckId::ZeroConnectionInstance,
             zero_connection_ev(0, 10, -1),
             policy,
-            rates
+            rates.clone()
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidAge)
     );
@@ -861,7 +865,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
             CheckId::ZeroConnectionInstance,
             zero_connection_ev(0, 10, 30),
             bad_policy,
-            rates
+            rates.clone()
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     );
@@ -874,7 +878,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
             CheckId::ZeroConnectionInstance,
             zero_connection_ev(0, 10, 0),
             zero_policy,
-            rates
+            rates.clone()
         ),
         Classification::Priced {
             monthly_savings: 10
@@ -889,7 +893,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
             CheckId::ZeroConnectionInstance,
             zero_connection_ev(0, 10, 45),
             invalid_lookback,
-            rates
+            rates.clone()
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     );
@@ -898,7 +902,7 @@ fn retention_blocks_guidance_including_adjacent_and_invalid() {
             CheckId::LowCpuMemoryHeadroom,
             low_cpu_ev(5, 40, 24, 45),
             invalid_lookback,
-            rates
+            rates.clone()
         ),
         Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
     );

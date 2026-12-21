@@ -23,13 +23,6 @@ const MONTHLY_MICROS: i128 = 70_080_000;
 
 type TestResult<T> = Result<T, Box<dyn std::error::Error>>;
 
-fn panic_result<T, E: std::fmt::Debug>(result: Result<T, E>) -> T {
-    match result {
-        Ok(value) => value,
-        Err(error) => panic!("{error:?}"),
-    }
-}
-
 fn resource(subject: &str) -> TestResult<ResourceKey> {
     Ok(ResourceKey {
         account: AccountId::parse("123456789012")?,
@@ -69,10 +62,8 @@ fn view_for<'a>(
             ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, SOURCE.as_bytes())
         })
         .collect();
-    let source_links: Vec<_> = keys
-        .iter()
-        .map(|key| (key, SOURCE.as_bytes() as &[u8]))
-        .collect();
+    let source: &[u8] = SOURCE.as_bytes();
+    let source_links: Vec<_> = keys.iter().map(|key| (key, source)).collect();
     let finding_resources: Vec<_> = findings
         .iter()
         .copied()
@@ -172,9 +163,12 @@ fn consume(
     assessment: &RdsAssessment,
     expected: Classification,
     expected_recommendations: usize,
-) -> String {
+) -> TestResult<String> {
     assert_eq!(assessment.items().len(), 1);
-    let result = &assessment.items()[0];
+    let result = assessment
+        .items()
+        .first()
+        .ok_or_else(|| std::io::Error::other("assessment item missing"))?;
     assert_eq!(result.classification, expected);
 
     let recommendations = recommendations(view, assessment);
@@ -211,14 +205,16 @@ fn consume(
     let mut inputs = Vec::with_capacity(recommendations.len());
     let amount_texts: Vec<_> = recommendations.iter().map(priced_amount_text).collect();
     for (recommendation, amount_text) in recommendations.iter().zip(&amount_texts) {
-        if let Some(input) = panic_result(savings_input(
+        if let Some(input) = savings_input(
             view,
             assessment,
             recommendation,
             amount_text.as_deref(),
             "USD",
             BillingPeriod::Monthly,
-        )) {
+        )
+        .map_err(|error| std::io::Error::other(format!("{error:?}")))?
+        {
             inputs.push(input);
         }
     }
@@ -226,8 +222,10 @@ fn consume(
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
     let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
-    let safe = panic_result(share_view(view, &policy));
-    panic_result(encode_savings_csv(view, &safe, &inputs))
+    let safe = share_view(view, &policy)
+        .map_err(|error| std::io::Error::other(format!("{error:?}")))?;
+    encode_savings_csv(view, &safe, &inputs)
+        .map_err(|error| std::io::Error::other(format!("{error:?}")))
 }
 
 fn exercise_public_consumer(
@@ -236,14 +234,16 @@ fn exercise_public_consumer(
     evidence_byte: u8,
     period: u64,
     expected_amount: &str,
-) {
-    let key = panic_result(resource(subject));
-    let finding = panic_result(finding(check, subject, evidence_byte, period));
+) -> TestResult<()> {
+    let key = resource(subject)?;
+    let finding = finding(check, subject, evidence_byte, period)?;
     let keys = [key.clone()];
     let findings = [&finding];
-    let view = panic_result(view_for(&findings, &keys));
-    let rates = panic_result(resolved_rates(&key));
-    let authority = panic_result(rates.authority().ok_or("missing production price authority"));
+    let view = view_for(&findings, &keys)?;
+    let rates = resolved_rates(&key)?;
+    let authority = rates
+        .authority()
+        .ok_or_else(|| std::io::Error::other("missing production price authority"))?;
     assert_eq!(authority.resource(), &key);
     assert_eq!(authority.monthly_usd_micros(), MONTHLY_MICROS);
     assert!(rates.applies_to(&key));
@@ -283,13 +283,13 @@ fn exercise_public_consumer(
             monthly_savings: expected_cost,
         },
         1,
-    );
+    )?;
     assert_eq!(
         accepted_csv,
         format!("{SAVINGS_CSV_HEADER}123456789012,{expected_amount},USD,monthly,known\r\n")
     );
-    let other_key = panic_result(resource("db-wrong-rate-scope"));
-    let wrong_scope_rates = panic_result(resolved_rates(&other_key));
+    let other_key = resource("db-wrong-rate-scope")?;
+    let wrong_scope_rates = resolved_rates(&other_key)?;
     assert!(!wrong_scope_rates.applies_to(&key));
     let wrong_scope = assess_rds(
         &view,
@@ -300,9 +300,13 @@ fn exercise_public_consumer(
         },
     );
     assert_eq!(wrong_scope.items().len(), 1);
-    assert_eq!(wrong_scope.items()[0].binding.resource, key);
+    let wrong_scope_item = wrong_scope
+        .items()
+        .first()
+        .ok_or_else(|| std::io::Error::other("wrong-scope assessment item missing"))?;
+    assert_eq!(wrong_scope_item.binding.resource, key);
     assert_eq!(
-        wrong_scope.items()[0].classification,
+        wrong_scope_item.classification,
         Classification::NotAssessed(NotAssessedReason::InvalidBinding)
     );
     assert_eq!(wrong_scope.priced_total_monthly_savings(), 0);
@@ -313,7 +317,7 @@ fn exercise_public_consumer(
             &wrong_scope,
             Classification::NotAssessed(NotAssessedReason::InvalidBinding),
             1,
-        ),
+        )?,
         SAVINGS_CSV_HEADER
     );
     let recovered_scope = assess(vec![valid_input.clone()]);
@@ -329,15 +333,18 @@ fn exercise_public_consumer(
                 monthly_savings: expected_cost,
             },
             1,
-        ),
+        )?,
         accepted_csv
     );
 
     let mut retained = valid;
-    retained.age_days = policy.retention_days - 1;
+    retained.age_days = policy
+        .retention_days
+        .checked_sub(1)
+        .ok_or_else(|| std::io::Error::other("retention boundary underflow"))?;
     let retained_assessment = assess(vec![input(check, &key, &finding, retained)]);
     assert_eq!(
-        consume(&view, &retained_assessment, Classification::NotEligible, 0),
+        consume(&view, &retained_assessment, Classification::NotEligible, 0)?,
         SAVINGS_CSV_HEADER
     );
 
@@ -352,19 +359,27 @@ fn exercise_public_consumer(
                 monthly_savings: expected_cost,
             },
             1,
-        ),
+        )?,
         accepted_csv
     );
 
     let mut forged = valid_input.clone();
-    forged.binding.period += 1;
+    forged.binding.period = forged
+        .binding
+        .period
+        .checked_add(1)
+        .ok_or_else(|| std::io::Error::other("period overflow"))?;
     for inputs in [
         vec![valid_input.clone(), forged.clone()],
         vec![forged, valid_input.clone()],
     ] {
         let repeated = assess(inputs);
         assert_eq!(repeated.items().len(), 1);
-        assert_eq!(repeated.items()[0].binding, valid_input.binding);
+        let repeated_item = repeated
+            .items()
+            .first()
+            .ok_or_else(|| std::io::Error::other("repeated assessment item missing"))?;
+        assert_eq!(repeated_item.binding, valid_input.binding);
         assert_eq!(repeated.priced_total_monthly_savings(), expected_cost);
         assert_eq!(
             consume(
@@ -374,7 +389,7 @@ fn exercise_public_consumer(
                     monthly_savings: expected_cost,
                 },
                 1,
-            ),
+            )?,
             accepted_csv
         );
     }
@@ -382,7 +397,9 @@ fn exercise_public_consumer(
     let mut multiple_quantity = valid;
     multiple_quantity.quantity = 2;
     let multiple = assess(vec![input(check, &key, &finding, multiple_quantity)]);
-    let multiple_cost = expected_cost * 2;
+    let multiple_cost = expected_cost
+        .checked_mul(2)
+        .ok_or_else(|| std::io::Error::other("multiple quantity cost overflow"))?;
     assert_eq!(multiple.priced_total_monthly_savings(), multiple_cost);
     assert_eq!(
         consume(
@@ -392,15 +409,19 @@ fn exercise_public_consumer(
                 monthly_savings: multiple_cost,
             },
             1,
-        ),
-        format!("{SAVINGS_CSV_HEADER}123456789012,140.16,USD,monthly,known\r\n")
+        )?,
+        format!("{SAVINGS_CSV_HEADER}123456789012,140.160000,USD,monthly,known\r\n")
     );
     for quantity in [0, -1] {
         let mut invalid_quantity = valid;
         invalid_quantity.quantity = quantity;
         let invalid = assess(vec![input(check, &key, &finding, invalid_quantity)]);
+        let invalid_item = invalid
+            .items()
+            .first()
+            .ok_or_else(|| std::io::Error::other("invalid assessment item missing"))?;
         assert_eq!(
-            invalid.items()[0].classification,
+            invalid_item.classification,
             Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
         );
         assert_eq!(invalid.priced_total_monthly_savings(), 0);
@@ -411,7 +432,7 @@ fn exercise_public_consumer(
                 &invalid,
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
                 1,
-            ),
+            )?,
             SAVINGS_CSV_HEADER
         );
     }
@@ -439,7 +460,7 @@ fn exercise_public_consumer(
                     monthly_savings: expected_cost,
                 },
                 1,
-            ),
+            )?,
             accepted_csv
         );
 
@@ -454,7 +475,7 @@ fn exercise_public_consumer(
                 &high_memory_assessment,
                 Classification::NotEligible,
                 0
-            ),
+            )?,
             SAVINGS_CSV_HEADER
         );
         let recovered = assess(vec![valid_input.clone()]);
@@ -467,12 +488,12 @@ fn exercise_public_consumer(
                     monthly_savings: expected_cost
                 },
                 1
-            ),
+            )?,
             accepted_csv
         );
     }
     assert_eq!(
-        consume(&view, &active_assessment, Classification::NotEligible, 0),
+        consume(&view, &active_assessment, Classification::NotEligible, 0)?,
         SAVINGS_CSV_HEADER
     );
 
@@ -488,13 +509,17 @@ fn exercise_public_consumer(
             &missing_assessment,
             Classification::NotAssessed(NotAssessedReason::MissingObservation),
             1,
-        ),
+        )?,
         SAVINGS_CSV_HEADER
     );
 
     let below_policy = RdsPolicy {
-        zero_connection_threshold: expected_cost + 1,
-        low_cpu_threshold: expected_cost + 1,
+        zero_connection_threshold: expected_cost
+            .checked_add(1)
+            .ok_or_else(|| std::io::Error::other("threshold overflow"))?,
+        low_cpu_threshold: expected_cost
+            .checked_add(1)
+            .ok_or_else(|| std::io::Error::other("threshold overflow"))?,
         ..policy
     };
     let below_assessment = assess_rds(
@@ -513,7 +538,7 @@ fn exercise_public_consumer(
                 monthly_cost: expected_cost,
             },
             1,
-        ),
+        )?,
         SAVINGS_CSV_HEADER
     );
 
@@ -526,29 +551,32 @@ fn exercise_public_consumer(
                 monthly_savings: expected_cost,
             },
             1,
-        ),
+        )?,
         accepted_csv
     );
+    Ok(())
 }
 
 #[test]
-fn zero_connection_public_consumers_cover_repeat_adverse_and_recovery() {
+fn zero_connection_public_consumers_cover_repeat_adverse_and_recovery() -> TestResult<()> {
     exercise_public_consumer(
         CheckId::ZeroConnectionInstance,
         "db-zero-public",
         23,
         17,
         "70.080000",
-    );
+    )?;
+    Ok(())
 }
 
 #[test]
-fn low_cpu_public_consumers_cover_repeat_adverse_and_recovery() {
+fn low_cpu_public_consumers_cover_repeat_adverse_and_recovery() -> TestResult<()> {
     exercise_public_consumer(
         CheckId::LowCpuMemoryHeadroom,
         "db-low-public",
         24,
         18,
         "70.080000",
-    );
+    )?;
+    Ok(())
 }

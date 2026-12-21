@@ -1,5 +1,5 @@
 #[cfg(test)]
-mod consumer {
+pub(crate) mod consumer {
     use super::super::*;
     use crate::evidence::fact::{
         AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
@@ -28,7 +28,7 @@ mod consumer {
         rds_finding_version(rule_id, b"1", subject, source, basis, evidence_byte, period)
     }
 
-    pub(super) fn rds_finding_version(
+    pub(crate) fn rds_finding_version(
         rule_id: &[u8],
         rule_version: &[u8],
         subject: &str,
@@ -48,7 +48,7 @@ mod consumer {
         )
     }
 
-    pub(super) fn rds_finding_for_input(input: &RdsInput) -> Result<Finding, FactError> {
+    pub(crate) fn rds_finding_for_input(input: &RdsInput) -> Result<Finding, FactError> {
         rds_finding_with_reference(
             input.check.as_str().as_bytes(),
             b"1",
@@ -147,7 +147,7 @@ mod consumer {
         Ok(())
     }
 
-    pub(super) fn view_for<'a>(
+    pub(crate) fn view_for<'a>(
         findings: &'a [&'a Finding],
         keys: &'a [ResourceKey],
     ) -> Result<AssessmentView<'a>, Box<dyn std::error::Error>> {
