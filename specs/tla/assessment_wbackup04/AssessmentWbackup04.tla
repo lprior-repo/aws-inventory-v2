@@ -101,7 +101,7 @@ WarmEvidenceComplete(s) ==
     s.window >= WarmTierAgeDays
     /\ s.tier = "standard"
 EligibleWarmSignal(s) ==
-    s.tier \in {"standard", "missing-subject", "missing", "partial"}
+    s.tier \in {"standard", "cold-configured", "missing-subject", "missing", "partial"}
 BlocksWarmTier(s) == s.protection \in {"retention-active", "legal-hold", "cleanup-eligible-legal-hold", "legal-hold-with-active-retention", "vault-lock"}
 
 (* This is classifier output only. Dependency-scope and source failures happen

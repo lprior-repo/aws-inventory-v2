@@ -21,12 +21,12 @@ fn warm_tier_evidence_rejects_missing_candidate_or_short_window(
     !flux_core::warm_tier_evidence_is_eligible(candidate, days, minimum)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 fn missing_warm_tier_evidence_is_rejected_at_exact_window() -> bool {
     !flux_core::warm_tier_evidence_is_eligible(false, 90, 90)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 fn warm_tier_rejects_day_below_minimum_observation_window() -> bool {
     !flux_core::warm_tier_evidence_is_eligible(true, 89, 90)
 }
@@ -51,7 +51,7 @@ fn warm_tier_rejects_negative_bytes(bytes: i128) -> bool {
     !flux_core::quantity_is_nonnegative(bytes)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 fn warm_tier_rejects_negative_byte_quantity() -> bool {
     !flux_core::quantity_is_nonnegative(-1)
 }
@@ -91,7 +91,7 @@ fn warm_tier_rejects_negative_rate(rate: i128) -> bool {
     !flux_core::rate_is_nonnegative(rate)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 fn warm_tier_rejects_negative_rate_value() -> bool {
     !flux_core::rate_is_nonnegative(-1)
 }
@@ -101,12 +101,12 @@ fn warm_tier_accepts_positive_cost_at_threshold(cost: i128, threshold: i128) -> 
     flux_core::threshold_is_met(cost, threshold)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 fn warm_tier_rejects_one_below_threshold() -> bool {
     !flux_core::threshold_is_met(99, 100)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 fn warm_tier_rejects_zero_cost_even_at_zero_threshold() -> bool {
     !flux_core::threshold_is_met(0, 0)
 }
@@ -139,17 +139,17 @@ fn legal_hold_blocks_cleanup_when_both_proven_facts_hold() -> bool {
     flux_core::legal_hold_cleanup_exclusion_applies(true, true)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 fn legal_hold_without_cold_configuration_does_not_claim_blocked_cleanup() -> bool {
     !flux_core::legal_hold_cleanup_exclusion_applies(false, true)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 fn legal_hold_without_cleanup_eligibility_does_not_claim_blocked_cleanup() -> bool {
     !flux_core::legal_hold_cleanup_exclusion_applies(true, false)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 fn legal_hold_without_either_fact_does_not_block_cleanup() -> bool {
     !flux_core::legal_hold_cleanup_exclusion_applies(false, false)
 }
