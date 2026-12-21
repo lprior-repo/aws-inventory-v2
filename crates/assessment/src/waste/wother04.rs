@@ -10,6 +10,9 @@
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[path = "wother04/flux_core.rs"]
+mod flux_core;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -785,11 +788,12 @@ pub mod verus_defs {
     pub use super::*;
 }
 
+#[cfg_attr(flux, flux::sig(fn(days: i128) -> bool{v: v == (days >= 30)}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(threshold_met_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_met_spec(days)))]
 pub fn threshold_met(days: i128) -> bool {
-    days >= 30
+    flux_core::threshold_met(days)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -835,9 +839,11 @@ pub fn remediation_for(check: CheckId) -> Remediation {
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(checked_mul_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == checked_mul_spec(left, right)))]
 fn checked_mul(left: i128, right: i128) -> Option<i128> {
-    left.checked_mul(right)
+    flux_core::checked_mul(left, right)
 }
 
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(evidence: SubjectEvidence, rates: ResolvedRates, days: i128) -> Classification))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_idle_workspace_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_idle_workspace_spec(evidence, rates, days)))]
@@ -846,15 +852,19 @@ pub fn classify_idle_workspace(
     rates: ResolvedRates,
     days: i128,
 ) -> Classification {
-    let Some(hours) = rates.unused_bundle_hours else {
-        return Classification::NotAssessed(NotAssessedReason::MissingUnusedHours);
+    let (hours, rate) = match flux_core::workspace_rate_state(
+        rates.unused_bundle_hours,
+        rates.rate_per_hour_month,
+    ) {
+        0 => return Classification::NotAssessed(NotAssessedReason::MissingUnusedHours),
+        1 => return Classification::NotAssessed(NotAssessedReason::MissingHourRate),
+        2 => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
+        3 => match (rates.unused_bundle_hours, rates.rate_per_hour_month) {
+            (Some(hours), Some(rate)) => (hours, rate),
+            _ => return Classification::NotAssessed(NotAssessedReason::PriceQuoteUnresolved),
+        },
+        _ => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
     };
-    let Some(rate) = rates.rate_per_hour_month else {
-        return Classification::NotAssessed(NotAssessedReason::MissingHourRate);
-    };
-    if hours < 0 || rate < 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidRate);
-    }
     if !threshold_met(days) {
         return Classification::BelowThreshold { unused_days: days };
     }
@@ -876,6 +886,8 @@ pub fn classify_idle_workspace(
     }
 }
 
+#[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
+#[cfg_attr(flux, flux::sig(fn(evidence: SubjectEvidence, rates: ResolvedRates, days: i128) -> Classification))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_unused_directory_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_unused_directory_spec(evidence, rates, days)))]
@@ -887,26 +899,30 @@ pub fn classify_unused_directory(
     let Some(evidence_edition) = evidence.edition else {
         return Classification::NotAssessed(NotAssessedReason::MissingDirectoryEdition);
     };
-    let Some(dependencies) = evidence.active_dependencies else {
-        return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
+    let dependencies = match flux_core::directory_dependency_state(evidence.active_dependencies) {
+        0 => return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+        1 => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+        2 => return Classification::NotEligible,
+        3 => 0,
+        _ => return Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
     };
-    if dependencies > 0 {
-        return Classification::NotEligible;
-    }
     let Some(directory_rate) = rates.directory_fee else {
         return Classification::NotAssessed(NotAssessedReason::MissingDirectoryFee);
     };
-    if directory_rate.edition != evidence_edition {
+    let edition_matches = directory_rate.edition == evidence_edition;
+    if !edition_matches {
         return Classification::NotAssessed(NotAssessedReason::DirectoryEditionMismatch);
     }
     let fee = directory_rate.fee_per_month;
-    if fee < 0 {
+    if !flux_core::directory_fee_admissible(fee) {
         return Classification::NotAssessed(NotAssessedReason::InvalidRate);
     }
-    if !threshold_met(days) {
-        return Classification::BelowThreshold { unused_days: days };
-    }
-    if fee <= 0 {
+    if !flux_core::directory_priceable(
+        days,
+        fee,
+        dependencies,
+        edition_matches,
+    ) {
         return Classification::BelowThreshold { unused_days: days };
     }
     let remediation = if evidence.retention_locked {
