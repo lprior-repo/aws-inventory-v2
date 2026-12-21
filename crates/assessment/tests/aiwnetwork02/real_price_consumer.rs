@@ -316,7 +316,7 @@ fn indexed_fixed_rates_flow_through_the_real_consumer_for_both_checks() {
             Some(expected_row("", "unknown"))
         );
 
-        let mut incomplete = observation(id);
+        let mut incomplete = observation_for_subject(id, subject);
         match incomplete.metrics.as_mut().expect("metrics") {
             MetricEvidence::Nat {
                 bytes_in_from_source,
@@ -484,7 +484,7 @@ fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none
         let rejected = FixedAssessmentInput {
             observation: Observation {
                 dependency_scope: None,
-                ..observation(id)
+                ..observation_for_subject(id, subject)
             },
             ..valid
         };
@@ -503,8 +503,8 @@ fn consuming_boundary_recovers_after_rejection_and_active_counterexample_is_none
 
         let active = FixedAssessmentInput {
             observation: Observation {
-                metrics: Some(metrics(id, 1)),
-                ..observation(id)
+                metrics: Some(metrics_for_subject(id, subject, 1)),
+                ..observation_for_subject(id, subject)
             },
             ..valid
         };
