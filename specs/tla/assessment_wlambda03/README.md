@@ -16,8 +16,9 @@ and preserves actual verified amounts.
 
 TLA inputs carry allocation, measured peak, billed quantity, observation,
 resolved rate, the selected quote scope, and threshold. Scenarios cover two
-independent checks, priced → missing evidence → repriced recovery, and
-below/exact/above threshold deltas. A storage quote with an ambiguous price
+independent checks, priced → missing evidence → repriced recovery, priced →
+active-counterexample rejection → repriced recovery, and below/exact/above
+threshold deltas. A storage quote with an ambiguous price
 scope is not assessed and emits no savings; GB-seconds alone do not identify
 the billable dimension.
 Safety cfgs check classifications, amounts, call history, consumer equality,

@@ -36,7 +36,7 @@ MemoryIrrelevantVariant == [Memory EXCEPT !.other_allocated = 200, !.other_measu
 Storage == Base("overallocated-ephemeral-storage", 10, 1, 200, 600, 10000, Threshold)
 StorageIrrelevantVariant == [Storage EXCEPT !.other_allocated = 200, !.other_measured = 4]
 StorageBilledVariant == [Storage EXCEPT !.billed = 20000]
-NonDivisible == Base("low-measured-memory", 1024, 1, 1000, 600, 10000000, Threshold)
+NonDivisible == Base("low-measured-memory", 1024, 1, 1, 600, 10000000, Threshold)
 AtBelow == Base("low-measured-memory", 1, 0, BelowBilled, 600, 10000, Threshold)
 AtThreshold == Base("low-measured-memory", 1, 0, AtBilled, 600, 10000, Threshold)
 AtAbove == Base("low-measured-memory", 1, 0, AboveBilled, 600, 10000, Threshold)
@@ -70,7 +70,8 @@ AllInputs == {Memory, MemoryVariant, MemoryIrrelevantVariant, Storage, StorageIr
               ActiveCounterexample}
 Calls == CASE Scenario = "happy" -> <<Memory, MemoryVariant, NonDivisible, Storage>>
           [] Scenario = "failure" ->
-              <<Memory, MissingQuantity, Memory, StorageNoObservation, StorageMissingQuantity, Storage>>
+              <<Memory, MissingQuantity, Memory, ActiveCounterexample, Memory,
+                StorageNoObservation, StorageMissingQuantity, Storage>>
           [] Scenario = "edge" -> <<AtBelow, AtThreshold, AtAbove>>
 CallLimit == Len(Calls)
 
@@ -153,14 +154,14 @@ ConflictSelectionFailsClosed ==
        /\ PublicationFor(validFirst) = <<>>
        /\ PublicationFor(conflictingAmount) = <<>>
        /\ PublicationFor(conflictingAmountReverse) = <<>>
-       /\ PublicationFor(memoryIrrelevant) = <<150000>>
-       /\ PublicationFor(memoryIrrelevantReverse) = <<150000>>
-       /\ PublicationFor(storageIrrelevant) = <<180000>>
-       /\ PublicationFor(storageIrrelevantReverse) = <<180000>>
+       /\ PublicationFor(memoryIrrelevant) = <<150>>
+       /\ PublicationFor(memoryIrrelevantReverse) = <<150>>
+       /\ PublicationFor(storageIrrelevant) = <<180>>
+       /\ PublicationFor(storageIrrelevantReverse) = <<180>>
        /\ PublicationFor(storageConflict) = <<>>
        /\ PublicationFor(storageConflictReverse) = <<>>
-       /\ PublicationFor(<<Result(Memory), Result(Memory)>>) = <<150000>>
-       /\ PublicationFor(<<Result(Memory)>>) = <<150000>>
+       /\ PublicationFor(<<Result(Memory), Result(Memory)>>) = <<150>>
+       /\ PublicationFor(<<Result(Memory)>>) = <<150>>
 
 VARIABLES phase, call, public_result, consumer_result, history, publication
 vars == <<phase, call, public_result, consumer_result, history, publication>>
@@ -231,15 +232,15 @@ EvidenceTypes ==
     /\ Memory.subject = Storage.subject
     /\ Memory.period = Storage.period
     /\ Memory.allocated = 4 /\ Memory.measured = 1
-    /\ Memory.billed = 200 /\ Memory.rate = 1000
+    /\ Memory.billed = 200 /\ Memory.rate = 10000
     /\ MemoryVariant.allocated = 5 /\ MemoryVariant.measured = 1
-    /\ Delta(MemoryVariant) = 160000
+    /\ Delta(MemoryVariant) = 160
     /\ MemoryIrrelevantVariant.allocated = Memory.allocated
     /\ MemoryIrrelevantVariant.measured = Memory.measured
     /\ MemoryIrrelevantVariant.other_allocated # Memory.other_allocated
     /\ MemoryIrrelevantVariant.other_measured # Memory.other_measured
     /\ Storage.allocated = 10 /\ Storage.measured = 1
-    /\ Delta(Storage) = 180000
+    /\ Delta(Storage) = 180
     /\ StorageIrrelevantVariant.allocated = Storage.allocated
     /\ StorageIrrelevantVariant.measured = Storage.measured
     /\ StorageIrrelevantVariant.other_allocated # Storage.other_allocated
@@ -264,19 +265,19 @@ CheckIdsAreIsolated ==
     /\ Classify(Memory) = "priced"
     /\ QuoteScopeValid(Memory)
     /\ Classify(MemoryVariant) = "priced"
-    /\ Delta(MemoryVariant) = 160000
+    /\ Delta(MemoryVariant) = 160
     /\ Classify(MemoryIrrelevantVariant) = Classify(Memory)
     /\ Delta(MemoryIrrelevantVariant) = Delta(Memory)
     /\ Classify(StorageIrrelevantVariant) = Classify(Storage)
     /\ Delta(StorageIrrelevantVariant) = Delta(Storage)
-    /\ Delta(Memory) = 150000
+    /\ Delta(Memory) = 150
     /\ Classify(Storage) = "priced"
     /\ QuoteScopeValid(Storage)
-    /\ Delta(Storage) = 180000
+    /\ Delta(Storage) = 180
     /\ Classify(AmbiguousStorageQuote) = "not-assessed"
     /\ Savings(AmbiguousStorageQuote) = 0
     /\ ~QuoteScopeValid(AmbiguousStorageQuote)
-    /\ Delta(NonDivisible) = 999023
+    /\ Delta(NonDivisible) = 999
     /\ Delta(NonDivisible) # NonDivisible.billed * NonDivisible.rate
     /\ Classify(EqualAllocated) = "not-eligible"
     /\ Classify(EqualNoObservation) = "not-assessed"
@@ -290,7 +291,8 @@ CheckIdsAreIsolated ==
     /\ Savings(StorageMissingQuantity) = 0
     /\ \A input \in AllInputs:
         Classify(input) = "priced" <=>
-            (RequiredPresent(input) /\ Delta(input) > 0 /\ Delta(input) >= input.threshold)
+            (RequiredPresent(input) /\ ~input.counterexample
+                /\ Delta(input) > 0 /\ Delta(input) >= input.threshold)
 
 ThresholdEitherSide ==
     /\ AtBelow.billed = Threshold - 1
@@ -301,7 +303,8 @@ ThresholdEitherSide ==
     /\ Delta(AtAbove) = Threshold + 1 /\ Classify(AtAbove) = "priced"
     /\ \A input \in AllInputs:
         Classify(input) = "priced" <=>
-            (RequiredPresent(input) /\ Delta(input) > 0 /\ Delta(input) >= input.threshold)
+            (RequiredPresent(input) /\ ~input.counterexample
+                /\ Delta(input) > 0 /\ Delta(input) >= input.threshold)
     /\ ProvenanceAndRecoveryFailClosed
 
 NotAssessedHasNoSavings ==
@@ -335,6 +338,7 @@ ProvenanceAndRecoveryFailClosed ==
     /\ Classify(MissingInterval) = "not-assessed"
     /\ Classify(ShortInterval) = "not-assessed"
     /\ Classify(ActiveCounterexample) = "not-eligible"
+    /\ Savings(ActiveCounterexample) = 0
     /\ Classify([Memory EXCEPT !.counterexample = FALSE]) = "priced"
 NoUnverifiedPublication ==
     /\ (public_result.classification # "priced" => publication = <<>>)
@@ -344,30 +348,33 @@ NoUnverifiedPublication ==
 HappyWitness ==
     /\ Scenario = "happy" /\ phase = "done" /\ call = CallLimit
     /\ Len(history) = 4
-    /\ history[1] = Result(Memory) /\ history[1].savings = 150000
-    /\ history[2] = Result(MemoryVariant) /\ history[2].savings = 160000
-    /\ history[3] = Result(NonDivisible) /\ history[3].savings = 999023
-    /\ history[4] = Result(Storage) /\ history[4].savings = 180000
+    /\ history[1] = Result(Memory) /\ history[1].savings = 150
+    /\ history[2] = Result(MemoryVariant) /\ history[2].savings = 160
+    /\ history[3] = Result(NonDivisible) /\ history[3].savings = 999
+    /\ history[4] = Result(Storage) /\ history[4].savings = 180
     /\ public_result = history[4] /\ consumer_result = history[4]
-    /\ publication = <<180000>>
+    /\ publication = <<180>>
 
 FailureWitness ==
     /\ ProvenanceAndRecoveryFailClosed
     /\ ConflictSelectionFailsClosed
     /\ Scenario = "failure" /\ phase = "done" /\ call = CallLimit
-    /\ Len(history) = 6
+    /\ Len(history) = 8
     /\ history[1] = Result(Memory) /\ history[1].classification = "priced"
     /\ history[2] = Result(MissingQuantity)
     /\ history[2].classification = "not-assessed" /\ history[2].savings = 0
     /\ history[3] = Result(Memory) /\ history[3].classification = "priced"
-    /\ history[4] = Result(StorageNoObservation)
-    /\ history[4].classification = "not-assessed" /\ history[4].savings = 0
-    /\ history[5] = Result(StorageMissingQuantity)
-    /\ history[5].classification = "not-assessed" /\ history[5].savings = 0
-    /\ history[6] = Result(Storage) /\ history[6].classification = "priced"
-    /\ history[6].savings = 180000
-    /\ public_result = history[6] /\ consumer_result = history[6]
-    /\ publication = <<180000>>
+    /\ history[4] = Result(ActiveCounterexample)
+    /\ history[4].classification = "not-eligible" /\ history[4].savings = 0
+    /\ history[5] = Result(Memory) /\ history[5].classification = "priced"
+    /\ history[6] = Result(StorageNoObservation)
+    /\ history[6].classification = "not-assessed" /\ history[6].savings = 0
+    /\ history[7] = Result(StorageMissingQuantity)
+    /\ history[7].classification = "not-assessed" /\ history[7].savings = 0
+    /\ history[8] = Result(Storage) /\ history[8].classification = "priced"
+    /\ history[8].savings = 180
+    /\ public_result = history[8] /\ consumer_result = history[8]
+    /\ publication = <<180>>
 
 EdgeWitness ==
     /\ Scenario = "edge" /\ phase = "done" /\ call = CallLimit

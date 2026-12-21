@@ -48,6 +48,8 @@ AssessmentWlambda03.failure	StorageNoObservation	missing-observation	NotAssessed
 AssessmentWlambda03.failure	MissingQuantity	memory-billed-gb-seconds-missing	NotAssessed	0
 AssessmentWlambda03.failure	StorageMissingQuantity	storage-billed-gb-seconds-missing	NotAssessed	0
 AssessmentWlambda03.failure	Recovery	valid-memory-after-missing-billing	priced	150
+AssessmentWlambda03.failure	ActiveCounterexample	active-counterexample-after-priced-result	NotEligible	0
+AssessmentWlambda03.failure	Recovery	valid-memory-after-active-counterexample	priced	150
 AssessmentWlambda03.failure	Recovery	valid-storage-after-missing-billing	priced	180
 AssessmentWlambda03.edge	AtBelow	measured-delta-below-boundary	below-threshold	99
 AssessmentWlambda03.edge	AtThreshold	exact-boundary	priced	100
