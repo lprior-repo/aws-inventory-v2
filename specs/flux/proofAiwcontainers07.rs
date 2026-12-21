@@ -68,8 +68,15 @@ pub fn provider_missing_scope_is_rejected() -> bool {
 }
 
 #[flux::sig(fn(scope: bool, clusters: bool, reference: bool) -> bool[true])]
-pub fn provider_absent_scope_evidence_is_rejected(scope: bool, clusters: bool, reference: bool) -> bool {
-    !scope || !clusters || !reference || production::provider_scope_ready(scope, clusters, reference)
+pub fn provider_absent_scope_evidence_is_rejected(
+    scope: bool,
+    clusters: bool,
+    reference: bool,
+) -> bool {
+    !scope
+        || !clusters
+        || !reference
+        || production::provider_scope_ready(scope, clusters, reference)
 }
 
 #[flux::sig(fn(task_count_present: bool) -> bool[task_count_present])]
@@ -77,7 +84,7 @@ pub fn provider_task_count_gate_is_exact(task_count_present: bool) -> bool {
     production::provider_task_count_present(task_count_present)
 }
 
-#[flux::sig(fn() -> bool[false])]
+#[flux::sig(fn() -> bool[true])]
 pub fn provider_missing_task_count_is_rejected() -> bool {
     !production::provider_task_count_present(false)
 }
@@ -185,12 +192,12 @@ pub fn ecr_protection_gate_is_exact(present: bool, protected: bool) -> bool {
     production::ecr_protection_blocks_cleanup(present, protected)
 }
 
-#[flux::sig(fn(present: bool, governed: bool) -> bool[true])]
+#[flux::sig(fn(present: bool, governed: bool) -> bool[!present || !governed])]
 pub fn absent_retention_never_blocks_cleanup(present: bool, governed: bool) -> bool {
     !present || !production::ecr_retention_blocks_cleanup(present, governed)
 }
 
-#[flux::sig(fn(present: bool, protected: bool) -> bool[true])]
+#[flux::sig(fn(present: bool, protected: bool) -> bool[!present || !protected])]
 pub fn absent_protection_never_blocks_cleanup(present: bool, protected: bool) -> bool {
     !present || !production::ecr_protection_blocks_cleanup(present, protected)
 }
@@ -199,7 +206,7 @@ pub fn ecr_scope_observation_is_preserved(present: bool, covers_subject: bool) -
     production::ecr_scope_ready(present, covers_subject)
 }
 
-#[flux::sig(fn(present: bool, covers_subject: bool) -> bool[true])]
+#[flux::sig(fn(present: bool, covers_subject: bool) -> bool[!present || !covers_subject])]
 pub fn ecr_absent_or_incomplete_scope_is_rejected(present: bool, covers_subject: bool) -> bool {
     !production::ecr_scope_ready(present, covers_subject)
 }

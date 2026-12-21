@@ -243,6 +243,8 @@ verus! {
 
 }
 
+const GIB: i128 = 1_073_741_824;
+
 #[path = "wcontainers07/flux_core.rs"]
 mod flux_core;
 
