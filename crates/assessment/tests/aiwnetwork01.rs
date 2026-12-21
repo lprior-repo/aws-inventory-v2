@@ -144,6 +144,11 @@ fn priced(check: CheckId, amount: i128) -> PriceEvidence {
     })
 }
 
+fn identity(mut evidence: Evidence, resource: &ResourceKey) -> Evidence {
+    evidence.resource_identity = Some(*resource.digest().as_bytes());
+    evidence
+}
+
 fn deployed<'a>(
     check: CheckId,
     _subject: u64,
