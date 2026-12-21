@@ -2,7 +2,8 @@
 fn valid_then_rejected_then_recovered_publishes_no_stale_result() {
     let rates = DynamoDbRates::resolved(1);
     let missing_rates = DynamoDbRates {
-        usd_micros_per_unit_hour: None,
+        usd_micros_per_rcu_hour: None,
+        usd_micros_per_wcu_hour: None,
     };
     for (check, subject, evidence, wrong_dimension) in [
         (
@@ -208,7 +209,8 @@ fn consumer_publishes_only_priced_and_reports_explicit_unpriced_reasons() {
         &request(
             mixed_inputs,
             DynamoDbRates {
-                usd_micros_per_unit_hour: None,
+                usd_micros_per_rcu_hour: None,
+                usd_micros_per_wcu_hour: None,
             },
         ),
     );

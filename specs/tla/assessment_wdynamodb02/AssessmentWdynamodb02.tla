@@ -78,14 +78,26 @@ WriteEv(dimension, provisioned, consumed, hours, lookback, on_demand) ==
      consumed |-> consumed, hours |-> hours, lookback |-> lookback,
      on_demand |-> on_demand]
 
-FullRates == [known |-> TRUE, rate |-> 1]
-NoRates == [known |-> FALSE, rate |-> 0]
-NegativeRates == [known |-> TRUE, rate |-> Missing]
+FullRates == [readKnown |-> TRUE, readRate |-> 2,
+              writeKnown |-> TRUE, writeRate |-> 3]
+NoRates == [readKnown |-> FALSE, readRate |-> 0,
+            writeKnown |-> FALSE, writeRate |-> 0]
+NegativeRates == [readKnown |-> TRUE, readRate |-> Missing,
+                  writeKnown |-> FALSE, writeRate |-> 0]
+RatesAt2 == [readKnown |-> TRUE, readRate |-> 4,
+             writeKnown |-> TRUE, writeRate |-> 3]
+UnitRates == [readKnown |-> TRUE, readRate |-> 1,
+              writeKnown |-> TRUE, writeRate |-> 1]
 
 ReadPriced == Input(ReadEv("read", 100, 10, 745, 744, FALSE), FullRates,
                     "excess-read-units")
 ReadPricedAt2 == Input(ReadEv("read", 100, 10, 745, 744, FALSE),
-                       [known |-> TRUE, rate |-> 2], "excess-read-units")
+                       [readKnown |-> TRUE, readRate |-> 4,
+                        writeKnown |-> TRUE, writeRate |-> 3], "excess-read-units")
+WritePricedDistinct == Input(WriteEv("write", 100, 0, 744, 744, FALSE),
+                             [readKnown |-> TRUE, readRate |-> 2,
+                              writeKnown |-> TRUE, writeRate |-> 3],
+                             "excess-write-units")
 ReadLongSample == Input(ReadEv("read", 100, 10, 745, 744, FALSE), FullRates,
                         "excess-read-units")
 ReadNoRateRevision == Input(ReadEv("read", 100, 10, 744, 744, FALSE), NoRates,
@@ -98,20 +110,22 @@ ReadConflictInvalidFirst == BoundInput(
     "excess-read-units", [ReadBinding EXCEPT !.period = 19])
 WritePriced == Input(WriteEv("write", 50, 5, 744, 744, FALSE), FullRates,
                      "excess-write-units")
-ReadOverflowPriced == Input(ReadEv("read", OverflowExcess, 0, 1, 1, FALSE), FullRates,
+ReadOverflowPriced == Input(ReadEv("read", OverflowExcess, 0, 1, 1, FALSE), UnitRates,
                             "excess-read-units")
-WriteOverflowPriced == Input(WriteEv("write", OverflowExcess, 0, 1, 1, FALSE), FullRates,
+WriteOverflowPriced == Input(WriteEv("write", OverflowExcess, 0, 1, 1, FALSE), UnitRates,
                              "excess-write-units")
-ReadBoundary == Input(ReadEv("read", 10, 0, 1, 1, FALSE), FullRates,
+ReadBoundary == Input(ReadEv("read", 10, 0, 1, 1, FALSE), UnitRates,
                       "excess-read-units")
-ReadAbove == Input(ReadEv("read", 11, 0, 1, 1, FALSE), FullRates,
+ReadAbove == Input(ReadEv("read", 11, 0, 1, 1, FALSE), UnitRates,
                    "excess-read-units")
-ReadBelow == Input(ReadEv("read", 9, 0, 1, 1, FALSE), FullRates,
+ReadBelow == Input(ReadEv("read", 9, 0, 1, 1, FALSE), UnitRates,
                    "excess-read-units")
-WriteBoundary == Input(WriteEv("write", 10, 0, 1, 1, FALSE), FullRates,
+WriteBoundary == Input(WriteEv("write", 10, 0, 1, 1, FALSE), UnitRates,
                        "excess-write-units")
 ReadNoRate == Input(ReadEv("read", 100, 10, 744, 744, FALSE), NoRates,
                     "excess-read-units")
+WriteBelow == Input(WriteEv("write", 9, 0, 1, 1, FALSE), UnitRates,
+                    "excess-write-units")
 WriteNoRate == Input(WriteEv("write", 50, 5, 744, 744, FALSE), NoRates,
                      "excess-write-units")
 ReadNegativeRate == Input(ReadEv("read", 100, 10, 744, 744, FALSE),
@@ -204,8 +218,9 @@ BindingCalls ==
       WriteOtherAccount, WriteOtherRegion, WriteOtherKind, WriteOtherId,
       WriteOtherSource, WriteOtherPeriod, WriteOtherRef, WriteOtherStable>>
 
-AllInputs == {ReadPriced, ReadPricedAt2, ReadLongSample, WritePriced, ReadBoundary, WriteBoundary,
-              ReadAbove, ReadBelow, ReadOverflowPriced, WriteOverflowPriced,
+AllInputs == {ReadPriced, ReadPricedAt2, ReadLongSample, WritePriced,
+              WritePricedDistinct, ReadBoundary, WriteBoundary,
+              ReadAbove, ReadBelow, WriteBelow, ReadOverflowPriced, WriteOverflowPriced,
               ReadNoRate, WriteNoRate, ReadNegativeRate, ReadShortLookback,
               WriteShortLookback, ReadNegativeLookback, WriteNegativeLookback,
               ReadNoProvisioned, ReadNoConsumed,
@@ -240,20 +255,28 @@ Classify(input) ==
     ELSE IF input.ev.lookback = 0 THEN "missing-lookback-hours"
     ELSE IF ~QuantitiesValid(input) THEN "invalid-quantity"
     ELSE IF input.ev.hours < input.ev.lookback THEN "missing-observation-hours"
-    ELSE IF ~input.rates.known THEN "not-assessed"
-    ELSE IF input.rates.rate < 0 THEN "not-assessed"
+    ELSE IF ~(IF input.ev.dimension = "read"
+              THEN input.rates.readKnown ELSE input.rates.writeKnown)
+         THEN "not-assessed"
+    ELSE IF (IF input.ev.dimension = "read"
+             THEN input.rates.readRate ELSE input.rates.writeRate) < 0
+         THEN "not-assessed"
     ELSE IF ~BindingShapeValid(input.binding)
          \/ ~FullBindingMatches(input.binding, ExpectedBinding(input.check))
     THEN "not-assessed"
-    ELSE IF (input.ev.provisioned - input.ev.consumed)
-            * 730 * input.rates.rate > 0
-         /\ (input.ev.provisioned - input.ev.consumed)
-            * 730 * input.rates.rate >= input.threshold
+    ELSE IF (input.ev.provisioned - input.ev.consumed) * 730
+            * (IF input.ev.dimension = "read"
+               THEN input.rates.readRate ELSE input.rates.writeRate) > 0
+         /\ (input.ev.provisioned - input.ev.consumed) * 730
+            * (IF input.ev.dimension = "read"
+               THEN input.rates.readRate ELSE input.rates.writeRate) >= input.threshold
     THEN "priced"
     ELSE "below-threshold"
 
 MonthlyCost(input) ==
-    (input.ev.provisioned - input.ev.consumed) * 730 * input.rates.rate
+    (input.ev.provisioned - input.ev.consumed) * 730
+        * (IF input.ev.dimension = "read"
+           THEN input.rates.readRate ELSE input.rates.writeRate)
 
 PricedSavings(input) == IF Classify(input) = "priced" THEN MonthlyCost(input) ELSE 0
 
@@ -270,8 +293,25 @@ SameIdentity(left, right) ==
 SameObservation(left, right) ==
     /\ left.ev = right.ev
     /\ FullBindingMatches(left.binding, right.binding)
-Publication(input) == [check |-> input.check, binding |-> input.binding,
-                       savings |-> PricedSavings(input)]
+\* Model the consuming report boundary as a projection of the public assessment
+\* item, not an alias of the public result or a fresh classification.
+ConsumeResult(result) ==
+    [check |-> result.check, evidence |-> result.evidence,
+     binding |-> result.binding, classification |-> result.classification,
+     savings |-> result.savings]
+ConsumePublication(result) ==
+    [check |-> result.check, binding |-> result.binding,
+     savings |-> result.savings]
+ReportPublication(input) == ConsumePublication(ConsumeResult(Result(input)))
+ReportBatchPublication(results) == <<ConsumePublication(results[1]),
+                                      ConsumePublication(results[2])>>
+ReportBatchSavings(results) == <<results[1].savings, results[2].savings>>
+ReportBatchCalls(results) == <<[check |-> results[1].check,
+                                 classification |-> results[1].classification,
+                                 savings |-> results[1].savings],
+                               [check |-> results[2].check,
+                                 classification |-> results[2].classification,
+                                 savings |-> results[2].savings]>>
 \* A pair models the checked aggregate at the consuming boundary. Each input
 \* is independently priced; overflow rejects the pair rather than saturating.
 PricedPairAggregate(left, right) ==
@@ -279,7 +319,7 @@ PricedPairAggregate(left, right) ==
     IN IF total > MaxI128
        THEN [status |-> "overflow", total |-> 0, publication |-> <<>>]
        ELSE [status |-> "ok", total |-> total,
-             publication |-> <<Publication(left), Publication(right)>>]
+             publication |-> <<ReportPublication(left), ReportPublication(right)>>]
 NoResult == [check |-> "none", evidence |-> [dimension |-> "none"],
              binding |-> NoBinding, classification |-> "none", savings |-> 0]
 
@@ -327,13 +367,17 @@ Evaluate ==
                         /\ SameIdentity(Calls[1], input)
                         /\ ~SameObservation(Calls[1], input)
            conflict_result == IF conflict THEN ConflictResult(input) ELSE Result(input)
-       IN /\ history' = IF conflict
-                            THEN <<ConflictResult(Calls[1]), ConflictResult(input)>>
-                            ELSE Append(history, Result(input))
-          /\ public_result' = conflict_result
-          /\ consumer_result' = public_result'
-          /\ publication' = IF public_result'.classification = "priced"
-                            THEN <<Publication(input)>> ELSE <<>>
+        IN /\ history' = IF conflict
+                          THEN <<ConflictResult(Calls[1]), ConflictResult(input)>>
+                          ELSE Append(history, Result(input))
+           /\ public_result' = conflict_result
+           /\ consumer_result' = ConsumeResult(public_result')
+            /\ publication' = IF Scenario = "happy" /\ call = CallLimit
+                              THEN ReportBatchPublication(history')
+                              ELSE IF conflict
+                                   THEN <<>>
+                                   ELSE IF consumer_result'.classification = "priced"
+                                        THEN <<ConsumePublication(consumer_result')>> ELSE <<>>
           /\ phase' = IF call = CallLimit THEN "done" ELSE "ready"
           /\ call' = IF call = CallLimit THEN call ELSE call + 1
 
@@ -344,14 +388,28 @@ Terminal ==
 Next == Evaluate \/ Terminal
 Spec == Init /\ [][Next]_vars
 
+HappyFinalBatchIsAuthenticated ==
+    /\ (Scenario = "happy" /\ phase = "done" =>
+        publication = ReportBatchPublication(history)
+        /\ ReportBatchCalls(history) = <<
+             [check |-> "excess-read-units", classification |-> "priced", savings |-> 131400],
+             [check |-> "excess-write-units", classification |-> "priced", savings |-> 98550]>>
+        /\ publication[1].check = "excess-read-units"
+        /\ publication[1].savings = 131400
+        /\ publication[2].check = "excess-write-units"
+        /\ publication[2].savings = 98550)
+
 TypeOK ==
     /\ phase \in {"ready", "done"}
     /\ call \in 1..CallLimit
     /\ Len(history) <= CallLimit
     /\ public_result \in {Result(i) : i \in AllInputs} \cup
          {ConflictResult(i) : i \in AllInputs} \cup {NoResult}
-    /\ consumer_result = public_result
-    /\ publication \in {<<>>} \cup {<<Publication(i)>> : i \in AllInputs}
+    /\ consumer_result \in {ConsumeResult(i) : i \in {Result(j) : j \in AllInputs} \cup
+        {ConflictResult(j) : j \in AllInputs}} \cup {ConsumeResult(NoResult)}
+    /\ publication \in ({<<>>} \cup {<<ReportPublication(i)>> : i \in AllInputs}
+       \cup {ReportBatchPublication(<<Result(ReadPriced),
+                                     Result(WritePriced)>>)})
 
 EligibilityIsolatesCheck ==
     /\ \A input \in AllInputs :
@@ -365,16 +423,24 @@ EligibilityIsolatesCheck ==
     /\ Classify(ReadPriced) = "priced"
     /\ Classify(WritePriced) = "priced"
     /\ Classify(ReadPricedAt2) = "priced"
-    /\ MonthlyCost(ReadPricedAt2) = 131400
+    /\ MonthlyCost(ReadPricedAt2) = 262800
+    /\ MonthlyCost(ReadPriced) = 131400
+    /\ MonthlyCost(WritePriced) = 98550
+    /\ Classify(WritePricedDistinct) = "priced"
+    /\ MonthlyCost(WritePricedDistinct) = 219000
     /\ Classify(ReadLongSample) = "priced"
-    /\ MonthlyCost(ReadLongSample) = 65700
+    /\ MonthlyCost(ReadLongSample) = 131400
 
 ThresholdEitherSide ==
     /\ MonthlyCost(ReadBoundary) = 7300
     /\ Classify(ReadBoundary) = "priced"
+    /\ MonthlyCost(WriteBoundary) = 7300
+    /\ Classify(WriteBoundary) = "priced"
     /\ Classify(ReadAbove) = "priced"
     /\ Classify(ReadBelow) = "below-threshold"
+    /\ Classify(WriteBelow) = "below-threshold"
     /\ PricedSavings(ReadBelow) = 0
+    /\ PricedSavings(WriteBelow) = 0
     /\ \A input \in AllInputs :
         (Classify(input) = "priced" <=>
             (input.ev.dimension = (IF input.check = "excess-read-units"
@@ -385,8 +451,10 @@ ThresholdEitherSide ==
              /\ input.ev.lookback > 0
              /\ QuantitiesValid(input)
              /\ input.ev.hours >= input.ev.lookback
-             /\ input.rates.known
-             /\ input.rates.rate >= 0
+             /\ (IF input.ev.dimension = "read"
+                 THEN input.rates.readKnown ELSE input.rates.writeKnown)
+             /\ (IF input.ev.dimension = "read"
+                 THEN input.rates.readRate ELSE input.rates.writeRate) >= 0
              /\ BindingShapeValid(input.binding)
              /\ FullBindingMatches(input.binding, ExpectedBinding(input.check))
              /\ MonthlyCost(input) > 0
@@ -434,8 +502,10 @@ BindingIdentityIsolated ==
     /\ FullBindingMatches(WritePriced.binding, WriteBinding)
     /\ \A input \in BindingAdverseInputs :
         /\ RequiredPresent(input)
-        /\ input.rates.known
-        /\ input.rates.rate >= 0
+        /\ (IF input.ev.dimension = "read"
+            THEN input.rates.readKnown ELSE input.rates.writeKnown)
+        /\ (IF input.ev.dimension = "read"
+            THEN input.rates.readRate ELSE input.rates.writeRate) >= 0
         /\ ~FullBindingMatches(input.binding, ExpectedBinding(input.check))
         /\ Classify(input) = "not-assessed"
         /\ PricedSavings(input) = 0
@@ -463,26 +533,29 @@ HistoryMatchesCalls ==
         publication = <<>>)
 
 ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
-    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ consumer_result = ConsumeResult(public_result)
+    /\ (Len(history) > 0 => public_result = history[Len(history)])
+    /\ (Len(history) > 0 => consumer_result = ConsumeResult(history[Len(history)]))
 
 NoUnverifiedPublication ==
-    /\ (public_result.classification # "priced" => publication = <<>>)
-    /\ (public_result.classification = "priced" => public_result.savings > 0)
-    /\ (public_result.classification = "priced" =>
-        publication = <<Publication(Calls[Len(history)])>>)
+    /\ (consumer_result.classification # "priced" => publication = <<>>)
+    /\ (consumer_result.classification = "priced" => consumer_result.savings > 0)
+    /\ ((consumer_result.classification = "priced" =>
+         publication = <<ConsumePublication(consumer_result)>>)
+        \/ (Scenario = "happy" /\ phase = "done" =>
+            publication = ReportBatchPublication(history)))
     /\ (phase = "ready" /\ call = 1 => publication = <<>>)
 
 RateRevisionWitness ==
     /\ Scenario = "rate-revision"
     /\ phase = "done"
     /\ history[1].classification = "priced"
-    /\ history[1].savings = 65700
+    /\ history[1].savings = 131400
     /\ history[2].classification = "priced"
-    /\ history[2].savings = 131400
+    /\ history[2].savings = 262800
     /\ public_result = history[2]
-    /\ consumer_result = history[2]
-    /\ publication = <<Publication(ReadPricedAt2)>>
+    /\ consumer_result = ConsumeResult(history[2])
+    /\ publication = <<ReportPublication(ReadPricedAt2)>>
 
 RateInvalidationWitness ==
     /\ Scenario = "rate-invalidation"
@@ -492,7 +565,7 @@ RateInvalidationWitness ==
     /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
     /\ public_result = history[2]
-    /\ consumer_result = history[2]
+    /\ consumer_result = ConsumeResult(history[2])
     /\ publication = <<>>
 
 TemporalConflictWitness ==
@@ -508,7 +581,7 @@ TemporalConflictWitness ==
     /\ history[1].savings = 0
     /\ history[2].savings = 0
     /\ public_result = history[2]
-    /\ consumer_result = history[2]
+    /\ consumer_result = ConsumeResult(history[2])
     /\ publication = <<>>
 
 AggregateOverflowEvidence ==
@@ -545,8 +618,8 @@ NegativeLookbackWitness ==
     /\ history[4] = Result(WritePriced)
     /\ history[4].classification = "priced"
     /\ public_result = history[4]
-    /\ consumer_result = history[4]
-    /\ publication = <<Publication(WritePriced)>>
+    /\ consumer_result = ConsumeResult(history[4])
+    /\ publication = ReportBatchPublication(history)
 
 ZeroWitness ==
     /\ Scenario = "zero"
@@ -559,32 +632,39 @@ ZeroWitness ==
     /\ history[5].classification = "missing-lookback-hours" /\ history[5].savings = 0
     /\ history[6].classification = "not-assessed" /\ history[6].savings = 0
     /\ history[7] = Result(ReadPriced)
-    /\ history[7].classification = "priced" /\ history[7].savings = 65700
+    /\ history[7].classification = "priced" /\ history[7].savings = 131400
     /\ history[8] = Result(WritePriced)
-    /\ history[8].classification = "priced" /\ history[8].savings = 32850
+    /\ history[8].classification = "priced" /\ history[8].savings = 98550
     /\ public_result = history[8]
-    /\ consumer_result = history[8]
-    /\ publication = <<Publication(WritePriced)>>
+    /\ consumer_result = ConsumeResult(history[8])
+    /\ publication = ReportBatchPublication(history)
 
 HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ Len(history) = 2
+    /\ history[1].savings # history[2].savings
+    /\ ReportBatchSavings(history) = <<131400, 98550>>
+    /\ ReportBatchCalls(history) = <<
+         [check |-> "excess-read-units", classification |-> "priced", savings |-> 131400],
+         [check |-> "excess-write-units", classification |-> "priced", savings |-> 98550]>>
+    /\ ReportBatchPublication(history)[1].savings = history[1].savings
+    /\ ReportBatchPublication(history)[2].savings = history[2].savings
     /\ history[1] = Result(ReadPriced)
     /\ history[1].classification = "priced"
-    /\ history[1].savings = (100 - 10) * 730
+    /\ history[1].savings = (100 - 10) * 730 * 2
     /\ history[2] = Result(WritePriced)
     /\ history[2].classification = "priced"
-    /\ history[2].savings = (50 - 5) * 730
+    /\ history[2].savings = (50 - 5) * 730 * 3
     /\ public_result = history[2]
-    /\ consumer_result = history[2]
-    /\ publication = <<Publication(WritePriced)>>
+    /\ consumer_result = ConsumeResult(history[2])
+    /\ publication = ReportBatchPublication(history)
 
 FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ Len(history) = 14
-    /\ history[1].classification = "priced" /\ history[1].savings = 65700
+    /\ history[1].classification = "priced" /\ history[1].savings = 131400
     /\ history[2].classification = "not-assessed" /\ history[2].savings = 0
     /\ history[3].classification = "missing-observation-hours" /\ history[3].savings = 0
     /\ history[4].classification = "missing-observation-hours" /\ history[4].savings = 0
@@ -600,10 +680,10 @@ FailureWitness ==
     \* Recovery: the accepted case repeats and publishes again, so no stale
     \* rejected state sticks to the subject.
     /\ history[14] = Result(ReadPriced)
-    /\ history[14].classification = "priced" /\ history[14].savings = 65700
+    /\ history[14].classification = "priced" /\ history[14].savings = 131400
     /\ public_result = history[14]
-    /\ consumer_result = history[14]
-    /\ publication = <<Publication(ReadPriced)>>
+    /\ consumer_result = ConsumeResult(history[14])
+    /\ publication = <<ReportPublication(ReadPriced)>>
 
 NegativeLookbackWitness ==
     /\ Scenario = "negative-lookback"
@@ -616,8 +696,8 @@ NegativeLookbackWitness ==
     /\ history[4] = Result(WritePriced)
     /\ history[4].classification = "priced"
     /\ public_result = history[4]
-    /\ consumer_result = history[4]
-    /\ publication = <<Publication(WritePriced)>>
+    /\ consumer_result = ConsumeResult(history[4])
+    /\ publication = ReportBatchPublication(history)
 
 EdgeWitness ==
     /\ Scenario = "edge"
@@ -627,7 +707,7 @@ EdgeWitness ==
     /\ history[2].classification = "priced" /\ history[2].savings = 8030
     /\ history[3].classification = "below-threshold" /\ history[3].savings = 0
     /\ public_result = history[3]
-    /\ consumer_result = history[3]
+    /\ consumer_result = ConsumeResult(history[3])
     /\ publication = <<>>
 
 BindingWitness ==
@@ -642,7 +722,7 @@ BindingWitness ==
         /\ ~FullBindingMatches(history[i].binding,
                                ExpectedBinding(BindingCalls[i].check))
     /\ public_result = history[Len(history)]
-    /\ consumer_result = history[Len(history)]
+    /\ consumer_result = ConsumeResult(history[Len(history)])
     /\ publication = <<>>
 
 NotReachedHappy == ~HappyWitness

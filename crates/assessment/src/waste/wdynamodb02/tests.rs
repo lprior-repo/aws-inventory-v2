@@ -259,9 +259,19 @@ fn threshold_exact_and_either_side() {
             monthly_savings: 7300
         }
     );
+    assert_eq!(
+        classify(CheckId::ExcessWriteUnits, write_ev(10, 0, 1, 1), rates, 7300),
+        Classification::Priced {
+            monthly_savings: 7300
+        }
+    );
     // 9 below threshold
     assert_eq!(
         classify(CheckId::ExcessReadUnits, read_ev(9, 0, 1, 1), rates, 7300),
+        Classification::BelowThreshold { monthly_cost: 6570 }
+    );
+    assert_eq!(
+        classify(CheckId::ExcessWriteUnits, write_ev(9, 0, 1, 1), rates, 7300),
         Classification::BelowThreshold { monthly_cost: 6570 }
     );
     assert_eq!(
@@ -308,6 +318,57 @@ fn threshold_exact_and_either_side() {
         threshold_classification(-1, 0),
         Classification::BelowThreshold { monthly_cost: -1 }
     );
+}
+
+#[test]
+fn dimension_specific_hourly_rates_price_each_id_independently() {
+    let inputs = [
+        input(
+            CheckId::ExcessReadUnits,
+            "tbl-distinct-rates-read",
+            read_ev(10, 0, 1, 1),
+        ),
+        input(
+            CheckId::ExcessWriteUnits,
+            "tbl-distinct-rates-write",
+            write_ev(10, 0, 1, 1),
+        ),
+    ];
+    let findings = view_findings(&inputs);
+    let keys = view_keys(&inputs);
+    let refs: Vec<_> = findings.iter().collect();
+    let view = view_for(&refs, &keys).expect("valid per-dimension findings");
+    let rates = DynamoDbRates::resolved_dimensions(2, 3);
+    let assessment = assess_dynamodb(&view, &request(inputs.to_vec(), rates));
+    assert_eq!(assessment.items().len(), 2);
+    assert_eq!(assessment.publication().len(), 2);
+    assert_eq!(
+        assessment.items()[0].classification,
+        Classification::Priced { monthly_savings: 14_600 }
+    );
+    assert_eq!(
+        assessment.items()[1].classification,
+        Classification::Priced { monthly_savings: 21_900 }
+    );
+    assert_eq!(assessment.priced_total_monthly_savings(), 36_500);
+
+    let missing_write = DynamoDbRates {
+        usd_micros_per_rcu_hour: Some(2),
+        usd_micros_per_wcu_hour: None,
+    };
+    let partial = assess_dynamodb(&view, &request(inputs.to_vec(), missing_write));
+    assert_eq!(
+        partial.items()[0].classification,
+        Classification::Priced {
+            monthly_savings: 14_600
+        }
+    );
+    assert_eq!(
+        partial.items()[1].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(partial.publication().len(), 1);
+    assert_eq!(partial.priced_total_monthly_savings(), 14_600);
 }
 
 #[test]
@@ -512,7 +573,8 @@ fn missing_required_fields_are_not_assessed() {
 #[test]
 fn rate_and_overflow_cases_are_not_assessed() {
     let missing = DynamoDbRates {
-        usd_micros_per_unit_hour: None,
+        usd_micros_per_rcu_hour: None,
+        usd_micros_per_wcu_hour: None,
     };
     assert_eq!(
         classify(
@@ -524,7 +586,8 @@ fn rate_and_overflow_cases_are_not_assessed() {
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     let negative = DynamoDbRates {
-        usd_micros_per_unit_hour: Some(-2),
+        usd_micros_per_rcu_hour: Some(-2),
+        usd_micros_per_wcu_hour: None,
     };
     assert_eq!(
         classify(
@@ -536,7 +599,8 @@ fn rate_and_overflow_cases_are_not_assessed() {
         Classification::NotAssessed(NotAssessedReason::InvalidRate)
     );
     let huge = DynamoDbRates {
-        usd_micros_per_unit_hour: Some(i128::MAX),
+        usd_micros_per_rcu_hour: Some(i128::MAX),
+        usd_micros_per_wcu_hour: None,
     };
     assert_eq!(
         classify(
@@ -867,7 +931,8 @@ fn updated_rates_recompute_and_unpriced_revision_clears_prior_publication() {
         &request(
             vec![read_input.clone()],
             DynamoDbRates {
-                usd_micros_per_unit_hour: None,
+                usd_micros_per_rcu_hour: None,
+                usd_micros_per_wcu_hour: None,
             },
         ),
     );

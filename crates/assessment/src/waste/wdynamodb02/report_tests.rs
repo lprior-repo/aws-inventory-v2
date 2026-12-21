@@ -1,20 +1,128 @@
 #[test]
+fn batch_report_prices_distinct_dimension_rates_and_retention_blocks_only_affected_item() {
+    let inputs = [
+        input(
+            CheckId::ExcessReadUnits,
+            "tbl-batch-read-protection",
+            read_ev(100, 0, 744, 744),
+        ),
+        input(
+            CheckId::ExcessWriteUnits,
+            "tbl-batch-write-protection",
+            write_ev(100, 0, 744, 744),
+        ),
+    ];
+    let findings = view_findings(&inputs);
+    let keys = view_keys(&inputs);
+    let refs: Vec<_> = findings.iter().collect();
+    let view = view_for(&refs, &keys).expect("valid deployed batch view");
+    let rates = DynamoDbRates::resolved_dimensions(2, 3);
+    let mut adverse = inputs.to_vec();
+    adverse[0].deletion_protected = true;
+    let report = assess_dynamodb(&view, &request(adverse, rates));
+    assert_eq!(report.items().len(), 2);
+    assert_eq!(report.publication().len(), 1);
+    assert_eq!(report.items()[0].classification, Classification::NotEligible);
+    assert_eq!(
+        report.items()[1].classification,
+        Classification::Priced {
+            monthly_savings: 219_000
+        }
+    );
+    let recs = current_recommendations(&view, &report);
+    assert_eq!(recs.len(), 1);
+    assert_eq!(recs[0].check, CheckId::ExcessWriteUnits);
+    assert_eq!(recs[0].priced_monthly_savings_micros(), Some(219_000));
+    assert_eq!(report.priced_total_monthly_savings(), 219_000);
+}
+
+fn batch_report_prices_read_and_write_with_distinct_dimension_rates() {
+    let inputs = [
+        input(
+            CheckId::ExcessReadUnits,
+            "tbl-batch-read-csv",
+            read_ev(100, 0, 744, 744),
+        ),
+        input(
+            CheckId::ExcessWriteUnits,
+            "tbl-batch-write-csv",
+            write_ev(100, 0, 744, 744),
+        ),
+    ];
+    let findings = view_findings(&inputs);
+    let keys = view_keys(&inputs);
+    let refs: Vec<_> = findings.iter().collect();
+    let view = view_for(&refs, &keys).expect("valid deployed batch view");
+    let assessment = assess_dynamodb(
+        &view,
+        &request(inputs.to_vec(), DynamoDbRates::resolved_dimensions(2, 3)),
+    );
+    assert_eq!(assessment.items().len(), 2);
+    assert_eq!(assessment.publication().len(), 2);
+    assert_eq!(assessment.priced_total_monthly_savings(), 365_000);
+    let recommendations = current_recommendations(&view, &assessment);
+    assert_eq!(recommendations.len(), 2);
+    assert!(recommendations.iter().any(|item| {
+        item.check == CheckId::ExcessReadUnits
+            && item.priced_monthly_savings_micros() == Some(146_000)
+    }));
+    assert!(recommendations.iter().any(|item| {
+        item.check == CheckId::ExcessWriteUnits
+            && item.priced_monthly_savings_micros() == Some(219_000)
+    }));
+    let csv_inputs: Vec<_> = recommendations
+        .iter()
+        .map(|recommendation| {
+            let amount = priced_amount_text(recommendation);
+            savings_input(
+                &view,
+                &assessment,
+                recommendation,
+                amount.as_deref(),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("batch recommendations reach the public savings input")
+            .expect("priced batch row is published")
+        })
+        .collect();
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = crate::report::redaction::RedactionPolicy::new(&accounts, &resources, &contacts)
+        .with_cost_consent();
+    let report = crate::report::redaction::share_view(&view, &policy)
+        .expect("deployed batch can be shared with cost consent");
+    let csv = crate::report::csv::savings::encode_savings_csv(&view, &report, &csv_inputs)
+        .expect("batch reaches the public CSV report consumer");
+    assert!(csv.contains("123456789012,0.146000,USD,monthly,known\r\n"));
+    assert!(csv.contains("123456789012,0.219000,USD,monthly,known\r\n"));
+    assert_eq!(csv.lines().count(), 3);
+}
+
+#[test]
 fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_denied() {
     let cases = [
         (
             CheckId::ExcessReadUnits,
             "tbl-current-read-csv",
             read_ev(100, 0, 744, 744),
+            DynamoDbRates::resolved_dimensions(2, 3),
+            146_000,
+            "0.146000",
             "wdynamodb02.excess_read_units",
         ),
         (
             CheckId::ExcessWriteUnits,
             "tbl-current-write-csv",
             write_ev(100, 0, 744, 744),
+            DynamoDbRates::resolved_dimensions(2, 3),
+            219_000,
+            "0.219000",
             "wdynamodb02.excess_write_units",
         ),
     ];
-    for (check, subject, evidence, stable_id) in cases {
+    for (check, subject, evidence, rates, expected_savings, expected_amount, stable_id) in cases {
         let deployed = input(check, subject, evidence);
         let inputs = [deployed.clone()];
         let findings = view_findings(&inputs);
@@ -23,7 +131,7 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
         let view = view_for(&finding_refs, &keys).expect("valid current view");
         let assessment = assess_dynamodb(
             &view,
-            &request(vec![deployed.clone()], DynamoDbRates::resolved(1)),
+            &request(vec![deployed.clone()], rates),
         );
         assert_eq!(assessment.items().len(), 1);
         assert_eq!(assessment.publication().len(), 1);
@@ -39,7 +147,7 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
         assert_eq!(
             assessment.items()[0].classification,
             Classification::Priced {
-                monthly_savings: 73_000
+                monthly_savings: expected_savings,
             }
         );
         let recs = current_recommendations(&view, &assessment);
@@ -54,13 +162,16 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
                 .evidence_reference(),
             deployed.binding.evidence_reference
         );
-        assert_eq!(recs[0].priced_monthly_savings_micros(), Some(73_000));
+        assert_eq!(
+            recs[0].priced_monthly_savings_micros(),
+            Some(expected_savings)
+        );
         assert!(
             savings_input(
                 &view,
                 &assessment,
                 &recs[0],
-                Some("0.073000"),
+                Some(expected_amount),
                 "USD",
                 BillingPeriod::Monthly,
             )
@@ -96,7 +207,7 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
         assert_eq!(
             csv,
             format!(
-                "{}123456789012,0.073000,USD,monthly,known\r\n",
+                "{}123456789012,{expected_amount},USD,monthly,known\r\n",
                 crate::report::csv::savings::SAVINGS_CSV_HEADER,
             )
         );
@@ -105,7 +216,7 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
         stale_input.binding.period += 1;
         let stale = assess_dynamodb(
             &view,
-            &request(vec![stale_input], DynamoDbRates::resolved(1)),
+            &request(vec![stale_input], rates),
         );
         assert_eq!(
             stale.items()[0].classification,
@@ -115,8 +226,7 @@ fn current_deployed_finding_reaches_savings_csv_consumer_and_stale_recovery_is_d
         assert!(stale.publication().is_empty());
         assert_eq!(stale.priced_total_monthly_savings(), 0);
 
-        let recovered =
-            assess_dynamodb(&view, &request(vec![deployed], DynamoDbRates::resolved(1)));
+        let recovered = assess_dynamodb(&view, &request(vec![deployed], rates));
         assert_eq!(recovered, assessment);
         let recovered_recs = current_recommendations(&view, &recovered);
         assert_eq!(recovered_recs, recs);

@@ -1,11 +1,11 @@
 //! wdynamodb02 — DynamoDB waste checks: excess read capacity units and excess
 //! write capacity units on provisioned tables.
 //!
-//! Pure, deterministic, table-driven; no I/O. A caller supplies a resolved
-//! per-unit hourly rate for the matching capacity dimension; savings use the
-//! proven excess units normalized to the standard 730-hour billing month.
-//! Missing required evidence yields [`Classification::NotAssessed`], never a
-//! zero or a savings claim. A hygiene flag alone (CloudWatch reports consumed
+//! Pure, deterministic, table-driven; no I/O. A caller supplies independent
+//! hourly rates for read and write capacity; savings use proven excess units
+//! normalized to the standard 730-hour billing month.
+//! Missing required evidence or a dimension-specific rate yields
+//! [`Classification::NotAssessed`], never a zero or a savings claim. A hygiene flag alone (CloudWatch reports consumed
 //! units far below provisioned units) never produces a billing claim without a
 //! proven provisioned quantity, observed lookback interval and resolved rate.
 //!
@@ -104,23 +104,30 @@ pub struct DynamoDbEvidence {
     pub deployed_resource_digest: Option<[u8; 32]>,
 }
 
-/// Resolved rate for the evidence unit (USD micros per unit-hour). `None`
-/// means unresolved — the subject is not-assessed rather than priced at a
-/// guess. Monthly savings use 730 hours, independent of the sample duration.
-/// A caller-resolved hourly price. The policy core cannot infer a price from
-/// a hygiene flag or from a rate for another capacity dimension.
+/// Resolved hourly prices in USD micros. Each capacity dimension has an
+/// independent rate; `None` means unresolved for that unit and never yields
+/// a savings claim. Monthly savings use 730 hours.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DynamoDbRates {
-    pub usd_micros_per_unit_hour: Option<i128>,
+    /// Resolved USD micros per RCU-hour; `None` means no priced read result.
+    pub usd_micros_per_rcu_hour: Option<i128>,
+    /// Resolved USD micros per WCU-hour; `None` means no priced write result.
+    pub usd_micros_per_wcu_hour: Option<i128>,
 }
 
 #[cfg(any(test, kani))]
 impl DynamoDbRates {
-    /// Resolved rate fixture; test and proof builds only.
+    /// Identical-rate fixture for test and proof builds only.
     pub const fn resolved(usd_micros_per_unit_hour: i128) -> Self {
+        Self::resolved_dimensions(usd_micros_per_unit_hour, usd_micros_per_unit_hour)
+    }
+
+    /// Independent resolved rate fixture; test and proof builds only.
+    pub const fn resolved_dimensions(read: i128, write: i128) -> Self {
         Self {
-            usd_micros_per_unit_hour: Some(usd_micros_per_unit_hour),
+            usd_micros_per_rcu_hour: Some(read),
+            usd_micros_per_wcu_hour: Some(write),
         }
     }
 }
@@ -172,11 +179,15 @@ verus! {
             }
     }
 
-    pub open spec fn resolved_rate_spec(rates: DynamoDbRates) -> Option<i128> {
-        match rates.usd_micros_per_unit_hour {
-            Some(r) if r >= 0 => Some(r),
-            _ => None,
-        }
+    pub open spec fn resolved_rate_spec(
+        dimension: CapacityDimension,
+        rates: DynamoDbRates,
+    ) -> Option<i128> {
+        let rate = match dimension {
+            CapacityDimension::Read => rates.usd_micros_per_rcu_hour,
+            CapacityDimension::Write => rates.usd_micros_per_wcu_hour,
+        };
+        rate
     }
 
     pub open spec fn threshold_classification_spec(cost: i128, threshold: i128) -> Classification {
@@ -249,7 +260,10 @@ verus! {
                                     Classification::NotAssessed(
                                         NotAssessedReason::MissingObservationHours)
                                 } else {
-                                    match rates.usd_micros_per_unit_hour {
+                                    match match e.dimension {
+                                        CapacityDimension::Read => rates.usd_micros_per_rcu_hour,
+                                        CapacityDimension::Write => rates.usd_micros_per_wcu_hour,
+                                    } {
                                         None => Classification::NotAssessed(
                                             NotAssessedReason::MissingRate),
                                         Some(rate) if rate < 0 => Classification::NotAssessed(
@@ -621,13 +635,14 @@ fn quantities_are_invalid(e: DynamoDbEvidence) -> bool {
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == resolved_rate_spec(rates),
+    result == resolved_rate_spec(dimension, rates),
 ))]
-fn resolved_rate(rates: DynamoDbRates) -> Option<i128> {
-    match rates.usd_micros_per_unit_hour {
-        Some(r) if r >= 0 => Some(r),
-        _ => None,
-    }
+fn resolved_rate(dimension: CapacityDimension, rates: DynamoDbRates) -> Option<i128> {
+    let rate = match dimension {
+        CapacityDimension::Read => rates.usd_micros_per_rcu_hour,
+        CapacityDimension::Write => rates.usd_micros_per_wcu_hour,
+    };
+    rate
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -666,7 +681,7 @@ fn classify_dimension(
             // The interval is too short to judge excess: unknown, never a claim.
             return Classification::NotAssessed(NotAssessedReason::MissingObservationHours);
         }
-        let rate = match rates.usd_micros_per_unit_hour {
+        let rate = match resolved_rate(e.dimension, rates) {
             None => return Classification::NotAssessed(NotAssessedReason::MissingRate),
             Some(rate) if rate < 0 => {
                 return Classification::NotAssessed(NotAssessedReason::InvalidRate);

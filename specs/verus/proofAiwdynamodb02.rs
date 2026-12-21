@@ -11,13 +11,17 @@ verus! {
 
 use wdynamodb02::*;
 
-/// Concrete pricing fixture: resolved rate of 1 USD micro per unit-hour,
-/// the same value the native consumer tests pin for the witnesses.
+/// Concrete pricing fixture: resolved rate of 1 USD micro per unit-hour in
+/// both dimensions, matching the equal-rate native consumer fixtures.
 exec fn rates_resolved() -> (result: DynamoDbRates)
     ensures
-        result.usd_micros_per_unit_hour == Some(1i128),
+        result.usd_micros_per_rcu_hour == Some(1i128)
+            && result.usd_micros_per_wcu_hour == Some(1i128),
 {
-    DynamoDbRates { usd_micros_per_unit_hour: Some(1i128) }
+    DynamoDbRates {
+        usd_micros_per_rcu_hour: Some(1i128),
+        usd_micros_per_wcu_hour: Some(1i128),
+    }
 }
 
 /// Concrete threshold fixture shared by the witnesses and the tests.
@@ -70,9 +74,8 @@ exec fn write_ev(provisioned: i128, consumed: i128, hours: i128, lookback: i128)
 }
 
 /// Witness 1: deployed provisioned table with excess read units, 90 RCU
-/// excess over 744 hours at 1 micro/unit-hour = 66960 >= threshold => only
-/// the excess-read ID prices 66960 and the excess-write ID is not eligible
-/// for the same read evidence.
+/// excess over the standard monthly estimate at 1 micro/unit-hour prices
+/// 65700, and the excess-write ID is not eligible for the same read evidence.
 fn witness_read_priced_isolates_its_id() {
     proof {
         reveal(classify_spec);
@@ -91,9 +94,40 @@ fn witness_read_priced_isolates_its_id() {
     assert(result == Classification::NotEligible);
 }
 
-/// Witness 2: the same table's write dimension, 45 WCU excess over 744
-/// hours => only the excess-write ID prices 33480 and the excess-read ID
-/// does not match write evidence.
+/// Distinct resolved rates are selected by capacity dimension; a missing read
+/// rate does not prevent independently priced write evidence.
+fn witness_distinct_dimension_rates() {
+    proof {
+        reveal(classify_spec);
+        reveal(classify_dimension_spec);
+        reveal(dimension_for_check_spec);
+        reveal(threshold_classification_spec);
+        reveal(quantities_valid_spec);
+        reveal(minimum_lookback_valid_spec);
+        reveal(resolved_rate_spec);
+    }
+    let rates = DynamoDbRates {
+        usd_micros_per_rcu_hour: Some(2i128),
+        usd_micros_per_wcu_hour: Some(3i128),
+    };
+    let t = threshold();
+    let read = classify(CheckId::ExcessReadUnits, read_ev(10, 0, 1, 1), rates, t);
+    let write = classify(CheckId::ExcessWriteUnits, write_ev(10, 0, 1, 1), rates, t);
+    assert(read == Classification::Priced { monthly_savings: 14600i128 });
+    assert(write == Classification::Priced { monthly_savings: 21900i128 });
+    let read_without_rate = DynamoDbRates {
+        usd_micros_per_rcu_hour: None,
+        usd_micros_per_wcu_hour: Some(3i128),
+    };
+    let read = classify(CheckId::ExcessReadUnits, read_ev(10, 0, 1, 1), read_without_rate, t);
+    assert(read == Classification::NotAssessed(NotAssessedReason::MissingRate));
+    let write = classify(CheckId::ExcessWriteUnits, write_ev(10, 0, 1, 1), read_without_rate, t);
+    assert(write == Classification::Priced { monthly_savings: 21900i128 });
+}
+
+/// Witness 2: the same table's write dimension, 45 WCU excess at 1 micro
+/// per unit-hour => only the excess-write ID prices 32850; read evidence does
+/// not satisfy that ID.
 fn witness_write_priced_isolates_its_id() {
     proof {
         reveal(classify_spec);
@@ -124,7 +158,10 @@ fn witness_missing_rate_not_assessed() {
         reveal(minimum_lookback_valid_spec);
         reveal(resolved_rate_spec);
     }
-    let rates = DynamoDbRates { usd_micros_per_unit_hour: None };
+    let rates = DynamoDbRates {
+        usd_micros_per_rcu_hour: None,
+        usd_micros_per_wcu_hour: None,
+    };
     let t = threshold();
     let result = classify(CheckId::ExcessReadUnits, read_ev(100, 10, 744, 744), rates, t);
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingRate));
@@ -204,7 +241,10 @@ fn witness_negative_rate_not_assessed() {
         reveal(minimum_lookback_valid_spec);
         reveal(resolved_rate_spec);
     }
-    let rates = DynamoDbRates { usd_micros_per_unit_hour: Some(-2i128) };
+    let rates = DynamoDbRates {
+        usd_micros_per_rcu_hour: Some(-2i128),
+        usd_micros_per_wcu_hour: None,
+    };
     let t = threshold();
     let result = classify(CheckId::ExcessReadUnits, read_ev(100, 10, 744, 744), rates, t);
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidRate));
