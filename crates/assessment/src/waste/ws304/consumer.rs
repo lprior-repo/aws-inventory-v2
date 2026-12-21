@@ -94,9 +94,9 @@ impl Ws304Item {
     }
 }
 
-/// Evaluate every object against both IDs, emitting at most one item per
-/// (subject, check): duplicate evidence for the same subject collapses to its
-/// first occurrence, so double counting cannot arise from repeated observation.
+/// Evaluate every object against both IDs. Exact duplicate records collapse;
+/// conflicting records sharing an ID are rejected independent of input order,
+/// so a stale first record cannot discard valid or conflicting evidence.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EvaluationError {
@@ -104,6 +104,8 @@ pub enum EvaluationError {
     TooManyObjects { actual: usize, max: usize },
     #[error("ws304 evaluation allocation failed")]
     Allocation,
+    #[error("conflicting ws304 evidence for subject {subject_id}")]
+    ConflictingEvidence { subject_id: i128 },
 }
 
 #[cfg(not(inventory_verus))]
@@ -126,16 +128,23 @@ pub fn evaluate_ws304(
     items
         .try_reserve_exact(capacity)
         .map_err(|_| EvaluationError::Allocation)?;
-    let mut seen = Vec::new();
-    seen.try_reserve_exact(capacity)
+    let mut seen = Vec::<ObjectEvidence>::new();
+    seen.try_reserve_exact(evidence.len())
         .map_err(|_| EvaluationError::Allocation)?;
     for ev in evidence {
-        for check in [CheckId::ColdIaObjects, CheckId::ArchiveRetrievalBreakeven] {
-            let key = (ev.subject_id, check);
-            if seen.contains(&key) {
-                continue;
+        if let Some(index) = seen
+            .iter()
+            .position(|previous| previous.subject_id == ev.subject_id)
+        {
+            if seen[index] != *ev {
+                return Err(EvaluationError::ConflictingEvidence {
+                    subject_id: ev.subject_id,
+                });
             }
-            seen.push(key);
+            continue;
+        }
+        seen.push(*ev);
+        for check in [CheckId::ColdIaObjects, CheckId::ArchiveRetrievalBreakeven] {
             let classification = classify(check, *ev, *policy, *rates);
             items.push(Ws304Item {
                 subject_id: ev.subject_id,

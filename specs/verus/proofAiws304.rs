@@ -252,6 +252,85 @@ fn witness_unpriced_across_threshold_inputs() {
     assert(locked_result == Classification::NotAssessed(NotAssessedReason::MissingRate));
 }
 
+/// The policy gates are USD hundredths/month, while the observation gates are
+/// days; each check evaluates the exact threshold and adjacent values.
+fn witness_policy_thresholds_and_lookbacks() {
+    let base = policy_default();
+    let ia = ia_obj(100);
+    let archive = archive_obj(500, 120);
+
+    let ia_invalid = Ws304Policy { cold_ia_threshold: -1, ..base };
+    assert(classify(CheckId::ColdIaObjects, ia, ia_invalid, rates_all())
+        == Classification::NotAssessed(NotAssessedReason::InvalidPolicy));
+    let ia_zero = Ws304Policy { cold_ia_threshold: 0, ..base };
+    assert(classify(CheckId::ColdIaObjects, ia, ia_zero, rates_all())
+        == Classification::NotAssessed(NotAssessedReason::MissingRate));
+    let ia_below_boundary = Ws304Policy { cold_ia_threshold: 9, ..base };
+    assert(classify(CheckId::ColdIaObjects, ia, ia_below_boundary, rates_all())
+        == Classification::NotAssessed(NotAssessedReason::MissingRate));
+    let ia_at_boundary = Ws304Policy { cold_ia_threshold: 10, ..base };
+    assert(
+        classify(CheckId::ColdIaObjects, ia, ia_at_boundary, rates_all())
+            == Classification::NotAssessed(NotAssessedReason::MissingRate),
+    );
+    let ia_below_boundary = Ws304Policy { cold_ia_threshold: 9, ..base };
+    assert(
+        classify(CheckId::ColdIaObjects, ia, ia_below_boundary, rates_all())
+            == Classification::NotAssessed(NotAssessedReason::MissingRate),
+    );
+    let ia_at_boundary = Ws304Policy { cold_ia_threshold: 10, ..base };
+    assert(
+        classify(CheckId::ColdIaObjects, ia, ia_at_boundary, rates_all())
+            == Classification::NotAssessed(NotAssessedReason::MissingRate),
+    );
+    let ia_above_boundary = Ws304Policy { cold_ia_threshold: 11, ..base };
+    assert(
+        classify(CheckId::ColdIaObjects, ia, ia_above_boundary, rates_all())
+            == Classification::NotAssessed(NotAssessedReason::MissingRate),
+    );
+
+    let archive_invalid = Ws304Policy { archive_break_even_threshold: -1, ..base };
+    assert(classify(CheckId::ArchiveRetrievalBreakeven, archive, archive_invalid, rates_all())
+        == Classification::NotAssessed(NotAssessedReason::InvalidPolicy));
+    let archive_below_boundary = Ws304Policy { archive_break_even_threshold: 0, ..base };
+    assert(classify(
+        CheckId::ArchiveRetrievalBreakeven,
+        archive,
+        archive_below_boundary,
+        rates_all(),
+    ) == Classification::NotAssessed(NotAssessedReason::MissingRate));
+    let archive_at_boundary = Ws304Policy { archive_break_even_threshold: 1, ..base };
+    assert(classify(CheckId::ArchiveRetrievalBreakeven, archive, archive_at_boundary, rates_all())
+        == Classification::NotAssessed(NotAssessedReason::MissingRate));
+    let archive_above_boundary = Ws304Policy { archive_break_even_threshold: 2, ..base };
+    assert(classify(
+        CheckId::ArchiveRetrievalBreakeven,
+        archive,
+        archive_above_boundary,
+        rates_all(),
+    ) == Classification::NotAssessed(NotAssessedReason::MissingRate));
+
+    let ia_before = ObjectEvidence { last_accessed_days_ago: Some(29), ..ia };
+    let ia_at = ObjectEvidence { last_accessed_days_ago: Some(30), ..ia };
+    let ia_after = ObjectEvidence { last_accessed_days_ago: Some(31), ..ia };
+    assert(classify(CheckId::ColdIaObjects, ia_before, base, rates_all())
+        == Classification::NotEligible);
+    assert(classify(CheckId::ColdIaObjects, ia_at, base, rates_all())
+        == Classification::NotAssessed(NotAssessedReason::MissingRate));
+    assert(classify(CheckId::ColdIaObjects, ia_after, base, rates_all())
+        == Classification::NotAssessed(NotAssessedReason::MissingRate));
+
+    let archive_before = ObjectEvidence { last_accessed_days_ago: Some(89), ..archive };
+    let archive_at = ObjectEvidence { last_accessed_days_ago: Some(90), ..archive };
+    let archive_after = ObjectEvidence { last_accessed_days_ago: Some(91), ..archive };
+    assert(classify(CheckId::ArchiveRetrievalBreakeven, archive_before, base, rates_all())
+        == Classification::NotEligible);
+    assert(classify(CheckId::ArchiveRetrievalBreakeven, archive_at, base, rates_all())
+        == Classification::NotAssessed(NotAssessedReason::MissingRate));
+    assert(classify(CheckId::ArchiveRetrievalBreakeven, archive_after, base, rates_all())
+        == Classification::NotAssessed(NotAssessedReason::MissingRate));
+}
+
 /// A negative proven quantity is InvalidQuantity, never priced.
 fn witness_negative_quantity_invalid() {
     let result = classify(CheckId::ColdIaObjects, ia_obj(-5i128), policy_default(), rates_all());

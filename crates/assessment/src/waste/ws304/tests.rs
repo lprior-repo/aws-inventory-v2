@@ -91,28 +91,30 @@ fn legacy_archive_rate_cannot_create_a_price() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn exact_and_adjacent_thresholds_are_isolated_per_check() -> Result<(), Box<dyn Error>> {
+fn lookback_boundaries_and_policy_validity_are_isolated_per_check() -> Result<(), Box<dyn Error>> {
     let policy = Ws304Policy::default_policy();
     let rates = Ws304Rates::resolved(1, 1);
     let ia = evaluate_ws304(
         &[
-            ia_object(9),
+            ObjectEvidence {
+                last_accessed_days_ago: Some(29),
+                ..ia_object(100)
+            },
             ObjectEvidence {
                 subject_id: 43,
-                ..ia_object(10)
+                last_accessed_days_ago: Some(30),
+                ..ia_object(100)
             },
             ObjectEvidence {
                 subject_id: 44,
-                ..ia_object(11)
+                last_accessed_days_ago: Some(31),
+                ..ia_object(100)
             },
         ],
         &policy,
         &rates,
     )?;
-    assert_eq!(
-        ia[0].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingRate)
-    );
+    assert_eq!(ia[0].classification, Classification::NotEligible);
     assert_eq!(
         ia[2].classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
@@ -122,23 +124,28 @@ fn exact_and_adjacent_thresholds_are_isolated_per_check() -> Result<(), Box<dyn 
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
 
-    let archive_at = ObjectEvidence {
-        subject_id: 51,
-        ..archive_object(100, 99)
-    };
-    let archive_below = ObjectEvidence {
-        subject_id: 52,
-        ..archive_object(100, 100)
-    };
-    let archive_above = ObjectEvidence {
-        subject_id: 53,
-        ..archive_object(100, 98)
-    };
-    let archive = evaluate_ws304(&[archive_at, archive_below, archive_above], &policy, &rates)?;
-    assert_eq!(
-        archive[1].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingRate)
-    );
+    let archive = evaluate_ws304(
+        &[
+            ObjectEvidence {
+                subject_id: 51,
+                last_accessed_days_ago: Some(89),
+                ..archive_object(100, 0)
+            },
+            ObjectEvidence {
+                subject_id: 52,
+                last_accessed_days_ago: Some(90),
+                ..archive_object(100, 0)
+            },
+            ObjectEvidence {
+                subject_id: 53,
+                last_accessed_days_ago: Some(91),
+                ..archive_object(100, 0)
+            },
+        ],
+        &policy,
+        &rates,
+    )?;
+    assert_eq!(archive[1].classification, Classification::NotEligible);
     assert_eq!(
         archive[3].classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
@@ -147,6 +154,30 @@ fn exact_and_adjacent_thresholds_are_isolated_per_check() -> Result<(), Box<dyn 
         archive[5].classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
+
+    // Valid thresholds deliberately all remain unpriced without authoritative
+    // component quotes; only invalid negative policy differs observably here.
+    for threshold in [-1, 0, 1] {
+        let ia_policy = Ws304Policy {
+            cold_ia_threshold: threshold,
+            ..policy
+        };
+        let archive_policy = Ws304Policy {
+            archive_break_even_threshold: threshold,
+            ..policy
+        };
+        let ia_result = evaluate_ws304(&[ia_object(100)], &ia_policy, &rates)?;
+        let archive_result = evaluate_ws304(&[archive_object(100, 0)], &archive_policy, &rates)?;
+        let expected = if threshold < 0 {
+            Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+        } else {
+            Classification::NotAssessed(NotAssessedReason::MissingRate)
+        };
+        assert_eq!(ia_result[0].classification, expected);
+        assert_eq!(archive_result[1].classification, expected);
+        assert!(publish_ws304_savings(&ia_result).lines.is_empty());
+        assert!(publish_ws304_savings(&archive_result).lines.is_empty());
+    }
     Ok(())
 }
 
@@ -235,6 +266,7 @@ fn locked_archive_remains_unpriced_without_authoritative_rate() -> Result<(), Bo
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert_eq!(items[1].subject_id, 7);
+    assert!(items.iter().all(|item| item.remediation().is_none()));
     Ok(())
 }
 
@@ -284,14 +316,33 @@ fn negative_stored_size_is_rejected_not_priced() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn duplicate_subject_collapses_to_one_item_per_check() -> Result<(), Box<dyn Error>> {
+fn exact_duplicate_subject_collapses_to_one_item_per_check() -> Result<(), Box<dyn Error>> {
     let policy = Ws304Policy::default_policy();
     let rates = Ws304Rates::resolved(1, 1);
-    let items = evaluate_ws304(&[ia_object(100), ia_object(40)], &policy, &rates)?;
+    let evidence = ia_object(100);
+    let items = evaluate_ws304(&[evidence, evidence], &policy, &rates)?;
     assert_eq!(items.len(), 2);
+    assert_eq!(items[0].check, CheckId::ColdIaObjects);
+    assert_eq!(items[1].check, CheckId::ArchiveRetrievalBreakeven);
+    Ok(())
+}
+
+#[test]
+fn conflicting_subject_evidence_is_rejected_in_either_order() -> Result<(), Box<dyn Error>> {
+    let policy = Ws304Policy::default_policy();
+    let rates = Ws304Rates::resolved(1, 1);
+    let standard = ObjectEvidence {
+        storage_class: StorageClass::Standard,
+        ..ia_object(100)
+    };
+    let cold_ia = ia_object(100);
     assert_eq!(
-        items[0].classification,
-        Classification::NotAssessed(NotAssessedReason::MissingRate)
+        evaluate_ws304(&[standard, cold_ia], &policy, &rates),
+        Err(super::consumer::EvaluationError::ConflictingEvidence { subject_id: 42 })
+    );
+    assert_eq!(
+        evaluate_ws304(&[cold_ia, standard], &policy, &rates),
+        Err(super::consumer::EvaluationError::ConflictingEvidence { subject_id: 42 })
     );
     Ok(())
 }
@@ -698,6 +749,102 @@ fn untyped_gross_observation_cannot_be_promoted() -> Result<(), Box<dyn Error>> 
     )];
     let (view, safe) = ws304_view(&log, &resource_key()?, &archive_resource_key()?)?;
     assert!(project_ws304_savings(&view, &safe, &forged, 8).is_err());
+    Ok(())
+}
+
+#[test]
+fn duplicate_records_collapse_but_conflicts_fail_in_either_order() -> Result<(), Box<dyn Error>> {
+    let policy = Ws304Policy::default_policy();
+    let rates = Ws304Rates::resolved(1, 1);
+    let ia = ia_object(100);
+    let duplicate_items = evaluate_ws304(&[ia, ia], &policy, &rates)?;
+    assert_eq!(duplicate_items.len(), 2);
+    assert_eq!(duplicate_items[0].check, CheckId::ColdIaObjects);
+    assert_eq!(duplicate_items[1].check, CheckId::ArchiveRetrievalBreakeven);
+    assert!(publish_ws304_savings(&duplicate_items).lines.is_empty());
+    let mut log = FindingLog::new();
+    record_ws304_findings(&mut log, &duplicate_items, 7, b"123456789012")?;
+    assert_eq!(log.entries().len(), 2);
+    let (view, safe) = ws304_view(&log, &resource_key()?, &archive_resource_key()?)?;
+    assert_eq!(
+        project_ws304_savings(&view, &safe, &duplicate_items, 7)?,
+        SAVINGS_CSV_HEADER
+    );
+    drop((view, safe));
+
+    let stale = ObjectEvidence {
+        storage_class: StorageClass::Standard,
+        ..ia
+    };
+    let ia_first = evaluate_ws304(&[ia, stale], &policy, &rates);
+    let stale_first = evaluate_ws304(&[stale, ia], &policy, &rates);
+    let expected = Err(super::consumer::EvaluationError::ConflictingEvidence { subject_id: 42 });
+    assert_eq!(ia_first, expected);
+    assert_eq!(stale_first, expected);
+    Ok(())
+}
+
+#[test]
+fn conflicting_batch_after_valid_batch_publishes_no_partial_result() -> Result<(), Box<dyn Error>> {
+    let policy = Ws304Policy::default_policy();
+    let rates = Ws304Rates::resolved(1, 1);
+    let accepted = evaluate_ws304(&[ia_object(100)], &policy, &rates)?;
+    assert_eq!(accepted.len(), 2);
+    assert_eq!(
+        accepted[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(publish_ws304_savings(&accepted), Default::default());
+    assert_eq!(accepted[0].subject_id, 42);
+    assert_eq!(accepted[0].check, CheckId::ColdIaObjects);
+    assert_eq!(
+        accepted[0].pricing_evidence(),
+        PricingEvidenceStatus::Unavailable(PricingUnavailableReason::NoAuthoritativeCatalogQuote)
+    );
+
+    let mut log = FindingLog::new();
+    record_ws304_findings(&mut log, &accepted, 7, b"123456789012")?;
+    assert_eq!(log.entries().len(), 2);
+    assert_eq!(
+        log.entries()
+            .iter()
+            .filter(|finding| finding.subject_key() == b"s3-obj-42")
+            .count(),
+        2,
+        "one finding per check ID must bind to the deployed S3 object fixture"
+    );
+    let ia_key = resource_key()?;
+    let archive_key = archive_resource_key()?;
+    let (view, safe) = ws304_view(&log, &ia_key, &archive_key)?;
+    assert_eq!(
+        project_ws304_savings(&view, &safe, &accepted, 7)?,
+        SAVINGS_CSV_HEADER
+    );
+    drop((view, safe));
+
+    let standard = ObjectEvidence {
+        storage_class: StorageClass::Standard,
+        ..ia_object(100)
+    };
+    assert_eq!(
+        evaluate_ws304(&[ia_object(100), standard], &policy, &rates),
+        Err(super::consumer::EvaluationError::ConflictingEvidence { subject_id: 42 })
+    );
+    assert_eq!(
+        publish_ws304_savings(&accepted),
+        Default::default(),
+        "the preceding valid but unpriced result must not become savings on rejection"
+    );
+    assert_eq!(
+        log.entries().len(),
+        2,
+        "a rejected batch cannot append partial findings"
+    );
+    let recovered = evaluate_ws304(&[ia_object(100)], &policy, &rates)?;
+    assert_eq!(recovered.len(), 2);
+    record_ws304_findings(&mut log, &recovered, 8, b"123456789012")?;
+    assert_eq!(log.entries().len(), 4);
+    assert_eq!(publish_ws304_savings(&recovered), Default::default());
     Ok(())
 }
 
