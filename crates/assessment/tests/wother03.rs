@@ -20,8 +20,9 @@ use inventory_assessment::waste::wother03::{
     CapturedResource, CheckId, Evidence, KINESIS_EMPTY_STREAM_ID, LOOKBACK_MS, MeterCapture,
     MeterCaptureError, MeterMetricBinding, MetricDimension, MetricIdentity, MetricProvenance,
     MetricValue, Observation, Outcome, POLICIES, ProjectionError, Signal, StreamMode,
-    UnknownReason, assess, assess_capture_batch, assess_meter_wother03_batch,
-    encode_current_savings_csv, savings_projection,
+    UnknownReason, Wother03Report, Wother03ReportError, assess, assess_and_encode_capture_batch,
+    assess_capture_batch, assess_meter_wother03_batch, encode_current_savings_csv,
+    savings_projection,
 };
 use inventory_core::catalog::Catalog;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
@@ -977,7 +978,7 @@ fn add_fsx_capture<'a>(
     finding: &'a Finding,
     stored: &'a StoredResource,
     catalog: Option<Catalog<'a>>,
-) -> Result<AssessmentBatch<'a>, AssessmentBatchError> {
+) -> Result<Wother03Report<'a>, Wother03ReportError> {
     let source: &[u8] = b"cloudwatch:AWS/FSx/FreeStorageCapacity";
     let findings = [finding];
     let coverage = [ResourceCoverageEvidence::new(
@@ -1012,28 +1013,33 @@ fn add_fsx_capture<'a>(
         dependency_scope_complete: true,
     };
     let captures = [capture, capture];
-    assess_capture_batch(
-        SectionInput {
-            id: "fsx",
-            status: SectionStatus::Complete,
-            findings: &findings,
-            eligible_resources: ResourceDenominator::Known {
-                eligible: 1,
-                observed: 1,
-            },
-            default_resources: ResourceDenominator::Known {
-                eligible: 0,
-                observed: 0,
-            },
-            resource_coverage: &coverage,
-            expected_scopes: ScopeDenominator::Known { expected: 0 },
-            scope_outcomes: &[],
-            source_links: &links,
-            scope_explanations: &[],
-            observed_at_ms: START + LOOKBACK_MS,
+    let input = SectionInput {
+        id: "fsx",
+        status: SectionStatus::Complete,
+        findings: &findings,
+        eligible_resources: ResourceDenominator::Known {
+            eligible: 1,
+            observed: 1,
         },
+        default_resources: ResourceDenominator::Known {
+            eligible: 0,
+            observed: 0,
+        },
+        resource_coverage: &coverage,
+        expected_scopes: ScopeDenominator::Known { expected: 0 },
+        scope_outcomes: &[],
+        source_links: &links,
+        scope_explanations: &[],
+        observed_at_ms: START + LOOKBACK_MS,
+    };
+    let redaction = RedactionPolicy::new(&[], &[], &[]).with_cost_consent();
+    assess_and_encode_capture_batch(
+        input,
         &bindings,
         &captures,
+        &redaction,
+        CurrencyCode::new("USD")?,
+        BillingPeriod::Monthly,
     )
 }
 
@@ -1044,7 +1050,7 @@ fn add_kinesis_capture<'a>(
     records: Option<u64>,
     provenance: MetricProvenance,
     valid_binding: bool,
-) -> Result<AssessmentBatch<'a>, AssessmentBatchError> {
+) -> Result<Wother03Report<'a>, Wother03ReportError> {
     let findings = [finding];
     let coverage = [ResourceCoverageEvidence::new(
         &stored.key,

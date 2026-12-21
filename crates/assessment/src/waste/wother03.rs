@@ -16,7 +16,7 @@ use crate::report::csv::savings::{
     SavingsProjectionError, SavingsRecommendationInput,
     encode_savings_csv as encode_savings_report_csv,
 };
-use crate::report::redaction::ShareSafeReport;
+use crate::report::redaction::{RedactionError, RedactionPolicy, ShareSafeReport, share_view};
 
 pub const FSX_STALE_CAPACITY_ID: &str = "wother03.fsx_stale_capacity";
 pub const KINESIS_EMPTY_STREAM_ID: &str = "wother03.kinesis_empty_stream";
@@ -143,6 +143,94 @@ impl<'a> AssessmentBatch<'a> {
     pub fn captures(&self) -> &[AssessedCapture<'a>] {
         &self.captures
     }
+}
+
+/// Complete policy output: the published view and per-finding CSV from that
+/// same assessment batch. Consumers cannot accidentally combine stale results.
+pub struct Wother03Report<'a> {
+    batch: AssessmentBatch<'a>,
+    savings_csv: String,
+}
+
+impl<'a> Wother03Report<'a> {
+    pub fn view(&self) -> &AssessmentView<'a> {
+        self.batch.view()
+    }
+
+    pub fn captures(&self) -> &[AssessedCapture<'a>] {
+        self.batch.captures()
+    }
+
+    pub fn savings_csv(&self) -> &str {
+        &self.savings_csv
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Wother03ReportError {
+    #[error(transparent)]
+    Batch(#[from] AssessmentBatchError),
+    #[error(transparent)]
+    Meter(#[from] MeterCaptureError),
+    #[error(transparent)]
+    Redaction(#[from] RedactionError),
+    #[error(transparent)]
+    Savings(#[from] CurrentSavingsError),
+    #[error("wother03 report projection allocation failed")]
+    Allocation,
+}
+
+/// Runs capture preparation, view publication, assessment, redaction and the
+/// current savings CSV consumer as one stateless production entry point.
+pub fn assess_and_encode_capture_batch<'a>(
+    input: SectionInput<'a, '_>,
+    finding_resources: &[FindingResourceBinding<'a>],
+    captures: &[CapturedAssessment<'a, '_>],
+    redaction_policy: &RedactionPolicy<'_>,
+    currency: CurrencyCode<'a>,
+    billing_period: BillingPeriod,
+) -> Result<Wother03Report<'a>, Wother03ReportError> {
+    let batch = assess_capture_batch(input, finding_resources, captures)?;
+    encode_report(batch, redaction_policy, currency, billing_period)
+}
+
+/// Meter-backed production entry point feeding the same report consumer.
+pub fn assess_and_encode_meter_batch<'a>(
+    input: SectionInput<'a, '_>,
+    finding_resources: &[FindingResourceBinding<'a>],
+    request: MeterCapture<'a, '_>,
+    redaction_policy: &RedactionPolicy<'_>,
+    currency: CurrencyCode<'a>,
+    billing_period: BillingPeriod,
+) -> Result<Wother03Report<'a>, Wother03ReportError> {
+    let batch = assess_meter_wother03_batch(input, finding_resources, request)?;
+    encode_report(batch, redaction_policy, currency, billing_period)
+}
+
+fn encode_report<'a>(
+    batch: AssessmentBatch<'a>,
+    redaction_policy: &RedactionPolicy<'_>,
+    currency: CurrencyCode<'a>,
+    billing_period: BillingPeriod,
+) -> Result<Wother03Report<'a>, Wother03ReportError> {
+    let mut projections = Vec::new();
+    projections
+        .try_reserve_exact(batch.captures().len())
+        .map_err(|_| Wother03ReportError::Allocation)?;
+    for capture in batch.captures() {
+        if capture.assessment().outcome() != Outcome::NotMatched {
+            projections.push(savings_projection(batch.view(), capture.observation()));
+        }
+    }
+    let safe_report = share_view(batch.view(), redaction_policy)?;
+    let savings_csv = encode_current_savings_csv(
+        batch.view(),
+        &safe_report,
+        &projections,
+        currency,
+        billing_period,
+    )?;
+    Ok(Wother03Report { batch, savings_csv })
 }
 
 #[derive(Debug, thiserror::Error)]
