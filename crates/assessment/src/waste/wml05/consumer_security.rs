@@ -35,6 +35,8 @@ fn assert_same_id_transfer_denied<'view>(
 fn unsupported_catalog_rate_never_authorizes_usd_consumer_projection() -> TestResult<()> {
     let input = component_input("ic-unsupported", 10)?;
     let key = input.binding.resource.clone();
+    let expected_evidence_reference = input.binding.evidence_reference;
+    let expected_period = input.binding.period;
     let finding = wml_finding_for_input(&input)?;
     let keys = [key];
     let findings = [&finding];
@@ -61,9 +63,9 @@ fn unsupported_catalog_rate_never_authorizes_usd_consumer_projection() -> TestRe
     assert_eq!(recommendation.subject_id(), "ic-unsupported");
     assert_eq!(
         recommendation.evidence_reference(),
-        input.binding.evidence_reference
+        expected_evidence_reference
     );
-    assert_eq!(recommendation.evidence_period(), input.binding.period);
+    assert_eq!(recommendation.evidence_period(), expected_period);
     assert_eq!(
         recommendation.outcome,
         SavingsOutcome::NotPriced {
