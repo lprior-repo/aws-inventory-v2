@@ -1,0 +1,958 @@
+//! EC2 capacity waste checks: unused Capacity Reservations and excessive ASG floors.
+//!
+//! Decisions are pure and fail closed. The signal is sourced from EC2
+//! Capacity Reservation inventory or Auto Scaling group inventory plus a
+//! complete, scoped observation window. An excess quantity is evidence of
+//! potential waste, not a savings estimate. This API has no authoritative quote
+//! input, so qualifying signals stay unpriced.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolicyId {
+    UnusedCapacityReservation,
+    OverprovisionedAsgFloor,
+}
+
+impl PolicyId {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::UnusedCapacityReservation => "wec205.unused_capacity_reservation",
+            Self::OverprovisionedAsgFloor => "wec205.overprovisioned_asg_floor",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EligibleKind {
+    CapacityReservation,
+    AutoScalingGroup,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exclusion {
+    Protection,
+    Retention,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Policy {
+    pub id: PolicyId,
+    pub eligible_kind: EligibleKind,
+    pub aws_source: &'static str,
+    pub evidenced_signal: &'static str,
+    pub signal_units: &'static str,
+    pub threshold_units: i128,
+    pub required_lookback_days: i128,
+    pub exclusions: &'static [Exclusion],
+    pub remediation: &'static str,
+}
+
+const CLEANUP_EXCLUSIONS: &[Exclusion] = &[Exclusion::Protection, Exclusion::Retention];
+
+/// The table is the authoritative metadata mapping for the stable IDs.
+pub const POLICIES: [Policy; 2] = [
+    Policy {
+        id: PolicyId::UnusedCapacityReservation,
+        eligible_kind: EligibleKind::CapacityReservation,
+        aws_source: "EC2 DescribeCapacityReservations + metered reservation usage",
+        evidenced_signal: "zero peak used capacity throughout the complete lookback",
+        signal_units: "reserved instance capacity units",
+        threshold_units: 1,
+        required_lookback_days: 14,
+        exclusions: CLEANUP_EXCLUSIONS,
+        remediation: "release only the proven unused reservation capacity",
+    },
+    Policy {
+        id: PolicyId::OverprovisionedAsgFloor,
+        eligible_kind: EligibleKind::AutoScalingGroup,
+        aws_source: "Auto Scaling DescribeAutoScalingGroups + scoped in-service observations",
+        evidenced_signal: "minimum size above peak in-service demand throughout the complete lookback",
+        signal_units: "instances above observed peak in-service demand",
+        threshold_units: 1,
+        required_lookback_days: 14,
+        exclusions: CLEANUP_EXCLUSIONS,
+        remediation: "lower min-size only to the evidenced in-service floor",
+    },
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubjectKind {
+    CapacityReservation,
+    AutoScalingGroup,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Observation {
+    /// Complete lookback represented by the signal, in days.
+    pub lookback_days: Option<i128>,
+    /// The observation includes the full dependency scope relevant to demand.
+    pub dependency_scope_complete: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReservationSignal {
+    /// Reserved instance capacity units from the EC2 reservation record.
+    pub reserved_units: Option<i128>,
+    /// Maximum concurrently used capacity units during the whole lookback.
+    pub peak_used_units: Option<i128>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AsgSignal {
+    /// Configured Auto Scaling minimum capacity, in instances.
+    pub min_size: Option<i128>,
+    /// Maximum in-service instances required during the whole lookback.
+    pub peak_in_service: Option<i128>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SubjectId(pub u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Evidence {
+    pub subject_id: SubjectId,
+    pub kind: SubjectKind,
+    pub observation: Option<Observation>,
+    pub reservation: Option<ReservationSignal>,
+    pub asg: Option<AsgSignal>,
+    pub exclusion: Option<Exclusion>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotAssessedReason {
+    MissingObservation,
+    ShortObservation,
+    IncompleteDependencyScope,
+    MissingSignal,
+    InvalidQuantity,
+    ArithmeticOverflow,
+    ConflictingEvidence,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignalEvidence {
+    UnusedReservation {
+        reserved_units: i128,
+        peak_used_units: i128,
+        lookback_days: i128,
+    },
+    OverprovisionedAsg {
+        min_size: i128,
+        peak_in_service: i128,
+        lookback_days: i128,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// An active reservation use or ASG demand disproves the waste signal.
+    NoMatch,
+    /// Excess is evidenced but the policy API has no authoritative quote input.
+    Unpriced {
+        evidence: SignalEvidence,
+        excess_units: i128,
+        reason: UnpricedReason,
+    },
+    NotAssessed(NotAssessedReason),
+    NotEligible,
+    Excluded(Exclusion),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnpricedReason {
+    NoAuthoritativeQuote,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Assessment {
+    pub id: PolicyId,
+    pub outcome: Outcome,
+}
+
+/// A policy lookup is total over the two stable IDs.
+pub const fn policy(id: PolicyId) -> &'static Policy {
+    match id {
+        PolicyId::UnusedCapacityReservation => &POLICIES[0],
+        PolicyId::OverprovisionedAsgFloor => &POLICIES[1],
+    }
+}
+
+/// Classify exactly one subject/check pair. This is the public consuming
+/// boundary as well as the calculation core; each call creates a fresh result.
+pub fn assess(id: PolicyId, evidence: Evidence) -> Assessment {
+    if !eligible(id, evidence.kind) {
+        return result(id, Outcome::NotEligible);
+    }
+    if let Some(exclusion) = evidence.exclusion {
+        if policy(id).exclusions.contains(&exclusion) {
+            return result(id, Outcome::Excluded(exclusion));
+        }
+    }
+    if let Err(reason) = validate_observation(id, evidence.observation) {
+        return result(id, Outcome::NotAssessed(reason));
+    }
+    let excess = match excess_units(id, evidence) {
+        Ok(Some(excess)) if excess >= policy(id).threshold_units => excess,
+        Ok(Some(_)) | Ok(None) => return result(id, Outcome::NoMatch),
+        Err(reason) => return result(id, Outcome::NotAssessed(reason)),
+    };
+    let lookback_days = match evidence.observation.and_then(|o| o.lookback_days) {
+        Some(days) => days,
+        None => {
+            return result(
+                id,
+                Outcome::NotAssessed(NotAssessedReason::MissingObservation),
+            );
+        }
+    };
+    let signal_evidence = match id {
+        PolicyId::UnusedCapacityReservation => match evidence.reservation {
+            Some(signal) => match (signal.reserved_units, signal.peak_used_units) {
+                (Some(reserved_units), Some(peak_used_units)) => {
+                    SignalEvidence::UnusedReservation {
+                        reserved_units,
+                        peak_used_units,
+                        lookback_days,
+                    }
+                }
+                _ => return result(id, Outcome::NotAssessed(NotAssessedReason::MissingSignal)),
+            },
+            None => return result(id, Outcome::NotAssessed(NotAssessedReason::MissingSignal)),
+        },
+        PolicyId::OverprovisionedAsgFloor => match evidence.asg {
+            Some(signal) => match (signal.min_size, signal.peak_in_service) {
+                (Some(min_size), Some(peak_in_service)) => SignalEvidence::OverprovisionedAsg {
+                    min_size,
+                    peak_in_service,
+                    lookback_days,
+                },
+                _ => return result(id, Outcome::NotAssessed(NotAssessedReason::MissingSignal)),
+            },
+            None => return result(id, Outcome::NotAssessed(NotAssessedReason::MissingSignal)),
+        },
+    };
+    classify_unpriced(id, signal_evidence, excess)
+}
+
+fn eligible(id: PolicyId, kind: SubjectKind) -> bool {
+    matches!(
+        (policy(id).eligible_kind, kind),
+        (
+            EligibleKind::CapacityReservation,
+            SubjectKind::CapacityReservation
+        ) | (
+            EligibleKind::AutoScalingGroup,
+            SubjectKind::AutoScalingGroup
+        )
+    )
+}
+
+fn validate_observation(
+    id: PolicyId,
+    observation: Option<Observation>,
+) -> Result<(), NotAssessedReason> {
+    let observation = observation.ok_or(NotAssessedReason::MissingObservation)?;
+    let days = observation
+        .lookback_days
+        .ok_or(NotAssessedReason::MissingObservation)?;
+    if days < 0 {
+        return Err(NotAssessedReason::InvalidQuantity);
+    }
+    if days < policy(id).required_lookback_days {
+        return Err(NotAssessedReason::ShortObservation);
+    }
+    if !observation.dependency_scope_complete {
+        return Err(NotAssessedReason::IncompleteDependencyScope);
+    }
+    Ok(())
+}
+
+fn excess_units(id: PolicyId, evidence: Evidence) -> Result<Option<i128>, NotAssessedReason> {
+    match id {
+        PolicyId::UnusedCapacityReservation => reservation_excess(evidence.reservation),
+        PolicyId::OverprovisionedAsgFloor => asg_excess(evidence.asg),
+    }
+}
+
+fn reservation_excess(
+    signal: Option<ReservationSignal>,
+) -> Result<Option<i128>, NotAssessedReason> {
+    let signal = signal.ok_or(NotAssessedReason::MissingSignal)?;
+    let reserved = signal
+        .reserved_units
+        .ok_or(NotAssessedReason::MissingSignal)?;
+    let used = signal
+        .peak_used_units
+        .ok_or(NotAssessedReason::MissingSignal)?;
+    if reserved <= 0 || used < 0 || used > reserved {
+        return Err(NotAssessedReason::InvalidQuantity);
+    }
+    Ok((used == 0).then_some(reserved))
+}
+
+fn asg_excess(signal: Option<AsgSignal>) -> Result<Option<i128>, NotAssessedReason> {
+    let signal = signal.ok_or(NotAssessedReason::MissingSignal)?;
+    let min_size = signal.min_size.ok_or(NotAssessedReason::MissingSignal)?;
+    let peak = signal
+        .peak_in_service
+        .ok_or(NotAssessedReason::MissingSignal)?;
+    if min_size < 0 || peak < 0 {
+        return Err(NotAssessedReason::InvalidQuantity);
+    }
+    if min_size <= peak {
+        return Ok(None);
+    }
+    min_size
+        .checked_sub(peak)
+        .map(Some)
+        .ok_or(NotAssessedReason::ArithmeticOverflow)
+}
+
+fn classify_unpriced(id: PolicyId, signal_evidence: SignalEvidence, excess: i128) -> Assessment {
+    // This policy input has no dated, currency-bound exact EC2 offer and the
+    // assessment API has no PriceIndex parameter. Never infer savings from cents.
+    result(
+        id,
+        Outcome::Unpriced {
+            evidence: signal_evidence,
+            excess_units: excess,
+            reason: UnpricedReason::NoAuthoritativeQuote,
+        },
+    )
+}
+
+/// Convenience adapter used by report callers. It deliberately computes only
+/// the requested stable ID, avoiding cross-ID publication and retained state.
+pub fn consume(id: PolicyId, evidence: Evidence) -> Assessment {
+    assess(id, evidence)
+}
+
+/// Evaluate every registered ID exactly once for one subject, preserving the
+/// table order and keeping each result's evidence/pricing identity isolated.
+pub fn assess_all(evidence: Evidence) -> [Assessment; 2] {
+    [
+        consume(PolicyId::UnusedCapacityReservation, evidence),
+        consume(PolicyId::OverprovisionedAsgFloor, evidence),
+    ]
+}
+
+/// Consume inventory rows into one result per stable subject and policy.
+/// Identical duplicate rows collapse; conflicting eligible rows are withheld
+/// only for their own subject and policy, never for an unrelated rule.
+pub fn consume_subjects(rows: &[Evidence]) -> Vec<Assessment> {
+    use std::collections::BTreeMap;
+
+    let mut subjects = BTreeMap::<SubjectId, [Option<(Evidence, bool)>; POLICIES.len()]>::new();
+    for &row in rows {
+        let policies = subjects
+            .entry(row.subject_id)
+            .or_insert([None; POLICIES.len()]);
+        for (index, policy) in POLICIES.iter().enumerate() {
+            if !eligible(policy.id, row.kind) {
+                continue;
+            }
+            match policies[index] {
+                Some((first, _)) if first != row => policies[index] = Some((first, true)),
+                Some(_) => {}
+                None => policies[index] = Some((row, false)),
+            }
+        }
+    }
+
+    let mut results = Vec::with_capacity(subjects.len() * POLICIES.len());
+    for (_, policies) in subjects {
+        for (index, policy) in POLICIES.iter().enumerate() {
+            results.push(match policies[index] {
+                Some((evidence, false)) => consume(policy.id, evidence),
+                Some((_, true)) => result(
+                    policy.id,
+                    Outcome::NotAssessed(NotAssessedReason::ConflictingEvidence),
+                ),
+                None => result(policy.id, Outcome::NotEligible),
+            });
+        }
+    }
+    results
+}
+
+const fn result(id: PolicyId, outcome: Outcome) -> Assessment {
+    Assessment { id, outcome }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reservation() -> Evidence {
+        Evidence {
+            subject_id: SubjectId(101),
+            kind: SubjectKind::CapacityReservation,
+            observation: Some(Observation {
+                lookback_days: Some(30),
+                dependency_scope_complete: true,
+            }),
+            reservation: Some(ReservationSignal {
+                reserved_units: Some(4),
+                peak_used_units: Some(0),
+            }),
+            asg: None,
+            exclusion: None,
+        }
+    }
+    #[test]
+    fn reservation_scope_recovery_remains_unpriced_without_authoritative_quote() {
+        let invalid = Evidence {
+            observation: Some(Observation {
+                lookback_days: Some(30),
+                dependency_scope_complete: false,
+            }),
+            ..reservation()
+        };
+        assert_eq!(
+            consume(PolicyId::UnusedCapacityReservation, invalid).outcome,
+            Outcome::NotAssessed(NotAssessedReason::IncompleteDependencyScope)
+        );
+        assert_eq!(
+            consume(PolicyId::UnusedCapacityReservation, reservation()).outcome,
+            Outcome::Unpriced {
+                evidence: SignalEvidence::UnusedReservation {
+                    reserved_units: 4,
+                    peak_used_units: 0,
+                    lookback_days: 30
+                },
+                excess_units: 4,
+                reason: UnpricedReason::NoAuthoritativeQuote,
+            }
+        );
+    }
+
+    fn asg() -> Evidence {
+        Evidence {
+            subject_id: SubjectId(202),
+            kind: SubjectKind::AutoScalingGroup,
+            observation: Some(Observation {
+                lookback_days: Some(30),
+                dependency_scope_complete: true,
+            }),
+            reservation: None,
+            asg: Some(AsgSignal {
+                min_size: Some(6),
+                peak_in_service: Some(2),
+            }),
+            exclusion: None,
+        }
+    }
+
+    #[test]
+    fn stable_table_metadata_and_ids_are_distinct() {
+        assert_eq!(POLICIES.len(), 2);
+        assert_eq!(
+            PolicyId::UnusedCapacityReservation.as_str(),
+            "wec205.unused_capacity_reservation"
+        );
+        assert_eq!(
+            PolicyId::OverprovisionedAsgFloor.as_str(),
+            "wec205.overprovisioned_asg_floor"
+        );
+
+        let reservation = policy(PolicyId::UnusedCapacityReservation);
+        assert_eq!(reservation.eligible_kind, EligibleKind::CapacityReservation);
+        assert_eq!(
+            reservation.aws_source,
+            "EC2 DescribeCapacityReservations + metered reservation usage"
+        );
+        assert_eq!(
+            reservation.evidenced_signal,
+            "zero peak used capacity throughout the complete lookback"
+        );
+        assert_eq!(reservation.signal_units, "reserved instance capacity units");
+        assert_eq!(reservation.threshold_units, 1);
+        assert_eq!(reservation.required_lookback_days, 14);
+        assert_eq!(reservation.exclusions, CLEANUP_EXCLUSIONS);
+        assert_eq!(
+            reservation.remediation,
+            "release only the proven unused reservation capacity"
+        );
+
+        let asg = policy(PolicyId::OverprovisionedAsgFloor);
+        assert_eq!(asg.eligible_kind, EligibleKind::AutoScalingGroup);
+        assert_eq!(
+            asg.aws_source,
+            "Auto Scaling DescribeAutoScalingGroups + scoped in-service observations"
+        );
+        assert_eq!(
+            asg.evidenced_signal,
+            "minimum size above peak in-service demand throughout the complete lookback"
+        );
+        assert_eq!(
+            asg.signal_units,
+            "instances above observed peak in-service demand"
+        );
+        assert_eq!(asg.threshold_units, 1);
+        assert_eq!(asg.required_lookback_days, 14);
+        assert_eq!(asg.exclusions, CLEANUP_EXCLUSIONS);
+        assert_eq!(
+            asg.remediation,
+            "lower min-size only to the evidenced in-service floor"
+        );
+    }
+
+    #[test]
+    fn isolated_reservation_and_asg_examples_report_only_their_own_id() {
+        assert_eq!(
+            consume(PolicyId::UnusedCapacityReservation, reservation()),
+            Assessment {
+                id: PolicyId::UnusedCapacityReservation,
+                outcome: Outcome::Unpriced {
+                    evidence: SignalEvidence::UnusedReservation {
+                        reserved_units: 4,
+                        peak_used_units: 0,
+                        lookback_days: 30
+                    },
+                    excess_units: 4,
+                    reason: UnpricedReason::NoAuthoritativeQuote
+                },
+            }
+        );
+        assert_eq!(
+            consume(PolicyId::OverprovisionedAsgFloor, reservation()).outcome,
+            Outcome::NotEligible
+        );
+        assert_eq!(
+            consume(PolicyId::OverprovisionedAsgFloor, asg()),
+            Assessment {
+                id: PolicyId::OverprovisionedAsgFloor,
+                outcome: Outcome::Unpriced {
+                    evidence: SignalEvidence::OverprovisionedAsg {
+                        min_size: 6,
+                        peak_in_service: 2,
+                        lookback_days: 30
+                    },
+                    excess_units: 4,
+                    reason: UnpricedReason::NoAuthoritativeQuote
+                },
+            }
+        );
+        assert_eq!(
+            consume(PolicyId::UnusedCapacityReservation, asg()).outcome,
+            Outcome::NotEligible
+        );
+    }
+
+    #[test]
+    fn valid_then_rejected_call_has_no_stale_component() {
+        let valid = consume(PolicyId::UnusedCapacityReservation, reservation());
+        let invalid = consume(
+            PolicyId::UnusedCapacityReservation,
+            Evidence {
+                reservation: Some(ReservationSignal {
+                    reserved_units: Some(4),
+                    peak_used_units: None,
+                }),
+                ..reservation()
+            },
+        );
+        assert_eq!(
+            valid.outcome,
+            Outcome::Unpriced {
+                evidence: SignalEvidence::UnusedReservation {
+                    reserved_units: 4,
+                    peak_used_units: 0,
+                    lookback_days: 30
+                },
+                excess_units: 4,
+                reason: UnpricedReason::NoAuthoritativeQuote,
+            }
+        );
+        assert_eq!(
+            invalid.outcome,
+            Outcome::NotAssessed(NotAssessedReason::MissingSignal)
+        );
+    }
+
+    #[test]
+    fn absent_authoritative_quote_keeps_evidenced_excess_unpriced() {
+        assert_eq!(
+            consume(PolicyId::UnusedCapacityReservation, reservation()).outcome,
+            Outcome::Unpriced {
+                evidence: SignalEvidence::UnusedReservation {
+                    reserved_units: 4,
+                    peak_used_units: 0,
+                    lookback_days: 30
+                },
+                excess_units: 4,
+                reason: UnpricedReason::NoAuthoritativeQuote,
+            }
+        );
+    }
+
+    #[test]
+    fn all_policy_results_remain_bound_to_exact_ids() {
+        let results = assess_all(reservation());
+        assert_eq!(results[0].id, PolicyId::UnusedCapacityReservation);
+        assert_eq!(
+            results[0].outcome,
+            Outcome::Unpriced {
+                evidence: SignalEvidence::UnusedReservation {
+                    reserved_units: 4,
+                    peak_used_units: 0,
+                    lookback_days: 30
+                },
+                excess_units: 4,
+                reason: UnpricedReason::NoAuthoritativeQuote,
+            }
+        );
+        assert_eq!(
+            results[1],
+            Assessment {
+                id: PolicyId::OverprovisionedAsgFloor,
+                outcome: Outcome::NotEligible
+            }
+        );
+    }
+
+    #[test]
+    fn threshold_is_inclusive_and_active_counterexample_is_not_a_match() {
+        let exact = Evidence {
+            reservation: Some(ReservationSignal {
+                reserved_units: Some(1),
+                peak_used_units: Some(0),
+            }),
+            ..reservation()
+        };
+        assert_eq!(
+            consume(PolicyId::UnusedCapacityReservation, exact).outcome,
+            Outcome::Unpriced {
+                evidence: SignalEvidence::UnusedReservation {
+                    reserved_units: 1,
+                    peak_used_units: 0,
+                    lookback_days: 30
+                },
+                excess_units: 1,
+                reason: UnpricedReason::NoAuthoritativeQuote
+            }
+        );
+        let below = Evidence {
+            reservation: Some(ReservationSignal {
+                reserved_units: Some(1),
+                peak_used_units: Some(1),
+            }),
+            ..reservation()
+        };
+        assert_eq!(
+            consume(PolicyId::UnusedCapacityReservation, below).outcome,
+            Outcome::NoMatch
+        );
+        let active = Evidence {
+            reservation: Some(ReservationSignal {
+                reserved_units: Some(4),
+                peak_used_units: Some(1),
+            }),
+            ..reservation()
+        };
+        assert_eq!(
+            consume(PolicyId::UnusedCapacityReservation, active).outcome,
+            Outcome::NoMatch
+        );
+        let floor = Evidence {
+            asg: Some(AsgSignal {
+                min_size: Some(2),
+                peak_in_service: Some(2),
+            }),
+            ..asg()
+        };
+        assert_eq!(
+            consume(PolicyId::OverprovisionedAsgFloor, floor).outcome,
+            Outcome::NoMatch
+        );
+    }
+
+    #[test]
+    fn asg_threshold_either_side_and_duplicate_evidence_are_deterministic() {
+        let exact = Evidence {
+            asg: Some(AsgSignal {
+                min_size: Some(3),
+                peak_in_service: Some(2),
+            }),
+            ..asg()
+        };
+        let one_below = Evidence {
+            asg: Some(AsgSignal {
+                min_size: Some(2),
+                peak_in_service: Some(2),
+            }),
+            ..asg()
+        };
+        let one_above = Evidence {
+            asg: Some(AsgSignal {
+                min_size: Some(4),
+                peak_in_service: Some(2),
+            }),
+            ..asg()
+        };
+        let first = consume(PolicyId::OverprovisionedAsgFloor, exact);
+        let duplicate = consume(PolicyId::OverprovisionedAsgFloor, exact);
+        assert_eq!(first, duplicate);
+        assert_eq!(
+            first.outcome,
+            Outcome::Unpriced {
+                evidence: SignalEvidence::OverprovisionedAsg {
+                    min_size: 3,
+                    peak_in_service: 2,
+                    lookback_days: 30
+                },
+                excess_units: 1,
+                reason: UnpricedReason::NoAuthoritativeQuote
+            }
+        );
+        assert_eq!(
+            consume(PolicyId::OverprovisionedAsgFloor, one_below).outcome,
+            Outcome::NoMatch
+        );
+        assert_eq!(
+            consume(PolicyId::OverprovisionedAsgFloor, one_above).outcome,
+            Outcome::Unpriced {
+                evidence: SignalEvidence::OverprovisionedAsg {
+                    min_size: 4,
+                    peak_in_service: 2,
+                    lookback_days: 30
+                },
+                excess_units: 2,
+                reason: UnpricedReason::NoAuthoritativeQuote
+            }
+        );
+
+        let batch = consume_subjects(&[exact, exact]);
+        assert_eq!(batch.len(), 2);
+        let reservation_result = batch
+            .iter()
+            .find(|result| result.id == PolicyId::UnusedCapacityReservation)
+            .map(|result| &result.outcome);
+        assert_eq!(reservation_result, Some(&Outcome::NotEligible));
+        let asg_result = batch
+            .iter()
+            .find(|result| result.id == PolicyId::OverprovisionedAsgFloor)
+            .map(|result| &result.outcome);
+        assert_eq!(
+            asg_result,
+            Some(&Outcome::Unpriced {
+                evidence: SignalEvidence::OverprovisionedAsg {
+                    min_size: 3,
+                    peak_in_service: 2,
+                    lookback_days: 30
+                },
+                excess_units: 1,
+                reason: UnpricedReason::NoAuthoritativeQuote,
+            })
+        );
+    }
+
+    #[test]
+    fn missing_interval_or_scope_never_becomes_savings_and_no_quote_stays_unpriced() {
+        let unknown_cases = [
+            (
+                PolicyId::UnusedCapacityReservation,
+                Evidence {
+                    observation: None,
+                    ..reservation()
+                },
+                NotAssessedReason::MissingObservation,
+            ),
+            (
+                PolicyId::UnusedCapacityReservation,
+                Evidence {
+                    observation: Some(Observation {
+                        lookback_days: None,
+                        dependency_scope_complete: true,
+                    }),
+                    ..reservation()
+                },
+                NotAssessedReason::MissingObservation,
+            ),
+            (
+                PolicyId::UnusedCapacityReservation,
+                Evidence {
+                    observation: Some(Observation {
+                        lookback_days: Some(30),
+                        dependency_scope_complete: false,
+                    }),
+                    ..reservation()
+                },
+                NotAssessedReason::IncompleteDependencyScope,
+            ),
+            (
+                PolicyId::UnusedCapacityReservation,
+                Evidence {
+                    reservation: None,
+                    ..reservation()
+                },
+                NotAssessedReason::MissingSignal,
+            ),
+            (
+                PolicyId::OverprovisionedAsgFloor,
+                Evidence {
+                    observation: None,
+                    ..asg()
+                },
+                NotAssessedReason::MissingObservation,
+            ),
+            (
+                PolicyId::OverprovisionedAsgFloor,
+                Evidence {
+                    observation: Some(Observation {
+                        lookback_days: None,
+                        dependency_scope_complete: true,
+                    }),
+                    ..asg()
+                },
+                NotAssessedReason::MissingObservation,
+            ),
+            (
+                PolicyId::OverprovisionedAsgFloor,
+                Evidence {
+                    observation: Some(Observation {
+                        lookback_days: Some(30),
+                        dependency_scope_complete: false,
+                    }),
+                    ..asg()
+                },
+                NotAssessedReason::IncompleteDependencyScope,
+            ),
+            (
+                PolicyId::OverprovisionedAsgFloor,
+                Evidence { asg: None, ..asg() },
+                NotAssessedReason::MissingSignal,
+            ),
+        ];
+        for (id, evidence, reason) in unknown_cases {
+            assert_eq!(
+                consume(id, evidence),
+                Assessment {
+                    id,
+                    outcome: Outcome::NotAssessed(reason),
+                }
+            );
+        }
+
+        assert_eq!(
+            consume(PolicyId::UnusedCapacityReservation, reservation()).outcome,
+            Outcome::Unpriced {
+                evidence: SignalEvidence::UnusedReservation {
+                    reserved_units: 4,
+                    peak_used_units: 0,
+                    lookback_days: 30
+                },
+                excess_units: 4,
+                reason: UnpricedReason::NoAuthoritativeQuote,
+            }
+        );
+        assert_eq!(
+            consume(PolicyId::OverprovisionedAsgFloor, asg()).outcome,
+            Outcome::Unpriced {
+                evidence: SignalEvidence::OverprovisionedAsg {
+                    min_size: 6,
+                    peak_in_service: 2,
+                    lookback_days: 30
+                },
+                excess_units: 4,
+                reason: UnpricedReason::NoAuthoritativeQuote,
+            }
+        );
+    }
+
+    #[test]
+    fn asg_protection_policy_matches_only_the_declared_exclusions() {
+        let protected = Evidence {
+            exclusion: Some(Exclusion::Protection),
+            ..asg()
+        };
+        assert_eq!(
+            consume(PolicyId::OverprovisionedAsgFloor, protected).outcome,
+            Outcome::Excluded(Exclusion::Protection)
+        );
+        let retained = Evidence {
+            exclusion: Some(Exclusion::Retention),
+            ..asg()
+        };
+        assert_eq!(
+            consume(PolicyId::OverprovisionedAsgFloor, retained).outcome,
+            Outcome::Excluded(Exclusion::Retention)
+        );
+    }
+
+    #[test]
+    fn short_interval_and_protection_block_guidance() {
+        let short_cases = [
+            (
+                PolicyId::UnusedCapacityReservation,
+                Evidence {
+                    observation: Some(Observation {
+                        lookback_days: Some(13),
+                        dependency_scope_complete: true,
+                    }),
+                    ..reservation()
+                },
+            ),
+            (
+                PolicyId::OverprovisionedAsgFloor,
+                Evidence {
+                    observation: Some(Observation {
+                        lookback_days: Some(13),
+                        dependency_scope_complete: true,
+                    }),
+                    ..asg()
+                },
+            ),
+        ];
+        for (id, evidence) in short_cases {
+            assert_eq!(
+                consume(id, evidence).outcome,
+                Outcome::NotAssessed(NotAssessedReason::ShortObservation)
+            );
+        }
+
+        let exclusion_cases = [
+            (
+                PolicyId::UnusedCapacityReservation,
+                Evidence {
+                    exclusion: Some(Exclusion::Protection),
+                    ..reservation()
+                },
+                Exclusion::Protection,
+            ),
+            (
+                PolicyId::UnusedCapacityReservation,
+                Evidence {
+                    exclusion: Some(Exclusion::Retention),
+                    ..reservation()
+                },
+                Exclusion::Retention,
+            ),
+            (
+                PolicyId::OverprovisionedAsgFloor,
+                Evidence {
+                    exclusion: Some(Exclusion::Protection),
+                    ..asg()
+                },
+                Exclusion::Protection,
+            ),
+            (
+                PolicyId::OverprovisionedAsgFloor,
+                Evidence {
+                    exclusion: Some(Exclusion::Retention),
+                    ..asg()
+                },
+                Exclusion::Retention,
+            ),
+        ];
+        for (id, evidence, exclusion) in exclusion_cases {
+            assert_eq!(
+                consume(id, evidence),
+                Assessment {
+                    id,
+                    outcome: Outcome::Excluded(exclusion),
+                }
+            );
+        }
+    }
+}
