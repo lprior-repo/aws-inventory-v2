@@ -91,6 +91,11 @@ fn monthly_rate_for_offer(
         match expected_volume_api_name {
             "gp2" => VolumeApiName::Gp2,
             "gp3" => VolumeApiName::Gp3,
+            "io1" => VolumeApiName::Io1,
+            "io2" => VolumeApiName::Io2,
+            "st1" => VolumeApiName::St1,
+            "sc1" => VolumeApiName::Sc1,
+            "standard" => VolumeApiName::Standard,
             _ => return None,
         },
     )
@@ -325,6 +330,53 @@ fn monthly_rate_evidence_requires_monthly_on_demand_source_rate() {
         )
         .is_none()
     );
+}
+
+#[test]
+fn all_supported_volume_api_names_bind_their_capacity_meter() {
+    for (api_name, api_value) in [
+        (VolumeApiName::Gp2, "gp2"),
+        (VolumeApiName::Gp3, "gp3"),
+        (VolumeApiName::Io1, "io1"),
+        (VolumeApiName::Io2, "io2"),
+        (VolumeApiName::St1, "st1"),
+        (VolumeApiName::Sc1, "sc1"),
+        (VolumeApiName::Standard, "standard"),
+    ] {
+        let usage_type = format!("EBS:VolumeUsage.{api_value}");
+        let rate = monthly_rate_for_offer(
+            "USD",
+            "0.005",
+            "OnDemand",
+            "GB-Mo",
+            "WEB-S05",
+            "WEB-S05",
+            "Storage",
+            "AmazonEC2",
+            api_value,
+            api_value,
+            Some(&usage_type),
+        )
+        .expect("supported EBS capacity meter is admitted");
+        assert_eq!(rate.volume_api_name(), api_name);
+        assert_eq!(
+            classify(
+                STOPPED,
+                Evidence {
+                    volume_api_name: Some(api_name),
+                    monthly_rate: Some(rate),
+                    ..stopped_evidence(40)
+                },
+            ),
+            Outcome::Match {
+                check: STOPPED,
+                observed_days: 40,
+                component: Component::Priced {
+                    monthly_micros: 500_000,
+                },
+            }
+        );
+    }
 }
 
 #[test]

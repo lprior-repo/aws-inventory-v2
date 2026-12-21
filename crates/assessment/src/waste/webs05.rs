@@ -41,6 +41,11 @@ pub enum ResourceKind {
 pub enum VolumeApiName {
     Gp2,
     Gp3,
+    Io1,
+    Io2,
+    St1,
+    Sc1,
+    Standard,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -423,6 +428,11 @@ pub struct MonthlyRateEvidence {
 pub enum VolumeApiName {
     Gp2,
     Gp3,
+    Io1,
+    Io2,
+    St1,
+    Sc1,
+    Standard,
 }
 
 #[cfg(not(inventory_verus))]
@@ -431,6 +441,11 @@ impl VolumeApiName {
         match self {
             Self::Gp2 => "gp2",
             Self::Gp3 => "gp3",
+            Self::Io1 => "io1",
+            Self::Io2 => "io2",
+            Self::St1 => "st1",
+            Self::Sc1 => "sc1",
+            Self::Standard => "standard",
         }
     }
 }

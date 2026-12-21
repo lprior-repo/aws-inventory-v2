@@ -48,6 +48,20 @@ pub open spec fn unclaimed_priced_evidence() -> Evidence {
     }
 }
 
+/// Fully priced stopped-volume evidence for any supported EBS API name.
+pub open spec fn stopped_priced_evidence_for(volume_api_name: VolumeApiName) -> Evidence {
+    Evidence {
+        volume_api_name: Some(volume_api_name),
+        monthly_rate: Some(MonthlyRateEvidence {
+            volume_api_name,
+            rate_micros: Some(5_000),
+            is_usd: true,
+            is_gib_month: true,
+        }),
+        ..stopped_priced_evidence()
+    }
+}
+
 /// Deployed stopped-instance witness: the stopped ID prices exactly
 /// quantity * rate and never another ID.
 fn witness_stopped_priced() {
@@ -72,6 +86,67 @@ fn witness_unclaimed_priced() {
         == Outcome::Match {
         check: CheckId::UnclaimedKubernetesDisk,
         observed_days: 14,
+        component: Component::Priced { monthly_micros: 500_000 },
+    });
+}
+
+/// Every admitted storage class remains priceable when the inventory class
+/// and exact capacity meter are the same.
+proof fn witness_supported_volume_api_names_price() {
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        stopped_priced_evidence_for(VolumeApiName::Gp2),
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
+        component: Component::Priced { monthly_micros: 500_000 },
+    });
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        stopped_priced_evidence_for(VolumeApiName::Gp3),
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
+        component: Component::Priced { monthly_micros: 500_000 },
+    });
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        stopped_priced_evidence_for(VolumeApiName::Io1),
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
+        component: Component::Priced { monthly_micros: 500_000 },
+    });
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        stopped_priced_evidence_for(VolumeApiName::Io2),
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
+        component: Component::Priced { monthly_micros: 500_000 },
+    });
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        stopped_priced_evidence_for(VolumeApiName::St1),
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
+        component: Component::Priced { monthly_micros: 500_000 },
+    });
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        stopped_priced_evidence_for(VolumeApiName::Sc1),
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
+        component: Component::Priced { monthly_micros: 500_000 },
+    });
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        stopped_priced_evidence_for(VolumeApiName::Standard),
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
         component: Component::Priced { monthly_micros: 500_000 },
     });
 }
@@ -178,6 +253,102 @@ fn witness_wrong_kind_not_eligible() {
     ) == Outcome::NoMatch(Exclusion::WrongKind));
 }
 
+/// Every supported EBS volume class can participate in a correctly bound
+/// monthly capacity-rate join.
+proof fn witness_supported_volume_api_names_price() {
+    assert(
+        classify(
+            CheckId::StoppedInstanceRetention,
+            stopped_priced_evidence_for(VolumeApiName::Gp2),
+        )
+            == Outcome::Match {
+                check: CheckId::StoppedInstanceRetention,
+                observed_days: 30,
+                component: Component::Priced {
+                    monthly_micros: 500_000,
+                },
+            }
+    );
+    assert(
+        classify(
+            CheckId::StoppedInstanceRetention,
+            stopped_priced_evidence_for(VolumeApiName::Gp3),
+        )
+            == Outcome::Match {
+                check: CheckId::StoppedInstanceRetention,
+                observed_days: 30,
+                component: Component::Priced {
+                    monthly_micros: 500_000,
+                },
+            }
+    );
+    assert(
+        classify(
+            CheckId::StoppedInstanceRetention,
+            stopped_priced_evidence_for(VolumeApiName::Io1),
+        )
+            == Outcome::Match {
+                check: CheckId::StoppedInstanceRetention,
+                observed_days: 30,
+                component: Component::Priced {
+                    monthly_micros: 500_000,
+                },
+            }
+    );
+    assert(
+        classify(
+            CheckId::StoppedInstanceRetention,
+            stopped_priced_evidence_for(VolumeApiName::Io2),
+        )
+            == Outcome::Match {
+                check: CheckId::StoppedInstanceRetention,
+                observed_days: 30,
+                component: Component::Priced {
+                    monthly_micros: 500_000,
+                },
+            }
+    );
+    assert(
+        classify(
+            CheckId::StoppedInstanceRetention,
+            stopped_priced_evidence_for(VolumeApiName::St1),
+        )
+            == Outcome::Match {
+                check: CheckId::StoppedInstanceRetention,
+                observed_days: 30,
+                component: Component::Priced {
+                    monthly_micros: 500_000,
+                },
+            }
+    );
+    assert(
+        classify(
+            CheckId::StoppedInstanceRetention,
+            stopped_priced_evidence_for(VolumeApiName::Sc1),
+        )
+            == Outcome::Match {
+                check: CheckId::StoppedInstanceRetention,
+                observed_days: 30,
+                component: Component::Priced {
+                    monthly_micros: 500_000,
+                },
+            }
+    );
+    assert(
+        classify(
+            CheckId::StoppedInstanceRetention,
+            stopped_priced_evidence_for(VolumeApiName::Standard),
+        )
+            == Outcome::Match {
+                check: CheckId::StoppedInstanceRetention,
+                observed_days: 30,
+                component: Component::Priced {
+                    monthly_micros: 500_000,
+                },
+            }
+    );
+}
+
 /// A priced rate cannot be joined when the inventory omits the volume API
 /// name that binds the rate's EBS capacity meter.
 proof fn witness_capacity_meter_requires_volume_api_name() {
@@ -192,6 +363,14 @@ proof fn witness_capacity_meter_requires_volume_api_name() {
     assert(classify(
         CheckId::StoppedInstanceRetention,
         Evidence { volume_api_name: Some(VolumeApiName::Gp2), ..stopped_priced_evidence() },
+    ) == Outcome::Match {
+        check: CheckId::StoppedInstanceRetention,
+        observed_days: 30,
+        component: Component::Unpriced(Unpriced::MissingRate),
+    });
+    assert(classify(
+        CheckId::StoppedInstanceRetention,
+        Evidence { volume_api_name: Some(VolumeApiName::Io2), ..stopped_priced_evidence() },
     ) == Outcome::Match {
         check: CheckId::StoppedInstanceRetention,
         observed_days: 30,
