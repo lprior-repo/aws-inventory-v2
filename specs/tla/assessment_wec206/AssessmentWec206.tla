@@ -114,14 +114,14 @@ ElapsedDaysMatch(observed, created, age_days) ==
 BindingValid(input) ==
     LET e == input.evidence IN
     IF input.check = "wec206.stale_launch_template"
-        THEN e.account = "123456789012" /\ e.region = "us-east-1"
-         /\ e.operation # "" /\ e.scope_complete
+         THEN e.account = "123456789012" /\ e.region = "us-east-1"
+         /\ e.operation = "DescribeLaunchTemplateVersions" /\ e.scope_complete
          /\ e.deployed # "" /\ e.deployed = "17"
          /\ e.created[1] >= 0 /\ e.observed[1] >= 0
          /\ (e.age_days < 0 \/ ElapsedDaysMatch(e.observed, e.created, e.age_days))
          /\ e.metric = "" /\ e.samples = <<>>
     ELSE e.account = "123456789012" /\ e.region = "us-east-1"
-         /\ e.operation # "" /\ e.scope_complete
+         /\ e.operation = "GetMetricData" /\ e.scope_complete
          /\ e.deployed = "i-0wec206is" /\ e.observed >= 0
          /\ e.metric = "custom/instance-store-utilization"
          /\ Len(e.samples) = e.windows /\ e.windows >= UnderusedMinWindows

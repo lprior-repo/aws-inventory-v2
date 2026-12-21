@@ -1009,7 +1009,7 @@ fn classification_reason(classification: Wec206Classification) -> &'static str {
     match reason {
         Some(Wec206NotAssessedReason::MissingSignal) => "missing_signal",
         Some(Wec206NotAssessedReason::InvalidQuantity) => "invalid_quantity",
-        Some(Wec206NotAssessedReason::MissingRate) => "missing_rate",
+        Some(Wec206NotAssessedReason::MissingRate) => "missing-rate",
         Some(Wec206NotAssessedReason::Protected) => "protected",
         None if classification == Wec206Classification::NotEligible => "ineligible_evidence",
         None => "",

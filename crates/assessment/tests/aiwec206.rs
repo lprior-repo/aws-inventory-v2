@@ -717,13 +717,13 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     check_eq!(
         csv_rows.next(),
         Some(
-            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,181,,,,unpriced,missing-rate,,USD,monthly"
+            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,3,181,,,false,unpriced,missing-rate,,USD,monthly"
         ),
     );
     check_eq!(
         csv_rows.next(),
         Some(
-            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,,unpriced,missing-rate,,USD,monthly"
+            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,50,6,false,unpriced,missing-rate,,USD,monthly"
         ),
     );
     check_eq!(csv_rows.next(), None);
@@ -1390,7 +1390,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
     check_eq!(
         valid_report.csv.lines().nth(1),
         Some(
-            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,,unpriced,missing-rate,,USD,monthly"
+            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,false,unpriced,missing-rate,,USD,monthly"
         ),
     );
 
@@ -1559,7 +1559,7 @@ fn wec206_valid_then_rejected_then_recovered_projection_tracks_unknown_csv()
     check_eq!(
         recovered_report.csv.lines().nth(1),
         Some(
-            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,,unpriced,missing-rate,,USD,monthly"
+            "wec206.stale_launch_template,AWS::EC2::LaunchTemplate,lt-0wec206,launch-template,2,181,,,false,unpriced,missing-rate,,USD,monthly"
         ),
     );
     Ok(())
@@ -1627,7 +1627,7 @@ fn wec206_missing_observation_window_and_foreign_scope_never_produce_savings()
             .finding(),
         partial.findings().next().ok_or("no partial finding")?,
         missing_window_observation.clone(),
-        missing_window_context.clone(),
+        missing_window_context,
         "USD",
         BillingPeriod::Monthly,
         &mut amount_buffer,
@@ -2362,7 +2362,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     check_eq!(
         valid_report.csv.lines().nth(1),
         Some(
-            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,6,,unpriced,missing-rate,,USD,monthly"
+            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,6,false,unpriced,missing-rate,,USD,monthly"
         ),
     );
 
@@ -2531,7 +2531,7 @@ fn wec206_storage_valid_then_rejected_then_recovered_projects_unknown_csv()
     check_eq!(
         recovered_report.csv.lines().nth(1),
         Some(
-            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,6,,unpriced,missing-rate,,USD,monthly"
+            "wec206.underused_instance_storage,AWS::EC2::Instance,i-0wec206is,instance-storage,,,199,6,false,unpriced,missing-rate,,USD,monthly"
         ),
     );
     Ok(())
@@ -2690,12 +2690,12 @@ proptest::proptest! {
 
 #[test]
 fn wec206_public_intake_never_claims_storage_hygiene_savings() -> Result<(), Box<dyn Error>> {
-    use inventory_assessment::waste::wec206::{Wec206IntakeError, recommendation_for_finding};
+    use inventory_assessment::waste::wec206::recommendation_for_finding;
     let key = resource_key("i-0wec206is")?;
     for usd_micros in [0_u64, 1, 1_200, 9_999_999] {
         let finding = is_finding(AmountBasis::Gross { usd_micros })?;
         let view = view_for(&finding, &key, IS_SOURCE, SectionStatus::Complete)?;
-        let (mut observation, price_context) = scoped_inputs(
+        let (observation, price_context) = scoped_inputs(
             &finding,
             Wec206Check::UnderusedInstanceStorage,
             Wec206Evidence::InstanceStorage {
