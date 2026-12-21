@@ -811,6 +811,51 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         publish(&[Finding::from_assessment(accelerator_accepted)])?,
         format!("{HEADER}202,wec202.underused_accelerator,true,7300,\n")
     );
+    let missing_accelerator_signal = classify_with_ec2_prices(
+        accelerator.identity,
+        accelerator.check,
+        InstanceEvidence {
+            observed_peak_accelerator_pct: None,
+            ..accelerator_evidence
+        },
+        &full_index,
+        ec2_query("acc.large", &region),
+        ec2_query("acc.small", &region),
+        remediation_target(CheckId::UnderusedAccelerator, "acc.small"),
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        missing_accelerator_signal.classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    assert_eq!(
+        publish(&[Finding::from_assessment(missing_accelerator_signal)])?,
+        format!("{HEADER}202,wec202.underused_accelerator,false,,missing-observation\n")
+    );
+    let short_accelerator_lookback = classify_with_ec2_prices(
+        accelerator.identity,
+        accelerator.check,
+        InstanceEvidence {
+            observation: ObservationEvidence {
+                lookback_days: Some(3),
+                required_min_days: 14,
+            },
+            ..accelerator_evidence
+        },
+        &full_index,
+        ec2_query("acc.large", &region),
+        ec2_query("acc.small", &region),
+        remediation_target(CheckId::UnderusedAccelerator, "acc.small"),
+        Wec202Config::default(),
+    );
+    assert_eq!(
+        short_accelerator_lookback.classification(),
+        Classification::NotAssessed(NotAssessedReason::ShortObservationWindow)
+    );
+    assert_eq!(
+        publish(&[Finding::from_assessment(short_accelerator_lookback)])?,
+        format!("{HEADER}202,wec202.underused_accelerator,false,,short-observation-window\n")
+    );
     let mismatched_cpu_index = price_index_with_mismatched_vcpu()?;
     let mismatched_cpu_offer = classify_with_ec2_prices(
         accelerator.identity,
