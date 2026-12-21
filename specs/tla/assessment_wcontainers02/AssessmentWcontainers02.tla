@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "reservation", "reservation-failure", "reservation-edge",
+Scenarios == {"happy", "failure", "edge", "reservation", "reservation-duplicate", "reservation-failure", "reservation-edge",
     "reservation-missing-rate", "reservation-no-stale", "reservation-missing-history",
     "reservation-safety", "reservation-safety-recovery", "memory-projection-recovery",
     "memory-missing-observation-recovery", "memory-batch-duplicate"}
@@ -226,6 +226,7 @@ Calls ==
       [] Scenario = "failure" -> <<MemPriced, MemNoRate>>
       [] Scenario = "edge" -> <<MemPriced>>
       [] Scenario = "reservation" -> <<ResPriced>>
+      [] Scenario = "reservation-duplicate" -> <<ResPriced, ResPriced>>
       [] Scenario = "memory-batch-duplicate" -> <<MemPriced>>
       [] Scenario = "reservation-failure" -> <<ResPriced, ResMissingWindow, ResPriced>>
       [] Scenario = "reservation-edge" -> <<ResPriced, ResOneTask>>
@@ -501,6 +502,7 @@ ReservationMissingHistoryWitness ==
     /\ consumer_result.classification = "not-assessed"
     /\ consumer_result.savings = 0
     /\ publication = <<>>
+NotReachedReservationMissingHistory == ~ReservationMissingHistoryWitness
 
 ReservationNoStaleWitness ==
     /\ Scenario = "reservation-no-stale"

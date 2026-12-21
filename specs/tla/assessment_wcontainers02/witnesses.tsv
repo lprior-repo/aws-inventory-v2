@@ -1,27 +1,36 @@
-AssessmentWcontainers02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
-AssessmentWcontainers02.reservation.safety.cfg	12	Reservation classification yields $30 in the model; the consumer returns explicit unsupported-price-unit and publishes nothing.
-AssessmentWcontainers02.reservation.expect-violation.cfg	12	Invariant NotReachedReservation is violated.
-AssessmentWcontainers02.reservation-failure.safety.cfg	12	Valid reservation then missing observation then valid reservation; no publication after the final unpriced consumer result.
-AssessmentWcontainers02.reservation-failure.expect-violation.cfg	12	Invariant NotReachedReservationFailure is violated.
-AssessmentWcontainers02.reservation-edge.safety.cfg	12	Valid reservation then assigned-task counterexample; final result is below threshold and publication remains empty.
-AssessmentWcontainers02.reservation-edge.expect-violation.cfg	12	Invariant NotReachedReservationEdge is violated.
-AssessmentWcontainers02.reservation-missing-rate.safety.cfg	12	Valid reservation followed by a reservation with missing rate classifies as not assessed; consumer publishes nothing.
-AssessmentWcontainers02.reservation-missing-rate.expect-violation.cfg	12	Invariant NotReachedReservationMissingRate is violated.
-AssessmentWcontainers02.reservation-no-stale.safety.cfg	12	Valid reservation then incomplete reservation observation; current consumer result is not assessed with zero savings and no publication.
-AssessmentWcontainers02.reservation-no-stale.expect-violation.cfg	12	Invariant NotReachedReservationNoStale is violated.
-AssessmentWcontainers02.reservation-missing-history.safety.cfg	12	Valid reservation followed by missing dependency-scope evidence; result is not assessed with zero savings and no publication.
-AssessmentWcontainers02.reservation-safety.safety.cfg	12	Protection-enabled and retention-held reservations are excluded; unknown cleanup safety is not assessed, with no savings publication.
-AssessmentWcontainers02.reservation-safety.expect-violation.cfg	12	Invariant NotReachedReservationSafety is violated.
-AssessmentWcontainers02.reservation-safety-recovery.safety.cfg	12	A protected reservation is excluded, unknown safety immediately withholds output, and clear recovery stays unpriced at consumer boundary.
-AssessmentWcontainers02.reservation-safety-recovery.expect-violation.cfg	12	Invariant NotReachedReservationSafetyRecovery is violated.
-AssessmentWcontainers02.memory-projection-recovery.safety.cfg	12	A priced classification whose price identity fails is withheld, then current zero-rate evidence recovers with a successful zero-amount projection.
-AssessmentWcontainers02.memory-projection-recovery.expect-violation.cfg	12	Invariant NotReachedProjectionRecovery is violated.
-AssessmentWcontainers02.memory-missing-observation-recovery.safety.cfg	12	Priced memory evidence is followed by missing p95 and then recovery; the consumer withholds current savings on the missing observation, then publishes only current priced evidence.
-AssessmentWcontainers02.memory-missing-observation-recovery.expect-violation.cfg	12	Invariant NotReachedMemoryMissingObservationRecovery is violated.
-AssessmentWcontainers02.reservation-duplicate.safety.cfg	12	Two reservation submissions are classified priced but rejected as unsupported-price-unit with no publication.
-AssessmentWcontainers02.reservation-duplicate.expect-violation.cfg	12	Invariant NotReachedReservationDuplicate is violated.
-AssessmentWcontainers02.memory-batch-duplicate.safety.cfg	12	Two valid identical low-memory BatchRecommendation values reduce to one matching finding/evidence row before publication; the scalar public call is separate from batch intake.
-AssessmentWcontainers02.memory-batch-duplicate.expect-violation.cfg	12	Invariant NotReachedMemoryBatchDuplicate is violated.
-AssessmentWcontainers02.reservation-missing-history.expect-violation.cfg	12	Invariant NotReachedReservationMissingHistory is violated.
-AssessmentWcontainers02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+# Expected invariant violations: cfg basename<TAB>12<TAB>Invariant NAME is violated.
+# Safety models are evidence notes only; every matching .safety.cfg must complete without violations.
+# Happy path checks stable memory pricing and publication; edge and failure cover threshold and current no-rate evidence.
 AssessmentWcontainers02.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWcontainers02.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWcontainers02.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
+# Reservation classifier value is $30, but unsupported unit prevents consumer publication.
+AssessmentWcontainers02.reservation.expect-violation.cfg	12	Invariant NotReachedReservation is violated.
+# Repeated reserved-capacity calls remain withheld; no dedup/publication claim is made.
+AssessmentWcontainers02.reservation-duplicate.expect-violation.cfg	12	Invariant NotReachedReservationDuplicate is violated.
+# Recovery and boundary cases ensure each call reflects its current reservation evidence.
+AssessmentWcontainers02.reservation-failure.expect-violation.cfg	12	Invariant NotReachedReservationFailure is violated.
+AssessmentWcontainers02.reservation-edge.expect-violation.cfg	12	Invariant NotReachedReservationEdge is violated.
+AssessmentWcontainers02.reservation-missing-rate.expect-violation.cfg	12	Invariant NotReachedReservationMissingRate is violated.
+AssessmentWcontainers02.reservation-no-stale.expect-violation.cfg	12	Invariant NotReachedReservationNoStale is violated.
+AssessmentWcontainers02.reservation-missing-history.expect-violation.cfg	12	Invariant NotReachedReservationMissingHistory is violated.
+# Cleanup safety exclusions and unknown safety stay withheld, then clear evidence is re-evaluated.
+AssessmentWcontainers02.reservation-safety.expect-violation.cfg	12	Invariant NotReachedReservationSafety is violated.
+AssessmentWcontainers02.reservation-safety-recovery.expect-violation.cfg	12	Invariant NotReachedReservationSafetyRecovery is violated.
+# Memory failures and recovery test price identity and missing p95; duplicate batch intake collapses exact duplicate rows.
+AssessmentWcontainers02.memory-projection-recovery.expect-violation.cfg	12	Invariant NotReachedProjectionRecovery is violated.
+AssessmentWcontainers02.memory-missing-observation-recovery.expect-violation.cfg	12	Invariant NotReachedMemoryMissingObservationRecovery is violated.
+AssessmentWcontainers02.memory-batch-duplicate.expect-violation.cfg	12	Invariant NotReachedMemoryBatchDuplicate is violated.
+# Safety evidence: reservation=$30 is withheld; failure/edge/recovery cases publish no stale savings.
+# AssessmentWcontainers02.reservation.safety.cfg
+# AssessmentWcontainers02.reservation-failure.safety.cfg
+# AssessmentWcontainers02.reservation-edge.safety.cfg
+# AssessmentWcontainers02.reservation-missing-rate.safety.cfg
+# AssessmentWcontainers02.reservation-no-stale.safety.cfg
+# AssessmentWcontainers02.reservation-missing-history.safety.cfg
+# AssessmentWcontainers02.reservation-safety.safety.cfg
+# AssessmentWcontainers02.reservation-safety-recovery.safety.cfg
+# AssessmentWcontainers02.memory-projection-recovery.safety.cfg
+# AssessmentWcontainers02.memory-missing-observation-recovery.safety.cfg
+# AssessmentWcontainers02.memory-batch-duplicate.safety.cfg
+# Base scenario safety models are also registered for happy, failure, edge, and reservation.
