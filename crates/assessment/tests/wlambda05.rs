@@ -606,6 +606,59 @@ fn consumer_alias_policy_threshold_rejects_then_recovers() -> Result<(), Box<dyn
 }
 
 #[test]
+fn consumer_alias_exact_age_threshold_and_adjacent_controls_are_guidance_only()
+-> Result<(), Box<dyn Error>> {
+    let resource = resource_key()?;
+    let finding = alias_finding(33, 73)?;
+    let view = view_for(&finding, &resource)?;
+    let policy = LambdaPolicy {
+        alias_threshold: 45,
+        retention_days: 30,
+        ..LambdaPolicy::default_policy()
+    };
+
+    for (age, expected_recommendations) in [(45_i128, 1_usize), (44, 0), (46, 1)] {
+        let mut request = alias_request_with_policy(&finding, &resource, policy);
+        request.inputs[0].evidence.alias_age_days = Some(age);
+        let assessment = assess_lambda(&view, &request);
+        assert_eq!(assessment.items().len(), 1);
+        assert_eq!(assessment.items()[0].check, CheckId::ExpiredTestAlias);
+        assert_eq!(assessment.items()[0].evidence.alias_age_days, Some(age));
+
+        let recommendations = current_recommendations(&view, &assessment);
+        assert_eq!(recommendations.len(), expected_recommendations);
+        if expected_recommendations == 1 {
+            assert_eq!(recommendations[0].check_id().as_bytes(), ALIAS_RULE);
+            assert_eq!(recommendations[0].rule_id(), ALIAS_RULE);
+            assert_eq!(recommendations[0].evidence_period(), finding.period());
+            assert_eq!(
+                recommendations[0].evidence_reference(),
+                finding.selected_provenance().evidence_reference()
+            );
+            assert_eq!(recommendations[0].outcome, SavingsOutcome::BelowThreshold);
+            assert_eq!(priced_amount_text(&recommendations[0]), None);
+            assert!(
+                savings_input(
+                    &view,
+                    &assessment,
+                    &recommendations[0],
+                    None,
+                    "USD",
+                    BillingPeriod::Monthly,
+                )?
+                .is_none()
+            );
+        } else {
+            assert_eq!(
+                assessment.items()[0].classification,
+                inventory_assessment::waste::wlambda05::Classification::NotEligible
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn consumer_alias_happy_active_and_stale_recovery_are_isolated() -> Result<(), Box<dyn Error>> {
     let resource = resource_key()?;
     let initial = alias_finding(30, 70)?;
