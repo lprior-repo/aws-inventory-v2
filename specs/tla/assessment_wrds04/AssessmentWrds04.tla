@@ -14,14 +14,25 @@ Classifications == {"priced", "below-threshold", "not-assessed", "not-eligible",
 Missing == -1
 UtilDomain == {Missing, 0, 2, 3, 4, 5, 8000, 12000, 47617}
 LookbackDomain == {Missing, 0, 744}
-RateDomain == {Missing, 1, 1000, 100000}
+ScaledRateDomain == {Missing, 10000000}
+RateDomain == {Missing, 744000, 1000}
 ConfiguredDomain == {Missing, 0, 2, 4, 5, 8, 64, 4000}
 Threshold == 2
 
-Base(check, kind, observed, lookback, configured, protected, rate, threshold) ==
+MonthlyUnitRate(scaled, serverless) ==
+    IF scaled = Missing \/ scaled <= 0 THEN Missing
+    ELSE LET monthly_scaled == IF serverless THEN scaled * 744 ELSE scaled
+         IN IF monthly_scaled % 10000 = 0
+            THEN monthly_scaled \div 10000
+            ELSE Missing
+
+Base(check, kind, observed, lookback, configured, protected, scaled_rate, threshold) ==
     [check |-> check, kind |-> kind,
      observed |-> observed, lookback |-> lookback, configured |-> configured,
-     protected |-> protected, rate |-> rate, threshold |-> threshold,
+     protected |-> protected, scaled_rate |-> scaled_rate,
+     rate |-> MonthlyUnitRate(scaled_rate,
+                              check = "wrds04.oversized_serverless_minimum"),
+     threshold |-> threshold,
      deployed_resource_digest |-> 7,
      subject |-> "db-0abc1234", evidence |-> check, period |-> 7,
      product_dimensions_match |-> TRUE, aws_source_bound |-> TRUE,
@@ -32,21 +43,21 @@ Base(check, kind, observed, lookback, configured, protected, rate, threshold) ==
      source_day |-> 31, effective_day |-> 1, effective_hour |-> 0]
 
 Serverless == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
-                   4, 744, 64, FALSE, 1000, Threshold)
+                   4, 744, 64, FALSE, 10000000, Threshold)
 AtThreshold == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
-                    2, 744, 4, FALSE, 1000, Threshold)
+                    2, 744, 4, FALSE, 10000000, Threshold)
 NoLookback == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
-                   2, Missing, 8, FALSE, 1000, Threshold)
+                   2, Missing, 8, FALSE, 10000000, Threshold)
 NoConfigured == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
-                     2, 744, Missing, FALSE, 1000, Threshold)
+                     2, 744, Missing, FALSE, 10000000, Threshold)
 Iops == Base("wrds04.provisioned_iops_headroom", "AWS::RDS::DBInstance",
-             4, 744, 64, FALSE, 1000, Threshold)
+             4, 744, 64, FALSE, 10000000, Threshold)
 IopsAtThreshold == Base("wrds04.provisioned_iops_headroom", "AWS::RDS::DBInstance",
-                        2, 744, 4, FALSE, 1000, Threshold)
+                        2, 744, 4, FALSE, 10000000, Threshold)
 NoRate == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
                2, 744, 8, FALSE, Missing, Threshold)
 Protected == Base("wrds04.oversized_serverless_minimum", "AWS::RDS::DBCluster",
-                  2, 744, 8, TRUE, 1000, Threshold)
+                  2, 744, 8, TRUE, 10000000, Threshold)
 NoDeployed == [Serverless EXCEPT !.deployed_resource_digest = Missing]
 WrongKind == [Serverless EXCEPT !.kind = "AWS::RDS::DBInstance"]
 OtherKind == [Serverless EXCEPT !.kind = "other"]
@@ -68,6 +79,11 @@ StaleObservationReference ==
     [Serverless EXCEPT !.observation_evidence_reference = 8]
 StaleObservationTimestamp ==
     [Serverless EXCEPT !.observation_timestamp = 11]
+
+\* A scaled amount that cannot survive the serverless monthly conversion is
+\* rejected before either classifier can publish savings.
+UnrepresentableServerless ==
+    [Serverless EXCEPT !.scaled_rate = 1, !.rate = Missing]
 
 AllInputs == {Serverless, AtThreshold, NoLookback, NoConfigured, Iops,
               IopsAtThreshold, NoRate, Protected, NoDeployed, WrongKind,
@@ -196,6 +212,7 @@ TypeOK ==
         /\ input.lookback \in LookbackDomain
         /\ input.configured \in ConfiguredDomain
         /\ input.rate \in RateDomain
+        /\ input.scaled_rate \in ScaledRateDomain
         /\ input.threshold = Threshold
         /\ input.protected \in BOOLEAN
         /\ input.deployed_resource_digest \in {Missing, 7}
@@ -232,6 +249,15 @@ EvidenceTypes ==
     /\ Serverless.subject = Iops.subject
     /\ Serverless.period = Iops.period
     /\ Serverless.lookback = 744 /\ Iops.lookback = 744
+    /\ Serverless.scaled_rate = 10000000 /\ Iops.scaled_rate = 10000000
+    /\ Serverless.rate = 744000 /\ Iops.rate = 1000
+    /\ Serverless.rate = MonthlyUnitRate(Serverless.scaled_rate, TRUE)
+    /\ Iops.rate = MonthlyUnitRate(Iops.scaled_rate, FALSE)
+    /\ UnrepresentableServerless.rate = Missing
+    /\ Classify(UnrepresentableServerless) = "not-assessed"
+    /\ Savings(UnrepresentableServerless) = 0
+    /\ BoundaryClass(UnrepresentableServerless) = "not-assessed"
+    /\ BoundarySavings(UnrepresentableServerless) = 0
     /\ NoLookback.lookback = Missing
     /\ NoConfigured.configured = Missing
     /\ NoRate.rate = Missing
@@ -348,7 +374,7 @@ NoInvalidQueryOrFutureOfferSavings ==
 HappyWitness ==
     /\ Scenario = "happy" /\ phase = "done" /\ call = CallLimit
     /\ Len(history) = 2
-    /\ history[1] = Result(Serverless) /\ history[1].savings = 56000
+    /\ history[1] = Result(Serverless) /\ history[1].savings = 41664000
     /\ history[2] = Result(Iops) /\ history[2].savings = 56000
     /\ public_result = history[2]
     /\ consumer_result = BoundaryResult(Iops)
@@ -436,14 +462,14 @@ BindingWitness ==
     /\ history[1] = Result(WrongProductDimensions)
     /\ history[1].classification = "invalid-query" /\ history[1].savings = 0
     /\ history[2] = Result(Serverless) /\ history[2].classification = "priced"
-    /\ history[2].savings = 56000
+    /\ history[2].savings = 41664000
     /\ history[3] = Result(LateSameDayOffer)
     /\ history[3].classification = "unpriced" /\ history[3].savings = 0
     /\ history[4] = Result(EarlySameDayOffer)
-    /\ history[4].classification = "priced" /\ history[4].savings = 56000
+    /\ history[4].classification = "priced" /\ history[4].savings = 41664000
     /\ public_result = history[4]
     /\ consumer_result = BoundaryResult(EarlySameDayOffer)
-    /\ publication = <<56000>>
+    /\ publication = <<41664000>>
 
 NotReachedBinding == ~BindingWitness
 

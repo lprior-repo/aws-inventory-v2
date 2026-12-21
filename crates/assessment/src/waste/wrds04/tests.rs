@@ -578,6 +578,14 @@ fn policy_table_covers_both_checks() {
         "AWS::RDS::DBInstance"
     );
     assert_eq!(
+        WorkloadKind::ServerlessCluster.indexed(),
+        "AWS::RDS::DBCluster"
+    );
+    assert_eq!(
+        WorkloadKind::ProvisionedInstance.indexed(),
+        "AWS::RDS::DBInstance"
+    );
+    assert_eq!(
         policy_rule_for(CheckId::OversizedServerlessMinimum).units,
         "ACU-Hr"
     );

@@ -118,8 +118,33 @@ pub open spec fn witness_iops_evidence(deployed_resource_digest: [u8; 32]) -> Wo
     }
 }
 
+/// Pure classifier-only witness rate. Consumer quote proofs use the indexed
+/// scaled rate and the same monthly conversion as the production consumer.
 pub open spec fn witness_resolved_rate() -> SavingsRate {
     decision::SavingsRate { usd_micros_per_unit: Some(1_000i128) }
+}
+
+pub open spec fn witness_scaled_rate() -> i128 {
+    10_000_000i128
+}
+
+pub open spec fn consumer_unit_price_spec(check: CheckId, scaled: i128) -> Option<i128> {
+    let monthly_scaled = if check == CheckId::OversizedServerlessMinimum {
+        scaled.checked_mul(744)
+    } else {
+        Some(scaled)
+    };
+    match monthly_scaled {
+        Some(value) if value > 0 && value % 10_000 == 0 => Some(value / 10_000),
+        _ => None,
+    }
+}
+
+pub open spec fn consumer_scaled_rate(check: CheckId, scaled: i128) -> SavingsRate {
+    match consumer_unit_price_spec(check, scaled) {
+        Some(rate) => SavingsRate { usd_micros_per_unit: Some(rate) },
+        None => SavingsRate { usd_micros_per_unit: None },
+    }
 }
 
 proof fn witness_serverless_priced(deployed_resource_digest: [u8; 32])
@@ -844,7 +869,7 @@ proof fn stale_observation_is_rejected_and_matching_observation_recovers()
         consumer_observation_classify_spec(
             CheckId::OversizedServerlessMinimum,
             witness_serverless_evidence([8;32]),
-            witness_resolved_rate(),
+            consumer_scaled_rate(CheckId::OversizedServerlessMinimum, witness_scaled_rate()),
             2,
             Some(8),
             Some(7),
@@ -855,7 +880,7 @@ proof fn stale_observation_is_rejected_and_matching_observation_recovers()
             consumer_observation_classify_spec(
                 CheckId::OversizedServerlessMinimum,
                 witness_serverless_evidence([8;32]),
-                witness_resolved_rate(),
+                consumer_scaled_rate(CheckId::OversizedServerlessMinimum, witness_scaled_rate()),
                 2,
                 Some(8),
                 Some(7),
@@ -866,17 +891,17 @@ proof fn stale_observation_is_rejected_and_matching_observation_recovers()
         consumer_observation_classify_spec(
             CheckId::OversizedServerlessMinimum,
             witness_serverless_evidence([8;32]),
-            witness_resolved_rate(),
+            consumer_scaled_rate(CheckId::OversizedServerlessMinimum, witness_scaled_rate()),
             2,
             Some(7),
             Some(7),
             Some(12),
             Some(12),
-        ) == (Classification::Priced { excess_units: 56, monthly_savings: 56_000 }),
+        ) == (Classification::Priced { excess_units: 56, monthly_savings: 41_664_000 }),
         consumer_observation_classify_spec(
             CheckId::ProvisionedIopsHeadroom,
             witness_iops_evidence([8;32]),
-            witness_resolved_rate(),
+            consumer_scaled_rate(CheckId::ProvisionedIopsHeadroom, witness_scaled_rate()),
             2,
             Some(7),
             Some(7),
@@ -886,7 +911,7 @@ proof fn stale_observation_is_rejected_and_matching_observation_recovers()
         consumer_observation_classify_spec(
             CheckId::ProvisionedIopsHeadroom,
             witness_iops_evidence([8;32]),
-            witness_resolved_rate(),
+            consumer_scaled_rate(CheckId::ProvisionedIopsHeadroom, witness_scaled_rate()),
             2,
             Some(7),
             Some(7),
@@ -903,21 +928,35 @@ pub open spec fn consumer_boundary_savings_spec(classification: Classification) 
     }
 }
 
+proof fn consumer_quote_conversion_and_unrepresentable_serverless_probe()
+    ensures
+        consumer_unit_price_spec(
+            CheckId::OversizedServerlessMinimum,
+            witness_scaled_rate(),
+        ) == Some(744_000),
+        consumer_unit_price_spec(
+            CheckId::ProvisionedIopsHeadroom,
+            witness_scaled_rate(),
+        ) == Some(1_000),
+        consumer_unit_price_spec(CheckId::OversizedServerlessMinimum, 1) == None,
+{
+}
+
 proof fn consumer_boundary_rejects_stale_evidence_and_recovers_for_both_checks()
     ensures
         consumer_boundary_classify_spec(
             CheckId::OversizedServerlessMinimum,
             witness_serverless_evidence([8;32]),
-            witness_resolved_rate(),
+            consumer_scaled_rate(CheckId::OversizedServerlessMinimum, witness_scaled_rate()),
             2,
             true,
             true,
             true,
-        ) == (Classification::Priced { excess_units: 56, monthly_savings: 56_000 }),
+        ) == (Classification::Priced { excess_units: 56, monthly_savings: 41_664_000 }),
         consumer_boundary_classify_spec(
             CheckId::OversizedServerlessMinimum,
             witness_serverless_evidence([8;32]),
-            witness_resolved_rate(),
+            consumer_scaled_rate(CheckId::OversizedServerlessMinimum, witness_scaled_rate()),
             2,
             false,
             true,
@@ -926,7 +965,7 @@ proof fn consumer_boundary_rejects_stale_evidence_and_recovers_for_both_checks()
         consumer_boundary_classify_spec(
             CheckId::OversizedServerlessMinimum,
             witness_serverless_evidence([8;32]),
-            witness_resolved_rate(),
+            consumer_scaled_rate(CheckId::OversizedServerlessMinimum, witness_scaled_rate()),
             2,
             true,
             false,
@@ -935,7 +974,7 @@ proof fn consumer_boundary_rejects_stale_evidence_and_recovers_for_both_checks()
         consumer_boundary_classify_spec(
             CheckId::OversizedServerlessMinimum,
             witness_serverless_evidence([8;32]),
-            witness_resolved_rate(),
+            consumer_scaled_rate(CheckId::OversizedServerlessMinimum, witness_scaled_rate()),
             2,
             true,
             true,
@@ -944,7 +983,7 @@ proof fn consumer_boundary_rejects_stale_evidence_and_recovers_for_both_checks()
         consumer_boundary_classify_spec(
             CheckId::ProvisionedIopsHeadroom,
             witness_iops_evidence([8;32]),
-            witness_resolved_rate(),
+            consumer_scaled_rate(CheckId::ProvisionedIopsHeadroom, witness_scaled_rate()),
             2,
             true,
             true,
@@ -953,7 +992,7 @@ proof fn consumer_boundary_rejects_stale_evidence_and_recovers_for_both_checks()
         consumer_boundary_classify_spec(
             CheckId::ProvisionedIopsHeadroom,
             witness_iops_evidence([8;32]),
-            witness_resolved_rate(),
+            consumer_scaled_rate(CheckId::ProvisionedIopsHeadroom, witness_scaled_rate()),
             2,
             false,
             true,
@@ -962,7 +1001,7 @@ proof fn consumer_boundary_rejects_stale_evidence_and_recovers_for_both_checks()
         consumer_boundary_classify_spec(
             CheckId::ProvisionedIopsHeadroom,
             witness_iops_evidence([8;32]),
-            witness_resolved_rate(),
+            consumer_scaled_rate(CheckId::ProvisionedIopsHeadroom, witness_scaled_rate()),
             2,
             true,
             false,
@@ -971,7 +1010,7 @@ proof fn consumer_boundary_rejects_stale_evidence_and_recovers_for_both_checks()
         consumer_boundary_classify_spec(
             CheckId::ProvisionedIopsHeadroom,
             witness_iops_evidence([8;32]),
-            witness_resolved_rate(),
+            consumer_scaled_rate(CheckId::ProvisionedIopsHeadroom, witness_scaled_rate()),
             2,
             true,
             true,
@@ -981,7 +1020,7 @@ proof fn consumer_boundary_rejects_stale_evidence_and_recovers_for_both_checks()
             consumer_boundary_classify_spec(
                 CheckId::OversizedServerlessMinimum,
                 witness_serverless_evidence([8;32]),
-                witness_resolved_rate(),
+                consumer_scaled_rate(CheckId::OversizedServerlessMinimum, witness_scaled_rate()),
                 2,
                 true,
                 false,
@@ -992,7 +1031,7 @@ proof fn consumer_boundary_rejects_stale_evidence_and_recovers_for_both_checks()
             consumer_boundary_classify_spec(
                 CheckId::ProvisionedIopsHeadroom,
                 witness_iops_evidence([8;32]),
-                witness_resolved_rate(),
+                consumer_scaled_rate(CheckId::ProvisionedIopsHeadroom, witness_scaled_rate()),
                 2,
                 true,
                 true,

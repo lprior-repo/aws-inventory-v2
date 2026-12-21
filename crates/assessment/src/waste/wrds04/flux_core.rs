@@ -14,6 +14,16 @@ pub enum WorkloadKind {
     ServerlessCluster,
     ProvisionedInstance,
 }
+
+#[cfg_attr(inventory_verus, verus_verify)]
+impl WorkloadKind {
+    pub const fn indexed(self) -> &'static str {
+        match self {
+            Self::ServerlessCluster => "AWS::RDS::DBCluster",
+            Self::ProvisionedInstance => "AWS::RDS::DBInstance",
+        }
+    }
+}
 #[cfg_attr(flux, flux::sig(fn(check: CheckId) -> i128{result: result == 2}))]
 #[cfg_attr(inventory_verus, verus_verify)]
 pub(super) const fn policy_threshold(check: CheckId) -> i128 {

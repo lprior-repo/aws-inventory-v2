@@ -53,6 +53,16 @@ fn iops_conversion_is_not_hour_scaled() -> bool {
 }
 
 #[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn serverless_modeled_indexed_price_converts_to_hourly_rate() -> bool {
+    production::monthly_micros_unit_price(10_000_000, true) == Some(744_000)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
+fn iops_modeled_indexed_price_converts_to_monthly_rate() -> bool {
+    production::monthly_micros_unit_price(10_000_000, false) == Some(1_000)
+}
+
+#[cfg_attr(flux, flux::sig(fn() -> bool[true]))]
 fn iops_nonintegral_and_missing_prices_are_rejected() -> bool {
     production::monthly_micros_unit_price(30_001, false).is_none()
         && production::monthly_micros_unit_price(0, false).is_none()
