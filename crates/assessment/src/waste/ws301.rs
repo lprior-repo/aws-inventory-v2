@@ -41,6 +41,12 @@ use crate::prices::{
     quote::{price_item_quantity, ItemPricingError, ItemRateQuery, RateCandidate, UnpricedReason},
 };
 #[cfg(not(inventory_verus))]
+use inventory_core::inventory::ResourceKey;
+#[cfg(not(inventory_verus))]
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, DedupOutcome, Eligibility, EvidenceContext, EvidenceReference,
+    FactError, FindingLog, ObservationInput, ReasonCode,
+};
 use inventory_fleet_core::Partition;
 
 // The pure rule is one native implementation in both configurations. Verus
@@ -602,11 +608,14 @@ pub fn cleanup_guidance(protection: Option<bool>) -> CleanupGuidance {
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyInput<'a> {
-    /// Stable resource identity including partition, account, and bucket name.
-    /// The display subject alone is not globally unique across AWS scopes.
+    /// Typed resource key; identity never relies on the display subject alone.
+    pub resource: &'a ResourceKey,
+    /// ResourceKey omits partition, so callers provide this scope explicitly.
+    pub partition: Partition,
     pub subject: &'a str,
-    pub resource_scope: &'a str,
     pub evidence: &'a str,
+    pub evidence_reference: EvidenceReference,
+    pub observed_at_ms: u64,
     pub period: &'a str,
     pub observation: MultipartEvidence,
     pub price: Option<S3PriceContext<'a>>,
@@ -618,9 +627,12 @@ pub struct PolicyInput<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PolicyOutput<'a> {
     pub check_id: CheckId,
+    pub resource: &'a ResourceKey,
+    pub partition: Partition,
     pub subject: &'a str,
-    pub resource_scope: &'a str,
     pub evidence: &'a str,
+    pub evidence_reference: EvidenceReference,
+    pub observed_at_ms: u64,
     pub period: &'a str,
     pub classification: Classification,
     pub cleanup_guidance: CleanupGuidance,
@@ -649,9 +661,12 @@ fn policy_output<'a>(
 ) -> PolicyOutput<'a> {
     PolicyOutput {
         check_id: spec.check_id,
+        resource: input.resource,
+        partition: input.partition,
         subject: input.subject,
-        resource_scope: input.resource_scope,
         evidence: input.evidence,
+        evidence_reference: input.evidence_reference,
+        observed_at_ms: input.observed_at_ms,
         period: input.period,
         classification,
         cleanup_guidance,
@@ -676,8 +691,12 @@ pub fn price_absence_reason(price_context_present: bool) -> NotAssessedReason {
 
 fn validate_input(input: &PolicyInput<'_>, current_period: &str) -> Result<(), IntakeError> {
     if input.subject.is_empty()
-        || input.resource_scope.is_empty()
         || input.evidence.is_empty()
+        || input.resource.kind.as_str() != "AWS::S3::Bucket"
+        || input.resource.id.as_str() != input.subject
+        || !input.partition.accepts_region(input.resource.region.as_str())
+        || input.evidence_reference.as_bytes() == &[0; 32]
+        || input.observed_at_ms == 0
         || input.period.is_empty()
         || current_period.is_empty()
     {
@@ -701,9 +720,15 @@ pub fn assess<'a>(
     validate_input(&input, current_period)?;
     let [abandoned, policy_gap] = &POLICY_TABLE;
     let guidance = cleanup_guidance(input.observation.protection);
-    let resolution = input
-        .price
-        .map(|context| resolve_s3_price(context, current_period));
+    let resolution = input.price.map(|context| {
+        if context.index.partition() != input.partition
+            || context.region != &input.resource.region
+        {
+            Err(NotAssessedReason::InvalidPriceContext)
+        } else {
+            resolve_s3_price(context, current_period)
+        }
+    });
     let (rates, resolved_price, price_error) = match resolution {
         None => (
             MultipartRates::unpriced(),
