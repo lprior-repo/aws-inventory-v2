@@ -13,6 +13,8 @@ FeeRate == 100
 BinaryUnits == 1073741824
 Scenarios == {"happy", "missing", "scope", "counterexample", "duplicate", "threshold", "boundary-above", "retained", "unpriced", "outside-lookback", "stale-rate", "class-mismatch", "recovery", "missing-field", "invalid-interval", "happy-standard", "happy-one-zone", "happy-instant", "happy-flexible", "happy-deep"}
 IDs == {"standard-ia", "one-zone-ia", "glacier-instant", "glacier-flexible", "glacier-deep"}
+IDSequence == <<"standard-ia", "one-zone-ia", "glacier-instant", "glacier-flexible", "glacier-deep">>
+DuplicateIDs == IDSequence
 Kinds == IDs \cup {"other"}
 IsolatedHappy == Scenario \in {"happy-standard", "happy-one-zone", "happy-instant", "happy-flexible", "happy-deep"}
 ActiveID == CASE Scenario = "happy-standard" -> "standard-ia"
@@ -65,13 +67,34 @@ Item(e) == IF ItemClassify(e) = "cost"
           reason |-> "none"]
     ELSE [status |-> ItemClassify(e), id |-> e.id, subject |-> e.subject, evidence |-> e.reference,
           period |-> e.deleted, daysShort |-> 0, quantityUnit |-> "none", amount |-> 0,
-          reason |-> IF Scenario = "duplicate" THEN "duplicate-evidence"
-                    ELSE IF e.protected THEN "protected-or-retained" ELSE "not-assessed"]
+          reason |-> IF e.protected THEN "protected-or-retained" ELSE "not-assessed"]
 
-DuplicateSubject(id) == "bucket/key/version-7"
-DuplicateItem(id) == [status |-> "not-assessed", id |-> id, subject |-> DuplicateSubject(id),
-    evidence |-> "s3-delete-event-17", period |-> 10 + MinimumDays(id) - 1, daysShort |-> 0,
-    quantityUnit |-> "none", amount |-> 0, reason |-> "duplicate-evidence"]
+DuplicateInputs == <<
+    Evidence("standard-ia"), Evidence("standard-ia"),
+    Evidence("one-zone-ia"), Evidence("one-zone-ia"),
+    Evidence("glacier-instant"), Evidence("glacier-instant"),
+    Evidence("glacier-flexible"), Evidence("glacier-flexible"),
+    Evidence("glacier-deep"), Evidence("glacier-deep")>>
+DuplicateItem(e) == [Item(e) EXCEPT
+    !.status = "not-assessed", !.daysShort = 0, !.quantityUnit = "none",
+    !.amount = 0, !.reason = "duplicate-evidence"]
+ReduceDuplicatePair(input) ==
+    LET first == Item(input[1])
+        second == Item(input[2])
+    IN IF input[1].subject # "" /\ input[1].subject = input[2].subject /\ input[1].id = input[2].id
+       THEN <<DuplicateItem(input[1])>>
+       ELSE <<first, second>>
+DuplicatePair(i) == ReduceDuplicatePair(<<DuplicateInputs[2 * i - 1], DuplicateInputs[2 * i]>>)
+DuplicateBatch == <<DuplicatePair(1)[1], DuplicatePair(2)[1], DuplicatePair(3)[1],
+    DuplicatePair(4)[1], DuplicatePair(5)[1]>>
+DuplicateReportEntry(i) == [DuplicateBatch[i] EXCEPT
+    !.subject = DuplicateInputs[2 * i - 1].subject,
+    !.evidence = DuplicateInputs[2 * i - 1].reference,
+    !.period = DuplicateInputs[2 * i - 1].deleted]
+DuplicateReport == <<DuplicateReportEntry(1), DuplicateReportEntry(2),
+    DuplicateReportEntry(3), DuplicateReportEntry(4), DuplicateReportEntry(5)>>
+DuplicateReportIsDeduplicated == Scenario = "duplicate" =>
+    Len(DuplicateInputs) = 10 /\ Len(DuplicateBatch) = 5 /\ Len(DuplicateReport) = 5
 
 GoodItems == [id \in IDs |-> Item(Evidence(id))]
 OnlyEligibleID == Scenario = "happy" =>
@@ -134,12 +157,19 @@ RetainedEvidenceIsUnknown == Scenario = "retained" =>
 ClassMismatchIsNoMatch == Scenario = "class-mismatch" =>
     ItemClassify([Evidence("standard-ia") EXCEPT !.kind = "one-zone-ia"]) = "no-match"
 DuplicateEvidenceCannotDoubleCount == Scenario = "duplicate" =>
-    Len(consumerResult) = 5 /\
-    consumerResult[1] = DuplicateItem("standard-ia") /\
-    consumerResult[2] = DuplicateItem("one-zone-ia") /\
-    consumerResult[3] = DuplicateItem("glacier-instant") /\
-    consumerResult[4] = DuplicateItem("glacier-flexible") /\
-    consumerResult[5] = DuplicateItem("glacier-deep")
+    Len(DuplicateInputs) = 2 * Len(DuplicateIDs) /\
+    Len(consumerResult) = Len(DuplicateIDs) /\
+    \A i \in 1..Len(DuplicateIDs):
+        DuplicateInputs[2 * i - 1].subject = DuplicateInputs[2 * i].subject /\
+        DuplicateInputs[2 * i - 1].id = DuplicateInputs[2 * i].id /\
+        consumerResult[i].status = "not-assessed" /\
+        consumerResult[i].amount = 0 /\
+        consumerResult[i].reason = "duplicate-evidence" /\
+        consumerResult[i].id = DuplicateInputs[2 * i - 1].id /\
+        consumerResult[i].subject = DuplicateInputs[2 * i - 1].subject /\
+        consumerResult[i].evidence = DuplicateInputs[2 * i - 1].reference /\
+        consumerResult[i].period = DuplicateInputs[2 * i - 1].deleted /\
+    DuplicateReportIsDeduplicated /\ consumerResult = DuplicateReport
 
 VARIABLES phase, result, publicResult, consumerResult
 vars == <<phase, result, publicResult, consumerResult>>
@@ -150,13 +180,13 @@ Init == /\ Scenario \in Scenarios
         /\ consumerResult = <<>>
 Assess == /\ phase = "ready"
          /\ IF Scenario = "duplicate"
-               THEN result' = <<DuplicateItem("standard-ia"), DuplicateItem("one-zone-ia"),
-                    DuplicateItem("glacier-instant"), DuplicateItem("glacier-flexible"),
-                    DuplicateItem("glacier-deep")>>
+               THEN result' = DuplicateBatch
                ELSE result' = [i \in 1..Len(ActiveSequence) |-> GoodItems[SelectSeq(ActiveSequence, i)]]
-         /\ publicResult' = result'
+         /\ IF Scenario = "duplicate"
+               THEN publicResult' = DuplicateReport
+               ELSE publicResult' = result'
          /\ consumerResult' = publicResult'
-          /\ phase' = IF Scenario = "recovery" THEN "accepted" ELSE "published"
+         /\ phase' = IF Scenario = "recovery" THEN "accepted" ELSE "published"
 RecoveryReportIsExact == Scenario = "recovery" /\ phase = "published" =>
     Len(consumerResult) = 5 /\
     \A i \in 1..5: consumerResult[i].id = SelectSeq(<<"standard-ia", "one-zone-ia", "glacier-instant", "glacier-flexible", "glacier-deep">>, i) /\
@@ -203,7 +233,14 @@ TypeOK == /\ phase \in {"ready", "accepted", "rejected", "published"}
               amount : 0..54000, reason : {"none", "duplicate-evidence", "not-assessed", "protected-or-retained"}])
 EligibilityIsolatesCheck == OnlyEligibleID
 ThresholdEitherSide == IF Scenario = "threshold" THEN ThresholdNoMatch
-                      ELSE (Scenario = "happy") => \A id \in IDs: GoodItems[id].status = "cost" /\ GoodItems[id].daysShort = 1
+                      ELSE (Scenario = "happy") =>
+                          \A id \in IDs: GoodItems[id].status = "cost" /\ GoodItems[id].daysShort = 1
+OnlyEligibleID == Scenario = "happy" =>
+    \A id \in IDs: GoodItems[id].status = "cost" /\ GoodItems[id].id = id
+PublishedIDsMatchInput == Scenario = "happy" /\ phase = "published" =>
+    Len(consumerResult) = Len(IDSequence) /\
+    \A i \in 1..Len(IDSequence):
+        consumerResult[i].id = IDSequence[i] /\ consumerResult[i].status = "cost"
 NotAssessedHasNoSavings == MissingUnknown /\ ScopeUnknown
 ActiveCounterexampleHasNoMatch == CounterexampleNoMatch /\ ClassMismatchIsNoMatch
 UnpricedIsUnknown == UnpricedNoAssessment /\ StaleRateIsUnknown
