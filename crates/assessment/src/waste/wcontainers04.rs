@@ -221,6 +221,24 @@ verus! {
         }
     }
 
+    pub open spec fn idle_kernel_spec(idle_days: i128, running_tasks: i128, lookback_days: i128, tasks_observed: bool, scope_complete: bool, protected: bool, retention_days: i128) -> Classification {
+        if idle_days < 0 {
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        } else if lookback_days <= 0 {
+            Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+        } else if !profile_idle_beyond_lookback_spec(idle_days, lookback_days) {
+            Classification::NotEligible
+        } else if !tasks_observed {
+            Classification::NotAssessed(NotAssessedReason::MissingObservation)
+        } else if running_tasks < 0 {
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        } else if running_tasks > 0 {
+            Classification::NotEligible
+        } else {
+            profile_final_spec(scope_complete, protected, retention_days)
+        }
+    }
+
     pub open spec fn protection_spec(ev: ContainerEvidence) -> Option<NotAssessedReason> {
         if ev.retention_days < 0 {
             Some(NotAssessedReason::InvalidQuantity)
@@ -486,6 +504,49 @@ fn classify_extended_support(
     result
 }
 
+#[cfg_attr(flux, flux::sig(fn(idle_days: i128, running_tasks: i128, lookback_days: i128, tasks_observed: bool, scope_complete: bool, protected: bool, retention_days: i128) -> Classification[if idle_days < 0 { 3 } else if lookback_days <= 0 { 3 } else if idle_days <= lookback_days { 4 } else if !tasks_observed { 3 } else if running_tasks < 0 { 3 } else if running_tasks > 0 { 4 } else if !scope_complete || retention_days < 0 || protected || retention_days > 0 { 3 } else { 2 }, 0]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == idle_kernel_spec(idle_days, running_tasks, lookback_days, tasks_observed, scope_complete, protected, retention_days),))]
+pub(crate) fn classify_idle_fargate_kernel(
+    idle_days: i128,
+    running_tasks: i128,
+    lookback_days: i128,
+    tasks_observed: bool,
+    scope_complete: bool,
+    protected: bool,
+    retention_days: i128,
+) -> Classification {
+    if idle_days < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if lookback_days <= 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
+    }
+    if idle_days <= lookback_days {
+        return Classification::NotEligible;
+    }
+    if !tasks_observed {
+        return Classification::NotAssessed(NotAssessedReason::MissingObservation);
+    }
+    if running_tasks < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if running_tasks > 0 {
+        return Classification::NotEligible;
+    }
+    if !scope_complete {
+        return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
+    }
+    if retention_days < 0 {
+        return Classification::NotAssessed(NotAssessedReason::InvalidQuantity);
+    }
+    if protected || retention_days > 0 {
+        return Classification::NotAssessed(NotAssessedReason::CleanupBlocked);
+    }
+    Classification::HygieneOnly
+}
+
+#[cfg_attr(flux, flux::sig(fn(ev: ContainerEvidence, policy: ContainerPolicy) -> Classification))]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == idle_spec(ev, policy),))]
 pub(crate) fn classify_idle_fargate(
@@ -495,30 +556,26 @@ pub(crate) fn classify_idle_fargate(
     let result = match ev.resource_kind {
         ResourceKind::FargateProfile => match ev.last_task_days_ago {
             None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-            Some(days) => {
-                let idle_beyond_lookback =
-                    profile_idle_beyond_lookback(days, policy.idle_lookback_days);
-                if days < 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                } else if policy.idle_lookback_days <= 0 {
-                    Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                } else if idle_beyond_lookback {
-                    match ev.running_tasks {
-                        None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-                        Some(tasks) if tasks < 0 => {
-                            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
-                        }
-                        Some(tasks) if tasks > 0 => Classification::NotEligible,
-                        Some(_) => profile_final_classification(
-                            ev.dependency_scope_complete,
-                            ev.deletion_protected,
-                            ev.retention_days,
-                        ),
-                    }
-                } else {
-                    Classification::NotEligible
-                }
-            }
+            Some(days) => match ev.running_tasks {
+                Some(tasks) => classify_idle_fargate_kernel(
+                    days,
+                    tasks,
+                    policy.idle_lookback_days,
+                    true,
+                    ev.dependency_scope_complete,
+                    ev.deletion_protected,
+                    ev.retention_days,
+                ),
+                None => classify_idle_fargate_kernel(
+                    days,
+                    0,
+                    policy.idle_lookback_days,
+                    false,
+                    ev.dependency_scope_complete,
+                    ev.deletion_protected,
+                    ev.retention_days,
+                ),
+            },
         },
         _ => Classification::NotEligible,
     };

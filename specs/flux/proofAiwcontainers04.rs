@@ -74,6 +74,30 @@ pub fn zero_cost_is_unpriced_even_at_zero_threshold() -> Classification {
 }
 
 #[flux::sig(fn() -> Classification[2, 0])]
+pub fn production_idle_kernel_signal_is_hygiene_only_without_rate() -> Classification {
+    wcontainers04::classify_idle_fargate_kernel(200, 0, 30, true, true, false, 0)
+}
+
+#[flux::sig(fn() -> Classification[4, 0])]
+pub fn production_idle_kernel_rejects_active_profile() -> Classification {
+    wcontainers04::classify_idle_fargate_kernel(200, 1, 30, true, true, false, 0)
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_kernel_rejects_incomplete_dependency_scope() -> Classification {
+    wcontainers04::classify_idle_fargate_kernel(200, 0, 30, true, false, false, 0)
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_kernel_rejects_invalid_running_task_count() -> Classification {
+    wcontainers04::classify_idle_fargate_kernel(200, -1, 30, true, true, false, 0)
+}
+
+#[flux::sig(fn() -> Classification[3, 0])]
+pub fn production_idle_kernel_requires_observed_running_tasks() -> Classification {
+    wcontainers04::classify_idle_fargate_kernel(200, 0, 30, false, true, false, 0)
+}
+
 pub fn production_profile_signal_is_hygiene_only_without_rate() -> Classification {
     wcontainers04::classify_idle_fargate(
         wcontainers04::ContainerEvidence {
