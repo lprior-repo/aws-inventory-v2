@@ -466,9 +466,20 @@ fn record_batch_outcome(
     log: &mut crate::evidence::fact::FindingLog,
     unpriced_findings: &mut Vec<IdleUnpricedFinding>,
 ) -> Result<(), IdleAssessmentError> {
-    // An invalid telemetry window has no trustworthy start period. For its unknown
-    // fact only, anchor the record to the adapter's real completed-observation time.
-    let period = classification.period().unwrap_or(evidence.observed_at_ms);
+    // An invalid window has no period of its own. Reuse the existing same-subject
+    // fact period so the adverse observation replaces, rather than duplicates, it.
+    let period = classification.period().or_else(|| {
+        log.entries()
+            .iter()
+            .find(|finding| {
+                finding.rule_id() == check.as_str().as_bytes()
+                    && finding.subject_key() == classification.resource_id().as_bytes()
+            })
+            .map(|finding| finding.period())
+    });
+    let Some(period) = period else {
+        return Err(IdleAssessmentError::Record(RecordError::InvalidWindow));
+    };
     let observation = IdleObservation {
         check,
         cluster_id: classification.resource_id(),
