@@ -889,15 +889,15 @@ mod tests {
 
     #[test]
     fn policy_table_has_separate_evidenced_ids() {
-        assert_eq!(CHECKS.len(), 2);
-        assert_eq!(CHECKS[0].id, CheckId::LowRequestedMemory);
-        assert_eq!(CHECKS[0].eligible_kind, ResourceKind::EcsTaskDefinition);
-        assert!(CHECKS[0].aws_source.contains("CloudWatch"));
-        assert!(CHECKS[0].lookback.contains("30 consecutive days"));
-        assert_eq!(CHECKS[1].id, CheckId::UnscheduledReservedCapacity);
-        assert_eq!(CHECKS[1].eligible_kind, ResourceKind::EcsService);
-        assert!(CHECKS[1].aws_source.contains("scheduling history"));
-        assert!(CHECKS[1].exclusions.contains("standby"));
+        let [memory, reservation] = CHECKS;
+        assert_eq!(memory.id, CheckId::LowRequestedMemory);
+        assert_eq!(memory.eligible_kind, ResourceKind::EcsTaskDefinition);
+        assert!(memory.aws_source.contains("CloudWatch"));
+        assert!(memory.lookback.contains("30 consecutive days"));
+        assert_eq!(reservation.id, CheckId::UnscheduledReservedCapacity);
+        assert_eq!(reservation.eligible_kind, ResourceKind::EcsService);
+        assert!(reservation.aws_source.contains("scheduling history"));
+        assert!(reservation.exclusions.contains("standby"));
     }
 
     #[test]

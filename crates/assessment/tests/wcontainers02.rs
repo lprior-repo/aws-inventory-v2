@@ -23,11 +23,12 @@ use inventory_assessment::report::csv::savings::{
 };
 use inventory_assessment::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 use inventory_assessment::waste::wcontainers02::{
-    CheckId, Classification, CleanupSafety, ContainerEvidence, ExclusionReason,
-    NotAssessedReason, Observed, ResourceKind, classify,
+    CheckId, Classification, CleanupSafety, ContainerEvidence, ExclusionReason, NotAssessedReason,
+    Observed, ResourceKind, classify,
     savings::{
         BatchRecommendation, ConsumerEligibility, RecommendationError, Withheld,
-        assess_and_project_recommendation, deduplicate_batch, project_recommendation, eligibility_for_classification,
+        assess_and_project_recommendation, deduplicate_batch, eligibility_for_classification,
+        project_recommendation,
     },
 };
 use inventory_core::inventory::Region;
@@ -99,7 +100,7 @@ fn consumer_sees_fresh_result_per_call_no_stale_savings() {
 }
 
 #[test]
-fn reservation_pricing_tracks_window_completeness_and_standby() {
+fn reservation_pricing_tracks_window_completeness_and_standby() -> Result<(), Box<dyn Error>> {
     let complete = svc(3, Observed::Known(0), Some(10));
     assert_eq!(
         classify(CheckId::UnscheduledReservedCapacity, complete),
@@ -124,19 +125,16 @@ fn reservation_pricing_tracks_window_completeness_and_standby() {
         44,
         "AWS::ECS::Service",
         "safety-recovery",
-    )
-    .expect("fixture is valid");
-    let view = container_view(&finding, &key, b"cur://wcontainers02-safety-recovery")
-        .expect("view is valid");
-    let finding_view = view.findings().next().expect("finding exists");
+    )?;
+    let view = container_view(&finding, &key, b"cur://wcontainers02-safety-recovery")?;
+    let finding_view = view.findings().next().ok_or("finding missing")?;
     let price_index = container_price_index(
         "us-east-1",
         "10",
         "2024-12-31T00:00:00Z",
         "2024-01-01T00:00:00Z",
-    )
-    .expect("price index is valid");
-    let price = priced_container(&price_index, "3").expect("price resolves");
+    )?;
+    let price = priced_container(&price_index, "3")?;
     let mut output = String::new();
     let initially_valid = assess_and_project_recommendation(
         finding_view,
@@ -148,7 +146,9 @@ fn reservation_pricing_tracks_window_completeness_and_standby() {
     );
     assert_eq!(
         initially_valid.classification,
-        Classification::Priced { monthly_savings: 30 }
+        Classification::Priced {
+            monthly_savings: 30
+        }
     );
     assert_eq!(
         initially_valid.eligibility,
@@ -173,10 +173,7 @@ fn reservation_pricing_tracks_window_completeness_and_standby() {
             reason: ExclusionReason::ProtectionEnabled,
         }
     );
-    assert!(matches!(
-        protected_result.projection,
-        Ok(None)
-    ));
+    assert!(matches!(protected_result.projection, Ok(None)));
     assert!(matches!(
         protected_result.eligibility,
         ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::ProtectionEnabled))
@@ -225,10 +222,7 @@ fn reservation_pricing_tracks_window_completeness_and_standby() {
             reason: ExclusionReason::RetentionPolicyActive,
         }
     );
-    assert!(matches!(
-        retained_result.projection,
-        Ok(None)
-    ));
+    assert!(matches!(retained_result.projection, Ok(None)));
     assert!(matches!(
         retained_result.eligibility,
         ConsumerEligibility::Withheld(Withheld::Excluded(ExclusionReason::RetentionPolicyActive))
@@ -246,13 +240,12 @@ fn reservation_pricing_tracks_window_completeness_and_standby() {
         unknown_result.classification,
         Classification::NotAssessed(NotAssessedReason::MissingCleanupSafety)
     );
-    assert!(matches!(
-        unknown_result.projection,
-        Ok(None)
-    ));
+    assert!(matches!(unknown_result.projection, Ok(None)));
     assert!(matches!(
         unknown_result.eligibility,
-        ConsumerEligibility::Withheld(Withheld::NotAssessed(NotAssessedReason::MissingCleanupSafety))
+        ConsumerEligibility::Withheld(Withheld::NotAssessed(
+            NotAssessedReason::MissingCleanupSafety
+        ))
     ));
     assert!(output.is_empty());
     let recovered_result = assess_and_project_recommendation(
@@ -265,7 +258,9 @@ fn reservation_pricing_tracks_window_completeness_and_standby() {
     );
     assert_eq!(
         recovered_result.classification,
-        Classification::Priced { monthly_savings: 30 },
+        Classification::Priced {
+            monthly_savings: 30
+        },
     );
     assert_eq!(
         recovered_result.eligibility,
@@ -291,6 +286,7 @@ fn reservation_pricing_tracks_window_completeness_and_standby() {
             reason: ExclusionReason::Standby
         }
     );
+    Ok(())
 }
 
 type ContainerKey = inventory_core::inventory::ResourceKey;
@@ -552,35 +548,67 @@ fn assert_generated_memory_projection(
     let p95 = i128::from(p95_quarters % requested_gib) * 256;
     let delta = requested - p95;
     let expected_savings = delta * i128::from(memory_rate);
-    let evidence = mem(requested, Observed::Known(p95), Some(i128::from(memory_rate)));
-    let expected = Classification::Priced { monthly_savings: expected_savings };
-    ensure(classify(CheckId::LowRequestedMemory, evidence) == expected,
-        "generated memory classification differed from (request - p95) * rate")?;
-    ensure(finding.finding().rule_id() == CheckId::LowRequestedMemory.as_str().as_bytes(),
-        "memory projection used the wrong policy ID")?;
+    let evidence = mem(
+        requested,
+        Observed::Known(p95),
+        Some(i128::from(memory_rate)),
+    );
+    let expected = Classification::Priced {
+        monthly_savings: expected_savings,
+    };
+    ensure(
+        classify(CheckId::LowRequestedMemory, evidence) == expected,
+        "generated memory classification differed from (request - p95) * rate",
+    )?;
+    ensure(
+        finding.finding().rule_id() == CheckId::LowRequestedMemory.as_str().as_bytes(),
+        "memory projection used the wrong policy ID",
+    )?;
 
     let price_amount = (memory_rate * 1024).to_string();
-    let index = container_price_index("us-east-1", &price_amount,
-        "2024-12-31T00:00:00Z", "2024-01-01T00:00:00Z")?;
+    let index = container_price_index(
+        "us-east-1",
+        &price_amount,
+        "2024-12-31T00:00:00Z",
+        "2024-01-01T00:00:00Z",
+    )?;
     let quantity = format!("{}.{:02}", delta / 1024, (delta % 1024) * 100 / 1024);
     let price = priced_container(&index, &quantity)?;
     let mut buffer = String::from("prefix:");
     let result = assess_and_project_recommendation(
-        finding, CheckId::LowRequestedMemory, evidence, price, BillingPeriod::Monthly, &mut buffer,
+        finding,
+        CheckId::LowRequestedMemory,
+        evidence,
+        price,
+        BillingPeriod::Monthly,
+        &mut buffer,
     );
-    ensure(result.classification == expected, "consumer classification changed")?;
-    ensure(result.eligibility == ConsumerEligibility::EligibleForProjection,
-        "priced low-memory evidence was withheld")?;
-    let recommendation = result.projection
+    ensure(
+        result.classification == expected,
+        "consumer classification changed",
+    )?;
+    ensure(
+        result.eligibility == ConsumerEligibility::EligibleForProjection,
+        "priced low-memory evidence was withheld",
+    )?;
+    let recommendation = result
+        .projection
         .map_err(|error| format!("generated memory projection failed: {error}"))?
         .ok_or("priced memory evidence produced no recommendation")?;
     let expected_amount = expected_savings.to_string();
-    ensure(recommendation.amount().map(|amount| amount.as_str()) == Some(expected_amount.as_str()),
-        "consumer amount differed from independently calculated savings")?;
-    ensure(recommendation.finding_id() == finding.stable_id(),
-        "consumer recommendation changed its finding identity")?;
+    ensure(
+        recommendation.amount().map(|amount| amount.as_str()) == Some(expected_amount.as_str()),
+        "consumer amount differed from independently calculated savings",
+    )?;
+    ensure(
+        recommendation.finding_id() == finding.stable_id(),
+        "consumer recommendation changed its finding identity",
+    )?;
     drop(recommendation);
-    ensure(buffer == format!("prefix:{expected_savings}"), "consumer buffer changed incorrectly")?;
+    ensure(
+        buffer == format!("prefix:{expected_savings}"),
+        "consumer buffer changed incorrectly",
+    )?;
     Ok(memory_rate * 1024)
 }
 
@@ -590,24 +618,53 @@ fn assert_generated_reservation_withheld(
     finding: inventory_assessment::evidence::view::FindingView<'_>,
     price: PricedItemRate<'_, '_>,
 ) -> Result<(), Box<dyn Error>> {
-    let evidence = svc(i128::from(reserved_units), Observed::Known(0), Some(i128::from(reserved_rate)));
+    let evidence = svc(
+        i128::from(reserved_units),
+        Observed::Known(0),
+        Some(i128::from(reserved_rate)),
+    );
     let expected = Classification::Priced {
         monthly_savings: i128::from(reserved_units) * i128::from(reserved_rate),
     };
-    ensure(classify(CheckId::UnscheduledReservedCapacity, evidence) == expected,
-        "generated reservation classification differed from units * rate")?;
-    ensure(finding.finding().rule_id() == CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
-        "reservation projection used the wrong policy ID")?;
+    ensure(
+        classify(CheckId::UnscheduledReservedCapacity, evidence) == expected,
+        "generated reservation classification differed from units * rate",
+    )?;
+    ensure(
+        finding.finding().rule_id() == CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
+        "reservation projection used the wrong policy ID",
+    )?;
     let mut buffer = String::from("reservation-prefix");
-    let result = assess_and_project_recommendation(finding,
-        CheckId::UnscheduledReservedCapacity, evidence, price, BillingPeriod::Monthly, &mut buffer);
-    ensure(result.classification == expected, "reservation classification changed at consumer")?;
-    ensure(matches!(result.eligibility,
-        ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit)),
-        "reservation policy was not withheld")?;
-    ensure(matches!(result.projection, Err(RecommendationError::UnsupportedPriceUnit)),
-        "reservation consumer accepted unsupported units")?;
-    ensure(buffer == "reservation-prefix", "withheld projection changed caller buffer")?;
+    let result = assess_and_project_recommendation(
+        finding,
+        CheckId::UnscheduledReservedCapacity,
+        evidence,
+        price,
+        BillingPeriod::Monthly,
+        &mut buffer,
+    );
+    ensure(
+        result.classification == expected,
+        "reservation classification changed at consumer",
+    )?;
+    ensure(
+        matches!(
+            result.eligibility,
+            ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit)
+        ),
+        "reservation policy was not withheld",
+    )?;
+    ensure(
+        matches!(
+            result.projection,
+            Err(RecommendationError::UnsupportedPriceUnit)
+        ),
+        "reservation consumer accepted unsupported units",
+    )?;
+    ensure(
+        buffer == "reservation-prefix",
+        "withheld projection changed caller buffer",
+    )?;
     Ok(())
 }
 
@@ -620,52 +677,84 @@ fn run_generated_policy_cases(
         rng_seed: proptest::test_runner::RngSeed::Fixed(0x0C02_2026),
         ..ProptestConfig::default()
     });
-    runner.run(
-        &(1_u32..=8, 0_u32..=8, 1_u32..=8, 1_u32..=8, 1_u32..=8),
-        |(requested_gib, p95_quarters, memory_rate, reserved_units, reserved_rate)| {
-            let amount = assert_generated_memory_projection(
-                requested_gib, p95_quarters, memory_rate, memory_finding,
-            ).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-            let index = container_price_index("us-east-1", &amount.to_string(),
-                "2024-12-31T00:00:00Z", "2024-01-01T00:00:00Z")
+    runner
+        .run(
+            &(1_u32..=8, 0_u32..=8, 1_u32..=8, 1_u32..=8, 1_u32..=8),
+            |(requested_gib, p95_quarters, memory_rate, reserved_units, reserved_rate)| {
+                let amount = assert_generated_memory_projection(
+                    requested_gib,
+                    p95_quarters,
+                    memory_rate,
+                    memory_finding,
+                )
                 .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-            let price = priced_container(&index, "1")
+                let index = container_price_index(
+                    "us-east-1",
+                    &amount.to_string(),
+                    "2024-12-31T00:00:00Z",
+                    "2024-01-01T00:00:00Z",
+                )
                 .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))?;
-            assert_generated_reservation_withheld(
-                reserved_units, reserved_rate, reservation_finding, price,
-            ).map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
-        },
-    ).map_err(|error| std::io::Error::other(error.to_string()))?;
+                let price = priced_container(&index, "1").map_err(|error| {
+                    proptest::test_runner::TestCaseError::fail(error.to_string())
+                })?;
+                assert_generated_reservation_withheld(
+                    reserved_units,
+                    reserved_rate,
+                    reservation_finding,
+                    price,
+                )
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
+            },
+        )
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
     Ok(())
 }
 
-fn generated_policy_findings() -> Result<(Finding, ContainerKey, Finding, ContainerKey), Box<dyn Error>> {
+fn generated_policy_findings()
+-> Result<(Finding, ContainerKey, Finding, ContainerKey), Box<dyn Error>> {
     let (memory, memory_key) = container_finding_for_rule(
-        CheckId::LowRequestedMemory.as_str().as_bytes(), b"ecs-task-wcontainers02",
-        b"cur://wcontainers02-generated-memory", 72,
-        "AWS::ECS::TaskDefinition", "ecs-task-wcontainers02",
+        CheckId::LowRequestedMemory.as_str().as_bytes(),
+        b"ecs-task-wcontainers02",
+        b"cur://wcontainers02-generated-memory",
+        72,
+        "AWS::ECS::TaskDefinition",
+        "ecs-task-wcontainers02",
     )?;
     let (reservation, reservation_key) = container_finding_for_rule(
-        CheckId::UnscheduledReservedCapacity.as_str().as_bytes(), b"ecs-task-wcontainers02",
-        b"cur://wcontainers02-generated-reservation", 73,
-        "AWS::ECS::Service", "ecs-task-wcontainers02",
+        CheckId::UnscheduledReservedCapacity.as_str().as_bytes(),
+        b"ecs-task-wcontainers02",
+        b"cur://wcontainers02-generated-reservation",
+        73,
+        "AWS::ECS::Service",
+        "ecs-task-wcontainers02",
     )?;
     Ok((memory, memory_key, reservation, reservation_key))
 }
 
 #[test]
-fn generated_policy_ids_preserve_memory_savings_and_withhold_reservations(
-) -> Result<(), Box<dyn Error>> {
+fn generated_policy_ids_preserve_memory_savings_and_withhold_reservations()
+-> Result<(), Box<dyn Error>> {
     let (memory, memory_key, reservation, reservation_key) = generated_policy_findings()?;
     let view = container_view_pair(
-        &memory, &memory_key, b"cur://wcontainers02-generated-memory",
-        &reservation, &reservation_key, b"cur://wcontainers02-generated-reservation",
+        &memory,
+        &memory_key,
+        b"cur://wcontainers02-generated-memory",
+        &reservation,
+        &reservation_key,
+        b"cur://wcontainers02-generated-reservation",
     )?;
-    let memory_finding = view.findings().find(|finding|
-        finding.finding().rule_id() == CheckId::LowRequestedMemory.as_str().as_bytes())
+    let memory_finding = view
+        .findings()
+        .find(|finding| {
+            finding.finding().rule_id() == CheckId::LowRequestedMemory.as_str().as_bytes()
+        })
         .ok_or("generated memory finding missing")?;
-    let reservation_finding = view.findings().find(|finding|
-        finding.finding().rule_id() == CheckId::UnscheduledReservedCapacity.as_str().as_bytes())
+    let reservation_finding = view
+        .findings()
+        .find(|finding| {
+            finding.finding().rule_id() == CheckId::UnscheduledReservedCapacity.as_str().as_bytes()
+        })
         .ok_or("generated reservation finding missing")?;
     run_generated_policy_cases(memory_finding, reservation_finding)
 }
@@ -708,7 +797,8 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         "priced memory classification changed",
     )?;
     ensure(
-        eligibility_for_classification(CheckId::LowRequestedMemory, classification) == ConsumerEligibility::EligibleForProjection,
+        eligibility_for_classification(CheckId::LowRequestedMemory, classification)
+            == ConsumerEligibility::EligibleForProjection,
         "priced memory classification was not a consumer candidate",
     )?;
 
@@ -769,11 +859,17 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         )?;
         ensure(
             initial_recommendation.evidence_reference()
-                == finding_view.finding().selected_provenance().evidence_reference(),
+                == finding_view
+                    .finding()
+                    .selected_provenance()
+                    .evidence_reference(),
             "initial memory recommendation changed its evidence identity",
         )?;
         ensure(
-            initial_recommendation.amount().map(|amount| amount.as_str()) == Some("768"),
+            initial_recommendation
+                .amount()
+                .map(|amount| amount.as_str())
+                == Some("768"),
             "initial current memory observation published the wrong savings",
         )?;
     }
@@ -823,7 +919,10 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         .map_err(|error| format!("recovered memory recommendation failed: {error}"))?
         .ok_or("recovered memory evidence did not project")?;
     ensure(
-        recovered_recommendation.amount().map(|amount| amount.as_str()) == Some("768"),
+        recovered_recommendation
+            .amount()
+            .map(|amount| amount.as_str())
+            == Some("768"),
         "recovery emitted stale or duplicated memory savings",
     )?;
     ensure(
@@ -884,20 +983,18 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
         zero_rate_price,
     )?;
     let zero_deduplicated = deduplicate_batch(&[zero_batch])?;
-    ensure(zero_deduplicated.len() == 1, "zero recommendation was discarded")?;
+    ensure(
+        zero_deduplicated.len() == 1,
+        "zero recommendation was discarded",
+    )?;
     let zero_csv = encode_savings_csv(&view, &safe, &zero_deduplicated)?;
     ensure(
-        zero_csv
-            == format!("{SAVINGS_CSV_HEADER}123456789012,0,USD,monthly,known\r\n"),
+        zero_csv == format!("{SAVINGS_CSV_HEADER}123456789012,0,USD,monthly,known\r\n"),
         "zero savings recommendation changed at CSV boundary",
     )?;
 
-    let annual_recommendation = SavingsRecommendationInput::new(
-        finding_view,
-        Some("768"),
-        "USD",
-        BillingPeriod::Annual,
-    )?;
+    let annual_recommendation =
+        SavingsRecommendationInput::new(finding_view, Some("768"), "USD", BillingPeriod::Annual)?;
     ensure(
         matches!(
             BatchRecommendation::new(
@@ -964,12 +1061,13 @@ fn production_savings_projection_valid_rejected_recovered() -> Result<(), Box<dy
     )?;
     let deduplicated = deduplicate_batch(&[first, second])?;
     ensure(deduplicated.len() == 1, "exact duplicate was not collapsed")?;
+    let deduplicated_recommendation = deduplicated.first().ok_or("deduplicated result missing")?;
     ensure(
-        deduplicated[0].finding_id() == finding_view.stable_id(),
+        deduplicated_recommendation.finding_id() == finding_view.stable_id(),
         "deduplicated recommendation changed its finding ID",
     )?;
     ensure(
-        deduplicated[0].evidence_reference() == recommendation.evidence_reference(),
+        deduplicated_recommendation.evidence_reference() == recommendation.evidence_reference(),
         "deduplicated recommendation changed its evidence identity",
     )?;
     let repeated_csv = encode_savings_csv(&view, &safe, &deduplicated)?;
@@ -1157,8 +1255,10 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
     )?;
     let mut memory_buffer = String::new();
     ensure(
-        eligibility_for_classification(CheckId::UnscheduledReservedCapacity, reserved_classification)
-            == ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit),
+        eligibility_for_classification(
+            CheckId::UnscheduledReservedCapacity,
+            reserved_classification,
+        ) == ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit),
         "reserved capacity was eligible without a supported price unit",
     )?;
     let mut reserved_buffer = String::new();
@@ -1205,7 +1305,10 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         "reservation example changed its finding ID",
     )?;
     ensure(
-        reserved_view.finding().selected_provenance().evidence_reference()
+        reserved_view
+            .finding()
+            .selected_provenance()
+            .evidence_reference()
             == reserved_key.evidence_reference(),
         "reservation example changed its evidence identity",
     )?;
@@ -1227,12 +1330,14 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
             "duplicate reservation changed the classified evidence",
         )?;
         ensure(
-            current.eligibility
-                == ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit),
+            current.eligibility == ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit),
             "duplicate reservation lost its explicit unpriced reason",
         )?;
         ensure(
-            matches!(current.projection, Err(RecommendationError::UnsupportedPriceUnit)),
+            matches!(
+                current.projection,
+                Err(RecommendationError::UnsupportedPriceUnit)
+            ),
             "duplicate reservation entered the savings batch despite unsupported units",
         )?;
         ensure(
@@ -1240,19 +1345,18 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
             "duplicate reservation changed prior caller output",
         )?;
     }
-    let forged_reservation = SavingsRecommendationInput::new(
-        reserved_view,
-        Some("30"),
-        "USD",
-        BillingPeriod::Monthly,
-    )?;
+    let forged_reservation =
+        SavingsRecommendationInput::new(reserved_view, Some("30"), "USD", BillingPeriod::Monthly)?;
     ensure(
         forged_reservation.finding_id() == reserved_view.stable_id(),
         "reservation batch candidate changed its finding ID",
     )?;
     ensure(
         forged_reservation.evidence_reference()
-            == reserved_view.finding().selected_provenance().evidence_reference(),
+            == reserved_view
+                .finding()
+                .selected_provenance()
+                .evidence_reference(),
         "reservation batch candidate changed its evidence identity",
     )?;
     for _ in 0..2 {
@@ -1310,10 +1414,14 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
                 reserved_price,
                 BillingPeriod::Monthly,
                 &mut reserved_buffer,
-            )?.is_none(),
+            )?
+            .is_none(),
             "protected or retained reservation reached savings publication",
         )?;
-        ensure(reserved_buffer.is_empty(), "withheld reservation changed output buffer")?;
+        ensure(
+            reserved_buffer.is_empty(),
+            "withheld reservation changed output buffer",
+        )?;
     }
 
     let mut unknown = svc(3, Observed::Known(0), Some(10));
@@ -1325,8 +1433,12 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         "unknown cleanup safety was treated as actionable",
     )?;
     ensure(
-        eligibility_for_classification(CheckId::UnscheduledReservedCapacity, unknown_classification)
-            == ConsumerEligibility::Withheld(Withheld::NotAssessed(NotAssessedReason::MissingCleanupSafety)),
+        eligibility_for_classification(
+            CheckId::UnscheduledReservedCapacity,
+            unknown_classification,
+        ) == ConsumerEligibility::Withheld(Withheld::NotAssessed(
+            NotAssessedReason::MissingCleanupSafety,
+        )),
         "unknown cleanup safety received cleanup guidance",
     )?;
     ensure(
@@ -1338,10 +1450,14 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
             reserved_price,
             BillingPeriod::Monthly,
             &mut reserved_buffer,
-        )?.is_none(),
+        )?
+        .is_none(),
         "unknown cleanup safety reached savings publication",
     )?;
-    ensure(reserved_buffer.is_empty(), "unknown safety changed output buffer")?;
+    ensure(
+        reserved_buffer.is_empty(),
+        "unknown safety changed output buffer",
+    )?;
 
     let recovered = svc(3, Observed::Known(0), Some(10));
     let recovered_classification = classify(CheckId::UnscheduledReservedCapacity, recovered);
@@ -1353,8 +1469,10 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         "clear cleanup safety did not recover the reservation classification",
     )?;
     ensure(
-        eligibility_for_classification(CheckId::UnscheduledReservedCapacity, recovered_classification)
-            == ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit),
+        eligibility_for_classification(
+            CheckId::UnscheduledReservedCapacity,
+            recovered_classification,
+        ) == ConsumerEligibility::Withheld(Withheld::UnsupportedPriceUnit),
         "recovered reservation eligibility ignored unsupported units",
     )?;
     ensure(
@@ -1372,7 +1490,10 @@ fn distinct_rules_use_distinct_finding_ids_and_batch_rows() -> Result<(), Box<dy
         ),
         "recovered reservation was not rejected by the actual pricing consumer",
     )?;
-    ensure(reserved_buffer.is_empty(), "recovery emitted unsupported savings")?;
+    ensure(
+        reserved_buffer.is_empty(),
+        "recovery emitted unsupported savings",
+    )?;
     ensure(
         memory_view.finding().subject_key() == reserved_view.finding().subject_key(),
         "distinct rules unexpectedly changed the subject",
@@ -1772,7 +1893,9 @@ fn withheld_classifications_project_no_recommendation() -> Result<(), Box<dyn Er
         ),
         (
             Classification::NotAssessed(NotAssessedReason::MissingP95Usage),
-            ConsumerEligibility::Withheld(Withheld::NotAssessed(NotAssessedReason::MissingP95Usage)),
+            ConsumerEligibility::Withheld(Withheld::NotAssessed(
+                NotAssessedReason::MissingP95Usage,
+            )),
         ),
     ] {
         ensure(

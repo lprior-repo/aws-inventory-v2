@@ -514,9 +514,12 @@ mod tests {
             ));
         }
         assert_eq!(
-            eligibility_for_classification(CheckId::LowRequestedMemory, Classification::Priced {
-                monthly_savings: 768
-            }),
+            eligibility_for_classification(
+                CheckId::LowRequestedMemory,
+                Classification::Priced {
+                    monthly_savings: 768
+                }
+            ),
             ConsumerEligibility::EligibleForProjection
         );
         assert_eq!(
@@ -533,13 +536,13 @@ mod tests {
     #[test]
     fn render_decimal_is_exact_and_bounded() {
         let mut out = String::new();
-        render_decimal(768, &mut out).unwrap();
+        assert!(render_decimal(768, &mut out).is_ok());
         assert_eq!(out, "768");
         out.clear();
-        render_decimal(0, &mut out).unwrap();
+        assert!(render_decimal(0, &mut out).is_ok());
         assert_eq!(out, "0");
         out.clear();
-        render_decimal(i128::MAX, &mut out).unwrap();
+        assert!(render_decimal(i128::MAX, &mut out).is_ok());
         assert_eq!(out, i128::MAX.to_string());
         out.clear();
         assert_eq!(
