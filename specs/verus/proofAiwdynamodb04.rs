@@ -103,8 +103,8 @@ fn witness_boundaries() {
     reveal(classify_spec);
     reveal(classify_stale_global_replica_input_spec);
     reveal(classify_unconsumed_stream_retention_input_spec);
-    standard_policy_thresholds();
     let p = Policy::standard();
+    standard_policy_thresholds();
     let stale_below = classify(
         CheckId::StaleGlobalReplica,
         global(Some(899_999), Some(p.lookback_ms())),

@@ -124,7 +124,7 @@ impl Policy {
     }
 }
 
-pub proof fn standard_policy_thresholds()
+pub fn standard_policy_thresholds()
     ensures
         policy_stale_latency_ms_spec(policy_standard_spec()) == 900_000,
         policy_lookback_ms_spec(policy_standard_spec()) == 3_600_000,
