@@ -768,10 +768,11 @@ pub fn valid_evidence_binding(
             !version_id.is_empty()
                 && version_id == binding.deployed_version_id
                 && created_at >= 0
-                && match version_in_use_age_days {
-                    Some(age_days) => flux_core::elapsed_days_match(elapsed, age_days),
-                    None => false,
-                }
+                && version_in_use_age_days
+                    .as_ref()
+                    .is_none_or(|age_days| {
+                        flux_core::elapsed_days_match(elapsed, *age_days)
+                    })
                 && binding.metric_name.is_none()
                 && binding.samples.is_empty()
         }

@@ -11,7 +11,9 @@ ConsumerID == "aws-inventory-v2-aitsavings"
 
 Checks == {"wec206.stale_launch_template", "wec206.underused_instance_storage"}
 DeploymentVersions == {"lt-17", "lt-18", "i-deploy-1", "i-deploy-2"}
-ObservationTimes == {0, 60000, 86400000, 172800000, 259200000, 345600000, 432000000, 518400000}
+LtObservedAt == 201 * 86400000
+ObservationTimes == {0, 60000, 86400000, 172800000, 259200000, 345600000, 432000000, 518400000, LtObservedAt}
+LtCreatedAt(age) == LtObservedAt - age * 86400000
 Metrics == {"custom/instance-store-utilization", ""}
 EvidenceKinds == {"launch-template", "instance-storage"}
 Classifications == {"priced", "unpriced", "not-assessed", "not-eligible"}
@@ -34,9 +36,9 @@ IsEvidence(peak, windows, deployed, observed, samples, metric) ==
 TimedSample(resource, deployed, metric, at, window_start, window_end) ==
     [resource |-> resource, deployed |-> deployed, metric |-> metric, at |-> at,
      window_start |-> window_start, window_end |-> window_end]
-LtGood == LtEvidence(2, 200, "lt-17", 518400000, 518400000 - 200 * 86400000)
-LtBadVersion == LtEvidence(2, 200, "lt-17", 518400000, 518400000 - 199 * 86400000)
-LtMissingVersion == LtEvidence(2, 200, "", 518400000, 518400000 - 200 * 86400000)
+LtGood == LtEvidence(2, 200, "lt-17", LtObservedAt, LtCreatedAt(200))
+LtBadVersion == LtEvidence(2, 200, "lt-17", LtObservedAt, LtCreatedAt(199))
+LtMissingVersion == LtEvidence(2, 200, "", LtObservedAt, LtCreatedAt(200))
 IsSamples == <<TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 60000, 0, 60000),
                 TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 86460000, 86400000, 86460000),
                 TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 172860000, 172800000, 172860000),
@@ -83,10 +85,10 @@ BindingValid(input) ==
 EvidenceBound(input) == BindingValid(input)
 
 LtInput == Input("wec206.stale_launch_template", LtGood, FullRates)
-LtBoundaryInput == Input("wec206.stale_launch_template", LtEvidence(2, 180, "lt-17", 518400000, 518400000 - 180 * 86400000), FullRates)
-LtPastInput == Input("wec206.stale_launch_template", LtEvidence(2, 181, "lt-17", 518400000, 518400000 - 181 * 86400000), FullRates)
+LtBoundaryInput == Input("wec206.stale_launch_template", LtEvidence(2, 180, "lt-17", LtObservedAt, LtCreatedAt(180)), FullRates)
+LtPastInput == Input("wec206.stale_launch_template", LtEvidence(2, 181, "lt-17", LtObservedAt, LtCreatedAt(181)), FullRates)
 LtNoRateInput == Input("wec206.stale_launch_template", LtGood, NoLtRate)
-LtMissingAgeInput == Input("wec206.stale_launch_template", LtEvidence(2, -1, "lt-17", 518400000, 518400000), FullRates)
+LtMissingAgeInput == Input("wec206.stale_launch_template", LtEvidence(2, -1, "lt-17", LtObservedAt, LtObservedAt), FullRates)
 IsInput == Input("wec206.underused_instance_storage", IsGood, FullRates)
 IsBoundaryInput == Input("wec206.underused_instance_storage", IsEvidence(200, 6, "i-deploy-1", 518400000, IsSamples, "custom/instance-store-utilization"), FullRates)
 IsPastInput == Input("wec206.underused_instance_storage", IsEvidence(199, 6, "i-deploy-1", 518400000, IsSamples, "custom/instance-store-utilization"), FullRates)
@@ -198,7 +200,7 @@ ProductionRejectsSyntheticPrices ==
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
-     input |-> Input("wec206.stale_launch_template", LtEvidence(0, -1, "lt-17", 518400000, 518400000), Rates(MissingRate, MissingRate))]
+     input |-> Input("wec206.stale_launch_template", LtEvidence(0, -1, "lt-17", LtObservedAt, LtObservedAt), Rates(MissingRate, MissingRate))]
 
 Calls ==
     CASE Scenario = "happy" -> <<ProductionLtInput, ProductionIsInput>>

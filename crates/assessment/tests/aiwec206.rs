@@ -718,7 +718,7 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
     );
     check_eq!(csv_rows.next(), None);
 
-    let missing_age = scoped_inputs(
+    let (mut missing_age, _) = scoped_inputs(
         &finding,
         Wec206Check::StaleLaunchTemplate,
         Wec206Evidence::LaunchTemplate {
@@ -726,8 +726,8 @@ fn wec206_batch_joins_current_findings_and_rejects_duplicate_or_foreign_evidence
             version_in_use_age_days: None,
             protected: false,
         },
-    )
-    .0;
+    );
+    missing_age.binding.version_created_at_ms = missing_age.binding.observed_at_ms;
     let missing_age_report = build_report(
         &view,
         &report,
@@ -1719,7 +1719,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
 
     // Missing evidence remains unknown; apparent quote values cannot be used
     // to work around the MissingRate result.
-    let (missing_observation, scoped_context) = scoped_inputs(
+    let (mut missing_observation, scoped_context) = scoped_inputs(
         &priced_f,
         Wec206Check::StaleLaunchTemplate,
         Wec206Evidence::LaunchTemplate {
@@ -1732,7 +1732,7 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         recommendation_for_finding(
             &priced_f,
             view_finding,
-            missing_observation,
+            missing_observation.clone(),
             scoped_context,
             "USD",
             BillingPeriod::Monthly,
@@ -1740,6 +1740,22 @@ fn wec206_intake_rejects_injected_prices_and_preserves_observation_scope()
         )
         .err(),
         Some(Wec206IntakeError::InvalidEvidenceBinding),
+    );
+    // With both timestamps present, a missing age is a missing signal rather
+    // than an invalid evidence binding; neither case may produce savings.
+    missing_observation.binding.version_created_at_ms =
+        missing_observation.binding.observed_at_ms;
+    check_assert!(
+        recommendation_for_finding(
+            &priced_f,
+            view_finding,
+            missing_observation,
+            scoped_context,
+            "USD",
+            BillingPeriod::Monthly,
+            &mut amount_buffer,
+        )?
+        .is_none()
     );
     let (observation, missing_price_context) = scoped_inputs(
         &priced_f,
