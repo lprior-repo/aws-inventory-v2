@@ -19,6 +19,8 @@ use crate::prices::p06::{
     NetworkingResource, price_networking_fixed,
 };
 #[cfg(not(any(inventory_verus, flux)))]
+use crate::prices::quote::{ItemRateQuery, RateCandidate, resolve_item_rate};
+#[cfg(not(any(inventory_verus, flux)))]
 use thiserror::Error;
 
 #[cfg(not(any(inventory_verus, flux)))]
@@ -1059,6 +1061,43 @@ pub fn price_from_fixed(
 }
 
 #[cfg(not(any(inventory_verus, flux)))]
+fn price_from_indexed_rate(
+    id: CheckId,
+    interval: Interval,
+    rate: &crate::prices::p02::IndexedRate,
+    quantity: DecimalScaled,
+) -> Result<PriceComponent, UnpricedReason> {
+    let scalar = rate.as_rate().ok_or(UnpricedReason::InvalidAmount)?;
+    if scalar.unit() != PriceUnit::Hours {
+        return Err(UnpricedReason::WrongPriceUnit);
+    }
+    let currency = production_currency(scalar.amount().currency());
+    let rate_minor_per_hour = scalar.amount().scaled_units();
+    let priced = crate::prices::p01::price_quantity(
+        scalar,
+        crate::prices::p01::UsageQuantity::new(PriceUnit::Hours, quantity)
+            .map_err(|_| UnpricedReason::InvalidAmount)?,
+    )
+    .map_err(|_| UnpricedReason::InvalidAmount)?;
+    if derived_amount(rate_minor_per_hour, quantity) != Some(priced.amount().scaled_units()) {
+        return Err(UnpricedReason::InvalidAmount);
+    }
+    let Some(rate_identity) = selected_rate_identity(rate) else {
+        return Err(UnpricedReason::MissingProvenance);
+    };
+    Ok(PriceComponent {
+        component: expected_component(id),
+        quantity: quantity.scaled_units(),
+        rate_minor_per_hour,
+        currency,
+        unit: Unit::Hours,
+        interval,
+        source: PriceSource::AwsPriceList,
+        provenance: Some(PriceProvenance::IndexedAwsRateIdentity(rate_identity)),
+    })
+}
+
+#[cfg(not(any(inventory_verus, flux)))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Error)]
 pub enum FixedAssessmentError {
     #[error("fixed networking pricing failed: {0}")]
@@ -1136,6 +1175,55 @@ pub fn assess_fixed<'a>(
         hours,
         shared_address: None,
     };
+    let spec = input
+        .query
+        .components
+        .iter()
+        .find(|spec| spec.component == component)
+        .expect("component spec was validated");
+    let candidate = [RateCandidate {
+        sku: spec.sku,
+        dimension_code: spec.dimension_code,
+    }];
+    let selected_rate = resolve_item_rate(
+        input.index,
+        ItemRateQuery {
+            partition: input.query.partition,
+            region: input.query.region,
+            service_code: spec.service_code,
+            dimensions: spec.dimensions,
+            candidates: &candidate,
+            term_attributes: spec.term_attributes,
+            applicable_to: spec.applicable_to,
+            term_type: spec.term_type,
+            currency: input.query.currency,
+            at: input.query.at,
+            tier: 0,
+        },
+    )
+    .ok();
+    if let Some(resolved) = selected_rate {
+        match resolved.rate().as_rate() {
+            Some(rate)
+                if rate.amount().currency() == input.query.currency
+                    && rate.unit() != PriceUnit::Hours =>
+            {
+                matched.decision = PriceDecision::Unpriced(UnpricedReason::WrongPriceUnit);
+                return Ok(Assessment::Match {
+                    subject: input.subject,
+                    matched,
+                });
+            }
+            Some(_) => {}
+            None => {
+                matched.decision = PriceDecision::Unpriced(UnpricedReason::InvalidAmount);
+                return Ok(Assessment::Match {
+                    subject: input.subject,
+                    matched,
+                });
+            }
+        }
+    }
     let priced = match price_networking_fixed(
         input.index,
         input.query,
@@ -1145,11 +1233,22 @@ pub fn assess_fixed<'a>(
     ) {
         Ok(priced) => priced,
         Err(NetworkingPriceError::UnsupportedFixedRate) => {
-            matched.decision = PriceDecision::Unpriced(UnpricedReason::WrongPriceUnit);
-            return Ok(Assessment::Match {
+            let Some(resolved) = selected_rate else {
+                return Err(NetworkingPriceError::UnsupportedFixedRate.into());
+            };
+            let price = price_from_indexed_rate(
+                input.id,
+                matched.evidence.interval,
+                resolved.rate(),
+                hours,
+            )
+            .map_err(FixedAssessmentError::Unpriced)?;
+            return Ok(assess(AssessmentInput {
+                id: input.id,
                 subject: input.subject,
-                matched,
-            });
+                observation: input.observation,
+                price: Some(price),
+            }));
         }
         Err(error) => return Err(error.into()),
     };

@@ -68,6 +68,12 @@ Observation(id, kind, interval, metrics, scope, protection, retention, price) ==
 NatZeroPriced == Observation(NatID, "nat", "valid", NatMetrics, "complete", "none", "none", "priced")
 NatStaleRateIdentity == [NatZeroPriced EXCEPT !.price.provenance = "none"]
 EndpointZeroPriced == Observation(EndpointID, "endpoint", "valid", EndpointMetrics, "complete", "none", "none", "priced")
+EndpointActive == [EndpointZeroPriced EXCEPT !.metrics.bytes_processed.observed_bytes = 1]
+EndpointSkuAbsent == [EndpointZeroPriced EXCEPT
+    !.price.status = "sku-absent",
+    !.price.rate_identity = "none",
+    !.price.provenance = "none"]
+EndpointStaleRateIdentity == [EndpointZeroPriced EXCEPT !.price.provenance = "none"]
 EndpointZeroUnpriced == [EndpointZeroPriced EXCEPT !.price.status = "missing"]
 NatSkuAbsent == [NatZeroPriced EXCEPT
     !.price.status = "sku-absent",
@@ -137,7 +143,7 @@ EndpointDuplicateDatapoints ==
 
 Calls ==
     CASE Scenario = "happy" -> <<NatZeroPriced, EndpointCompleteHalfHourly, EndpointZeroUnpriced>>
-      [] Scenario = "failure" -> <<NatZeroPriced, NatMissingInterval, NatActive,
+       [] Scenario = "failure" -> <<NatZeroPriced, NatMissingInterval, NatActive,
                                    NatWrongIdentity, NatShortMetricLookback, NatBadPriceQuantity,
                                    NatMissingProtection, NatMissingRetention,
                                    EndpointMissingInterval, EndpointMissingScope,
@@ -159,9 +165,12 @@ Calls ==
                                    EndpointClusteredDatapoints, EndpointGappedDatapoints,
                                    EndpointDuplicateDatapoints, NatActive, NatZeroPriced>>
       [] Scenario = "edge" -> <<EndpointZeroPriced, EndpointProtected>>
-      [] Scenario = "recovery" -> <<NatZeroPriced, NatSkuAbsent, NatZeroPriced,
+       [] Scenario = "recovery" -> <<NatZeroPriced, NatSkuAbsent, NatZeroPriced,
                                      NatAlternativeRate, NatMismatchedRateProvenance,
-                                     NatStaleRateIdentity>>
+                                     NatStaleRateIdentity, EndpointZeroPriced,
+                                     EndpointSkuAbsent, EndpointZeroPriced,
+                                     EndpointActive, EndpointZeroPriced,
+                                     EndpointStaleRateIdentity>>
 CallLimit == Len(Calls)
 
 ExpectedKind(id) == IF id = NatID THEN "nat" ELSE "endpoint"
@@ -385,7 +394,7 @@ RecoveryAbsentSkuWitness ==
 FailureRecoveryAfterAdverseWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
-    /\ call = 46
+    /\ call = CallLimit
     /\ Calls[call - 1] = NatActive
     /\ result = Evaluate(NatZeroPriced)
     /\ result.id = NatID
@@ -423,6 +432,32 @@ RecoveryMismatchedRateIsUnpricedWitness ==
     /\ result.rate_identity = "none"
     /\ result.provenance = "none"
     /\ ~result.amount_known
+
+
+RecoveryEndpointSkuAbsentWitness ==
+    /\ Scenario = "recovery"
+    /\ phase = "ready"
+    /\ call = 8
+    /\ result.amount = 0
+    /\ result = Evaluate(EndpointSkuAbsent)
+    /\ result.id = EndpointID
+    /\ result.status = "match"
+    /\ result.reason = "PriceSkuAbsent"
+    /\ ~result.amount_known
+    /\ result.rate_identity = "none"
+    /\ result.provenance = "none"
+
+RecoveryEndpointAfterAdverseWitness ==
+    /\ Scenario = "recovery"
+    /\ phase = "ready"
+    /\ call = 11
+    /\ Calls[call - 1] = EndpointActive
+    /\ result = Evaluate(EndpointZeroPriced)
+    /\ result.id = EndpointID
+    /\ result.status = "match"
+    /\ result.reason = "priced"
+    /\ result.amount_known
+    /\ result.amount = 16800
 
 RecoveryStaleRateIdentityIsUnpricedWitness ==
     /\ Scenario = "recovery"
@@ -587,15 +622,18 @@ EndpointDuplicateDatapointsWitness ==
     /\ ~result.amount_known
 
 NotReachedRecoveryAbsentSku == ~RecoveryAbsentSkuWitness
+NotReachedRecoveryEndpointSkuAbsent == ~RecoveryEndpointSkuAbsentWitness
 NotReachedRecoverySameRate == ~RecoverySameRateWitness
 NotReachedRecoveryAlternativeRate == ~RecoveryAlternativeRateWitness
 NotReachedRecoveryMismatchedRateIsUnpriced == ~RecoveryMismatchedRateIsUnpricedWitness
 NotReachedRecoveryStaleRateIdentityIsUnpriced == ~RecoveryStaleRateIdentityIsUnpricedWitness
+NotReachedRecoveryEndpointAfterAdverse == ~RecoveryEndpointAfterAdverseWitness
 NotReachedHappyNat == ~HappyNatWitness
 NotReachedHappyEndpoint == ~HappyEndpointWitness
 NotReachedHappyEndpointHalfHourly == ~HappyEndpointHalfHourlyWitness
 NotReachedFailureUnknown == ~FailureUnknownWitness
 NotReachedFailureActive == ~FailureActiveWitness
+NotReachedFailureRecoveryAfterAdverse == ~FailureRecoveryAfterAdverseWitness
 NotReachedEdge == ~EdgeWitness
 NotReachedEndpointFailureUnknown == ~EndpointFailureUnknownWitness
 NotReachedEndpointFailureActive == ~EndpointFailureActiveWitness

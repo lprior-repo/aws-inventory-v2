@@ -25,6 +25,18 @@ fn offer_bytes() -> Vec<u8> {
 }
 
 fn offer_bytes_with_endpoint_unit(endpoint_unit: &str) -> Vec<u8> {
+    offer_bytes_with_units(endpoint_unit, "Hrs")
+}
+
+fn offer_bytes_with_units(endpoint_unit: &str, nat_unit: &str) -> Vec<u8> {
+    offer_bytes_with_component_units(endpoint_unit, nat_unit, "Hrs")
+}
+
+fn offer_bytes_with_component_units(
+    endpoint_unit: &str,
+    nat_unit: &str,
+    ipv4_unit: &str,
+) -> Vec<u8> {
     let mut products = Map::new();
     for (sku, service) in [
         ("NAT-SKU", "AmazonNAT"),
@@ -52,7 +64,12 @@ fn offer_bytes_with_endpoint_unit(endpoint_unit: &str) -> Vec<u8> {
             json!({
                 "rateCode": rate_code,
                 "description": "fixed hourly component",
-                "unit": if sku == "EP-SKU" { endpoint_unit } else { "Hrs" },
+                "unit": match sku {
+                    "EP-SKU" => endpoint_unit,
+                    "NAT-SKU" => nat_unit,
+                    "EIP-SKU" => ipv4_unit,
+                    _ => "Hrs",
+                },
                 "beginRange": "0",
                 "endRange": "Inf",
                 "appliesTo": [],
@@ -578,6 +595,143 @@ fn indexed_batch_consumer_reports_both_ids_deduplicates_and_recovers() {
         )
         .expect("valid case recovers after rejection"),
         format!("{SAVINGS_CSV_HEADER}123456789012,1.08,USD,daily,known\r\n")
+    );
+}
+
+#[test]
+fn each_selected_component_is_classified_independently_of_other_unsupported_rates() {
+    let index = ingest_offer_file(
+        Partition::Aws,
+        Region::parse(REGION).expect("fixture region"),
+        &offer_bytes_with_units("GB-Mo", "Hrs"),
+    )
+    .expect("unsupported endpoint unit and valid NAT rate index");
+    let region = Region::parse(REGION).expect("fixture region");
+    let nat_input = FixedAssessmentInput {
+        id: NAT,
+        subject: SUBJECT,
+        observation: observation(NAT),
+        index: &index,
+        query: query(&region, specs()),
+    };
+    let nat_assessment = assess_fixed(nat_input).expect("valid NAT rate remains usable");
+    assert_eq!(nat_assessment.savings_minor(), Some(75_600_000_000));
+
+    let endpoint_subject = Subject {
+        resource_id: "vpce-0123456789abcdef0",
+        ..SUBJECT
+    };
+    let endpoint_input = FixedAssessmentInput {
+        id: ENDPOINT,
+        subject: endpoint_subject,
+        observation: observation_for_subject(ENDPOINT, endpoint_subject),
+        index: &index,
+        query: query(&region, specs()),
+    };
+    let endpoint_assessment =
+        assess_fixed(endpoint_input).expect("unsupported endpoint price is an assessment");
+    assert_eq!(endpoint_assessment.savings_minor(), None);
+    assert!(matches!(
+        endpoint_assessment,
+        Assessment::Match {
+            matched: Match {
+                decision: PriceDecision::Unpriced(UnpricedReason::WrongPriceUnit),
+                ..
+            },
+            ..
+        }
+    ));
+}
+
+#[test]
+fn unrelated_non_hourly_indexed_component_does_not_unprice_nat() {
+    let index = ingest_offer_file(
+        Partition::Aws,
+        Region::parse(REGION).expect("fixture region"),
+        &offer_bytes_with_component_units("Hrs", "Hrs", "GB-Mo"),
+    )
+    .expect("unsupported unrelated IPv4 unit indexes");
+    let region = Region::parse(REGION).expect("fixture region");
+    let components = specs();
+    let query = query(&region, components);
+    let good_index = price_index();
+    let good_nat = FixedAssessmentInput {
+        id: NAT,
+        subject: SUBJECT,
+        observation: observation(NAT),
+        index: &good_index,
+        query,
+    };
+    let before = assess_fixed(good_nat).expect("valid NAT evidence prices before rejection");
+    assert_eq!(before.savings_minor(), Some(151_200_000_000));
+    assert_eq!(
+        project(good_nat, &key(NAT)),
+        Some(expected_row("1.08", "known"))
+    );
+    let nat = FixedAssessmentInput {
+        index: &index,
+        ..good_nat
+    };
+    let priced = assess_fixed(nat).expect("NAT quote must not inherit unrelated IPv4 failure");
+    assert_eq!(priced.savings_minor(), Some(151_200_000_000));
+    assert_eq!(project(nat, &key(NAT)), Some(expected_row("1.08", "known")));
+    let mut adverse_specs = specs();
+    for component in &mut adverse_specs {
+        if component.component == NetworkingComponent::NatGateway {
+            component.sku = "ABSENT-SKU";
+        }
+    }
+    let unpriced = FixedAssessmentInput {
+        id: NAT,
+        subject: SUBJECT,
+        observation: observation(NAT),
+        index: &good_index,
+        query: query(&region, adverse_specs),
+    };
+    let immediate_rejection = assess_fixed(unpriced)
+        .expect("immediately adverse selected rate remains an explicit unpriced assessment");
+    assert_eq!(immediate_rejection.savings_minor(), None);
+    assert!(matches!(
+        immediate_rejection,
+        Assessment::Match {
+            matched: Match {
+                decision: PriceDecision::Unpriced(UnpricedReason::PriceSkuAbsent),
+                ..
+            },
+            ..
+        }
+    ));
+    assert_eq!(
+        project(unpriced, &key(NAT)),
+        Some(expected_row("", "unknown"))
+    );
+    let recovered = assess_fixed(good_nat).expect("valid NAT evidence recovers after rejection");
+    assert_eq!(recovered.savings_minor(), Some(151_200_000_000));
+    assert_eq!(
+        project(good_nat, &key(NAT)),
+        Some(expected_row("1.08", "known"))
+    );
+
+    let endpoint_subject = Subject {
+        resource_id: "vpce-0123456789abcdef0",
+        ..SUBJECT
+    };
+    let endpoint = FixedAssessmentInput {
+        id: ENDPOINT,
+        subject: endpoint_subject,
+        observation: observation_for_subject(ENDPOINT, endpoint_subject),
+        index: &index,
+        query,
+    };
+    let endpoint_price = assess_fixed(endpoint).expect("endpoint has its own valid rate");
+    assert_eq!(endpoint_price.savings_minor(), Some(16_800_000_000));
+    let endpoint_key = ResourceKey {
+        id: ResourceId::parse(endpoint_subject.resource_id).expect("fixture endpoint"),
+        ..key(ENDPOINT)
+    };
+    assert_eq!(
+        project(endpoint, &endpoint_key),
+        Some(expected_row("0.24", "known"))
     );
 }
 
