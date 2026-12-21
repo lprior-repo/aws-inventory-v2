@@ -1,7 +1,7 @@
 fn assert_same_id_transfer_denied<'view>(
     view: &'view AssessmentView<'view>,
     assessment: &WmlAssessment,
-) {
+) -> TestResult<()> {
     assert!(current_recommendations(view, assessment).is_empty());
     let finding = view
         .sections()
@@ -9,7 +9,7 @@ fn assert_same_id_transfer_denied<'view>(
         .flat_map(|section| section.findings().iter())
         .next()
         .copied()
-        .expect("bound victim finding");
+        .ok_or("bound victim finding")?;
     let forged = SavingsRecommendation {
         check: CheckId::UnusedInferenceComponent,
         finding,
@@ -28,12 +28,13 @@ fn assert_same_id_transfer_denied<'view>(
         ),
         Err(SavingsInputError::InvalidAmount)
     );
+    Ok(())
 }
 
 #[test]
-fn unsupported_catalog_rate_never_authorizes_usd_consumer_projection() {
+fn unsupported_catalog_rate_never_authorizes_usd_consumer_projection() -> TestResult<()> {
     let key =
-        wml_resource("AWS::SageMaker::InferenceComponent", "ic-unsupported").expect("resource key");
+        wml_resource("AWS::SageMaker::InferenceComponent", "ic-unsupported")?;
     let finding = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-unsupported",
@@ -44,27 +45,32 @@ fn unsupported_catalog_rate_never_authorizes_usd_consumer_projection() {
         31,
         17,
     )
-    .expect("finding");
+    ?;
     let keys = [key];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("view");
-    let input = component_input("ic-unsupported", 10);
+    let view = view_for(&findings, &keys)?;
+    let input = component_input("ic-unsupported", 10)?;
     let assessment = assess_wml(&view, &request(vec![input], WmlRates::unsupported()));
 
     assert_eq!(assessment.items().len(), 1);
     assert_eq!(
-        assessment.items()[0].classification,
+        assessment
+            .items()
+            .first()
+            .ok_or("assessment item missing")?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::MissingRate)
     );
     assert!(assessment.publication().is_empty());
     assert_eq!(assessment.priced_total_monthly_savings(), 0);
     assert!(current_recommendations(&view, &assessment).is_empty());
+    Ok(())
 }
 
 #[test]
-fn historical_finding_never_prices_even_when_still_current() {
+fn historical_finding_never_prices_even_when_still_current() -> TestResult<()> {
     let key =
-        wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234").expect("resource key");
+        wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
     let old = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-0abc1234",
@@ -75,7 +81,7 @@ fn historical_finding_never_prices_even_when_still_current() {
         31,
         17,
     )
-    .expect("old finding");
+    ?;
     let new = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-0abc1234",
@@ -86,9 +92,8 @@ fn historical_finding_never_prices_even_when_still_current() {
         33,
         18,
     )
-    .expect("new finding");
-    let other_key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc0000")
-        .expect("other resource key");
+    ?;
+    let other_key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc0000")?;
     let other = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-0abc0000",
@@ -99,7 +104,7 @@ fn historical_finding_never_prices_even_when_still_current() {
         34,
         19,
     )
-    .expect("other finding");
+    ?;
     let keys = [key.clone()];
     let duplicate_keys = [key, other_key];
     let old_findings = [&old];
@@ -108,7 +113,7 @@ fn historical_finding_never_prices_even_when_still_current() {
     let duplicate_findings = [&old, &other];
     let new_findings = [&new];
     let mut builder = ViewBuilder::new();
-    put_section(&mut builder, "wml-a", &old_findings, &keys, false).expect("old current section");
+    put_section(&mut builder, "wml-a", &old_findings, &keys, false)?;
     put_section(
         &mut builder,
         "wml-b",
@@ -116,8 +121,8 @@ fn historical_finding_never_prices_even_when_still_current() {
         &duplicate_keys,
         false,
     )
-    .expect("duplicate current section");
-    put_section(&mut builder, "wml-a", &new_findings, &keys, true).expect("replace old section");
+    ?;
+    put_section(&mut builder, "wml-a", &new_findings, &keys, true)?;
     let view = builder.finish();
     let input = captured_input(
         CheckId::UnusedInferenceComponent,
@@ -127,17 +132,22 @@ fn historical_finding_never_prices_even_when_still_current() {
         33,
         18,
         component_ev(true, 0, 10, 14, 45),
-    );
+    )?;
     let assessment = assess_wml(&view, &request(vec![input], WmlRates::test_rate(1)));
 
     let current = current_recommendations(&view, &assessment);
     assert_eq!(current.len(), 1);
-    assert_eq!(current[0].evidence_period(), 18);
+    let current_recommendation = current
+        .first()
+        .ok_or("current recommendation missing")?;
+    assert_eq!(current_recommendation.evidence_period(), 18);
     assert_eq!(
-        current[0].finding,
+        current_recommendation.finding,
         view.section("wml-a")
-            .expect("replacement section")
-            .findings()[0]
+            .ok_or("replacement section missing")?
+            .findings()
+            .first()
+            .ok_or("replacement finding missing")?
     );
     assert_eq!(recommendations(&view, &assessment), current);
 
@@ -145,18 +155,18 @@ fn historical_finding_never_prices_even_when_still_current() {
     // still current (section b). It must not price in either role.
     let stale_finding = view
         .section("wml-b")
-        .expect("old current section")
+        .ok_or("old current section missing")?
         .findings()
         .iter()
         .copied()
         .find(|finding| finding.finding().period() == 17)
-        .expect("old finding remains current");
+        .ok_or("old finding remains current")?;
     let historical_finding = view
         .historical_sections()
         .iter()
         .flat_map(|section| section.findings().iter())
         .find(|finding| finding.finding().period() == 17)
-        .expect("old finding is historical");
+        .ok_or("old finding is historical")?;
     assert_ne!(stale_finding.rank(), historical_finding.rank());
     assert!(is_historical(&view, &stale_finding));
     let stale = SavingsRecommendation {
@@ -176,40 +186,41 @@ fn historical_finding_never_prices_even_when_still_current() {
             "USD",
             BillingPeriod::Monthly,
         )
-        .expect("stale projection is rejected without error")
+        ?
         .is_none()
     );
 
-    let new_amount = priced_amount_text(&current[0]);
+    let new_amount = priced_amount_text(current_recommendation);
     assert!(
         savings_input(
             &view,
             &assessment,
-            &current[0],
+            current_recommendation,
             new_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
         )
-        .expect("new observation remains priceable")
+        ?
         .is_some()
     );
     assert!(
         savings_input(
             &view,
             &assessment,
-            &current[0],
+            current_recommendation,
             Some("999.00"),
             "USD",
             BillingPeriod::Monthly,
         )
         .is_err()
     );
+    Ok(())
 }
 
 #[test]
-fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
+fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() -> TestResult<()> {
     let key =
-        wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234").expect("resource key");
+        wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
     let finding = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-0abc1234",
@@ -220,38 +231,41 @@ fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
         31,
         17,
     )
-    .expect("finding");
+    ?;
     let keys = [key];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("view");
+    let view = view_for(&findings, &keys)?;
     let assessment = assess_wml(
         &view,
         &request(
-            vec![component_input("ic-0abc1234", 10)],
+            vec![component_input("ic-0abc1234", 10)?],
             WmlRates::test_rate(1),
         ),
     );
     let current = current_recommendations(&view, &assessment);
     assert_eq!(current.len(), 1);
-    let authentic_amount = priced_amount_text(&current[0]);
+    let current_recommendation = current
+        .first()
+        .ok_or("current recommendation missing")?;
+    let authentic_amount = priced_amount_text(current_recommendation);
     assert_eq!(authentic_amount.as_deref(), Some("0.000010"));
     assert!(
         savings_input(
             &view,
             &assessment,
-            &current[0],
+            current_recommendation,
             authentic_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
         )
-        .expect("authentic projection remains valid")
+        ?
         .is_some()
     );
 
     for (micros, amount) in [(0, "0.00"), (-1, "-0.000001"), (999, "999.00")] {
         let forged = SavingsRecommendation {
-            check: current[0].check,
-            finding: current[0].finding,
+            check: current_recommendation.check,
+            finding: current_recommendation.finding,
             outcome: SavingsOutcome::Priced {
                 monthly_savings_micros: micros,
             },
@@ -271,12 +285,13 @@ fn forged_priced_outcomes_are_rejected_at_the_consumer_boundary() {
             Err(SavingsInputError::InvalidAmount)
         );
     }
+    Ok(())
 }
 
 #[test]
-fn stale_amounts_are_rejected_after_authentic_repricing() {
+fn stale_amounts_are_rejected_after_authentic_repricing() -> TestResult<()> {
     let key =
-        wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234").expect("resource key");
+        wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
     let finding = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-0abc1234",
@@ -287,11 +302,11 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
         31,
         17,
     )
-    .expect("finding");
+    ?;
     let keys = [key];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("view");
-    let input = component_input("ic-0abc1234", 10);
+    let view = view_for(&findings, &keys)?;
+    let input = component_input("ic-0abc1234", 10)?;
     let previous_assessment =
         assess_wml(&view, &request(vec![input.clone()], WmlRates::test_rate(1)));
     let current_assessment = assess_wml(&view, &request(vec![input], WmlRates::test_rate(2)));
@@ -299,8 +314,14 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
     let current = current_recommendations(&view, &current_assessment);
     assert_eq!(previous.len(), 1);
     assert_eq!(current.len(), 1);
-    let stale_amount = priced_amount_text(&previous[0]);
-    let current_amount = priced_amount_text(&current[0]);
+    let previous_recommendation = previous
+        .first()
+        .ok_or("previous recommendation missing")?;
+    let current_recommendation = current
+        .first()
+        .ok_or("current recommendation missing")?;
+    let stale_amount = priced_amount_text(previous_recommendation);
+    let current_amount = priced_amount_text(current_recommendation);
     assert_eq!(stale_amount.as_deref(), Some("0.000010"));
     assert_eq!(current_amount.as_deref(), Some("0.000020"));
 
@@ -308,7 +329,7 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
         savings_input(
             &view,
             &current_assessment,
-            &current[0],
+            current_recommendation,
             stale_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
@@ -319,7 +340,7 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
         savings_input(
             &view,
             &current_assessment,
-            &previous[0],
+            previous_recommendation,
             stale_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
@@ -330,20 +351,21 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
         savings_input(
             &view,
             &current_assessment,
-            &current[0],
+            current_recommendation,
             current_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
         )
-        .expect("current authentic amount remains valid")
+        ?
         .is_some()
     );
+    Ok(())
 }
 
 #[test]
-fn same_id_cross_account_and_source_cannot_transfer_finding() {
+fn same_id_cross_account_and_source_cannot_transfer_finding() -> TestResult<()> {
     let key =
-        wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234").expect("resource key");
+        wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
     let finding = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-0abc1234",
@@ -354,20 +376,20 @@ fn same_id_cross_account_and_source_cannot_transfer_finding() {
         31,
         17,
     )
-    .expect("finding");
+    ?;
     let keys = [key];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("view");
+    let view = view_for(&findings, &keys)?;
 
-    let mut cross_account_input = component_input("ic-0abc1234", 10);
+    let mut cross_account_input = component_input("ic-0abc1234", 10)?;
     cross_account_input.binding.resource.account =
-        AccountId::parse("210987654321").expect("other account");
+        AccountId::parse("210987654321")?;
     let cross_account = assess_wml(
         &view,
         &request(vec![cross_account_input], WmlRates::test_rate(1)),
     );
 
-    let mut cross_source_input = component_input("ic-0abc1234", 10);
+    let mut cross_source_input = component_input("ic-0abc1234", 10)?;
     cross_source_input.binding.source = "cw://other".to_string();
     cross_source_input.binding.stable_id = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
@@ -379,21 +401,22 @@ fn same_id_cross_account_and_source_cannot_transfer_finding() {
         31,
         17,
     )
-    .expect("other source stable identity")
+    ?
     .stable_id();
     let cross_source = assess_wml(
         &view,
         &request(vec![cross_source_input], WmlRates::test_rate(1)),
     );
 
-    assert_same_id_transfer_denied(&view, &cross_account);
-    assert_same_id_transfer_denied(&view, &cross_source);
+    assert_same_id_transfer_denied(&view, &cross_account)?;
+    assert_same_id_transfer_denied(&view, &cross_source)?;
+    Ok(())
 }
 
 #[test]
-fn foreign_policy_rule_id_cannot_be_attributed_to_wml05() {
+fn foreign_policy_rule_id_cannot_be_attributed_to_wml05() -> TestResult<()> {
     let key =
-        wml_resource("AWS::SageMaker::InferenceComponent", "ic-foreign").expect("resource key");
+        wml_resource("AWS::SageMaker::InferenceComponent", "ic-foreign")?;
     let foreign_finding = wml_finding(
         b"wml04.unused_inference_component",
         "ic-foreign",
@@ -404,27 +427,32 @@ fn foreign_policy_rule_id_cannot_be_attributed_to_wml05() {
         31,
         17,
     )
-    .expect("foreign-policy finding");
+    ?;
     let keys = [key];
     let findings = [&foreign_finding];
-    let view = view_for(&findings, &keys).expect("foreign-policy view");
-    let input = component_input("ic-foreign", 10);
+    let view = view_for(&findings, &keys)?;
+    let input = component_input("ic-foreign", 10)?;
     let assessment = assess_wml(&view, &request(vec![input], WmlRates::test_rate(1)));
 
     assert_eq!(assessment.items().len(), 1);
     assert_eq!(
-        assessment.items()[0].classification,
+        assessment
+            .items()
+            .first()
+            .ok_or("assessment item missing")?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::InvalidBinding)
     );
     assert!(assessment.publication().is_empty());
     assert_eq!(assessment.priced_total_monthly_savings(), 0);
     assert!(recommendations(&view, &assessment).is_empty());
     assert!(current_recommendations(&view, &assessment).is_empty());
+    Ok(())
 }
 
 #[test]
-fn check_cannot_bind_to_a_different_aws_resource_kind() {
-    let key = wml_resource("AWS::EC2::Instance", "ic-foreign-kind").expect("EC2 key");
+fn check_cannot_bind_to_a_different_aws_resource_kind() -> TestResult<()> {
+    let key = wml_resource("AWS::EC2::Instance", "ic-foreign-kind")?;
     let input = captured_input(
         CheckId::UnusedInferenceComponent,
         "AWS::EC2::Instance",
@@ -433,26 +461,31 @@ fn check_cannot_bind_to_a_different_aws_resource_kind() {
         31,
         17,
         component_ev(true, 0, 10, 14, 45),
-    );
-    let finding = wml_finding_for_input(&input).expect("wrong-kind finding");
+    )?;
+    let finding = wml_finding_for_input(&input)?;
     let keys = [key];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("wrong-kind view");
+    let view = view_for(&findings, &keys)?;
     let assessment = assess_wml(&view, &request(vec![input], WmlRates::test_rate(1)));
 
     assert_eq!(assessment.items().len(), 1);
     assert_eq!(
-        assessment.items()[0].classification,
+        assessment
+            .items()
+            .first()
+            .ok_or("assessment item missing")?
+            .classification,
         Classification::NotAssessed(NotAssessedReason::InvalidBinding)
     );
     assert!(assessment.publication().is_empty());
     assert!(current_recommendations(&view, &assessment).is_empty());
+    Ok(())
 }
 
 #[test]
-fn same_id_cross_region_and_kind_cannot_transfer_finding() {
+fn same_id_cross_region_and_kind_cannot_transfer_finding() -> TestResult<()> {
     let key =
-        wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234").expect("resource key");
+        wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
     let finding = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-0abc1234",
@@ -463,34 +496,35 @@ fn same_id_cross_region_and_kind_cannot_transfer_finding() {
         31,
         17,
     )
-    .expect("finding");
+    ?;
     let keys = [key];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("view");
+    let view = view_for(&findings, &keys)?;
 
-    let mut cross_region_input = component_input("ic-0abc1234", 10);
-    cross_region_input.binding.resource.region = Region::parse("us-west-2").expect("other region");
+    let mut cross_region_input = component_input("ic-0abc1234", 10)?;
+    cross_region_input.binding.resource.region = Region::parse("us-west-2")?;
     let cross_region = assess_wml(
         &view,
         &request(vec![cross_region_input], WmlRates::test_rate(1)),
     );
 
-    let mut cross_kind_input = component_input("ic-0abc1234", 10);
+    let mut cross_kind_input = component_input("ic-0abc1234", 10)?;
     cross_kind_input.binding.resource.kind =
-        Kind::parse("AWS::OpenSearch::Index").expect("other resource kind");
+        Kind::parse("AWS::OpenSearch::Index")?;
     let cross_kind = assess_wml(
         &view,
         &request(vec![cross_kind_input], WmlRates::test_rate(1)),
     );
 
-    assert_same_id_transfer_denied(&view, &cross_region);
-    assert_same_id_transfer_denied(&view, &cross_kind);
+    assert_same_id_transfer_denied(&view, &cross_region)?;
+    assert_same_id_transfer_denied(&view, &cross_kind)?;
+    Ok(())
 }
 
 #[test]
-fn same_id_different_stable_evidence_cannot_transfer_finding() {
+fn same_id_different_stable_evidence_cannot_transfer_finding() -> TestResult<()> {
     let key =
-        wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234").expect("resource key");
+        wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
     let finding = wml_finding(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-0abc1234",
@@ -501,12 +535,12 @@ fn same_id_different_stable_evidence_cannot_transfer_finding() {
         31,
         17,
     )
-    .expect("finding");
+    ?;
     let keys = [key];
     let findings = [&finding];
-    let view = view_for(&findings, &keys).expect("view");
+    let view = view_for(&findings, &keys)?;
 
-    let mut other_reference_input = component_input("ic-0abc1234", 10);
+    let mut other_reference_input = component_input("ic-0abc1234", 10)?;
     other_reference_input.binding.evidence_reference = EvidenceReference::from_bytes([99; 32]);
     other_reference_input.binding.stable_id = wml_finding_with_reference(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
@@ -519,14 +553,14 @@ fn same_id_different_stable_evidence_cannot_transfer_finding() {
         other_reference_input.binding.evidence_reference,
         17,
     )
-    .expect("different reference stable identity")
+    ?
     .stable_id();
     let other_reference = assess_wml(
         &view,
         &request(vec![other_reference_input], WmlRates::test_rate(1)),
     );
 
-    let mut other_period_input = component_input("ic-0abc1234", 10);
+    let mut other_period_input = component_input("ic-0abc1234", 10)?;
     other_period_input.binding.period = 18;
     other_period_input.binding.stable_id = wml_finding_with_reference(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
@@ -539,14 +573,14 @@ fn same_id_different_stable_evidence_cannot_transfer_finding() {
         other_period_input.binding.evidence_reference,
         18,
     )
-    .expect("different period stable identity")
+    ?
     .stable_id();
     let other_period = assess_wml(
         &view,
         &request(vec![other_period_input], WmlRates::test_rate(1)),
     );
 
-    let mut other_stable_input = component_input("ic-0abc1234", 10);
+    let mut other_stable_input = component_input("ic-0abc1234", 10)?;
     other_stable_input.binding.stable_id = wml_finding_version(
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         b"2",
@@ -558,7 +592,7 @@ fn same_id_different_stable_evidence_cannot_transfer_finding() {
         31,
         17,
     )
-    .expect("other rule version stable identity")
+    ?
     .stable_id();
     let other_stable = assess_wml(
         &view,
@@ -566,19 +600,20 @@ fn same_id_different_stable_evidence_cannot_transfer_finding() {
     );
 
     for assessment in [other_reference, other_period, other_stable] {
-        assert_same_id_transfer_denied(&view, &assessment);
+        assert_same_id_transfer_denied(&view, &assessment)?;
     }
+    Ok(())
 }
 
 #[test]
-fn invalid_duplicate_cannot_suppress_authentic_publication() {
+fn invalid_duplicate_cannot_suppress_authentic_publication() -> TestResult<()> {
     for check in [
         CheckId::UnusedInferenceComponent,
         CheckId::OverprovisionedVectorCapacity,
     ] {
         let (authentic_input, expected_total) = match check {
-            CheckId::UnusedInferenceComponent => (component_input("ic-0abc1234", 10), 10),
-            CheckId::OverprovisionedVectorCapacity => (vector_input("vi-0abc1234", 24), 24),
+            CheckId::UnusedInferenceComponent => (component_input("ic-0abc1234", 10)?, 10),
+            CheckId::OverprovisionedVectorCapacity => (vector_input("vi-0abc1234", 24)?, 24),
         };
         let authoritative = [authentic_input.clone()];
         for change in 0..2 {
@@ -597,14 +632,14 @@ fn invalid_duplicate_cannot_suppress_authentic_publication() {
                     WmlRates::test_rate(1),
                 ),
                 &authoritative,
-            );
+            )?;
             let authentic_first = assess_against(
                 &request(
                     vec![authentic_input.clone(), forged],
                     WmlRates::test_rate(1),
                 ),
                 &authoritative,
-            );
+            )?;
             assert_eq!(forged_first, authentic_first);
             let expected = WmlResult {
                 binding: authentic_input.binding.clone(),
@@ -619,10 +654,11 @@ fn invalid_duplicate_cannot_suppress_authentic_publication() {
             assert_eq!(forged_first.priced_total_monthly_savings(), expected_total);
         }
     }
+    Ok(())
 }
 
 #[test]
-fn changed_stable_period_and_evidence_never_reach_publication() {
+fn changed_stable_period_and_evidence_never_reach_publication() -> TestResult<()> {
     for check in [
         CheckId::UnusedInferenceComponent,
         CheckId::OverprovisionedVectorCapacity,
@@ -647,7 +683,7 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
                 24,
             ),
         };
-        let key = wml_resource(kind, subject).expect("resource key");
+        let key = wml_resource(kind, subject)?;
         let finding = wml_finding(
             check.as_str().as_bytes(),
             subject,
@@ -658,13 +694,13 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
             evidence_byte,
             period,
         )
-        .expect("authoritative finding");
+        ?;
         let keys = [key];
         let findings = [&finding];
-        let view = view_for(&findings, &keys).expect("view");
+        let view = view_for(&findings, &keys)?;
         let authentic_input = match check {
-            CheckId::UnusedInferenceComponent => component_input(subject, quantity),
-            CheckId::OverprovisionedVectorCapacity => vector_input(subject, quantity),
+            CheckId::UnusedInferenceComponent => component_input(subject, quantity)?,
+            CheckId::OverprovisionedVectorCapacity => vector_input(subject, quantity)?,
         };
         let authentic = assess_wml(
             &view,
@@ -688,7 +724,7 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
                         evidence_byte,
                         period,
                     )
-                    .expect("changed stable identity")
+                    ?
                     .stable_id();
                 }
                 1 => input.binding.period = period + 1,
@@ -701,7 +737,11 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
             let assessment = assess_wml(&view, &request(vec![input], WmlRates::test_rate(1)));
             assert_eq!(assessment.items().len(), 1);
             assert_eq!(
-                assessment.items()[0].classification,
+                assessment
+                    .items()
+                    .first()
+                    .ok_or("assessment item missing")?
+                    .classification,
                 Classification::NotAssessed(NotAssessedReason::InvalidBinding)
             );
             assert!(assessment.publication().is_empty());
@@ -709,4 +749,5 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
             assert!(current_recommendations(&view, &assessment).is_empty());
         }
     }
+    Ok(())
 }

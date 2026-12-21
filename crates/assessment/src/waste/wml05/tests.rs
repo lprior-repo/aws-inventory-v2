@@ -1,6 +1,9 @@
 use super::*;
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
 
+type TestError = Box<dyn std::error::Error>;
+type TestResult<T> = Result<T, TestError>;
+
 fn wml_resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
     let account = AccountId::parse("123456789012")?;
     let region = Region::parse("us-east-1")?;
@@ -27,10 +30,10 @@ fn wml_binding(
     source: &str,
     evidence_byte: u8,
     period: u64,
-) -> WmlBinding {
+) -> TestResult<WmlBinding> {
     let evidence = default_captured_evidence(check);
     let binding = WmlBinding {
-        resource: wml_resource(kind, subject).expect("valid wml resource"),
+        resource: wml_resource(kind, subject)?,
         source: source.to_string(),
         stable_id: consumer::wml_finding_version(
             check.as_str().as_bytes(),
@@ -42,8 +45,7 @@ fn wml_binding(
             },
             evidence_byte,
             period,
-        )
-        .expect("valid wml stable identity")
+        )?
         .stable_id(),
         evidence_reference: EvidenceReference::from_bytes([0; 32]),
         period,
@@ -59,13 +61,12 @@ fn wml_binding(
         },
         input.binding.evidence_reference,
         period,
-    )
-    .expect("valid wml stable identity")
+    )?
     .stable_id();
-    WmlBinding {
+    Ok(WmlBinding {
         stable_id,
         ..input.binding
-    }
+    })
 }
 
 fn component_ev(
@@ -114,15 +115,13 @@ fn captured_input(
     evidence_byte: u8,
     period: u64,
     evidence: WmlEvidence,
-) -> WmlInput {
-    let binding = wml_binding(check, kind, subject, source, evidence_byte, period);
+) -> TestResult<WmlInput> {
+    let binding = wml_binding(check, kind, subject, source, evidence_byte, period)?;
     let mut input = WmlInput::from_captured(binding, check, evidence);
-    input.binding.stable_id = consumer::wml_finding_for_input(&input)
-        .expect("valid captured WML finding")
-        .stable_id();
-    input
+    input.binding.stable_id = consumer::wml_finding_for_input(&input)?.stable_id();
+    Ok(input)
 }
-fn component_input(subject: &str, quantity: i128) -> WmlInput {
+fn component_input(subject: &str, quantity: i128) -> TestResult<WmlInput> {
     captured_input(
         CheckId::UnusedInferenceComponent,
         "AWS::SageMaker::InferenceComponent",
@@ -134,7 +133,7 @@ fn component_input(subject: &str, quantity: i128) -> WmlInput {
     )
 }
 
-fn vector_input(subject: &str, quantity: i128) -> WmlInput {
+fn vector_input(subject: &str, quantity: i128) -> TestResult<WmlInput> {
     captured_input(
         CheckId::OverprovisionedVectorCapacity,
         "AWS::OpenSearch::Index",
@@ -157,33 +156,33 @@ fn request(inputs: Vec<WmlInput>, rates: WmlRates) -> WmlRequest {
 fn assess_against(
     request: &WmlRequest,
     authoritative: &[WmlInput],
-) -> WmlAssessment {
+) -> TestResult<WmlAssessment> {
     let findings = authoritative
         .iter()
-        .map(|input| consumer::wml_finding_for_input(input).expect("valid authoritative finding"))
-        .collect::<Vec<_>>();
+        .map(consumer::wml_finding_for_input)
+        .collect::<Result<Vec<_>, _>>()?;
     let keys = authoritative
         .iter()
         .map(|input| input.binding.resource.clone())
         .collect::<Vec<_>>();
     let finding_refs = findings.iter().collect::<Vec<_>>();
-    let view = consumer::view_for(&finding_refs, &keys).expect("valid authoritative view");
-    assess_wml(&view, request)
+    let view = consumer::view_for(&finding_refs, &keys)?;
+    Ok(assess_wml(&view, request))
 }
 
-fn assess_authoritative(request: &WmlRequest) -> WmlAssessment {
+fn assess_authoritative(request: &WmlRequest) -> TestResult<WmlAssessment> {
     assess_against(request, &request.inputs)
 }
 #[test]
-fn captured_quantity_and_signals_are_bound_to_current_evidence_reference() {
+fn captured_quantity_and_signals_are_bound_to_current_evidence_reference() -> TestResult<()> {
     for (check, captured) in [
         (
             CheckId::UnusedInferenceComponent,
-            component_input("ic-0abc1234", 10),
+            component_input("ic-0abc1234", 10)?,
         ),
         (
             CheckId::OverprovisionedVectorCapacity,
-            vector_input("vi-0abc1234", 24),
+            vector_input("vi-0abc1234", 24)?,
         ),
     ] {
         let expected = match check {
@@ -202,17 +201,20 @@ fn captured_quantity_and_signals_are_bound_to_current_evidence_reference() {
             let self_bound =
                 WmlInput::from_captured(altered.binding.clone(), check, altered.evidence);
             let mut self_referenced = self_bound;
-            self_referenced.binding.stable_id = consumer::wml_finding_for_input(&self_referenced)
-                .expect("self-generated reference identity")
-                .stable_id();
+            self_referenced.binding.stable_id =
+                consumer::wml_finding_for_input(&self_referenced)?.stable_id();
             for replay in [altered, self_referenced] {
                 let tampered = assess_against(
                     &request(vec![replay], WmlRates::test_rate(1)),
                     std::slice::from_ref(&captured),
-                );
+                )?;
                 assert!(tampered.publication().is_empty());
                 assert_eq!(
-                    tampered.items()[0].classification,
+                    tampered
+                        .items()
+                        .first()
+                        .ok_or("tampered assessment item missing")?
+                        .classification,
                     Classification::NotAssessed(NotAssessedReason::InvalidBinding)
                 );
             }
@@ -221,10 +223,11 @@ fn captured_quantity_and_signals_are_bound_to_current_evidence_reference() {
         let recovered = assess_against(
             &request(vec![captured.clone()], WmlRates::test_rate(1)),
             std::slice::from_ref(&captured),
-        );
+        )?;
         assert_eq!(recovered.publication().len(), 1);
         assert_eq!(recovered.priced_total_monthly_savings(), expected);
     }
+    Ok(())
 }
 
 #[test]
@@ -369,20 +372,21 @@ fn threshold_exact_and_either_side() {
 }
 
 #[test]
-fn duplicate_evidence_yields_one_item_per_subject_and_id() {
+fn duplicate_evidence_yields_one_item_per_subject_and_id() -> TestResult<()> {
     let inputs = vec![
-        component_input("ic-1", 10),
-        component_input("ic-1", 99),
-        vector_input("vi-1", 24),
-        vector_input("vi-1", 50),
-        component_input("ic-2", 10),
+        component_input("ic-1", 10)?,
+        component_input("ic-1", 99)?,
+        vector_input("vi-1", 24)?,
+        vector_input("vi-1", 50)?,
+        component_input("ic-2", 10)?,
     ];
     let authoritative = vec![
-        component_input("ic-1", 10),
-        vector_input("vi-1", 24),
-        component_input("ic-2", 10),
+        component_input("ic-1", 10)?,
+        vector_input("vi-1", 24)?,
+        component_input("ic-2", 10)?,
     ];
-    let assessment = assess_against(&request(inputs, WmlRates::test_rate(1)), &authoritative);
+    let assessment =
+        assess_against(&request(inputs, WmlRates::test_rate(1)), &authoritative)?;
     let results = assessment.items();
     assert_eq!(results.len(), 3);
     let c1 = results.iter().find(|r| {
@@ -404,6 +408,7 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
             monthly_savings: 24
         })
     ));
+    Ok(())
 }
 
 #[test]
@@ -833,16 +838,17 @@ fn invalid_policy_fields_are_not_assessed() {
 }
 
 #[test]
-fn aggregate_overflow_rejects_all_priced_items_then_recovers() {
-    let first = component_input("ic-max-1", i128::MAX);
-    let second = component_input("ic-max-2", i128::MAX);
+fn aggregate_overflow_rejects_all_priced_items_then_recovers() -> TestResult<()> {
+    let first = component_input("ic-max-1", i128::MAX)?;
+    let second = component_input("ic-max-2", i128::MAX)?;
     for input in [&first, &second] {
-        let authentic = assess_authoritative(&request(vec![input.clone()], WmlRates::test_rate(1)));
+        let authentic =
+            assess_authoritative(&request(vec![input.clone()], WmlRates::test_rate(1)))?;
         assert_eq!(authentic.publication().len(), 1);
         assert_eq!(authentic.priced_total_monthly_savings(), i128::MAX);
     }
 
-    let overflow = assess_authoritative(&request(vec![first, second], WmlRates::test_rate(1)));
+    let overflow = assess_authoritative(&request(vec![first, second], WmlRates::test_rate(1)))?;
     assert_eq!(overflow.items().len(), 2);
     assert!(overflow.items().iter().all(|item| {
         item.classification == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
@@ -851,19 +857,20 @@ fn aggregate_overflow_rejects_all_priced_items_then_recovers() {
     assert_eq!(overflow.priced_total_monthly_savings(), 0);
 
     let recovered = assess_authoritative(&request(
-        vec![component_input("ic-1", 10), component_input("ic-2", 11)],
+        vec![component_input("ic-1", 10)?, component_input("ic-2", 11)?],
         WmlRates::test_rate(1),
-    ));
+    ))?;
     assert_eq!(recovered.publication().len(), 2);
     assert_eq!(recovered.priced_total_monthly_savings(), 21);
+    Ok(())
 }
 
 #[test]
-fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
+fn consumer_publishes_only_priced_and_never_republishes_after_rejection() -> TestResult<()> {
     let valid = assess_authoritative(&request(
-        vec![component_input("ic-1", 10), vector_input("vi-1", 24)],
+        vec![component_input("ic-1", 10)?, vector_input("vi-1", 24)?],
         WmlRates::test_rate(1),
-    ));
+    ))?;
     assert_eq!(valid.items().len(), 2);
     assert_eq!(valid.publication().len(), 2);
     assert_eq!(valid.priced_total_monthly_savings(), 34);
@@ -882,7 +889,7 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
         31,
         17,
         component_ev(true, 0, 10, 13, 45),
-    );
+    )?;
     let short_vector = captured_input(
         CheckId::OverprovisionedVectorCapacity,
         "AWS::OpenSearch::Index",
@@ -891,11 +898,11 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
         32,
         18,
         vector_ev(true, 5, 24, 13, 45),
-    );
+    )?;
     let short_interval = assess_authoritative(&request(
         vec![short_component, short_vector],
         WmlRates::test_rate(1),
-    ));
+    ))?;
     assert_eq!(short_interval.priced_total_monthly_savings(), 0);
     assert!(short_interval.publication().is_empty());
     assert_eq!(short_interval.items().len(), 2);
@@ -905,18 +912,18 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
     )));
 
     let recovered = assess_authoritative(&request(
-        vec![component_input("ic-1", 10), vector_input("vi-1", 24)],
+        vec![component_input("ic-1", 10)?, vector_input("vi-1", 24)?],
         WmlRates::test_rate(1),
-    ));
+    ))?;
     assert_eq!(recovered.priced_total_monthly_savings(), 34);
     assert_eq!(recovered.publication().len(), 2);
 
     let rejected = assess_authoritative(&request(
-        vec![component_input("ic-1", 10), vector_input("vi-1", 24)],
+        vec![component_input("ic-1", 10)?, vector_input("vi-1", 24)?],
         WmlRates {
             rate_per_unit: None,
         },
-    ));
+    ))?;
     assert_eq!(rejected.priced_total_monthly_savings(), 0);
     assert!(rejected.publication().is_empty());
     assert!(
@@ -927,7 +934,7 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
 
     let mixed = assess_authoritative(&request(
         vec![
-            component_input("ic-1", 10),
+            component_input("ic-1", 10)?,
             captured_input(
                 CheckId::UnusedInferenceComponent,
                 "AWS::SageMaker::InferenceComponent",
@@ -936,14 +943,25 @@ fn consumer_publishes_only_priced_and_never_republishes_after_rejection() {
                 31,
                 17,
                 component_ev(true, 3, 10, 14, 45),
-            ),
-            vector_input("vi-1", 5),
+            )?,
+            vector_input("vi-1", 5)?,
         ],
         WmlRates::test_rate(1),
-    ));
+    ))?;
     assert_eq!(mixed.publication().len(), 1);
-    assert_eq!(mixed.publication()[0].binding.resource.id.as_str(), "ic-1");
+    assert_eq!(
+        mixed
+            .publication()
+            .first()
+            .ok_or("mixed publication item missing")?
+            .binding
+            .resource
+            .id
+            .as_str(),
+        "ic-1"
+    );
     assert_eq!(mixed.priced_total_monthly_savings(), 10);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1189,21 +1207,17 @@ mod consumer {
         quantity: i128,
         rate: Option<i128>,
         cost_consent: bool,
-    ) -> Result<String, String> {
-        let resource_key = wml_resource(kind, subject).map_err(|error| error.to_string())?;
+    ) -> TestResult<String> {
+        let resource_key = wml_resource(kind, subject)?;
         let (source, evidence_byte): (&str, u8) = match check {
             CheckId::UnusedInferenceComponent => ("cw://sagemaker", 31),
             CheckId::OverprovisionedVectorCapacity => ("cw://vectors", 32),
         };
         let mut input = match check {
-            CheckId::UnusedInferenceComponent => component_input(subject, quantity),
-            CheckId::OverprovisionedVectorCapacity => vector_input(subject, quantity),
+            CheckId::UnusedInferenceComponent => component_input(subject, quantity)?,
+            CheckId::OverprovisionedVectorCapacity => vector_input(subject, quantity)?,
         };
-        input.binding = wml_binding(
-            check,
-            kind,
-            subject,
-            source, evidence_byte, 17);
+        input.binding = wml_binding(check, kind, subject, source, evidence_byte, 17)?;
         input = WmlInput::from_captured(input.binding, check, input.evidence);
         input.binding.stable_id = consumer::wml_finding_with_reference(
             check.as_str().as_bytes(),
@@ -1215,14 +1229,12 @@ mod consumer {
             },
             input.binding.evidence_reference,
             17,
-        )
-        .map_err(|error| error.to_string())?
+        )?
         .stable_id();
-        let resource_finding =
-            consumer::wml_finding_for_input(&input).map_err(|error| error.to_string())?;
+        let resource_finding = consumer::wml_finding_for_input(&input)?;
         let keys = [resource_key];
         let findings = [&resource_finding];
-        let view = view_for(&findings, &keys).map_err(|error| error.to_string())?;
+        let view = view_for(&findings, &keys)?;
         let assessment = assess_wml(
             &view,
             &request(
@@ -1246,16 +1258,14 @@ mod consumer {
             amount_text.as_deref(),
             "USD",
             BillingPeriod::Monthly,
-        )
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| "no priced savings row produced".to_string())?;
-        let safe =
-            safe_report_with_consent(&view, cost_consent).map_err(|error| error.to_string())?;
-        encode_savings_csv(&view, &safe, &[input]).map_err(|error| error.to_string())
+        )?
+        .ok_or("no priced savings row produced")?;
+        let safe = safe_report_with_consent(&view, cost_consent)?;
+        Ok(encode_savings_csv(&view, &safe, &[input])?)
     }
 
     #[test]
-    fn priced_component_projects_a_known_savings_row() {
+    fn priced_component_projects_a_known_savings_row() -> TestResult<()> {
         let csv = project_savings(
             CheckId::UnusedInferenceComponent,
             "AWS::SageMaker::InferenceComponent",
@@ -1263,16 +1273,16 @@ mod consumer {
             10,
             Some(1),
             true,
-        )
-        .expect("priced component projects");
+        )?;
         assert_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,0.000010,USD,monthly,known\r\n")
         );
+        Ok(())
     }
 
     #[test]
-    fn overprovisioned_vector_projects_its_own_known_savings_row() {
+    fn overprovisioned_vector_projects_its_own_known_savings_row() -> TestResult<()> {
         let csv = project_savings(
             CheckId::OverprovisionedVectorCapacity,
             "AWS::OpenSearch::Index",
@@ -1280,16 +1290,16 @@ mod consumer {
             24,
             Some(1),
             true,
-        )
-        .expect("priced vector projects");
+        )?;
         assert_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,0.000024,USD,monthly,known\r\n")
         );
+        Ok(())
     }
 
     #[test]
-    fn amount_is_withheld_and_coverage_unknown_without_cost_consent() {
+    fn amount_is_withheld_and_coverage_unknown_without_cost_consent() -> TestResult<()> {
         let csv = project_savings(
             CheckId::UnusedInferenceComponent,
             "AWS::SageMaker::InferenceComponent",
@@ -1297,17 +1307,17 @@ mod consumer {
             10,
             Some(1),
             false,
-        )
-        .expect("projection without consent");
+        )?;
         assert_eq!(
             csv,
             format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
         );
         assert!(!csv.contains(",0,"));
+        Ok(())
     }
 
     #[test]
-    fn rejected_subject_projects_nothing_and_recovery_projects_again() {
+    fn rejected_subject_projects_nothing_and_recovery_projects_again() -> TestResult<()> {
         // Rejected: the rate is unresolved, so nothing is priced and no
         // recommendation exists to project — never an amount, never a zero.
         let rejected = project_savings(
@@ -1328,24 +1338,15 @@ mod consumer {
             10,
             Some(1),
             true,
-        )
-        .expect("recovered projection");
+        )?;
         assert!(recovered.contains("0.000010"));
         assert!(!recovered.contains(",0,"));
+        Ok(())
     }
 
-    proptest! {
-        #![proptest_config(ProptestConfig {
-            cases: 8,
-            rng_seed: RngSeed::Fixed(0xA105_05),
-            ..ProptestConfig::default()
-        })]
-
-        #[test]
-        fn dependency_scope_loss_blocks_publication_until_recovery_for_both_checks(
-            quantity in 24i128..=100,
-        ) {
-        let property = (|| -> Result<(), Box<dyn std::error::Error>> {
+    fn dependency_scope_loss_blocks_publication_until_recovery_for_both_checks_case(
+        quantity: i128,
+    ) -> TestResult<()> {
         let cases = [
             (
                 CheckId::UnusedInferenceComponent,
@@ -1381,7 +1382,7 @@ mod consumer {
                 evidence_byte,
                 41,
                 evidence,
-            );
+            )?;
             let finding = consumer::wml_finding_for_input(&input)?;
             let keys = [key];
             let findings = [&finding];
@@ -1508,13 +1509,28 @@ mod consumer {
             assert!(projected.is_some());
         }
         Ok(())
-        })();
-        prop_assert!(property.is_ok(), "scope recovery case failed: {property:?}");
-    }
     }
 
     #[test]
-    fn vector_active_transition_cannot_reuse_a_prior_savings_recommendation() {
+    fn dependency_scope_loss_blocks_publication_until_recovery_for_both_checks() -> TestResult<()> {
+        let mut runner = proptest::test_runner::TestRunner::new(ProptestConfig {
+            cases: 8,
+            rng_seed: RngSeed::Fixed(0xA105_05),
+            ..ProptestConfig::default()
+        });
+        runner
+            .run(&(24i128..=100), |quantity| {
+                dependency_scope_loss_blocks_publication_until_recovery_for_both_checks_case(
+                    quantity,
+                )
+                .map_err(|error| proptest::test_runner::TestCaseError::fail(error.to_string()))
+            })
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        Ok(())
+    }
+
+    #[test]
+    fn vector_active_transition_cannot_reuse_a_prior_savings_recommendation() -> TestResult<()> {
         let valid_input = captured_input(
             CheckId::OverprovisionedVectorCapacity,
             "AWS::OpenSearch::Index",
@@ -1523,12 +1539,11 @@ mod consumer {
             32,
             18,
             vector_ev(true, 5, 24, 14, 45),
-        );
-        let valid_finding =
-            consumer::wml_finding_for_input(&valid_input).expect("valid vector finding");
+        )?;
+        let valid_finding = consumer::wml_finding_for_input(&valid_input)?;
         let valid_keys = [valid_input.binding.resource.clone()];
         let valid_findings = [&valid_finding];
-        let valid_view = view_for(&valid_findings, &valid_keys).expect("valid vector view");
+        let valid_view = view_for(&valid_findings, &valid_keys)?;
         let valid_assessment = assess_wml(
             &valid_view,
             &request(vec![valid_input], WmlRates::test_rate(1)),
@@ -1536,7 +1551,9 @@ mod consumer {
         assert_eq!(valid_assessment.publication().len(), 1);
         let prior_recommendations = current_recommendations(&valid_view, &valid_assessment);
         assert_eq!(prior_recommendations.len(), 1);
-        let prior_recommendation = &prior_recommendations[0];
+        let prior_recommendation = prior_recommendations
+            .first()
+            .ok_or("prior recommendation missing")?;
         let prior_amount = priced_amount_text(prior_recommendation);
         let prior_savings_input = savings_input(
             &valid_view,
@@ -1545,12 +1562,10 @@ mod consumer {
             prior_amount.as_deref(),
             "USD",
             BillingPeriod::Monthly,
-        )
-        .expect("valid vector savings input")
-        .expect("priced vector savings row");
-        let safe = safe_report_with_consent(&valid_view, true).expect("safe valid report");
-        let prior_csv = encode_savings_csv(&valid_view, &safe, &[prior_savings_input])
-            .expect("valid vector CSV");
+        )?
+        .ok_or("priced vector savings row missing")?;
+        let safe = safe_report_with_consent(&valid_view, true)?;
+        let prior_csv = encode_savings_csv(&valid_view, &safe, &[prior_savings_input])?;
         assert!(prior_csv.contains("0.000024"));
 
         let active_input = captured_input(
@@ -1561,18 +1576,21 @@ mod consumer {
             32,
             19,
             vector_ev(true, 20, 24, 14, 45),
-        );
-        let active_finding =
-            consumer::wml_finding_for_input(&active_input).expect("active vector finding");
+        )?;
+        let active_finding = consumer::wml_finding_for_input(&active_input)?;
         let active_keys = [active_input.binding.resource.clone()];
         let active_findings = [&active_finding];
-        let active_view = view_for(&active_findings, &active_keys).expect("active vector view");
+        let active_view = view_for(&active_findings, &active_keys)?;
         let active_assessment = assess_wml(
             &active_view,
             &request(vec![active_input], WmlRates::test_rate(1)),
         );
         assert_eq!(
-            active_assessment.items()[0].classification,
+            active_assessment
+                .items()
+                .first()
+                .ok_or("active assessment item missing")?
+                .classification,
             Classification::NotEligible
         );
         assert!(active_assessment.publication().is_empty());
@@ -1586,16 +1604,16 @@ mod consumer {
                 prior_amount.as_deref(),
                 "USD",
                 BillingPeriod::Monthly,
-            )
-            .expect("prior recommendation is rejected by active assessment"),
+            )?,
             None
         );
+        Ok(())
     }
 
     #[test]
-    fn unpriced_consumer_results_keep_id_evidence_and_explicit_reasons() {
-        let component_key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")
-            .expect("component resource key");
+    fn unpriced_consumer_results_keep_id_evidence_and_explicit_reasons() -> TestResult<()> {
+        let component_key =
+            wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")?;
         let component_input = captured_input(
             CheckId::UnusedInferenceComponent,
             "AWS::SageMaker::InferenceComponent",
@@ -1604,13 +1622,11 @@ mod consumer {
             31,
             17,
             component_ev(true, 0, 10, 14, 0),
-        );
-        let component_finding =
-            consumer::wml_finding_for_input(&component_input).expect("component finding");
+        )?;
+        let component_finding = consumer::wml_finding_for_input(&component_input)?;
         let component_keys = [component_key];
         let component_findings = [&component_finding];
-        let component_view =
-            view_for(&component_findings, &component_keys).expect("component view");
+        let component_view = view_for(&component_findings, &component_keys)?;
         let component_assessment = assess_wml(
             &component_view,
             &request(
@@ -1623,7 +1639,9 @@ mod consumer {
         let component_recommendations =
             current_recommendations(&component_view, &component_assessment);
         assert_eq!(component_recommendations.len(), 1);
-        let component = &component_recommendations[0];
+        let component = component_recommendations
+            .first()
+            .ok_or("component recommendation missing")?;
         assert_eq!(component.subject_id(), "ic-0abc1234");
         assert_eq!(component.check, CheckId::UnusedInferenceComponent);
         assert_eq!(
@@ -1646,13 +1664,11 @@ mod consumer {
                 None,
                 "USD",
                 BillingPeriod::Monthly,
-            )
-            .expect("unpriced component is not an error")
+            )?
             .is_none()
         );
 
-        let vector_key =
-            wml_resource("AWS::OpenSearch::Index", "vi-0abc1234").expect("vector resource key");
+        let vector_key = wml_resource("AWS::OpenSearch::Index", "vi-0abc1234")?;
         let vector_input = captured_input(
             CheckId::OverprovisionedVectorCapacity,
             "AWS::OpenSearch::Index",
@@ -1661,19 +1677,20 @@ mod consumer {
             32,
             18,
             vector_ev(false, 0, 24, 14, 0),
-        );
-        let vector_finding =
-            consumer::wml_finding_for_input(&vector_input).expect("vector finding");
+        )?;
+        let vector_finding = consumer::wml_finding_for_input(&vector_input)?;
         let vector_keys = [vector_key];
         let vector_findings = [&vector_finding];
-        let vector_view = view_for(&vector_findings, &vector_keys).expect("vector view");
+        let vector_view = view_for(&vector_findings, &vector_keys)?;
         let vector_assessment = assess_wml(
             &vector_view,
             &request(vec![vector_input], WmlRates::test_rate(1)),
         );
         let vector_recommendations = current_recommendations(&vector_view, &vector_assessment);
         assert_eq!(vector_recommendations.len(), 1);
-        let vector = &vector_recommendations[0];
+        let vector = vector_recommendations
+            .first()
+            .ok_or("vector recommendation missing")?;
         assert_eq!(vector.subject_id(), "vi-0abc1234");
         assert_eq!(vector.check, CheckId::OverprovisionedVectorCapacity);
         assert_eq!(
@@ -1695,8 +1712,7 @@ mod consumer {
                 None,
                 "USD",
                 BillingPeriod::Monthly,
-            )
-            .expect("unpriced vector is not an error")
+            )?
             .is_none()
         );
 
@@ -1711,11 +1727,12 @@ mod consumer {
                     31,
                     17,
                     component_ev(true, 5, 10, 14, 45),
-                )],
+                )?],
                 WmlRates::test_rate(1),
             ),
         );
         assert!(current_recommendations(&component_view, &active).is_empty());
+        Ok(())
     }
 
     include!("consumer_security.rs");
