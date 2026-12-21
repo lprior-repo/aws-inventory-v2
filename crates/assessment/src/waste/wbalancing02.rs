@@ -283,6 +283,7 @@ pub fn interval_matches(start: u64, end: u64, lookback: u64) -> bool {
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(expected_hours_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == expected_hours_spec(id)))]
 pub fn expected_hours_scaled(id: CheckId) -> i128 {
+    #[cfg(inventory_verus)]
     proof! {
         reveal(expected_hours_spec);
     }
