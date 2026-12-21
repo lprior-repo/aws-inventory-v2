@@ -1,0 +1,709 @@
+//! External regressions for the deployed aiwnetwork07 consumer boundary.
+//!
+//! The fixtures use the public price-index, inventory, assessment-view, and
+//! CSV APIs.  In particular, a missing catalog offer remains an unpriced
+//! result rather than being replaced with a synthetic successful charge.
+
+use std::error::Error;
+
+use inventory_assessment::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference, Finding,
+    ReasonCode,
+};
+use inventory_assessment::evidence::view::{
+    FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator, ScopeDenominator,
+    SectionInput, SectionStatus, ViewBuilder,
+};
+use inventory_assessment::ops::networking_cost::{AddressOwnership, NetworkingEvidence};
+use inventory_assessment::prices::p01::DecimalScaled;
+use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::p06::{
+    ComponentRateSpec, NetworkingComponent, NetworkingResource,
+};
+use inventory_assessment::report::csv::savings::UNKNOWN_SAVINGS_COVERAGE;
+use inventory_assessment::report::redaction::{RedactionPolicy, share_view};
+use inventory_assessment::waste::wnetwork07::consumer::{
+    ConsumerAssessment, ConsumerInput, NetworkReport, Scope, assess_and_publish_batch,
+    assess_batch, consume,
+};
+use inventory_assessment::waste::wnetwork07::{
+    ChargeEvidence, Currency as WasteCurrency, Decision, DependencyScope, Evidence, Guidance,
+    Interval, PolicyId, PriceSource, UnknownReason, UnpricedReason, assess, policy_kind,
+};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use inventory_fleet_core::Partition;
+use serde_json::{Map, json};
+
+const REGION: &str = "ap-southeast-5";
+const PRICE_AT: &str = "2025-06-01T00:00:00Z";
+const EFFECTIVE: &str = "2025-01-01T00:00:00Z";
+const INTERVAL: Interval = Interval {
+    start_hour: 485_760,
+    end_hour: 486_480,
+};
+const QUANTITY_SCALED: i128 = 7_200_000_000_000;
+const SOURCE: &[u8] = b"aws-inventory://aiwnetwork07-integration";
+const OBSERVED_AT_MS: u64 = 1_735_689_600_000;
+const EP_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AmazonVPC")];
+const EIP_DIMS: [(&str, &str); 2] = [("regionCode", REGION), ("servicecode", "AmazonEC2")];
+
+type TestResult = Result<(), Box<dyn Error>>;
+
+fn rate_spec(
+    component: NetworkingComponent,
+    sku: &'static str,
+    service_code: &'static str,
+    dimensions: &'static [(&'static str, &'static str)],
+    rate_code: &'static str,
+) -> ComponentRateSpec<'static> {
+    ComponentRateSpec {
+        component,
+        sku,
+        service_code,
+        dimensions,
+        dimension_code: rate_code,
+        term_type: "OnDemand",
+        term_attributes: &[],
+        applicable_to: &[],
+    }
+}
+
+fn offer_bytes(
+    include_rates: bool,
+    endpoint_amount: &str,
+    address_amount: &str,
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    let mut products = Map::new();
+    let mut terms = Map::new();
+    if include_rates {
+        for (sku, service, amount) in [
+            ("EP-SKU", "AmazonVPC", endpoint_amount),
+            ("EIP-SKU", "AmazonEC2", address_amount),
+        ] {
+            products.insert(
+                sku.to_owned(),
+                json!({"sku": sku, "attributes": {
+                    "regionCode": REGION, "servicecode": service
+                }}),
+            );
+            let rate_code = format!("{sku}.T1.SharedRate");
+            let mut dimensions = Map::new();
+            dimensions.insert(
+                rate_code.clone(),
+                json!({
+                    "rateCode": rate_code,
+                    "description": "fixed hourly component",
+                    "unit": "Hrs",
+                    "beginRange": "0",
+                    "endRange": "Inf",
+                    "appliesTo": [],
+                    "pricePerUnit": {"USD": amount}
+                }),
+            );
+            let mut offer_term = Map::new();
+            offer_term.insert(
+                format!("{sku}.T1"),
+                json!({
+                    "sku": sku,
+                    "offerTermCode": "T1",
+                    "effectiveDate": EFFECTIVE,
+                    "termAttributes": {},
+                    "priceDimensions": dimensions
+                }),
+            );
+            terms.insert(sku.to_owned(), json!(offer_term));
+        }
+    }
+    Ok(serde_json::to_vec(&json!({
+        "formatVersion": "v1.0",
+        "publicationDate": "2026-03-01T00:00:00Z",
+        "products": products,
+        "terms": {"OnDemand": terms}
+    }))?)
+}
+
+fn index(
+    include_rates: bool,
+    endpoint_amount: &str,
+    address_amount: &str,
+) -> Result<PriceIndex, Box<dyn Error>> {
+    let bytes = offer_bytes(include_rates, endpoint_amount, address_amount)?;
+    Ok(ingest_offer_file(
+        Partition::Aws,
+        Region::parse(REGION)?,
+        &bytes,
+    )?)
+}
+
+struct Fixture {
+    endpoint: ResourceKey,
+    address: ResourceKey,
+    endpoint_usage: [NetworkingResource<'static>; 1],
+    address_usage: [NetworkingResource<'static>; 1],
+    components: [ComponentRateSpec<'static>; 4],
+    at: PriceInstant,
+}
+
+impl Fixture {
+    fn new() -> Result<Self, Box<dyn Error>> {
+        let account = AccountId::parse("123456789012")?;
+        let region = Region::parse(REGION)?;
+        let endpoint = ResourceKey {
+            account: account.clone(),
+            region: region.clone(),
+            kind: Kind::parse("AWS::EC2::VPCEndpoint")?,
+            id: ResourceId::parse("endpoint-integration")?,
+        };
+        let address = ResourceKey {
+            account,
+            region,
+            kind: Kind::parse("AWS::EC2::EIP")?,
+            id: ResourceId::parse("address-integration")?,
+        };
+        let endpoint_usage = [NetworkingResource {
+            component: NetworkingComponent::VpcEndpoint,
+            hours: DecimalScaled::from_scaled(QUANTITY_SCALED),
+            shared_address: None,
+        }];
+        let address_usage = [NetworkingResource {
+            component: NetworkingComponent::PublicIpv4,
+            hours: DecimalScaled::from_scaled(QUANTITY_SCALED),
+            shared_address: None,
+        }];
+        let components = [
+            rate_spec(
+                NetworkingComponent::PublicIpv4,
+                "EIP-SKU",
+                "AmazonEC2",
+                &EIP_DIMS,
+                "EIP-SKU.T1.SharedRate",
+            ),
+            rate_spec(
+                NetworkingComponent::NatGateway,
+                "MISSING-NAT",
+                "AmazonNAT",
+                &EP_DIMS,
+                "MISSING-NAT.T1.SharedRate",
+            ),
+            rate_spec(
+                NetworkingComponent::VpcEndpoint,
+                "EP-SKU",
+                "AmazonVPC",
+                &EP_DIMS,
+                "EP-SKU.T1.SharedRate",
+            ),
+            rate_spec(
+                NetworkingComponent::LoadBalancer,
+                "MISSING-LB",
+                "AWSAppELB",
+                &EP_DIMS,
+                "MISSING-LB.T1.SharedRate",
+            ),
+        ];
+        Ok(Self {
+            endpoint,
+            address,
+            endpoint_usage,
+            address_usage,
+            components,
+            at: PriceInstant::parse(PRICE_AT)?,
+        })
+    }
+
+    fn input(&self, id: PolicyId, observation: Evidence) -> ConsumerInput<'_> {
+        let (resource, resources) = match id {
+            PolicyId::UnreferencedEndpoint => (&self.endpoint, &self.endpoint_usage),
+            PolicyId::DisabledRegionRetainedAddress => (&self.address, &self.address_usage),
+        };
+        let scope = Scope {
+            resource,
+            region: &resource.region,
+            interval: INTERVAL,
+        };
+        ConsumerInput {
+            id,
+            observation,
+            observation_scope: scope,
+            usage_scope: scope,
+            networking: NetworkingEvidence {
+                resource,
+                resources,
+                components: &self.components,
+                bytes_spec: None,
+                variable_bytes: None,
+                ownership: AddressOwnership::Unattested,
+                at: self.at,
+            },
+        }
+    }
+}
+
+fn valid_evidence() -> Evidence {
+    Evidence {
+        deployed: Some(true),
+        interval: Some(INTERVAL),
+        dependency_scope: Some(DependencyScope::Complete {
+            active_references: 0,
+        }),
+        region_enabled: Some(false),
+        address_retained: Some(true),
+        protected: false,
+        retention_required: false,
+    }
+}
+
+fn deployed_finding(id: PolicyId, resource: &ResourceKey) -> Result<Finding, Box<dyn Error>> {
+    let envelope = Envelope::new(
+        EvidenceContext::known(Eligibility::Eligible, b"aws/123456789012")?,
+        CoverageClass::Fresh,
+        ReasonCode::None,
+        OBSERVED_AT_MS,
+        1000,
+        AmountBasis::Gross { usd_micros: 1 },
+    )?;
+    let reference = match id {
+        PolicyId::UnreferencedEndpoint => [1; 32],
+        PolicyId::DisabledRegionRetainedAddress => [2; 32],
+    };
+    Ok(Finding::new(
+        id.as_str().as_bytes(),
+        b"1",
+        resource.id.as_str().as_bytes(),
+        SOURCE,
+        EvidenceReference::from_bytes(reference),
+        u64::try_from(INTERVAL.end_hour)?,
+        envelope,
+    )?)
+}
+
+fn only_assessment(report: &NetworkReport) -> Result<&ConsumerAssessment, Box<dyn Error>> {
+    if report.assessments.len() != 1 {
+        return Err("expected exactly one subject/policy assessment".into());
+    }
+    match report.assessments.first() {
+        Some(item) => Ok(item),
+        None => Err("expected one assessment".into()),
+    }
+}
+
+fn assert_no_savings(item: &ConsumerAssessment, expected: Decision, evidence: Evidence) {
+    assert_eq!(item.assessment.decision, expected);
+    assert_eq!(item.observation, evidence);
+    assert_eq!(item.assessment.evidence, evidence);
+    assert_eq!(item.assessment.savings_minor(), None);
+    assert_eq!(item.assessment.charge.amount_minor, None);
+    assert!(item.amount.is_none());
+    assert!(item.provenance.is_none());
+}
+
+fn assert_batch_decision(
+    index: &PriceIndex,
+    input: ConsumerInput<'_>,
+    expected: Decision,
+) -> TestResult {
+    let report = assess_batch(index, &[input])?;
+    assert_eq!(report.total_savings_minor, 0);
+    let item = only_assessment(&report)?;
+    assert_eq!(item.policy.id, input.id);
+    assert_eq!(item.assessment.id, input.id);
+    assert_no_savings(item, expected, input.observation);
+    Ok(())
+}
+
+fn consume_with_rates(
+    fixture: &Fixture,
+    id: PolicyId,
+    endpoint_amount: &str,
+    address_amount: &str,
+) -> Result<ConsumerAssessment, Box<dyn Error>> {
+    let index = index(true, endpoint_amount, address_amount)?;
+    Ok(consume(&index, fixture.input(id, valid_evidence()))?)
+}
+
+fn check_publication_cycle(
+    id: PolicyId,
+    expected_minor: i128,
+    expected_csv: &str,
+    adverse: Evidence,
+) -> TestResult {
+    let index = index(true, "0.010", "0.005")?;
+    let fixture = Fixture::new()?;
+    let valid = valid_evidence();
+    let valid_input = fixture.input(id, valid);
+    let adverse_input = fixture.input(id, adverse);
+    let resource = match id {
+        PolicyId::UnreferencedEndpoint => &fixture.endpoint,
+        PolicyId::DisabledRegionRetainedAddress => &fixture.address,
+    };
+    let finding = deployed_finding(id, resource)?;
+    let findings = [&finding];
+    let coverage = [ResourceCoverageEvidence::new(
+        resource,
+        Eligibility::Eligible,
+        true,
+        SOURCE,
+    )];
+    let bindings = [FindingResourceBinding::new(&finding, resource)];
+    let source_links: [(&ResourceKey, &[u8]); 1] = [(resource, SOURCE)];
+    let mut builder = ViewBuilder::new();
+    builder.add_section_with_finding_resources(
+        SectionInput {
+            id: "aiwnetwork07-integration",
+            status: SectionStatus::Complete,
+            findings: &findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: 1,
+                observed: 1,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT_MS,
+        },
+        &bindings,
+    )?;
+    let view = builder.finish();
+    let accounts: [AccountId; 0] = [];
+    let resources: [ResourceId; 0] = [];
+    let contacts: [&str; 0] = [];
+    let policy = RedactionPolicy::new(&accounts, &resources, &contacts).with_cost_consent();
+    let safe_report = share_view(&view, &policy)?;
+    let finding_view = match view.findings().next() {
+        Some(finding) => finding,
+        None => return Err("deployed finding is missing from the assessment view".into()),
+    };
+
+    let recovered = assess_and_publish_batch(
+        &index,
+        &view,
+        &safe_report,
+        &[
+            (valid_input, finding_view),
+            (valid_input, finding_view),
+            (adverse_input, finding_view),
+            (valid_input, finding_view),
+        ],
+    )?;
+    let recovered_item = only_assessment(&recovered.network)?;
+    assert_eq!(recovered_item.policy.id, id);
+    assert_eq!(recovered_item.assessment.id, id);
+    assert_eq!(recovered_item.observation, valid);
+    assert_eq!(recovered_item.assessment.evidence, valid);
+    assert_eq!(
+        recovered_item.assessment.decision,
+        Decision::Priced {
+            amount_minor: expected_minor
+        }
+    );
+    assert_eq!(recovered.network.total_savings_minor, expected_minor);
+    assert!(recovered_item.amount.is_some());
+    assert!(recovered_item.provenance.is_some());
+    let known_row = format!("123456789012,{expected_csv},USD,monthly,known\r\n");
+    assert_eq!(recovered.savings_csv.matches(known_row.as_str()).count(), 1);
+
+    let adverse_report = assess_and_publish_batch(
+        &index,
+        &view,
+        &safe_report,
+        &[(valid_input, finding_view), (adverse_input, finding_view)],
+    )?;
+    let adverse_item = only_assessment(&adverse_report.network)?;
+    assert_eq!(adverse_report.network.total_savings_minor, 0);
+    assert_no_savings(
+        adverse_item,
+        Decision::Unknown(UnknownReason::ConflictingEvidence),
+        adverse,
+    );
+    let unknown_row = format!("123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
+    assert!(adverse_report.savings_csv.contains(unknown_row.as_str()));
+    assert!(!adverse_report.savings_csv.contains(known_row.as_str()));
+    Ok(())
+}
+
+#[test]
+fn deployed_ids_and_duplicate_batches_preserve_real_priced_components() -> TestResult {
+    let index = index(true, "0.010", "0.005")?;
+    let fixture = Fixture::new()?;
+    for (id, kind, expected_minor) in [
+        (PolicyId::UnreferencedEndpoint, "AWS::EC2::VPCEndpoint", 720),
+        (
+            PolicyId::DisabledRegionRetainedAddress,
+            "AWS::EC2::EIP",
+            360,
+        ),
+    ] {
+        let input = fixture.input(id, valid_evidence());
+        let result = consume(&index, input)?;
+        assert_eq!(result.policy.id, id);
+        assert_eq!(result.assessment.id, id);
+        assert_eq!(result.subject.kind.as_str(), kind);
+        assert_eq!(result.observation, valid_evidence());
+        assert_eq!(result.assessment.evidence, valid_evidence());
+        assert_eq!(
+            result.assessment.decision,
+            Decision::Priced {
+                amount_minor: expected_minor
+            }
+        );
+        assert_eq!(
+            result.assessment.charge.quantity_scaled,
+            Some(QUANTITY_SCALED)
+        );
+        assert_eq!(result.assessment.charge.amount_minor, Some(expected_minor));
+        assert_eq!(result.assessment.charge.currency, Some(WasteCurrency::Usd));
+        assert_eq!(
+            result.assessment.charge.source,
+            Some(PriceSource::AwsPriceIndex)
+        );
+        assert!(result.amount.is_some());
+        assert!(result.provenance.is_some());
+
+        let duplicate = assess_batch(&index, &[input, input])?;
+        assert_eq!(duplicate.assessments.len(), 1);
+        assert_eq!(duplicate.total_savings_minor, expected_minor);
+    }
+    Ok(())
+}
+
+#[test]
+fn missing_evidence_and_active_counterexamples_fail_closed() -> TestResult {
+    let index = index(true, "0.010", "0.005")?;
+    let fixture = Fixture::new()?;
+    assert_batch_decision(
+        &index,
+        fixture.input(
+            PolicyId::UnreferencedEndpoint,
+            Evidence {
+                dependency_scope: None,
+                ..valid_evidence()
+            },
+        ),
+        Decision::Unknown(UnknownReason::MissingDependencyScope),
+    )?;
+    assert_batch_decision(
+        &index,
+        fixture.input(
+            PolicyId::UnreferencedEndpoint,
+            Evidence {
+                interval: None,
+                ..valid_evidence()
+            },
+        ),
+        Decision::Unknown(UnknownReason::MissingObservationInterval),
+    )?;
+    assert_batch_decision(
+        &index,
+        fixture.input(
+            PolicyId::DisabledRegionRetainedAddress,
+            Evidence {
+                region_enabled: None,
+                ..valid_evidence()
+            },
+        ),
+        Decision::Unknown(UnknownReason::MissingRegionStatus),
+    )?;
+    assert_batch_decision(
+        &index,
+        fixture.input(
+            PolicyId::DisabledRegionRetainedAddress,
+            Evidence {
+                address_retained: None,
+                ..valid_evidence()
+            },
+        ),
+        Decision::Unknown(UnknownReason::MissingRetentionEvidence),
+    )?;
+    assert_batch_decision(
+        &index,
+        fixture.input(
+            PolicyId::UnreferencedEndpoint,
+            Evidence {
+                dependency_scope: Some(DependencyScope::Complete {
+                    active_references: 1,
+                }),
+                ..valid_evidence()
+            },
+        ),
+        Decision::NoMatch,
+    )?;
+    assert_batch_decision(
+        &index,
+        fixture.input(
+            PolicyId::DisabledRegionRetainedAddress,
+            Evidence {
+                address_retained: Some(false),
+                ..valid_evidence()
+            },
+        ),
+        Decision::NoMatch,
+    )?;
+    Ok(())
+}
+
+#[test]
+fn real_price_sides_and_cleanup_flags_remain_distinct() -> TestResult {
+    let fixture = Fixture::new()?;
+    let endpoint_below =
+        consume_with_rates(&fixture, PolicyId::UnreferencedEndpoint, "0.001", "0.005")?;
+    assert_eq!(
+        endpoint_below.assessment.decision,
+        Decision::BelowThreshold { amount_minor: 72 }
+    );
+    let endpoint_above =
+        consume_with_rates(&fixture, PolicyId::UnreferencedEndpoint, "0.002", "0.005")?;
+    assert_eq!(
+        endpoint_above.assessment.decision,
+        Decision::Priced { amount_minor: 144 }
+    );
+    let address_below = consume_with_rates(
+        &fixture,
+        PolicyId::DisabledRegionRetainedAddress,
+        "0.010",
+        "0.002",
+    )?;
+    assert_eq!(
+        address_below.assessment.decision,
+        Decision::BelowThreshold { amount_minor: 144 }
+    );
+    let address_above = consume_with_rates(
+        &fixture,
+        PolicyId::DisabledRegionRetainedAddress,
+        "0.010",
+        "0.004",
+    )?;
+    assert_eq!(
+        address_above.assessment.decision,
+        Decision::Priced { amount_minor: 288 }
+    );
+
+    let index = index(true, "0.010", "0.005")?;
+    let protected = consume(
+        &index,
+        fixture.input(
+            PolicyId::UnreferencedEndpoint,
+            Evidence {
+                protected: true,
+                ..valid_evidence()
+            },
+        ),
+    )?;
+    assert_eq!(
+        protected.assessment.decision,
+        Decision::Priced { amount_minor: 720 }
+    );
+    assert_eq!(protected.assessment.guidance, Guidance::BlockedByProtection);
+    let retention = consume(
+        &index,
+        fixture.input(
+            PolicyId::DisabledRegionRetainedAddress,
+            Evidence {
+                retention_required: true,
+                ..valid_evidence()
+            },
+        ),
+    )?;
+    assert_eq!(
+        retention.assessment.decision,
+        Decision::Priced { amount_minor: 360 }
+    );
+    assert_eq!(retention.assessment.guidance, Guidance::BlockedByRetention);
+    Ok(())
+}
+
+fn charge(amount_minor: i128) -> ChargeEvidence {
+    ChargeEvidence {
+        quantity_scaled: Some(QUANTITY_SCALED),
+        amount_minor: Some(amount_minor),
+        currency: Some(WasteCurrency::Usd),
+        source: Some(PriceSource::AwsPriceIndex),
+        provenance_present: true,
+        unpriced_reason: None,
+    }
+}
+
+#[test]
+fn exact_threshold_boundaries_are_explicit_at_the_public_decision_api() {
+    // This pure API accepts explicit charge evidence.  Real price ingestion is
+    // covered separately above; no consumer result is synthesized here.
+    for (id, below, exact, above) in [
+        (PolicyId::UnreferencedEndpoint, 99, 100, 101),
+        (PolicyId::DisabledRegionRetainedAddress, 199, 200, 201),
+    ] {
+        let below_result = assess(id, policy_kind(id), valid_evidence(), charge(below));
+        assert_eq!(
+            below_result.decision,
+            Decision::BelowThreshold {
+                amount_minor: below
+            }
+        );
+        let exact_result = assess(id, policy_kind(id), valid_evidence(), charge(exact));
+        assert_eq!(
+            exact_result.decision,
+            Decision::Priced {
+                amount_minor: exact
+            }
+        );
+        let above_result = assess(id, policy_kind(id), valid_evidence(), charge(above));
+        assert_eq!(
+            above_result.decision,
+            Decision::Priced {
+                amount_minor: above
+            }
+        );
+    }
+}
+
+#[test]
+fn missing_real_rates_remain_explicitly_unpriced() -> TestResult {
+    let index = index(false, "0.010", "0.005")?;
+    let fixture = Fixture::new()?;
+    for id in [
+        PolicyId::UnreferencedEndpoint,
+        PolicyId::DisabledRegionRetainedAddress,
+    ] {
+        let result = consume(&index, fixture.input(id, valid_evidence()))?;
+        assert_eq!(result.policy.id, id);
+        assert_eq!(result.assessment.id, id);
+        assert_eq!(
+            result.assessment.decision,
+            Decision::Unpriced(UnpricedReason::RateUnavailable)
+        );
+        assert_eq!(
+            result.assessment.charge.unpriced_reason,
+            Some(UnpricedReason::RateUnavailable)
+        );
+        assert_eq!(result.assessment.charge.amount_minor, None);
+        assert!(result.amount.is_none());
+        assert!(result.provenance.is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn public_report_consumer_recover_without_stale_savings() -> TestResult {
+    check_publication_cycle(
+        PolicyId::UnreferencedEndpoint,
+        720,
+        "7.2",
+        Evidence {
+            dependency_scope: None,
+            ..valid_evidence()
+        },
+    )?;
+    check_publication_cycle(
+        PolicyId::DisabledRegionRetainedAddress,
+        360,
+        "3.6",
+        Evidence {
+            region_enabled: None,
+            ..valid_evidence()
+        },
+    )?;
+    Ok(())
+}
