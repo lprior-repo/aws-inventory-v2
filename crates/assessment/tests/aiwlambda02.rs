@@ -141,7 +141,9 @@ fn view_for_many<'a>(
     findings: &[&'a Finding],
     key: &'a ResourceKey,
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    let first = findings.first().expect("at least one finding is required");
+    let first = findings
+        .first()
+        .ok_or_else(|| std::io::Error::other("at least one finding is required"))?;
     let source = first.evidence_source();
     let status = if findings
         .iter()
@@ -665,13 +667,15 @@ proptest! {
             CheckId::UnreferencedPublishedVersion,
         ] {
             let id = format!("lambda-prop-{case}-{}", check.as_str());
-            let key = resource(check, &id).expect("bounded Lambda resource ID is valid");
+            let key = resource(check, &id)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let mut accepted = input(check, &key, false);
             accepted.period = u64::from(case) + 1;
             accepted.evidence_reference = EvidenceReference::from_bytes([case; 32]);
             let finding = finding(&accepted, &key, AmountBasis::Absent)
-                .expect("accepted input produces its public finding fixture");
-            let view = view_for(&finding, &key).expect("finding binds to its Lambda resource");
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let view = view_for(&finding, &key)
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
             let expected = match check {
                 CheckId::UnusedFunctionHygiene => Classification::Flagged,
                 CheckId::UnreferencedPublishedVersion => Classification::NotAssessed(
@@ -682,12 +686,19 @@ proptest! {
             let duplicates = vec![accepted; duplicate_count];
             let (deduplicated, bound, publication) = assess_view(&view, &duplicates, 30, 100);
             prop_assert_eq!(deduplicated.results().len(), 1);
-            prop_assert_eq!(deduplicated.results()[0].check, check);
-            prop_assert_eq!(deduplicated.results()[0].subject, accepted.subject);
-            prop_assert_eq!(deduplicated.results()[0].classification, expected);
+            let deduplicated_result = deduplicated
+                .results()
+                .first()
+                .ok_or_else(|| TestCaseError::fail("deduplicated result missing"))?;
+            prop_assert_eq!(deduplicated_result.check, check);
+            prop_assert_eq!(deduplicated_result.subject, accepted.subject);
+            prop_assert_eq!(deduplicated_result.classification, expected);
             prop_assert_eq!(bound.len(), 1);
-            prop_assert_eq!(bound[0].classification, expected);
-            assert_projection(&bound[0], &accepted, &key);
+            let bound_recommendation = bound
+                .first()
+                .ok_or_else(|| TestCaseError::fail("bound recommendation missing"))?;
+            prop_assert_eq!(bound_recommendation.classification, expected);
+            assert_projection(bound_recommendation, &accepted, &key);
             prop_assert!(publication.is_empty());
 
             let adverse = input(check, &key, true);
@@ -695,7 +706,11 @@ proptest! {
                 let (assessment, conflict_bound, conflict_publication) =
                     assess_view(&view, &conflicted, 30, 100);
                 prop_assert_eq!(assessment.results().len(), 1);
-                prop_assert_eq!(assessment.results()[0].classification, Classification::NotEligible);
+                let conflict_result = assessment
+                    .results()
+                    .first()
+                    .ok_or_else(|| TestCaseError::fail("conflict result missing"))?;
+                prop_assert_eq!(conflict_result.classification, Classification::NotEligible);
                 prop_assert!(conflict_bound.is_empty());
                 prop_assert!(conflict_publication.is_empty());
             }
@@ -703,9 +718,16 @@ proptest! {
             let (recovered, recovered_bound, recovered_publication) =
                 assess_view(&view, &[accepted], 30, 100);
             prop_assert_eq!(recovered.results().len(), 1);
-            prop_assert_eq!(recovered.results()[0].classification, expected);
+            let recovered_result = recovered
+                .results()
+                .first()
+                .ok_or_else(|| TestCaseError::fail("recovered result missing"))?;
+            prop_assert_eq!(recovered_result.classification, expected);
             prop_assert_eq!(recovered_bound.len(), 1);
-            assert_projection(&recovered_bound[0], &accepted, &key);
+            let recovered_recommendation = recovered_bound
+                .first()
+                .ok_or_else(|| TestCaseError::fail("recovered recommendation missing"))?;
+            assert_projection(recovered_recommendation, &accepted, &key);
             prop_assert!(recovered_publication.is_empty());
         }
     }
