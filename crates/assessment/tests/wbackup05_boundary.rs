@@ -694,6 +694,87 @@ fn vault_hygiene_boundary_preserves_its_explicit_unpriced_reason() -> Result<(),
 }
 
 #[test]
+fn public_batch_vault_lock_rejection_after_success_recovers_and_rejects_duplicates()
+-> Result<(), Box<dyn Error>> {
+    let key = key();
+    let finding = report_finding(b"backup://rp/22", b"backup.vault_lock_excluded_cleanup")?;
+    let view = view_for(&finding, &key)?;
+    let finding_view = view.findings().next().ok_or("view has no finding")?;
+    let safe = safe_report(&view, true)?;
+    let disabled = BackupEvidence {
+        kind: Some(BackupKind::RecoveryPoint),
+        vault_lock_status: VaultLockStatus::Disabled,
+        ..priced_orphan()
+    };
+    let valid_rows = [(
+        CheckId::VaultLockExcludedCleanup,
+        finding_view,
+        disabled,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    )];
+    let valid = assess_current_batch(&view, &safe, &valid_rows)?;
+    assert_eq!(valid.assessments.len(), 1);
+    assert_eq!(
+        valid.assessments[0].findings[0].outcome,
+        Classification::NotMatched
+    );
+    assert_eq!(
+        valid.assessments[0].findings[0]
+            .recovery_point_id
+            .as_deref(),
+        Some("22")
+    );
+    assert_eq!(valid.savings_csv, SAVINGS_CSV_HEADER);
+
+    let rejected_evidence = BackupEvidence {
+        vault_lock_status: VaultLockStatus::Enabled,
+        ..disabled
+    };
+    let rejected_rows = [(
+        CheckId::VaultLockExcludedCleanup,
+        finding_view,
+        rejected_evidence,
+        None,
+        THRESHOLD,
+        LOOKBACK,
+    )];
+    let rejected = assess_current_batch(&view, &safe, &rejected_rows)?;
+    assert_eq!(rejected.assessments.len(), 1);
+    assert_eq!(
+        rejected.assessments[0].findings[0].outcome,
+        Classification::Excluded
+    );
+    assert_eq!(
+        rejected.assessments[0].findings[0]
+            .recovery_point_id
+            .as_deref(),
+        Some("22")
+    );
+    assert!(
+        rejected.assessments[0].findings[0]
+            .unpriced_reason
+            .is_some()
+    );
+    assert_eq!(rejected.savings_csv, SAVINGS_CSV_HEADER);
+
+    let recovered = assess_current_batch(&view, &safe, &valid_rows)?;
+    assert_eq!(recovered.assessments.len(), 1);
+    assert_eq!(
+        recovered.assessments[0].findings[0].outcome,
+        Classification::NotMatched
+    );
+    assert_eq!(recovered.savings_csv, SAVINGS_CSV_HEADER);
+
+    assert!(matches!(
+        assess_current_batch(&view, &safe, &[valid_rows[0], valid_rows[0]]),
+        Err(BackupConsumerError::DuplicateBinding)
+    ));
+    Ok(())
+}
+
+#[test]
 fn valid_then_rejected_then_recovered_keeps_one_row_per_subject() -> Result<(), Box<dyn Error>> {
     let key = key();
 
