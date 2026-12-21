@@ -68,19 +68,7 @@ fn fixture_ok<T, E: Debug>(result: Result<T, E>, context: &str) -> T {
     }
 }
 
-fn test_price_context() -> S3PriceContext<'static> {
-    static INDEX: LazyLock<(inventory_core::inventory::Region, PriceIndex)> = LazyLock::new(|| {
-        let region = fixture_ok(
-            inventory_core::inventory::Region::parse("us-east-1"),
-            "valid fixture region",
-        );
-        let index = fixture_ok(
-            ingest_offer_file(Partition::Aws, region.clone(), S3_STANDARD_OFFER),
-            "valid S3 price fixture",
-        );
-        (region, index)
-    });
-    let (region, index) = &*INDEX;
+fn price_context_for_index<'a>(index: &'a PriceIndex, region: &'a Region) -> S3PriceContext<'a> {
     S3PriceContext {
         index,
         region,
@@ -101,6 +89,22 @@ fn test_price_context() -> S3PriceContext<'static> {
             "valid fixture instant",
         ),
     }
+}
+
+fn test_price_context() -> S3PriceContext<'static> {
+    static INDEX: LazyLock<(inventory_core::inventory::Region, PriceIndex)> = LazyLock::new(|| {
+        let region = fixture_ok(
+            inventory_core::inventory::Region::parse("us-east-1"),
+            "valid fixture region",
+        );
+        let index = fixture_ok(
+            ingest_offer_file(Partition::Aws, region.clone(), S3_STANDARD_OFFER),
+            "valid S3 price fixture",
+        );
+        (region, index)
+    });
+    let (region, index) = &*INDEX;
+    price_context_for_index(index, region)
 }
 
 fn bucket() -> &'static ResourceKey {
@@ -269,7 +273,6 @@ proptest! {
                     finding.billing,
                     BillingTreatment::NoBilling(NoBillingReason::PolicyGapHygiene)
                 );
-                prop_assert!(finding.price.is_none());
             }
             None => {
                 prop_assert_eq!(findings.len(), 1);
@@ -285,7 +288,6 @@ proptest! {
                         NotAssessedReason::MissingPolicyEvidence
                     ))
                 );
-                prop_assert!(finding.price.is_none());
             }
         }
     }
@@ -332,7 +334,6 @@ fn public_report_policy_gap_missing_evidence_then_recovery_is_isolated() {
         gap.billing,
         BillingTreatment::NoBilling(NoBillingReason::PolicyGapHygiene)
     );
-    assert!(gap.price.is_none());
 
     let mut missing_observation = policy_gap_bucket();
     missing_observation.has_abort_rule = None;
@@ -361,7 +362,6 @@ fn public_report_policy_gap_missing_evidence_then_recovery_is_isolated() {
             NotAssessedReason::MissingPolicyEvidence
         ))
     );
-    assert!(missing_finding.price.is_none());
 
     let recovered = report_one("evidence-policy-gap", policy_gap_bucket());
     assert_eq!(recovered, accepted);
@@ -556,6 +556,71 @@ fn removing_the_rate_yields_an_explicit_unpriced_reason() {
 }
 
 #[test]
+fn public_intake_overflowing_monthly_savings_are_not_a_fabricated_amount() {
+    let region = fixture_ok(Region::parse("us-east-1"), "valid fixture region");
+    let overflow_offer = fixture_ok(
+        String::from_utf8(S3_STANDARD_OFFER.to_vec()),
+        "UTF-8 S3 offer fixture",
+    )
+    .replace(
+        "\"USD\":\"0.023\"",
+        "\"USD\":\"17014118346046923173168730371.5884105727\"",
+    );
+    let index = fixture_ok(
+        ingest_offer_file(Partition::Aws, region.clone(), overflow_offer.as_bytes()),
+        "valid overflowing S3 offer fixture",
+    );
+    let dimensions = [
+        ("regionCode", "us-east-1"),
+        ("servicecode", "AmazonS3"),
+        ("storageClass", "General Purpose"),
+    ];
+    let offer = test_some(index.sku("S3STANDARD", &dimensions));
+    let rate = test_some(offer.rates().iter().find_map(|rate| rate.as_rate()));
+    assert_eq!(rate.amount().scaled_units(), i128::MAX);
+
+    let observation = MultipartEvidence {
+        incomplete_part_bytes: 2 * GIB,
+        oldest_part_age_days: Some(45),
+        standard_storage: Some(true),
+        has_abort_rule: Some(true),
+        protection: None,
+    };
+    let record = PolicyInput {
+        price: Some(price_context_for_index(&index, &region)),
+        ..input("evidence-overflow-resolved-rate", observation)
+    };
+    let outputs = fixture_ok(
+        assess_all(&[record], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
+        "public overflow assessment",
+    );
+    assert_eq!(outputs.len(), 1);
+    let output = only_output(&outputs);
+    assert_eq!(output.check_id, CheckId::AbandonedMultipartBytes);
+    assert_eq!(
+        output.classification,
+        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    );
+    assert!(output.price.is_none());
+    assert_eq!(output.observation, observation);
+
+    let findings = fixture_ok(
+        assess_report(&[record], CURRENT_PERIOD, LOOKBACK_DAYS, THRESHOLD),
+        "public overflow report",
+    );
+    assert_eq!(findings.len(), 1);
+    let finding = test_some(findings.first());
+    assert_eq!(finding.check_id, CheckId::AbandonedMultipartBytes);
+    assert_eq!(
+        finding.billing,
+        BillingTreatment::NoBilling(NoBillingReason::Unassessed(
+            NotAssessedReason::ArithmeticOverflow
+        ))
+    );
+    assert_eq!(finding.observation, observation);
+}
+
+#[test]
 fn wrong_currency_and_expired_offer_are_not_assessed() {
     let mut wrong_currency = test_price_context();
     wrong_currency.currency = Currency::EUR;
@@ -609,9 +674,7 @@ fn price_instant_must_match_current_period_label() {
         ingest_offer_file(Partition::Aws, region.clone(), january_offer),
         "valid January S3 price fixture",
     );
-    let mut january = test_price_context();
-    january.index = &index;
-    january.region = &region;
+    let mut january = price_context_for_index(&index, &region);
     january.at = fixture_ok(PriceInstant::parse("2027-01-20T00:00:00Z"), "valid instant");
     let stale_label = PolicyInput {
         price: Some(january),

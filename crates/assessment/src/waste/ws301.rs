@@ -43,7 +43,10 @@ use crate::evidence::fact::EvidenceReference;
 use crate::prices::{
     p01::{Currency, DecimalScaled, Unit, UsageQuantity},
     p02::{PriceIndex, PriceInstant},
-    quote::{ItemPricingError, ItemRateQuery, RateCandidate, UnpricedReason, price_item_quantity},
+    quote::{
+        ItemPricingError, ItemRateError, ItemRateQuery, RateCandidate, UnpricedReason,
+        price_item_quantity,
+    },
 };
 #[cfg(not(inventory_verus))]
 use inventory_core::inventory::ResourceKey;
