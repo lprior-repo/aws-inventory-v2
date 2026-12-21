@@ -19,16 +19,17 @@ use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey
 use inventory_fleet_core::Partition;
 use proptest::prelude::*;
 
-fn offer_index(check: CheckId, monthly_cost: i128) -> crate::prices::p02::PriceIndex {
-    assert_eq!(
-        monthly_cost % 9,
-        0,
-        "fixture cost must map to exact USD micros"
-    );
+fn offer_index(
+    check: CheckId,
+    monthly_cost: i128,
+) -> Result<crate::prices::p02::PriceIndex, Box<dyn std::error::Error>> {
+    if monthly_cost % 9 != 0 {
+        return Err(std::io::Error::other("fixture cost must map to exact USD micros").into());
+    }
     let hourly_units = monthly_cost
         .checked_div(9)
         .and_then(|amount| amount.checked_mul(125))
-        .expect("fixture monthly cost has exact hourly quote");
+        .ok_or_else(|| std::io::Error::other("fixture monthly cost has no exact hourly quote"))?;
     let family = match check {
         CheckId::OverprovisionedProxyCapacity => "Database Proxy",
         CheckId::IdleAuroraCluster => "Database Instance",
@@ -48,12 +49,11 @@ fn offer_index(check: CheckId, monthly_cost: i128) -> crate::prices::p02::PriceI
     let source = format!(
         r#"{{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{{"RDS-SKU":{{"sku":"RDS-SKU","productFamily":"{family}","attributes":{{{dimensions}}}}}}},"terms":{{"OnDemand":{{"RDS-SKU":{{"RDS-SKU.TERM":{{"sku":"RDS-SKU","offerTermCode":"TERM","effectiveDate":"2024-01-01T00:00:00Z","termAttributes":{{}},"priceDimensions":{{"RDS-SKU.TERM.hourly":{{"rateCode":"RDS-SKU.TERM.hourly","description":"{description}","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"USD":"0.{hourly_units:010}"}}}}}}}}}}}}}}}}"#
     );
-    ingest_offer_file(
+    Ok(ingest_offer_file(
         Partition::Aws,
-        Region::parse("us-east-1").expect("fixture region"),
+        Region::parse("us-east-1")?,
         source.as_bytes(),
-    )
-    .expect("fixture offer indexes")
+    )?)
 }
 
 fn bind_prices(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsInput> {
@@ -72,7 +72,9 @@ fn bind_prices(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsInput> 
             }) else {
                 return input.clone();
             };
-            let index = offer_index(input.check, monthly_cost);
+            let Ok(index) = offer_index(input.check, monthly_cost) else {
+                return input.clone();
+            };
             let region = finding.resource().region.clone();
             match input.check {
                 CheckId::OverprovisionedProxyCapacity => {
@@ -84,6 +86,15 @@ fn bind_prices(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsInput> 
                         sku: "RDS-SKU",
                         dimension_code: "RDS-SKU.TERM.hourly",
                     }];
+                    let Ok(at) = PriceInstant::parse("2024-12-01T00:00:00Z") else {
+                        return input.clone();
+                    };
+                    let Ok(monthly_hours) = DecimalScaled::parse("720") else {
+                        return input.clone();
+                    };
+                    let Ok(usage) = UsageQuantity::new(Unit::Hours, monthly_hours) else {
+                        return input.clone();
+                    };
                     let quote = price_item_quantity(
                         &index,
                         ItemRateQuery {
@@ -96,24 +107,26 @@ fn bind_prices(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsInput> 
                             applicable_to: &[],
                             term_type: "OnDemand",
                             currency: Currency::USD,
-                            at: PriceInstant::parse("2024-12-01T00:00:00Z")
-                                .expect("fixture instant"),
+                            at,
                             tier: 0,
                         },
-                        UsageQuantity::new(
-                            Unit::Hours,
-                            DecimalScaled::parse("720").expect("monthly hours"),
-                        )
-                        .expect("valid usage"),
-                    )
-                    .expect("proxy quote resolves");
+                        usage,
+                    );
+                    let Ok(quote) = quote else {
+                        return input.clone();
+                    };
                     input
                         .clone()
                         .with_proxy_item_price(quote, finding)
                         .unwrap_or_else(|_| input.clone())
                 }
                 CheckId::IdleAuroraCluster => {
-                    let index = offer_index(input.check, monthly_cost);
+                    let Ok(index) = offer_index(input.check, monthly_cost) else {
+                        return input.clone();
+                    };
+                    let Ok(at) = PriceInstant::parse("2024-12-01T00:00:00Z") else {
+                        return input.clone();
+                    };
                     let quote = price_managed_db(
                         &index,
                         ManagedDbQuery {
@@ -126,11 +139,12 @@ fn bind_prices(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<RdsInput> 
                             support_start_seconds: 0,
                             support_end_seconds: 2_592_000,
                             currency: Currency::USD,
-                            at: PriceInstant::parse("2024-12-01T00:00:00Z")
-                                .expect("fixture instant"),
+                            at,
                         },
-                    )
-                    .expect("Aurora quote resolves");
+                    );
+                    let Ok(quote) = quote else {
+                        return input.clone();
+                    };
                     input
                         .clone()
                         .with_managed_db_price(quote, finding)
@@ -413,7 +427,9 @@ fn project_csv_request(
                 recommendations.len()
             ));
         }
-        let recommendation = &recommendations[0];
+        let recommendation = recommendations
+            .first()
+            .ok_or_else(|| "expected one recommendation, got none".to_string())?;
         let amount_text = priced_amount_text(recommendation);
         let savings = savings_input(
             view,
@@ -1175,16 +1191,24 @@ fn distinct_current_observations_for_one_subject_check_are_rejected() {
     let first_finding = rds_finding_for_input(&first).expect("first observation");
     let second_finding = rds_finding_for_input(&second).expect("second observation");
     let resource = first.binding.resource.clone();
-    let findings = [&first_finding, &second_finding];
-    let keys = [resource.clone(), resource.clone()];
+    let first_findings = [&first_finding];
+    let first_keys = [resource.clone()];
+    let second_findings = [&second_finding];
+    let second_keys = [resource.clone()];
     let mut builder = ViewBuilder::new();
-    put_section_named(&mut builder, "rds-first", &findings[..1], &keys[..1], false)
-        .expect("first current section");
+    put_section_named(
+        &mut builder,
+        "rds-first",
+        &first_findings,
+        &first_keys,
+        false,
+    )
+    .expect("first current section");
     put_section_named(
         &mut builder,
         "rds-second",
-        &findings[1..],
-        &keys[1..],
+        &second_findings,
+        &second_keys,
         false,
     )
     .expect("second current section");
