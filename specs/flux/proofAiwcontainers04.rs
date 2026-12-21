@@ -4,9 +4,14 @@
 mod wcontainers04;
 
 use wcontainers04::{
-    Classification, profile_idle_beyond_lookback, standard_support_expired,
+    Classification, profile_idle_beyond_lookback, savings_threshold, standard_support_expired,
     threshold_classification, valid_extended_support_offer,
 };
+
+#[flux::sig(fn(cost: i128, threshold: i128) -> bool[ cost > 0 && cost >= threshold ])]
+pub fn production_savings_threshold(cost: i128, threshold: i128) -> bool {
+    savings_threshold(cost, threshold)
+}
 
 #[flux::sig(fn(cost: i128, threshold: i128) -> Classification[if cost > 0 && cost >= threshold { 0 } else { 1 }, cost])]
 pub fn production_threshold_classification(cost: i128, threshold: i128) -> Classification {

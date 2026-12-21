@@ -154,6 +154,25 @@ pub(crate) fn profile_idle_beyond_lookback(idle_days: i128, lookback_days: i128)
     lookback_days > 0 && idle_days > lookback_days
 }
 
+#[cfg_attr(flux, flux::sig(fn(scope_complete: bool, protected: bool, retention_days: i128) -> Classification[if !scope_complete { 3 } else if retention_days < 0 { 3 } else if protected || retention_days > 0 { 3 } else { 2 }, 0]))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == profile_final_spec(scope_complete, protected, retention_days),))]
+pub(crate) fn profile_final_classification(
+    scope_complete: bool,
+    protected: bool,
+    retention_days: i128,
+) -> Classification {
+    if !scope_complete {
+        Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+    } else if retention_days < 0 {
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    } else if protected || retention_days > 0 {
+        Classification::NotAssessed(NotAssessedReason::CleanupBlocked)
+    } else {
+        Classification::HygieneOnly
+    }
+}
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg(inventory_verus)]
 verus! {
     pub open spec fn standard_support_expired_spec(days: i128) -> bool {
@@ -162,6 +181,44 @@ verus! {
 
     pub open spec fn profile_idle_beyond_lookback_spec(idle_days: i128, lookback_days: i128) -> bool {
         lookback_days > 0 && idle_days > lookback_days
+    }
+
+    pub open spec fn savings_threshold_spec(cost: i128, threshold: i128) -> bool {
+        cost > 0 && cost >= threshold
+    }
+
+    pub open spec fn idle_spec(ev: ContainerEvidence, policy: ContainerPolicy) -> Classification {
+        match ev.resource_kind {
+            ResourceKind::FargateProfile => match ev.last_task_days_ago {
+                None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                Some(days) if days < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                Some(_) if policy.idle_lookback_days <= 0 => Classification::NotAssessed(NotAssessedReason::InvalidPolicy),
+                Some(days) if days <= policy.idle_lookback_days => Classification::NotEligible,
+                Some(_) => match ev.running_tasks {
+                    None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                    Some(tasks) if tasks < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
+                    Some(tasks) if tasks > 0 => Classification::NotEligible,
+                    Some(_) if !ev.dependency_scope_complete => Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
+                    Some(_) => match protection_spec(ev) {
+                        Some(reason) => Classification::NotAssessed(reason),
+                        None => Classification::HygieneOnly,
+                    },
+                },
+            },
+            _ => Classification::NotEligible,
+        }
+    }
+
+    pub open spec fn profile_final_spec(scope_complete: bool, protected: bool, retention_days: i128) -> Classification {
+        if !scope_complete {
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+        } else if retention_days < 0 {
+            Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+        } else if protected || retention_days > 0 {
+            Classification::NotAssessed(NotAssessedReason::CleanupBlocked)
+        } else {
+            Classification::HygieneOnly
+        }
     }
 
     pub open spec fn protection_spec(ev: ContainerEvidence) -> Option<NotAssessedReason> {
@@ -208,25 +265,7 @@ verus! {
                 },
                 _ => Classification::NotEligible,
             },
-            CheckId::IdleFargateProfile => match ev.resource_kind {
-                ResourceKind::FargateProfile => match ev.last_task_days_ago {
-                    None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-                    Some(days) if days < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-                    Some(days) if policy.idle_lookback_days <= 0 => Classification::NotAssessed(NotAssessedReason::InvalidPolicy),
-                    Some(days) if days <= policy.idle_lookback_days => Classification::NotEligible,
-                    Some(_) => match ev.running_tasks {
-                        None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
-                        Some(tasks) if tasks < 0 => Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-                        Some(tasks) if tasks > 0 => Classification::NotEligible,
-                        Some(_) if !ev.dependency_scope_complete => Classification::NotAssessed(NotAssessedReason::MissingDependencyScope),
-                        Some(_) => match protection_spec(ev) {
-                            Some(reason) => Classification::NotAssessed(reason),
-                            None => Classification::HygieneOnly,
-                        },
-                    },
-                },
-                _ => Classification::NotEligible,
-            },
+            CheckId::IdleFargateProfile => idle_spec(ev, policy),
         }
     }
 }
@@ -359,25 +398,7 @@ fn protection_gate(ev: ContainerEvidence) -> Option<NotAssessedReason> {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    match quantity {
-        None => result == Classification::NotAssessed(NotAssessedReason::MissingQuantity),
-        Some(q) if q < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-        Some(q) => match rate {
-            None => result == Classification::NotAssessed(NotAssessedReason::MissingRate),
-            Some(r) if r < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidRate),
-            Some(r) => match q as int * r as int {
-                p if p < i128::MIN as int || p > i128::MAX as int =>
-                    result == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-                p if p > 0 && p >= threshold as int =>
-                    result matches Classification::Priced { monthly_savings }
-                        && monthly_savings as int == p,
-                p => result matches Classification::BelowThreshold { monthly_cost }
-                    && monthly_cost as int == p,
-            },
-        },
-    },
-))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == priced_spec(quantity, rate, threshold),))]
 fn priced_gate(quantity: Option<i128>, rate: Option<i128>, threshold: i128) -> Classification {
     let q = match quantity {
         None => return Classification::NotAssessed(NotAssessedReason::MissingQuantity),
@@ -389,112 +410,98 @@ fn priced_gate(quantity: Option<i128>, rate: Option<i128>, threshold: i128) -> C
         Some(r) if r < 0 => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
         Some(r) => r,
     };
-    match q.checked_mul(r) {
+    let result = match q.checked_mul(r) {
         Some(cost) => threshold_classification(cost, threshold),
         None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == priced_spec(quantity, rate, threshold)) by {
+            reveal(priced_spec);
+        }
     }
+    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    match check {
+        CheckId::ExtendedSupportPremium => result == classify_spec(check, ev, policy, rates),
+        CheckId::IdleFargateProfile => result == idle_spec(ev, policy),
+    },
+))]
 pub fn classify(
     check: CheckId,
     ev: ContainerEvidence,
     policy: ContainerPolicy,
     rates: ContainerRates,
 ) -> Classification {
-    match check {
+    let result = match check {
         CheckId::ExtendedSupportPremium => classify_extended_support(ev, policy, rates),
         CheckId::IdleFargateProfile => classify_idle_fargate(ev, policy),
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(match check {
+            CheckId::ExtendedSupportPremium => result == classify_spec(check, ev, policy, rates),
+            CheckId::IdleFargateProfile => result == idle_spec(ev, policy),
+        }) by {
+            reveal(classify_spec);
+            reveal(idle_spec);
+        }
     }
+    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    match ev.resource_kind {
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(CheckId::ExtendedSupportPremium, ev, policy, rates),))]
+fn classify_extended_support(
+    ev: ContainerEvidence,
+    policy: ContainerPolicy,
+    rates: ContainerRates,
+) -> Classification {
+    let result = match ev.resource_kind {
         ResourceKind::EksCluster => match ev.standard_support_ended_days_ago {
-            None => result == Classification::NotAssessed(NotAssessedReason::MissingObservation),
-            Some(d) if d <= 0 => result == Classification::NotEligible,
-            Some(_) => match protection_spec(ev) {
-                Some(reason) => result == Classification::NotAssessed(reason),
-                None => result == priced_spec(
+            None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+            Some(days) if days <= 0 => Classification::NotEligible,
+            Some(_) => match protection_gate(ev) {
+                Some(reason) => Classification::NotAssessed(reason),
+                None => priced_gate(
                     ev.extended_support_hours,
                     rates.extended_support_premium_per_hour,
                     policy.extended_support_flag_threshold,
                 ),
             },
         },
-        _ => result == Classification::NotEligible,
-    },
-))]
-fn classify_extended_support(
-    ev: ContainerEvidence,
-    policy: ContainerPolicy,
-    rates: ContainerRates,
-) -> Classification {
-    if ev.resource_kind != ResourceKind::EksCluster {
-        return Classification::NotEligible;
+        _ => Classification::NotEligible,
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == classify_spec(CheckId::ExtendedSupportPremium, ev, policy, rates)) by {
+            reveal(classify_spec);
+            reveal(protection_spec);
+            reveal(priced_spec);
+        }
     }
-    match ev.standard_support_ended_days_ago {
-        None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
-        Some(d) if !standard_support_expired(d) => return Classification::NotEligible,
-        Some(_) => {}
-    }
-    if let Some(reason) = protection_gate(ev) {
-        return Classification::NotAssessed(reason);
-    }
-    priced_gate(
-        ev.extended_support_hours,
-        rates.extended_support_premium_per_hour,
-        policy.extended_support_flag_threshold,
-    )
+    result
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    match ev.resource_kind {
-        ResourceKind::FargateProfile => match ev.last_task_days_ago {
-            None => result == Classification::NotAssessed(NotAssessedReason::MissingObservation),
-            Some(d) if d < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-            Some(d) => {
-                if policy.idle_lookback_days <= 0 {
-                    result == Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
-                } else if d <= policy.idle_lookback_days {
-                    result == Classification::NotEligible
-                } else {
-                    match ev.running_tasks {
-                        None => result == Classification::NotAssessed(NotAssessedReason::MissingObservation),
-                        Some(n) if n < 0 => result == Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-                        Some(n) if n > 0 => result == Classification::NotEligible,
-                        Some(_) => {
-                            if !ev.dependency_scope_complete {
-                                result == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
-                            } else {
-                                match protection_spec(ev) {
-                                    Some(reason) => result == Classification::NotAssessed(reason),
-                                    None => result == Classification::HygieneOnly,
-                                }
-                            }
-                        },
-                    }
-                }
-            }
-        },
-        _ => result == Classification::NotEligible,
-    },
-))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == idle_spec(ev, policy),))]
 pub(crate) fn classify_idle_fargate(
     ev: ContainerEvidence,
     policy: ContainerPolicy,
 ) -> Classification {
-    if ev.resource_kind != ResourceKind::FargateProfile {
-        Classification::NotEligible
-    } else {
-        match ev.last_task_days_ago {
+    let result = match ev.resource_kind {
+        ResourceKind::FargateProfile => match ev.last_task_days_ago {
             None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
             Some(days) if days < 0 => {
                 Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
             }
-            Some(days) if policy.idle_lookback_days <= 0 => {
+            Some(days)
+                if !profile_idle_beyond_lookback(days, policy.idle_lookback_days)
+                    && policy.idle_lookback_days <= 0 =>
+            {
                 Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
             }
             Some(days) if !profile_idle_beyond_lookback(days, policy.idle_lookback_days) => {
@@ -506,16 +513,31 @@ pub(crate) fn classify_idle_fargate(
                     Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
                 }
                 Some(tasks) if tasks > 0 => Classification::NotEligible,
-                Some(_) if !ev.dependency_scope_complete => {
-                    Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
-                }
-                Some(_) => match protection_gate(ev) {
-                    Some(reason) => Classification::NotAssessed(reason),
-                    None => Classification::HygieneOnly,
-                },
+                Some(_) => profile_final_classification(
+                    ev.dependency_scope_complete,
+                    ev.deletion_protected,
+                    ev.retention_days,
+                ),
             },
+        },
+        _ => Classification::NotEligible,
+    };
+    #[cfg(inventory_verus)]
+    proof! {
+        assert(result == idle_spec(ev, policy)) by {
+            reveal(idle_spec);
+            reveal(profile_final_spec);
+            reveal(protection_spec);
         }
     }
+    result
+}
+
+#[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> bool{claim: claim == (cost > 0 && cost >= threshold)}))]
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == savings_threshold_spec(cost, threshold)))]
+pub(crate) fn savings_threshold(cost: i128, threshold: i128) -> bool {
+    cost > 0 && cost >= threshold
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -530,7 +552,7 @@ pub(crate) fn classify_idle_fargate(
 ))]
 #[cfg_attr(flux, flux::sig(fn(cost: i128, threshold: i128) -> Classification[if cost > 0 && cost >= threshold { 0 } else { 1 }, cost]))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
+    if savings_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }
@@ -704,6 +726,12 @@ pub fn assess_to_report<'view>(
                 }
                 None
             }
+            Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => {
+                if finding.amount_basis() != (AmountBasis::Incremental { usd_micros: 0 }) {
+                    return Err(ReportProjectionError::AmountBasisMismatch);
+                }
+                None
+            }
             Classification::Priced { monthly_savings } => {
                 if finding.finding().period() != price_period(extended_support.at) {
                     return Err(ReportProjectionError::FindingBinding);
@@ -782,7 +810,7 @@ fn finding_matches_classification(
             (CoverageClass::NoCoverage, ReasonCode::FieldAbsent)
         }
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => {
-            if finding.amount_basis() != AmountBasis::Absent {
+            if finding.amount_basis() != (AmountBasis::Incremental { usd_micros: 0 }) {
                 return false;
             }
             (CoverageClass::Partial, ReasonCode::PartialCoverage)

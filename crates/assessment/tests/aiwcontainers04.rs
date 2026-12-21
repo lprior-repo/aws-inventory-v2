@@ -423,7 +423,7 @@ fn current_finding(
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => (
             CoverageClass::Partial,
             ReasonCode::PartialCoverage,
-            AmountBasis::Absent,
+            AmountBasis::Incremental { usd_micros: 0 },
             None,
         ),
         Classification::NotEligible => {
@@ -467,8 +467,13 @@ fn current_finding(
     scope.extend_from_slice(resource_kind.as_bytes());
     scope.push(b'/');
     scope.extend_from_slice(resource_id.as_bytes());
+    let context = if coverage_class == CoverageClass::Partial {
+        EvidenceContext::unknown_scope(Eligibility::Eligible)
+    } else {
+        EvidenceContext::known(Eligibility::Eligible, &scope)?
+    };
     let envelope = Envelope::new(
-        EvidenceContext::known(Eligibility::Eligible, &scope)?,
+        context,
         coverage_class,
         reason_code,
         OBSERVED_AT_MS,
@@ -1059,6 +1064,19 @@ fn idle_profile_missing_dependency_scope_is_unknown_then_recovers_through_report
     ensure!(amount.is_none());
     let rejected_key = resource_key(rejected)?;
     let view = current_view(&finding, &rejected_key)?;
+    let rejected_finding = view.findings().next().ok_or("scope finding missing")?;
+    ensure_eq!(
+        rejected_finding.amount_basis(),
+        AmountBasis::Incremental { usd_micros: 0 }
+    );
+    ensure_eq!(
+        rejected_finding.finding().envelope().context().scope(),
+        inventory_assessment::evidence::fact::ResourceScope::Unknown
+    );
+    ensure_eq!(
+        rejected_finding.finding().envelope().next_action(),
+        inventory_assessment::evidence::fact::NextAction::ResolveScope
+    );
     let recommendation = recommendation_for(&view, rejected, None)?;
     ensure_eq!(
         recommendation.evidence_reference(),
