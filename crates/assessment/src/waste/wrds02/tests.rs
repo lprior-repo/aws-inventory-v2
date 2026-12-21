@@ -650,7 +650,8 @@ proptest! {
         let mut policy_row = row(CheckId::IdleReader, evidence, resolved());
         policy_row.pricing.resource_digest = *reader_resource.digest().as_bytes();
         policy_row.savings_threshold = savings_threshold;
-        let outcome = project_row_bound(&view, &policy_row).map(|bound| bound.outcome());
+        let outcome = project_row_bound(&view, &policy_row)
+            .map(|bound| (bound.outcome(), bound.monthly_savings()));
         let expected = if RATE > 0 && RATE >= savings_threshold {
             BoundaryOutcome::Priced {
                 check: CheckId::IdleReader,
@@ -663,7 +664,8 @@ proptest! {
                 reason: UnpricedReason::BelowThreshold,
             }
         };
-        prop_assert_eq!(outcome, Ok(expected));
+        let expected_savings = expected.monthly_savings();
+        prop_assert_eq!(outcome, Ok((expected, expected_savings)));
     }
 
     #[test]
