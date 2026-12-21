@@ -77,6 +77,7 @@ CacheNode(case, index) ==
      unit |-> IF case = "cache-wrong-unit" THEN "Bytes" ELSE "Count",
      statistic |-> "Sum",
      scope |-> "CacheNode",
+     scope_id |-> IF index = 1 THEN "node-a" ELSE "node-b",
      present |-> TRUE,
      owner_cluster_id |-> "cache-1",
      region_id |-> "us-east-1",
@@ -106,7 +107,8 @@ RedshiftSeries(case, signal) ==
               ELSE IF signal = "cpu" THEN "Percent" ELSE "Count",
      statistic |-> IF signal = "cpu" THEN "Maximum" ELSE "Maximum",
      scope |-> IF case = "redshift-node-scoped" THEN "Node" ELSE "Cluster",
-     owner_cluster_id |-> IF case = "redshift-scope-mismatch" THEN "other-cluster" ELSE "redshift-1",
+     scope_id |-> IF case = "redshift-scope-mismatch" /\ signal = "connections" THEN "another-cluster" ELSE "redshift-1",
+     owner_cluster_id |-> "redshift-1",
      region_id |-> "us-east-1",
      present |-> ~(case \in {"redshift-missing-connections", "redshift-protected-missing"}
                   /\ signal = "connections"),
@@ -127,13 +129,14 @@ RedshiftInput(case) ==
      cpu |-> RedshiftSeries(case, "cpu"),
      connections |-> RedshiftSeries(case, "connections")]
 
-SeriesValid(series, namespace, metric, unit, statistic, scope, cluster, region,
+SeriesValid(series, namespace, metric, unit, statistic, scope, scope_id, cluster, region,
             window_start) ==
     /\ series.namespace = namespace
     /\ series.metric = metric
     /\ series.unit = unit
     /\ series.statistic = statistic
     /\ series.scope = scope
+    /\ series.scope_id = scope_id
     /\ series.owner_cluster_id = cluster
     /\ series.region_id = region
     /\ series.present
@@ -155,14 +158,14 @@ CacheValid(input) ==
         /\ node.owner_cluster_id = input.cluster_id
         /\ node.region_id = input.region_id
         /\ SeriesValid(node, "AWS/ElastiCache", "ProcessedCommands", "Count", "Sum", "CacheNode",
-                       input.cluster_id, input.region_id, input.window_start_ms)
+                       node.id, input.cluster_id, input.region_id, input.window_start_ms)
 
 RedshiftValid(input) ==
     /\ input.lookback = Lookback
     /\ SeriesValid(input.cpu, "AWS/Redshift", "CPUUtilization", "Percent", "Maximum", "Cluster",
-                   input.cluster_id, input.region_id, input.window_start_ms)
+                   input.cluster_id, input.cluster_id, input.region_id, input.window_start_ms)
     /\ SeriesValid(input.connections, "AWS/Redshift", "DatabaseConnections", "Count", "Maximum", "Cluster",
-                   input.cluster_id, input.region_id, input.window_start_ms)
+                   input.cluster_id, input.cluster_id, input.region_id, input.window_start_ms)
 
 ClassifyCache(input) ==
     IF ~input.engine_supported THEN "not-eligible"
@@ -314,6 +317,7 @@ PolicyEvidence ==
     /\ ClassifyInput(InputOf("cache-bad-lookback"), CacheCheck) = "not-assessed"
     /\ ClassifyInput(InputOf("cache-missing-node"), CacheCheck) = "not-assessed"
     /\ ClassifyInput(InputOf("redshift-missing-connections"), RedshiftCheck) = "not-assessed"
+    /\ ClassifyInput(InputOf("redshift-scope-mismatch"), RedshiftCheck) = "not-assessed"
     /\ ClassifyInput(InputOf("redshift-protected-missing"), RedshiftCheck) = "not-eligible"
     /\ ClassifyInput(InputOf("cache-active"), CacheCheck) = "no-finding"
     /\ ClassifyInput(InputOf("redshift-cpu-active"), RedshiftCheck) = "no-finding"
@@ -391,10 +395,16 @@ InputShape ==
                                                             "retained", "lookback", "cpu", "connections"}
     /\ \A c \in CacheCases :
          \A node \in Range(InputOf(c).nodes) :
-             DOMAIN node.samples = 1..(IF c = "cache-partial" THEN 29 ELSE Lookback)
+             DOMAIN node = {"id", "namespace", "metric", "unit", "statistic", "scope", "scope_id",
+                            "present", "owner_cluster_id", "region_id", "samples", "timestamps", "idle_threshold"}
+             /\ DOMAIN node.samples = 1..(IF c = "cache-partial" THEN 29 ELSE Lookback)
              /\ DOMAIN node.timestamps = DOMAIN node.samples
     /\ \A c \in Cases \ CacheCases :
-         DOMAIN InputOf(c).cpu.samples = 1..(IF c = "redshift-partial-cpu" THEN 29 ELSE Lookback)
+         DOMAIN InputOf(c).cpu = {"namespace", "metric", "unit", "statistic", "scope", "scope_id",
+                                  "owner_cluster_id", "region_id", "present", "samples", "timestamps", "idle_threshold"}
+         /\ DOMAIN InputOf(c).connections = {"namespace", "metric", "unit", "statistic", "scope", "scope_id",
+                                             "owner_cluster_id", "region_id", "present", "samples", "timestamps", "idle_threshold"}
+         /\ DOMAIN InputOf(c).cpu.samples = 1..(IF c = "redshift-partial-cpu" THEN 29 ELSE Lookback)
          /\ DOMAIN InputOf(c).connections.samples =
               1..(IF c = "redshift-partial-connections" THEN 29 ELSE Lookback)
          /\ DOMAIN InputOf(c).cpu.timestamps = DOMAIN InputOf(c).cpu.samples
@@ -441,6 +451,9 @@ EdgeWitness ==
     /\ history[1] = Result("redshift-scope-mismatch")
     /\ history[1].classification = "not-assessed"
     /\ history[1].check = RedshiftCheck
+    /\ history[1].input.cluster_id = "redshift-1"
+    /\ history[1].input.connections.owner_cluster_id = "redshift-1"
+    /\ history[1].input.connections.scope_id = "another-cluster"
     /\ publication = <<>>
 
 CombinedWitness ==
