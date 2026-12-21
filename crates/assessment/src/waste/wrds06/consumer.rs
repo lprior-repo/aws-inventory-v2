@@ -241,6 +241,7 @@ fn resolve_price_queries<'a>(
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckPriceQueries<'a> {
     /// Ordinary instance rate required to establish the base context of a
     /// premium finding. Used only for `ExtendedSupportPremium`.
