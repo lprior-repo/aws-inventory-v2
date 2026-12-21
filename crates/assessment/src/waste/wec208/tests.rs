@@ -3,16 +3,64 @@ use crate::prices::p01::{Currency, DecimalScaled};
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId};
 use proptest::prelude::*;
 use proptest::test_runner::RngSeed;
+use std::fmt::Debug;
+
+trait TestValue<T> {
+    fn test_value(self) -> T;
+}
+
+impl<T> TestValue<T> for Option<T> {
+    fn test_value(self) -> T {
+        self.unwrap_or_else(|| panic!("expected test fixture value"))
+    }
+}
+
+impl<T, E: Debug> TestValue<T> for Result<T, E> {
+    fn test_value(self) -> T {
+        self.unwrap_or_else(|error| panic!("test fixture construction failed: {error:?}"))
+    }
+}
+
+fn checked<T>(values: &[T], index: usize) -> &T {
+    match values.get(index) {
+        Some(value) => value,
+        None => panic!("test index {index} outside length {}", values.len()),
+    }
+}
+
+fn csv_field(csv: &str, index: usize) -> Option<&str> {
+    csv.lines().nth(1)?.split(',').nth(index)
+}
+
+fn publish_csv<'a>(
+    id: CheckId,
+    evidence: &'a Evidence<'a>,
+    tag: u8,
+    observed_at_ms: u64,
+    log: &mut FindingLog,
+) -> Result<String, Box<dyn std::error::Error>> {
+    let mut rows = publish_batch(
+        &[PublicationRequest {
+            id,
+            evidence,
+            observation: publication(tag, observed_at_ms),
+        }],
+        log,
+    )?;
+    rows.pop()
+        .flatten()
+        .ok_or_else(|| std::io::Error::other("publication produced no CSV row").into())
+}
 
 fn fixture() -> (ResourceKey, UsageQuantity) {
     let resource = ResourceKey {
-        account: AccountId::parse("123456789012").unwrap(),
-        region: Region::parse("us-east-1").unwrap(),
-        kind: Kind::parse("AWS::EC2::Instance").unwrap(),
-        id: ResourceId::parse("i-0abc1234").unwrap(),
+        account: AccountId::parse("123456789012").test_value(),
+        region: Region::parse("us-east-1").test_value(),
+        kind: Kind::parse("AWS::EC2::Instance").test_value(),
+        id: ResourceId::parse("i-0abc1234").test_value(),
     };
     let hours =
-        UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(7_200_000_000_000)).unwrap();
+        UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(7_200_000_000_000)).test_value();
     (resource, hours)
 }
 
@@ -36,7 +84,7 @@ fn evidence<'a>(
         tenancy: crate::prices::p04::Tenancy::Shared,
         license_model: crate::prices::p04::LicenseModel::NoLicenseRequired,
         price_partition: Partition::Aws,
-        price_at: crate::prices::p02::PriceInstant::parse("2026-12-19T00:00:00Z").unwrap(),
+        price_at: crate::prices::p02::PriceInstant::parse("2026-12-19T00:00:00Z").test_value(),
         currency: crate::prices::p01::Currency::USD,
         plan_kind,
         coverage_scope: CoverageScope::Unscoped,
@@ -53,10 +101,10 @@ fn price_index() -> crate::prices::p02::PriceIndex {
     let offer = br#"{"formatVersion":"v1.0","publicationDate":"2026-12-19T00:00:00Z","products":{"S":{"sku":"S","productFamily":"Compute Instance","attributes":{"regionCode":"us-east-1","instanceType":"m7i.large","operatingSystem":"Linux","platform":"NA","tenancy":"Shared","licenseModel":"No License required","servicecode":"AmazonEC2"}}},"terms":{"OnDemand":{"S":{"S.od":{"sku":"S","offerTermCode":"od","effectiveDate":"2026-01-01","termAttributes":{},"priceDimensions":{"S.od.hourly":{"rateCode":"S.od.hourly","description":"Hourly","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.20","EUR":"0.20"}}}}}}}}"#;
     crate::prices::p02::ingest_offer_file(
         Partition::Aws,
-        Region::parse("us-east-1").unwrap(),
+        Region::parse("us-east-1").test_value(),
         offer,
     )
-    .unwrap()
+    .test_value()
 }
 
 fn priced<'a>(
@@ -71,7 +119,7 @@ fn priced_in_currency<'a>(
     hours: UsageQuantity,
     currency: Currency,
 ) -> crate::prices::p04::Ec2Price<'a> {
-    let region = Region::parse("us-east-1").unwrap();
+    let region = Region::parse("us-east-1").test_value();
     crate::prices::p04::price_ec2_hours(
         index,
         crate::prices::p04::Ec2Query {
@@ -85,10 +133,10 @@ fn priced_in_currency<'a>(
             license_model: crate::prices::p04::LicenseModel::NoLicenseRequired,
             hours,
             currency,
-            at: crate::prices::p02::PriceInstant::parse("2026-12-19T00:00:00Z").unwrap(),
+            at: crate::prices::p02::PriceInstant::parse("2026-12-19T00:00:00Z").test_value(),
         },
     )
-    .unwrap()
+    .test_value()
 }
 
 #[test]
@@ -98,11 +146,11 @@ fn deployed_ec2_subject_isolated_and_exact_ec2_rate_prices_current_cost() {
     let price = priced(&index, hours);
     let compute = evidence(&resource, hours, Some(price), PlanKind::Compute);
     let assessed = assess_all(&compute);
-    assert_eq!(assessed[0].id, CheckId::ComputePlanUnscopedCoverage);
-    assert_eq!(assessed[0].resource, &resource);
-    assert_eq!(assessed[0].subject_key, resource.id.as_str());
+    assert_eq!(checked(&assessed, 0).id, CheckId::ComputePlanUnscopedCoverage);
+    assert_eq!(checked(&assessed, 0).resource, &resource);
+    assert_eq!(checked(&assessed, 0).subject_key, resource.id.as_str());
     assert_eq!(
-        assessed[0].outcome,
+        checked(&assessed, 0).outcome,
         Outcome::Flagged {
             observed_on_demand_cost: ObservedCost::Priced(Money::new(
                 1_440_000_000_000,
@@ -110,13 +158,13 @@ fn deployed_ec2_subject_isolated_and_exact_ec2_rate_prices_current_cost() {
             )),
         }
     );
-    assert_eq!(assessed[1].outcome, Outcome::NotEligible);
+    assert_eq!(checked(&assessed, 1).outcome, Outcome::NotEligible);
     let instance = evidence(&resource, hours, Some(price), PlanKind::Ec2Instance);
     let assessed = assess_all(&instance);
-    assert_eq!(assessed[0].outcome, Outcome::NotEligible);
-    assert_eq!(assessed[1].id, CheckId::Ec2InstancePlanUnscopedCoverage);
+    assert_eq!(checked(&assessed, 0).outcome, Outcome::NotEligible);
+    assert_eq!(checked(&assessed, 1).id, CheckId::Ec2InstancePlanUnscopedCoverage);
     assert_eq!(
-        assessed[1].outcome,
+        checked(&assessed, 1).outcome,
         Outcome::Flagged {
             observed_on_demand_cost: ObservedCost::Priced(Money::new(
                 1_440_000_000_000,
@@ -172,37 +220,37 @@ fn exact_non_usd_quote_is_typed_unpriced_and_usd_observation_recovers() {
             publication(30, 1),
             &mut mismatch_log,
         )
-        .unwrap()
-        .unwrap();
+        .test_value()
+        .test_value();
         assert!(mismatch_csv.contains("flagged_unpriced"));
         assert!(mismatch_csv.contains("price_currency_mismatch"));
         assert!(!mismatch_csv.contains("flagged_priced"));
 
         let mut log = FindingLog::new();
         let eur_csv = publish(id, &eur_evidence, publication(31, 1), &mut log)
-            .unwrap()
-            .unwrap();
+            .test_value()
+            .test_value();
         assert!(eur_csv.contains("flagged_unpriced"));
         assert!(eur_csv.contains("price_currency_mismatch"));
         assert!(!eur_csv.contains("flagged_priced"));
         assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
+            checked(log.entries(), 0).envelope().amount_basis(),
             AmountBasis::Uncertain { usd_micros: 0 }
         );
 
         let recovered_csv = publish(id, &valid, publication(32, 2), &mut log)
-            .unwrap()
-            .unwrap();
+            .test_value()
+            .test_value();
         assert!(recovered_csv.contains("flagged_priced"));
         assert!(recovered_csv.contains("144000000"));
         assert_eq!(log.len(), 1);
         assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
+            checked(log.entries(), 0).envelope().amount_basis(),
             AmountBasis::Gross {
                 usd_micros: 144_000_000,
             }
         );
-        assert_eq!(log.entries()[0].envelope().observed_at_ms(), 2);
+        assert_eq!(checked(log.entries(), 0).envelope().observed_at_ms(), 2);
     }
 }
 
@@ -211,14 +259,14 @@ fn accepted_then_adverse_input_replaces_result_and_duplicate_id_is_unique() {
     let (resource, hours) = fixture();
     let mut accepted = evidence(&resource, hours, None, PlanKind::Compute);
     let first = assess_all(&accepted);
-    assert_eq!(first[0].id, CheckId::ComputePlanUnscopedCoverage);
+    assert_eq!(checked(&first, 0).id, CheckId::ComputePlanUnscopedCoverage);
     assert_eq!(
-        first[0].outcome,
+        checked(&first, 0).outcome,
         Outcome::Flagged {
             observed_on_demand_cost: ObservedCost::Unpriced(NotAssessedReason::MissingPrice),
         }
     );
-    assert_eq!(first[1].outcome, Outcome::NotEligible);
+    assert_eq!(checked(&first, 1).outcome, Outcome::NotEligible);
     let duplicate = assess_all(&accepted);
     assert_eq!(duplicate, first);
     assert_eq!(
@@ -233,12 +281,12 @@ fn accepted_then_adverse_input_replaces_result_and_duplicate_id_is_unique() {
     accepted.coverage_scope = CoverageScope::Unknown;
     let adverse = assess_all(&accepted);
     assert_eq!(
-        adverse[0].outcome,
+        checked(&adverse, 0).outcome,
         Outcome::NotAssessed(NotAssessedReason::MissingCoverageObservation)
     );
-    assert_eq!(adverse[1].outcome, Outcome::NotEligible);
-    assert_ne!(adverse[0].outcome, first[0].outcome);
-    assert!(!matches!(adverse[0].outcome, Outcome::Flagged { .. }));
+    assert_eq!(checked(&adverse, 1).outcome, Outcome::NotEligible);
+    assert_ne!(checked(&adverse, 0).outcome, checked(&first, 0).outcome);
+    assert!(!matches!(checked(&adverse, 0).outcome, Outcome::Flagged { .. }));
 }
 
 #[test]
@@ -248,7 +296,7 @@ fn price_mismatch_reports_specific_reason_and_never_prices() {
     let price = priced(&index, hours);
 
     let mut period = evidence(&resource, hours, Some(price), PlanKind::Compute);
-    period.price_at = crate::prices::p02::PriceInstant::parse("2030-12-19T00:00:00Z").unwrap();
+    period.price_at = crate::prices::p02::PriceInstant::parse("2030-12-19T00:00:00Z").test_value();
     assert_eq!(
         assess(CheckId::ComputePlanUnscopedCoverage, &period).outcome,
         Outcome::Flagged {
@@ -305,7 +353,7 @@ fn cur2_usage_resource_and_period_are_checked_for_both_check_families() {
         account: resource.account.clone(),
         region: resource.region.clone(),
         kind: resource.kind.clone(),
-        id: ResourceId::parse("i-0def4567").unwrap(),
+        id: ResourceId::parse("i-0def4567").test_value(),
     };
     let index = price_index();
     let price = priced(&index, hours);
@@ -358,7 +406,7 @@ fn cur2_usage_resource_and_period_are_checked_for_both_check_families() {
         );
 
         let other_hours =
-            UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(3_600_000_000_000)).unwrap();
+            UsageQuantity::new(Unit::Hours, DecimalScaled::from_scaled(3_600_000_000_000)).test_value();
         let quoted_other_hours = priced(&index, other_hours);
         let mut quoted_mismatch = evidence(&resource, hours, Some(quoted_other_hours), plan_kind);
         quoted_mismatch.on_demand_usage = Some(Cur2UsageEvidence {
@@ -392,8 +440,8 @@ fn cur2_usage_resource_and_period_are_checked_for_both_check_families() {
         );
         let mut log = FindingLog::new();
         let published = publish(id, &foreign_usage, publication(8, 8), &mut log)
-            .unwrap()
-            .unwrap();
+            .test_value()
+            .test_value();
         assert!(published.contains("missing_resource_binding"));
         assert!(published.contains("not_assessed"));
         assert!(!published.contains("flagged_priced"));
@@ -405,8 +453,8 @@ fn cur2_usage_resource_and_period_are_checked_for_both_check_families() {
             hours,
         });
         let foreign_csv = publish(id, &published_foreign_usage, publication(9, 9), &mut log)
-            .unwrap()
-            .unwrap();
+            .test_value()
+            .test_value();
         assert!(foreign_csv.contains("missing_resource_binding"));
         assert!(foreign_csv.contains("not_assessed"));
         assert!(!foreign_csv.contains("flagged_priced"));
@@ -418,8 +466,8 @@ fn cur2_usage_resource_and_period_are_checked_for_both_check_families() {
             hours,
         });
         let wrong_period_csv = publish(id, &published_wrong_period, publication(10, 10), &mut log)
-            .unwrap()
-            .unwrap();
+            .test_value()
+            .test_value();
         assert!(wrong_period_csv.contains("missing_period_binding"));
         assert!(wrong_period_csv.contains("not_assessed"));
         assert!(!wrong_period_csv.contains("flagged_priced"));
@@ -432,8 +480,8 @@ fn cur2_usage_resource_and_period_are_checked_for_both_check_families() {
             hours,
         });
         let mismatch_csv = publish(id, &published_price_mismatch, publication(11, 11), &mut log)
-            .unwrap()
-            .unwrap();
+            .test_value()
+            .test_value();
         assert!(mismatch_csv.contains("price_usage_mismatch"));
         assert!(mismatch_csv.contains("flagged_unpriced"));
         assert!(!mismatch_csv.contains("flagged_priced"));
@@ -498,7 +546,7 @@ fn publication_rejects_mislabeled_period_without_prior_finding_records_unknown()
         })
     );
     assert_eq!(log.len(), 1);
-    let unknown = log.entries()[0];
+    let unknown = checked(log.entries(), 0);
     assert_eq!(unknown.rule_id(), id.finding_rule_id());
     assert_eq!(unknown.period(), 202612);
     assert_eq!(unknown.envelope().observed_at_ms(), 2);
@@ -524,8 +572,8 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
     let mut log = FindingLog::new();
 
     let accepted = publish(id, &valid, publication(1, 1), &mut log)
-        .unwrap()
-        .unwrap();
+        .test_value()
+        .test_value();
     assert!(accepted.contains("flagged_priced"));
     assert!(accepted.contains("144000000"));
     assert_eq!(log.len(), 1);
@@ -541,7 +589,7 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
         })
     );
     assert_eq!(log.len(), 1);
-    let invalidated = log.entries()[0];
+    let invalidated = checked(log.entries(), 0);
     assert_eq!(invalidated.period(), 202612);
     assert_eq!(invalidated.envelope().amount_basis(), AmountBasis::Absent);
     assert_eq!(
@@ -579,16 +627,16 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
         }],
         &mut log,
     )
-    .unwrap()
+    .test_value()
     .into_iter()
     .next()
-    .unwrap()
-    .unwrap();
+    .test_value()
+    .test_value();
     assert!(recovered.contains("flagged_priced"));
     assert!(recovered.contains("144000000"));
     assert_eq!(log.len(), 1);
     assert!(matches!(
-        log.entries()[0].envelope().amount_basis(),
+        checked(log.entries(), 0).envelope().amount_basis(),
         AmountBasis::Gross {
             usd_micros: 144_000_000
         }
@@ -620,7 +668,7 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
             coverage_period: 202612,
         })
     );
-    let invalidated = log.entries()[0];
+    let invalidated = checked(log.entries(), 0);
     assert_eq!(invalidated.period(), 202612);
     assert_eq!(invalidated.envelope().amount_basis(), AmountBasis::Absent);
     assert_eq!(
@@ -663,28 +711,28 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
         }],
         &mut log,
     )
-    .unwrap()
+    .test_value()
     .into_iter()
     .next()
-    .unwrap()
-    .unwrap();
+    .test_value()
+    .test_value();
     assert!(batch_recovery.contains("flagged_priced"));
     assert!(matches!(
-        log.entries()[0].envelope().amount_basis(),
+        checked(log.entries(), 0).envelope().amount_basis(),
         AmountBasis::Gross {
             usd_micros: 144_000_000
         }
     ));
 
-    let stale_baseline = log.entries()[0];
+    let stale_baseline = checked(log.entries(), 0);
     let instance = evidence(&resource, hours, Some(price), PlanKind::Ec2Instance);
     let instance_id = CheckId::Ec2InstancePlanUnscopedCoverage;
-    publish(instance_id, &instance, publication(10, 10), &mut log).unwrap();
+    publish(instance_id, &instance, publication(10, 10), &mut log).test_value();
     let unrelated_baseline = *log
         .entries()
         .iter()
         .find(|finding| finding.rule_id() == instance_id.finding_rule_id())
-        .unwrap();
+        .test_value();
     let mut stale_mismatch = publication(11, 2);
     stale_mismatch.period = 202611;
     assert_eq!(
@@ -701,7 +749,7 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
         .entries()
         .iter()
         .find(|finding| finding.rule_id() == id.finding_rule_id())
-        .unwrap();
+        .test_value();
     assert_eq!(still_selected.envelope().observed_at_ms(), 6);
     assert!(matches!(
         still_selected.envelope().amount_basis(),
@@ -726,7 +774,7 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
     let mut instance_log = FindingLog::new();
     assert!(
         publish(instance_id, &instance, publication(7, 7), &mut instance_log)
-            .unwrap()
+            .test_value()
             .is_some()
     );
     let mut instance_mismatch = publication(8, 8);
@@ -739,7 +787,7 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
         })
     );
     assert_eq!(
-        instance_log.entries()[0].envelope().amount_basis(),
+        checked(instance_log.entries(), 0).envelope().amount_basis(),
         AmountBasis::Absent
     );
     let instance_recovery = publish_batch(
@@ -750,14 +798,14 @@ fn publication_rejects_mislabeled_period_and_replaces_stale_pricing() {
         }],
         &mut instance_log,
     )
-    .unwrap()
+    .test_value()
     .into_iter()
     .next()
-    .unwrap()
-    .unwrap();
+    .test_value()
+    .test_value();
     assert!(instance_recovery.contains("flagged_priced"));
     assert!(matches!(
-        instance_log.entries()[0].envelope().amount_basis(),
+        checked(instance_log.entries(), 0).envelope().amount_basis(),
         AmountBasis::Gross {
             usd_micros: 144_000_000
         }
@@ -775,7 +823,7 @@ fn stale_mislabeled_observation_is_rejected_without_replacing_newer_findings() {
     let instance_id = CheckId::Ec2InstancePlanUnscopedCoverage;
     let mut log = FindingLog::new();
 
-    publish(compute_id, &compute, publication(1, 1), &mut log).unwrap();
+    publish(compute_id, &compute, publication(1, 1), &mut log).test_value();
     let mut newer_mismatch = publication(2, 2);
     newer_mismatch.period = 202611;
     assert_eq!(
@@ -786,24 +834,24 @@ fn stale_mislabeled_observation_is_rejected_without_replacing_newer_findings() {
         })
     );
     assert_eq!(
-        log.entries()[0].envelope().amount_basis(),
+        checked(log.entries(), 0).envelope().amount_basis(),
         AmountBasis::Absent
     );
     let recovered = publish(compute_id, &compute, publication(3, 3), &mut log)
-        .unwrap()
-        .unwrap();
+        .test_value()
+        .test_value();
     assert!(recovered.contains("flagged_priced"));
-    publish(instance_id, &instance, publication(4, 4), &mut log).unwrap();
+    publish(instance_id, &instance, publication(4, 4), &mut log).test_value();
     let before = *log
         .entries()
         .iter()
         .find(|finding| finding.rule_id() == compute_id.finding_rule_id())
-        .unwrap();
+        .test_value();
     let unrelated = *log
         .entries()
         .iter()
         .find(|finding| finding.rule_id() == instance_id.finding_rule_id())
-        .unwrap();
+        .test_value();
 
     let mut stale = publication(5, 2);
     stale.period = 202611;
@@ -821,7 +869,7 @@ fn stale_mislabeled_observation_is_rejected_without_replacing_newer_findings() {
         .entries()
         .iter()
         .find(|finding| finding.rule_id() == compute_id.finding_rule_id())
-        .unwrap();
+        .test_value();
     assert_eq!(retained.envelope().observed_at_ms(), 3);
     assert!(matches!(
         retained.envelope().amount_basis(),
@@ -857,7 +905,7 @@ fn public_batch_publishes_each_check_id_through_finding_log_and_csv() {
         },
     ];
     let mut log = FindingLog::new();
-    let rows = publish_batch(&requests, &mut log).unwrap();
+    let rows = publish_batch(&requests, &mut log).test_value();
 
     assert_eq!(log.len(), 2);
     assert_eq!(rows.len(), 2);
@@ -868,15 +916,15 @@ fn public_batch_publishes_each_check_id_through_finding_log_and_csv() {
     .into_iter()
     .enumerate()
     {
-        let csv = rows[index].as_deref().unwrap();
-        let fields: Vec<&str> = csv.lines().nth(1).unwrap().split(',').collect();
-        assert_eq!(fields[0], id.as_str());
-        assert_eq!(fields[3], "202612");
-        assert_eq!(fields[8], "144000000");
-        assert_eq!(fields[10], "flagged_priced");
-        assert_eq!(fields[9], "observed_on_demand_cost");
+        let csv = checked(&rows, index).as_deref().test_value();
+        let fields: Vec<&str> = csv.lines().nth(1).test_value().split(',').collect();
+        assert_eq!(checked(&fields, 0), id.as_str());
+        assert_eq!(checked(&fields, 3), "202612");
+        assert_eq!(checked(&fields, 8), "144000000");
+        assert_eq!(checked(&fields, 10), "flagged_priced");
+        assert_eq!(checked(&fields, 9), "observed_on_demand_cost");
     }
-    assert_ne!(log.entries()[0].rule_id(), log.entries()[1].rule_id());
+    assert_ne!(checked(log.entries(), 0).rule_id(), checked(log.entries(), 1).rule_id());
 }
 
 #[test]
@@ -903,20 +951,20 @@ fn each_plan_id_publication_replaces_success_after_lookback_and_scope_loss() {
                 }],
                 log,
             )
-            .unwrap()
+            .test_value()
             .into_iter()
             .next()
-            .unwrap()
-            .unwrap()
+            .test_value()
+            .test_value()
         };
 
         let accepted = publish_one(&evidence, 1, 1, &mut log);
-        let accepted_fields: Vec<&str> = accepted.lines().nth(1).unwrap().split(',').collect();
-        assert_eq!(accepted_fields[0], id.as_str());
-        assert_eq!(accepted_fields[2], "i-0abc1234");
-        assert_eq!(accepted_fields[8], "144000000");
-        assert_eq!(accepted_fields[9], "observed_on_demand_cost");
-        assert_eq!(accepted_fields[10], "flagged_priced");
+        let accepted_fields: Vec<&str> = accepted.lines().nth(1).test_value().split(',').collect();
+        assert_eq!(checked(&accepted_fields, 0), id.as_str());
+        assert_eq!(checked(&accepted_fields, 2), "i-0abc1234");
+        assert_eq!(checked(&accepted_fields, 8), "144000000");
+        assert_eq!(checked(&accepted_fields, 9), "observed_on_demand_cost");
+        assert_eq!(checked(&accepted_fields, 10), "flagged_priced");
         assert_eq!(log.len(), 1);
 
         evidence.lookback_hours = None;
@@ -924,21 +972,21 @@ fn each_plan_id_publication_replaces_success_after_lookback_and_scope_loss() {
         let fields: Vec<&str> = missing_lookback
             .lines()
             .nth(1)
-            .unwrap()
+            .test_value()
             .split(',')
             .collect();
-        assert_eq!(fields[0], id.as_str());
-        assert_eq!(fields[7], "absent");
-        assert_eq!(fields[10], "not_assessed");
-        assert_eq!(fields[11], "missing_lookback");
+        assert_eq!(checked(&fields, 0), id.as_str());
+        assert_eq!(checked(&fields, 7), "absent");
+        assert_eq!(checked(&fields, 10), "not_assessed");
+        assert_eq!(checked(&fields, 11), "missing_lookback");
         assert!(!missing_lookback.contains("flagged_priced"));
         assert_eq!(log.len(), 1);
         assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
+            checked(log.entries(), 0).envelope().amount_basis(),
             AmountBasis::Absent
         );
         assert_eq!(
-            log.entries()[0].envelope().next_action(),
+            checked(log.entries(), 0).envelope().next_action(),
             NextAction::CollectMissing
         );
 
@@ -948,17 +996,17 @@ fn each_plan_id_publication_replaces_success_after_lookback_and_scope_loss() {
         let fields: Vec<&str> = missing_coverage
             .lines()
             .nth(1)
-            .unwrap()
+            .test_value()
             .split(',')
             .collect();
-        assert_eq!(fields[0], id.as_str());
-        assert_eq!(fields[5], "no_coverage");
-        assert_eq!(fields[7], "absent");
-        assert_eq!(fields[10], "not_assessed");
-        assert_eq!(fields[11], "missing_coverage_observation");
+        assert_eq!(checked(&fields, 0), id.as_str());
+        assert_eq!(checked(&fields, 5), "no_coverage");
+        assert_eq!(checked(&fields, 7), "absent");
+        assert_eq!(checked(&fields, 10), "not_assessed");
+        assert_eq!(checked(&fields, 11), "missing_coverage_observation");
         assert_eq!(log.len(), 1);
         assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
+            checked(log.entries(), 0).envelope().amount_basis(),
             AmountBasis::Absent
         );
 
@@ -966,7 +1014,7 @@ fn each_plan_id_publication_replaces_success_after_lookback_and_scope_loss() {
         let recovered = publish_one(&evidence, 4, 4, &mut log);
         assert!(recovered.contains("flagged_priced"));
         assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
+            checked(log.entries(), 0).envelope().amount_basis(),
             AmountBasis::Gross {
                 usd_micros: 144_000_000,
             }
@@ -974,21 +1022,21 @@ fn each_plan_id_publication_replaces_success_after_lookback_and_scope_loss() {
 
         evidence.coverage_scope = CoverageScope::Unknown;
         let missing_scope = publish_one(&evidence, 5, 5, &mut log);
-        let fields: Vec<&str> = missing_scope.lines().nth(1).unwrap().split(',').collect();
-        assert_eq!(fields[0], id.as_str());
-        assert_eq!(fields[5], "no_coverage");
-        assert_eq!(fields[7], "absent");
-        assert_eq!(fields[10], "not_assessed");
-        assert_eq!(fields[11], "missing_coverage_observation");
-        assert_eq!(fields[15], "resolve_scope");
+        let fields: Vec<&str> = missing_scope.lines().nth(1).test_value().split(',').collect();
+        assert_eq!(checked(&fields, 0), id.as_str());
+        assert_eq!(checked(&fields, 5), "no_coverage");
+        assert_eq!(checked(&fields, 7), "absent");
+        assert_eq!(checked(&fields, 10), "not_assessed");
+        assert_eq!(checked(&fields, 11), "missing_coverage_observation");
+        assert_eq!(checked(&fields, 15), "resolve_scope");
         assert!(!missing_scope.contains("flagged_priced"));
         assert_eq!(log.len(), 1);
         assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
+            checked(log.entries(), 0).envelope().amount_basis(),
             AmountBasis::Absent
         );
         assert_eq!(
-            log.entries()[0].envelope().next_action(),
+            checked(log.entries(), 0).envelope().next_action(),
             NextAction::ResolveScope
         );
 
@@ -999,28 +1047,28 @@ fn each_plan_id_publication_replaces_success_after_lookback_and_scope_loss() {
         evidence.coverage_scope = CoverageScope::SubjectScoped;
         assert_eq!(assess(id, &evidence).outcome, Outcome::NotEligible);
         let scoped = publish_one(&evidence, 7, 7, &mut log);
-        let fields: Vec<&str> = scoped.lines().nth(1).unwrap().split(',').collect();
-        assert_eq!(fields[0], id.as_str());
-        assert_eq!(fields[7], "uncertain");
-        assert_eq!(fields[10], "not_eligible");
-        assert_eq!(fields[15], "review_eligibility");
+        let fields: Vec<&str> = scoped.lines().nth(1).test_value().split(',').collect();
+        assert_eq!(checked(&fields, 0), id.as_str());
+        assert_eq!(checked(&fields, 7), "uncertain");
+        assert_eq!(checked(&fields, 10), "not_eligible");
+        assert_eq!(checked(&fields, 15), "review_eligibility");
         assert!(!scoped.contains("flagged_priced"));
         assert_eq!(log.len(), 1);
         assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
+            checked(log.entries(), 0).envelope().amount_basis(),
             AmountBasis::Uncertain { usd_micros: 0 }
         );
         assert_eq!(
-            log.entries()[0].envelope().next_action(),
+            checked(log.entries(), 0).envelope().next_action(),
             NextAction::ReviewEligibility
         );
-        assert_eq!(log.entries()[0].envelope().observed_at_ms(), 7);
+        assert_eq!(checked(log.entries(), 0).envelope().observed_at_ms(), 7);
 
         evidence.coverage_scope = CoverageScope::Unscoped;
         evidence.coverage_permille = Some(949);
         let below_threshold = publish_one(&evidence, 8, 8, &mut log);
-        let fields: Vec<&str> = below_threshold.lines().nth(1).unwrap().split(',').collect();
-        assert_eq!(fields[10], "flagged_priced");
+        let fields: Vec<&str> = below_threshold.lines().nth(1).test_value().split(',').collect();
+        assert_eq!(checked(&fields, 10), "flagged_priced");
         let duplicate = PublicationRequest {
             id,
             evidence: &evidence,
@@ -1031,21 +1079,21 @@ fn each_plan_id_publication_replaces_success_after_lookback_and_scope_loss() {
             Err(PublicationError::DuplicateObservation(_))
         ));
         assert_eq!(log.len(), 1);
-        assert_eq!(log.entries()[0].envelope().observed_at_ms(), 8);
+        assert_eq!(checked(log.entries(), 0).envelope().observed_at_ms(), 8);
 
         evidence.coverage_permille = Some(950);
         let threshold = publish_one(&evidence, 9, 9, &mut log);
-        let fields: Vec<&str> = threshold.lines().nth(1).unwrap().split(',').collect();
-        assert_eq!(fields[7], "known_zero");
-        assert_eq!(fields[8], "0");
-        assert_eq!(fields[10], "below_threshold");
+        let fields: Vec<&str> = threshold.lines().nth(1).test_value().split(',').collect();
+        assert_eq!(checked(&fields, 7), "known_zero");
+        assert_eq!(checked(&fields, 8), "0");
+        assert_eq!(checked(&fields, 10), "below_threshold");
         assert!(!threshold.contains("observed_on_demand_cost"));
 
         evidence.coverage_permille = Some(951);
         let above_threshold = publish_one(&evidence, 10, 10, &mut log);
-        let fields: Vec<&str> = above_threshold.lines().nth(1).unwrap().split(',').collect();
-        assert_eq!(fields[7], "known_zero");
-        assert_eq!(fields[10], "below_threshold");
+        let fields: Vec<&str> = above_threshold.lines().nth(1).test_value().split(',').collect();
+        assert_eq!(checked(&fields, 7), "known_zero");
+        assert_eq!(checked(&fields, 10), "below_threshold");
         assert_eq!(log.len(), 1);
     }
 }
@@ -1065,7 +1113,7 @@ fn bounded_lookback_hour_maximum_prices_and_overage_replaces_success_as_unknown(
             Unit::Hours,
             DecimalScaled::from_scaled(720_i128 * 10_000_000_000),
         )
-        .unwrap();
+        .test_value();
         let max_price = priced(&index, max_hours);
         let maximum = evidence(&resource, max_hours, Some(max_price), plan_kind);
         let mut log = FindingLog::new();
@@ -1077,22 +1125,22 @@ fn bounded_lookback_hour_maximum_prices_and_overage_replaces_success_as_unknown(
             }],
             &mut log,
         )
-        .unwrap()
+        .test_value()
         .into_iter()
         .next()
-        .unwrap()
-        .unwrap();
-        let fields: Vec<&str> = accepted.lines().nth(1).unwrap().split(',').collect();
-        assert_eq!(fields[0], id.as_str());
-        assert_eq!(fields[7], "gross");
-        assert_eq!(fields[8], "144000000");
-        assert_eq!(fields[10], "flagged_priced");
+        .test_value()
+        .test_value();
+        let fields: Vec<&str> = accepted.lines().nth(1).test_value().split(',').collect();
+        assert_eq!(checked(&fields, 0), id.as_str());
+        assert_eq!(checked(&fields, 7), "gross");
+        assert_eq!(checked(&fields, 8), "144000000");
+        assert_eq!(checked(&fields, 10), "flagged_priced");
 
         let over_max_hours = UsageQuantity::new(
             Unit::Hours,
             DecimalScaled::from_scaled(721_i128 * 10_000_000_000),
         )
-        .unwrap();
+        .test_value();
         let over_max_price = priced(&index, over_max_hours);
         let over_max = evidence(&resource, over_max_hours, Some(over_max_price), plan_kind);
         let rejected = publish_batch(
@@ -1103,24 +1151,24 @@ fn bounded_lookback_hour_maximum_prices_and_overage_replaces_success_as_unknown(
             }],
             &mut log,
         )
-        .unwrap()
+        .test_value()
         .into_iter()
         .next()
-        .unwrap()
-        .unwrap();
-        let fields: Vec<&str> = rejected.lines().nth(1).unwrap().split(',').collect();
-        assert_eq!(fields[0], id.as_str());
-        assert_eq!(fields[5], "no_coverage");
-        assert_eq!(fields[7], "absent");
-        assert_eq!(fields[10], "not_assessed");
-        assert_eq!(fields[11], "invalid_quantity");
-        assert_eq!(fields[15], "collect_missing");
+        .test_value()
+        .test_value();
+        let fields: Vec<&str> = rejected.lines().nth(1).test_value().split(',').collect();
+        assert_eq!(checked(&fields, 0), id.as_str());
+        assert_eq!(checked(&fields, 5), "no_coverage");
+        assert_eq!(checked(&fields, 7), "absent");
+        assert_eq!(checked(&fields, 10), "not_assessed");
+        assert_eq!(checked(&fields, 11), "invalid_quantity");
+        assert_eq!(checked(&fields, 15), "collect_missing");
         assert_eq!(log.len(), 1);
         assert_eq!(
-            log.entries()[0].envelope().amount_basis(),
+            checked(log.entries(), 0).envelope().amount_basis(),
             AmountBasis::Absent
         );
-        assert_eq!(log.entries()[0].envelope().observed_at_ms(), 2);
+        assert_eq!(checked(log.entries(), 0).envelope().observed_at_ms(), 2);
     }
 }
 
@@ -1136,7 +1184,7 @@ proptest! {
         let billed_hours = UsageQuantity::new(
             Unit::Hours,
             DecimalScaled::from_scaled(hours_value * 10_000_000_000),
-        ).unwrap();
+        ).test_value();
         let index = price_index();
         let price = priced(&index, billed_hours);
 
@@ -1153,78 +1201,78 @@ proptest! {
                     evidence,
                     observation: publication(tag, observed_at_ms),
                 }], log)
-                .unwrap()
+                .test_value()
                 .into_iter()
                 .next()
-                .unwrap()
-                .unwrap()
+                .test_value()
+                .test_value()
             };
             let cost_micros = u64::from(hours) * 200_000;
             let expected_cost_micros = cost_micros.to_string();
             let accepted = published(&evidence, 1, 1, &mut log);
-            let fields: Vec<&str> = accepted.lines().nth(1).unwrap().split(',').collect();
-            prop_assert_eq!(fields[0], id.as_str());
-            prop_assert_eq!(fields[2], resource.id.as_str());
+            let fields: Vec<&str> = accepted.lines().nth(1).test_value().split(',').collect();
+            prop_assert_eq!(checked(&fields, 0), id.as_str());
+            prop_assert_eq!(checked(&fields, 2), resource.id.as_str());
             if coverage < 950 {
-                prop_assert_eq!(fields[7], "gross");
-                prop_assert_eq!(fields[8], expected_cost_micros.as_str());
-                prop_assert_eq!(fields[9], "observed_on_demand_cost");
-                prop_assert_eq!(fields[10], "flagged_priced");
-                prop_assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::Gross {
+                prop_assert_eq!(checked(&fields, 7), "gross");
+                prop_assert_eq!(checked(&fields, 8), expected_cost_micros.as_str());
+                prop_assert_eq!(checked(&fields, 9), "observed_on_demand_cost");
+                prop_assert_eq!(checked(&fields, 10), "flagged_priced");
+                prop_assert_eq!(checked(log.entries(), 0).envelope().amount_basis(), AmountBasis::Gross {
                     usd_micros: cost_micros,
                 });
             } else {
-                prop_assert_eq!(fields[7], "known_zero");
-                prop_assert_eq!(fields[8], "0");
-                prop_assert_eq!(fields[10], "below_threshold");
-                prop_assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::KnownZero);
+                prop_assert_eq!(checked(&fields, 7), "known_zero");
+                prop_assert_eq!(checked(&fields, 8), "0");
+                prop_assert_eq!(checked(&fields, 10), "below_threshold");
+                prop_assert_eq!(checked(log.entries(), 0).envelope().amount_basis(), AmountBasis::KnownZero);
             }
             prop_assert_eq!(log.len(), 1);
 
             evidence.lookback_hours = None;
             let adverse = published(&evidence, 2, 2, &mut log);
-            let fields: Vec<&str> = adverse.lines().nth(1).unwrap().split(',').collect();
-            prop_assert_eq!(fields[0], id.as_str());
-            prop_assert_eq!(fields[2], resource.id.as_str());
-            prop_assert_eq!(fields[7], "absent");
-            prop_assert_eq!(fields[10], "not_assessed");
-            prop_assert_eq!(fields[11], "missing_lookback");
-            prop_assert_eq!(fields[15], "collect_missing");
+            let fields: Vec<&str> = adverse.lines().nth(1).test_value().split(',').collect();
+            prop_assert_eq!(checked(&fields, 0), id.as_str());
+            prop_assert_eq!(checked(&fields, 2), resource.id.as_str());
+            prop_assert_eq!(checked(&fields, 7), "absent");
+            prop_assert_eq!(checked(&fields, 10), "not_assessed");
+            prop_assert_eq!(checked(&fields, 11), "missing_lookback");
+            prop_assert_eq!(checked(&fields, 15), "collect_missing");
             prop_assert_eq!(log.len(), 1);
-            prop_assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::Absent);
-            prop_assert_eq!(log.entries()[0].envelope().observed_at_ms(), 2);
+            prop_assert_eq!(checked(log.entries(), 0).envelope().amount_basis(), AmountBasis::Absent);
+            prop_assert_eq!(checked(log.entries(), 0).envelope().observed_at_ms(), 2);
 
             evidence.lookback_hours = Some(REQUIRED_LOOKBACK_HOURS);
             let recovered = published(&evidence, 3, 3, &mut log);
-            let fields: Vec<&str> = recovered.lines().nth(1).unwrap().split(',').collect();
-            prop_assert_eq!(fields[0], id.as_str());
-            prop_assert_eq!(fields[2], resource.id.as_str());
+            let fields: Vec<&str> = recovered.lines().nth(1).test_value().split(',').collect();
+            prop_assert_eq!(checked(&fields, 0), id.as_str());
+            prop_assert_eq!(checked(&fields, 2), resource.id.as_str());
             if coverage < 950 {
-                prop_assert_eq!(fields[8], expected_cost_micros.as_str());
-                prop_assert_eq!(fields[10], "flagged_priced");
-                prop_assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::Gross {
+                prop_assert_eq!(checked(&fields, 8), expected_cost_micros.as_str());
+                prop_assert_eq!(checked(&fields, 10), "flagged_priced");
+                prop_assert_eq!(checked(log.entries(), 0).envelope().amount_basis(), AmountBasis::Gross {
                     usd_micros: cost_micros,
                 });
             } else {
-                prop_assert_eq!(fields[8], "0");
-                prop_assert_eq!(fields[10], "below_threshold");
-                prop_assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::KnownZero);
+                prop_assert_eq!(checked(&fields, 8), "0");
+                prop_assert_eq!(checked(&fields, 10), "below_threshold");
+                prop_assert_eq!(checked(log.entries(), 0).envelope().amount_basis(), AmountBasis::KnownZero);
             }
 
             evidence.coverage_scope = CoverageScope::SubjectScoped;
             let scoped = published(&evidence, 4, 4, &mut log);
-            let fields: Vec<&str> = scoped.lines().nth(1).unwrap().split(',').collect();
-            prop_assert_eq!(fields[0], id.as_str());
-            prop_assert_eq!(fields[2], resource.id.as_str());
-            prop_assert_eq!(fields[7], "uncertain");
-            prop_assert_eq!(fields[10], "not_eligible");
-            prop_assert_eq!(fields[15], "review_eligibility");
+            let fields: Vec<&str> = scoped.lines().nth(1).test_value().split(',').collect();
+            prop_assert_eq!(checked(&fields, 0), id.as_str());
+            prop_assert_eq!(checked(&fields, 2), resource.id.as_str());
+            prop_assert_eq!(checked(&fields, 7), "uncertain");
+            prop_assert_eq!(checked(&fields, 10), "not_eligible");
+            prop_assert_eq!(checked(&fields, 15), "review_eligibility");
             prop_assert!(!scoped.contains("flagged_priced"));
             prop_assert_eq!(log.len(), 1);
-            prop_assert_eq!(log.entries()[0].envelope().amount_basis(), AmountBasis::Uncertain {
+            prop_assert_eq!(checked(log.entries(), 0).envelope().amount_basis(), AmountBasis::Uncertain {
                 usd_micros: 0,
             });
-            prop_assert_eq!(log.entries()[0].envelope().observed_at_ms(), 4);
+            prop_assert_eq!(checked(log.entries(), 0).envelope().observed_at_ms(), 4);
         }
     }
 }
@@ -1254,31 +1302,31 @@ fn both_ids_publish_valid_adverse_older_replay_and_new_valid_recovery() {
         let initial_observation = publication(1, 1);
         let mut log = FindingLog::new();
         let initial_csv = publish(id, &priced_evidence, initial_observation, &mut log)
-            .unwrap()
-            .unwrap();
+            .test_value()
+            .test_value();
         assert!(initial_csv.contains("flagged_priced"));
         assert!(initial_csv.contains("observed_on_demand_cost"));
         assert!(initial_csv.contains(",assess,"));
-        let initial = log.entries()[0];
+        let initial = checked(log.entries(), 0);
         assert_eq!(initial.envelope().next_action(), NextAction::Assess);
 
         let adverse = evidence(&resource, hours, None, plan_kind);
         let adverse_observation = publication(2, 2);
         let adverse_csv = publish(id, &adverse, adverse_observation, &mut log)
-            .unwrap()
-            .unwrap();
-        let adverse_fields: Vec<&str> = adverse_csv.lines().nth(1).unwrap().split(',').collect();
-        assert_eq!(adverse_fields[4], "2");
-        assert_eq!(adverse_fields[5], "fresh");
-        assert_eq!(adverse_fields[6], "none");
-        assert_eq!(adverse_fields[7], "uncertain");
-        assert_eq!(adverse_fields[8], "0");
-        assert_eq!(adverse_fields[9], "uncertain");
-        assert_eq!(adverse_fields[10], "flagged_unpriced");
-        assert_eq!(adverse_fields[11], "missing_price");
-        assert_eq!(adverse_fields[13], hex(&[2; 32]));
-        assert_eq!(adverse_fields[15], "collect_missing");
-        let adverse_retained = log.entries()[0];
+            .test_value()
+            .test_value();
+        let adverse_fields: Vec<&str> = adverse_csv.lines().nth(1).test_value().split(',').collect();
+        assert_eq!(checked(&adverse_fields, 4), "2");
+        assert_eq!(checked(&adverse_fields, 5), "fresh");
+        assert_eq!(checked(&adverse_fields, 6), "none");
+        assert_eq!(checked(&adverse_fields, 7), "uncertain");
+        assert_eq!(checked(&adverse_fields, 8), "0");
+        assert_eq!(checked(&adverse_fields, 9), "uncertain");
+        assert_eq!(checked(&adverse_fields, 10), "flagged_unpriced");
+        assert_eq!(checked(&adverse_fields, 11), "missing_price");
+        assert_eq!(checked(&adverse_fields, 13), hex(&[2; 32]));
+        assert_eq!(checked(&adverse_fields, 15), "collect_missing");
+        let adverse_retained = checked(log.entries(), 0);
         assert_eq!(adverse_retained.envelope().observed_at_ms(), 2);
         assert_eq!(
             adverse_retained.envelope().amount_basis(),
@@ -1306,28 +1354,28 @@ fn both_ids_publish_valid_adverse_older_replay_and_new_valid_recovery() {
             publish(id, &adverse, adverse_observation, &mut log),
             Err(PublicationError::DuplicateObservation(_))
         ));
-        assert_eq!(log.entries()[0], adverse_retained);
+        assert_eq!(checked(log.entries(), 0), adverse_retained);
 
         assert!(matches!(
             publish(id, &priced_evidence, initial_observation, &mut log),
             Err(PublicationError::Fact(FactError::RevokedObservation))
         ));
-        assert_eq!(log.entries()[0], adverse_retained);
+        assert_eq!(checked(log.entries(), 0), adverse_retained);
 
         let recovery_observation = publication(3, 3);
         let recovery_csv = publish(id, &priced_evidence, recovery_observation, &mut log)
-            .unwrap()
-            .unwrap();
-        let recovery_fields: Vec<&str> = recovery_csv.lines().nth(1).unwrap().split(',').collect();
-        assert_eq!(recovery_fields[4], "3");
-        assert_eq!(recovery_fields[7], "gross");
-        assert_eq!(recovery_fields[8], "144000000");
-        assert_eq!(recovery_fields[9], "observed_on_demand_cost");
-        assert_eq!(recovery_fields[10], "flagged_priced");
-        assert_eq!(recovery_fields[13], hex(&[3; 32]));
-        assert_eq!(recovery_fields[15], "assess");
+            .test_value()
+            .test_value();
+        let recovery_fields: Vec<&str> = recovery_csv.lines().nth(1).test_value().split(',').collect();
+        assert_eq!(checked(&recovery_fields, 4), "3");
+        assert_eq!(checked(&recovery_fields, 7), "gross");
+        assert_eq!(checked(&recovery_fields, 8), "144000000");
+        assert_eq!(checked(&recovery_fields, 9), "observed_on_demand_cost");
+        assert_eq!(checked(&recovery_fields, 10), "flagged_priced");
+        assert_eq!(checked(&recovery_fields, 13), hex(&[3; 32]));
+        assert_eq!(checked(&recovery_fields, 15), "assess");
         assert_eq!(log.len(), 1);
-        let recovered = log.entries()[0];
+        let recovered = checked(log.entries(), 0);
         assert_eq!(recovered.stable_id(), initial.stable_id());
         assert_eq!(recovered.observation_key(), initial.observation_key());
         assert_eq!(recovered.envelope().observed_at_ms(), 3);
@@ -1362,7 +1410,7 @@ fn both_ids_publish_valid_adverse_older_replay_and_new_valid_recovery() {
             publish(id, &priced_evidence, recovery_observation, &mut log),
             Err(PublicationError::DuplicateObservation(_))
         ));
-        assert_eq!(log.entries()[0], recovered);
+        assert_eq!(checked(log.entries(), 0), recovered);
     }
 }
 
@@ -1488,23 +1536,23 @@ fn every_adverse_class_publishes_its_truthful_selected_state() {
             publication(9, 9),
             &mut log,
         )
-        .unwrap()
-        .unwrap();
+        .test_value()
+        .test_value();
         assert_eq!(log.len(), 1);
-        let retained = log.entries()[0];
+        let retained = checked(log.entries(), 0);
         assert_eq!(retained.envelope().coverage_class(), coverage);
         assert_eq!(retained.envelope().reason_code(), reason);
         assert_eq!(retained.envelope().amount_basis(), basis);
         assert_eq!(retained.envelope().context().eligibility(), eligibility);
         assert_eq!(retained.envelope().next_action(), next_action);
-        let fields: Vec<&str> = csv.lines().nth(1).unwrap().split(',').collect();
-        assert_eq!(fields[5], coverage_label(coverage));
-        assert_eq!(fields[6], reason_label(reason));
-        assert_eq!(fields[7], amount_fields(basis).0);
-        assert_eq!(fields[10], outcome_label);
-        assert_eq!(fields[11], detail);
-        assert_eq!(fields[13], hex(&[9; 32]));
-        assert_eq!(fields[15], next_action_label(next_action));
+        let fields: Vec<&str> = csv.lines().nth(1).test_value().split(',').collect();
+        assert_eq!(checked(&fields, 5), coverage_label(coverage));
+        assert_eq!(checked(&fields, 6), reason_label(reason));
+        assert_eq!(checked(&fields, 7), amount_fields(basis).0);
+        assert_eq!(checked(&fields, 10), outcome_label);
+        assert_eq!(checked(&fields, 11), detail);
+        assert_eq!(checked(&fields, 13), hex(&[9; 32]));
+        assert_eq!(checked(&fields, 15), next_action_label(next_action));
         assert!(!csv.contains("flagged_priced"));
         assert!(!csv.contains("observed_on_demand_cost"));
     }
@@ -1540,10 +1588,10 @@ fn ec2_id_protection_and_retention_exclusions_publish_unknown_without_cleanup() 
 
             let mut log = FindingLog::new();
             let csv = publish(id, &excluded, publication(8, 8), &mut log)
-                .unwrap()
-                .unwrap();
+                .test_value()
+                .test_value();
             assert_eq!(log.len(), 1);
-            let finding = log.entries()[0];
+            let finding = checked(log.entries(), 0);
             assert_eq!(finding.stable_id(), id.finding_rule_id());
             assert_eq!(
                 finding.envelope().amount_basis(),
@@ -1557,10 +1605,10 @@ fn ec2_id_protection_and_retention_exclusions_publish_unknown_without_cleanup() 
                 finding.envelope().next_action(),
                 NextAction::ReviewEligibility
             );
-            let fields: Vec<&str> = csv.lines().nth(1).unwrap().split(',').collect();
-            assert_eq!(fields[10], "not_assessed");
-            assert_eq!(fields[11], detail);
-            assert_eq!(fields[15], "review_eligibility");
+            let fields: Vec<&str> = csv.lines().nth(1).test_value().split(',').collect();
+            assert_eq!(checked(&fields, 10), "not_assessed");
+            assert_eq!(checked(&fields, 11), detail);
+            assert_eq!(checked(&fields, 15), "review_eligibility");
             assert!(!csv.contains("flagged_priced"));
             assert!(!csv.contains("observed_on_demand_cost"));
         }

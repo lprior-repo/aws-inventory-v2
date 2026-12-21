@@ -84,36 +84,35 @@ pub struct Policy {
 }
 
 const EXCLUSIONS: &[Exclusion] = &[Exclusion::Protection, Exclusion::Retention];
-pub const POLICIES: [Policy; 2] = [
-    Policy {
-        id: CheckId::ComputePlanUnscopedCoverage,
-        eligible_kind: "AWS::EC2::Instance",
-        plan_kind: PlanKind::Compute,
-        aws_source: [
-            AwsSource::CostExplorerSavingsPlansCoverage,
-            AwsSource::Cur2LineItems,
-        ],
-        signal_unit: SignalUnit::CoveragePermille,
-        threshold_permille: LOW_COVERAGE_THRESHOLD_PERMILLE,
-        lookback_hours: REQUIRED_LOOKBACK_HOURS,
-        exclusions: EXCLUSIONS,
-        remediation: "Review account and workload scope for Compute Savings Plans",
-    },
-    Policy {
-        id: CheckId::Ec2InstancePlanUnscopedCoverage,
-        eligible_kind: "AWS::EC2::Instance",
-        plan_kind: PlanKind::Ec2Instance,
-        aws_source: [
-            AwsSource::CostExplorerSavingsPlansCoverage,
-            AwsSource::Cur2LineItems,
-        ],
-        signal_unit: SignalUnit::CoveragePermille,
-        threshold_permille: LOW_COVERAGE_THRESHOLD_PERMILLE,
-        lookback_hours: REQUIRED_LOOKBACK_HOURS,
-        exclusions: EXCLUSIONS,
-        remediation: "Review region and instance-family scope for EC2 Instance Savings Plans",
-    },
-];
+const COMPUTE_POLICY: Policy = Policy {
+    id: CheckId::ComputePlanUnscopedCoverage,
+    eligible_kind: "AWS::EC2::Instance",
+    plan_kind: PlanKind::Compute,
+    aws_source: [
+        AwsSource::CostExplorerSavingsPlansCoverage,
+        AwsSource::Cur2LineItems,
+    ],
+    signal_unit: SignalUnit::CoveragePermille,
+    threshold_permille: LOW_COVERAGE_THRESHOLD_PERMILLE,
+    lookback_hours: REQUIRED_LOOKBACK_HOURS,
+    exclusions: EXCLUSIONS,
+    remediation: "Review account and workload scope for Compute Savings Plans",
+};
+const EC2_INSTANCE_POLICY: Policy = Policy {
+    id: CheckId::Ec2InstancePlanUnscopedCoverage,
+    eligible_kind: "AWS::EC2::Instance",
+    plan_kind: PlanKind::Ec2Instance,
+    aws_source: [
+        AwsSource::CostExplorerSavingsPlansCoverage,
+        AwsSource::Cur2LineItems,
+    ],
+    signal_unit: SignalUnit::CoveragePermille,
+    threshold_permille: LOW_COVERAGE_THRESHOLD_PERMILLE,
+    lookback_hours: REQUIRED_LOOKBACK_HOURS,
+    exclusions: EXCLUSIONS,
+    remediation: "Review region and instance-family scope for EC2 Instance Savings Plans",
+};
+pub const POLICIES: [Policy; 2] = [COMPUTE_POLICY, EC2_INSTANCE_POLICY];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PriceEvidence<'a> {
@@ -187,8 +186,8 @@ pub struct Assessment<'a> {
 
 pub const fn policy(id: CheckId) -> &'static Policy {
     match id {
-        CheckId::ComputePlanUnscopedCoverage => &POLICIES[0],
-        CheckId::Ec2InstancePlanUnscopedCoverage => &POLICIES[1],
+        CheckId::ComputePlanUnscopedCoverage => &COMPUTE_POLICY,
+        CheckId::Ec2InstancePlanUnscopedCoverage => &EC2_INSTANCE_POLICY,
     }
 }
 
@@ -629,12 +628,18 @@ fn finding_text(bytes: &[u8]) -> Result<&str, PublicationError> {
     std::str::from_utf8(bytes).map_err(|_| PublicationError::InvalidFindingText)
 }
 
+fn hex_digit(nibble: u8) -> char {
+    match nibble {
+        0..=9 => char::from(b'0' + nibble),
+        10..=15 => char::from(b'a' + (nibble - 10)),
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut output = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
-        output.push(DIGITS[usize::from(byte >> 4)] as char);
-        output.push(DIGITS[usize::from(byte & 0x0f)] as char);
+        output.push(hex_digit(byte >> 4));
+        output.push(hex_digit(byte & 0x0f));
     }
     output
 }
