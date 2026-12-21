@@ -85,7 +85,12 @@ pub(super) fn policy_source_matches(expected: &'static str, observed: &str) -> b
     flux::sig(fn(created: i128{created >= -9223372036854775808 && created <= 9223372036854775807}, window_end: i128{window_end >= -9223372036854775808 && window_end <= 9223372036854775807}) -> i128{v: v == window_end - created})
 )]
 pub(super) fn age_days(created: i128, window_end: i128) -> i128 {
-    std::ops::Sub::sub(window_end, created)
+    let minimum = i128::from(i64::MIN);
+    let maximum = i128::from(i64::MAX);
+    if created < minimum || created > maximum || window_end < minimum || window_end > maximum {
+        return i128::MIN;
+    }
+    window_end.checked_sub(created).unwrap_or(i128::MIN)
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -139,19 +144,32 @@ pub(super) fn observed_at_epoch_day(observed_at_ms: u64) -> u64 {
     inventory_verus,
     verus_spec(result => requires window_end_day >= i64::MIN && window_end_day <= i64::MAX && observed_at_day >= i64::MIN && observed_at_day <= i64::MAX && evidence_period >= 0 && evidence_period <= u64::MAX, ensures result == (
         observed_at_day >= window_end_day
-            && observed_at_day - window_end_day <= evidence_period
+            && observed_at_day <= window_end_day + evidence_period
     ))
 )]
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(
     flux,
-    flux::sig(fn(window_end_day: i128{window_end_day >= -9223372036854775808 && window_end_day <= 9223372036854775807}, observed_at_day: i128{observed_at_day >= -9223372036854775808 && observed_at_day <= 9223372036854775807}, evidence_period: i128{0 <= evidence_period && evidence_period <= 18446744073709551615}) -> bool{v: v == (observed_at_day >= window_end_day && observed_at_day - window_end_day <= evidence_period)})
+    flux::sig(fn(window_end_day: i128{window_end_day >= -9223372036854775808 && window_end_day <= 9223372036854775807}, observed_at_day: i128{observed_at_day >= -9223372036854775808 && observed_at_day <= 9223372036854775807}, evidence_period: i128{0 <= evidence_period && evidence_period <= 18446744073709551615}) -> bool{v: v == (observed_at_day >= window_end_day && observed_at_day <= window_end_day + evidence_period)})
 )]
 pub(super) fn interval_days_valid(
     window_end_day: i128,
     observed_at_day: i128,
     evidence_period: i128,
 ) -> bool {
-    let days_since_window_end = std::ops::Sub::sub(observed_at_day, window_end_day);
-    days_since_window_end >= 0 && days_since_window_end <= evidence_period
+    let minimum = i128::from(i64::MIN);
+    let maximum = i128::from(i64::MAX);
+    if window_end_day < minimum
+        || window_end_day > maximum
+        || observed_at_day < minimum
+        || observed_at_day > maximum
+        || evidence_period < 0
+        || evidence_period > i128::from(u64::MAX)
+        || observed_at_day < window_end_day
+    {
+        return false;
+    }
+    window_end_day
+        .checked_add(evidence_period)
+        .is_some_and(|latest_observation_day| observed_at_day <= latest_observation_day)
 }

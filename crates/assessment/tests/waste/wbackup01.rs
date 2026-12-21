@@ -643,7 +643,8 @@ fn duplicate_evidence_is_one_item_per_subject_and_id() -> Result<(), Box<dyn Err
 #[test]
 fn same_facts_with_different_provenance_conflict_in_both_orders() -> Result<(), Box<dyn Error>> {
     let finding = ebs_snapshot_finding()?;
-    let view = ebs_snapshot_view(&finding)?;
+    let key = ebs_snapshot_resource_key()?;
+    let view = ebs_snapshot_view(&finding, &key)?;
     let first = ebs_p_evidence();
     let mut stale = first.clone();
     stale.evidence_reference = EvidenceReference::from_bytes([9; 32]);
@@ -713,7 +714,8 @@ fn observation_window_must_match_the_provenance_interval() -> Result<(), Box<dyn
     assert_eq!(result.economic_effect, no_verified_opportunity());
 
     let finding = ebs_snapshot_finding()?;
-    let view = ebs_snapshot_view(&finding)?;
+    let key = ebs_snapshot_resource_key()?;
+    let view = ebs_snapshot_view(&finding, &key)?;
     let safe = snapshot_safe_report(&view, true)?;
     let current = ebs_p_evidence();
     let expected =
@@ -937,47 +939,41 @@ fn snapshot_finding() -> Result<Finding, Box<dyn Error>> {
     )?)
 }
 
-fn snapshot_view<'a>(finding: &'a Finding) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    snapshot_view_for(finding, snapshot_resource_key()?, SNAPSHOT_SOURCE)
+fn snapshot_view<'a>(
+    finding: &'a Finding,
+    key: &'a ResourceKey,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    snapshot_view_for(finding, key, SNAPSHOT_SOURCE)
 }
 
-fn ebs_snapshot_view<'a>(finding: &'a Finding) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    snapshot_view_for(
-        finding,
-        ebs_snapshot_resource_key()?,
-        EBS_SCOPE_SOURCE.as_bytes(),
-    )
+fn ebs_snapshot_view<'a>(
+    finding: &'a Finding,
+    key: &'a ResourceKey,
+) -> Result<AssessmentView<'a>, Box<dyn Error>> {
+    snapshot_view_for(finding, key, EBS_SCOPE_SOURCE.as_bytes())
 }
 
 fn ebs_snapshot_view_as_kind<'a>(
     finding: &'a Finding,
-    kind: &'static str,
+    key: &'a ResourceKey,
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    snapshot_view_for(
-        finding,
-        ebs_snapshot_resource_key_as_kind(kind)?,
-        b"ec2:DescribeSnapshots",
-    )
+    snapshot_view_for(finding, key, b"ec2:DescribeSnapshots")
 }
 
 fn snapshot_view_as_kind<'a>(
     finding: &'a Finding,
-    kind: &'static str,
+    key: &'a ResourceKey,
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
-    snapshot_view_for(
-        finding,
-        snapshot_resource_key_as_kind(kind)?,
-        SNAPSHOT_SOURCE,
-    )
+    snapshot_view_for(finding, key, SNAPSHOT_SOURCE)
 }
 
 fn snapshot_view_for<'a>(
     finding: &'a Finding,
-    key: ResourceKey,
+    key: &'a ResourceKey,
     source: &'static [u8],
 ) -> Result<AssessmentView<'a>, Box<dyn Error>> {
     let coverage = [ResourceCoverageEvidence::new(
-        &key,
+        key,
         Eligibility::Eligible,
         true,
         source,
@@ -998,7 +994,7 @@ fn snapshot_view_for<'a>(
         resource_coverage: &coverage,
         expected_scopes: ScopeDenominator::Known { expected: 0 },
         scope_outcomes: &[],
-        source_links: &[(&key, source)],
+        source_links: &[(key, source)],
         scope_explanations: &[],
         observed_at_ms: 1_735_689_600_000,
     })?;
@@ -1028,7 +1024,8 @@ fn priced_terms() -> (Option<&'static str>, &'static str, BillingPeriod) {
 #[test]
 fn unpriced_waste_finding_projects_only_an_unknown_coverage_row() -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
-    let view = snapshot_view(&finding)?;
+    let key = snapshot_resource_key()?;
+    let view = snapshot_view(&finding, &key)?;
     let result = evaluate_wbackup01(&old_manual_p_evidence());
     assert_eq!(
         savings_recommendation_current_only(
@@ -1054,7 +1051,8 @@ fn unpriced_waste_finding_projects_only_an_unknown_coverage_row() -> Result<(), 
 fn current_only_projection_rejects_wrong_resource_kind_for_both_policies()
 -> Result<(), Box<dyn Error>> {
     let rds_finding = snapshot_finding()?;
-    let rds_wrong_kind = snapshot_view_as_kind(&rds_finding, "AWS::EC2::Snapshot")?;
+    let rds_key = snapshot_resource_key_as_kind("AWS::EC2::Snapshot")?;
+    let rds_wrong_kind = snapshot_view_as_kind(&rds_finding, &rds_key)?;
     let rds_result = evaluate_wbackup01(&old_manual_p_evidence());
     assert_eq!(
         savings_recommendation_current_only(
@@ -1068,7 +1066,8 @@ fn current_only_projection_rejects_wrong_resource_kind_for_both_policies()
     );
 
     let ebs_finding = ebs_snapshot_finding()?;
-    let ebs_wrong_kind = ebs_snapshot_view_as_kind(&ebs_finding, "AWS::RDS::DBSnapshot")?;
+    let ebs_key = ebs_snapshot_resource_key_as_kind("AWS::RDS::DBSnapshot")?;
+    let ebs_wrong_kind = ebs_snapshot_view_as_kind(&ebs_finding, &ebs_key)?;
     let ebs_result = evaluate_wbackup01(&ebs_p_evidence());
     assert_eq!(
         savings_recommendation_current_only(
@@ -1086,7 +1085,8 @@ fn current_only_projection_rejects_wrong_resource_kind_for_both_policies()
 
 fn ebs_waste_consumes_to_only_an_explicit_unpriced_row() -> Result<(), Box<dyn Error>> {
     let finding = ebs_snapshot_finding()?;
-    let view = ebs_snapshot_view(&finding)?;
+    let key = ebs_snapshot_resource_key()?;
+    let view = ebs_snapshot_view(&finding, &key)?;
     let result = evaluate_wbackup01(&ebs_p_evidence());
     assert_eq!(result.id, CheckId::UnreferencedEbsSnapshot);
     assert_eq!(result.evidence.size_bytes, Some(10_737_418_240));
@@ -1109,7 +1109,8 @@ fn ebs_waste_consumes_to_only_an_explicit_unpriced_row() -> Result<(), Box<dyn E
 #[test]
 fn snapshot_size_without_a_bound_price_is_never_priced() -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
-    let view = snapshot_view(&finding)?;
+    let key = snapshot_resource_key()?;
+    let view = snapshot_view(&finding, &key)?;
     let result = evaluate_wbackup01(&old_manual_p_evidence());
     assert_eq!(result.evidence.size_bytes, None);
     assert_eq!(
@@ -1144,7 +1145,8 @@ fn snapshot_size_without_a_bound_price_is_never_priced() -> Result<(), Box<dyn E
 #[test]
 fn non_finding_result_is_rejected_without_a_priced_row() -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
-    let view = snapshot_view(&finding)?;
+    let key = snapshot_resource_key()?;
+    let view = snapshot_view(&finding, &key)?;
     let below_threshold = evaluate_wbackup01(&rds_evidence(
         Observed::Known(1),
         Observed::Known(OLD_SNAPSHOT_AGE_DAYS),
@@ -1172,8 +1174,8 @@ fn non_finding_result_is_rejected_without_a_priced_row() -> Result<(), Box<dyn E
 #[test]
 fn mismatched_subject_or_rule_identity_is_rejected() -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
-    let view = snapshot_view(&finding)?;
-    let result = evaluate_wbackup01(&old_manual_p_evidence());
+    let key = snapshot_resource_key()?;
+    let view = snapshot_view(&finding, &key)?;
     let foreign = evaluate_wbackup01(&ebs_p_evidence());
     let (amount, currency, period) = priced_terms();
     assert_eq!(
@@ -1258,7 +1260,8 @@ fn historical_only_finding_is_never_priced() -> Result<(), Box<dyn Error>> {
 #[test]
 fn unknown_amount_projects_unknown_coverage_never_a_zero() -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
-    let view = snapshot_view(&finding)?;
+    let key = snapshot_resource_key()?;
+    let view = snapshot_view(&finding, &key)?;
     let result = evaluate_wbackup01(&old_manual_p_evidence());
     let recommendation =
         savings_recommendation_current_only(&view, &result, None, "USD", BillingPeriod::Monthly)?;
@@ -1276,7 +1279,8 @@ fn unknown_amount_projects_unknown_coverage_never_a_zero() -> Result<(), Box<dyn
 fn withheld_cost_consent_suppresses_unpriced_hygiene_recommendation() -> Result<(), Box<dyn Error>>
 {
     let finding = snapshot_finding()?;
-    let view = snapshot_view(&finding)?;
+    let key = snapshot_resource_key()?;
+    let view = snapshot_view(&finding, &key)?;
     let result = evaluate_wbackup01(&old_manual_p_evidence());
     let (amount, currency, period) = (None, "USD", BillingPeriod::Monthly);
     let recommendation =
@@ -1292,7 +1296,8 @@ fn withheld_cost_consent_suppresses_unpriced_hygiene_recommendation() -> Result<
 #[test]
 fn invalid_amount_or_currency_terms_are_rejected() -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
-    let view = snapshot_view(&finding)?;
+    let key = snapshot_resource_key()?;
+    let view = snapshot_view(&finding, &key)?;
     let result = evaluate_wbackup01(&old_manual_p_evidence());
     assert_eq!(
         savings_recommendation_current_only(
@@ -1321,7 +1326,8 @@ fn invalid_amount_or_currency_terms_are_rejected() -> Result<(), Box<dyn Error>>
 fn unpriced_then_rejected_then_recovered_binding_projects_only_unknown_cost()
 -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
-    let view = snapshot_view(&finding)?;
+    let key = snapshot_resource_key()?;
+    let view = snapshot_view(&finding, &key)?;
     let result = evaluate_wbackup01(&old_manual_p_evidence());
     let safe = snapshot_safe_report(&view, true)?;
     let expected =
@@ -1351,7 +1357,8 @@ fn unpriced_then_rejected_then_recovered_binding_projects_only_unknown_cost()
 fn ebs_valid_rejected_recovered_consumer_sequence_has_no_stale_publication()
 -> Result<(), Box<dyn Error>> {
     let finding = ebs_snapshot_finding()?;
-    let view = ebs_snapshot_view(&finding)?;
+    let key = ebs_snapshot_resource_key()?;
+    let view = ebs_snapshot_view(&finding, &key)?;
     let safe = snapshot_safe_report(&view, true)?;
     let expected =
         format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
@@ -1408,7 +1415,8 @@ fn ebs_valid_rejected_recovered_consumer_sequence_has_no_stale_publication()
 #[test]
 fn old_manual_pack_reaches_current_report_consumer() -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
-    let view = snapshot_view(&finding)?;
+    let key = snapshot_resource_key()?;
+    let view = snapshot_view(&finding, &key)?;
     let safe = snapshot_safe_report(&view, true)?;
     let recommendations = recommendations_for_pack(
         &view,
@@ -1429,7 +1437,8 @@ fn old_manual_pack_reaches_current_report_consumer() -> Result<(), Box<dyn Error
 #[test]
 fn old_manual_pack_consumer_rejects_adverse_then_recovers() -> Result<(), Box<dyn Error>> {
     let finding = snapshot_finding()?;
-    let view = snapshot_view(&finding)?;
+    let key = snapshot_resource_key()?;
+    let view = snapshot_view(&finding, &key)?;
     let safe = snapshot_safe_report(&view, true)?;
     let expected =
         format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
@@ -1492,7 +1501,8 @@ fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days() -> Result<(),
     const CONTRACT_THRESHOLD_DAYS: i64 = 91;
     assert_eq!(OLD_SNAPSHOT_AGE_DAYS, CONTRACT_THRESHOLD_DAYS);
     let finding = snapshot_finding()?;
-    let view = snapshot_view(&finding)?;
+    let key = snapshot_resource_key()?;
+    let view = snapshot_view(&finding, &key)?;
     let safe = snapshot_safe_report(&view, true)?;
     let expected =
         format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
@@ -1555,7 +1565,8 @@ fn old_manual_pack_consumer_threshold_is_exact_at_90_and_91_days() -> Result<(),
 fn same_subject_stale_provenance_is_rejected_then_current_pack_recovers()
 -> Result<(), Box<dyn Error>> {
     let finding = ebs_snapshot_finding()?;
-    let view = ebs_snapshot_view(&finding)?;
+    let key = ebs_snapshot_resource_key()?;
+    let view = ebs_snapshot_view(&finding, &key)?;
     let safe = snapshot_safe_report(&view, true)?;
     let expected =
         format!("{SAVINGS_CSV_HEADER}111122223333,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n");
@@ -1599,7 +1610,9 @@ proptest! {
     fn backup_pack_consumer_matches_independent_age_oracle(age_days in 0_i64..=180) {
         let finding = snapshot_finding()
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let view = snapshot_view(&finding)
+        let key = snapshot_resource_key()
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let view = snapshot_view(&finding, &key)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let safe = snapshot_safe_report(&view, true)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
@@ -1650,7 +1663,9 @@ proptest! {
 
         let finding = ebs_snapshot_finding()
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
-        let view = ebs_snapshot_view(&finding)
+        let key = ebs_snapshot_resource_key()
+            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+        let view = ebs_snapshot_view(&finding, &key)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
         let safe = snapshot_safe_report(&view, true)
             .map_err(|error| TestCaseError::fail(error.to_string()))?;
@@ -1709,7 +1724,8 @@ fn exact_duplicate_ebs_pack_projects_one_consumer_row() -> Result<(), Box<dyn Er
     assert_eq!(item(&pack, 0)?.evidence.snapshot_id, EBS_ARN);
 
     let finding = ebs_snapshot_finding()?;
-    let view = ebs_snapshot_view(&finding)?;
+    let key = ebs_snapshot_resource_key()?;
+    let view = ebs_snapshot_view(&finding, &key)?;
     let safe = snapshot_safe_report(&view, true)?;
     let recommendations = pack
         .iter()
