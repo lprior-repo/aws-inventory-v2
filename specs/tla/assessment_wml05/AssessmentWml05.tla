@@ -114,14 +114,22 @@ RawCoreRows(c) ==
                 "zero-invocations/14d;10-instance-hours", 10, "priced", "none", "current", TRUE)>>
     ELSE <<RowForCase(c)>>
 
-RowsFor(c) == {RawCoreRows(c)[i] : i \in 1..Len(RawCoreRows(c))}
+SeqSet(s) == {s[i] : i \in 1..Len(s)}
 Admit(row, c) ==
     IF (c = "ComponentMissingScope" \/ c = "VectorMissingScope")
        /\ row.status \in {"priced", "below"}
     THEN [row EXCEPT !.status = "unknown", !.amount = 0, !.reason = "InvalidBinding",
                     !.quote = "unsupported"]
     ELSE row
-AdmittedRows(c, raw) == {Admit(raw[i], c) : i \in 1..Len(raw)}
+AdmittedRows(c, raw) == [i \in 1..Len(raw) |-> Admit(raw[i], c)]
+SameIdentity(left, right) == left.check = right.check /\ left.subject = right.subject
+DedupRows(rows) ==
+    IF Len(rows) = 0
+    THEN <<>>
+    ELSE
+        LET first == Head(rows)
+            rest == SelectSeq(Tail(rows), LAMBDA row : ~SameIdentity(first, row))
+        IN <<first>> \o DedupRows(rest)
 
 \* Genuine numeric sum of every priced row's amount. Each inner set carries
 \* the full row identity, so equal-valued distinct subjects contribute twice.
@@ -162,7 +170,7 @@ Init ==
     /\ round = 0
     /\ request = "ComponentGood"
     /\ coreItems = <<>>
-    /\ items = {}
+    /\ items = <<>>
     /\ crossItems = {}
     /\ recommendations = {}
     /\ publication = {}
@@ -180,7 +188,7 @@ Submit ==
     /\ round < RoundLimit
     /\ request' = CaseAt(round)
     /\ coreItems' = <<>>
-    /\ items' = {}
+    /\ items' = <<>>
     /\ crossItems' = {}
     /\ recommendations' = {}
     /\ publication' = {}
@@ -199,7 +207,7 @@ Evaluate ==
 
 Batch ==
     /\ phase = "batch"
-    /\ items' = AdmittedRows(request, coreItems)
+    /\ items' = DedupRows(AdmittedRows(request, coreItems))
     /\ crossItems' = CrossRows(request)
     /\ phase' = "consume"
     /\ UNCHANGED <<round, request, coreItems, recommendations, publication, pricedTotal,
@@ -208,7 +216,7 @@ Batch ==
 
 Consume ==
     /\ phase = "consume"
-    /\ recommendations' = {r \in items : r.scope = "current" /\ r.status # "ineligible"}
+    /\ recommendations' = {r \in SeqSet(items) : r.scope = "current" /\ r.status # "ineligible"}
     /\ publication' = {r \in recommendations' : r.status = "priced"}
     /\ pricedTotal' = SavingsTotal(publication')
     /\ phase' = "complete"
@@ -217,7 +225,7 @@ Consume ==
 
 Complete ==
     /\ phase = "complete"
-    /\ history' = history \cup items \cup crossItems
+    /\ history' = history \cup SeqSet(items) \cup crossItems
     /\ repeatObserved' = IF (\E r \in publication : r \in accepted) THEN TRUE ELSE repeatObserved
     /\ accepted' = accepted \cup publication
     /\ successIds' = successIds \cup {r.check : r \in publication}
@@ -232,7 +240,8 @@ Next == Submit \/ Evaluate \/ Batch \/ Consume \/ Complete \/ (phase = "done" /\
 Spec == Init /\ [][Next]_vars
 
 AllRows ==
-    UNION {RowsFor(c) \cup AdmittedRows(c, RawCoreRows(c)) \cup CrossRows(c) : c \in Cases}
+    UNION {SeqSet(RawCoreRows(c)) \cup SeqSet(AdmittedRows(c, RawCoreRows(c)))
+           \cup CrossRows(c) : c \in Cases}
 TypeOK ==
     /\ Check \in Checks
     /\ Scenario \in Scenarios
@@ -242,8 +251,8 @@ TypeOK ==
     /\ \A i \in 1..Len(coreItems) : coreItems[i] \in AllRows
     /\ \A i \in 1..Len(coreItems) : coreItems[i].quote \in QuoteStates
     /\ Len(coreItems) <= 2
-    /\ items \subseteq AllRows
-    /\ \A r \in items : r.quote \in QuoteStates
+    /\ items \in Seq(AllRows)
+    /\ \A i \in 1..Len(items) : items[i].quote \in QuoteStates
     /\ crossItems \subseteq AllRows
     /\ recommendations \subseteq AllRows
     /\ \A r \in recommendations : r.quote \in QuoteStates
@@ -259,38 +268,41 @@ TypeOK ==
     /\ repeatObserved \in BOOLEAN
 
 BatchMatchesCore ==
-    (phase \in {"consume", "complete", "done"}) => items = AdmittedRows(request, coreItems)
+    (phase \in {"consume", "complete", "done"}) =>
+        items = DedupRows(AdmittedRows(request, coreItems))
 
 PublishedSound ==
     /\ publication \subseteq recommendations
     /\ (phase \in {"ready", "evaluate", "complete", "done"} =>
-         publication = {r \in items : r.scope = "current" /\ r.status = "priced"})
+         publication = {r \in SeqSet(items) : r.scope = "current" /\ r.status = "priced"})
     /\ (phase \in {"evaluate", "batch", "consume"} => pricedTotal = 0)
     /\ (phase \in {"ready", "complete", "done"} => pricedTotal = SavingsTotal(publication))
     /\ \A r \in publication : r.amount > 0 /\ r.amount >= ThresholdFor(r.check)
 
 IdentifierAndKindIsolation ==
-    /\ \A r \in items : (r.check = ComponentId => r.kind = ComponentKind)
-    /\ \A r \in items : (r.check = VectorId => r.kind = VectorKind)
+    /\ \A i \in 1..Len(items) : (items[i].check = ComponentId => items[i].kind = ComponentKind)
+    /\ \A i \in 1..Len(items) : (items[i].check = VectorId => items[i].kind = VectorKind)
     /\ \A r \in crossItems : r.check = OtherCheck /\ r.status = "ineligible"
     /\ crossItems \cap recommendations = {}
     /\ crossItems \cap publication = {}
 
 UnknownNeverPrices ==
-    /\ \A r \in items : (r.status = "unknown" => r.amount = 0 /\ r.quote = "unsupported")
+    /\ \A i \in 1..Len(items) :
+         (items[i].status = "unknown" => items[i].amount = 0 /\ items[i].quote = "unsupported")
     /\ \A r \in recommendations : (r.status = "unknown" => r.amount = 0 /\ r.quote = "unsupported")
     /\ \A r \in publication : r.status = "priced" /\ r.quote = "catalog-bound"
 
 OneItemPerIdentity ==
-    /\ \A r1, r2 \in items :
-         (r1.check = r2.check /\ r1.subject = r2.subject) => r1 = r2
+    /\ Len(items) = Cardinality(SeqSet(items))
+    /\ \A i, j \in 1..Len(items) :
+         (i # j => ~SameIdentity(items[i], items[j]))
     /\ (request = "ComponentMultiSubject" /\ phase \in {"consume", "complete", "done"}
-        => Cardinality(items) = 2
-           /\ Cardinality({r.subject : r \in items}) = 2)
+        => Len(items) = 2
+           /\ Cardinality({items[i].subject : i \in 1..Len(items)}) = 2)
     /\ (request = "DuplicateComponent" /\ phase \in {"consume", "complete", "done"}
-        => Cardinality(items) = 1)
+        => Len(AdmittedRows(request, coreItems)) = 2 /\ Len(items) = 1)
     /\ (request = "DuplicateVector" /\ phase \in {"consume", "complete", "done"}
-        => Cardinality(items) = 1)
+        => Len(AdmittedRows(request, coreItems)) = 2 /\ Len(items) = 1)
 
 NoStaleRejectedResult ==
     (phase \in {"consume", "complete", "done"}
@@ -303,7 +315,7 @@ NoStaleRejectedResult ==
       => publication = {}
 
 ProtectionBlocksCleanup ==
-    \A r \in items : (r.reason = "ProtectedRetention" => ~r.cleanup)
+    \A i \in 1..Len(items) : (items[i].reason = "ProtectedRetention" => ~items[i].cleanup)
 
 RepeatedSuccessIsFresh ==
     repeatObserved => everSuccess /\ accepted # {} /\ lastSuccess # {}
@@ -334,7 +346,7 @@ ReachBoundary ==
             /\ \E r \in history : r.check = ComponentId /\ r.amount = 11 /\ r.status = "priced"
             /\ \E r \in history : r.check = ComponentId /\ r.reason = "ProtectedRetention"
                                             /\ r.status = "ineligible" /\ ~r.cleanup
-            /\ Cardinality(RowsFor("DuplicateComponent")) = 1
+            /\ Len(RawCoreRows("DuplicateComponent")) = 2
             /\ \E r1, r2 \in history :
                  /\ r1.check = ComponentId /\ r1.subject = "ic-1" /\ r1.amount = 10 /\ r1.status = "priced"
                  /\ r2.check = ComponentId /\ r2.subject = "ic-2" /\ r2.amount = 10 /\ r2.status = "priced"
@@ -346,7 +358,7 @@ ReachBoundary ==
             /\ \E r \in history : r.check = VectorId /\ r.amount = 25 /\ r.status = "priced"
             /\ \E r \in history : r.check = VectorId /\ r.reason = "ProtectedRetention"
                                             /\ r.status = "ineligible" /\ ~r.cleanup
-            /\ Cardinality(RowsFor("DuplicateVector")) = 1
+            /\ Len(RawCoreRows("DuplicateVector")) = 2
 
 NotReachedHappy == ~ReachHappy
 NotReachedAdverse == ~ReachAdverse

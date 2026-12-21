@@ -1287,6 +1287,85 @@ mod consumer {
     }
 
     #[test]
+    fn vector_active_transition_cannot_reuse_a_prior_savings_recommendation() {
+        let valid_input = captured_input(
+            CheckId::OverprovisionedVectorCapacity,
+            "AWS::OpenSearch::Index",
+            "vi-0abc1234",
+            "cw://vectors",
+            32,
+            18,
+            vector_ev(true, 5, 24, 14, 45),
+        );
+        let valid_finding =
+            consumer::wml_finding_for_input(&valid_input).expect("valid vector finding");
+        let valid_keys = [valid_input.binding.resource.clone()];
+        let valid_findings = [&valid_finding];
+        let valid_view = view_for(&valid_findings, &valid_keys).expect("valid vector view");
+        let valid_assessment = assess_wml(
+            &valid_view,
+            &request(vec![valid_input], WmlRates::test_rate(1)),
+        );
+        assert_eq!(valid_assessment.publication().len(), 1);
+        let prior_recommendations = current_recommendations(&valid_view, &valid_assessment);
+        assert_eq!(prior_recommendations.len(), 1);
+        let prior_recommendation = &prior_recommendations[0];
+        let prior_amount = priced_amount_text(prior_recommendation);
+        let prior_savings_input = savings_input(
+            &valid_view,
+            &valid_assessment,
+            prior_recommendation,
+            prior_amount.as_deref(),
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .expect("valid vector savings input")
+        .expect("priced vector savings row");
+        let safe = safe_report_with_consent(&valid_view, true).expect("safe valid report");
+        let prior_csv =
+            encode_savings_csv(&valid_view, &safe, &[prior_savings_input]).expect("valid vector CSV");
+        assert!(prior_csv.contains("0.000024"));
+
+        let active_input = captured_input(
+            CheckId::OverprovisionedVectorCapacity,
+            "AWS::OpenSearch::Index",
+            "vi-0abc1234",
+            "cw://vectors",
+            32,
+            19,
+            vector_ev(true, 20, 24, 14, 45),
+        );
+        let active_finding =
+            consumer::wml_finding_for_input(&active_input).expect("active vector finding");
+        let active_keys = [active_input.binding.resource.clone()];
+        let active_findings = [&active_finding];
+        let active_view = view_for(&active_findings, &active_keys).expect("active vector view");
+        let active_assessment = assess_wml(
+            &active_view,
+            &request(vec![active_input], WmlRates::test_rate(1)),
+        );
+        assert_eq!(
+            active_assessment.items()[0].classification,
+            Classification::NotEligible
+        );
+        assert!(active_assessment.publication().is_empty());
+        assert!(recommendations(&active_view, &active_assessment).is_empty());
+        assert!(current_recommendations(&active_view, &active_assessment).is_empty());
+        assert_eq!(
+            savings_input(
+                &active_view,
+                &active_assessment,
+                prior_recommendation,
+                prior_amount.as_deref(),
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("prior recommendation is rejected by active assessment"),
+            None
+        );
+    }
+
+    #[test]
     fn unpriced_consumer_results_keep_id_evidence_and_explicit_reasons() {
         let component_key = wml_resource("AWS::SageMaker::InferenceComponent", "ic-0abc1234")
             .expect("component resource key");
