@@ -69,6 +69,10 @@ use crate::report::redaction::ShareSafeReport;
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
+#[cfg(not(inventory_verus))]
+#[path = "wec206/flux_core.rs"]
+mod flux_core;
+
 /// Stable check IDs — one per EC2 waste check.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,14 +221,20 @@ pub const LT_KEY: &str = "wec206.stale_launch_template";
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const IS_KEY: &str = "wec206.underused_instance_storage";
 
-#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg(not(inventory_verus))]
+pub const STALE_THRESHOLD_DAYS: i128 = flux_core::STALE_THRESHOLD_DAYS;
+#[cfg(inventory_verus)]
 pub const STALE_THRESHOLD_DAYS: i128 = 180;
 /// A version in use at or below this age is fresh; never flagged.
 #[cfg_attr(inventory_verus, verus_verify)]
 pub const FRESH_VERSION_MAX_AGE_DAYS: i128 = 30;
-#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg(not(inventory_verus))]
+pub const UNDERUSED_STORAGE_MIN_PEAK_MILLI: i128 = flux_core::UNDERUSED_STORAGE_MIN_PEAK_MILLI;
+#[cfg(inventory_verus)]
 pub const UNDERUSED_STORAGE_MIN_PEAK_MILLI: i128 = 200;
-#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg(not(inventory_verus))]
+pub const UNDERUSED_MIN_WINDOWS: i128 = flux_core::UNDERUSED_MIN_WINDOWS;
+#[cfg(inventory_verus)]
 pub const UNDERUSED_MIN_WINDOWS: i128 = 6;
 /// A telemetry sample must be no older than this bounded observation window.
 #[cfg(not(inventory_verus))]
@@ -338,14 +348,14 @@ mod specs {
                                     price_or_unprice(
                                         true,
                                         rates.stale_version_monthly_micros,
-                                        (total_versions - 1) as i128,
+                                        total_versions - 1,
                                     )
                                 } else {
                                     Wec206Classification::NotAssessed(
                                         Wec206NotAssessedReason::MissingSignal,
                                     )
                                 }
-                            },
+                            }
                         }
                     }
                 },
@@ -382,7 +392,7 @@ mod specs {
                                         Wec206NotAssessedReason::MissingSignal,
                                     )
                                 }
-                            },
+                            }
                         }
                     }
                 },
@@ -419,6 +429,40 @@ pub use specs::{
     stale_lt_signal as stale_lt_signal_spec, underused_is_signal as underused_is_signal_spec,
     usd_decimal_fraction_is_six_digits, usd_decimal_parts_reconstruct,
 };
+
+/// Production stale launch-template signal, matching the Verus policy spec.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == stale_lt_signal_spec(age_days, total_versions),
+))]
+#[cfg_attr(flux, flux::sig(fn(age_days: i128, total_versions: i128) -> bool[flux_core::stale_lt_signal(true, age_days, total_versions, false)]))]
+fn stale_lt_signal(age_days: i128, total_versions: i128) -> bool {
+    #[cfg(not(inventory_verus))]
+    {
+        flux_core::stale_lt_signal(true, age_days, total_versions, false)
+    }
+    #[cfg(inventory_verus)]
+    {
+        age_days > STALE_THRESHOLD_DAYS && total_versions >= 2
+    }
+}
+
+/// Production underused-storage signal, matching the Verus policy spec.
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures
+    result == underused_is_signal_spec(peak_milli, windows),
+))]
+#[cfg_attr(flux, flux::sig(fn(peak_milli: i128, windows: i128) -> bool[flux_core::underused_is_signal(true, peak_milli, windows, false)]))]
+fn underused_is_signal(peak_milli: i128, windows: i128) -> bool {
+    #[cfg(not(inventory_verus))]
+    {
+        flux_core::underused_is_signal(true, peak_milli, windows, false)
+    }
+    #[cfg(inventory_verus)]
+    {
+        peak_milli < UNDERUSED_STORAGE_MIN_PEAK_MILLI && windows >= UNDERUSED_MIN_WINDOWS
+    }
+}
 
 // =====================================================================
 // Production functions — single source, verified against the spec layer.
@@ -458,26 +502,6 @@ pub fn price_or_unprice(
             reason: Wec206NotAssessedReason::InvalidQuantity,
         },
     }
-}
-
-/// Flagged when the version in use is strictly older than the threshold and
-/// the template still owns at least two versions.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == stale_lt_signal_spec(age_days, total_versions),
-))]
-fn stale_lt_signal(age_days: i128, total_versions: i128) -> bool {
-    age_days > STALE_THRESHOLD_DAYS && total_versions >= 2
-}
-
-/// Flagged when the proven peak stays below the minimum over at least the
-/// minimum proven windows.
-#[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verus_spec(result => ensures
-    result == underused_is_signal_spec(peak_milli, windows),
-))]
-fn underused_is_signal(peak_milli: i128, windows: i128) -> bool {
-    peak_milli < UNDERUSED_STORAGE_MIN_PEAK_MILLI && windows >= UNDERUSED_MIN_WINDOWS
 }
 
 /// Classify one subject against one check. Returns `NotEligible` when the
@@ -744,8 +768,10 @@ pub fn valid_evidence_binding(
             !version_id.is_empty()
                 && version_id == binding.deployed_version_id
                 && created_at >= 0
-                && elapsed >= 0
-                && version_in_use_age_days.is_none_or(|age| elapsed / 86_400_000 == age)
+                && match version_in_use_age_days {
+                    Some(age_days) => flux_core::elapsed_days_match(elapsed, age_days),
+                    None => false,
+                }
                 && binding.metric_name.is_none()
                 && binding.samples.is_empty()
         }
