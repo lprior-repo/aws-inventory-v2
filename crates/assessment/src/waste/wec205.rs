@@ -49,31 +49,32 @@ pub struct Policy {
 
 const CLEANUP_EXCLUSIONS: &[Exclusion] = &[Exclusion::Protection, Exclusion::Retention];
 
+const UNUSED_RESERVATION_POLICY: Policy = Policy {
+    id: PolicyId::UnusedCapacityReservation,
+    eligible_kind: EligibleKind::CapacityReservation,
+    aws_source: "EC2 DescribeCapacityReservations (historical usage source missing)",
+    evidenced_signal: "zero peak used capacity over the full lookback",
+    signal_units: "reserved instance capacity units",
+    threshold_units: 1,
+    required_lookback_days: 14,
+    exclusions: CLEANUP_EXCLUSIONS,
+    remediation: "release only the proven unused reservation capacity",
+};
+
+const OVERPROVISIONED_ASG_POLICY: Policy = Policy {
+    id: PolicyId::OverprovisionedAsgFloor,
+    eligible_kind: EligibleKind::AutoScalingGroup,
+    aws_source: "Auto Scaling DescribeAutoScalingGroups (historical in-service source missing)",
+    evidenced_signal: "minimum size above peak in-service demand over the full lookback",
+    signal_units: "instances above observed peak in-service demand",
+    threshold_units: 1,
+    required_lookback_days: 14,
+    exclusions: CLEANUP_EXCLUSIONS,
+    remediation: "lower min-size only to the evidenced in-service floor",
+};
+
 /// The table is the authoritative metadata mapping for the stable IDs.
-pub const POLICIES: [Policy; 2] = [
-    Policy {
-        id: PolicyId::UnusedCapacityReservation,
-        eligible_kind: EligibleKind::CapacityReservation,
-        aws_source: "EC2 DescribeCapacityReservations (historical usage source missing)",
-        evidenced_signal: "zero peak used capacity over the full lookback",
-        signal_units: "reserved instance capacity units",
-        threshold_units: 1,
-        required_lookback_days: 14,
-        exclusions: CLEANUP_EXCLUSIONS,
-        remediation: "release only the proven unused reservation capacity",
-    },
-    Policy {
-        id: PolicyId::OverprovisionedAsgFloor,
-        eligible_kind: EligibleKind::AutoScalingGroup,
-        aws_source: "Auto Scaling DescribeAutoScalingGroups (historical in-service source missing)",
-        evidenced_signal: "minimum size above peak in-service demand over the full lookback",
-        signal_units: "instances above observed peak in-service demand",
-        threshold_units: 1,
-        required_lookback_days: 14,
-        exclusions: CLEANUP_EXCLUSIONS,
-        remediation: "lower min-size only to the evidenced in-service floor",
-    },
-];
+pub const POLICIES: [Policy; 2] = [UNUSED_RESERVATION_POLICY, OVERPROVISIONED_ASG_POLICY];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubjectKind {
@@ -206,8 +207,8 @@ impl AssessmentReport {
 /// A policy lookup is total over the two stable IDs.
 pub const fn policy(id: PolicyId) -> &'static Policy {
     match id {
-        PolicyId::UnusedCapacityReservation => &POLICIES[0],
-        PolicyId::OverprovisionedAsgFloor => &POLICIES[1],
+        PolicyId::UnusedCapacityReservation => &UNUSED_RESERVATION_POLICY,
+        PolicyId::OverprovisionedAsgFloor => &OVERPROVISIONED_ASG_POLICY,
     }
 }
 
@@ -235,12 +236,18 @@ pub fn assess(id: PolicyId, evidence: Evidence) -> Assessment {
     let input = decision::Input {
         check,
         kind,
-        lookback_days: evidence.observation.and_then(|observation| observation.lookback_days),
+        lookback_days: evidence
+            .observation
+            .and_then(|observation| observation.lookback_days),
         dependency_scope_complete: evidence
             .observation
             .is_some_and(|observation| observation.dependency_scope_complete),
-        reserved_units: evidence.reservation.and_then(|signal| signal.reserved_units),
-        peak_used_units: evidence.reservation.and_then(|signal| signal.peak_used_units),
+        reserved_units: evidence
+            .reservation
+            .and_then(|signal| signal.reserved_units),
+        peak_used_units: evidence
+            .reservation
+            .and_then(|signal| signal.peak_used_units),
         min_size: evidence.asg.and_then(|signal| signal.min_size),
         peak_in_service: evidence.asg.and_then(|signal| signal.peak_in_service),
         exclusion: match evidence.exclusion {
@@ -312,8 +319,13 @@ pub fn assess(id: PolicyId, evidence: Evidence) -> Assessment {
 fn eligible(id: PolicyId, kind: SubjectKind) -> bool {
     matches!(
         (policy(id).eligible_kind, kind),
-        (EligibleKind::CapacityReservation, SubjectKind::CapacityReservation)
-            | (EligibleKind::AutoScalingGroup, SubjectKind::AutoScalingGroup)
+        (
+            EligibleKind::CapacityReservation,
+            SubjectKind::CapacityReservation
+        ) | (
+            EligibleKind::AutoScalingGroup,
+            SubjectKind::AutoScalingGroup
+        )
     )
 }
 
@@ -356,24 +368,41 @@ pub fn assess_all(evidence: Evidence) -> [Assessment; 2] {
 /// unit evidence is carried; no amount is emitted without authoritative pricing.
 pub fn consume_report(rows: &[Evidence]) -> AssessmentReport {
     let assessments = consume_subjects(rows);
-    let rows = assessments.into_iter().map(project_report_evidence).collect();
+    let rows = assessments
+        .into_iter()
+        .map(project_report_evidence)
+        .collect();
     AssessmentReport { rows }
 }
 
 fn project_report_evidence(assessment: Assessment) -> ReportEvidence {
     let (state, signal, excess_units, unpriced_reason, not_assessed_reason, exclusion) =
         match assessment.outcome {
-            Outcome::Unpriced { evidence, excess_units, reason } => (
-                ReportState::Unpriced, Some(evidence), Some(excess_units), Some(reason), None, None,
+            Outcome::Unpriced {
+                evidence,
+                excess_units,
+                reason,
+            } => (
+                ReportState::Unpriced,
+                Some(evidence),
+                Some(excess_units),
+                Some(reason),
+                None,
+                None,
             ),
             Outcome::NotAssessed(reason) => (
-                ReportState::NotAssessed, None, None, None, Some(reason), None,
+                ReportState::NotAssessed,
+                None,
+                None,
+                None,
+                Some(reason),
+                None,
             ),
             Outcome::NoMatch => (ReportState::NoMatch, None, None, None, None, None),
             Outcome::NotEligible => (ReportState::NotEligible, None, None, None, None, None),
-            Outcome::Excluded(reason) => (
-                ReportState::Excluded, None, None, None, None, Some(reason),
-            ),
+            Outcome::Excluded(reason) => {
+                (ReportState::Excluded, None, None, None, None, Some(reason))
+            }
         };
     ReportEvidence {
         subject_id: assessment.subject_id,
@@ -398,22 +427,22 @@ pub fn consume_subjects(rows: &[Evidence]) -> Vec<Assessment> {
         let policies = subjects
             .entry(row.subject_id)
             .or_insert([None; POLICIES.len()]);
-        for (index, policy) in POLICIES.iter().enumerate() {
+        for (policy, slot) in POLICIES.iter().zip(policies.iter_mut()) {
             if !eligible(policy.id, row.kind) {
                 continue;
             }
-            match policies[index] {
-                Some((first, _)) if first != row => policies[index] = Some((first, true)),
+            match *slot {
+                Some((first, _)) if first != row => *slot = Some((first, true)),
                 Some(_) => {}
-                None => policies[index] = Some((row, false)),
+                None => *slot = Some((row, false)),
             }
         }
     }
 
     let mut results = Vec::with_capacity(subjects.len().saturating_mul(POLICIES.len()));
     for (subject_id, policies) in subjects {
-        for (index, policy) in POLICIES.iter().enumerate() {
-            results.push(match policies[index] {
+        for (policy, slot) in POLICIES.iter().zip(policies) {
+            results.push(match slot {
                 Some((evidence, false)) => consume(policy.id, evidence),
                 Some((_, true)) => result(
                     subject_id,
@@ -428,7 +457,11 @@ pub fn consume_subjects(rows: &[Evidence]) -> Vec<Assessment> {
 }
 
 const fn result(subject_id: SubjectId, id: PolicyId, outcome: Outcome) -> Assessment {
-    Assessment { subject_id, id, outcome }
+    Assessment {
+        subject_id,
+        id,
+        outcome,
+    }
 }
 
 #[cfg(test)]
@@ -669,11 +702,11 @@ mod tests {
 
     #[test]
     fn all_policy_results_remain_bound_to_exact_ids() {
-        let results = assess_all(reservation());
-        assert_eq!(results[0].subject_id, SubjectId(101));
-        assert_eq!(results[0].id, PolicyId::UnusedCapacityReservation);
+        let [reservation_result, asg_result] = assess_all(reservation());
+        assert_eq!(reservation_result.subject_id, SubjectId(101));
+        assert_eq!(reservation_result.id, PolicyId::UnusedCapacityReservation);
         assert_eq!(
-            results[0].outcome,
+            reservation_result.outcome,
             Outcome::Unpriced {
                 evidence: SignalEvidence::UnusedReservation {
                     reserved_units: 4,
@@ -685,7 +718,7 @@ mod tests {
             }
         );
         assert_eq!(
-            results[1],
+            asg_result,
             Assessment {
                 subject_id: SubjectId(101),
                 id: PolicyId::OverprovisionedAsgFloor,
