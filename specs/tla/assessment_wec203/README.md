@@ -14,19 +14,21 @@ annual calendar boundaries, so these labels are rejected rather than assigned
 invented durations. Thus 720-hour evidence cannot be published with an annual
 label and unchanged amount. The public integration regression
 `recommendation_projection_rejects_period_not_supported_by_measured_window`
-checks this guard and successful monthly CSV output for both check IDs. The
-TLC `NoPeriodRelabeling` invariant separately records that both modeled IDs
-may use the monthly label but cannot republish the amount as annual.
+checks this guard and successful monthly CSV output for both check IDs. The TLC `NoPeriodRelabeling` invariant separately records the fixed-window
+publication rule for modeled priced results. The burstable premium remains
+unpriced because caller-provided credit amounts are not authoritative CUR
+records bound to a subject and period; the model includes an adverse positive
+credit quote to preserve that behavior.
 
-The `happy`, `failure`, and `edge` configurations check `TypeOK`,
+The `happy`, `failure`, `edge`, and `conflict` configurations check `TypeOK`,
 `EligibilityIsolatesCheck`, `ThresholdEitherSide`, `NoPeriodRelabeling`,
 `NotAssessedHasNoSavings`, `ExcludedBlocksGuidance`,
 `PricedSavingsEqualsDelta`, `DuplicateEvidenceOneItemPerID`,
 `HistoryMatchesCalls`, `ConsumerBoundaryMatchesPublic`, and
 `NoUnverifiedPublication`. The `*.expect-violation.cfg` files target the
-negated `NotReached*` witnesses as reachable witnesses for the
-`HappyWitness`, `FailureWitness`, and `EdgeWitness` observations;
-`witnesses.tsv` records the expected tool outcomes, not runs performed for
-this change. No TLC execution is claimed here. These are bounded
-safety/reachability checks, not Rust implementation proof; the Rust boundary
-and its pure decision core are separate implementation evidence.
+negated `NotReached*` witnesses as reachable observations, including the
+conflict recovery witness; `witnesses.tsv` records expected tool outcomes,
+not runs performed for this change. No TLC execution is claimed here. These
+are bounded safety/reachability checks, not Rust implementation proof; the
+Rust boundary and its pure decision core are separate implementation
+evidence.

@@ -46,10 +46,14 @@ LegacyConflict ==
     Input("legacy-gap", "legacy-a", "general", "legacy", WindowMillis, (665 * Scale) \div 10, (480 * Scale) \div 10,
           499 * Scale, Missing, Missing, "none")
 (* The policy adapter has no authoritative subject/period-bound CUR line item.
- * Caller-supplied credit-like quantities and prices are deliberately absent. *)
+ * Current-generation burstable inputs therefore remain unpriced, even when
+ * callers supply plausible positive credit hours and charges. *)
 BurstableFull ==
     Input("burstable-premium", "burst-a", "burstable", "current", WindowMillis, Missing, Missing,
           Missing, Missing, Missing, "none")
+BurstCallerQuote ==
+    Input("burstable-premium", "burst-b", "burstable", "current", WindowMillis, Missing, Missing,
+          Missing, 40 * Scale, 2 * Scale, "none")
 BurstableRetained ==
     Input("burstable-premium", "burstable", "current", WindowMillis, Missing, Missing,
           Missing, Missing, Missing, "retention")
@@ -62,7 +66,7 @@ BoundaryBelow ==
     Input("legacy-gap", "boundary-below", "general", "legacy", WindowMillis, 2 * Scale - 1, Scale,
           720 * Scale, Missing, Missing, "none")
 AllInputs == {LegacyFull, LegacyNoTarget, LegacyNoWindow, LegacyProtected, LegacyConflict,
-              BurstableFull, BurstableRetained, BoundaryExact, BoundaryBelow}
+              BurstableFull, BurstCallerQuote, BurstableRetained, BoundaryExact, BoundaryBelow}
 
 Eligible(input) ==
     CASE input.check = "legacy-gap" -> input.family = "general" /\ input.gen = "legacy"
@@ -83,11 +87,7 @@ LegacyKnown(input) ==
     /\ input.legacy # Missing /\ input.legacy >= 0
     /\ input.target # Missing /\ input.target >= 0
 
-BurstableKnown(input) ==
-    /\ WindowOk(input)
-    /\ input.creditHours # Missing /\ input.creditHours >= 0
-    /\ input.creditHours <= (input.windowMs \div MillisPerHour) * Scale
-    /\ input.creditCharge # Missing /\ input.creditCharge >= 0
+BurstableKnown(input) == FALSE
 
 LegacyDelta(input) == input.legacy - input.target
 
@@ -99,11 +99,7 @@ Classify(input) ==
         ELSE IF LegacyDelta(input) > 0 /\ LegacyDelta(input) >= Threshold
              THEN "priced"
              ELSE "below-threshold"
-    ELSE
-        IF ~BurstableKnown(input) THEN "not-assessed"
-        ELSE IF input.creditCharge > 0 /\ input.creditCharge >= Threshold
-             THEN "priced"
-             ELSE "below-threshold"
+    ELSE "not-assessed"
 
 PricedSavings(input) ==
     IF Classify(input) = "priced"
@@ -136,7 +132,7 @@ NoResult ==
 Calls ==
     CASE Scenario = "happy" -> <<LegacyFull, BurstableFull>>
       [] Scenario = "failure" -> <<LegacyFull, LegacyNoTarget, LegacyNoWindow>>
-      [] Scenario = "edge" -> <<BoundaryExact, BoundaryBelow, BurstableFull, BurstableFull, LegacyProtected, BurstableRetained>>
+      [] Scenario = "edge" -> <<BoundaryExact, BoundaryBelow, BurstCallerQuote, BurstCallerQuote, LegacyProtected, BurstableRetained>>
       [] Scenario = "conflict" -> <<LegacyFull, LegacyConflict>>
 RecoveryCalls == <<LegacyFull>>
 CurrentCalls == IF recovering THEN RecoveryCalls ELSE Calls
@@ -255,7 +251,9 @@ EligibilityIsolatesCheck ==
         (Eligible(input) <=> Classify(input) # "not-eligible")
     /\     Classify(LegacyFull) = "priced"
     /\ Classify(BurstableFull) = "not-assessed"
+    /\ Classify(BurstCallerQuote) = "not-assessed"
     /\ PricedSavings(BurstableFull) = 0
+    /\ PricedSavings(BurstCallerQuote) = 0
     /\ Result(LegacyFull).check = "legacy-gap"
     /\ Result(BurstableFull).check = "burstable-premium"
 
@@ -278,8 +276,10 @@ NotAssessedHasNoSavings ==
         Classify(input) = "not-assessed" => PricedSavings(input) = 0 /\ Guidance(input) = ""
     /\ Classify(LegacyNoTarget) = "not-assessed"
     /\ Classify(LegacyNoWindow) = "not-assessed"
+    /\ Classify(BurstCallerQuote) = "not-assessed"
     /\ PricedSavings(LegacyNoTarget) = 0
     /\ PricedSavings(LegacyNoWindow) = 0
+    /\ PricedSavings(BurstCallerQuote) = 0
 
 ExcludedBlocksGuidance ==
     /\ \A input \in AllInputs :
@@ -298,8 +298,8 @@ DuplicateEvidenceOneItemPerID ==
     /\ (Scenario = "edge" /\ phase = "accepted" => Len(Calls) = 6
         /\ Calls[3] = Calls[4] /\ Len(seen) = 5 /\ Len(staged) = 5
         /\ Len(history) = 5
-        /\ history = <<Result(BoundaryExact), Result(BoundaryBelow),
-                       Result(BurstableFull), Result(LegacyProtected),
+        /\\ history = <<Result(BoundaryExact), Result(BoundaryBelow),
+                       Result(BurstCallerQuote), Result(LegacyProtected),
                        Result(BurstableRetained)>>)
     /\ (Scenario = "conflict" /\ phase = "rejected" =>
         ~recovering /\ Calls = <<LegacyFull, LegacyConflict>>
@@ -383,7 +383,7 @@ EdgeWitness ==
     /\ history[2] = Result(BoundaryBelow)
     /\ history[2].classification = "below-threshold"
     /\ history[2].savings = 0
-    /\ history[3] = Result(BurstableFull)
+    /\ history[3] = Result(BurstCallerQuote)
     /\ history[3].classification = "not-assessed"
     /\ history[3].savings = 0
     /\ history[4].classification = "excluded"
