@@ -199,7 +199,20 @@ fn display_value(value: &SqlValue) -> String {
         SqlValue::Real(value) => value.to_string(),
         SqlValue::Text(value) | SqlValue::Json(value) => bounded_text(value, 128),
         SqlValue::Bytes(value) => format!("<{} bytes>", value.len()),
-        SqlValue::Timestamp { seconds, micros } => format!("{seconds}.{micros:06}"),
+        SqlValue::Timestamp { seconds, micros } => display_timestamp(*seconds, *micros),
+    }
+}
+
+/// Seconds since the epoch with six decimals. The engine floors `seconds`, so
+/// `micros` always counts forwards; before the epoch the fraction is shown as the
+/// distance towards zero instead (`-1` and `500_000` is `-0.500000`).
+fn display_timestamp(seconds: i64, micros: u32) -> String {
+    if seconds < 0 && micros > 0 {
+        let whole = seconds.saturating_add(1).unsigned_abs();
+        let fraction = 1_000_000_u32.saturating_sub(micros);
+        format!("-{whole}.{fraction:06}")
+    } else {
+        format!("{seconds}.{micros:06}")
     }
 }
 
@@ -209,4 +222,19 @@ fn bounded_text(value: &str, characters: usize) -> String {
         text.push('…');
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn given_timestamps_before_the_epoch_when_displayed_then_the_fraction_counts_towards_zero() {
+        let shown = |seconds, micros| display_value(&SqlValue::Timestamp { seconds, micros });
+        assert_eq!(shown(1, 500_000), "1.500000");
+        assert_eq!(shown(-1, 0), "-1.000000");
+        assert_eq!(shown(-1, 500_000), "-0.500000");
+        assert_eq!(shown(-2, 250_000), "-1.750000");
+        assert_eq!(shown(i64::MIN, 1), "-9223372036854775807.999999");
+    }
 }
