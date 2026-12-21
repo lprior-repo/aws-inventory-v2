@@ -2,7 +2,7 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANT Scenario
-Scenarios == {"happy", "failure", "edge", "authority"}
+Scenarios == {"happy", "failure", "edge", "authority", "infinite-recovery"}
 ASSUME Scenario \in Scenarios
 
 AssessmentID == "aws-inventory-v2-aiwcloudwatch01"
@@ -216,11 +216,12 @@ Calls ==
       [] Scenario = "authority" -> <<InfNoRateInput, StaleRateInput, WrongRegionInput,
           WrongProjectionInput, WrongPartitionInput, WrongCurrencyInput, WrongUnitInput, WrongSkuInput,
           WrongDimensionInput, UnindexedInput, FabricatedRateInput, WrongProjectionInput, StalePricedInput>>
+      [] Scenario = "infinite-recovery" -> <<InfPricedInput, InfNoRateInput, InfPricedInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, consumer_history, publication
-vars == <<phase, call, public_result, consumer_result, history, consumer_history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, consumer_history, publication, publication_history
+vars == <<phase, call, public_result, consumer_result, history, consumer_history, publication, publication_history>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -231,6 +232,7 @@ Init ==
     /\ history = <<>>
     /\ consumer_history = <<>>
     /\ publication = <<>>
+    /\ publication_history = <<>>
 
 Evaluate ==
     /\ phase = "ready"
@@ -250,6 +252,7 @@ Consume ==
     /\ consumer_history' = Append(consumer_history, consumer_result')
     /\ publication' = IF consumer_result'.assessment.outcome = "priced"
                           THEN <<consumer_result'.savings>> ELSE <<>>
+    /\ publication_history' = Append(publication_history, publication')
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -277,6 +280,8 @@ TypeOK ==
     /\ Len(history) <= CallLimit
     /\ Len(consumer_history) <= CallLimit
     /\ publication \in {<<n>> : n \in 0..100_000_000_000_000} \cup {<<>>}
+    /\ publication_history \in Seq({<<n>> : n \in 0..100_000_000_000_000} \cup {<<>>})
+    /\ Len(publication_history) <= CallLimit
 
 EvidenceTypes ==
     /\ \A input \in AllInputs :
@@ -392,6 +397,7 @@ HistoryMatchesCalls ==
     /\ (phase = "consume" => Len(history) = call)
     /\ (phase = "done" => Len(history) = call)
     /\ Len(consumer_history) = IF phase = "done" THEN call ELSE call - 1
+    /\ Len(publication_history) = Len(consumer_history)
     /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
@@ -465,6 +471,11 @@ ConsumerBoundaryMatchesPublic ==
 
 NoUnverifiedPublication ==
     /\ (phase = "consume" => publication = <<>>)
+    /\ \A i \in 1..Len(publication_history) :
+         publication_history[i] = IF consumer_history[i].assessment.outcome = "priced"
+                                   THEN <<consumer_history[i].savings>> ELSE <<>>
+    /\ (phase # "consume" => publication = IF consumer_result.assessment.outcome = "priced"
+                                      THEN <<consumer_result.savings>> ELSE <<>>)
     /\ (phase # "consume" /\ public_result.assessment.outcome # "priced" => publication = <<>>)
     /\ (phase # "consume" /\ public_result.assessment.outcome = "priced"
         => publication = <<public_result.assessment.savings>>)
@@ -657,5 +668,48 @@ AuthorityWitness ==
 
 AuthorityWitnessOrPending == Scenario # "authority" \/ phase # "done" \/ AuthorityWitness
 NotReachedAuthority == ~AuthorityWitness
+
+InfiniteRecoveryWitness ==
+    /\ Scenario = "infinite-recovery"
+    /\ publication_history = << <<2_000_000_000_000>>, <<>>, <<2_000_000_000_000>> >>
+    /\ publication = <<2_000_000_000_000>>
+    /\ phase = "done"
+    /\ call = CallLimit
+    /\ Len(history) = 3
+    /\ Len(consumer_history) = 3
+    /\ history[1].subject = "log-infinite"
+    /\ history[1].assessment.check = "wcloudwatch01.infinite_log_retention"
+    /\ history[1].assessment.evidence.retention = IndefiniteRetention
+    /\ history[1].classification = "priced"
+    /\ history[1].assessment.savings = 2_000_000_000_000
+    /\ history[2].subject = history[1].subject
+    /\ history[2].assessment.check = history[1].assessment.check
+    /\ history[2].assessment.evidence = history[1].assessment.evidence
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].assessment.savings = 0
+    /\ history[3].subject = history[1].subject
+    /\ history[3].assessment.check = history[1].assessment.check
+    /\ history[3].assessment.evidence = history[1].assessment.evidence
+    /\ history[3].classification = "priced"
+    /\ history[3].assessment.savings = 2_000_000_000_000
+    /\ consumer_history[1].subject = history[1].subject
+    /\ consumer_history[1].assessment.check = history[1].assessment.check
+    /\ consumer_history[1].assessment.evidence = history[1].assessment.evidence
+    /\ consumer_history[1].savings = 2_000_000_000_000
+    /\ consumer_history[2].subject = history[1].subject
+    /\ consumer_history[2].assessment.check = history[1].assessment.check
+    /\ consumer_history[2].assessment.evidence = history[1].assessment.evidence
+    /\ consumer_history[2].classification = "not-assessed"
+    /\ consumer_history[2].assessment.savings = 0
+    /\ consumer_history[2].savings = 0
+    /\ consumer_history[3].subject = history[1].subject
+    /\ consumer_history[3].assessment.check = history[1].assessment.check
+    /\ consumer_history[3].assessment.evidence = history[1].assessment.evidence
+    /\ consumer_history[3].savings = 2_000_000_000_000
+    /\ publication_history = << <<2_000_000_000_000>>, <<>>, <<2_000_000_000_000>> >>
+    /\ publication = <<2_000_000_000_000>>
+
+InfiniteRecoveryWitnessOrPending == Scenario # "infinite-recovery" \/ phase # "done" \/ InfiniteRecoveryWitness
+NotReachedInfiniteRecovery == ~InfiniteRecoveryWitness
 
 ====
