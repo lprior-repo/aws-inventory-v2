@@ -536,9 +536,42 @@ fn price_index_with_zero_delta_memory_target() -> Result<PriceIndex, String> {
         &["products", "MEM-TARGET", "attributes", "memory"],
         json!("224 GiB"),
     )?;
+    set_json_value(
+        &mut document,
+        &[
+            "terms",
+            "OnDemand",
+            "MEM-TARGET.ONDEMAND",
+            "priceDimensions",
+            "MEM-TARGET.ONDEMAND.hourly",
+            "pricePerUnit",
+            "USD",
+        ],
+        json!("0.1000000000"),
+    )?;
     let region = Region::parse("us-east-1").map_err(|error| error.to_string())?;
     let bytes = serde_json::to_vec(&document).map_err(|error| error.to_string())?;
     ingest_offer_file(Partition::Aws, region, &bytes).map_err(|error| error.to_string())
+}
+
+fn expected_monthly_savings_cents(
+    source_hourly_usd: &str,
+    target_hourly_usd: &str,
+) -> Result<i128, String> {
+    let source_units = DecimalScaled::parse(source_hourly_usd)
+        .map_err(|error| error.to_string())?
+        .scaled_units();
+    let target_units = DecimalScaled::parse(target_hourly_usd)
+        .map_err(|error| error.to_string())?
+        .scaled_units();
+    let monthly_usd_units = source_units
+        .checked_sub(target_units)
+        .and_then(|difference| difference.checked_mul(730))
+        .ok_or_else(|| "monthly savings overflow".to_owned())?;
+    if monthly_usd_units % 100_000_000 != 0 {
+        return Err("monthly savings are not exact cents".to_owned());
+    }
+    Ok(monthly_usd_units / 100_000_000)
 }
 
 fn price_index_with_mismatched_vcpu() -> Result<PriceIndex, String> {
@@ -1274,6 +1307,29 @@ fn public_price_quote_missing_scope_and_recovery_never_claim_savings() -> Result
         accelerator_recovered.classification(),
         Classification::Priced {
             monthly_savings: 7_300
+        }
+    );
+    let expected_below_threshold_savings =
+        expected_monthly_savings_cents("0.1000000000", "0.0500000000")?;
+    let below_threshold = classify_with_ec2_prices(
+        Ec2AssessmentContext {
+            identity: fixture.identity,
+            index: &full_index,
+            source_query: ec2_query("mem.large", &region)?,
+            target_query: ec2_query("mem.small", &region)?,
+            remediation_target: remediation_target(CheckId::OversizedMemory, "mem.small"),
+        },
+        fixture.check,
+        InstanceEvidence {
+            observed_peak_memory_gib: Some(100),
+            ..evidence
+        },
+        Wec202Config::default(),
+    );
+    ensure_eq!(
+        below_threshold.classification(),
+        Classification::BelowThreshold {
+            delta: expected_below_threshold_savings,
         }
     );
     let zero_delta_index = price_index_with_zero_delta_memory_target()?;
