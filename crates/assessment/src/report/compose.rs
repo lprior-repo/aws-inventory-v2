@@ -10,10 +10,11 @@ use super::filter::{
     FilterDimension, FilterError, FilteredReport, FilteredSection, ReportFilter, ResourceMetadata,
 };
 use super::ownership_coverage::{
-    OwnershipCoverageBinding, OwnershipCoverageError, render_ownership_coverage,
+    OwnershipCoverageBinding, OwnershipCoverageError, ownership_coverage_report,
 };
 use super::redaction::{
-    AppliedRedactions, RedactionError, RedactionPolicy, ShareSafeReport, share_view,
+    AppliedRedactions, RedactionError, RedactionPolicy, RedactionTracker, ShareSafeReport,
+    redact_ownership_label, share_view,
 };
 use super::sections::{ReportSections, SectionSelectionError};
 use super::template::{SectionId, Template};
@@ -793,13 +794,22 @@ fn compose_report_internal<'data>(
     };
     let sections = compose_sections(&composition)?;
     let safe_json = selected_safe_json(shared_json, &sections, filtered.had_rejected_sections())?;
+    let mut ownership_tracker = RedactionTracker::new(policy);
     let ownership_coverage = ownership_bindings
-        .map(|bindings| render_ownership_coverage(view, &selected, &filtered, bindings))
+        .map(|bindings| -> Result<String, ComposeError> {
+            let report = ownership_coverage_report(view, &selected, &filtered, bindings)?;
+            report
+                .render_with_labels(|label| redact_ownership_label(label, &mut ownership_tracker))
+                .map_err(ComposeError::from)
+        })
         .transpose()?;
     let evidence_kinds = bounded_vec(evidence.len(), |output| {
         output.extend(evidence.iter().copied().map(EvidenceKey::kind));
         Ok(())
     })?;
+    let redactions = AppliedRedactions::from_mask(
+        shared.applied_redactions().category_mask() | ownership_tracker.applied().category_mask(),
+    );
     Ok(ReportPresentation {
         identity,
         source_view_identity: Arc::clone(view.provenance_identity()),
@@ -810,7 +820,7 @@ fn compose_report_internal<'data>(
         sections,
         safe_json,
         ownership_coverage,
-        redactions: shared.applied_redactions(),
+        redactions,
     })
 }
 

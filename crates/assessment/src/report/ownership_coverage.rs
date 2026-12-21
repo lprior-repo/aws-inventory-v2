@@ -65,12 +65,12 @@ pub enum OwnershipCoverageError {
     Allocation,
 }
 
-pub(super) fn render_ownership_coverage(
+pub(super) fn ownership_coverage_report(
     view: &AssessmentView<'_>,
     selected: &ReportSections<'_, '_>,
     filtered: &FilteredReport<'_, '_>,
     bindings: &[OwnershipCoverageBinding<'_>],
-) -> Result<String, OwnershipCoverageError> {
+) -> Result<OwnershipReport, OwnershipCoverageError> {
     if bindings.len() > MAX_OWNERSHIP_COVERAGE_BINDINGS {
         return Err(OwnershipCoverageError::TooManyBindings);
     }
@@ -173,5 +173,5 @@ pub(super) fn render_ownership_coverage(
             }
         }
     }
-    Ok(OwnershipReport::from_assets(&assets).render())
+    Ok(OwnershipReport::from_assets(&assets))
 }

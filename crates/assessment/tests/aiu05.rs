@@ -283,7 +283,8 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     let metadata = [ResourceMetadata::new(&service, Some(&aws_service_id), None)];
     let report_accounts = [service.account.clone()];
     let report_resources = [service.id.clone()];
-    let redaction = RedactionPolicy::new(&report_accounts, &report_resources, &[]);
+    let contacts = ["team-blue"];
+    let redaction = RedactionPolicy::new(&report_accounts, &report_resources, &contacts);
     let inventory_template = Template::parse(&["inventory"])?;
     let accepted_binding =
         OwnershipCoverageBinding::from_group(&service, service_group, true, publication.get())?;
@@ -335,7 +336,57 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
             + accepted_report.coverage().total.not_assigned
     );
     let rendered = accepted_report.render();
-    assert_eq!(composed_coverage, rendered);
+    assert!(!composed_coverage.contains("team-blue"));
+    assert!(composed_coverage.contains("service\t\"payments\""));
+    assert!(composed_coverage.contains("team\t\"[redacted]\""));
+    let expected_coverage = rendered.replace("team-blue", "[redacted]");
+    assert_eq!(composed_coverage, expected_coverage);
+    let permitted_policy = RedactionPolicy::new(&[], &[], &[]);
+    let permitted = compose_report_with_ownership(
+        &report_view,
+        &inventory_template,
+        ReportFilter::default(),
+        &metadata,
+        &permitted_policy,
+        &[accepted_binding],
+    )?;
+    assert_eq!(permitted.ownership_coverage(), Some(rendered.as_str()));
+    let repeated_composed = compose_report_with_ownership(
+        &report_view,
+        &inventory_template,
+        ReportFilter::default(),
+        &metadata,
+        &redaction,
+        &[accepted_binding],
+    )?;
+    assert_eq!(
+        repeated_composed.ownership_coverage(),
+        Some(composed_coverage)
+    );
+    let duplicate_composition = compose_report_with_ownership(
+        &report_view,
+        &inventory_template,
+        ReportFilter::default(),
+        &metadata,
+        &redaction,
+        &[accepted_binding, accepted_binding],
+    );
+    assert!(matches!(
+        duplicate_composition,
+        Err(inventory_assessment::report::compose::ComposeError::OwnershipCoverage(_))
+    ));
+    let recovered_composition = compose_report_with_ownership(
+        &report_view,
+        &inventory_template,
+        ReportFilter::default(),
+        &metadata,
+        &redaction,
+        &[accepted_binding],
+    )?;
+    assert_eq!(
+        recovered_composition.ownership_coverage(),
+        Some(composed_coverage)
+    );
     assert!(
         rendered.contains(
             "service\t\"payments\"\tdenominator=1\tknown=0/1(0.00%)\tinferred=1/1(100.00%)"
@@ -416,7 +467,7 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
     assert_eq!(recovered_report.render(), rendered);
     assert_eq!(
         recovered_composed.ownership_coverage(),
-        Some(rendered.as_str())
+        Some(expected_coverage.as_str())
     );
 
     publication.replace(&graph, &conflicting_query)?;
@@ -909,7 +960,10 @@ fn shared_service_coverage_is_stable_and_failed_tag_evidence_is_unavailable()
         mismatched,
         Err(inventory_assessment::report::ownership_coverage::OwnershipCoverageError::ResourceOutsideServiceGroup)
     ));
-    assert_eq!(composed.ownership_coverage(), Some(rendered.as_str()));
+    assert_eq!(
+        composed.ownership_coverage(),
+        Some(expected_coverage.as_str())
+    );
     let unrelated_query = InheritedOwnershipQuery {
         resource: &owner_resource,
         account_class: AccountClass::Dedicated,

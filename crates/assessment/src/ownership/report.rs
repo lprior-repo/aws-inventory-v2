@@ -149,6 +149,23 @@ impl OwnershipReport {
         }
         output
     }
+
+    pub(crate) fn render_with_labels<E>(
+        &self,
+        mut label: impl FnMut(&str) -> Result<String, E>,
+    ) -> Result<String, E> {
+        let mut output = String::from("ownership-coverage-v1\n");
+        render_counts(&mut output, "total", "all", &self.coverage.total);
+        for row in &self.coverage.services {
+            let name = label(row.service.as_str())?;
+            render_counts(&mut output, "service", &name, &row.counts);
+        }
+        for row in &self.coverage.teams {
+            let name = label(row.team.as_str())?;
+            render_counts(&mut output, "team", &name, &row.counts);
+        }
+        Ok(output)
+    }
 }
 
 fn render_counts(output: &mut String, group: &str, name: &str, counts: &Counts) {
@@ -187,4 +204,42 @@ fn render_rate(rate: Option<Rate>) -> String {
         hundredths / 100,
         hundredths % 100
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::report::redaction::{RedactionPolicy, RedactionTracker, redact_ownership_label};
+
+    #[test]
+    fn shared_labels_are_redacted_before_debug_escaping() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let sensitive = "team-\"private\"\\path";
+        let contacts = [sensitive];
+        let service = crate::ownership::app::ServiceId::parse("payments")?;
+        let resources = [inventory_core::inventory::ResourceId::parse("payments")?];
+        let policy = RedactionPolicy::new(&[], &resources, &contacts);
+        let report = OwnershipReport {
+            coverage: CoverageReport {
+                total: Counts::default(),
+                services: vec![ServiceCoverage {
+                    service,
+                    counts: Counts::default(),
+                }],
+                teams: vec![TeamCoverage {
+                    team: OwnerId::parse(sensitive)?,
+                    counts: Counts::default(),
+                }],
+            },
+        };
+        let mut tracker = RedactionTracker::new(&policy);
+        let rendered =
+            report.render_with_labels(|label| redact_ownership_label(label, &mut tracker))?;
+        assert!(!rendered.contains("private"));
+        assert!(rendered.contains("service\t\"[redacted]\""));
+        assert!(rendered.contains("team\t\"[redacted]\""));
+        assert!(report.render().contains("service\t\"payments\""));
+        assert!(report.render().contains("private"));
+        Ok(())
+    }
 }
