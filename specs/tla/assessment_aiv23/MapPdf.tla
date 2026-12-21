@@ -81,7 +81,8 @@ CountKind(rows, kind) ==
 NodeCount(rows) == CountKind(rows, "NODE")
 EdgeCount(rows) == CountKind(rows, "EDGE")
 EvidenceCount(rows) == CountKind(rows, "EVIDENCE")
-EvidenceRowsOf(rows) == {rows[i] : i \in 1..Len(rows) /\ rows[i].kind = "EVIDENCE"}
+EvidenceIndices(rows) == {i \in 1..Len(rows) : rows[i].kind = "EVIDENCE"}
+EvidenceRowsOf(rows) == {rows[i] : i \in EvidenceIndices(rows)}
 EvidenceSources(rows) == {row.source : row \in EvidenceRowsOf(rows)}
 EvidencePeriods(rows) == {row.period : row \in EvidenceRowsOf(rows)}
 EvidencePairs(rows) == {<<row.source, row.period>> : row \in EvidenceRowsOf(rows)}
