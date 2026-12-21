@@ -640,6 +640,107 @@ fn consumer_boundary_same_account_region_wrong_resource_identity_is_rejected() -
 }
 
 #[test]
+fn consumer_boundary_pipeline_accepted_adverse_recovered_is_unknown() -> TestResult {
+    let source = definition(CheckId::StaleCodepipeline)
+        .kind
+        .as_str()
+        .as_bytes();
+    let key = resource_key("AWS::CodePipeline::Pipeline", PIPELINE_SUBJECT)?;
+    let price_index = dms_price_index()?;
+    let query = dms_quote_query(price_index.region());
+    let finding = wother_finding(
+        CheckId::StaleCodepipeline,
+        PIPELINE_SUBJECT,
+        [8; 32],
+        Some(1),
+    )?;
+    let accepted_view = savings_view(&finding, &key, source, SectionStatus::Partial)?;
+    let accepted_safe = safe_report(&accepted_view)?;
+
+    // Accepted stale evidence is explicit but unpriced: this check has no supported unit quote.
+    let accepted = [QuotedAssessmentInput {
+        subject: PIPELINE_SUBJECT,
+        check: CheckId::StaleCodepipeline,
+        evidence: pipeline_evidence(0, 400),
+        query,
+    }];
+    let accepted_csv = evaluate_and_encode_other_savings_csv(
+        &accepted,
+        &price_index,
+        CheckId::StaleCodepipeline,
+        PIPELINE_SUBJECT,
+        &accepted_view,
+        &accepted_safe,
+    )?;
+    assert_eq!(accepted_csv, unknown_row());
+
+    // Immediate adverse input: an in-lookback execution removes eligibility and cannot reuse prior output.
+    let adverse = [QuotedAssessmentInput {
+        subject: PIPELINE_SUBJECT,
+        check: CheckId::StaleCodepipeline,
+        evidence: pipeline_evidence(1, 400),
+        query,
+    }];
+    let adverse_report = evaluate_quoted(&adverse, &price_index)?;
+    assert_eq!(adverse_report.items().len(), 1);
+    assert_eq!(
+        adverse_report.items()[0].check(),
+        CheckId::StaleCodepipeline
+    );
+    assert_eq!(
+        adverse_report.items()[0].evidence(),
+        pipeline_evidence(1, 400)
+    );
+    assert_eq!(
+        adverse_report.items()[0].classification(),
+        Classification::NotEligible
+    );
+    assert_eq!(adverse_report.savings_total()?, 0);
+    let adverse_csv = evaluate_and_encode_other_savings_csv(
+        &adverse,
+        &price_index,
+        CheckId::StaleCodepipeline,
+        PIPELINE_SUBJECT,
+        &accepted_view,
+        &accepted_safe,
+    )?;
+    assert_eq!(adverse_csv, unknown_row());
+
+    // Recovery restores stale-signal evidence, but remains unpriced and unknown.
+    let recovered = [QuotedAssessmentInput {
+        subject: PIPELINE_SUBJECT,
+        check: CheckId::StaleCodepipeline,
+        evidence: pipeline_evidence(0, 400),
+        query,
+    }];
+    let recovered_report = evaluate_quoted(&recovered, &price_index)?;
+    assert_eq!(recovered_report.items().len(), 1);
+    assert_eq!(
+        recovered_report.items()[0].check(),
+        CheckId::StaleCodepipeline
+    );
+    assert_eq!(
+        recovered_report.items()[0].evidence(),
+        pipeline_evidence(0, 400)
+    );
+    assert_eq!(
+        recovered_report.items()[0].classification(),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    assert_eq!(recovered_report.savings_total()?, 0);
+    let recovered_csv = evaluate_and_encode_other_savings_csv(
+        &recovered,
+        &price_index,
+        CheckId::StaleCodepipeline,
+        PIPELINE_SUBJECT,
+        &accepted_view,
+        &accepted_safe,
+    )?;
+    assert_eq!(recovered_csv, accepted_csv);
+    Ok(())
+}
+
+#[test]
 fn consumer_boundary_pipeline_without_published_unit_price_is_unknown() -> TestResult {
     let source = definition(CheckId::StaleCodepipeline)
         .kind
