@@ -127,7 +127,7 @@ fn price_with_service(
     quantity_unit: Unit,
     effective_date: &str,
 ) -> PriceEvidence<'static> {
-    let Some(rate_unit) = unit_text(rate_unit) else {
+    let Some(rate_unit_text) = unit_text(rate_unit) else {
         return PriceEvidence::Rejected(PriceRejection::InvalidUnit);
     };
     let result = (|| -> Result<PriceEvidence<'static>, Box<dyn Error>> {
@@ -136,7 +136,7 @@ fn price_with_service(
         let quantity_text = decimal(quantity_scaled);
         let offer = format!(
             "{{\"formatVersion\":\"v1.0\",\"publicationDate\":\"2026-02-01T00:00:00Z\",\"products\":{{\"S\":{{\"sku\":\"S\",\"attributes\":{{\"regionCode\":\"us-east-1\",\"servicecode\":\"{}\"}}}}}},\"terms\":{{\"OnDemand\":{{\"S\":{{\"S.T\":{{\"offerTermCode\":\"T\",\"sku\":\"S\",\"effectiveDate\":\"{effective_date}\",\"termAttributes\":{{}},\"priceDimensions\":{{\"S.T.RATE\":{{\"rateCode\":\"S.T.RATE\",\"description\":\"hourly\",\"unit\":\"{}\",\"beginRange\":\"0\",\"endRange\":\"Inf\",\"appliesTo\":[],\"pricePerUnit\":{{\"USD\":\"{rate_text}\"}}}}}}}}}}}}}}}}",
-            service_code, rate_unit,
+            service_code, rate_unit_text,
         );
         let index = ingest_offer_file(Partition::Aws, region.clone(), offer.as_bytes())?;
         let (start, end) = interval_text(policy);
