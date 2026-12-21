@@ -709,7 +709,7 @@ pub fn encode_assessment_batch<'a>(
                     && finding.finding().rule_id() == rule_id_for(outcome.check_id)
             })
             .ok_or(AssessmentReportError::UnboundEvidence)?;
-        let projection = recommendation_projection(&outcome, finding, currency, billing_period)
+        let projection = recommendation_projection(outcome, finding, currency, billing_period)
             .map_err(AssessmentReportError::Projection)?;
         projections.push(projection);
     }

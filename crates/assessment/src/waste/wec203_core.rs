@@ -398,6 +398,7 @@ wec203_core! {
         config: PolicyConfig,
         lookback: i128,
     ) -> Classification {
+        let _ = (facts, config, lookback);
         let result = Classification::NotAssessed(NotAssessedReason::MissingCreditCharge);
         #[cfg(inventory_verus)]
         proof! {

@@ -13,9 +13,8 @@ use inventory_assessment::prices::p01::{
 };
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
 use inventory_assessment::prices::p04::{
-    EC2_FAMILY, Ec2Query, LicenseModel, OperatingSystem, Platform, Tenancy,
+    EC2_FAMILY, LicenseModel, OperatingSystem, Platform, Tenancy,
 };
-use inventory_assessment::report::csv::savings::BillingPeriod;
 use inventory_assessment::waste::wec203::core::{
     Classification, NotAssessedReason, ObservationWindow, PolicyConfig, SizeCode,
 };
@@ -29,6 +28,7 @@ use inventory_fleet_core::Partition;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
+#[path = "wec203/recovery.rs"]
 mod recovery;
 
 const PUBLICATION: &str = "2026-03-01T00:00:00Z";
@@ -175,9 +175,9 @@ fn view_of<'a>(
     Ok((view, bound))
 }
 
-fn safe_report_of(
-    view: &inventory_assessment::evidence::view::AssessmentView<'_>,
-) -> Result<inventory_assessment::report::redaction::ShareSafeReport, Box<dyn Error>> {
+fn safe_report_of<'a>(
+    view: &'a inventory_assessment::evidence::view::AssessmentView<'a>,
+) -> Result<inventory_assessment::report::redaction::ShareSafeReport<'a>, Box<dyn Error>> {
     let accounts: [AccountId; 0] = [];
     let resources: [ResourceId; 0] = [];
     let contacts: [&str; 0] = [];
@@ -346,6 +346,7 @@ fn full_legacy<'a>(
         Some(legacy_window()),
         Some(hours(500)?),
         None,
+        None,
     )
 }
 
@@ -407,7 +408,9 @@ fn csv_for_check(
     )?)
 }
 
-fn cleanup_guidance(outcomes: &[wec203::AssessmentOutcome<'_>]) -> Option<&'static str> {
+fn cleanup_guidance(
+    outcomes: &[wec203::AssessmentOutcome<'_>],
+) -> Option<wec203::core::Remediation> {
     outcomes.iter().find_map(|outcome| outcome.remediation)
 }
 
@@ -1149,13 +1152,13 @@ fn not_assessed_item_has_no_savings_and_explicit_reason() -> Result<(), Box<dyn 
     Ok(())
 }
 
-fn exclusion_case(
-    index: &PriceIndex,
-    region: &Region,
-    key: &ResourceKey,
+fn exclusion_case<'a>(
+    index: &'a PriceIndex,
+    region: &'a Region,
+    key: &'a ResourceKey,
     exclusion: Exclusion,
     burstable: bool,
-) -> Result<Vec<wec203::AssessmentOutcome<'_>>, Box<dyn Error>> {
+) -> Result<Vec<wec203::AssessmentOutcome<'a>>, Box<dyn Error>> {
     let case = Case { index, region };
     let evidence = if burstable {
         full_burstable(&case, key)?
@@ -1255,17 +1258,13 @@ fn priced_subject_without_exclusion_gets_guidance() -> Result<(), Box<dyn Error>
     let outcomes = wec203::assess_all(&legacy);
     assert_eq!(
         cleanup_guidance(&outcomes),
-        Some(
-            "Compare the legacy instance with the same-size current generation; review the price delta before changing capacity."
-        )
+        Some(wec203::core::Remediation::UpgradeLegacyInstance)
     );
     let burstable = full_burstable(&case, &key)?;
     let burstable_outcomes = wec203::assess_all(&burstable);
     assert_eq!(
         cleanup_guidance(&burstable_outcomes),
-        Some(
-            "Review unused burstable credit charges and reclaim or right-size the instance after confirming billed credit hours."
-        )
+        Some(wec203::core::Remediation::ReclaimBurstableCredit)
     );
     Ok(())
 }
@@ -1736,7 +1735,7 @@ fn recommendation_input_rejects_mismatched_subject() -> Result<(), Box<dyn Error
     let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
     let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
     let finding = finding(source, b"i-other-subject", 17)?;
-    let (view, bound) = view_of(&finding, &key, source)?;
+    let (_view, bound) = view_of(&finding, &key, source)?;
     let bound =
         wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly);
     assert!(
@@ -1765,7 +1764,7 @@ fn recommendation_input_rejects_mismatched_period_and_reference() -> Result<(), 
     let outcome = wec203::assess_one(CheckId::LegacyGenerationPriceGap, &evidence);
     let source: &[u8] = b"aws.ec2.instance-description+aws.pricing.offer-file";
     let finding = finding(source, b"i-0abc1234", 99)?;
-    let (view, bound) = view_of(&finding, &key, source)?;
+    let (_view, bound) = view_of(&finding, &key, source)?;
     let bound =
         wec203::recommendation_projection(&outcome, bound, "USD", Wec203BillingPeriod::Monthly);
     assert!(
