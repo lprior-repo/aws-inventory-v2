@@ -57,16 +57,44 @@ pub open spec fn log_stream() -> LogGroupEvidence {
 }
 
 /// Subject identity belongs to the consumer boundary, not the classifier's
-/// evidence record. This proof-side witness makes the unchanged identity,
-/// stable check, evidence, and observation period explicit while invoking
-/// the production classifier for each pricing state. It does not prove the
-/// Cargo-only consumer boundary, which is not included in this Verus module.
+/// evidence record. This proof-side relation links stable identity, check,
+/// evidence, observation period, and classification through the production
+/// classifier for each pricing state. It is not an implementation proof of
+/// the Cargo-only consumer/projection boundary in this Verus module.
 pub struct AssessmentLink {
     pub subject_id: u64,
     pub check: CheckId,
     pub evidence: LogGroupEvidence,
     pub evidence_period: u64,
     pub classification: Classification,
+}
+
+/// Quote authority is indivisibly tied to the regional subject and evidence
+/// period used for pricing and downstream report projection.
+pub struct RegionalQuoteLink {
+    pub subject_id: u64,
+    pub quote_subject_id: u64,
+    pub region_id: u64,
+    pub evidence_period: u64,
+    pub quote_region_id: u64,
+    pub quote_period: u64,
+    pub quote_is_indexed: bool,
+    pub quote_has_cloudwatch_storage_identity: bool,
+    pub quote_currency_is_usd: bool,
+    pub quote_unit_is_gib_month: bool,
+    pub rate_per_gib_month: i128,
+}
+
+pub open spec fn regional_quote_is_authorized(link: RegionalQuoteLink) -> bool {
+    link.subject_id > 0
+        && link.subject_id == link.quote_subject_id
+        && link.region_id == link.quote_region_id
+        && link.evidence_period == link.quote_period
+        && link.quote_is_indexed
+        && link.quote_has_cloudwatch_storage_identity
+        && link.quote_currency_is_usd
+        && link.quote_unit_is_gib_month
+        && link.rate_per_gib_month >= 0
 }
 
 pub open spec fn assessment_link(
@@ -83,6 +111,16 @@ pub open spec fn assessment_link(
         evidence_period: evidence.observed_period,
         classification: classify(check, evidence, policy, rates),
     }
+}
+
+pub open spec fn same_subject_assessment(
+    left: AssessmentLink,
+    right: AssessmentLink,
+) -> bool {
+    left.subject_id == right.subject_id
+        && left.check == right.check
+        && left.evidence == right.evidence
+        && left.evidence_period == right.evidence_period
 }
 
 /// A missing rate period leaves savings unknown; resolving the correct period
@@ -128,9 +166,19 @@ proof fn recovery_preserves_subject_evidence_link(
             == assessment_link(subject_id, CheckId::StaleBilledStorage, evidence,
                 policy_default(), recovered_rate).evidence_period,
         assessment_link(subject_id, CheckId::StaleBilledStorage, evidence,
+            policy_default(), stale_rate).classification
+            != assessment_link(subject_id, CheckId::StaleBilledStorage, evidence,
+                policy_default(), recovered_rate).classification,
+        assessment_link(subject_id, CheckId::StaleBilledStorage, evidence,
             policy_default(), stale_rate).check
             == assessment_link(subject_id, CheckId::StaleBilledStorage, evidence,
                 policy_default(), recovered_rate).check,
+        same_subject_assessment(
+            assessment_link(subject_id, CheckId::StaleBilledStorage, evidence,
+                policy_default(), stale_rate),
+            assessment_link(subject_id, CheckId::StaleBilledStorage, evidence,
+                policy_default(), recovered_rate),
+        ),
 {
     let check = CheckId::StaleBilledStorage;
     let before = assessment_link(subject_id, check, evidence, policy_default(), stale_rate);
@@ -149,7 +197,7 @@ proof fn recovery_preserves_subject_evidence_link(
     assert(before.check == after.check);
     assert(before.evidence == after.evidence);
     assert(before.evidence_period == after.evidence_period);
-    assert(before.check == after.check);
+    assert(same_subject_assessment(before, after));
 }
 
 /// Isolated infinite-retention example:
@@ -368,6 +416,78 @@ proof fn scope_and_protection_are_preserved() {
         policy_default(),
         rates_all(),
     ));
+}
+
+proof fn regional_quote_authority_is_subject_and_period_bound(
+    subject_id: u64,
+    region_id: u64,
+    period: u64,
+    rate: i128,
+)
+    requires subject_id > 0 && rate >= 0,
+{
+    let valid = RegionalQuoteLink {
+        subject_id,
+        quote_subject_id: subject_id,
+        region_id,
+        evidence_period: period,
+        quote_region_id: region_id,
+        quote_period: period,
+        quote_is_indexed: true,
+        quote_has_cloudwatch_storage_identity: true,
+        quote_currency_is_usd: true,
+        quote_unit_is_gib_month: true,
+        rate_per_gib_month: rate,
+    };
+    assert(regional_quote_is_authorized(valid));
+
+    let wrong_subject = RegionalQuoteLink {
+        quote_subject_id: if subject_id == u64::MAX { subject_id - 1 } else { subject_id + 1 },
+        ..valid
+    };
+    assert(!regional_quote_is_authorized(wrong_subject));
+
+    let wrong_region = RegionalQuoteLink {
+        quote_region_id: if region_id == u64::MAX { region_id - 1 } else { region_id + 1 },
+        ..valid
+    };
+    assert(!regional_quote_is_authorized(wrong_region));
+
+    let stale_quote = RegionalQuoteLink {
+        quote_period: if period == u64::MAX { period - 1 } else { period + 1 },
+        ..valid
+    };
+    assert(!regional_quote_is_authorized(stale_quote));
+
+    let fabricated_rate = RegionalQuoteLink {
+        rate_per_gib_month: -1,
+        ..valid
+    };
+    assert(!regional_quote_is_authorized(fabricated_rate));
+
+    let fabricated_quote = RegionalQuoteLink {
+        quote_is_indexed: false,
+        ..valid
+    };
+    assert(!regional_quote_is_authorized(fabricated_quote));
+
+    let wrong_product = RegionalQuoteLink {
+        quote_has_cloudwatch_storage_identity: false,
+        ..valid
+    };
+    assert(!regional_quote_is_authorized(wrong_product));
+
+    let wrong_currency = RegionalQuoteLink {
+        quote_currency_is_usd: false,
+        ..valid
+    };
+    assert(!regional_quote_is_authorized(wrong_currency));
+
+    let wrong_unit = RegionalQuoteLink {
+        quote_unit_is_gib_month: false,
+        ..valid
+    };
+    assert(!regional_quote_is_authorized(wrong_unit));
 }
 
 fn main() {

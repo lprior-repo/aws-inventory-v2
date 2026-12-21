@@ -58,11 +58,17 @@ fn quote_rates() -> LogRates {
     assert_eq!(selected.source().partition(), Partition::Aws);
     assert_eq!(selected.source().region(), &region);
     assert_eq!(selected.offer().sku(), "CW-LOG-STORAGE");
-    assert_eq!(selected.candidate().dimension_code, "CW-LOG-STORAGE.ONDEMAND.GBMONTH");
+    assert_eq!(
+        selected.candidate().dimension_code,
+        "CW-LOG-STORAGE.ONDEMAND.GBMONTH"
+    );
     assert_eq!(selected.rate().unit(), "GB-Mo");
     assert_eq!(amount.unit(), Unit::GBMonth);
     assert_eq!(amount.amount().currency(), Currency::USD);
-    assert_eq!(amount.rate_date(), crate::prices::p01::PriceDate::parse("2026-01-01").expect("rate date"));
+    assert_eq!(
+        amount.rate_date(),
+        crate::prices::p01::PriceDate::parse("2026-01-01").expect("rate date")
+    );
     assert_eq!(amount.amount().scaled_units(), 20_000_000_000);
     LogRates::from_quote(quote, quantity, &region, FIXTURE_PERIOD).expect("typed price authority")
 }
@@ -191,25 +197,29 @@ fn quote_recovery_keeps_priced_evidence_bound_to_the_same_subject() {
         quantity,
     )
     .expect("resolved quote after rate recovery");
-    assert_eq!(recovered_quote.priced().amount().scaled_units(), 20_000_000_000);
-    let recovery_rates = LogRates::from_quote(
-        recovered_quote,
-        quantity,
-        &region,
-        FIXTURE_PERIOD,
-    )
-    .expect("typed recovered price authority");
+    assert_eq!(
+        recovered_quote.priced().amount().scaled_units(),
+        20_000_000_000
+    );
+    let recovery_rates = LogRates::from_quote(recovered_quote, quantity, &region, FIXTURE_PERIOD)
+        .expect("typed recovered price authority");
     let assessments = assess_log_groups(&[("same-log-group", evidence)], policy(), recovery_rates)
         .expect("bounded recovered evidence");
     let projected = project_savings(&assessments, FIXTURE_PERIOD).expect("bounded projection");
     assert_eq!(projected.len(), 2);
     assert_eq!(projected[0].subject(), "same-log-group");
     assert_eq!(projected[0].check(), CheckId::InfiniteLogRetention);
-    assert_eq!(projected[0].outcome(), SavingsOutcome::Unpriced(Classification::NotEligible));
+    assert_eq!(
+        projected[0].outcome(),
+        SavingsOutcome::Unpriced(Classification::NotEligible)
+    );
     assert_eq!(projected[1].subject(), "same-log-group");
     assert_eq!(projected[1].check(), CheckId::StaleBilledStorage);
     assert_eq!(projected[1].evidence(), evidence);
-    assert_eq!(projected[1].evidence_period(), unpriced[1].evidence_period());
+    assert_eq!(
+        projected[1].evidence_period(),
+        unpriced[1].evidence_period()
+    );
     assert_eq!(projected[1].check(), unpriced[1].check());
     assert_eq!(projected[1].subject(), unpriced[1].subject());
     assert_ne!(unpriced[1].outcome(), projected[1].outcome());
@@ -429,7 +439,10 @@ fn missing_rate_is_not_assessed_for_infinite_check() {
         policy(),
         no_rates(),
     );
-    assert_eq!(c, Classification::NotAssessed(NotAssessedReason::MissingRate));
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
 }
 
 #[test]
@@ -440,7 +453,10 @@ fn missing_rate_is_not_assessed_for_stale_check() {
         policy(),
         no_rates(),
     );
-    assert_eq!(c, Classification::NotAssessed(NotAssessedReason::MissingRate));
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
 }
 
 #[test]
@@ -577,7 +593,10 @@ fn zero_lookback_is_invalid_policy_for_stale_check() {
         p,
         quote_rates(),
     );
-    assert_eq!(c, Classification::NotAssessed(NotAssessedReason::InvalidPolicy));
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    );
 }
 
 #[test]
@@ -592,7 +611,10 @@ fn negative_recommended_retention_is_invalid_policy_infinite_check() {
         p,
         quote_rates(),
     );
-    assert_eq!(c, Classification::NotAssessed(NotAssessedReason::InvalidPolicy));
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    );
 }
 
 #[test]
@@ -631,7 +653,10 @@ fn hygiene_flag_alone_makes_no_billing_claim() {
         policy(),
         no_rates(),
     );
-    assert_eq!(c, Classification::NotAssessed(NotAssessedReason::MissingRate));
+    assert_eq!(
+        c,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
 }
 
 #[test]
@@ -670,7 +695,12 @@ fn non_positive_threshold_never_prices_zero_or_loss() {
 fn retention_lock_blocks_guidance_but_not_pricing() {
     let locked = group(None, Some(5), 100, true);
     assert_eq!(
-        classify(CheckId::InfiniteLogRetention, locked, policy(), quote_rates()),
+        classify(
+            CheckId::InfiniteLogRetention,
+            locked,
+            policy(),
+            quote_rates()
+        ),
         Classification::Priced {
             monthly_savings: 200,
             remediation: None,
@@ -678,7 +708,12 @@ fn retention_lock_blocks_guidance_but_not_pricing() {
     );
     let locked_stale = group(Some(365), Some(200), 100, true);
     assert_eq!(
-        classify(CheckId::StaleBilledStorage, locked_stale, policy(), quote_rates()),
+        classify(
+            CheckId::StaleBilledStorage,
+            locked_stale,
+            policy(),
+            quote_rates()
+        ),
         Classification::Priced {
             monthly_savings: 200,
             remediation: None,
@@ -739,11 +774,7 @@ fn policy_table_documents_source_units_signal_lookback_and_remediation() {
         "evidenced CloudWatch Logs log group"
     );
     assert_eq!(infinite.quantity_unit, "GiB-month");
-    assert!(
-        infinite
-            .aws_source
-            .contains("retentionInDays")
-    );
+    assert!(infinite.aws_source.contains("retentionInDays"));
     assert!(infinite.evidenced_signal.contains("indefinite"));
     assert_eq!(infinite.remediation, Remediation::SetRetention);
     assert!(infinite.exclusions.contains("finite retention"));
@@ -767,9 +798,15 @@ fn policy_table_documents_source_units_signal_lookback_and_remediation() {
 
 #[test]
 fn stale_threshold_rows_use_the_ninety_day_lookback() {
-    assert_eq!(spec_for(CheckId::StaleBilledStorage).stale_days_threshold, 90);
+    assert_eq!(
+        spec_for(CheckId::StaleBilledStorage).stale_days_threshold,
+        90
+    );
     assert_eq!(spec_for(CheckId::StaleBilledStorage).lookback_days, 90);
-    assert_eq!(spec_for(CheckId::InfiniteLogRetention).remediation, Remediation::SetRetention);
+    assert_eq!(
+        spec_for(CheckId::InfiniteLogRetention).remediation,
+        Remediation::SetRetention
+    );
 }
 
 // ---- consumer boundary: dedupe, conflict fail-closed, bound ----
@@ -927,17 +964,23 @@ fn savings_projection_prices_only_the_matching_period_and_keeps_reasons() {
     assert_eq!(projected[0].check(), CheckId::InfiniteLogRetention);
     assert_eq!(projected[0].evidence(), current[0].evidence());
     assert_eq!(projected[0].evidence_period(), 7);
-    assert_eq!(projected[0].outcome(), SavingsOutcome::Priced {
-        monthly_savings: 200,
-        remediation: Some(Remediation::SetRetention),
-    });
+    assert_eq!(
+        projected[0].outcome(),
+        SavingsOutcome::Priced {
+            monthly_savings: 200,
+            remediation: Some(Remediation::SetRetention),
+        }
+    );
     assert_eq!(
         projected[1].outcome(),
         SavingsOutcome::Unpriced(Classification::NotEligible)
     );
     assert_eq!(projected[2].subject(), "old-log");
     assert_eq!(projected[2].evidence_period(), 6);
-    assert_eq!(projected[2].outcome(), SavingsOutcome::OutOfProjectionPeriod);
+    assert_eq!(
+        projected[2].outcome(),
+        SavingsOutcome::OutOfProjectionPeriod
+    );
     assert_eq!(
         projected[3].outcome(),
         SavingsOutcome::Unpriced(Classification::NotAssessed(NotAssessedReason::MissingRate))
@@ -971,8 +1014,7 @@ fn savings_projection_prices_only_the_matching_period_and_keeps_reasons() {
         },
         ..current[0]
     };
-    let invalid_projection = project_savings(&[wrong_remediation], 7)
-        .expect("bounded projection");
+    let invalid_projection = project_savings(&[wrong_remediation], 7).expect("bounded projection");
     assert_eq!(
         invalid_projection[0].outcome(),
         SavingsOutcome::Unpriced(Classification::NotAssessed(
@@ -982,13 +1024,345 @@ fn savings_projection_prices_only_the_matching_period_and_keeps_reasons() {
 }
 
 #[test]
+fn quote_consumer_rejects_unavailable_authority_and_binds_recovery() {
+    let index = quote_index();
+    let region = Region::parse("us-east-1").expect("fixture region");
+    let other_region = Region::parse("us-west-2").expect("other fixture region");
+    let quantity = UsageQuantity::new(Unit::GBMonth, DecimalScaled::from_scaled(10_000_000_000))
+        .expect("one GiB-month");
+    let evidence = group_unlocked(Some(365), Some(200), 100);
+    let rows = [RegionalLogGroupEvidence {
+        subject: "group-a",
+        region: &region,
+        evidence,
+    }];
+    let mismatch_rows = [RegionalLogGroupEvidence {
+        subject: "group-a",
+        region: &other_region,
+        evidence,
+    }];
+    assert_eq!(
+        assess_and_project_log_groups(
+            &rows,
+            policy(),
+            &index,
+            quote_query(
+                &other_region,
+                Currency::USD,
+                PriceInstant::parse("2026-03-01").expect("fixture instant"),
+            ),
+            quantity,
+            &region,
+            FIXTURE_PERIOD,
+            FIXTURE_PERIOD,
+        ),
+        Err(CloudWatchAssessmentError::InvalidQuote(
+            LogRateResolutionError::InvalidQuoteAuthority
+        )),
+    );
+    let wrong_sku = [RateCandidate {
+        sku: "unrelated-sku",
+        dimension_code: "CW-LOG-STORAGE.ONDEMAND.GBMONTH",
+    }];
+    assert_eq!(
+        assess_and_project_log_groups(
+            &rows,
+            policy(),
+            &index,
+            ItemRateQuery {
+                candidates: &wrong_sku,
+                ..quote_query(
+                    &region,
+                    Currency::USD,
+                    PriceInstant::parse("2026-03-01").expect("fixture instant"),
+                )
+            },
+            quantity,
+            &region,
+            FIXTURE_PERIOD,
+            FIXTURE_PERIOD,
+        ),
+        Err(CloudWatchAssessmentError::InvalidQuote(
+            LogRateResolutionError::InvalidQuoteAuthority
+        )),
+    );
+
+    assert_eq!(
+        assess_and_project_log_groups(
+            &mismatch_rows,
+            policy(),
+            &index,
+            quote_query(
+                &region,
+                Currency::USD,
+                PriceInstant::parse("2026-03-01").expect("fixture instant"),
+            ),
+            quantity,
+            &region,
+            FIXTURE_PERIOD,
+            FIXTURE_PERIOD,
+        ),
+        Err(CloudWatchAssessmentError::RegionMismatch),
+    );
+
+    let recovered = assess_and_project_log_groups(
+        &rows,
+        policy(),
+        &index,
+        quote_query(
+            &region,
+            Currency::USD,
+            PriceInstant::parse("2026-03-01").expect("fixture instant"),
+        ),
+        quantity,
+        &region,
+        FIXTURE_PERIOD,
+        FIXTURE_PERIOD,
+    )
+    .expect("complete consumer projection");
+    assert_eq!(recovered.len(), 2);
+    assert_eq!(recovered[0].subject(), "group-a");
+    assert_eq!(recovered[0].check(), CheckId::InfiniteLogRetention);
+    assert_eq!(
+        recovered[0].outcome(),
+        SavingsOutcome::Unpriced(Classification::NotEligible)
+    );
+    assert_eq!(recovered[1].subject(), "group-a");
+    assert_eq!(recovered[1].check(), CheckId::StaleBilledStorage);
+    assert_eq!(recovered[1].evidence(), evidence);
+    assert_eq!(recovered[1].evidence_period(), FIXTURE_PERIOD);
+    assert_eq!(
+        recovered[1].outcome(),
+        SavingsOutcome::Priced {
+            monthly_savings: 200,
+            remediation: Some(Remediation::DeleteStaleGroup),
+        }
+    );
+    let second_evidence = group_unlocked(None, Some(5), 100);
+    let second_group = [RegionalLogGroupEvidence {
+        subject: "group-b",
+        region: &region,
+        evidence: second_evidence,
+    }];
+    let both = [rows[0], second_group[0]];
+    let separate = assess_and_project_log_groups(
+        &both,
+        policy(),
+        &index,
+        quote_query(
+            &region,
+            Currency::USD,
+            PriceInstant::parse("2026-03-01").expect("fixture instant"),
+        ),
+        quantity,
+        &region,
+        FIXTURE_PERIOD,
+        FIXTURE_PERIOD,
+    )
+    .expect("independent subject projections");
+    assert_eq!(separate.len(), 4);
+    assert_eq!(separate[1].subject(), "group-a");
+    assert_eq!(separate[1].check(), CheckId::StaleBilledStorage);
+    assert_eq!(separate[3].subject(), "group-b");
+    assert_eq!(separate[2].subject(), "group-b");
+    assert_eq!(separate[2].check(), CheckId::InfiniteLogRetention);
+    assert_eq!(separate[2].evidence(), second_evidence);
+    assert_eq!(separate[2].authority().subject(), separate[2].subject());
+    assert_eq!(separate[2].authority().region(), separate[2].region());
+    assert_eq!(
+        separate[2].outcome(),
+        SavingsOutcome::Priced {
+            monthly_savings: 200,
+            remediation: Some(Remediation::SetRetention),
+        }
+    );
+    assert_eq!(separate[3].subject(), "group-b");
+    assert_eq!(separate[3].check(), CheckId::StaleBilledStorage);
+    assert_eq!(separate[3].evidence(), second_evidence);
+    assert_eq!(
+        separate[3].outcome(),
+        SavingsOutcome::Unpriced(Classification::NotEligible)
+    );
+    assert_eq!(recovered[1].region(), &region);
+    let authority = recovered[1].authority();
+    assert_eq!(authority.subject(), recovered[1].subject());
+    assert_eq!(authority.region(), recovered[1].region());
+    assert_eq!(authority.partition(), Partition::Aws);
+    assert_eq!(authority.currency(), Currency::USD);
+    assert_eq!(authority.unit(), Unit::GBMonth);
+    assert_eq!(
+        authority.rate_date(),
+        crate::prices::p01::PriceDate::parse("2026-01-01").expect("fixture rate date"),
+    );
+    assert_eq!(authority.sku(), "CW-LOG-STORAGE");
+    assert_eq!(
+        authority.dimension_code(),
+        "CW-LOG-STORAGE.ONDEMAND.GBMONTH"
+    );
+    assert_eq!(authority.rate_per_gib_month(), 2);
+    assert_eq!(authority.evidence_period(), recovered[1].evidence_period());
+    let unavailable_currency = assess_and_project_log_groups(
+        &rows,
+        policy(),
+        &index,
+        quote_query(
+            &region,
+            Currency::EUR,
+            PriceInstant::parse("2026-03-01").expect("fixture instant"),
+        ),
+        quantity,
+        &region,
+        FIXTURE_PERIOD,
+        FIXTURE_PERIOD,
+    );
+    assert_eq!(
+        unavailable_currency,
+        Err(CloudWatchAssessmentError::InvalidQuote(
+            LogRateResolutionError::InvalidQuoteAuthority,
+        )),
+    );
+    let expired = assess_and_project_log_groups(
+        &rows,
+        policy(),
+        &index,
+        quote_query(
+            &region,
+            Currency::USD,
+            PriceInstant::parse("2025-12-01").expect("before effective date"),
+        ),
+        quantity,
+        &region,
+        FIXTURE_PERIOD,
+        FIXTURE_PERIOD,
+    );
+    assert_eq!(expired, Err(CloudWatchAssessmentError::QuoteUnavailable));
+    let stale_evidence = [RegionalLogGroupEvidence {
+        subject: "group-a",
+        region: &region,
+        evidence: LogGroupEvidence {
+            observed_period: FIXTURE_PERIOD + 1,
+            ..evidence
+        },
+    }];
+    let stale_period = assess_and_project_log_groups(
+        &stale_evidence,
+        policy(),
+        &index,
+        quote_query(
+            &region,
+            Currency::USD,
+            PriceInstant::parse("2026-03-01").expect("fixture instant"),
+        ),
+        quantity,
+        &region,
+        FIXTURE_PERIOD,
+        FIXTURE_PERIOD,
+    );
+    assert_eq!(
+        stale_period,
+        Err(CloudWatchAssessmentError::EvidencePeriodMismatch)
+    );
+    let wrong_projection_period = assess_and_project_log_groups(
+        &rows,
+        policy(),
+        &index,
+        quote_query(
+            &region,
+            Currency::USD,
+            PriceInstant::parse("2026-03-01").expect("fixture instant"),
+        ),
+        quantity,
+        &region,
+        FIXTURE_PERIOD,
+        FIXTURE_PERIOD + 1,
+    );
+    assert_eq!(
+        wrong_projection_period,
+        Err(CloudWatchAssessmentError::EvidencePeriodMismatch)
+    );
+    let quote_region_missing = assess_and_project_log_groups(
+        &rows,
+        policy(),
+        &index,
+        quote_query(
+            &other_region,
+            Currency::USD,
+            PriceInstant::parse("2026-03-01").expect("fixture instant"),
+        ),
+        quantity,
+        &other_region,
+        FIXTURE_PERIOD,
+        FIXTURE_PERIOD,
+    );
+    assert_eq!(
+        quote_region_missing,
+        Err(CloudWatchAssessmentError::RegionMismatch)
+    );
+    let no_rows = assess_and_project_log_groups(
+        &[],
+        policy(),
+        &index,
+        quote_query(
+            &region,
+            Currency::EUR,
+            PriceInstant::parse("2026-03-01").expect("fixture instant"),
+        ),
+        quantity,
+        &region,
+        FIXTURE_PERIOD,
+        FIXTURE_PERIOD,
+    );
+    assert_eq!(
+        no_rows,
+        Err(CloudWatchAssessmentError::InvalidQuote(
+            LogRateResolutionError::InvalidQuoteAuthority,
+        )),
+    );
+    let recovered_after_rejections = assess_and_project_log_groups(
+        &rows,
+        policy(),
+        &index,
+        quote_query(
+            &region,
+            Currency::USD,
+            PriceInstant::parse("2026-03-01").expect("fixture instant"),
+        ),
+        quantity,
+        &region,
+        FIXTURE_PERIOD,
+        FIXTURE_PERIOD,
+    )
+    .expect("valid quote recovers after rejected calls");
+    assert_eq!(
+        recovered_after_rejections[1].subject(),
+        recovered[1].subject()
+    );
+    assert_eq!(recovered_after_rejections[1].check(), recovered[1].check());
+    assert_eq!(
+        recovered_after_rejections[1].evidence(),
+        recovered[1].evidence()
+    );
+    assert_eq!(
+        recovered_after_rejections[1].authority(),
+        recovered[1].authority()
+    );
+    assert_eq!(
+        recovered_after_rejections[1].outcome(),
+        SavingsOutcome::Priced {
+            monthly_savings: 200,
+            remediation: Some(Remediation::DeleteStaleGroup),
+        },
+    );
+}
+
+#[test]
 fn accepted_then_rejected_boundary_call_has_no_stale_projection() {
     let policy = policy();
     let infinite = group_unlocked(None, Some(5), 100);
     let accepted = assess_log_groups(&[("infinite", infinite)], policy, quote_rates())
         .expect("bounded infinite-retention input");
-    let accepted_savings = project_savings(&accepted, FIXTURE_PERIOD)
-        .expect("bounded accepted projection");
+    let accepted_savings =
+        project_savings(&accepted, FIXTURE_PERIOD).expect("bounded accepted projection");
     assert_eq!(accepted_savings.len(), CHECK_TABLE.len());
     assert_eq!(accepted_savings[0].check(), CheckId::InfiniteLogRetention);
     assert_eq!(accepted_savings[0].evidence(), infinite);
@@ -1009,8 +1383,8 @@ fn accepted_then_rejected_boundary_call_has_no_stale_projection() {
     let stale = group_unlocked(Some(365), Some(200), 100);
     let accepted = assess_log_groups(&[("stale", stale)], policy, quote_rates())
         .expect("bounded stale-storage input");
-    let accepted_savings = project_savings(&accepted, FIXTURE_PERIOD)
-        .expect("bounded accepted projection");
+    let accepted_savings =
+        project_savings(&accepted, FIXTURE_PERIOD).expect("bounded accepted projection");
     assert_eq!(accepted_savings[0].check(), CheckId::InfiniteLogRetention);
     assert_eq!(accepted_savings[0].evidence(), stale);
     assert_eq!(
@@ -1045,8 +1419,8 @@ fn accepted_then_rejected_boundary_call_has_no_stale_projection() {
 
     let recovered = assess_log_groups(&[("stale", stale)], policy, quote_rates())
         .expect("bounded recovered input");
-    let recovered_savings = project_savings(&recovered, FIXTURE_PERIOD)
-        .expect("bounded recovered projection");
+    let recovered_savings =
+        project_savings(&recovered, FIXTURE_PERIOD).expect("bounded recovered projection");
     assert_eq!(recovered_savings, accepted_savings);
     assert_eq!(
         recovered_savings[1].outcome(),
@@ -1062,8 +1436,8 @@ fn savings_projection_preserves_locked_remediation_boundary() {
     let locked = group(None, Some(5), 100, true);
     let assessments = assess_log_groups(&[("log", locked)], policy(), quote_rates())
         .expect("bounded consumer input");
-    let projected = project_savings(&assessments, FIXTURE_PERIOD)
-        .expect("bounded savings projection");
+    let projected =
+        project_savings(&assessments, FIXTURE_PERIOD).expect("bounded savings projection");
     assert_eq!(projected.len(), CHECK_TABLE.len());
     assert_eq!(
         projected[0].outcome(),
@@ -1076,8 +1450,8 @@ fn savings_projection_preserves_locked_remediation_boundary() {
     let unlocked = group(None, Some(5), 100, false);
     let assessments = assess_log_groups(&[("log", unlocked)], policy(), quote_rates())
         .expect("bounded consumer input");
-    let projected = project_savings(&assessments, FIXTURE_PERIOD)
-        .expect("bounded savings projection");
+    let projected =
+        project_savings(&assessments, FIXTURE_PERIOD).expect("bounded savings projection");
     assert_eq!(
         projected[0].outcome(),
         SavingsOutcome::Priced {
@@ -1101,10 +1475,13 @@ fn savings_projection_deduplicates_identical_rows_and_fails_closed_on_conflicts(
     };
     let identical = project_savings(&[valid, valid], 7).expect("bounded projection");
     assert_eq!(identical.len(), 1);
-    assert_eq!(identical[0].outcome, SavingsOutcome::Priced {
+    assert_eq!(
+        identical[0].outcome,
+        SavingsOutcome::Priced {
             monthly_savings: 200,
             remediation: Some(Remediation::SetRetention),
-        });
+        }
+    );
 
     let conflict = Assessment {
         evidence: group_unlocked(Some(365), Some(5), 100),

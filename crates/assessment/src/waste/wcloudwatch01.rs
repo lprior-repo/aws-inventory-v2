@@ -37,6 +37,17 @@
 //! reason (including [`SavingsOutcome::OutOfProjectionPeriod`]). Only priced
 //! outcomes carry a savings amount.
 
+#[cfg(not(inventory_verus))]
+use crate::prices::p01::{Currency, Unit, UsageQuantity};
+#[cfg(not(inventory_verus))]
+use crate::prices::p02::PriceIndex;
+#[cfg(not(inventory_verus))]
+use crate::prices::quote::{ItemRateQuery, price_item_quantity};
+#[cfg(not(inventory_verus))]
+use inventory_core::inventory::Region;
+#[cfg(not(inventory_verus))]
+use inventory_fleet_core::Partition;
+
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
 
@@ -487,11 +498,16 @@ impl LogRates {
         let recomputed = crate::prices::p01::price_quantity(canonical_rate, quantity)
             .map_err(|_| LogRateResolutionError::InvalidQuoteAuthority)?;
         let exact_cloudwatch_dimensions = selected.offer().dimensions().len() == 2
-            && selected.offer().dimensions().iter().any(
-            |(key, value)| key == "servicecode" && value == "AmazonCloudWatch",
-        ) && selected.offer().dimensions().iter().any(
-            |(key, value)| key == "regionCode" && value == expected_region.as_str(),
-        );
+            && selected
+                .offer()
+                .dimensions()
+                .iter()
+                .any(|(key, value)| key == "servicecode" && value == "AmazonCloudWatch")
+            && selected
+                .offer()
+                .dimensions()
+                .iter()
+                .any(|(key, value)| key == "regionCode" && value == expected_region.as_str());
         let exact_quote = selected.source().partition() == Partition::Aws
             && selected.source().region() == expected_region
             && selected.offer().sku() == "CW-LOG-STORAGE"
@@ -583,7 +599,10 @@ pub enum Classification {
 /// Resolve the proven quantity and rate with the same checked multiplication
 /// in Cargo and Verus. The specification above is the executable's contract.
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(checked_monthly_cost_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(checked_monthly_cost_spec)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == checked_monthly_cost_spec(ev, rates),
 ))]
@@ -722,7 +741,12 @@ fn classify_infinite_retention(
     if policy.recommended_retention_days < 0 {
         return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
     }
-    priced_path(ev, rates, policy.retention_flag_threshold, Remediation::SetRetention)
+    priced_path(
+        ev,
+        rates,
+        policy.retention_flag_threshold,
+        Remediation::SetRetention,
+    )
 }
 
 #[cfg(not(inventory_verus))]
@@ -744,7 +768,12 @@ fn classify_stale_billed(
     if days_ago <= policy.stale_after_days {
         return Classification::NotEligible;
     }
-    priced_path(ev, rates, policy.stale_flag_threshold, Remediation::DeleteStaleGroup)
+    priced_path(
+        ev,
+        rates,
+        policy.stale_flag_threshold,
+        Remediation::DeleteStaleGroup,
+    )
 }
 
 /// Shared priced path: quantity gate, rate gate, overflow-safe multiply, then
@@ -761,7 +790,9 @@ fn priced_path(
         Err(reason) => return Classification::NotAssessed(reason),
     };
     match threshold_classification(monthly_cost, threshold) {
-        Classification::Priced { monthly_savings, .. } => Classification::Priced {
+        Classification::Priced {
+            monthly_savings, ..
+        } => Classification::Priced {
             monthly_savings,
             remediation: if ev.retention_locked {
                 None
@@ -780,6 +811,15 @@ pub const MAX_EVIDENCE_ROWS: usize = 1024;
 #[cfg(not(inventory_verus))]
 pub const FIXTURE_PERIOD: u64 = 7;
 
+/// One observed log group with the AWS region that scopes both evidence and price.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RegionalLogGroupEvidence<'a> {
+    pub subject: &'a str,
+    pub region: &'a Region,
+    pub evidence: LogGroupEvidence,
+}
+
 /// One emitted assessment for a subject and stable check ID.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -794,11 +834,21 @@ pub struct Assessment<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> Assessment<'a> {
-    pub const fn subject(&self) -> &'a str { self.subject }
-    pub const fn check(&self) -> CheckId { self.check }
-    pub const fn evidence(&self) -> LogGroupEvidence { self.evidence }
-    pub const fn evidence_period(&self) -> u64 { self.evidence_period }
-    pub const fn classification(&self) -> Classification { self.classification }
+    pub const fn subject(&self) -> &'a str {
+        self.subject
+    }
+    pub const fn check(&self) -> CheckId {
+        self.check
+    }
+    pub const fn evidence(&self) -> LogGroupEvidence {
+        self.evidence
+    }
+    pub const fn evidence_period(&self) -> u64 {
+        self.evidence_period
+    }
+    pub const fn classification(&self) -> Classification {
+        self.classification
+    }
 }
 
 /// Consumer intake failure; no partial publication is produced.
@@ -893,11 +943,106 @@ pub struct SavingsItem<'a> {
 
 #[cfg(not(inventory_verus))]
 impl<'a> SavingsItem<'a> {
-    pub const fn subject(&self) -> &'a str { self.subject }
-    pub const fn check(&self) -> CheckId { self.check }
-    pub const fn evidence(&self) -> LogGroupEvidence { self.evidence }
-    pub const fn evidence_period(&self) -> u64 { self.evidence_period }
-    pub const fn outcome(&self) -> SavingsOutcome { self.outcome }
+    pub const fn subject(&self) -> &'a str {
+        self.subject
+    }
+    pub const fn check(&self) -> CheckId {
+        self.check
+    }
+    pub const fn evidence(&self) -> LogGroupEvidence {
+        self.evidence
+    }
+    pub const fn evidence_period(&self) -> u64 {
+        self.evidence_period
+    }
+    pub const fn outcome(&self) -> SavingsOutcome {
+        self.outcome
+    }
+}
+
+/// Price proof carried with every regional report item. Constructed only after
+/// an exact, typed CloudWatch offer is validated against the assessment scope.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CloudWatchPriceAuthority<'a> {
+    subject: &'a str,
+    region: &'a Region,
+    partition: Partition,
+    currency: Currency,
+    unit: Unit,
+    rate_date: crate::prices::p01::PriceDate,
+    sku: &'static str,
+    dimension_code: &'static str,
+    rate_per_gib_month: i128,
+    evidence_period: u64,
+}
+
+#[cfg(not(inventory_verus))]
+impl<'a> CloudWatchPriceAuthority<'a> {
+    pub const fn subject(&self) -> &'a str {
+        self.subject
+    }
+    pub const fn region(&self) -> &'a Region {
+        self.region
+    }
+    pub const fn partition(&self) -> Partition {
+        self.partition
+    }
+    pub const fn currency(&self) -> Currency {
+        self.currency
+    }
+    pub const fn unit(&self) -> Unit {
+        self.unit
+    }
+    pub const fn rate_date(&self) -> crate::prices::p01::PriceDate {
+        self.rate_date
+    }
+    pub const fn sku(&self) -> &'static str {
+        self.sku
+    }
+    pub const fn dimension_code(&self) -> &'static str {
+        self.dimension_code
+    }
+    pub const fn rate_per_gib_month(&self) -> i128 {
+        self.rate_per_gib_month
+    }
+    pub const fn evidence_period(&self) -> u64 {
+        self.evidence_period
+    }
+}
+
+/// Regional report item binds one subject/check/evidence projection to the
+/// exact CloudWatch quote authority that priced it.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RegionalSavingsItem<'a> {
+    authority: CloudWatchPriceAuthority<'a>,
+    item: SavingsItem<'a>,
+}
+
+#[cfg(not(inventory_verus))]
+impl<'a> RegionalSavingsItem<'a> {
+    pub const fn region(&self) -> &'a Region {
+        self.authority.region()
+    }
+    pub const fn authority(&self) -> CloudWatchPriceAuthority<'a> {
+        self.authority
+    }
+    pub const fn subject(&self) -> &'a str {
+        self.item.subject()
+    }
+    pub const fn check(&self) -> CheckId {
+        self.item.check()
+    }
+    pub const fn evidence(&self) -> LogGroupEvidence {
+        self.item.evidence()
+    }
+    pub const fn evidence_period(&self) -> u64 {
+        self.item.evidence_period()
+    }
+    pub const fn outcome(&self) -> SavingsOutcome {
+        self.item.outcome()
+    }
 }
 
 /// Failure to produce a complete savings projection.
@@ -906,6 +1051,19 @@ impl<'a> SavingsItem<'a> {
 pub enum SavingsProjectionError {
     TooManyRows,
     AllocationFailed,
+}
+
+/// An observation request with a malformed exact quote or mismatched region
+/// failed before a complete savings projection could be produced.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloudWatchAssessmentError {
+    InvalidQuote(LogRateResolutionError),
+    QuoteUnavailable,
+    RegionMismatch,
+    EvidencePeriodMismatch,
+    Consumer(ConsumerError),
+    Projection(SavingsProjectionError),
 }
 
 /// Deterministic, pure savings projection. The input boundary is already
@@ -923,9 +1081,10 @@ pub fn project_savings<'a>(
     }
     let mut out = Vec::new();
     for (index, assessment) in assessments.iter().enumerate() {
-        if assessments[..index].iter().any(|prior| {
-            prior.subject == assessment.subject && prior.check == assessment.check
-        }) {
+        if assessments[..index]
+            .iter()
+            .any(|prior| prior.subject == assessment.subject && prior.check == assessment.check)
+        {
             continue;
         }
         let conflicting = assessments.iter().enumerate().any(|(other_index, other)| {
@@ -950,16 +1109,21 @@ pub fn project_savings<'a>(
             SavingsOutcome::OutOfProjectionPeriod
         } else {
             match assessment.classification {
-                Classification::Priced { monthly_savings, remediation }
-                    if monthly_savings > 0
-                        && remediation
-                            == if assessment.evidence.retention_locked {
-                                None
-                            } else {
-                                Some(spec_for(assessment.check).remediation)
-                            } =>
+                Classification::Priced {
+                    monthly_savings,
+                    remediation,
+                } if monthly_savings > 0
+                    && remediation
+                        == if assessment.evidence.retention_locked {
+                            None
+                        } else {
+                            Some(spec_for(assessment.check).remediation)
+                        } =>
                 {
-                    SavingsOutcome::Priced { monthly_savings, remediation }
+                    SavingsOutcome::Priced {
+                        monthly_savings,
+                        remediation,
+                    }
                 }
                 Classification::Priced { .. } => SavingsOutcome::Unpriced(
                     Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
@@ -978,6 +1142,112 @@ pub fn project_savings<'a>(
         });
     }
     Ok(out)
+}
+
+/// Resolve an exact typed CloudWatch price from the regional index and query,
+/// then connect same-period regional log-group observations through assessment
+/// and report projection. Missing quotes are errors rather than fallback rates;
+/// malformed, wrong-region, or stale authority cannot publish partial results.
+#[cfg(not(inventory_verus))]
+pub fn assess_and_project_log_groups<'a>(
+    rows: &[RegionalLogGroupEvidence<'a>],
+    policy: CloudWatchPolicy,
+    price_index: &PriceIndex,
+    query: ItemRateQuery<'_>,
+    unit_quantity: UsageQuantity,
+    expected_region: &Region,
+    storage_rate_period: u64,
+    projection_period: u64,
+) -> Result<Vec<RegionalSavingsItem<'a>>, CloudWatchAssessmentError> {
+    if rows.len() > MAX_EVIDENCE_ROWS {
+        return Err(CloudWatchAssessmentError::Consumer(
+            ConsumerError::TooManyRows,
+        ));
+    }
+    if rows.iter().any(|row| row.region != expected_region) {
+        return Err(CloudWatchAssessmentError::RegionMismatch);
+    }
+    if rows
+        .iter()
+        .any(|row| row.evidence.observed_period != storage_rate_period)
+        || storage_rate_period != projection_period
+    {
+        return Err(CloudWatchAssessmentError::EvidencePeriodMismatch);
+    }
+    if query.region != expected_region {
+        return Err(CloudWatchAssessmentError::InvalidQuote(
+            LogRateResolutionError::InvalidQuoteAuthority,
+        ));
+    }
+    if unit_quantity.unit() != Unit::GBMonth
+        || unit_quantity.amount().scaled_units() != 10_i128.pow(crate::prices::p01::MONEY_SCALE)
+        || query.partition != Partition::Aws
+        || query.service_code != "AmazonCloudWatch"
+        || query.term_type != "OnDemand"
+        || query.tier != 0
+        || query.candidates.len() != 1
+        || query.candidates[0].sku != "CW-LOG-STORAGE"
+        || query.candidates[0].dimension_code != "CW-LOG-STORAGE.ONDEMAND.GBMONTH"
+        || query.dimensions.len() != 2
+        || !query
+            .dimensions
+            .contains(&("servicecode", "AmazonCloudWatch"))
+        || !query
+            .dimensions
+            .contains(&("regionCode", expected_region.as_str()))
+        || !query.term_attributes.is_empty()
+        || !query.applicable_to.is_empty()
+    {
+        return Err(CloudWatchAssessmentError::InvalidQuote(
+            LogRateResolutionError::InvalidQuoteAuthority,
+        ));
+    }
+    if query.currency != Currency::USD {
+        return Err(CloudWatchAssessmentError::InvalidQuote(
+            LogRateResolutionError::InvalidQuoteAuthority,
+        ));
+    }
+    let quote = price_item_quantity(price_index, query, unit_quantity)
+        .map_err(|_| CloudWatchAssessmentError::QuoteUnavailable)?;
+    let rates = LogRates::from_quote(quote, unit_quantity, expected_region, storage_rate_period)
+        .map_err(CloudWatchAssessmentError::InvalidQuote)?;
+    let selected = quote.selected();
+    let priced = quote.priced();
+    let authority = CloudWatchPriceAuthority {
+        subject: "",
+        region: expected_region,
+        partition: selected.source().partition(),
+        currency: priced.amount().currency(),
+        unit: priced.unit(),
+        rate_date: priced.rate_date(),
+        sku: "CW-LOG-STORAGE",
+        dimension_code: "CW-LOG-STORAGE.ONDEMAND.GBMONTH",
+        rate_per_gib_month: rates.storage_per_gib_month.ok_or(
+            CloudWatchAssessmentError::InvalidQuote(LogRateResolutionError::InvalidQuoteAuthority),
+        )?,
+        evidence_period: storage_rate_period,
+    };
+    let mut evidence_rows = Vec::new();
+    evidence_rows
+        .try_reserve(rows.len())
+        .map_err(|_| CloudWatchAssessmentError::Consumer(ConsumerError::AllocationFailed))?;
+    evidence_rows.extend(rows.iter().map(|row| (row.subject, row.evidence)));
+    let assessments = assess_log_groups(&evidence_rows, policy, rates)
+        .map_err(CloudWatchAssessmentError::Consumer)?;
+    let projected = project_savings(&assessments, projection_period)
+        .map_err(CloudWatchAssessmentError::Projection)?;
+    let mut regional = Vec::new();
+    regional.try_reserve(projected.len()).map_err(|_| {
+        CloudWatchAssessmentError::Projection(SavingsProjectionError::AllocationFailed)
+    })?;
+    regional.extend(projected.into_iter().map(|item| RegionalSavingsItem {
+        authority: CloudWatchPriceAuthority {
+            subject: item.subject(),
+            ..authority
+        },
+        item,
+    }));
+    Ok(regional)
 }
 
 #[cfg(test)]
