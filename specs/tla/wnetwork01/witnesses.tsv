@@ -1,4 +1,6 @@
+# Positive configurations Aiwnetwork01.cfg and *.safety.cfg check TypeOK, Safety, and NoStaleSuccess.
+# Dedicated probes preserve separate reachable happy, edge, general-failure, and NAT-active behaviors.
 Aiwnetwork01.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
 Aiwnetwork01.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
-Aiwnetwork01.failure.expect-violation.cfg	12	Invariant NotReachedNatActive is violated.
 Aiwnetwork01.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+Aiwnetwork01.nat-active.expect-violation.cfg	12	Invariant NotReachedNatActive is violated.

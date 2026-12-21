@@ -182,7 +182,7 @@ FailureWitness ==
     (result /= Nil /\ result.status = "Unknown" /\ result.reason = "MissingInterval"
         /\ result.savings = Nil /\ ~published)
     \/ (result /= Nil /\ result.status = "NoMatch" /\ input.active = "Active" /\ ~published
-        /\ (input.check = "EIP" \/ (input.check = "NAT" /\ input.signal = "ZeroRoutes")))
+        /\ input.check = "EIP")
     \/ (result /= Nil /\ result.status = "Unknown" /\ result.reason = "MissingActive"
         /\ result.savings = Nil /\ ~published)
     \/ (result /= Nil /\ result.status = "Unknown" /\ result.reason = "PriceInstantMismatch"
