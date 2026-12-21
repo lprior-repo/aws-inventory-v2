@@ -531,16 +531,21 @@ fn classify_with_ec2_prices_inner(
     };
     source_query.hours = hours;
     target_query.hours = hours;
-
     let source_quote = match price_ec2_hours(index, source_query) {
         Ok(quote) => quote,
-        Err(crate::prices::p04::Ec2PriceError::Unpriced) => {
+        Err(
+            crate::prices::p04::Ec2PriceError::Unpriced
+            | crate::prices::p04::Ec2PriceError::MissingInstanceType,
+        ) => {
             return Classification::NotAssessed(NotAssessedReason::MissingSourceCost);
         }
         Err(_) => return Classification::NotAssessed(NotAssessedReason::InvalidPriceQuote),
     };
     let target_quote = match price_ec2_hours(index, target_query) {
         Ok(quote) => quote,
+        Err(crate::prices::p04::Ec2PriceError::MissingInstanceType) => {
+            return Classification::NotAssessed(NotAssessedReason::InvalidRemediationTarget);
+        }
         Err(crate::prices::p04::Ec2PriceError::Unpriced) => {
             let target_type_exists = index.products().iter().any(|offer| {
                 offer.dimensions().iter().any(|(key, value)| {

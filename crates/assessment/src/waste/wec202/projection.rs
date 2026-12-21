@@ -208,8 +208,8 @@ fn subject_id_text(subject_id: &str) -> Result<String, Wec202ProjectionError> {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        CheckId, Classification, Exclusion, InstanceEvidence, InstanceKind, NotAssessedReason,
-        ObservationEvidence, Wec202Config,
+        CheckId, Classification, Exclusion, InstanceEvidence, InstanceKind, ObservationEvidence,
+        Wec202Config,
     };
     use super::*;
 
@@ -384,9 +384,9 @@ mod tests {
         let finding = pure_projection_finding(1);
         assert_eq!(
             encode_savings_csv_for_findings(&[
-                finding,
+                finding.clone(),
                 pure_projection_finding(2),
-                finding,
+                finding.clone(),
                 finding,
             ]),
             Ok(concat!(
@@ -472,7 +472,7 @@ mod tests {
             Ok(reverse_expected.to_owned())
         );
         assert_eq!(
-            encode_savings_csv_for_findings(&[first, first]),
+            encode_savings_csv_for_findings(&[first.clone(), first]),
             Ok(concat!(
                 "subject_id,check_id,priced,amount_cents,unpriced_reason,account_id,region,resource_kind\n",
                 "101,wec202.oversized_memory,true,25000,,123456789012,us-east-1,aws::ec2::instance\n"

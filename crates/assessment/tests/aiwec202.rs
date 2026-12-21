@@ -880,7 +880,7 @@ fn public_price_backed_counterexample_does_not_reuse_prior_result() -> Result<()
                 monthly_savings: expected_savings,
             }
         );
-        let accepted_csv = publish(&[accepted.clone()])?;
+        let accepted_csv = publish(std::slice::from_ref(&accepted))?;
         ensure_eq!(
             accepted_csv.clone(),
             format!(
@@ -905,7 +905,7 @@ fn public_price_backed_counterexample_does_not_reuse_prior_result() -> Result<()
         };
         ensure_eq!(rejected.classification(), expected_rejection);
         ensure_eq!(
-            publish(&[rejected])?,
+            publish(std::slice::from_ref(&rejected))?,
             format!(
                 "{HEADER}{},{},false,,{reason},123456789012,us-east-1,aws::ec2::instance\n",
                 fixture.subject_id, fixture.id
@@ -1430,11 +1430,18 @@ fn public_batch_preserves_distinct_scopes_for_the_same_local_resource_id() -> Re
         )
     );
     let other_region = Region::parse("us-west-2").map_err(|error| error.to_string())?;
+    let mut other_region_offers = offer_document(true, "0.1000000000");
+    for sku in ["MEM-SOURCE", "MEM-TARGET", "ACC-SOURCE", "ACC-TARGET"] {
+        set_json_value(
+            &mut other_region_offers,
+            &["products", sku, "attributes", "regionCode"],
+            serde_json::Value::String(other_region.as_str().to_owned()),
+        )?;
+    }
     let other_region_index = ingest_offer_file(
         Partition::Aws,
         other_region.clone(),
-        &serde_json::to_vec(&offer_document(true, "0.1000000000"))
-            .map_err(|error| error.to_string())?,
+        &serde_json::to_vec(&other_region_offers).map_err(|error| error.to_string())?,
     )
     .map_err(|error| error.to_string())?;
     let region_identity = ResourceIdentity::new(
@@ -1489,7 +1496,7 @@ fn public_batch_preserves_distinct_scopes_for_the_same_local_resource_id() -> Re
         adverse.classification(),
         Classification::Excluded(Exclusion::Protection)
     );
-    ensure!(publish(&[adverse.clone()])?.contains("excluded-protection"));
+    ensure!(publish(std::slice::from_ref(&adverse))?.contains("excluded-protection"));
     let recovered = Finding::from_assessment(classify_with_ec2_prices(
         Ec2AssessmentContext {
             identity: fixture.identity,
@@ -1507,10 +1514,13 @@ fn public_batch_preserves_distinct_scopes_for_the_same_local_resource_id() -> Re
         Wec202Config::default(),
     ));
     ensure_eq!(recovered.classification(), first.classification());
-    ensure_eq!(publish(&[recovered.clone()])?, publish(&[first.clone()])?);
+    ensure_eq!(
+        publish(std::slice::from_ref(&recovered))?,
+        publish(std::slice::from_ref(&first))?
+    );
     ensure_eq!(
         publish(&[first.clone(), recovered.clone()])?,
-        publish(&[first.clone()])?
+        publish(std::slice::from_ref(&first))?
     );
     ensure_eq!(publish(&[first.clone(), second.clone()])?, expected.clone());
     ensure_eq!(
@@ -1523,10 +1533,10 @@ fn public_batch_preserves_distinct_scopes_for_the_same_local_resource_id() -> Re
     );
     ensure_eq!(
         publish(&[recovered.clone(), first.clone()])?,
-        publish(&[first.clone()])?
+        publish(std::slice::from_ref(&first))?
     );
     ensure_eq!(
-        publish(&[first.clone()])?,
+        publish(std::slice::from_ref(&first))?,
         expected.lines().take(2).collect::<Vec<_>>().join("\n") + "\n"
     );
     Ok(())
