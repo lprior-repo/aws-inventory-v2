@@ -290,11 +290,6 @@ fn public_threshold_boundary_repeats_and_recovers_through_savings_consumer()
     ] {
         let fixture = Fixture::new(check, subject, observation(dimension))?;
 
-        // The native guard is cost > 0 && cost >= threshold. The proof-only
-        // (2, 2) wrappers do not exercise public intake; this valid witness
-        // drives that guard through assess_dynamodb for both deployed IDs.
-        // One excess unit at rate one is exactly 730 micros: above, at, and
-        // below the threshold are all reachable through valid public intake.
         let above = fixture.assess(&request(&fixture, 729));
         assert_priced(&fixture, &above, 730);
 

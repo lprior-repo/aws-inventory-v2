@@ -11,8 +11,6 @@ verus! {
 
 use wdynamodb02::*;
 
-/// Concrete pricing fixture: resolved rate of 1 USD micro per unit-hour in
-/// both dimensions, matching the equal-rate native consumer fixtures.
 exec fn rates_resolved() -> (result: DynamoDbRates)
     ensures
         result.usd_micros_per_rcu_hour == Some(1i128) && result.usd_micros_per_wcu_hour == Some(
@@ -22,7 +20,6 @@ exec fn rates_resolved() -> (result: DynamoDbRates)
     DynamoDbRates { usd_micros_per_rcu_hour: Some(1i128), usd_micros_per_wcu_hour: Some(1i128) }
 }
 
-/// Concrete threshold fixture shared by the witnesses and the tests.
 exec fn threshold() -> (result: i128)
     ensures
         result == 10i128,
@@ -30,8 +27,6 @@ exec fn threshold() -> (result: i128)
     10i128
 }
 
-/// Evidence constructors are fixtures only. Classification witnesses call
-/// the executable core through its Verus postcondition.
 exec fn read_ev(provisioned: i128, consumed: i128, hours: i128, lookback: i128) -> (result:
     DynamoDbEvidence)
     ensures
@@ -71,10 +66,7 @@ exec fn write_ev(provisioned: i128, consumed: i128, hours: i128, lookback: i128)
     }
 }
 
-/// Witness 1: deployed provisioned table with excess read units, 90 RCU
-/// excess over the standard monthly estimate at 1 micro/unit-hour prices
-/// 65700, and the excess-write ID is not eligible for the same read evidence.
-fn witness_read_priced_isolates_its_id() {
+fn core_read_priced_isolates_its_id() {
     proof {
         reveal(classify_spec);
         reveal(classify_dimension_spec);
@@ -92,8 +84,6 @@ fn witness_read_priced_isolates_its_id() {
     assert(result == Classification::NotEligible);
 }
 
-/// Distinct resolved rates are selected by capacity dimension; a missing read
-/// rate does not prevent independently priced write evidence.
 fn witness_distinct_dimension_rates() {
     proof {
         reveal(classify_spec);
@@ -123,10 +113,7 @@ fn witness_distinct_dimension_rates() {
     assert(write == Classification::Priced { monthly_savings: 21900i128 });
 }
 
-/// Witness 2: the same table's write dimension, 45 WCU excess at 1 micro
-/// per unit-hour => only the excess-write ID prices 32850; read evidence does
-/// not satisfy that ID.
-fn witness_write_priced_isolates_its_id() {
+fn core_write_priced_isolates_its_id() {
     proof {
         reveal(classify_spec);
         reveal(classify_dimension_spec);
@@ -144,8 +131,6 @@ fn witness_write_priced_isolates_its_id() {
     assert(result == Classification::NotEligible);
 }
 
-/// Witness 3: an unresolved rate is explicitly NotAssessed for both IDs —
-/// unknown evidence is never a zero, a negative or a savings claim.
 fn witness_missing_rate_not_assessed() {
     proof {
         reveal(classify_spec);
@@ -164,9 +149,6 @@ fn witness_missing_rate_not_assessed() {
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingRate));
 }
 
-/// Removing the observation interval (or falling below the lookback) stays
-/// NotAssessed: the lookback gate never converts unknown evidence into an
-/// eligible exclusion.
 fn witness_short_observation_not_assessed() {
     proof {
         reveal(classify_spec);
@@ -185,7 +167,6 @@ fn witness_short_observation_not_assessed() {
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingObservationHours));
 }
 
-/// Removing the provisioned-units field is NotAssessed, never a zero.
 fn witness_missing_provisioned_not_assessed() {
     proof {
         reveal(classify_spec);
@@ -203,8 +184,6 @@ fn witness_missing_provisioned_not_assessed() {
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingProvisionedUnits));
 }
 
-/// Removing the deployed identity digest is NotAssessed before any
-/// eligibility or pricing decision.
 fn witness_missing_deployed_identity_not_assessed() {
     proof {
         reveal(classify_spec);
@@ -225,7 +204,6 @@ fn witness_missing_deployed_identity_not_assessed() {
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity));
 }
 
-/// Missing identity never prices either dimension.
 fn witness_missing_deployed_identity_write_not_assessed() {
     proof {
         reveal(classify_spec);
@@ -243,7 +221,6 @@ fn witness_missing_deployed_identity_write_not_assessed() {
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity));
 }
 
-/// A negative rate is invalid evidence, not a priced credit.
 fn witness_negative_rate_not_assessed() {
     proof {
         reveal(classify_spec);
@@ -263,9 +240,6 @@ fn witness_negative_rate_not_assessed() {
     assert(result == Classification::NotAssessed(NotAssessedReason::InvalidRate));
 }
 
-/// Active counterexamples never match their respective checks: on-demand
-/// billing has no provisioned units to trim, and cross-dimension evidence
-/// is rejected for both IDs.
 fn witness_active_counterexamples_not_eligible() {
     proof {
         reveal(classify_spec);
@@ -289,7 +263,6 @@ fn witness_active_counterexamples_not_eligible() {
     assert(result == Classification::NotEligible);
 }
 
-/// Negative lookback is invalid evidence, not a short valid sample.
 fn witness_negative_lookback_is_invalid_quantity() {
     proof {
         reveal(classify_spec);
@@ -312,8 +285,6 @@ fn witness_negative_lookback_is_invalid_quantity() {
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingLookbackHours));
 }
 
-/// The lookback boundary itself: exactly the lookback permits guidance and
-/// one hour below blocks it for the write ID too.
 fn witness_lookback_boundary() {
     proof {
         reveal(classify_spec);
@@ -332,8 +303,6 @@ fn witness_lookback_boundary() {
     assert(result == Classification::NotAssessed(NotAssessedReason::MissingObservationHours));
 }
 
-/// Longer samples still use the standard billing month for a monthly
-/// estimate rather than claiming multiple months of savings.
 fn witness_long_sample_normalizes_month() {
     proof {
         reveal(classify_spec);
@@ -353,8 +322,6 @@ fn witness_long_sample_normalizes_month() {
     assert(result == Classification::Priced { monthly_savings: 73000i128 });
 }
 
-/// Exact threshold and adjacent values on the real threshold decision: a
-/// non-positive threshold can never turn a zero into a savings claim.
 fn witness_threshold_boundary() {
     proof {
         reveal(threshold_classification_spec);
@@ -374,4 +341,4 @@ fn witness_threshold_boundary() {
 fn main() {
 }
 
-} // verus!
+}

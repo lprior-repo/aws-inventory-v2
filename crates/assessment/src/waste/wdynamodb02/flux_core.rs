@@ -1,4 +1,3 @@
-//! Pure arithmetic and dimension gates shared by DynamoDB production policy and Flux.
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -49,7 +48,6 @@ pub fn rate_is_nonnegative(rate: i128) -> bool {
     rate >= 0
 }
 
-/// Exact production sequence: excess units, 730-hour month normalization, price.
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(provisioned: i128, consumed: i128, rate: i128) -> Option<i128[(provisioned - consumed) * 730 * rate]>[
     i128::MIN <= provisioned - consumed && provisioned - consumed <= i128::MAX

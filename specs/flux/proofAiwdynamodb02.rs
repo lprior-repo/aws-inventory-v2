@@ -6,8 +6,6 @@ extern crate flux_core;
 #[path = "../../crates/assessment/src/waste/wdynamodb02/flux_core.rs"]
 mod deployed;
 
-// These wrappers bind both public DynamoDB check IDs to the exact production
-// dimension gate. The universal signature on that gate proves match iff match.
 #[flux::sig(fn() -> bool[true])]
 pub fn excess_read_accepts_read_units() -> bool {
     deployed::check_dimension_matches(true, true)
@@ -28,8 +26,6 @@ pub fn excess_write_rejects_read_units() -> bool {
     deployed::check_dimension_matches(false, true)
 }
 
-// This is the exact arithmetic kernel called by both check IDs after the
-// production classifier has validated nonnegative quantities and rate.
 #[flux::sig(fn(provisioned: i128, consumed: i128, rate: i128) -> Option<i128>)]
 pub fn production_monthly_price(provisioned: i128, consumed: i128, rate: i128) -> Option<i128> {
     deployed::checked_monthly_cost(provisioned, consumed, rate)

@@ -1,35 +1,4 @@
-//! wdynamodb02 — DynamoDB waste checks: excess read capacity units and excess
-//! write capacity units on provisioned tables.
-//!
-//! Pure, deterministic, table-driven; no I/O. A caller supplies independent
-//! hourly rates for read and write capacity; savings use proven excess units
-//! normalized to the standard 730-hour billing month.
-//! Missing required evidence or a dimension-specific rate yields
-//! [`Classification::NotAssessed`], never a zero or a savings claim. A hygiene flag alone (CloudWatch reports consumed
-//! units far below provisioned units) never produces a billing claim without a
-//! proven provisioned quantity, observed lookback interval and resolved rate.
-//!
-//! Each check ID is isolated: a subject only ever matches the excess-read
-//! check with read evidence or the excess-write check with write evidence, and
-//! only that ID's evidence and priced component are emitted. An observation
-//! interval shorter than the required minimum lookback blocks cleanup guidance
-//! for both IDs; longer samples still price one standard billing month.
-//!
-//! Production-facing projection: `recommendations` joins each assessed result
-//! to the real evidence `FindingView` for its full resource key, account,
-//! source, stable identity and exact observation. Amounts stay `None` unless
-//! the supplied quantity passes policy validation and a rate resolves; the
-//! existing report::csv::savings consumer gates them behind cost consent.
-//!
-//! Policy slice: the eligible kind is `AWS::DynamoDB::Table`; callers provide
-//! CloudWatch `GetMetricStatistics` evidence in RCU-hours or WCU-hours by ID. The
-//! evidenced signal is provisioned minus consumed units over the supplied
-//! observation interval. A positive normalized monthly cost at or above the
-//! request threshold is priced; the interval must meet the supplied lookback.
-//! On-demand billing, deletion protection, and retention/PITR exclude cleanup
-//! guidance. Remediation is to reduce only the proven excess provisioned
-//! capacity after a current assessment; neither a hygiene flag nor an
-//! unavailable price authorizes a billing or cleanup claim.
+
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -37,21 +6,15 @@ use vstd::prelude::*;
 #[path = "wdynamodb02/flux_core.rs"]
 mod flux_core;
 
-/// Stable check IDs — one per DynamoDB waste signal. Never renumbered.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
-    /// Provisioned read capacity units that the observed interval shows as
-    /// consistently in excess of consumed units.
     ExcessReadUnits,
-    /// Provisioned write capacity units that the observed interval shows as
-    /// consistently in excess of consumed units.
     ExcessWriteUnits,
 }
 
 #[cfg(not(inventory_verus))]
 impl CheckId {
-    /// Stable registration key; never renumbered.
     pub const fn as_str(&self) -> &'static str {
         match self {
             CheckId::ExcessReadUnits => "wdynamodb02.excess_read_units",
@@ -59,7 +22,6 @@ impl CheckId {
         }
     }
 
-    /// AWS source and billable unit described by the check.
     pub const fn source_unit(&self) -> (&'static str, &'static str) {
         match self {
             CheckId::ExcessReadUnits => ("cloudwatch:GetMetricStatistics", "RCU-hour"),
@@ -75,8 +37,6 @@ impl CheckId {
     }
 }
 
-/// Which capacity dimension the evidence describes. A subject's read evidence
-/// never satisfies the write check and vice versa.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CapacityDimension {
@@ -84,48 +44,31 @@ pub enum CapacityDimension {
     Write,
 }
 
-/// Per-subject evidence for one capacity dimension. Absent observations are
-/// never zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DynamoDbEvidence {
-    /// Which provisioned/consumed pair this observation carries.
     pub dimension: CapacityDimension,
-    /// Provisioned units for the dimension (RCU or WCU) observed on the table.
     pub provisioned_units: Option<i128>,
-    /// Consumed units for the dimension averaged over the observation window.
     pub consumed_units: Option<i128>,
-    /// Length of the observation interval in hours.
     pub observation_hours: Option<i128>,
-    /// Minimum required observation interval in hours before guidance applies.
     pub lookback_hours: Option<i128>,
-    /// Whether the table is on-demand (per-request billing) — those tables
-    /// have no provisioned units to trim and are not eligible.
     pub on_demand_billing: bool,
-    /// Deployed resource identity digest binding evidence to the subject.
     pub deployed_resource_digest: Option<[u8; 32]>,
 }
 
-/// Resolved hourly prices in USD micros. Each capacity dimension has an
-/// independent rate; `None` means unresolved for that unit and never yields
-/// a savings claim. Monthly savings use 730 hours.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DynamoDbRates {
-    /// Resolved USD micros per RCU-hour; `None` means no priced read result.
     pub usd_micros_per_rcu_hour: Option<i128>,
-    /// Resolved USD micros per WCU-hour; `None` means no priced write result.
     pub usd_micros_per_wcu_hour: Option<i128>,
 }
 
 #[cfg(any(test, kani))]
 impl DynamoDbRates {
-    /// Identical-rate fixture for test and proof builds only.
     pub const fn resolved(usd_micros_per_unit_hour: i128) -> Self {
         Self::resolved_dimensions(usd_micros_per_unit_hour, usd_micros_per_unit_hour)
     }
 
-    /// Independent resolved rate fixture; test and proof builds only.
     pub const fn resolved_dimensions(read: i128, write: i128) -> Self {
         Self {
             usd_micros_per_rcu_hour: Some(read),
@@ -134,7 +77,6 @@ impl DynamoDbRates {
     }
 }
 
-/// Why a check could not be assessed; always maps to "no savings claim".
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotAssessedReason {
@@ -151,7 +93,6 @@ pub enum NotAssessedReason {
     ArithmeticOverflow,
 }
 
-/// The outcome for one (check, subject) pair.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
@@ -257,8 +198,6 @@ verus! {
                                     Classification::NotAssessed(
                                         NotAssessedReason::InvalidQuantity)
                                 } else if !minimum_lookback_valid_spec(e) {
-                                    // The interval is too short to judge
-                                    // excess: unknown, never a claim.
                                     Classification::NotAssessed(
                                         NotAssessedReason::MissingObservationHours)
                                 } else {
@@ -328,7 +267,6 @@ verus! {
     }
 }
 
-/// Full resource and exact evidence identity bound to one assessment row.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DynamoDbBinding {
@@ -361,20 +299,16 @@ impl DynamoDbBinding {
     }
 }
 
-/// One bound subject/check input row.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DynamoDbInput {
     pub binding: DynamoDbBinding,
     pub check: CheckId,
     pub evidence: DynamoDbEvidence,
-    /// Deployed deletion protection blocks capacity-cleanup guidance.
     pub deletion_protected: bool,
-    /// Retention/PITR blocks capacity-cleanup guidance for this observation.
     pub point_in_time_recovery_enabled: bool,
 }
 
-/// One bound subject/check result carrying its evidence and outcome.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DynamoDbResult {
@@ -386,7 +320,6 @@ pub struct DynamoDbResult {
     pub classification: Classification,
 }
 
-/// Request consumed by the assessment boundary.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DynamoDbRequest {
@@ -395,38 +328,29 @@ pub struct DynamoDbRequest {
     pub threshold: i128,
 }
 
-/// Published assessment boundary output.
-///
-/// Its state is private: consumers read it through accessors and must obtain
-/// it from [`assess_dynamodb`], so a projection cannot mint a priced result.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DynamoDbAssessment {
     items: Vec<DynamoDbResult>,
     priced_total_monthly_savings: i128,
-    /// Only priced results are published; unpriced reasons are never savings.
     publication: Vec<DynamoDbResult>,
 }
 
 #[cfg(not(inventory_verus))]
 impl DynamoDbAssessment {
-    /// All assessed subject/check results, including explicit unpriced reasons.
     pub fn items(&self) -> &[DynamoDbResult] {
         &self.items
     }
 
-    /// Sum of the authentic priced components in this assessment.
     pub fn priced_total_monthly_savings(&self) -> i128 {
         self.priced_total_monthly_savings
     }
 
-    /// Only the priced results eligible for publication.
     pub fn publication(&self) -> &[DynamoDbResult] {
         &self.publication
     }
 }
 
-/// DynamoDB recommendation joined to one authentic current finding.
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavingsRecommendation<'view> {
@@ -559,9 +483,6 @@ where
         .map(Some)
 }
 
-/// The single threshold decision: a strictly positive monthly cost at or above
-/// the threshold flags; anything else does not, so a non-positive threshold
-/// can never turn a zero into a savings claim.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == threshold_classification_spec(cost, threshold),
@@ -584,10 +505,6 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     result
 }
 
-/// Classify one subject against one check. Active counterexamples (wrong
-/// dimension, on-demand billing) return `NotEligible`; required evidence is
-/// validated before the lookback gate, so a missing observation or unresolved
-/// rate remains `NotAssessed` and never becomes a zero.
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, e, rates, threshold),
@@ -719,8 +636,6 @@ fn classify_dimension(
     result
 }
 
-/// Evaluate a batch of inputs, classifying each independently. The pure core
-/// is free of view state; binding validation happens at the boundary below.
 #[cfg(not(inventory_verus))]
 pub fn classify_batch(
     view: Option<&AssessmentView<'_>>,
@@ -766,9 +681,6 @@ pub fn classify_batch(
         {
             result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
         }
-        // One item per identity and check. Exact duplicate observations are
-        // idempotent; any differing evidence or binding invalidates the group,
-        // regardless of which version appeared first.
         if let Some(existing) = results.iter_mut().find(|existing| {
             existing.check == input.check && existing.binding.resource == input.binding.resource
         }) {
@@ -787,11 +699,6 @@ pub fn classify_batch(
     results
 }
 
-/// Consuming boundary: validates every result's binding against the current
-/// view before evaluating publication and publishes only authentic priced
-/// items. A priced or below-threshold result whose identity or observation
-/// does not exactly match the current view is invalid-binding and never
-/// reaches publication totals.
 #[cfg(not(inventory_verus))]
 pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> DynamoDbAssessment {
     let mut items = classify_batch(
@@ -815,8 +722,6 @@ pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> 
     }
     let mut publication: Vec<DynamoDbResult> = Vec::new();
     if total_overflow {
-        // The aggregate is atomic: no priced item or partial total survives an
-        // overflow, and every consumer observes the same explicit failure.
         for item in &mut items {
             if matches!(item.classification, Classification::Priced { .. }) {
                 item.classification =
@@ -832,8 +737,6 @@ pub fn assess_dynamodb(view: &AssessmentView<'_>, request: &DynamoDbRequest) -> 
                 .cloned(),
         );
     }
-    // All items, including invalid-binding and unpriced ones, are retained as
-    // assessed results with their explicit unpriced reasons.
     DynamoDbAssessment {
         items,
         priced_total_monthly_savings,

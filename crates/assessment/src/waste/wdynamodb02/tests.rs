@@ -329,9 +329,6 @@ fn public_assessment_applies_threshold_at_exact_boundary_for_both_policy_ids() {
     }
 }
 
-// ---------------------------------------------------------------------
-// Positive isolation: each check ID prices only its own dimension
-// ---------------------------------------------------------------------
 #[test]
 fn positive_read_and_write_isolate_their_ids() {
     let rates = DynamoDbRates::resolved(1);
@@ -379,20 +376,15 @@ fn positive_read_and_write_isolate_their_ids() {
     );
 }
 
-// ---------------------------------------------------------------------
-// Threshold: exact boundary either side
-// ---------------------------------------------------------------------
 #[test]
 fn threshold_exact_and_either_side() {
     let rates = DynamoDbRates::resolved(1);
-    // One excess unit-hour is normalized to 730 hours in the billing month.
     assert_eq!(
         classify(CheckId::ExcessReadUnits, read_ev(11, 0, 1, 1), rates, 7300),
         Classification::Priced {
             monthly_savings: 8030
         }
     );
-    // 10 exactly at threshold => priced
     assert_eq!(
         classify(CheckId::ExcessReadUnits, read_ev(10, 0, 1, 1), rates, 7300),
         Classification::Priced {
@@ -410,7 +402,6 @@ fn threshold_exact_and_either_side() {
             monthly_savings: 7300
         }
     );
-    // 9 below threshold
     assert_eq!(
         classify(CheckId::ExcessReadUnits, read_ev(9, 0, 1, 1), rates, 7300),
         Classification::BelowThreshold { monthly_cost: 6570 }
@@ -577,14 +568,9 @@ fn negative_lookback_is_invalid_quantity_in_both_ids_and_consumer_recovers() {
     }
 }
 
-// ---------------------------------------------------------------------
-// Lookback gate: an interval shorter than the lookback is unknown
-// ---------------------------------------------------------------------
 #[test]
 fn short_observation_interval_is_not_assessed_never_eligible_or_zero() {
     let rates = DynamoDbRates::resolved(1);
-    // A longer valid sample satisfies the minimum but does not inflate the
-    // monthly estimate beyond the standard 730-hour billing period.
     assert_eq!(
         classify(
             CheckId::ExcessReadUnits,
@@ -605,7 +591,6 @@ fn short_observation_interval_is_not_assessed_never_eligible_or_zero() {
         ),
         Classification::NotAssessed(NotAssessedReason::MissingObservationHours)
     );
-    // Exact lookback is fine.
     assert_eq!(
         classify(
             CheckId::ExcessReadUnits,
@@ -628,9 +613,6 @@ fn short_observation_interval_is_not_assessed_never_eligible_or_zero() {
     );
 }
 
-// ---------------------------------------------------------------------
-// Required field removal: each missing field is not-assessed with no savings
-// ---------------------------------------------------------------------
 #[test]
 fn missing_required_fields_are_not_assessed() {
     let rates = DynamoDbRates::resolved(1);
@@ -716,9 +698,6 @@ fn missing_required_fields_are_not_assessed() {
     }
 }
 
-// ---------------------------------------------------------------------
-// Rate: unresolved is not-assessed; negative is invalid; overflow guarded
-// ---------------------------------------------------------------------
 #[test]
 fn rate_and_overflow_cases_are_not_assessed() {
     let missing = DynamoDbRates {
@@ -760,8 +739,6 @@ fn rate_and_overflow_cases_are_not_assessed() {
         ),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
-    // Each authentic record prices successfully on its own; only their
-    // independent aggregate overflows. The whole publication fails closed.
     let rates = DynamoDbRates::resolved(1);
     let excess = i128::MAX / 730;
     let monthly_savings = excess * 730;
@@ -795,7 +772,6 @@ fn rate_and_overflow_cases_are_not_assessed() {
         item.classification == Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     }));
 
-    // Independent valid records recover after the rejected aggregate.
     let recovered = assess_authoritative(&request(
         vec![
             input(
@@ -821,13 +797,9 @@ fn rate_and_overflow_cases_are_not_assessed() {
     }));
 }
 
-// ---------------------------------------------------------------------
-// Active counterexamples
-// ---------------------------------------------------------------------
 #[test]
 fn active_counterexamples_are_not_eligible() {
     let rates = DynamoDbRates::resolved(1);
-    // On-demand billing has no provisioned units to trim.
     let on_demand_read = DynamoDbEvidence {
         on_demand_billing: true,
         ..read_ev(100, 0, 744, 744)
@@ -844,7 +816,6 @@ fn active_counterexamples_are_not_eligible() {
         classify(CheckId::ExcessWriteUnits, on_demand_write, rates, 10),
         Classification::NotEligible
     );
-    // Dimension mismatch: write evidence against the read check.
     assert_eq!(
         classify(
             CheckId::ExcessReadUnits,
@@ -865,9 +836,6 @@ fn active_counterexamples_are_not_eligible() {
     );
 }
 
-// ---------------------------------------------------------------------
-// Consumer boundary: dedup, invalid binding, no stale publication
-// ---------------------------------------------------------------------
 #[test]
 fn exact_duplicate_evidence_is_idempotent_and_each_id_is_distinct() {
     let inputs = vec![
@@ -909,7 +877,6 @@ fn exact_duplicate_evidence_is_idempotent_and_each_id_is_distinct() {
             monthly_savings: 7_300
         }
     ));
-    // One item per subject and ID: no double counting.
     assert_eq!(
         results
             .iter()
@@ -1069,7 +1036,6 @@ fn invalid_duplicate_conflicts_with_valid_in_both_orders() {
 
 #[test]
 fn invalid_binding_downgrades_priced_results_and_never_publishes() {
-    // Priced read result whose finding is absent from the current view.
     let priced_inputs = vec![input(
         CheckId::ExcessReadUnits,
         "tbl-1",

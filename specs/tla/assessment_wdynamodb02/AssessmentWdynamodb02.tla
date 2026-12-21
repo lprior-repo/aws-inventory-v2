@@ -3,12 +3,6 @@ EXTENDS Naturals, Integers, Sequences, TLC
 
 CONSTANT Scenario
 
-\* aws-inventory-v2-aiwdynamodb02 — excess read units / excess write units.
-\* Bounded transition model of the pure classification core in
-\* crates/assessment/src/waste/wdynamodb02.rs, exercised through the same
-\* observable sequence the native consumer tests pin: each call is one bound
-\* (check, subject, evidence, binding) row; the public result, the consumer
-\* result and the publication advance together and never outlive a call.
 
 Checks == {"excess-read-units", "excess-write-units"}
 Dimensions == {"read", "write"}
@@ -21,15 +15,18 @@ NotAssessedClasses == {"not-assessed", "invalid-quantity", "missing-observation-
 Missing == -1
 MissingDigest == "missing-deployed-digest"
 Negative == -2
-\* 744 hours is a full month lookback; 743 is one hour short of it.
 HoursDomain == {Negative, Missing, 0, 1, 743, 744, 745}
 RateDomain == {Missing, 1, 1000}
 Threshold == 7300
-\* TLC's bounded integer domain models aggregate overflow at a tractable bound.
-ModelMaxCost == 300000
-OverflowExcess == 250
-OverflowMonthly == OverflowExcess * 730
-OverflowWriteMonthly == 250 * 730
+ModelCostScale == 1000000000000000000000000000000000000
+ModelMaxCostQuotient == 170
+ModelMaxCostRemainder == 141183460469231731687303715884105727
+OverflowExcess == 1200000000000000000000000000000000
+OverflowRate == 100
+OverflowMonthly == OverflowExcess * 730 * OverflowRate
+OverflowWriteMonthly == OverflowExcess * 730 * OverflowRate
+OverflowRates == [readKnown |-> TRUE, readRate |-> OverflowRate,
+                   writeKnown |-> TRUE, writeRate |-> OverflowRate]
 
 ReadResource == [account |-> "123456789012", region |-> "us-east-1",
                  kind |-> "AWS::DynamoDB::Table", id |-> "tbl-0abc1234",
@@ -136,9 +133,9 @@ DigestMismatchCalls ==
       WritePriced, WriteDigestMismatch, WriteDigestMismatchRecovery>>
 ReadMissingDigestRecovery == ReadPriced
 MissingDigestCalls == <<ReadPriced, ReadMissingDigest, ReadMissingDigestRecovery>>
-ReadOverflowPriced == Input(ReadEv("read", OverflowExcess, 0, 1, 1, FALSE), UnitRates,
+ReadOverflowPriced == Input(ReadEv("read", OverflowExcess, 0, 1, 1, FALSE), OverflowRates,
                             "excess-read-units")
-WriteOverflowPriced == Input(WriteEv("write", 250, 0, 1, 1, FALSE), UnitRates,
+WriteOverflowPriced == Input(WriteEv("write", OverflowExcess, 0, 1, 1, FALSE), OverflowRates,
                              "excess-write-units")
 ReadBoundary == Input(ReadEv("read", 10, 0, 1, 1, FALSE), UnitRates,
                       "excess-read-units")
@@ -188,12 +185,12 @@ ReadOnDemand == Input(ReadEv("read", 100, 10, 744, 744, TRUE), FullRates,
                       "excess-read-units")
 WriteOnDemand == Input(WriteEv("write", 50, 5, 744, 744, TRUE), FullRates,
                        "excess-write-units")
-\* Active counterexamples: cross-dimension evidence never matches.
+
 ReadAsWrite == Input(ReadEv("write", 100, 10, 744, 744, FALSE), FullRates,
                      "excess-read-units")
+
 WriteAsRead == Input(WriteEv("read", 50, 5, 744, 744, FALSE), FullRates,
                      "excess-write-units")
-\* Adverse bindings: every binding field perturbed off the expected identity.
 ReadWithBinding(binding) ==
     BoundInput(ReadEv("read", 100, 10, 744, 744, FALSE), FullRates,
                "excess-read-units", binding)
@@ -270,9 +267,6 @@ QuantitiesValid(input) ==
     /\ input.ev.lookback >= 0
     /\ input.ev.consumed <= input.ev.provisioned
 
-\* The single threshold decision mirrors threshold_classification_spec: a
-\* strictly positive cost at or above the threshold prices; anything else,
-\* including cost 0 at threshold 0, does not.
 Classify(input) ==
     IF input.ev.digest = MissingDigest THEN "missing-deployed-identity"
     ELSE IF input.ev.digest # input.binding.resource.digest THEN "invalid-binding"
@@ -285,6 +279,7 @@ Classify(input) ==
     ELSE IF input.ev.lookback = 0 THEN "missing-lookback-hours"
     ELSE IF ~QuantitiesValid(input) THEN "invalid-quantity"
     ELSE IF input.ev.hours < input.ev.lookback THEN "missing-observation-hours"
+
     ELSE IF ~(IF input.ev.dimension = "read"
               THEN input.rates.readKnown ELSE input.rates.writeKnown)
          THEN "not-assessed"
@@ -323,8 +318,6 @@ SameIdentity(left, right) ==
 SameObservation(left, right) ==
     /\ left.ev = right.ev
     /\ FullBindingMatches(left.binding, right.binding)
-\* Model the consuming report boundary as a projection of the public assessment
-\* item, not an alias of the public result or a fresh classification.
 ConsumeResult(result) ==
     [check |-> result.check, evidence |-> result.evidence,
      binding |-> result.binding, classification |-> result.classification,
@@ -342,13 +335,16 @@ ReportBatchCalls(results) == <<[check |-> results[1].check,
                                [check |-> results[2].check,
                                  classification |-> results[2].classification,
                                  savings |-> results[2].savings]>>
-\* A pair models the checked aggregate at the consuming boundary. Each input
-\* is independently priced; overflow rejects the pair rather than saturating.
+ScaledMonthlyCost(input) == MonthlyCost(input) \\div ModelCostScale
+AggregateOverflows(total) ==
+    \\/ total \\div ModelCostScale > ModelMaxCostQuotient
+    \\/ total \\div ModelCostScale = ModelMaxCostQuotient
+       /\\ total \\mod ModelCostScale > ModelMaxCostRemainder
 PricedPairAggregate(left, right) ==
     LET total == MonthlyCost(left) + MonthlyCost(right)
-    IN IF total > ModelMaxCost
+    IN IF AggregateOverflows(total)
        THEN [status |-> "overflow", total |-> 0, publication |-> <<>>]
-       ELSE [status |-> "ok", total |-> total,
+       ELSE [status |-> "ok", total |-> MonthlyCost(left) + MonthlyCost(right),
              publication |-> <<ReportPublication(left), ReportPublication(right)>>]
 NoResult == [check |-> "none", evidence |-> [dimension |-> "none"],
              binding |-> NoBinding, classification |-> "none", savings |-> 0]
@@ -686,9 +682,9 @@ AggregateOverflowEvidence ==
        /\ Classify(WriteOverflowPriced) = "priced"
        /\ MonthlyCost(ReadOverflowPriced) = OverflowMonthly
        /\ MonthlyCost(WriteOverflowPriced) = OverflowWriteMonthly
-       /\ OverflowMonthly <= ModelMaxCost
-       /\ OverflowWriteMonthly <= ModelMaxCost
-       /\ OverflowMonthly + OverflowWriteMonthly > ModelMaxCost
+       /\ OverflowMonthly \div ModelCostScale = 87
+       /\ OverflowWriteMonthly \div ModelCostScale = 87
+       /\ AggregateOverflows(OverflowMonthly + OverflowWriteMonthly)
        /\ overflowResult.status = "overflow"
        /\ overflowResult.total = 0
        /\ overflowResult.publication = <<>>
@@ -809,8 +805,6 @@ FailureWitness ==
     /\ history[11].classification = "not-eligible"
     /\ history[12].classification = "not-eligible"
     /\ history[13].classification = "not-eligible"
-    \* Recovery: the accepted case repeats and publishes again, so no stale
-    \* rejected state sticks to the subject.
     /\ history[14] = Result(ReadPriced)
     /\ history[14].classification = "priced" /\ history[14].savings = 131400
     /\ public_result = history[14]
