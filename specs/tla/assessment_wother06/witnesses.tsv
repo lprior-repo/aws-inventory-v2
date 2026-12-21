@@ -1,3 +1,3 @@
-AssessmentWother06.happy.expect-violation.cfg	NOT_RECHECKED	Prior witness evidence predates current model; rerun before relying on it.
-AssessmentWother06.failure.expect-violation.cfg	NOT_RECHECKED	Prior witness evidence predates current model; rerun before relying on it.
-AssessmentWother06.edge.expect-violation.cfg	NOT_RECHECKED	Prior witness evidence predates current model; rerun after four-step edge sequence change.
+AssessmentWother06.happy.expect-violation.cfg	12	Invariant NotReachedHappy is violated.
+AssessmentWother06.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
+AssessmentWother06.edge.expect-violation.cfg	12	Invariant NotReachedEdge is violated.
