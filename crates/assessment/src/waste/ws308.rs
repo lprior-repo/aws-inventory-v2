@@ -468,7 +468,9 @@ pub fn assess<'a>(
         rate.rate.unit() == Unit::GBMonth,
         rate.rate.amount().currency() == currency,
     ) {
-        return Assessment::NotAssessed(if rate.period_day != deleted_at {
+        return Assessment::NotAssessed(if rate.check_id != id {
+            NotAssessedReason::RateMismatch
+        } else if rate.period_day != deleted_at {
             NotAssessedReason::StaleRate
         } else {
             NotAssessedReason::RateMismatch
@@ -670,6 +672,25 @@ mod tests {
                 currency()
             ),
             Assessment::NotAssessed(NotAssessedReason::StaleRate)
+        );
+    }
+
+    #[test]
+    fn wrong_policy_rate_precedes_stale_period_rejection() {
+        let valid = evidence(StorageKind::StandardIa);
+        let wrong_policy = StorageRate {
+            check_id: CheckId::OneZoneIaEarlyDelete,
+            period_day: 21,
+            rate: rate(),
+        };
+        assert_eq!(
+            assess(
+                CheckId::StandardIaEarlyDelete,
+                valid,
+                Some(wrong_policy),
+                currency()
+            ),
+            Assessment::NotAssessed(NotAssessedReason::RateMismatch)
         );
     }
 
