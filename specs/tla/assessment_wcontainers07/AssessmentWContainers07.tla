@@ -50,6 +50,10 @@ ProviderClass(scope, c, t, referenced) ==
 EcrSavings(bytes, r, cls) == 0
 ProviderSavings(cls) == 0
 
+\* Abstract helper-only threshold outcomes; they are not ECR offers or prices.
+ThresholdClass(delta, threshold) ==
+    IF delta > 0 /\ delta >= threshold THEN "priced" ELSE "below-threshold"
+
 Result(check, subject, cls, savings, evidence) ==
     [check |-> check, subject |-> subject, classification |-> cls,
      savings |-> savings, evidence |-> evidence]
@@ -202,21 +206,25 @@ RecoverScope ==
 ReachThresholdEdge ==
     /\ Scenario = "edge"
     /\ stage = "start"
-    /\ LET exactClass == EcrClass(TRUE, 10 * GiB, 3, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE)
-           belowClass == EcrClass(TRUE, 9 * GiB, 3, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE)
+    /\ LET exactClass == EcrClass(TRUE, 10 * GiB, Missing, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE)
+           belowClass == EcrClass(TRUE, 9 * GiB, Missing, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE)
+           exactHelperClass == ThresholdClass(Threshold, Threshold)
+           belowHelperClass == ThresholdClass(Threshold - 1, Threshold)
            providerClass == ProviderClass(TRUE, 1, 0, FALSE)
            exact == Result("wcontainers07.unreferenced_ecr_layer_bytes", "ecr-repository-exact",
-                           exactClass, EcrSavings(10 * GiB, 3, exactClass),
-                           <<"scope", TRUE, "bytes", 10 * GiB, "rate", 3,
+                           exactClass, EcrSavings(10 * GiB, Missing, exactClass),
+                           <<"scope", TRUE, "bytes", 10 * GiB, "rate", Missing,
                              "lookback", LookbackDays, "retention-observed", TRUE,
                              "protection-observed", TRUE, "retained", FALSE,
-                             "protected", FALSE, "threshold", Threshold>>)
+                             "protected", FALSE, "threshold", Threshold,
+                             "threshold-helper", exactHelperClass>>)
            below == Result("wcontainers07.unreferenced_ecr_layer_bytes", "ecr-repository-below",
-                           belowClass, EcrSavings(9 * GiB, 3, belowClass),
-                           <<"scope", TRUE, "bytes", 9 * GiB, "rate", 3,
+                           belowClass, EcrSavings(9 * GiB, Missing, belowClass),
+                           <<"scope", TRUE, "bytes", 9 * GiB, "rate", Missing,
                              "lookback", LookbackDays, "retention-observed", TRUE,
                              "protection-observed", TRUE, "retained", FALSE,
-                             "protected", FALSE, "threshold", Threshold>>)
+                             "protected", FALSE, "threshold", Threshold,
+                             "threshold-helper", belowHelperClass>>)
            provider == Result("wcontainers07.empty_ecs_capacity_provider", "ecs-provider",
                               providerClass, ProviderSavings(providerClass),
                               <<"scope", TRUE, "cluster-count", 1, "running-tasks", 0,
@@ -238,14 +246,17 @@ Terminal == stage = "done" /\ UNCHANGED vars
 ReachMissingScope ==
     /\ Scenario = "missing-scope"
     /\ stage = "start"
-    /\ LET ecr == Result("wcontainers07.unreferenced_ecr_layer_bytes", "ecr-repository",
-                        "not-assessed", 0,
+    /\ LET ecrClass == EcrClass(FALSE, 20 * GiB, 3, TRUE, TRUE,
+                                FALSE, FALSE, TRUE, TRUE)
+           ecr == Result("wcontainers07.unreferenced_ecr_layer_bytes", "ecr-repository",
+                        ecrClass, EcrSavings(20 * GiB, 3, ecrClass),
                         <<"scope", FALSE, "bytes", 20 * GiB, "rate", 3,
                           "lookback", LookbackDays, "retention-observed", TRUE,
                           "protection-observed", TRUE, "retained", FALSE,
                           "protected", FALSE, "threshold", Threshold>>)
+           providerClass == ProviderClass(FALSE, 1, 0, FALSE)
            provider == Result("wcontainers07.empty_ecs_capacity_provider", "ecs-provider",
-                              "not-assessed", 0,
+                              providerClass, ProviderSavings(providerClass),
                               <<"scope", FALSE, "cluster-count", 1,
                                 "running-tasks", 0, "referenced", FALSE>>)
            adverseBatch == <<ecr, provider>>
@@ -263,14 +274,17 @@ ReachMissingScope ==
 RecoverMissingScope ==
     /\ Scenario = "missing-scope"
     /\ stage = "missing-scope"
-    /\ LET ecr == Result("wcontainers07.unreferenced_ecr_layer_bytes", "ecr-repository",
-                        "not-assessed", 0,
+    /\ LET ecrClass == EcrClass(TRUE, 20 * GiB, Missing, TRUE, TRUE,
+                                FALSE, FALSE, TRUE, TRUE)
+           ecr == Result("wcontainers07.unreferenced_ecr_layer_bytes", "ecr-repository",
+                        ecrClass, EcrSavings(20 * GiB, Missing, ecrClass),
                         <<"scope", TRUE, "bytes", 20 * GiB, "rate", Missing,
                           "lookback", LookbackDays, "retention-observed", TRUE,
                           "protection-observed", TRUE, "retained", FALSE,
                           "protected", FALSE, "threshold", Threshold>>)
+           providerClass == ProviderClass(TRUE, 1, 0, FALSE)
            provider == Result("wcontainers07.empty_ecs_capacity_provider", "ecs-provider",
-                              "unpriced", 0,
+                              providerClass, ProviderSavings(providerClass),
                               <<"scope", TRUE, "cluster-count", 1,
                                 "running-tasks", 0, "referenced", FALSE>>)
            recoveredBatch == <<ecr, provider>>
@@ -452,12 +466,18 @@ EdgeWitness ==
     /\ history[1][3][2].subject = "ecr-repository-below"
     /\ history[1][3][1].check = history[1][3][2].check
     /\ history[1][3][1].evidence[18] = Threshold
-    /\ history[1][3][1].evidence[4] * history[1][3][1].evidence[6] = history[1][3][1].evidence[18] * GiB
-    /\ history[1][3][2].evidence[4] * history[1][3][2].evidence[6] < history[1][3][2].evidence[18] * GiB
+    /\ history[1][3][1].evidence[6] = Missing
+    /\ history[1][3][2].evidence[6] = Missing
+    /\ history[1][3][1].evidence[20] = "priced"
+    /\ history[1][3][2].evidence[20] = "below-threshold"
     /\ history[1][3][1].classification = "not-assessed"
     /\ history[1][3][1].savings = 0
     /\ history[1][3][2].classification = "not-assessed"
     /\ history[1][3][2].savings = 0
+    /\ history[1][3][1].evidence[19] = "threshold-helper"
+    /\ history[1][3][1].evidence[20] = "priced"
+    /\ history[1][3][2].evidence[19] = "threshold-helper"
+    /\ history[1][3][2].evidence[20] = "below-threshold"
     /\ history[1][3][3].subject = "ecs-provider"
     /\ history[1][3][3].classification = "unpriced"
     /\ history[1][3][3].savings = 0
@@ -476,9 +496,12 @@ MissingScopeWitness ==
     /\ Len(published) = 2
     /\ published[1].check = "wcontainers07.unreferenced_ecr_layer_bytes"
     /\ published[1].subject = "ecr-repository"
+    /\ published[1].classification = EcrClass(FALSE, 20 * GiB, 3, TRUE, TRUE,
+                                               FALSE, FALSE, TRUE, TRUE)
     /\ published[1].classification = "not-assessed" /\ published[1].savings = 0
     /\ published[2].check = "wcontainers07.empty_ecs_capacity_provider"
     /\ published[2].subject = "ecs-provider"
+    /\ published[2].classification = ProviderClass(FALSE, 1, 0, FALSE)
     /\ published[2].classification = "not-assessed" /\ published[2].savings = 0
     /\ Cardinality(SeqToSet(submitted)) = 2
     /\ \A item \in SeqToSet(submitted) : item.evidence[2] = FALSE
@@ -490,9 +513,13 @@ ScopeRecoveryWitness ==
     /\ \A item \in SeqToSet(history[1][3]) :
           item.classification = "not-assessed" /\ item.savings = 0
     /\ history[2][2][1].check = "wcontainers07.unreferenced_ecr_layer_bytes"
+    /\ history[2][2][1].classification = EcrClass(TRUE, 20 * GiB, Missing, TRUE, TRUE,
+                                                  FALSE, FALSE, TRUE, TRUE)
     /\ history[2][2][1].classification = "not-assessed"
-    /\ history[2][2][1].savings = 0
+    /\ history[2][2][1].savings = EcrSavings(20 * GiB, Missing,
+                                              history[2][2][1].classification)
     /\ history[2][2][2].check = "wcontainers07.empty_ecs_capacity_provider"
+    /\ history[2][2][2].classification = ProviderClass(TRUE, 1, 0, FALSE)
     /\ history[2][2][2].classification = "unpriced"
     /\ history[2][2][2].savings = 0
     /\ history[1][3][1].check = "wcontainers07.unreferenced_ecr_layer_bytes"

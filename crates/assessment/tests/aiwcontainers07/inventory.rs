@@ -2,6 +2,7 @@ use super::*;
 use inventory_assessment::waste::wcontainers07::inventory::{
     InventoryEvidenceError, InventoryFields, evidence_from_inventory,
 };
+use inventory_assessment::waste::wcontainers07::savings_projection::project_inventory_savings;
 use inventory_assessment::waste::wcontainers07::{NotAssessedReason, SubjectKind, UnpricedReason};
 use inventory_core::record::{FieldId, Key, Record, RecordError, Value, ValueKind};
 use std::collections::BTreeMap;
@@ -365,8 +366,23 @@ fn inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_result(
         b"aws.containers.scan",
         SectionStatus::Complete,
     )?;
-    let valid_recommendation =
-        recommendation(&valid_view, CheckId::EmptyEcsCapacityProvider, &valid, None)?;
+    let valid_finding_view = valid_view.sections()[0]
+        .findings()
+        .first()
+        .copied()
+        .ok_or("view has no finding")?;
+    let (valid, valid_recommendation) = project_inventory_savings(
+        CheckId::EmptyEcsCapacityProvider,
+        &key,
+        &valid_record,
+        fields()?,
+        rates(),
+        config(),
+        valid_finding_view,
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
     let valid_safe = safe_report(&valid_view, true)?;
     let valid_csv = encode_savings_csv(&valid_view, &valid_safe, &[valid_recommendation])?;
     assert_eq!(
@@ -426,23 +442,85 @@ fn inventory_provider_valid_adverse_active_and_recovery_publish_no_stale_result(
         config(),
     );
     assert_eq!(active, Classification::NotEligible);
+    let active_finding = finding(RULE_PROVIDER, subject, AmountBasis::Absent)?;
+    let active_view = view_for(
+        &active_finding,
+        &key,
+        b"aws.containers.scan",
+        SectionStatus::Complete,
+    )?;
+    let active_finding_view = active_view.sections()[0]
+        .findings()
+        .first()
+        .copied()
+        .ok_or("view has no finding")?;
     assert!(
-        recommendation(
-            &valid_view,
+        project_inventory_savings(
             CheckId::EmptyEcsCapacityProvider,
-            &active,
-            None
+            &key,
+            &active_record,
+            fields()?,
+            rates(),
+            config(),
+            active_finding_view,
+            None,
+            "USD",
+            BillingPeriod::Monthly,
         )
         .is_err()
     );
+    let active_safe = safe_report(&active_view, true)?;
+    let active_csv = encode_savings_csv(&active_view, &active_safe, &[])?;
+    assert_eq!(active_csv, SAVINGS_CSV_HEADER);
 
+    let recovered_record = provider_record(Some(0), false)?;
+    let recovered_evidence = evidence_from_inventory(
+        CheckId::EmptyEcsCapacityProvider,
+        &key,
+        &recovered_record,
+        fields()?,
+    )?;
     let recovered = classify(
         CheckId::EmptyEcsCapacityProvider,
-        valid_evidence,
+        recovered_evidence,
         rates(),
         config(),
     );
     assert_eq!(recovered, valid);
+    let recovered_finding = finding(RULE_PROVIDER, subject, AmountBasis::Absent)?;
+    let recovered_view = view_for(
+        &recovered_finding,
+        &key,
+        b"aws.containers.scan",
+        SectionStatus::Complete,
+    )?;
+    let recovered_finding_view = recovered_view.sections()[0]
+        .findings()
+        .first()
+        .copied()
+        .ok_or("view has no finding")?;
+    let (recovered, recovered_recommendation) = project_inventory_savings(
+        CheckId::EmptyEcsCapacityProvider,
+        &key,
+        &recovered_record,
+        fields()?,
+        rates(),
+        config(),
+        recovered_finding_view,
+        None,
+        "USD",
+        BillingPeriod::Monthly,
+    )?;
+    let recovered_safe = safe_report(&recovered_view, true)?;
+    let recovered_csv = encode_savings_csv(
+        &recovered_view,
+        &recovered_safe,
+        &[recovered_recommendation],
+    )?;
+    assert_eq!(
+        recovered_csv,
+        format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\\r\\n")
+    );
     Ok(())
 }
 

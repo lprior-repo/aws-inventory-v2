@@ -447,6 +447,22 @@ fn ecr_non_positive_config_is_invalid_config() {
 
 #[test]
 fn non_positive_threshold_never_prices_zero_or_loss() {
+    assert_eq!(
+        threshold_classification(30, 30),
+        Classification::Priced {
+            monthly_savings: 30
+        }
+    );
+    assert_eq!(
+        threshold_classification(29, 30),
+        Classification::BelowThreshold { delta: 29 }
+    );
+    assert_eq!(
+        threshold_classification(31, 30),
+        Classification::Priced {
+            monthly_savings: 31
+        }
+    );
     // Only strictly positive deltas can price, so threshold 0 with delta 0
     // stays BelowThreshold.
     assert_eq!(

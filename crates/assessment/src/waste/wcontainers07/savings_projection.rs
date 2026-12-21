@@ -7,11 +7,15 @@
 //! everything else yields an amountless recommendation that renders with
 //! `unknown` coverage.
 
-use super::{CheckId, Classification, NotAssessedReason, UnpricedReason, policy};
+use super::{
+    CheckId, ClassRates, Classification, NotAssessedReason, ThresholdConfig, UnpricedReason, policy,
+};
 
 use crate::evidence::fact::{AmountBasis, NextAction};
 use crate::evidence::view::FindingView;
 use crate::report::csv::savings::{BillingPeriod, SavingsInputError, SavingsRecommendationInput};
+use inventory_core::inventory::ResourceKey;
+use inventory_core::record::RecordRead;
 
 /// One classifier result bound to its stable finding subject for batch projection.
 #[derive(Clone, Copy, Debug)]
@@ -20,6 +24,51 @@ pub struct SavingsAssessment<'a> {
     pub finding: FindingView<'a>,
     pub classification: Classification,
     pub amount: Option<&'a str>,
+}
+
+/// Bind observed inventory to its policy result and the existing savings
+/// recommendation boundary in one production-callable operation.
+///
+/// `amount` is still validated against the classifier result and finding; a
+/// caller cannot supply an unsupported price or attach another resource's
+/// observation to the finding.
+pub fn project_inventory_savings<'a>(
+    check: CheckId,
+    resource: &ResourceKey,
+    record: &impl RecordRead,
+    fields: super::inventory::InventoryFields,
+    rates: ClassRates,
+    config: ThresholdConfig,
+    finding: FindingView<'a>,
+    amount: Option<&'a str>,
+    currency: &'a str,
+    billing_period: BillingPeriod,
+) -> Result<(Classification, SavingsRecommendationInput<'a>), InventorySavingsProjectionError> {
+    if resource != finding.resource() {
+        return Err(InventorySavingsProjectionError::ResourceMismatch);
+    }
+    let evidence = super::inventory::evidence_from_inventory(check, resource, record, fields)?;
+    let classification = super::classify(check, evidence, rates, config);
+    let recommendation = project_savings_recommendation(
+        check,
+        finding,
+        &classification,
+        amount,
+        currency,
+        billing_period,
+    )?;
+    Ok((classification, recommendation))
+}
+
+/// Error preserving whether the observation adapter or report boundary rejected input.
+#[derive(Clone, Copy, Debug, thiserror::Error, PartialEq, Eq)]
+pub enum InventorySavingsProjectionError {
+    #[error("inventory evidence was invalid")]
+    Inventory(#[from] super::inventory::InventoryEvidenceError),
+    #[error("finding does not describe the observed inventory resource")]
+    ResourceMismatch,
+    #[error("savings recommendation projection rejected the policy result")]
+    Projection(#[from] SavingsProjectionError),
 }
 
 /// Project one recommendation per finding scope, check, and stable subject.
