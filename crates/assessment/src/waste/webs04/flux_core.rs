@@ -12,7 +12,7 @@ pub(crate) const UNMOUNTED_MIN_DAYS: i128 = 7;
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(
     flux,
-    flux::sig(fn(p95: i128) -> Option<i128[(5 * p95 + 3) / 4]>[
+    flux::sig(fn(p95: i128{p95 >= 0}) -> Option<i128[(5 * p95 + 3) / 4]>[
         i128::MIN <= 5 * p95 && 5 * p95 <= i128::MAX
             && i128::MIN <= 5 * p95 + 3 && 5 * p95 + 3 <= i128::MAX
     ])
@@ -33,7 +33,7 @@ pub(crate) fn headroom(p95: i128) -> Option<i128> {
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(
     flux,
-    flux::sig(fn(p95: i128, floor: i128) -> Option<i128[
+    flux::sig(fn(p95: i128{p95 >= 0}, floor: i128) -> Option<i128[
         if (5 * p95 + 3) / 4 > floor {
             (5 * p95 + 3) / 4
         } else {
