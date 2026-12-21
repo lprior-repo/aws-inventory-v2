@@ -1484,7 +1484,6 @@ proptest! {
                 SAVINGS_CSV_HEADER,
             );
         }
-        Ok(())
     }
 }
 
@@ -1533,6 +1532,5 @@ proptest! {
         }
         Classification::UnpricedHygiene => prop_assert!(false),
     }
-        Ok(())
     }
 }
