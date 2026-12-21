@@ -144,10 +144,12 @@ pub mod ops {
 pub mod ownership {
     pub mod app;
     pub mod owner;
+    pub mod report;
     pub mod u01;
     pub mod u02;
     pub mod u03;
     pub mod u04;
+    pub mod u05;
 }
 pub mod prices {
     pub mod p01;
@@ -191,6 +193,7 @@ pub mod report {
     pub mod filter;
     pub mod filter_controls;
     pub mod json;
+    pub mod ownership_coverage;
     pub mod parquet;
     pub mod pdf;
     pub mod redaction;
