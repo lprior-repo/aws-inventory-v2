@@ -32,6 +32,9 @@
 use vstd::prelude::*;
 
 /// Stable check IDs — one per ML waste signal.
+#[path = "wml05/flux_core.rs"]
+mod flux_core;
+
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckId {
@@ -522,7 +525,10 @@ fn classify_component(ev: WmlEvidence, policy: WmlPolicy, rates: WmlRates) -> Cl
                     }
                 }
                 Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-            } else if ev.invocation_count != 0 {
+            } else if flux_core::component_is_active(
+                ev.invocations_observed,
+                ev.invocation_count,
+            ) {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(
@@ -599,7 +605,11 @@ fn classify_vector(ev: WmlEvidence, policy: WmlPolicy, rates: WmlRates) -> Class
                     }
                 }
                 Classification::NotAssessed(NotAssessedReason::InvalidObservation)
-            } else if ev.utilization_pct >= policy.overprovision_ceiling_pct {
+            } else if flux_core::vector_at_or_above_ceiling(
+                ev.utilization_observed,
+                ev.utilization_pct,
+                policy.overprovision_ceiling_pct,
+            ) {
                 #[cfg(inventory_verus)]
                 proof! {
                     assert(
@@ -699,7 +709,7 @@ fn priced_gate(
     result == threshold_classification_spec(cost, threshold),
 ))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    let result = if cost > 0 && cost >= threshold {
+    let result = if flux_core::priced_at_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }

@@ -38,7 +38,9 @@ fn unsupported_catalog_rate_never_authorizes_usd_consumer_projection() {
         CheckId::UnusedInferenceComponent.as_str().as_bytes(),
         "ic-unsupported",
         b"cw://sagemaker",
-        AmountBasis::Gross { usd_micros: 10_000_000 },
+        AmountBasis::Gross {
+            usd_micros: 10_000_000,
+        },
         31,
         17,
     )
@@ -290,14 +292,9 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
     let findings = [&finding];
     let view = view_for(&findings, &keys).expect("view");
     let input = component_input("ic-0abc1234", 10);
-    let previous_assessment = assess_wml(
-        &view,
-        &request(vec![input.clone()], WmlRates::test_rate(1)),
-    );
-    let current_assessment = assess_wml(
-        &view,
-        &request(vec![input], WmlRates::test_rate(2)),
-    );
+    let previous_assessment =
+        assess_wml(&view, &request(vec![input.clone()], WmlRates::test_rate(1)));
+    let current_assessment = assess_wml(&view, &request(vec![input], WmlRates::test_rate(2)));
     let previous = current_recommendations(&view, &previous_assessment);
     let current = current_recommendations(&view, &current_assessment);
     assert_eq!(previous.len(), 1);
@@ -401,7 +398,9 @@ fn foreign_policy_rule_id_cannot_be_attributed_to_wml05() {
         b"wml04.unused_inference_component",
         "ic-foreign",
         b"cw://sagemaker",
-        AmountBasis::Gross { usd_micros: 10_000_000 },
+        AmountBasis::Gross {
+            usd_micros: 10_000_000,
+        },
         31,
         17,
     )
@@ -669,10 +668,7 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
         };
         let authentic = assess_wml(
             &view,
-            &request(
-                vec![authentic_input.clone()],
-                WmlRates::test_rate(1),
-            ),
+            &request(vec![authentic_input.clone()], WmlRates::test_rate(1)),
         );
         assert_eq!(authentic.publication().len(), 1);
         assert_eq!(authentic.priced_total_monthly_savings(), expected_total);
@@ -702,10 +698,7 @@ fn changed_stable_period_and_evidence_never_reach_publication() {
                 }
                 _ => unreachable!(),
             }
-            let assessment = assess_wml(
-                &view,
-                &request(vec![input], WmlRates::test_rate(1)),
-            );
+            let assessment = assess_wml(&view, &request(vec![input], WmlRates::test_rate(1)));
             assert_eq!(assessment.items().len(), 1);
             assert_eq!(
                 assessment.items()[0].classification,

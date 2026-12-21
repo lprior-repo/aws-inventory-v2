@@ -154,7 +154,10 @@ fn request(inputs: Vec<WmlInput>, rates: WmlRates) -> WmlRequest {
     }
 }
 
-fn assess_against(request: &WmlRequest, authoritative: &[WmlInput]) -> WmlAssessment {
+fn assess_against(
+    request: &WmlRequest,
+    authoritative: &[WmlInput],
+) -> WmlAssessment {
     let findings = authoritative
         .iter()
         .map(|input| consumer::wml_finding_for_input(input).expect("valid authoritative finding"))
@@ -1188,9 +1191,9 @@ mod consumer {
         cost_consent: bool,
     ) -> Result<String, String> {
         let resource_key = wml_resource(kind, subject).map_err(|error| error.to_string())?;
-        let (source, evidence_byte): (&[u8], u8) = match check {
-            CheckId::UnusedInferenceComponent => (b"cw://sagemaker", 31),
-            CheckId::OverprovisionedVectorCapacity => (b"cw://vectors", 32),
+        let (source, evidence_byte): (&str, u8) = match check {
+            CheckId::UnusedInferenceComponent => ("cw://sagemaker", 31),
+            CheckId::OverprovisionedVectorCapacity => ("cw://vectors", 32),
         };
         let mut input = match check {
             CheckId::UnusedInferenceComponent => component_input(subject, quantity),
@@ -1200,16 +1203,13 @@ mod consumer {
             check,
             kind,
             subject,
-            std::str::from_utf8(source).expect("utf8 source"),
-            evidence_byte,
-            17,
-        );
+            source, evidence_byte, 17);
         input = WmlInput::from_captured(input.binding, check, input.evidence);
         input.binding.stable_id = consumer::wml_finding_with_reference(
             check.as_str().as_bytes(),
             b"1",
             subject,
-            source,
+            source.as_bytes(),
             AmountBasis::Gross {
                 usd_micros: 10_000_000,
             },
