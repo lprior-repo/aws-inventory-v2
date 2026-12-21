@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::report::csv::savings::BillingPeriod;
     use crate::report::redaction::{RedactionPolicy, share_view};
     use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
     use proptest::prelude::*;
@@ -460,6 +461,7 @@ mod tests {
         let safe = safe_for(&view);
         let amount = [BatchReportAmount {
             subject: "dir-1",
+            kind: SubjectKind::Directory,
             amount: "15.00",
             currency: "USD",
             period: BillingPeriod::Monthly,
@@ -1109,12 +1111,14 @@ mod tests {
         let amounts = [
             BatchReportAmount {
                 subject: "ws-1",
+                kind: SubjectKind::Workspace,
                 amount: "10.00",
                 currency: "USD",
                 period: BillingPeriod::Monthly,
             },
             BatchReportAmount {
                 subject: "dir-1",
+                kind: SubjectKind::Directory,
                 amount: "20.00",
                 currency: "USD",
                 period: BillingPeriod::Monthly,
@@ -1213,16 +1217,25 @@ mod tests {
             assert!(false, "unaligned sub-cent classifier result is retained");
             return;
         };
-        assert_eq!(unaligned_amount.classification, priced(1_000, Some(Remediation::StopWorkspace)));
+        assert_eq!(
+            unaligned_amount.classification,
+            priced(1_000, Some(Remediation::StopWorkspace))
+        );
         let unaligned_finding = finding_for(&unaligned_amount, 1_000);
         let unaligned_key = resource_key("ws-unaligned");
         let unaligned_view = view_for(&unaligned_finding, &unaligned_key);
         let unaligned_safe = safe_for(&unaligned_view);
-        let unaligned_csv = project_assessment_csv(&unaligned_amount, &unaligned_view, &unaligned_safe, "0.001")
-            .expect("exact sub-cent USD-micros projection");
+        let unaligned_csv =
+            project_assessment_csv(&unaligned_amount, &unaligned_view, &unaligned_safe, "0.001")
+                .expect("exact sub-cent USD-micros projection");
         assert!(unaligned_csv.contains("0.001"));
         assert_eq!(
-            project_assessment_csv(&unaligned_amount, &unaligned_view, &unaligned_safe, "0.0000001"),
+            project_assessment_csv(
+                &unaligned_amount,
+                &unaligned_view,
+                &unaligned_safe,
+                "0.0000001"
+            ),
             Err(ProjectionError::UnprovenAmount),
             "an inexact sub-micro amount must not publish"
         );
@@ -1233,6 +1246,7 @@ mod tests {
             &unaligned_safe,
             &[BatchReportAmount {
                 subject: "ws-unaligned",
+                kind: SubjectKind::Workspace,
                 amount: "0.001",
                 currency: "USD",
                 period: BillingPeriod::Monthly,

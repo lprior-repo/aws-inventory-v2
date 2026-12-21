@@ -5,7 +5,7 @@
 //! | `wother04.idle_workspace` | `AWS::WorkSpaces::Workspace` with an evidenced stopped connection state | `workspaces:DescribeWorkspaces`; USD-micros per unused bundle-hour-month | state=stopped plus observed `unused_days` | `unused_days >= 30`, 30-day lookback | proven unused bundle hours joined to a resolved USD-micros-per-hour-month rate |
 //! | `wother04.unused_directory` | `AWS::DirectoryService::MicrosoftAD`/`SimpleAD`/`ADConnector` directory | `ds:DescribeDirectories` plus the directory-scope dependency count; USD-micros per directory-month | state=active, `unused_days` with no active in-scope workspace dependency | `unused_days >= 30`, 30-day lookback | proven monthly directory fee for the resolved edition |
 //! Exclusions: a running workspace or a directory with an active in-scope workspace dependency is not eligible; an unknown state or missing observation interval is not assessed. Unknown dependency scope blocks only the directory check, whose finding depends on a complete scope. A retention-locked subject still prices its waste but emits no cleanup guidance. Only an exact, dated USD rate from the shared offer index is a pricing authority: `PriceQuote::from_indexed_rate` binds digest, date, offer/rate ordinals, unit and scope. Directory pricing remains unassessed until the indexed offer's edition is proven by an authoritative selector; generic directory quotes cannot claim an edition. Missing evidence yields [`Classification::NotAssessed`], never a zero, a negative, or a savings claim; overflow yields `ArithmeticOverflow`.
-//! The consumer boundary [`assess_other`] deduplicates repeated evidence per `(subject, ID)`, fails closed on conflicting evidence for a subject, and emits one item per subject and stable ID. Priced items are projected into the existing share-safe savings CSV consumer ([`crate::report::csv::savings`]) with the finding's stable subject, evidence reference and period; evidence that cannot be bound exactly yields no row and no fabricated amount.
+//! The consumer boundary [`assess_other`] deduplicates repeated evidence per `(subject, kind, ID)`, fails closed on conflicts for that identity, and emits one item per stable ID. Priced items are projected into the existing share-safe savings CSV consumer ([`crate::report::csv::savings`]) only when a unique finding matches the same kind; directory findings also require an authoritative edition match, and unresolved editions fail closed. Unbound evidence yields no row and no fabricated amount.
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
@@ -96,14 +96,17 @@ impl PriceDate {
     pub const fn new(day: i128) -> Option<Self> {
         if day < 0 { None } else { Some(Self { day }) }
     }
-    pub const fn ordinal(self) -> i128 { self.day }
+    pub const fn ordinal(self) -> i128 {
+        self.day
+    }
 
     fn from_indexed(date: crate::prices::p01::PriceDate) -> Option<Self> {
         let year = i128::from(date.year());
         let month = date.month();
         let day = i128::from(date.day());
         let prior_year = year.checked_sub(1)?;
-        let mut ordinal = 365i128.checked_mul(prior_year)?
+        let mut ordinal = 365i128
+            .checked_mul(prior_year)?
             .checked_add(prior_year / 4)?
             .checked_sub(prior_year / 100)?
             .checked_add(prior_year / 400)?;
@@ -117,7 +120,6 @@ impl PriceDate {
             day: ordinal.checked_add(day)?.checked_sub(1)?,
         })
     }
-
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -150,18 +152,42 @@ pub struct PriceQuote {
     directory_edition: Option<DirectoryEdition>,
 }
 impl PriceQuote {
-    pub const fn amount_micros(self) -> i128 { self.amount_micros }
-    pub const fn service(self) -> PriceService { self.service }
-    pub const fn unit(self) -> PriceUnit { self.unit }
-    pub const fn currency(self) -> [u8; 3] { self.currency }
-    pub const fn source_document_sha256(self) -> [u8; 32] { self.source_document_sha256 }
-    pub const fn source_offer_ordinal(self) -> u32 { self.source_offer_ordinal }
-    pub const fn source_date(self) -> PriceDate { self.source_date }
-    pub const fn effective_date(self) -> PriceDate { self.effective_date }
-    pub const fn assessment_date(self) -> PriceDate { self.assessment_date }
-    pub const fn scope(self) -> [u8; 32] { self.scope }
-    pub const fn period(self) -> u64 { self.period }
-    pub const fn source_rate_ordinal(self) -> u32 { self.source_rate_ordinal }
+    pub const fn amount_micros(self) -> i128 {
+        self.amount_micros
+    }
+    pub const fn service(self) -> PriceService {
+        self.service
+    }
+    pub const fn unit(self) -> PriceUnit {
+        self.unit
+    }
+    pub const fn currency(self) -> [u8; 3] {
+        self.currency
+    }
+    pub const fn source_document_sha256(self) -> [u8; 32] {
+        self.source_document_sha256
+    }
+    pub const fn source_offer_ordinal(self) -> u32 {
+        self.source_offer_ordinal
+    }
+    pub const fn source_date(self) -> PriceDate {
+        self.source_date
+    }
+    pub const fn effective_date(self) -> PriceDate {
+        self.effective_date
+    }
+    pub const fn assessment_date(self) -> PriceDate {
+        self.assessment_date
+    }
+    pub const fn scope(self) -> [u8; 32] {
+        self.scope
+    }
+    pub const fn period(self) -> u64 {
+        self.period
+    }
+    pub const fn source_rate_ordinal(self) -> u32 {
+        self.source_rate_ordinal
+    }
     /// Build an exact quote only from a rate resolved out of this price index.
     /// The index digest/date and offer/rate ordinals preserve source provenance.
     pub fn from_indexed_rate(
@@ -214,12 +240,15 @@ impl PriceQuote {
         if scaled < 0 || scaled % 10_000 != 0 {
             return None;
         }
-        let offer_position = index.products().iter().position(|offer| {
-            std::ptr::eq(offer, resolved.offer())
-        })?;
-        let rate_position = resolved.offer().rates().iter().position(|rate| {
-            std::ptr::eq(rate, raw)
-        })?;
+        let offer_position = index
+            .products()
+            .iter()
+            .position(|offer| std::ptr::eq(offer, resolved.offer()))?;
+        let rate_position = resolved
+            .offer()
+            .rates()
+            .iter()
+            .position(|rate| std::ptr::eq(rate, raw))?;
         Some(Self {
             amount_micros: scaled / 10_000,
             currency: raw.amount().currency().code(),
@@ -236,7 +265,6 @@ impl PriceQuote {
             directory_edition: None,
         })
     }
-
 
     /// Test-only constructor for explicit rejection and recovery fixtures.
     /// Production callers must use `from_indexed_rate`.
@@ -255,15 +283,22 @@ impl PriceQuote {
         period: u64,
     ) -> Self {
         Self {
-            amount_micros, currency, unit, service, source_document_sha256, source_date,
-            effective_date, assessment_date, scope,
-            source_offer_ordinal: 0, source_rate_ordinal: 0, period,
+            amount_micros,
+            currency,
+            unit,
+            service,
+            source_document_sha256,
+            source_date,
+            effective_date,
+            assessment_date,
+            scope,
+            source_offer_ordinal: 0,
+            source_rate_ordinal: 0,
+            period,
             directory_edition: None,
         }
     }
 }
-
-
 
 #[cfg_attr(inventory_verus, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -331,7 +366,9 @@ pub enum Classification {
         monthly_savings: i128,
         remediation: Option<Remediation>,
     },
-    BelowThreshold { unused_days: i128 },
+    BelowThreshold {
+        unused_days: i128,
+    },
     NotAssessed(NotAssessedReason),
     NotEligible,
 }
@@ -845,26 +882,28 @@ fn checked_mul(left: i128, right: i128) -> Option<i128> {
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(evidence: SubjectEvidence, rates: ResolvedRates, days: i128) -> Classification))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_idle_workspace_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(classify_idle_workspace_spec)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_idle_workspace_spec(evidence, rates, days)))]
 pub fn classify_idle_workspace(
     evidence: SubjectEvidence,
     rates: ResolvedRates,
     days: i128,
 ) -> Classification {
-    let (hours, rate) = match flux_core::workspace_rate_state(
-        rates.unused_bundle_hours,
-        rates.rate_per_hour_month,
-    ) {
-        0 => return Classification::NotAssessed(NotAssessedReason::MissingUnusedHours),
-        1 => return Classification::NotAssessed(NotAssessedReason::MissingHourRate),
-        2 => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
-        3 => match (rates.unused_bundle_hours, rates.rate_per_hour_month) {
-            (Some(hours), Some(rate)) => (hours, rate),
-            _ => return Classification::NotAssessed(NotAssessedReason::PriceQuoteUnresolved),
-        },
-        _ => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
-    };
+    let (hours, rate) =
+        match flux_core::workspace_rate_state(rates.unused_bundle_hours, rates.rate_per_hour_month)
+        {
+            0 => return Classification::NotAssessed(NotAssessedReason::MissingUnusedHours),
+            1 => return Classification::NotAssessed(NotAssessedReason::MissingHourRate),
+            2 => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
+            3 => match (rates.unused_bundle_hours, rates.rate_per_hour_month) {
+                (Some(hours), Some(rate)) => (hours, rate),
+                _ => return Classification::NotAssessed(NotAssessedReason::PriceQuoteUnresolved),
+            },
+            _ => return Classification::NotAssessed(NotAssessedReason::InvalidRate),
+        };
     if !threshold_met(days) {
         return Classification::BelowThreshold { unused_days: days };
     }
@@ -889,7 +928,10 @@ pub fn classify_idle_workspace(
 #[cfg_attr(flux, flux::opts(check_overflow = "strict"))]
 #[cfg_attr(flux, flux::sig(fn(evidence: SubjectEvidence, rates: ResolvedRates, days: i128) -> Classification))]
 #[cfg_attr(inventory_verus, verus_verify)]
-#[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_unused_directory_spec))]
+#[cfg_attr(
+    inventory_verus,
+    verifier::when_used_as_spec(classify_unused_directory_spec)
+)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_unused_directory_spec(evidence, rates, days)))]
 pub fn classify_unused_directory(
     evidence: SubjectEvidence,
@@ -916,12 +958,7 @@ pub fn classify_unused_directory(
     if !flux_core::directory_fee_admissible(fee) {
         return Classification::NotAssessed(NotAssessedReason::InvalidRate);
     }
-    if !flux_core::directory_priceable(
-        days,
-        fee,
-        dependencies,
-        edition_matches,
-    ) {
+    if !flux_core::directory_priceable(days, fee, dependencies, edition_matches) {
         return Classification::BelowThreshold { unused_days: days };
     }
     let remediation = if evidence.retention_locked {
@@ -938,11 +975,7 @@ pub fn classify_unused_directory(
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verifier::when_used_as_spec(classify_spec))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == classify_spec(check, evidence, rates)))]
-pub fn classify(
-    check: CheckId,
-    evidence: SubjectEvidence,
-    rates: ResolvedRates,
-) -> Classification {
+pub fn classify(check: CheckId, evidence: SubjectEvidence, rates: ResolvedRates) -> Classification {
     if !check_accepts_kind(check, evidence.kind) {
         return Classification::NotEligible;
     }
@@ -1036,14 +1069,28 @@ fn pricing_evidence_reason(
             let Some(quote) = pricing.workspace_hourly_rate else {
                 return Some(NotAssessedReason::PriceQuoteUnresolved);
             };
-            if let Some(reason) = validate_quantity(quantity, ProvenQuantityUnit::BundleHours, identity, period, scope) {
+            if let Some(reason) = validate_quantity(
+                quantity,
+                ProvenQuantityUnit::BundleHours,
+                identity,
+                period,
+                scope,
+            ) {
                 return Some(reason);
             }
-            if let Some(reason) = validate_quote(quote, PriceUnit::BundleHour, PriceService::WorkSpaces, as_of, scope, period) {
+            if let Some(reason) = validate_quote(
+                quote,
+                PriceUnit::BundleHour,
+                PriceService::WorkSpaces,
+                as_of,
+                scope,
+                period,
+            ) {
                 return Some(reason);
             }
             if Some(quantity.amount) != rates.unused_bundle_hours
-                || Some(quote.amount_micros) != rates.rate_per_hour_month {
+                || Some(quote.amount_micros) != rates.rate_per_hour_month
+            {
                 return Some(NotAssessedReason::PricingEvidenceMismatch);
             }
             None
@@ -1055,16 +1102,30 @@ fn pricing_evidence_reason(
             let Some(quote) = pricing.directory_monthly_rate else {
                 return Some(NotAssessedReason::PriceQuoteUnresolved);
             };
-            if let Some(reason) = validate_quantity(quantity, ProvenQuantityUnit::DirectoryCount, identity, period, scope) {
+            if let Some(reason) = validate_quantity(
+                quantity,
+                ProvenQuantityUnit::DirectoryCount,
+                identity,
+                period,
+                scope,
+            ) {
                 return Some(reason);
             }
-            if let Some(reason) = validate_quote(quote, PriceUnit::DirectoryMonth, PriceService::DirectoryService, as_of, scope, period) {
+            if let Some(reason) = validate_quote(
+                quote,
+                PriceUnit::DirectoryMonth,
+                PriceService::DirectoryService,
+                as_of,
+                scope,
+                period,
+            ) {
                 return Some(reason);
             }
             let Some(rate) = rates.directory_fee else {
                 return Some(NotAssessedReason::MissingDirectoryFee);
             };
-            if quantity.amount != 1 || quote.amount_micros != rate.fee_per_month
+            if quantity.amount != 1
+                || quote.amount_micros != rate.fee_per_month
                 || Some(rate.edition) != evidence.edition
                 || quote.directory_edition != evidence.edition
             {
@@ -1082,12 +1143,17 @@ fn validate_quantity(
     period: u64,
     scope: [u8; 32],
 ) -> Option<NotAssessedReason> {
-    if quantity.amount < 0 || quantity.unit != expected_unit
-        || quantity.evidence_reference != identity || quantity.period != period {
+    if quantity.amount < 0
+        || quantity.unit != expected_unit
+        || quantity.evidence_reference != identity
+        || quantity.period != period
+    {
         Some(NotAssessedReason::PricingEvidenceMismatch)
     } else if quantity.scope != scope {
         Some(NotAssessedReason::UnboundPriceScope)
-    } else { None }
+    } else {
+        None
+    }
 }
 
 fn validate_quote(
@@ -1098,9 +1164,9 @@ fn validate_quote(
     scope: [u8; 32],
     period: u64,
 ) -> Option<NotAssessedReason> {
-        if quote.amount_micros < 0 || quote.source_document_sha256 == [0; 32] {
-            Some(NotAssessedReason::PricingEvidenceMismatch)
-        } else if quote.currency != *b"USD" {
+    if quote.amount_micros < 0 || quote.source_document_sha256 == [0; 32] {
+        Some(NotAssessedReason::PricingEvidenceMismatch)
+    } else if quote.currency != *b"USD" {
         Some(NotAssessedReason::WrongPriceCurrency)
     } else if quote.unit != expected_unit || quote.service != expected_service {
         Some(NotAssessedReason::WrongPriceUnit)
@@ -1122,7 +1188,9 @@ fn validate_quote(
         Some(NotAssessedReason::StalePriceQuote)
     } else if quote.scope != scope || quote.period != period {
         Some(NotAssessedReason::UnboundPriceScope)
-    } else { None }
+    } else {
+        None
+    }
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -1151,7 +1219,6 @@ impl CheckId {
         }
     }
 }
-
 
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1210,6 +1277,7 @@ pub const MAX_EVIDENCE_ROWS: usize = 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assessment<'a> {
     pub subject: &'a str,
+    pub kind: SubjectKind,
     pub evidence_reference: Option<[u8; 32]>,
     pub period: Option<u64>,
     pub check: CheckId,
@@ -1234,6 +1302,7 @@ fn push_assessment<'a>(
         .map_err(|_| ConsumerError::AllocationFailed)?;
     out.push(Assessment {
         subject,
+        kind: evidence.kind,
         evidence_reference: evidence.evidence_reference,
         period: evidence.period,
         check,
@@ -1255,15 +1324,16 @@ pub fn assess_other<'a>(
     out.try_reserve_exact(capacity)
         .map_err(|_| ConsumerError::AllocationFailed)?;
     for (index, &(subject, evidence)) in rows.iter().enumerate() {
-        if rows
-            .get(..index)
-            .is_some_and(|earlier| earlier.iter().any(|&(seen, _)| seen == subject))
-        {
+        if rows.get(..index).is_some_and(|earlier| {
+            earlier
+                .iter()
+                .any(|&(seen, previous)| seen == subject && previous.kind == evidence.kind)
+        }) {
             continue;
         }
-        let conflicting = rows
-            .iter()
-            .any(|&(seen, other)| seen == subject && other != evidence);
+        let conflicting = rows.iter().any(|&(seen, other)| {
+            seen == subject && other.kind == evidence.kind && other != evidence
+        });
         for spec in CHECK_TABLE {
             if !check_accepts_kind(spec.id, evidence.kind) {
                 continue;
@@ -1285,7 +1355,7 @@ mod savings {
     use crate::evidence::fact::{AmountBasis, Eligibility, ResourceScope};
     use crate::evidence::view::{AssessmentView, FindingView};
     use crate::report::csv::savings::{
-        BillingPeriod, SavingsRecommendationInput, SavingsProjectionError, encode_savings_csv,
+        BillingPeriod, SavingsProjectionError, SavingsRecommendationInput, encode_savings_csv,
     };
     use crate::report::redaction::ShareSafeReport;
 
@@ -1302,6 +1372,7 @@ mod savings {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct BatchReportAmount<'a> {
         pub subject: &'a str,
+        pub kind: super::SubjectKind,
         pub amount: &'a str,
         pub currency: &'a str,
         pub period: BillingPeriod,
@@ -1330,23 +1401,25 @@ mod savings {
     where
         'view: 'data,
     {
-        let assessments = super::assess_other(rows, rates)
-            .map_err(ProjectionError::Consumer)?;
+        let assessments = super::assess_other(rows, rates).map_err(ProjectionError::Consumer)?;
         let recommendations = assessments
             .iter()
             .filter(|assessment| matches!(assessment.classification, Classification::Priced { .. }))
             .try_fold(Vec::new(), |mut recommendations, assessment| {
                 let monthly_savings = match assessment.classification {
-                    Classification::Priced { monthly_savings, .. } => monthly_savings,
+                    Classification::Priced {
+                        monthly_savings, ..
+                    } => monthly_savings,
                     _ => return Ok(recommendations),
                 };
                 if monthly_savings <= 0 {
                     return Err(ProjectionError::NotPriced);
                 }
-                let amount_micros = u64::try_from(monthly_savings)
-                    .map_err(|_| ProjectionError::AmountTooLarge)?;
-                let mut matching = amounts.iter()
-                    .filter(|entry| entry.subject == assessment.subject);
+                let amount_micros =
+                    u64::try_from(monthly_savings).map_err(|_| ProjectionError::AmountTooLarge)?;
+                let mut matching = amounts.iter().filter(|entry| {
+                    entry.subject == assessment.subject && entry.kind == assessment.kind
+                });
                 let amount = matching.next().ok_or(ProjectionError::UnprovenAmount)?;
                 if matching.next().is_some()
                     || amount_to_micros(amount.amount) != Some(amount_micros)
@@ -1356,13 +1429,23 @@ mod savings {
                 if amount.currency != "USD" || amount.period != BillingPeriod::Monthly {
                     return Err(ProjectionError::UnprovenAmount);
                 }
-                let finding = view.findings()
-                    .find(|candidate| finding_matches(candidate, assessment, amount_micros))
-                    .ok_or(ProjectionError::UnboundFinding)?;
+                let mut findings = view
+                    .findings()
+                    .filter(|candidate| finding_matches(candidate, assessment, amount_micros));
+                let finding = findings.next().ok_or(ProjectionError::UnboundFinding)?;
+                if findings.next().is_some() {
+                    return Err(ProjectionError::UnboundFinding);
+                }
                 let recommendation = SavingsRecommendationInput::new(
-                    finding, Some(amount.amount), amount.currency, amount.period,
-                ).map_err(|_| ProjectionError::UnprovenAmount)?;
-                recommendations.try_reserve(1).map_err(|_| ProjectionError::AllocationFailed)?;
+                    finding,
+                    Some(amount.amount),
+                    amount.currency,
+                    amount.period,
+                )
+                .map_err(|_| ProjectionError::UnprovenAmount)?;
+                recommendations
+                    .try_reserve(1)
+                    .map_err(|_| ProjectionError::AllocationFailed)?;
                 recommendations.push(recommendation);
                 Ok(recommendations)
             })?;
@@ -1380,7 +1463,10 @@ mod savings {
     where
         'view: 'data,
     {
-        let Classification::Priced { monthly_savings, .. } = assessment.classification else {
+        let Classification::Priced {
+            monthly_savings, ..
+        } = assessment.classification
+        else {
             return Err(ProjectionError::NotPriced);
         };
         if monthly_savings <= 0 {
@@ -1391,10 +1477,13 @@ mod savings {
         if amount_to_micros(amount) != Some(amount_micros) {
             return Err(ProjectionError::UnprovenAmount);
         }
-        let finding_view = view
+        let mut findings = view
             .findings()
-            .find(|candidate| finding_matches(candidate, assessment, amount_micros))
-            .ok_or(ProjectionError::UnboundFinding)?;
+            .filter(|candidate| finding_matches(candidate, assessment, amount_micros));
+        let finding_view = findings.next().ok_or(ProjectionError::UnboundFinding)?;
+        if findings.next().is_some() {
+            return Err(ProjectionError::UnboundFinding);
+        }
         let recommendation = SavingsRecommendationInput::new(
             finding_view,
             Some(amount),
@@ -1402,8 +1491,7 @@ mod savings {
             BillingPeriod::Monthly,
         )
         .map_err(ProjectionError::SavingsOutput)?;
-        encode_savings_csv(view, safe, &[recommendation])
-            .map_err(ProjectionError::SavingsOutput)
+        encode_savings_csv(view, safe, &[recommendation]).map_err(ProjectionError::SavingsOutput)
     }
 
     fn finding_matches(
@@ -1417,10 +1505,8 @@ mod savings {
         };
         let item = finding.finding();
         let context = item.selected_context();
-        let expected_kind = resource_kind_matches(
-            assessment,
-            finding.resource().kind.as_str(),
-        );
+        let expected_kind = check_accepts_kind(assessment.check, assessment.kind)
+            && resource_kind_matches(assessment, finding.resource().kind.as_str());
         expected_kind
             && finding.coverage_class() == crate::evidence::fact::CoverageClass::Fresh
             && item.rule_id() == expected_rule
@@ -1443,13 +1529,9 @@ mod savings {
         match assessment.check {
             CheckId::IdleWorkspace => kind == "AWS::WorkSpaces::Workspace",
             CheckId::UnusedDirectory => match assessment.edition {
-                Some(DirectoryEdition::MicrosoftAd) => {
-                    kind == "AWS::DirectoryService::MicrosoftAD"
-                }
+                Some(DirectoryEdition::MicrosoftAd) => kind == "AWS::DirectoryService::MicrosoftAD",
                 Some(DirectoryEdition::SimpleAd) => kind == "AWS::DirectoryService::SimpleAD",
-                Some(DirectoryEdition::AdConnector) => {
-                    kind == "AWS::DirectoryService::ADConnector"
-                }
+                Some(DirectoryEdition::AdConnector) => kind == "AWS::DirectoryService::ADConnector",
                 None => false,
             },
         }

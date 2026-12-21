@@ -233,7 +233,38 @@ fn finding(subject: &str, rule: &str, kind: &str, amount: AmountBasis) -> (Findi
     (fact, resource_key(subject, kind))
 }
 
-fn view_for(fact: &Finding, key: &ResourceKey) -> AssessmentView<'_> {
+fn view_for_many<'a>(facts: &'a [Finding], keys: &'a [ResourceKey]) -> AssessmentView<'a> {
+    let coverage: Vec<_> = keys
+        .iter()
+        .map(|key| ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, EVIDENCE_SOURCE))
+        .collect();
+    let source_links: Vec<_> = keys.iter().map(|key| (key, EVIDENCE_SOURCE)).collect();
+    let mut builder = ViewBuilder::new();
+    builder
+        .add_section(SectionInput {
+            id: "wother04",
+            status: SectionStatus::Complete,
+            findings: facts,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: keys.len() as u64,
+                observed: keys.len() as u64,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: OBSERVED_AT_MS,
+        })
+        .expect("complete multi-resource assessment section");
+    builder.finish()
+}
+
+fn view_for<'a>(fact: &'a Finding, key: &'a ResourceKey) -> AssessmentView<'a> {
     let coverage = [ResourceCoverageEvidence::new(
         key,
         Eligibility::Eligible,
@@ -305,13 +336,227 @@ fn view_without_findings(key: &ResourceKey) -> AssessmentView<'_> {
     builder.finish()
 }
 
-fn amount(subject: &str, value: &str) -> [BatchReportAmount<'_>; 1] {
+fn amount(subject: &str, kind: SubjectKind, value: &str) -> [BatchReportAmount<'_>; 1] {
     [BatchReportAmount {
         subject,
+        kind,
         amount: value,
         currency: "USD",
         period: BillingPeriod::Monthly,
     }]
+}
+
+#[test]
+fn same_local_name_across_other_kinds_survives_order_replay_and_projection() {
+    let subject = "shared-local-name";
+    let workspace = workspace_evidence(Some(30));
+    let directory = directory_evidence(Some(60));
+    let workspace_quote = indexed_workspace_quote(&workspace_index());
+    let mut rates = workspace_rates(workspace_quote);
+    rates.directory_fee = Some(DirectoryRate {
+        edition: DirectoryEdition::MicrosoftAd,
+        fee_per_month: 10,
+    });
+    let mut pricing = rates.pricing_evidence.expect("workspace pricing");
+    pricing.directory_count = Some(ProvenQuantity {
+        amount: 1,
+        unit: ProvenQuantityUnit::DirectoryCount,
+        evidence_reference: REFERENCE,
+        period: PERIOD,
+        scope: SCOPE,
+    });
+    rates.pricing_evidence = Some(pricing);
+
+    let (wrong_kind_finding, wrong_kind_key) = finding(
+        subject,
+        CheckId::IdleWorkspace.as_str(),
+        "AWS::DirectoryService::SimpleAD",
+        AmountBasis::Gross { usd_micros: 1_000 },
+    );
+    let wrong_kind_view = view_for_many(&[wrong_kind_finding], &[wrong_kind_key]);
+    let wrong_kind_safe = safe_report(&wrong_kind_view);
+    let (right_kind_finding, right_kind_key) = finding(
+        subject,
+        CheckId::IdleWorkspace.as_str(),
+        "AWS::WorkSpaces::Workspace",
+        AmountBasis::Gross { usd_micros: 1_000 },
+    );
+    let (directory_finding, directory_key) = finding(
+        subject,
+        CheckId::UnusedDirectory.as_str(),
+        "AWS::DirectoryService::MicrosoftAD",
+        AmountBasis::Gross { usd_micros: 1_000 },
+    );
+    let facts = [wrong_kind_finding, right_kind_finding, directory_finding];
+    let keys = [wrong_kind_key, right_kind_key, directory_key];
+    let view = view_for_many(&facts, &keys);
+    let safe = safe_report(&view);
+    let amounts = [
+        BatchReportAmount {
+            subject,
+            kind: SubjectKind::Directory,
+            amount: "0.00001",
+            currency: "USD",
+            period: BillingPeriod::Monthly,
+        },
+        BatchReportAmount {
+            subject,
+            kind: SubjectKind::Workspace,
+            amount: "0.001",
+            currency: "USD",
+            period: BillingPeriod::Monthly,
+        },
+    ];
+    let reversed_amounts = [amounts[1], amounts[0]];
+    let workspace_first = [
+        (subject, workspace),
+        (subject, directory),
+        (subject, workspace),
+    ];
+    let directory_first = [
+        (subject, directory),
+        (subject, workspace),
+        (subject, directory),
+    ];
+    let mut workspace_csv = None;
+    for rows in [&workspace_first, &directory_first] {
+        let assessments = assess_other(rows, rates).expect("distinct deployed kinds stay distinct");
+        assert_eq!(assessments.len(), 2);
+        let workspace_result = assessments
+            .iter()
+            .find(|item| item.check == CheckId::IdleWorkspace)
+            .expect("workspace check remains present");
+        assert_eq!(workspace_result.kind, SubjectKind::Workspace);
+        assert_eq!(workspace_result.subject, subject);
+        assert_eq!(workspace_result.evidence_reference, Some(REFERENCE));
+        assert_eq!(workspace_result.period, Some(PERIOD));
+        assert_eq!(
+            workspace_result.classification,
+            Classification::Priced {
+                monthly_savings: 1_000,
+                remediation: Some(
+                    inventory_assessment::waste::wother04::Remediation::StopWorkspace
+                ),
+            }
+        );
+        let directory_result = assessments
+            .iter()
+            .find(|item| item.check == CheckId::UnusedDirectory)
+            .expect("directory check remains present");
+        assert_eq!(directory_result.kind, SubjectKind::Directory);
+        assert_eq!(directory_result.subject, subject);
+        assert_eq!(directory_result.edition, directory.edition);
+        assert_eq!(directory_result.evidence_reference, Some(REFERENCE));
+        assert_eq!(directory_result.period, Some(PERIOD));
+        assert_eq!(
+            directory_result.classification,
+            Classification::NotAssessed(NotAssessedReason::PriceQuoteUnresolved),
+        );
+        assert_eq!(
+            assess_other(rows, rates).expect("identical input replay"),
+            assessments
+        );
+        let batch_amounts = if rows[0].1.kind == SubjectKind::Workspace {
+            &amounts
+        } else {
+            &reversed_amounts
+        };
+        let report = assess_other_csv(rows, rates, &view, &safe, batch_amounts)
+            .expect("typed same-name entries bind independently");
+        assert_eq!(report.assessments, assessments);
+        assert_eq!(report.csv.matches("\r\n").count(), 1);
+        assert_eq!(
+            report.csv,
+            "account,amount,currency,period,coverage\r\n123456789012,0.001,USD,monthly,known\r\n",
+            "a same-ID directory finding cannot be projected as workspace savings",
+        );
+        if let Some(expected) = &workspace_csv {
+            assert_eq!(
+                &report.csv, expected,
+                "input order cannot change savings binding"
+            );
+        } else {
+            workspace_csv = Some(report.csv.clone());
+        }
+        assert_eq!(
+            assess_other_csv(rows, rates, &view, &safe, batch_amounts)
+                .expect("identical report replay"),
+            report,
+        );
+        assert_eq!(
+            project_assessment_csv(workspace_result, &view, &safe, "0.001")
+                .expect("typed workspace projection"),
+            report.csv,
+        );
+        assert_eq!(
+            project_assessment_csv(
+                workspace_result,
+                &wrong_kind_view,
+                &wrong_kind_safe,
+                "0.001",
+            ),
+            Err(ProjectionError::UnboundFinding),
+            "same bare subject and rule cannot bind a directory resource as a workspace",
+        );
+        assert_eq!(
+            project_assessment_csv(directory_result, &view, &safe, "0.00001"),
+            Err(ProjectionError::NotPriced),
+            "the directory without authoritative indexed edition cannot become priced",
+        );
+    }
+
+    for rows in [
+        [
+            (subject, workspace),
+            (subject, workspace_evidence(Some(31))),
+            (subject, directory),
+        ],
+        [
+            (subject, workspace_evidence(Some(31))),
+            (subject, workspace),
+            (subject, directory),
+        ],
+    ] {
+        let assessments = assess_other(&rows, rates).expect("same-resource conflict is retained");
+        assert_eq!(assessments.len(), 2);
+        assert_eq!(
+            assessments
+                .iter()
+                .find(|item| item.check == CheckId::IdleWorkspace)
+                .unwrap()
+                .classification,
+            Classification::NotAssessed(NotAssessedReason::ConflictingEvidence),
+        );
+        assert_eq!(
+            assessments
+                .iter()
+                .find(|item| item.check == CheckId::UnusedDirectory)
+                .unwrap()
+                .classification,
+            Classification::NotAssessed(NotAssessedReason::PriceQuoteUnresolved),
+        );
+        let report = assess_other_csv(&rows, rates, &view, &safe, &amounts)
+            .expect("conflicted workspace cannot yield a partial savings row");
+        assert_eq!(report.assessments, assessments);
+        assert_eq!(report.csv.matches("\r\n").count(), 1);
+        assert!(!report.csv.contains("0.001"));
+    }
+    for rows in [&workspace_first, &directory_first] {
+        assert_eq!(
+            assess_other(rows, rates)
+                .expect("recovery after conflict")
+                .len(),
+            2
+        );
+        assert_eq!(
+            assess_other_csv(rows, rates, &view, &safe, &amounts)
+                .expect("scoped projection recovers without stale conflict")
+                .csv,
+            workspace_csv
+                .as_deref()
+                .expect("successful projection recorded"),
+        );
+    }
 }
 
 #[test]
@@ -357,7 +602,7 @@ fn indexed_workspace_prices_projects_and_recovers_at_real_consumer_boundary() {
     );
     let view = view_for(&fact, &key);
     let safe = safe_report(&view);
-    let amount_rows = amount(SUBJECT, "0.001");
+    let amount_rows = amount(SUBJECT, SubjectKind::Workspace, "0.001");
     let report = assess_other_csv(&rows, rates, &view, &safe, &amount_rows)
         .expect("indexed, assessed workspace projects");
     assert_eq!(report.assessments, [accepted]);
@@ -527,7 +772,7 @@ fn directory_indexed_month_guard_is_unpriced_and_scope_rejection_recovers() {
     let key = resource_key(DIRECTORY, "AWS::DirectoryService::MicrosoftAD");
     let view = view_without_findings(&key);
     let safe = safe_report(&view);
-    let amount_rows = amount(DIRECTORY, "0.000001");
+    let amount_rows = amount(DIRECTORY, SubjectKind::Directory, "0.000001");
     let report = assess_other_csv(&rows, rates, &view, &safe, &amount_rows)
         .expect("unpriced directory report");
     assert_eq!(report.assessments, assessment);
@@ -641,7 +886,7 @@ fn directory_indexed_month_guard_is_unpriced_and_scope_rejection_recovers() {
             rates,
             &directory_view,
             &directory_safe,
-            &amount(subject, "0.00001"),
+            &amount(subject, SubjectKind::Directory, "0.00001"),
         )
         .expect("single directory report");
         assert_eq!(
@@ -650,7 +895,13 @@ fn directory_indexed_month_guard_is_unpriced_and_scope_rejection_recovers() {
                 rates,
                 &directory_view,
                 &directory_safe,
-                &amount(subject, "0.00001"),
+                &amount(
+                    subject,
+                    SubjectKind::Directory,
+                    Some(SCOPE),
+                    Some(DirectoryEdition::MicrosoftAd),
+                    "0.00001",
+                ),
             )
             .expect("duplicate directory report"),
             directory_report,
@@ -696,7 +947,13 @@ fn directory_indexed_month_guard_is_unpriced_and_scope_rejection_recovers() {
                 rates,
                 &directory_view,
                 &directory_safe,
-                &amount(subject, "0.00001"),
+                &amount(
+                    subject,
+                    SubjectKind::Directory,
+                    Some(SCOPE),
+                    Some(DirectoryEdition::MicrosoftAd),
+                    "0.00001",
+                ),
             )
             .expect("directory rejection has no partial publication");
             assert_eq!(rejected_report.assessments, rejected);
@@ -715,7 +972,13 @@ fn directory_indexed_month_guard_is_unpriced_and_scope_rejection_recovers() {
                 rates,
                 &directory_view,
                 &directory_safe,
-                &amount(subject, "0.00001"),
+                &amount(
+                    subject,
+                    SubjectKind::Directory,
+                    Some(SCOPE),
+                    Some(DirectoryEdition::MicrosoftAd),
+                    "0.00001",
+                ),
             )
             .expect("directory recovery has no stale result"),
             unpriced,
