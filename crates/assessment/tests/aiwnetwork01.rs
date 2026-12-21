@@ -18,6 +18,8 @@ use inventory_assessment::waste::wnetwork01::{
     assess_report_batch, classify, interval_within_lookback, policy_for, stable_id,
 };
 use inventory_core::inventory::{AccountId, ResourceId};
+use proptest::prelude::*;
+use proptest::test_runner::{Config as ProptestConfig, TestRunner};
 use support::*;
 
 const INTERVAL: Interval = Interval {
@@ -1176,6 +1178,79 @@ fn lookback_interval_overflow_fails_closed() {
         i64::MAX,
         86_400_000,
     ));
+}
+
+#[test]
+fn deployed_active_counterexample_never_prices_eip_or_nat() -> FixtureResult<()> {
+    let fixtures = Fixtures::new()?;
+    let index = fixtures.index()?;
+    let specs = all_specs();
+    let eip_resource = fixtures.resource("AWS::EC2::EIP")?;
+    let nat_resource = fixtures.resource("AWS::EC2::NatGateway")?;
+    let mut runner = TestRunner::new(ProptestConfig {
+        cases: 24,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xA1B0_0001),
+        ..ProptestConfig::default()
+    });
+    runner
+        .run(&(any::<bool>(), 1_u8..=4_u8), |(active, usage_hours)| {
+            let billed_hours = i128::from(usage_hours) * HOUR_SCALE;
+            let hours_value = hours(&format!("{usage_hours}.0"))
+                .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            let eip_resources = [NetworkingResource {
+                component: NetworkingComponent::PublicIpv4,
+                hours: hours_value,
+                shared_address: None,
+            }];
+            let nat_resources = [NetworkingResource {
+                component: NetworkingComponent::NatGateway,
+                hours: hours_value,
+                shared_address: None,
+            }];
+
+            for (check, resource, resources, unit_rate) in [
+                (
+                    CheckId::UnassociatedElasticIp,
+                    &eip_resource,
+                    &eip_resources[..],
+                    50_000_000_i128,
+                ),
+                (
+                    CheckId::NatWithoutRouteReferences,
+                    &nat_resource,
+                    &nat_resources[..],
+                    450_000_000_i128,
+                ),
+            ] {
+                let mut evidence = hygiene(check);
+                evidence.quantity = Some(billed_hours);
+                evidence.active_counterexample = Some(active);
+                let input = deployed(
+                    check,
+                    stable_resource_subject_id(resource),
+                    evidence,
+                    resource,
+                    resources,
+                    &specs,
+                    fixtures.instant(),
+                );
+                let decision = assess_deployed(&index, input)
+                    .map_err(|error| TestCaseError::fail(error.to_string()))?;
+                if active {
+                    prop_assert_eq!(decision, Decision::NoMatch);
+                    prop_assert_eq!(decision.savings(), None);
+                    prop_assert!(!decision.cleanup_guidance_allowed());
+                } else {
+                    let expected = unit_rate * i128::from(usage_hours);
+                    prop_assert_eq!(decision.check(), Some(check));
+                    prop_assert_eq!(decision.savings(), Some(expected));
+                    prop_assert!(decision.cleanup_guidance_allowed());
+                }
+            }
+            Ok(())
+        })
+        .map_err(|error| format!("generated deployed network case failed: {error}"))?;
+    Ok(())
 }
 
 #[test]
