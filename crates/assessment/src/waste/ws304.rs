@@ -25,7 +25,10 @@ pub enum CheckId {
     && (check == CheckId::ArchiveRetrievalBreakeven ==> result == 1u8),
 ))]
 pub const fn ws304_check_code(check: CheckId) -> u8 {
-    check as u8
+    match check {
+        CheckId::ColdIaObjects => 0,
+        CheckId::ArchiveRetrievalBreakeven => 1,
+    }
 }
 
 /// Shared input to the executable classifier core. Thresholds are legacy gate

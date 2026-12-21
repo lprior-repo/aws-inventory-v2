@@ -135,7 +135,7 @@ pub fn evaluate_ws304(
             .iter()
             .position(|previous| previous.subject_id == ev.subject_id)
         {
-            if seen[index] != *ev {
+            if seen.get(index) != Some(ev) {
                 return Err(EvaluationError::ConflictingEvidence {
                     subject_id: ev.subject_id,
                 });
@@ -409,10 +409,11 @@ fn bind_report_items(
     }
 
     for (item_index, item) in items.iter().enumerate() {
-        if items[..item_index]
-            .iter()
-            .any(|prior| prior.subject_id == item.subject_id && prior.check == item.check)
-        {
+        if items.get(..item_index).is_some_and(|prior_items| {
+            prior_items
+                .iter()
+                .any(|prior| prior.subject_id == item.subject_id && prior.check == item.check)
+        }) {
             return Err(Ws304IntakeError::UnboundReportEvidence);
         }
         let subject_key = ws304_subject_key(item.subject_id)?;
@@ -442,10 +443,10 @@ fn bind_report_items(
         {
             return Err(Ws304IntakeError::UnboundReportEvidence);
         }
-        let ordinal =
+        let report_ordinal =
             u32::try_from(ordinal).map_err(|_| Ws304IntakeError::UnboundReportEvidence)?;
         if !safe_report.finding_matches(
-            ordinal,
+            report_ordinal,
             finding.finding(),
             finding.resource(),
             finding.rank(),
@@ -456,7 +457,7 @@ fn bind_report_items(
         let safe_finding = safe_report
             .findings()
             .take(WS304_MAX_REPORT_FINDINGS)
-            .nth(ordinal as usize)
+            .nth(ordinal)
             .ok_or(Ws304IntakeError::UnboundReportEvidence)?;
         let safe_rule_matches = safe_finding
             .rule_id()
@@ -471,7 +472,7 @@ fn bind_report_items(
         if safe_finding.period() != Some(period)
             || !safe_rule_matches
             || !safe_finding.resource_matches(finding.resource())
-            || (redacted_identity && safe_finding.report_local_id() != Some(ordinal))
+            || (redacted_identity && safe_finding.report_local_id() != Some(report_ordinal))
             || (!redacted_identity && safe_finding.report_local_id().is_some())
         {
             return Err(Ws304IntakeError::UnboundReportEvidence);
