@@ -42,6 +42,22 @@ fn indexed_prices() -> PriceIndex {
     .unwrap()
 }
 
+fn ebs_volume(volume: VolumeEvidence, region: &str) -> EbsVolumeInput {
+    EbsVolumeInput {
+        partition: Partition::Aws,
+        resource: resource_key_for_region(volume.volume_id.0, region).unwrap(),
+        evidence: volume,
+    }
+}
+
+fn ebs_volume_for_account(volume: VolumeEvidence, account: &str, region: &str) -> EbsVolumeInput {
+    EbsVolumeInput {
+        partition: Partition::Aws,
+        resource: resource_key_for_scope(volume.volume_id.0, account, region).unwrap(),
+        evidence: volume,
+    }
+}
+
 fn ebs_context(region: &Region) -> EbsPricingContext<'_> {
     EbsPricingContext {
         partition: Partition::Aws,
@@ -62,7 +78,12 @@ fn ebs_context(region: &Region) -> EbsPricingContext<'_> {
 fn classify_io2_indexed(vol: &VolumeEvidence) -> Disposition {
     let region = Region::parse("us-east-1").unwrap();
     let index = indexed_prices();
-    classify_with_price_index(CheckId::UnderusedIo2Iops, vol, &index, ebs_context(&region))
+    classify_with_price_index(
+        CheckId::UnderusedIo2Iops,
+        &ebs_volume(*vol, region.as_str()),
+        &index,
+        ebs_context(&region),
+    )
 }
 
 fn classify_gp3_indexed(vol: &VolumeEvidence) -> Disposition {
@@ -70,7 +91,7 @@ fn classify_gp3_indexed(vol: &VolumeEvidence) -> Disposition {
     let index = indexed_prices();
     classify_with_price_index(
         CheckId::UnmountedProvisionedCapacity,
-        vol,
+        &ebs_volume(*vol, region.as_str()),
         &index,
         ebs_context(&region),
     )
@@ -333,7 +354,7 @@ fn indexed_report_boundary_rejects_missing_unmounted_quote_then_recovers()
         },
         ..ebs_context(&region)
     };
-    let rejected = evaluate_webs04(&[volume], &index, missing);
+    let rejected = evaluate_webs04(&[ebs_volume(volume, "us-east-1")], &index, missing);
     assert_eq!(rejected.len(), 1);
     assert_eq!(
         rejected[0].disposition,
@@ -349,7 +370,7 @@ fn indexed_report_boundary_rejects_missing_unmounted_quote_then_recovers()
     let west_safe = safe_report(&west_view, true)?;
     assert!(matches!(
         evaluate_webs04_report_csv(
-            &[volume],
+            &[ebs_volume(volume, "us-east-1")],
             &index,
             ebs_context(&region),
             PERIOD,
@@ -375,7 +396,7 @@ fn indexed_report_boundary_rejects_missing_unmounted_quote_then_recovers()
     let foreign_account_safe = safe_report(&foreign_account_view, true)?;
     assert!(matches!(
         evaluate_webs04_report_csv(
-            &[volume],
+            &[ebs_volume(volume, "us-east-1")],
             &index,
             ebs_context(&region),
             PERIOD,
@@ -393,7 +414,14 @@ fn indexed_report_boundary_rejects_missing_unmounted_quote_then_recovers()
     let stale_view = view_for(&stale_priced, &key, SectionStatus::Complete)?;
     let stale_safe = safe_report(&stale_view, true)?;
     assert!(matches!(
-        evaluate_webs04_report_csv(&[volume], &index, missing, PERIOD, &stale_view, &stale_safe,),
+        evaluate_webs04_report_csv(
+            &[ebs_volume(volume, "us-east-1")],
+            &index,
+            missing,
+            PERIOD,
+            &stale_view,
+            &stale_safe,
+        ),
         Err(Webs04ReportError::Projection(
             Webs04ProjectionError::AmountMismatch
         ))
@@ -403,7 +431,7 @@ fn indexed_report_boundary_rejects_missing_unmounted_quote_then_recovers()
     let rejected_safe = safe_report(&rejected_view, true)?;
     assert_eq!(
         evaluate_webs04_report_csv(
-            &[volume],
+            &[ebs_volume(volume, "us-east-1")],
             &index,
             missing,
             PERIOD,
@@ -413,7 +441,11 @@ fn indexed_report_boundary_rejects_missing_unmounted_quote_then_recovers()
         SAVINGS_CSV_HEADER
     );
 
-    let recovered = evaluate_webs04(&[volume], &index, ebs_context(&region));
+    let recovered = evaluate_webs04(
+        &[ebs_volume(volume, "us-east-1")],
+        &index,
+        ebs_context(&region),
+    );
     assert_eq!(recovered.len(), 1);
     assert_eq!(
         recovered[0].disposition,
@@ -432,7 +464,7 @@ fn indexed_report_boundary_rejects_missing_unmounted_quote_then_recovers()
     let recovered_safe = safe_report(&recovered_view, true)?;
     assert_eq!(
         evaluate_webs04_report_csv(
-            &[volume],
+            &[ebs_volume(volume, "us-east-1")],
             &index,
             ebs_context(&region),
             PERIOD,
@@ -441,6 +473,44 @@ fn indexed_report_boundary_rejects_missing_unmounted_quote_then_recovers()
         )?,
         format!("{SAVINGS_CSV_HEADER}123456789012,0.000800,USD,monthly,known\r\n")
     );
+    Ok(())
+}
+
+#[test]
+fn mismatched_volume_scope_cannot_bind_report_savings() -> Result<(), Box<dyn Error>> {
+    let region = Region::parse("us-east-1")?;
+    let index = indexed_prices();
+    let volume = VolumeEvidence {
+        volume_id: VolumeId("vol-foreign-scope-webs04"),
+        volume_type: VolumeType::Gp3,
+        state: VolumeState::Available,
+        provisioned_gib: Some(100),
+        provisioned_iops: None,
+        observed_iops_p95: None,
+        unattached_days: Some(7),
+        protection: ProtectionState::Unprotected,
+    };
+    let foreign_input = ebs_volume(volume, "us-west-2");
+    let stale_finding = report_fixture(
+        CheckId::UnmountedProvisionedCapacity,
+        volume.volume_id,
+        AmountBasis::Gross { usd_micros: 800 },
+    )?;
+    let foreign_key = resource_key_for_region(volume.volume_id.0, "us-west-2")?;
+    let view = view_for(&stale_finding, &foreign_key, SectionStatus::Complete)?;
+    let safe = safe_report(&view, true)?;
+
+    assert!(matches!(
+        evaluate_webs04_report_csv(
+            &[foreign_input],
+            &index,
+            ebs_context(&region),
+            PERIOD,
+            &view,
+            &safe,
+        ),
+        Err(Webs04ReportError::MissingReportFinding)
+    ));
     Ok(())
 }
 
@@ -459,7 +529,14 @@ fn indexed_batch_flows_through_report_boundary() -> Result<(), Box<dyn Error>> {
         unattached_days: Some(7),
         protection: ProtectionState::Unprotected,
     };
-    let findings = evaluate_webs04(&[io2, available], &index, ebs_context(&region));
+    let findings = evaluate_webs04(
+        &[
+            ebs_volume(io2, "us-east-1"),
+            ebs_volume(available, "us-east-1"),
+        ],
+        &index,
+        ebs_context(&region),
+    );
     assert_eq!(findings.len(), 2);
 
     let keys = [
@@ -539,7 +616,10 @@ fn indexed_batch_flows_through_report_boundary() -> Result<(), Box<dyn Error>> {
     ));
     assert!(matches!(
         evaluate_webs04_report_csv(
-            &[io2, available],
+            &[
+                ebs_volume(io2, "us-east-1"),
+                ebs_volume(available, "us-east-1")
+            ],
             &index,
             ebs_context(&region),
             PERIOD,
@@ -550,7 +630,10 @@ fn indexed_batch_flows_through_report_boundary() -> Result<(), Box<dyn Error>> {
     ));
     assert_eq!(
         evaluate_webs04_report_csv(
-            &[io2, available],
+            &[
+                ebs_volume(io2, "us-east-1"),
+                ebs_volume(available, "us-east-1")
+            ],
             &index,
             ebs_context(&region),
             PERIOD,
@@ -582,7 +665,14 @@ fn conflicting_duplicates_reach_report_without_savings() -> Result<(), Box<dyn E
         }),
         ..first
     };
-    let findings = evaluate_webs04(&[first, conflicting], &index, ebs_context(&region));
+    let findings = evaluate_webs04(
+        &[
+            ebs_volume(first, "us-east-1"),
+            ebs_volume(conflicting, "us-east-1"),
+        ],
+        &index,
+        ebs_context(&region),
+    );
     assert_eq!(findings.len(), 1);
     assert_eq!(
         findings[0].disposition,
@@ -613,7 +703,10 @@ fn conflicting_duplicates_reach_report_without_savings() -> Result<(), Box<dyn E
     let view = view_for(&raw, &key, SectionStatus::Partial)?;
     let safe = safe_report(&view, true)?;
     let csv = evaluate_webs04_report_csv(
-        &[first, conflicting],
+        &[
+            ebs_volume(first, "us-east-1"),
+            ebs_volume(conflicting, "us-east-1"),
+        ],
         &index,
         ebs_context(&region),
         PERIOD,
@@ -630,7 +723,11 @@ fn priced_disposition_projects_its_savings_into_the_csv() -> Result<(), Box<dyn 
     let vol = priced_io2();
     let region = Region::parse("us-east-1")?;
     let index = indexed_prices();
-    let findings = evaluate_webs04(&[vol], &index, ebs_context(&region));
+    let findings = evaluate_webs04(
+        &[ebs_volume(vol, "us-east-1")],
+        &index,
+        ebs_context(&region),
+    );
     let disposition = classify_io2_indexed(&vol);
     assert_eq!(
         disposition,
@@ -661,7 +758,11 @@ fn adverse_input_after_priced_input_does_not_publish_stale_savings() -> Result<(
     let valid_volume = in_use_io2(ProtectionState::Unprotected);
     let region = Region::parse("us-east-1")?;
     let index = indexed_prices();
-    let valid_results = evaluate_webs04(&[valid_volume], &index, ebs_context(&region));
+    let valid_results = evaluate_webs04(
+        &[ebs_volume(valid_volume, "us-east-1")],
+        &index,
+        ebs_context(&region),
+    );
     let valid = classify_io2_indexed(&valid_volume);
     let valid_amount = match valid {
         Disposition::Finding {
@@ -695,7 +796,11 @@ fn adverse_input_after_priced_input_does_not_publish_stale_savings() -> Result<(
         }),
         ..in_use_io2(ProtectionState::Unprotected)
     };
-    let adverse_results = evaluate_webs04(&[missing_window], &index, ebs_context(&region));
+    let adverse_results = evaluate_webs04(
+        &[ebs_volume(missing_window, "us-east-1")],
+        &index,
+        ebs_context(&region),
+    );
     assert_eq!(
         classify_io2_indexed(&missing_window),
         Disposition::NotAssessed(NotAssessedReason::ObservationIncomplete)
@@ -722,7 +827,11 @@ fn adverse_input_after_priced_input_does_not_publish_stale_savings() -> Result<(
         provisioned_gib: None,
         ..gp3_vol(100)
     };
-    let capacity_results = evaluate_webs04(&[missing_capacity], &index, ebs_context(&region));
+    let capacity_results = evaluate_webs04(
+        &[ebs_volume(missing_capacity, "us-east-1")],
+        &index,
+        ebs_context(&region),
+    );
     assert_eq!(
         classify_gp3_indexed(&missing_capacity),
         Disposition::NotAssessed(NotAssessedReason::MissingRequiredField)
@@ -876,7 +985,11 @@ fn priced_disposition_without_cost_consent_reveals_no_amount() -> Result<(), Box
     let vol = in_use_io2(ProtectionState::Unprotected);
     let region = Region::parse("us-east-1")?;
     let index = indexed_prices();
-    let findings = evaluate_webs04(&[vol], &index, ebs_context(&region));
+    let findings = evaluate_webs04(
+        &[ebs_volume(vol, "us-east-1")],
+        &index,
+        ebs_context(&region),
+    );
     let finding = report_fixture(
         CheckId::UnderusedIo2Iops,
         VolumeId(SUBJECT_STR),
@@ -902,7 +1015,11 @@ fn non_priced_dispositions_project_no_amount() -> Result<(), Box<dyn Error>> {
         observed_iops_p95: None,
         ..in_use_io2(ProtectionState::Unprotected)
     };
-    let adverse_results = evaluate_webs04(&[missing_obs], &index, ebs_context(&region));
+    let adverse_results = evaluate_webs04(
+        &[ebs_volume(missing_obs, "us-east-1")],
+        &index,
+        ebs_context(&region),
+    );
     let adverse = classify_io2_indexed(&missing_obs);
     let finding = report_finding_without_amount(CheckId::UnderusedIo2Iops, VolumeId(SUBJECT_STR))?;
     let view = view_for(&finding, &key, SectionStatus::Partial)?;
@@ -954,7 +1071,11 @@ fn unmounted_priced_disposition_projects_microdollars_to_csv() -> Result<(), Box
         unattached_days: Some(7),
         protection: ProtectionState::Unprotected,
     };
-    let findings = evaluate_webs04(&[vol], &index, ebs_context(&region));
+    let findings = evaluate_webs04(
+        &[ebs_volume(vol, "us-east-1")],
+        &index,
+        ebs_context(&region),
+    );
     let disposition = classify_gp3_indexed(&vol);
     assert_eq!(
         disposition,
@@ -984,7 +1105,15 @@ fn each_subject_id_pair_appears_once_across_duplicate_evidence() -> Result<(), B
     let vol = in_use_io2(ProtectionState::Unprotected);
     let region = Region::parse("us-east-1")?;
     let index = indexed_prices();
-    let items = evaluate_webs04(&[vol, vol, vol], &index, ebs_context(&region));
+    let items = evaluate_webs04(
+        &[
+            ebs_volume(vol, "us-east-1"),
+            ebs_volume(vol, "us-east-1"),
+            ebs_volume(vol, "us-east-1"),
+        ],
+        &index,
+        ebs_context(&region),
+    );
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].check, CheckId::UnderusedIo2Iops);
     assert!(matches!(items[0].disposition, Disposition::Finding { .. }));

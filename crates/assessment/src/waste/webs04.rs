@@ -28,7 +28,7 @@ use crate::prices::p02::{PriceIndex, PriceInstant};
 #[cfg(not(inventory_verus))]
 use crate::prices::rate::{RateQuery, resolve_rate};
 #[cfg(not(inventory_verus))]
-use inventory_core::inventory::Region;
+use inventory_core::inventory::{Kind, Region, ResourceId, ResourceKey};
 #[cfg(not(inventory_verus))]
 use inventory_fleet_core::Partition;
 #[cfg(inventory_verus)]
@@ -212,11 +212,14 @@ pub enum Disposition {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(inventory_verus, derive(Copy))]
 pub struct Finding {
     pub volume_id: VolumeId,
     pub check: CheckId,
     pub disposition: Disposition,
+    #[cfg(not(inventory_verus))]
+    pub resource: ResourceKey,
 }
 
 /// The contract policy row for one stable ID: eligible kind, AWS source and
@@ -441,6 +444,26 @@ fn classify_with_rates(check: CheckId, ev: &VolumeEvidence, rate: Option<i128>) 
     }
 }
 
+/// One EBS observation bound to its complete typed inventory resource identity
+/// and AWS partition before pricing or report projection.
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EbsVolumeInput {
+    pub partition: Partition,
+    pub resource: ResourceKey,
+    pub evidence: VolumeEvidence,
+}
+
+impl EbsVolumeInput {
+    fn matches_scope(&self, context: EbsPricingContext<'_>) -> bool {
+        self.partition == context.partition
+            && self.resource.account.as_str() == context.account
+            && self.resource.region == *context.region
+            && self.resource.kind.as_str() == "AWS::EC2::Volume"
+            && self.resource.id.as_str() == self.evidence.volume_id.0
+    }
+}
+
 #[cfg(not(inventory_verus))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EbsRateSource<'a> {
@@ -617,16 +640,22 @@ fn should_resolve_price(check: CheckId, ev: &VolumeEvidence) -> bool {
     }
 }
 
+#[cfg(not(inventory_verus))]
 /// Classify an EBS volume with a rate resolved from a regional AWS Price List
 /// index. The exact product dimensions, `OnDemand` term, USD currency, rate
 /// unit, effective instant, partition and publication date are checked before
 /// the computed per-unit price can reach the savings calculation.
+#[cfg(not(inventory_verus))]
 pub fn classify_with_price_index(
     check: CheckId,
-    ev: &VolumeEvidence,
+    input: &EbsVolumeInput,
     index: &PriceIndex,
     context: EbsPricingContext<'_>,
 ) -> Disposition {
+    let ev = &input.evidence;
+    if !input.matches_scope(context) {
+        return Disposition::NotAssessed(NotAssessedReason::MissingPricingScope);
+    }
     if ev.state == VolumeState::Unknown {
         return Disposition::NotAssessed(NotAssessedReason::StateUnknown);
     }
@@ -660,7 +689,7 @@ pub fn classify_with_price_index(
 /// are rejected as not assessed instead of allowing one observation to win.
 #[cfg(not(inventory_verus))]
 pub fn evaluate_webs04(
-    volumes: &[VolumeEvidence],
+    volumes: &[EbsVolumeInput],
     index: &PriceIndex,
     context: EbsPricingContext<'_>,
 ) -> Vec<Finding> {
@@ -668,33 +697,38 @@ pub fn evaluate_webs04(
 
     let mut unique = Vec::with_capacity(volumes.len());
     let mut positions = HashMap::with_capacity(volumes.len());
-    for evidence in volumes {
+    for input in volumes {
+        let evidence = &input.evidence;
+        let identity = (input.partition, input.resource.clone());
         let eligible_iops = classify_with_rates(CheckId::UnderusedIo2Iops, evidence, None)
             != Disposition::NotEligible;
         let eligible_capacity =
             classify_with_rates(CheckId::UnmountedProvisionedCapacity, evidence, None)
                 != Disposition::NotEligible;
-        if let Some(position) = positions.get(evidence.volume_id.0).copied() {
+        if let Some(position) = positions.get(&identity).copied() {
             let group = &mut unique[position];
-            group.1 |= group.0 != *evidence;
+            group.1 |= group.0.evidence != *evidence;
             group.2 |= eligible_iops;
             group.3 |= eligible_capacity;
         } else {
-            positions.insert(evidence.volume_id.0, unique.len());
-            unique.push((*evidence, false, eligible_iops, eligible_capacity));
+            positions.insert(identity, unique.len());
+            unique.push((input.clone(), false, eligible_iops, eligible_capacity));
         }
     }
 
     let mut items = Vec::with_capacity(unique.len().saturating_mul(2));
-    for (ev, conflict, eligible_iops, eligible_capacity) in unique {
+    for (input, conflict, eligible_iops, eligible_capacity) in unique {
+        let ev = &input.evidence;
         for (check, eligible) in [
             (CheckId::UnderusedIo2Iops, eligible_iops),
             (CheckId::UnmountedProvisionedCapacity, eligible_capacity),
         ] {
             let disposition = if conflict && eligible {
                 Disposition::NotAssessed(NotAssessedReason::ConflictingObservations)
+            } else if eligible && !input.matches_scope(context) {
+                Disposition::NotAssessed(NotAssessedReason::MissingPricingScope)
             } else if eligible {
-                classify_with_price_index(check, &ev, index, context)
+                classify_with_price_index(check, &input, index, context)
             } else {
                 Disposition::NotEligible
             };
@@ -703,6 +737,7 @@ pub fn evaluate_webs04(
                     volume_id: ev.volume_id,
                     check,
                     disposition,
+                    resource: input.resource.clone(),
                 });
             }
         }
@@ -912,6 +947,7 @@ pub fn encode_webs04_savings_csv(
                 finding.finding().rule_id() == result.check.finding_rule_id()
                     && finding.finding().subject_key() == result.volume_id.0.as_bytes()
                     && finding.finding().period() == period
+                    && finding.resource() == &result.resource
                     && finding.resource().id.as_str() == result.volume_id.0
                     && finding.resource().kind.as_str() == "AWS::EC2::Volume"
                     && finding.resource().account.as_str() == context.account
@@ -954,7 +990,7 @@ pub fn encode_webs04_savings_csv(
 /// region as well as the volume identity.
 #[cfg(not(inventory_verus))]
 pub fn evaluate_webs04_report_csv(
-    volumes: &[VolumeEvidence],
+    volumes: &[EbsVolumeInput],
     index: &PriceIndex,
     context: EbsPricingContext<'_>,
     period: u64,
