@@ -19,17 +19,21 @@ fn publish_batch(
     let outcome = outcomes
         .iter()
         .find(|outcome| outcome.check_id == check)
-        .expect("assess_all returns every registered check");
+        .ok_or("assessment did not return the requested check")?;
     let finding = finding(
         source,
         outcome.subject_key.as_bytes(),
         outcome.evidence_period,
     )?;
-    let (view, bound) = view_of(&finding, key, source)?;
+    let (view, _) = view_of(&finding, key, source)?;
     let safe = safe_report_of(&view)?;
-    let projection =
-        wec203::recommendation_projection(outcome, bound, "USD", Wec203BillingPeriod::Monthly)?;
-    let csv = wec203::encode_savings_projection(&view, &safe, &projection)?;
+    let csv = wec203::encode_assessment_batch(
+        &view,
+        &safe,
+        evidence,
+        "USD",
+        Wec203BillingPeriod::Monthly,
+    )?;
     Ok((outcome.classification, csv))
 }
 
