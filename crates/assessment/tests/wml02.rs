@@ -17,6 +17,8 @@ use inventory_assessment::waste::wml02::{
     CheckId, Classification, MlEvidence, MlKind, NotAssessedReason, assess_batch,
 };
 use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+use proptest::prelude::*;
+use proptest::test_runner::{Config as ProptestConfig, RngSeed};
 
 fn notebook(usage: Option<i128>) -> MlEvidence {
     MlEvidence {
@@ -501,7 +503,10 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers() {
 
     let published = project_savings_row(&view, &safe, valid, 100)
         .expect("complete-month bill supports an unknown-coverage row");
-    assert!(published.ends_with(",,USD,monthly,unknown\r\n"), "{published}");
+    assert!(
+        published.ends_with(",,USD,monthly,unknown\r\n"),
+        "{published}"
+    );
 
     let missing_usage = MlSignal {
         evidence: MlEvidence {
@@ -521,6 +526,76 @@ fn bedrock_consumer_rejects_missing_usage_after_success_and_recovers() {
     let recovered = project_savings_row(&view, &safe, valid, 100)
         .expect("valid lookback classifier result recovers to the same unpriced row");
     assert_eq!(recovered, published);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 64,
+        rng_seed: RngSeed::Fixed(20261221),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn bounded_usage_and_spend_oracle_holds_through_public_consumer(
+        notebook_check in any::<bool>(),
+        spend in 1i128..10_000,
+        usage in 0i128..5,
+    ) {
+        const THRESHOLD: i128 = 100;
+        let (check, kind, subject, evidence_byte) = if notebook_check {
+            (
+                CheckId::InactiveNotebook,
+                "AWS::SageMaker::NotebookInstance",
+                "notebook-property-0abc1234",
+                61,
+            )
+        } else {
+            (
+                CheckId::UnusedProvisionedBedrockThroughput,
+                "AWS::Bedrock::ProvisionedThroughput",
+                "bedrock-property-0abc1234",
+                62,
+            )
+        };
+        let key = resource_key(kind, subject).expect("property resource key");
+        let finding = ml_finding(check, subject, spend as u64, evidence_byte, 202601)
+            .expect("property finding");
+        let findings = [&finding];
+        let keys = [key];
+        let view = ml_view(&findings, &keys).expect("property view");
+        let safe = safe_ml_report(&view).expect("property safe report");
+        let finding_view = view.findings().next().expect("property finding view");
+        prop_assert_eq!(finding_view.finding().rule_id(), check.finding_rule_id());
+        prop_assert_eq!(view.findings().count(), 1);
+        let signal = ml_signal(
+            check,
+            finding_view,
+            &keys[0],
+            spend,
+            Some(usage),
+            202601,
+            evidence_byte,
+        );
+
+        let actual = project_savings_row(&view, &safe, signal, THRESHOLD);
+        if usage > 0 {
+            prop_assert_eq!(
+                actual,
+                Err(SavingsProjectionError::NotPriced(Classification::NotEligible)),
+            );
+        } else if spend >= THRESHOLD {
+            let row = actual.expect("inactive above threshold remains explicitly unpriced");
+            prop_assert!(row.ends_with(",,USD,monthly,unknown\r\n"), "{row}");
+            prop_assert!(row.contains(subject), "the output must retain only its bound subject");
+        } else {
+            prop_assert_eq!(
+                actual,
+                Err(SavingsProjectionError::NotPriced(
+                    Classification::BelowThreshold { delta: spend }
+                )),
+            );
+        }
+    }
 }
 
 #[test]
