@@ -681,34 +681,34 @@ proptest::proptest! {
             Some(quantity * MONEY_SCALE);
 
         let report = catalog_report(&[evidence], &index);
-        prop_assert_eq!(report.items.len(), 1);
-        prop_assert_eq!(report.items[0].id(), id);
-        prop_assert_eq!(report.items[0].subject(), &subject);
-        prop_assert_eq!(report.items[0].region(), evidence.region);
+        proptest::prop_assert_eq!(report.items.len(), 1);
+        proptest::prop_assert_eq!(report.items[0].id(), id);
+        proptest::prop_assert_eq!(report.items[0].subject(), &subject);
+        proptest::prop_assert_eq!(report.items[0].region(), evidence.region);
         let assessment = match &report.items[0] {
             Item::Assessed(assessment) => assessment,
             _ => return Err(proptest::test_runner::TestCaseError::fail(
                 "eligible evidence must remain an assessed policy result",
             )),
         };
-        prop_assert_eq!(assessment.evidence.id, id);
-        prop_assert_eq!(assessment.evidence.subject, subject);
-        prop_assert_eq!(assessment.evidence.signal.unwrap().billable_quantity_scaled,
+        proptest::prop_assert_eq!(assessment.evidence.id, id);
+        proptest::prop_assert_eq!(assessment.evidence.subject, subject);
+        proptest::prop_assert_eq!(assessment.evidence.signal.unwrap().billable_quantity_scaled,
                         Some(quantity * MONEY_SCALE));
 
         match id {
             Listener => {
-                prop_assert_eq!(assessment.pricing,
+                proptest::prop_assert_eq!(assessment.pricing,
                                 Pricing::Unpriced(U::NoAvoidableCharge));
-                prop_assert_eq!(assessment.decision, Decision::NotAssessed);
-                prop_assert_eq!(report.recommended_savings_minor, 0);
-                prop_assert_eq!(report.items[0].publication(), None);
+                proptest::prop_assert_eq!(assessment.decision, Decision::NotAssessed);
+                proptest::prop_assert_eq!(report.recommended_savings_minor, 0);
+                proptest::prop_assert_eq!(report.items[0].publication(), None);
             }
             Duplicate => {
                 let expected_minor = quantity * 25;
-                prop_assert_eq!(report.items[0].amount_minor(), Some(expected_minor));
-                prop_assert_eq!(report.recommended_savings_minor, expected_minor);
-                prop_assert_eq!(report.items[0].publication().unwrap().amount_minor,
+                proptest::prop_assert_eq!(report.items[0].amount_minor(), Some(expected_minor));
+                proptest::prop_assert_eq!(report.recommended_savings_minor, expected_minor);
+                proptest::prop_assert_eq!(report.items[0].publication().unwrap().amount_minor,
                                 expected_minor);
             }
         }
