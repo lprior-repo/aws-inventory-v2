@@ -396,8 +396,8 @@ Calls ==
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 
-VARIABLES phase, call, public_result, consumer_result, history, publication
-vars == <<phase, call, public_result, consumer_result, history, publication>>
+VARIABLES phase, call, public_result, consumer_result, history, publication, publication_history
+vars == <<phase, call, public_result, consumer_result, history, publication, publication_history>>
 
 Init ==
     /\ Scenario \in Scenarios
@@ -407,6 +407,7 @@ Init ==
     /\ consumer_result = NoResult
     /\ history = <<>>
     /\ publication = <<>>
+    /\ publication_history = <<>>
 
 Evaluate ==
     /\ phase = "ready"
@@ -426,6 +427,8 @@ Consume ==
           /\ publication' = IF result.classification = "priced"
                             THEN <<result.savings>>
                             ELSE <<>>
+          /\ publication_history' = Append(publication_history,
+                IF result.classification = "priced" THEN <<result.savings>> ELSE <<>>)
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
             /\ call' = call + 1
@@ -458,6 +461,8 @@ TypeOK ==
     /\ history \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
     /\ publication \in {<<>>} \cup {<<result.savings>> : result \in ResultDomain}
+    /\ publication_history \in Seq({<<>>} \cup {<<result.savings>> : result \in ResultDomain})
+    /\ Len(publication_history) <= CallLimit
      /\ \A result \in ResultDomain :
           result.savings = NoSavings
           \/ (result.savings > 0 /\ RepresentableI128(result.savings))
@@ -605,6 +610,12 @@ HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "consume" => Len(history) = call)
     /\ (phase = "done" => Len(history) = call)
+    /\ Len(publication_history) = IF phase = "ready" /\ call = 1 THEN 0 ELSE
+          IF phase = "ready" THEN call - 1 ELSE
+          IF phase = "consume" THEN call - 1 ELSE call)
+    /\ \A i \in 1..Len(publication_history) :
+          publication_history[i] = IF Result(Calls[i]).classification = "priced"
+                                   THEN <<Result(Calls[i]).savings>> ELSE <<>>
     /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
     /\ (Len(history) = 0 => public_result = NoResult)
     /\ (Len(history) > 0 => public_result = history[Len(history)])
@@ -664,6 +675,12 @@ FailureWitness ==
     /\ consumer_result = history[5]
     /\ publication = <<1000>>
     /\ publication # <<>>
+    /\ publication_history = <<<<1000>>, <<>>, <<>>, <<>>, <<1000>>>>
+    /\ publication_history[1] = <<1000>>
+    /\ publication_history[2] = <<>>
+    /\ publication_history[3] = <<>>
+    /\ publication_history[4] = <<>>
+    /\ publication_history[5] = <<1000>>
 
 EdgeWitness ==
     /\ Scenario = "edge"
