@@ -186,6 +186,31 @@ fn public_report_projects_both_findings_without_hygiene_billing() {
 }
 
 #[test]
+fn public_report_publishes_standalone_abandoned_multipart_component() {
+    let findings = report_one("evidence-abandoned-report", abandoned_bucket());
+    assert_eq!(findings.len(), 1);
+    let finding = findings.first().expect("length checked above");
+    assert_eq!(finding.check_id, CheckId::AbandonedMultipartBytes);
+    assert_eq!(finding.check_id.as_str(), "ws301.abandoned_multipart_bytes");
+    assert_eq!(finding.resource, bucket());
+    assert_eq!(finding.partition, Partition::Aws);
+    assert_eq!(finding.evidence, "evidence-abandoned-report");
+    assert_eq!(
+        finding.evidence_reference,
+        EvidenceReference::from_bytes([1; 32])
+    );
+    assert_eq!(finding.period, CURRENT_PERIOD);
+    assert_eq!(finding.period_key, 202_612);
+    assert!(matches!(
+        finding.billing,
+        BillingTreatment::MonthlySavings {
+            amount: 1_150_000_000,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn public_report_publishes_standalone_policy_gap_without_billing() {
     let findings = report_one("evidence-policy-gap", policy_gap_bucket());
     assert_eq!(findings.len(), 1);
@@ -198,6 +223,63 @@ fn public_report_publishes_standalone_policy_gap_without_billing() {
         finding.billing,
         BillingTreatment::NoBilling(NoBillingReason::PolicyGapHygiene)
     );
+}
+
+#[test]
+fn public_report_policy_gap_missing_evidence_then_recovery_is_isolated() {
+    let accepted = report_one("evidence-policy-gap", policy_gap_bucket());
+    assert_eq!(accepted.len(), 1);
+    let gap = &accepted[0];
+    assert_eq!(gap.check_id, CheckId::IncompleteMultipartPolicyGap);
+    assert_eq!(
+        gap.check_id.as_str(),
+        "ws301.incomplete_multipart_policy_gap"
+    );
+    assert_eq!(gap.resource, bucket());
+    assert_eq!(gap.partition, Partition::Aws);
+    assert_eq!(gap.evidence, "evidence-policy-gap");
+    assert_eq!(
+        gap.evidence_reference,
+        EvidenceReference::from_bytes([1; 32])
+    );
+    assert_eq!(gap.observed_at_ms, 1_797_724_800_000);
+    assert_eq!(gap.period, CURRENT_PERIOD);
+    assert_eq!(gap.period_key, 202_612);
+    assert_eq!(gap.observation.has_abort_rule, Some(false));
+    assert_eq!(gap.cleanup_guidance, CleanupGuidance::Unknown);
+    assert_eq!(
+        gap.billing,
+        BillingTreatment::NoBilling(NoBillingReason::PolicyGapHygiene)
+    );
+    assert!(gap.price.is_none());
+
+    let mut missing_observation = policy_gap_bucket();
+    missing_observation.has_abort_rule = None;
+    let missing = report_one("evidence-policy-gap-missing", missing_observation);
+    assert_eq!(missing.len(), 1);
+    assert_eq!(missing[0].check_id, CheckId::IncompleteMultipartPolicyGap);
+    assert_eq!(missing[0].evidence, "evidence-policy-gap-missing");
+    assert_eq!(missing[0].resource, bucket());
+    assert_eq!(missing[0].partition, Partition::Aws);
+    assert_eq!(
+        missing[0].evidence_reference,
+        EvidenceReference::from_bytes([1; 32])
+    );
+    assert_eq!(missing[0].observed_at_ms, 1_797_724_800_000);
+    assert_eq!(missing[0].period, CURRENT_PERIOD);
+    assert_eq!(missing[0].period_key, 202_612);
+    assert_eq!(missing[0].observation.has_abort_rule, None);
+    assert_eq!(missing[0].cleanup_guidance, CleanupGuidance::Unknown);
+    assert_eq!(
+        missing[0].billing,
+        BillingTreatment::NoBilling(NoBillingReason::Unassessed(
+            NotAssessedReason::MissingPolicyEvidence
+        ))
+    );
+    assert!(missing[0].price.is_none());
+
+    let recovered = report_one("evidence-policy-gap", policy_gap_bucket());
+    assert_eq!(recovered, accepted);
 }
 
 #[test]

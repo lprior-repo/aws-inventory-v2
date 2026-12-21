@@ -2,7 +2,7 @@
 EXTENDS Naturals
 
 CONSTANT Cases
-ASSUME Cases = {"positive", "both", "policyGap", "missingPrice", "badPrice", "stale", "young", "recover"}
+ASSUME Cases \subseteq {"positive", "both", "policyGap", "policyGapRecover", "missingPrice", "badPrice", "stale", "young", "recover"}
 
 VARIABLES scenario, phase, abandoned, policyGap, priceAttached, priceFactsValid, reason, factMask,
     evidenceAttached, billingKind, gapEvidenceAttached, gapPriceAttached, gapBillingKind,
@@ -13,10 +13,10 @@ vars == <<scenario, phase, abandoned, policyGap, priceAttached, priceFactsValid,
     resourceAttached, periodCurrent, scopeValid, gapResourceAttached, gapPeriodCurrent, gapScopeValid,
     sourceReferenceAttached, observedAtAttached, gapSourceReferenceAttached, gapObservedAtAttached>>
 
-Phases == {"ready", "unpriced", "published", "rejected", "noFinding"}
+Phases == {"ready", "unpriced", "published", "rejected", "noFinding", "accepted", "missing", "recovered"}
 AbandonedOutcomes == {"None", "Priced", "NotAssessed", "NotEligible"}
-GapOutcomes == {"None", "PolicyGap", "NotEligible"}
-Reasons == {"none", "missingPrice", "invalidPrice", "stalePeriod"}
+GapOutcomes == {"None", "PolicyGap", "NotAssessed", "NotEligible"}
+Reasons == {"none", "missingPrice", "invalidPrice", "stalePeriod", "missingPolicy"}
 BillingKinds == {"none", "monthlySavings", "policyGapHygiene", "unassessed"}
 
 Init ==
@@ -107,6 +107,87 @@ AssessPolicyGap ==
     /\ priceFactsValid' = FALSE
     /\ reason' = "none"
     /\ phase' = "published"
+    /\ factMask' = 0
+    /\ evidenceAttached' = FALSE
+    /\ billingKind' = "none"
+    /\ resourceAttached' = FALSE
+    /\ periodCurrent' = FALSE
+    /\ scopeValid' = FALSE
+    /\ sourceReferenceAttached' = FALSE
+    /\ observedAtAttached' = FALSE
+    /\ gapEvidenceAttached' = TRUE
+    /\ gapPriceAttached' = FALSE
+    /\ gapBillingKind' = "policyGapHygiene"
+    /\ gapResourceAttached' = TRUE
+    /\ gapPeriodCurrent' = TRUE
+    /\ gapScopeValid' = TRUE
+    /\ gapSourceReferenceAttached' = TRUE
+    /\ gapObservedAtAttached' = TRUE
+    /\ UNCHANGED scenario
+
+AssessGapRecoveryAccepted ==
+    /\ scenario = "policyGapRecover"
+    /\ phase = "ready"
+    /\ abandoned' = "NotEligible"
+    /\ policyGap' = "PolicyGap"
+    /\ priceAttached' = FALSE
+    /\ priceFactsValid' = FALSE
+    /\ reason' = "none"
+    /\ phase' = "accepted"
+    /\ factMask' = 0
+    /\ evidenceAttached' = FALSE
+    /\ billingKind' = "none"
+    /\ resourceAttached' = FALSE
+    /\ periodCurrent' = FALSE
+    /\ scopeValid' = FALSE
+    /\ sourceReferenceAttached' = FALSE
+    /\ observedAtAttached' = FALSE
+    /\ gapEvidenceAttached' = TRUE
+    /\ gapPriceAttached' = FALSE
+    /\ gapBillingKind' = "policyGapHygiene"
+    /\ gapResourceAttached' = TRUE
+    /\ gapPeriodCurrent' = TRUE
+    /\ gapScopeValid' = TRUE
+    /\ gapSourceReferenceAttached' = TRUE
+    /\ gapObservedAtAttached' = TRUE
+    /\ UNCHANGED scenario
+
+AssessGapRecoveryMissingEvidence ==
+    /\ scenario = "policyGapRecover"
+    /\ phase = "accepted"
+    /\ abandoned' = "NotEligible"
+    /\ policyGap' = "NotAssessed"
+    /\ priceAttached' = FALSE
+    /\ priceFactsValid' = FALSE
+    /\ reason' = "missingPolicy"
+    /\ phase' = "missing"
+    /\ factMask' = 0
+    /\ evidenceAttached' = FALSE
+    /\ billingKind' = "none"
+    /\ resourceAttached' = FALSE
+    /\ periodCurrent' = FALSE
+    /\ scopeValid' = FALSE
+    /\ sourceReferenceAttached' = FALSE
+    /\ observedAtAttached' = FALSE
+    /\ gapEvidenceAttached' = TRUE
+    /\ gapPriceAttached' = FALSE
+    /\ gapBillingKind' = "unassessed"
+    /\ gapResourceAttached' = TRUE
+    /\ gapPeriodCurrent' = TRUE
+    /\ gapScopeValid' = TRUE
+    /\ gapSourceReferenceAttached' = TRUE
+    /\ gapObservedAtAttached' = TRUE
+    /\ UNCHANGED scenario
+
+AssessGapRecoveryRestored ==
+    /\ scenario = "policyGapRecover"
+    /\ phase = "missing"
+    /\ abandoned' = "NotEligible"
+    /\ policyGap' = "PolicyGap"
+    /\ priceAttached' = FALSE
+    /\ priceFactsValid' = FALSE
+    /\ reason' = "none"
+    /\ phase' = "recovered"
     /\ factMask' = 0
     /\ evidenceAttached' = FALSE
     /\ billingKind' = "none"
@@ -287,7 +368,7 @@ RejectYoungEvidence ==
     /\ gapObservedAtAttached' = FALSE
     /\ UNCHANGED scenario
 
-Next == AssessPositive \/ AssessBoth \/ AssessPolicyGap \/ RejectAfterSuccess \/ RetryAcceptedInput \/ AssessMissingPrice \/ AssessBadPrice \/ RejectStalePeriod \/ RejectYoungEvidence
+Next == AssessPositive \/ AssessBoth \/ AssessPolicyGap \/ AssessGapRecoveryAccepted \/ AssessGapRecoveryMissingEvidence \/ AssessGapRecoveryRestored \/ RejectAfterSuccess \/ RetryAcceptedInput \/ AssessMissingPrice \/ AssessBadPrice \/ RejectStalePeriod \/ RejectYoungEvidence
 Spec == Init /\ [][Next]_vars
 
 TypeOK ==
@@ -320,10 +401,12 @@ AllSelectedFactsValid == priceFactsValid = (factMask = 2047)
 NoUnprovenSavings == abandoned = "Priced" => priceAttached /\ priceFactsValid /\ factMask = 2047
 GapNeverBills == ~gapPriceAttached /\ gapBillingKind # "monthlySavings" /\ (policyGap = "PolicyGap" => gapBillingKind = "policyGapHygiene")
 ConfirmedGapRetainsEvidenceWithoutBilling == policyGap = "PolicyGap" => gapEvidenceAttached /\ gapBillingKind = "policyGapHygiene" /\ gapResourceAttached /\ gapPeriodCurrent /\ gapScopeValid /\ gapSourceReferenceAttached /\ gapObservedAtAttached
+GapNotAssessedRetainsEvidenceWithoutBilling == policyGap = "NotAssessed" => gapEvidenceAttached /\ gapBillingKind = "unassessed" /\ ~gapPriceAttached /\ gapResourceAttached /\ gapPeriodCurrent /\ gapScopeValid /\ gapSourceReferenceAttached /\ gapObservedAtAttached
+GapUnassessedNeverBills == gapBillingKind = "unassessed" => policyGap = "NotAssessed" /\ ~gapPriceAttached /\ gapEvidenceAttached /\ gapResourceAttached /\ gapPeriodCurrent /\ gapScopeValid /\ gapSourceReferenceAttached /\ gapObservedAtAttached
 SavingsRequireBillingFinding == billingKind = "monthlySavings" => abandoned = "Priced" /\ priceAttached /\ priceFactsValid
 UnassessedNeverBills == billingKind = "unassessed" => abandoned = "NotAssessed" /\ ~priceAttached /\ evidenceAttached /\ resourceAttached /\ periodCurrent /\ scopeValid /\ sourceReferenceAttached /\ observedAtAttached
 NoNonFindingReport == (phase = "rejected" \/ phase = "ready") => ~priceAttached /\ ~priceFactsValid /\ factMask = 0 /\ ~evidenceAttached /\ billingKind = "none" /\ ~gapEvidenceAttached /\ ~gapPriceAttached /\ gapBillingKind = "none" /\ ~resourceAttached /\ ~periodCurrent /\ ~scopeValid /\ ~sourceReferenceAttached /\ ~observedAtAttached /\ ~gapResourceAttached /\ ~gapPeriodCurrent /\ ~gapScopeValid /\ ~gapSourceReferenceAttached /\ ~gapObservedAtAttached
-OnlyFindingsPublished == phase = "published" => abandoned # "None" /\ policyGap # "None"
+OnlyFindingsPublished == phase \in {"published", "accepted", "missing", "recovered"} => abandoned # "None" /\ policyGap # "None"
 RejectedHasNoPublication == phase = "rejected" => abandoned = "None" /\ policyGap = "None" /\ ~priceAttached
 RecoveryPreservesUnpricedBoundary == phase = "unpriced" => abandoned = "NotAssessed" /\ ~priceAttached /\ reason \in {"missingPrice", "invalidPrice"}
 RejectedCallClearsPriorOutput == scenario = "recover" /\ phase = "rejected" => abandoned = "None" /\ policyGap = "None" /\ ~priceAttached /\ ~priceFactsValid
@@ -331,5 +414,13 @@ RejectedCallClearsPriorOutput == scenario = "recover" /\ phase = "rejected" => a
 RecoveryCallAcceptsFreshInput == scenario = "recover" /\ phase = "ready" => abandoned = "None" /\ policyGap = "None" /\ ~priceAttached /\ ~priceFactsValid
 
 NoFindingHasNoPrice == phase = "noFinding" => ~priceAttached /\ ~priceFactsValid /\ abandoned = "NotEligible" /\ policyGap = "NotEligible" /\ ~evidenceAttached /\ billingKind = "none" /\ ~gapEvidenceAttached /\ ~gapPriceAttached /\ gapBillingKind = "none" /\ ~resourceAttached /\ ~periodCurrent /\ ~scopeValid /\ ~sourceReferenceAttached /\ ~observedAtAttached /\ ~gapResourceAttached /\ ~gapPeriodCurrent /\ ~gapScopeValid /\ ~gapSourceReferenceAttached /\ ~gapObservedAtAttached
+
+ReachedGapAccepted == scenario = "policyGapRecover" /\ phase = "accepted" /\ abandoned = "NotEligible" /\ policyGap = "PolicyGap" /\ ~priceAttached /\ ~evidenceAttached /\ billingKind = "none" /\ gapEvidenceAttached /\ gapBillingKind = "policyGapHygiene" /\ ~gapPriceAttached /\ gapResourceAttached /\ gapPeriodCurrent /\ gapScopeValid /\ gapSourceReferenceAttached /\ gapObservedAtAttached
+ReachedGapMissingEvidence == scenario = "policyGapRecover" /\ phase = "missing" /\ abandoned = "NotEligible" /\ policyGap = "NotAssessed" /\ reason = "missingPolicy" /\ ~priceAttached /\ ~evidenceAttached /\ billingKind = "none" /\ gapEvidenceAttached /\ gapBillingKind = "unassessed" /\ ~gapPriceAttached /\ gapResourceAttached /\ gapPeriodCurrent /\ gapScopeValid /\ gapSourceReferenceAttached /\ gapObservedAtAttached
+ReachedGapRecovered == scenario = "policyGapRecover" /\ phase = "recovered" /\ abandoned = "NotEligible" /\ policyGap = "PolicyGap" /\ ~priceAttached /\ ~evidenceAttached /\ billingKind = "none" /\ gapEvidenceAttached /\ gapBillingKind = "policyGapHygiene" /\ ~gapPriceAttached /\ gapResourceAttached /\ gapPeriodCurrent /\ gapScopeValid /\ gapSourceReferenceAttached /\ gapObservedAtAttached
+NotReachedGapAccepted == ~ReachedGapAccepted
+NotReachedGapMissingEvidence == ~ReachedGapMissingEvidence
+NotReachedGapRecovered == ~ReachedGapRecovered
+PolicyGapRecoveryScenario == scenario = "policyGapRecover"
 
 ====
