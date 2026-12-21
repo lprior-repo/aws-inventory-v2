@@ -39,6 +39,7 @@ Base(check, connections_obs, connections, cpu_obs, cpu, mem_obs, mem,
      memory_observed |-> mem_obs, memory_used_pct |-> mem,
      quantity |-> quantity, age_days |-> age,
      rate |-> rate, retention_days |-> retention,
+     account |-> "123456789012", region |-> "us-east-1",
      subject |-> "db-0abc1234", evidence |-> check, period |-> period,
      binding_period |-> period, binding_evidence |-> check]
 
@@ -51,6 +52,7 @@ LowCpu == Base("wrds01.low_cpu_memory_headroom", TRUE, 3, TRUE, 5, TRUE, 40,
 \* Edge: exact-threshold instance and an active counterexample.
 AtThreshold == [ZeroConn EXCEPT !.quantity = 10, !.age_days = 30]
 Counterexample == [ZeroConn EXCEPT !.connections = 3]
+ConflictingZero == [ZeroConn EXCEPT !.connections = 3]
 
 \* Failure: required field, observation interval or dependency scope removed,
 \* plus the valid case repeated afterwards to show recovery without stale state.
@@ -64,7 +66,7 @@ FuturePrice == [ZeroConn EXCEPT !.price_index_date = 4]
 NegativeAge == [ZeroConn EXCEPT !.age_days = -1]
 BelowThreshold == [ZeroConn EXCEPT !.quantity = 9, !.age_days = 30]
 
-AllInputs == {ZeroConn, LowCpu, BelowThreshold, AtThreshold, Counterexample, NoRate,
+AllInputs == {ZeroConn, LowCpu, BelowThreshold, AtThreshold, Counterexample, ConflictingZero, NoRate,
               NoObservation, NoScope, NoPriceAuthority, WrongPriceUnit,
               FuturePrice, NegativeAge, ZeroDigest}
 Calls == CASE Scenario = "happy" -> <<ZeroConn, LowCpu>>
@@ -121,6 +123,29 @@ Result(input) == [classification |-> Classify(input), savings |-> Savings(input)
 NoResult == [classification |-> "not-eligible", savings |-> 0, input |-> Counterexample]
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 PublicationDomain == {<<>>} \cup {<<Savings(i)>> : i \in AllInputs}
+
+BindingKey(input) == <<input.check, input.account, input.region, input.kind, input.source, input.subject>>
+EvidencePayload(input) == <<input.connections_observed, input.connections,
+    input.cpu_observed, input.cpu_max_pct, input.memory_observed,
+    input.memory_used_pct, input.quantity, input.age_days>>
+
+\* Conflicting authenticated observations under one scoped identity must
+\* resolve to unpriced/invalid regardless of input order; exact replay is
+\* idempotent. This isolates the same reducer contract as classify_batch.
+BatchOutput(first, second) ==
+    IF BindingKey(first) = BindingKey(second)
+       /\ EvidencePayload(first) # EvidencePayload(second)
+    THEN [classification |-> "not-assessed", savings |-> 0]
+    ELSE [classification |-> Classify(first), savings |-> Savings(first)]
+
+BatchConflictSafety ==
+    /\ BindingKey(ZeroConn) = BindingKey(ConflictingZero)
+    /\ EvidencePayload(ZeroConn) # EvidencePayload(ConflictingZero)
+    /\ BatchOutput(ZeroConn, ConflictingZero) = BatchOutput(ConflictingZero, ZeroConn)
+    /\ BatchOutput(ZeroConn, ConflictingZero).classification = "not-assessed"
+    /\ BatchOutput(ZeroConn, ConflictingZero).savings = 0
+    /\ BatchOutput(ZeroConn, ZeroConn) =
+       [classification |-> Classify(ZeroConn), savings |-> Savings(ZeroConn)]
 
 VARIABLES phase, call, public_result, consumer_result, history, publication
 vars == <<phase, call, public_result, consumer_result, history, publication>>

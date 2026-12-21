@@ -32,7 +32,8 @@ fn assert_same_id_transfer_denied<'view>(
 }
 
 #[test]
-fn historical_finding_never_prices_even_when_still_current() -> Result<(), Box<dyn std::error::Error>> {
+fn historical_finding_never_prices_even_when_still_current()
+-> Result<(), Box<dyn std::error::Error>> {
     let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234")?;
     let old = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
@@ -102,7 +103,10 @@ fn historical_finding_never_prices_even_when_still_current() -> Result<(), Box<d
         .first()
         .ok_or_else(|| std::io::Error::other("replacement finding missing"))?;
     assert_eq!(current.finding, *replacement_finding);
-    assert_eq!(recommendations(&view, &assessment).as_slice(), std::slice::from_ref(current));
+    assert_eq!(
+        recommendations(&view, &assessment).as_slice(),
+        std::slice::from_ref(current)
+    );
 
     // This exact old FindingView is both historical (from section a) and
     // still current (section b). It must not price in either role.
@@ -169,7 +173,8 @@ fn historical_finding_never_prices_even_when_still_current() -> Result<(), Box<d
 }
 
 #[test]
-fn bound_production_rate_publishes_only_for_its_bound_resource() -> Result<(), Box<dyn std::error::Error>> {
+fn bound_production_rate_publishes_only_for_its_bound_resource()
+-> Result<(), Box<dyn std::error::Error>> {
     let resource = rds_resource("AWS::RDS::DBInstance", "db-0abc1234")?;
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
@@ -219,7 +224,10 @@ fn bound_production_rate_publishes_only_for_its_bound_resource() -> Result<(), B
             ("regionCode".to_owned(), "us-east-1".to_owned())
         ]
     );
-    assert_eq!(authority.index_date(), crate::prices::p01::PriceDate::new(2026, 3, 1)?);
+    assert_eq!(
+        authority.index_date(),
+        crate::prices::p01::PriceDate::new(2026, 3, 1)?
+    );
     assert!(authority.rate_date() <= authority.index_date());
     assert!(authority.index_sha256().iter().any(|byte| *byte != 0));
     let assessment = assess_rds(&view, &request(vec![input.clone()], rates.clone()));
@@ -376,7 +384,8 @@ fn stale_amounts_are_rejected_after_authentic_repricing() {
 }
 
 #[test]
-fn same_id_cross_account_and_source_cannot_transfer_finding() -> Result<(), Box<dyn std::error::Error>> {
+fn same_id_cross_account_and_source_cannot_transfer_finding()
+-> Result<(), Box<dyn std::error::Error>> {
     let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource key");
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
@@ -426,7 +435,8 @@ fn same_id_cross_account_and_source_cannot_transfer_finding() -> Result<(), Box<
 }
 
 #[test]
-fn same_id_cross_region_and_kind_cannot_transfer_finding() -> Result<(), Box<dyn std::error::Error>> {
+fn same_id_cross_region_and_kind_cannot_transfer_finding() -> Result<(), Box<dyn std::error::Error>>
+{
     let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource key");
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
@@ -464,7 +474,8 @@ fn same_id_cross_region_and_kind_cannot_transfer_finding() -> Result<(), Box<dyn
 }
 
 #[test]
-fn same_id_different_stable_evidence_cannot_transfer_finding() -> Result<(), Box<dyn std::error::Error>> {
+fn same_id_different_stable_evidence_cannot_transfer_finding()
+-> Result<(), Box<dyn std::error::Error>> {
     let key = rds_resource("AWS::RDS::DBInstance", "db-0abc1234").expect("resource key");
     let finding = rds_finding(
         CheckId::ZeroConnectionInstance.as_str().as_bytes(),
@@ -517,6 +528,134 @@ fn same_id_different_stable_evidence_cannot_transfer_finding() -> Result<(), Box
     for assessment in [other_reference, other_period, other_stable] {
         assert_same_id_transfer_denied(&view, &assessment)?;
     }
+    Ok(())
+}
+
+#[test]
+fn conflicting_authentic_observations_are_order_independent_and_recover() {
+    let subject = "db-0abc1234";
+    let authentic = zero_connection_input(subject, 10);
+    let finding = rds_finding_for_input(&authentic).expect("current finding");
+    let keys = [authentic.binding.resource.clone()];
+    let findings = [&finding];
+    let view = view_for(&findings, &keys).expect("current view");
+    let mut active = authentic.clone();
+    active.evidence.connections = 3;
+
+    let accepted = assess_rds(
+        &view,
+        &request(vec![authentic.clone()], RdsRates::resolved(1)),
+    );
+    let accepted_csv = consume_assessment(&view, &accepted, true).expect("accepted report");
+    assert_eq!(accepted.priced_total_monthly_savings(), 10);
+    assert!(accepted_csv.contains(",0.000010,USD,monthly,known\r\n"));
+
+    for inputs in [
+        vec![authentic.clone(), active.clone()],
+        vec![active, authentic.clone()],
+    ] {
+        let assessment = assess_rds(&view, &request(inputs, RdsRates::resolved(1)));
+        assert_eq!(assessment.items().len(), 1);
+        assert_eq!(assessment.items()[0].binding, authentic.binding);
+        assert_eq!(assessment.items()[0].evidence, authentic.evidence);
+        assert_eq!(
+            assessment.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+        );
+        assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        assert!(assessment.publication().is_empty());
+        assert_eq!(current_recommendations(&view, &assessment).len(), 1);
+        assert_eq!(
+            consume_assessment(&view, &assessment, true).expect("conflict report"),
+            SAVINGS_CSV_HEADER
+        );
+    }
+
+    let replay = assess_rds(
+        &view,
+        &request(
+            vec![authentic.clone(), authentic.clone()],
+            RdsRates::resolved(1),
+        ),
+    );
+    assert_eq!(replay, accepted);
+    assert_eq!(
+        consume_assessment(&view, &replay, true).expect("replay report"),
+        accepted_csv
+    );
+
+    let recovered = assess_rds(&view, &request(vec![authentic], RdsRates::resolved(1)));
+    assert_eq!(recovered, accepted);
+    assert_eq!(
+        consume_assessment(&view, &recovered, true).expect("recovered report"),
+        accepted_csv
+    );
+}
+
+#[test]
+fn identical_local_resource_ids_in_distinct_accounts_remain_distinct()
+-> Result<(), Box<dyn std::error::Error>> {
+    let first = zero_connection_input("db-0abc1234", 10);
+    let mut second_key = first.binding.resource.clone();
+    second_key.account = AccountId::parse("210987654321")?;
+    let second_finding = Finding::new(
+        CheckId::ZeroConnectionInstance.as_str().as_bytes(),
+        b"1",
+        b"db-0abc1234",
+        b"cur://rds",
+        EvidenceReference::from_bytes([23; 32]),
+        17,
+        Envelope::new(
+            EvidenceContext::known(Eligibility::Eligible, b"aws/210987654321")?,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            AmountBasis::Gross { usd_micros: 1 },
+        )?,
+    )?;
+    let first_finding = rds_finding_for_input(&first)?;
+    let keys = [first.binding.resource.clone(), second_key.clone()];
+    let findings = [&first_finding, &second_finding];
+    let view = view_for(&findings, &keys)?;
+
+    let mut second = first.clone();
+    second.binding.resource = second_key.clone();
+    assert_eq!(first.binding.stable_id, second.binding.stable_id);
+    let assessment = assess_rds(
+        &view,
+        &request(vec![first.clone(), second.clone()], RdsRates::resolved(1)),
+    );
+    assert_eq!(assessment.items().len(), 2);
+    assert_eq!(assessment.priced_total_monthly_savings(), 20);
+    assert!(
+        assessment
+            .items()
+            .iter()
+            .any(|item| item.binding == first.binding)
+    );
+    assert!(
+        assessment
+            .items()
+            .iter()
+            .any(|item| item.binding == second.binding)
+    );
+
+    let recommendations = current_recommendations(&view, &assessment);
+    assert_eq!(recommendations.len(), 2);
+    assert!(
+        recommendations
+            .iter()
+            .any(|recommendation| { recommendation.finding.resource() == &first.binding.resource })
+    );
+    assert!(
+        recommendations
+            .iter()
+            .any(|recommendation| recommendation.finding.resource() == &second_key)
+    );
+    let csv = consume_assessment(&view, &assessment, true)?;
+    assert!(csv.contains("123456789012,0.000010,USD,monthly,known\r\n"));
+    assert!(csv.contains("210987654321,0.000010,USD,monthly,known\r\n"));
     Ok(())
 }
 

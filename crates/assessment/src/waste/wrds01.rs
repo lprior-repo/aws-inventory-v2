@@ -671,14 +671,38 @@ pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
     result
 }
 
+#[cfg(not(inventory_verus))]
+#[derive(Clone, Copy)]
+struct BatchBindingState {
+    authentic: bool,
+    conflicted: bool,
+}
+
+#[cfg(not(inventory_verus))]
+fn evidence_order_key(
+    evidence: RdsEvidence,
+) -> (bool, i128, i128, bool, i128, bool, i128, i128, i128) {
+    (
+        evidence.connections_observed,
+        evidence.lookback_days,
+        evidence.connections,
+        evidence.cpu_observed,
+        evidence.cpu_max_pct,
+        evidence.memory_observed,
+        evidence.memory_used_pct,
+        evidence.quantity,
+        evidence.age_days,
+    )
+}
 /// Evaluate a batch of inputs against the authoritative current view,
 /// validating each binding before deduplicating by full resource, check, source
-/// and stable identity. The first authentic observation wins, and an invalid
-/// duplicate cannot suppress a later authentic one. Without an authentic
-/// observation, the first invalid result is retained. The same bare ID in
-/// another account or source is distinct. A priced, below-threshold, or
-/// rate-unresolved result whose identity or observation does not exactly match
-/// that view is invalid-binding and never reaches publication totals.
+/// and stable identity. Identical authentic evidence replays are idempotent;
+/// conflicting authentic evidence for one identity becomes invalid-binding,
+/// regardless of order. An invalid duplicate cannot suppress a later authentic
+/// one. Without an authentic observation, the first invalid result is retained.
+/// The same bare ID in another account or source is distinct. A priced,
+/// below-threshold, or rate-unresolved result whose identity or observation does
+/// not exactly match that view is invalid-binding and never reaches totals.
 #[cfg(not(inventory_verus))]
 pub fn classify_batch(
     view: &AssessmentView<'_>,
@@ -687,7 +711,7 @@ pub fn classify_batch(
     rates: RdsRates,
 ) -> Vec<RdsResult> {
     let mut results: Vec<RdsResult> = Vec::new();
-    let mut binding_validity: Vec<bool> = Vec::new();
+    let mut binding_states: Vec<BatchBindingState> = Vec::new();
     for input in inputs {
         let scoped_classification = classify_for_resource(
             input.check,
@@ -716,24 +740,38 @@ pub fn classify_batch(
         {
             result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
         }
-        if let Some((existing, existing_valid)) = results
-            .iter_mut()
-            .zip(binding_validity.iter_mut())
-            .find(|(existing, _)| {
-                existing.check == input.check
-                    && existing.binding.resource == input.binding.resource
-                    && existing.binding.source == input.binding.source
-                    && existing.binding.stable_id == input.binding.stable_id
-            })
+        if let Some((existing, state)) =
+            results
+                .iter_mut()
+                .zip(binding_states.iter_mut())
+                .find(|(existing, _)| {
+                    existing.check == input.check
+                        && existing.binding.resource == input.binding.resource
+                        && existing.binding.source == input.binding.source
+                        && existing.binding.stable_id == input.binding.stable_id
+                })
         {
-            if binding_valid && !*existing_valid {
-                *existing = result;
-                *existing_valid = true;
+            if !state.conflicted {
+                if binding_valid && !state.authentic {
+                    *existing = result;
+                    state.authentic = true;
+                } else if binding_valid && state.authentic && existing.evidence != result.evidence {
+                    if evidence_order_key(result.evidence) < evidence_order_key(existing.evidence) {
+                        existing.evidence = result.evidence;
+                    }
+                    existing.classification =
+                        Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+                    state.authentic = false;
+                    state.conflicted = true;
+                }
             }
             continue;
         }
         results.push(result);
-        binding_validity.push(binding_valid);
+        binding_states.push(BatchBindingState {
+            authentic: binding_valid,
+            conflicted: false,
+        });
     }
     results
 }
