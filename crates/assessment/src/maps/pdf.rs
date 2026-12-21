@@ -147,7 +147,7 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             line,
             false,
             Some(vector),
-            limits.max_lines,
+            limits.max_lines.min(MAX_MAP_PAGE_LINES),
         )?;
     }
     for (edge_index, edge) in graph.edges().iter().enumerate() {
@@ -200,7 +200,7 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
             line,
             false,
             Some(vector),
-            limits.max_lines,
+            limits.max_lines.min(MAX_MAP_PAGE_LINES),
         )?;
     }
     for (evidence_index, finding) in graph.evidence().iter().enumerate() {
@@ -223,7 +223,13 @@ pub fn render_pdf(graph: &CanonicalGraph<'_>, limits: PdfLimits) -> Result<Vec<u
         for byte in id.as_bytes() {
             write!(&mut line, "{byte:02x}").map_err(|_| PdfError::Allocation)?;
         }
-        push_map_line(&mut lines, line, true, None, limits.max_lines)?;
+        push_map_line(
+            &mut lines,
+            line,
+            true,
+            None,
+            limits.max_lines.min(MAX_MAP_PAGE_LINES),
+        )?;
     }
     if lines.is_empty() {
         let mut empty = String::new();
