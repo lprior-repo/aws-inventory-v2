@@ -421,8 +421,8 @@ fn current_finding(
             None,
         ),
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope) => (
-            CoverageClass::NoCoverage,
-            ReasonCode::FieldAbsent,
+            CoverageClass::Partial,
+            ReasonCode::PartialCoverage,
             AmountBasis::Absent,
             None,
         ),

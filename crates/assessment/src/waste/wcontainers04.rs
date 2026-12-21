@@ -449,11 +449,6 @@ fn classify_extended_support(
     )
 }
 
-#[cfg_attr(flux, flux::sig(fn() -> Classification[2, 0]))]
-pub(crate) fn hygiene_only() -> Classification {
-    Classification::HygieneOnly
-}
-
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     match ev.resource_kind {
@@ -473,10 +468,11 @@ pub(crate) fn hygiene_only() -> Classification {
                         Some(_) => {
                             if !ev.dependency_scope_complete {
                                 result == Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
-                            } else if let Some(reason) = protection_spec(ev) {
-                                result == Classification::NotAssessed(reason)
                             } else {
-                                result == Classification::HygieneOnly
+                                match protection_spec(ev) {
+                                    Some(reason) => result == Classification::NotAssessed(reason),
+                                    None => result == Classification::HygieneOnly,
+                                }
                             }
                         },
                     }
@@ -486,34 +482,40 @@ pub(crate) fn hygiene_only() -> Classification {
         _ => result == Classification::NotEligible,
     },
 ))]
-fn classify_idle_fargate(ev: ContainerEvidence, policy: ContainerPolicy) -> Classification {
+pub(crate) fn classify_idle_fargate(
+    ev: ContainerEvidence,
+    policy: ContainerPolicy,
+) -> Classification {
     if ev.resource_kind != ResourceKind::FargateProfile {
-        return Classification::NotEligible;
+        Classification::NotEligible
+    } else {
+        match ev.last_task_days_ago {
+            None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+            Some(days) if days < 0 => {
+                Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+            }
+            Some(days) if policy.idle_lookback_days <= 0 => {
+                Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+            }
+            Some(days) if !profile_idle_beyond_lookback(days, policy.idle_lookback_days) => {
+                Classification::NotEligible
+            }
+            Some(_) => match ev.running_tasks {
+                None => Classification::NotAssessed(NotAssessedReason::MissingObservation),
+                Some(tasks) if tasks < 0 => {
+                    Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+                }
+                Some(tasks) if tasks > 0 => Classification::NotEligible,
+                Some(_) if !ev.dependency_scope_complete => {
+                    Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
+                }
+                Some(_) => match protection_gate(ev) {
+                    Some(reason) => Classification::NotAssessed(reason),
+                    None => Classification::HygieneOnly,
+                },
+            },
+        }
     }
-    let idle_days = match ev.last_task_days_ago {
-        None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
-        Some(d) if d < 0 => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-        Some(d) => d,
-    };
-    if policy.idle_lookback_days <= 0 {
-        return Classification::NotAssessed(NotAssessedReason::InvalidPolicy);
-    }
-    if !profile_idle_beyond_lookback(idle_days, policy.idle_lookback_days) {
-        return Classification::NotEligible;
-    }
-    match ev.running_tasks {
-        None => return Classification::NotAssessed(NotAssessedReason::MissingObservation),
-        Some(n) if n < 0 => return Classification::NotAssessed(NotAssessedReason::InvalidQuantity),
-        Some(n) if n > 0 => return Classification::NotEligible,
-        Some(_) => {}
-    }
-    if !ev.dependency_scope_complete {
-        return Classification::NotAssessed(NotAssessedReason::MissingDependencyScope);
-    }
-    if let Some(reason) = protection_gate(ev) {
-        return Classification::NotAssessed(reason);
-    }
-    hygiene_only()
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -783,7 +785,7 @@ fn finding_matches_classification(
             if finding.amount_basis() != AmountBasis::Absent {
                 return false;
             }
-            (CoverageClass::NoCoverage, ReasonCode::FieldAbsent)
+            (CoverageClass::Partial, ReasonCode::PartialCoverage)
         }
         Classification::NotAssessed(
             NotAssessedReason::MissingObservation
@@ -836,10 +838,10 @@ fn finding_is_current_admissible(
         Classification::Priced { .. } => SectionStatus::Complete,
         Classification::HygieneOnly
         | Classification::NotAssessed(
-            NotAssessedReason::MissingDependencyScope
-            | NotAssessedReason::MissingObservation
+            NotAssessedReason::MissingObservation
             | NotAssessedReason::MissingQuantity
-            | NotAssessedReason::MissingRate,
+            | NotAssessedReason::MissingRate
+            | NotAssessedReason::MissingDependencyScope,
         ) => SectionStatus::Partial,
         _ => return false,
     };

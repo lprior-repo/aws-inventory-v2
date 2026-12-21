@@ -70,5 +70,19 @@ pub fn zero_cost_is_unpriced_even_at_zero_threshold() -> Classification {
 
 #[flux::sig(fn() -> Classification[2, 0])]
 pub fn production_profile_signal_is_hygiene_only_without_rate() -> Classification {
-    wcontainers04::hygiene_only()
+    wcontainers04::classify_idle_fargate(
+        wcontainers04::ContainerEvidence {
+            resource_kind: wcontainers04::ResourceKind::FargateProfile,
+            account_id: *b"123456789012",
+            subject_id: 2,
+            standard_support_ended_days_ago: None,
+            extended_support_hours: None,
+            last_task_days_ago: Some(200),
+            running_tasks: Some(0),
+            dependency_scope_complete: true,
+            deletion_protected: false,
+            retention_days: 0,
+        },
+        wcontainers04::ContainerPolicy::default_policy(),
+    )
 }
