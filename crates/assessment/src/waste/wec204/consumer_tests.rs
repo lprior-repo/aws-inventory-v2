@@ -13,9 +13,7 @@ use crate::evidence::view::{
 use crate::report::csv::savings::SAVINGS_CSV_HEADER;
 use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
 
-use super::savings::{
-    ConsumedBatch, ConsumerError, consume_batch, consume_finding, consume_publications,
-};
+use super::savings::{ConsumedBatch, ConsumerError, consume_batch, consume_publications};
 use super::*;
 
 fn cfg() -> Wec204Config {
@@ -188,7 +186,7 @@ fn assert_unpriced_bound(
 }
 
 #[test]
-fn both_policy_ids_reach_the_public_batch_consumer_without_inventing_prices()
+fn synthetic_report_binding_retains_explicit_unpriced_policy_result()
 -> Result<(), Box<dyn Error>> {
     let cases = [
         (
@@ -199,8 +197,8 @@ fn both_policy_ids_reach_the_public_batch_consumer_without_inventing_prices()
         ),
         (
             CheckId::IdleDedicatedHost,
-            b"h-0123456789abcdef0".as_slice(),
-            71,
+            b"h-0123456789abcdef6".as_slice(),
+            70,
             host(),
         ),
     ];
@@ -211,9 +209,13 @@ fn both_policy_ids_reach_the_public_batch_consumer_without_inventing_prices()
         let safe_report = safe(&report)?;
         let classified =
             ClassifiedResource::new(subject, period, check, evidence, reference, cfg());
-        let batch = consume_batch(&report, &safe_report, &[classified])?;
+        assert_eq!(
+            classified.classification(),
+            Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+        );
+        let publications = consume_batch(&report, &safe_report, &[classified])?;
         assert_unpriced_bound(
-            &batch,
+            &publications,
             check,
             subject,
             period,
@@ -282,14 +284,14 @@ fn missing_signal_and_mismatched_window_stay_unpriced_without_stale_csv_rows()
             NotAssessedReason::MissingSignal,
         ),
         (
-            CheckId::IdleDedicatedHost,
-            b"h-0123456789abcdef1".as_slice(),
+            CheckId::ExpiringReservedCapacity,
+            b"ri-0cafe5678".as_slice(),
             76,
             Wec204Evidence {
-                utilization_lookback_days: Some(7),
-                ..host()
+                end_days_away: Some(-1),
+                ..reserved()
             },
-            NotAssessedReason::MismatchedObservationWindow,
+            NotAssessedReason::InvalidQuantity,
         ),
         (
             CheckId::ExpiringReservedCapacity,
@@ -305,15 +307,15 @@ fn missing_signal_and_mismatched_window_stay_unpriced_without_stale_csv_rows()
             NotAssessedReason::MissingObservation,
         ),
         (
-            CheckId::IdleDedicatedHost,
-            b"h-0123456789abcdef3".as_slice(),
+            CheckId::ExpiringReservedCapacity,
+            b"ri-0cafe6789".as_slice(),
             78,
             Wec204Evidence {
                 observation: ObservationEvidence {
                     lookback_days: Some(14),
                     dependency_scope: None,
                 },
-                ..host()
+                ..reserved()
             },
             NotAssessedReason::MissingDependencyScope,
         ),
@@ -479,95 +481,7 @@ fn protection_or_retention_blocks_publication() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn live_finding_consumer_rejects_finding_from_another_report() -> Result<(), Box<dyn Error>> {
-    let check = CheckId::ExpiringReservedCapacity;
-    let subject = b"ri-live-foreign";
-    let period = 106;
-    let reference = EvidenceReference::from_bytes([period as u8; 32]);
-    let (target_fact, target_resource) = current_finding(check, subject, period, reference)?;
-    let target = view(&target_fact, &target_resource)?;
-    let target_safe = safe(&target)?;
-
-    let (foreign_fact, foreign_resource) = current_finding(check, subject, period, reference)?;
-    let foreign = view(&foreign_fact, &foreign_resource)?;
-    let foreign_finding = foreign.findings().next().ok_or("missing foreign finding")?;
-
-    assert!(matches!(
-        consume_finding(&target, &target_safe, foreign_finding, reserved(), cfg()),
-        Err(ConsumerError::UnboundFinding),
-    ));
-    Ok(())
-}
-
-#[test]
-fn live_finding_consumer_rejects_adverse_observation_then_recovers() -> Result<(), Box<dyn Error>> {
-    let cases = [
-        (
-            CheckId::ExpiringReservedCapacity,
-            b"ri-live-4b01".as_slice(),
-            104,
-            reserved(),
-            Wec204Evidence {
-                end_days_away: Some(31),
-                ..reserved()
-            },
-        ),
-        (
-            CheckId::IdleDedicatedHost,
-            b"h-live-0123456789abcdef6".as_slice(),
-            105,
-            host(),
-            Wec204Evidence {
-                hours_used_over_lookback: Some(1),
-                ..host()
-            },
-        ),
-    ];
-    for (check, subject, period, valid_evidence, adverse_evidence) in cases {
-        let reference = EvidenceReference::from_bytes([period as u8; 32]);
-        let (fact, resource) = current_finding(check, subject, period, reference)?;
-        let report = view(&fact, &resource)?;
-        let safe_report = safe(&report)?;
-        let live = report.findings().next().ok_or("missing current finding")?;
-
-        let valid = consume_finding(&report, &safe_report, live, valid_evidence, cfg())?;
-        assert_unpriced_bound(
-            &valid,
-            check,
-            subject,
-            period,
-            reference,
-            valid_evidence,
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-        );
-
-        let adverse = consume_finding(&report, &safe_report, live, adverse_evidence, cfg())?;
-        assert_unpriced_bound(
-            &adverse,
-            check,
-            subject,
-            period,
-            reference,
-            adverse_evidence,
-            UnpricedReason::NotEligible,
-        );
-
-        let recovered = consume_finding(&report, &safe_report, live, valid_evidence, cfg())?;
-        assert_unpriced_bound(
-            &recovered,
-            check,
-            subject,
-            period,
-            reference,
-            valid_evidence,
-            UnpricedReason::NotAssessed(NotAssessedReason::UnpricedCost),
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn idle_host_active_counterexample_does_not_reuse_prior_result() -> Result<(), Box<dyn Error>> {
+fn synthetic_host_classifier_active_counterexample_does_not_reuse_prior_result() -> Result<(), Box<dyn Error>> {
     let check = CheckId::IdleDedicatedHost;
     let subject = b"h-0123456789abcdef5";
     let period = 103;
@@ -576,9 +490,13 @@ fn idle_host_active_counterexample_does_not_reuse_prior_result() -> Result<(), B
     let report = view(&fact, &resource)?;
     let safe_report = safe(&report)?;
     let valid = ClassifiedResource::new(subject, period, check, host(), reference, cfg());
-    let first = consume_batch(&report, &safe_report, &[valid])?;
+    assert_eq!(
+        valid.classification(),
+        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
+    );
+    let valid_batch = consume_batch(&report, &safe_report, &[valid])?;
     assert_unpriced_bound(
-        &first,
+        &valid_batch,
         check,
         subject,
         period,
@@ -600,6 +518,10 @@ fn idle_host_active_counterexample_does_not_reuse_prior_result() -> Result<(), B
         reference,
         active_evidence,
         UnpricedReason::NotEligible,
+    );
+    assert_eq!(
+        valid.classification(),
+        Classification::NotAssessed(NotAssessedReason::UnpricedCost),
     );
     let recovered = consume_batch(&report, &safe_report, &[valid])?;
     assert_unpriced_bound(

@@ -1,16 +1,13 @@
 ---- MODULE AssessmentWec204 ----
 EXTENDS Integers, Sequences, FiniteSets
 
-\* Refinement map: Evaluate abstracts the production `classify` call in
-\* waste/wec204.rs; Consume abstracts one call to `consume_finding`, which
-\* builds a ClassifiedResource from a current FindingView and sends it through
-\* `consume_batch`, `intake_publications`, and `consume_publications` in
-\* waste/wec204/savings.rs. A matching live observation is retained as an
-\* identity/evidence-bound explicit UnpricedCost outcome. An unbound priced
-\* row is rejected with MissingPriceAuthority and cannot enter savings CSV.
-\* Separate sequence entries are separate calls, so an active counterexample
-\* does not poison a fresh later observation. The external producer mapping
-\* EC2 observations to Wec204Evidence is not in this leaf and not claimed.
+\* Refinement map: Evaluate abstracts production `classify` in waste/wec204.rs;
+\* Consume abstracts `intake_publications` and `consume_publications` in
+\* waste/wec204/savings.rs. Scenario inputs assume an observation/evidence binding;
+\* this model does not establish the external producer's metric provenance.
+\* An unbound priced row is rejected with MissingPriceAuthority. The happy case
+\* batches two identical publications into one intake call; the intake transition
+\* appends one outcome after exact-retry deduplication.
 
 CONSTANT Scenario
 Scenarios == {"happy", "failure", "edge"}
@@ -156,18 +153,23 @@ ConsumerOutcome(input) ==
 
 Observe(input) == [kind |-> "observation", input |-> input]
 
+DuplicateObservationBatch(input) ==
+    [kind |-> "duplicate-observation-batch", input |-> input,
+     inputs |-> <<input, input>>]
+
 UnboundPriceAttempt(input) ==
     [kind |-> "unbound-priced-publication", input |-> input,
      subject |-> input.subject, period |-> input.period, check |-> input.check,
      reference |-> input.reference, monthly_savings |-> "positive-scalar-without-authority"]
 
 Calls ==
-    CASE Scenario = "happy" -> <<Observe(RiInput), Observe(RiInput), Observe(HostInput)>>
+    CASE Scenario = "happy" -> <<DuplicateObservationBatch(RiInput), Observe(HostInput)>>
       [] Scenario = "failure" -> <<Observe(HostInput), Observe(ActiveSameHostInput),
                                     UnboundPriceAttempt(HostInput), Observe(HostInput)>>
       [] Scenario = "edge" -> <<Observe(BoundaryBelowInput), Observe(BoundaryInput), Observe(OtherPeriodInput)>>
 CallLimit == Len(Calls)
 CallDomain == {Observe(input) : input \in AllInputs} \cup
+              {DuplicateObservationBatch(input) : input \in AllInputs} \cup
               {UnboundPriceAttempt(input) : input \in AllInputs}
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
 ConsumerOutcomeDomain == {ConsumerOutcome(i) : i \in AllInputs}
@@ -204,11 +206,24 @@ Advance ==
 SameFinding(left, right) ==
     left.subject = right.subject /\ left.period = right.period /\ left.check = right.check
 
+ExactRetry(left, right) == left = right
+
 Accept(result) ==
     /\ outcomes' = Append(outcomes, ConsumerOutcome(result.input))
     /\ price_rejections' = price_rejections
     /\ publication' = publication
     /\ consumer_result' = ConsumerOutcome(result.input)
+    /\ UNCHANGED public_result
+    /\ Advance
+
+AcceptBatch(batch) ==
+    /\ batch.kind = "duplicate-observation-batch"
+    /\ batch.inputs = <<batch.input, batch.input>>
+    /\ ExactRetry(batch.inputs[1], batch.inputs[2])
+    /\ outcomes' = Append(outcomes, ConsumerOutcome(batch.inputs[1]))
+    /\ price_rejections' = price_rejections
+    /\ publication' = publication
+    /\ consumer_result' = ConsumerOutcome(batch.input)
     /\ UNCHANGED public_result
     /\ Advance
 
@@ -227,7 +242,7 @@ Evaluate ==
        IN /\ history' = Append(history, request)
           /\ phase' = "consuming"
           /\ call' = call
-          /\ IF request.kind = "observation"
+          /\ IF request.kind \in {"observation", "duplicate-observation-batch"}
              THEN /\ public_result' = Result(request.input)
              ELSE /\ public_result' = NoResult
           /\ consumer_result' = NoResult
@@ -237,7 +252,9 @@ Consume ==
     /\ phase = "consuming"
     /\ IF Calls[call].kind = "observation"
        THEN Accept(public_result)
-       ELSE RejectUnboundPrice(Calls[call])
+       ELSE IF Calls[call].kind = "duplicate-observation-batch"
+            THEN AcceptBatch(Calls[call])
+            ELSE RejectUnboundPrice(Calls[call])
 
 Terminal ==
     /\ phase = "done"
@@ -251,6 +268,9 @@ TypeOK ==
     /\ call \in 1..CallLimit
     /\ Calls \in Seq(CallDomain)
     /\ Len(Calls) = CallLimit
+    /\ \A request \in CallDomain :
+         request.kind = "duplicate-observation-batch" =>
+             request.inputs = <<request.input, request.input>>
     /\ public_result \in ResultDomain
     /\ consumer_result \in ResultDomain \cup ConsumerOutcomeDomain \cup PriceRejectionDomain
     /\ history \in Seq(CallDomain)
@@ -258,7 +278,8 @@ TypeOK ==
     /\ price_rejections \in Seq(PriceRejectionDomain)
     /\ publication \in Seq(ResultDomain)
     /\ Len(history) <= CallLimit
-    /\ Len(outcomes) + Len(price_rejections) <= Len(history)
+    /\ Len(outcomes) <= 2 * Len(history)
+    /\ Len(price_rejections) <= Len(history)
     /\ Len(publication) <= Len(outcomes)
 
 EvidenceTypes ==
@@ -354,13 +375,13 @@ HistoryMatchesCalls ==
 ConsumerBoundaryMatchesPublic ==
     /\ (phase = "consuming" => consumer_result = NoResult)
     /\ (phase = "ready" /\ call = 1 => public_result = NoResult /\ consumer_result = NoResult)
-    /\ (phase = "ready" /\ call > 1 /\ Calls[call - 1].kind = "observation" =>
+    /\ (phase = "ready" /\ call > 1 /\ Calls[call - 1].kind \in {"observation", "duplicate-observation-batch"} =>
          /\ public_result = Result(Calls[call - 1].input)
          /\ consumer_result = ConsumerOutcome(Calls[call - 1].input))
     /\ (phase = "ready" /\ call > 1 /\ Calls[call - 1].kind = "unbound-priced-publication" =>
          /\ public_result = NoResult
          /\ consumer_result = PriceRejection(Calls[call - 1].input))
-    /\ (phase = "done" /\ Calls[call].kind = "observation" =>
+    /\ (phase = "done" /\ Calls[call].kind \in {"observation", "duplicate-observation-batch"} =>
          /\ public_result = Result(Calls[call].input)
          /\ consumer_result = ConsumerOutcome(Calls[call].input))
     /\ (phase = "done" /\ Calls[call].kind = "unbound-priced-publication" =>
@@ -374,16 +395,36 @@ PublicationDeduplicates ==
 CompletedHistory ==
     IF phase = "consuming" THEN SubSeq(history, 1, Len(history) - 1) ELSE history
 
-ObservationEvents(events) == SelectSeq(events, LAMBDA event: event.kind = "observation")
+ObservationEvents(events) == SelectSeq(events, LAMBDA event:
+    event.kind \in {"observation", "duplicate-observation-batch"})
 PriceAttempts(events) == SelectSeq(events, LAMBDA event: event.kind = "unbound-priced-publication")
+
+AcceptedBatchOutcomes(event) ==
+    IF event.kind = "observation"
+    THEN <<ConsumerOutcome(event.input)>>
+    ELSE IF event.kind = "duplicate-observation-batch"
+              /\ event.inputs = <<event.input, event.input>>
+              /\ ExactRetry(event.inputs[1], event.inputs[2])
+         THEN <<ConsumerOutcome(event.input)>>
+         ELSE <<>>
+
+FlattenBatches(events) ==
+    IF Len(events) = 0
+    THEN <<>>
+    ELSE IF Head(events).kind \in {"observation", "duplicate-observation-batch"}
+         THEN AcceptedBatchOutcomes(Head(events)) \o FlattenBatches(Tail(events))
+         ELSE FlattenBatches(Tail(events))
 
 PriceRejectionMatchesAttempt ==
     price_rejections = [i \in 1..Len(PriceAttempts(CompletedHistory)) |->
         PriceRejection(PriceAttempts(CompletedHistory)[i])]
 
 NoUnverifiedPublication ==
-    /\ outcomes = [i \in 1..Len(ObservationEvents(CompletedHistory)) |->
-         ConsumerOutcome(ObservationEvents(CompletedHistory)[i].input)]
+    /\ outcomes = FlattenBatches(CompletedHistory)
+    /\ \A event \in SeqToSet(ObservationEvents(CompletedHistory)) :
+         event.kind = "duplicate-observation-batch" =>
+             /\ Len(event.inputs) = 2
+             /\ event.inputs[1] = event.inputs[2]
     /\ \A i \in 1..Len(outcomes) : ConsumerBound(outcomes[i])
     /\ \A i \in 1..Len(price_rejections) :
          /\ price_rejections[i].kind = "rejected"
@@ -400,16 +441,19 @@ HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 3
-    /\ history[1] = Observe(RiInput)
-    /\ history[2] = Observe(RiInput)
-    /\ history[3] = Observe(HostInput)
-    /\ Len(outcomes) = 3
+    /\ Len(history) = 2
+    /\ history[1] = DuplicateObservationBatch(RiInput)
+    /\ history[1].inputs = <<RiInput, RiInput>>
+    /\ Len(history[1].inputs) = 2
+    /\ Len(SelectSeq(history[1].inputs, LAMBDA input: input = RiInput)) = 2
+    /\ Len(SeqToSet(history[1].inputs)) = 1
+    /\ AcceptedBatchOutcomes(history[1]) = <<ConsumerOutcome(RiInput)>>
+    /\ history[2] = Observe(HostInput)
+    /\ Len(outcomes) = 2
     /\ outcomes[1] = ConsumerOutcome(RiInput)
     /\ outcomes[1].reason = "unpriced-cost"
-    /\ outcomes[2] = ConsumerOutcome(RiInput)
-    /\ outcomes[3] = ConsumerOutcome(HostInput)
-    /\ outcomes[3].reason = "unpriced-cost"
+    /\ outcomes[2] = ConsumerOutcome(HostInput)
+    /\ outcomes[2].reason = "unpriced-cost"
     /\ price_rejections = <<>>
     /\ publication = <<>>
     /\ public_result = Result(HostInput)

@@ -246,52 +246,11 @@ fn current_finding<'a>(
     (linked && covered).then_some(finding)
 }
 
-/// Observe one live deployed-resource finding and carry its policy result
-/// through the same consumer used for batches. Policy identity, subject,
-/// period, and evidence reference come from the selected finding provenance;
-/// caller-supplied signal evidence is accepted only after current report,
-/// resource-kind, source, scope, coverage, and redaction bindings are checked.
-pub fn consume_finding<'a>(
-    view: &AssessmentView<'a>,
-    safe: &ShareSafeReport<'a>,
-    finding: FindingView<'a>,
-    evidence: Wec204Evidence,
-    cfg: super::Wec204Config,
-) -> Result<ConsumedBatch<'a>, ConsumerError> {
-    let is_current = view.findings().any(|current| {
-        current.stable_id() == finding.stable_id()
-            && std::ptr::eq(current.finding(), finding.finding())
-            && std::ptr::eq(current.resource(), finding.resource())
-            && current.rank() == finding.rank()
-    });
-    if !is_current {
-        return Err(ConsumerError::UnboundFinding);
-    }
-    let check = match finding.finding().rule_id() {
-        rule if rule == CheckId::ExpiringReservedCapacity.as_str().as_bytes() => {
-            CheckId::ExpiringReservedCapacity
-        }
-        rule if rule == CheckId::IdleDedicatedHost.as_str().as_bytes() => {
-            CheckId::IdleDedicatedHost
-        }
-        _ => return Err(ConsumerError::UnboundFinding),
-    };
-    let fact = finding.finding();
-    let classified = ClassifiedResource::new(
-        fact.subject_key(),
-        fact.period(),
-        check,
-        evidence,
-        fact.selected_provenance().evidence_reference(),
-        cfg,
-    );
-    consume_batch(view, safe, &[classified])
-}
-
-/// Atomically intake classified policy outputs, bind each to a current
-/// deployed-resource finding and invoke the existing savings CSV consumer.
-/// The EC2 reservation/host evidence currently has no authoritative
-/// currency/date/offer quote binding, so priced outputs fail closed.
+/// Atomically intake caller-classified policy outputs, bind their subject,
+/// period, and evidence reference to a current deployed-resource finding, and
+/// invoke the existing savings CSV consumer. This report binding does not
+/// authenticate metric values; explicit unpriced results remain intact. Priced
+/// rows fail closed without authoritative currency, date, and offer binding.
 pub fn consume_batch<'a>(
     view: &AssessmentView<'a>,
     safe: &ShareSafeReport<'a>,
