@@ -826,6 +826,7 @@ pub struct WasteItem<'a> {
     pub billing_period: &'a str,
     pub evidence: Ec2Evidence,
     pub classification: Classification,
+    pub reason: Option<NotAssessedReason>,
     pub priced_component: Option<PricedComponent>,
     pub guidance: Option<std::borrow::Cow<'static, str>>,
 }
@@ -903,6 +904,7 @@ fn has_complete_identity_match(
 #[cfg(not(inventory_verus))]
 fn invalidate(item: &mut WasteItem<'_>, reason: NotAssessedReason) {
     item.classification = Classification::NotAssessed(reason);
+    item.reason = Some(reason);
     item.priced_component = None;
     item.guidance = None;
 }
@@ -998,6 +1000,10 @@ pub fn run_slice<'a>(subjects: &[SubjectEvidence<'a>], t: &Thresholds) -> Vec<Wa
             billing_period: subject.billing_period,
             evidence: subject.evidence,
             classification,
+            reason: match classification {
+                Classification::NotAssessed(reason) => Some(reason),
+                _ => None,
+            },
             priced_component: component,
             guidance,
         });

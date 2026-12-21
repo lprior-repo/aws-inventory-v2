@@ -97,7 +97,21 @@ fn public_consumer_isolates_each_ec2_policy_and_its_own_price() -> Result<(), Bo
         .find(|item| item.identity.resource_id == "i-stopped")
         .ok_or("missing stopped assessment")?;
     assert_eq!(stopped_item.check, CheckId::StoppedWithAttachedCharges);
+    assert_eq!(
+        stopped_item.check.as_str(),
+        "wec201.stopped_with_attached_charges"
+    );
+    assert_eq!(stopped_item.identity, identity("i-stopped"));
+    assert_eq!(
+        stopped_item.reason,
+        Some(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(stopped_item.identity.account, "123456789012");
+    assert_eq!(stopped_item.identity.region, "us-east-1");
+    assert_eq!(stopped_item.identity.kind, "AWS::EC2::Instance");
+    assert_eq!(stopped_item.identity.resource_id, "i-stopped");
     assert_eq!(stopped_item.evidence_id, "stop-evidence");
+    assert_eq!(stopped_item.billing_period, "2026-12");
     assert_eq!(stopped_item.evidence, stopped_evidence);
     assert_eq!(
         stopped_item.classification,
@@ -111,11 +125,29 @@ fn public_consumer_isolates_each_ec2_policy_and_its_own_price() -> Result<(), Bo
         .find(|item| item.identity.resource_id == "i-running")
         .ok_or("missing running assessment")?;
     assert_eq!(running_item.check, CheckId::LowPeakCpuMemoryHeadroom);
+    assert_eq!(
+        running_item.check.as_str(),
+        "wec201.low_peak_cpu_memory_headroom"
+    );
+    assert_eq!(running_item.identity, identity("i-running"));
+    assert_eq!(
+        running_item.reason,
+        Some(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(running_item.identity.account, "123456789012");
+    assert_eq!(running_item.identity.region, "us-east-1");
+    assert_eq!(running_item.identity.kind, "AWS::EC2::Instance");
+    assert_eq!(running_item.identity.resource_id, "i-running");
     assert_eq!(running_item.evidence_id, "run-evidence");
+    assert_eq!(running_item.billing_period, "2026-12");
     assert_eq!(running_item.evidence, running_evidence);
     assert_eq!(
         running_item.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(
+        running_item.reason,
+        Some(NotAssessedReason::UnboundPriceEvidence)
     );
     assert_eq!(running_item.priced_component, None);
     assert_eq!(running_item.guidance, None);
@@ -156,6 +188,10 @@ fn public_scalar_price_inputs_never_publish_savings_or_components() -> Result<()
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
     );
     assert_eq!(running_item.priced_component, None);
+    assert_eq!(
+        running_item.reason,
+        Some(NotAssessedReason::UnboundPriceEvidence)
+    );
     assert_eq!(running_item.guidance, None);
     Ok(())
 }
@@ -217,6 +253,13 @@ fn stopped_public_call_rejects_then_recovers_without_stale_publication()
         rejected_item.classification,
         Classification::NotAssessed(NotAssessedReason::MissingAttachedCharge)
     );
+    assert_eq!(rejected_item.identity, identity("i-stopped"));
+    assert_eq!(rejected_item.evidence_id, "stop-missing-rate");
+    assert_eq!(rejected_item.billing_period, "2026-12");
+    assert_eq!(
+        rejected_item.reason,
+        Some(NotAssessedReason::MissingAttachedCharge)
+    );
     assert_eq!(rejected_item.priced_component, None);
     assert_eq!(rejected_item.guidance, None);
 
@@ -231,6 +274,13 @@ fn stopped_public_call_rejects_then_recovers_without_stale_publication()
         rejected_item.classification,
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
+    assert_eq!(rejected_item.identity, identity("i-stopped"));
+    assert_eq!(rejected_item.evidence_id, "stop-valid");
+    assert_eq!(rejected_item.billing_period, "2026-12");
+    assert_eq!(
+        rejected_item.reason,
+        Some(NotAssessedReason::MissingDependencyScope)
+    );
     assert_eq!(rejected_item.priced_component, None);
     assert_eq!(rejected_item.guidance, None);
 
@@ -238,6 +288,10 @@ fn stopped_public_call_rejects_then_recovers_without_stale_publication()
     assert_eq!(
         first(&recovered)?.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(
+        first(&recovered)?.reason,
+        Some(NotAssessedReason::UnboundPriceEvidence)
     );
     assert_eq!(first(&recovered)?.priced_component, None);
     assert_eq!(first(&recovered)?.guidance, None);
@@ -287,6 +341,13 @@ fn low_peak_public_call_rejects_active_and_missing_window_then_recovers()
         rejected_item.classification,
         Classification::NotAssessed(NotAssessedReason::MissingObservationWindow)
     );
+    assert_eq!(rejected_item.identity, identity("i-running"));
+    assert_eq!(rejected_item.evidence_id, "run-missing-window");
+    assert_eq!(rejected_item.billing_period, "2026-12");
+    assert_eq!(
+        rejected_item.reason,
+        Some(NotAssessedReason::MissingObservationWindow)
+    );
     assert_eq!(rejected_item.priced_component, None);
     assert_eq!(rejected_item.guidance, None);
 
@@ -306,16 +367,28 @@ fn low_peak_public_call_rejects_active_and_missing_window_then_recovers()
     };
     let rejected = run_slice(&[valid, missing_scope], &THRESHOLDS);
     assert_eq!(rejected.len(), 1);
+    let rejected_item = first(&rejected)?;
     assert_eq!(
-        first(&rejected)?.classification,
+        rejected_item.classification,
         Classification::NotAssessed(NotAssessedReason::MissingDependencyScope)
     );
-    assert_eq!(first(&rejected)?.priced_component, None);
+    assert_eq!(
+        rejected_item.reason,
+        Some(NotAssessedReason::MissingDependencyScope)
+    );
+    assert_eq!(rejected_item.identity, identity("i-running"));
+    assert_eq!(rejected_item.evidence_id, "run-valid");
+    assert_eq!(rejected_item.billing_period, "2026-12");
+    assert_eq!(rejected_item.priced_component, None);
 
     let recovered = run_slice(&[valid], &THRESHOLDS);
     assert_eq!(
         first(&recovered)?.classification,
         Classification::NotAssessed(NotAssessedReason::UnboundPriceEvidence)
+    );
+    assert_eq!(
+        first(&recovered)?.reason,
+        Some(NotAssessedReason::UnboundPriceEvidence)
     );
     assert_eq!(first(&recovered)?.priced_component, None);
     assert_eq!(first(&recovered)?.guidance, None);
