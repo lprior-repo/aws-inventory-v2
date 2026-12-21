@@ -320,14 +320,25 @@ proptest! {
             CheckId::IdleMemoryDbCluster,
             CheckId::UnusedRoute53HealthCheck,
         ] {
-            let threshold = row_for(check).savings_threshold_cents;
-            let cost = threshold + threshold_delta;
-            let expected_threshold = if cost > 0 && cost >= threshold {
+            let expected_kind = match check {
+                CheckId::IdleMemoryDbCluster => ResourceKind::MemoryDbCluster,
+                CheckId::UnusedRoute53HealthCheck => ResourceKind::Route53HealthCheck,
+            };
+            let expected_threshold = match check {
+                CheckId::IdleMemoryDbCluster => 100,
+                CheckId::UnusedRoute53HealthCheck => 50,
+            };
+            prop_assert_eq!(row_for(check).savings_threshold_cents, expected_threshold);
+            let cost = expected_threshold + threshold_delta;
+            let expected_helper = if cost > 0 && cost >= expected_threshold {
                 Classification::Priced { monthly_savings: cost }
             } else {
                 Classification::BelowThreshold { monthly_cost_cents: cost }
             };
-            prop_assert_eq!(threshold_classification(cost, threshold), expected_threshold);
+            prop_assert_eq!(
+                threshold_classification(cost, expected_threshold),
+                expected_helper
+            );
 
             let expected_other_region = if check == CheckId::IdleMemoryDbCluster {
                 CheckId::UnusedRoute53HealthCheck
@@ -338,7 +349,7 @@ proptest! {
                 subject_id: 42,
                 region_id,
                 inventory_key: None,
-                kind: check.kind(),
+                kind: expected_kind,
                 observed_signal: Some(signal),
                 lookback_days: Some(if check == CheckId::UnusedRoute53HealthCheck {
                     7
@@ -349,6 +360,22 @@ proptest! {
                 monthly_cost_cents: Some(cost),
                 exclusion: None,
             };
+            for boundary_delta in [-1_i128, 0, 1] {
+                let boundary_evidence = OtherEvidence {
+                    monthly_cost_cents: Some(expected_threshold + boundary_delta),
+                    ..evidence.clone()
+                };
+                let boundary_result = consume_batch(check, &[boundary_evidence])
+                    .map_err(|error| TestCaseError::fail(format!("boundary batch failed: {error:?}")))?;
+                prop_assert_eq!(boundary_result.len(), 1);
+                prop_assert_eq!(boundary_result[0].check_id, check.as_str());
+                prop_assert_eq!(
+                    boundary_result[0].classification,
+                    Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
+                );
+                prop_assert_eq!(boundary_result[0].monthly_savings_cents(), 0);
+                prop_assert_eq!(boundary_result[0].cleanup_guidance(), None);
+            }
             let expected = if signal == 0 {
                 Classification::NotAssessed(NotAssessedReason::MissingPriceEvidence)
             } else {
@@ -358,6 +385,13 @@ proptest! {
                 region_id: region_id + 100,
                 ..evidence.clone()
             };
+            let policy_result = consume_batch(check, &[evidence.clone()])
+                .map_err(|error| TestCaseError::fail(format!("policy batch failed: {error:?}")))?;
+            prop_assert_eq!(policy_result.len(), 1);
+            prop_assert_eq!(policy_result[0].check_id, check.as_str());
+            prop_assert_eq!(policy_result[0].classification, expected);
+            prop_assert_eq!(policy_result[0].monthly_savings_cents(), 0);
+            prop_assert_eq!(policy_result[0].cleanup_guidance(), None);
             let batch = consume_batch(
                 check,
                 &[evidence.clone(), evidence.clone(), other_region.clone()],
