@@ -9,14 +9,14 @@ use crate::evidence::view::{AssessmentView, FindingView, SectionStatus};
 use super::filter::{
     FilterDimension, FilterError, FilteredReport, FilteredSection, ReportFilter, ResourceMetadata,
 };
+use super::ownership_coverage::{
+    OwnershipCoverageBinding, OwnershipCoverageError, render_ownership_coverage,
+};
 use super::redaction::{
     AppliedRedactions, RedactionError, RedactionPolicy, ShareSafeReport, share_view,
 };
 use super::sections::{ReportSections, SectionSelectionError};
 use super::template::{SectionId, Template};
-use super::ownership_coverage::{
-    OwnershipCoverageBinding, OwnershipCoverageError, render_ownership_coverage,
-};
 
 mod decision;
 
