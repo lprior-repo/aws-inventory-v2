@@ -74,12 +74,18 @@ pub fn report_check_matches(lifecycle: Lifecycle, check: CheckId) -> bool {
 /// Reservation matching dimensions. Equality is intentionally exact: no
 /// cross-account, region, engine, class, or deployment-mode inference.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::refined_by(account: int, region: int, engine: int, db_class: int, multi_az: bool))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReservationScope {
+    #[cfg_attr(flux, flux::field(u64[account]))]
     pub account: u64,
+    #[cfg_attr(flux, flux::field(u32[region]))]
     pub region: u32,
+    #[cfg_attr(flux, flux::field(u32[engine]))]
     pub engine: u32,
+    #[cfg_attr(flux, flux::field(u32[db_class]))]
     pub db_class: u32,
+    #[cfg_attr(flux, flux::field(bool[multi_az]))]
     pub multi_az: bool,
 }
 
@@ -184,19 +190,25 @@ pub(crate) const UNMATCHED_THRESHOLD_HOURS: i128 = 24;
 pub(crate) const STOPPED_THRESHOLD_HOURS: i128 = 24;
 
 /// Exact nonnegative-value check used before interpreting observed quantities.
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(value: i128) -> bool{v: v == (value >= 0)}))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (value >= 0),))]
 pub(crate) fn quantity_is_nonnegative(value: i128) -> bool {
     value >= 0
 }
 
 /// Exact comparison of hour-valued observations against the caller's threshold.
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(observed: i128, threshold: i128) -> bool{v: v == (observed >= threshold)}))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (observed >= threshold),))]
 pub(crate) fn observation_meets_threshold(observed: i128, threshold: i128) -> bool {
     observed >= threshold
 }
 
 /// Both independent hour observations must meet the policy threshold.
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(lookback: i128, observed: i128, threshold: i128) -> bool{v: v == (lookback >= threshold && observed >= threshold)}))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (lookback >= threshold && observed >= threshold),))]
 pub(crate) fn observation_window_meets_threshold(
     lookback: i128,
     observed: i128,
@@ -207,7 +219,9 @@ pub(crate) fn observation_window_meets_threshold(
 }
 
 /// Compare every billing-scope dimension used for reserved DB eligibility.
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(reservation: ReservationScope, deployed: ReservationScope) -> bool{v: v == (reservation.account == deployed.account && reservation.region == deployed.region && reservation.engine == deployed.engine && reservation.db_class == deployed.db_class && reservation.multi_az == deployed.multi_az)}))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (reservation.account == deployed.account && reservation.region == deployed.region && reservation.engine == deployed.engine && reservation.db_class == deployed.db_class && reservation.multi_az == deployed.multi_az),))]
 pub(crate) fn reservation_scopes_match(
     reservation: ReservationScope,
     deployed: ReservationScope,
@@ -220,7 +234,9 @@ pub(crate) fn reservation_scopes_match(
 }
 
 /// Reservation excess is admissible only with exact scope and nonnegative counts.
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(scope_matches: bool, reserved: i128, active: i128) -> bool{v: v == (scope_matches && reserved >= 0 && active >= 0 && reserved > active)}))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (scope_matches && reserved >= 0 && active >= 0 && reserved > active),))]
 pub(crate) fn unmatched_reservation_exceeds(
     scope_matches: bool,
     reserved: i128,
@@ -230,7 +246,9 @@ pub(crate) fn unmatched_reservation_exceeds(
 }
 
 /// Retained-storage eligibility is a strict positive-GiB quantity.
+#[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(flux, flux::sig(fn(gib: i128) -> bool{v: v == (gib > 0)}))]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (gib > 0),))]
 pub(crate) fn stopped_storage_is_retained(gib: i128) -> bool {
     gib > 0
 }

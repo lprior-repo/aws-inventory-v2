@@ -8,6 +8,10 @@ ASSUME Scenario \in Scenarios
 AssessmentID == "aws-inventory-v2-aiwrds07"
 ConsumerID == "aws-inventory-v2-aitsavings"
 IDs == {"wrds07.unmatched_reserved_db", "wrds07.stopped_retained_capacity"}
+RequiredFindingID(status) ==
+    IF status = "available" THEN "wrds07.unmatched_reserved_db"
+    ELSE IF status = "stopped" THEN "wrds07.stopped_retained_capacity"
+    ELSE "invalid-lifecycle"
 Missing == -999
 NoConsumer == [id |-> "no-consumer", classification |-> "none", amount |-> 0, cleanup |-> "not-applicable", input |-> [id |-> "no-consumer"], finding_id |-> "", subject_digest |-> "", evidence_source_digest |-> "", evidence_reference |-> "", period |-> 0]
 FlagFalse == 0
@@ -37,7 +41,8 @@ MismatchedReservationScope == [Reserved EXCEPT !.scope = 2]
 UnmatchedLookbackBelowThreshold == [Reserved EXCEPT !.lookback = 23]
 UnmatchedObservedBelowThreshold == [Reserved EXCEPT !.observed = 23]
 UnmatchedExactThreshold == Reserved
-Active == [Stopped EXCEPT !.status = "available"]
+\* Available lifecycle requires the unmatched-reserved finding; zero reserved units make it ineligible.
+Active == [Stopped EXCEPT !.status = "available", !.id = "wrds07.unmatched_reserved_db", !.finding_id = "wrds07.unmatched_reserved_db"]
 BelowThreshold == [Stopped EXCEPT !.observed = StoppedThreshold - 1]
 BelowStatusAge == [Stopped EXCEPT !.age = StoppedThreshold - 1]
 ExactThreshold == Stopped
@@ -99,7 +104,7 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Evaluate) /\ WF_vars(Consume)
 ConsumerValues == {NoConsumer} \cup {Result(i) : i \in Inputs} \cup {<<Result(Reserved)>>, <<>>}
 TypeOK == /\ phase \in {"ready", "consume", "done"} /\ call \in 1..CallsLimit /\ public \in {Result(i) : i \in Inputs} /\ consumer \in ConsumerValues /\ Len(history) \in 0..CallsLimit /\ Len(publication) \in 0..CallsLimit /\ consumer_binding_valid \in BOOLEAN /\ Len(batch_history) \in 0..2
 NoUnverifiedBilling == \A index \in 1..Len(publication) : publication[index].amount = 0
-CurrentFindingBinding(result) == result.finding_id = result.id /\ result.subject_digest = "resource-key" /\ result.evidence_source_digest = "source" /\ result.evidence_reference = "reference" /\ result.period = 1
+CurrentFindingBinding(result) == result.finding_id = result.id /\ result.id = RequiredFindingID(result.input.status) /\ result.subject_digest = "resource-key" /\ result.evidence_source_digest = "source" /\ result.evidence_reference = "reference" /\ result.period = 1
 BindingFaultHandled == Scenario = "binding-fault" /\ phase = "done" => history = <<Result(Reserved), Result(WrongFindingBinding), Result(Stopped)>> /\ history[1].finding_id = history[1].id /\ history[1].classification = "unpriced" /\ history[2].finding_id # history[2].id /\ history[3].finding_id = history[3].id /\ consumer_binding_valid = TRUE /\ consumer = Result(Stopped) /\ publication = <<Result(Stopped)>>
 RejectedBindingClears == Scenario = "binding-fault" /\ Len(history) = 2 => ~consumer_binding_valid /\ consumer = NoConsumer /\ publication = <<>>
 NotReachedBindingFault == ~BindingFaultHandled
