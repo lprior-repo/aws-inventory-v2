@@ -900,6 +900,25 @@ mod tests {
         );
     }
     #[test]
+    fn directory_retention_suppresses_cleanup_guidance_when_rate_is_supplied() {
+        let unlocked = unused_directory(60);
+        assert_eq!(
+            classify_unused_directory(unlocked, rates(), 60),
+            priced(1500, Some(Remediation::DeleteDirectory))
+        );
+
+        let locked = SubjectEvidence {
+            retention_locked: true,
+            ..unlocked
+        };
+        // Exercise the policy's remediation branch with a supplied fee; the outer
+        // classifier still rejects directory pricing without an indexed edition-bound quote.
+        assert_eq!(
+            classify_unused_directory(locked, rates(), 60),
+            priced(1500, None)
+        );
+    }
+    #[test]
     fn each_id_is_independent_and_single() {
         let workspace = stopped_workspace(60);
         let directory = unused_directory(60);
