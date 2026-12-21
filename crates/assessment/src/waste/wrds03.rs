@@ -3,8 +3,8 @@
 //! through validated AWS price quotes bound to the exact current finding and
 //! eligible component. Missing or unbound prices and required evidence yield
 //! [`Classification::NotAssessed`], never a zero, a negative,
-//! or a savings claim. A hygiene flag alone never produces a billing claim —
-//! the priced component is the proven monthly cost of the capacity itself.
+//! or a savings claim. Proxy savings use the proven monthly cost of excess
+//! capacity. An Aurora instance-level rate alone cannot establish a cluster-month.
 //!
 //! Each check ID is isolated: a cluster only ever matches the check whose
 //! eligible kind it actually is, and only its own evidence and priced
@@ -89,6 +89,8 @@ pub enum NotAssessedReason {
     /// The supplied deployed identity or observation does not match the
     /// authoritative current view.
     InvalidBinding,
+    /// One instance-hour rate is insufficient to price every member of a cluster.
+    IncompleteClusterPricingScope,
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -149,11 +151,8 @@ pub open spec fn proxy_delta_spec(capacity: i128, needed: i128, cost: i128) -> i
     (capacity - needed) * cost
 }
 
-/// Idle Aurora savings = the full monthly cost of the cluster's provisioned
-/// capacity, priced only when the connection count is proven zero.
-pub open spec fn idle_delta_spec(cost: i128) -> int {
-    cost
-}
+/// There is no Aurora scalar delta: complete member-by-member cluster pricing
+/// scope is required before a cluster-month can be reported.
 
 /// The single threshold decision: a strictly positive delta at or above the
 /// threshold flags; anything else does not.
@@ -211,8 +210,9 @@ pub open spec fn classify_proxy_spec(e: RdsEvidence, cost: i128, threshold: i128
     }
 }
 
-/// Idle Aurora classification for a resolved cost.
-pub open spec fn classify_idle_spec(e: RdsEvidence, cost: i128, threshold: i128) -> Classification {
+/// Idle Aurora classification; scalar component costs cannot establish the
+/// complete member-by-member pricing scope required for a cluster-month.
+pub open spec fn classify_idle_spec(e: RdsEvidence, _cost: i128, _threshold: i128) -> Classification {
     if e.kind != EligibleKind::AuroraCluster {
         Classification::NotEligible
     } else {
@@ -227,12 +227,9 @@ pub open spec fn classify_idle_spec(e: RdsEvidence, cost: i128, threshold: i128)
                     if connections > 0 {
                         Classification::BelowThreshold { delta: 0 }
                     } else {
-                        match cost.checked_mul(1) {
-                            None => Classification::NotAssessed(
-                                NotAssessedReason::ArithmeticOverflow,
-                            ),
-                            Some(delta) => threshold_classification_spec(delta, threshold),
-                        }
+                        Classification::NotAssessed(
+                            NotAssessedReason::IncompleteClusterPricingScope,
+                        )
                     }
                 }
             },
@@ -332,8 +329,8 @@ pub const RDS_POLICY: [RdsPolicy; 2] = [
         check: CheckId::IdleAuroraCluster,
         eligible_kind: EligibleKind::AuroraCluster,
         aws_source: "rds:DescribeDBClusters+CloudWatch",
-        units: "cluster-month",
-        signal: "zero observed connections throughout the required lookback interval",
+        units: "complete cluster-month",
+        signal: "zero observed connections throughout the required lookback interval; complete member-level pricing required",
         threshold_usd_micros_per_month: 100,
         lookback_hours: 720,
         exclusions: "deletion protection; backup retention of 30 days or more",
@@ -439,7 +436,7 @@ pub fn classify_proxy(e: RdsEvidence, cost: i128, threshold: i128) -> Classifica
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
-pub fn classify_idle(e: RdsEvidence, cost: i128, threshold: i128) -> Classification {
+pub fn classify_idle(e: RdsEvidence, _cost: i128, _threshold: i128) -> Classification {
     if e.kind != EligibleKind::AuroraCluster {
         return Classification::NotEligible;
     }
@@ -458,10 +455,7 @@ pub fn classify_idle(e: RdsEvidence, cost: i128, threshold: i128) -> Classificat
         // Observed activity over the lookback: the cluster is not idle, no claim.
         return Classification::BelowThreshold { delta: 0 };
     }
-    match cost.checked_mul(1) {
-        Some(delta) => threshold_classification(delta, threshold),
-        None => Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow),
-    }
+    Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope)
 }
 
 /// Classify one resource against one check. Returns `NotEligible` when the

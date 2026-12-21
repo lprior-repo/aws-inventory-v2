@@ -177,11 +177,12 @@ fn rds_binding(
     check: CheckId,
     kind: &str,
     subject: &str,
-    evidence_byte: u8,
+    evidence: RdsEvidence,
     period: u64,
 ) -> RdsBinding {
     let source = "cur://rds";
-    let reference = EvidenceReference::from_bytes([evidence_byte; 32]);
+    let resource = rds_resource(kind, subject).expect("valid RDS resource");
+    let reference = evidence.evidence_reference(check, &resource);
     let finding = {
         let scope = b"aws/123456789012";
         let envelope = Envelope::new(
@@ -205,7 +206,7 @@ fn rds_binding(
         .expect("valid finding")
     };
     RdsBinding {
-        resource: rds_resource(kind, subject).expect("valid RDS resource"),
+        resource,
         source: source.to_string(),
         stable_id: finding.stable_id(),
         evidence_reference: reference,
@@ -214,47 +215,49 @@ fn rds_binding(
 }
 
 fn proxy_input(subject: &str, capacity: i128, needed: i128, unit_cost: Option<i128>) -> RdsInput {
+    let evidence = RdsEvidence {
+        kind: EligibleKind::RdsProxy,
+        proxy_capacity_units: Some(capacity),
+        observed_needed_capacity_units: Some(needed),
+        connection_count: None,
+        lookback_hours: Some(720),
+        backup_retention_days: Some(0),
+        deletion_protection: Some(false),
+    };
     RdsInput {
         binding: rds_binding(
             CheckId::OverprovisionedProxyCapacity,
             "AWS::RDS::DBProxy",
             subject,
-            23,
+            evidence,
             17,
         ),
         check: CheckId::OverprovisionedProxyCapacity,
-        evidence: RdsEvidence {
-            kind: EligibleKind::RdsProxy,
-            proxy_capacity_units: Some(capacity),
-            observed_needed_capacity_units: Some(needed),
-            connection_count: None,
-            lookback_hours: Some(720),
-            backup_retention_days: Some(0),
-            deletion_protection: Some(false),
-        },
+        evidence,
         cost: ComponentCost::unbound(unit_cost),
     }
 }
 
 fn aurora_input(subject: &str, connections: i128, cluster_cost: Option<i128>) -> RdsInput {
+    let evidence = RdsEvidence {
+        kind: EligibleKind::AuroraCluster,
+        proxy_capacity_units: None,
+        observed_needed_capacity_units: None,
+        connection_count: Some(connections),
+        lookback_hours: Some(720),
+        backup_retention_days: Some(0),
+        deletion_protection: Some(false),
+    };
     RdsInput {
         binding: rds_binding(
             CheckId::IdleAuroraCluster,
             "AWS::RDS::DBCluster",
             subject,
-            24,
+            evidence,
             18,
         ),
         check: CheckId::IdleAuroraCluster,
-        evidence: RdsEvidence {
-            kind: EligibleKind::AuroraCluster,
-            proxy_capacity_units: None,
-            observed_needed_capacity_units: None,
-            connection_count: Some(connections),
-            lookback_hours: Some(720),
-            backup_retention_days: Some(0),
-            deletion_protection: Some(false),
-        },
+        evidence,
         cost: ComponentCost::unbound(cluster_cost),
     }
 }
@@ -262,6 +265,8 @@ fn aurora_input(subject: &str, connections: i128, cluster_cost: Option<i128>) ->
 fn valid_input(check: CheckId, subject: &str) -> RdsInput {
     match check {
         CheckId::OverprovisionedProxyCapacity => proxy_input(subject, 20, 5, Some(18)),
+        // One scalar Aurora instance quote is intentionally supplied as an
+        // insufficient-scope counterexample, never as a cluster-month price.
         CheckId::IdleAuroraCluster => aurora_input(subject, 0, Some(108)),
     }
 }
@@ -269,21 +274,21 @@ fn valid_input(check: CheckId, subject: &str) -> RdsInput {
 fn expected_savings(check: CheckId) -> i128 {
     match check {
         CheckId::OverprovisionedProxyCapacity => 270,
-        CheckId::IdleAuroraCluster => 108,
+        CheckId::IdleAuroraCluster => 0,
     }
 }
 
 fn expected_savings_text(check: CheckId) -> &'static str {
     match check {
         CheckId::OverprovisionedProxyCapacity => "0.000270",
-        CheckId::IdleAuroraCluster => "0.000108",
+        CheckId::IdleAuroraCluster => "0.000000",
     }
 }
 
 fn expected_component_cost(check: CheckId) -> i128 {
     match check {
         CheckId::OverprovisionedProxyCapacity => 18,
-        CheckId::IdleAuroraCluster => 108,
+        CheckId::IdleAuroraCluster => 108, // Scalar instance counterexample only.
     }
 }
 
@@ -424,12 +429,17 @@ fn public_caller_projects_each_priced_id_through_existing_savings_csv() {
         proxy,
         format!("{SAVINGS_CSV_HEADER}123456789012,0.000270,USD,monthly,known\r\n")
     );
-    let aurora = project_csv(valid_input(CheckId::IdleAuroraCluster, "aurora-csv"), true)
-        .expect("Aurora CSV projection");
-    assert_eq!(
-        aurora,
-        format!("{SAVINGS_CSV_HEADER}123456789012,0.000108,USD,monthly,known\r\n")
-    );
+    let aurora_input = valid_input(CheckId::IdleAuroraCluster, "aurora-csv");
+    with_view(&[aurora_input.clone()], |view| {
+        let assessment = assess_rds(view, &[aurora_input]);
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.priced_total_monthly_savings(), 0);
+        assert_eq!(assessment.items()[0].priced_monthly_savings_micros(), None);
+        assert_eq!(
+            assessment.items()[0].unpriced_reason(),
+            Some(NotAssessedReason::IncompleteClusterPricingScope)
+        );
+    });
 }
 
 #[test]
@@ -536,40 +546,25 @@ fn public_proxy_valid_projects_only_its_id_evidence_and_price() {
 }
 
 #[test]
-fn public_aurora_valid_projects_only_its_id_evidence_and_price() {
+fn aurora_single_instance_quote_cannot_price_whole_cluster() {
     let input = valid_input(CheckId::IdleAuroraCluster, "aurora-0abc1234");
     with_view(&[input.clone()], |view| {
         let assessment = assess_rds(view, &[input]);
         assert_eq!(assessment.items().len(), 1);
-        assert_eq!(assessment.publication().len(), 1);
-        assert_eq!(
-            assessment.priced_total_monthly_savings(),
-            expected_savings(CheckId::IdleAuroraCluster)
-        );
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.priced_total_monthly_savings(), 0);
         let result = &assessment.items()[0];
-        assert_eq!(result.check_id(), "wrds03.idle_aurora_cluster");
-        assert_eq!(result.subject_id(), "aurora-0abc1234");
         assert_eq!(result.evidence().connection_count, Some(0));
         assert_eq!(result.evidence().lookback_hours, Some(720));
+        assert_eq!(result.priced_monthly_savings_micros(), None);
         assert_eq!(
-            result.priced_monthly_savings_micros(),
-            Some(expected_savings(CheckId::IdleAuroraCluster))
+            result.unpriced_reason(),
+            Some(NotAssessedReason::IncompleteClusterPricingScope)
         );
-        assert_eq!(result.unpriced_reason(), None);
 
         let recommendations = current_recommendations(view, &assessment);
         assert_eq!(recommendations.len(), 1);
-        let recommendation = &recommendations[0];
-        assert_eq!(recommendation.check_id(), "wrds03.idle_aurora_cluster");
-        assert_eq!(
-            recommendation.evidence_reference(),
-            EvidenceReference::from_bytes([24; 32])
-        );
-        assert_eq!(recommendation.evidence_period(), 18);
-        assert_eq!(
-            recommendation.priced_monthly_savings_micros(),
-            Some(expected_savings(CheckId::IdleAuroraCluster))
-        );
+        assert_eq!(recommendations[0].priced_monthly_savings_micros(), None);
     });
 }
 
@@ -605,7 +600,11 @@ fn unbound_costs_cannot_create_public_savings() {
             assert_eq!(assessment.priced_total_monthly_savings(), 0);
             assert_eq!(
                 assessment.items()[0].unpriced_reason(),
-                Some(NotAssessedReason::InvalidBinding)
+                Some(if check == CheckId::IdleAuroraCluster {
+                    NotAssessedReason::IncompleteClusterPricingScope
+                } else {
+                    NotAssessedReason::InvalidBinding
+                })
             );
             assert_eq!(assessment.items()[0].priced_monthly_savings_micros(), None);
         });
@@ -667,11 +666,20 @@ fn short_lookback_is_not_published_and_720_hour_evidence_recovers() {
         );
         with_view(&[valid.clone()], |view| {
             let accepted = assess_rds(view, &[valid.clone()]);
-            assert_eq!(accepted.publication().len(), 1);
-            assert_eq!(
-                accepted.items()[0].priced_monthly_savings_micros(),
-                Some(expected_savings(check))
-            );
+            if check == CheckId::IdleAuroraCluster {
+                assert!(accepted.publication().is_empty());
+                assert_eq!(accepted.items()[0].priced_monthly_savings_micros(), None);
+                assert_eq!(
+                    accepted.items()[0].unpriced_reason(),
+                    Some(NotAssessedReason::IncompleteClusterPricingScope)
+                );
+            } else {
+                assert_eq!(accepted.publication().len(), 1);
+                assert_eq!(
+                    accepted.items()[0].priced_monthly_savings_micros(),
+                    Some(expected_savings(check))
+                );
+            }
 
             for hours in [1, 719] {
                 let mut adverse = valid.clone();
@@ -687,13 +695,14 @@ fn short_lookback_is_not_published_and_720_hour_evidence_recovers() {
                 let recommendations = current_recommendations(view, &rejected);
                 assert_eq!(recommendations.len(), 1);
                 assert_eq!(recommendations[0].priced_monthly_savings_micros(), None);
+            }
 
-                let recovered = assess_rds(view, &[valid.clone()]);
+            let recovered = assess_rds(view, &[valid.clone()]);
+            if check == CheckId::IdleAuroraCluster {
+                assert!(recovered.publication().is_empty());
+                assert_eq!(recovered.items()[0].priced_monthly_savings_micros(), None);
+            } else {
                 assert_eq!(recovered.publication().len(), 1);
-                assert_eq!(
-                    valid.cost.usd_micros_per_month,
-                    Some(expected_component_cost(check))
-                );
                 assert_eq!(
                     recovered.items()[0].priced_monthly_savings_micros(),
                     Some(expected_savings(check))
@@ -720,7 +729,11 @@ fn missing_required_field_and_dependency_scope_are_not_published() {
         let mut missing_scope = valid.clone();
         missing_scope.binding.source = "cur://missing".to_string();
         with_view(&[valid.clone()], |view| {
-            assert_eq!(assess_rds(view, &[valid.clone()]).publication().len(), 1);
+            let baseline = assess_rds(view, &[valid.clone()]);
+            assert_eq!(
+                baseline.publication().len(),
+                usize::from(check == CheckId::OverprovisionedProxyCapacity)
+            );
 
             let field_rejected = assess_rds(view, &[missing_field.clone()]);
             assert!(field_rejected.publication().is_empty());
@@ -746,10 +759,13 @@ fn missing_required_field_and_dependency_scope_are_not_published() {
             assert!(current_recommendations(view, &scope_rejected).is_empty());
 
             let recovered = assess_rds(view, &[valid.clone()]);
-            assert_eq!(recovered.publication().len(), 1);
+            assert_eq!(
+                recovered.publication().len(),
+                usize::from(check == CheckId::OverprovisionedProxyCapacity)
+            );
             assert_eq!(
                 recovered.items()[0].priced_monthly_savings_micros(),
-                Some(expected_savings(check))
+                (check == CheckId::OverprovisionedProxyCapacity).then_some(expected_savings(check))
             );
         });
     }
@@ -771,7 +787,11 @@ fn active_counterexample_has_no_match_and_recovery_is_clean() {
             CheckId::IdleAuroraCluster => adverse.evidence.connection_count = Some(1),
         }
         with_view(&[valid.clone()], |view| {
-            assert_eq!(assess_rds(view, &[valid.clone()]).publication().len(), 1);
+            let baseline = assess_rds(view, &[valid.clone()]);
+            assert_eq!(
+                baseline.publication().len(),
+                usize::from(check == CheckId::OverprovisionedProxyCapacity)
+            );
             let rejected = assess_rds(view, &[adverse]);
             assert!(matches!(
                 rejected.items()[0].classification(),
@@ -781,10 +801,13 @@ fn active_counterexample_has_no_match_and_recovery_is_clean() {
             assert_eq!(rejected.priced_total_monthly_savings(), 0);
             assert!(current_recommendations(view, &rejected).is_empty());
             let recovered = assess_rds(view, &[valid.clone()]);
-            assert_eq!(recovered.publication().len(), 1);
+            assert_eq!(
+                recovered.publication().len(),
+                usize::from(check == CheckId::OverprovisionedProxyCapacity)
+            );
             assert_eq!(
                 recovered.items()[0].priced_monthly_savings_micros(),
-                Some(expected_savings(check))
+                (check == CheckId::OverprovisionedProxyCapacity).then_some(expected_savings(check))
             );
         });
     }
@@ -802,10 +825,13 @@ fn invalid_duplicate_cannot_suppress_later_authentic_observation() {
         with_view(&[valid.clone()], |view| {
             let recovered = assess_rds(view, &[invalid, valid.clone()]);
             assert_eq!(recovered.items().len(), 1);
-            assert_eq!(recovered.publication().len(), 1);
+            assert_eq!(
+                recovered.publication().len(),
+                usize::from(check == CheckId::OverprovisionedProxyCapacity)
+            );
             assert_eq!(
                 recovered.items()[0].priced_monthly_savings_micros(),
-                Some(expected_savings(check))
+                (check == CheckId::OverprovisionedProxyCapacity).then_some(expected_savings(check))
             );
         });
     }
@@ -830,7 +856,10 @@ fn priceable_values_above_and_below_threshold_are_distinct_for_each_id() {
         with_view(&authoritative, |view| {
             let assessment = assess_rds(view, &authoritative);
             assert_eq!(assessment.items().len(), 2);
-            assert_eq!(assessment.publication().len(), 1);
+            assert_eq!(
+                assessment.publication().len(),
+                usize::from(check == CheckId::OverprovisionedProxyCapacity)
+            );
             let exact_result = assessment
                 .items()
                 .iter()
@@ -842,11 +871,23 @@ fn priceable_values_above_and_below_threshold_are_distinct_for_each_id() {
                 .find(|result| result.subject_id() == below.binding.resource.id.as_str())
                 .expect("below threshold result");
             assert_eq!(exact_result.check(), check);
-            assert_eq!(exact_result.priced_monthly_savings_micros(), Some(108));
-            assert!(matches!(
-                below_result.classification(),
-                Classification::BelowThreshold { .. }
-            ));
+            if check == CheckId::IdleAuroraCluster {
+                assert_eq!(exact_result.priced_monthly_savings_micros(), None);
+                assert_eq!(
+                    exact_result.unpriced_reason(),
+                    Some(NotAssessedReason::IncompleteClusterPricingScope)
+                );
+                assert_eq!(
+                    below_result.unpriced_reason(),
+                    Some(NotAssessedReason::IncompleteClusterPricingScope)
+                );
+            } else {
+                assert_eq!(exact_result.priced_monthly_savings_micros(), Some(108));
+                assert!(matches!(
+                    below_result.classification(),
+                    Classification::BelowThreshold { .. }
+                ));
+            }
             assert_eq!(below_result.priced_monthly_savings_micros(), None);
         });
     }
@@ -914,13 +955,16 @@ fn historical_observation_cannot_republish_and_current_observation_recovers() {
         assert!(current_recommendations(&view, &stale).is_empty());
 
         let recovered = assess_rds(&view, &[current]);
-        assert_eq!(recovered.publication().len(), 1);
+        assert_eq!(
+            recovered.publication().len(),
+            usize::from(check == CheckId::OverprovisionedProxyCapacity)
+        );
         let recommendations = current_recommendations(&view, &recovered);
         assert_eq!(recommendations.len(), 1);
         assert_eq!(recommendations[0].evidence_period(), 19);
         assert_eq!(
             recommendations[0].priced_monthly_savings_micros(),
-            Some(expected_savings(check))
+            (check == CheckId::OverprovisionedProxyCapacity).then_some(expected_savings(check))
         );
     }
 }
@@ -934,7 +978,7 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
     with_view(&authoritative, |view| {
         let assessment = assess_rds(view, &requested);
         assert_eq!(assessment.items().len(), 2);
-        assert_eq!(assessment.publication().len(), 2);
+        assert_eq!(assessment.publication().len(), 1);
         for check in [
             CheckId::OverprovisionedProxyCapacity,
             CheckId::IdleAuroraCluster,
@@ -950,7 +994,7 @@ fn duplicate_evidence_yields_one_item_per_subject_and_id() {
                 1
             );
         }
-        assert_eq!(assessment.priced_total_monthly_savings(), 378);
+        assert_eq!(assessment.priced_total_monthly_savings(), 270);
     });
 }
 
@@ -986,17 +1030,23 @@ fn public_missing_required_fields_are_unpriced_then_recover() {
             _ => unreachable!("unexpected test reason"),
         }
         with_view(&[valid.clone()], |view| {
-            assert_eq!(assess_rds(view, &[valid.clone()]).publication().len(), 1);
+            assert_eq!(
+                assess_rds(view, &[valid.clone()]).publication().len(),
+                usize::from(check == CheckId::OverprovisionedProxyCapacity)
+            );
             let rejected = assess_rds(view, &[adverse.clone()]);
             assert!(rejected.publication().is_empty());
             assert_eq!(rejected.priced_total_monthly_savings(), 0);
             assert_eq!(rejected.items()[0].unpriced_reason(), Some(reason));
             assert_eq!(rejected.items()[0].priced_monthly_savings_micros(), None);
             let recovered = assess_rds(view, &[valid.clone()]);
-            assert_eq!(recovered.publication().len(), 1);
+            assert_eq!(
+                recovered.publication().len(),
+                usize::from(check == CheckId::OverprovisionedProxyCapacity)
+            );
             assert_eq!(
                 recovered.items()[0].priced_monthly_savings_micros(),
-                Some(expected_savings(check))
+                (check == CheckId::OverprovisionedProxyCapacity).then_some(expected_savings(check))
             );
         });
     }
@@ -1012,7 +1062,10 @@ fn out_of_scope_dependency_is_invalid_and_recovery_is_clean() {
         let mut adverse = valid.clone();
         adverse.binding.source = "cur://missing-scope".to_string();
         with_view(&[valid.clone()], |view| {
-            assert_eq!(assess_rds(view, &[valid.clone()]).publication().len(), 1);
+            assert_eq!(
+                assess_rds(view, &[valid.clone()]).publication().len(),
+                usize::from(check == CheckId::OverprovisionedProxyCapacity)
+            );
             let rejected = assess_rds(view, &[adverse.clone()]);
             assert!(rejected.publication().is_empty());
             assert_eq!(rejected.priced_total_monthly_savings(), 0);
@@ -1022,7 +1075,10 @@ fn out_of_scope_dependency_is_invalid_and_recovery_is_clean() {
             );
             assert!(current_recommendations(view, &rejected).is_empty());
             let recovered = assess_rds(view, &[valid.clone()]);
-            assert_eq!(recovered.publication().len(), 1);
+            assert_eq!(
+                recovered.publication().len(),
+                usize::from(check == CheckId::OverprovisionedProxyCapacity)
+            );
         });
     }
 }

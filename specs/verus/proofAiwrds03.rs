@@ -18,10 +18,10 @@ proof fn threshold_boundary_exact(delta: i128, threshold: i128)
         match wrds03::threshold_classification_spec(delta, threshold) {
             Classification::Priced { monthly_savings } => {
                 monthly_savings == delta && delta > 0 && delta >= threshold
-            }
+            },
             Classification::BelowThreshold { delta: d } => {
                 d == delta && (delta <= 0 || delta < threshold)
-            }
+            },
             _ => false,
         },
 {
@@ -48,11 +48,13 @@ proof fn witness_proxy_priced()
         100,
     );
     assert(wrds03::quantities_valid(e));
-    assert(wrds03::classify_proxy_spec(e, 1_000, 100)
-        == (Classification::Priced { monthly_savings: 6_000 }));
+    assert(wrds03::classify_proxy_spec(e, 1_000, 100) == (Classification::Priced {
+        monthly_savings: 6_000,
+    }));
     assert(wrds03::proxy_delta_spec(8, 2, 1_000) == 6_000);
-    assert(wrds03::threshold_classification_spec(6_000, 100)
-        == (Classification::Priced { monthly_savings: 6_000 }));
+    assert(wrds03::threshold_classification_spec(6_000, 100) == (Classification::Priced {
+        monthly_savings: 6_000,
+    }));
     assert(result == (Classification::Priced { monthly_savings: 6_000 }));
 }
 
@@ -68,16 +70,16 @@ pub open spec fn witness_proxy_evidence() -> RdsEvidence {
     }
 }
 
-/// Deployed Aurora example: zero connections over a 720h lookback, cluster
-/// cost $5000/mo => priced 5000, the idle-Aurora ID only.
-proof fn witness_aurora_priced()
+/// A zero-connection Aurora cluster with a scalar instance cost is unpriced:
+/// complete member-by-member cluster pricing scope is required.
+proof fn witness_aurora_incomplete_cluster_pricing_scope()
     ensures
         wrds03::classify_spec(
             CheckId::IdleAuroraCluster,
             witness_aurora_evidence(),
             witness_resolved_cost(5_000),
             100,
-        ) == (Classification::Priced { monthly_savings: 5_000 }),
+        ) == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope),
 {
     let e = witness_aurora_evidence();
     let result = wrds03::classify_spec(
@@ -87,12 +89,10 @@ proof fn witness_aurora_priced()
         100,
     );
     assert(wrds03::quantities_valid(e));
-    assert(wrds03::classify_idle_spec(e, 5_000, 100)
-        == (Classification::Priced { monthly_savings: 5_000 }));
-    assert(wrds03::idle_delta_spec(5_000) == 5_000);
-    assert(wrds03::threshold_classification_spec(5_000, 100)
-        == (Classification::Priced { monthly_savings: 5_000 }));
-    assert(result == (Classification::Priced { monthly_savings: 5_000 }));
+    assert(wrds03::classify_idle_spec(e, 5_000, 100) == Classification::NotAssessed(
+        NotAssessedReason::IncompleteClusterPricingScope,
+    ));
+    assert(result == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope));
 }
 
 pub open spec fn witness_aurora_evidence() -> RdsEvidence {
@@ -181,8 +181,8 @@ pub open spec fn witness_aurora_evidence_without_lookback() -> RdsEvidence {
     }
 }
 
-/// Removing the dependency scope (resolved component cost) makes both checks
-/// NotAssessed with MissingComponentCost — no savings claimed.
+/// An absent component cost remains MissingComponentCost for both checks;
+/// scalar Aurora costs with a present amount are separately rejected for scope.
 proof fn witness_missing_cost_not_assessed()
     ensures
         wrds03::classify_spec(
@@ -211,12 +211,8 @@ proof fn witness_missing_cost_not_assessed()
     let a = witness_aurora_evidence();
     assert(wrds03::quantities_valid(a));
     assert(!wrds03::excluded_by_protection(a));
-    assert(wrds03::classify_spec(
-        CheckId::IdleAuroraCluster,
-        a,
-        ComponentCost::unbound(None),
-        100,
-    ) == (Classification::NotAssessed(NotAssessedReason::MissingComponentCost)));
+    assert(wrds03::classify_spec(CheckId::IdleAuroraCluster, a, ComponentCost::unbound(None), 100)
+        == (Classification::NotAssessed(NotAssessedReason::MissingComponentCost)));
 }
 
 /// Active counterexample: observed connections over the lookback => the idle
@@ -322,10 +318,12 @@ proof fn witness_threshold_either_side_symbolic()
 /// Boundary exactness on concrete values: == flags, one below does not.
 proof fn witness_threshold_boundary()
     ensures
-        wrds03::threshold_classification_spec(100, 100)
-            == (Classification::Priced { monthly_savings: 100 }),
-        wrds03::threshold_classification_spec(99, 100)
-            == (Classification::BelowThreshold { delta: 99 }),
+        wrds03::threshold_classification_spec(100, 100) == (Classification::Priced {
+            monthly_savings: 100,
+        }),
+        wrds03::threshold_classification_spec(99, 100) == (Classification::BelowThreshold {
+            delta: 99,
+        }),
 {
     assert(wrds03::either_side_spec(100, 100));
     assert(wrds03::either_side_spec(99, 100));
@@ -375,10 +373,12 @@ proof fn witness_negative_cost_not_resolved()
 /// A non-positive threshold never turns a zero delta into a savings claim.
 proof fn witness_zero_delta_zero_threshold()
     ensures
-        wrds03::threshold_classification_spec(0, 0)
-            == (Classification::BelowThreshold { delta: 0 }),
-        wrds03::threshold_classification_spec(-200, -1_000)
-            == (Classification::BelowThreshold { delta: -200 }),
+        wrds03::threshold_classification_spec(0, 0) == (Classification::BelowThreshold {
+            delta: 0,
+        }),
+        wrds03::threshold_classification_spec(-200, -1_000) == (Classification::BelowThreshold {
+            delta: -200,
+        }),
 {
     assert(wrds03::either_side_spec(0, 0));
     assert(wrds03::either_side_spec(-200, -1_000));
@@ -417,7 +417,7 @@ fn exec_witness_proxy_priced() -> (result: Classification)
 
 fn exec_witness_aurora_priced() -> (result: Classification)
     ensures
-        result == (Classification::Priced { monthly_savings: 5_000 }),
+        result == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope),
 {
     wrds03::classify(
         CheckId::IdleAuroraCluster,
@@ -469,7 +469,7 @@ fn exec_witness_proxy_at_threshold() -> (result: Classification)
 
 fn exec_witness_aurora_below_threshold() -> (result: Classification)
     ensures
-        result == (Classification::BelowThreshold { delta: 99 }),
+        result == Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope),
 {
     wrds03::classify(
         CheckId::IdleAuroraCluster,
@@ -529,10 +529,7 @@ fn exec_witness_threshold_nonpositive() -> (result: (Classification, Classificat
         result.0 == (Classification::BelowThreshold { delta: 0 }),
         result.1 == (Classification::BelowThreshold { delta: -200i128 }),
 {
-    (
-        wrds03::threshold_classification(0, 0),
-        wrds03::threshold_classification(-200, -1_000),
-    )
+    (wrds03::threshold_classification(0, 0), wrds03::threshold_classification(-200, -1_000))
 }
 
 fn exec_witness_missing_need_not_assessed() -> (result: Classification)
@@ -697,5 +694,4 @@ fn exec_witness_wrong_kind_not_eligible() -> (result: (Classification, Classific
 }
 
 } // verus!
-
 fn main() {}

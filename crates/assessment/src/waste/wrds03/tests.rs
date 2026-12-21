@@ -13,7 +13,11 @@ fn missing_cost() -> ComponentCost {
     ComponentCost::unbound(None)
 }
 
-fn proxy_evidence(capacity: Option<i128>, needed: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
+fn proxy_evidence(
+    capacity: Option<i128>,
+    needed: Option<i128>,
+    lookback: Option<i128>,
+) -> RdsEvidence {
     RdsEvidence {
         kind: EligibleKind::RdsProxy,
         proxy_capacity_units: capacity,
@@ -45,8 +49,15 @@ fn proxy_overprovisioned_happy_path() {
     // 8 units provisioned, 2 needed, $1000/mo per unit => delta 6000 >= 100.
     let e = proxy_evidence(Some(8), Some(2), Some(720));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD),
-        Classification::Priced { monthly_savings: 6_000 }
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(1_000),
+            THRESHOLD
+        ),
+        Classification::Priced {
+            monthly_savings: 6_000
+        }
     );
 }
 
@@ -55,8 +66,15 @@ fn proxy_exactly_at_threshold_is_priced() {
     // 2 provisioned, 1 needed, cost 100 => delta exactly 100.
     let e = proxy_evidence(Some(2), Some(1), Some(720));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(100), THRESHOLD),
-        Classification::Priced { monthly_savings: 100 }
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(100),
+            THRESHOLD
+        ),
+        Classification::Priced {
+            monthly_savings: 100
+        }
     );
 }
 
@@ -74,7 +92,12 @@ fn proxy_just_below_threshold_is_below() {
 fn proxy_fully_utilized_is_below_threshold_not_priced() {
     let e = proxy_evidence(Some(8), Some(8), Some(720));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(1_000),
+            THRESHOLD
+        ),
         Classification::BelowThreshold { delta: 0 }
     );
 }
@@ -83,7 +106,12 @@ fn proxy_fully_utilized_is_below_threshold_not_priced() {
 fn proxy_missing_capacity_is_not_assessed() {
     let e = proxy_evidence(None, Some(2), Some(720));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(1_000),
+            THRESHOLD
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingProxyCapacity)
     );
 }
@@ -92,7 +120,12 @@ fn proxy_missing_capacity_is_not_assessed() {
 fn proxy_missing_observed_need_is_not_assessed() {
     let e = proxy_evidence(Some(8), None, Some(720));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(1_000),
+            THRESHOLD
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingObservedNeed)
     );
 }
@@ -101,7 +134,12 @@ fn proxy_missing_observed_need_is_not_assessed() {
 fn proxy_missing_lookback_is_not_assessed() {
     let e = proxy_evidence(Some(8), Some(2), None);
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(1_000),
+            THRESHOLD
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
     );
 }
@@ -110,7 +148,12 @@ fn proxy_missing_lookback_is_not_assessed() {
 fn proxy_observed_need_above_capacity_is_invalid() {
     let e = proxy_evidence(Some(2), Some(8), Some(720));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(1_000),
+            THRESHOLD
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
 }
@@ -119,7 +162,12 @@ fn proxy_observed_need_above_capacity_is_invalid() {
 fn proxy_negative_capacity_is_invalid() {
     let e = proxy_evidence(Some(-1), Some(0), Some(720));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(1_000),
+            THRESHOLD
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
 }
@@ -128,7 +176,12 @@ fn proxy_negative_capacity_is_invalid() {
 fn proxy_overflow_is_not_assessed_not_panicked() {
     let e = proxy_evidence(Some(i128::MAX), Some(0), Some(720));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(i128::MAX), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(i128::MAX),
+            THRESHOLD
+        ),
         Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
     );
 }
@@ -137,30 +190,30 @@ fn proxy_overflow_is_not_assessed_not_panicked() {
 // Idle Aurora cluster
 // ---------------------------------------------------------------------
 #[test]
-fn aurora_idle_happy_path() {
-    // Zero connections over 720h lookback, cluster cost 5000 => priced 5000.
+fn aurora_idle_scalar_instance_price_is_incomplete_scope() {
+    // One scalar instance cost does not cover every member of the cluster.
     let e = aurora_evidence(Some(0), Some(720));
     assert_eq!(
         classify(CheckId::IdleAuroraCluster, e, cost(5_000), THRESHOLD),
-        Classification::Priced { monthly_savings: 5_000 }
+        Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope)
     );
 }
 
 #[test]
-fn aurora_exactly_at_threshold_is_priced() {
+fn aurora_scalar_cost_at_threshold_stays_unpriced() {
     let e = aurora_evidence(Some(0), Some(720));
     assert_eq!(
         classify(CheckId::IdleAuroraCluster, e, cost(100), THRESHOLD),
-        Classification::Priced { monthly_savings: 100 }
+        Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope)
     );
 }
 
 #[test]
-fn aurora_just_below_threshold_is_below() {
+fn aurora_scalar_cost_below_threshold_stays_unpriced() {
     let e = aurora_evidence(Some(0), Some(720));
     assert_eq!(
         classify(CheckId::IdleAuroraCluster, e, cost(99), THRESHOLD),
-        Classification::BelowThreshold { delta: 99 }
+        Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope)
     );
 }
 
@@ -198,7 +251,12 @@ fn aurora_missing_lookback_is_not_assessed() {
 fn aurora_cluster_is_not_eligible_for_proxy_check() {
     let e = aurora_evidence(Some(0), Some(720));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(5_000), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(5_000),
+            THRESHOLD
+        ),
         Classification::NotEligible
     );
 }
@@ -216,9 +274,19 @@ fn proxy_is_not_eligible_for_aurora_check() {
 fn each_check_is_independent_and_single() {
     // One proxy resource: proxy check prices it, Aurora check is not eligible.
     let e = proxy_evidence(Some(8), Some(2), Some(720));
-    let a = classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD);
+    let a = classify(
+        CheckId::OverprovisionedProxyCapacity,
+        e,
+        cost(1_000),
+        THRESHOLD,
+    );
     let b = classify(CheckId::IdleAuroraCluster, e, cost(1_000), THRESHOLD);
-    assert_eq!(a, Classification::Priced { monthly_savings: 6_000 });
+    assert_eq!(
+        a,
+        Classification::Priced {
+            monthly_savings: 6_000
+        }
+    );
     assert_eq!(b, Classification::NotEligible);
 }
 
@@ -229,7 +297,12 @@ fn each_check_is_independent_and_single() {
 fn missing_component_cost_is_not_assessed() {
     let e = proxy_evidence(Some(8), Some(2), Some(720));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, missing_cost(), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            missing_cost(),
+            THRESHOLD
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingComponentCost)
     );
     let a = aurora_evidence(Some(0), Some(720));
@@ -243,7 +316,12 @@ fn missing_component_cost_is_not_assessed() {
 fn negative_component_cost_is_not_assessed() {
     let e = proxy_evidence(Some(8), Some(2), Some(720));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(-1_000), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(-1_000),
+            THRESHOLD
+        ),
         Classification::NotAssessed(NotAssessedReason::MissingComponentCost)
     );
 }
@@ -253,7 +331,12 @@ fn deletion_protection_excludes_cleanup_guidance() {
     let mut e = proxy_evidence(Some(8), Some(2), Some(720));
     e.deletion_protection = Some(true);
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(1_000),
+            THRESHOLD
+        ),
         Classification::NotAssessed(NotAssessedReason::ExcludedProtected)
     );
     let a = aurora_evidence(Some(0), Some(720));
@@ -270,7 +353,12 @@ fn mandatory_backup_retention_excludes_cleanup_guidance() {
     let mut e = proxy_evidence(Some(8), Some(2), Some(720));
     e.backup_retention_days = Some(30);
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(1_000),
+            THRESHOLD
+        ),
         Classification::NotAssessed(NotAssessedReason::ExcludedProtected)
     );
     // Retention below the mandatory 30-day line does not exclude.
@@ -278,7 +366,7 @@ fn mandatory_backup_retention_excludes_cleanup_guidance() {
     shorter.backup_retention_days = Some(29);
     assert_eq!(
         classify(CheckId::IdleAuroraCluster, shorter, cost(5_000), THRESHOLD),
-        Classification::Priced { monthly_savings: 5_000 }
+        Classification::NotAssessed(NotAssessedReason::IncompleteClusterPricingScope)
     );
 }
 
@@ -290,8 +378,15 @@ fn unknown_protection_is_not_an_exclusion() {
     e.deletion_protection = None;
     e.backup_retention_days = None;
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD),
-        Classification::Priced { monthly_savings: 6_000 }
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(1_000),
+            THRESHOLD
+        ),
+        Classification::Priced {
+            monthly_savings: 6_000
+        }
     );
 }
 
@@ -299,7 +394,12 @@ fn unknown_protection_is_not_an_exclusion() {
 fn negative_lookback_is_invalid_quantity() {
     let e = proxy_evidence(Some(8), Some(2), Some(-1));
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(1_000),
+            THRESHOLD
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
 }
@@ -320,11 +420,15 @@ fn negative_connections_is_invalid_quantity() {
 fn threshold_decision_is_exclusive() {
     assert_eq!(
         threshold_classification(THRESHOLD, THRESHOLD),
-        Classification::Priced { monthly_savings: THRESHOLD }
+        Classification::Priced {
+            monthly_savings: THRESHOLD
+        }
     );
     assert_eq!(
         threshold_classification(THRESHOLD - 1, THRESHOLD),
-        Classification::BelowThreshold { delta: THRESHOLD - 1 }
+        Classification::BelowThreshold {
+            delta: THRESHOLD - 1
+        }
     );
     assert_eq!(
         threshold_classification(0, THRESHOLD),
@@ -356,14 +460,26 @@ fn nonpositive_threshold_never_flags_loss() {
 #[test]
 fn repeated_classification_is_idempotent() {
     let e = proxy_evidence(Some(8), Some(2), Some(720));
-    let first = classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD);
-    let second = classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD);
+    let first = classify(
+        CheckId::OverprovisionedProxyCapacity,
+        e,
+        cost(1_000),
+        THRESHOLD,
+    );
+    let second = classify(
+        CheckId::OverprovisionedProxyCapacity,
+        e,
+        cost(1_000),
+        THRESHOLD,
+    );
     assert_eq!(first, second);
     // A second pass through the consuming boundary yields the same single row,
     // not a second item.
     assert_eq!(
         first,
-        Classification::Priced { monthly_savings: 6_000 }
+        Classification::Priced {
+            monthly_savings: 6_000
+        }
     );
 }
 
@@ -394,7 +510,12 @@ fn invalid_quantity_gates_before_eligibility_exclusion() {
     let mut e = proxy_evidence(Some(2), Some(8), Some(720));
     e.deletion_protection = Some(true);
     assert_eq!(
-        classify(CheckId::OverprovisionedProxyCapacity, e, cost(1_000), THRESHOLD),
+        classify(
+            CheckId::OverprovisionedProxyCapacity,
+            e,
+            cost(1_000),
+            THRESHOLD
+        ),
         Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
     );
 }

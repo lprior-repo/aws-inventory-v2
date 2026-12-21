@@ -65,7 +65,10 @@ SignalPresent(input) ==
     ELSE /\ input.res.connections # MissingRate
          /\ input.res.lookback # MissingRate
 CostPresent(input) == (CostOf(input) # MissingRate) /\ input.priceBound
-PriceCanPublish(input) == CostPresent(input) /\ input.partition = "aws"
+\* No current model input represents a complete per-instance cluster quote.
+PriceCanPublish(input) ==
+    CostPresent(input) /\ input.partition = "aws"
+        /\ input.check = "proxy-overprovisioned"
 
 \* Observed need may not exceed provisioned capacity.
 QuantitiesValid(input) ==
@@ -73,24 +76,25 @@ QuantitiesValid(input) ==
         \/ input.res.needed <= input.res.capacity
 
 \* Proxy savings = (provisioned - needed) * monthly cost per unit.
-\* Idle Aurora savings = the full monthly cluster cost, only when connections = 0.
+\* Aurora cluster-month pricing is unmodeled: one instance-hour rate cannot
+\* establish complete member-by-member cluster pricing scope.
 Delta(input) ==
     IF input.check = "proxy-overprovisioned"
     THEN (input.res.capacity - input.res.needed) * input.costs.proxyUnit
-    ELSE input.costs.cluster
+    ELSE 0
 
 Classify(input) ==
     IF ~Eligible(input)
     THEN "not-eligible"
     ELSE IF ~QuantitiesValid(input)
          THEN "not-assessed"
-         ELSE IF ~PriceCanPublish(input)
+         ELSE IF ~SignalPresent(input)
               THEN "not-assessed"
-              ELSE IF ~SignalPresent(input)
-                   THEN "not-assessed"
-                   ELSE IF /\ input.check = "aurora-idle"
-                             /\ input.res.connections > 0
-                        THEN "below-threshold"
+              ELSE IF /\ input.check = "aurora-idle"
+                        /\ input.res.connections > 0
+                   THEN "below-threshold"
+                   ELSE IF ~PriceCanPublish(input)
+                        THEN "not-assessed"
                         ELSE IF Delta(input) >= input.threshold
                              THEN "priced"
                              ELSE "below-threshold"
@@ -105,7 +109,7 @@ Result(input) ==
 NoResult ==
     [classification |-> "not-eligible",
      savings |-> 0,
-     input |-> Input("", ZeroEvidence, Costs(MissingRate, MissingRate), FALSE, "none")]
+     input |-> Input("", ZeroEvidence, Costs(MissingRate, MissingRate), FALSE, "none", FALSE)]
 
 Calls ==
     CASE Scenario = "happy" -> <<ProxyInput, AuroraInput, ProxyInput, AuroraInput>>
@@ -181,12 +185,10 @@ EligibilityIsolatesCheck ==
         (Eligible(input) <=> Classify(input) # "not-eligible")
     /\ Classify(ProxyOnAuroraInput) = "not-eligible"
     /\ Classify(ProxyInput) = "priced"
-    /\ Classify(AuroraInput) = "priced"
+    /\ Classify(AuroraInput) = "not-assessed"
 
-\* The delta decides the classification whenever the resource is eligible and
-\* fully evidenced and, for the idle check, the observed signal is itself idle
-\* (an active cluster is a counterexample that "below-threshold" regardless of
-\* the computed delta, so the delta comparison is out of scope there).
+\* Only fully evidenced proxy inputs with a modeled price scope participate in
+\* scalar delta-threshold comparison; Aurora cluster pricing remains unpriced.
 Decides(input) ==
     Eligible(input) /\ QuantitiesValid(input) /\ PriceCanPublish(input)
         /\ SignalPresent(input)
@@ -200,12 +202,13 @@ ThresholdEitherSide ==
     /\ Delta(ProxyInput) = 6000
     /\ Delta(UnboundProxyCostInput) = 6000
     /\ Delta(BoundaryInput) = 100
-    /\ Delta(AuroraInput) = 5000
     /\ Classify(BoundaryInput) = "priced"
 
 NotAssessedHasNoSavings ==
     \A input \in AllInputs :
         Classify(input) = "not-assessed" => PricedSavings(input) = 0
+    /\ Classify(AuroraInput) = "not-assessed"
+    /\ PricedSavings(AuroraInput) = 0
     /\ Classify(NoClusterCostInput) = "not-assessed"
     /\ PricedSavings(NoClusterCostInput) = 0
     /\ Classify(UnboundProxyCostInput) = "not-assessed"
@@ -267,11 +270,11 @@ HappyWitness ==
     /\ history[2] = history[4]
     /\ history[1].classification = "priced"
     /\ history[1].savings = 6000
-    /\ history[2].classification = "priced"
-    /\ history[2].savings = 5000
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
     /\ public_result = history[4]
     /\ consumer_result = history[4]
-    /\ publication = <<5000>>
+    /\ publication = <<>>
 
 FailureWitness ==
     /\ Scenario = "failure"
@@ -282,8 +285,8 @@ FailureWitness ==
     /\ history[1].classification = "priced"
     /\ history[1].savings = 6000
     /\ history[2] = Result(AuroraInput)
-    /\ history[2].classification = "priced"
-    /\ history[2].savings = 5000
+    /\ history[2].classification = "not-assessed"
+    /\ history[2].savings = 0
     /\ history[3] = Result(UnboundProxyCostInput)
     /\ history[3].classification = "not-assessed"
     /\ history[3].savings = 0

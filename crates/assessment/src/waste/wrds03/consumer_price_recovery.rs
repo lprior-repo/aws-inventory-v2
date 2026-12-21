@@ -70,7 +70,7 @@ fn proxy_resolved_offer_rejects_wrong_finding_then_recovers() {
 }
 
 #[test]
-fn aurora_resolved_offer_rejects_wrong_finding_then_recovers() {
+fn aurora_instance_offer_cannot_publish_cluster_month_savings() {
     let input = valid_input(CheckId::IdleAuroraCluster, "aurora-priced");
     let other = valid_input(CheckId::IdleAuroraCluster, "aurora-other");
     with_view(&[input.clone(), other], |view| {
@@ -107,16 +107,16 @@ fn aurora_resolved_offer_rejects_wrong_finding_then_recovers() {
                 .err(),
             Some(RdsPricingError::InvalidFinding)
         );
-        let bound = input
-            .clone()
-            .with_managed_db_price(quote, finding)
-            .expect("exact finding recovers from rejected binding");
-        assert_eq!(bound.cost.usd_micros_per_month, Some(108));
-        let assessment = assess_rds(view, &[bound]);
-        assert_eq!(assessment.publication().len(), 1);
         assert_eq!(
-            assessment.items()[0].priced_monthly_savings_micros(),
-            Some(108)
+            input.clone().with_managed_db_price(quote, finding).err(),
+            Some(RdsPricingError::IncompleteClusterPricingScope)
+        );
+        let assessment = assess_rds(view, &[input]);
+        assert!(assessment.publication().is_empty());
+        assert_eq!(assessment.items()[0].priced_monthly_savings_micros(), None);
+        assert_eq!(
+            assessment.items()[0].unpriced_reason(),
+            Some(NotAssessedReason::IncompleteClusterPricingScope)
         );
     });
 }

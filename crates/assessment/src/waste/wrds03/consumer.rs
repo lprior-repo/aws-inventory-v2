@@ -38,12 +38,12 @@ pub enum RdsPricingError {
     WrongPeriod,
     StalePrice,
     InexactMonthlyCost,
+    IncompleteClusterPricingScope,
 }
 
 impl RdsInput {
-    /// Derive the monthly Aurora component cost from the validated managed-DB
-    /// price quote and bind it to this exact current finding. Proxy pricing is
-    /// not accepted through this Aurora-specific resolver.
+    /// Reject a single managed-DB instance quote: it does not establish the
+    /// complete monthly cost of every instance in the Aurora cluster.
     pub fn with_managed_db_price(
         mut self,
         price: crate::prices::p07::ManagedDbPrice<'_>,
@@ -188,86 +188,16 @@ fn date_is_current_for_finding(
 fn cost_from_managed_db_price(
     check: CheckId,
     binding: &RdsBinding,
-    price: crate::prices::p07::ManagedDbPrice<'_>,
+    _price: crate::prices::p07::ManagedDbPrice<'_>,
     finding: FindingView<'_>,
 ) -> Result<ComponentCost, RdsPricingError> {
-    use crate::prices::p01::{Currency, Unit};
     if check != CheckId::IdleAuroraCluster {
         return Err(RdsPricingError::UnsupportedCheck);
     }
     if !finding_matches_binding(check, binding, finding) {
         return Err(RdsPricingError::InvalidFinding);
     }
-    let source = price.source();
-    let rate = price
-        .rate()
-        .as_rate()
-        .ok_or(RdsPricingError::WrongProduct)?;
-    if source.region() != &binding.resource.region {
-        return Err(RdsPricingError::WrongRegion);
-    }
-    if source.partition() != inventory_fleet_core::Partition::Aws {
-        return Err(RdsPricingError::WrongProduct);
-    }
-    if rate.amount().currency() != Currency::USD || rate.unit() != Unit::Hours {
-        return Err(RdsPricingError::WrongCurrency);
-    }
-    if rate.amount().scaled_units() <= 0 {
-        return Err(RdsPricingError::InexactMonthlyCost);
-    }
-    let offer = price.rate().offer();
-    let dimensions = offer.dimensions();
-    let aurora_engine = dimensions.iter().any(|(key, value)| {
-        key == "databaseEngine" && matches!(value.as_str(), "Aurora MySQL" | "Aurora PostgreSQL")
-    });
-    let aurora_deployment = dimensions
-        .iter()
-        .any(|(key, value)| key == "deploymentOption" && value == "Aurora");
-    if offer.product_family() != Some("Database Instance")
-        || !dimensions
-            .iter()
-            .any(|(key, value)| key == "servicecode" && value == "AmazonRDS")
-        || !aurora_engine
-        || !aurora_deployment
-        || !dimensions
-            .iter()
-            .any(|(key, value)| key == "regionCode" && value == binding.resource.region.as_str())
-    {
-        return Err(RdsPricingError::WrongProduct);
-    }
-    if price.hour_basis() != crate::prices::p07::HourBasis::Instance
-        || price.usage_hours_scaled() != 720_i128 * 10_000_000_000
-    {
-        return Err(RdsPricingError::WrongPeriod);
-    }
-    let rate_date = rate.rate_date();
-    let source_date = source.source_date();
-    if rate_date > source_date
-        || !date_is_current_for_finding(finding, rate_date)
-        || !date_is_current_for_finding(finding, source_date)
-    {
-        return Err(RdsPricingError::StalePrice);
-    }
-    let amount = price.amount();
-    let scaled = amount.scaled_units();
-    if amount.currency() != Currency::USD || scaled <= 0 || scaled % 10_000 != 0 {
-        return Err(RdsPricingError::InexactMonthlyCost);
-    }
-    Ok(ComponentCost {
-        usd_micros_per_month: Some(scaled / 10_000),
-        pricing_binding: Some(PricingBinding {
-            resource_digest: *binding.resource.digest().as_bytes(),
-            stable_id: *binding.stable_id.as_bytes(),
-            evidence_reference: *binding.evidence_reference.as_bytes(),
-            period: binding.period,
-            source_region_digest: *blake3::hash(source.region().as_str().as_bytes()).as_bytes(),
-            source_date,
-            rate_date,
-            source_sha256: *source.source_sha256(),
-            sku_digest: *blake3::hash(price.rate().offer().sku().as_bytes()).as_bytes(),
-            usd_micros_per_month: scaled / 10_000,
-        }),
-    })
+    Err(RdsPricingError::IncompleteClusterPricingScope)
 }
 
 fn pricing_binding_matches(cost: ComponentCost, result: &RdsResult) -> bool {
@@ -483,7 +413,19 @@ pub fn classify_batch(view: &AssessmentView<'_>, inputs: &[RdsInput]) -> Vec<Rds
             && (input.cost.usd_micros_per_month.is_none()
                 || pricing_binding_matches(input.cost, &result));
         if !binding_valid {
-            result.classification = Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+            if finding.is_none() {
+                result.classification =
+                    Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+            } else if input.check == CheckId::OverprovisionedProxyCapacity
+                && input.cost.usd_micros_per_month.is_some()
+                && matches!(
+                    result.classification,
+                    Classification::Priced { .. } | Classification::BelowThreshold { .. }
+                )
+            {
+                result.classification =
+                    Classification::NotAssessed(NotAssessedReason::InvalidBinding);
+            }
         }
         if let Some((existing, existing_valid)) = results
             .iter_mut()
