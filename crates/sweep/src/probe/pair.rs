@@ -407,23 +407,30 @@ mod tests {
     }
 
     #[test]
-    fn continuation_drops_optional_tokens_absent_from_the_latest_continuation()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let page = ProbePage {
-            base: record(&[(1, "filter")])?,
-            request: record(&[(1, "filter"), (2, "token-1"), (3, "marker-1")])?,
-            response: record(&[])?,
-            items: Vec::new(),
-            continuation: None,
+    fn continuation_drops_optional_tokens_absent_from_the_latest_continuation() {
+        let outcome = || -> Result<(Record, Record), Box<dyn std::error::Error>> {
+            let page = ProbePage {
+                base: record(&[(1, "filter")])?,
+                request: record(&[(1, "filter"), (2, "token-1"), (3, "marker-1")])?,
+                response: record(&[])?,
+                items: Vec::new(),
+                continuation: None,
+            };
+            let fields = vec![input::InputField {
+                path: vec![FieldId::new(2)?].into_boxed_slice(),
+                value: Value::Text("token-2".to_owned()),
+            }];
+            Ok((
+                continuation_request(&page, &fields)?,
+                record(&[(1, "filter"), (2, "token-2")])?,
+            ))
         };
-        let fields = vec![input::InputField {
-            path: vec![FieldId::new(2)?].into_boxed_slice(),
-            value: Value::Text("token-2".to_owned()),
-        }];
-        assert_eq!(
-            continuation_request(&page, &fields)?,
-            record(&[(1, "filter"), (2, "token-2")])?
+        let outcome = outcome();
+        assert!(
+            outcome
+                .as_ref()
+                .is_ok_and(|(actual, expected)| actual == expected),
+            "{outcome:?}"
         );
-        Ok(())
     }
 }

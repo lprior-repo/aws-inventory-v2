@@ -93,31 +93,29 @@ mod tests {
     }
 
     #[test]
-    fn enum_member_without_enum_value_defaults_to_its_name()
-    -> Result<(), Box<dyn std::error::Error>> {
-        let shape = shape(serde_json::json!({
+    fn enum_member_without_enum_value_defaults_to_its_name() {
+        let compiled = shape(serde_json::json!({
             "type": "enum",
             "members": {
                 "ACTIVE": {"target": "smithy.api#Unit"},
                 "PAUSED": {"target": "smithy.api#Unit", "traits": {"smithy.api#enumValue": "paused"}}
             }
-        }))?;
-        let field = field(&shape)?;
+        }))
+        .map(|shape| field(&shape));
         assert!(matches!(
-            field,
-            Some((CatalogKey::EnumValues, Value::List(values)))
+            compiled,
+            Ok(Ok(Some((CatalogKey::EnumValues, Value::List(values)))))
                 if values == vec![Value::Text("ACTIVE".into()), Value::Text("paused".into())]
         ));
-        Ok(())
     }
 
     #[test]
-    fn int_enum_member_still_requires_enum_value() -> Result<(), Box<dyn std::error::Error>> {
-        let shape = shape(serde_json::json!({
+    fn int_enum_member_still_requires_enum_value() {
+        let compiled = shape(serde_json::json!({
             "type": "intEnum",
             "members": {"ONE": {"target": "smithy.api#Unit"}}
-        }))?;
-        assert!(field(&shape).is_err());
-        Ok(())
+        }))
+        .map(|shape| field(&shape));
+        assert!(matches!(compiled, Ok(Err(_))));
     }
 }

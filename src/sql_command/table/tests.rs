@@ -142,7 +142,7 @@ fn given_bytea_cells_at_cell_bound_when_byte_budget_exhausts_then_no_preview_all
 }
 
 #[test]
-fn given_wide_characters_when_rendering_then_separators_align_by_display_width() -> TestResult {
+fn given_wide_characters_when_rendering_then_separators_align_by_display_width() {
     let result = SqlResult {
         columns: vec!["k".into(), "v".into()],
         rows: vec![
@@ -151,8 +151,7 @@ fn given_wide_characters_when_rendering_then_separators_align_by_display_width()
         ],
     };
     assert_eq!(
-        render(&result, 1000)?,
-        "k    | v\n---- | -\n日本 | a\nab   | b\n"
+        render(&result, 1000).ok().as_deref(),
+        Some("k    | v\n---- | -\n日本 | a\nab   | b\n")
     );
-    Ok(())
 }

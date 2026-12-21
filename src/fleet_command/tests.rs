@@ -39,7 +39,7 @@ Accounts = [{ Id = "222222222222", State = "ACTIVE" }]
 }
 
 #[test]
-fn organizations_list_accounts_entries_with_extra_fields_are_accepted() -> Result<()> {
+fn organizations_list_accounts_entries_with_extra_fields_are_accepted() {
     let ids = planning::account_ids(
         br#"[[Accounts]]
 Id = "111111111111"
@@ -51,9 +51,11 @@ Status = "ACTIVE"
 JoinedMethod = "CREATED"
 JoinedTimestamp = "2024-01-01T00:00:00Z"
 "#,
-    )?;
-    assert_eq!(ids, vec!["111111111111"]);
-    Ok(())
+    );
+    assert!(
+        matches!(&ids, Ok(ids) if ids == &["111111111111"]),
+        "{ids:?}"
+    );
 }
 
 #[test]

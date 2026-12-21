@@ -24,22 +24,22 @@ fn account_scope_is_scheduled_once_at_home_region() -> Result<(), Box<dyn std::e
 }
 
 #[test]
-fn discovered_region_names_are_deduplicated_in_first_seen_order()
--> Result<(), Box<dyn std::error::Error>> {
+fn discovered_region_names_are_deduplicated_in_first_seen_order() {
     let rows = ["us-west-2", "us-east-1", "us-west-2", "us-east-1"]
         .into_iter()
         .map(|name| {
             inventory_core::record::scalar_record(inventory_core::record::ValueRef::Text(name))
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, _>>();
+    let expected = ["us-west-2", "us-east-1"]
+        .into_iter()
+        .map(|name| RegionId::parse(name).map(Region::Regional))
+        .collect::<Result<Vec<_>, _>>();
+    assert!(rows.is_ok() && expected.is_ok());
     assert_eq!(
-        parse_regions(&rows, &[])?,
-        vec![
-            Region::Regional(RegionId::parse("us-west-2")?),
-            Region::Regional(RegionId::parse("us-east-1")?),
-        ]
+        rows.ok().and_then(|rows| parse_regions(&rows, &[]).ok()),
+        expected.ok()
     );
-    Ok(())
 }
 
 #[tokio::test]

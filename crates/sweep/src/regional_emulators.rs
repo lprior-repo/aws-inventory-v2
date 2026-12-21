@@ -401,13 +401,19 @@ mod tests {
     }
 
     #[test]
-    fn home_row_after_its_route_row_is_accepted() -> TestResult {
-        let directory = tempfile::tempdir()?;
-        files(directory.path(), "us-east-1")?;
-        let config = format!("{}\nhome\tus-east-1\n", route("us-east-1", 19001));
-        let routes = RegionalEmulators::parse(&config, directory.path())?;
-        assert_eq!(routes.home_region(), "us-east-1");
-        Ok(())
+    fn home_row_after_its_route_row_is_accepted() {
+        let parsed = tempfile::tempdir()
+            .map_err(Box::<dyn Error>::from)
+            .and_then(|directory| {
+                files(directory.path(), "us-east-1")?;
+                let config = format!("{}\nhome\tus-east-1\n", route("us-east-1", 19001));
+                Ok(RegionalEmulators::parse(&config, directory.path())
+                    .map(|routes| routes.home_region().to_owned()))
+            });
+        assert!(
+            matches!(&parsed, Ok(Ok(home)) if home == "us-east-1"),
+            "{parsed:?}"
+        );
     }
 
     #[test]

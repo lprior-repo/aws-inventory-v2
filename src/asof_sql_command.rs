@@ -170,27 +170,31 @@ mod tests {
     }
 
     #[test]
-    fn truncated_local_result_exits_with_partial_code() -> anyhow::Result<()> {
-        let (text, code) = render_local_result(result(q03::QueryOutcome::Truncated {
+    fn truncated_local_result_exits_with_partial_code() {
+        let rendered = render_local_result(result(q03::QueryOutcome::Truncated {
             columns: columns(),
             rows: rows(),
             reason: q03::TruncationReason::RowLimit,
             provenance: provenance(),
-        }))?;
-        assert!(text.contains("query=truncated:RowLimit"), "{text}");
-        assert_eq!(code, ExitCode::from(2));
-        Ok(())
+        }));
+        assert!(
+            matches!(&rendered, Ok((text, code))
+                if text.contains("query=truncated:RowLimit") && *code == ExitCode::from(2)),
+            "{rendered:?}"
+        );
     }
 
     #[test]
-    fn complete_local_result_exits_successfully() -> anyhow::Result<()> {
-        let (text, code) = render_local_result(result(q03::QueryOutcome::Complete {
+    fn complete_local_result_exits_successfully() {
+        let rendered = render_local_result(result(q03::QueryOutcome::Complete {
             columns: columns(),
             rows: rows(),
             provenance: provenance(),
-        }))?;
-        assert!(text.contains("query=complete"), "{text}");
-        assert_eq!(code, ExitCode::SUCCESS);
-        Ok(())
+        }));
+        assert!(
+            matches!(&rendered, Ok((text, code))
+                if text.contains("query=complete") && *code == ExitCode::SUCCESS),
+            "{rendered:?}"
+        );
     }
 }
