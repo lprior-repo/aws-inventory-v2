@@ -226,9 +226,15 @@ impl ReportConsumer {
         let mut recommendations = Vec::with_capacity(amounts.len());
         for finding in view.findings() {
             let key = (finding.stable_id(), finding.resource());
-            let amount = amounts_by_finding[&key];
-            let currency = std::str::from_utf8(currencies_by_finding[&key])
-                .map_err(|_| ReportError::InvalidCurrency)?;
+            let amount = amounts_by_finding
+                .get(&key)
+                .ok_or(ReportError::MissingResource)?;
+            let currency = std::str::from_utf8(
+                currencies_by_finding
+                    .get(&key)
+                    .ok_or(ReportError::MissingResource)?,
+            )
+            .map_err(|_| ReportError::InvalidCurrency)?;
             recommendations.push(SavingsRecommendationInput::new(
                 finding,
                 amount.as_deref(),
@@ -260,16 +266,19 @@ impl ReportConsumer {
 
 pub(super) fn scope_for(resource: &ResourceKey) -> super::DependencyScope {
     let digest = blake3::hash(resource.region.as_str().as_bytes());
-    let mut region = [0u8; 4];
-    region.copy_from_slice(&digest.as_bytes()[..4]);
-    super::DependencyScope {
-        account: resource
-            .account
-            .as_str()
-            .parse::<u64>()
-            .expect("AccountId validation guarantees twelve decimal digits"),
-        region: u32::from_be_bytes(region),
-    }
+    let region = digest
+        .as_bytes()
+        .iter()
+        .take(4)
+        .fold(0u32, |region, byte| (region << 8) | u32::from(*byte));
+    let account = resource
+        .account
+        .as_str()
+        .bytes()
+        .fold(0u64, |account, digit| {
+            account * 10 + u64::from(digit.saturating_sub(b'0'))
+        });
+    super::DependencyScope { account, region }
 }
 
 fn request_matches_resource(request: &Request, resource: &ResourceKey) -> bool {

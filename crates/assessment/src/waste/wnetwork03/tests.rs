@@ -9,16 +9,50 @@ const SCOPE: DependencyScope = DependencyScope {
     region: 11,
 };
 
+fn set_traffic(series: &mut VpnSeries, day: usize, traffic: i128) -> bool {
+    let Some(sample) = series.samples.get_mut(day) else {
+        return false;
+    };
+    sample.traffic_bytes = traffic;
+    true
+}
+
+fn set_tunnels(series: &mut VpnSeries, day: usize, tunnels: i64) -> bool {
+    let Some(sample) = series.samples.get_mut(day) else {
+        return false;
+    };
+    sample.tunnels_up = tunnels;
+    true
+}
+
+fn set_present(series: &mut VpnSeries, day: usize, present: bool) -> bool {
+    let Some(value) = series.present.get_mut(day) else {
+        return false;
+    };
+    *value = present;
+    true
+}
+
+fn set_day_offset(series: &mut VpnSeries, day: usize, day_offset: u32) -> bool {
+    let Some(sample) = series.samples.get_mut(day) else {
+        return false;
+    };
+    sample.day_offset = day_offset;
+    true
+}
+
 fn series(total: i128) -> VpnSeries {
     let mut samples = [VpnSample {
         day_offset: 0,
         tunnels_up: 0,
         traffic_bytes: 0,
     }; VPN_SERIES_DAYS];
-    for (index, sample) in samples.iter_mut().enumerate() {
-        sample.day_offset = index as u32;
+    for (sample, day_offset) in samples.iter_mut().zip(0u32..) {
+        sample.day_offset = day_offset;
+        if day_offset == 0 {
+            sample.traffic_bytes = total;
+        }
     }
-    samples[0].traffic_bytes = total;
     VpnSeries {
         samples,
         present: [true; VPN_SERIES_DAYS],
@@ -35,7 +69,7 @@ fn observation(policy: PolicyId) -> Observation {
         unit: Some(rule.signal_unit),
         interval: Some(Interval {
             start_ms: 0,
-            end_ms: rule.lookback_ms as i64,
+            end_ms: i64::try_from(rule.lookback_ms).unwrap_or(i64::MIN),
         }),
         subject_scope: Some(SCOPE),
         dependency_scope: Some(SCOPE),
@@ -54,7 +88,7 @@ fn observation(policy: PolicyId) -> Observation {
                 subject: 99,
                 interval: Interval {
                     start_ms: 0,
-                    end_ms: rule.lookback_ms as i64,
+                    end_ms: i64::try_from(rule.lookback_ms).unwrap_or(i64::MIN),
                 },
                 scope: SCOPE,
             },
@@ -77,10 +111,17 @@ fn rate() -> ProvenRate {
     )
 }
 
-fn priced(request: Request) -> PriceAmount {
+fn priced(request: Request) -> Option<(i128, i128, i128, EvidenceSource, Provenance, [u8; 3])> {
     match assess(request).savings {
-        Savings::Priced(amount) => amount,
-        other => panic!("expected derived price, got {other:?}"),
+        Savings::Priced(amount) => Some((
+            amount.minor(),
+            amount.rate_scaled(),
+            amount.quantity_scaled(),
+            amount.source(),
+            amount.provenance(),
+            amount.currency(),
+        )),
+        _ => None,
     }
 }
 proptest::proptest! {
@@ -107,10 +148,14 @@ proptest::proptest! {
         );
 
         let mut vpn = observation(PolicyId::VpnSustainedIdle);
-        let mut samples = vpn.series.unwrap().samples;
-        samples[0].traffic_bytes = traffic;
-        samples[VPN_SERIES_DAYS - 1].tunnels_up = i64::from(tunnel_up);
-        vpn.series = Some(VpnSeries { samples, present: [true; VPN_SERIES_DAYS] });
+        let mut vpn_series = vpn.series.unwrap();
+        proptest::prop_assert!(set_traffic(&mut vpn_series, 0, traffic));
+        proptest::prop_assert!(set_tunnels(
+            &mut vpn_series,
+            VPN_SERIES_DAYS.saturating_sub(1),
+            i64::from(tunnel_up),
+        ));
+        vpn.series = Some(vpn_series);
         let vpn_result = assess(Request::new(vpn, None));
         proptest::prop_assert_eq!(vpn_result.policy, PolicyId::VpnSustainedIdle);
         let expected_vpn = if !tunnel_up && traffic <= VPN_IDLE_BYTE_THRESHOLD {
@@ -121,13 +166,14 @@ proptest::proptest! {
         proptest::prop_assert_eq!(vpn_result.decision, expected_vpn);
 
         let mut second_vpn = observation(PolicyId::VpnSustainedIdle);
-        let mut second_samples = second_vpn.series.unwrap().samples;
-        second_samples[0].traffic_bytes = second_traffic;
-        second_samples[VPN_SERIES_DAYS - 1].tunnels_up = i64::from(tunnel_up);
-        second_vpn.series = Some(VpnSeries {
-            samples: second_samples,
-            present: [true; VPN_SERIES_DAYS],
-        });
+        let mut second_series = second_vpn.series.unwrap();
+        proptest::prop_assert!(set_traffic(&mut second_series, 0, second_traffic));
+        proptest::prop_assert!(set_tunnels(
+            &mut second_series,
+            VPN_SERIES_DAYS.saturating_sub(1),
+            i64::from(tunnel_up),
+        ));
+        second_vpn.series = Some(second_series);
         let second_vpn_result = assess(Request::new(second_vpn, None));
         proptest::prop_assert_eq!(second_vpn_result.policy, PolicyId::VpnSustainedIdle);
         proptest::prop_assert_eq!(
@@ -143,16 +189,20 @@ proptest::proptest! {
 
 #[test]
 fn real_assess_derives_minor_from_quantity_and_proven_rate() {
-    let amount = priced(Request::new(
-        observation(PolicyId::EmptyTransitGateway),
-        Some(rate()),
-    ));
-    assert_eq!(amount.minor(), 500_000_000_000);
-    assert_eq!(amount.rate_scaled(), 5 * PRICE_SCALE);
-    assert_eq!(amount.quantity_scaled(), 10 * PRICE_SCALE);
-    assert_eq!(amount.source(), EvidenceSource::BillingHoursLedger);
-    assert_eq!(amount.provenance(), Provenance::AwsBilling);
-    assert_eq!(amount.currency(), *b"USD");
+    assert_eq!(
+        priced(Request::new(
+            observation(PolicyId::EmptyTransitGateway),
+            Some(rate()),
+        )),
+        Some((
+            500_000_000_000,
+            5 * PRICE_SCALE,
+            10 * PRICE_SCALE,
+            EvidenceSource::BillingHoursLedger,
+            Provenance::AwsBilling,
+            *b"USD",
+        )),
+    );
 }
 
 #[test]
@@ -186,12 +236,14 @@ fn rejected_arithmetic_is_preserved_through_public_assessment() {
         Savings::Unpriced(UnpricedReason::RateUnavailable)
     );
 
-    let recovered = priced(Request::new(
-        observation(PolicyId::EmptyTransitGateway),
-        Some(rate()),
-    ));
-    assert_eq!(recovered.minor(), 500_000_000_000);
-    assert_eq!(recovered.currency(), *b"USD");
+    assert_eq!(
+        priced(Request::new(
+            observation(PolicyId::EmptyTransitGateway),
+            Some(rate()),
+        ))
+        .map(|(minor, _, _, _, _, currency)| (minor, currency)),
+        Some((500_000_000_000, *b"USD")),
+    );
 }
 
 #[test]
@@ -277,8 +329,13 @@ fn consumer_keeps_two_policy_findings_with_the_same_subject() {
     assert_eq!(consumer.findings().count(), 2);
     let finding_ids = consumer.finding_ids().unwrap();
     assert_eq!(finding_ids.len(), 2);
-    assert_eq!(finding_ids[0].0, PolicyId::EmptyTransitGateway);
-    assert_eq!(finding_ids[1].0, PolicyId::VpnSustainedIdle);
+    assert_eq!(
+        finding_ids
+            .iter()
+            .map(|(policy, _)| *policy)
+            .collect::<Vec<_>>(),
+        [PolicyId::EmptyTransitGateway, PolicyId::VpnSustainedIdle],
+    );
     assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50", "50"]);
     for policy in [PolicyId::EmptyTransitGateway, PolicyId::VpnSustainedIdle] {
         let publication = publications
@@ -308,7 +365,7 @@ fn vpn_requires_exact_complete_fourteen_day_series() {
 
     let mut missing = exact;
     let mut incomplete = series(0);
-    incomplete.present[7] = false;
+    assert!(set_present(&mut incomplete, 7, false));
     missing.series = Some(incomplete);
     let incomplete_publication = assess(Request::new(missing, Some(rate())));
     assert_eq!(
@@ -319,7 +376,7 @@ fn vpn_requires_exact_complete_fourteen_day_series() {
 
     let mut reordered = exact;
     let mut incomplete = series(0);
-    incomplete.samples[7].day_offset = 8;
+    assert!(set_day_offset(&mut incomplete, 7, 8));
     reordered.series = Some(incomplete);
     assert_eq!(
         assess(Request::new(reordered, None)).decision,
@@ -329,7 +386,7 @@ fn vpn_requires_exact_complete_fourteen_day_series() {
     let mut short = exact;
     short.interval = Some(Interval {
         start_ms: 0,
-        end_ms: (13 * DAY_MS) as i64,
+        end_ms: i64::try_from(13 * DAY_MS).unwrap_or(i64::MAX),
     });
     assert_eq!(
         assess(Request::new(short, None)).decision,
@@ -339,7 +396,7 @@ fn vpn_requires_exact_complete_fourteen_day_series() {
     let mut long = exact;
     long.interval = Some(Interval {
         start_ms: 0,
-        end_ms: (15 * DAY_MS) as i64,
+        end_ms: i64::try_from(15 * DAY_MS).unwrap_or(i64::MAX),
     });
     assert_eq!(
         assess(Request::new(long, None)).decision,
@@ -359,7 +416,7 @@ fn vpn_rejects_invalid_or_later_active_samples() {
 
     let mut negative_tunnels = exact;
     let mut malformed = series(0);
-    malformed.samples[7].tunnels_up = -1;
+    assert!(set_tunnels(&mut malformed, 7, -1));
     negative_tunnels.series = Some(malformed);
     let publication = assess(Request::new(negative_tunnels, Some(rate())));
     assert_eq!(
@@ -371,7 +428,7 @@ fn vpn_rejects_invalid_or_later_active_samples() {
 
     let mut active = exact;
     let mut later = series(0);
-    later.samples[13].tunnels_up = 1;
+    assert!(set_tunnels(&mut later, 13, 1));
     active.series = Some(later);
     assert_eq!(
         assess(Request::new(active, None)).decision,
@@ -437,7 +494,11 @@ fn quantity_partition_mismatch_is_unpriced_and_recovers_on_valid_evidence() {
             .apply(&[Request::new(valid, Some(rate()))])
             .unwrap();
         assert_eq!(accepted.len(), 1);
-        assert!(matches!(accepted[0].savings, Savings::Priced(_)));
+        assert!(
+            accepted
+                .first()
+                .is_some_and(|publication| matches!(publication.savings, Savings::Priced(_)))
+        );
 
         let mut wrong_subject = valid;
         wrong_subject.quantity.as_mut().unwrap().partition.subject += 1;
@@ -445,14 +506,17 @@ fn quantity_partition_mismatch_is_unpriced_and_recovers_on_valid_evidence() {
             .apply(&[Request::new(wrong_subject, Some(rate()))])
             .unwrap();
         assert_eq!(adverse.len(), 1);
-        assert_eq!(adverse[0].decision, Decision::Match);
         assert_eq!(
-            adverse[0].savings,
-            Savings::Unpriced(UnpricedReason::QuantityNotProven)
+            adverse.first().map(|publication| publication.decision),
+            Some(Decision::Match)
         );
         assert_eq!(
-            consumer.findings().next().unwrap().savings,
-            adverse[0].savings
+            adverse.first().map(|publication| publication.savings),
+            Some(Savings::Unpriced(UnpricedReason::QuantityNotProven))
+        );
+        assert_eq!(
+            consumer.findings().next().map(|finding| finding.savings),
+            adverse.first().map(|publication| publication.savings)
         );
 
         let mut wrong_interval = valid;
@@ -468,15 +532,19 @@ fn quantity_partition_mismatch_is_unpriced_and_recovers_on_valid_evidence() {
             .unwrap();
         assert_eq!(adverse.len(), 1);
         assert_eq!(
-            adverse[0].savings,
-            Savings::Unpriced(UnpricedReason::QuantityNotProven)
+            adverse.first().map(|publication| publication.savings),
+            Some(Savings::Unpriced(UnpricedReason::QuantityNotProven))
         );
 
         let recovered = consumer
             .apply(&[Request::new(valid, Some(rate()))])
             .unwrap();
         assert_eq!(recovered.len(), 1);
-        assert!(matches!(recovered[0].savings, Savings::Priced(_)));
+        assert!(
+            recovered
+                .first()
+                .is_some_and(|publication| matches!(publication.savings, Savings::Priced(_)))
+        );
     }
 }
 
@@ -619,7 +687,7 @@ fn assert_blank_savings(consumer: &ReportConsumer, policy: PolicyId) {
     assert_eq!(consumer.findings().count(), 1);
     let ids = consumer.finding_ids().unwrap();
     assert_eq!(ids.len(), 1);
-    assert_eq!(ids[0].0, policy);
+    assert_eq!(ids.first().map(|(id, _)| *id), Some(policy));
     assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), [""]);
 }
 
@@ -643,13 +711,17 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
         assert_priced(publication, policy);
         let ids = consumer.finding_ids().unwrap();
         assert_eq!(ids.len(), 1);
-        assert_eq!(ids[0].0, policy);
+        assert_eq!(ids.first().map(|(id, _)| *id), Some(policy));
         assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
         assert_eq!(periods(&consumer.savings_csv(true).unwrap()), ["hourly"]);
 
         if policy == PolicyId::VpnSustainedIdle {
             let (mut observation, rate) = report_evidence(policy, &resource);
-            observation.series.as_mut().unwrap().samples[7].tunnels_up = -1;
+            let samples = &mut observation.series.as_mut().unwrap().samples;
+            assert!(samples.get_mut(7).is_some());
+            if let Some(sample) = samples.get_mut(7) {
+                sample.tunnels_up = -1;
+            }
             let adverse =
                 ReportRequest::new(Request::new(observation, Some(rate)), resource.clone())
                     .unwrap();
@@ -686,7 +758,10 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
         let publication = apply_one(&mut consumer, valid.clone());
         assert_priced(publication, policy);
         assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
-        assert_eq!(consumer.finding_ids().unwrap()[0].1, ids[0].1);
+        assert_eq!(
+            consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
+            ids.first().map(|(_, id)| *id)
+        );
 
         let (mut observation, rate) = report_evidence(policy, &resource);
         observation.protection = Some(Protection::RetentionLocked);
@@ -706,7 +781,10 @@ fn report_projects_real_findings_and_clears_then_recovers_adverse_amounts() {
         let publication = apply_one(&mut consumer, valid);
         assert_priced(publication, policy);
         assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
-        assert_eq!(consumer.finding_ids().unwrap()[0].1, ids[0].1);
+        assert_eq!(
+            consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
+            ids.first().map(|(_, id)| *id)
+        );
     }
 }
 
@@ -720,7 +798,7 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() {
         let mut consumer = ReportConsumer::new();
         let valid = report_request(policy, resource.clone());
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
-        let stable_id = consumer.finding_ids().unwrap()[0].1;
+        let stable_id = consumer.finding_ids().unwrap().first().map(|(_, id)| *id);
 
         let (mut observation, rate) = report_evidence(policy, &resource);
         observation.interval = None;
@@ -740,7 +818,10 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() {
 
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
         assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
-        assert_eq!(consumer.finding_ids().unwrap()[0].1, stable_id);
+        assert_eq!(
+            consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
+            stable_id
+        );
 
         let (mut observation, rate) = report_evidence(policy, &resource);
         observation.dependency_scope = None;
@@ -756,13 +837,20 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() {
         assert_blank_savings(&consumer, policy);
         assert_priced(apply_one(&mut consumer, valid.clone()), policy);
         assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
-        assert_eq!(consumer.finding_ids().unwrap()[0].1, stable_id);
+        assert_eq!(
+            consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
+            stable_id
+        );
 
         let (mut observation, rate) = report_evidence(policy, &resource);
         match policy {
             PolicyId::EmptyTransitGateway => observation.attachments = Some(1),
             PolicyId::VpnSustainedIdle => {
-                observation.series.as_mut().unwrap().samples[13].tunnels_up = 1;
+                let samples = &mut observation.series.as_mut().unwrap().samples;
+                assert!(samples.get_mut(13).is_some());
+                if let Some(sample) = samples.get_mut(13) {
+                    sample.tunnels_up = 1;
+                }
             }
         }
         let active =
@@ -777,7 +865,10 @@ fn report_missing_field_and_active_counterexample_clear_then_recover() {
 
         assert_priced(apply_one(&mut consumer, valid), policy);
         assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50"]);
-        assert_eq!(consumer.finding_ids().unwrap()[0].1, stable_id);
+        assert_eq!(
+            consumer.finding_ids().unwrap().first().map(|(_, id)| *id),
+            stable_id
+        );
     }
 }
 
@@ -806,9 +897,14 @@ fn duplicate_report_evidence_is_idempotent_per_subject_and_policy() {
     assert_eq!(consumer.findings().count(), 2);
     let ids = consumer.finding_ids().unwrap();
     assert_eq!(ids.len(), 2);
-    assert_eq!(ids[0].0, PolicyId::EmptyTransitGateway);
-    assert_eq!(ids[1].0, PolicyId::VpnSustainedIdle);
-    assert_ne!(ids[0].1, ids[1].1);
+    assert_eq!(
+        ids.iter().map(|(policy, _)| *policy).collect::<Vec<_>>(),
+        [PolicyId::EmptyTransitGateway, PolicyId::VpnSustainedIdle],
+    );
+    let mut ids_iter = ids.iter().map(|(_, id)| *id);
+    let first_id = ids_iter.next();
+    let second_id = ids_iter.next();
+    assert_ne!(first_id, second_id);
     assert_eq!(amounts(&consumer.savings_csv(true).unwrap()), ["50", "50"]);
 
     let publications = consumer.apply(&batch).unwrap();
@@ -843,8 +939,12 @@ fn same_id_across_scopes_keeps_amounts_bound_and_recovers() {
     );
     let finding_ids = consumer.finding_ids().unwrap();
     assert_eq!(finding_ids.len(), 3);
-    assert_ne!(finding_ids[0].1, finding_ids[1].1);
-    assert_ne!(finding_ids[1].1, finding_ids[2].1);
+    let mut ids_iter = finding_ids.iter().map(|(_, id)| *id);
+    let first_id = ids_iter.next();
+    let second_id = ids_iter.next();
+    let third_id = ids_iter.next();
+    assert_ne!(first_id, second_id);
+    assert_ne!(second_id, third_id);
 
     let (mut observation, rate) = report_evidence(policy, &account_peer);
     observation.protection = Some(Protection::Protected);

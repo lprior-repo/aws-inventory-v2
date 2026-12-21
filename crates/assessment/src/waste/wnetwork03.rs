@@ -420,9 +420,10 @@ fn series_complete(series: &VpnSeries) -> bool {
             complete == series_complete_partial_spec(*series, index as int),
         decreases VPN_SERIES_DAYS - index,
     ))]
-    while index < VPN_SERIES_DAYS {
-        let sample = series.samples[index];
-        if !series.present[index] || sample.day_offset as usize != index {
+    for (position, (sample, present)) in
+        series.samples.iter().zip(series.present.iter()).enumerate()
+    {
+        if !present || usize::try_from(sample.day_offset).ok() != Some(position) {
             complete = false;
         }
         #[cfg(inventory_verus)]
@@ -449,8 +450,7 @@ fn series_values_valid(series: &VpnSeries) -> bool {
             valid == series_values_valid_partial_spec(*series, index as int),
         decreases VPN_SERIES_DAYS - index,
     ))]
-    while index < VPN_SERIES_DAYS {
-        let sample = series.samples[index];
+    for sample in series.samples.iter() {
         if sample.traffic_bytes < 0
             || sample.traffic_bytes > i128::from(i64::MAX)
             || sample.tunnels_up < 0
@@ -481,8 +481,8 @@ fn series_any_up(series: &VpnSeries) -> bool {
             any_up == series_any_up_partial_spec(*series, index as int),
         decreases VPN_SERIES_DAYS - index,
     ))]
-    while index < VPN_SERIES_DAYS {
-        if series.samples[index].tunnels_up > 0 {
+    for sample in series.samples.iter() {
+        if sample.tunnels_up > 0 {
             any_up = true;
         }
         #[cfg(inventory_verus)]
@@ -513,8 +513,7 @@ fn series_total(series: &VpnSeries) -> i128 {
             total as int == series_partial_total_spec(*series, index as int),
         decreases VPN_SERIES_DAYS - index,
     ))]
-    while index < VPN_SERIES_DAYS {
-        let sample = series.samples[index];
+    for sample in series.samples.iter() {
         total = total + sample.traffic_bytes;
         #[cfg(inventory_verus)]
         proof! {
