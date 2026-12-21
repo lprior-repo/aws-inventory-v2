@@ -500,7 +500,9 @@ fn fits_significand(value: i64, digits: u32) -> bool {
 
 /// Narrows a finite `f64` only when the value is representable as `f32`.
 pub fn narrow_f32(value: f64) -> Option<f32> {
-    if !value.is_finite() || value < f64::from(f32::MIN) || value > f64::from(f32::MAX) {
+    // Overflow is decided after rounding: values just above f32::MAX (such
+    // as its printed form 3.4028235e38) round back to it.
+    if !value.is_finite() {
         return None;
     }
     let bits = value.to_bits();

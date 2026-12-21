@@ -327,3 +327,15 @@ fn code_free_status_fallback_preserves_http_reason_text() {
         "fallback"
     );
 }
+
+#[test]
+fn narrow_f32_rounds_printed_extremes_before_overflow_check() {
+    // `f32::MAX` prints as 3.4028235e38, which parses to an f64 slightly
+    // above `f64::from(f32::MAX)` but rounds back to it.
+    assert_eq!(super::narrow_f32(3.402_823_5e38), Some(f32::MAX));
+    assert_eq!(super::narrow_f32(-3.402_823_5e38), Some(f32::MIN));
+    assert_eq!(super::narrow_f32(f64::from(f32::MAX) * 2.0), None);
+    // Exactly half an ulp above f32::MAX ties to even, which overflows.
+    assert_eq!(super::narrow_f32(3.402_823_567_797_336_6e38), None);
+    assert_eq!(super::narrow_f32(-3.402_823_567_797_336_6e38), None);
+}
