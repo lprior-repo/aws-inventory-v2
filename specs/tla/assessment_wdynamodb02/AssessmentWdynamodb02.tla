@@ -673,7 +673,9 @@ NegativeLookbackWitness ==
     /\ history[4].classification = "priced"
     /\ public_result = history[4]
     /\ consumer_result = ConsumeResult(history[4])
-    /\ publication = ReportBatchPublication(history)
+    /\ publication = <<ConsumePublication(consumer_result)>>
+    /\ Len(publication) = 1
+    /\ publication[1].savings = 98550
 
 ZeroWitness ==
     /\ Scenario = "zero"
