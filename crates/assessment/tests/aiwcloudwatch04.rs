@@ -1164,6 +1164,106 @@ fn boundary_rejects_mismatched_resource_evidence() -> Result<(), Box<dyn Error>>
 }
 
 proptest! {
+    #![proptest_config(ProptestConfig {
+        cases: 32,
+        rng_seed: proptest::test_runner::RngSeed::Fixed(0xC10C_0004),
+        ..ProptestConfig::default()
+    })]
+
+    #[test]
+    fn public_cloudwatch_ids_match_independent_boundary_oracles(
+        dashboard_days in 0u16..=120,
+        delivery_days in 0u16..=14,
+        monthly_records in 1_000u32..=200_000,
+    ) {
+        let dashboard_key = dashboard_key().expect("valid dashboard fixture key");
+        let mut dashboard_observation = dashboard_evidence();
+        dashboard_observation.last_update_days_ago = Some(i128::from(dashboard_days));
+        let dashboard = assess(input(
+            CheckId::DormantDashboard,
+            &dashboard_key,
+            dashboard_observation,
+            b"cw://property-dashboard",
+        ))
+        .expect("bounded dashboard fixture assesses");
+        prop_assert_eq!(dashboard.finding().rule_id(), b"wcloudwatch04.dormant_dashboard");
+        prop_assert_eq!(dashboard.finding().evidence_source(), b"cw://property-dashboard");
+        prop_assert_eq!(dashboard.amount(), None);
+        let expected_dashboard = if dashboard_days > 90 {
+            Classification::UnpricedHygiene
+        } else {
+            Classification::NotEligible
+        };
+        prop_assert_eq!(dashboard.classification(), expected_dashboard);
+        let expected_dashboard_basis = if dashboard_days > 90 {
+            AmountBasis::Absent
+        } else {
+            AmountBasis::KnownZero
+        };
+        prop_assert_eq!(dashboard.finding().envelope().amount_basis(), expected_dashboard_basis);
+        let expected_dashboard_csv = if dashboard_days > 90 {
+            expected_row(None, UNKNOWN_SAVINGS_COVERAGE)
+        } else {
+            SAVINGS_CSV_HEADER.to_string()
+        };
+        prop_assert_eq!(publish(&[&dashboard]).expect("dashboard consumer publishes"), expected_dashboard_csv);
+
+        let stream_key = stream_key().expect("valid stream fixture key");
+        let mut stream_observation = stream_evidence();
+        stream_observation.last_delivery_days_ago = Some(i128::from(delivery_days));
+        stream_observation.monthly_metric_records = Some(i128::from(monthly_records));
+        let stream = assess(input(
+            CheckId::UnusedMetricStream,
+            &stream_key,
+            stream_observation,
+            b"cw://property-stream",
+        ))
+        .expect("bounded stream fixture assesses");
+        prop_assert_eq!(stream.finding().rule_id(), b"wcloudwatch04.unused_metric_stream");
+        prop_assert_eq!(stream.finding().evidence_source(), b"cw://property-stream");
+
+        // Independent oracle: the fixture offer is $0.003 per update, so each
+        // started thousand records costs $3; ranges above keep all arithmetic bounded.
+        let thousands = (monthly_records + 999) / 1_000;
+        let expected_micros = i128::from(thousands) * 3_000_000;
+        let expected_classification = if delivery_days <= 7 {
+            Classification::NotEligible
+        } else if expected_micros >= 100_000_000 {
+            Classification::Priced { monthly_savings: expected_micros }
+        } else {
+            Classification::BelowThreshold { monthly_cost: expected_micros }
+        };
+        prop_assert_eq!(stream.classification(), expected_classification);
+        if delivery_days > 7 && expected_micros >= 100_000_000 {
+            let expected_amount = (expected_micros / 1_000_000).to_string();
+            prop_assert_eq!(stream.amount(), Some(expected_amount.as_str()));
+            prop_assert_eq!(
+                stream.finding().envelope().amount_basis(),
+                AmountBasis::Gross { usd_micros: u64::try_from(expected_micros).unwrap() },
+            );
+            prop_assert_eq!(
+                publish(&[&stream]).expect("priced stream consumer publishes"),
+                expected_row(Some(&expected_amount), "known"),
+            );
+        } else {
+            prop_assert_eq!(stream.amount(), None);
+            let expected_basis = match expected_classification {
+                Classification::BelowThreshold { monthly_cost } => AmountBasis::Gross {
+                    usd_micros: u64::try_from(monthly_cost).unwrap(),
+                },
+                Classification::NotEligible => AmountBasis::KnownZero,
+                _ => unreachable!("bounded stream oracle yields no other non-priced class"),
+            };
+            prop_assert_eq!(stream.finding().envelope().amount_basis(), expected_basis);
+            prop_assert_eq!(
+                publish(&[&stream]).expect("unpriced stream consumer publishes"),
+                SAVINGS_CSV_HEADER,
+            );
+        }
+    }
+}
+
+proptest! {
     #[test]
     fn priced_claims_follow_proven_quantities(
         records in -10i128..1_000_000i128,
