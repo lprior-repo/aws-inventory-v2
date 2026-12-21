@@ -260,7 +260,7 @@ pub fn cleanup_guidance(
 /// This policy leaf has no integrated catalog resolver. Public callers cannot
 /// construct rates from arbitrary cents, so assessment honestly remains
 /// not-assessed for otherwise qualifying quantities.
-pub const fn assess(check: CheckId, ev: BucketEvidence, rates: S3Rates) -> Assessment {
+pub fn assess(check: CheckId, ev: BucketEvidence, rates: S3Rates) -> Assessment {
     let classification = classify(check, ev, rates);
     let outcome = match classification {
         Classification::NotAssessed(reason) => {

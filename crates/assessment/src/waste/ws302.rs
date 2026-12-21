@@ -552,6 +552,7 @@ pub open spec fn assess_spec(
 /// presenting caller-supplied cents as authoritative prices.
 /// Classify one bucket against one check using the policy table row for that
 /// check. Verified in place against [`classify`].
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, ev, rates, *policy_for(check)),
@@ -562,6 +563,7 @@ pub fn classify(check: CheckId, ev: BucketEvidence, rates: S3Rates) -> Classific
 
 /// Apply the table's policy row selected for this check ID. Pricing and
 /// classifications are strictly bound to that ID's fixed policy.
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(check, ev, rates, *policy_for(check)),
@@ -584,6 +586,7 @@ pub fn classify_with_policy(
     }
 }
 
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == stale_quantities_valid(ev),
@@ -592,6 +595,7 @@ fn stale_quantities_valid_exec(ev: BucketEvidence) -> bool {
     opt_nonneg_exec(ev.noncurrent_gib) && opt_nonneg_exec(ev.oldest_noncurrent_age_days)
 }
 
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == marker_quantities_valid(ev),
@@ -600,6 +604,7 @@ fn marker_quantities_valid_exec(ev: BucketEvidence) -> bool {
     opt_nonneg_exec(ev.expired_delete_marker_count)
 }
 
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(CheckId::StaleNoncurrentVersions, ev, rates, policy),
@@ -625,6 +630,7 @@ fn classify_stale(ev: BucketEvidence, rates: S3Rates, policy: CheckPolicy) -> Cl
     Classification::NotAssessed(NotAssessedReason::MissingStaleRate)
 }
 
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == classify_spec(CheckId::ExpiredDeleteMarkers, ev, rates, policy),
@@ -649,6 +655,7 @@ fn classify_markers(ev: BucketEvidence, rates: S3Rates, policy: CheckPolicy) -> 
 }
 
 /// Executable mirror of [`quantities_valid`], one source, verified equal.
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == quantities_valid(ev),
@@ -659,6 +666,7 @@ fn quantities_valid_exec(ev: BucketEvidence) -> bool {
         && opt_nonneg_exec(ev.expired_delete_marker_count)
 }
 
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == opt_nonneg(value),
@@ -673,6 +681,7 @@ fn opt_nonneg_exec(value: Option<i128>) -> bool {
 /// Cleanup guidance for a classification; blocked on protected buckets for the
 /// stale check, always named for priced marker cleanup, never for non-priced.
 /// Verified in place against [`guidance`].
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == guidance(classification, ev, check),
@@ -689,6 +698,7 @@ pub fn cleanup_guidance(
 
 /// Assess one bucket through the public ID-bound boundary. Pricing is derived
 /// only by `classify`; every other result is explicitly unpriced.
+#[cfg(inventory_verus)]
 #[cfg_attr(inventory_verus, verus_verify)]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     result == assess_spec(check, ev, rates),
