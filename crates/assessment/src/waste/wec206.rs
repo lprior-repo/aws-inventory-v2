@@ -227,7 +227,6 @@ pub const WEC206_MAX_SAMPLE_AGE_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
 #[cfg(not(inventory_verus))]
 pub const WEC206_MIN_SAMPLE_SPACING_MS: i64 = 60 * 1_000;
 
-
 // =====================================================================
 // Spec layer. In Verus mode these are the trusted definitions the exec
 // functions below are verified against via `verus_verify` / `verus_spec`
@@ -565,10 +564,7 @@ pub fn classify(
         Wec206Rates { stale_version_monthly_micros: None,
                       underused_storage_monthly_micros: None }),
 ))]
-pub fn classify_intake(
-    check: Wec206Check,
-    evidence: Wec206Evidence,
-) -> Wec206Classification {
+pub fn classify_intake(check: Wec206Check, evidence: Wec206Evidence) -> Wec206Classification {
     classify(
         check,
         evidence,
@@ -708,7 +704,7 @@ fn finding_admits_intake(finding: &Finding) -> bool {
 #[cfg(not(inventory_verus))]
 pub fn valid_evidence_binding(
     observation: &Wec206ScopedEvidence<'_>,
-    resource: &crate::evidence::view::ResourceKey,
+    resource: &inventory_core::inventory::ResourceKey,
     finding_observed_at_ms: u64,
 ) -> bool {
     let binding = &observation.binding;
@@ -728,7 +724,10 @@ pub fn valid_evidence_binding(
         return false;
     }
     match &observation.evidence {
-        Wec206Evidence::LaunchTemplate { version_in_use_age_days, .. } => {
+        Wec206Evidence::LaunchTemplate {
+            version_in_use_age_days,
+            ..
+        } => {
             let (Some(version_id), Some(created_at)) = (
                 binding.version_in_use_id.as_deref(),
                 binding.version_created_at_ms,
@@ -769,7 +768,8 @@ pub fn valid_evidence_binding(
             {
                 return false;
             }
-            let mut previous = None;
+            let mut previous_observed_at = None;
+            let mut previous_window_end = None;
             for sample in &binding.samples {
                 let age = i128::from(observed_at) - i128::from(sample.observed_at_ms);
                 if sample.account_id != binding.account_id
@@ -779,31 +779,33 @@ pub fn valid_evidence_binding(
                     || sample.metric_namespace.trim().is_empty()
                     || sample.metric_name != metric
                     || sample.metric_dimensions.is_empty()
-                    || !sample.metric_dimensions.iter().any(|(key, value)| {
-                        key == "InstanceId" && value == resource.id.as_str()
-                    })
+                    || !sample
+                        .metric_dimensions
+                        .iter()
+                        .any(|(key, value)| key == "InstanceId" && value == resource.id.as_str())
                     || sample.window_start_ms < 0
                     || sample.window_end_ms <= sample.window_start_ms
                     || sample.cadence_ms <= 0
                     || sample.window_end_ms > sample.observed_at_ms
                     || sample.window_end_ms - sample.window_start_ms < sample.cadence_ms
+                    || previous_window_end.is_some_and(|end| sample.window_start_ms < end)
                     || !sample.query_complete
                     || sample.observed_at_ms < 0
                     || age < 0
                     || age > i128::from(WEC206_MAX_SAMPLE_AGE_MS)
-                    || previous.is_some_and(|last| {
+                    || previous_observed_at.is_some_and(|last| {
                         sample.observed_at_ms - last < WEC206_MIN_SAMPLE_SPACING_MS
                     })
                 {
                     return false;
                 }
-                previous = Some(sample.observed_at_ms);
+                previous_observed_at = Some(sample.observed_at_ms);
+                previous_window_end = Some(sample.window_end_ms);
             }
             true
         }
     }
 }
-
 
 /// Projects only fresh findings with exact identity-bound observation and
 /// currency context through the existing savings pipeline. Since this policy
@@ -858,14 +860,11 @@ pub fn recommendation_for_finding<'a>(
     }
     *amount_buffer = priced_amount_decimal(classification);
     match amount_buffer.as_deref() {
-        Some(amount) => SavingsRecommendationInput::new(
-            view_finding,
-            Some(amount),
-            currency,
-            period,
-        )
-        .map(Some)
-        .map_err(|_| Wec206IntakeError::UnfittedEvidence),
+        Some(amount) => {
+            SavingsRecommendationInput::new(view_finding, Some(amount), currency, period)
+                .map(Some)
+                .map_err(|_| Wec206IntakeError::UnfittedEvidence)
+        }
         None => Ok(None),
     }
 }
@@ -934,13 +933,10 @@ pub fn build_report<'data>(
         }
         seen.push((observation.check, observation.subject_key));
 
-        let mut matching = view
-            .findings()
-            .take(MAX_FINDING_SCAN)
-            .filter(|finding| {
-                finding.finding().rule_id() == observation.check.as_str().as_bytes()
-                    && finding.finding().subject_key() == observation.subject_key
-            });
+        let mut matching = view.findings().take(MAX_FINDING_SCAN).filter(|finding| {
+            finding.finding().rule_id() == observation.check.as_str().as_bytes()
+                && finding.finding().subject_key() == observation.subject_key
+        });
         let finding = matching.next().ok_or(Wec206BatchError::MissingFinding)?;
         if matching.next().is_some() {
             return Err(Wec206BatchError::AmbiguousFinding);
@@ -983,8 +979,8 @@ pub fn build_report<'data>(
                     && current.rank() == finding.rank()
             })
             .ok_or(Wec206BatchError::MissingFinding)?;
-        let view_ordinal = u32::try_from(finding_index)
-            .map_err(|_| Wec206BatchError::MissingFinding)?;
+        let view_ordinal =
+            u32::try_from(finding_index).map_err(|_| Wec206BatchError::MissingFinding)?;
         let safe_finding = safe_report
             .findings()
             .take(MAX_FINDING_SCAN)
@@ -1108,8 +1104,9 @@ fn classification_name(classification: Wec206Classification) -> &'static str {
 #[cfg(not(inventory_verus))]
 fn classification_reason(classification: Wec206Classification) -> &'static str {
     let reason = match classification {
-        Wec206Classification::Unpriced { reason }
-        | Wec206Classification::NotAssessed(reason) => Some(reason),
+        Wec206Classification::Unpriced { reason } | Wec206Classification::NotAssessed(reason) => {
+            Some(reason)
+        }
         Wec206Classification::Priced { .. } | Wec206Classification::NotEligible => None,
     };
     match reason {
@@ -1137,7 +1134,11 @@ fn append_wec206_csv_record(
             .and_then(|length| length.checked_add(usize::from(index > 0)))
             .ok_or(Wec206BatchError::OutputTooLarge)?;
     }
-    if output.len().checked_add(required).is_none_or(|length| length > max_output_bytes) {
+    if output
+        .len()
+        .checked_add(required)
+        .is_none_or(|length| length > max_output_bytes)
+    {
         return Err(Wec206BatchError::OutputTooLarge);
     }
     output
@@ -1558,12 +1559,18 @@ mod tests {
             lt(2, Some(200), true),
             rates(),
         );
-        assert_eq!(c, Wec206Classification::NotAssessed(Wec206NotAssessedReason::Protected));
+        assert_eq!(
+            c,
+            Wec206Classification::NotAssessed(Wec206NotAssessedReason::Protected)
+        );
         let c = classify(
             Wec206Check::UnderusedInstanceStorage,
             is_(50, Some(6), true),
             rates(),
         );
-        assert_eq!(c, Wec206Classification::NotAssessed(Wec206NotAssessedReason::Protected));
+        assert_eq!(
+            c,
+            Wec206Classification::NotAssessed(Wec206NotAssessedReason::Protected)
+        );
     }
 }

@@ -31,20 +31,25 @@ IsEvidence(peak, windows, deployed, observed, samples, metric) ==
     [kind |-> "instance-storage", total_versions |-> 0, age_days |-> 0,
      peak_milli |-> peak, windows |-> windows, deployed |-> deployed,
      observed |-> observed, created |-> -1, metric |-> metric, samples |-> samples]
-TimedSample(resource, deployed, metric, at) ==
-    [resource |-> resource, deployed |-> deployed, metric |-> metric, at |-> at]
+TimedSample(resource, deployed, metric, at, window_start, window_end) ==
+    [resource |-> resource, deployed |-> deployed, metric |-> metric, at |-> at,
+     window_start |-> window_start, window_end |-> window_end]
 LtGood == LtEvidence(2, 200, "lt-17", 518400000, 518400000 - 200 * 86400000)
 LtBadVersion == LtEvidence(2, 200, "lt-17", 518400000, 518400000 - 199 * 86400000)
 LtMissingVersion == LtEvidence(2, 200, "", 518400000, 518400000 - 200 * 86400000)
-IsSamples == <<TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 0),
-                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 86400000),
-                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 172800000),
-                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 259200000),
-                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 345600000),
-                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 432000000)>>
+IsSamples == <<TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 60000, 0, 60000),
+                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 86460000, 86400000, 86460000),
+                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 172860000, 172800000, 172860000),
+                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 259260000, 259200000, 259260000),
+                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 345660000, 345600000, 345660000),
+                TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 432060000, 432000000, 432060000)>>
+IsDuplicateWindowSamples == <<IsSamples[1],
+    TimedSample("i-1", "i-deploy-1", "custom/instance-store-utilization", 86460000, 0, 60000),
+    IsSamples[3], IsSamples[4], IsSamples[5], IsSamples[6]>>
 IsGood == IsEvidence(50, 6, "i-deploy-1", 518400000, IsSamples, "custom/instance-store-utilization")
-IsWrongScope == IsEvidence(50, 6, "i-deploy-1", 518400000, <<TimedSample("i-other", "i-deploy-1", "custom/instance-store-utilization", 0)>>, "custom/instance-store-utilization")
+IsWrongScope == IsEvidence(50, 6, "i-deploy-1", 518400000, <<TimedSample("i-other", "i-deploy-1", "custom/instance-store-utilization", 0, 0, 60000)>>, "custom/instance-store-utilization")
 IsUntimed == IsEvidence(50, 6, "i-deploy-1", 518400000, <<>>, "custom/instance-store-utilization")
+IsDuplicateWindow == IsEvidence(50, 6, "i-deploy-1", 518400000, IsDuplicateWindowSamples, "custom/instance-store-utilization")
 
 Rates(lt_rate, is_rate) ==
     [stale_version_monthly_micros |-> lt_rate,
@@ -54,6 +59,9 @@ NoLtRate == Rates(MissingRate, 1200)
 NoRates == Rates(MissingRate, MissingRate)
 ProductionLtInput == Input("wec206.stale_launch_template", LtGood, NoRates)
 ProductionIsInput == Input("wec206.underused_instance_storage", IsGood, NoRates)
+InvalidLtInput == Input("wec206.stale_launch_template", LtBadVersion, NoRates)
+LtBoundaryRecoveryInput == Input("wec206.stale_launch_template", LtGood, NoRates)
+IsBoundaryRecoveryInput == Input("wec206.underused_instance_storage", IsGood, NoRates)
 
 Input(check, evidence, rates) ==
     [check |-> check, evidence |-> evidence, rates |-> rates]
@@ -68,7 +76,9 @@ BindingValid(input) ==
          /\ \A i \in 1..Len(e.samples) :
               e.samples[i].resource = "i-1" /\ e.samples[i].deployed = e.deployed
               /\ e.samples[i].metric = e.metric /\ e.samples[i].at <= e.observed
-         /\ \A i \in 2..Len(e.samples) : e.samples[i].at - e.samples[i - 1].at >= 60000
+         /\ \A i \in 2..Len(e.samples) :
+              /\ e.samples[i].at - e.samples[i - 1].at >= 60000
+              /\ e.samples[i].window_start >= e.samples[i - 1].window_end
          /\ e.observed - e.samples[1].at <= 2592000000
 EvidenceBound(input) == BindingValid(input)
 
@@ -86,7 +96,8 @@ WrongKindLtInput == Input("wec206.stale_launch_template", IsGood, FullRates)
 BindingFailureInputs == {Input("wec206.stale_launch_template", LtBadVersion, NoRates),
                          Input("wec206.stale_launch_template", LtMissingVersion, NoRates),
                          Input("wec206.underused_instance_storage", IsWrongScope, NoRates),
-                         Input("wec206.underused_instance_storage", IsUntimed, NoRates)}
+                         Input("wec206.underused_instance_storage", IsUntimed, NoRates),
+                         Input("wec206.underused_instance_storage", IsDuplicateWindow, NoRates)}
 AllInputs == {LtInput, LtBoundaryInput, LtPastInput, LtNoRateInput, LtMissingAgeInput,
               IsInput, IsBoundaryInput, IsPastInput, IsShortInput, WrongKindInput,
               WrongKindLtInput, ProductionLtInput, ProductionIsInput} \cup BindingFailureInputs
@@ -165,6 +176,18 @@ Result(input) ==
     [classification |-> ProductionClassify(input),
      savings |-> ProductionSavings(input),
      input |-> input]
+RejectedResult(input) ==
+    [classification |-> "not-assessed",
+     savings |-> 0,
+     input |-> input]
+
+ConsumeResult(result) ==
+    LET input == result.input IN
+        IF ~Eligible(input) \/ ~EvidenceBound(input)
+        THEN RejectedResult(input)
+        ELSE result
+
+RequestResult(input) == ConsumeResult(Result(input))
 
 ProductionRejectsSyntheticPrices ==
     ProductionClassify(LtInput) = "unpriced"
@@ -179,11 +202,12 @@ NoResult ==
 
 Calls ==
     CASE Scenario = "happy" -> <<ProductionLtInput, ProductionIsInput>>
-      [] Scenario = "failure" -> <<ProductionLtInput, LtNoRateInput>>
-      [] Scenario = "edge" -> <<LtBoundaryInput, Input("wec206.stale_launch_template", LtGood, NoRates),
-                                  IsBoundaryInput, Input("wec206.underused_instance_storage", IsGood, NoRates)>>
+      [] Scenario = "failure" -> <<ProductionLtInput, InvalidLtInput, LtInput>>
+      [] Scenario = "edge" -> <<LtBoundaryInput, LtBoundaryRecoveryInput,
+                                  IsBoundaryInput, IsBoundaryRecoveryInput>>
 CallLimit == Len(Calls)
 ResultDomain == {NoResult} \cup {Result(i) : i \in AllInputs}
+                \cup {RejectedResult(i) : i \in AllInputs}
 
 VARIABLES phase, call, public_result, consumer_result, history, publication
 vars == <<phase, call, public_result, consumer_result, history, publication>>
@@ -195,17 +219,19 @@ Init ==
     /\ public_result = NoResult
     /\ consumer_result = NoResult
     /\ history = <<>>
-    /\ publication = <<>>
+    /\ publication = <<500>>
 
 Evaluate ==
     /\ phase = "ready"
     /\ call \in 1..CallLimit
-    /\ LET result == Result(Calls[call])
-       IN /\ public_result' = result
-          /\ consumer_result' = result
-          /\ history' = Append(history, result)
-          /\ publication' = IF result.classification = "priced"
-                            THEN <<result.savings>>
+    /\ LET input == Calls[call]
+           public == Result(input)
+           consumed == RequestResult(input)
+       IN /\ public_result' = public
+          /\ consumer_result' = consumed
+          /\ history' = Append(history, consumed)
+          /\ publication' = IF consumed.classification = "priced"
+                            THEN <<consumed.savings>>
                             ELSE <<>>
     /\ IF call < CallLimit
        THEN /\ phase' = "ready"
@@ -313,33 +339,39 @@ PricedSavingsEqualsDelta ==
 HistoryMatchesCalls ==
     /\ (phase = "ready" => Len(history) = call - 1)
     /\ (phase = "done" => Len(history) = call)
-    /\ \A i \in 1..Len(history) : history[i] = Result(Calls[i])
-    /\ (Len(history) = 0 => public_result = NoResult)
-    /\ (Len(history) > 0 => public_result = history[Len(history)])
-
-ConsumerBoundaryMatchesPublic ==
-    /\ consumer_result = public_result
+    /\ \A i \in 1..Len(history) : history[i] = RequestResult(Calls[i])
+    /\ (Len(history) = 0 => consumer_result = NoResult)
     /\ (Len(history) > 0 => consumer_result = history[Len(history)])
 
-NoUnverifiedPublication ==
-    /\ (public_result.classification \in {"not-assessed", "not-eligible", "unpriced"} =>
-            publication = <<>>)
-    /\ (public_result.classification = "priced" => publication = <<public_result.savings>>)
-    /\ public_result.classification # "priced"
-    /\ (phase = "ready" /\ call = 1 => publication = <<>>)
+ConsumerBoundaryMatchesPublic ==
+    /\ (Len(history) = 0 => consumer_result = NoResult)
+    /\ (Len(history) > 0 => consumer_result = history[Len(history)])
+    /\ (Len(history) > 0 =>
+          (Eligible(Calls[Len(history)]) /\ EvidenceBound(Calls[Len(history)]) =>
+             consumer_result = public_result))
+    /\ (Len(history) > 0 =>
+          (~Eligible(Calls[Len(history)]) \/ ~EvidenceBound(Calls[Len(history)]) =>
+             consumer_result = RejectedResult(Calls[Len(history)])))
 
+NoUnverifiedPublication ==
+    /\ (Len(history) = 0 => publication = <<500>>)
+    /\ (Len(history) > 0 => publication = <<>>)
+    /\ (Len(history) > 0 => consumer_result.classification # "priced")
+    /\ (Len(history) > 0 /\ ~EvidenceBound(Calls[Len(history)]) => publication = <<>>)
+
+\* Failure scenario demonstrates boundary rejection between a qualified result and recovery.
 HappyWitness ==
     /\ Scenario = "happy"
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 2
-    /\ history[1] = Result(LtInput)
+    /\ history[1] = RequestResult(ProductionLtInput)
     /\ history[1].classification = "unpriced"
     /\ history[1].savings = 0
-    /\ history[2] = Result(IsInput)
+    /\ history[2] = RequestResult(ProductionIsInput)
     /\ history[2].classification = "unpriced"
     /\ history[2].savings = 0
-    /\ public_result = history[2]
+    /\ public_result = Result(ProductionIsInput)
     /\ consumer_result = history[2]
     /\ publication = <<>>
 
@@ -347,15 +379,19 @@ FailureWitness ==
     /\ Scenario = "failure"
     /\ phase = "done"
     /\ call = CallLimit
-    /\ Len(history) = 2
-    /\ history[1] = Result(LtInput)
+    /\ Len(history) = 3
+    /\ history[1] = RequestResult(ProductionLtInput)
     /\ history[1].classification = "unpriced"
     /\ history[1].savings = 0
-    /\ history[2] = Result(LtNoRateInput)
-    /\ history[2].classification = "unpriced"
+    /\ history[2] = RejectedResult(InvalidLtInput)
+    /\ history[2].classification = "not-assessed"
     /\ history[2].savings = 0
-    /\ public_result = history[2]
-    /\ consumer_result = history[2]
+    /\ ~EvidenceBound(Calls[2])
+    /\ history[3] = RequestResult(LtInput)
+    /\ history[3].classification = "unpriced"
+    /\ history[3].savings = 0
+    /\ public_result = Result(LtInput)
+    /\ consumer_result = history[3]
     /\ publication = <<>>
 
 EdgeWitness ==
@@ -363,17 +399,17 @@ EdgeWitness ==
     /\ phase = "done"
     /\ call = CallLimit
     /\ Len(history) = 4
-    /\ history[1] = Result(LtBoundaryInput)
+    /\ history[1] = RequestResult(LtBoundaryInput)
     /\ history[1].classification = "not-assessed"
-    /\ history[2] = Result(LtPastInput)
+    /\ history[2] = RequestResult(LtBoundaryRecoveryInput)
     /\ history[2].classification = "unpriced"
     /\ history[2].savings = 0
-    /\ history[3] = Result(IsBoundaryInput)
+    /\ history[3] = RequestResult(IsBoundaryInput)
     /\ history[3].classification = "not-assessed"
-    /\ history[4] = Result(IsPastInput)
+    /\ history[4] = RequestResult(IsBoundaryRecoveryInput)
     /\ history[4].classification = "unpriced"
     /\ history[4].savings = 0
-    /\ public_result = history[4]
+    /\ public_result = Result(IsBoundaryRecoveryInput)
     /\ consumer_result = history[4]
     /\ publication = <<>>
 
