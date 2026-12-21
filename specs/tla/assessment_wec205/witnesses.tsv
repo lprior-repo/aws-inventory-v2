@@ -1,5 +1,5 @@
 # These negative controls must reach the deliberately false witness invariant.
-# Both traces are finite; reachability guards are violated after their modeled sequence.
+# Each trace is finite; reachability guards are violated after its modeled sequence.
 AssessmentWec205.failure.expect-violation.cfg	12	Invariant NotReachedFailure is violated.
 AssessmentWec205.scope-recovery.expect-violation.cfg	12	Invariant NotReachedScopeRecovery is violated.
 AssessmentWec205.repeated-evidence.expect-violation.cfg	12	Invariant NotReachedRepeatedEvidence is violated.
