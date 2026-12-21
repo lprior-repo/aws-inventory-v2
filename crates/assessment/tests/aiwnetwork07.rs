@@ -290,7 +290,7 @@ fn deployed_finding(id: PolicyId, resource: &ResourceKey) -> Result<Finding, Box
         OBSERVED_AT_MS,
         1000,
         AmountBasis::Gross { usd_micros: 1 },
-    );
+    )?;
     let reference = match id {
         PolicyId::UnreferencedEndpoint => [1; 32],
         PolicyId::DisabledRegionRetainedAddress => [2; 32],
