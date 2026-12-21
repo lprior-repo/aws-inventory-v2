@@ -1,0 +1,86 @@
+{
+  "formatVersion": "v1.0",
+  "offerCode": "AmazonRDS",
+  "version": "20261218175724",
+  "publicationDate": "2026-12-18T17:57:24Z",
+  "products": {
+    "UMFCFZSDUDYBGTKN": {
+      "sku": "UMFCFZSDUDYBGTKN",
+      "attributes": {
+        "servicecode": "AmazonRDS",
+        "location": "US East (N. Virginia)",
+        "locationType": "AWS Region",
+        "engineCode": "2",
+        "databaseEngine": "MySQL",
+        "usagetype": "ExtendedSupport:Yr1-Yr2:MySQL5.7",
+        "operation": "CreateDBInstance:0002",
+        "engineMajorVersion": "5.7",
+        "extendedSupportPricingYear": "Year 1, Year 2",
+        "regionCode": "us-east-1",
+        "servicename": "Amazon Relational Database Service"
+      }
+    },
+    "R7MU59ZFHN93NJAJ": {
+      "sku": "R7MU59ZFHN93NJAJ",
+      "attributes": {
+        "servicecode": "AmazonRDS",
+        "location": "US East (N. Virginia)",
+        "locationType": "AWS Region",
+        "engineCode": "2",
+        "databaseEngine": "MySQL",
+        "usagetype": "ExtendedSupport:Yr3:MySQL5.7",
+        "operation": "CreateDBInstance:0002",
+        "engineMajorVersion": "5.7",
+        "extendedSupportPricingYear": "Year 3",
+        "regionCode": "us-east-1",
+        "servicename": "Amazon Relational Database Service"
+      }
+    }
+  },
+  "terms": {
+    "OnDemand": {
+      "UMFCFZSDUDYBGTKN": {
+        "UMFCFZSDUDYBGTKN.JRTCKXETXF": {
+          "offerTermCode": "JRTCKXETXF",
+          "sku": "UMFCFZSDUDYBGTKN",
+          "effectiveDate": "2026-12-01T00:00:00Z",
+          "priceDimensions": {
+            "UMFCFZSDUDYBGTKN.JRTCKXETXF.6YS6EN2CT7": {
+              "rateCode": "UMFCFZSDUDYBGTKN.JRTCKXETXF.6YS6EN2CT7",
+              "description": "USD 0.10 per hour per vCPU running RDS Extended Support for MySQL 5.7 in Year 1, Year 2",
+              "beginRange": "0",
+              "endRange": "Inf",
+              "unit": "vCPU-hour",
+              "pricePerUnit": {
+                "USD": "0.1000000000"
+              },
+              "appliesTo": []
+            }
+          },
+          "termAttributes": {}
+        }
+      },
+      "R7MU59ZFHN93NJAJ": {
+        "R7MU59ZFHN93NJAJ.JRTCKXETXF": {
+          "offerTermCode": "JRTCKXETXF",
+          "sku": "R7MU59ZFHN93NJAJ",
+          "effectiveDate": "2026-12-01T00:00:00Z",
+          "priceDimensions": {
+            "R7MU59ZFHN93NJAJ.JRTCKXETXF.6YS6EN2CT7": {
+              "rateCode": "R7MU59ZFHN93NJAJ.JRTCKXETXF.6YS6EN2CT7",
+              "description": "USD 0.20 per hour per vCPU running RDS Extended Support for MySQL 5.7 in Year 3",
+              "beginRange": "0",
+              "endRange": "Inf",
+              "unit": "vCPU-hour",
+              "pricePerUnit": {
+                "USD": "0.2000000000"
+              },
+              "appliesTo": []
+            }
+          },
+          "termAttributes": {}
+        }
+      }
+    }
+  }
+}

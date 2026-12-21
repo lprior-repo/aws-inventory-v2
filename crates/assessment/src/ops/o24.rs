@@ -3,6 +3,7 @@ use super::rds_exposure::RdsDeployment;
 use super::rds_lifecycle::RdsMilestone;
 use crate::prices::p01::{Currency, Money, PriceDate, Unit, UsageQuantity};
 use crate::prices::p02::{PriceIndex, PriceInstant};
+use crate::prices::p05::CUR_USAGE_TYPE_ATTRIBUTE;
 use crate::prices::quote::{
     ItemPricingError, ItemRateError, ItemRateQuery, RateCandidate, UnpricedReason,
     price_item_quantity,
@@ -106,7 +107,7 @@ impl<'a> SupportTierWindow<'a> {
             return Err(AssessmentInputError::InvalidInterval);
         }
         validate_provenance(source_id)?;
-        if item.dimensions.len() != 8 {
+        if !matches!(item.dimensions.len(), 8 | 11) {
             return Err(AssessmentInputError::ItemMismatch);
         }
         let parsed = UsageType::parse(usage_type)?;
@@ -214,20 +215,39 @@ impl<'a> SupportRateItem<'a> {
             ("databaseEngine", "MySQL"),
             ("engineMajorVersion", "5.7"),
             ("extendedSupportPricingYear", year.dimension_value()),
-            ("usageType", year.usage_type()),
+            (CUR_USAGE_TYPE_ATTRIBUTE, year.usage_type()),
             ("operation", "CreateDBInstance:0002"),
         ];
+        let official_us_east = [
+            ("regionCode", "us-east-1"),
+            ("servicecode", "AmazonRDS"),
+            ("location", "US East (N. Virginia)"),
+            ("locationType", "AWS Region"),
+            ("engineCode", "2"),
+            ("databaseEngine", "MySQL"),
+            (CUR_USAGE_TYPE_ATTRIBUTE, year.usage_type()),
+            ("operation", "CreateDBInstance:0002"),
+            ("engineMajorVersion", "5.7"),
+            ("extendedSupportPricingYear", year.dimension_value()),
+            ("servicename", "Amazon Relational Database Service"),
+        ];
+        let exact_dimensions = |expected: &[(&str, &str)]| {
+            self.dimensions.len() == expected.len()
+                && expected.iter().all(|(key, value)| {
+                    self.dimensions
+                        .iter()
+                        .filter(|(actual_key, actual_value)| {
+                            actual_key == key && actual_value == value
+                        })
+                        .count()
+                        == 1
+                })
+        };
         is_mysql57
             && self.partition == Partition::Aws
             && self.region == &deployment.resource().region
-            && self.dimensions.len() == expected.len()
-            && expected.iter().all(|(key, value)| {
-                self.dimensions
-                    .iter()
-                    .filter(|(actual_key, actual_value)| actual_key == key && actual_value == value)
-                    .count()
-                    == 1
-            })
+            && (exact_dimensions(&expected)
+                || self.region.as_str() == "us-east-1" && exact_dimensions(&official_us_east))
     }
 }
 

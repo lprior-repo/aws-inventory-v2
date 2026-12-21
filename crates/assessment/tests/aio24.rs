@@ -13,6 +13,7 @@ use inventory_assessment::prices::p01::{
     Currency, DecimalScaled, Money, PriceDate, Unit, UsageQuantity,
 };
 use inventory_assessment::prices::p02::{PriceIndex, PriceInstant, ingest_offer_file};
+use inventory_assessment::prices::p05::CUR_USAGE_TYPE_ATTRIBUTE;
 use inventory_assessment::prices::quote::{
     ItemPricingError, ItemRateError, ItemRateQuery, RateCandidate, price_item_quantity,
     resolve_item_rate_for_quantity,
@@ -56,6 +57,10 @@ const THIRD_SKU: &str = "R7MU59ZFHN93NJAJ";
 const FIRST_RATE: &str = "UMFCFZSDUDYBGTKN.JRTCKXETXF.6YS6EN2CT7";
 const THIRD_RATE: &str = "R7MU59ZFHN93NJAJ.JRTCKXETXF.6YS6EN2CT7";
 const SUPPORT_START: &str = "2024-03-01T00:00:00Z";
+// Excerpt of the us-east-1 AmazonRDS index, published 2026-12-18 (version 20261218175724).
+// Source: https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/us-east-1/index.json
+const CAPTURED_RDS_PRICES: &[u8] = include_bytes!("aio24/rds_us_east_1_20261218.json");
+
 const FIRST_TIER_END: &str = "2026-03-01T00:00:00Z";
 const SUPPORT_EXCLUSIVE_END: &str = "2029-07-01T00:00:00Z";
 
@@ -66,7 +71,7 @@ const FIRST_DIMENSIONS: [(&str, &str); 8] = [
     ("databaseEngine", "MySQL"),
     ("engineMajorVersion", "5.7"),
     ("extendedSupportPricingYear", "Year 1, Year 2"),
-    ("usageType", FIRST_USAGE),
+    (CUR_USAGE_TYPE_ATTRIBUTE, FIRST_USAGE),
     ("operation", "CreateDBInstance:0002"),
 ];
 
@@ -77,10 +82,25 @@ const THIRD_DIMENSIONS: [(&str, &str); 8] = [
     ("databaseEngine", "MySQL"),
     ("engineMajorVersion", "5.7"),
     ("extendedSupportPricingYear", "Year 3"),
-    ("usageType", THIRD_USAGE),
+    (CUR_USAGE_TYPE_ATTRIBUTE, THIRD_USAGE),
     ("operation", "CreateDBInstance:0002"),
 ];
 
+const OFFICIAL_THIRD_DIMENSIONS: [(&str, &str); 11] = [
+    ("regionCode", REGION),
+    ("servicecode", "AmazonRDS"),
+    ("location", "US East (N. Virginia)"),
+    ("locationType", "AWS Region"),
+    ("engineCode", "2"),
+    ("databaseEngine", "MySQL"),
+    (CUR_USAGE_TYPE_ATTRIBUTE, THIRD_USAGE),
+    ("operation", "CreateDBInstance:0002"),
+    ("engineMajorVersion", "5.7"),
+    ("extendedSupportPricingYear", "Year 3"),
+    ("servicename", "Amazon Relational Database Service"),
+];
+
+// Handcrafted deterministic rate data for boundary cases; these dates are not official AWS prices.
 fn source_with_effective_dates(
     first_effective: &str,
     third_effective: &str,
@@ -95,7 +115,7 @@ fn source_with_effective_dates(
                 "databaseEngine": "MySQL",
                 "engineMajorVersion": "5.7",
                 "extendedSupportPricingYear": year,
-                "usageType": usage,
+                "usagetype": usage,
                 "operation": "CreateDBInstance:0002"
             }
         })
@@ -388,6 +408,94 @@ fn caller_prices_actual_extended_support_skus_with_provenance()
         check_eq!(third.usage_source_id, "usage:window:2");
         Ok(())
     })
+}
+
+#[test]
+fn captured_official_rds_year_three_rate_prices_with_source_provenance()
+-> Result<(), Box<dyn std::error::Error>> {
+    let index = ingest_offer_file(Partition::Aws, Region::parse(REGION)?, CAPTURED_RDS_PRICES)?;
+    check_eq!(index.publication_timestamp(), "2026-12-18T17:57:24Z");
+    check_eq!(index.source_date(), PriceDate::parse("2026-12-18")?);
+
+    let (resource, engine, version) = deployment()?;
+    let deployment = deployment_ref(&resource, &engine, &version)
+        .map_err(|error| std::io::Error::other(format!("invalid fixture deployment: {error:?}")))?;
+    let region = Region::parse(REGION)?;
+    let lifecycle = lifecycle_for_version(
+        "5.7",
+        "2024-02-29",
+        "2029-06-30",
+        "calendar:mysql57-standard",
+        "calendar:mysql57-extended",
+    )?;
+    let enrollment =
+        SupportEnrollment::new(&deployment, EnrollmentState::Enrolled, "support:db-prod")?;
+    let official_third_item = SupportRateItem {
+        partition: Partition::Aws,
+        region: &region,
+        dimensions: &OFFICIAL_THIRD_DIMENSIONS,
+        currency: Currency::USD,
+    };
+    let windows = [
+        SupportTierWindow::new(
+            ExtendedSupportTier::YearsOneAndTwo,
+            instant(SUPPORT_START)?,
+            instant(FIRST_TIER_END)?,
+            FIRST_USAGE,
+            "pricing-tier:1-2",
+            item(FIRST_USAGE, &region)?,
+        )?,
+        SupportTierWindow::new(
+            ExtendedSupportTier::YearThree,
+            instant(FIRST_TIER_END)?,
+            instant(SUPPORT_EXCLUSIVE_END)?,
+            THIRD_USAGE,
+            "pricing-tier:3",
+            official_third_item,
+        )?,
+    ];
+    let third_tier = windows.get(1).ok_or("missing year-three tier")?;
+    let start = instant("2027-01-01T00:00:00Z")?;
+    let end = instant("2027-01-01T01:00:00Z")?;
+    let segment = SupportUsageSegment::new(
+        &deployment,
+        start,
+        end,
+        vcpu_hours("1")?,
+        third_tier,
+        "usage:captured-official-year-three",
+    )?;
+    let request = ExtendedSupportRequest {
+        deployment: &deployment,
+        lifecycle: &lifecycle,
+        enrollment,
+        tier_windows: &windows,
+        usage_window: SupportUsageWindow::new(start, end)?,
+        segments: std::slice::from_ref(&segment),
+        index: &index,
+    };
+    let ExtendedSupportAssessment::Charged(cost) = assess_extended_support(request)? else {
+        return Err("expected official year-three rate to charge".into());
+    };
+    let [charge] = cost.charges() else {
+        return Err("expected one official year-three charge".into());
+    };
+    check_eq!(cost.total(), Money::new(2_000_000_000, Currency::USD));
+    check_eq!(charge.total, Money::new(2_000_000_000, Currency::USD));
+    check_eq!(charge.sku, THIRD_SKU);
+    check_eq!(charge.rate_code, THIRD_RATE);
+    check_eq!(charge.usage_type, THIRD_USAGE);
+    check_eq!(charge.vcpu_hours, vcpu_hours("1")?);
+    check_eq!(charge.rate_source_date, PriceDate::parse("2026-12-18")?);
+    check_eq!(charge.rate_source_sha256, *index.source_sha256());
+    check_eq!(
+        charge.rate_effective_start,
+        instant("2026-12-01T00:00:00Z")?
+    );
+    check_eq!(charge.enrollment_source_id, "support:db-prod");
+    check_eq!(charge.tier_source_id, "pricing-tier:3");
+    check_eq!(charge.usage_source_id, "usage:captured-official-year-three");
+    Ok(())
 }
 
 #[test]
@@ -977,6 +1085,39 @@ fn no_cost_at_and_after_exclusive_support_end_boundary() -> Result<(), Box<dyn s
 }
 
 #[test]
+fn conflicting_rds_usage_type_alias_is_rejected() -> Result<(), Box<dyn std::error::Error>> {
+    let conflict = [
+        ("regionCode", REGION),
+        ("servicecode", "AmazonRDS"),
+        ("engineCode", "2"),
+        ("databaseEngine", "MySQL"),
+        ("engineMajorVersion", "5.7"),
+        ("extendedSupportPricingYear", "Year 1, Year 2"),
+        (CUR_USAGE_TYPE_ATTRIBUTE, FIRST_USAGE),
+        ("usageType", "ExtendedSupport:Yr3:MySQL5.7"),
+        ("operation", "CreateDBInstance:0002"),
+    ];
+    let region = Region::parse(REGION)?;
+    let base = item(FIRST_USAGE, &region)?;
+    let bad_item = SupportRateItem {
+        dimensions: &conflict,
+        ..base
+    };
+    check_eq!(
+        SupportTierWindow::new(
+            ExtendedSupportTier::YearsOneAndTwo,
+            instant(SUPPORT_START)?,
+            instant(FIRST_TIER_END)?,
+            FIRST_USAGE,
+            "pricing-tier:conflicting-alias",
+            bad_item,
+        ),
+        Err(AssessmentInputError::ItemMismatch),
+    );
+    Ok(())
+}
+
+#[test]
 fn region_dimensions_reject_wrong_offer_even_when_region_is_index_region()
 -> Result<(), Box<dyn std::error::Error>> {
     with_fixture(|fixture| {
@@ -987,7 +1128,7 @@ fn region_dimensions_reject_wrong_offer_even_when_region_is_index_region()
             ("databaseEngine", "MySQL"),
             ("engineMajorVersion", "5.7"),
             ("extendedSupportPricingYear", "Year 1, Year 2"),
-            ("usageType", FIRST_USAGE),
+            (CUR_USAGE_TYPE_ATTRIBUTE, FIRST_USAGE),
             ("operation", "CreateDBInstance:0002"),
         ];
         let region = Region::parse(REGION)?;
