@@ -419,6 +419,43 @@ fn publication_rejects_mislabeled_period_without_mutating_log() {
     assert_eq!(log.len(), 1);
     assert_eq!(log.entries()[0], prior);
 
+    // A successful first batch row followed by a period mismatch must reject
+    // the entire batch before replacing the earlier selected finding.
+    let mut batch_valid = publication(4, 4);
+    batch_valid.evidence_reference = EvidenceReference::from_bytes([4; 32]);
+    let mut batch_mismatch = publication(5, 5);
+    batch_mismatch.period = 202611;
+    let batch_requests = [
+        PublicationRequest {
+            id,
+            evidence: &valid,
+            observation: batch_valid,
+        },
+        PublicationRequest {
+            id,
+            evidence: &valid,
+            observation: batch_mismatch,
+        },
+    ];
+    let mut empty_log = FindingLog::new();
+    assert_eq!(
+        publish_batch(&batch_requests, &mut empty_log),
+        Err(PublicationError::ObservationPeriodMismatch {
+            observation_period: 202611,
+            coverage_period: 202612,
+        })
+    );
+    assert!(empty_log.is_empty());
+    assert_eq!(
+        publish_batch(&batch_requests, &mut log),
+        Err(PublicationError::ObservationPeriodMismatch {
+            observation_period: 202611,
+            coverage_period: 202612,
+        })
+    );
+    assert_eq!(log.len(), 1);
+    assert_eq!(log.entries()[0], prior);
+
     // The exact same failure through the public batch consumer must also
     // leave the current successful result intact.
     assert_eq!(
@@ -785,6 +822,63 @@ fn every_adverse_class_publishes_its_truthful_selected_state() {
         assert_eq!(fields[15], next_action_label(next_action));
         assert!(!csv.contains("flagged_priced"));
         assert!(!csv.contains("observed_on_demand_cost"));
+    }
+}
+
+#[test]
+fn ec2_id_protection_and_retention_exclusions_publish_unknown_without_cleanup() {
+    let (resource, hours) = fixture();
+    let index = price_index();
+    let price = priced(&index, hours);
+    for (id, plan_kind) in [
+        (CheckId::ComputePlanUnscopedCoverage, PlanKind::Compute),
+        (
+            CheckId::Ec2InstancePlanUnscopedCoverage,
+            PlanKind::Ec2Instance,
+        ),
+    ] {
+        for (exclusion, reason, detail) in [
+            (
+                Exclusion::Protection,
+                NotAssessedReason::Protected,
+                "protected",
+            ),
+            (
+                Exclusion::Retention,
+                NotAssessedReason::Retained,
+                "retained",
+            ),
+        ] {
+            let mut excluded = evidence(&resource, hours, Some(price), plan_kind);
+            excluded.exclusion = Some(exclusion);
+            assert_eq!(assess(id, &excluded).outcome, Outcome::NotAssessed(reason));
+
+            let mut log = FindingLog::new();
+            let csv = publish(id, &excluded, publication(8, 8), &mut log)
+                .unwrap()
+                .unwrap();
+            assert_eq!(log.len(), 1);
+            let finding = log.entries()[0];
+            assert_eq!(finding.stable_id(), id.finding_rule_id());
+            assert_eq!(
+                finding.envelope().amount_basis(),
+                AmountBasis::Uncertain { usd_micros: 0 }
+            );
+            assert_eq!(
+                finding.envelope().context().eligibility(),
+                Eligibility::Unknown
+            );
+            assert_eq!(
+                finding.envelope().next_action(),
+                NextAction::ReviewEligibility
+            );
+            let fields: Vec<&str> = csv.lines().nth(1).unwrap().split(',').collect();
+            assert_eq!(fields[10], "not_assessed");
+            assert_eq!(fields[11], detail);
+            assert_eq!(fields[15], "review_eligibility");
+            assert!(!csv.contains("flagged_priced"));
+            assert!(!csv.contains("observed_on_demand_cost"));
+        }
     }
 }
 

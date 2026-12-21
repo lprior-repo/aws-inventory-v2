@@ -153,9 +153,10 @@ MaxRetained == 8
 ASSUME CallLimit <= MaxRetained
 ResultDomain == {Result(input) : input \in TimedInputs}
 
-(* events is only a ghost trace of successful consumer publications. It is not
-   FindingLog provenance or revocation history. retained separately models the
-   production provenance content for each identity; array ordering is abstracted. *)
+(* This is an ID-local policy-state abstraction, not a refinement proof of
+   Rust publish or publish_batch. Its events are a ghost trace of successful
+   consumer publications, not FindingLog provenance or revocation history.
+   Rust public-boundary behavior is covered by focused Rust tests. *)
 VARIABLES phase, call, publicResult, consumerResult, events, publishedSavings,
           lastPublicationAt, lastError, rejectedEvents, ledger, retained
 vars == <<phase, call, publicResult, consumerResult, events, publishedSavings,

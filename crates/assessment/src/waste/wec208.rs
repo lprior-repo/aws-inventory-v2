@@ -409,12 +409,26 @@ pub struct PublicationRequest<'a> {
 
 /// Assess and publish a batch through the canonical finding log and CSV
 /// encoder. Each row is evaluated independently and replaces only its own
-/// (check, subject) identity. A failure stops the batch; earlier rows remain
-/// published, matching repeated calls to [`publish`].
+/// (check, subject) identity. Period bindings are preflighted before any row
+/// is published, so a mismatched period cannot leave a partially published
+/// batch. Other publication failures stop at the failing row.
 pub fn publish_batch<'a>(
     requests: &[PublicationRequest<'a>],
     log: &mut FindingLog,
 ) -> Result<Vec<Option<String>>, PublicationError> {
+    for request in requests {
+        if let Some(coverage_period) = request.evidence.coverage_period {
+            if !decision::publication_period_matches(
+                Some(coverage_period),
+                request.observation.period,
+            ) {
+                return Err(PublicationError::ObservationPeriodMismatch {
+                    observation_period: request.observation.period,
+                    coverage_period,
+                });
+            }
+        }
+    }
     let mut output = Vec::new();
     output
         .try_reserve_exact(requests.len())
