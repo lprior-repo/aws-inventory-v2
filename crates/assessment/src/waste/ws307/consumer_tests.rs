@@ -36,8 +36,8 @@ fn with_report<T>(
     for check in checks {
         for period in periods {
             let check_code = match check {
-                CheckId::InventoryDestination => 1u8,
-                CheckId::AnalyticsExport => 2u8,
+                CheckId::InventoryDestination => 0u8,
+                CheckId::AnalyticsExport => 1u8,
             };
             let reference_byte = u8::try_from(*period)
                 .ok()
@@ -186,8 +186,8 @@ fn public_assessment_without_authoritative_price_has_no_savings() {
             check,
             AssessmentInput {
                 subject_key: [match check {
-                    CheckId::InventoryDestination => 1,
-                    CheckId::AnalyticsExport => 2,
+                    CheckId::InventoryDestination => 0,
+                    CheckId::AnalyticsExport => 1,
                 }; 16],
                 kind: ResourceKind::S3Bucket,
                 dependency_scope,
