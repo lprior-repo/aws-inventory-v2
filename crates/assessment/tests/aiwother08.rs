@@ -44,15 +44,6 @@ impl<T> FixtureResult<T> for Option<T> {
     }
 }
 
-impl<T> FixtureResult<T> for Option<T> {
-    fn fixture(self, context: &str) -> T {
-        match self {
-            Some(value) => value,
-            None => panic!("{context}"),
-        }
-    }
-}
-
 fn offer_bytes(publication_date: &str, effective_date: &str, currency: &str) -> Vec<u8> {
     let dimension_key = DIMENSION.to_owned();
     let mut currencies = Map::new();

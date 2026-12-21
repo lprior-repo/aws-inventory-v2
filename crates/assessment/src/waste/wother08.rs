@@ -15,6 +15,8 @@
 
 #[cfg(inventory_verus)]
 use vstd::prelude::*;
+#[path = "wother08/flux_core.rs"]
+mod flux_core;
 
 /// Stable check IDs — one per sandbox outcome.
 #[cfg_attr(inventory_verus, verus_verify)]
@@ -163,13 +165,14 @@ verus! {
                             } else {
                                 match check {
                                     CheckId::SandboxStackExpiredCleanup => match ev.retention_protected {
-                                        Some(true) => Classification::NotEligible,
+                                        Some(protected) => if cleanup_allowed(protected) {
+                                            match monthly_cost_cents {
+                                                None => Classification::Unpriced(NotAssessedReason::MissingCost),
+                                                Some(cost) if cost < 0 => Classification::NotAssessed(NotAssessedReason::InvalidCost),
+                                                Some(cost) => threshold_classification_spec(cost, policy.min_savings_cents),
+                                            }
+                                        } else { Classification::NotEligible },
                                         None => Classification::NotAssessed(NotAssessedReason::MissingProtection),
-                                        Some(false) => match monthly_cost_cents {
-                                            None => Classification::Unpriced(NotAssessedReason::MissingCost),
-                                            Some(cost) if cost < 0 => Classification::NotAssessed(NotAssessedReason::InvalidCost),
-                                            Some(cost) => threshold_classification_spec(cost, policy.min_savings_cents),
-                                        },
                                     },
                                     CheckId::SandboxStackExpiredRetained => match ev.retention_protected {
                                         Some(true) => Classification::Retained,
@@ -243,9 +246,14 @@ pub fn policy_retained() -> PolicyRow {
 }
 
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(protected: bool[@is_protected]) -> bool[!is_protected]))]
+const fn cleanup_allowed(protected: bool) -> bool {
+    flux_core::cleanup_is_allowed(protected)
+}
+
 #[cfg_attr(inventory_verus, verus_spec(result => ensures result == threshold_classification_spec(cost, threshold)))]
 pub fn threshold_classification(cost: i128, threshold: i128) -> Classification {
-    if cost > 0 && cost >= threshold {
+    if flux_core::savings_reaches_threshold(cost, threshold) {
         Classification::Priced {
             monthly_savings: cost,
         }
@@ -280,18 +288,17 @@ fn classify_core(
             Some(_) => match ev.age_days {
                 None => Classification::NotAssessed(NotAssessedReason::MissingLastUpdate),
                 Some(age) if age < 0 => Classification::NotAssessed(NotAssessedReason::InvalidAge),
-                Some(age) if age < policy.expiry_days => Classification::NotEligible,
+                Some(age) if !age_reaches_lookback(age, policy.expiry_days) => Classification::NotEligible,
                 Some(_) => match check {
                     CheckId::SandboxStackExpiredCleanup => match ev.retention_protected {
-                        Some(true) => Classification::NotEligible,
-                        None => Classification::NotAssessed(NotAssessedReason::MissingProtection),
-                        Some(false) => match monthly_cost_cents {
-                            None => Classification::Unpriced(NotAssessedReason::MissingCost),
-                            Some(cost) if cost < 0 => {
-                                Classification::NotAssessed(NotAssessedReason::InvalidCost)
+                        Some(protected) => if cleanup_allowed(protected) {
+                            match monthly_cost_cents {
+                                None => Classification::Unpriced(NotAssessedReason::MissingCost),
+                                Some(cost) if cost < 0 => Classification::NotAssessed(NotAssessedReason::InvalidCost),
+                                Some(cost) => threshold_classification(cost, policy.min_savings_cents),
                             }
-                            Some(cost) => threshold_classification(cost, policy.min_savings_cents),
-                        },
+                        } else { Classification::NotEligible },
+                        None => Classification::NotAssessed(NotAssessedReason::MissingProtection),
                     },
                     CheckId::SandboxStackExpiredRetained => match ev.retention_protected {
                         Some(true) => Classification::Retained,
@@ -451,6 +458,27 @@ pub(crate) fn monthly_interval_bounds_valid(
         }
 }
 
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(inventory_verus, verus_spec(result => ensures result == (
+    end_day < assessment_day
+        || (end_day == assessment_day && end_second <= assessment_second)
+)))]
+#[cfg_attr(flux, flux::sig(fn(end_day: i128[@end_day], end_second: i128[@end_second], assessment_day: i128[@assessment_day], assessment_second: i128[@assessment_second]) -> bool[end_day < assessment_day || (end_day == assessment_day && end_second <= assessment_second)]))]
+pub(crate) fn monthly_interval_end_not_after_assessment(
+    end_day: i128,
+    end_second: i128,
+    assessment_day: i128,
+    assessment_second: i128,
+) -> bool {
+    flux_core::interval_end_not_after_assessment(end_day, end_second, assessment_day, assessment_second)
+}
+
+#[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(age_days: i128[@age], lookback_days: i128[@lookback]) -> bool[age >= lookback]))]
+const fn age_reaches_lookback(age_days: i128, lookback_days: i128) -> bool {
+    flux_core::age_reaches_lookback(age_days, lookback_days)
+}
+
 #[cfg(not(inventory_verus))]
 fn is_calendar_month(
     start: crate::prices::p02::PriceInstant,
@@ -522,20 +550,20 @@ fn quote_scope_matches(quote: StackPriceEvidence<'_>, record: Record<'_>) -> boo
 /// Converts a production price amount (scaled USD units) to exact cents.
 /// This shared arithmetic is called only after offer and usage resolution.
 #[cfg_attr(inventory_verus, verus_verify)]
+#[cfg_attr(flux, flux::sig(fn(amount: i128[@scaled_amount]) -> Result<i128, NotAssessedReason>))]
 #[cfg_attr(inventory_verus, verus_spec(result => ensures
     amount >= 0 && amount % 100_000_000 == 0 ==> result == Ok(amount / 100_000_000),
     amount < 0 ==> result == Err(NotAssessedReason::InvalidQuote),
     amount >= 0 && amount % 100_000_000 != 0 ==> result == Err(NotAssessedReason::FractionalCentQuote),
 ))]
 pub(crate) fn price_amount_to_monthly_cents(amount: i128) -> Result<i128, NotAssessedReason> {
-    const SCALED_UNITS_PER_CENT: i128 = 100_000_000;
     if amount < 0 {
         return Err(NotAssessedReason::InvalidQuote);
     }
-    if amount % SCALED_UNITS_PER_CENT != 0 {
+    if !flux_core::scaled_amount_is_exact_cents(amount) {
         return Err(NotAssessedReason::FractionalCentQuote);
     }
-    Ok(amount / SCALED_UNITS_PER_CENT)
+    Ok(flux_core::scaled_amount_to_cents(amount))
 }
 
 #[cfg(not(inventory_verus))]
@@ -577,8 +605,15 @@ fn quoted_monthly_cost_cents(quote: StackPriceEvidence<'_>) -> Result<i128, NotA
     let Some(monthly_usage) = quote.monthly_usage else {
         return Err(NotAssessedReason::MissingUsageInterval);
     };
+    let interval_end_date = monthly_usage.end.date();
+    let assessment_date = quote.assessment_at.date();
     if !is_calendar_month(monthly_usage.start, monthly_usage.end)
-        || monthly_usage.end > quote.assessment_at
+        || !monthly_interval_end_not_after_assessment(
+            i128::from(ordinal_day(interval_end_date)),
+            i128::from(monthly_usage.end.second_of_day()),
+            i128::from(ordinal_day(assessment_date)),
+            i128::from(quote.assessment_at.second_of_day()),
+        )
     {
         return Err(NotAssessedReason::InvalidUsagePeriod);
     }

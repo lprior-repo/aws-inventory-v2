@@ -65,6 +65,18 @@ proof fn witness_quote_bridge_contract() {
     assert(price_offer_bridge_valid(offer));
     assert(offer.usage_interval_valid);
     assert(offer.usage_end_day <= offer.assessment_day);
+    assert(wother08::monthly_interval_end_not_after_assessment(
+        offer.usage_end_day, 0, offer.assessment_day, 0,
+    ));
+    assert(wother08::monthly_interval_end_not_after_assessment(
+        offer.assessment_day, 0, offer.assessment_day, 1,
+    ));
+    assert(!wother08::monthly_interval_end_not_after_assessment(
+        offer.assessment_day, 1, offer.assessment_day, 0,
+    ));
+    assert(!wother08::monthly_interval_end_not_after_assessment(
+        offer.assessment_day + 1, 0, offer.assessment_day, 0,
+    ));
     assert(!price_offer_bridge_valid(PriceOfferBridge {
         usage_end_day: offer.assessment_day + 1,
         ..offer
