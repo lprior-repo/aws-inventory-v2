@@ -1343,6 +1343,75 @@ fn capacity_price_replay_rejects_changed_observation_and_class_at_public_boundar
 }
 
 #[test]
+fn capacity_missing_signal_after_success_rejects_without_publication_and_recovers() {
+    let request = capacity(24 * SCALE);
+    let resolved = price(request, SCALE / 2);
+    let context = PublicationContext {
+        account: ACCOUNT,
+        region: REGION,
+        resource_id: RESOURCE,
+        evidence_reference: evidence_reference(),
+    };
+
+    let accepted = consume_batch_and_publish(&[request], &[Some(resolved)], &[context]).unwrap();
+    assert_eq!(accepted.assessments.len(), 1);
+    assert_eq!(
+        accepted.assessments[0].id,
+        CheckId::UnusedCapacityReservation
+    );
+    assert_eq!(
+        accepted.assessments[0].evidence_reference,
+        ASSESSED_EVIDENCE_REFERENCE
+    );
+    assert!(matches!(
+        accepted.assessments[0].decision,
+        Decision::Priced(PricedComponent { amount_minor, .. }) if amount_minor == 12 * SCALE
+    ));
+    assert_eq!(accepted.publications.len(), 1);
+
+    let mut missing_signal = request;
+    let Signal::CapacityReservation { instance_type, .. } =
+        missing_signal.evidence.signal.as_mut().unwrap()
+    else {
+        unreachable!();
+    };
+    *instance_type = None;
+    let rejected =
+        consume_batch_and_publish(&[missing_signal], &[Some(resolved)], &[context]).unwrap();
+    assert_eq!(rejected.assessments.len(), 1);
+    assert_eq!(
+        rejected.assessments[0].id,
+        CheckId::UnusedCapacityReservation
+    );
+    assert_eq!(
+        rejected.assessments[0].evidence_reference,
+        ASSESSED_EVIDENCE_REFERENCE
+    );
+    assert_eq!(
+        rejected.assessments[0].decision,
+        Decision::Unknown(UnknownReason::MissingSignal)
+    );
+    assert!(amount(rejected.assessments[0]).is_none());
+    assert!(rejected.publications.is_empty());
+
+    let recovered = consume_batch_and_publish(&[request], &[Some(resolved)], &[context]).unwrap();
+    assert_eq!(recovered.assessments.len(), 1);
+    assert_eq!(
+        recovered.assessments[0].id,
+        CheckId::UnusedCapacityReservation
+    );
+    assert_eq!(
+        recovered.assessments[0].evidence_reference,
+        ASSESSED_EVIDENCE_REFERENCE
+    );
+    assert!(matches!(
+        recovered.assessments[0].decision,
+        Decision::Priced(PricedComponent { amount_minor, .. }) if amount_minor == 12 * SCALE
+    ));
+    assert_eq!(recovered.publications.len(), 1);
+}
+
+#[test]
 fn production_price_cannot_be_rebound_to_different_evidence() {
     let request = target(24 * SCALE);
     let resolved = price(request, SCALE);
