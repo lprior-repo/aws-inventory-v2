@@ -36,8 +36,8 @@ ThresholdPolicyValidity(input) ==
     THEN "not-assessed-invalid-policy"
     ELSE "not-assessed-unpriced"
 ThresholdPolicyValidityCoverage ==
-    /\ ThresholdPolicySamplesUSDHundredthsMonth = {-1, 0, 1, 2, 10}
-    /\ \A threshold \in ThresholdPolicySamplesUSDHundredthsMonth :
+    /\ ThresholdPolicySamplesUSDHundredths = {-1, 0, 1, 2, 10}
+    /\ \A threshold \in ThresholdPolicySamplesUSDHundredths :
          /\ ThresholdPolicyValidity(Input("cold-ia", Object(1, "standard-ia", 100, 60, Missing, TRUE, "object", threshold, FALSE, FALSE)))
               = IF threshold < 0 THEN "not-assessed-invalid-policy" ELSE "not-assessed-unpriced"
          /\ ThresholdPolicyValidity(Input("archive-breakeven", Object(4, "deep-archive", 500, 120, 120, TRUE, "object", threshold, FALSE, FALSE)))
