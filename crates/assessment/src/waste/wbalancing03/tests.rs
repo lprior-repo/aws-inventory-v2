@@ -2,6 +2,8 @@ use super::*;
 use crate::evidence::fact::EvidenceReference;
 use crate::prices::p01::PriceDate as ProductionPriceDate;
 use crate::prices::p02::{PriceIndex, ingest_offer_file};
+use proptest::prelude::*;
+use proptest::test_runner::RngSeed;
 
 const ACCOUNT: &str = "123456789012";
 const OTHER_ACCOUNT: &str = "210987654321";
@@ -1423,6 +1425,57 @@ fn production_price_cannot_be_rebound_to_different_evidence() {
         Decision::Unpriced(UnpricedReason::PriceEvidenceMismatch)
     );
     assert_eq!(amount(result), None);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 32, rng_seed: RngSeed::Fixed(0xA1B0_0303), ..ProptestConfig::default() })]
+
+    #[test]
+    fn public_batch_consumes_and_publishes_once_per_policy_id_and_subject(
+        duplicates in prop::collection::vec((any::<bool>(), 0_u8..4), 0..=16)
+    ) {
+        use std::collections::BTreeSet;
+
+        let mut keys = BTreeSet::new();
+        let mut inputs = vec![(false, 0_u8), (true, 0_u8)];
+        inputs.extend(duplicates);
+        let mut requests = Vec::with_capacity(inputs.len());
+        let mut prices = Vec::with_capacity(inputs.len());
+        let mut contexts = Vec::with_capacity(inputs.len());
+        for (is_capacity, subject_index) in inputs {
+            let mut request = if is_capacity {
+                capacity(24 * SCALE)
+            } else {
+                target(24 * SCALE)
+            };
+            let subject_id = 10_000 + u64::from(subject_index);
+            request.evidence.subject.as_mut().unwrap().id = subject_id;
+            keys.insert((request.check, subject_id));
+            prices.push(Some(price(request, SCALE)));
+            requests.push(request);
+            contexts.push(PublicationContext {
+                account: ACCOUNT,
+                region: REGION,
+                resource_id: RESOURCE,
+                evidence_reference: evidence_reference(),
+            });
+        }
+
+        let result = consume_batch_and_publish(&requests, &prices, &contexts).unwrap();
+        prop_assert_eq!(result.assessments.len(), keys.len());
+        prop_assert_eq!(result.publications.len(), keys.len());
+        let observed: BTreeSet<_> = result.assessments.iter().map(|assessment| {
+            (assessment.id, assessment.subject.unwrap().id)
+        }).collect();
+        prop_assert_eq!(observed, keys);
+        for assessment in &result.assessments {
+            prop_assert!(matches!(
+                assessment.decision,
+                Decision::Priced(PricedComponent { quantity, amount_minor, .. })
+                    if quantity == 24 * SCALE && amount_minor == 24 * SCALE
+            ));
+        }
+    }
 }
 
 #[test]
