@@ -226,7 +226,7 @@ RedshiftIdleWitness ==
     /\ Result("redshift-idle").savings = "unknown"
 
 Calls ==
-    IN CASE Scenario = "happy" -> <<"cache-idle", "redshift-idle">>
+    CASE Scenario = "happy" -> <<"cache-idle", "redshift-idle">>
       [] Scenario = "failure" -> <<"cache-idle", "cache-wrong-unit", "cache-recovered">>
       [] Scenario = "edge" -> <<"redshift-scope-mismatch">>
       [] Scenario = "active" -> <<"cache-active", "redshift-cpu-active", "redshift-connection-active">>

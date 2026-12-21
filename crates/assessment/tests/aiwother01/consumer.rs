@@ -473,9 +473,9 @@ fn deployed_batch_consumer_emits_two_isolated_unpriced_policy_findings() -> Cons
         observed_at_ms: OBSERVED,
     }];
     let report = wother01::assess_idle_batch(
-        &[cache_input.clone(), cache_input],
+        &[cache_input.clone(), cache_input.clone()],
         &[cache_evidence[0], cache_evidence[0]],
-        &[redshift_input.clone(), redshift_input],
+        &[redshift_input.clone(), redshift_input.clone()],
         &[redshift_evidence[0], redshift_evidence[0]],
     )?;
     let isolated_cache = wother01::assess_idle_batch(
