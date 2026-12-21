@@ -1,0 +1,3 @@
+# config	status	diagnostic
+ExpectedWrongIdViolation.cfg	12	Invariant NoWrongID is violated.
+ExpectedMissingViolation.cfg	12	Invariant MissingNeverSucceeds is violated.
