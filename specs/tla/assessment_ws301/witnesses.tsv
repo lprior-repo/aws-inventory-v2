@@ -1,0 +1,9 @@
+scenario	entry	transition	observable_result	Rust refinement
+positive	ready	AssessPositive	Priced abandoned ID with resolved price provenance; gap not eligible	assess -> resolve_s3_price -> classify -> PolicyOutput
+policyGap	ready	AssessPolicyGap	PolicyGap only; no price attached	assess -> classify_policy_gap -> PolicyOutput
+missingPrice	ready	AssessMissingPrice	NotAssessed; missingPrice; no publication price	assess -> missing price context -> classify -> PolicyOutput
+badPrice	ready	AssessBadPrice	NotAssessed; invalidPrice; no publication price; at least one selected-offer fact absent	resolve_s3_price error -> MultipartRates::unpriced -> classify -> PolicyOutput
+stale	ready	RejectStalePeriod	Intake rejection, no partial output	validate_input -> assess_all error
+young	ready	RejectYoungEvidence	No findings; no price	classify_abandoned_multipart_bytes -> NotEligible -> assess_all retain
+recover	ready -> published -> rejected -> ready -> published	AssessPositive, RejectAfterSuccess, RetryAcceptedInput, AssessPositive	Valid result; stale-period call returns no publication; subsequent valid call is independently priced	three public intake calls: accepted -> StalePeriod error -> accepted; no retained cross-call result
+invariants	all reachable	TLC safety	TypeOK, NoUnprovenSavings, GapNeverBills, OnlyFindingsPublished, RejectedHasNoPublication, RecoveryPreservesUnpricedBoundary, RejectedCallClearsPriorOutput, RecoveryCallAcceptsFreshInput, NoFindingHasNoPrice	Finite model only; native resolver inspected, not mechanically refined

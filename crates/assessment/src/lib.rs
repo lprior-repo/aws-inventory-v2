@@ -55,6 +55,22 @@ pub mod waste {
     pub mod wec207;
     pub mod wml03;
     pub mod wml04;
+    pub mod wbackup01;
+    pub mod wbackup03;
+    pub mod wbalancing02;
+    pub mod wbalancing04;
+    pub mod wcloudwatch04;
+    pub mod wdynamodb01;
+    pub mod wdynamodb03;
+    pub mod webs06;
+    pub mod wlambda03;
+    pub mod wml05;
+    pub mod wnetwork03;
+    pub mod wother03;
+    pub mod wother07;
+    pub mod wrds01;
+    pub mod wrds02;
+    pub mod ws301;
 }
 pub mod experience {
     pub mod x05;

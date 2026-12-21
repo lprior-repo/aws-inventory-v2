@@ -1,0 +1,670 @@
+//! Behavioral regression guards for wrds02. Every test drives the one real
+//! production classifier and the real consuming boundary; the Verus proof
+//! harness in specs/verus/proofAiwrds02.rs proves the same symbols, so these
+//! are regression guards rather than a parallel model.
+
+use super::consumer::{
+    BatchError, BoundaryOutcome, BoundaryRow, RdsPricingRequest, UnpricedReason, project_batch,
+    project_row_public,
+};
+use super::{
+    CheckId, Classification, MonthlyRate, NotAssessedReason, Protection, RdsEvidence, ResourceKind,
+    classify, threshold_classification,
+};
+use crate::prices::{
+    p01::Currency,
+    p02::{PriceIndex, PriceInstant, ingest_offer_file},
+};
+use inventory_core::inventory::Region;
+use inventory_fleet_core::Partition;
+use std::sync::LazyLock;
+
+const CEILING: i128 = 5;
+const THRESHOLD: i128 = 100;
+const RATE: i128 = 730_000; // $0.001/hour x 730 hours, in USD micros.
+const OFFER: &[u8] = br#"{"formatVersion":"v1.0","publicationDate":"2026-03-01T00:00:00Z","products":{"RDS-SKU":{"sku":"RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.t3.micro"}},"OTHER-RDS-SKU":{"sku":"OTHER-RDS-SKU","productFamily":"Database Instance","attributes":{"servicecode":"AmazonRDS","regionCode":"us-east-1","databaseEngine":"MySQL","instanceType":"db.m5.large"}}},"terms":{"OnDemand":{"RDS-SKU":{"RDS-SKU.T1":{"sku":"RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"RDS-SKU.T1.Hourly":{"rateCode":"RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.001"}}}}},"OTHER-RDS-SKU":{"OTHER-RDS-SKU.T1":{"sku":"OTHER-RDS-SKU","offerTermCode":"T1","effectiveDate":"2025-01-01T00:00:00Z","termAttributes":{},"priceDimensions":{"OTHER-RDS-SKU.T1.Hourly":{"rateCode":"OTHER-RDS-SKU.T1.Hourly","description":"RDS instance hour","unit":"Hrs","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{"USD":"0.01"}}}}}}}}}"#;
+
+static PRICE_INDEX: LazyLock<PriceIndex> = LazyLock::new(|| {
+    ingest_offer_file(Partition::Aws, Region::parse("us-east-1").unwrap(), OFFER)
+        .expect("valid test AWS Price List offer")
+});
+static REGION: LazyLock<Region> = LazyLock::new(|| Region::parse("us-east-1").unwrap());
+
+fn pricing(resource_digest: [u8; 32]) -> RdsPricingRequest<'static> {
+    RdsPricingRequest {
+        price_index: &PRICE_INDEX,
+        partition: Partition::Aws,
+        region: &REGION,
+        currency: Currency::USD,
+        at: PriceInstant::parse("2026-02-01T00:00:00Z").unwrap(),
+        resource_digest,
+        sku: "RDS-SKU",
+        dimension_code: "RDS-SKU.T1.Hourly",
+        dimensions: &[
+            ("databaseEngine", "MySQL"),
+            ("instanceType", "db.t3.micro"),
+            ("regionCode", "us-east-1"),
+            ("servicecode", "AmazonRDS"),
+        ],
+        term_type: "OnDemand",
+        term_attributes: &[],
+        applicable_to: &[],
+    }
+}
+
+fn deployed_reader() -> RdsEvidence {
+    reader(Some(2), Some(744))
+}
+
+fn deployed_proxy() -> RdsEvidence {
+    proxy(Some(0), Some(744))
+}
+
+fn reader(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
+    RdsEvidence {
+        kind: ResourceKind::ReaderInstance,
+        connections_in_window: connections,
+        lookback_hours: lookback,
+        protection: None,
+        deployed_resource_digest: Some([7; 32]),
+        price_identity_digest: super::consumer::request_price_identity_digest(&[
+            ("databaseEngine", "MySQL"),
+            ("instanceType", "db.t3.micro"),
+            ("regionCode", "us-east-1"),
+            ("servicecode", "AmazonRDS"),
+        ]),
+        proxy_class_digest: None,
+    }
+}
+
+const READER_DIMENSIONS: &[(&str, &str)] =
+    &[("databaseEngine", "MySQL"), ("instanceType", "db.t3.micro")];
+
+fn proxy(connections: Option<i128>, lookback: Option<i128>) -> RdsEvidence {
+    RdsEvidence {
+        kind: ResourceKind::Proxy,
+        price_identity_digest: None,
+        proxy_class_digest: None,
+        ..reader(connections, lookback)
+    }
+}
+
+fn resolved() -> MonthlyRate {
+    MonthlyRate::unbound(Some(RATE))
+}
+
+fn missing() -> MonthlyRate {
+    MonthlyRate::unbound(None)
+}
+
+// ---------------------------------------------------------------------
+// Happy path: each deployed example matches only its own ID
+// ---------------------------------------------------------------------
+
+#[test]
+fn idle_reader_matches_only_idle_reader_id() {
+    let e = reader(Some(2), Some(744));
+    assert_eq!(
+        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        Classification::Priced {
+            monthly_savings: RATE
+        }
+    );
+    assert_eq!(
+        classify(CheckId::UnusedProxy, e, resolved(), CEILING, THRESHOLD),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn unused_proxy_matches_only_unused_proxy_id() {
+    let e = proxy(Some(0), Some(744));
+    assert_eq!(
+        classify(CheckId::UnusedProxy, e, resolved(), CEILING, THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::PriceQuoteUnavailable)
+    );
+    assert_eq!(
+        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn boundary_connections_exactly_at_ceiling_are_idle() {
+    let e = reader(Some(CEILING), Some(744));
+    assert_eq!(
+        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        Classification::Priced {
+            monthly_savings: RATE
+        }
+    );
+}
+
+#[test]
+fn active_reader_is_a_counterexample_with_no_match() {
+    let e = reader(Some(CEILING + 1), Some(744));
+    assert_eq!(
+        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        Classification::BelowThreshold { delta: 0 }
+    );
+    // And it never produces a priced outcome at the boundary either.
+    let row = row(CheckId::IdleReader, e, resolved());
+    assert_eq!(
+        project_row_public(&row),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::BelowThreshold,
+        }
+    );
+}
+
+// ---------------------------------------------------------------------
+// Adverse: required field, interval or dependency removed
+// ---------------------------------------------------------------------
+
+#[test]
+fn missing_connections_is_not_assessed() {
+    let e = reader(None, Some(744));
+    assert_eq!(
+        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::MissingConnections)
+    );
+}
+
+#[test]
+fn missing_lookback_interval_is_not_assessed() {
+    let e = reader(Some(1), None);
+    assert_eq!(
+        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::MissingLookbackHours)
+    );
+    assert_eq!(
+        project_row_public(&row(CheckId::IdleReader, e, resolved())),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingLookbackHours),
+        }
+    );
+}
+
+#[test]
+fn measured_zero_lookback_is_invalid_for_both_ids_through_consumer() {
+    let cases = [
+        (CheckId::IdleReader, reader(Some(1), Some(0))),
+        (CheckId::UnusedProxy, proxy(Some(0), Some(0))),
+    ];
+    for (check, evidence) in cases {
+        let outcome = project_row_public(&row(check, evidence, resolved()));
+        assert_eq!(
+            outcome,
+            BoundaryOutcome::NotPriced {
+                check,
+                reason: UnpricedReason::NotAssessed(NotAssessedReason::InvalidQuantity),
+            }
+        );
+        assert_eq!(outcome.monthly_savings(), None);
+    }
+}
+
+#[test]
+fn missing_deployed_identity_is_not_assessed() {
+    let e = RdsEvidence {
+        deployed_resource_digest: None,
+        ..reader(Some(1), Some(744))
+    };
+    assert_eq!(
+        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+    );
+}
+
+#[test]
+fn missing_monthly_rate_is_not_assessed_no_savings_claimed() {
+    let e = reader(Some(1), Some(744));
+    assert_eq!(
+        classify(CheckId::IdleReader, e, missing(), CEILING, THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::MissingMonthlyRate)
+    );
+}
+
+#[test]
+fn negative_quantities_are_invalid() {
+    let e = reader(Some(-1), Some(744));
+    assert_eq!(
+        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    let e = reader(Some(1), Some(-744));
+    assert_eq!(
+        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+}
+
+#[test]
+fn a_supplied_scalar_cannot_override_the_catalog_quote() {
+    let e = reader(Some(1), Some(744));
+    // The production boundary has no scalar-rate input: a catalog quote must
+    // resolve for this deployed resource before any savings are published.
+    assert_eq!(
+        project_row_public(&row(
+            CheckId::IdleReader,
+            e,
+            MonthlyRate::unbound(Some(i128::MAX))
+        )),
+        BoundaryOutcome::Priced {
+            check: CheckId::IdleReader,
+            deployed_resource_digest: [7; 32],
+            monthly_savings: RATE,
+        }
+    );
+}
+
+#[test]
+fn negative_rate_is_not_a_resolved_rate() {
+    let e = reader(Some(1), Some(744));
+    let rate = MonthlyRate::unbound(Some(-1));
+    assert_eq!(
+        classify(CheckId::IdleReader, e, rate, CEILING, THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+    );
+    assert_eq!(
+        project_row_public(&row(CheckId::IdleReader, e, rate)),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        }
+    );
+}
+
+// ---------------------------------------------------------------------
+// Rejected case immediately after a valid case: no stale success
+// ---------------------------------------------------------------------
+
+#[test]
+fn rejected_case_after_valid_case_has_no_stale_result() {
+    let good = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    let bad = row(CheckId::IdleReader, reader(None, Some(744)), resolved());
+    let first = project_row_public(&good);
+    assert!(first.monthly_savings().is_some());
+    // The adverse row recomputes from its own evidence only.
+    let second = project_row_public(&bad);
+    assert_eq!(
+        second,
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::MissingConnections),
+        }
+    );
+    assert!(second.monthly_savings().is_none());
+    assert_eq!(project_row_public(&good), first);
+}
+
+#[test]
+fn rejection_then_recovery_recomputes_for_both_ids() {
+    let cases = [
+        (
+            CheckId::IdleReader,
+            reader(Some(2), Some(744)),
+            reader(Some(2), Some(0)),
+        ),
+        (
+            CheckId::UnusedProxy,
+            proxy(Some(0), Some(744)),
+            proxy(Some(0), Some(0)),
+        ),
+    ];
+    for (check, valid, invalid) in cases {
+        let good = row(check, valid, resolved());
+        let bad = row(check, invalid, resolved());
+        let expected = if check == CheckId::IdleReader {
+            BoundaryOutcome::Priced {
+                check,
+                deployed_resource_digest: [7; 32],
+                monthly_savings: RATE,
+            }
+        } else {
+            BoundaryOutcome::NotPriced {
+                check,
+                reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+            }
+        };
+        assert_eq!(project_row_public(&good), expected);
+        assert_eq!(project_row_public(&bad).monthly_savings(), None);
+    }
+}
+
+// ---------------------------------------------------------------------
+// Protection and retention block cleanup guidance
+// ---------------------------------------------------------------------
+
+#[test]
+fn protection_blocks_cleanup_guidance() {
+    let e = RdsEvidence {
+        protection: Some(Protection::DeletionProtection),
+        ..reader(Some(1), Some(744))
+    };
+    assert_eq!(
+        classify(CheckId::IdleReader, e, resolved(), CEILING, THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::RetentionProtected)
+    );
+    let e = RdsEvidence {
+        protection: Some(Protection::BackupRetention),
+        ..proxy(Some(0), Some(744))
+    };
+    assert_eq!(
+        classify(CheckId::UnusedProxy, e, resolved(), CEILING, THRESHOLD),
+        Classification::NotAssessed(NotAssessedReason::RetentionProtected)
+    );
+    // An active protected resource stays an active counterexample: the
+    // counterexample gate runs before protection.
+    let active = RdsEvidence {
+        protection: Some(Protection::DeletionProtection),
+        ..reader(Some(CEILING + 1), Some(744))
+    };
+    assert_eq!(
+        classify(CheckId::IdleReader, active, resolved(), CEILING, THRESHOLD),
+        Classification::BelowThreshold { delta: 0 }
+    );
+}
+
+// ---------------------------------------------------------------------
+// Threshold exactness on both sides
+// ---------------------------------------------------------------------
+
+#[test]
+fn threshold_decision_is_exclusive() {
+    assert_eq!(
+        threshold_classification(THRESHOLD, THRESHOLD),
+        Classification::Priced {
+            monthly_savings: THRESHOLD
+        }
+    );
+    assert_eq!(
+        threshold_classification(THRESHOLD - 1, THRESHOLD),
+        Classification::BelowThreshold {
+            delta: THRESHOLD - 1
+        }
+    );
+    assert_eq!(
+        threshold_classification(0, THRESHOLD),
+        Classification::BelowThreshold { delta: 0 }
+    );
+    assert_eq!(
+        threshold_classification(-1, THRESHOLD),
+        Classification::BelowThreshold { delta: -1 }
+    );
+}
+
+#[test]
+fn savings_below_threshold_do_not_flag() {
+    let e = reader(Some(1), Some(744));
+    assert_eq!(
+        classify(CheckId::IdleReader, e, resolved(), CEILING, RATE + 1),
+        Classification::BelowThreshold { delta: RATE }
+    );
+    assert_eq!(
+        classify(CheckId::IdleReader, e, resolved(), CEILING, RATE),
+        Classification::Priced {
+            monthly_savings: RATE
+        }
+    );
+}
+
+// ---------------------------------------------------------------------
+// Consuming boundary: isolation, duplicates, batch semantics
+// ---------------------------------------------------------------------
+
+fn row(check: CheckId, evidence: RdsEvidence, _rate: MonthlyRate) -> BoundaryRow<'static> {
+    let resource_digest = evidence.deployed_resource_digest.unwrap_or([7; 32]);
+    BoundaryRow {
+        check,
+        evidence,
+        pricing: pricing(resource_digest),
+        idle_connection_ceiling: CEILING,
+        savings_threshold: THRESHOLD,
+    }
+}
+
+fn unpriced_price_row(check: CheckId, evidence: RdsEvidence) -> BoundaryRow<'static> {
+    let digest = evidence.deployed_resource_digest.unwrap_or([7; 32]);
+    let mut request = pricing(digest);
+    request.sku = "ABSENT-SKU";
+    BoundaryRow {
+        check,
+        evidence,
+        pricing: request,
+        idle_connection_ceiling: CEILING,
+        savings_threshold: THRESHOLD,
+    }
+}
+
+#[test]
+fn production_quote_rejects_missing_sku_currency_date_and_resource_binding() {
+    let evidence = reader(Some(2), Some(744));
+    assert_eq!(
+        project_row_public(&row(
+            CheckId::UnusedProxy,
+            proxy(Some(0), Some(744)),
+            resolved(),
+        )),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        }
+    );
+
+    let mut missing_sku = row(CheckId::IdleReader, evidence, resolved());
+    missing_sku.pricing.sku = "ABSENT-SKU";
+    let mut wrong_currency = row(CheckId::IdleReader, evidence, resolved());
+    wrong_currency.pricing.currency = Currency::EUR;
+    let mut wrong_date = row(CheckId::IdleReader, evidence, resolved());
+    wrong_date.pricing.at = PriceInstant::parse("2024-12-31T00:00:00Z").unwrap();
+    let mut wrong_resource = row(CheckId::IdleReader, evidence, resolved());
+    wrong_resource.pricing.resource_digest = [8; 32];
+    let mut wrong_scope = row(CheckId::IdleReader, evidence, resolved());
+    wrong_scope.pricing.region = &Region::Global;
+    let mut wrong_unit = row(CheckId::IdleReader, evidence, resolved());
+    wrong_unit.pricing.dimension_code = "RDS-SKU.T1.Storage";
+    let mut unrelated_sku = row(CheckId::IdleReader, evidence, resolved());
+    unrelated_sku.pricing.sku = "OTHER-RDS-SKU";
+    unrelated_sku.pricing.dimension_code = "OTHER-RDS-SKU.T1.Hourly";
+    let mut missing_term = row(CheckId::IdleReader, evidence, resolved());
+    missing_term.pricing.term_type = "Reserved";
+
+    for adverse in [
+        missing_sku,
+        wrong_currency,
+        wrong_date,
+        wrong_resource,
+        wrong_scope,
+        wrong_unit,
+        missing_term,
+        unrelated_sku,
+    ] {
+        assert_eq!(
+            project_row_public(&adverse),
+            BoundaryOutcome::NotPriced {
+                check: CheckId::IdleReader,
+                reason: UnpricedReason::NotAssessed(
+                    if adverse.pricing.resource_digest != [7; 32] {
+                        NotAssessedReason::PriceResourceMismatch
+                    } else {
+                        NotAssessedReason::PriceQuoteUnavailable
+                    }
+                ),
+            }
+        );
+        assert_eq!(project_row_public(&adverse).monthly_savings(), None);
+    }
+
+    let recovered = row(
+        CheckId::IdleReader,
+        evidence,
+        MonthlyRate::unbound(Some(i128::MAX)),
+    );
+    let proxy_no_savings = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
+    assert_eq!(
+        project_row_public(&proxy_no_savings),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        }
+    );
+    assert_eq!(
+        project_row_public(&recovered),
+        BoundaryOutcome::Priced {
+            check: CheckId::IdleReader,
+            deployed_resource_digest: [7; 32],
+            monthly_savings: RATE,
+        }
+    );
+}
+
+#[test]
+fn boundary_projects_each_id_with_its_own_evidence() {
+    let reader_row = row(CheckId::IdleReader, deployed_reader(), resolved());
+    let proxy_row = row(CheckId::UnusedProxy, deployed_proxy(), resolved());
+    let outcomes = project_batch(&[reader_row, proxy_row]).expect("batch projects");
+    assert_eq!(
+        outcomes,
+        vec![
+            BoundaryOutcome::Priced {
+                check: CheckId::IdleReader,
+                deployed_resource_digest: [7; 32],
+                monthly_savings: RATE,
+            },
+            BoundaryOutcome::NotPriced {
+                check: CheckId::UnusedProxy,
+                reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+            },
+        ]
+    );
+}
+
+#[test]
+fn boundary_emits_explicit_unpriced_reasons() {
+    let unpriced = unpriced_price_row(CheckId::IdleReader, reader(Some(2), Some(744)));
+    assert_eq!(
+        project_row_public(&unpriced),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+        }
+    );
+    let foreign = row(CheckId::IdleReader, proxy(Some(0), Some(744)), resolved());
+    assert_eq!(
+        project_row_public(&foreign),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::IdleReader,
+            reason: UnpricedReason::NotEligible,
+        }
+    );
+    let inverse_foreign = row(CheckId::UnusedProxy, reader(Some(2), Some(744)), resolved());
+    assert_eq!(
+        project_row_public(&inverse_foreign),
+        BoundaryOutcome::NotPriced {
+            check: CheckId::UnusedProxy,
+            reason: UnpricedReason::NotEligible,
+        }
+    );
+}
+
+#[test]
+fn raw_quantities_without_an_authoritative_quote_are_unpriced_for_each_id() {
+    let cases = [
+        (CheckId::IdleReader, reader(Some(2), Some(744))),
+        (CheckId::UnusedProxy, proxy(Some(0), Some(744))),
+    ];
+    for (check, evidence) in cases {
+        let unpriced = unpriced_price_row(check, evidence);
+        let outcome = project_row_public(&unpriced);
+        assert_eq!(
+            outcome,
+            BoundaryOutcome::NotPriced {
+                check,
+                reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+            }
+        );
+        assert_eq!(outcome.monthly_savings(), None);
+    }
+}
+#[test]
+fn duplicate_binding_fails_closed_but_distinct_checks_project() {
+    let reader_row = row(CheckId::IdleReader, reader(Some(2), Some(744)), resolved());
+    assert_eq!(
+        project_batch(&[reader_row, reader_row]),
+        Err(BatchError::DuplicateBinding)
+    );
+    let proxy_row = row(CheckId::UnusedProxy, proxy(Some(0), Some(744)), resolved());
+    let outcomes = project_batch(&[reader_row, proxy_row]).expect("distinct checks project");
+    assert_eq!(
+        outcomes,
+        vec![
+            BoundaryOutcome::Priced {
+                check: CheckId::IdleReader,
+                deployed_resource_digest: [7; 32],
+                monthly_savings: RATE,
+            },
+            BoundaryOutcome::NotPriced {
+                check: CheckId::UnusedProxy,
+                reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+            },
+        ]
+    );
+}
+
+#[test]
+fn repeated_binding_across_batch_calls_recovers_independently() {
+    let cases = [
+        (
+            CheckId::IdleReader,
+            reader(Some(2), Some(744)),
+            reader(Some(2), Some(0)),
+        ),
+        (
+            CheckId::UnusedProxy,
+            proxy(Some(0), Some(744)),
+            proxy(Some(0), Some(0)),
+        ),
+    ];
+
+    for (check, valid_evidence, invalid_evidence) in cases {
+        let valid = row(check, valid_evidence, resolved());
+        let invalid = row(check, invalid_evidence, resolved());
+        let first = project_batch(&[valid]).expect("first batch call");
+        let unpriced = project_batch(&[invalid]).expect("invalid evidence is unpriced");
+        assert_eq!(
+            unpriced,
+            vec![BoundaryOutcome::NotPriced {
+                check,
+                reason: UnpricedReason::NotAssessed(NotAssessedReason::InvalidQuantity),
+            }]
+        );
+        let recovered = project_batch(&[valid]).expect("repeated key is allowed across calls");
+        let expected = if check == CheckId::IdleReader {
+            vec![BoundaryOutcome::Priced {
+                check,
+                deployed_resource_digest: [7; 32],
+                monthly_savings: RATE,
+            }]
+        } else {
+            vec![BoundaryOutcome::NotPriced {
+                check,
+                reason: UnpricedReason::NotAssessed(NotAssessedReason::PriceQuoteUnavailable),
+            }]
+        };
+        assert_eq!(recovered, expected);
+        assert_eq!(recovered, first);
+    }
+}
+
+// ---------------------------------------------------------------------
+// Stable IDs
+// ---------------------------------------------------------------------
+
+#[test]
+fn check_ids_are_stable() {
+    assert_eq!(CheckId::IdleReader.as_str(), "wrds02.idle_reader");
+    assert_eq!(CheckId::UnusedProxy.as_str(), "wrds02.unused_proxy");
+}

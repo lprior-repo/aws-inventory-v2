@@ -1,0 +1,1440 @@
+use super::*;
+use crate::evidence::fact::{
+    AmountBasis, CoverageClass, Eligibility, Envelope, EvidenceContext, EvidenceReference,
+    FactError, Finding, ReasonCode,
+};
+use crate::evidence::view::{
+    AssessmentView, FindingResourceBinding, ResourceCoverageEvidence, ResourceDenominator,
+    ScopeDenominator, SectionInput, SectionStatus, ViewBuilder,
+};
+use crate::report::csv::savings::{
+    BillingPeriod, SAVINGS_CSV_HEADER, SavingsInputError, UNKNOWN_SAVINGS_COVERAGE,
+    encode_savings_csv,
+};
+use crate::report::redaction::{RedactionPolicy, ShareSafeReport, share_view};
+use inventory_core::inventory::{AccountId, Kind, Region, ResourceId, ResourceKey};
+
+fn dynamodb_resource(kind: &str, id: &str) -> Result<ResourceKey, Box<dyn std::error::Error>> {
+    let account = AccountId::parse("123456789012")?;
+    let region = Region::parse("us-east-1")?;
+    let kind = Kind::parse(kind)?;
+    let id = ResourceId::parse(id)?;
+    Ok(ResourceKey {
+        account,
+        region,
+        kind,
+        id,
+    })
+}
+
+fn table_ev(
+    observations_available: bool,
+    capacity_unit_hours: i128,
+    age_days: i128,
+) -> DynamoDbEvidence {
+    DynamoDbEvidence {
+        resource_kind: ResourceKind::Table,
+        billing_mode: BillingMode::ProvisionedOnly,
+        observations_available,
+        lookback_hours: Some(336),
+        observed_read_units: Some(0),
+        table_read_units: None,
+        age_days,
+        capacity_unit_hours: Some(capacity_unit_hours),
+        deployed_resource_digest: Some([1; 32]),
+    }
+}
+
+fn index_ev(
+    observations_available: bool,
+    index_read_units: i128,
+    table_read_units: i128,
+    age_days: i128,
+) -> DynamoDbEvidence {
+    DynamoDbEvidence {
+        resource_kind: ResourceKind::SecondaryIndex,
+        billing_mode: BillingMode::ProvisionedOnly,
+        observations_available,
+        lookback_hours: Some(336),
+        observed_read_units: Some(index_read_units),
+        table_read_units: Some(table_read_units),
+        age_days,
+        // Billable provisioned index capacity is an independent observed CUR
+        // quantity; it is never synthesized from DynamoDB read throughput.
+        capacity_unit_hours: Some(200),
+        deployed_resource_digest: Some([1; 32]),
+    }
+}
+
+fn table_input(subject: &str, quantity: i128) -> DynamoDbInput {
+    let mut evidence = table_ev(true, quantity, 45);
+    let binding = dynamodb_binding(
+        CheckId::IdleProvisionedTable,
+        "AWS::DynamoDB::Table",
+        subject,
+        "cur://dynamodb",
+        19,
+        &mut evidence,
+    );
+    DynamoDbInput {
+        binding,
+        check: CheckId::IdleProvisionedTable,
+        evidence,
+    }
+}
+
+fn index_input(subject: &str, quantity: i128) -> DynamoDbInput {
+    let mut evidence = index_ev(true, 0, 1, 45);
+    evidence.capacity_unit_hours = Some(quantity);
+    let binding = dynamodb_binding(
+        CheckId::UnusedSecondaryIndex,
+        "AWS::DynamoDB::Table",
+        subject,
+        "cur://dynamodb",
+        20,
+        &mut evidence,
+    );
+    DynamoDbInput {
+        binding,
+        check: CheckId::UnusedSecondaryIndex,
+        evidence,
+    }
+}
+
+fn request(inputs: Vec<DynamoDbInput>, rates: DynamoDbRates) -> DynamoDbRequest {
+    DynamoDbRequest {
+        inputs,
+        rates,
+        policy: DynamoDbPolicy::default_policy(),
+    }
+}
+
+fn assess_against(
+    request: &DynamoDbRequest,
+    authoritative: &[DynamoDbInput],
+) -> DynamoDbAssessment {
+    let findings = authoritative
+        .iter()
+        .map(|input| {
+            consumer::dynamodb_finding_for_input(input).expect("valid authoritative finding")
+        })
+        .collect::<Vec<_>>();
+    let keys = authoritative
+        .iter()
+        .map(|input| input.binding.resource.clone())
+        .collect::<Vec<_>>();
+    let finding_refs = findings.iter().collect::<Vec<_>>();
+    let view = consumer::view_for(&finding_refs, &keys).expect("valid authoritative view");
+    assess_dynamodb(&view, request)
+}
+
+fn assess_authoritative(request: &DynamoDbRequest) -> DynamoDbAssessment {
+    assess_against(request, &request.inputs)
+}
+
+fn dynamodb_binding(
+    check: CheckId,
+    kind: &str,
+    subject: &str,
+    source: &str,
+    period: u64,
+    evidence: &mut DynamoDbEvidence,
+) -> DynamoDbBinding {
+    let resource = dynamodb_resource(kind, subject).expect("valid dynamodb resource");
+    evidence.deployed_resource_digest = Some(*resource.digest().as_bytes());
+    let evidence_reference = consumer::evidence_reference(
+        evidence,
+        &resource,
+        b"aws/123456789012",
+        source.as_bytes(),
+        period,
+    )
+    .expect("DynamoDB evidence binds to deployed resource");
+    let stable_id = consumer::dynamodb_finding_with_reference(
+        check.as_str().as_bytes(),
+        subject,
+        source.as_bytes(),
+        AmountBasis::Gross { usd_micros: 1 },
+        evidence_reference,
+        period,
+    )
+    .expect("valid dynamodb stable identity")
+    .stable_id();
+    DynamoDbBinding {
+        resource,
+        source: source.to_string(),
+        scope: b"aws/123456789012".to_vec(),
+        stable_id,
+        evidence_reference,
+        period,
+    }
+}
+
+#[cfg(test)]
+mod consumer {
+    use super::*;
+
+    pub(super) fn dynamodb_finding_with_reference(
+        rule_id: &[u8],
+        subject: &str,
+        source: &[u8],
+        basis: AmountBasis,
+        evidence_reference: EvidenceReference,
+        period: u64,
+    ) -> Result<Finding, FactError> {
+        let scope = b"aws/123456789012";
+        let envelope = Envelope::new(
+            EvidenceContext::known(Eligibility::Eligible, scope)?,
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            basis,
+        )?;
+        Finding::new(
+            rule_id,
+            b"1",
+            subject.as_bytes(),
+            source,
+            evidence_reference,
+            period,
+            envelope,
+        )
+    }
+
+    pub(super) fn dynamodb_finding_for_input(input: &DynamoDbInput) -> Result<Finding, FactError> {
+        dynamodb_finding_with_reference(
+            input.check.as_str().as_bytes(),
+            input.binding.resource.id.as_str(),
+            input.binding.source.as_bytes(),
+            AmountBasis::Gross { usd_micros: 1 },
+            input.binding.evidence_reference,
+            input.binding.period,
+        )
+    }
+
+    fn put_section<'a>(
+        builder: &mut ViewBuilder<'a>,
+        id: &'a str,
+        findings: &[&'a Finding],
+        keys: &'a [ResourceKey],
+        replace: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let coverage: Vec<ResourceCoverageEvidence> = keys
+            .iter()
+            .map(|key| {
+                ResourceCoverageEvidence::new(key, Eligibility::Eligible, true, b"cur://dynamodb")
+            })
+            .collect();
+        let source_links: Vec<_> = keys
+            .iter()
+            .map(|key| (key, b"cur://dynamodb" as &[u8]))
+            .collect();
+        let finding_resources: Vec<_> = findings
+            .iter()
+            .copied()
+            .zip(keys.iter())
+            .map(|(finding, key)| FindingResourceBinding::new(finding, key))
+            .collect();
+        let input = SectionInput {
+            id,
+            status: SectionStatus::Complete,
+            findings,
+            eligible_resources: ResourceDenominator::Known {
+                eligible: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
+                observed: u32::try_from(findings.len()).map_err(|_| FactError::AllocationFailed)?,
+            },
+            default_resources: ResourceDenominator::Known {
+                eligible: 0,
+                observed: 0,
+            },
+            resource_coverage: &coverage,
+            expected_scopes: ScopeDenominator::Known { expected: 0 },
+            scope_outcomes: &[],
+            source_links: &source_links,
+            scope_explanations: &[],
+            observed_at_ms: 1_735_689_600_000,
+        };
+        if replace {
+            builder.replace_section_with_finding_resources(input, &finding_resources)?;
+        } else {
+            builder.add_section_with_finding_resources(input, &finding_resources)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn view_for<'a>(
+        findings: &'a [&'a Finding],
+        keys: &'a [ResourceKey],
+    ) -> Result<AssessmentView<'a>, Box<dyn std::error::Error>> {
+        let mut builder = ViewBuilder::new();
+        put_section(&mut builder, "dynamodb-waste", findings, keys, false)?;
+        Ok(builder.finish())
+    }
+
+    fn safe_report_with_consent<'view, 'data>(
+        view: &'view AssessmentView<'data>,
+        cost_consent: bool,
+    ) -> Result<ShareSafeReport<'data>, Box<dyn std::error::Error>> {
+        let accounts: [AccountId; 0] = [];
+        let resources: [ResourceId; 0] = [];
+        let contacts: [&str; 0] = [];
+        let mut policy = RedactionPolicy::new(&accounts, &resources, &contacts);
+        if cost_consent {
+            policy = policy.with_cost_consent();
+        }
+        Ok(share_view(view, &policy)?)
+    }
+
+    fn quoted_test_rates(
+        input: &DynamoDbInput,
+        finding: crate::evidence::view::FindingView<'_>,
+        unit: &str,
+        currency: &str,
+        effective_date: &str,
+    ) -> Result<DynamoDbRates, Box<dyn std::error::Error>> {
+        let index = quoted_test_index(finding, unit, currency, effective_date)?;
+        Ok(DynamoDbRates::from_quote(
+            &index, "DDBSKU", "DDBDIM", input, finding,
+        )?)
+    }
+
+    fn quoted_test_index(
+        finding: crate::evidence::view::FindingView<'_>,
+        unit: &str,
+        currency: &str,
+        effective_date: &str,
+    ) -> Result<crate::prices::p02::PriceIndex, Box<dyn std::error::Error>> {
+        use crate::prices::p02::ingest_offer_file;
+        use inventory_fleet_core::Partition;
+
+        let offer = format!(
+            r#"{{"formatVersion":"v1.0","publicationDate":"2024-12-01T00:00:00Z","products":{{"DDBSKU":{{"sku":"DDBSKU","productFamily":"Database Throughput","attributes":{{"servicecode":"AmazonDynamoDB","regionCode":"us-east-1","group":"Provisioned read capacity"}}}}}},"terms":{{"OnDemand":{{"DDBSKU":{{"DDBTERM":{{"sku":"DDBSKU","offerTermCode":"TERM","effectiveDate":"{effective_date}","termAttributes":{{}},"priceDimensions":{{"DDBDIM":{{"rateCode":"DDBDIM","description":"DynamoDB throughput","unit":"{unit}","beginRange":"0","endRange":"Inf","appliesTo":[],"pricePerUnit":{{"{currency}":"0.000001"}}}}}}}}}}}}}}}}"#
+        );
+        let index = ingest_offer_file(
+            Partition::Aws,
+            finding.resource().region.clone(),
+            offer.as_bytes(),
+        )?;
+        Ok(index)
+    }
+
+    /// Drive the full public path: pure assessment -> view findings ->
+    /// `recommendations` -> `savings_input` -> `encode_savings_csv`.
+    fn project_savings(
+        check: CheckId,
+        kind: &str,
+        subject: &str,
+        quantity: i128,
+        rate: Option<i128>,
+        cost_consent: bool,
+    ) -> Result<String, String> {
+        let resource_key = dynamodb_resource(kind, subject).map_err(|error| error.to_string())?;
+        let mut input = match check {
+            CheckId::IdleProvisionedTable => table_input(subject, quantity),
+            CheckId::UnusedSecondaryIndex => index_input(subject, quantity),
+        };
+        input.binding = dynamodb_binding(
+            check,
+            kind,
+            subject,
+            "cur://dynamodb",
+            19,
+            &mut input.evidence,
+        );
+        let resource_finding = dynamodb_finding_with_reference(
+            check.as_str().as_bytes(),
+            subject,
+            b"cur://dynamodb",
+            AmountBasis::Gross {
+                usd_micros: 10_000_000,
+            },
+            input.binding.evidence_reference,
+            19,
+        )
+        .map_err(|error| error.to_string())?;
+        let keys = [resource_key];
+        let findings = [&resource_finding];
+        let view = view_for(&findings, &keys).map_err(|error| error.to_string())?;
+        input = DynamoDbInput::from_finding(
+            check,
+            input.evidence,
+            view.findings().next().ok_or("missing current finding")?,
+        )
+        .ok_or("finding provenance does not commit to DynamoDB input")?;
+        let finding = view.findings().next().ok_or("missing current finding")?;
+        let price_index = quoted_test_index(finding, "DatabaseThroughput", "USD", "2024-01-01")
+            .map_err(|error| error.to_string())?;
+        let selectors = if rate.is_some() {
+            vec![DynamoDbQuoteSelector {
+                check,
+                stable_id: input.binding.stable_id,
+                sku: "DDBSKU".to_string(),
+                dimension_code: "DDBDIM".to_string(),
+            }]
+        } else {
+            Vec::new()
+        };
+        let dynamodb_request = request(vec![input.clone()], DynamoDbRates::unpriced());
+        let assessment =
+            assess_dynamodb_with_quotes(&view, &dynamodb_request, &price_index, &selectors);
+        let mut recommendations = recommendations(&view, &assessment);
+        let current = current_recommendations(&view, &assessment);
+        assert_eq!(recommendations.len(), current.len());
+        let Some(recommendation) = recommendations.pop() else {
+            return Err("no recommendation produced".to_string());
+        };
+        assert_eq!(recommendation.subject_id(), subject);
+        assert_eq!(recommendation.check_id(), check.as_str());
+        assert_eq!(recommendation.rule_id(), check.as_str().as_bytes());
+        assert_eq!(
+            recommendation.evidence_reference(),
+            input.binding.evidence_reference
+        );
+        assert_eq!(recommendation.evidence_period(), input.binding.period);
+        if rate.is_some() {
+            assert_eq!(
+                recommendation.priced_monthly_savings_micros(),
+                Some(quantity)
+            );
+        }
+        let amount_text = priced_amount_text(&recommendation);
+        let input = savings_input(
+            &view,
+            &assessment,
+            &recommendation,
+            amount_text.as_deref(),
+            "USD",
+            BillingPeriod::Monthly,
+        )
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "no priced savings row produced".to_string())?;
+        let safe =
+            safe_report_with_consent(&view, cost_consent).map_err(|error| error.to_string())?;
+        encode_savings_csv(&view, &safe, &[input]).map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn quoted_batch_consumer_preserves_both_check_ids_and_evidence_in_report() {
+        let mut table = table_input("tb-0abc1234", 100);
+        let mut index = index_input("ix-0abc1234", 200);
+        let table_finding = consumer::dynamodb_finding_for_input(&table)
+            .expect("table finding from deployed-bound evidence");
+        let index_finding = consumer::dynamodb_finding_for_input(&index)
+            .expect("index finding from deployed-bound evidence");
+        let keys = [
+            table.binding.resource.clone(),
+            index.binding.resource.clone(),
+        ];
+        let findings = [&table_finding, &index_finding];
+        let view = view_for(&findings, &keys).expect("two-resource current view");
+        table = DynamoDbInput::from_finding(
+            CheckId::IdleProvisionedTable,
+            table.evidence,
+            view.findings()
+                .find(|finding| finding.finding() == &table_finding)
+                .expect("current table finding"),
+        )
+        .expect("table input retains its exact observation");
+        index = DynamoDbInput::from_finding(
+            CheckId::UnusedSecondaryIndex,
+            index.evidence,
+            view.findings()
+                .find(|finding| finding.finding() == &index_finding)
+                .expect("current index finding"),
+        )
+        .expect("index input retains its exact observation");
+        let table_view_finding = view
+            .findings()
+            .find(|finding| finding.finding() == &table_finding)
+            .expect("table finding selected for quote");
+        let price_index = quoted_test_index(
+            table_view_finding,
+            "DatabaseThroughput",
+            "USD",
+            "2024-01-01",
+        )
+        .expect("regional DynamoDB quote index");
+        let selectors = [
+            DynamoDbQuoteSelector {
+                check: CheckId::IdleProvisionedTable,
+                stable_id: table.binding.stable_id,
+                sku: "DDBSKU".to_string(),
+                dimension_code: "DDBDIM".to_string(),
+            },
+            DynamoDbQuoteSelector {
+                check: CheckId::UnusedSecondaryIndex,
+                stable_id: index.binding.stable_id,
+                sku: "DDBSKU".to_string(),
+                dimension_code: "DDBDIM".to_string(),
+            },
+        ];
+        let assessment = assess_dynamodb_with_quotes(
+            &view,
+            &request(
+                vec![table.clone(), index.clone()],
+                DynamoDbRates::unpriced(),
+            ),
+            &price_index,
+            &selectors,
+        );
+        assert_eq!(assessment.publication().len(), 2);
+        assert_eq!(assessment.priced_total_monthly_savings(), 300);
+        let recommendations = current_recommendations(&view, &assessment);
+        assert_eq!(recommendations.len(), 2);
+        assert_eq!(
+            recommendations[0].check_id(),
+            CheckId::IdleProvisionedTable.as_str()
+        );
+        assert_eq!(recommendations[0].subject_id(), "tb-0abc1234");
+        assert_eq!(
+            recommendations[0].rule_id(),
+            CheckId::IdleProvisionedTable.as_str().as_bytes()
+        );
+        assert_eq!(
+            recommendations[0].evidence_reference(),
+            table.binding.evidence_reference
+        );
+        assert_eq!(
+            recommendations[0].priced_monthly_savings_micros(),
+            Some(100)
+        );
+        assert_eq!(
+            recommendations[1].check_id(),
+            CheckId::UnusedSecondaryIndex.as_str()
+        );
+        assert_eq!(recommendations[1].subject_id(), "ix-0abc1234");
+        assert_eq!(
+            recommendations[1].rule_id(),
+            CheckId::UnusedSecondaryIndex.as_str().as_bytes()
+        );
+        assert_eq!(
+            recommendations[1].evidence_reference(),
+            index.binding.evidence_reference
+        );
+        assert_eq!(
+            recommendations[1].priced_monthly_savings_micros(),
+            Some(200)
+        );
+        let amounts = recommendations
+            .iter()
+            .map(|recommendation| priced_amount_text(recommendation).expect("priced amount"))
+            .collect::<Vec<_>>();
+        let savings_inputs = recommendations
+            .iter()
+            .zip(&amounts)
+            .map(|(recommendation, amount)| {
+                savings_input(
+                    &view,
+                    &assessment,
+                    recommendation,
+                    Some(amount),
+                    "USD",
+                    BillingPeriod::Monthly,
+                )
+                .expect("valid recommendation projection")
+                .expect("priced report row")
+            })
+            .collect::<Vec<_>>();
+        let safe = safe_report_with_consent(&view, true).expect("consented report view");
+        let csv = encode_savings_csv(&view, &safe, &savings_inputs).expect("batch report");
+        assert_eq!(
+            csv,
+            format!(
+                "{SAVINGS_CSV_HEADER}123456789012,0.000100,USD,monthly,known\r\n123456789012,0.000200,USD,monthly,known\r\n"
+            ),
+        );
+    }
+
+    #[test]
+    fn quoted_consumer_rejection_after_priced_run_has_no_stale_publication() {
+        let valid = table_input("tb-0abc1234", 100);
+        let valid_finding =
+            consumer::dynamodb_finding_for_input(&valid).expect("valid current table finding");
+        let valid_keys = [valid.binding.resource.clone()];
+        let valid_findings = [&valid_finding];
+        let valid_view = view_for(&valid_findings, &valid_keys).expect("valid current view");
+        let valid_input = DynamoDbInput::from_finding(
+            CheckId::IdleProvisionedTable,
+            valid.evidence,
+            valid_view.findings().next().expect("current valid finding"),
+        )
+        .expect("valid deployed evidence is bound");
+        let price_index = quoted_test_index(
+            valid_view.findings().next().expect("current valid finding"),
+            "DatabaseThroughput",
+            "USD",
+            "2024-01-01",
+        )
+        .expect("regional quote index");
+        let selector = [DynamoDbQuoteSelector {
+            check: CheckId::IdleProvisionedTable,
+            stable_id: valid_input.binding.stable_id,
+            sku: "DDBSKU".to_string(),
+            dimension_code: "DDBDIM".to_string(),
+        }];
+        let priced = assess_dynamodb_with_quotes(
+            &valid_view,
+            &request(vec![valid_input], DynamoDbRates::unpriced()),
+            &price_index,
+            &selector,
+        );
+        assert_eq!(priced.publication().len(), 1);
+        assert_eq!(priced.priced_total_monthly_savings(), 100);
+
+        let mut adverse = table_input("tb-0abc1234", 100);
+        adverse.evidence.observations_available = false;
+        adverse.binding = dynamodb_binding(
+            CheckId::IdleProvisionedTable,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            "cur://dynamodb",
+            19,
+            &mut adverse.evidence,
+        );
+        let adverse_finding =
+            consumer::dynamodb_finding_for_input(&adverse).expect("adverse current table finding");
+        let adverse_keys = [adverse.binding.resource.clone()];
+        let adverse_findings = [&adverse_finding];
+        let adverse_view =
+            view_for(&adverse_findings, &adverse_keys).expect("adverse current view");
+        let adverse_input = DynamoDbInput::from_finding(
+            CheckId::IdleProvisionedTable,
+            adverse.evidence,
+            adverse_view
+                .findings()
+                .next()
+                .expect("current adverse finding"),
+        )
+        .expect("observation absence is authentically bound");
+        let rejected = assess_dynamodb_with_quotes(
+            &adverse_view,
+            &request(vec![adverse_input], DynamoDbRates::unpriced()),
+            &price_index,
+            &selector,
+        );
+        assert_eq!(rejected.items().len(), 1);
+        assert_eq!(rejected.publication().len(), 0);
+        assert_eq!(rejected.priced_total_monthly_savings(), 0);
+        assert_eq!(
+            rejected.items()[0].classification,
+            Classification::NotAssessed(NotAssessedReason::MissingObservation),
+        );
+        assert!(current_recommendations(&adverse_view, &rejected).is_empty());
+    }
+
+    #[test]
+    fn quoted_consumer_prices_multiple_capacity_units() {
+        let input = table_input("tb-0abc1234", 200);
+        let finding = consumer::dynamodb_finding_for_input(&input).expect("bound finding");
+        let keys = [input.binding.resource.clone()];
+        let findings = [&finding];
+        let view = view_for(&findings, &keys).expect("bound view");
+        let current_finding = view.findings().next().expect("current finding");
+        let rebound = DynamoDbInput::from_finding(
+            CheckId::IdleProvisionedTable,
+            input.evidence,
+            current_finding,
+        )
+        .expect("input remains bound");
+        let price_index = quoted_test_index(
+            current_finding,
+            "DatabaseThroughput",
+            "USD",
+            "2024-01-01",
+        )
+        .expect("regional quote index");
+        let selectors = [DynamoDbQuoteSelector {
+            check: CheckId::IdleProvisionedTable,
+            stable_id: rebound.binding.stable_id,
+            sku: "DDBSKU".to_string(),
+            dimension_code: "DDBDIM".to_string(),
+        }];
+        let assessment = assess_dynamodb_with_quotes(
+            &view,
+            &request(vec![rebound], DynamoDbRates::unpriced()),
+            &price_index,
+            &selectors,
+        );
+        assert_eq!(assessment.publication().len(), 1);
+        assert_eq!(assessment.priced_total_monthly_savings(), 200);
+    }
+
+    #[test]
+    fn quote_authority_rejects_wrong_unit_currency_and_future_date() {
+        let input = table_input("tb-0abc1234", 100);
+        let resource_finding = dynamodb_finding_for_input(&input).expect("valid finding");
+        let keys = [input.binding.resource.clone()];
+        let findings = [&resource_finding];
+        let view = view_for(&findings, &keys).expect("valid view");
+        let finding = view.findings().next().expect("current finding");
+        assert!(quoted_test_index(finding, "Hrs", "USD", "2024-01-01").is_err());
+        assert!(quoted_test_index(finding, "DatabaseThroughput", "EUR", "2024-01-01").is_err());
+        assert!(quoted_test_index(finding, "DatabaseThroughput", "USD", "2025-01-01").is_err());
+        let recovered_index = quoted_test_index(finding, "DatabaseThroughput", "USD", "2024-01-01")
+            .expect("valid exact quote index recovers");
+        let recovered =
+            quoted_test_rates(&input, finding, "DatabaseThroughput", "USD", "2024-01-01")
+                .expect("exact quote resolves");
+        assert_eq!(recovered.rate_per_unit_hour, Some(1));
+        assert!(recovered.authority.is_some());
+    }
+
+    #[test]
+    fn unquoted_scalar_cannot_publish_savings_and_quote_authority_recovers() {
+        let unquoted = project_savings(
+            CheckId::IdleProvisionedTable,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            100,
+            Some(1),
+            true,
+        );
+        assert!(unquoted.is_err());
+        let unavailable = project_savings(
+            CheckId::IdleProvisionedTable,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            100,
+            None,
+            true,
+        );
+        assert!(unavailable.is_err());
+    }
+
+    #[test]
+    fn priced_table_projects_a_known_savings_row() {
+        let csv = project_savings(
+            CheckId::IdleProvisionedTable,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            100,
+            Some(1),
+            true,
+        )
+        .expect("priced table projects");
+        assert_eq!(
+            csv,
+            format!("{SAVINGS_CSV_HEADER}123456789012,0.000100,USD,monthly,known\r\n")
+        );
+    }
+
+    #[test]
+    fn unused_index_projects_its_own_known_savings_row() {
+        let csv = project_savings(
+            CheckId::UnusedSecondaryIndex,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            200,
+            Some(1),
+            true,
+        )
+        .expect("priced index projects");
+        assert_eq!(
+            csv,
+            format!("{SAVINGS_CSV_HEADER}123456789012,0.000200,USD,monthly,known\r\n")
+        );
+    }
+
+    #[test]
+    fn amount_is_withheld_and_coverage_unknown_without_cost_consent() {
+        let csv = project_savings(
+            CheckId::IdleProvisionedTable,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            100,
+            Some(1),
+            false,
+        )
+        .expect("projection without consent");
+        assert_eq!(
+            csv,
+            format!("{SAVINGS_CSV_HEADER}123456789012,,USD,monthly,{UNKNOWN_SAVINGS_COVERAGE}\r\n")
+        );
+        assert!(!csv.contains(",0,"));
+    }
+
+    #[test]
+    fn rejected_subject_projects_nothing_and_recovery_projects_again() {
+        let rejected = project_savings(
+            CheckId::IdleProvisionedTable,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            100,
+            None,
+            true,
+        );
+        assert!(rejected.is_err());
+        let recovered = project_savings(
+            CheckId::IdleProvisionedTable,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            100,
+            Some(1),
+            true,
+        )
+        .expect("recovered projection");
+        assert!(recovered.contains("0.000100"));
+        assert!(!recovered.contains(",0,"));
+    }
+
+    #[test]
+    fn unpriced_consumer_results_keep_id_evidence_and_explicit_reasons() {
+        let mut table_input = table_input("tb-0abc1234", 100);
+        table_input.evidence.age_days = 0;
+        table_input.binding = dynamodb_binding(
+            CheckId::IdleProvisionedTable,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            "cur://dynamodb",
+            19,
+            &mut table_input.evidence,
+        );
+        let table_finding = dynamodb_finding_with_reference(
+            CheckId::IdleProvisionedTable.as_str().as_bytes(),
+            "tb-0abc1234",
+            b"cur://dynamodb",
+            AmountBasis::Gross {
+                usd_micros: 10_000_000,
+            },
+            table_input.binding.evidence_reference,
+            19,
+        )
+        .expect("bound table finding");
+        let table_keys = [table_input.binding.resource.clone()];
+        let table_findings = [&table_finding];
+        let table_view = view_for(&table_findings, &table_keys).expect("table view");
+        assert!(
+            DynamoDbInput::from_finding(
+                CheckId::IdleProvisionedTable,
+                DynamoDbEvidence {
+                    observed_read_units: Some(1),
+                    ..table_input.evidence
+                },
+                table_view.findings().next().expect("current finding"),
+            )
+            .is_none()
+        );
+        let table_assessment = assess_dynamodb(
+            &table_view,
+            &request(vec![table_input], DynamoDbRates::unpriced()),
+        );
+        let table_recommendations = current_recommendations(&table_view, &table_assessment);
+        assert_eq!(table_recommendations.len(), 1);
+        let table = &table_recommendations[0];
+        assert_eq!(table.subject_id(), "tb-0abc1234");
+        assert_eq!(table.check, CheckId::IdleProvisionedTable);
+        assert_eq!(
+            table.evidence_reference(),
+            table_input.binding.evidence_reference
+        );
+        assert_eq!(table.evidence_period(), 19);
+        assert_eq!(
+            table.outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::MissingRate,
+            }
+        );
+        assert_eq!(table.priced_monthly_savings_micros(), None);
+        assert!(
+            savings_input(
+                &table_view,
+                &table_assessment,
+                table,
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("unpriced table is not an error")
+            .is_none()
+        );
+
+        let mut index_input = index_input("ix-0abc1234", 24);
+        index_input.evidence.observations_available = false;
+        index_input.binding = dynamodb_binding(
+            CheckId::UnusedSecondaryIndex,
+            "AWS::DynamoDB::Table",
+            "ix-0abc1234",
+            "cur://dynamodb",
+            20,
+            &mut index_input.evidence,
+        );
+        let index_finding = dynamodb_finding_with_reference(
+            CheckId::UnusedSecondaryIndex.as_str().as_bytes(),
+            "ix-0abc1234",
+            b"cur://dynamodb",
+            AmountBasis::Gross {
+                usd_micros: 24_000_000,
+            },
+            index_input.binding.evidence_reference,
+            20,
+        )
+        .expect("index finding");
+        let index_keys = [index_input.binding.resource.clone()];
+        let index_findings = [&index_finding];
+        let index_view = view_for(&index_findings, &index_keys).expect("index view");
+        let index_assessment = assess_dynamodb(
+            &index_view,
+            &request(vec![index_input], DynamoDbRates::resolved(1)),
+        );
+        let index_recommendations = current_recommendations(&index_view, &index_assessment);
+        assert_eq!(index_recommendations.len(), 1);
+        let index = &index_recommendations[0];
+        assert_eq!(index.subject_id(), "ix-0abc1234");
+        assert_eq!(index.check, CheckId::UnusedSecondaryIndex);
+        assert_eq!(
+            index.evidence_reference(),
+            index_input.binding.evidence_reference
+        );
+        assert_eq!(index.evidence_period(), 20);
+        assert_eq!(
+            index.outcome,
+            SavingsOutcome::NotPriced {
+                reason: NotAssessedReason::MissingObservation,
+            }
+        );
+        assert!(
+            savings_input(
+                &index_view,
+                &index_assessment,
+                index,
+                None,
+                "USD",
+                BillingPeriod::Monthly,
+            )
+            .expect("unpriced index is not an error")
+            .is_none()
+        );
+
+        let mut active_input = table_input("tb-0abc1234", 100);
+        active_input.evidence.observations_available = false;
+        active_input.binding = dynamodb_binding(
+            CheckId::IdleProvisionedTable,
+            "AWS::DynamoDB::Table",
+            "tb-0abc1234",
+            "cur://dynamodb",
+            19,
+            &mut active_input.evidence,
+        );
+        let active_finding = dynamodb_finding_with_reference(
+            CheckId::IdleProvisionedTable.as_str().as_bytes(),
+            "tb-0abc1234",
+            b"cur://dynamodb",
+            AmountBasis::Gross { usd_micros: 1 },
+            active_input.binding.evidence_reference,
+            19,
+        )
+        .expect("bound active finding");
+        let active_keys = [active_input.binding.resource.clone()];
+        let active_findings = [&active_finding];
+        let active_view = view_for(&active_findings, &active_keys).expect("active view");
+        let active = assess_dynamodb(
+            &active_view,
+            &request(vec![active_input], DynamoDbRates::resolved(1)),
+        );
+        assert!(current_recommendations(&table_view, &active).is_empty());
+    }
+}
+
+#[test]
+fn positive_table_and_index_isolate_their_ids() {
+    let policy = DynamoDbPolicy::default_policy();
+    let rates = DynamoDbRates::resolved(1);
+    let table = table_ev(true, 10, 45);
+    assert_eq!(
+        classify(CheckId::IdleProvisionedTable, table, policy, rates),
+        Classification::Priced {
+            monthly_savings: 10
+        }
+    );
+    assert_eq!(
+        classify(CheckId::UnusedSecondaryIndex, table, policy, rates),
+        Classification::NotEligible
+    );
+    let mut index = index_ev(true, 0, 24, 45);
+    index.capacity_unit_hours = Some(24);
+    assert_eq!(
+        classify(CheckId::UnusedSecondaryIndex, index, policy, rates),
+        Classification::Priced {
+            monthly_savings: 24
+        }
+    );
+    assert_eq!(
+        classify(CheckId::IdleProvisionedTable, index, policy, rates),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        CheckId::IdleProvisionedTable.as_str(),
+        "wdynamodb01.idle_provisioned_table"
+    );
+    assert_eq!(
+        CheckId::UnusedSecondaryIndex.as_str(),
+        "wdynamodb01.unused_secondary_index"
+    );
+}
+
+#[test]
+fn on_demand_table_is_not_eligible_for_idle_provisioned() {
+    let policy = DynamoDbPolicy::default_policy();
+    let rates = DynamoDbRates::resolved(1);
+    let mut evidence = table_ev(true, 10, 45);
+    evidence.billing_mode = BillingMode::OnDemand;
+    assert_eq!(
+        classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn on_demand_index_is_not_eligible_for_unused_secondary_index() {
+    let policy = DynamoDbPolicy::default_policy();
+    let rates = DynamoDbRates::resolved(1);
+    let mut evidence = index_ev(true, 0, 1, 45);
+    evidence.billing_mode = BillingMode::OnDemand;
+    assert_eq!(
+        classify(CheckId::UnusedSecondaryIndex, evidence, policy, rates),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn near_miss_threshold_either_side() {
+    let policy = DynamoDbPolicy::default_policy();
+    let rates = DynamoDbRates::resolved(1);
+    // Table: threshold 100, 100 hours at 1 => priced exactly at the gate.
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            table_ev(true, 100, 45),
+            policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 100
+        }
+    );
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            table_ev(true, 99, 45),
+            policy,
+            rates
+        ),
+        Classification::BelowThreshold { monthly_cost: 99 }
+    );
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            table_ev(true, 101, 45),
+            policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 101
+        }
+    );
+    // Zero or negative cost never prices regardless of the threshold.
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            table_ev(true, 0, 45),
+            policy,
+            rates
+        ),
+        Classification::BelowThreshold { monthly_cost: 0 }
+    );
+}
+
+#[test]
+fn retention_lookback_boundary_blocks_guidance() {
+    let policy = DynamoDbPolicy::default_policy();
+    let rates = DynamoDbRates::resolved(1);
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            table_ev(true, 100, 29),
+            policy,
+            rates
+        ),
+        Classification::NotEligible
+    );
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            table_ev(true, 100, 30),
+            policy,
+            rates
+        ),
+        Classification::Priced {
+            monthly_savings: 100
+        }
+    );
+    assert_eq!(
+        classify(
+            CheckId::UnusedSecondaryIndex,
+            {
+                let mut evidence = index_ev(true, 0, 200, 29);
+                evidence.capacity_unit_hours = Some(200);
+                evidence
+            },
+            policy,
+            rates
+        ),
+        Classification::NotEligible
+    );
+}
+
+#[test]
+fn missing_fields_are_not_assessed_with_explicit_reasons() {
+    let policy = DynamoDbPolicy::default_policy();
+    let rates = DynamoDbRates::resolved(1);
+    // No deployed identity.
+    let mut evidence = table_ev(true, 100, 45);
+    evidence.deployed_resource_digest = None;
+    assert_eq!(
+        classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
+        Classification::NotAssessed(NotAssessedReason::MissingDeployedIdentity)
+    );
+    // Negative quantity.
+    let mut evidence = table_ev(true, 100, 45);
+    evidence.capacity_unit_hours = Some(-1);
+    assert_eq!(
+        classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
+        Classification::NotAssessed(NotAssessedReason::InvalidQuantity)
+    );
+    // Missing rate.
+    let evidence = table_ev(true, 100, 45);
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            evidence,
+            policy,
+            DynamoDbRates {
+                rate_per_unit_hour: None
+            }
+        ),
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    // Negative rate.
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            evidence,
+            policy,
+            DynamoDbRates {
+                rate_per_unit_hour: Some(-1)
+            }
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidRate)
+    );
+    // Missing observation.
+    let mut evidence = table_ev(true, 100, 45);
+    evidence.observations_available = false;
+    assert_eq!(
+        classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
+        Classification::NotAssessed(NotAssessedReason::MissingObservation)
+    );
+    // Missing lookback interval.
+    let mut evidence = table_ev(true, 100, 45);
+    evidence.lookback_hours = None;
+    assert_eq!(
+        classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
+        Classification::NotAssessed(NotAssessedReason::MissingLookback)
+    );
+    // Lookback shorter than the policy minimum.
+    let mut evidence = table_ev(true, 100, 45);
+    evidence.lookback_hours = Some(24);
+    assert_eq!(
+        classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
+        Classification::NotAssessed(NotAssessedReason::InvalidObservation)
+    );
+    // Read signal above the idle bound is an active counterexample.
+    let mut evidence = table_ev(true, 100, 45);
+    evidence.observed_read_units = Some(5);
+    assert_eq!(
+        classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
+        Classification::NotEligible
+    );
+    // Index without the parent-table observation.
+    let mut evidence = index_ev(true, 0, 200, 45);
+    evidence.table_read_units = None;
+    assert_eq!(
+        classify(CheckId::UnusedSecondaryIndex, evidence, policy, rates),
+        Classification::NotAssessed(NotAssessedReason::MissingTableObservation)
+    );
+    // Index whose parent table is itself idle: not evidence of index-specific
+    // under-use.
+    let mut evidence = index_ev(true, 0, 0, 45);
+    evidence.capacity_unit_hours = Some(0);
+    assert_eq!(
+        classify(CheckId::UnusedSecondaryIndex, evidence, policy, rates),
+        Classification::NotEligible
+    );
+    // Index with reads of its own is active.
+    let mut evidence = index_ev(true, 7, 200, 45);
+    evidence.capacity_unit_hours = Some(0);
+    assert_eq!(
+        classify(CheckId::UnusedSecondaryIndex, evidence, policy, rates),
+        Classification::NotEligible
+    );
+    // Overflow in the priced product is not-assessed, never a claim.
+    let mut evidence = table_ev(true, 100, 45);
+    evidence.capacity_unit_hours = Some(i128::MAX);
+    assert_eq!(
+        classify(CheckId::IdleProvisionedTable, evidence, policy, rates),
+        Classification::NotAssessed(NotAssessedReason::ArithmeticOverflow)
+    );
+    // Negative policy knob.
+    let policy = DynamoDbPolicy {
+        idle_read_threshold: -1,
+        ..DynamoDbPolicy::default_policy()
+    };
+    assert_eq!(
+        classify(
+            CheckId::IdleProvisionedTable,
+            table_ev(true, 100, 45),
+            policy,
+            rates
+        ),
+        Classification::NotAssessed(NotAssessedReason::InvalidPolicy)
+    );
+}
+
+#[test]
+fn duplicate_evidence_yields_one_item_per_subject_and_check() {
+    let policy = DynamoDbPolicy::default_policy();
+    let rates = DynamoDbRates::resolved(1);
+    let input = table_input("tb-0dup1234", 100);
+    let request = DynamoDbRequest {
+        inputs: vec![input.clone(), input.clone(), input],
+        rates,
+        policy,
+    };
+    let assessment = assess_authoritative(&request);
+    assert_eq!(assessment.items().len(), 1);
+    assert_eq!(assessment.publication().len(), 1);
+    assert_eq!(assessment.priced_total_monthly_savings(), 100);
+}
+
+#[test]
+fn batch_preserves_independent_ids_without_double_counting() {
+    let policy = DynamoDbPolicy::default_policy();
+    let rates = DynamoDbRates::resolved(1);
+    let table = table_input("tb-0abc1234", 100);
+    let index = index_input("tb-0abc1234", 200);
+    let request = DynamoDbRequest {
+        inputs: vec![table, index],
+        rates,
+        policy,
+    };
+    let assessment = assess_authoritative(&request);
+    assert_eq!(assessment.items().len(), 2);
+    assert_eq!(assessment.publication().len(), 2);
+    assert_eq!(assessment.priced_total_monthly_savings(), 300);
+}
+
+#[test]
+fn adverse_after_valid_leaves_no_stale_publication() {
+    let policy = DynamoDbPolicy::default_policy();
+    let rates = DynamoDbRates::resolved(1);
+    // Valid run prices the subject.
+    let valid = assess_authoritative(&DynamoDbRequest {
+        inputs: vec![table_input("tb-0abc1234", 100)],
+        rates,
+        policy,
+    });
+    assert_eq!(valid.publication().len(), 1);
+    // Immediately after: rate unresolved. The new run carries no stale priced
+    // result; the subject is explicitly not-assessed.
+    let adverse = assess_authoritative(&DynamoDbRequest {
+        inputs: vec![table_input("tb-0abc1234", 100)],
+        rates: DynamoDbRates::unpriced(),
+        policy,
+    });
+    assert_eq!(adverse.publication().len(), 0);
+    assert_eq!(adverse.priced_total_monthly_savings(), 0);
+    assert_eq!(
+        adverse.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::MissingRate)
+    );
+    // Recovery: resolving the rate prices the same subject again.
+    let recovered = assess_authoritative(&DynamoDbRequest {
+        inputs: vec![table_input("tb-0abc1234", 100)],
+        rates,
+        policy,
+    });
+    assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(recovered.priced_total_monthly_savings(), 100);
+}
+
+#[test]
+fn mismatched_metric_commitment_cannot_price_and_recovery_republishes() {
+    let rates = DynamoDbRates::resolved(1);
+    let valid = table_input("tb-0commit123", 100);
+    let finding = consumer::dynamodb_finding_for_input(&valid).expect("bound finding");
+    let keys = [valid.binding.resource.clone()];
+    let findings = [&finding];
+    let view = consumer::view_for(&findings, &keys).expect("bound view");
+
+    assert!(
+        DynamoDbInput::from_finding(
+            CheckId::IdleProvisionedTable,
+            DynamoDbEvidence {
+                deployed_resource_digest: None,
+                ..valid.evidence
+            },
+            view.findings().next().expect("current finding"),
+        )
+        .is_none()
+    );
+    let wrong_period_finding = consumer::dynamodb_finding_with_reference(
+        CheckId::IdleProvisionedTable.as_str().as_bytes(),
+        "tb-0commit123",
+        b"cur://dynamodb",
+        AmountBasis::Gross { usd_micros: 1 },
+        valid.binding.evidence_reference,
+        valid.binding.period + 1,
+    )
+    .expect("finding with changed period");
+    let wrong_period_findings = [&wrong_period_finding];
+    let wrong_period_view = consumer::view_for(&wrong_period_findings, &keys)
+        .expect("changed-period view remains structurally valid");
+    assert!(
+        DynamoDbInput::from_finding(
+            CheckId::IdleProvisionedTable,
+            valid.evidence,
+            wrong_period_view
+                .findings()
+                .next()
+                .expect("changed-period finding"),
+        )
+        .is_none()
+    );
+    let mut foreign_evidence = valid.evidence;
+    foreign_evidence.deployed_resource_digest = Some(*valid.binding.resource.digest().as_bytes());
+    let foreign_resource =
+        dynamodb_resource("AWS::DynamoDB::Table", "tb-0commit123").expect("foreign scope resource");
+    let foreign_reference = consumer::evidence_reference(
+        &foreign_evidence,
+        &foreign_resource,
+        b"aws/999999999999",
+        valid.binding.source.as_bytes(),
+        valid.binding.period,
+    )
+    .expect("bound foreign finding commitment");
+    let foreign_finding = Finding::new(
+        CheckId::IdleProvisionedTable.as_str().as_bytes(),
+        b"1",
+        b"tb-0commit123",
+        b"cur://dynamodb",
+        foreign_reference,
+        valid.binding.period,
+        Envelope::new(
+            EvidenceContext::known(Eligibility::Eligible, b"aws/999999999999")
+                .expect("foreign scope"),
+            CoverageClass::Fresh,
+            ReasonCode::None,
+            1_735_689_600_000,
+            1000,
+            AmountBasis::Gross { usd_micros: 1 },
+        )
+        .expect("valid foreign envelope"),
+    )
+    .expect("foreign scoped finding");
+    let foreign_keys = [valid.binding.resource.clone()];
+    let foreign_findings = [&foreign_finding];
+    let foreign_view = consumer::view_for(&foreign_findings, &foreign_keys)
+        .expect("foreign view remains structurally valid");
+    assert!(
+        DynamoDbInput::from_finding(
+            CheckId::IdleProvisionedTable,
+            valid.evidence,
+            foreign_view
+                .findings()
+                .next()
+                .expect("foreign current finding"),
+        )
+        .is_none()
+    );
+    let mut cross_resource = valid.clone();
+    cross_resource.evidence.deployed_resource_digest = Some([99; 32]);
+    assert!(
+        DynamoDbInput::from_finding(
+            CheckId::IdleProvisionedTable,
+            cross_resource.evidence,
+            view.findings().next().expect("current finding"),
+        )
+        .is_none()
+    );
+
+    let published = assess_dynamodb(&view, &request(vec![valid.clone()], rates));
+    assert_eq!(published.publication().len(), 1);
+    assert_eq!(published.priced_total_monthly_savings(), 100);
+
+    let mut forged = valid.clone();
+    forged.evidence.capacity_unit_hours = Some(101);
+    let adverse = assess_dynamodb(&view, &request(vec![forged], rates));
+    assert!(adverse.publication().is_empty());
+    assert_eq!(adverse.priced_total_monthly_savings(), 0);
+    assert_eq!(
+        adverse.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    );
+    let mut active_metrics = valid.clone();
+    active_metrics.evidence.observed_read_units = Some(1);
+    let mismatched_signal = assess_dynamodb(&view, &request(vec![active_metrics], rates));
+    assert!(mismatched_signal.publication().is_empty());
+    assert!(current_recommendations(&view, &mismatched_signal).is_empty());
+    assert_eq!(
+        mismatched_signal.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    );
+
+    let mut active = table_input("tb-0active123", 100);
+    active.evidence.observed_read_units = Some(1);
+    active.binding = dynamodb_binding(
+        CheckId::IdleProvisionedTable,
+        "AWS::DynamoDB::Table",
+        "tb-0active123",
+        "cur://dynamodb",
+        19,
+        &mut active.evidence,
+    );
+    let active_finding = consumer::dynamodb_finding_for_input(&active).expect("active finding");
+    let active_keys = [active.binding.resource.clone()];
+    let active_findings = [&active_finding];
+    let active_view = consumer::view_for(&active_findings, &active_keys).expect("active view");
+    let active_assessment = assess_dynamodb(&active_view, &request(vec![active], rates));
+    assert!(active_assessment.publication().is_empty());
+    assert!(current_recommendations(&active_view, &active_assessment).is_empty());
+    assert_eq!(
+        active_assessment.items()[0].classification,
+        Classification::NotEligible
+    );
+    let recovered = assess_dynamodb(&view, &request(vec![valid], rates));
+    assert_eq!(recovered.publication().len(), 1);
+    assert_eq!(recovered.priced_total_monthly_savings(), 100);
+}
+
+#[test]
+fn invalid_binding_never_reaches_publication() {
+    let policy = DynamoDbPolicy::default_policy();
+    let rates = DynamoDbRates::resolved(1);
+    // A priced-looking input whose binding points at a subject that has no
+    // current view finding is invalid-binding, not priced.
+    let mut input = table_input("tb-0ghost000", 100);
+    input.binding.resource =
+        dynamodb_resource("AWS::DynamoDB::Table", "tb-0ghost000").expect("resource key");
+    let request = DynamoDbRequest {
+        inputs: vec![input],
+        rates,
+        policy,
+    };
+    let other = table_input("tb-0current123", 100);
+    let assessment = assess_against(&request, &[other]);
+    assert_eq!(assessment.publication().len(), 0);
+    assert_eq!(
+        assessment.items()[0].classification,
+        Classification::NotAssessed(NotAssessedReason::InvalidBinding)
+    );
+}
