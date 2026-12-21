@@ -29,10 +29,17 @@ ZeroEvidence ==
      connections |-> MissingRate, lookback |-> MissingRate]
 
 Costs(proxyUnitCost, clusterCost) ==
-    [proxyUnit |-> proxyUnitCost, cluster |-> clusterCost]
+    [proxyUnit |-> [amount |-> proxyUnitCost, sourceHash |-> "proxy-source-a", skuDigest |-> "proxy-sku-a"],
+     cluster |-> [amount |-> clusterCost, sourceHash |-> "cluster-source-a", skuDigest |-> "cluster-sku-a"]]
 FullCosts == Costs(1000, 5000)
 NoClusterCost == Costs(1000, MissingRate)
 BoundaryCosts == Costs(100, 5000)
+AlternateProxySourceCosts ==
+    [proxyUnit |-> [amount |-> 1000, sourceHash |-> "proxy-source-b", skuDigest |-> "proxy-sku-a"],
+     cluster |-> [amount |-> 5000, sourceHash |-> "cluster-source-a", skuDigest |-> "cluster-sku-a"]]
+AlternateProxySkuCosts ==
+    [proxyUnit |-> [amount |-> 1000, sourceHash |-> "proxy-source-a", skuDigest |-> "proxy-sku-b"],
+     cluster |-> [amount |-> 5000, sourceHash |-> "cluster-source-a", skuDigest |-> "cluster-sku-a"]]
 
 Input(check, res, costs, priceBound, partition, subject, observation, measurementBound) ==
     [check |-> check, res |-> res, costs |-> costs, priceBound |-> priceBound,
@@ -42,7 +49,8 @@ Input(check, res, costs, priceBound, partition, subject, observation, measuremen
 ProxyInput == Input("proxy-overprovisioned", Proxy(8, 2, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
 TamperedProxyInput == Input("proxy-overprovisioned", Proxy(40, 0, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", FALSE)
 ProxyAlternateObservation == Input("proxy-overprovisioned", Proxy(12, 1, 720), FullCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-2", TRUE)
-ProxyAlternatePrice == Input("proxy-overprovisioned", Proxy(8, 2, 720), Costs(5000, 5000), TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
+ProxyAlternateSource == Input("proxy-overprovisioned", Proxy(8, 2, 720), AlternateProxySourceCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
+ProxyAlternateSku == Input("proxy-overprovisioned", Proxy(8, 2, 720), AlternateProxySkuCosts, TRUE, "aws", "proxy-a", "proxy-a-ref-1", TRUE)
 BoundaryInput == Input("proxy-overprovisioned", Proxy(2, 1, 720), BoundaryCosts, TRUE, "aws", "proxy-b", "proxy-b-ref", TRUE)
 AuroraInput == Input("aurora-idle", Aurora(0, 720), FullCosts, TRUE, "aws", "aurora-a", "aurora-a-ref", TRUE)
 NoClusterCostInput == Input("aurora-idle", Aurora(0, 720), NoClusterCost, TRUE, "aws", "aurora-b", "aurora-b-ref", TRUE)
@@ -51,15 +59,25 @@ UnboundAuroraCostInput == Input("aurora-idle", Aurora(0, 720), FullCosts, FALSE,
 NonAwsInput == Input("aurora-idle", Aurora(0, 720), FullCosts, TRUE, "none", "aurora-d", "aurora-d-ref", TRUE)
 AuroraActiveInput == Input("aurora-idle", Aurora(42, 720), FullCosts, TRUE, "aws", "aurora-e", "aurora-e-ref", TRUE)
 ProxyOnAuroraInput == Input("proxy-overprovisioned", Aurora(0, 720), FullCosts, TRUE, "aws", "cluster-a", "cluster-a-ref", TRUE)
-AllInputs == {ProxyInput, TamperedProxyInput, ProxyAlternateObservation, ProxyAlternatePrice, BoundaryInput,
+AllInputs == {ProxyInput, TamperedProxyInput, ProxyAlternateObservation, BoundaryInput,
               AuroraInput, NoClusterCostInput,
               UnboundProxyCostInput, UnboundAuroraCostInput, NonAwsInput,
-              AuroraActiveInput, ProxyOnAuroraInput}
+              AuroraActiveInput, ProxyOnAuroraInput, ProxyAlternateSource, ProxyAlternateSku}
 
 CostOf(input) ==
     IF input.check = "proxy-overprovisioned"
-    THEN input.costs.proxyUnit
-    ELSE input.costs.cluster
+    THEN input.costs.proxyUnit.amount
+    ELSE input.costs.cluster.amount
+
+QuoteSource(input) ==
+    IF input.check = "proxy-overprovisioned"
+    THEN input.costs.proxyUnit.sourceHash
+    ELSE input.costs.cluster.sourceHash
+
+QuoteSku(input) ==
+    IF input.check = "proxy-overprovisioned"
+    THEN input.costs.proxyUnit.skuDigest
+    ELSE input.costs.cluster.skuDigest
 
 Eligible(input) == input.res.kind = CheckSource(input.check)
 SignalPresent(input) ==
@@ -85,7 +103,7 @@ QuantitiesValid(input) ==
 \* establish complete member-by-member cluster pricing scope.
 Delta(input) ==
     IF input.check = "proxy-overprovisioned"
-    THEN (input.res.capacity - input.res.needed) * input.costs.proxyUnit
+    THEN (input.res.capacity - input.res.needed) * input.costs.proxyUnit.amount
     ELSE 0
 
 Classify(input) ==
@@ -129,6 +147,8 @@ InputConflict(first, later) ==
         /\ later.measurementBound
         /\ (first.observation # later.observation \/ first.res # later.res
             \/ CostOf(first) # CostOf(later)
+            \/ QuoteSource(first) # QuoteSource(later)
+            \/ QuoteSku(first) # QuoteSku(later)
             \/ first.priceBound # later.priceBound
             \/ first.partition # later.partition)
 
@@ -163,7 +183,7 @@ Calls ==
       [] Scenario = "failure" -> <<ProxyInput, AuroraInput, TamperedProxyInput,
                                       UnboundProxyCostInput, ProxyInput, AuroraActiveInput>>
       [] Scenario = "edge" -> <<BoundaryInput>>
-      [] Scenario = "conflict" -> <<ProxyInput, ProxyAlternatePrice>>
+      [] Scenario = "conflict" -> <<ProxyInput, ProxyAlternateSource, ProxyAlternateSku>>
 CallLimit == IF Scenario = "conflict" THEN 1 ELSE Len(Calls)
 
 BatchInput == [observations |-> Calls]
@@ -241,8 +261,12 @@ EvidenceTypes ==
          /\ input.res.needed \in {MissingRate} \cup 0..100
          /\ input.res.connections \in {MissingRate} \cup 0..100
          /\ input.res.lookback \in {MissingRate} \cup 0..1000
-         /\ input.costs.proxyUnit \in CostDomain
-         /\ input.costs.cluster \in CostDomain
+         /\ input.costs.proxyUnit.amount \in CostDomain
+         /\ input.costs.cluster.amount \in CostDomain
+         /\ input.costs.proxyUnit.sourceHash \in {"proxy-source-a", "proxy-source-b", "cluster-source-a"}
+         /\ input.costs.proxyUnit.skuDigest \in {"proxy-sku-a", "proxy-sku-b", "cluster-sku-a"}
+         /\ input.costs.cluster.sourceHash \in {"proxy-source-a", "proxy-source-b", "cluster-source-a"}
+         /\ input.costs.cluster.skuDigest \in {"proxy-sku-a", "proxy-sku-b", "cluster-sku-a"}
          /\ input.priceBound \in BOOLEAN
          /\ input.measurementBound \in BOOLEAN
          /\ input.partition \in {"aws", "none"}
@@ -288,8 +312,14 @@ OneResultPerSubjectCheck ==
 
 ConflictingCurrentObservationsFailClosed ==
     Scenario = "conflict"
-    => /\ CostOf(ProxyInput) # CostOf(ProxyAlternatePrice)
-       /\ InputConflict(ProxyInput, ProxyAlternatePrice)
+    => /\ CostOf(ProxyInput) = CostOf(ProxyAlternateSource)
+       /\ QuoteSource(ProxyInput) # QuoteSource(ProxyAlternateSource)
+       /\ QuoteSku(ProxyInput) = QuoteSku(ProxyAlternateSource)
+       /\ InputConflict(ProxyInput, ProxyAlternateSource)
+       /\ CostOf(ProxyInput) = CostOf(ProxyAlternateSku)
+       /\ QuoteSource(ProxyInput) = QuoteSource(ProxyAlternateSku)
+       /\ QuoteSku(ProxyInput) # QuoteSku(ProxyAlternateSku)
+       /\ InputConflict(ProxyInput, ProxyAlternateSku)
        /\ (phase = "ready" => public_result = NoResult /\ publication = <<>>)
        /\ (phase = "done" =>
              /\ public_result.classification = "not-assessed"
